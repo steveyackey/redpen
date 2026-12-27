@@ -6,7 +6,7 @@ tags: [Blood, Programming]
 categories: [Engineering]
 ---
 
-ssg began as a question: how small can a useful static site generator be if the language refuses to hide costs? Blood is a systems language with explicit effects, no hidden allocations in hot paths, and a standard library that covers files, dates, and text without pulling in a runtime.
+redpen began as a question: how small can a useful static site generator be if the language refuses to hide costs? Blood is a systems language with explicit effects, no hidden allocations in hot paths, and a standard library that covers files, dates, and text without pulling in a runtime.
 
 ## A library, not a framework
 
@@ -44,14 +44,14 @@ There is no incremental cache yet because a cold build is already fast enough to
 
 | Command | What it does |
 | --- | --- |
-| `ssg new DIR` | Scaffold a site from the default theme |
-| `ssg new post "Title"` | Create a post with dated frontmatter |
-| `ssg new page "Title"` | Create a standalone page |
-| `ssg build [DIR]` | Render the site into `public/` |
-| `ssg list` | Show posts and pages |
-| `ssg inspect --json` | Print the route and content plan |
-| `ssg check` | Validate configuration and content |
-| `ssg bench [N]` | Measure a synthetic build |
-| `ssg optimize-images` | Resize and convert static images |
+| `redpen new DIR` | Scaffold a site from the default theme |
+| `redpen new post "Title"` | Create a post with dated frontmatter |
+| `redpen new page "Title"` | Create a standalone page |
+| `redpen build [DIR]` | Render the site into `public/` |
+| `redpen list` | Show posts and pages |
+| `redpen inspect --json` | Print the route and content plan |
+| `redpen check` | Validate configuration and content |
+| `redpen bench [N]` | Measure a synthetic build |
+| `redpen optimize-images` | Resize and convert static images |
 
 The best part of writing a tool in a language you enjoy is that the tool stays small enough to read in an afternoon. The second best part is that it stays fast.

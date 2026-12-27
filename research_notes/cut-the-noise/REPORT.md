@@ -1,4 +1,4 @@
-# Cut-the-noise report — ssg
+# Cut-the-noise report — redpen
 
 Date: 2026-12-27
 Repo: `<repo>` (baseline `main` at `f757c0c`, working tree clean at start)
@@ -14,7 +14,7 @@ Agent-facing files before the pass (bytes):
 | `CLAUDE.md` | 11 | 11 | 0 | One-line import (`@AGENTS.md`) | Kept |
 | `AGENTS.md` | 8,961 | 4,872 | -4,089 (-45.6%) | Always-on repo rules; much restated README/skill facts (restates code/config) | Rewritten: kept commands, Blood/test/security/safety rules, pointers to on-demand docs; dropped duplicated CLI/frontmatter/template/output prose |
 | `README.md` | 59,072 | 61,982 | +2,910 | User-facing reference (public completeness) | Kept complete; added missing behavior docs (raw HTML, stale output, homepage exclusion, section index, mirror links, `scripts/check.sh`) |
-| `.agents/skills/ssg/SKILL.md` | 32,212 | 34,946 | +2,734 | On-demand agent playbook; restates README but must work for `ssg skill print` users | Kept; added gap/migration notes and sync-check commands |
+| `.agents/skills/redpen/SKILL.md` | 32,212 | 34,946 | +2,734 | On-demand agent playbook; restates README but must work for `redpen skill print` users | Kept; added gap/migration notes and sync-check commands |
 | `docs/README.md` | 1,202 | 1,383 | +181 | Docs index | Added roadmap status note + ablation protocol row |
 | `docs/agent-guide.md` | 6,160 | 6,705 | +545 | Machine-readable surface (enforceable contract prose) | Noted homepage exclusion, content-only rewriting, raw HTML escaped, check commands |
 | `docs/authoring.md` | 13,098 | 15,825 | +2,727 | Docs authoring guide (domain judgment) | Added "Markdown limits and migration notes", section-index requirement/fallback, link-scope clarification, verification updates |
@@ -50,14 +50,14 @@ Code hygiene:
 
 ### Conversion-gap documentation (no risky feature changes)
 
-Documented in README, `docs/authoring.md`, `docs/agent-guide.md`, `.agents/skills/ssg/SKILL.md`, and AGENTS rules:
+Documented in README, `docs/authoring.md`, `docs/agent-guide.md`, `.agents/skills/redpen/SKILL.md`, and AGENTS rules:
 - Raw HTML in Markdown is escaped (no opt-in); use `kbd`/`figure`/`callout`/`details` shortcodes or templates; `<a id>` anchors → heading anchors.
 - Fenced code info strings after language are dropped (no `title=` captions); bold label line convention.
 - No Tabs/Steps/LinkCard; mapping to headings/ordered lists/Markdown links/`callout`.
-- Heading slugs follow `pkg/md`; `ssg audit` catches stale fragments.
+- Heading slugs follow `pkg/md`; `redpen audit` catches stale fragments.
 - Section `index.md` recommended; `section_title`/`section_order` read only from it (hidden `index.md` workaround); missing-index fallback behavior.
 - Homepage `/` excluded from `search-index.json`, `/search/`, and `llms*.txt` (intentional, existing contract tests assert it; left behavior unchanged and documented).
-- `ssg build` does not prune stale output; remove output dir or use fresh `-o`; docs-only sites should delete `templates/tags.html`.
+- `redpen build` does not prune stale output; remove output dir or use fresh `-o`; docs-only sites should delete `templates/tags.html`.
 - "Read as Markdown" fix removes need for `?raw=1` workaround.
 
 ### Enforcement added
@@ -104,7 +104,7 @@ Note: `docs/cut-the-noise-ablation.md` is currently uncommitted in the working t
 - Homepage exclusion from search/llms remains behavior (existing tests assert `!llms.contains("- [Home]")`); documented only.
 - Stale output is not pruned; documented only. Safe pruning is a behavior change deferred to lead.
 - `section_title`/`section_order` still read only from a section `index.md`; documented workaround (hidden `index.md`). Section URL fallback was fixed.
-- Fence titles, Tabs/Steps/LinkCard components, and `ssg build --json` `pages: 0` / hidden-vs-visible doc counts from the conversion notes were not changed; documented where relevant.
+- Fence titles, Tabs/Steps/LinkCard components, and `redpen build --json` `pages: 0` / hidden-vs-visible doc counts from the conversion notes were not changed; documented where relevant.
 - No substitution of raw HTML opt-in or sanitizer feature was added (security-sensitive; out of cut-the-noise scope).
 - `docs/optimization.md` unchanged (already accurate; no new duplication).
 - Ablation eval not run (protocol only).
@@ -115,7 +115,7 @@ Note: `docs/cut-the-noise-ablation.md` is currently uncommitted in the working t
 Modified:
 - `AGENTS.md`
 - `README.md`
-- `.agents/skills/ssg/SKILL.md`
+- `.agents/skills/redpen/SKILL.md`
 - `docs/README.md`, `docs/agent-guide.md`, `docs/architecture.md`, `docs/authoring.md`, `docs/roadmap-v2.md`, `docs/testing.md`
 - `src/build.blood`
 - `src/features_tests.blood`, `src/content_tests.blood`

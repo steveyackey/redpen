@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 test "rewrite_md_links resolves relative links against page url" {
     let page = "/docs/guides/install/"

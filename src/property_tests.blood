@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 @overflow(wrap)
 priv fn prop_next(state: u64) -> u64 {

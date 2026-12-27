@@ -4,7 +4,7 @@ description: "Add callouts, figures, collapsible details, link cards, cards, ste
 order: 4
 ---
 
-Shortcodes are small markers you write in Markdown. During rendering, ssg expands them into accessible HTML for the page; Markdown mirrors, `llms*.txt`, and the `text` field of `search-index.json` keep the original Markdown.
+Shortcodes are small markers you write in Markdown. During rendering, redpen expands them into accessible HTML for the page; Markdown mirrors, `llms*.txt`, and the `text` field of `search-index.json` keep the original Markdown.
 
 ## Titled code fences
 
@@ -62,7 +62,7 @@ The `figure` shortcode wraps an image in `<figure class="figure">` with a captio
 {{< figure src="/images/build-pipeline.svg" alt="Build pipeline diagram" caption="One source tree, many outputs." width="720" height="260" loading="lazy" >}}
 ```
 
-{{< figure src="/images/build-pipeline.svg" alt="Diagram showing Markdown, templates, and site.yaml flowing into ssg build and producing HTML, RSS, sitemap, llms.txt, Markdown mirrors, and search-index.json." caption="The same inputs produce pages for people, feeds for readers, and indexes for agents." width="720" height="260" loading="lazy" >}}
+{{< figure src="/images/build-pipeline.svg" alt="Diagram showing Markdown, templates, and site.yaml flowing into redpen build and producing HTML, RSS, sitemap, llms.txt, Markdown mirrors, and search-index.json." caption="The same inputs produce pages for people, feeds for readers, and indexes for agents." width="720" height="260" loading="lazy" >}}
 
 - `src` must be a relative, `http`, or `https` URL; unsafe schemes such as `javascript:` are rejected.
 - `alt` is required for meaningful images. Leave it empty only for decorative images.
@@ -141,19 +141,19 @@ A `card` without a body can be written in a self-closing form with a `descriptio
 ```markdown
 {{< steps >}}
 1. Write the page in Markdown with YAML frontmatter.
-2. Preview it with `ssg serve`.
+2. Preview it with `redpen serve`.
 3. Build and audit before publishing.
 {{< /steps >}}
 ```
 
 {{< steps >}}
 1. Write the page in Markdown with YAML frontmatter.
-2. Preview it with `ssg serve`.
+2. Preview it with `redpen serve`.
    - Check the rendered page and table of contents.
    - Follow relative `.md` links to confirm redirects.
 3. Build and audit before publishing:
-   - Run `ssg build`.
-   - Run `ssg audit` and fix anything it reports.
+   - Run `redpen build`.
+   - Run `redpen audit` and fix anything it reports.
 {{< /steps >}}
 
 ## Nesting and escaping

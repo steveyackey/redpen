@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 test "highlight_code_blocks highlights Blood, shell, JSON, and Rust fences" {
     let blood = render_markdown("```blood\npub fn add(a: u64, b: u64) -> u64 {\n    // café 🚀\n    a + b + 1u64\n}\n```\n")

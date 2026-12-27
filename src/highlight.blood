@@ -1,5 +1,5 @@
 /// Build-time syntax highlighting for fenced code blocks in rendered Markdown.
-namespace ssg
+namespace redpen
 
 priv const CODE_OPEN: str = "<pre><code class=\"language-"
 priv const CODE_ATTR_END: str = "\">"

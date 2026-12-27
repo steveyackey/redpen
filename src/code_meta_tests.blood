@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 test "code fence title renders frame and keeps highlighting" {
     let src = "```blood title=\"src/main.blood\"\npub fn add(a: u64, b: u64) -> u64 { a + b }\n```\n"

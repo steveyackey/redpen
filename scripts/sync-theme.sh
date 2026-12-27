@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/ssg-theme.XXXXXX")
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/redpen-theme.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
 # Minify CSS with the same rules the theme has always used: strip comments,

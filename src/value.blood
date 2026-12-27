@@ -1,5 +1,5 @@
 /// Dynamic values used by templates, frontmatter and site configuration.
-namespace ssg
+namespace redpen
 
 /// A small dynamic value tree. Maps preserve insertion order through `std.Map`.
 pub enum Value {

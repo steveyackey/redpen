@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 priv fn template_test_render(src: str, move ctx: Map<str, Value>) -> str fails { TemplateError } {
     let ts = TemplateSet.new()

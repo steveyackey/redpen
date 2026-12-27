@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fast validation gate for ssg: sync checks, Blood check/test/lint, and
+# Fast validation gate for redpen: sync checks, Blood check/test/lint, and
 # fresh example builds + audits in temporary directories.
 #
 # Usage:
@@ -20,7 +20,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/check.sh [--quick]
 
-Fast gate for the ssg repository:
+Fast gate for the redpen repository:
   1. scripts/sync-skill.sh --check
   2. scripts/sync-theme.sh --check
   3. blood check
@@ -68,7 +68,7 @@ step "blood lint"
 blood lint
 
 if [ "$QUICK" -eq 0 ]; then
-  TMP=$(mktemp -d "${TMPDIR:-/tmp}/ssg-check.XXXXXX")
+  TMP=$(mktemp -d "${TMPDIR:-/tmp}/redpen-check.XXXXXX")
   trap 'rm -rf "$TMP"' EXIT
   for example in examples/blog examples/docs; do
     name=$(basename "$example")

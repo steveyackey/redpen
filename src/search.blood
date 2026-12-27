@@ -2,7 +2,7 @@
 ///
 /// Everything here is pure (no filesystem effects): callers pass already filtered
 /// `Doc` lists and receive JSON text or ranked `SearchHit` values.
-namespace ssg
+namespace redpen
 
 @derive(Eq, Show)
 pub struct SearchHit {

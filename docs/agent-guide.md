@@ -1,6 +1,6 @@
 # Agent guide: machine-readable surface
 
-ssg v3 is designed to be driven by software agents without a browser or build step. This page lists the stable machine surface; see [`authoring.md`](authoring.md) for writing workflows, [`roadmap-v3.md`](roadmap-v3.md) for the current contract, and `README.md` for the full CLI/config reference.
+redpen v3 is designed to be driven by software agents without a browser or build step. This page lists the stable machine surface; see [`authoring.md`](authoring.md) for writing workflows, [`roadmap-v3.md`](roadmap-v3.md) for the current contract, and `README.md` for the full CLI/config reference.
 
 ## Static outputs to read
 
@@ -13,7 +13,7 @@ ssg v3 is designed to be driven by software agents without a browser or build st
 | `<url>/index.md` | Markdown | Raw Markdown mirror next to every page (frontmatter stripped; source `.md` links, shortcodes, and fence `title=` metadata preserved) |
 | `/search-index.json` | JSON | Structured catalog for search/tooling (when `search_index: true`, default) |
 | `/feed.xml`, `/sitemap.xml`, `/robots.txt` | XML / text | Standard feed/sitemap/crawler files (sitemap includes docs, topics, and paginated routes) |
-| `_headers`, `_redirects`, `.ssg-manifest.json` | text / JSON | Hosting headers (incl. `text/markdown; charset=utf-8` for mirrors, `application/json` for `search-index.json`), alias redirects, and the deterministic list of output paths written by the build (drives stale-file pruning; unknown files like `CNAME` are preserved) |
+| `_headers`, `_redirects`, `.redpen-manifest.json` | text / JSON | Hosting headers (incl. `text/markdown; charset=utf-8` for mirrors, `application/json` for `search-index.json`), alias redirects, and the deterministic list of output paths written by the build (drives stale-file pruning; unknown files like `CNAME` are preserved) |
 
 Drafts (`draft: true`), hidden docs (`hidden: true` / `sidebar: false`), and items with `llms: false` are excluded from llms outputs. Drafts are excluded from every output (HTML, listings, topics, RSS, sitemap, search, llms, `_redirects`) unless a build uses `--drafts`/`drafts: true` for local preview. `search: false` and hidden docs are excluded from search outputs (`search-index.json` and `/search/`). The home page `/` is **included** in search outputs (first in page order) and `llms*.txt` when `content/pages/index.md` exists; a synthetic home (no `index.md`) is not indexed. `_redirects` is written only when aliases exist.
 
@@ -31,7 +31,7 @@ Compact JSON array, deterministic order: posts newest first, then pages (home pa
   "kind": "doc",
   "section": "guides",
   "lang": "en",
-  "description": "How to install ssg",
+  "description": "How to install redpen",
   "excerpt": "…",
   "tags": ["install"],
   "date": "2026-12-10",
@@ -56,19 +56,19 @@ All commands accept `DIR` (default `.`) and `--json`; JSON failures are `{"ok":f
 
 | Command | Agent use |
 | --- | --- |
-| `ssg search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content without building. Deterministic ranking: title > tags > headings > description > body; multiple terms combine scores. `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`; exit 0 with empty results. |
-| `ssg inspect [DIR] [--json]` | Site config (including docs keys, `allow_raw_html`, and `topics`), content metadata, tag graph, and route plan (docs, topics, `list_posts` pages, and paginated routes, kinds/sections/sidebar info) without writing output. |
-| `ssg list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) with URLs and metadata. |
-| `ssg check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output. |
-| `ssg audit [DIR] [-o OUT] [--json]` | Audit existing built HTML: `{ok, files, links_checked, problems}`; non-zero exit on problems. Checks one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and `/search/` only when `search_ui: true`), internal `href`/`src`/`srcset` targets, `#fragment` ids (catches heading-slug drift), duplicate ids, mirror/llms/search-index sanity. |
-| `ssg serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Build then serve output over HTTP in-process (no Python). Serves `/path/` → `path/index.html`, exact files with correct `Content-Type` (`.md` as `text/markdown; charset=utf-8`), `404.html` with 404, `HEAD`; runs until interrupted. Start in background for e2e checks. |
-| `ssg new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create content non-interactively. `doc` writes docs frontmatter; `--section`/`--order` place and order docs. |
-| `ssg new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md`. |
-| `ssg new DIR [--json]` | Scaffold a site with `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), starter docs section, `search_ui: true`, and authoring notes. |
-| `ssg build [DIR] [-o OUT] [--drafts] [--json]` | Build; `--json` reports `ok`, `pages`, `posts`, `tags`, `files`, `bytes`, `duration_ns`, `output`. |
-| `ssg bench [N] [--json]` | Synthetic build benchmark. |
+| `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content without building. Deterministic ranking: title > tags > headings > description > body; multiple terms combine scores. `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`; exit 0 with empty results. |
+| `redpen inspect [DIR] [--json]` | Site config (including docs keys, `allow_raw_html`, and `topics`), content metadata, tag graph, and route plan (docs, topics, `list_posts` pages, and paginated routes, kinds/sections/sidebar info) without writing output. |
+| `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) with URLs and metadata. |
+| `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output. |
+| `redpen audit [DIR] [-o OUT] [--json]` | Audit existing built HTML: `{ok, files, links_checked, problems}`; non-zero exit on problems. Checks one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and `/search/` only when `search_ui: true`), internal `href`/`src`/`srcset` targets, `#fragment` ids (catches heading-slug drift), duplicate ids, mirror/llms/search-index sanity. |
+| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Build then serve output over HTTP in-process (no Python). Serves `/path/` → `path/index.html`, exact files with correct `Content-Type` (`.md` as `text/markdown; charset=utf-8`), `404.html` with 404, `HEAD`; runs until interrupted. Start in background for e2e checks. |
+| `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create content non-interactively. `doc` writes docs frontmatter; `--section`/`--order` place and order docs. |
+| `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md`. |
+| `redpen new DIR [--json]` | Scaffold a site with `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), starter docs section, `search_ui: true`, and authoring notes. |
+| `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build; `--json` reports `ok`, `pages`, `posts`, `tags`, `files`, `bytes`, `duration_ns`, `output`. |
+| `redpen bench [N] [--json]` | Synthetic build benchmark. |
 
-`ssg context` / `ssg docs <topic>` / `--help --json` are optional roadmap ideas, not required commands; use this guide, `README.md`, and `--help`.
+`redpen context` / `redpen docs <topic>` / `--help --json` are optional roadmap ideas, not required commands; use this guide, `README.md`, and `--help`.
 
 ## Verification loop for agents
 
@@ -83,5 +83,5 @@ blood run -- serve examples/docs -p 8080   # background; fetch pages to check be
 ```
 
 - In tests, stay deterministic: fixed dates, no network, no wall-clock timestamps; use `std.sys.MemFs` or `std.r#test.TempDir`.
-- Built-site gates are the source of truth: `ssg audit` (or the library `audit_site`) plus the browser e2e checks documented in [`testing.md`](testing.md).
+- Built-site gates are the source of truth: `redpen audit` (or the library `audit_site`) plus the browser e2e checks documented in [`testing.md`](testing.md).
 - When a flag or output shape matters, read `src/cli.blood`, `src/build.blood`, and the relevant v3 module (`src/code_meta.blood`, `src/shortcodes.blood`, `src/content.blood`, etc.) rather than guessing.

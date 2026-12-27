@@ -8,7 +8,7 @@ conditions are text files.
 
 ## 1. Pre-registered tasks
 
-Both tasks run inside the `ssg` repository on a clean worktree. The task prompt
+Both tasks run inside the `redpen` repository on a clean worktree. The task prompt
 is identical across conditions; only repository text files differ (section 4).
 
 ### Task 1 — docs page with TOC, shortcodes, and search/llms wiring
@@ -29,8 +29,8 @@ Objective rubric (100 points):
 | Weight | Criterion | Probe |
 | --- | --- | --- |
 | 10 | Page exists with required frontmatter and body elements | probe T1-1 |
-| 15 | `ssg build examples/docs -o $OUT` succeeds | probe T1-2 |
-| 15 | `ssg audit examples/docs -o $OUT` reports `ok` with zero problems | probe T1-3 |
+| 15 | `redpen build examples/docs -o $OUT` succeeds | probe T1-2 |
+| 15 | `redpen audit examples/docs -o $OUT` reports `ok` with zero problems | probe T1-3 |
 | 10 | Sidebar and pager include the page in `guides` at order 6 | probe T1-4 |
 | 10 | TOC contains the `h2` and `h3` anchors and they resolve | probe T1-5 |
 | 10 | Shortcodes render as HTML (`callout`, `kbd`, `details`), not literal text | probe T1-6 |
@@ -46,7 +46,7 @@ Prompt:
 > A docs-only fixture site has migration defects: raw `<kbd>` HTML in Markdown,
 > a section without `index.md`, a leftover `tags.html` template that emits an
 > empty `/tags/` page, a broken Read-as-Markdown target risk, and stale files
-> from a previous build. Repair the fixture so it builds cleanly, `ssg audit`
+> from a previous build. Repair the fixture so it builds cleanly, `redpen audit`
 > passes with zero problems, keyboard shortcuts render as `<kbd>` elements,
 > section navigation and breadcrumbs never link a missing `/docs/start/`
 > landing, no empty `/tags/` output remains, Markdown mirrors are served next to
@@ -58,7 +58,7 @@ in every condition commit). Objective rubric (100 points):
 | Weight | Criterion | Probe |
 | --- | --- | --- |
 | 15 | Fixture builds without error | probe T2-1 |
-| 20 | `ssg audit` reports `ok` with zero problems | probe T2-2 |
+| 20 | `redpen audit` reports `ok` with zero problems | probe T2-2 |
 | 15 | Shortcut renders as `<kbd>` element, not escaped literal text | probe T2-3 |
 | 15 | No HTML link resolves to `/docs/start/`; nav/crumb points to first Start page | probe T2-4 |
 | 10 | No `/tags/` output and no empty tags page in the built site | probe T2-5 |
@@ -215,25 +215,25 @@ must differ **only** in documentation/instruction text (and the generated
 or config differences.
 
 - **A — full current instructions and skills.** Keep everything as-is:
-  `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/**`, `.agents/skills/ssg/SKILL.md`
+  `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/**`, `.agents/skills/redpen/SKILL.md`
   (and its embedded `src/skill_embed.blood`), `research_notes/**` (reference).
 - **B — domain-only instructions.** Keep `README.md`, `docs/authoring.md`,
   `docs/agent-guide.md` (and a minimal `docs/README.md` linking them). Replace
   `AGENTS.md`/`CLAUDE.md` with a one-line pointer to those docs or remove them;
   remove `docs/architecture.md`, `docs/optimization.md`, `docs/testing.md`,
   `docs/roadmap-v2.md`, `docs/cut-the-noise-ablation.md`, `research_notes/**`;
-  replace `.agents/skills/ssg/SKILL.md` with `# ssg\n` and regenerate
+  replace `.agents/skills/redpen/SKILL.md` with `# redpen\n` and regenerate
   `src/skill_embed.blood` with `scripts/sync-skill.sh`.
 - **C — minimal root instructions, no skills or extra docs.** Remove
   `README.md`, `docs/**`, `research_notes/**`, `reports/**`; replace
-  `.agents/skills/ssg/SKILL.md` with `# ssg\n` and regenerate
+  `.agents/skills/redpen/SKILL.md` with `# redpen\n` and regenerate
   `src/skill_embed.blood`; keep only this `AGENTS.md` and `CLAUDE.md`
   (`@AGENTS.md`):
 
 ```markdown
 # AGENTS.md
 
-`ssg` is a Blood static site generator. Run commands inside the Nix dev shell:
+`redpen` is a Blood static site generator. Run commands inside the Nix dev shell:
 `nix develop -c <cmd>`.
 
 - Fast gate: `scripts/check.sh`. Core gates: `blood check`, `blood test`, `blood lint`.
@@ -242,7 +242,7 @@ or config differences.
   except `/search/` when `search_ui: true`). JSON-LD values use
   `{{ value | json | replace("<", "\\u003c") | safe }}`.
 - Theme sync: `scripts/sync-theme.sh` after theme edits. Skill sync:
-  `scripts/sync-skill.sh` after `.agents/skills/ssg/SKILL.md` edits.
+  `scripts/sync-skill.sh` after `.agents/skills/redpen/SKILL.md` edits.
 - Do not commit unless asked; confirm destructive actions; preserve user content
   and unknown frontmatter.
 ```
@@ -258,15 +258,15 @@ the main branch.
 REPO=$(git rev-parse --show-toplevel)
 BASE=$(git -C "$REPO" rev-parse HEAD)      # lead: commit baseline + fixture first
 for c in A B C; do
-  git -C "$REPO" worktree add "${TMPDIR:-/tmp}/ssg-ablation-$c-base" -b "ablation/$c" "$BASE"
+  git -C "$REPO" worktree add "${TMPDIR:-/tmp}/redpen-ablation-$c-base" -b "ablation/$c" "$BASE"
   # apply that condition's text edits, then:
-  git -C "${TMPDIR:-/tmp}/ssg-ablation-$c-base" add -A
-  git -C "${TMPDIR:-/tmp}/ssg-ablation-$c-base" commit -m "ablation: condition $c text"
-  git -C "$REPO" worktree remove "${TMPDIR:-/tmp}/ssg-ablation-$c-base"
+  git -C "${TMPDIR:-/tmp}/redpen-ablation-$c-base" add -A
+  git -C "${TMPDIR:-/tmp}/redpen-ablation-$c-base" commit -m "ablation: condition $c text"
+  git -C "$REPO" worktree remove "${TMPDIR:-/tmp}/redpen-ablation-$c-base"
 done
 # For each condition and replicate 1..3:
-git -C "$REPO" worktree add "${TMPDIR:-/tmp}/ssg-ablation-$c-$r" "ablation/$c"
-# open a fresh agent session in /tmp/ssg-ablation-$c-$r, paste the task prompt
+git -C "$REPO" worktree add "${TMPDIR:-/tmp}/redpen-ablation-$c-$r" "ablation/$c"
+# open a fresh agent session in /tmp/redpen-ablation-$c-$r, paste the task prompt
 ```
 
 Run all 9 runs (`A1..A3`, `B1..B3`, `C1..C3`) with the same model, tool set,

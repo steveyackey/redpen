@@ -7,7 +7,7 @@ Blood 0.0.25 already ships strong first-party building blocks for a fast SSG: `p
 
 ### Cited Findings
 
-**Verification legend used below:** “VERIFIED” means compiled and/or executed in a scratch Blood 0.0.25 package (`<tmp>/blood-ssg-research/scratch`) with `blood check`, `blood test`, `blood run`, or `blood bench`. “DOCS/SOURCE” means read from the fetched package source/README under `~/.cache/blood/v1/pkgs/<hash>/` or `blood guide`/`blood show` but not executed.
+**Verification legend used below:** “VERIFIED” means compiled and/or executed in a scratch Blood 0.0.25 package (`<tmp>/blood-redpen-research/scratch`) with `blood check`, `blood test`, `blood run`, or `blood bench`. “DOCS/SOURCE” means read from the fetched package source/README under `~/.cache/blood/v1/pkgs/<hash>/` or `blood guide`/`blood show` but not executed.
 
 #### Markdown — `pkg/md` (VERIFIED for rendering/options/frontmatter behavior)
 
@@ -38,7 +38,7 @@ Source: `~/.cache/blood/v1/pkgs/658604ab074e8631cd06d278c3351673c0e7c4b86c58a111
     ---
     title: Hello & World
     date: 2026-01-02
-    tags: [blood, ssg]
+    tags: [blood, redpen]
     draft: false
     ---
 
@@ -69,7 +69,7 @@ Source: `~/.cache/blood/v1/pkgs/bf2e365b7014d1bb30ebf3a728afa3737206ed4d2d28fd77
 - Read API: `Doc.root_id() -> Option<NodeId>`, `Doc.get(doc, id, key: str) -> Option<NodeId>`, `get_with`, `kind`, `child_count`, `pair_count`, `first_child`, `next_sibling`, `next_child`, `at(doc, id, i) -> Option<NodeId>`, `as_str(doc, id) -> Option<str>`, `as_str_with`, `as_bytes`, `as_bool/as_i64/as_u64/as_f64(doc, id) -> Option<T>`, `resolve`, `anchor`, `tag`.
 - Emit: `yaml.emit(doc) -> str`, `yaml.emit_with(doc, EmitOptions)`, `yaml.emit_with_src(doc, src, options)`; `EmitOptions { indent: u8 = 2, explicit_start: bool = false, canonical: bool = false }`.
 - Default `Options`: `max_depth: 128`, `max_nodes: 1_000_000`, `max_alias_expansions: 10_000`, `max_decoded_bytes: 67_108_864`, `max_input_bytes: 268_435_456`, `allow_duplicate_keys: true`, `validate_aliases: false`, `hash_seed: 0`.
-- VERIFIED: parsing `title: Hello & World\ndate: 2026-01-02\ntags: [blood, ssg]\ndraft: false\n` returned `title` as `"Hello & World"`, `draft` as `false`, `tags` as `NodeKind.Seq` with `child_count == 2`, first tag `"blood"`; `yaml.emit(doc)` contained `title: Hello & World`. Bench `bench_yaml` on six-field frontmatter: **211.3 ns/iter**.
+- VERIFIED: parsing `title: Hello & World\ndate: 2026-01-02\ntags: [blood, redpen]\ndraft: false\n` returned `title` as `"Hello & World"`, `draft` as `false`, `tags` as `NodeKind.Seq` with `child_count == 2`, first tag `"blood"`; `yaml.emit(doc)` contained `title: Hello & World`. Bench `bench_yaml` on six-field frontmatter: **211.3 ns/iter**.
 - README explicitly says the full official `yaml-test-suite` runner/results are not checked in, so no conformance pass count is claimed; `yaml_tests.blood` covers events and error cases. It targets YAML 1.2.2; `Doc.get` matches raw key text and follows alias keys.
 
 #### TOML — `pkg/toml` (VERIFIED parse/get_str; DOCS for query/edit/format)
@@ -176,7 +176,7 @@ Source: `~/.cache/blood/v1/pkgs/e1e070411ac897501c68b054850c97eda1167027e3fb2fba
   - `blood pkg update [NAME] [--dry-run] [--offline]`; `blood pkg lock [--offline]`; `blood pkg fetch [--offline]`; `blood pkg why NAME`; `blood pkg info NAME`.
 - VERIFIED package behavior:
   - On a fresh `blood new` project (`fresh1`, no deps), `blood pkg add md` printed `pkg: added md`, wrote `deps: [Dep { name: "md", source: .Blood }]`, and created `package.lock` containing `ansi`, `html`, `md` (transitive resolved automatically). Adding `md` did **not** list `ansi`/`html` in `package.blood`.
-  - In scratch, code called `html.Buffer`, `html.escape_text`, `html.Url` while `package.blood` listed only `md` (not `html`); `blood check`/`blood test` accepted it. `html`/`ansi` are accessible transitively, though adding `html` as a direct dep is clearer (current ssg does).
+  - In scratch, code called `html.Buffer`, `html.escape_text`, `html.Url` while `package.blood` listed only `md` (not `html`); `blood check`/`blood test` accepted it. `html`/`ansi` are accessible transitively, though adding `html` as a direct dep is clearer (current redpen does).
   - Capability refusal (exact output): `blood pkg add config` refused with `pkg: authority approval required (no files modified)` and printed:
     ```
     direct dependency 'config' requires caps: [.Env, .Fs]
@@ -196,7 +196,7 @@ Source: `~/.cache/blood/v1/pkgs/e1e070411ac897501c68b054850c97eda1167027e3fb2fba
     ```
     Similarly `watch --caps Clock,Env,Fs --allow-ffi` needs `Grant { via: ["watch", "walk"], caps: [.Env, .Fs], allow_ffi: true }`. These lines go in `package.blood` (standalone) or `workspace.blood`.
   - Offline lock verification: after `rm package.lock`, `blood pkg lock --offline` in scratch printed `pkg: 14 verified dependencies` / `walk: ffi (0 c_sources, 0 libs)` and recreated `package.lock`, using cache only.
-  - `blood pkg info md` in ssg showed cached path `~/.cache/blood/v1/pkgs/658604...`; env vars: `BLOOD_PKG_CACHE` default `~/.cache/blood/v1/pkgs`; `BLOOD_OFFLINE=1`; `BLOOD_PKG_ALLOW_LOCAL=1`; `BLOOD_TOOLCHAIN=local` is set by `nix develop` in this repo.
+  - `blood pkg info md` in redpen showed cached path `~/.cache/blood/v1/pkgs/658604...`; env vars: `BLOOD_PKG_CACHE` default `~/.cache/blood/v1/pkgs`; `BLOOD_OFFLINE=1`; `BLOOD_PKG_ALLOW_LOCAL=1`; `BLOOD_TOOLCHAIN=local` is set by `nix develop` in this repo.
 - Nix integration (source `<workspace>/blood-nix/nix/lib.nix`, verified by temp build):
   - `mkBloodPackage` builds `pkgCache` via `mkPkgCache` when `pkgCacheHash` is non-null: fixed-output derivation over only `package.blood` + `package.lock`, running `blood pkg fetch` with `BLOOD_PKG_CACHE=$out/cache`, then deleting `$out/cache/git` and `$out/cache/ffi-symbols`; `outputHashMode = "recursive"`.
   - Build/check phases set `HOME=$TMPDIR`, `BLOOD_CACHE_DIR=$TMPDIR/blood-cache`, copy `pkgCache` to `$TMPDIR/blood-pkgs`, set `BLOOD_OFFLINE=1`; `buildPhase` runs `blood check`, `blood lint`, `blood build <entry> --release -o <name>`; `checkPhase` runs `blood test`; `mkBloodTest` runs `blood test` only.
@@ -205,8 +205,8 @@ Source: `~/.cache/blood/v1/pkgs/e1e070411ac897501c68b054850c97eda1167027e3fb2fba
     specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     got:       sha256-UISdoaBpSd+LXyYD5uJYC7slTH/eFeWFXMwRSyofLRY=
     ```
-    Replacing with that hash let the build phase succeed (`built ssg 115.9 KiB aarch64-apple-darwin release`), but `checkPhase` failed because `nixproj` had no tests: `0 passed 1 refused: no matching tests` (`blood test` exits 2 when no tests match). Adding one `test "ok"` made `nix build` succeed. **So any Blood project with `mkBloodPackage` must contain at least one matching test or Nix build fails.**
-  - Current `<repo>/flake.nix` at research time still has `# pkgCacheHash = "sha256-…";` commented out; if `package.blood` has deps (it was concurrently changed to md/html/yaml; see caveat below), `nix build` needs a real `pkgCacheHash` computed via fakeHash (hash depends on the exact package set/lock; regenerate for ssg).
+    Replacing with that hash let the build phase succeed (`built redpen 115.9 KiB aarch64-apple-darwin release`), but `checkPhase` failed because `nixproj` had no tests: `0 passed 1 refused: no matching tests` (`blood test` exits 2 when no tests match). Adding one `test "ok"` made `nix build` succeed. **So any Blood project with `mkBloodPackage` must contain at least one matching test or Nix build fails.**
+  - Current `<repo>/flake.nix` at research time still has `# pkgCacheHash = "sha256-…";` commented out; if `package.blood` has deps (it was concurrently changed to md/html/yaml; see caveat below), `nix build` needs a real `pkgCacheHash` computed via fakeHash (hash depends on the exact package set/lock; regenerate for redpen).
   - Network: `blood pkg add`/first `pkg fetch` fetches GitHub (git URL) and compiler release tags; after cache is warm, `--offline` works. Nix fixed-output fetch needs network once to populate the cache derivation; subsequent builds are offline from the Nix store.
 
 ### Inferences
@@ -233,7 +233,7 @@ Source: `~/.cache/blood/v1/pkgs/e1e070411ac897501c68b054850c97eda1167027e3fb2fba
 - Package cache hash is global to `package.blood`+`package.lock`, not per-package; any lock change requires recomputing it.
 - `blood pkg add` refuses transitive caps unless `Grant` lines are pre-added by hand; no single command writes both manifest and grants for `http`.
 - `blood pkg` has no central registry; package discovery is via the Blood repo’s `pkg/` tree and Git tags; local packages need `.Path`/workspace or git URLs.
-- **Concurrent-work caveat:** during this research another process modified `<repo>` (package.blood gained md/html/yaml deps + package.lock at 12:10–12:13, `flake.nix` pname changed to ssg, `src/` created). I did not edit any ssg manifest/source/config files (only wrote this research note); all experiments were in the scratch/temp directories above. Re-read ssg before applying commands/hashes.
+- **Concurrent-work caveat:** during this research another process modified `<repo>` (package.blood gained md/html/yaml deps + package.lock at 12:10–12:13, `flake.nix` pname changed to redpen, `src/` created). I did not edit any redpen manifest/source/config files (only wrote this research note); all experiments were in the scratch/temp directories above. Re-read redpen before applying commands/hashes.
 
 ## What language/std constraints and performance features matter for a fast static blog generator?
 
@@ -245,7 +245,7 @@ Blood compiles native release binaries, has a real work-stealing `PoolTasks` wit
 - Filesystem API (`blood guide std`, `blood show --docs std.sys.Fs`, verified):
   - `std.sys.Fs` is a `shareable service` (`default std.sys.SystemFs`); in `main`/tests provide `{ std.sys.Host }` or `{ std.sys.Fs }`; functions declare `needs { std.sys.Fs }` and fail `{ std.sys.IoError }` (unless noted).
   - `read_text(path: str) -> str fails { IoError, Malformed }`; `read(path) -> Vec<u8>`; `read_into(path, mut Bytes)`; `read_regular_bounded(path, max_bytes) -> Bytes`; `write(path, Vec<u8>)` (atomic via sibling temp + rename + fsync; **mode 0600 masked by umask for new files**, preserves existing `0777` bits); `write_atomic(path, [u8])` (atomic temp+rename, **no fsync**, mode 0644, faster for generated output); `write_text(path: str, text: str)` (free function `std.sys.write_text(path, str)`, convenience); `write_all(fd, bytes)`; `make_dir_all(path)`, `create_dir(path)`, `create_dir_mode(path, mode)`, `remove_tree(path)`, `list(path) -> Vec<std.sys.DirEntry>` (`DirEntry { name, kind: FileKind, hidden: bool }`; SystemFs sorted by name), `exists(path) -> bool`, `stat(path)/lstat(path) -> Stat`, `size(fd)`, `copy_file(from, to) -> u64`, `open(path, OpenHow)`, `close(fd)`, `mmap_ro_os`/`mmap_ro_fd`, `set_times*`, `resolve(path)`; `close_quiet(fd)`.
-  - VERIFIED in test with `provide { std.sys.Host }`: `TempDir.with_prefix("ssg-walk")?`, `Fs.make_dir_all`, `std.sys.write_text`, `Fs.write_atomic`, `Fs.read`, `Fs.write`, `Fs.read_text`, `Fs.exists`, `Fs.list`, `TempDir.close_quiet(move td)`; all compiled and passed. (`TempDir` handle is linear; register `defer` or call `close_quiet`.)
+  - VERIFIED in test with `provide { std.sys.Host }`: `TempDir.with_prefix("redpen-walk")?`, `Fs.make_dir_all`, `std.sys.write_text`, `Fs.write_atomic`, `Fs.read`, `Fs.write`, `Fs.read_text`, `Fs.exists`, `Fs.list`, `TempDir.close_quiet(move td)`; all compiled and passed. (`TempDir` handle is linear; register `defer` or call `close_quiet`.)
   - For tests, `std.r#test.TempDir` (linear; `with_prefix`, `new_in`, `path()`, `join(rel) -> str fails IoError`, `close`, `close_quiet`, `keep`); `provide { std.sys.MemFs }` gives in-memory Fs for pure tests.
   - Paths: `std.path.join`, `normalize`, `relative`, `parent` (`fails NotFound`), `extension`, `with_extension`, `is_abs`; `OsPath.from_str` for non-UTF8/lossless paths. Verified join/relative patterns in walk/config tests.
 - Strings/bytes/collections (exact signatures from `blood guide std`/`blood map --sig`):
@@ -300,9 +300,9 @@ Blood has enough first-party code to build a fast SSG without any C/FFI except `
   - **Templates/layouts/partials**: no package; only `pkg/html` `Buffer`/`Interpolator`/`html.strict"..."` and Blood string interpolation/functions. Build a `layout(title, content, site, page) -> str` using `html.Buffer` and `html.escape_text`.
   - **Taxonomies/feeds/sitemap**: no RSS/Atom/sitemap/robots package; `pkg/xml` is scanner-only (has `escape_text`/`escape_attr`, no writer); generate XML via `std.bytes.Bytes` + `html.escape_text`/`xml.escape_text` + `std.time.format_rfc3339`.
   - **Highlighting**: `md` only emits `<pre><code class="language-X">`; `syntax` only emits `Span`/`Tone`; glue required. Use `md.EventStream` + custom block renderer for best correctness, or post-process `md.to_html_with` output.
-  - **Slugs/TOC**: `md`’s `slug`/`write_slug_attr` are private; default HTML mode adds unique heading IDs, CommonMark/GFM options default `heading_ids: false`; no TOC event/helper. Implement slugify (current ssg has `src/slug.blood`) or parse headings via `md.EventStream`.
+  - **Slugs/TOC**: `md`’s `slug`/`write_slug_attr` are private; default HTML mode adds unique heading IDs, CommonMark/GFM options default `heading_ids: false`; no TOC event/helper. Implement slugify (current redpen has `src/slug.blood`) or parse headings via `md.EventStream`.
   - **Markdown extensions**: footnotes explicitly unsupported; no math/Mermaid in md (separate `pkg/math.tex`, `pkg/mermaid` exist); no HTML sanitization beyond built-in escaping/URL allowlist; no Markdown AST-to-data API (only event stream).
-  - **Config**: `pkg/config` typed decoder is scalar-only (`str`, `bool`, `u16`, `u64`, `i64`, `Redacted<str>`, `Option<T>`) and `.env`/TOML; nested nav/menus/authors/collections need `yaml.Doc` traversal or `toml.Value` + own conversion to `Value` (current ssg `src/value.blood` already models a dynamic `Value` over YAML).
+  - **Config**: `pkg/config` typed decoder is scalar-only (`str`, `bool`, `u16`, `u64`, `i64`, `Redacted<str>`, `Option<T>`) and `.env`/TOML; nested nav/menus/authors/collections need `yaml.Doc` traversal or `toml.Value` + own conversion to `Value` (current redpen `src/value.blood` already models a dynamic `Value` over YAML).
   - **Compression/assets**: gzip and zstd have encoders + decoders; Brotli decoder only; no image optimizer CLI (library `pkg/image` does decode/resize/encode); no CSS/JS minifier or bundler.
   - **Dev server/watch**: `pkg/http` exists but brings `html`/`schedule`/`tls`/`tls.io`, requires caps + 3 grants, warns TLS/crypto early pre-alpha; `pkg/watch` brings FFI symbols + walk grant; no built-in static file server/live-reload in SSG. For minimal preview, implement small plaintext HTTP server with `std.sys.Net`/`std.os` or use `pkg/http` only in a dev-only path/workspace member, and poll mtimes or use `pkg/watch`.
   - **Persistence/cache**: no incremental build cache; use `std.json` manifest + `std.hash` + `Fs.stat` to skip unchanged posts; content-hash assets for immutable caching.
@@ -323,7 +323,7 @@ Blood has enough first-party code to build a fast SSG without any C/FFI except `
 - Safer to treat `pkg/http` preview server as optional dev tooling because of its early TLS/crypto warning and caps/grants overhead; for production static hosting no server code is needed at all.
 
 ### Gaps
-- No turnkey SSG package or reference SSG in the repo/local projects (searched `<workspace>` for `md.to_html`; at research time only current ssg `src/value.blood` used `yaml.parse`, no existing Blood SSG template).
+- No turnkey SSG package or reference SSG in the repo/local projects (searched `<workspace>` for `md.to_html`; at research time only current redpen `src/value.blood` used `yaml.parse`, no existing Blood SSG template).
 - No frontmatter schema/hot-reload/template inheritance; no link checker, image dimension extraction from Markdown, footnotes, or math rendering in md.
 - No official YAML conformance pass count; no TOML→struct derive (manual traversal/`toml.Value`).
 - No benchmarked parallel walk or full-site benchmark yet; `pkg/watch` and `pkg/http` were not compiled/tested in scratch (only dry-run/source-read), so integration effort is an estimate.
@@ -448,7 +448,7 @@ let cfg: SiteCfg = snap.decode<SiteCfg>()?
 Filesystem + walk (tested with `provide { std.sys.Host }`):
 
 ```blood
-let td: std.r#test.TempDir = std.r#test.TempDir.with_prefix("ssg-walk")?
+let td: std.r#test.TempDir = std.r#test.TempDir.with_prefix("redpen-walk")?
 defer std.r#test.TempDir.close_quiet(move td)
 let root: str = td.path()
 std.sys.Fs.make_dir_all(td.join("content/posts"))?

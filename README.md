@@ -1,14 +1,14 @@
-# ssg
+# redpen
 
 A fast, beautiful, zero-JavaScript static site generator written in [Blood](https://github.com/steveyackey/blood).
 
-`ssg` turns Markdown and YAML frontmatter into a complete static site: semantic HTML with a tiny inline stylesheet, RSS, sitemap, `robots.txt`, JSON-LD, Open Graph, and agent-friendly outputs (`llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, `search-index.json`, and Markdown mirrors next to every page). It builds blogs and documentation sites (sections, sidebar, TOC, breadcrumbs, prev/next pager, shortcodes, cards/steps, pagination, related posts and series, topic groups, archive pages), with a local search CLI, an `ssg serve` preview server, and a built-site `ssg audit` gate. It is designed to be pleasant for people, cheap for servers, legible to software agents, and fast enough that a cold build feels instant.
+`redpen` turns Markdown and YAML frontmatter into a complete static site: semantic HTML with a tiny inline stylesheet, RSS, sitemap, `robots.txt`, JSON-LD, Open Graph, and agent-friendly outputs (`llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, `search-index.json`, and Markdown mirrors next to every page). It builds blogs and documentation sites (sections, sidebar, TOC, breadcrumbs, prev/next pager, shortcodes, cards/steps, pagination, related posts and series, topic groups, archive pages), with a local search CLI, an `redpen serve` preview server, and a built-site `redpen audit` gate. It is designed to be pleasant for people, cheap for servers, legible to software agents, and fast enough that a cold build feels instant.
 
 ```sh
 nix develop          # Blood compiler, image tools, bloodtest
-ssg new my-site      # scaffold a starter site
+redpen new my-site      # scaffold a starter site
 cd my-site
-ssg build            # write public/
+redpen build            # write public/
 ```
 
 ## Features
@@ -21,12 +21,12 @@ ssg build            # write public/
 - **Flexible templates.** `{{ escaped }}` output, filters, arithmetic (`+ - * / %`), text concatenation (`~`), membership (`in`), indexing (`expr[index]`), `if`/`elif`/`else`, `for` loops with `loop.*` (lists and maps), `set`, `include` (now with `with key=expr` arguments and optional `only`), `extends` + `block` inheritance, raw blocks, whitespace trim markers, and comments. New filters: `date`, `slugify`, `sort`/`sort_by`, `limit`, `slice`, `where`, `unique`, `items`.
 - **Docs mode.** Point `docs_dir` at a Markdown tree and get a documentation site: sections derived from folders (including folders without an `index.md`), manual ordering via `order`/`section_order`, nav labels (`sidebar_label`, `section_title`), hidden/unlisted pages, sidebar context (`docs_nav`), breadcrumbs, previous/next doc pager, per-page TOC, docs `TechArticle` + `BreadcrumbList` JSON-LD, docs index, sitemap/llms/mirror/redirect integration. See [docs/authoring.md](docs/authoring.md).
 - **Pagination, related posts, and series.** Blog and tag indexes paginate via `posts_per_page` / `paginate_tags` with a rich `paginator` context; post pages get tag-based `related` posts and `series` navigation.
-- **Search.** Deterministic `search-index.json` with structured entries (headings, section, raw Markdown text), `ssg search` for local/agent queries over content without a build, and an optional zero-dependency `/search/` page (`search_ui: true`, on by default in scaffolds and examples). The home page content is indexed too.
-- **Safe rebuild pruning.** Every build writes `.ssg-manifest.json` and removes generated files from the previous build that are no longer produced; unknown files (for example `CNAME`) are never touched.
+- **Search.** Deterministic `search-index.json` with structured entries (headings, section, raw Markdown text), `redpen search` for local/agent queries over content without a build, and an optional zero-dependency `/search/` page (`search_ui: true`, on by default in scaffolds and examples). The home page content is indexed too.
+- **Safe rebuild pruning.** Every build writes `.redpen-manifest.json` and removes generated files from the previous build that are no longer produced; unknown files (for example `CNAME`) are never touched.
 - **SEO and agentic SEO built in.** Canonical URLs, meta descriptions, Open Graph, Twitter cards, `article:*` metadata, JSON-LD (`BlogPosting` / `WebSite` / docs `TechArticle` + `BreadcrumbList`), RSS 2.0 with full content, sitemap (including docs and paginated routes), `robots.txt` with explicit AI crawler allowances, `llms.txt` (Posts, Docs with per-section bundles, Pages, Feeds & tools), `llms-full.txt`, `llms-small.txt`, per-section docs bundles under `/_llms-txt/`, `search-index.json`, Markdown mirrors with `<link rel="alternate" type="text/markdown">`, HTML-only `.md` link rewriting, `_headers`, and `_redirects`.
 - **Accessible, Lighthouse-friendly default theme.** System fonts, inline CSS (no render-blocking request), light/dark via `prefers-color-scheme`, skip link, landmarks, visible focus styles, contrast-checked colors, readable measure, responsive layout, docs sidebar/TOC layout, callouts, figures, details, kbd, code frames, link cards/cards, steps, pagination, related/series cards, archive/topics pages.
-- **Image pipeline.** `scripts/optimize-images.sh` (and `ssg optimize-images`) resizes originals, optimizes them losslessly, and emits WebP + AVIF derivatives using ImageMagick, libwebp, libavif, oxipng/pngquant, and jpegoptim.
-- **Authoring and preview CLI.** `ssg new DIR` scaffolds a site with `AGENTS.md`/`CLAUDE.md` (and a starter docs section); `ssg new post|page|doc` and `ssg new section` create content; `ssg serve` builds and previews in-process over HTTP; `ssg audit` checks built HTML for broken links/fragments, duplicate ids, missing SEO tags, JSON-LD validity, and stray executable scripts.
+- **Image pipeline.** `scripts/optimize-images.sh` (and `redpen optimize-images`) resizes originals, optimizes them losslessly, and emits WebP + AVIF derivatives using ImageMagick, libwebp, libavif, oxipng/pngquant, and jpegoptim.
+- **Authoring and preview CLI.** `redpen new DIR` scaffolds a site with `AGENTS.md`/`CLAUDE.md` (and a starter docs section); `redpen new post|page|doc` and `redpen new section` create content; `redpen serve` builds and previews in-process over HTTP; `redpen audit` checks built HTML for broken links/fragments, duplicate ids, missing SEO tags, JSON-LD validity, and stray executable scripts.
 - **Agent-friendly CLI.** Deterministic output, clear errors, `--json` results, `inspect`, `check`, `search`, `audit`, `serve`, `bench`.
 - **Library first.** `build_site` is a plain library function; the CLI is a thin wrapper, ready for a local visual editor later.
 - **No git submodules.** All dependencies are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs. `scripts/sync-theme.sh` keeps the canonical theme and example sites in sync (`--check` fails on drift).
@@ -37,27 +37,27 @@ Requirements: Nix with flakes enabled. Everything else comes from the dev shell.
 
 ### Install the CLI from the flake (no clone)
 
-The flake exposes `ssg` as `packages.default`, so you can use or install it straight from GitHub without cloning this repository:
+The flake exposes `redpen` as `packages.default`, so you can use or install it straight from GitHub without cloning this repository:
 
 ```sh
 # Run once without installing
-nix run github:steveyackey/ssg -- --help
-nix run github:steveyackey/ssg -- new my-site
-nix run github:steveyackey/ssg -- build my-site
+nix run github:steveyackey/redpen -- --help
+nix run github:steveyackey/redpen -- new my-site
+nix run github:steveyackey/redpen -- build my-site
 
-# Ephemeral shell with `ssg` on PATH
-nix shell github:steveyackey/ssg -c ssg --help
+# Ephemeral shell with `redpen` on PATH
+nix shell github:steveyackey/redpen -c redpen --help
 
 # Install permanently into your Nix profile
-nix profile install github:steveyackey/ssg
-ssg --version
-ssg new my-site
-ssg build my-site
+nix profile install github:steveyackey/redpen
+redpen --version
+redpen new my-site
+redpen build my-site
 ```
 
 `blood-nix` and all Blood package dependencies are pinned by the flake (`flake.lock` + `pkgCacheHash`), so no local Blood toolchain or `blood pkg` setup is needed. To update later, run `nix profile upgrade` (or reinstall from the flake); inspect installed packages with `nix profile list`.
 
-### Work on ssg from this repository
+### Work on redpen from this repository
 
 ```sh
 nix develop                                   # enter the dev shell (Blood, image tools, bloodtest)
@@ -69,14 +69,14 @@ blood test                                    # run the test suite
 bloodtest                                     # fast, reachability-based test selection
 ```
 
-In the rest of this README, commands are written as `ssg …`. From this repository you can run them in any of these ways:
+In the rest of this README, commands are written as `redpen …`. From this repository you can run them in any of these ways:
 
 ```sh
 blood run -- build examples/blog              # run the package entry directly (no build step)
 nix run . -- build examples/blog              # build and run via the flake
-nix build && ./result/bin/ssg build examples/blog   # release binary
+nix build && ./result/bin/redpen build examples/blog   # release binary
 # or put the binary on your PATH:
-export PATH="$PWD/result/bin:$PATH" && ssg build examples/blog
+export PATH="$PWD/result/bin:$PATH" && redpen build examples/blog
 ```
 
 The examples live in [`examples/blog/`](examples/blog/) and [`examples/docs/`](examples/docs/):
@@ -94,7 +94,7 @@ python3 -m http.server -d examples/blog/public 8000
 Commands accept a site directory `DIR` (default `.`) and print human-readable output, or JSON with `--json`.
 
 ```text
-Usage: ssg <command> [options]
+Usage: redpen <command> [options]
 
 Commands:
   build [DIR] [-o OUT] [--drafts] [--json]      Build the site
@@ -125,25 +125,25 @@ Options:
 
 | Command | Description |
 | --- | --- |
-| `ssg build [DIR] [-o OUT] [--drafts] [--json]` | Build the site rooted at `DIR` (default `.`) into `<DIR>/public` or `OUT`. `--drafts` includes documents with `draft: true` (for local preview; production builds omit drafts from every output); `--json` prints machine-readable stats (`ok`, `pages`, `posts`, `tags`, `files`, `bytes`, `duration_ns`, `output`). Each build records written output paths in `.ssg-manifest.json` and deletes stale generated files from the previous build that were not written this time (files only; unknown files such as `CNAME` are preserved; missing files are ignored). |
-| `ssg serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Build the site, then serve the output in-process over HTTP (no Python or external server). Serves `/path/` → `path/index.html`, exact files, and `404.html` with status 404; supports `HEAD` and correct `Content-Type` for HTML, CSS, JS, JSON, XML, TXT, Markdown (`text/markdown; charset=utf-8`), SVG, images, ICO, and WOFF2. Prints the URL, handles one request at a time, and runs until interrupted. |
-| `ssg check [DIR] [--json]` | Validate `site.yaml`, templates, and content (including docs) without writing output. |
-| `ssg audit [DIR] [-o OUT] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` enhancement only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
-| `ssg search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search site content locally without building. Deterministic ranking: title match > tags > headings > description > body; multiple terms combine their scores. `--kind` and `--tag` filter results, `--limit` caps them. Human output is a table; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`. Exit 0 even with zero results; errors exit 1. |
-| `ssg new DIR [--json]` | Scaffold a new starter site in `DIR`: `site.yaml` (with `search_ui: true`), posts/pages plus a starter docs section, templates (including docs/search templates), `static/style.css` (including styles for code frames, cards/link cards, and steps) + `static/favicon.svg`, and site authoring docs (`AGENTS.md`, `CLAUDE.md` importing it, and content/template notes). |
-| `ssg new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create `content/posts/<slug>.md`, `content/pages/<slug>.md`, or `content/docs/[<section>/]<slug>.md`. `doc` writes docs frontmatter (`title`, date, `draft`, `description`, `order`, `tags`); `--section` places the doc under a docs section and `--order` sets its sidebar order. Fails if the file already exists. |
-| `ssg new section "Title" [--order N] [DIR]` | Create a docs section landing page at `content/docs/<slug>/index.md` (with title/order frontmatter and a placeholder body). |
-| `ssg list [DIR] [--json]` | List posts, pages, and docs (kind `doc`) with their URLs and metadata. |
-| `ssg remove <slug\|url\|source> [DIR] [--json]` | Remove a content document identified by slug, URL, or source path. |
-| `ssg inspect [DIR] [--json]` | Print the site, content metadata, config (including docs keys, `allow_raw_html`, and `topics`), tag graph, and route plan (including docs, topics, `list_posts` pages, and paginated routes, kinds/sections/sidebar info) without writing output. |
-| `ssg bench [N] [--json]` | Generate `N` synthetic posts in a temporary directory and build them; reports duration, posts/sec, files, and bytes. |
-| `ssg optimize-images [DIR] [--json]` | Run `scripts/optimize-images.sh` (found in the site, else the repository root) on `<DIR>/static/images`, or `<DIR>/static` when there is no `images/` folder. |
-| `ssg version`, `ssg --version` | Print the CLI version. |
-| `ssg help`, `ssg -h`, `ssg --help` | Show usage. |
+| `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build the site rooted at `DIR` (default `.`) into `<DIR>/public` or `OUT`. `--drafts` includes documents with `draft: true` (for local preview; production builds omit drafts from every output); `--json` prints machine-readable stats (`ok`, `pages`, `posts`, `tags`, `files`, `bytes`, `duration_ns`, `output`). Each build records written output paths in `.redpen-manifest.json` and deletes stale generated files from the previous build that were not written this time (files only; unknown files such as `CNAME` are preserved; missing files are ignored). |
+| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Build the site, then serve the output in-process over HTTP (no Python or external server). Serves `/path/` → `path/index.html`, exact files, and `404.html` with status 404; supports `HEAD` and correct `Content-Type` for HTML, CSS, JS, JSON, XML, TXT, Markdown (`text/markdown; charset=utf-8`), SVG, images, ICO, and WOFF2. Prints the URL, handles one request at a time, and runs until interrupted. |
+| `redpen check [DIR] [--json]` | Validate `site.yaml`, templates, and content (including docs) without writing output. |
+| `redpen audit [DIR] [-o OUT] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` enhancement only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
+| `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search site content locally without building. Deterministic ranking: title match > tags > headings > description > body; multiple terms combine their scores. `--kind` and `--tag` filter results, `--limit` caps them. Human output is a table; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`. Exit 0 even with zero results; errors exit 1. |
+| `redpen new DIR [--json]` | Scaffold a new starter site in `DIR`: `site.yaml` (with `search_ui: true`), posts/pages plus a starter docs section, templates (including docs/search templates), `static/style.css` (including styles for code frames, cards/link cards, and steps) + `static/favicon.svg`, and site authoring docs (`AGENTS.md`, `CLAUDE.md` importing it, and content/template notes). |
+| `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create `content/posts/<slug>.md`, `content/pages/<slug>.md`, or `content/docs/[<section>/]<slug>.md`. `doc` writes docs frontmatter (`title`, date, `draft`, `description`, `order`, `tags`); `--section` places the doc under a docs section and `--order` sets its sidebar order. Fails if the file already exists. |
+| `redpen new section "Title" [--order N] [DIR]` | Create a docs section landing page at `content/docs/<slug>/index.md` (with title/order frontmatter and a placeholder body). |
+| `redpen list [DIR] [--json]` | List posts, pages, and docs (kind `doc`) with their URLs and metadata. |
+| `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a content document identified by slug, URL, or source path. |
+| `redpen inspect [DIR] [--json]` | Print the site, content metadata, config (including docs keys, `allow_raw_html`, and `topics`), tag graph, and route plan (including docs, topics, `list_posts` pages, and paginated routes, kinds/sections/sidebar info) without writing output. |
+| `redpen bench [N] [--json]` | Generate `N` synthetic posts in a temporary directory and build them; reports duration, posts/sec, files, and bytes. |
+| `redpen optimize-images [DIR] [--json]` | Run `scripts/optimize-images.sh` (found in the site, else the repository root) on `<DIR>/static/images`, or `<DIR>/static` when there is no `images/` folder. |
+| `redpen version`, `redpen --version` | Print the CLI version. |
+| `redpen help`, `redpen -h`, `redpen --help` | Show usage. |
 
 Exit codes: `0` success, `1` build/runtime failure, `2` usage error. Errors are written to stderr; with `--json`, failures are emitted as `{"ok":false,"error":"…"}` on stdout.
 
-`ssg context` / `ssg docs <topic>` are optional ideas on the roadmap, not required commands; rely on this README, the skill, and `--help`.
+`redpen context` / `redpen docs <topic>` are optional ideas on the roadmap, not required commands; rely on this README, the skill, and `--help`.
 
 ## Content and frontmatter
 
@@ -164,7 +164,7 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. Errors are 
 - `content/pages/index.md` becomes the home page. Its body renders below the hero on `index.html`; without it, the hero uses `site.title` and `site.description`.
 - Set `slug` or `url`/`permalink` in frontmatter to override the computed URL.
 - Frontmatter `template` (or `layout`) selects a different template, e.g. `template: "post.html"`.
-- Drafts (`draft: true`) are excluded from production builds unless `site.yaml` has `drafts: true` or the build is invoked with `--drafts`; preview them locally with `ssg serve --drafts`. Excluded drafts do not appear in HTML, home/blog/tag/topic listings, RSS, sitemap, search index/page, `llms*.txt`/bundles, or `_redirects`.
+- Drafts (`draft: true`) are excluded from production builds unless `site.yaml` has `drafts: true` or the build is invoked with `--drafts`; preview them locally with `redpen serve --drafts`. Excluded drafts do not appear in HTML, home/blog/tag/topic listings, RSS, sitemap, search index/page, `llms*.txt`/bundles, or `_redirects`.
 - `blog_path: ""` disables the `/blog/` index and serves posts at `/<slug>/`; `feed_path: ""` disables the RSS feed.
 - Docs mode activates when `docs_dir` (default `content/docs`) exists and contains Markdown; see [Docs sites](#docs-sites) and [docs/authoring.md](docs/authoring.md).
 
@@ -218,9 +218,9 @@ search: false                       # omit from search-index.json and the search
 - Body headings should start at `##`; the frontmatter title is the page's only `<h1>`. Headings `h2`–`h6` become the page TOC.
 - **Raw HTML in Markdown is escaped by default.** Use shortcodes, Markdown, or markup in templates for normal content. For trusted content only, opt in per document with frontmatter `raw_html: true` or per build with `allow_raw_html: true` in `site.yaml` (security warning: this disables `pkg/md`'s safe HTML filtering; never enable it for untrusted or user-submitted Markdown). Shortcodes, highlighting, and the TOC still run on unsafe-HTML documents.
 - **Fenced code titles.** ```` ```toml title="config.toml" ```` (single-, double-, or unquoted `title=`) renders a `<figure class="code-frame"><figcaption class="code-title">…</figcaption><pre>…</pre></figure>` frame; the syntax highlighting still uses the language (the metadata is stripped first). Untitled code blocks are unchanged.
-- **Heading slugs** follow `pkg/md`, which can differ from Starlight/GitHub slugs (punctuation and repeated hyphens); after migrating content run `ssg audit`, which catches stale `#fragment` links.
+- **Heading slugs** follow `pkg/md`, which can differ from Starlight/GitHub slugs (punctuation and repeated hyphens); after migrating content run `redpen audit`, which catches stale `#fragment` links.
 - The home page (`content/pages/index.md` → `/`) is rendered, mirrored at `/index.md`, and **included** in `search-index.json`/`/search/` (first in page order) and `llms.txt`/`llms-full.txt`/`llms-small.txt`. A home page synthesized from `site.title`/`site.description` (no `index.md`) is not indexed.
-- **Safe rebuild pruning.** Every build records generated output paths in `<output>/.ssg-manifest.json` (deterministic JSON array). The next build removes prior manifest paths that were not written this time — stale posts, tags, mirrors, feeds, bundles, and pages from deleted content/templates. Deletion is files-only, ignores missing files, rejects unsafe paths, excludes the manifest itself, and never touches unknown files (for example `CNAME`). A docs-only site no longer needs manual `/tags/` cleanup: remove `templates/tags.html` and rebuild, and the old tag page is pruned.
+- **Safe rebuild pruning.** Every build records generated output paths in `<output>/.redpen-manifest.json` (deterministic JSON array). The next build removes prior manifest paths that were not written this time — stale posts, tags, mirrors, feeds, bundles, and pages from deleted content/templates. Deletion is files-only, ignores missing files, rejects unsafe paths, excludes the manifest itself, and never touches unknown files (for example `CNAME`). A docs-only site no longer needs manual `/tags/` cleanup: remove `templates/tags.html` and rebuild, and the old tag page is pruned.
 
 ### Docs sites
 
@@ -256,7 +256,7 @@ Press {{< kbd >}}Ctrl+K{{< /kbd >}} to search.
 {{< link-card href="/docs/" title="Documentation" description="Guides and reference" icon="book" >}}
 
 {{< cards >}}
-{{< card title="Install" description="Get ssg on your machine" href="/docs/guides/install/" icon="download" >}}
+{{< card title="Install" description="Get redpen on your machine" href="/docs/guides/install/" icon="download" >}}
 Markdown body for the card.
 {{< /card >}}
 {{< link-card href="/blog/" title="Blog" description="Field notes" >}}
@@ -265,7 +265,7 @@ Markdown body for the card.
 {{< steps >}}
 1. Install the CLI.
 2. Scaffold a site.
-3. Run `ssg build`.
+3. Run `redpen build`.
 {{< /steps >}}
 ```
 
@@ -315,7 +315,7 @@ Markdown body for the card.
 
   Each topic collects published posts whose tags include **any** configured group tag (case-sensitive), preserving post order. The `topics` context (available on the home page and `list_posts` pages) is a list of `{name, slug, url, count, tags}` where `url` is `/topics/<slug>/`.
 - **Topic routes:** when `topics` is configured and the templates exist, builds emit `/topics/` (`topics.html`; context: synthetic `page` titled from the topics index, `topics`) and `/topics/<slug>/` (`topic.html`; context: synthetic `page` with the topic's name/description, `topic` map `{name, slug, url, count}`, `tags`, and filtered `posts` summaries). Both route families are added to the sitemap. Drafts are excluded.
-- Topics config is optional and examples' `ssg new` scaffold does not add it by default.
+- Topics config is optional and examples' `redpen new` scaffold does not add it by default.
 
 ## Templates
 
@@ -500,7 +500,7 @@ Prefer an external stylesheet? Replace `{% include "partials/styles.html" %}` in
 
 ### Starter templates vs. the default theme
 
-`ssg new DIR` scaffolds a self-contained starter site with compact templates that link `/style.css` (styled for code frames, link cards/cards, and steps), plus `search.html` when `search_ui: true`, docs starter templates/pages, and site authoring notes (`AGENTS.md`, `CLAUDE.md`). The `theme/` directory is the fuller default theme used by `examples/blog/` and `examples/docs/`: it adds partials, inline CSS, skip link, tag cloud, post cards, JSON-LD, `article:*` metadata, Markdown alternates, docs sidebar/pager, TOC, pagination, related/series, archive/topics templates, and shortcode styles. You can start from either.
+`redpen new DIR` scaffolds a self-contained starter site with compact templates that link `/style.css` (styled for code frames, link cards/cards, and steps), plus `search.html` when `search_ui: true`, docs starter templates/pages, and site authoring notes (`AGENTS.md`, `CLAUDE.md`). The `theme/` directory is the fuller default theme used by `examples/blog/` and `examples/docs/`: it adds partials, inline CSS, skip link, tag cloud, post cards, JSON-LD, `article:*` metadata, Markdown alternates, docs sidebar/pager, TOC, pagination, related/series, archive/topics templates, and shortcode styles. You can start from either.
 
 ## Configuration (`site.yaml`)
 
@@ -576,7 +576,7 @@ topics:                             # optional topic groups; generates `topics` 
 | `related_count` | `3` | Maximum related posts on a post page |
 | `toc` | `true` | Build TOC from rendered headings `h2`–`h6` |
 | `search_index` | `true` | Write `/search-index.json` and list it in `llms.txt` |
-| `search_ui` | `false` | Emit `/search/`; `true` in `ssg new` scaffolds and examples |
+| `search_ui` | `false` | Emit `/search/`; `true` in `redpen new` scaffolds and examples |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
 | `allow_ai_crawlers` | `true` | Explicit AI crawler allowances in `robots.txt` |
 | `allow_raw_html` | `false` | Allow raw HTML in Markdown for every document in this build (security: trusted content only; prefer per-page `raw_html: true` or shortcodes) |
@@ -603,7 +603,7 @@ Every build produces, alongside the HTML pages:
 | `_headers` | Security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`), `text/markdown; charset=utf-8` for mirrors, `text/plain` for `llms*.txt`, `application/json` for `search-index.json` |
 | `_redirects` | `301` rules from frontmatter `aliases` (including docs aliases) to the document's canonical URL (written only when aliases exist) |
 | `404.html` | Not-found page with `noindex` and a link home |
-| `.ssg-manifest.json` | Deterministic JSON array of every output path written by this build; used by the next build to prune stale generated files (unknown files are never deleted) |
+| `.redpen-manifest.json` | Deterministic JSON array of every output path written by this build; used by the next build to prune stale generated files (unknown files are never deleted) |
 
 Drafts (`draft: true`) are excluded from every generated output (HTML pages, home/blog/tag/topic listings, RSS, sitemap, search index/page, `llms*` and bundles, `_redirects`) unless `--drafts` or `drafts: true` is used for a local preview.
 
@@ -625,16 +625,16 @@ Search ships in three layers, so the default output stays zero-JS except for the
 
 1. **`/search-index.json`** (when `search_index: true`, default). Compact deterministic JSON array ordered posts newest first, then pages (home page first when `content/pages/index.md` exists), then docs in docs nav order. Entries:
    `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}` — `kind` is `"post"`, `"page"`, or `"doc"`; `section` is the doc section slug or `""`; `headings` is the TOC titles list; `text` is the raw Markdown body. Drafts, hidden docs (`hidden: true`/`sidebar: false`), and pages with `search: false` are omitted; the home page is included when it has a source `index.md`. Linked from `llms.txt` (`## Feeds & tools`) and served as `application/json` via `_headers`.
-2. **`ssg search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]`** — local search over content with no build needed. Deterministic ranking: title match > tags > headings > description > body; multiple terms are combined (AND-ish, scores summed). Human output is a table; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`. Exit 0 with empty results, 1 on error.
-3. **Optional `/search/` page** when `search_ui: true` (default false in the library; `true` in `ssg new` scaffolds and examples). `templates/search.html` renders a static catalog of all indexed entries server-side (readable with JS disabled) plus one small inline vanilla-JS enhancement that reads `/search-index.json`, filters as you type or from `?q=`, and renders results with `textContent` (no `innerHTML` injection). Header/footer link "Search" when enabled; `/search/` is in the sitemap and `_headers`. The home page is included in the catalog when `content/pages/index.md` exists. This is the only page allowed executable JavaScript; `ssg audit` permits it only when `search_ui: true`.
+2. **`redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]`** — local search over content with no build needed. Deterministic ranking: title match > tags > headings > description > body; multiple terms are combined (AND-ish, scores summed). Human output is a table; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`. Exit 0 with empty results, 1 on error.
+3. **Optional `/search/` page** when `search_ui: true` (default false in the library; `true` in `redpen new` scaffolds and examples). `templates/search.html` renders a static catalog of all indexed entries server-side (readable with JS disabled) plus one small inline vanilla-JS enhancement that reads `/search-index.json`, filters as you type or from `?q=`, and renders results with `textContent` (no `innerHTML` injection). Header/footer link "Search" when enabled; `/search/` is in the sitemap and `_headers`. The home page is included in the catalog when `content/pages/index.md` exists. This is the only page allowed executable JavaScript; `redpen audit` permits it only when `search_ui: true`.
 
-## Preview server (`ssg serve`)
+## Preview server (`redpen serve`)
 
-`ssg serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` builds the site and then serves the output over HTTP using `std.sys.Net` + `std.sys.Fs` — in-process, with no Python or extra dependency. It serves `/path/` from `path/index.html`, exact files with correct `Content-Type` (`.html`, `.css`, `.js`, `.json`, `.xml`, `.txt`, `.md` as `text/markdown; charset=utf-8`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`, `.ico`, `.woff2`), `404.html` with status 404 for missing paths, and supports `HEAD`. It prints the URL, handles requests one at a time, and runs until interrupted (Ctrl+C). Start it in the background for browser checks or e2e tests. Use `ssg serve --drafts` for local preview of draft posts; production builds should omit `--drafts`.
+`redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` builds the site and then serves the output over HTTP using `std.sys.Net` + `std.sys.Fs` — in-process, with no Python or extra dependency. It serves `/path/` from `path/index.html`, exact files with correct `Content-Type` (`.html`, `.css`, `.js`, `.json`, `.xml`, `.txt`, `.md` as `text/markdown; charset=utf-8`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`, `.ico`, `.woff2`), `404.html` with status 404 for missing paths, and supports `HEAD`. It prints the URL, handles requests one at a time, and runs until interrupted (Ctrl+C). Start it in the background for browser checks or e2e tests. Use `redpen serve --drafts` for local preview of draft posts; production builds should omit `--drafts`.
 
-## Built-site audit (`ssg audit`)
+## Built-site audit (`redpen audit`)
 
-`ssg audit [DIR] [-o OUT] [--json]` audits an existing build (it does not rebuild; output defaults to `output_dir` or `OUT`) and reports `{ok, files, links_checked, problems}` with exit status non-zero when problems exist. It checks every `.html` file for:
+`redpen audit [DIR] [-o OUT] [--json]` audits an existing build (it does not rebuild; output defaults to `output_dir` or `OUT`) and reports `{ok, files, links_checked, problems}` with exit status non-zero when problems exist. It checks every `.html` file for:
 
 - exactly one `<h1>`, a meta description, and a canonical URL (except `404.html`);
 - parseable JSON-LD;
@@ -656,10 +656,10 @@ scripts/optimize-images.sh static/images         # explicit directory
 scripts/optimize-images.sh -w 1200 -q 80 static/images
 scripts/optimize-images.sh --no-avif --dry-run static/images
 scripts/optimize-images.sh --force static/images # regenerate derivatives
-ssg optimize-images [SITE_DIR]                   # CLI wrapper: runs the script on <SITE_DIR>/static/images
+redpen optimize-images [SITE_DIR]                   # CLI wrapper: runs the script on <SITE_DIR>/static/images
 ```
 
-`ssg optimize-images` accepts the site root (not the image directory) and invokes `scripts/optimize-images.sh` with the resolved image directory; use the script directly when you need flags such as `--max-width`, `--quality`, or `--dry-run`.
+`redpen optimize-images` accepts the site root (not the image directory) and invokes `scripts/optimize-images.sh` with the resolved image directory; use the script directly when you need flags such as `--max-width`, `--quality`, or `--dry-run`.
 
 What it does for each `.png`, `.jpg`, `.jpeg`:
 
@@ -708,15 +708,15 @@ Keep originals in `static/`; derivatives are regenerable. Use explicit `width`/`
 - Exercises TOC headings, callouts, figure, details, kbd, titled code fences, link-card/cards/steps shortcodes, code highlighting, a trusted `raw_html: true` reference page, docs pager, breadcrumbs, docs sidebar, search page, and an Agents docs page describing llms/mirrors/search/CLI.
 
 ```sh
-ssg build examples/blog
-ssg build examples/docs
-ssg audit examples/blog
-ssg audit examples/docs
+redpen build examples/blog
+redpen build examples/docs
+redpen audit examples/blog
+redpen audit examples/docs
 scripts/sync-theme.sh --check
 find examples/docs/public -type f | sort
 ```
 
-The blog output includes `index.html`, `blog/index.html` plus paginated pages, four post pages, `about/`, `archive/`, `topics/` plus topic pages, `tags/` plus tag pages, `404.html`, Markdown mirrors, `feed.xml`, `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-small.txt`, `llms-full.txt`, `search-index.json`, `/search/`, `_headers`, `.ssg-manifest.json`, and static assets. The docs output adds `/docs/`, section landings, docs pages, `/_llms-txt/*.txt` section bundles, and docs mirrors.
+The blog output includes `index.html`, `blog/index.html` plus paginated pages, four post pages, `about/`, `archive/`, `topics/` plus topic pages, `tags/` plus tag pages, `404.html`, Markdown mirrors, `feed.xml`, `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-small.txt`, `llms-full.txt`, `search-index.json`, `/search/`, `_headers`, `.redpen-manifest.json`, and static assets. The docs output adds `/docs/`, section landings, docs pages, `/_llms-txt/*.txt` section bundles, and docs mirrors.
 
 ### Migrating from Astro/Starlight (blog parity)
 
@@ -725,12 +725,12 @@ The blog output includes `index.html`, `blog/index.html` plus paginated pages, f
 - **Components:** `steps` wraps ordered lists, `cards`/`link-card`/`card` replace LinkCard/card grids, and tabs become `details` disclosures or visible headings/bold labels (zero JS). `Aside` maps to `callout`.
 - **Frontmatter:** singular `tag` is merged into `tags`; extra keys such as `readTime` and `tagColor` are available as `page.*`. Add `list_posts: true` / `template: archive.html` for archive pages and `topics` in `site.yaml` for topic hubs.
 - **Sections without `index.md`** work: cards and breadcrumbs link the first visible doc, and `section_order` can be set on a doc; add a hidden section `index.md` when you want a custom `section_title` or `/docs/<section>/` route.
-- **Heading slugs** may differ; run `ssg audit` to find stale `#fragment` links. Rebuilds prune stale generated files via `.ssg-manifest.json`, so removed templates/content disappear automatically (unknown files like `CNAME` are kept).
+- **Heading slugs** may differ; run `redpen audit` to find stale `#fragment` links. Rebuilds prune stale generated files via `.redpen-manifest.json`, so removed templates/content disappear automatically (unknown files like `CNAME` are kept).
 
 ## Docs authoring and agent guides
 
 - [`docs/authoring.md`](docs/authoring.md) — how to write docs pages and sections, ordering/labels/hidden pages, TOC, shortcodes, search, links, llms outputs, and verification commands.
-- [`docs/agent-guide.md`](docs/agent-guide.md) — the machine-readable surface for agents: `llms*.txt`, per-section bundles, `search-index.json`, Markdown mirrors, link behavior, `ssg search`/`inspect`/`audit`/`serve`, and JSON outputs.
+- [`docs/agent-guide.md`](docs/agent-guide.md) — the machine-readable surface for agents: `llms*.txt`, per-section bundles, `search-index.json`, Markdown mirrors, link behavior, `redpen search`/`inspect`/`audit`/`serve`, and JSON outputs.
 - [`docs/architecture.md`](docs/architecture.md), [`docs/optimization.md`](docs/optimization.md), [`docs/testing.md`](docs/testing.md) — design, performance, and test strategy.
 - [`docs/roadmap-v3.md`](docs/roadmap-v3.md) — current v3 gap-fill contract (raw HTML opt-in, code fence titles, new shortcodes, topics/archive, manifest prune, homepage search/llms, virtual docs sections, drafts).
 - [`docs/cut-the-noise-ablation.md`](docs/cut-the-noise-ablation.md) — protocol for the blinded instruction-ablation eval.
@@ -738,12 +738,12 @@ The blog output includes `index.html`, `blog/index.html` plus paginated pages, f
 ## Project layout
 
 ```text
-ssg/
-├── src/                     # Blood source (namespace ssg)
+redpen/
+├── src/                     # Blood source (namespace redpen)
 │   ├── main.blood           # entry point (run(std.os.args()))
 │   ├── cli.blood            # CLI commands: build, serve, check, audit, search, new, list, remove, inspect, bench
 │   ├── scaffold.blood       # starter-site scaffolding and `new post|page|doc|section`
-│   ├── bench.blood          # synthetic benchmark for `ssg bench`
+│   ├── bench.blood          # synthetic benchmark for `redpen bench`
 │   ├── build.blood          # site build pipeline, docs, pagination, feeds, sitemap, llms, search, headers
 │   ├── content.blood        # frontmatter, dates, excerpts, Markdown, collections, docs collection
 │   ├── code_meta.blood      # code fence title metadata frames (`lang title="file"`)
@@ -753,8 +753,8 @@ ssg/
 │   ├── related.blood        # related posts and series ordering
 │   ├── search.blood         # search-index.json generation
 │   ├── links.blood          # HTML-only Markdown link rewriting
-│   ├── audit.blood          # built-site HTML audit (`ssg audit`)
-│   ├── serve.blood          # in-process preview server (`ssg serve`)
+│   ├── audit.blood          # built-site HTML audit (`redpen audit`)
+│   ├── serve.blood          # in-process preview server (`redpen serve`)
 │   ├── template.blood       # template lexer/parser/renderer, inheritance, includes
 │   ├── expr.blood           # expression parser, evaluator, filters
 │   ├── value.blood          # dynamic Value tree, YAML→Value, JSON, escaping helpers
@@ -770,8 +770,8 @@ ssg/
 ├── scripts/check.sh         # fast gate: sync + check/test/lint + example audit
 ├── docs/                    # architecture.md, optimization.md, testing.md, authoring.md, agent-guide.md, roadmap-v2.md, roadmap-v3.md
 ├── research_notes/          # reference audits that shaped v2
-├── .agents/skills/ssg/      # agent skill for working with ssg sites
-├── .claude/skills/ssg -> ../../.agents/skills/ssg
+├── .agents/skills/redpen/      # agent skill for working with redpen sites
+├── .claude/skills/redpen -> ../../.agents/skills/redpen
 ├── package.blood, package.lock
 ├── flake.nix, flake.lock
 └── README.md, AGENTS.md, CLAUDE.md
@@ -798,30 +798,30 @@ nix develop -c blood run -- bench 100
 
 - **Unit tests** cover values/YAML, slugs, expressions (including arithmetic, `~`, `in`, indexing, map loops, new filters), template inheritance/includes/includes-with-args/escaping, frontmatter (including singular `tag`, `raw_html`, extras), dates, excerpts, sorting, URL rules, TOC, shortcodes (including `link-card`/`card`/`cards`/`steps`), code fence titles (`code_meta`), pagination, related/series, search index, and link rewriting.
 - **Integration tests** build complete fixture sites on `std.sys.MemFs` and assert every output path and key contents, including docs mode (including virtual sections without `index.md`), pagination, related/series, topics/archive/`list_posts`/`posts_by_year`, homepage search/llms inclusion, manifest prune, draft exclusion from every output, raw HTML opt-in, search, llms bundles, shortcodes, link rewriting, and XSS/escaping cases.
-- **CLI and audit tests** cover `ssg new doc|section`, `list`/`inspect`/`check` with docs, `ssg search`, `ssg audit` (failing fixtures for broken link, `<script>`, missing `<h1>`, and passing example), and `ssg serve` (local loopback requests).
-- **Built-site gates** (`scripts/check.sh`) run sync checks, `blood check`/`test`/`lint`, then build `examples/blog` and `examples/docs` into fresh temp dirs and run `ssg audit` (one `<h1>`, JSON-LD parses, zero stray scripts, no broken internal links/fragments, no duplicate ids, mirrors/llms/search-index sanity); `scripts/sync-theme.sh --check` and `scripts/sync-skill.sh --check` verify example copies and the embedded skill. `nix flake check -L` runs the sandboxed build/tests plus skill/theme sync checks.
+- **CLI and audit tests** cover `redpen new doc|section`, `list`/`inspect`/`check` with docs, `redpen search`, `redpen audit` (failing fixtures for broken link, `<script>`, missing `<h1>`, and passing example), and `redpen serve` (local loopback requests).
+- **Built-site gates** (`scripts/check.sh`) run sync checks, `blood check`/`test`/`lint`, then build `examples/blog` and `examples/docs` into fresh temp dirs and run `redpen audit` (one `<h1>`, JSON-LD parses, zero stray scripts, no broken internal links/fragments, no duplicate ids, mirrors/llms/search-index sanity); `scripts/sync-theme.sh --check` and `scripts/sync-skill.sh --check` verify example copies and the embedded skill. `nix flake check -L` runs the sandboxed build/tests plus skill/theme sync checks.
 - **Browser e2e** (agent-browser) exercises the built docs and blog (navigation, TOC anchors, search page with and without JS, pagination, docs pager) and refreshes screenshots under `docs/screenshots/`.
 - **Determinism**: tests use fixed dates and never touch the network or wall clock; `build_site` writes only to the configured output directory.
-- **Benchmarks**: `ssg bench [N]` builds `N` synthetic posts in a temporary directory and reports total time, posts/sec, files, and bytes (`--json` for machine-readable output). `blood run -- bench 100` runs the same benchmark through the CLI entry point.
+- **Benchmarks**: `redpen bench [N]` builds `N` synthetic posts in a temporary directory and reports total time, posts/sec, files, and bytes (`--json` for machine-readable output). `blood run -- bench 100` runs the same benchmark through the CLI entry point.
 
 See [`docs/testing.md`](docs/testing.md), [`docs/architecture.md`](docs/architecture.md), and [`docs/optimization.md`](docs/optimization.md) for the full design and test strategy.
 
 ## Roadmap
 
-**v2 (contract in [`docs/roadmap-v2.md`](docs/roadmap-v2.md), kept as the historical integration contract; current behavior is documented above and in [`docs/authoring.md`](docs/authoring.md)):** template arithmetic/`~`/`in`/indexing/map loops/include-with-args/new filters, TOC, shortcodes, pagination, related/series, docs mode (sidebar/order/breadcrumbs/pager/TechArticle JSON-LD), search index + `ssg search` + optional `/search/` UI, `llms-small.txt` + per-section docs bundles, HTML-only `.md` link rewriting, `ssg serve`, `ssg audit`, `new doc`/`new section`, scaffold `AGENTS.md`/`CLAUDE.md`, `scripts/sync-theme.sh`, `examples/docs`. Some items land incrementally; verify exact behavior in `src/*.blood` and commands before relying on edge cases.
+**v2 (contract in [`docs/roadmap-v2.md`](docs/roadmap-v2.md), kept as the historical integration contract; current behavior is documented above and in [`docs/authoring.md`](docs/authoring.md)):** template arithmetic/`~`/`in`/indexing/map loops/include-with-args/new filters, TOC, shortcodes, pagination, related/series, docs mode (sidebar/order/breadcrumbs/pager/TechArticle JSON-LD), search index + `redpen search` + optional `/search/` UI, `llms-small.txt` + per-section docs bundles, HTML-only `.md` link rewriting, `redpen serve`, `redpen audit`, `new doc`/`new section`, scaffold `AGENTS.md`/`CLAUDE.md`, `scripts/sync-theme.sh`, `examples/docs`. Some items land incrementally; verify exact behavior in `src/*.blood` and commands before relying on edge cases.
 
-**v3 (contract in [`docs/roadmap-v3.md`](docs/roadmap-v3.md)):** opt-in raw HTML (`raw_html`/`allow_raw_html`, trusted content only), fenced code titles (`.code-frame`/`.code-title`), `link-card`/`card`/`cards`/`steps` shortcodes, singular `tag` + arbitrary extras, `list_posts`/`posts_by_year`/`topics` config + `/topics/`/`/topics/<slug>/` routes, theme `archive.html`, manifest-based pruning (`.ssg-manifest.json`, unknown files preserved), homepage included in search/llms, virtual docs sections without `index.md`, and explicit draft exclusion from every output.
+**v3 (contract in [`docs/roadmap-v3.md`](docs/roadmap-v3.md)):** opt-in raw HTML (`raw_html`/`allow_raw_html`, trusted content only), fenced code titles (`.code-frame`/`.code-title`), `link-card`/`card`/`cards`/`steps` shortcodes, singular `tag` + arbitrary extras, `list_posts`/`posts_by_year`/`topics` config + `/topics/`/`/topics/<slug>/` routes, theme `archive.html`, manifest-based pruning (`.redpen-manifest.json`, unknown files preserved), homepage included in search/llms, virtual docs sections without `index.md`, and explicit draft exclusion from every output.
 
 Planned next:
 
-- **Local visual editor** — `ssg edit`, built on the same content model and build plan (`ssg inspect --json` exposes the route graph, metadata, and tag graph), with round-trippable frontmatter edits.
+- **Local visual editor** — `redpen edit`, built on the same content model and build plan (`redpen inspect --json` exposes the route graph, metadata, and tag graph), with round-trippable frontmatter edits.
 - **Incremental builds** — content-hash cache keyed by template + site + document fingerprints.
 - **Delivery extras** — precompressed assets, optional CSS minification step, automatic image dimensions from static metadata.
 - **Pure-Blood image pipeline** — move resize/encode/variants into Blood (`pkg/image` + pure-Blood codecs) so image optimization needs no external binaries.
-- **Optional extras** — `ssg context` / `ssg docs <topic>` embedded version-exact docs, `--help --json`, feed.json, versioned/localized docs.
+- **Optional extras** — `redpen context` / `redpen docs <topic>` embedded version-exact docs, `--help --json`, feed.json, versioned/localized docs.
 
 ## Dependencies and no submodules
 
 This repository uses **no git submodules**. Blood package dependencies (`md`, `html`, `yaml`) are declared in `package.blood` and pinned in `package.lock`; Nix inputs (`blood-nix`, `nixpkgs`, `bloodtest`) are pinned in `flake.lock`. Update Blood packages with `blood pkg update`, and Nix inputs with `nix flake update`.
 
-The dev shell links the version-matched Blood agent skill into `.claude/skills/blood` and `.agents/skills/blood` (set `BLOOD_SKILL_INSTALL=0` to skip). The project's own agent guidance lives in `AGENTS.md` and `.agents/skills/ssg/SKILL.md`.
+The dev shell links the version-matched Blood agent skill into `.claude/skills/blood` and `.agents/skills/blood` (set `BLOOD_SKILL_INSTALL=0` to skip). The project's own agent guidance lives in `AGENTS.md` and `.agents/skills/redpen/SKILL.md`.

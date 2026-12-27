@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 test "toc_from_html extracts h2 through h6 and ignores h1" {
     let src = "<h1 id=\"top\">Title</h1>\n<h2 id=\"one\">One</h2>\n<h3 id=\"two\">Two</h3>\n<h4 id=\"three\">Three</h4>\n<h5 id=\"four\">Four</h5>\n<h6 id=\"five\">Five</h6>\n<h2 id=\"six\">Six</h2>\n"

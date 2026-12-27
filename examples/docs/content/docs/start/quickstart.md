@@ -4,14 +4,14 @@ description: "Create a new site, add a post and a docs page, build the output, a
 order: 3
 ---
 
-This walkthrough builds a small site from scratch. You can run it inside this repository's dev shell or with a built `ssg` binary on your `PATH`.
+This walkthrough builds a small site from scratch. You can run it inside this repository's dev shell or with a built `redpen` binary on your `PATH`.
 
 ## 1. Scaffold a site
 
-Create a starter site with `ssg new`:
+Create a starter site with `redpen new`:
 
 ```bash
-ssg new my-site
+redpen new my-site
 cd my-site
 ```
 
@@ -20,36 +20,36 @@ The scaffold writes `site.yaml`, a sample post, an about page, templates, and st
 ## 2. Build the site
 
 ```bash
-ssg build
+redpen build
 ```
 
 Output is written to `public/`. Open `public/index.html` in a browser, or preview the site over HTTP:
 
 ```bash
-ssg serve -p 8080
+redpen serve -p 8080
 ```
 
-`ssg serve` builds the site and serves clean URLs such as `/blog/hello-world/` from the configured output directory.
+`redpen serve` builds the site and serves clean URLs such as `/blog/hello-world/` from the configured output directory.
 
 {{< callout type="tip" title="Drafts while previewing" >}}
-Pass `--drafts` to `ssg build` or `ssg serve` to include content with `draft: true`. Drafts are excluded from normal builds, feeds, the sitemap, and search.
+Pass `--drafts` to `redpen build` or `redpen serve` to include content with `draft: true`. Drafts are excluded from normal builds, feeds, the sitemap, and search.
 {{< /callout >}}
 
 ## 3. Add a post
 
 ```bash
-ssg new post "Hello, Docs" --tags docs,ssg --description "A first post about documentation."
+redpen new post "Hello, Docs" --tags docs,redpen --description "A first post about documentation."
 ```
 
-Posts live in `content/posts/` and are published at `/blog/<slug>/`. Use `ssg new post --draft "Work in progress"` to create a draft.
+Posts live in `content/posts/` and are published at `/blog/<slug>/`. Use `redpen new post --draft "Work in progress"` to create a draft.
 
 ## 4. Add a docs section and page
 
 Docs live in `content/docs/`. Create a section with an index page, then add a page to it:
 
 ```bash
-ssg new section "Guides" --order 1
-ssg new doc "Writing pages" --section guides --order 2
+redpen new section "Guides" --order 1
+redpen new doc "Writing pages" --section guides --order 2
 ```
 
 The section index becomes `/docs/guides/` and the page becomes `/docs/guides/writing-pages/`. The docs sidebar, breadcrumbs, table of contents, and previous/next pager are generated from the folder structure and frontmatter.
@@ -59,7 +59,7 @@ The section index becomes `/docs/guides/` and the page becomes `/docs/guides/wri
 The built-site audit checks internal links, fragments, assets, headings, metadata, JSON-LD, and stray executable scripts:
 
 ```bash
-ssg audit
+redpen audit
 ```
 
 {{< callout type="info" title="What gets generated" >}}
@@ -72,4 +72,4 @@ Alongside HTML, a build emits `feed.xml`, `sitemap.xml`, `robots.txt`, `llms.txt
 - [Templates and theme](../guides/templates.md) covers the template language and theme partials.
 - [CLI reference](../reference/cli.md) lists every command and flag.
 
-Press {{< kbd >}}Ctrl+C{{< /kbd >}} to stop `ssg serve` when you are done.
+Press {{< kbd >}}Ctrl+C{{< /kbd >}} to stop `redpen serve` when you are done.

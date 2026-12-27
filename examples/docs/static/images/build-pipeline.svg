@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 260" width="720" height="260" role="img" aria-labelledby="title desc">
-  <title id="title">The ssg build pipeline</title>
-  <desc id="desc">Markdown content, HTML templates, and site.yaml feed into ssg build. The build writes HTML pages, RSS and sitemap files, llms text bundles, Markdown mirrors, and search-index.json.</desc>
+  <title id="title">The redpen build pipeline</title>
+  <desc id="desc">Markdown content, HTML templates, and site.yaml feed into redpen build. The build writes HTML pages, RSS and sitemap files, llms text bundles, Markdown mirrors, and search-index.json.</desc>
   <style>
     :root { --bg: #f4f4f0; --panel: #fdfdfc; --line: #c9c9c0; --text: #1b1b18; --muted: #5a5a54; --accent: #1d4ed8; --acc-text: #fdfdfc; --soft: #eef4ff; }
     @media (prefers-color-scheme: dark) {
@@ -37,7 +37,7 @@
 
   <!-- Build core -->
   <rect class="core" x="258" y="92" width="170" height="76" rx="14"/>
-  <text class="label" x="343" y="124" text-anchor="middle" style="fill: var(--acc-text); font-size: 17px;">ssg build</text>
+  <text class="label" x="343" y="124" text-anchor="middle" style="fill: var(--acc-text); font-size: 17px;">redpen build</text>
   <text class="small" x="343" y="143" text-anchor="middle" style="fill: var(--acc-text);">one deterministic pass</text>
 
   <!-- Arrows out -->

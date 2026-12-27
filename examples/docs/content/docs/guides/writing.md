@@ -1,6 +1,6 @@
 ---
 title: "Writing content"
-description: "Frontmatter, docs sections, ordering, hidden pages, cross-links, and code blocks in ssg."
+description: "Frontmatter, docs sections, ordering, hidden pages, cross-links, and code blocks in redpen."
 order: 2
 ---
 
@@ -13,7 +13,7 @@ Every page should have a `title` and a real `description`:
 ```yaml
 ---
 title: "Writing content"
-description: "Frontmatter, docs sections, ordering, hidden pages, cross-links, and code blocks in ssg."
+description: "Frontmatter, docs sections, ordering, hidden pages, cross-links, and code blocks in redpen."
 order: 2
 ---
 ```
@@ -53,7 +53,7 @@ Sections sort by `section_order` when set on a section `index.md`, then alphabet
 ```yaml
 ---
 title: "Getting started"
-description: "Install ssg and build your first docs page."
+description: "Install redpen and build your first docs page."
 section_title: "Start"
 section_order: 1
 order: 1
@@ -89,7 +89,7 @@ Write links to other content pages as relative `.md` paths:
 See [Shortcodes](shortcodes.md) and the [CLI reference](../reference/cli.md).
 ```
 
-In the built HTML those links become `/docs/guides/shortcodes/` and `/docs/reference/cli/`. In Markdown mirrors, `llms.txt`, and `llms-full.txt` the original `.md` links stay intact so tools can follow them through the source tree. Run `ssg audit` to catch broken links or fragments.
+In the built HTML those links become `/docs/guides/shortcodes/` and `/docs/reference/cli/`. In Markdown mirrors, `llms.txt`, and `llms-full.txt` the original `.md` links stay intact so tools can follow them through the source tree. Run `redpen audit` to catch broken links or fragments.
 
 ### External links
 
@@ -101,8 +101,8 @@ Fenced code blocks get syntax highlighting tokens and scroll horizontally on nar
 
 ````markdown
 ```bash
-ssg build
-ssg audit
+redpen build
+redpen audit
 ```
 ````
 

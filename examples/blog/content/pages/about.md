@@ -13,7 +13,7 @@ The blog is a test bed for ideas that show up in the posts:
 
 ## Colophon
 
-- **Generator:** [ssg](https://example.com/), built on the Blood programming language.
+- **Generator:** [redpen](https://example.com/), built on the Blood programming language.
 - **Typography:** the system font stack — no font downloads.
 - **Markdown:** GitHub-flavored Markdown with heading anchors.
 - **Hosting:** any static host or CDN; the output is a folder of files.

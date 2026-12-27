@@ -13,9 +13,9 @@ These guides go beyond the first build. Each page focuses on one part of a real 
 - **[Writing content](writing.md)** — frontmatter, headings, docs sections, ordering, hidden pages, links, and code blocks.
 - **[Templates and theme](templates.md)** — template syntax, filters, includes, inheritance, and the default theme's partials.
 - **[Shortcodes](shortcodes.md)** — titled code fences, callouts, figures, collapsible details, link cards, cards, steps, and keyboard keys.
-- **[SEO and agents](seo-and-agents.md)** — JSON-LD, sitemap, RSS, `llms.txt`, Markdown mirrors, the search index, and `ssg search`.
+- **[SEO and agents](seo-and-agents.md)** — JSON-LD, sitemap, RSS, `llms.txt`, Markdown mirrors, the search index, and `redpen search`.
 
-{{< figure src="/images/build-pipeline.svg" alt="Diagram: Markdown content, HTML templates, and site.yaml feed into ssg build, which outputs HTML pages, RSS, sitemap, llms.txt, Markdown mirrors, and search-index.json." caption="One source tree, many outputs. Every build writes the HTML site and the agent-facing files from the same content." width="720" height="260" loading="lazy" >}}
+{{< figure src="/images/build-pipeline.svg" alt="Diagram: Markdown content, HTML templates, and site.yaml feed into redpen build, which outputs HTML pages, RSS, sitemap, llms.txt, Markdown mirrors, and search-index.json." caption="One source tree, many outputs. Every build writes the HTML site and the agent-facing files from the same content." width="720" height="260" loading="lazy" >}}
 
 {{< callout type="note" title="Every guide has a Markdown mirror" >}}
 The `Read as Markdown` link at the bottom of each page points to a raw `.md` copy. Links written as relative `.md` paths stay as Markdown in mirrors and `llms*.txt`, and are rewritten to page URLs only in built HTML.

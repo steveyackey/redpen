@@ -1,8 +1,8 @@
-# Site configuration for the ssg docs example.
-title: "ssg Docs"
-description: "Guides and reference for ssg, a fast, accessible, zero-JavaScript static site generator written in Blood."
+# Site configuration for the redpen docs example.
+title: "redpen Docs"
+description: "Guides and reference for redpen, a fast, accessible, zero-JavaScript static site generator written in Blood."
 base_url: "https://example.com"
-author: "ssg contributors"
+author: "redpen contributors"
 language: "en"
 
 # Content and output locations (defaults shown).
@@ -16,7 +16,7 @@ output_dir: "public"
 
 # Docs navigation and labels.
 docs_title: "Docs"
-docs_description: "Everything you need to build, theme, and publish a fast, agent-friendly site with ssg."
+docs_description: "Everything you need to build, theme, and publish a fast, agent-friendly site with redpen."
 toc: true
 
 # This example is a docs site: no blog or RSS feed.

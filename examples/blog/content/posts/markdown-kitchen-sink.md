@@ -64,10 +64,10 @@ pub fn word_count(text: str) -> u64 {
 A shell session:
 
 ```bash
-ssg new my-site
+redpen new my-site
 cd my-site
-ssg build
-ssg bench 100
+redpen build
+redpen bench 100
 ```
 
 And a little HTML, escaped rather than executed:
@@ -92,7 +92,7 @@ And a little HTML, escaped rather than executed:
 
 Images scale to the column width and keep their aspect ratio. Below is a small SVG diagram of the build pipeline:
 
-![Diagram: Markdown, templates, and site.yaml flow into ssg build, which emits HTML pages, RSS, Markdown mirrors, llms.txt, a sitemap, headers, and static assets.](/images/pipeline.svg)
+![Diagram: Markdown, templates, and site.yaml flow into redpen build, which emits HTML pages, RSS, Markdown mirrors, llms.txt, a sitemap, headers, and static assets.](/images/pipeline.svg)
 
 *Figure: one source tree, many outputs — all written in a single build pass.*
 
@@ -108,7 +108,7 @@ Callouts, figures, collapsible details, and keyboard keys are written as double-
 A native `<details>` element, which works with JavaScript disabled and is announced correctly by screen readers. Press {{< kbd >}}Enter{{< /kbd >}} or {{< kbd >}}Space{{< /kbd >}} to toggle it.
 {{< /details >}}
 
-{{< figure src="/images/pipeline.svg" alt="Diagram: Markdown, templates, and site.yaml flow into ssg build, which emits HTML pages, RSS, Markdown mirrors, llms.txt, a sitemap, headers, and static assets." caption="The figure shortcode wraps an image with a caption and optional dimensions." width="720" height="360" loading="lazy" >}}
+{{< figure src="/images/pipeline.svg" alt="Diagram: Markdown, templates, and site.yaml flow into redpen build, which emits HTML pages, RSS, Markdown mirrors, llms.txt, a sitemap, headers, and static assets." caption="The figure shortcode wraps an image with a caption and optional dimensions." width="720" height="360" loading="lazy" >}}
 
 ## Link cards, cards, and steps
 
@@ -131,8 +131,8 @@ For procedures, `steps` adds CSS-numbered badges around an ordered list while ne
 
 {{< steps >}}
 1. Write the draft in Markdown with YAML frontmatter.
-2. Run `ssg build` to render HTML, feeds, and agent-facing files.
+2. Run `redpen build` to render HTML, feeds, and agent-facing files.
    - Check the Markdown mirror in `public/`.
    - Inspect `/llms.txt` and `/search-index.json`.
-3. Run `ssg audit` and fix any reported links or metadata before publishing.
+3. Run `redpen audit` and fix any reported links or metadata before publishing.
 {{< /steps >}}

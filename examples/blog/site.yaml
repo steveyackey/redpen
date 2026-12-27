@@ -1,4 +1,4 @@
-# Site configuration for the ssg example blog.
+# Site configuration for the redpen example blog.
 title: "Field Notes"
 description: "Essays on fast, accessible, agent-friendly static sites."
 base_url: "https://example.com"

@@ -1,4 +1,4 @@
-/* ssg default theme: zero JavaScript, system fonts, light/dark aware. */
+/* redpen default theme: zero JavaScript, system fonts, light/dark aware. */
 :root {
   color-scheme: light dark;
   --bg: #fdfdfc; --surface: #f4f4f0; --text: #1b1b18; --muted: #5a5a54;

@@ -1,12 +1,12 @@
 ---
 title: "SEO and agents"
-description: "How ssg publishes for search engines and AI agents: JSON-LD, sitemap, llms.txt, Markdown mirrors, search-index.json, and ssg search."
+description: "How redpen publishes for search engines and AI agents: JSON-LD, sitemap, llms.txt, Markdown mirrors, search-index.json, and redpen search."
 sidebar_label: "Agents & outputs"
 order: 5
 tags: [Agents, SEO, Search]
 ---
 
-A static site is already easy for machines to read: every page is HTML at a stable URL. ssg adds structured formats on top so search engines, feed readers, language models, and command-line agents do not have to scrape or guess.
+A static site is already easy for machines to read: every page is HTML at a stable URL. redpen adds structured formats on top so search engines, feed readers, language models, and command-line agents do not have to scrape or guess.
 
 ## For agents
 
@@ -26,13 +26,13 @@ Every content page also has a Markdown mirror at its own URL with `.md` appended
 `llms.txt` follows the llmstxt.org convention: an H1 title, a blockquote summary, and sections for posts, docs, pages, and feeds. Each docs section also gets a bundle of its full Markdown at `/_llms-txt/docs-<section-slug>.txt`.
 
 ```text
-# ssg Docs
+# redpen Docs
 
-> Guides and reference for ssg, a fast, accessible, zero-JavaScript static site generator written in Blood.
+> Guides and reference for redpen, a fast, accessible, zero-JavaScript static site generator written in Blood.
 
 ## Docs
 
-- [Getting started](https://example.com/docs/start/): Install ssg, scaffold a site, and build it.
+- [Getting started](https://example.com/docs/start/): Install redpen, scaffold a site, and build it.
 - Section bundle: https://example.com/_llms-txt/docs-start.txt
 
 ## Feeds & tools
@@ -50,7 +50,7 @@ Links inside `llms.txt` and the per-section bundles use `site.yaml`'s `base_url`
 
 ## Markdown mirrors and link rewriting
 
-Each page has a mirror with frontmatter stripped: a heading, the description, and the raw Markdown body. Links written as relative `.md` paths such as `[Shortcodes](shortcodes.md)` stay as `.md` in mirrors and bundles. In built HTML, ssg rewrites them to the rendered page URL (`/docs/guides/shortcodes/`) and keeps any `#fragment`.
+Each page has a mirror with frontmatter stripped: a heading, the description, and the raw Markdown body. Links written as relative `.md` paths such as `[Shortcodes](shortcodes.md)` stay as `.md` in mirrors and bundles. In built HTML, redpen rewrites them to the rendered page URL (`/docs/guides/shortcodes/`) and keeps any `#fragment`.
 
 This happens only in HTML. The rendered page, the mirror, `llms*.txt`, and the search index stay consistent without duplicating content.
 
@@ -65,7 +65,7 @@ When `search_index: true` (the default), the build writes `/search-index.json`: 
   "permalink": "https://example.com/docs/guides/writing/",
   "kind": "doc",
   "section": "guides",
-  "description": "Frontmatter, docs sections, ordering, hidden pages, cross-links, and code blocks in ssg.",
+  "description": "Frontmatter, docs sections, ordering, hidden pages, cross-links, and code blocks in redpen.",
   "excerpt": "Content is plain Markdown with a YAML frontmatter block.",
   "tags": [],
   "date": "",
@@ -77,12 +77,12 @@ When `search_index: true` (the default), the build writes `/search-index.json`: 
 
 ### Querying from the CLI
 
-`ssg search` searches content directly without a build. Results rank title matches above tags, headings, descriptions, and body text:
+`redpen search` searches content directly without a build. Results rank title matches above tags, headings, descriptions, and body text:
 
 ```bash
-ssg search "shortcodes callout" examples/docs
-ssg search "frontmatter" examples/docs --kind doc --limit 5
-ssg search "search-index" examples/docs --json
+redpen search "shortcodes callout" examples/docs
+redpen search "frontmatter" examples/docs --kind doc --limit 5
+redpen search "search-index" examples/docs --json
 ```
 
 `--kind` accepts `post`, `page`, or `doc`, `--tag` filters by tag, and `--json` returns a stable object with `query`, `count`, and `results`. An empty result set exits 0.
@@ -92,7 +92,7 @@ ssg search "search-index" examples/docs --json
 Set `search_ui: true` to emit `/search/`. The page is server-rendered with a complete catalog of indexed entries, so it works with JavaScript disabled. A small inline script then loads `/search-index.json`, filters as you type or from `?q=`, and renders results with `document.createElement` and `textContent` so untrusted text can never become markup.
 
 {{< callout type="warning" title="Search is the only script exception" >}}
-Every other page stays zero-JavaScript. `ssg audit` fails if any HTML file other than `/search/index.html` (when `search_ui` is enabled) contains an executable script. JSON-LD data scripts are always allowed.
+Every other page stays zero-JavaScript. `redpen audit` fails if any HTML file other than `/search/index.html` (when `search_ui` is enabled) contains an executable script. JSON-LD data scripts are always allowed.
 {{< /callout >}}
 
 `search_ui` defaults to `false` in the library and in `site.yaml`; set it explicitly when you want the page:
@@ -122,11 +122,11 @@ JSON-LD values are JSON-escaped and have `<` replaced with `\u003c`, so a title 
 
 ## Audit the built site
 
-`ssg audit` checks the output directory for broken internal links and fragments, missing assets, duplicate IDs, exactly one `<h1>` per page, meta descriptions and canonicals, valid JSON-LD, and stray executable scripts:
+`redpen audit` checks the output directory for broken internal links and fragments, missing assets, duplicate IDs, exactly one `<h1>` per page, meta descriptions and canonicals, valid JSON-LD, and stray executable scripts:
 
 ```bash
-ssg build examples/docs
-ssg audit examples/docs
+redpen build examples/docs
+redpen audit examples/docs
 ```
 
 Use `--json` for a machine-readable report. The audit exits non-zero when it finds a problem, which makes it safe to run before every deploy.
@@ -139,6 +139,6 @@ The audit walks every `.html` file and verifies: one `<h1>`, a meta description,
 
 1. Give every page a real `description`.
 2. Use relative `.md` links between content pages.
-3. Run `ssg build`, `ssg audit`, and `ssg search` before publishing.
+3. Run `redpen build`, `redpen audit`, and `redpen search` before publishing.
 4. Keep hidden pages out of navigation, search, llms files, and the sitemap by marking them `hidden: true`.
 5. Enable `search_ui` only when you want the `/search/` page and its small script.

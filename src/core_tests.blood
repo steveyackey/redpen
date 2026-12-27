@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 test "slugify basic" {
     assert slugify("Hello, World!") == "hello-world"
@@ -58,14 +58,14 @@ test "value truthiness and text" {
 }
 
 test "yaml frontmatter values" {
-    let v = parse_yaml_value("title: Hello\ndraft: true\ntags:\n  - blood\n  - ssg\nmeta:\n  rank: 3\n  note: \"true\"\n")?
+    let v = parse_yaml_value("title: Hello\ndraft: true\ntags:\n  - blood\n  - redpen\nmeta:\n  rank: 3\n  note: \"true\"\n")?
     assert value_str_or(v.clone(), "title", "x") == "Hello"
     assert value_bool_or(v.clone(), "draft", false) == true
     assert value_u64_or(v.clone(), "missing", 9) == 9
     let tags = value_string_list(v.clone(), "tags")
     assert tags.len() == 2
     assert tags[0] == "blood"
-    assert tags[1] == "ssg"
+    assert tags[1] == "redpen"
     assert value_str_or(value_get(v.clone(), "meta"), "note", "x") == "true"
     assert value_u64_or(value_get(v, "meta"), "rank", 0) == 3
 }

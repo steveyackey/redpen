@@ -1,5 +1,5 @@
 /// Markdown shortcode preprocessing and HTML postprocessing.
-namespace ssg
+namespace redpen
 
 /// Maximum nested block-shortcode rendering depth.
 priv const SC_MAX_DEPTH: u64 = 8u64

@@ -4,7 +4,7 @@ description: "YAML frontmatter fields for posts, pages, and docs, including docs
 order: 3
 ---
 
-Frontmatter is the YAML block at the top of a Markdown file, delimited by `---`. Unknown fields are preserved and exposed to templates on `page.<field>`, so you can add custom metadata without changing ssg.
+Frontmatter is the YAML block at the top of a Markdown file, delimited by `---`. Unknown fields are preserved and exposed to templates on `page.<field>`, so you can add custom metadata without changing redpen.
 
 ```yaml
 ---
@@ -69,8 +69,8 @@ Set `hidden: true` (or `sidebar: false`) in a page's frontmatter. The page still
 
 ```yaml
 ---
-title: "Install ssg"
-description: "Run ssg from the Nix flake, the dev shell, or source."
+title: "Install redpen"
+description: "Run redpen from the Nix flake, the dev shell, or source."
 order: 2
 sidebar_label: "Install"
 toc: true
@@ -83,7 +83,7 @@ tags: [Setup]
 ```yaml
 ---
 title: "Getting started"
-description: "Install ssg and build your first docs page."
+description: "Install redpen and build your first docs page."
 section_title: "Start"
 section_order: 1
 order: 1
@@ -121,4 +121,4 @@ The `page` object includes the fields above plus computed values:
 
 ## Validation
 
-Run `ssg check` to validate frontmatter and template references before a build. Broken YAML, unknown templates, or duplicate slugs are reported with the file that caused them.
+Run `redpen check` to validate frontmatter and template references before a build. Broken YAML, unknown templates, or duplicate slugs are reported with the file that caused them.

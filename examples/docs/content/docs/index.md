@@ -1,10 +1,10 @@
 ---
-title: "ssg Documentation"
-description: "Guides, tutorials, and reference for building fast, accessible, agent-friendly sites with ssg."
+title: "redpen Documentation"
+description: "Guides, tutorials, and reference for building fast, accessible, agent-friendly sites with redpen."
 order: 1
 ---
 
-**ssg** is a small static site generator written in Blood. It reads Markdown with YAML frontmatter, renders it through HTML templates, and writes a complete static site: HTML pages, RSS, a sitemap, `robots.txt`, JSON-LD, `llms.txt`, `llms-small.txt`, Markdown mirrors, `search-index.json`, `_headers`, and `_redirects`.
+**redpen** is a small static site generator written in Blood. It reads Markdown with YAML frontmatter, renders it through HTML templates, and writes a complete static site: HTML pages, RSS, a sitemap, `robots.txt`, JSON-LD, `llms.txt`, `llms-small.txt`, Markdown mirrors, `search-index.json`, `_headers`, and `_redirects`.
 
 The docs are split into three sections. Start with the quickstart if you want a working site in a minute, read the guides when you want to shape content and templates, and keep the reference open while you build.
 
@@ -19,7 +19,7 @@ The docs are split into three sections. Start with the quickstart if you want a 
 
 | Section | What it covers |
 | --- | --- |
-| [Start](start/index.md) | Installing ssg, creating a site, and building it |
+| [Start](start/index.md) | Installing redpen, creating a site, and building it |
 | [Guides](guides/index.md) | Writing content, templates, shortcodes, and agent-facing outputs |
 | [Reference](reference/index.md) | CLI commands and frontmatter fields |
 

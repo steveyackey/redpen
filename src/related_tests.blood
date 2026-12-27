@@ -1,14 +1,14 @@
-namespace ssg
+namespace redpen
 
 priv fn rel_doc(rel: str, src: str) -> Doc fails { yaml.Error } {
     doc_from_source(.Post, rel, src, "blog", 240)?
 }
 
 test "related_indices ranks shared tags and excludes current url" {
-    let current = rel_doc("current.md", "---\ntitle: Current\ndate: 2026-05-01\ntags: [rust, blood, ssg]\n---\nCurrent body\n")?
+    let current = rel_doc("current.md", "---\ntitle: Current\ndate: 2026-05-01\ntags: [rust, blood, redpen]\n---\nCurrent body\n")?
     let alpha = rel_doc("alpha.md", "---\ndate: 2026-04-01\ntags: [rust]\n---\nA\n")?
     let beta = rel_doc("beta.md", "---\ndate: 2026-01-01\ntags: [rust, blood]\n---\nB\n")?
-    let gamma = rel_doc("gamma.md", "---\ndate: 2026-01-01\ntags: [rust, blood, ssg]\n---\nG\n")?
+    let gamma = rel_doc("gamma.md", "---\ndate: 2026-01-01\ntags: [rust, blood, redpen]\n---\nG\n")?
     let nomatch = rel_doc("nomatch.md", "---\ndate: 2026-12-31\ntags: [other]\n---\nN\n")?
     let delta = rel_doc("delta.md", "---\ndate: 2026-03-01\ntags: [rust]\n---\nD\n")?
     let upper = rel_doc("upper.md", "---\ndate: 2026-06-01\ntags: [Rust]\n---\nU\n")?

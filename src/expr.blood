@@ -1,5 +1,5 @@
 /// Template expression parser and evaluator.
-namespace ssg
+namespace redpen
 
 /// A template syntax or render failure with an optional source line.
 @derive(Eq, Show)

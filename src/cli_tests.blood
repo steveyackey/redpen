@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 priv fn cli_test_run(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net } {
     std.sys.Stdio.Capture.clear_stdout()
@@ -18,7 +18,7 @@ test "cli: help, version and unknown command exit codes" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         let help = cli_test_run(["--help"])
         assert help.0 == 0u8
-        assert help.1.contains("Usage: ssg")
+        assert help.1.contains("Usage: redpen")
         assert help.1.contains("build [DIR]")
         assert help.1.contains("serve [DIR]")
         assert help.1.contains("search <query>")
@@ -28,7 +28,7 @@ test "cli: help, version and unknown command exit codes" {
         assert help.1.contains("skill print")
         let ver = cli_test_run(["version"])
         assert ver.0 == 0u8
-        assert ver.1 == "ssg 0.1.0\n"
+        assert ver.1 == "redpen 0.1.0\n"
         let bad = cli_test_run(["frobnicate"])
         assert bad.0 == 2u8
         assert bad.2.contains("unknown command")
@@ -602,15 +602,15 @@ test "cli: skill print and install copy/link modes" {
         let printed = cli_test_run(["skill", "print"])
         assert printed.0 == 0u8
         assert printed.1 == embedded_skill()
-        assert printed.1.starts_with("---\nname: ssg\n")
-        assert printed.1.contains("ssg serve")
+        assert printed.1.starts_with("---\nname: redpen\n")
+        assert printed.1.contains("redpen serve")
 
         let inst = cli_test_run(["skill", "install", "--copy", "/site", "--json"])
         assert inst.0 == 0u8
         assert inst.1.contains("\"ok\":true")
         assert inst.1.contains("\"mode\":\"copy\"")
-        assert std.sys.Fs.read_text("/site/.agents/skills/ssg/SKILL.md")? == embedded_skill()
-        assert std.sys.Fs.read_text("/site/.claude/skills/ssg/SKILL.md")? == embedded_skill()
+        assert std.sys.Fs.read_text("/site/.agents/skills/redpen/SKILL.md")? == embedded_skill()
+        assert std.sys.Fs.read_text("/site/.claude/skills/redpen/SKILL.md")? == embedded_skill()
 
         let again = cli_test_run(["skill", "install", "/site"])
         assert again.0 == 1u8
@@ -619,17 +619,17 @@ test "cli: skill print and install copy/link modes" {
         let linked = cli_test_run(["skill", "install", "--link", "--force", "/site", "--json"])
         assert linked.0 == 0u8
         assert linked.1.contains("\"mode\":\"link\"")
-        assert std.sys.Fs.read_link("/site/.claude/skills/ssg")? == "../../.agents/skills/ssg"
-        assert std.sys.Fs.read_text("/site/.claude/skills/ssg/SKILL.md")? == embedded_skill()
+        assert std.sys.Fs.read_link("/site/.claude/skills/redpen")? == "../../.agents/skills/redpen"
+        assert std.sys.Fs.read_text("/site/.claude/skills/redpen/SKILL.md")? == embedded_skill()
 
         let copied = cli_test_run(["skill", "install", "--copy", "--force", "/site"])
         assert copied.0 == 0u8
         assert copied.1.contains("installed skill (copy)")
-        assert std.sys.Fs.read_text("/site/.claude/skills/ssg/SKILL.md")? == embedded_skill()
+        assert std.sys.Fs.read_text("/site/.claude/skills/redpen/SKILL.md")? == embedded_skill()
 
         let fresh = cli_test_run(["skill", "install", "--link", "/linked"])
         assert fresh.0 == 0u8
-        assert std.sys.Fs.read_link("/linked/.claude/skills/ssg")? == "../../.agents/skills/ssg"
+        assert std.sys.Fs.read_link("/linked/.claude/skills/redpen")? == "../../.agents/skills/redpen"
         let bad_sub = cli_test_run(["skill", "bogus"])
         assert bad_sub.0 == 2u8
         let bad_opt = cli_test_run(["skill", "install", "--bogus"])

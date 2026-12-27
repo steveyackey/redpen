@@ -1,5 +1,5 @@
 /// HTML-only rewriting of Markdown links to their rendered page URLs.
-namespace ssg
+namespace redpen
 
 priv fn links_is_space(b: u8) -> bool {
     b == ' ' || b == '\t' || b == '\n' || b == '\r'

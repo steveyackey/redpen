@@ -1,26 +1,26 @@
 ---
-title: "Install ssg"
-description: "Run ssg from the Nix flake, inside the development shell, or by building the Blood binary from source."
+title: "Install redpen"
+description: "Run redpen from the Nix flake, inside the development shell, or by building the Blood binary from source."
 order: 2
 ---
 
-ssg is a Blood 0.0.25 program. The repository ships a Nix flake that pins the compiler and package dependencies, so the same build works on macOS and Linux without installing Blood globally.
+redpen is a Blood 0.0.25 program. The repository ships a Nix flake that pins the compiler and package dependencies, so the same build works on macOS and Linux without installing Blood globally.
 
 ## Run from the Nix flake
 
 The fastest way to try the current revision is `nix run`:
 
 ```bash
-git clone https://github.com/anomalyco/ssg.git
-cd ssg
+git clone https://github.com/steveyackey/redpen.git
+cd redpen
 nix run . -- --help
 ```
 
-Build a release binary at `./result/bin/ssg`:
+Build a release binary at `./result/bin/redpen`:
 
 ```bash
 nix build
-./result/bin/ssg --help
+./result/bin/redpen --help
 ```
 
 ## Enter the development shell
@@ -52,7 +52,7 @@ blood run -- --help
 Print the version and run the test suite:
 
 ```bash
-ssg --help
+redpen --help
 blood check
 blood test
 ```
@@ -73,7 +73,7 @@ nix build
 ```
 
 {{< callout type="warning" title="Do not rely on a global Blood version" >}}
-A different Blood release on your `PATH` may not match the pinned packages. Prefer `nix develop -c ...` or the `./result/bin/ssg` binary when you need reproducible output.
+A different Blood release on your `PATH` may not match the pinned packages. Prefer `nix develop -c ...` or the `./result/bin/redpen` binary when you need reproducible output.
 {{< /callout >}}
 
 ## Next

@@ -277,7 +277,7 @@ Build a **single-binary, zero-dependency, batteries-included** generator with a 
 - Astro 7 added background dev server, lockfile, health endpoint and JSON logs specifically for AI agents — [Astro 7](https://astro.build/blog/astro-7/).
 
 ### Inferences / Recommendations (design decisions derived from the findings above)
-1. **Distribution**: compile to one static binary per platform with zero runtime dependencies. No `node_modules`, no Ruby, no Python. Users should `brew install`/download and run `ssg build`.
+1. **Distribution**: compile to one static binary per platform with zero runtime dependencies. No `node_modules`, no Ruby, no Python. Users should `brew install`/download and run `redpen build`.
 2. **Content model (adopt conventions, don't invent)**:
    - `content/posts/<slug>/index.md` for leaf posts with co-located assets; `content/pages/about.md` for standalone pages; `content/posts/_index.md` for the section; optional date-prefixed filenames (`2026-12-27-hello.md`) that set `date` and are stripped from the URL unless `keep_dates = true`. Mirrors [Hugo organization](https://gohugo.io/content-management/organization/) and [Zola page docs](https://www.getzola.org/documentation/content/page/).
    - Front matter: YAML (`---`) default, TOML (`+++`) accepted; recognized fields: `title`, `description`, `date`, `updated`, `draft`, `slug`, `path`, `aliases`, `tags`, `categories` (plus user-defined taxonomies), `series`, `weight`, `summary`, `template`, `hidden`, `extra`. Mirrors [Hugo front matter](https://gohugo.io/content-management/front-matter/) and [Zola page docs](https://www.getzola.org/documentation/content/page/).

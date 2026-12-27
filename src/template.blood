@@ -1,6 +1,6 @@
 /// HTML template parser and renderer: escaped variables, raw output, filters,
 /// conditionals, loops, includes, template inheritance and blocks.
-namespace ssg
+namespace redpen
 
 @derive(Eq, Show)
 pub enum Tok {

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents in the `ssg` repository. User-facing documentation is in `README.md`; the step-by-step site/CLI playbook is `.agents/skills/ssg/SKILL.md`; the docs index is `docs/README.md` (authoring, agent guide, architecture, testing, optimization, v3 contract). Read the relevant doc on demand instead of duplicating it here.
+Guidance for coding agents in the `redpen` repository. User-facing documentation is in `README.md`; the step-by-step site/CLI playbook is `.agents/skills/redpen/SKILL.md`; the docs index is `docs/README.md` (authoring, agent guide, architecture, testing, optimization, v3 contract). Read the relevant doc on demand instead of duplicating it here.
 
 ## Commands
 
@@ -13,9 +13,9 @@ blood test                          # full test suite
 bloodtest                           # fast reachability-based test selection
 blood lint                          # finish gate
 blood test --release                # optimized test run
-nix build                           # release binary at ./result/bin/ssg
+nix build                           # release binary at ./result/bin/redpen
 nix flake check -L                  # sandboxed build, tests, skill/theme sync checks
-blood run -- <args>                 # run the CLI (ssg.main) without installing
+blood run -- <args>                 # run the CLI (redpen.main) without installing
 nix run . -- <args>                 # build + run via the flake
 blood run -- serve examples/docs -p 8080
 blood run -- audit examples/docs
@@ -26,16 +26,16 @@ scripts/sync-skill.sh               # regenerate src/skill_embed.blood from the 
 ## Rules
 
 - **Blood 0.0.25:** every function declares `needs`/`fails`; helpers are `priv fn`; tests live in sibling `*_tests.blood`. Use `blood guide` / `blood guide style` / `.claude/skills/blood` for syntax. No `let mut`.
-- **Tests stay deterministic:** fixed dates, no network, no wall-clock timestamps in output, no writes into the repository; use `std.sys.MemFs` or `std.r#test.TempDir`. Loopback-only localhost tests for `ssg serve` are the exception. Avoid assertless tests.
+- **Tests stay deterministic:** fixed dates, no network, no wall-clock timestamps in output, no writes into the repository; use `std.sys.MemFs` or `std.r#test.TempDir`. Loopback-only localhost tests for `redpen serve` are the exception. Avoid assertless tests.
 - **No git submodules.** Dependencies are Blood packages via `package.blood` / `package.lock` or Nix flake inputs; do not vendor packages.
 - **Theme sync:** `theme/` is canonical. `theme/templates/partials/styles.html` is generated from `theme/static/style.css` (never hand-edit it). Edit the theme, then run `scripts/sync-theme.sh`; `scripts/sync-theme.sh --check` and `scripts/check.sh` fail on drift.
-- **Skill sync:** `.agents/skills/ssg/SKILL.md` is embedded into the binary as `src/skill_embed.blood` (generated; never hand-edit). Edit the skill, then run `scripts/sync-skill.sh`.
+- **Skill sync:** `.agents/skills/redpen/SKILL.md` is embedded into the binary as `src/skill_embed.blood` (generated; never hand-edit). Edit the skill, then run `scripts/sync-skill.sh`.
 - **Security invariants (audit and tests enforce):** zero executable JavaScript on content pages; the only allowed `<script>` is `<script type="application/ld+json">` data, except `/search/index.html` when `search_ui: true` (inline enhancement reads `/search-index.json`, renders with `textContent`, no `innerHTML`). No inline event handlers or `javascript:` URLs. JSON-LD values use `{{ value | json | replace("<", "\\u003c") | safe }}`. See README "JSON-LD escaping" and "Built-site audit".
-- **v3 content behavior:** raw HTML stays escaped unless trusted content opts in (`raw_html` frontmatter or `allow_raw_html` config); prefer shortcodes/templates. Builds write `.ssg-manifest.json` and prune stale generated files (unknown files like `CNAME` kept). Homepage `index.md` is in search/llms; docs sections work without `index.md`; drafts are excluded from every output unless `--drafts` (local preview) or `drafts: true`. Update tests, README, `docs/authoring.md`, and the skill when changing these.
-- **Keep docs and behavior aligned:** when changing CLI flags, config keys, template context, or generated output, update README/skill/docs and add or adjust tests. Helpers and site behavior live in `src/*.blood`; `examples/blog` and `examples/docs` must stay buildable and `ssg audit`-clean.
+- **v3 content behavior:** raw HTML stays escaped unless trusted content opts in (`raw_html` frontmatter or `allow_raw_html` config); prefer shortcodes/templates. Builds write `.redpen-manifest.json` and prune stale generated files (unknown files like `CNAME` kept). Homepage `index.md` is in search/llms; docs sections work without `index.md`; drafts are excluded from every output unless `--drafts` (local preview) or `drafts: true`. Update tests, README, `docs/authoring.md`, and the skill when changing these.
+- **Keep docs and behavior aligned:** when changing CLI flags, config keys, template context, or generated output, update README/skill/docs and add or adjust tests. Helpers and site behavior live in `src/*.blood`; `examples/blog` and `examples/docs` must stay buildable and `redpen audit`-clean.
 - **Commits:** always use Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
-- **Safety:** do not commit, force-push, rewrite history, or delete branches unless the user asks. Confirm before destructive actions (`ssg remove`, deleting content/`static/` originals, `--force` cleanups); never delete user posts or images to make a build pass. Preserve unknown frontmatter fields and user edits; make targeted changes.
-- **Generated/reference files:** never hand-edit `public/`, `examples/*/public/`, `src/skill_embed.blood`, or `theme/templates/partials/styles.html`. `.claude/skills/blood` and `.agents/skills/blood` are dev-shell-managed symlinks; `.claude/skills/ssg` links to `../../.agents/skills/ssg`. `research_notes/**` is read-only context. `docs/roadmap-v3.md` is the current contract; `docs/roadmap-v2.md` is historical; behavior is defined by code and README/authoring/architecture.
+- **Safety:** do not commit, force-push, rewrite history, or delete branches unless the user asks. Confirm before destructive actions (`redpen remove`, deleting content/`static/` originals, `--force` cleanups); never delete user posts or images to make a build pass. Preserve unknown frontmatter fields and user edits; make targeted changes.
+- **Generated/reference files:** never hand-edit `public/`, `examples/*/public/`, `src/skill_embed.blood`, or `theme/templates/partials/styles.html`. `.claude/skills/blood` and `.agents/skills/blood` are dev-shell-managed symlinks; `.claude/skills/redpen` links to `../../.agents/skills/redpen`. `research_notes/**` is read-only context. `docs/roadmap-v3.md` is the current contract; `docs/roadmap-v2.md` is historical; behavior is defined by code and README/authoring/architecture.
 
 ## Area map
 
@@ -43,5 +43,5 @@ scripts/sync-skill.sh               # regenerate src/skill_embed.blood from the 
 | --- | --- |
 | Generator | `src/*.blood`, `package.blood`, `package.lock`, `flake.nix`, `flake.lock` |
 | User docs | `README.md`, `docs/*.md` |
-| Agent instructions | `AGENTS.md`, `CLAUDE.md`, `.agents/skills/ssg/**` |
+| Agent instructions | `AGENTS.md`, `CLAUDE.md`, `.agents/skills/redpen/**` |
 | Theme, examples, scripts | `theme/**`, `examples/blog/**`, `examples/docs/**`, `scripts/**` |

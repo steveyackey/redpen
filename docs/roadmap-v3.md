@@ -1,4 +1,4 @@
-# ssg v3 gap-fill contract
+# redpen v3 gap-fill contract
 
 Fills conversion + personal-blog gaps while keeping builds fast and default output safe/zero-JS.
 
@@ -20,7 +20,7 @@ Fills conversion + personal-blog gaps while keeping builds fast and default outp
 - Config `allow_raw_html` default false wired into build's `load_collection_with`/`load_docs_with`.
 - **Homepage included in search + llms:** if `content/pages/index.md` exists, include it in `search-index.json`/`search_entries` (pages order: home first), `llms.txt` Pages, `llms-full.txt`, `llms-small.txt`; no duplicate; no-index synthetic homepage need not be indexed.
 - **Virtual docs sections:** sections derive from all doc source folders even without `index.md`; title from section index `section_title` or Title Case of last slug segment; order from section index `section_order`, else first doc in section with `section_order`, else 1000 (root order 0/title "Overview"); section card/breadcrumb/nav URL = section index doc URL if present else first visible doc URL; ordering/pager works without section `index.md`.
-- **Manifest prune:** every build records all output relative paths (HTML, mirrors, feeds, sitemap, robots, llms files, bundles, search index/page, headers, redirects, static files) and writes `.ssg-manifest.json` (deterministic JSON array). On next build, delete prior manifest paths not written this build (files only; reject unsafe paths; ignore missing; never touch unknown files like `CNAME`; exclude manifest itself). Works on MemFs + TempDir; stale tags/posts/templates removed.
+- **Manifest prune:** every build records all output relative paths (HTML, mirrors, feeds, sitemap, robots, llms files, bundles, search index/page, headers, redirects, static files) and writes `.redpen-manifest.json` (deterministic JSON array). On next build, delete prior manifest paths not written this build (files only; reject unsafe paths; ignore missing; never touch unknown files like `CNAME`; exclude manifest itself). Works on MemFs + TempDir; stale tags/posts/templates removed.
 - **Blog parity contexts:**
   - `posts_by_year`: list `{year: str, posts: [summaries]}` sorted year desc, posts newest-first within year; available on home and any page with frontmatter `list_posts: true`.
   - `topics`: config `site.yaml` list of `{slug, name, tags: [str]}`; each topic collects posts whose tags include any group tag (case-sensitive), preserving post order; summary list `{name, slug, url: "/topics/<slug>/", count, tags}`; available on home and `list_posts` pages.
@@ -34,10 +34,10 @@ Fills conversion + personal-blog gaps while keeping builds fast and default outp
 - CSS (light/dark accessible): code frame/title, link-card, cards grid, card, steps counter list; keep minified inline CSS reasonably small (target ≤ ~13 KB); sync via `scripts/sync-theme.sh`.
 - New optional templates `topics.html`, `topic.html`, `archive.html` (uses `page.posts_by_year` or `posts_by_year`; groups by year with `<time>` and post links); follow existing theme base/head/style patterns.
 - Update `examples/blog`: config `topics` groups; `content/pages/archive.md` with `template: archive.html`, `list_posts: true`; demonstrate code fence title + new shortcodes (e.g. markdown-kitchen-sink); sync theme.
-- Update `examples/docs`: use titled code fences, link-card/cards/steps in shortcodes page; maybe raw_html example page; sync theme. Builds + `ssg audit` must pass.
+- Update `examples/docs`: use titled code fences, link-card/cards/steps in shortcodes page; maybe raw_html example page; sync theme. Builds + `redpen audit` must pass.
 
-## 4. Docs/skill (`README.md`, `AGENTS.md` keep concise, `.agents/skills/ssg/SKILL.md`, `docs/*`)
+## 4. Docs/skill (`README.md`, `AGENTS.md` keep concise, `.agents/skills/redpen/SKILL.md`, `docs/*`)
 
 - Document raw HTML opt-in + security caveat; fence titles; new shortcodes + tabs→details guidance; singular `tag` + extras; `list_posts`/`posts_by_year`/`topics` config & routes; manifest prune + CNAME safety; homepage in search/llms; virtual docs sections/fallback; heading slug caveat; drafts excluded unless `--drafts`; blog-parity notes.
 - Run `scripts/sync-skill.sh` after skill edit; `scripts/sync-theme.sh`; update docs/roadmap-v2 note if needed; keep AGENTS ≤ ~5 KB (link to README/docs/skill).
-- Gates: `scripts/check.sh` (fast gate), `blood check/test/test --release/lint`, `bloodtest`, `nix build`, `nix flake check -L`, build+audit both examples, sync checks; benchmark `ssg bench 200` and report; conversion site retest optional (read-only reference).
+- Gates: `scripts/check.sh` (fast gate), `blood check/test/test --release/lint`, `bloodtest`, `nix build`, `nix flake check -L`, build+audit both examples, sync checks; benchmark `redpen bench 200` and report; conversion site retest optional (read-only reference).

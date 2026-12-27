@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 test "paginate zero items yields one empty slice" {
     let slices = paginate("/blog/", 0, 10)

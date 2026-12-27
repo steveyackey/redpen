@@ -7,7 +7,7 @@
 - **TOC reuse:** extract `toc` once from rendered HTML during document load; `toc_to_value`/`toc_html` are derived per render/context without re-parsing HTML.
 - **Code fence metadata (`code_meta`):** parse `lang title="…"` once per Markdown body before rendering, strip metadata so highlighting sees only the language, and track nth-block alignment with titles; no extra Markdown pass or HTML re-parse per block. Untitled blocks skip frame wrapping entirely.
 - **Single-pass output:** render each page into a reusable `std.bytes.Bytes` buffer; write each output file exactly once through `Fs.open` + `Fs.write_all` (no atomic temp-file + fsync per output on the hot path).
-- **Manifest prune:** the writer records each output relative path as it writes (no directory walk) and emits one deterministic `.ssg-manifest.json` JSON array. The next build reads the prior manifest once and deletes only prior paths not written this build (files only; unknown files are never scanned or touched), so pruning cost is O(prior outputs) and does not slow down the write path.
+- **Manifest prune:** the writer records each output relative path as it writes (no directory walk) and emits one deterministic `.redpen-manifest.json` JSON array. The next build reads the prior manifest once and deletes only prior paths not written this build (files only; unknown files are never scanned or touched), so pruning cost is O(prior outputs) and does not slow down the write path.
 - **Topics and archive contexts:** compute `posts_by_year` once from the already-sorted post list (single pass grouping) and topic → post-index sets once from `topics` config + precomputed tag buckets; home, `list_posts` pages, archive, and topic routes reuse those values instead of rescanning posts per template.
 - **Homepage in search/llms:** include the home `Doc` once in the existing page list ordering (home first) so `search-index.json` and the llms writers reuse the same loop with no duplicate work; synthetic home pages are skipped.
 - **Avoid O(N²) work:** summaries/tag indexes computed once; index pages reuse precomputed `Value` summaries. Tag buckets store post indices, not cloned `Doc`s.
@@ -15,10 +15,10 @@
 - **Related & series:** compute related indices per post with a shared-tag count over precomputed tag buckets (`related_count` default 3) and series groups with one pass + sort by `series_order`/date/slug; avoid re-scanning all posts inside templates.
 - **Docs navigation:** derive sections once from all docs source paths (including virtual sections without `index.md`); sort sections (root, `section_order` from section index/first doc/default 1000, slug) and pages (`index.md` first, `order`, title) once; resolve section index-or-first-visible URLs once; reuse the section list for `docs_nav`/`docs_sections`, `prev_doc`/`next_doc`, sitemap, llms bundles, and search order.
 - **Markdown link rewriting (HTML only):** `rewrite_md_links` runs once per rendered HTML page during build, scanning only `href` values for `.md` suffixes; it never touches Markdown mirrors, llms bundles, or `search-index.json` text. Keep it linear in HTML length and avoid regex backtracking.
-- **Search index:** `search_index_json` builds one compact JSON array by streaming entries in deterministic order (posts newest first, pages, docs nav order), reusing already-computed metadata/TOC titles and raw Markdown bodies; JSON-escape via shared helpers. One write at the output root; skipped when `search_index: false`. `ssg search` reads sources/index once and ranks in memory; no build step.
+- **Search index:** `search_index_json` builds one compact JSON array by streaming entries in deterministic order (posts newest first, pages, docs nav order), reusing already-computed metadata/TOC titles and raw Markdown bodies; JSON-escape via shared helpers. One write at the output root; skipped when `search_index: false`. `redpen search` reads sources/index once and ranks in memory; no build step.
 - **llms outputs:** `llms.txt`, `llms-full.txt`, `llms-small.txt` (home page included when `content/pages/index.md` exists), and per-section `_llms-txt/docs*.txt` reuse precomputed summaries and raw bodies (no re-rendering); abridged `llms-small.txt` omits bodies by design, keeping token/size cost low. Drafts are filtered once up front and never reach any writer.
-- **Audit (separate gate):** `ssg audit` scans built HTML once per file, building id/fragment sets and link targets; it is a post-build gate, not on the build hot path.
-- **Serve (dev/preview):** `ssg serve` builds once then serves files directly from disk with simple path mapping and `Content-Type` lookup; one request at a time, no watcher required.
+- **Audit (separate gate):** `redpen audit` scans built HTML once per file, building id/fragment sets and link targets; it is a post-build gate, not on the build hot path.
+- **Serve (dev/preview):** `redpen serve` builds once then serves files directly from disk with simple path mapping and `Content-Type` lookup; one request at a time, no watcher required.
 - **Zero/minimal clones on hot paths:** keep strings/values borrowed where possible; list copies are bounded by template needs. Follow `traps.md` clone-elimination guidance (`get_view`, `keys_view`, moving last uses).
 - **Static assets:** recursive copy with directory setup only once per directory; consider `Fs.copy_file` for large binaries.
 - **Optional minification / CSS inlining:** default theme embeds a small critical CSS; inline CSS avoids an extra render-blocking request and benefits Lighthouse.
@@ -32,16 +32,16 @@
 - **Semantic accessible HTML5:** `lang`, viewport, single `<h1>`, landmarks (`header`/`main`/`footer`), skip link, visible focus styles, color contrast, `prefers-color-scheme` dark mode, reduced motion respected (no animation needed), `aria-current` docs sidebar, `rel="prev"`/`rel="next"` pager, CSS-only `<details>` for mobile sidebar/TOC.
 - **SEO/agent metadata:** charset, viewport, title, meta description, canonical, Open Graph, Twitter card, article published/modified time, tags, RSS autodiscovery, `<link rel="alternate" type="text/markdown">`, JSON-LD (`BlogPosting`, `WebSite`, docs `TechArticle` + `BreadcrumbList`).
 - **Fast delivery:** stable URLs with trailing slash, `Cache-Control` guidance in `_headers`, `application/json` for `search-index.json`, `text/markdown; charset=utf-8` for mirrors, precompressed assets optional (deferred until deploy tooling), no third-party requests.
-- **Images:** optional optimization pipeline (`scripts/optimize-images.sh` + `ssg optimize-images`) using ImageMagick/libwebp/libavif/oxipng/pngquant to produce AVIF/WebP/fallback; templates expose image fields; use explicit `width`/`height` and `loading="lazy"` for non-LCP images (the `figure` shortcode defaults to lazy/async).
+- **Images:** optional optimization pipeline (`scripts/optimize-images.sh` + `redpen optimize-images`) using ImageMagick/libwebp/libavif/oxipng/pngquant to produce AVIF/WebP/fallback; templates expose image fields; use explicit `width`/`height` and `loading="lazy"` for non-LCP images (the `figure` shortcode defaults to lazy/async).
 
 ## Images: external tools now, pure Blood later
 
-- **Now (bootstrap):** dev shell ships ImageMagick, libwebp (`cwebp`), libavif (`avifenc`), `oxipng`, `pngquant`, `jpegoptim`; `scripts/optimize-images.sh` and `ssg optimize-images` generate AVIF/WebP/optimized fallbacks.
+- **Now (bootstrap):** dev shell ships ImageMagick, libwebp (`cwebp`), libavif (`avifenc`), `oxipng`, `pngquant`, `jpegoptim`; `scripts/optimize-images.sh` and `redpen optimize-images` generate AVIF/WebP/optimized fallbacks.
 - **Later iteration (decided):** move image optimization **into pure Blood** — use `pkg/image` (decode/resize/encode PNG/JPEG/WebP/GIF/BMP/QOI in Blood), add pure-Blood encoders for AVIF (and WebP if needed), implement responsive variant generation and hashing in the build/CLI so image optimization needs no external binaries and works identically in tests, sandboxed Nix builds, and the future local editor. Keep external tools only as an optional fast path if benchmarks justify it. No C/native image dependencies or git submodules.
 
 ## Benchmarks and targets
 
-- `ssg bench [N]` generates N synthetic posts in memory / temp dir and reports: posts/sec, ms/page, total bytes, output files, cold build time.
+- `redpen bench [N]` generates N synthetic posts in memory / temp dir and reports: posts/sec, ms/page, total bytes, output files, cold build time.
 - Targets to assert in tests (hardware-dependent, generous ceilings for CI):
   - 100 synthetic posts build in < 2 s in `blood test --release` (native dev build in tests may be slower; use ratio/page ceiling).
   - per-page overhead stays roughly linear; 2× posts should not exceed ~3× time.
@@ -55,11 +55,11 @@
 - `/llms.txt` (llmstxt.org format: H1, blockquote summary, Posts/Docs/Pages/Feeds & tools sections with links and descriptions), `/llms-full.txt` (all content markdown), `/llms-small.txt` (abridged digest without full bodies), per-section `/_llms-txt/docs*.txt` bundles.
 - `/search-index.json` deterministic JSON (posts newest, pages with home first, docs nav order) with TOC `headings`, `section`, and raw Markdown `text`; drafts/hidden docs excluded.
 - Markdown mirrors next to HTML (`.../index.md`) and `<link rel="alternate" type="text/markdown">`; HTML-only `.md` link rewriting keeps mirrors/llms/search links valid for agents. Home page `index.md` is included in search and llms outputs.
-- `.ssg-manifest.json` gives hosts/agents the exact output path list; rebuilds prune stale generated files without touching unknown files.
+- `.redpen-manifest.json` gives hosts/agents the exact output path list; rebuilds prune stale generated files without touching unknown files.
 - `_headers` sets markdown content type explicitly per mirror for Cloudflare Pages/Netlify and lists `search-index.json` as JSON; `_redirects` emits 301s for frontmatter `aliases` (including docs).
 - `robots.txt` allows `*` plus explicit AI crawler user agents (configurable `allow_ai_crawlers`).
 - JSON-LD, RSS 2.0 with `content:encoded`, categories, absolute URLs, RFC 822 dates.
-- `ssg audit` validates the built agent surface (mirror/llms/search-index sanity, links/fragments, scripts) as a repeatable gate.
+- `redpen audit` validates the built agent surface (mirror/llms/search-index sanity, links/fragments, scripts) as a repeatable gate.
 
 ## Safety / robustness
 

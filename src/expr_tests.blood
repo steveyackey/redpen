@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 priv fn expr_test_eval(src: str, ctx: Map<str, Value>) -> str {
     let e = parse_expr(src) ?? return "<parse error>"
@@ -101,7 +101,7 @@ test "expression concatenation and precedence" {
 
 test "expression membership in lists strings and maps" {
     let ctx = Map.new()
-    ctx.insert("tags", Value.List([Value.Str("blood"), Value.Str("ssg")]))
+    ctx.insert("tags", Value.List([Value.Str("blood"), Value.Str("redpen")]))
     ctx.insert("nums", Value.List([Value.UInt(1), Value.Int(2)]))
     ctx.insert("title", Value.Str("Hello Blood"))
     let page = Map.new()

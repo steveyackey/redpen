@@ -1,5 +1,5 @@
 /// URL-safe slug and path helpers.
-namespace ssg
+namespace redpen
 
 priv fn slug_is_unicode_space(c: u32) -> bool {
     c == 0x85u32 || c == 0xA0u32 || c == 0x1680u32 || (c >= 0x2000u32 && c <= 0x200Au32)

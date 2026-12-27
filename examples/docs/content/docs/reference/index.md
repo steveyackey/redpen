@@ -1,6 +1,6 @@
 ---
 title: "Reference"
-description: "Command-line commands, options, and frontmatter fields for ssg."
+description: "Command-line commands, options, and frontmatter fields for redpen."
 section_title: "Reference"
 section_order: 3
 order: 1
@@ -25,14 +25,14 @@ Use this section while you build. The [CLI reference](cli.md) lists commands and
 | Relative `.md` links | Rewritten to page URLs in HTML only |
 
 {{< callout type="tip" title="Inspect before you guess" >}}
-`ssg inspect --json` prints the route graph, configuration, content list, and generated outputs without writing any files. It is the quickest way to see how a change to frontmatter or docs folders affects URLs.
+`redpen inspect --json` prints the route graph, configuration, content list, and generated outputs without writing any files. It is the quickest way to see how a change to frontmatter or docs folders affects URLs.
 {{< /callout >}}
 
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Success (including `ssg search` with zero matches) |
+| `0` | Success (including `redpen search` with zero matches) |
 | `1` | Build, I/O, template, content, or audit failure |
 | `2` | Usage error: unknown command or flag, or a missing required argument |
 

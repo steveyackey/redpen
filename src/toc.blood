@@ -1,5 +1,5 @@
 /// Table-of-contents extraction, value conversion and HTML rendering.
-namespace ssg
+namespace redpen
 
 /// One heading entry in a page table of contents.
 pub struct TocEntry {

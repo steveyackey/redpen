@@ -1,5 +1,5 @@
 /// Fenced code block metadata (`lang title="..."`) extraction and title frame rendering.
-namespace ssg
+namespace redpen
 
 /// Source after code-fence metadata stripping plus one optional title per fenced block.
 pub struct CodeMetaPrep {

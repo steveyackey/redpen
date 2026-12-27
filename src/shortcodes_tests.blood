@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 test "callout renders aside title and markdown body" {
     let html = render_markdown("{{< callout type=\"tip\" title=\"Pro tip\" >}}\nMarkdown **body** with `code`.\n{{< /callout >}}\n")

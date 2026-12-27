@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 priv fn search_test_post(rel: str, src: str) -> Doc fails { yaml.Error } {
     let d = doc_from_source(.Post, rel, src, "blog", 240u64)?
@@ -11,7 +11,7 @@ priv fn search_test_page(rel: str, src: str) -> Doc fails { yaml.Error } {
 }
 
 test "search_index_json entries, keys, order and escaping" {
-    let post_src = "---\ntitle: 'Hello \"World\" & <Friends>'\ndate: 2026-03-15\ndescription: 'A \"quoted\" description'\ntags: [blood, ssg]\n---\nIntro text.\n\n## Getting Started\n\nBody line.\n\n### Code & <Tags>\n\nMore.\n"
+    let post_src = "---\ntitle: 'Hello \"World\" & <Friends>'\ndate: 2026-03-15\ndescription: 'A \"quoted\" description'\ntags: [blood, redpen]\n---\nIntro text.\n\n## Getting Started\n\nBody line.\n\n### Code & <Tags>\n\nMore.\n"
     let p1 = search_test_post("hello-world.md", post_src)?
     let p2 = search_test_post("second.md", "---\ntitle: Second\ndate: 2026-01-02\ntags: [one]\n---\nSecond body.\n")?
     let about = search_test_page("about.md", "---\ntitle: About\n---\nAbout body.\n")?
@@ -36,7 +36,7 @@ test "search_index_json entries, keys, order and escaping" {
     let tags = e0.get("tags")?
     assert tags.len() == 2u64
     assert tags.at(0)?.as_str() == .Some("blood")
-    assert tags.at(1)?.as_str() == .Some("ssg")
+    assert tags.at(1)?.as_str() == .Some("redpen")
     let headings = e0.get("headings")?
     assert headings.len() == 2u64
     assert headings.at(0)?.as_str() == .Some("Getting Started")

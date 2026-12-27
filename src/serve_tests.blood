@@ -1,4 +1,4 @@
-namespace ssg
+namespace redpen
 
 test "serve: path mapping maps slash and directory indexes" {
     assert sanitize_request_path("/") == .Some("/")

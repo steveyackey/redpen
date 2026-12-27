@@ -13,13 +13,13 @@ This page is intentionally hidden from the sidebar, previous/next pager, `llms.t
 - Content lives in `content/docs/` and uses relative `.md` links between pages.
 - The theme lives in `theme/`; `scripts/sync-theme.sh` copies it into `examples/docs/templates` and `examples/docs/static`.
 - `scripts/sync-theme.sh --check` fails if the theme and example copies drift.
-- `ssg audit` checks links, fragments, metadata, JSON-LD, and script usage after every build.
+- `redpen audit` checks links, fragments, metadata, JSON-LD, and script usage after every build.
 
 ## Release checks
 
 1. Run `blood check`, `blood test`, and `blood lint`.
 2. Build both `examples/blog` and `examples/docs`.
-3. Run `scripts/sync-theme.sh --check` and `ssg audit` on each example.
+3. Run `scripts/sync-theme.sh --check` and `redpen audit` on each example.
 
 {{< callout type="note" title="Hidden pages are still audited" >}}
 Hidden pages are excluded from discovery surfaces, but they are still built and still pass through the same HTML audit as every other page.

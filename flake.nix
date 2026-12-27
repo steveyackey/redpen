@@ -1,5 +1,5 @@
 {
-  description = "ssg: a fast, accessible, agent-friendly static site generator in Blood";
+  description = "redpen: a fast, accessible, agent-friendly static site generator in Blood";
 
   inputs = {
     blood-nix.url = "github:steveyackey/blood-nix";
@@ -23,23 +23,23 @@
       packages = forEach (
         pkgs: system: {
           default = blood-nix.lib.${system}.mkBloodPackage {
-            pname = "ssg";
+            pname = "redpen";
             version = "0.1.0";
             src = ./.;
-            entry = "ssg.main";
+            entry = "redpen.main";
             # Recursive sha256 of the `blood pkg fetch` cache (package.lock).
             pkgCacheHash = "sha256-wWlv6Sc0rEMPQzX/kSsnV5TkMMRjvoUhCDVlrV0O2T4=";
           };
           # Version-matched agent skill for Nix/home-manager skill linking:
-          # $out/share/skills/ssg/ssg/SKILL.md
-          ssg-skill = pkgs.runCommand "ssg-skill" {
+          # $out/share/skills/redpen/redpen/SKILL.md
+          redpen-skill = pkgs.runCommand "redpen-skill" {
             passthru = {
-              skillDir = "${placeholder "out"}/share/skills/ssg/ssg";
-              skillsDir = "${placeholder "out"}/share/skills/ssg";
+              skillDir = "${placeholder "out"}/share/skills/redpen/redpen";
+              skillsDir = "${placeholder "out"}/share/skills/redpen";
             };
           } ''
-            mkdir -p "$out/share/skills/ssg"
-            cp -R ${./.agents/skills/ssg} "$out/share/skills/ssg/ssg"
+            mkdir -p "$out/share/skills/redpen"
+            cp -R ${./.agents/skills/redpen} "$out/share/skills/redpen/redpen"
           '';
         }
       );
@@ -47,13 +47,13 @@
       checks = forEach (
         pkgs: system: {
           default = blood-nix.lib.${system}.mkBloodTest {
-            pname = "ssg";
+            pname = "redpen";
             version = "0.1.0";
             src = ./.;
             pkgCacheHash = "sha256-wWlv6Sc0rEMPQzX/kSsnV5TkMMRjvoUhCDVlrV0O2T4=";
           };
-          # Fail when src/skill_embed.blood drifts from .agents/skills/ssg/SKILL.md.
-          skill-sync = pkgs.runCommand "ssg-skill-sync" {
+          # Fail when src/skill_embed.blood drifts from .agents/skills/redpen/SKILL.md.
+          skill-sync = pkgs.runCommand "redpen-skill-sync" {
             nativeBuildInputs = [
               pkgs.bash
               pkgs.coreutils
@@ -63,12 +63,12 @@
           } ''
             cd ${self}
             bash scripts/sync-skill.sh --check
-            test -s .agents/skills/ssg/SKILL.md
+            test -s .agents/skills/redpen/SKILL.md
             test -s src/skill_embed.blood
             touch $out
           '';
           # Fail when theme/, generated styles partial, or example copies drift.
-          theme-sync = pkgs.runCommand "ssg-theme-sync" {
+          theme-sync = pkgs.runCommand "redpen-theme-sync" {
             nativeBuildInputs = [
               pkgs.bash
               pkgs.coreutils

@@ -1,5 +1,5 @@
 /// Pagination slicing and template paginator values.
-namespace ssg
+namespace redpen
 
 pub struct PageLink {
     pub page: u64

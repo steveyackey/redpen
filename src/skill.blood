@@ -1,5 +1,5 @@
-/// Installing the embedded ssg agent skill into a site repository.
-namespace ssg
+/// Installing the embedded redpen agent skill into a site repository.
+namespace redpen
 
 /// Outcome of installing the embedded skill.
 pub struct SkillInstall {
@@ -9,9 +9,9 @@ pub struct SkillInstall {
     pub claude_file: str
 }
 
-pub const SKILL_AGENTS_REL: str = ".agents/skills/ssg/SKILL.md"
-pub const SKILL_CLAUDE_REL: str = ".claude/skills/ssg/SKILL.md"
-pub const SKILL_LINK_TARGET: str = "../../.agents/skills/ssg"
+pub const SKILL_AGENTS_REL: str = ".agents/skills/redpen/SKILL.md"
+pub const SKILL_CLAUDE_REL: str = ".claude/skills/redpen/SKILL.md"
+pub const SKILL_LINK_TARGET: str = "../../.agents/skills/redpen"
 
 /// Installed paths for the embedded skill under `root`.
 pub fn skill_agents_path(root: str) -> str {
@@ -59,14 +59,14 @@ priv fn skill_remove_entry(path: str) -> Result<bool, str> needs { std.sys.Fs } 
 
 /// Install the embedded skill under `root`.
 ///
-/// Copy mode writes both `.agents/skills/ssg/SKILL.md` and
-/// `.claude/skills/ssg/SKILL.md`. Link mode writes the canonical file under
-/// `.agents/skills/ssg/SKILL.md` and makes `.claude/skills/ssg` a relative
-/// symlink to `../../.agents/skills/ssg`. Existing files are only replaced
+/// Copy mode writes both `.agents/skills/redpen/SKILL.md` and
+/// `.claude/skills/redpen/SKILL.md`. Link mode writes the canonical file under
+/// `.agents/skills/redpen/SKILL.md` and makes `.claude/skills/redpen` a relative
+/// symlink to `../../.agents/skills/redpen`. Existing files are only replaced
 /// when `force` is true.
 pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall, str> needs { std.sys.Fs } {
     let agents_file = skill_agents_path(root.clone())
-    let claude_entry = scaffold_path(root.clone(), ".claude/skills/ssg")
+    let claude_entry = scaffold_path(root.clone(), ".claude/skills/redpen")
     let claude_file = skill_claude_path(root.clone())
     let mode = if link { "link" } else { "copy" }
     let res: Result<bool, str> = try {
@@ -89,7 +89,7 @@ pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall,
             }
         }
         if link {
-            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".agents/skills/ssg"))?
+            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".agents/skills/redpen"))?
             std.sys.write_text(agents_file.clone(), embedded_skill())?
             if claude_exists {
                 let rm_res = skill_remove_entry(claude_entry.clone())
@@ -114,7 +114,7 @@ pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall,
                     .None => (),
                 }
             }
-            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".agents/skills/ssg"))?
+            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".agents/skills/redpen"))?
             std.sys.write_text(agents_file.clone(), embedded_skill())?
             std.sys.Fs.make_dir_all(claude_entry.clone())?
             std.sys.write_text(claude_file.clone(), embedded_skill())?

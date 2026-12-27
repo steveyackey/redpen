@@ -1,9 +1,9 @@
 ---
-title: "ssg Docs"
-description: "Documentation for ssg, a fast, accessible, zero-JavaScript static site generator written in Blood."
+title: "redpen Docs"
+description: "Documentation for redpen, a fast, accessible, zero-JavaScript static site generator written in Blood."
 ---
 
-**ssg** turns Markdown, YAML frontmatter, and HTML templates into a fast static site with a docs mode, RSS, sitemap, JSON-LD, `llms.txt`, Markdown mirrors, a search index, and no executable JavaScript on content pages.
+**redpen** turns Markdown, YAML frontmatter, and HTML templates into a fast static site with a docs mode, RSS, sitemap, JSON-LD, `llms.txt`, Markdown mirrors, a search index, and no executable JavaScript on content pages.
 
 This example site is the documentation you are reading. It is built from the same `theme/` templates and `scripts/sync-theme.sh` workflow that ship with the repository.
 
@@ -15,7 +15,7 @@ This example site is the documentation you are reading. It is built from the sam
 - **[Writing content](docs/guides/writing.md)** — frontmatter, docs sections, callouts, and relative links.
 - **[Templates and theme](docs/guides/templates.md)** — template syntax, filters, includes, and the default theme.
 - **[Shortcodes](docs/guides/shortcodes.md)** — titled code fences, callouts, figures, details, link cards, cards, steps, and keyboard keys in Markdown.
-- **[SEO and agents](docs/guides/seo-and-agents.md)** — `llms.txt`, Markdown mirrors, `search-index.json`, and `ssg search`.
+- **[SEO and agents](docs/guides/seo-and-agents.md)** — `llms.txt`, Markdown mirrors, `search-index.json`, and `redpen search`.
 - **[CLI reference](docs/reference/cli.md)** — every command and flag.
 
 ## For agents and tools

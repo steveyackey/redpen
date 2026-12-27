@@ -1,4 +1,4 @@
-# ssg v2 Roadmap and Contracts
+# redpen v2 Roadmap and Contracts
 
 > **Historical contract.** This file records the original v2 integration contract and acceptance gates. Behavior that evolved during implementation (section ordering/fallbacks, link rewriting scope, theme/skill sync checks, CLI flags) is documented in [`../README.md`](../README.md), [`authoring.md`](authoring.md), [`agent-guide.md`](agent-guide.md), and [`architecture.md`](architecture.md), and enforced by tests. v3 additions (raw HTML opt-in, fence titles, new shortcodes, topics/archive, manifest prune, homepage search/llms, virtual docs sections, drafts) are specified in [`roadmap-v3.md`](roadmap-v3.md). Treat current docs and code as authoritative when this contract and current behavior differ.
 
@@ -86,7 +86,7 @@ Existing syntax stays compatible. Add:
 
 ## 7. CLI/scaffold (`src/cli.blood`, `src/cli_tests.blood`, `src/scaffold.blood`, `src/main.blood`)
 
-- `ssg new doc "Title" [--draft] [DIR] [--json]` creates markdown under `docs_dir` (frontmatter title/date/draft/description/order/tags); `ssg list` includes docs (kind `doc`); `ssg inspect --json` includes docs, config docs keys, and docs/paginated routes if feasible; `ssg check` validates docs too; scaffold starter site includes a small docs section? (optional: `ssg new DIR` can include docs templates/pages; at minimum `new doc` works in scaffolded site); README updated.
+- `redpen new doc "Title" [--draft] [DIR] [--json]` creates markdown under `docs_dir` (frontmatter title/date/draft/description/order/tags); `redpen list` includes docs (kind `doc`); `redpen inspect --json` includes docs, config docs keys, and docs/paginated routes if feasible; `redpen check` validates docs too; scaffold starter site includes a small docs section? (optional: `redpen new DIR` can include docs templates/pages; at minimum `new doc` works in scaffolded site); README updated.
 - Scaffold CSS includes callout/figure/details/toc/pagination styles matching theme.
 
 ## 8. Theme & examples (`theme/**`, `examples/blog/**`, `examples/docs/**`, `scripts/optimize-images.sh`)
@@ -101,7 +101,7 @@ Existing syntax stays compatible. Add:
   - `examples/docs/` complete docsite (site.yaml, content/docs with ≥6 pages in 2+ sections, theme templates copied, static css/favicon, callouts/figures/details/code/TOC). Buildable with `blood run -- build examples/docs`.
 - `examples/blog/` remains working; can add toc/related visible.
 
-## 9. Docs & skills (`README.md`, `AGENTS.md`, `.agents/skills/ssg/SKILL.md`, `docs/*`)
+## 9. Docs & skills (`README.md`, `AGENTS.md`, `.agents/skills/redpen/SKILL.md`, `docs/*`)
 
 - Document new filters/operators/include args, TOC, shortcodes, pagination, docs mode, related/series, search index, CLI new doc/list/inspect, examples/docs, updated tests.
 - Keep flake install section; no submodules.
@@ -121,8 +121,8 @@ Reference notes: `research_notes/v2-docs-site-reference/scoot-astro-docs.md` and
 
 ### Search capability (3 layers)
 1. **`/search-index.json`** (always when `search_index: true` default): entries `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}` where `headings` is TOC titles list, `section` is doc section or "" and `text` raw markdown body. Respect `search: false` / hidden docs. Deterministic order: posts newest, pages, docs nav order.
-2. **`ssg search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]`**: local CLI search over content (no build needed), deterministic ranking: title match > tags > headings > description > body; multiple query terms AND-ish with score sum; returns `{query, count, results:[{title, url, kind, score, snippet}]}`; human table and `--json`; exit 0 with empty results, errors exit 1.
-3. **Optional `/search/` page** when config `search_ui: true` (default false in library; **true in `ssg new` scaffold and examples**): template `search.html` is server-rendered with a static catalog of all indexed entries (works with JS disabled) and one small inline vanilla-JS enhancement that reads `/search-index.json`, filters as you type/query `?q=`, renders safe results (uses textContent, no innerHTML injection). Only `/search/` may have executable JS; all other pages remain zero-JS; audit allows exactly that page when `search_ui` is true. Header/footer link "Search" when enabled. `/search/` in sitemap when enabled? (optional, include).
+2. **`redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]`**: local CLI search over content (no build needed), deterministic ranking: title match > tags > headings > description > body; multiple query terms AND-ish with score sum; returns `{query, count, results:[{title, url, kind, score, snippet}]}`; human table and `--json`; exit 0 with empty results, errors exit 1.
+3. **Optional `/search/` page** when config `search_ui: true` (default false in library; **true in `redpen new` scaffold and examples**): template `search.html` is server-rendered with a static catalog of all indexed entries (works with JS disabled) and one small inline vanilla-JS enhancement that reads `/search-index.json`, filters as you type/query `?q=`, renders safe results (uses textContent, no innerHTML injection). Only `/search/` may have executable JS; all other pages remain zero-JS; audit allows exactly that page when `search_ui` is true. Header/footer link "Search" when enabled. `/search/` in sitemap when enabled? (optional, include).
 
 ### Markdown link rewriting (HTML only)
 - `src/links.blood`: `pub fn rewrite_md_links(html: str, page_url: str) -> str` rewrites relative or root-relative `href` values ending `.md` (optionally with `#fragment`) to the page URL (directory-style trailing slash, resolving `../`, `./` against current page URL; keep fragment). Runs only on rendered HTML output; raw Markdown mirrors, `llms*.txt`, and search `text` keep original `.md` links. Ignore external `http(s)://`, `mailto:`, `javascript:`.
@@ -133,22 +133,22 @@ Reference notes: `research_notes/v2-docs-site-reference/scoot-astro-docs.md` and
 - `llms.txt` sections: Posts, Docs (with per-section bundles), Pages, Feeds & tools (RSS, sitemap, llms-full, llms-small, search-index).
 - `_headers` lists markdown mirrors and also `search-index.json` with `application/json`; `/search/` allowed script (no CSP header currently).
 
-### `ssg serve` preview server (no extra deps, zero-JS)
-- `ssg serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` builds the site, then serves the output over HTTP using `std.sys.Net` + `std.sys.Fs` (in-process, no Python needed).
+### `redpen serve` preview server (no extra deps, zero-JS)
+- `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` builds the site, then serves the output over HTTP using `std.sys.Net` + `std.sys.Fs` (in-process, no Python needed).
 - Serves `/path/` → `path/index.html`, `/path` redirect or serve index, exact files, `404.html` with 404 for missing, `Content-Type` for `.html`, `.css`, `.js`, `.json`, `.xml`, `.txt`, `.md` (`text/markdown; charset=utf-8`), `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`, `.ico`, `.woff2`; HEAD support; `--port 0`? default 8080; prints URL; graceful on Ctrl+C/SIGINT maybe simple loop limit? Ensure it runs until killed and handles requests one at a time. Agent/e2e can start in background. Add `README`/skill docs and CLI test using a couple of localhost requests if feasible.
 
-### `ssg audit` / built-site gate
+### `redpen audit` / built-site gate
 - `src/audit.blood`: `pub fn audit_site(out_root: str, allow_search_script: bool) -> AuditReport` (needs Fs) checking every `.html` file: one `<h1>`, meta description, canonical (except 404), JSON-LD parses via `std.json.Value.parse`, no executable `<script>` except `application/ld+json` and (only for `search/index.html` when allowed) the search script, internal `href`/`src`/`srcset` targets exist (ignore external/mailto/tel/#), `#fragment` targets exist as `id`/`name` in target page, no duplicate `id` attributes, markdown mirrors exist for pages? and llms/search-index parse/coverage basics; report `{ok, files, links_checked, problems: Vec<str>}`.
-- CLI `ssg audit [DIR] [-o OUT] [--json]`: builds? or audits existing output; simplest audit existing output (use config output_dir or `-o`); `ssg check --built` optional; tests with failing fixture (broken link, `<script>`, missing h1) and passing example.
+- CLI `redpen audit [DIR] [-o OUT] [--json]`: builds? or audits existing output; simplest audit existing output (use config output_dir or `-o`); `redpen check --built` optional; tests with failing fixture (broken link, `<script>`, missing h1) and passing example.
 
 ### CLI / scaffold / authoring extras
-- **Skill distribution (embedded in CLI, like Blood's release skill):** canonical skill stays at `.agents/skills/ssg/SKILL.md` with `.claude/skills/ssg` symlink. Generate an embedded copy `src/skill_embed.blood` from it via `scripts/sync-skill.sh` (and `--check` for drift), compiled into the `ssg` binary so the CLI always ships the exact version-matched skill whether run via `nix run`, `nix profile install`, `./result/bin/ssg`, or `blood run`. Add `ssg skill` subcommands: `print` (stdout), `install [--copy|--link] [DIR]` writing `.claude/skills/ssg/SKILL.md` and `.agents/skills/ssg/SKILL.md`, `--force`, `--json`; `ssg new DIR` mentions the skill and emits `AGENTS.md`. Also expose flake `packages.ssg-skill` (copies `.agents/skills/ssg` to `$out/share/skills/ssg/ssg` with passthru `skillDir`) and `checks.skill-sync` (fails if embedded copy differs from canonical) so Nix installs/home-manager skill linking work too.
-- `ssg new DIR` scaffold includes `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`), site-specific content/template docs, search.html when `search_ui: true`, docs starter section, scripts? Keep concise.
-- `ssg new doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]`; `ssg new post|page "Title" [--draft] [--description TEXT] [--tags a,b] [--json] [DIR]`; `ssg new section "Title" [--order N] [--description TEXT] [DIR]` creates `content/docs/<slug>/index.md`.
-- `ssg list/inspect/check` include docs and new config; inspect JSON includes routes/kind/section/sidebar info; `--help --json` maybe optional.
-- `ssg context` / `ssg docs <topic>` optional if time; prioritize serve/search/audit/new doc.
+- **Skill distribution (embedded in CLI, like Blood's release skill):** canonical skill stays at `.agents/skills/redpen/SKILL.md` with `.claude/skills/redpen` symlink. Generate an embedded copy `src/skill_embed.blood` from it via `scripts/sync-skill.sh` (and `--check` for drift), compiled into the `redpen` binary so the CLI always ships the exact version-matched skill whether run via `nix run`, `nix profile install`, `./result/bin/redpen`, or `blood run`. Add `redpen skill` subcommands: `print` (stdout), `install [--copy|--link] [DIR]` writing `.claude/skills/redpen/SKILL.md` and `.agents/skills/redpen/SKILL.md`, `--force`, `--json`; `redpen new DIR` mentions the skill and emits `AGENTS.md`. Also expose flake `packages.redpen-skill` (copies `.agents/skills/redpen` to `$out/share/skills/redpen/redpen` with passthru `skillDir`) and `checks.skill-sync` (fails if embedded copy differs from canonical) so Nix installs/home-manager skill linking work too.
+- `redpen new DIR` scaffold includes `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`), site-specific content/template docs, search.html when `search_ui: true`, docs starter section, scripts? Keep concise.
+- `redpen new doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]`; `redpen new post|page "Title" [--draft] [--description TEXT] [--tags a,b] [--json] [DIR]`; `redpen new section "Title" [--order N] [--description TEXT] [DIR]` creates `content/docs/<slug>/index.md`.
+- `redpen list/inspect/check` include docs and new config; inspect JSON includes routes/kind/section/sidebar info; `--help --json` maybe optional.
+- `redpen context` / `redpen docs <topic>` optional if time; prioritize serve/search/audit/new doc.
 - `scripts/sync-theme.sh`: copies canonical `theme/templates` + `theme/static` into `examples/blog` and `examples/docs`; test or check mode `--check` exits 1 on drift.
-- `scripts/sync-skill.sh`: generates `src/skill_embed.blood` from `.agents/skills/ssg/SKILL.md` (escaped Blood string constant); `--check` exits 1 if stale. Run after every skill edit before building.
+- `scripts/sync-skill.sh`: generates `src/skill_embed.blood` from `.agents/skills/redpen/SKILL.md` (escaped Blood string constant); `--check` exits 1 if stale. Run after every skill edit before building.
 
 ### Theme polish
 - CSS tokens checked for contrast; callouts (`note|tip|info|warning|caution|important|danger`), figure, details, kbd, steps/cards optional; responsive tables, print CSS, heading anchors hover, docs sidebar layout sticky on desktop, `<details>` mobile; search page styles; pagination nav; related/series cards; docs pager; light/dark; keep CSS small-ish (<12 KB minified acceptable).

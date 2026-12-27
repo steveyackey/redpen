@@ -1,5 +1,5 @@
-/// Program entry point for the `ssg` command-line tool.
-namespace ssg
+/// Program entry point for the `redpen` command-line tool.
+namespace redpen
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net } {
     run(std.os.args())

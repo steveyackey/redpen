@@ -1,5 +1,5 @@
 /// Built-site HTML audit: SEO tags, JSON-LD, scripts, ids and internal links.
-namespace ssg
+namespace redpen
 
 /// Result of auditing a built site.
 pub struct AuditReport {

@@ -1,10 +1,10 @@
-/// Command-line interface and command implementations for `ssg`.
-namespace ssg
+/// Command-line interface and command implementations for `redpen`.
+namespace redpen
 
 pub const CLI_VERSION: str = "0.1.0"
 
 pub const CLI_USAGE: str = """
-Usage: ssg <command> [options]
+Usage: redpen <command> [options]
 
 Commands:
   build [DIR] [-o OUT] [--drafts] [--json]    Build the site
@@ -23,9 +23,9 @@ Commands:
   list [DIR] [--json]                         List posts, pages and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content and route plan
-  skill print                                  Print the embedded ssg agent skill
+  skill print                                  Print the embedded redpen agent skill
   skill install [--copy|--link] [--force] [--json] [DIR]
-                                               Install .agents/skills/ssg and .claude/skills/ssg
+                                               Install .agents/skills/redpen and .claude/skills/redpen
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
   optimize-images [DIR] [--json]              Run scripts/optimize-images.sh
   version | --version                         Print version
@@ -299,7 +299,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
         return 0u8
     }
     if cmd == "version" || cmd == "--version" || cmd == "-V" {
-        cli_print("ssg ${CLI_VERSION}\n")
+        cli_print("redpen ${CLI_VERSION}\n")
         return 0u8
     }
     if cmd == "build" { return cmd_build(rest) }
@@ -636,8 +636,8 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
                 cli_print("${value_json(Value.Map(m))}\n")
             } else {
                 cli_print("created site in $dir ($count files)\n")
-                cli_print("next: ssg build $dir\n")
-                cli_print("agent skill: ssg skill install $dir\n")
+                cli_print("next: redpen build $dir\n")
+                cli_print("agent skill: redpen skill install $dir\n")
             }
             0u8
         } catch {
@@ -1326,7 +1326,7 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             .None => cli_display_output(root.clone(), cfg.output_dir.clone()),
         }
         if !std.sys.Fs.exists(out_path.clone())? {
-            return cli_fail(json, "output directory not found: $out_path (run `ssg build` first)")
+            return cli_fail(json, "output directory not found: $out_path (run `redpen build` first)")
         }
         let allow_search = cli_cfg_bool(cfg.clone(), "search_ui", false)
         let report = audit_site(out_path.clone(), allow_search)?
@@ -1479,7 +1479,7 @@ priv fn cmd_skill(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         } else if a == "--link" {
             link = true
         } else if a == "--help" || a == "-h" {
-            cli_print("Usage: ssg skill print\n       ssg skill install [--copy|--link] [--force] [--json] [DIR]\n")
+            cli_print("Usage: redpen skill print\n       redpen skill install [--copy|--link] [--force] [--json] [DIR]\n")
             return 0u8
         } else if a.starts_with("-") && a.len() > 1u64 {
             return cli_usage_error("unknown option `$a` for skill install")

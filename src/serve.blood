@@ -1,5 +1,5 @@
-/// In-process preview HTTP server for built sites (`ssg serve`).
-namespace ssg
+/// In-process preview HTTP server for built sites (`redpen serve`).
+namespace redpen
 
 /// Decode `%XX` escapes in a URL path; invalid escapes are kept literally.
 pub fn percent_decode(s: str) -> str {

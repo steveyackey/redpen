@@ -1,5 +1,5 @@
 /// Content loading, frontmatter, dates and excerpts.
-namespace ssg
+namespace redpen
 
 @derive(Copy, Eq, Show)
 pub enum DocKind {

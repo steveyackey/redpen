@@ -1,5 +1,5 @@
 /// Related posts by shared tags and series ordering.
-namespace ssg
+namespace redpen
 
 priv fn related_contains(xs: [str], needle: str) -> bool {
     for x in xs {
