@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build/upload binaries for (skips semantic-release)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -35,16 +40,21 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Install release tooling
+        if: github.event_name == 'push'
         run: npm ci
 
-      - name: Semantic release
+      - name: Semantic release or resolve existing tag
         id: semantic
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          npx semantic-release
-          tag=$(git tag --points-at HEAD | grep -E '^v[0-9]' | head -n 1 || true)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            npx semantic-release
+            tag=$(git tag --points-at HEAD | grep -E '^v[0-9]' | head -n 1 || true)
+          fi
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
 
   binaries:
@@ -74,6 +84,7 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
+            sandbox = false
 
       - name: Set up Cachix
         uses: cachix/cachix-action@v18
