@@ -1,7 +1,7 @@
 /// Command-line interface and command implementations for `redpen`.
 namespace redpen
 
-pub const CLI_VERSION: str = "1.0.0"
+pub const CLI_VERSION: str = "1.0.1"
 
 pub const CLI_USAGE: str = """
 Usage: redpen <command> [options]

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.1](https://github.com/steveyackey/redpen/compare/v1.0.0...v1.0.1) (2026-12-27)
+
+### Bug Fixes
+
+* derive version test from CLI_VERSION and enable bubblewrap in Linux CI ([3b895ad](https://github.com/steveyackey/redpen/commit/3b895ad293efeded6918c9b9de55f957dc0c75b1))
+
 ## 1.0.0 (2026-12-27)
 
 ### ⚠ BREAKING CHANGES
