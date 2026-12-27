@@ -23,10 +23,11 @@ Usage: scripts/check.sh [--quick]
 Fast gate for the redpen repository:
   1. scripts/sync-skill.sh --check
   2. scripts/sync-theme.sh --check
-  3. blood check
-  4. blood test
-  5. blood lint
-  6. build + audit examples/blog and examples/docs into temp dirs (unless --quick)
+  3. scripts/check-versions.sh
+  4. blood check
+  5. blood test
+  6. blood lint
+  7. build + audit examples/blog and examples/docs into temp dirs (unless --quick)
 
 Options:
   --quick     skip the example builds/audits
@@ -57,6 +58,9 @@ scripts/sync-skill.sh --check
 
 step "sync-theme --check"
 scripts/sync-theme.sh --check
+
+step "versions"
+scripts/check-versions.sh
 
 step "blood check"
 blood check

@@ -1,0 +1,74 @@
+#!/bin/sh
+# Install the latest redpen release binary for this machine.
+# Usage: curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
+set -eu
+
+REPO="steveyackey/redpen"
+INSTALL_DIR="${REDPEN_INSTALL_DIR:-$HOME/.local/bin}"
+BIN="redpen"
+
+os=$(uname -s)
+arch=$(uname -m)
+case "$os" in
+  Linux)
+    case "$arch" in
+      x86_64|amd64) asset="redpen-linux-x86_64.tar.gz" ;;
+      aarch64|arm64) asset="redpen-linux-aarch64.tar.gz" ;;
+      *) printf 'install: unsupported Linux architecture: %s\n' "$arch" >&2; exit 1 ;;
+    esac
+    ;;
+  Darwin)
+    case "$arch" in
+      arm64|aarch64) asset="redpen-macos-arm64.tar.gz" ;;
+      *) printf 'install: macOS Intel is not supported by redpen (Blood requires Apple silicon)\n' >&2; exit 1 ;;
+    esac
+    ;;
+  *)
+    printf 'install: unsupported OS: %s (Linux and macOS arm64 are supported)\n' "$os" >&2
+    exit 1
+    ;;
+esac
+
+if [ "${REDPEN_VERSION:-}" != "" ]; then
+  tag="$REDPEN_VERSION"
+  case "$tag" in v*) ;; *) tag="v$tag" ;; esac
+else
+  tag=$(curl -fsSL -H 'User-Agent: redpen' "https://api.github.com/repos/$REPO/releases/latest" \
+    | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+    | head -n 1)
+  if [ -z "$tag" ]; then
+    printf 'install: could not determine the latest redpen release\n' >&2
+    exit 1
+  fi
+fi
+
+base="https://github.com/$REPO/releases/download/$tag"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/redpen-install.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+curl -fsSL -o "$tmp/$asset" "$base/$asset"
+curl -fsSL -o "$tmp/$asset.sha256" "$base/$asset.sha256"
+
+expected=$(awk '{print $1}' "$tmp/$asset.sha256")
+if command -v sha256sum >/dev/null 2>&1; then
+  actual=$(sha256sum "$tmp/$asset" | awk '{print $1}')
+else
+  actual=$(shasum -a 256 "$tmp/$asset" | awk '{print $1}')
+fi
+if [ "$expected" != "$actual" ]; then
+  printf 'install: checksum mismatch for %s\n' "$asset" >&2
+  exit 1
+fi
+
+tar -xzf "$tmp/$asset" -C "$tmp" "$BIN"
+mkdir -p "$INSTALL_DIR"
+cp "$tmp/$BIN" "$INSTALL_DIR/$BIN.new"
+chmod 755 "$INSTALL_DIR/$BIN.new"
+mv -f "$INSTALL_DIR/$BIN.new" "$INSTALL_DIR/$BIN"
+
+printf 'installed %s (%s) to %s/%s\n' "$BIN" "$tag" "$INSTALL_DIR" "$BIN"
+case ":$PATH:" in
+  *":$INSTALL_DIR:"*) ;;
+  *) printf 'note: add %s to your PATH to run `%s`\n' "$INSTALL_DIR" "$BIN" ;;
+esac
+printf 'update later with: %s update\n' "$BIN"

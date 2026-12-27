@@ -57,6 +57,16 @@ redpen build my-site
 
 `blood-nix` and all Blood package dependencies are pinned by the flake (`flake.lock` + `pkgCacheHash`), so no local Blood toolchain or `blood pkg` setup is needed. To update later, run `nix profile upgrade` (or reinstall from the flake); inspect installed packages with `nix profile list`.
 
+### Install prebuilt binaries (no Nix required)
+
+```sh
+curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
+redpen update --check      # compare current and latest release
+redpen update              # download, verify SHA-256, replace this binary
+```
+
+Supported assets: Linux x86_64, Linux arm64, macOS arm64. The installer defaults to `~/.local/bin` (override with `REDPEN_INSTALL_DIR`). `redpen update` refuses to overwrite Nix-managed installs; use `nix profile upgrade` or `nix flake update` there. See [`docs/releasing.md`](docs/releasing.md).
+
 ### Work on redpen from this repository
 
 ```sh
@@ -113,6 +123,7 @@ Commands:
   inspect [DIR] [--json]                        Show site, content and route plan
   bench [N] [--json]                            Benchmark a synthetic build (default 200)
   optimize-images [DIR] [--json]                Run scripts/optimize-images.sh
+  update [--check] [--force] [--json]           Update redpen from the latest GitHub release
   version | --version                           Print version
   help | -h | --help                            Show this help
 
@@ -138,6 +149,7 @@ Options:
 | `redpen inspect [DIR] [--json]` | Print the site, content metadata, config (including docs keys, `allow_raw_html`, and `topics`), tag graph, and route plan (including docs, topics, `list_posts` pages, and paginated routes, kinds/sections/sidebar info) without writing output. |
 | `redpen bench [N] [--json]` | Generate `N` synthetic posts in a temporary directory and build them; reports duration, posts/sec, files, and bytes. |
 | `redpen optimize-images [DIR] [--json]` | Run `scripts/optimize-images.sh` (found in the site, else the repository root) on `<DIR>/static/images`, or `<DIR>/static` when there is no `images/` folder. |
+| `redpen update [--check] [--force] [--json]` | Update a release-binary install from GitHub Releases (verifies SHA-256; refuses Nix-managed installs). |
 | `redpen version`, `redpen --version` | Print the CLI version. |
 | `redpen help`, `redpen -h`, `redpen --help` | Show usage. |
 
@@ -767,7 +779,12 @@ redpen/
 ├── scripts/optimize-images.sh
 ├── scripts/sync-theme.sh    # sync/check theme -> examples
 ├── scripts/sync-skill.sh    # embed/check skill -> src/skill_embed.blood
-├── scripts/check.sh         # fast gate: sync + check/test/lint + example audit
+├── scripts/check.sh         # fast gate: sync + versions + check/test/lint + example audit
+├── scripts/set-version.sh   # bump package.blood + flake.nix + src/cli.blood (release)
+├── scripts/check-versions.sh# fail when version files disagree
+├── scripts/install.sh       # binary installer attached to releases
+├── .github/workflows/release.yml # semantic-release + multi-arch binaries
+├── package.json             # release tooling only (semantic-release plugins)
 ├── docs/                    # architecture.md, optimization.md, testing.md, authoring.md, agent-guide.md, roadmap-v2.md, roadmap-v3.md
 ├── research_notes/          # reference audits that shaped v2
 ├── .agents/skills/redpen/      # agent skill for working with redpen sites
@@ -799,12 +816,16 @@ nix develop -c blood run -- bench 100
 - **Unit tests** cover values/YAML, slugs, expressions (including arithmetic, `~`, `in`, indexing, map loops, new filters), template inheritance/includes/includes-with-args/escaping, frontmatter (including singular `tag`, `raw_html`, extras), dates, excerpts, sorting, URL rules, TOC, shortcodes (including `link-card`/`card`/`cards`/`steps`), code fence titles (`code_meta`), pagination, related/series, search index, and link rewriting.
 - **Integration tests** build complete fixture sites on `std.sys.MemFs` and assert every output path and key contents, including docs mode (including virtual sections without `index.md`), pagination, related/series, topics/archive/`list_posts`/`posts_by_year`, homepage search/llms inclusion, manifest prune, draft exclusion from every output, raw HTML opt-in, search, llms bundles, shortcodes, link rewriting, and XSS/escaping cases.
 - **CLI and audit tests** cover `redpen new doc|section`, `list`/`inspect`/`check` with docs, `redpen search`, `redpen audit` (failing fixtures for broken link, `<script>`, missing `<h1>`, and passing example), and `redpen serve` (local loopback requests).
-- **Built-site gates** (`scripts/check.sh`) run sync checks, `blood check`/`test`/`lint`, then build `examples/blog` and `examples/docs` into fresh temp dirs and run `redpen audit` (one `<h1>`, JSON-LD parses, zero stray scripts, no broken internal links/fragments, no duplicate ids, mirrors/llms/search-index sanity); `scripts/sync-theme.sh --check` and `scripts/sync-skill.sh --check` verify example copies and the embedded skill. `nix flake check -L` runs the sandboxed build/tests plus skill/theme sync checks.
+- **Built-site gates** (`scripts/check.sh`) run sync checks, `scripts/check-versions.sh`, `blood check`/`test`/`lint`, then build `examples/blog` and `examples/docs` into fresh temp dirs and run `redpen audit` (one `<h1>`, JSON-LD parses, zero stray scripts, no broken internal links/fragments, no duplicate ids, mirrors/llms/search-index sanity); `scripts/sync-theme.sh --check` and `scripts/sync-skill.sh --check` verify example copies and the embedded skill. `nix flake check -L` runs the sandboxed build/tests plus skill/theme sync checks.
 - **Browser e2e** (agent-browser) exercises the built docs and blog (navigation, TOC anchors, search page with and without JS, pagination, docs pager) and refreshes screenshots under `docs/screenshots/`.
 - **Determinism**: tests use fixed dates and never touch the network or wall clock; `build_site` writes only to the configured output directory.
 - **Benchmarks**: `redpen bench [N]` builds `N` synthetic posts in a temporary directory and reports total time, posts/sec, files, and bytes (`--json` for machine-readable output). `blood run -- bench 100` runs the same benchmark through the CLI entry point.
 
 See [`docs/testing.md`](docs/testing.md), [`docs/architecture.md`](docs/architecture.md), and [`docs/optimization.md`](docs/optimization.md) for the full design and test strategy.
+
+## Releasing
+
+Pushing Conventional Commits to `main` triggers `.github/workflows/release.yml`: semantic-release computes the SemVer bump, updates `CHANGELOG.md` and version files, commits/tags/pushes, creates the GitHub Release, and builds/attaches Linux x86_64, Linux arm64, and macOS arm64 binaries with checksums and `install.sh` (Cachix cache `redpen`). See [`docs/releasing.md`](docs/releasing.md).
 
 ## Roadmap
 

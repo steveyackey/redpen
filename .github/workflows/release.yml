@@ -1,0 +1,128 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.semantic.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Install release tooling
+        run: npm ci
+
+      - name: Semantic release
+        id: semantic
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx semantic-release
+          tag=$(git tag --points-at HEAD | grep -E '^v[0-9]' | head -n 1 || true)
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
+  binaries:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+            asset: redpen-linux-x86_64.tar.gz
+          - runner: ubuntu-24.04-arm
+            system: aarch64-linux
+            asset: redpen-linux-aarch64.tar.gz
+          - runner: macos-15
+            system: aarch64-darwin
+            asset: redpen-macos-arm64.tar.gz
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Set up Cachix
+        uses: cachix/cachix-action@v18
+        with:
+          name: redpen
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Install system Clang (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Build Nix package
+        run: nix build ".#packages.${{ matrix.system }}.default" -L --accept-flake-config
+
+      - name: Build portable release binary
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          nix develop --accept-flake-config -c \
+            env -u NIX_CFLAGS_COMPILE -u NIX_LDFLAGS -u CPATH -u LIBRARY_PATH \
+            BLOOD_CC=/usr/bin/clang \
+            blood build redpen.main --release -o dist/redpen
+          chmod 755 dist/redpen
+          dist/redpen --version
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            if ldd dist/redpen | grep -q '/nix/store/'; then
+              echo "portable binary unexpectedly links Nix store libraries" >&2
+              ldd dist/redpen >&2
+              exit 1
+            fi
+          else
+            if otool -L dist/redpen | grep -q '/nix/store/'; then
+              echo "portable binary unexpectedly links Nix store libraries" >&2
+              otool -L dist/redpen >&2
+              exit 1
+            fi
+          fi
+          tar -czf "${{ matrix.asset }}" -C dist redpen
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+          else
+            shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+          fi
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ needs.release.outputs.tag }}" \
+            "${{ matrix.asset }}" "${{ matrix.asset }}.sha256" --clobber

@@ -1,0 +1,242 @@
+/// Self-update command for release binaries: `redpen update`.
+namespace redpen
+
+pub const UPDATE_API_URL: str = "https://api.github.com/repos/steveyackey/redpen/releases/latest"
+pub const UPDATE_DOWNLOAD_BASE: str = "https://github.com/steveyackey/redpen/releases/download/"
+
+/// Release asset name for a target platform, or `None` when unsupported.
+pub fn update_asset_name(os: std.os.Os, arch: std.os.CpuArch) -> Option<str> {
+    match os {
+        .Linux => match arch {
+            .X86_64 => .Some("redpen-linux-x86_64.tar.gz"),
+            .Aarch64 => .Some("redpen-linux-aarch64.tar.gz"),
+        },
+        .MacOs => match arch {
+            .Aarch64 => .Some("redpen-macos-arm64.tar.gz"),
+            _ => .None,
+        },
+        _ => .None,
+    }
+}
+
+/// Parse `vMAJOR.MINOR.PATCH` (leading `v` optional, prerelease/build suffix ignored).
+pub fn update_parse_version(tag: str) -> Option<(u64, u64, u64)> {
+    let t = tag.trim()
+    let s = if t.starts_with("v") { t[1..t.len()].clone() } else { t.clone() }
+    let core = ""
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '-' || b == '+' { break }
+        core.push(s[i..i + 1])
+        i += 1u64
+    }
+    let parts = core.split(".")
+    if parts.len() != 3u64 { return .None }
+    let major = try {
+        std.num.parse_u64(parts[0].trim())?
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .None,
+    }
+    let minor = try {
+        std.num.parse_u64(parts[1].trim())?
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .None,
+    }
+    let patch = try {
+        std.num.parse_u64(parts[2].trim())?
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .None,
+    }
+    .Some((major, minor, patch))
+}
+
+/// True when `latest` is a strictly newer SemVer than `current`.
+pub fn update_is_newer(latest: str, current: str) -> bool {
+    let a = update_parse_version(latest) ?? return false
+    let b = update_parse_version(current) ?? return false
+    if a.0 != b.0 { return a.0 > b.0 }
+    if a.1 != b.1 { return a.1 > b.1 }
+    a.2 > b.2
+}
+
+/// Parse the latest-release GitHub API response and return its `tag_name`.
+pub fn update_tag_from_json(text: str) -> Option<str> {
+    let v = parse_yaml_or_null(text)
+    let tag = value_str_or(v, "tag_name", "")
+    let t = tag.trim()
+    if t.is_empty() { .None } else { .Some(t.clone()) }
+}
+
+/// True for executables managed by Nix (store or profile symlinks).
+pub fn update_nix_managed(path: str) -> bool {
+    path.contains("/nix/store/") || path.contains("/.nix-profile/") || path.contains("/etc/profiles/") || path.contains("/run/current-system/")
+}
+
+/// Display form of a release tag (`v1.2.3` -> `1.2.3`).
+pub fn update_version_text(tag: str) -> str {
+    let t = tag.trim()
+    if t.starts_with("v") { t[1..t.len()].clone() } else { t.clone() }
+}
+
+pub const UPDATE_SCRIPT: str = """
+set -eu
+tmp=$$1
+asset=$$2
+base=$$3
+dest=$$4
+cd "$$tmp"
+curl -fsSL -H 'User-Agent: redpen' -o "$$asset" "$$base/$$asset"
+curl -fsSL -H 'User-Agent: redpen' -o "$$asset.sha256" "$$base/$$asset.sha256"
+expected=$$(awk '{print $$1}' "$$asset.sha256")
+if command -v sha256sum >/dev/null 2>&1; then
+  actual=$$(sha256sum "$$asset" | awk '{print $$1}')
+else
+  actual=$$(shasum -a 256 "$$asset" | awk '{print $$1}')
+fi
+if [ "$$expected" != "$$actual" ]; then
+  echo "checksum mismatch for $$asset" >&2
+  exit 1
+fi
+tar -xzf "$$asset" -C "$$tmp" redpen
+mkdir -p "$$(dirname "$$dest")"
+cp "$$tmp/redpen" "$$dest.new"
+chmod 755 "$$dest.new"
+mv -f "$$dest.new" "$$dest"
+"""
+
+pub const UPDATE_USAGE: str = """
+Usage: redpen update [options]
+
+Update the redpen binary from the latest GitHub release.
+
+Options:
+  --check     Report current and latest versions without changing anything
+  --force     Reinstall even when already up to date
+  --json      Print machine-readable JSON
+  -h, --help  Show this help
+
+Nix-managed installs (flake/profile) cannot self-replace; update them with
+`nix profile upgrade` or `nix flake update` instead.
+"""
+
+/// Run `redpen update` with its arguments (after `update`).
+pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let json = false
+    let check_only = false
+    let force = false
+    for i in 0..args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+        } else if a == "--check" {
+            check_only = true
+        } else if a == "--force" {
+            force = true
+        } else if a == "-h" || a == "--help" {
+            cli_print("${UPDATE_USAGE}\n")
+            return 0u8
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            return cli_usage_error("unknown option `$a` for update")
+        } else {
+            return cli_usage_error("unexpected argument `$a` for update")
+        }
+    }
+    try {
+        let self_path = std.sys.Process.self_path() ?? ""
+        let nix_managed = update_nix_managed(self_path.clone())
+        let cmd = std.sys.command("curl")
+        std.sys.arg(mut cmd, "-fsSL")
+        std.sys.arg(mut cmd, "-H")
+        std.sys.arg(mut cmd, "User-Agent: redpen")
+        std.sys.arg(mut cmd, UPDATE_API_URL)
+        let out = std.sys.Process.run_status(cmd)?
+        let ok = out.status is std.sys.Exit.Code { code: 0 }
+        if !ok {
+            let detail = if out.stderr.trim().is_empty() { "could not fetch latest release from GitHub" } else { out.stderr.trim().clone() }
+            return cli_fail(json, detail)
+        }
+        let tag = update_tag_from_json(out.stdout) ?? return cli_fail(json, "latest release response did not contain tag_name")
+        let latest = update_version_text(tag.clone())
+        let current = CLI_VERSION.clone()
+        let available = update_is_newer(tag.clone(), current.clone())
+        if check_only {
+            if json {
+                let m = Map.new()
+                m.insert("ok", Value.Bool(true))
+                m.insert("current", Value.Str(current.clone()))
+                m.insert("latest", Value.Str(latest.clone()))
+                m.insert("tag", Value.Str(tag.clone()))
+                m.insert("update_available", Value.Bool(available))
+                m.insert("nix_managed", Value.Bool(nix_managed))
+                cli_print("${value_json(Value.Map(m))}\n")
+            } else {
+                cli_print("current: $current\nlatest: $latest ($tag)\n")
+                if available {
+                    cli_print("update available: run `redpen update`\n")
+                } else {
+                    cli_print("redpen is up to date\n")
+                }
+            }
+            return 0u8
+        }
+        if !available && !force {
+            if json {
+                let m = Map.new()
+                m.insert("ok", Value.Bool(true))
+                m.insert("updated", Value.Bool(false))
+                m.insert("current", Value.Str(current.clone()))
+                m.insert("latest", Value.Str(latest.clone()))
+                cli_print("${value_json(Value.Map(m))}\n")
+            } else {
+                cli_print("redpen $current is up to date\n")
+            }
+            return 0u8
+        }
+        if nix_managed {
+            return cli_fail(json, "redpen is installed from Nix; update it with `nix profile upgrade` or `nix flake update`")
+        }
+        let os = std.os.target()
+        let arch = std.os.host_arch() ?? .X86_64
+        let asset = match update_asset_name(os, arch) {
+            .Some(a) => a.clone(),
+            .None => return cli_fail(json, "no redpen binary is published for this platform/architecture"),
+        }
+        if self_path.is_empty() {
+            return cli_fail(json, "could not determine the current redpen executable path")
+        }
+        let tmp = std.r#test.TempDir.with_prefix("redpen-update")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let tmp_dir = tmp.path()
+        let base = "${UPDATE_DOWNLOAD_BASE}$tag"
+        let sh = std.sys.command("sh")
+        std.sys.arg(mut sh, "-c")
+        std.sys.arg(mut sh, UPDATE_SCRIPT)
+        std.sys.arg(mut sh, "redpen-update")
+        std.sys.arg(mut sh, tmp_dir.clone())
+        std.sys.arg(mut sh, asset.clone())
+        std.sys.arg(mut sh, base)
+        std.sys.arg(mut sh, self_path.clone())
+        let res = std.sys.Process.run_status(sh)?
+        let res_ok = res.status is std.sys.Exit.Code { code: 0 }
+        if !res_ok {
+            let detail = if !res.stderr.trim().is_empty() { res.stderr.trim().clone() } else if !res.stdout.trim().is_empty() { res.stdout.trim().clone() } else { "update failed" }
+            return cli_fail(json, detail)
+        }
+        if json {
+            let m = Map.new()
+            m.insert("ok", Value.Bool(true))
+            m.insert("updated", Value.Bool(true))
+            m.insert("from", Value.Str(current))
+            m.insert("to", Value.Str(latest.clone()))
+            m.insert("tag", Value.Str(tag))
+            m.insert("path", Value.Str(self_path))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else {
+            cli_print("updated redpen $current -> $latest at $self_path\n")
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+    }
+}

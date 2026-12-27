@@ -1,6 +1,6 @@
 ---
 name: redpen
-description: Manage, write content for, theme, build, preview, and troubleshoot this Blood static site generator (redpen) and the sites it produces, including blogs, docs sites, search, TOC, shortcodes (callout/figure/details/kbd/link-card/card/cards/steps), titled code fences, raw HTML opt-in, tags/topics/archive pages, pagination, related/series, manifest-based prune, drafts, and serve/audit. Use when a task touches site.yaml, content/posts, content/pages or content/docs Markdown, templates/*.html, theme/, examples/blog/, examples/docs/, scripts/optimize-images.sh, scripts/sync-theme.sh, SEO/agentic outputs (RSS, sitemap, llms.txt, llms-full.txt, llms-small.txt, per-section bundles, search-index.json, Markdown mirrors, JSON-LD, _headers, _redirects, .redpen-manifest.json), image optimization, migrations from Starlight/Astro, or `redpen` CLI commands (build, serve, check, audit, search, new, list, remove, inspect, bench, optimize-images).
+description: Manage, write content for, theme, build, preview, and troubleshoot this Blood static site generator (redpen) and the sites it produces, including blogs, docs sites, search, TOC, shortcodes (callout/figure/details/kbd/link-card/card/cards/steps), titled code fences, raw HTML opt-in, tags/topics/archive pages, pagination, related/series, manifest-based prune, drafts, serve/audit, and updates/releases. Use when a task touches site.yaml, content/posts, content/pages or content/docs Markdown, templates/*.html, theme/, examples/blog/, examples/docs/, scripts/optimize-images.sh, scripts/sync-theme.sh, SEO/agentic outputs (RSS, sitemap, llms.txt, llms-full.txt, llms-small.txt, per-section bundles, search-index.json, Markdown mirrors, JSON-LD, _headers, _redirects, .redpen-manifest.json), image optimization, migrations from Starlight/Astro, or `redpen` CLI commands (build, serve, check, audit, search, new, list, remove, inspect, bench, optimize-images, update) and releases.
 ---
 
 # redpen — Blood static site generator
@@ -29,6 +29,15 @@ description: Manage, write content for, theme, build, preview, and troubleshoot 
 - **Never weaken autoescaping.** Use `| safe` only for trusted rendered HTML (`page.content`, `page.toc_html`, already `Raw`) or deliberately pre-escaped JSON-LD strings.
 - **Do not commit** unless the user asks. Do not delete or rewrite user content, and preserve unknown frontmatter fields.
 - **In Blood source:** no `let mut` (use `mut` parameters / `let`), run `blood check` + `blood test` after edits, use `bloodtest` for fast reachability-based runs.
+
+## Releases & updates
+
+- Pushing Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`; `!`/`BREAKING CHANGE:` for major) to `main` runs `.github/workflows/release.yml`:
+  semantic-release bumps SemVer, runs `scripts/set-version.sh` (`package.blood`, `flake.nix`, `src/cli.blood`), updates `CHANGELOG.md`, commits `chore(release): X.Y.Z`, tags `vX.Y.Z`, creates the GitHub Release, and the binary matrix builds Linux x86_64 / Linux arm64 / macOS arm64 tarballs + `.sha256` (portable system-Clang builds, Cachix `redpen`) and uploads them with `install.sh`.
+- **Do not hand-edit** `CHANGELOG.md` or version fields; `scripts/check-versions.sh` (in `scripts/check.sh`) enforces version consistency. Use `scripts/set-version.sh X.Y.Z` only for local tests.
+- Prebuilt install: `curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh` (installs to `~/.local/bin` or `$REDPEN_INSTALL_DIR`; supports Linux x86_64, Linux arm64, macOS arm64).
+- Update binaries: `redpen update --check`, `redpen update`, `redpen update --force`, `redpen update --json`. It verifies SHA-256 and replaces the executable; Nix-managed installs are refused — use `nix profile upgrade` / `nix flake update`.
+- Details: `docs/releasing.md`.
 
 ## Running the CLI
 

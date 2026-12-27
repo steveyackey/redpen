@@ -28,6 +28,7 @@ Commands:
                                                Install .agents/skills/redpen and .claude/skills/redpen
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
   optimize-images [DIR] [--json]              Run scripts/optimize-images.sh
+  update [--check] [--force] [--json]         Update redpen from the latest GitHub release
   version | --version                         Print version
   help | -h | --help                          Show this help
 
@@ -314,6 +315,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
     if cmd == "skill" { return cmd_skill(rest) }
     if cmd == "bench" { return run_bench(rest) }
     if cmd == "optimize-images" { return cmd_optimize_images(rest) }
+    if cmd == "update" { return cmd_update(rest) }
     cli_eprintln("error: unknown command `$cmd`")
     cli_eprintln("")
     cli_eprintln(CLI_USAGE)

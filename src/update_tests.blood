@@ -1,0 +1,44 @@
+namespace redpen
+
+test "update asset names cover supported platforms" {
+    assert (update_asset_name(.Linux, .X86_64) ?? "") == "redpen-linux-x86_64.tar.gz"
+    assert (update_asset_name(.Linux, .Aarch64) ?? "") == "redpen-linux-aarch64.tar.gz"
+    assert (update_asset_name(.MacOs, .Aarch64) ?? "") == "redpen-macos-arm64.tar.gz"
+    assert update_asset_name(.MacOs, .X86_64) is .None
+    assert update_asset_name(.Windows, .X86_64) is .None
+}
+
+test "update parses semver tags" {
+    let a = update_parse_version("v1.2.3") ?? (0u64, 0u64, 0u64)
+    assert a.0 == 1u64 && a.1 == 2u64 && a.2 == 3u64
+    let b = update_parse_version("0.1.0-rc.1") ?? (9u64, 9u64, 9u64)
+    assert b.0 == 0u64 && b.1 == 1u64 && b.2 == 0u64
+    assert update_parse_version("nope") is .None
+    assert update_parse_version("1.2") is .None
+    assert update_parse_version("1.2.x") is .None
+}
+
+test "update compares semver" {
+    assert update_is_newer("v0.2.0", "0.1.0")
+    assert update_is_newer("v1.0.0", "0.9.9")
+    assert update_is_newer("1.2.4", "1.2.3")
+    assert !update_is_newer("v1.2.3", "1.2.3")
+    assert !update_is_newer("v1.2.2", "1.2.3")
+    assert !update_is_newer("bad", "0.1.0")
+}
+
+test "update reads release tag from github json" {
+    let json = "{\"url\":\"x\",\"tag_name\":\"v1.4.2\",\"name\":\"v1.4.2\"}"
+    assert (update_tag_from_json(json) ?? "") == "v1.4.2"
+    assert update_tag_from_json("{}") is .None
+    assert update_tag_from_json("not json") is .None
+    assert (update_version_text("v1.4.2")) == "1.4.2"
+    assert (update_version_text("1.4.2")) == "1.4.2"
+}
+
+test "update detects nix managed binaries" {
+    assert update_nix_managed("/nix/store/abc-redpen/bin/redpen")
+    assert update_nix_managed("/Users/me/.nix-profile/bin/redpen")
+    assert update_nix_managed("/etc/profiles/per-user/me/bin/redpen")
+    assert !update_nix_managed("/Users/me/.local/bin/redpen")
+}

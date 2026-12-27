@@ -70,6 +70,11 @@ All commands accept `DIR` (default `.`) and `--json`; JSON failures are `{"ok":f
 
 `redpen context` / `redpen docs <topic>` / `--help --json` are optional roadmap ideas, not required commands; use this guide, `README.md`, and `--help`.
 
+## Releases and updates
+
+- Pushing Conventional Commits to `main` auto-releases via semantic-release (`CHANGELOG.md`, version files, tag, GitHub Release) and builds Linux x86_64/arm64 + macOS arm64 binaries with checksums and `install.sh`.
+- `redpen update --check|--force|--json` updates release-binary installs; Nix-managed installs must use `nix profile upgrade` / `nix flake update`. See `docs/releasing.md`.
+
 ## Verification loop for agents
 
 ```sh

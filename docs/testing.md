@@ -42,6 +42,12 @@
    - `redpen serve` smoke check: start in background, fetch `/`, a docs page, a `.md` mirror (`text/markdown; charset=utf-8`), `/search-index.json`, `/llms.txt`, and a missing path (404); stop the server. `redpen serve --drafts` is preview-only.
    - Draft coverage: builds without `--drafts` contain no draft route/content in any output; `--drafts` builds include them only for local preview.
 
+## Release checks
+
+- `scripts/check-versions.sh` verifies `package.blood`, `flake.nix`, and `src/cli.blood` versions agree (run in `scripts/check.sh`).
+- `scripts/set-version.sh` is tested by setting a temporary version and restoring it; semantic-release config is dry-run validated.
+- Release workflow builds portable binaries on Linux x86_64/arm64 and macOS arm64 and checks they do not link `/nix/store`.
+
 ## Determinism and hygiene
 
 - Fixed dates/fixtures; no network in tests (loopback-only `redpen serve` tests excepted); no wall-clock timestamps embedded in output.

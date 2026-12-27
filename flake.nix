@@ -1,6 +1,17 @@
 {
   description = "redpen: a fast, accessible, agent-friendly static site generator in Blood";
 
+  nixConfig = {
+    extra-substituters = [
+      "https://redpen.cachix.org"
+      "https://steveyackey-blood-nix.cachix.org"
+    ];
+    extra-trusted-public-keys = [
+      "redpen.cachix.org-1:7nM/M+v4nocGKY6p2CeSWrvD6x3XG8j6s6Gi+AYlLSc="
+      "steveyackey-blood-nix.cachix.org-1:cT3U0YUaMLIL+M23RYL0/bxAk6vpZkrsFP/zxA73d1A="
+    ];
+  };
+
   inputs = {
     blood-nix.url = "github:steveyackey/blood-nix";
     nixpkgs.follows = "blood-nix/nixpkgs";

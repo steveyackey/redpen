@@ -13,5 +13,6 @@ Read the page that matches your task:
 | [`roadmap-v3.md`](roadmap-v3.md) | Current v3 gap-fill contract and acceptance gates |
 | [`roadmap-v2.md`](roadmap-v2.md) | Historical v2 integration contract and acceptance gates (current behavior in README/authoring/architecture) |
 | [`cut-the-noise-ablation.md`](cut-the-noise-ablation.md) | Protocol for running the blinded instruction-ablation eval |
+| [`releasing.md`](releasing.md) | Release automation, version files, prebuilt binaries, installer, `redpen update`, Cachix |
 | [`../AGENTS.md`](../AGENTS.md) | Rules for coding agents in this repository |
 | [`../.agents/skills/redpen/SKILL.md`](../.agents/skills/redpen/SKILL.md) | Step-by-step agent playbook for redpen sites and repo work |
