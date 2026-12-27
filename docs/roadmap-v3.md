@@ -8,10 +8,10 @@ Fills conversion + personal-blog gaps while keeping builds fast and default outp
 - **Code fence titles:** fenced code info `lang title="filename"` (single/double/unquoted `title=` accepted) renders a titled frame:
   `<figure class="code-frame"><figcaption class="code-title">escaped title</figcaption><pre>...</pre></figure>` (exact classes required); strip metadata from the language before md rendering so highlighting sees `lang`; nth code block alignment with titles tracked; untitled blocks unchanged; UTF-8/HTML escaped titles.
 - **New shortcodes (all attrs HTML-escaped; href/src relative/http/https only):**
-  - `{{< link-card href="..." title="..." description="..." icon="..." >}}` → `<a class="link-card" href="...">` with optional icon span, title span, description span.
-  - `{{< card title="..." description="..." href="..." icon="..." >}}...markdown body...{{< /card >}}` → `<article class="card">` with optional linked title and rendered body (self-closing form allowed).
-  - `{{< cards >}}...{{< /cards >}}` → `<div class="cards">` wrapping recursively rendered body (supports nested card/link-card/other shortcodes).
-  - `{{< steps >}}...{{< /steps >}}` → `<div class="steps">` wrapping rendered body (CSS styles ordered list steps).
+  - `{{< link-card href="..." title="..." description="..." icon="..." >}}` renders `<a class="link-card" href="...">` with optional icon span, title span, description span.
+  - `{{< card title="..." description="..." href="..." icon="..." >}}...markdown body...{{< /card >}}` renders `<article class="card">` with optional linked title and rendered body (self-closing form allowed).
+  - `{{< cards >}}...{{< /cards >}}` renders `<div class="cards">` wrapping recursively rendered body (supports nested card/link-card/other shortcodes).
+  - `{{< steps >}}...{{< /steps >}}` renders `<div class="steps">` wrapping rendered body (CSS styles ordered list steps).
   - Existing `callout`/`figure`/`details`/`kbd` unchanged; nested shortcode blocks and code-fence skipping must still work.
 - **Singular `tag`:** frontmatter `tag: "AI"` merges into `Doc.tags` if nonempty/not already present (append after `tags`); `tags` list takes precedence/order; `tagColor`/`readTime` stay in extra fields accessible on `page.*`. Empty/blank ignored.
 
@@ -33,11 +33,11 @@ Fills conversion + personal-blog gaps while keeping builds fast and default outp
 
 - CSS (light/dark accessible): code frame/title, link-card, cards grid, card, steps counter list; keep minified inline CSS reasonably small (target ≤ ~13 KB); sync via `scripts/sync-theme.sh`.
 - New optional templates `topics.html`, `topic.html`, `archive.html` (uses `page.posts_by_year` or `posts_by_year`; groups by year with `<time>` and post links); follow existing theme base/head/style patterns.
-- Update `examples/blog`: config `topics` groups; `content/pages/archive.md` with `template: archive.html`, `list_posts: true`; demonstrate code fence title + new shortcodes (e.g. markdown-kitchen-sink); sync theme.
+- Update `examples/blog`: config `topics` groups; `content/pages/archive.md` with `template: archive.html`, `list_posts: true`; demonstrate code fence title + new shortcodes (for example markdown-kitchen-sink); sync theme.
 - Update `examples/docs`: use titled code fences, link-card/cards/steps in shortcodes page; maybe raw_html example page; sync theme. Builds + `redpen audit` must pass.
 
 ## 4. Docs/skill (`README.md`, `AGENTS.md` keep concise, `.agents/skills/redpen/SKILL.md`, `docs/*`)
 
-- Document raw HTML opt-in + security caveat; fence titles; new shortcodes + tabs→details guidance; singular `tag` + extras; `list_posts`/`posts_by_year`/`topics` config & routes; manifest prune + CNAME safety; homepage in search/llms; virtual docs sections/fallback; heading slug caveat; drafts excluded unless `--drafts`; blog-parity notes.
+- Document raw HTML opt-in + security caveat; fence titles; new shortcodes + tabs-to-details guidance; singular `tag` + extras; `list_posts`/`posts_by_year`/`topics` config & routes; manifest prune + CNAME safety; homepage in search/llms; virtual docs sections/fallback; heading slug caveat; drafts excluded unless `--drafts`; blog-parity notes.
 - Run `scripts/sync-skill.sh` after skill edit; `scripts/sync-theme.sh`; update docs/roadmap-v2 note if needed; keep AGENTS ≤ ~5 KB (link to README/docs/skill).
 - Gates: `scripts/check.sh` (fast gate), `blood check/test/test --release/lint`, `bloodtest`, `nix build`, `nix flake check -L`, build+audit both examples, sync checks; benchmark `redpen bench 200` and report; conversion site retest optional (read-only reference).

@@ -12,8 +12,8 @@ order: 3
 | --- | --- | --- |
 | `title` | `"My Site"` | Site name used in titles, header, feeds, JSON-LD |
 | `description` | `""` | Site tagline, fallback meta description, feed description |
-| `base_url` | `""` | Absolute site origin without trailing slash, e.g. `https://use-redpen.dev`. Used for canonical URLs, feeds, sitemap, `llms*.txt`, and absolute `page.permalink` |
-| `url` | — | Alias for `base_url`; used only when `base_url` is absent |
+| `base_url` | `""` | Absolute site origin without trailing slash, for example `https://use-redpen.dev`. Used for canonical URLs, feeds, sitemap, `llms*.txt`, and absolute `page.permalink` |
+| `url` | none | Alias for `base_url`; used only when `base_url` is absent |
 | `author` | `""` | Feed managing editor and default author/publisher in JSON-LD |
 | `language` | `"en"` | `<html lang>` and JSON-LD `inLanguage` |
 
@@ -31,6 +31,7 @@ order: 3
 | `blog_title` | `Blog` | Title of the synthetic blog index page |
 | `docs_path` | `docs` | URL prefix for docs pages (`/docs/...`) |
 | `docs_title` | `Docs` | Docs index title and site docs label |
+| `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 400 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_description` | `Documentation` | Fallback description for a synthetic docs landing page |
 | `feed_path` | `feed.xml` | RSS output path relative to the output root; `""` disables the feed and empties `site.feed_url` |
 | `excerpt_length` | `240` | Auto-excerpt maximum length in bytes; truncation happens on a word boundary |
@@ -43,7 +44,7 @@ order: 3
 | `posts_per_page` | `10` | Blog and tag pagination page size. `0` disables splitting |
 | `paginate_tags` | `true` | Paginate tag pages as well as the blog index |
 | `related_count` | `3` | Maximum related posts shown on a post page |
-| `toc` | `true` | Extract and expose table-of-contents data from `h2`–`h6` headings |
+| `toc` | `true` | Extract and expose table-of-contents data from `h2` through `h6` headings |
 | `allow_raw_html` | `false` | Allow raw HTML in all Markdown for this build. Trusted content only; prefer per-page `raw_html: true` or shortcodes |
 | `topics` | `[]` | Optional topic groups; see below |
 
@@ -52,7 +53,7 @@ order: 3
 | Key | Default | Description |
 | --- | --- | --- |
 | `search_index` | `true` | Write `/search-index.json` and list it in `llms.txt` tools |
-| `search_ui` | `false` | Emit `/search/` using `templates/search.html` with one small inline enhancement. `true` in `redpen new` scaffolds and examples |
+| `search_ui` | `false` | Emit `/search/` using `templates/search.html` with one small inline script. `true` in `redpen new` scaffolds and examples |
 | `sitemap` | `true` | Write `sitemap.xml` |
 | `robots` | `true` | Write `robots.txt` |
 | `llms` | `true` | Write `llms.txt`, `llms-full.txt`, `llms-small.txt`, and per-section docs bundles |

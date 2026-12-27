@@ -1,0 +1,259 @@
+/// `redpen build`, `serve`, `check`, `audit` and `optimize-images`.
+namespace redpen
+
+priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let opts = try { cli_parse_site_args(args, "build")? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    let root = opts.root
+    let json = opts.json
+    try {
+        let cfg = load_config(root)?
+        let out_path = cli_out_dir(opts, cfg)
+        let stats = build_site(root, opts.out, opts.drafts)?
+        if json {
+            let m = Map.new()
+            m.insert("ok", Value.Bool(true))
+            m.insert("pages", Value.UInt(stats.pages))
+            m.insert("posts", Value.UInt(stats.posts))
+            m.insert("tags", Value.UInt(stats.tags))
+            m.insert("files", Value.UInt(stats.files))
+            m.insert("bytes", Value.UInt(stats.bytes))
+            m.insert("duration_ns", Value.UInt(stats.duration_ns))
+            m.insert("output", Value.Str(out_path))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else {
+            cli_print("built ${stats.pages} pages, ${stats.posts} posts, ${stats.tags} tags -> $out_path (${stats.files} files, ${cli_format_bytes(stats.bytes)}, ${cli_format_ms(stats.duration_ns)})\n")
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+    let opts = try { cli_parse_site_args(args, "serve")? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    let root = opts.root
+    let json = opts.json
+    try {
+        let start = std.perf.now_ns()
+        let source: ServeSource = ServeSource.files("")
+        let counts = (0u64, 0u64, 0u64)
+        if opts.out is .Some(out) {
+            let stats = build_site(root, opts.out, opts.drafts)?
+            counts = (stats.pages, stats.posts, stats.files)
+            source = ServeSource.files(out)
+        } else {
+            let site = Preview.open(root, opts.drafts)
+            if site.error is .Some(message) { return cli_fail(json, message) }
+            counts = Preview.counts(site)
+            source = ServeSource.live(site)
+        }
+        let ready_ns = std.perf.now_ns() - start
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(opts.port), std.sys.ListenOptions {})?
+        let url = "http://127.0.0.1:${opts.port}/"
+        let (pages, posts, files) = counts
+        if json {
+            let m = Map.new()
+            m.insert("ok", Value.Bool(true))
+            m.insert("url", Value.Str(url.clone()))
+            m.insert("live", Value.Bool(opts.out is .None))
+            m.insert("out", match opts.out { .Some(out) => Value.Str(out.clone()), .None => Value.Null })
+            m.insert("port", Value.UInt(opts.port.to_u64()))
+            m.insert("pages", Value.UInt(pages))
+            m.insert("posts", Value.UInt(posts))
+            m.insert("files", Value.UInt(files))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else if opts.out is .Some(out) {
+            cli_print("serving $out at $url\n")
+        } else {
+            cli_print("serving $root at $url (ready in ${cli_format_ms(ready_ns)}, reloads on change)\n")
+        }
+        serve_listener(move listener, move source, 0u64, !json)?
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let parsed = try { cli_parse_simple(args, "check", false)? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    let root = parsed.0
+    let json = parsed.1
+    try {
+        let cfg = load_config(root)?
+        let ts = load_templates(join_path(root, cfg.templates_dir))?
+        let content = load_site_content(root, cfg)?
+        let include_drafts = cfg.include_drafts
+        let posts_pub = filter_published(content.posts.clone(), include_drafts)
+        let pages_pub = filter_published(content.pages.clone(), include_drafts)
+        let docs_pub = filter_published(content.docs.clone(), include_drafts)
+        let published = SiteContent { posts: posts_pub.clone(), pages: pages_pub.clone(), docs: docs_pub.clone() }.all()
+        let drafts = content.all().len() - published.len()
+        let check = OutputCheck.new(cfg)
+        check.add(published)
+        let errors = check.problems
+        let home_tpl = "index.html"
+        let has_home = false
+        let page_count: u64 = 0u64
+        for i in 0..pages_pub.len() {
+            let d = pages_pub[i].clone()
+            if d.url == "/" {
+                if !has_home {
+                    has_home = true
+                    if !d.template.is_empty() && d.template != "page.html" { home_tpl = d.template.clone() }
+                }
+            } else {
+                if !ts.templates.contains(d.template.clone()) {
+                    errors.push("page `${d.source}` uses missing template `${d.template}`")
+                }
+            }
+        }
+        if has_home { page_count = pages_pub.len() - 1u64 } else { page_count = pages_pub.len() }
+        if !ts.templates.contains(home_tpl.clone()) {
+            errors.push("missing template `$home_tpl`")
+        }
+        for i in 0..posts_pub.len() {
+            let d = posts_pub[i].clone()
+            if !ts.templates.contains(d.template.clone()) {
+                errors.push("post `${d.source}` uses missing template `${d.template}`")
+            }
+        }
+        if content.docs.len() > 0u64 {
+            if !ts.templates.contains("doc.html") {
+                errors.push("missing template `doc.html` (required by docs pages)")
+            }
+            for i in 0..docs_pub.len() {
+                let d = docs_pub[i].clone()
+                if !ts.templates.contains(d.template.clone()) {
+                    errors.push("doc `${d.source}` uses missing template `${d.template}`")
+                }
+            }
+        }
+        if cfg.search_ui && !ts.templates.contains("search.html") {
+            errors.push("search_ui is enabled but template `search.html` is missing")
+        }
+        if errors.len() > 0u64 {
+            let joined = std.text.join(errors, "; ")
+            return cli_fail(json, "check failed: $joined")
+        }
+        let tags = collect_tags(posts_pub)
+        let topics = collect_topics(cfg.raw, posts_pub)
+        if json {
+            let m = Map.new()
+            m.insert("ok", Value.Bool(true))
+            m.insert("pages", Value.UInt(page_count))
+            m.insert("posts", Value.UInt(posts_pub.len()))
+            m.insert("docs", Value.UInt(docs_pub.len()))
+            m.insert("drafts", Value.UInt(drafts))
+            m.insert("tags", Value.UInt(tags.len()))
+            m.insert("topics", Value.UInt(topics.len()))
+            m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
+            m.insert("templates", Value.UInt(ts.len()))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else {
+            cli_print("check ok: $page_count pages, ${posts_pub.len()} posts, ${docs_pub.len()} docs ($drafts drafts), ${tags.len()} tags, ${ts.len()} templates\n")
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let opts = try { cli_parse_site_args(args, "audit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    let root = opts.root
+    let json = opts.json
+    try {
+        let cfg = load_config(root)?
+        let out_path = cli_out_dir(opts, cfg)
+        if !std.sys.Fs.exists(out_path)? {
+            return cli_fail(json, "output directory not found: $out_path (run `redpen build` first)")
+        }
+        let allow_search = cfg.search_ui
+        let report = audit_site(out_path, allow_search)?
+        if json {
+            let problems = Vec.with_capacity(report.problems.len())
+            for p in report.problems.clone() { problems.push(Value.Str(p.clone())) }
+            let m = Map.new()
+            m.insert("ok", Value.Bool(report.ok))
+            m.insert("files", Value.UInt(report.files))
+            m.insert("links_checked", Value.UInt(report.links_checked))
+            m.insert("problems", Value.List(problems))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else if report.ok {
+            cli_print("audit ok: ${report.files} files, ${report.links_checked} links checked\n")
+        } else {
+            let out = "audit failed: ${report.problems.len()} problem(s) in $out_path\n"
+            for p in report.problems.clone() { out.push("  - $p\n") }
+            cli_print(out)
+        }
+        if report.ok { 0u8 } else { 1u8 }
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cmd_optimize_images(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    let json = cli_has_flag(args, "--json")
+    let pos = Vec.new()
+    for i in 0..args.len() {
+        let a = args[i].clone()
+        if a == "--json" { } else if a.starts_with("-") && a.len() > 1u64 { return cli_usage_error("unknown option `$a` for optimize-images") } else { pos.push(a) }
+    }
+    if pos.len() > 1u64 {
+        return cli_usage_error("unexpected argument `${pos[1]}` for optimize-images")
+    }
+    let root = if pos.len() == 1u64 { pos[0].clone() } else { "." }
+    try {
+        let script = join_path(root, "scripts/optimize-images.sh")
+        let script_exists = std.sys.Fs.exists(script)?
+        let chosen_script = if script_exists {
+            script
+        } else if root != "." && std.sys.Fs.exists("scripts/optimize-images.sh")? {
+            "scripts/optimize-images.sh"
+        } else {
+            return cli_fail(json, "scripts/optimize-images.sh not found in ${root}; add the script to this site or run from the repository root")
+        }
+        let cfg = load_config(root)?
+        let images_dir = join_path(root, "${cfg.static_dir}/images")
+        let static_dir = join_path(root, cfg.static_dir)
+        let target_dir = if std.sys.Fs.exists(images_dir)? { images_dir } else if std.sys.Fs.exists(static_dir)? { static_dir } else { return cli_fail(json, "no static directory found in ${root} (looked for ${cfg.static_dir}/images and ${cfg.static_dir})") }
+        let cmd = std.sys.command("bash")
+        std.sys.arg(mut cmd, chosen_script)
+        std.sys.arg(mut cmd, target_dir)
+        let out = std.sys.Process.run_status(cmd)?
+        let ok = out.status is std.sys.Exit.Code { code: 0 }
+        if !ok {
+            let detail = if !out.stderr.trim().is_empty() { out.stderr.trim().clone() } else { "optimize-images.sh failed" }
+            return cli_fail(json, detail)
+        }
+        if !out.stderr.trim().is_empty() { cli_eprintln(out.stderr.trim().clone()) }
+        if json {
+            let m = Map.new()
+            m.insert("ok", Value.Bool(true))
+            m.insert("script", Value.Str(chosen_script.clone()))
+            m.insert("dir", Value.Str(target_dir.clone()))
+            m.insert("output", Value.Str(out.stdout.clone()))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else if out.stdout.is_empty() {
+            cli_print("optimized images in $target_dir\n")
+        } else {
+            cli_print(out.stdout)
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}

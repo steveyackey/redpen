@@ -1,0 +1,278 @@
+/// `redpen inspect`: site, content and route plan.
+namespace redpen
+
+priv fn cli_doc_inspect_value(d: Doc) -> Value {
+    let m = Map.new()
+    m.insert("kind", Value.Str(cli_doc_kind(d)))
+    m.insert("title", Value.Str(d.title.clone()))
+    m.insert("slug", Value.Str(d.slug.clone()))
+    m.insert("url", Value.Str(d.url.clone()))
+    m.insert("source", Value.Str(d.source.clone()))
+    m.insert("section", Value.Str(cli_doc_section(d)))
+    m.insert("order", Value.UInt(doc_page_order(d)))
+    m.insert("hidden", Value.Bool(doc_is_hidden(d)))
+    m.insert("sidebar", Value.Bool(value_bool_or(d.extra, "sidebar", true)))
+    m.insert("sidebar_label", Value.Str(value_str_or(d.extra, "sidebar_label", "")))
+    m.insert("section_title", Value.Str(value_str_or(d.extra, "section_title", "")))
+    m.insert("date", Value.Str(d.date_iso.clone()))
+    m.insert("updated", Value.Str(d.updated_iso.clone()))
+    m.insert("draft", Value.Bool(d.draft))
+    m.insert("description", Value.Str(d.description.clone()))
+    m.insert("tags", Value.List(strings_to_values(d.tags)))
+    m.insert("categories", Value.List(strings_to_values(d.categories)))
+    m.insert("template", Value.Str(d.template.clone()))
+    m.insert("output_path", Value.Str(d.output_path.clone()))
+    m.insert("markdown_path", Value.Str(d.markdown_path.clone()))
+    m.insert("word_count", Value.UInt(d.word_count))
+    m.insert("reading_time", Value.UInt(d.reading_minutes))
+    m.insert("list_posts", Value.Bool(value_bool_or(d.extra, "list_posts", false)))
+    Value.Map(m)
+}
+
+priv fn cli_doc_line(d: Doc) -> str {
+    let line = ""
+    if d.draft { line.push("[draft] ") }
+    line.push(d.title)
+    line.push("  ${d.url}  (${d.source})")
+    if !d.date_iso.is_empty() { line.push("  ${d.date_iso}") }
+    line
+}
+
+/// One output file: its URL, path and kind.
+struct Route {
+    url: str
+    path: str
+    kind: str
+}
+
+priv fn route_page(mut routes: Vec<Route>, url: str, kind: str) {
+    routes.push(Route { url: url.clone(), path: url_to_output_path(url, "index.html"), kind: kind.clone() })
+}
+
+priv fn route_file(mut routes: Vec<Route>, path: str, kind: str) {
+    routes.push(Route { url: "/$path", path: path.clone(), kind: kind.clone() })
+}
+
+priv fn route_doc(mut routes: Vec<Route>, cfg: SiteConfig, d: Doc, kind: str) {
+    routes.push(Route { url: d.url.clone(), path: d.output_path.clone(), kind: kind.clone() })
+    if cfg.markdown_mirrors { route_file(mut routes, d.markdown_path, "markdown") }
+}
+
+/// Pages after the first of a paginated listing.
+priv fn route_later_pages(mut routes: Vec<Route>, url: str, total: u64, per_page: u64, kind: str) {
+    for slice in paginate(url, total, per_page) {
+        if slice.page > 1u64 { route_page(mut routes, slice.url, kind) }
+    }
+}
+
+priv fn docs_routes(mut routes: Vec<Route>, cfg: SiteConfig, ts: TemplateSet, docs: Vec<Doc>) {
+    if docs.is_empty() { return }
+    let base = normalize_url(cfg.docs_path)
+    let index_found = false
+    for d in docs {
+        if d.url == base {
+            index_found = true
+            route_doc(mut routes, cfg, d, "docs")
+        }
+    }
+    if !index_found && ts.templates.contains("docs.html") { route_page(mut routes, base, "docs") }
+    for d in docs {
+        if d.url != base { route_doc(mut routes, cfg, d, "doc") }
+    }
+    if !cfg.llms { return }
+    let landing: Option<Doc> = .None
+    let others = Vec.new()
+    for d in docs {
+        if docs_is_root_index(d) && landing is .None { landing = .Some(d.clone()) } else { others.push(d.clone()) }
+    }
+    for section in build_docs_sections(others, base, landing) {
+        if !section_llms_docs(section, landing).is_empty() { route_file(mut routes, docs_bundle_rel(section.slug), "llms") }
+    }
+}
+
+/// Every file the build would write for the published content, except static files.
+priv fn site_routes(cfg: SiteConfig, ts: TemplateSet, content: SiteContent, tags: Vec<TagBucket>, topics: Vec<TopicBucket>) -> Vec<Route> {
+    let routes: Vec<Route> = [Route { url: "/", path: "index.html", kind: "home" }]
+    if cfg.markdown_mirrors { route_file(mut routes, "index.md", "markdown") }
+    for d in content.posts { route_doc(mut routes, cfg, d, "post") }
+    for d in content.pages {
+        if d.url != "/" { route_doc(mut routes, cfg, d, "page") }
+    }
+    docs_routes(mut routes, cfg, ts, content.docs)
+    if !cfg.blog_path.is_empty() && ts.templates.contains("blog.html") {
+        let url = normalize_url(cfg.blog_path)
+        route_page(mut routes, url, "blog")
+        route_later_pages(mut routes, url, content.posts.len(), cfg.posts_per_page, "blog-page")
+    }
+    if ts.templates.contains("tags.html") { route_page(mut routes, "/tags/", "tags") }
+    if ts.templates.contains("tag.html") {
+        for t in tags {
+            let url = "/tags/${t.slug}/"
+            route_page(mut routes, url, "tag")
+            if cfg.paginate_tags { route_later_pages(mut routes, url, t.indices.len(), cfg.posts_per_page, "tag-page") }
+        }
+    }
+    if topics.len() > 0u64 {
+        if ts.templates.contains("topics.html") { route_page(mut routes, "/topics/", "topics") }
+        if ts.templates.contains("topic.html") {
+            for t in topics { route_page(mut routes, "/topics/${t.slug}/", "topic") }
+        }
+    }
+    if cfg.search_ui && ts.templates.contains("search.html") { route_page(mut routes, "/search/", "search") }
+    if ts.templates.contains("404.html") { route_file(mut routes, "404.html", "404") }
+    if !cfg.feed_path.is_empty() { route_file(mut routes, cfg.feed_path, "feed") }
+    if cfg.sitemap { route_file(mut routes, "sitemap.xml", "sitemap") }
+    if cfg.robots { route_file(mut routes, "robots.txt", "robots") }
+    if cfg.llms {
+        route_file(mut routes, "llms.txt", "llms")
+        route_file(mut routes, "llms-full.txt", "llms")
+        route_file(mut routes, "llms-small.txt", "llms")
+    }
+    if cfg.search_index { route_file(mut routes, "search-index.json", "search-index") }
+    if cfg.headers_file { route_file(mut routes, "_headers", "headers") }
+    if !redirects_text(content.all()).is_empty() { route_file(mut routes, "_redirects", "redirects") }
+    routes
+}
+
+priv fn inspect_site_value(cfg: SiteConfig, topics: u64) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(cfg.title.clone()))
+    m.insert("description", Value.Str(cfg.description.clone()))
+    m.insert("base_url", Value.Str(cfg.base_url.clone()))
+    m.insert("author", Value.Str(cfg.author.clone()))
+    m.insert("language", Value.Str(cfg.language.clone()))
+    m.insert("posts_dir", Value.Str(cfg.posts_dir.clone()))
+    m.insert("pages_dir", Value.Str(cfg.pages_dir.clone()))
+    m.insert("docs_dir", Value.Str(cfg.docs_dir.clone()))
+    m.insert("templates_dir", Value.Str(cfg.templates_dir.clone()))
+    m.insert("static_dir", Value.Str(cfg.static_dir.clone()))
+    m.insert("output_dir", Value.Str(cfg.output_dir.clone()))
+    m.insert("blog_path", Value.Str(cfg.blog_path.clone()))
+    m.insert("blog_title", Value.Str(cfg.blog_title.clone()))
+    m.insert("docs_path", Value.Str(cfg.docs_path.clone()))
+    m.insert("docs_title", Value.Str(cfg.docs_title.clone()))
+    m.insert("docs_description", Value.Str(cfg.docs_description.clone()))
+    m.insert("feed_path", Value.Str(cfg.feed_path.clone()))
+    m.insert("include_drafts", Value.Bool(cfg.include_drafts))
+    m.insert("sitemap", Value.Bool(cfg.sitemap))
+    m.insert("robots", Value.Bool(cfg.robots))
+    m.insert("llms", Value.Bool(cfg.llms))
+    m.insert("markdown_mirrors", Value.Bool(cfg.markdown_mirrors))
+    m.insert("headers_file", Value.Bool(cfg.headers_file))
+    m.insert("posts_per_page", Value.UInt(cfg.posts_per_page))
+    m.insert("paginate_tags", Value.Bool(cfg.paginate_tags))
+    m.insert("related_count", Value.UInt(cfg.related_count))
+    m.insert("search_index", Value.Bool(cfg.search_index))
+    m.insert("search_ui", Value.Bool(cfg.search_ui))
+    m.insert("toc", Value.Bool(cfg.toc))
+    m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
+    m.insert("topics", Value.UInt(topics))
+    Value.Map(m)
+}
+
+priv fn post_url_values(posts: Vec<Doc>, indices: Vec<u64>) -> Value {
+    let out = Vec.with_capacity(indices.len())
+    for i in indices { out.push(Value.Str(posts[i].url.clone())) }
+    Value.List(out)
+}
+
+priv fn doc_values(docs: Vec<Doc>) -> Value {
+    let out = Vec.with_capacity(docs.len())
+    for d in docs { out.push(cli_doc_inspect_value(d)) }
+    Value.List(out)
+}
+
+priv fn inspect_json(cfg: SiteConfig, content: SiteContent, published: Vec<Doc>, tags: Vec<TagBucket>, topics: Vec<TopicBucket>, routes: Vec<Route>) -> str {
+    let tag_vals = Vec.with_capacity(tags.len())
+    for t in tags { tag_vals.push(map_value_put(tag_value(t), "posts", post_url_values(published, t.indices))) }
+    let topic_vals = Vec.with_capacity(topics.len())
+    for t in topics { topic_vals.push(map_value_put(topic_value(t), "posts", post_url_values(published, t.indices))) }
+    let route_vals = Vec.with_capacity(routes.len())
+    for r in routes {
+        let m = Map.new()
+        m.insert("url", Value.Str(r.url.clone()))
+        m.insert("path", Value.Str(r.path.clone()))
+        m.insert("kind", Value.Str(r.kind.clone()))
+        route_vals.push(Value.Map(m))
+    }
+    let m = Map.new()
+    m.insert("site", inspect_site_value(cfg, topics.len()))
+    m.insert("posts", doc_values(content.posts))
+    m.insert("pages", doc_values(content.pages))
+    m.insert("docs", doc_values(content.docs))
+    m.insert("tags", Value.List(tag_vals))
+    m.insert("topics", Value.List(topic_vals))
+    m.insert("routes", Value.List(route_vals))
+    value_json(Value.Map(m))
+}
+
+priv fn push_group(mut out: str, heading: str, lines: Vec<str>) {
+    out.push("$heading (${lines.len()}):\n")
+    if lines.is_empty() { out.push("  (none)\n") }
+    for line in lines { out.push("  - $line\n") }
+    out.push("\n")
+}
+
+priv fn doc_lines(docs: Vec<Doc>) -> Vec<str> {
+    let out = Vec.with_capacity(docs.len())
+    for d in docs { out.push(cli_doc_line(d)) }
+    out
+}
+
+priv fn inspect_text(cfg: SiteConfig, summary: str, content: SiteContent, tags: Vec<TagBucket>, topics: Vec<TopicBucket>, routes: Vec<Route>) -> str {
+    let out = "Site: ${cfg.title}\n"
+    if !cfg.description.is_empty() { out.push("  ${cfg.description}\n") }
+    out.push("  base_url: ${cfg.base_url}\n")
+    out.push("  author: ${cfg.author}  language: ${cfg.language}\n")
+    out.push("  dirs: posts=${cfg.posts_dir} pages=${cfg.pages_dir} docs=${cfg.docs_dir} templates=${cfg.templates_dir} static=${cfg.static_dir} output=${cfg.output_dir}\n")
+    out.push("  docs: path=${cfg.docs_path} title=${cfg.docs_title}  blog_title=${cfg.blog_title}  search_index=${cfg.search_index} search_ui=${cfg.search_ui} toc=${cfg.toc} allow_raw_html=${cfg.allow_raw_html} posts_per_page=${cfg.posts_per_page} paginate_tags=${cfg.paginate_tags} related_count=${cfg.related_count}\n")
+    out.push("  content: $summary\n\n")
+    push_group(mut out, "Posts", doc_lines(content.posts))
+    push_group(mut out, "Pages", doc_lines(content.pages))
+    push_group(mut out, "Docs", doc_lines(content.docs))
+    let tag_lines = Vec.new()
+    for t in tags { tag_lines.push("${t.name} (${t.slug}): ${t.indices.len()} post(s)") }
+    push_group(mut out, "Tags", tag_lines)
+    let topic_lines = Vec.new()
+    for t in topics { topic_lines.push("${t.name} (${t.slug}): ${t.indices.len()} post(s)") }
+    push_group(mut out, "Topics", topic_lines)
+    out.push("Routes (${routes.len()}):\n")
+    let width: u64 = 0u64
+    for r in routes { width = std.num.max(width, r.path.len()) }
+    for r in routes { out.push("  ${cli_pad_right(r.path, width)}  <-  ${r.url}  [${r.kind}]\n") }
+    out
+}
+
+priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let parsed = try { cli_parse_simple(args, "inspect", false)? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    let root = parsed.0
+    let json = parsed.1
+    try {
+        let cfg = load_config(root)?
+        let ts = load_templates(join_path(root, cfg.templates_dir))?
+        let content = load_site_content(root, cfg)?
+        let published = SiteContent {
+            posts: filter_published(content.posts.clone(), cfg.include_drafts),
+            pages: filter_published(content.pages.clone(), cfg.include_drafts),
+            docs: filter_published(content.docs.clone(), cfg.include_drafts),
+        }
+        let tags = collect_tags(published.posts)
+        let topics = collect_topics(cfg.raw, published.posts)
+        let routes = site_routes(cfg, ts, published, tags, topics)
+        if json {
+            cli_print("${inspect_json(cfg, content, published.posts, tags, topics, routes)}\n")
+        } else {
+            let pages: u64 = 0u64
+            for d in published.pages { if d.url != "/" { pages += 1u64 } }
+            let drafts = content.all().len() - published.all().len()
+            let summary = "${published.posts.len()} published posts, $pages pages, ${published.docs.len()} docs, $drafts drafts, ${tags.len()} tags, ${topics.len()} topics, ${ts.len()} templates"
+            cli_print(inspect_text(cfg, summary, content, tags, topics, routes))
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}

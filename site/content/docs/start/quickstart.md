@@ -57,10 +57,10 @@ Alongside HTML, a build writes Markdown mirrors, `feed.xml`, `sitemap.xml`, `rob
 redpen serve -p 8080
 ```
 
-`redpen serve` builds the site once and then serves `public/` over HTTP at `http://127.0.0.1:8080/`. Clean URLs such as `/blog/hello-world/` resolve to `index.html`; missing paths return `404.html` with status 404. It serves `.md` mirrors as `text/markdown; charset=utf-8`.
+`redpen serve` renders pages from memory at `http://127.0.0.1:8080/` and writes nothing to disk. Save a file and the open page updates. Clean URLs such as `/blog/hello-world/` work as they will in production, and missing paths return `404.html` with status 404.
 
-{{< callout type="warning" title="serve is a preview server, not a watcher" >}}
-`redpen serve` builds when it starts and then serves the output until you stop it with {{< kbd >}}Ctrl+C{{< /kbd >}}. It does not rebuild on file changes; restart it after editing. For draft previews, run `redpen serve --drafts`.
+{{< callout type="note" title="serve does not create public/" >}}
+Run `redpen build` to write the files you deploy. To preview drafts, run `redpen serve --drafts`. Stop the server with {{< kbd >}}Ctrl+C{{< /kbd >}}.
 {{< /callout >}}
 
 ## 4. Create content
@@ -79,7 +79,7 @@ redpen new section "Reference" --order 30
 | `redpen new doc "Title" --section guides` | `content/docs/guides/<slug>.md` | `/docs/guides/<slug>/` |
 | `redpen new section "Reference" --order 30` | `content/docs/reference/index.md` | `/docs/reference/` |
 
-Titles are slugified for filenames and URLs. The generated files include frontmatter and a placeholder body; edit them freely. A new document is dated with the current local date, and an existing file is never overwritten.
+Titles are slugified for filenames and URLs. The generated files include frontmatter and a placeholder body for you to edit. A new document is dated with the current local date, and an existing file is never overwritten.
 
 ## 5. Inspect and search
 

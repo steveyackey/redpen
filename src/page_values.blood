@@ -1,0 +1,229 @@
+/// Template values for documents, listings and synthetic pages.
+namespace redpen
+
+pub fn tag_links_value(tags: Vec<str>) -> Value {
+    let items = Vec.with_capacity(tags.len())
+    for t in tags {
+        let slug = slugify(t)
+        if slug.is_empty() { continue }
+        let m = Map.new()
+        m.insert("name", Value.Str(t.clone()))
+        m.insert("slug", Value.Str(slug.clone()))
+        m.insert("url", Value.Str("/tags/$slug/"))
+        items.push(Value.Map(m))
+    }
+    Value.List(items)
+}
+
+pub fn doc_page_value(d: Doc, base_url: str, markdown_mirrors: bool) -> Value {
+    doc_page_value_with_toc(d, base_url, markdown_mirrors, true)
+}
+
+pub fn doc_page_value_with_toc(d: Doc, base_url: str, markdown_mirrors: bool, toc_enabled: bool) -> Value {
+    let extra_clone = d.extra.clone()
+    let m = match extra_clone {
+        .Map(mm) => mm,
+        _ => Map.new(),
+    }
+    let kind = if d.kind is .Post { "post" } else if d.kind is .Doc { "doc" } else { "page" }
+    let toc_entries = if toc_enabled { d.toc.clone() } else { Vec.new() }
+    let toc_value = if toc_entries.len() > 0u64 { toc_to_value(toc_entries, d.url) } else { Value.List(Vec.new()) }
+    let toc_h = if toc_entries.len() > 0u64 { toc_html(toc_entries) } else { "" }
+    let has_toc = toc_entries.len() > 0u64
+    m.insert("title", Value.Str(d.title.clone()))
+    m.insert("description", Value.Str(d.description.clone()))
+    m.insert("slug", Value.Str(d.slug.clone()))
+    m.insert("url", Value.Str(d.url.clone()))
+    m.insert("permalink", Value.Str(join_url(base_url, d.url)))
+    // Rewrite `.md` links only in rendered Markdown content, never template chrome
+    // such as the "Read as Markdown" mirror link or `<link rel="alternate">`.
+    m.insert("content", Value.Raw(doc_content_html(d)))
+    m.insert("excerpt", Value.Str(d.excerpt.clone()))
+    m.insert("date", Value.Str(d.date_iso.clone()))
+    m.insert("date_iso", Value.Str(d.date_iso.clone()))
+    m.insert("date_rfc3339", Value.Str(d.date_rfc3339.clone()))
+    m.insert("date_rfc822", Value.Str(d.date_rfc822.clone()))
+    m.insert("date_human", Value.Str(d.date_human.clone()))
+    m.insert("updated", Value.Str(d.updated_iso.clone()))
+    m.insert("reading_time", Value.UInt(d.reading_minutes))
+    m.insert("word_count", Value.UInt(d.word_count))
+    m.insert("draft", Value.Bool(d.draft))
+    m.insert("kind", Value.Str(kind.clone()))
+    m.insert("is_post", Value.Bool(d.kind is .Post))
+    m.insert("is_doc", Value.Bool(d.kind is .Doc))
+    m.insert("tags", Value.List(strings_to_values(d.tags)))
+    m.insert("tag_links", tag_links_value(d.tags))
+    m.insert("categories", Value.List(strings_to_values(d.categories)))
+    m.insert("markdown_url", Value.Str(if markdown_mirrors { "/${d.markdown_path}" } else { "" }.clone()))
+    m.insert("source", Value.Str(d.source.clone()))
+    m.insert("toc", toc_value)
+    m.insert("toc_html", Value.Raw(toc_h))
+    m.insert("has_toc", Value.Bool(has_toc))
+    Value.Map(m)
+}
+
+pub fn strings_to_values(xs: Vec<str>) -> Vec<Value> {
+    let out = Vec.with_capacity(xs.len())
+    for i in 0..xs.len() { out.push(Value.Str(xs[i].clone())) }
+    out
+}
+
+pub fn doc_summary_value(d: Doc, base_url: str) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(d.title.clone()))
+    m.insert("description", Value.Str(d.description.clone()))
+    m.insert("slug", Value.Str(d.slug.clone()))
+    m.insert("url", Value.Str(d.url.clone()))
+    m.insert("permalink", Value.Str(join_url(base_url, d.url)))
+    m.insert("excerpt", Value.Str(d.excerpt.clone()))
+    m.insert("date", Value.Str(d.date_iso.clone()))
+    m.insert("date_iso", Value.Str(d.date_iso.clone()))
+    m.insert("date_rfc3339", Value.Str(d.date_rfc3339.clone()))
+    m.insert("date_rfc822", Value.Str(d.date_rfc822.clone()))
+    m.insert("date_human", Value.Str(d.date_human.clone()))
+    m.insert("reading_time", Value.UInt(d.reading_minutes))
+    m.insert("word_count", Value.UInt(d.word_count))
+    m.insert("draft", Value.Bool(d.draft))
+    m.insert("tags", Value.List(strings_to_values(d.tags)))
+    m.insert("tag_links", tag_links_value(d.tags))
+    m.insert("categories", Value.List(strings_to_values(d.categories)))
+    let summary_kind = if d.kind is .Post { "post" } else if d.kind is .Doc { "doc" } else { "page" }
+    m.insert("kind", Value.Str(summary_kind.clone()))
+    Value.Map(m)
+}
+
+pub fn page_ctx(page: Value) -> Map<str, Value> {
+    let ctx = Map.new()
+    ctx.insert("page", page.clone())
+    ctx
+}
+
+pub fn list_from_summaries(summaries: Vec<Value>, indices: Vec<u64>) -> Value {
+    let out = Vec.with_capacity(indices.len())
+    for idx in indices {
+        if idx < summaries.len() { out.push(summaries[idx].clone()) }
+    }
+    Value.List(out)
+}
+
+/// Directory-style index pages (`index.md`) resolve relative `.md` links from
+/// their directory URL, so present them as `<dir>/index/` to the link rewriter.
+pub fn link_rewrite_base(url: str, index_page: bool) -> str {
+    if !index_page { return url.clone() }
+    let base = if url.ends_with("/") { url.clone() } else { "$url/" }
+    "${base}index/"
+}
+
+pub fn doc_uses_index_dir_url(d: Doc) -> bool {
+    if d.kind is .Post { return false }
+    base_name(d.source) == "index.md"
+}
+
+/// Rendered Markdown with `.md` links pointing at built pages.
+pub fn doc_content_html(d: Doc) -> str {
+    rewrite_md_links(d.html, link_rewrite_base(d.url, doc_uses_index_dir_url(d)))
+}
+
+/// Insert into a map-shaped `Value` and return it (a non-map becomes a new map).
+pub fn map_value_put(move v: Value, key: str, move val: Value) -> Value {
+    let m = match move v {
+        .Map(mm) => mm,
+        _ => Map.new(),
+    }
+    m.insert(key.clone(), val)
+    Value.Map(m)
+}
+
+pub fn synthetic_page(title: str, description: str, url: str) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(title.clone()))
+    m.insert("description", Value.Str(description.clone()))
+    m.insert("url", Value.Str(url.clone()))
+    m.insert("content", Value.Raw(""))
+    m.insert("is_post", Value.Bool(false))
+    Value.Map(m)
+}
+
+pub fn home_page_value(cfg: SiteConfig, home: Option<Doc>) -> Value {
+    if home is .Some(d) { return doc_page_value_with_toc(d, cfg.base_url, cfg.markdown_mirrors, cfg.toc) }
+    synthetic_page(cfg.title, cfg.description, "/")
+}
+
+/// Synthetic `/docs/` page used when no `content/docs/index.md` exists.
+pub fn synthetic_docs_page(cfg: SiteConfig, docs_base: str) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(cfg.docs_title.clone()))
+    m.insert("description", Value.Str(cfg.docs_description.clone()))
+    m.insert("slug", Value.Str(""))
+    m.insert("url", Value.Str(docs_base.clone()))
+    m.insert("permalink", Value.Str(join_url(cfg.base_url, docs_base)))
+    m.insert("content", Value.Raw(""))
+    m.insert("excerpt", Value.Str(""))
+    m.insert("date", Value.Str(""))
+    m.insert("date_iso", Value.Str(""))
+    m.insert("date_rfc3339", Value.Str(""))
+    m.insert("date_rfc822", Value.Str(""))
+    m.insert("date_human", Value.Str(""))
+    m.insert("updated", Value.Str(""))
+    m.insert("reading_time", Value.UInt(0u64))
+    m.insert("word_count", Value.UInt(0u64))
+    m.insert("draft", Value.Bool(false))
+    m.insert("kind", Value.Str("doc"))
+    m.insert("is_post", Value.Bool(false))
+    m.insert("is_doc", Value.Bool(true))
+    m.insert("tags", Value.List(Vec.new()))
+    m.insert("tag_links", Value.List(Vec.new()))
+    m.insert("categories", Value.List(Vec.new()))
+    m.insert("markdown_url", Value.Str(""))
+    m.insert("source", Value.Str(""))
+    m.insert("toc", Value.List(Vec.new()))
+    m.insert("toc_html", Value.Raw(""))
+    m.insert("has_toc", Value.Bool(false))
+    m.insert("doc_section", Value.Str(""))
+    m.insert("doc_section_title", Value.Str(cfg.docs_title.clone()))
+    m.insert("order", Value.UInt(0u64))
+    m.insert("breadcrumbs", Value.List(Vec.new()))
+    Value.Map(m)
+}
+
+pub fn search_entries_value(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>) -> Value {
+    let entries = Vec.new()
+    for i in 0..posts.len() {
+        let d = posts[i].clone()
+        if search_is_indexable(d) {
+            entries.push(search_entry_ui_value(d))
+        }
+    }
+    for i in 0..pages.len() {
+        let d = pages[i].clone()
+        if search_is_indexable(d) {
+            entries.push(search_entry_ui_value(d))
+        }
+    }
+    for i in 0..docs.len() {
+        let d = docs[i].clone()
+        if search_is_indexable(d) {
+            entries.push(search_entry_ui_value(d))
+        }
+    }
+    Value.List(entries)
+}
+
+priv fn search_entry_ui_value(d: Doc) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(d.title.clone()))
+    m.insert("url", Value.Str(d.url.clone()))
+    m.insert("kind", Value.Str(kind_of(d)))
+    m.insert("description", Value.Str(d.description.clone()))
+    m.insert("section", Value.Str(search_section_of(d)))
+    Value.Map(m)
+}
+
+pub fn summaries_slice_value(summaries: Vec<Value>, start: u64, count: u64) -> Value {
+    let out = Vec.new()
+    let end = start + count
+    for i in 0..summaries.len() {
+        if i >= start && i < end { out.push(summaries[i].clone()) }
+    }
+    Value.List(out)
+}

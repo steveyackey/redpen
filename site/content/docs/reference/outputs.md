@@ -11,7 +11,7 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 | Path | Source | Template | Conditions |
 | --- | --- | --- | --- |
 | `index.html` | `content/pages/index.md` | `index.html` unless frontmatter template overrides | Always; synthetic when no `index.md` |
-| `index.md` | Home page Markdown mirror | — | `markdown_mirrors: true` |
+| `index.md` | Home page Markdown mirror | none | `markdown_mirrors: true` |
 | `<blog_path>/<slug>/index.html` | `content/posts/<slug>.md` | `post.html` | One per published post |
 | `/<path>/index.html` | `content/pages/**/*.md` | `page.html` | One per non-home page; nested paths preserved; `.../index.md` maps to its directory |
 | `<blog_path>/index.html` | Synthetic | `blog.html` | `blog_path` non-empty and `blog.html` exists |
@@ -60,15 +60,15 @@ Mirror contents:
 | Path | Toggle | Contents |
 | --- | --- | --- |
 | `<feed_path>` (default `feed.xml`) | `feed_path` non-empty | RSS 2.0: channel title, home link, description, language, managing editor, `atom:link`, `lastBuildDate`, and items with title, absolute link, `guid`, `pubDate`, excerpt description, full `content:encoded` in CDATA, and tag categories |
-| `sitemap.xml` | `sitemap: true` | Home, blog index, posts with `lastmod`, pages, tag pages, topic routes, paginated pages, docs landing and visible docs, `/search/` when rendered |
-| `robots.txt` | `robots: true` | `User-agent: *` + `Allow: /`, explicit AI crawler allows when `allow_ai_crawlers` is true, and `Sitemap: <base_url>/sitemap.xml` |
+| `sitemap.xml` | `sitemap: true` | Home, blog index, posts and pages with `lastmod` (`updated`, else `date`), tag pages, topic routes, paginated pages, docs landing and visible docs, `/search/` when rendered |
+| `robots.txt` | `robots: true` | `User-agent: *` + `Allow: /`, explicit AI crawler allows when `allow_ai_crawlers` is true, and `Sitemap: <base_url>/sitemap.xml` when `sitemap` is true |
 
 - The RSS feed includes only published posts and uses the newest post's RFC 822 date for `lastBuildDate`; there is no build timestamp.
 - The sitemap excludes drafts and hidden docs. Hidden docs are excluded because they are not in the visible docs list.
 - AI crawler user agents: `GPTBot`, `OAI-SearchBot`, `ChatGPT-User`, `ClaudeBot`, `Claude-SearchBot`, `PerplexityBot`, `Google-Extended`, `Applebot-Extended`, `CCBot`.
 - All absolute URLs use `base_url`. If `base_url` is empty, sitemap/feed/llms links are still rooted as provided.
 
-## Agent surfaces
+## Agent outputs
 
 | Path | Toggle | Contents |
 | --- | --- | --- |
@@ -78,11 +78,11 @@ Mirror contents:
 | `_llms-txt/docs.txt` | `llms: true` | Full raw Markdown bundle for the root docs section, when it has included docs |
 | `_llms-txt/docs-<slug>.txt` | `llms: true` | Per-section bundle; nested `guides/advanced` becomes `docs-guides-advanced.txt`; sections with no included docs get no bundle |
 | `search-index.json` | `search_index: true` | Compact deterministic JSON array of indexed entries |
-| `search/index.html` | `search_ui: true` + `search.html` | Static catalog plus one inline enhancement |
+| `search/index.html` | `search_ui: true` + `search.html` | Static catalog plus one inline script |
 
 Exclusions and ordering:
 
-- Drafts are excluded from every agent surface.
+- Drafts are excluded from every agent output.
 - `llms.txt`, `llms-full.txt`, `llms-small.txt`, and bundles exclude docs with `hidden: true` or `sidebar: false`, and any document with `llms: false`.
 - The home page is included in llms outputs and search only when `content/pages/index.md` exists; a synthetic home is not included. The home mirror still exists when mirrors are enabled.
 - `search-index.json` order: posts newest first, then pages (home first when `index.md` exists), then docs in navigation order (landing first). Entries exclude hidden, `search: false`, and (`sidebar: false` docs) pages.
@@ -160,7 +160,7 @@ During rendering of a Markdown body, redpen rewrites `href` values in the render
 
 ## Determinism
 
-Output is deterministic: no build timestamps, random ordering, or absolute environment paths are embedded. Ordering of posts, tags, topics, docs, sitemap entries, llms entries, search entries, and the manifest is stable for the same inputs.
+Output is deterministic. It contains no build timestamps, random ordering, or absolute environment paths. Ordering of posts, tags, topics, docs, sitemap entries, llms entries, search entries, and the manifest is stable for the same inputs.
 
 ## Next
 

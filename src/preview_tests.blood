@@ -1,0 +1,241 @@
+namespace redpen
+
+const PV_BASE: str = "<html><head><title>{{ page.title }}</title></head><body><h1>{{ page.title }}</h1>{{ page.content }}</body></html>"
+const PV_LIST: str = "<html><body>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }} {{ p.word_count }} {{ p.excerpt }}</a>{% endfor %}</body></html>"
+const PV_DOC: str = "<html><body>{% for s in docs_nav %}{% for p in s.pages %}<a href=\"{{ p.url }}\">{{ p.label }}</a>{% endfor %}{% endfor %}{{ page.content }}</body></html>"
+
+priv fn pv_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_text_file(root, "site.yaml", "title: T\nbase_url: https://t.example\nposts_per_page: 2\npaginate_tags: true\nsearch_ui: true\n")?
+    for name in ["post", "page", "404", "search"] { write_text_file(root, "templates/$name.html", PV_BASE)? }
+    for name in ["index", "blog", "tags", "tag"] { write_text_file(root, "templates/$name.html", PV_LIST)? }
+    for name in ["doc", "docs"] { write_text_file(root, "templates/$name.html", PV_DOC)? }
+    for i in 1..=5 { pv_write(root, "posts/p$i.md", "title: Post $i\ndate: 2026-01-0$i\ntags: [a, t$i]", "Body $i.")? }
+    pv_write(root, "posts/hidden.md", "title: Hidden\ndate: 2026-02-01\ndraft: true", "Not yet.")?
+    pv_write(root, "pages/index.md", "title: Home", "Welcome.")?
+    pv_write(root, "pages/about.md", "title: About\naliases: [/me/]", "About.")?
+    pv_write(root, "docs/index.md", "title: Docs", "Start.")?
+    pv_write(root, "docs/guide/one.md", "title: One\norder: 1", "First.")?
+    pv_write(root, "docs/guide/two.md", "title: Two\norder: 2", "Second.")?
+    write_text_file(root, "static/style.css", "a{}")?
+    write_text_file(root, "static/robots.txt", "static wins\n")?
+}
+
+priv fn pv_write(root: str, rel: str, front: str, body: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_text_file(root, "content/$rel", "---\n$front\n---\n\n$body\n")?
+}
+
+/// Everything `p` serves, by path.
+priv fn pv_outputs(mut p: Preview) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, TemplateError, std.Malformed } {
+    let out: Map<str, str> = Map.new()
+    let names: Vec<str> = Vec.new()
+    for rel in p.routes.keys_view() { names.push(rel.clone()) }
+    for rel in names { out.insert(rel.clone(), Preview.render(mut p, rel)? ?? "missing") }
+    for rel in p.assets.items_view() {
+        if Preview.static_file(p, rel) is .Some(full) { out.insert(rel.clone(), std.sys.Fs.read_text(full)?) }
+    }
+    out
+}
+
+/// Paths where the updated preview and one opened just now disagree.
+priv fn pv_drift(mut p: Preview) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, TemplateError, std.Malformed } {
+    let fresh = Preview.open(p.root, p.force_drafts)
+    let wanted = pv_outputs(mut fresh)?
+    let got = pv_outputs(mut p)?
+    let bad: Vec<str> = Vec.new()
+    if p.error != fresh.error { bad.push("error") }
+    for rel in wanted.keys_view() { if got.lookup(rel) != wanted.lookup(rel) { bad.push(rel.clone()) } }
+    for rel in got.keys_view() { if !wanted.contains(rel) { bad.push(rel.clone()) } }
+    bad
+}
+
+test "preview: every output equals the file a build writes, and nothing is written" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let p = Preview.open("/s", false)
+        assert p.error == .None
+        let outputs = pv_outputs(mut p)?
+        assert !std.sys.Fs.exists("/s/public")?
+        let _ = build_site("/s", .None, false)?
+        let paths = read_manifest_paths("/s/public")
+        assert paths.len() == outputs.len()
+        for rel in paths { assert outputs.lookup(rel) == .Some(std.sys.Fs.read_text("/s/public/$rel")?) }
+        let (_, _, files) = Preview.counts(p)
+        assert outputs.lookup("robots.txt") == .Some("static wins\n")
+        assert outputs.contains("tags/a/page/2/index.html")
+        assert files >= paths.len()
+        assert Preview.render(mut p, "nope.html")? == .None
+    }
+}
+
+test "preview: updating in place gives the same site as loading it again" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-preview")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, false)
+        assert Preview.refresh(mut p) == .Unchanged
+        assert pv_drift(mut p)? == Vec.new<str>()
+        let version = p.version
+
+        // Body text only.
+        pv_write(root, "posts/p3.md", "title: Post 3\ndate: 2026-01-03\ntags: [a, t3]", "New words here.")?
+        pv_write(root, "docs/guide/two.md", "title: Two\norder: 2", "Second, revised.")?
+        pv_write(root, "docs/index.md", "title: Docs", "Start, revised.")?
+        pv_write(root, "pages/index.md", "title: Home", "Welcome back.")?
+        assert Preview.touched(p)
+        assert Preview.refresh_touched(mut p) == .Pages
+        assert p.version == version + 1u64
+        assert pv_drift(mut p)? == Vec.new<str>()
+
+        // Frontmatter, additions, removals, drafts.
+        pv_write(root, "posts/p3.md", "title: Renamed\ndate: 2027-01-03\ntags: [b]", "New words here.")?
+        pv_write(root, "docs/guide/two.md", "title: Two\norder: 0", "Second.")?
+        assert Preview.refresh(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+        pv_write(root, "posts/p6.md", "title: Six\ndate: 2026-01-06", "Six.")?
+        pv_write(root, "posts/hidden.md", "title: Hidden\ndate: 2026-02-01", "Out now.")?
+        std.sys.Fs.remove("$root/content/posts/p1.md")?
+        std.sys.Fs.remove("$root/content/docs/guide/one.md")?
+        assert Preview.refresh(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+        assert Preview.has_output(p, "blog/hidden/index.html") && !Preview.has_output(p, "blog/p1/index.html")
+
+        // Templates and configuration.
+        write_text_file(root, "templates/post.html", "<body>v2 {{ page.title }}</body>")?
+        assert Preview.touched(p) && Preview.refresh_touched(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+        write_text_file(root, "site.yaml", "title: T2\nblog_path: notes\nmarkdown_mirrors: false\n")?
+        assert Preview.touched(p) && Preview.refresh(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+
+        // Static files.
+        write_text_file(root, "static/style.css", "a{color:red}")?
+        assert Preview.touched(p) && Preview.refresh_touched(mut p) == .Styles
+        write_text_file(root, "static/new.txt", "x")?
+        assert Preview.refresh(mut p) == .Pages
+        assert Preview.static_file(p, "new.txt").is_some()
+        assert Preview.refresh(mut p) == .Unchanged
+    }
+}
+
+test "preview: a broken source is reported by name and the fix is picked up" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-preview")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, false)
+        write_text_file(root, "content/posts/p2.md", "---\ntitle: [oops\n---\n")?
+        assert Preview.refresh(mut p) == .Pages
+        assert (p.error ?? "").starts_with("content/posts/p2.md: yaml error at line ")
+        assert Preview.refresh(mut p) == .Unchanged
+        // Another file changes while the first is still broken: neither edit may be lost.
+        pv_write(root, "posts/p4.md", "title: Four\ndate: 2026-01-04", "Edited meanwhile.")?
+        assert Preview.refresh(mut p) == .Pages && p.error.is_some()
+        pv_write(root, "posts/p2.md", "title: Two\ndate: 2026-01-02", "Fixed.")?
+        assert Preview.refresh(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+
+        pv_write(root, "pages/clash.md", "title: Clash\nurl: /about/", "x")?
+        assert Preview.refresh(mut p) == .Pages && (p.error ?? "").contains("both build to")
+        std.sys.Fs.remove("$root/content/pages/clash.md")?
+        assert Preview.refresh(mut p) == .Pages
+        write_text_file(root, "site.yaml", "title: [\n")?
+        assert Preview.refresh(mut p) == .Pages && (p.error ?? "").starts_with("site.yaml: ")
+        write_text_file(root, "site.yaml", "title: Back\n")?
+        assert Preview.refresh(mut p) == .Pages
+        write_text_file(root, "templates/post.html", "{% if %}")?
+        assert Preview.refresh(mut p) == .Pages && p.error.is_some()
+        write_text_file(root, "templates/post.html", PV_BASE)?
+        assert Preview.refresh(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+    }
+}
+
+test "preview: unsaved text shows without touching the file" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let p = Preview.open("/s", false)
+        let page = "blog/p2/index.html"
+        let source = Preview.source_of(p, page) ?? ""
+        assert source == "content/posts/p2.md"
+        let saved = std.sys.Fs.read_text("/s/$source")?
+        let before = Preview.render(mut p, page)?
+        for word in ["typing", "typed"] {
+            preview_set_text(mut p, source, saved.replace("Body 2.", "Still $word."))
+            assert Preview.refresh_touched(mut p) == .Pages
+            assert (Preview.render(mut p, page)? ?? "").contains("Still $word.")
+            assert (Preview.render(mut p, "blog/page/2/index.html")? ?? "").contains("Still $word.")
+        }
+        assert std.sys.Fs.read_text("/s/$source")? == saved
+        preview_clear_text(mut p, source)
+        assert Preview.refresh_touched(mut p) == .Pages
+        assert Preview.render(mut p, page)? == before
+
+        preview_set_text(mut p, "content/posts/new.md", "---\ntitle: New\ndate: 2026-03-01\n---\nHi.\n")
+        assert Preview.refresh(mut p) == .Pages
+        assert Preview.has_output(p, "blog/new/index.html")
+        preview_clear_text(mut p, "content/posts/new.md")
+        assert Preview.refresh(mut p) == .Pages
+        assert !Preview.has_output(p, "blog/new/index.html")
+        assert pv_drift(mut p)? == Vec.new<str>()
+    }
+}
+
+test "preview: source_of finds the Markdown behind pages only" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let p = Preview.open("/s", false)
+        assert Preview.source_of(p, "index.html") == .Some("content/pages/index.md")
+        assert Preview.source_of(p, "docs/index.html") == .Some("content/docs/index.md")
+        assert Preview.source_of(p, "docs/guide/one/index.md") == .Some("content/docs/guide/one.md")
+        assert Preview.source_of(p, "sitemap.xml") == .None
+        assert Preview.source_of(p, "nope/index.html") == .None
+    }
+}
+
+test "serve: the reload script goes before the last closing body tag" {
+    let html = with_live_script("<body><p>&lt;/body></p></body></html>", "7-1")
+    assert html == "<body><p>&lt;/body></p><script src=\"/_redpen/live.js\" data-version=\"7-1\" defer></script></body></html>"
+    assert with_live_script("plain", "1").starts_with("plain<script")
+}
+
+test "serve: a live site answers from memory and announces edits" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-live")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let source = ServeSource.live(Preview.open(root, false))
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(listener) ?? 0u16
+        scope {
+            let client = fork {
+                let page = reg_get(port, "/blog/p2/")?
+                let rest = "${reg_get(port, "/blog/p2")?}|${reg_get(port, "/nope/")?}|${reg_get(port, "/blog/%2e%2e/%2e%2e/site.yaml")?}|${reg_get(port, "/style.css")?}"
+                let start = (page.find("data-version=\"") ?? 0u64) + 14u64
+                let version = page[start..page.find_from("\"", start) ?? start].clone()
+                let stream = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+                defer std.sys.Net.close_quiet(move stream)
+                std.sys.Net.send(stream, "GET /_redpen/events?v=$version HTTP/1.1\r\nHost: x\r\n\r\n")?
+                let seen = std.bytes.Bytes.new()
+                while !(seen.to_str() ?? "").contains(": ready") { if std.sys.Net.recv_upto(stream, mut seen, 4096)? == 0u64 { break } }
+                pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", "Hot off the press.")?
+                while !(seen.to_str() ?? "").contains("event: reload") { if std.sys.Net.recv_upto(stream, mut seen, 4096)? == 0u64 { break } }
+                "$page|$rest|${seen.to_str() ?? ""}|${reg_get(port, "/blog/p2/")?}"
+            }
+            let served = try serve_listener(move listener, move source, 7u64, false)
+            let replies = std.tasks.Task.join(move client).ok() ?? ""
+            assert served.is_ok()
+            assert replies.contains("X-Redpen-Source: content/posts/p2.md\r\n")
+            assert replies.contains("Location: /blog/p2/\r\n")
+            assert replies.contains("HTTP/1.1 404 Not Found")
+            assert replies.contains("HTTP/1.1 400 Bad Request")
+            assert replies.contains("\r\n\r\na{}|")
+            assert replies.contains("event: reload\ndata: ")
+            assert replies.contains("Hot off the press.")
+            assert !std.sys.Fs.exists("$root/public")?
+        }
+    }
+}

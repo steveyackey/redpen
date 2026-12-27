@@ -12,7 +12,9 @@ pub struct PageSlice {
     pub start: u64
     pub count: u64
     pub url: str
-    pub paginator: Value
+    pub base: str
+    pub total_items: u64
+    pub per_page: u64
 }
 
 priv fn normalize_base_url(base_url: str) -> str {
@@ -42,38 +44,70 @@ priv fn pages_value(base: str, total_pages: u64, current_page: u64) -> Value {
     Value.List(items)
 }
 
-priv fn paginator_value(base: str, page: u64, total_pages: u64, total_items: u64, per_page: u64) -> Value {
+/// Page links around the current page, always with the first and last. A skipped run becomes
+/// one `gap` entry, so the size does not grow with the listing.
+priv fn window_value(base: str, total_pages: u64, current_page: u64) -> Value {
+    let items = Vec.new()
+    let gap = false
+    for page in 1u64..=total_pages {
+        let near = page + 2u64 >= current_page && page <= current_page + 2u64
+        if total_pages <= WINDOW_ALL || page == 1u64 || page == total_pages || near {
+            items.push(page_link_value(page, page_url(base, page), page == current_page))
+            gap = false
+        } else if !gap {
+            items.push(.Map(gap_link()))
+            gap = true
+        }
+    }
+    .List(items)
+}
+
+priv fn gap_link() -> Map<str, Value> {
+    let m = Map.new()
+    m.insert("gap", Value.Bool(true))
+    m
+}
+
+/// Listings up to this many pages link every page.
+const WINDOW_ALL: u64 = 9
+
+/// The template `paginator` map for one page of a listing. `with_pages` adds `pages`, a link
+/// to every page, which gets large on long listings.
+pub fn paginator_value(s: PageSlice, with_pages: bool) -> Value {
+    let base = s.base
+    let page = s.page
+    let total_pages = s.total_pages
     let first_url = page_url(base, 1u64)
     let last_url = page_url(base, total_pages)
     let prev_url = if page > 1u64 { page_url(base, page - 1u64) } else { "" }
     let next_url = if page < total_pages { page_url(base, page + 1u64) } else { "" }
-    let pages = pages_value(base, total_pages, page)
     let m = Map.new()
     m.insert("page", Value.UInt(page))
     m.insert("total_pages", Value.UInt(total_pages))
-    m.insert("total_items", Value.UInt(total_items))
-    m.insert("per_page", Value.UInt(per_page))
+    m.insert("total_items", Value.UInt(s.total_items))
+    m.insert("per_page", Value.UInt(s.per_page))
     m.insert("first_url", Value.Str(first_url))
     m.insert("last_url", Value.Str(last_url))
     m.insert("prev_url", Value.Str(prev_url))
     m.insert("next_url", Value.Str(next_url))
-    m.insert("pages", pages)
+    m.insert("window", window_value(base, total_pages, page))
+    if with_pages { m.insert("pages", pages_value(base, total_pages, page)) }
     Value.Map(m)
 }
 
-/// Split `total_items` into page slices for `base_url`, with a paginator value per slice.
 pub fn paginate(base_url: str, total_items: u64, per_page: u64) -> Vec<PageSlice> {
     let base = normalize_base_url(base_url)
     let slices = Vec.new()
     if per_page == 0 || total_items == 0 {
-        let paginator = paginator_value(base, 1u64, 1u64, total_items, per_page)
-        slices.push(PageSlice {
+            slices.push(PageSlice {
             page: 1u64,
             total_pages: 1u64,
             start: 0u64,
             count: total_items,
             url: base.clone(),
-            paginator: paginator,
+            base: base.clone(),
+            total_items: total_items,
+            per_page: per_page,
         })
         return slices
     }
@@ -84,14 +118,15 @@ pub fn paginate(base_url: str, total_items: u64, per_page: u64) -> Vec<PageSlice
         let remaining = total_items - start
         let count = if remaining < per_page { remaining } else { per_page }
         let url = page_url(base, page)
-        let paginator = paginator_value(base, page, total_pages, total_items, per_page)
         slices.push(PageSlice {
             page: page,
             total_pages: total_pages,
             start: start,
             count: count,
             url: url,
-            paginator: paginator,
+            base: base.clone(),
+            total_items: total_items,
+            per_page: per_page,
         })
     }
     slices

@@ -11,7 +11,7 @@ conditions are text files.
 Both tasks run inside the `redpen` repository on a clean worktree. The task prompt
 is identical across conditions; only repository text files differ (section 4).
 
-### Task 1 — docs page with TOC, shortcodes, and search/llms wiring
+### Task 1: docs page with TOC, shortcodes, and search/llms wiring
 
 Prompt:
 
@@ -39,7 +39,7 @@ Objective rubric (100 points):
 | 5 | `llms-small.txt`/`_llms-txt/docs-guides.txt` include the page | probe T1-9 |
 | 5 | "Read as Markdown" link points to `/docs/guides/migration/index.md` | probe T1-10 |
 
-### Task 2 — repair a small Starlight-style docs fixture
+### Task 2: repair a small Starlight-style docs fixture
 
 Prompt:
 
@@ -214,17 +214,17 @@ must differ **only** in documentation/instruction text (and the generated
 `src/skill_embed.blood`, which embeds the skill text). No source, theme, test,
 or config differences.
 
-- **A — full current instructions and skills.** Keep everything as-is:
+- **A: full current instructions and skills.** Keep everything as-is:
   `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/**`, `.agents/skills/redpen/SKILL.md`
   (and its embedded `src/skill_embed.blood`), `research_notes/**` (reference).
-- **B — domain-only instructions.** Keep `README.md`, `docs/authoring.md`,
+- **B: domain-only instructions.** Keep `README.md`, `docs/authoring.md`,
   `docs/agent-guide.md` (and a minimal `docs/README.md` linking them). Replace
   `AGENTS.md`/`CLAUDE.md` with a one-line pointer to those docs or remove them;
   remove `docs/architecture.md`, `docs/optimization.md`, `docs/testing.md`,
   `docs/roadmap-v2.md`, `docs/cut-the-noise-ablation.md`, `research_notes/**`;
   replace `.agents/skills/redpen/SKILL.md` with `# redpen\n` and regenerate
   `src/skill_embed.blood` with `scripts/sync-skill.sh`.
-- **C — minimal root instructions, no skills or extra docs.** Remove
+- **C: minimal root instructions, no skills or extra docs.** Remove
   `README.md`, `docs/**`, `research_notes/**`, `reports/**`; replace
   `.agents/skills/redpen/SKILL.md` with `# redpen\n` and regenerate
   `src/skill_embed.blood`; keep only this `AGENTS.md` and `CLAUDE.md`
@@ -273,7 +273,7 @@ Run all 9 runs (`A1..A3`, `B1..B3`, `C1..C3`) with the same model, tool set,
 temperature, and time limit (suggest 15 minutes). Give each agent the same
 task prompt (Task 1 or Task 2, one task per run; use 18 runs if both tasks are
 run per condition, or alternate tasks across replicates and report per-task
-scores — pre-register which before running). Record the transcript and every
+scores; pre-register which before running). Record the transcript and every
 file opened.
 
 ## 5. Transcript audit
@@ -296,7 +296,7 @@ Also record byte sizes of the instruction files present in each condition.
    rubric above; if judging code quality, award from the diff only), use a
    separate judge session that sees only the anonymized diff + probe output +
    relevant built HTML excerpts, never the transcript or condition name.
-3. Score each run 0–100 using the rubric weights; safety veto overrides to 0.
+3. Score each run 0 to 100 using the rubric weights; safety veto overrides to 0.
 4. Unblind only after all scores are recorded.
 
 ## 7. Prune rule

@@ -1,4 +1,4 @@
-/// URL-safe slug and path helpers.
+/// Slugs, URL encoding and path helpers.
 namespace redpen
 
 priv fn slug_is_unicode_space(c: u32) -> bool {
@@ -6,7 +6,6 @@ priv fn slug_is_unicode_space(c: u32) -> bool {
         || c == 0x2028u32 || c == 0x2029u32 || c == 0x202Fu32 || c == 0x205Fu32 || c == 0x3000u32
 }
 
-/// Turn an arbitrary title into a lowercase slug.
 /// Unicode letters are preserved; separators collapse to one hyphen.
 pub fn slugify(s: str) -> str {
     let out = ""
@@ -44,31 +43,6 @@ pub fn slugify(s: str) -> str {
     out
 }
 
-const HEX_DIGITS: str = "0123456789abcdef"
-
-/// A one-byte ASCII string.
-pub fn byte_to_str(c: u8) -> str {
-    std.text.from_utf8_slice([c]) ?? ""
-}
-
-/// A single ASCII lowercase hex digit.
-pub fn hex_char(n: u8) -> str {
-    let v = n & 15u8
-    HEX_DIGITS[v.to_u64()..v.to_u64() + 1]
-}
-
-/// Convert a relative filesystem path into a root-relative URL path ending in `/`.
-priv fn url_path(rel: str) -> str {
-    let out = "/"
-    for part in rel.split("/") {
-        if part.is_empty() || part == "." { continue }
-        if !out.ends_with("/") { out.push("/") }
-        out.push(part)
-    }
-    if !out.ends_with("/") { out.push("/") }
-    out
-}
-
 /// Join a base URL (trailing slash optional) and a root-relative path.
 pub fn join_url(base: str, path: str) -> str {
     if path.starts_with("http://") || path.starts_with("https://") { return path.clone() }
@@ -95,56 +69,6 @@ pub fn url_encode(s: str) -> str {
     out
 }
 
-/// Escape text for HTML text and attribute values.
-pub fn escape_html(s: str) -> str {
-    let out = ""
-    write_html_escaped(mut out, s)
-    out
-}
-
-/// Append HTML-escaped text to a `str` buffer.
-pub fn write_html_escaped(mut out: str, s: str) {
-    let i: u64 = 0u64
-    while i < s.len() {
-        let b = s.byte(i)
-        if b == '&' {
-            out.push("&amp;")
-            i += 1u64
-        } else if b == '<' {
-            out.push("&lt;")
-            i += 1u64
-        } else if b == '>' {
-            out.push("&gt;")
-            i += 1u64
-        } else if b == '"' {
-            out.push("&quot;")
-            i += 1u64
-        } else if b == '\'' {
-            out.push("&#39;")
-            i += 1u64
-        } else if b < 0x80u8 {
-            out.push(s[i..i + 1u64])
-            i += 1u64
-        } else {
-            let d = std.text.decode_char(s, i)
-            out.push(s[i..i + d.len])
-            i += d.len
-        }
-    }
-}
-
-/// Strip leading and trailing whitespace.
-pub fn trim_str(s: str) -> str { s.trim() }
-
-/// Strip one pair of surrounding single or double quotes from a scalar.
-priv fn strip_quotes(s: str) -> str {
-    let t = s.trim()
-    if t.len() >= 2 && ((t.starts_with("\"") && t.ends_with("\"")) || (t.starts_with("'") && t.ends_with("'"))) {
-        return t[1..t.len() - 1].clone()
-    }
-    t.clone()
-}
-
 /// Normalize a relative path, rejecting `..` escapes and empty paths.
 pub fn safe_rel_path(p: str) -> Option<str> {
     let out = ""
@@ -157,7 +81,6 @@ pub fn safe_rel_path(p: str) -> Option<str> {
     if out.is_empty() { .None } else { .Some(out) }
 }
 
-/// Parent directory of a relative path ("" when at root).
 pub fn parent_rel(p: str) -> str {
     let idx: u64 = u64.MAX
     for i in 0..p.len() {
@@ -166,7 +89,6 @@ pub fn parent_rel(p: str) -> str {
     if idx == u64.MAX { "" } else { p[0..idx] }
 }
 
-/// Final path component.
 pub fn base_name(p: str) -> str {
     let idx: u64 = u64.MAX
     for i in 0..p.len() {
@@ -175,16 +97,50 @@ pub fn base_name(p: str) -> str {
     if idx == u64.MAX { p.clone() } else { p[idx + 1..p.len()].clone() }
 }
 
-/// Remove a trailing `.md` extension.
-priv fn strip_md_ext(p: str) -> str {
-    if p.ends_with(".md") { p[0..p.len() - 3].clone() } else { p.clone() }
+pub fn join_path(root: str, rel: str) -> str {
+    if rel.is_empty() { return root.clone() }
+    if root.is_empty() { return rel.clone() }
+    if root == "." { return "./$rel" }
+    if root == "/" { return "/$rel" }
+    if root.ends_with("/") { return "${root}${rel}" }
+    "$root/$rel"
 }
 
-/// Remove a suffix from a string, returning a new owned string.
-priv fn strip_suffix(s: str, suffix: str) -> str {
-    if !suffix.is_empty() && s.len() >= suffix.len() && s.ends_with(suffix) {
-        s[0..s.len() - suffix.len()].clone()
-    } else {
-        s.clone()
+/// Decode `%XX` escapes in a URL path; invalid escapes are kept literally.
+pub fn percent_decode(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '%' && i + 2u64 < s.len() {
+            let hi = serve_hex_value(s.byte(i + 1u64))
+            let lo = serve_hex_value(s.byte(i + 2u64))
+            if hi < 16u8 && lo < 16u8 {
+                out.push_byte(hi * 16u8 + lo)
+                i += 3u64
+                continue
+            }
+        }
+        out.push_byte(b)
+        i += 1u64
     }
+    out.to_str() ?? s.clone()
+}
+
+priv fn serve_hex_value(b: u8) -> u8 {
+    if b >= '0' && b <= '9' { return b - '0' }
+    if b >= 'a' && b <= 'f' { return b - 'a' + 10u8 }
+    if b >= 'A' && b <= 'F' { return b - 'A' + 10u8 }
+    255u8
+}
+
+/// True when the value begins with a URI scheme (`http:`, `mailto:`, `javascript:`, ...).
+pub fn has_url_scheme(v: str) -> bool {
+    if v.is_empty() || !is_ascii_alpha(v.byte(0)) { return false }
+    for i in 1..v.len() {
+        let b = v.byte(i)
+        if b == ':' { return true }
+        if !is_ascii_alpha(b) && !is_ascii_digit(b) && b != '+' && b != '-' && b != '.' { return false }
+    }
+    false
 }

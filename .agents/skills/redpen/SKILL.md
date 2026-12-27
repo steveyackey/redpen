@@ -60,7 +60,7 @@ nix develop -c blood run -- bench 100 --json
 | Command | Purpose |
 | --- | --- |
 | `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build a site (default `.`; output defaults to `<DIR>/public`) |
-| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Build, then serve output over HTTP in-process (no Python). `/path/` → `path/index.html`, exact files, `404.html` with 404, `HEAD`, correct `Content-Type` (`.md` = `text/markdown; charset=utf-8`); runs until interrupted |
+| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Live preview from memory with hot reload; writes nothing. Edits show on save, build errors show in the browser, `X-Redpen-Source` names the Markdown file. `-o OUT` builds once and serves those exact files instead |
 | `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output |
 | `redpen audit [DIR] [-o OUT] [--json]` | Audit existing built HTML output: one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids, mirror/llms/search-index sanity; `{ok, files, links_checked, problems}`; non-zero exit on problems |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content locally without building; ranking title > tags > headings > description > body; `--json` → `{query, count, results}`; exits 0 on empty |
@@ -68,7 +68,7 @@ nix develop -c blood run -- bench 100 --json
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create a post/page/doc; `doc` writes docs frontmatter and honors `--section`/`--order` |
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md` |
 | `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) |
-| `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a content document (confirm before destructive use) |
+| `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page or doc (confirm before destructive use) |
 | `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |
 | `redpen bench [N] [--json]` | Synthetic build benchmark (default 200 posts) |
 | `redpen optimize-images [DIR] [--json]` | Run `scripts/optimize-images.sh` on `<DIR>/static/images` (or `<DIR>/static`) |
@@ -76,7 +76,7 @@ nix develop -c blood run -- bench 100 --json
 
 Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--json`, failures print `{"ok":false,"error":"…"}` on stdout. `redpen context`/`redpen docs` are optional roadmap ideas, not required commands.
 
-When a command is not yet available in the current build, fall back to the library function in `src/build.blood` (`build_site`) or run `scripts/optimize-images.sh` directly.
+When a command is not yet available in the current build, fall back to the library function `build_site` in `src/build.blood` or run `scripts/optimize-images.sh` directly.
 
 ## Content conventions
 
@@ -86,7 +86,8 @@ When a command is not yet available in the current build, fall back to the libra
 - Docs: `content/docs/**/*.md` → `/docs/...` (or `/<docs_path>/...`), template `doc.html`; see **Docs site authoring** below and `docs/authoring.md`.
 - Outputs: `public/index.html`, `public/<url>/index.html`, Markdown mirrors at `public/<url>/index.md`, `public/blog/index.html` (+ `page/N/` when paginated), `public/tags/index.html`, `public/tags/<slug>/index.html` (+ `page/N/`), optional `public/topics/index.html` + `public/topics/<slug>/index.html`, `public/docs/...`, `public/404.html`, `public/feed.xml`, `public/sitemap.xml`, `public/robots.txt`, `public/llms.txt`, `public/llms-full.txt`, `public/llms-small.txt`, `public/_llms-txt/docs*.txt`, `public/search-index.json`, optional `public/search/index.html`, `public/_headers`, optional `public/_redirects`, plus everything from `static/`. `.redpen-manifest.json` records written output paths and drives stale-file pruning on the next build.
 - Drafts (`draft: true`) are excluded from every output unless `draft: true` in `site.yaml` or `--drafts` is passed.
-- Posts are sorted newest first by `date`, then slug. Tag pages are sorted alphabetically by tag name.
+- Two pages with the same output path (or a URL outside the output directory) fail the build; change one `url`.
+- Posts are sorted newest first by `date` (including its time), then slug. Tag pages are sorted alphabetically by tag name.
 
 ### Frontmatter fields
 
@@ -188,7 +189,7 @@ See `examples/docs/` for a complete showcase (≥2 sections, root + section inde
 
 - Config `posts_per_page` (default 10; `0` disables splitting), `paginate_tags` (default true), `related_count` (default 3).
 - Blog: page 1 `/blog/`, page N `/blog/page/N/`; tags: `/tags/<slug>/`, `/tags/<slug>/page/N/`. Paginated pages are emitted, appear in the sitemap, and receive the page's `posts` subset plus `paginator`.
-- `paginator`: `{page, total_pages, total_items, per_page, first_url, last_url, prev_url, next_url, pages: [{page, url, current}]}`; `prev_url`/`next_url` are `""` when absent. Include `partials/pagination.html` on `blog.html` and `tag.html`.
+- `paginator`: `{page, total_pages, total_items, per_page, first_url, last_url, prev_url, next_url, window: [{page, url, current} or {gap: true}], pages: [{page, url, current}]}`; `prev_url`/`next_url` are `""` when absent. `window` is the short list to show: every page up to 9, else the first, the last, two either side of the current page, and one `gap` entry per skipped run. `pages` links every page; it is left out when the templates use `paginator.window` and never `paginator.pages`. Include `partials/pagination.html` on `blog.html` and `tag.html`.
 - Post context: `related` (summaries scored by shared tags, score > 0, sorted score desc/date desc/slug asc, capped by `related_count`), `series` (same non-empty `series`, sorted `series_order` asc/date asc/slug asc), `series_name`, `has_series`. Use `series` + `series_order` frontmatter. Pages with `list_posts: true` get all `posts` plus `posts_by_year`.
 
 ## Template cheat sheet
@@ -229,7 +230,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 - `topics`: `{name, slug, url, count, tags}` list on home, `list_posts: true` pages, and `/topics/` (`topics.html`); `topic` on `/topics/<slug>/` (`topic.html`) `{name, slug, url, count}` plus `tags` and filtered `posts`.
 - `paginator`: on paginated blog/tag pages — see above.
 - `related`, `series`, `series_name`, `has_series`: on `post.html`.
-- `docs_nav` / `docs_sections`: sections `{title, slug, url, pages: [{title, label, url, description, order, current}]}`; `prev_doc` / `next_doc` on docs pages; `docs` count on the docs index. Section `url` is the section `index.md` URL when present, else its first visible doc URL.
+- `docs_nav` / `docs_sections`: sections `{title, slug, url, collapsed, pages: [{title, label, url, description, order, current}]}`; `prev_doc` / `next_doc` on docs pages; `docs` count on the docs index. Section `url` is the section `index.md` URL when present, else its first visible doc URL.
 - `tags` (`tags.html`): list of `{name, slug, url, count}`; `tag` (`tag.html`): current `{name, slug, url, count}`.
 - `newer` / `older` (`post.html`): adjacent post summaries or `Null`.
 - Synthetic pages (`blog.html`, `tags.html`, `tag.html`, `topics.html`, `topic.html`, `404.html`, home without `index.md`) have `title`, `description`, `url`, `content` (Raw empty), `is_post` (false) — no `permalink`/`markdown_url`/`date_*`. Use `| default(...)` for descriptions. The synthetic blog page title comes from `blog_title`; topic pages use the topic name/description.
@@ -260,7 +261,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 The builder emits these automatically (toggle in `site.yaml`):
 
 - `feed.xml` — RSS 2.0 with `content:encoded`, categories, absolute URLs, RFC 822 dates; drafts excluded.
-- `sitemap.xml`, `robots.txt` (allows `*` and, when `allow_ai_crawlers: true`, GPTBot, ClaudeBot, PerplexityBot, Google-Extended, etc.). Sitemap includes docs routes, topic routes, and paginated pages; excludes hidden docs/drafts.
+- `sitemap.xml`, `robots.txt` (allows `*` and, when `allow_ai_crawlers: true`, GPTBot, ClaudeBot, PerplexityBot, Google-Extended, etc.). Sitemap `lastmod` is `updated`, else `date`. It includes docs routes, topic routes, and paginated pages; excludes hidden docs/drafts.
 - `llms.txt` — index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `content/pages/index.md` exists), `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`).
 - `llms-full.txt` — full Markdown bodies of posts/pages (including home)/docs; `llms-small.txt` — abridged digest (H1, blockquote summary, heading + canonical URL + description/excerpt; no full body); `_llms-txt/docs*.txt` — per-section docs bundles (nested `guides/advanced` → `docs-guides-advanced.txt`; root → `docs.txt`). Drafts and hidden docs excluded.
 - `search-index.json` — structured search entries (when `search_index: true`; home page first among pages when it has source `index.md`); `/search/` when `search_ui: true`.
@@ -310,6 +311,7 @@ SVG files are not touched by the script. Always keep the originals; the derivati
 | `blog_title` | `Blog` | Synthetic blog index title |
 | `docs_path` | `docs` | URL prefix for docs pages |
 | `docs_title` | `Docs` | Docs index title / site docs label |
+| `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 400 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_description` | `Documentation` | Fallback docs index description |
 | `feed_path` | `feed.xml` | Empty disables the feed |
 | `excerpt_length` | `240` | Auto-excerpt length in bytes |

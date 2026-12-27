@@ -1,0 +1,58 @@
+/// Micro-benchmarks for the hot paths of a build: `blood bench`.
+namespace redpen
+
+priv fn bench_posts(n: u64) -> Vec<Doc> {
+    let out = Vec.with_capacity(n)
+    for i in 0..n {
+        let src = "---\ntitle: Post $i\ndate: 2026-01-01\ntags: [t${i % 7u64}, u${i % 20u64}]\n---\n# Post $i\n\nBody with **bold** and `code`.\n"
+        let parsed = try doc_from_source_flags(.Post, "p$i.md", src, "blog", 240u64, false)
+        if parsed is .Ok(d) { out.push(d.clone()) }
+    }
+    out
+}
+
+pub fn bench_render_doc(mut b: std.perf.Bencher) -> u64 {
+    let sum: u64 = 0
+    while b.step() { sum += bench_posts(1u64).len() }
+    sum
+}
+
+pub fn bench_template_loop(mut b: std.perf.Bencher) -> u64 {
+    let ts = TemplateSet.new()
+    let added = try ts.add("t.html", "{% for p in posts %}{% if p.url %}<a href=\"{{ p.url }}\">{{ p.title | upper }}</a>{% endif %}{% endfor %}")
+    if added.is_err() { return 0u64 }
+    let posts = Vec.new()
+    for d in bench_posts(50u64) { posts.push(doc_summary_value(d, "https://example.com")) }
+    let ctx = Map.new()
+    ctx.insert("posts", Value.List(posts))
+    let shared: Map<str, Value> = Map.new()
+    let sum: u64 = 0
+    while b.step() {
+        let html = try render_with(ts, "t.html", shared, ctx)
+        if html is .Ok(s) { sum += s.len() }
+    }
+    sum
+}
+
+pub fn bench_related(mut b: std.perf.Bencher) -> u64 {
+    let posts = bench_posts(500u64)
+    let ix = RelatedIndex.new(posts)
+    let sum: u64 = 0
+    while b.step() { sum += related_indices(ix, posts[0], posts, 3u64).len() }
+    sum
+}
+
+pub fn bench_collect_tags(mut b: std.perf.Bencher) -> u64 {
+    let posts = bench_posts(500u64)
+    let sum: u64 = 0
+    while b.step() { sum += collect_tags(posts).len() }
+    sum
+}
+
+pub fn bench_search(mut b: std.perf.Bencher) -> u64 {
+    let posts = bench_posts(200u64)
+    let none: Vec<Doc> = Vec.new()
+    let sum: u64 = 0
+    while b.step() { sum += search_content("post body", posts, none, none, "", "", 20u64).len() }
+    sum
+}

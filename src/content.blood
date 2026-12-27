@@ -1,4 +1,4 @@
-/// Content loading, frontmatter, dates and excerpts.
+/// Content loading, frontmatter and excerpts.
 namespace redpen
 
 @derive(Copy, Eq, Show)
@@ -8,19 +8,19 @@ pub enum DocKind {
     Doc
 }
 
+pub fn kind_label(kind: DocKind) -> str {
+    match kind {
+        .Post => "post",
+        .Page => "page",
+        .Doc => "doc",
+    }.clone()
+}
+
 pub struct Frontmatter {
     pub data: Value
     pub body: str
 }
 
-pub struct DateInfo {
-    pub iso: str
-    pub rfc3339: str
-    pub rfc822: str
-    pub human: str
-}
-
-/// A loaded markdown document with parsed frontmatter and rendered HTML.
 pub struct Doc {
     pub kind: DocKind
     pub title: str
@@ -92,230 +92,6 @@ pub fn split_frontmatter(src: str) -> Frontmatter fails { yaml.Error } {
     Frontmatter { data: data, body: text[body_start..text.len()].clone() }
 }
 
-priv fn date_pad2(n: u64) -> str {
-    let s = ""
-    if n < 10u64 { s.push("0") }
-    std.text.push_u64(mut s, n)
-    s
-}
-
-priv fn date_pad4(n: u64) -> str {
-    let s = ""
-    if n < 1000u64 { s.push("0") }
-    if n < 100u64 { s.push("0") }
-    if n < 10u64 { s.push("0") }
-    std.text.push_u64(mut s, n)
-    s
-}
-
-priv fn date_parse_u64(s: str, fallback: u64) -> u64 {
-    std.num.parse_u64(s.trim()) ?? fallback
-}
-
-priv fn date_all_digits(s: str) -> bool {
-    if s.is_empty() { return false }
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b < '0' || b > '9' { return false }
-    }
-    true
-}
-
-priv fn date_is_ws(b: u8) -> bool {
-    b == ' ' || b == '\t' || b == '\n' || b == '\r'
-}
-
-priv fn date_ws_tokens(s: str) -> Vec<str> {
-    let out = Vec.new()
-    let i: u64 = 0u64
-    while i < s.len() {
-        while i < s.len() && date_is_ws(s.byte(i)) { i += 1u64 }
-        if i >= s.len() { break }
-        let start = i
-        while i < s.len() && !date_is_ws(s.byte(i)) { i += 1u64 }
-        out.push(s[start..i].clone())
-    }
-    out
-}
-
-priv fn date_parse_rfc3339_opt(s: str) -> Option<std.time.Timestamp> {
-    let r: Result<std.time.Timestamp, ()> = try {
-        Result<std.time.Timestamp, ()>.Ok(std.time.parse_rfc3339(s)?)
-    } catch {
-        std.Malformed { .. } => Result<std.time.Timestamp, ()>.Err(())
-    }
-    match r {
-        .Ok(ts) => .Some(ts),
-        .Err(_) => .None,
-    }
-}
-
-priv fn date_parse_date_opt(s: str) -> Option<std.time.Date> {
-    let r: Result<std.time.Date, ()> = try {
-        Result<std.time.Date, ()>.Ok(std.time.parse_date(s)?)
-    } catch {
-        std.Malformed { .. } => Result<std.time.Date, ()>.Err(())
-    }
-    match r {
-        .Ok(d) => .Some(d),
-        .Err(_) => .None,
-    }
-}
-
-priv fn date_month_number(name: str) -> Option<u64> {
-    let n = ascii_lower(name.trim())
-    if n.len() < 3u64 || !std.text.is_char_boundary(n, 3u64) { return .None }
-    let short = n[0..3u64].clone()
-    if short == "jan" { .Some(1u64) }
-    else if short == "feb" { .Some(2u64) }
-    else if short == "mar" { .Some(3u64) }
-    else if short == "apr" { .Some(4u64) }
-    else if short == "may" { .Some(5u64) }
-    else if short == "jun" { .Some(6u64) }
-    else if short == "jul" { .Some(7u64) }
-    else if short == "aug" { .Some(8u64) }
-    else if short == "sep" { .Some(9u64) }
-    else if short == "oct" { .Some(10u64) }
-    else if short == "nov" { .Some(11u64) }
-    else if short == "dec" { .Some(12u64) }
-    else { .None }
-}
-
-priv fn date_parse_offset(tok: str) -> Option<i64> {
-    if !std.text.is_ascii(tok) { return .None }
-    if tok == "Z" || tok == "z" || tok == "GMT" || tok == "UTC" { return .Some(0i64) }
-    if (tok.len() == 5u64 || tok.len() == 6u64) && (tok.byte(0) == '+' || tok.byte(0) == '-') {
-        let colon = tok.len() == 6u64
-        if colon && tok.byte(3) != ':' { return .None }
-        let hs = if colon { tok[1..3u64].clone() } else { tok[1..3u64].clone() }
-        let ms = if colon { tok[4..6u64].clone() } else { tok[3..5u64].clone() }
-        if !date_all_digits(hs) || !date_all_digits(ms) { return .None }
-        let h = date_parse_u64(hs, 99u64)
-        let m = date_parse_u64(ms, 99u64)
-        if h > 23u64 || m > 59u64 { return .None }
-        let v = (h * 60u64 + m).to_i64()
-        return .Some(if tok.byte(0) == '-' { -v } else { v })
-    }
-    .None
-}
-
-priv fn date_parse_time_token(tok: str) -> Option<(u64, u64, u64)> {
-    if !std.text.is_ascii(tok) { return .None }
-    if tok.len() < 5u64 || tok.byte(2) != ':' { return .None }
-    let hs = tok[0..2u64].clone()
-    let ms = tok[3..5u64].clone()
-    if !date_all_digits(hs) || !date_all_digits(ms) { return .None }
-    let h = date_parse_u64(hs, 99u64)
-    let m = date_parse_u64(ms, 99u64)
-    let s: u64 = if tok.len() >= 8u64 && tok.byte(5) == ':' {
-        let ss = tok[6..8u64].clone()
-        if !date_all_digits(ss) { return .None }
-        date_parse_u64(ss, 99u64)
-    } else { 0u64 }
-    if h > 23u64 || m > 59u64 || s > 60u64 { return .None }
-    .Some((h, m, s))
-}
-
-priv fn date_ts_from_parts(y: u64, mo: u64, d: u64, h: u64, mi: u64, s: u64, offset_min: i64) -> Option<std.time.Timestamp> {
-    if y < 1u64 || y > 9999u64 || mo < 1u64 || mo > 12u64 || d < 1u64 || d > 31u64 { return .None }
-    if h > 23u64 || mi > 59u64 || s > 60u64 { return .None }
-    let abs_off: u64 = if offset_min < 0i64 { (-offset_min).to_u64() } else { offset_min.to_u64() }
-    if abs_off >= 24u64 * 60u64 { return .None }
-    let tz = if offset_min == 0i64 {
-        "Z"
-    } else {
-        let sign = if offset_min < 0i64 { "-" } else { "+" }
-        "${sign}${date_pad2(abs_off / 60u64)}:${date_pad2(abs_off % 60u64)}"
-    }
-    let candidate = "${date_pad4(y)}-${date_pad2(mo)}-${date_pad2(d)}T${date_pad2(h)}:${date_pad2(mi)}:${date_pad2(s)}${tz}"
-    date_parse_rfc3339_opt(candidate)
-}
-
-priv fn date_parse_named_opt(core: str) -> Option<std.time.Timestamp> {
-    let cleaned = core.replace(",", " ")
-    let toks = date_ws_tokens(cleaned)
-    if toks.len() < 3u64 { return .None }
-    let month_idx: Option<u64> = .None
-    for i in 0..toks.len() {
-        if month_idx is .None && date_month_number(toks[i].clone()) is .Some(_) {
-            month_idx = .Some(i)
-        }
-    }
-    let .Some(mi) = month_idx else { return .None }
-    let .Some(month) = date_month_number(toks[mi].clone()) else { return .None }
-    let day: Option<u64> = .None
-    let year: Option<u64> = .None
-    let hour: u64 = 0u64
-    let minute: u64 = 0u64
-    let second: u64 = 0u64
-    let offset_min: i64 = 0i64
-    for i in 0..toks.len() {
-        if i != mi {
-            let tok = toks[i].clone()
-            if tok.contains(":") {
-                if date_parse_time_token(tok.clone()) is .Some(hm) {
-                    hour = hm.0
-                    minute = hm.1
-                    second = hm.2
-                }
-            } else if date_parse_offset(tok.clone()) is .Some(off) {
-                offset_min = off
-            } else if date_all_digits(tok.clone()) {
-                let n = date_parse_u64(tok.clone(), 0u64)
-                if tok.len() == 4u64 && year is .None {
-                    year = .Some(n)
-                } else if day is .None && n >= 1u64 && n <= 31u64 {
-                    day = .Some(n)
-                } else if year is .None {
-                    year = .Some(n)
-                }
-            }
-        }
-    }
-    let .Some(dd) = day else { return .None }
-    let .Some(yy) = year else { return .None }
-    date_ts_from_parts(yy, month, dd, hour, minute, second, offset_min)
-}
-
-priv fn date_info_from_ts(ts: std.time.Timestamp) -> DateInfo {
-    let rfc3339 = std.time.format_rfc3339(ts)
-    let iso = rfc3339[0..10u64].clone()
-    let dt = std.time.utc(ts)
-    let rfc822 = std.time.format_civil(dt, "%a, %d %b %Y %H:%M:%S +0000")
-    let human = std.time.format_civil(dt, "%B %e, %Y").replace("  ", " ")
-    DateInfo { iso: iso, rfc3339: rfc3339, rfc822: rfc822, human: human }
-}
-
-/// Build all date representations for a frontmatter date value.
-/// Accepts ISO dates, RFC 3339 timestamps, RFC 822 dates and human-readable dates.
-pub fn date_info(raw: str) -> DateInfo {
-    let core = raw.trim()
-    if core.is_empty() {
-        return DateInfo { iso: "", rfc3339: "", rfc822: "", human: "" }
-    }
-    if core.len() >= 20u64 && (core.byte(10) == 'T' || core.byte(10) == 't' || core.byte(10) == ' ') {
-        let normalized = if core.byte(10) == 'T' {
-            core.clone()
-        } else {
-            "${core[0..10u64]}T${core[11u64..core.len()]}"
-        }
-        if date_parse_rfc3339_opt(normalized) is .Some(ts) { return date_info_from_ts(ts) }
-    }
-    if core.len() >= 10u64 && std.text.is_char_boundary(core, 10u64) && date_parse_date_opt(core[0..10u64].clone()) is .Some(d) {
-        let iso = std.time.format_date(d)
-        if core.len() > 10u64 && (core.byte(10) == 'T' || core.byte(10) == 't' || core.byte(10) == ' ') {
-            let rest = core[11u64..core.len()].clone()
-            let candidate = "${iso}T${rest}"
-            if date_parse_rfc3339_opt(candidate.clone()) is .Some(ts) { return date_info_from_ts(ts) }
-            if date_parse_rfc3339_opt("${candidate}Z") is .Some(ts) { return date_info_from_ts(ts) }
-        }
-        if date_parse_rfc3339_opt("${iso}T00:00:00Z") is .Some(ts) { return date_info_from_ts(ts) }
-    }
-    if date_parse_named_opt(core.clone()) is .Some(ts) { return date_info_from_ts(ts) }
-    DateInfo { iso: core.clone(), rfc3339: core.clone(), rfc822: core.clone(), human: core.clone() }
-}
-
-/// Count words in markdown-ish text by whitespace transitions.
 pub fn count_words(s: str) -> u64 {
     let count: u64 = 0u64
     let in_word = false
@@ -332,7 +108,6 @@ pub fn count_words(s: str) -> u64 {
     count
 }
 
-/// Truncate plain text at a word boundary with an ellipsis.
 pub fn truncate_text(s: str, max_len: u64) -> str {
     if max_len == 0u64 || s.len() <= max_len { return s.clone() }
     let boundary = s.floor_char_boundary(max_len)
@@ -365,39 +140,58 @@ priv fn excerpt_copy_char(mut out: str, s: str, i: u64) -> u64 {
     }
 }
 
+/// Offset of the `]` matching the `[` at `open`, or `u64.MAX`.
+priv fn excerpt_bracket_end(s: str, open: u64) -> u64 {
+    let depth: u64 = 0
+    let i = open
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '\\' {
+            i += 1
+        } else if b == '[' {
+            depth += 1
+        } else if b == ']' {
+            depth -= 1
+            if depth == 0 { return i }
+        }
+        i += 1
+    }
+    u64.MAX
+}
+
+/// Drop Markdown markup and shortcode tags from one line, keeping link text and code.
 priv fn excerpt_strip_inline(s: str) -> str {
     let out = ""
     let i: u64 = 0u64
     while i < s.len() {
         let b = s.byte(i)
-        let handled = false
-        if b == '!' && i + 2u64 < s.len() && s.byte(i + 1u64) == '[' {
-            if find_from(s, i + 2u64, "](") is .Some(close) {
+        if b == '[' || (b == '!' && i + 1u64 < s.len() && s.byte(i + 1u64) == '[') {
+            let open = if b == '[' { i } else { i + 1u64 }
+            let close = excerpt_bracket_end(s, open)
+            if close != u64.MAX && close + 1u64 < s.len() && s.byte(close + 1u64) == '(' {
                 if find_from(s, close + 2u64, ")") is .Some(endp) {
-                    out.push(excerpt_strip_inline(s[i + 2u64..close]))
+                    out.push(excerpt_strip_inline(s[open + 1u64..close]))
                     i = endp + 1u64
-                    handled = true
+                    continue
                 }
             }
-        } else if b == '[' {
-            if find_from(s, i + 1u64, "](") is .Some(close) {
-                if find_from(s, close + 2u64, ")") is .Some(endp) {
-                    out.push(excerpt_strip_inline(s[i + 1u64..close]))
-                    i = endp + 1u64
-                    handled = true
-                }
+        } else if b == '{' {
+            if sc_parse_tag(s, i) is .Some(tag) {
+                i = tag.end
+                continue
             }
         } else if b == '\\' && i + 1u64 < s.len() {
             i += 1u64
-            i += excerpt_copy_char(mut out, s, i)
-            handled = true
-        } else if b == '`' || b == '*' {
+        } else if b == '`' {
+            let end = sc_skip_code_span(s, i)
+            out.push(s[i..end].clone().replace("`", ""))
+            i = end
+            continue
+        } else if b == '*' {
             i += 1u64
-            handled = true
+            continue
         }
-        if !handled {
-            i += excerpt_copy_char(mut out, s, i)
-        }
+        i += excerpt_copy_char(mut out, s, i)
     }
     out.replace("__", "")
 }
@@ -416,7 +210,6 @@ priv fn excerpt_strip_line(line: str) -> str {
     excerpt_strip_inline(clean).trim().clone()
 }
 
-/// Derive a short plain-text excerpt from markdown.
 pub fn excerpt_from_markdown(body: str, max_len: u64) -> str {
     let cut = body.len()
     if find_from(body, 0, "<!-- more -->") is .Some(i) { cut = i }
@@ -436,10 +229,12 @@ pub fn excerpt_from_markdown(body: str, max_len: u64) -> str {
         } else if line.starts_with("```") || line.starts_with("~~~") {
             if started { break }
         } else {
-            started = true
             let clean = excerpt_strip_line(line)
-            if !plain.is_empty() && !clean.is_empty() { plain.push(" ") }
-            plain.push(clean)
+            if !clean.is_empty() || !line.starts_with("{{<") {
+                started = true
+                if !plain.is_empty() && !clean.is_empty() { plain.push(" ") }
+                plain.push(clean)
+            }
         }
         if line_end >= part.len() { break }
         line_pos = line_end + 1u64
@@ -455,9 +250,6 @@ priv fn render_markdown(body: str) -> str {
     render_markdown_flags(body, false)
 }
 
-/// Render markdown with an explicit raw-HTML policy. When `unsafe_html` is true,
-/// `md.Options.unsafe_html` is enabled and raw HTML passes through; heading ids,
-/// shortcodes, syntax highlighting, TOC and code fence titles still apply.
 pub fn render_markdown_flags(body: str, unsafe_html: bool) -> str {
     render_markdown_depth(body, 0u64, unsafe_html)
 }
@@ -469,19 +261,16 @@ priv fn render_markdown_depth(body: str, depth: u64, unsafe_html: bool) -> str {
     opts.heading_ids = true
     opts.unsafe_html = unsafe_html
     let rendered = md.to_html_with(code_prep.source, opts)
-    let highlighted = highlight_code_blocks(rendered)
-    let titled = apply_code_titles(highlighted, code_prep.titles)
-    shortcodes_postprocess_flags(titled, prepared, depth, unsafe_html)
+    let titled = apply_code_titles(rendered, code_prep.titles)
+    shortcodes_postprocess_flags(highlight_code_blocks(titled), prepared, depth, unsafe_html)
 }
 
-/// Read the stem of a filename, e.g. `blog/hello.md` -> `hello`.
 pub fn file_stem(path: str) -> str {
     let b = base_name(path)
     let without_ext = if b.ends_with(".md") { b[0..b.len() - 3].clone() } else { b }
     without_ext
 }
 
-/// Human-friendly title from a filename stem like `hello-world` -> `Hello World`.
 pub fn title_from_stem(stem: str) -> str {
     let out = ""
     let cap = true
@@ -511,46 +300,44 @@ pub fn title_from_stem(stem: str) -> str {
     out
 }
 
-/// Normalize a URL path to start with `/` and (unless it has a file extension) end with `/`.
+/// Normalize a URL path to start with `/` and end with `/` unless its last
+/// segment has a file extension. An extension starts with a letter, so
+/// `/v1.2` is a directory URL while `/feed.xml` is a file.
 pub fn normalize_url(raw: str) -> str {
     let p = raw.trim()
     let out = if p.starts_with("/") { p.clone() } else { "/$p" }
     if out.ends_with("/") { return out }
     let base = base_name(out)
-    let has_ext = base.contains(".")
+    let dot = base.rfind(".") ?? u64.MAX
+    let has_ext = dot != u64.MAX && dot + 1 < base.len() && is_ascii_alpha(base.byte(dot + 1))
     if has_ext { out } else { "$out/" }
 }
 
-/// Convert a root-relative URL to an output file path.
+/// URL for a path derived from a file name or slug. Dots are ordinary text
+/// here (`node.js.md` -> `/node.js/`) except for an explicit `.html` suffix.
+priv fn derived_url(path: str) -> str {
+    if path.ends_with(".html") || path.ends_with(".htm") || path.ends_with("/") { return normalize_url(path) }
+    normalize_url("$path/")
+}
+
 pub fn url_to_output_path(url: str, file_name: str) -> str {
     let rel = if url.starts_with("/") { url[1..url.len()].clone() } else { url.clone() }
     if rel.is_empty() { file_name.clone() } else if rel.ends_with("/") { "$rel$file_name" } else { rel }
 }
 
-/// Convert a root-relative URL to its markdown mirror path.
 pub fn url_to_markdown_path(url: str) -> str {
     let rel = if url.starts_with("/") { url[1..url.len()].clone() } else { url.clone() }
     if rel.is_empty() { "index.md" } else if rel.ends_with("/") { "${rel}index.md" } else if rel.ends_with(".html") { "${rel[0..rel.len() - 5]}.md" } else { "$rel.md" }
 }
 
-/// Extract frontmatter string with fallback.
 pub fn fm_str(fm: Value, keys: [str], fallback: str) -> str {
     for k in keys {
-        let v = value_get(fm.clone(), k)
-        let s = value_str_or(fm.clone(), k, "")
+        let v = value_get(fm, k)
+        let s = value_str_or(fm, k, "")
         if !s.is_empty() { return s }
         if v is .Str(inner) && !inner.is_empty() { return inner.clone() }
     }
     fallback.clone()
-}
-
-priv fn strip_slash_edges(s: str) -> str {
-    let text = s.trim().clone()
-    let start: u64 = 0u64
-    let end = text.len()
-    while start < end && text.byte(start) == '/' { start += 1u64 }
-    while end > start && text.byte(end - 1u64) == '/' { end -= 1u64 }
-    text[start..end].clone()
 }
 
 priv fn doc_rel_without_ext(rel: str) -> str {
@@ -568,19 +355,19 @@ priv fn doc_url_for(rel_no_ext: str, base: str, explicit_slug: str) -> str {
         }
         if !path.is_empty() { path.push("/") }
         path.push(explicit_slug)
-        return normalize_url(path)
+        return derived_url(path)
     }
     if rel_no_ext == "index" {
         if base.is_empty() { return "/" }
-        return normalize_url(base)
+        return derived_url(base)
     }
     if base_name(rel_no_ext) == "index" {
         let parent = parent_rel(rel_no_ext)
-        if base.is_empty() { return normalize_url(parent) }
-        if parent.is_empty() { return normalize_url(base) }
-        return normalize_url("$base/$parent")
+        if base.is_empty() { return derived_url(parent) }
+        if parent.is_empty() { return derived_url(base) }
+        return derived_url("$base/$parent")
     }
-    if base.is_empty() { normalize_url(rel_no_ext) } else { normalize_url("$base/$rel_no_ext") }
+    if base.is_empty() { derived_url(rel_no_ext) } else { derived_url("$base/$rel_no_ext") }
 }
 
 /// Build a `Doc` from a markdown source file. For `.Doc`, `blog_path` carries
@@ -590,8 +377,6 @@ priv fn doc_from_source(kind: DocKind, rel: str, src: str, blog_path: str, excer
     doc_from_source_flags(kind, rel, src, blog_path, excerpt_len, false)?
 }
 
-/// Build a `Doc` with a build-level raw HTML policy: raw HTML is allowed when
-/// `allow_raw_html` is true or the document sets `raw_html: true` in frontmatter.
 pub fn doc_from_source_flags(kind: DocKind, rel: str, src: str, blog_path: str, excerpt_len: u64, allow_raw_html: bool) -> Doc fails { yaml.Error } {
     let fm = split_frontmatter(src)?
     let data = fm.data
@@ -625,22 +410,22 @@ pub fn doc_from_source_flags(kind: DocKind, rel: str, src: str, blog_path: str, 
     if !raw_url.is_empty() {
         url = normalize_url(raw_url)
     } else if is_post {
-        let prefix = blog_path.trim()
-        if prefix.is_empty() { url = normalize_url(slug_val) } else { url = normalize_url("$prefix/$slug_val") }
+        let prefix = trim_slashes(blog_path)
+        if prefix.is_empty() { url = derived_url(slug_val) } else { url = derived_url("$prefix/$slug_val") }
     } else if is_doc {
-        let base = strip_slash_edges(blog_path)
+        let base = trim_slashes(blog_path)
         let rel_no_ext = doc_rel_without_ext(rel)
         url = doc_url_for(rel_no_ext, base, explicit_slug)
     } else {
         let rel_no_ext = doc_rel_without_ext(rel)
         if !explicit_slug.is_empty() {
-            url = normalize_url(explicit_slug)
+            url = derived_url(explicit_slug)
         } else if rel_no_ext == "index" {
             url = "/"
         } else if base_name(rel_no_ext) == "index" {
-            url = normalize_url(parent_rel(rel_no_ext))
+            url = derived_url(parent_rel(rel_no_ext))
         } else {
-            url = normalize_url(rel_no_ext)
+            url = derived_url(rel_no_ext)
         }
     }
     let output_path = url_to_output_path(url, "index.html")
@@ -703,30 +488,39 @@ priv fn list_markdown_dir(dir: str, prefix: str, mut out: Vec<str>) -> () needs 
     }
 }
 
-/// Recursively list markdown files under `dir`, sorted by relative path.
 pub fn list_markdown(root: str, rel_dir: str, mut out: Vec<str>) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
     let dir = if rel_dir.is_empty() { root.clone() } else { "$root/$rel_dir" }
     list_markdown_dir(dir, "", mut out)?
     out.sort()
 }
 
-/// Load every markdown document in a collection directory.
-pub fn load_collection(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+pub fn load_collection(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     load_collection_with(root, rel_dir, kind, blog_path, excerpt_len, false)?
 }
 
-/// Load every markdown document in a collection directory with a build-level
-/// raw HTML opt-in (`allow_raw_html`); per-document `raw_html: true` still applies.
-pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64, allow_raw_html: bool) -> Vec<Doc> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64, allow_raw_html: bool) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     let files = Vec.new()
     list_markdown(root, rel_dir, mut files)?
-    files.sort()
+    let loaded = std.tasks.par_map_dynamic(files, PAR_TILE, { f =>
+        let r: Result<Doc, SiteError> = try {
+            let src = std.sys.Fs.read_text("$root/$rel_dir/$f")?
+            .Ok(doc_from_source_flags(kind, f, src, blog_path, excerpt_len, allow_raw_html)?)
+        } catch {
+            std.sys.IoError { kind: why, path } => .Err(.Io(std.sys.IoError { kind: why, path: path })),
+            std.Malformed { at } => .Err(.Text(std.Malformed { at: at })),
+            yaml.Error { kind: why, line, col, offset, msg } => .Err(.Yaml(yaml.Error { kind: why, line: line, col: col, offset: offset, msg: msg })),
+        }
+        r
+    })
     let docs = Vec.with_capacity(files.len())
-    for f in files {
-        let full = "$root/$rel_dir/$f"
-        let src = std.sys.Fs.read_text(full)?
-        let doc = doc_from_source_flags(kind, f, src, blog_path, excerpt_len, allow_raw_html)?
-        docs.push(doc)
+    for r in move loaded {
+        match move r {
+            .Ok(d) => docs.push(d),
+            .Err(.Io(e)) => fail e,
+            .Err(.Text(e)) => fail e,
+            .Err(.Yaml(e)) => fail e,
+            .Err(.Template(_)) => {},
+        }
     }
     docs
 }
@@ -735,41 +529,21 @@ pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: s
 /// default). URLs are `/<docs_path>/<rel-without-.md>/`, except root
 /// `index.md` -> `/<docs_path>/` and nested `index.md` -> its directory URL.
 /// Documents default to the `doc.html` template and `.Doc` kind.
-pub fn load_docs(root: str, docs_dir: str, docs_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+pub fn load_docs(root: str, docs_dir: str, docs_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     load_docs_with(root, docs_dir, docs_path, excerpt_len, false)?
 }
 
-/// Load docs with a build-level raw HTML opt-in (`allow_raw_html`); per-document
-/// `raw_html: true` still applies.
-pub fn load_docs_with(root: str, docs_dir: str, docs_path: str, excerpt_len: u64, allow_raw_html: bool) -> Vec<Doc> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
-    let files = Vec.new()
-    list_markdown(root, docs_dir, mut files)?
-    files.sort()
-    let docs = Vec.with_capacity(files.len())
-    for f in files {
-        let full = "$root/$docs_dir/$f"
-        let src = std.sys.Fs.read_text(full)?
-        let doc = doc_from_source_flags(.Doc, f, src, docs_path, excerpt_len, allow_raw_html)?
-        docs.push(doc)
-    }
-    docs
+pub fn load_docs_with(root: str, docs_dir: str, docs_path: str, excerpt_len: u64, allow_raw_html: bool) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    load_collection_with(root, docs_dir, .Doc, docs_path, excerpt_len, allow_raw_html)?
 }
 
-/// Sort posts newest first, then by slug. Pages keep filename order.
+/// Post order: newest first by full timestamp, then by slug.
 pub fn doc_precedes(a: Doc, b: Doc) -> bool {
-    if a.date_iso != b.date_iso { return a.date_iso > b.date_iso }
+    if a.date_rfc3339 != b.date_rfc3339 { return a.date_rfc3339 > b.date_rfc3339 }
     a.slug < b.slug
 }
 
 pub fn sort_posts(move docs: Vec<Doc>) -> Vec<Doc> {
-    let i: u64 = 1u64
-    while i < docs.len() {
-        let j = i
-        while j > 0u64 && doc_precedes(docs[j], docs[j - 1u64]) {
-            docs.swap(j, j - 1u64)
-            j -= 1u64
-        }
-        i += 1u64
-    }
+    docs.sort_by { a, b => if doc_precedes(a, b) { .Less } else if doc_precedes(b, a) { .Greater } else { .Equal } }
     docs
 }

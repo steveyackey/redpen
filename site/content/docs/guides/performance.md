@@ -4,7 +4,7 @@ description: "Build-speed design, synthetic benchmarks, zero-JavaScript runtime 
 order: 12
 ---
 
-Build time and page load time are both design targets. Some of that comes from how the generator works, some from what the output leaves out.
+This page covers what keeps builds fast, how to measure them, and what keeps the generated pages light.
 
 ## Build-speed design
 
@@ -14,11 +14,13 @@ Build time and page load time are both design targets. Some of that comes from h
 | Render Markdown once | Frontmatter parsing, dates, excerpts, Markdown, shortcodes, highlighting, and TOC happen once per document |
 | Precompute shared data | Post summaries, tag buckets, topic groups, `posts_by_year`, related posts, series, and docs sections are computed once and reused |
 | Parse fence metadata once | `lang title="…"` metadata is stripped before Markdown rendering, with no extra Markdown pass |
-| Write each output once | Files are opened, written, and closed once with no temp-file or `fsync` step on the hot path |
+| Use every core | Content loads and pages render in parallel; results are merged in a fixed order, so output is identical on any machine |
+| Borrow template data | Loops and conditions read page data in place instead of copying it |
+| Write only what changed | A rebuild compares each page with the file on disk and skips identical ones |
 | Manifest pruning | Reads the previous manifest and deletes only stale files; cost is proportional to prior outputs |
 | No client assets to bundle | No JavaScript bundling, minification pipeline, or asset graph |
 
-There is no incremental cache in the current release. Every build re-renders all content, so a "cold" build (no previous output) and a "warm" rebuild (existing output plus `.redpen-manifest.json`) both render every page. The difference: a warm rebuild also reads the prior manifest and removes files listed there that are no longer generated.
+There is no incremental cache in the current release. Every build renders every page. A rebuild then skips writing files that have not changed and removes files listed in the prior manifest that are no longer generated.
 
 ## Benchmarking with `redpen bench`
 
@@ -43,14 +45,14 @@ The JSON fields are `posts`, `duration_ns` (nanoseconds), `posts_per_sec`, `file
 
 What to expect:
 
-- Typical docs sites and small-to-medium blogs build in well under a second on a current laptop. Tens to low hundreds of pages stay under a second; whether `bench 200` lands in tens of milliseconds or a few hundred depends on the machine, CPU load, and build mode.
+- Docs sites and blogs of up to a few hundred pages build in under a second on a current laptop. Whether `bench 200` takes tens of milliseconds or a few hundred depends on the machine, CPU load, and build mode.
 - Compare like with like. A release binary built with `nix build` or `blood build --release` is much faster than a debug `blood run --` development build. `redpen bench` runs the same pipeline as a real build: Markdown, shortcodes, highlighting, templates, tags, pagination, mirrors, feeds, sitemap, llms outputs, search index, and manifest.
-- Run benchmarks on a quiet host when you want a clean number; background load can multiply timings. The benchmark is deterministic in output but wall-clock timing is hardware-dependent, so treat any single number as illustrative and measure on your target machine.
+- Background load can multiply timings, so benchmark on a quiet machine. The output is deterministic but the timing depends on hardware, so measure on the machine you care about.
 
 ## Runtime performance
 
 - **Zero JavaScript on content pages.** No framework, hydration, client router, or third-party requests. The only script on ordinary pages is JSON-LD data.
-- **One optional enhancement.** When `search_ui: true`, `/search/` adds one small inline vanilla-JS script that fetches `/search-index.json`; the page still works as a static catalog with JavaScript disabled.
+- **One optional script.** When `search_ui: true`, `/search/` adds one small inline vanilla-JS script that fetches `/search-index.json`; the page still works as a static catalog with JavaScript disabled.
 - **Inline or external CSS choice.** The default theme inlines its minified CSS (about 14 KB in the repository theme) in a `<style>` block, avoiding a render-blocking request. The tradeoff is repeated CSS in every HTML response and no shared cache. Linking `/style.css` (as the starter scaffold does) adds one cacheable request. Both are reasonable; test with your traffic.
 - **System fonts only.** The default theme uses system sans-serif and monospace stacks; no web font request or layout shift from font loading.
 - **No animations or trackers.** The default theme ships no animation and no external requests.
@@ -77,6 +79,7 @@ The current pipeline uses external binaries (ImageMagick, `cwebp`, `avifenc`, `o
 - Large Markdown bodies with many headings and code blocks (markdown rendering and highlighting scale with content size).
 - Huge static trees: `static/` is copied on every build and every copied file is recorded in the manifest.
 - Many templates and long include chains, though each template is parsed only once.
+- `docs_sidebar: full` on a site with thousands of docs, because every page then contains links to all of them.
 - Very large `posts_per_page` or zero (single large index) can make tag/blog pages heavier to render; typical values are faster.
 
 ## Next

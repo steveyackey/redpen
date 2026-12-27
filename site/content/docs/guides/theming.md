@@ -4,7 +4,7 @@ description: "The default theme: template and CSS layout, design tokens, inline 
 order: 9
 ---
 
-A redpen theme is just a `templates/` directory plus static assets in `static/`. There is no plugin system and no theme registry: copy a theme into your site, edit it, and rebuild. The redpen repository ships a complete default theme in `theme/`; this documentation site uses a custom theme built on the same template and shortcode contract.
+A redpen theme is a `templates/` directory plus static assets in `static/`. There is no plugin system or theme registry. To use a theme, copy it into your site, edit it, and rebuild. The redpen repository ships a complete default theme in `theme/`; this documentation site uses a custom theme built on the same template and shortcode contract.
 
 ## Theme structure
 
@@ -24,7 +24,7 @@ theme/
     ├── archive.html     # optional page grouped by posts_by_year
     ├── topics.html      # optional /topics/ index
     ├── topic.html       # optional /topics/<slug>/ page
-    ├── search.html      # optional /search/ catalog + inline enhancement
+    ├── search.html      # optional /search/ catalog + inline script
     ├── tag.html         # posts for one tag + pagination partial
     ├── tags.html        # tag cloud with counts
     ├── 404.html         # not-found page with noindex
@@ -42,14 +42,17 @@ Optional templates (`archive.html`, `topics.html`, `topic.html`, `search.html`, 
 
 ## Using the default theme
 
-Copy the theme into your site and edit freely:
+Copy the theme into your site and edit it:
 
 ```sh title="terminal"
 cp -R theme/templates my-site/templates
 cp theme/static/favicon.svg theme/static/style.css my-site/static/
 ```
 
-Or start from `redpen new my-site`, which scaffolds a compact starter theme that links `/style.css`, then replace templates as needed. The starter covers code frames, cards, steps, docs, and search; the default theme adds partials, inline CSS, skip link, post cards, tag cloud, JSON-LD, `article:*` metadata, Markdown alternates, docs sidebar and pager, TOC, pagination, related posts, series, archive/topics pages, and a larger stylesheet.
+Or start from `redpen new my-site`, which scaffolds a compact starter theme that links `/style.css`, and replace templates as you go. The two differ in scope:
+
+- **Starter:** code frames, cards, steps, docs, and search.
+- **Default theme:** everything in the starter, plus partials, inline CSS, a skip link, post cards, a tag cloud, JSON-LD, `article:*` metadata, Markdown alternates, the docs sidebar and pager, TOC, pagination, related posts, series, archive and topic pages, and a larger stylesheet.
 
 ### Inline CSS vs. external stylesheet
 
@@ -94,7 +97,7 @@ Re-theme by overriding tokens in your own stylesheet:
 }
 ```
 
-Tokens are a theme convention, not a template API. Templates depend on semantic classes such as `.callout`, `.callout-tip`, `.figure`, `.details`, `kbd`, `.code-frame`, `.code-title`, `.link-card`, `.cards`, `.card`, `.steps`, `.docs-layout`, `.toc`, `.pagination`, `.breadcrumbs`, `.doc-pager`, and `.search-form`. Style those classes consistently and shortcodes, docs pages, and search will look right.
+Tokens are a theme convention, not a template API. Templates depend on semantic classes such as `.callout`, `.callout-tip`, `.figure`, `.details`, `kbd`, `.code-frame`, `.code-title`, `.link-card`, `.cards`, `.card`, `.steps`, `.docs-layout`, `.toc`, `.pagination`, `.breadcrumbs`, `.doc-pager`, and `.search-form`. If your stylesheet covers those classes, shortcodes, docs pages, and search are styled.
 
 ## Template responsibilities
 

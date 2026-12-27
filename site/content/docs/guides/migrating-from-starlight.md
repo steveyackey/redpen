@@ -1,11 +1,11 @@
 ---
 title: "Migrating from Starlight"
-description: "Map an Astro Starlight documentation site to redpen: content folders, frontmatter, components, search, links, and a practical migration checklist."
+description: "Map an Astro Starlight documentation site to redpen: content folders, frontmatter, components, search, links, and a migration checklist."
 order: 11
 sidebar_label: "From Starlight"
 ---
 
-Starlight is an Astro integration; redpen is a standalone generator with its own template language. There is no Astro compatibility layer, but the content model maps closely: Markdown files become docs pages, folders become sections, and Starlight components become shortcodes or template markup. The result ships zero JavaScript on content pages by default.
+Starlight is an Astro integration; redpen is a standalone generator with its own template language. There is no Astro compatibility layer, but the content model maps closely: Markdown files become docs pages, folders become sections, and Starlight components become shortcodes or template markup. The migrated site ships no JavaScript on content pages.
 
 ## Concept mapping
 
@@ -26,7 +26,7 @@ Starlight is an Astro integration; redpen is a standalone generator with its own
 | `<kbd>` HTML | `kbd` shortcode | Raw HTML is escaped by default |
 | `<details>` HTML | `details` shortcode | Native disclosure, no script |
 | Expressive Code fence titles | ```` ```toml title="file.toml" ```` | Works directly and renders a `.code-frame`/`.code-title` figure |
-| Pagefind search | `search-index.json`, optional `/search/`, `redpen search` | Server-rendered catalog plus one small inline enhancement; no external index service |
+| Pagefind search | `search-index.json`, optional `/search/`, `redpen search` | Server-rendered catalog plus one small inline script; no external index service |
 | Astro integrations / React / Vue islands | None | redpen output has no client framework and no component islands |
 
 ## Frontmatter mapping
@@ -57,7 +57,7 @@ Quote dates (`date: "2026-12-27"`). Plural `tags` keep order; a singular `tag` i
 
 ## Components and content conversion
 
-- **Raw HTML:** redpen escapes raw HTML in Markdown by default. Convert HTML snippets to shortcodes (`kbd`, `details`, `callout`, `figure`) or put layout markup in templates. Only if a specific trusted document really needs raw HTML, set `raw_html: true` on that page; never enable it for untrusted Markdown.
+- **Raw HTML:** redpen escapes raw HTML in Markdown by default. Convert HTML snippets to shortcodes (`kbd`, `details`, `callout`, `figure`) or put layout markup in templates. If a trusted document needs raw HTML, set `raw_html: true` on that page only. Never enable it for untrusted Markdown.
 - **Fence titles:** `title="..."` on a fenced code block works like Starlight/Expressive Code and produces a styled code frame. Syntax highlighting supports Blood, Shell/Bash, JavaScript/TypeScript/JSX/TSX, JSON, YAML/TOML, Python, Rust, SQL, C/C++, Kotlin, Swift, Diff, and a generic mode. HTML, XML, and CSS fences fall back to escaped plain code.
 - **Tabs:** Starlight tabs render with client JavaScript. redpen has no tabs shortcode; render alternatives as separate `###` headings or bold labels, or as `details` disclosures where all content is available without script.
 - **Cards:** wrap `link-card` entries or `card` blocks in `cards`. A self-closing `card` with `description` works for simple link cards; block form adds a Markdown body.
@@ -67,7 +67,7 @@ Quote dates (`date: "2026-12-27"`). Plural `tags` keep order; a singular `tag` i
 
 Write internal links as relative `.md` paths such as `[Install](../start/install.md)` or `[CLI](../reference/cli.md)`. In built HTML redpen rewrites them to page URLs; Markdown mirrors and llms files keep `.md` links.
 
-Heading anchor ids come from `pkg/md` and can differ from GitHub/Starlight slugs, especially with punctuation or repeated hyphens. After migrating, run `redpen audit`: it checks every `#fragment` against the target page's ids and reports stale anchors. Fix the link or add an explicit heading id if your Markdown renderer supports it; do not guess slugs by hand.
+Heading anchor ids come from `pkg/md` and can differ from GitHub/Starlight slugs, especially with punctuation or repeated hyphens. After migrating, run `redpen audit`. It checks every `#fragment` against the target page's ids and reports stale anchors. Fix the link or add an explicit heading id if your Markdown renderer supports it; do not guess slugs by hand.
 
 ## Search
 
@@ -77,7 +77,7 @@ Starlight commonly uses Pagefind for client-side static search. redpen instead:
 - Optionally renders `/search/` when `search_ui: true` and `search.html` exists. The catalog is server-rendered and works without JavaScript; a small inline script filters it as you type and supports `?q=`.
 - Provides `redpen search <query>` for terminal and agent use with deterministic ranking. It is substring/term matching, not a fuzzy full-text engine.
 
-If your Starlight site relied on Pagefind's result UI or fuzzy ranking, budget time for the change in search behavior. The index is simple JSON you can also load into your own tooling.
+If your Starlight site relied on Pagefind's result UI or fuzzy ranking, expect search to behave differently. The index is plain JSON, so you can also load it into your own tooling.
 
 ## SEO and agent outputs
 
@@ -94,7 +94,7 @@ redpen generates from the same content:
 2. **Create the redpen site.** Start with `redpen new my-site` or copy the default theme from `theme/`. Set `title`, `description`, `base_url`, `docs_dir`, `docs_path`, `docs_title`, `docs_description`, `toc`, and `search_ui` in `site.yaml`.
 3. **Move Markdown into `content/docs/`.** Keep the folder structure so URLs and section names match. Add or adapt `index.md` in each section; use `section_title` and `section_order` to replace sidebar config.
 4. **Convert frontmatter.** Map sidebar fields to `order`, `sidebar_label`, `hidden`, and section fields. Quote dates. Keep custom fields as extras.
-5. **Convert components and raw HTML.** Replace `<Aside>`, `<Steps>`, `<LinkCard>`, `<CardGrid>`, `<Tabs>`, `<Badge>`, and HTML `<kbd>`/`<details>` with shortcodes or plain Markdown. Use `raw_html: true` only for specific trusted docs that truly need it.
+5. **Convert components and raw HTML.** Replace `<Aside>`, `<Steps>`, `<LinkCard>`, `<CardGrid>`, `<Tabs>`, `<Badge>`, and HTML `<kbd>`/`<details>` with shortcodes or plain Markdown. Use `raw_html: true` only on trusted pages that need it.
 6. **Fix internal links and anchors.** Convert internal links to relative `.md` paths where practical, then run `redpen build` and `redpen audit`. Resolve every broken link and missing fragment.
 7. **Adapt the theme.** Use the default `doc.html`, `docs.html`, `partials/docs-sidebar.html`, `partials/toc.html`, and `partials/pagination.html` as a starting point. Keep one `<h1>` per page and preserve the JSON-LD escaping pattern.
 8. **Configure search and outputs.** Confirm `search_index: true`, decide on `search_ui`, and check `/search/` both with JavaScript disabled and enabled. Check `/llms.txt`, a section bundle, and a `.md` mirror.

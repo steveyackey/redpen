@@ -1,0 +1,251 @@
+namespace redpen
+
+// One test per bug fixed in the repository review. Each failed before its fix.
+
+priv fn reg_render(src: str) -> str fails { TemplateError } {
+    let ts = TemplateSet.new()
+    ts.add("t", src)?
+    let m = Map.new()
+    m.insert("xs", Value.List(strings_to_values(["a", "b"])))
+    render_template(ts, "t", Value.Map(m))?
+}
+
+priv fn reg_post(name: str, src: str) -> Doc fails { yaml.Error } {
+    doc_from_source(.Post, name, src, "blog", 100)?
+}
+
+priv fn reg_write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(parent_rel(path).clone())?
+    std.sys.write_text(path, text)?
+}
+
+priv fn reg_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = scaffold_site(root)?
+}
+
+test "regression: a nested loop keeps the outer loop variable" {
+    assert reg_render("{% for a in xs %}{% for b in xs %}{% endfor %}[{{ loop.index }}]{% endfor %}")? == "[1][2]"
+}
+
+test "regression: raw blocks are verbatim" {
+    assert reg_render("{% raw %}{# keep #}{{ }}{{- x -}}{% endraw %}")? == "{# keep #}{{ }}{{- x -}}"
+    assert reg_render("{% raw %}a {{ b{% endraw %}")? == "a {{ b"
+    assert reg_render("a {%- raw -%} b {%- endraw -%} c")? == "abc"
+    assert reg_render("{% raw %}b {% endraw %}{{- 'c' }}")? == "b c"
+}
+
+test "regression: whitespace trimming reaches across comments" {
+    assert reg_render("{{ 'x' -}}{# c #}  y")? == "xy"
+    assert reg_render("{{ 'x' -}}  {# c #}  y")? == "xy"
+    assert reg_render("{{ 'x' }} {# c #} y")? == "x  y"
+}
+
+test "regression: kbd text becomes part of the heading id" {
+    let src = "## Press {{< kbd >}}Ctrl{{< /kbd >}} now\n\n## Press {{< kbd >}}Ctrl{{< /kbd >}} now\n"
+    let html = render_markdown(src)
+    assert html == "<h2 id=\"press-ctrl-now\">Press <kbd>Ctrl</kbd> now</h2>\n<h2 id=\"press-ctrl-now-1\">Press <kbd>Ctrl</kbd> now</h2>\n"
+    assert toc_from_html(html)[0].id == "press-ctrl-now"
+}
+
+test "regression: a code title stays on its own block" {
+    let html = render_markdown("    indented\n\nText.\n\n- item\n\n  ```text\n  listed\n  ```\n\n```text title=\"a.txt\"\nfenced\n```\n")
+    assert std.text.count(html, "code-frame") == 1
+    assert html.contains("a.txt</figcaption><pre><code class=\"language-text\">fenced\n</code></pre></figure>")
+    let in_list = render_markdown("- item\n\n  ```text title=\"b.txt\"\n  body\n  ```\n")
+    assert in_list.contains("b.txt</figcaption><pre><code class=\"language-text\">body\n</code></pre></figure>")
+    assert !in_list.contains("REDPENCODETITLE")
+}
+
+test "regression: stray backticks do not disable shortcodes" {
+    assert render_markdown("a ` tick\n\n{{< kbd >}}K{{< /kbd >}}\n\nmore ` ticks\n").contains("<kbd>K</kbd>")
+    assert render_markdown("```x``` inline\n\n{{< kbd >}}K{{< /kbd >}}\n").contains("<kbd>K</kbd>")
+    assert !render_markdown("`{{< kbd >}}K{{< /kbd >}}`\n").contains("<kbd>")
+}
+
+test "regression: many self-closing cards render in linear time" {
+    let src = "{{< cards >}}\n"
+    for _ in 0..400 { src.push("{{< card title=\"T\" >}}\n") }
+    src.push("{{< /cards >}}\n")
+    assert std.text.count(render_markdown(src), "<article class=\"card\">") == 400
+}
+
+test "regression: dates honour offsets and am/pm" {
+    assert date_info("5 March 2026 10:00 +05:00").rfc3339 == "2026-03-05T05:00:00Z"
+    assert date_info("March 5, 2026 03:00 PM").rfc3339 == "2026-03-05T15:00:00Z"
+    assert date_info("March 5, 2026 3:00pm").rfc3339 == "2026-03-05T15:00:00Z"
+    assert date_info("March 5, 2026 12:30 AM").rfc3339 == "2026-03-05T00:30:00Z"
+}
+
+test "regression: dotted names build directory pages" {
+    let d = reg_post("v1.2.md", "x")?
+    assert d.url == "/blog/v1.2/"
+    assert d.output_path == "blog/v1.2/index.html"
+    assert d.markdown_path == "blog/v1.2/index.md"
+    assert reg_post("node.js.md", "x")?.url == "/blog/node.js/"
+    assert normalize_url("/feed.xml") == "/feed.xml"
+    assert normalize_url("/v1.2") == "/v1.2/"
+}
+
+test "regression: posts on one day sort by time" {
+    let morning = reg_post("a.md", "---\ndate: 2026-02-01T08:00:00Z\n---\nx")?
+    let evening = reg_post("b.md", "---\ndate: 2026-02-01T20:00:00Z\n---\nx")?
+    let sorted = sort_posts([morning, evening])
+    assert sorted[0].source == "b.md"
+}
+
+test "regression: tags count a post once and never link to an empty slug" {
+    let d = reg_post("a.md", "---\ntags: [Rust, rust, \"++\"]\n---\nx")?
+    let tags = collect_tags([d.clone()])
+    assert tags.len() == 1
+    assert tags[0].indices.len() == 1
+    assert !value_json(tag_links_value(d.tags)).contains("/tags//")
+}
+
+test "regression: docs with a custom template are still docs in search" {
+    let d = doc_from_source(.Doc, "a.md", "---\ntemplate: landing.html\n---\nx", "docs", 100)?
+    assert kind_of(d) == "doc"
+}
+
+test "regression: excerpts drop shortcode tags and match brackets" {
+    let src = "{{< callout type=\"tip\" >}}\nHello [note] see [x](y).\n{{< /callout >}}\n"
+    assert excerpt_from_markdown(src, 200) == "Hello [note] see x."
+    assert excerpt_from_markdown("Use `a * b * c` here.", 200) == "Use a * b * c here."
+}
+
+test "regression: self-referential YAML aliases fail instead of overflowing the stack" {
+    let r = try { value_json(parse_yaml_value("a: &x [*x]\n")?) } catch { yaml.Error { .. } => "rejected" }
+    assert r == "rejected"
+}
+
+test "regression: non-finite numbers are valid JSON" {
+    assert value_json(parse_yaml_value("a: .nan\nb: .inf\nc: 1.5\n")?) == "{\"a\":null,\"b\":null,\"c\":1.5}"
+}
+
+test "regression: feeds rewrite Markdown links and skip invalid dates" {
+    let cfg = default_config()
+    let d = reg_post("a.md", "---\ndate: someday\n---\nSee [about](/about.md).")?
+    let xml = rss_xml(cfg, site_value_with_docs(cfg, "", false), [d.clone()])
+    assert xml.contains("href=\"/about/\"")
+    assert !xml.contains("pubDate")
+    assert !xml.contains("lastBuildDate")
+    assert doc_lastmod(d) == ""
+    assert doc_lastmod(reg_post("b.md", "---\ndate: 2026-01-01\nupdated: 2026-03-09\n---\nx")?) == "2026-03-09"
+}
+
+test "regression: robots.txt omits a disabled sitemap" {
+    let cfg = default_config()
+    assert robots_txt(cfg).contains("Sitemap:")
+    cfg.sitemap = false
+    assert !robots_txt(cfg).contains("Sitemap:")
+}
+
+test "regression: config paths ignore surrounding slashes" {
+    provide { std.sys.MemFs } {
+        reg_write("/s/site.yaml", "blog_path: /blog/\ndocs_path: /docs/\nfeed_path: /feed.xml\n")?
+        let cfg = load_config("/s")?
+        assert cfg.blog_path == "blog"
+        assert cfg.docs_path == "docs"
+        assert cfg.feed_path == "feed.xml"
+    }
+}
+
+test "regression: builds refuse paths outside the output directory and collisions" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        reg_site("/s")?
+        reg_write("/s/content/pages/evil.md", "---\ntitle: E\nurl: /../../escaped/\n---\nx")?
+        let escaped = try { build_site("/s", .None, false)?.files } catch { TemplateError { .. } => 0u64, _ => ? }
+        assert escaped == 0u64
+        assert !std.sys.Fs.exists("/escaped/index.html")?
+        reg_write("/s/content/pages/evil.md", "---\ntitle: E\nurl: /same/\n---\nx")?
+        reg_write("/s/content/pages/other.md", "---\ntitle: O\nurl: /same/\n---\nx")?
+        let message = try {
+            let _ = build_site("/s", .None, false)?
+            ""
+        } catch { TemplateError { message, .. } => message, _ => ? }
+        assert message == "page `evil.md` and page `other.md` both build to `same/index.html`"
+    }
+}
+
+test "regression: a failed build leaves no output directory" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let failed = try { build_site("/nope", .None, false)?.files } catch { std.sys.IoError { .. } => 0u64, _ => ? }
+        assert failed == 0u64
+        assert !std.sys.Fs.exists("/nope/public")?
+    }
+}
+
+test "regression: a case-only rename keeps the new page" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-case")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let out = tmp.path().clone()
+        write_text_file(out, "About/index.html", "old")?
+        write_text_file(out, "about/index.html", "new")?
+        prune_manifest_paths(out, ["About/index.html"], ["about/index.html"])?
+        assert std.sys.Fs.read_text("$out/about/index.html")? == "new"
+    }
+}
+
+test "regression: audit decodes URLs and sees disguised scripts" {
+    provide { std.sys.MemFs } {
+        let head = "<meta name=\"description\" content=\"d\"><link rel=\"canonical\" href=\"https://x/\"><h1 id=\"café\">x</h1>"
+        reg_write("/o/café/index.html", head)?
+        reg_write("/o/a&b/index.html", head)?
+        reg_write("/o/index.html", "$head<a href=\"/caf%C3%A9/#caf%C3%A9\">c</a><a href=\"/a&amp;b/\">d</a><img srcset=\"data:image/png;base64,AA== 1x, /café/ 2x\">")?
+        assert audit_site("/o", false)?.problems.is_empty()
+        reg_write("/o/index.html", "$head<a href=\"java&#115;cript:x\">c</a><form action=\"javascript:x\"></form><a href=\"java\nscript:x\">d</a>")?
+        assert audit_site("/o", false)?.problems.len() == 3
+    }
+}
+
+priv fn reg_get(port: u16, target: str) -> str needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd, "GET $target HTTP/1.1\r\nHost: x\r\n\r\n")?
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Net.recv_upto(fd, mut buf, 4096)? > 0u64 {}
+    buf.to_str() ?? ""
+}
+
+test "regression: serve answers while another connection sits idle" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-serve")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let out = tmp.path().clone()
+        write_text_file(out, "a b/index.html", "hello")?
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(listener) ?? 0u16
+        scope {
+            let client = fork {
+                let idle = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+                defer std.sys.Net.close_quiet(move idle)
+                let page = reg_get(port, "/a%20b/")?
+                "$page|${reg_get(port, "/a%20b?q=1")?}"
+            }
+            let served = try serve_listener(move listener, ServeSource.files(out), 2u64, false)
+            let replies = std.tasks.Task.join(move client).ok() ?? ""
+            assert served.is_ok()
+            assert replies.contains("\r\n\r\nhello|")
+            assert replies.contains("Location: /a%20b/?q=1\r\n")
+        }
+    }
+}
+
+test "regression: a page never silently loses its path to a generated page" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        reg_site("s")?
+        reg_write("s/content/pages/tags.md", "---\ntitle: My tags\n---\nMine.\n")?
+        let message = try {
+            let _ = build_site("s", .None, false)?
+            ""
+        } catch {
+            TemplateError { message, .. } => message.clone(),
+            _ => ?,
+        }
+        assert message.contains("tags/index.html")
+    }
+}
+
+test "regression: an integer literal past i64 keeps its magnitude" {
+    assert reg_render("{{ 99999999999999999999 > 5 }}")? == "true"
+}

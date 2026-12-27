@@ -1,6 +1,6 @@
 # Authoring sites with redpen v3
 
-This guide covers writing and organizing content for redpen v3: docs sites, sections and ordering, TOC, shortcodes, titled code fences, opt-in raw HTML, tags/topics/archive pages, pagination, related posts/series, search, links, drafts, manifest pruning, and verification. For the machine-readable surface (llms files, mirrors, JSON CLI), see [`agent-guide.md`](agent-guide.md). For exact module behavior see [`architecture.md`](architecture.md) and `src/*.blood`; the current contract is [`roadmap-v3.md`](roadmap-v3.md).
+This guide covers writing and organizing content for redpen v3: docs sites, sections and ordering, TOC, shortcodes, titled code fences, opt-in raw HTML, tags/topics/archive pages, pagination, related posts/series, search, links, drafts, manifest pruning, and verification. For the machine-readable outputs (llms files, mirrors, JSON CLI), see [`agent-guide.md`](agent-guide.md). For exact module behavior see [`architecture.md`](architecture.md) and `src/*.blood`; the current contract is [`roadmap-v3.md`](roadmap-v3.md).
 
 ## Quick commands
 
@@ -11,7 +11,7 @@ redpen new page "About" my-site            # content/pages/about.md
 redpen new doc "Install" --section guides --order 10 my-site
 redpen new section "Guides" --order 20 my-site  # content/docs/guides/index.md
 redpen build my-site                       # render to my-site/public
-redpen serve my-site -p 8080               # build + preview over HTTP
+redpen serve my-site -p 8080               # live preview; pages reload on save
 redpen serve my-site --drafts -p 8080      # local preview including drafts (never for production)
 redpen audit my-site                       # audit existing output
 redpen search "install" my-site --json     # search content without building
@@ -42,7 +42,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 - **Section landing pages.** A `section/index.md` is the section landing page and appears first in its section. Root `index.md` is the docs index and uses `docs.html` when present. Without `content/docs/index.md`, `/docs/` is generated from `docs_title` and `docs_description`.
   With a virtual section (no `index.md`), no `/docs/<section>/` route is built; section cards, breadcrumbs, and `docs_nav` link the section's first visible doc instead. The section title is `section_title` from a section `index.md` when present, else Title Case of the last slug segment. The section order is `section_order` from the section `index.md`, else the first doc in the section that sets `section_order`, else 1000. Add a section `index.md` (use `hidden: true` for ordering/custom title without a visible overview) when you want a `/docs/<section>/` route or a custom `section_title`.
 - **Defaults.** Docs pages use `doc.html` and expose `page.is_doc: true`, `page.doc_section`, `page.doc_section_title`, `page.order`, `page.breadcrumbs`, and TOC fields.
-- **Navigation context.** `docs_nav` (and `docs_sections` on the docs index) is a list of sections `{title, slug, url, pages: [{title, label, url, description, order, current}]}`. `prev_doc` / `next_doc` follow flattened sidebar order; hidden pages are excluded. The docs index gets `docs` (count).
+- **Navigation context.** `docs_nav` (and `docs_sections` on the docs index) is a list of sections `{title, slug, url, collapsed, pages: [{title, label, url, description, order, current}]}`. `prev_doc` / `next_doc` follow flattened sidebar order; hidden pages are excluded. The docs index gets `docs` (count).
 - **Site context.** `site.has_docs`, `site.docs_url`, `site.docs_title`.
 - **Outputs.** Docs routes go into the sitemap, `llms.txt` (`## Docs` + per-section bundles), `llms-full.txt`, `llms-small.txt`, `search-index.json`, Markdown mirrors, and `_redirects` aliases. Docs pages emit `TechArticle` + `BreadcrumbList` JSON-LD in the theme.
 
@@ -53,9 +53,10 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `docs_dir` | `content/docs` | Docs collection root |
 | `docs_path` | `docs` | URL prefix (`/docs/...`) |
 | `docs_title` | `Docs` | Docs index title / site label |
+| `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 400 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_description` | `Documentation` | Docs index fallback description |
 | `blog_title` | `Blog` | Synthetic blog index title |
-| `toc` | `true` | Build TOC from `h2`–`h6` headings |
+| `toc` | `true` | Build TOC from `h2` through `h6` headings |
 | `search_index` | `true` | Emit `/search-index.json` |
 | `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page |
 | `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
@@ -96,14 +97,14 @@ Ordering rules:
 - Start body headings at `##`; the frontmatter `title` is the page's only `<h1>`.
 - Give every page a real `description` (used in meta, cards, `llms.txt`, `llms-small.txt`, search results).
 - Write relative `.md` links: `[Install](../guides/install.md#verify)`. Rendered HTML rewrites them to page URLs; Markdown mirrors/llms keep `.md` links.
-- Keep navigation editorial with `order`, `section_order`, `section_title`, and `sidebar_label` rather than moving files just for sort order.
+- Keep navigation editorial with `order`, `section_order`, `section_title`, and `sidebar_label` rather than moving files only for sort order.
 - Put task steps first, options in tables, and code fences with language tags (add `title="file.toml"` for a styled code frame).
 - Exercise the built output with `redpen audit` and `redpen serve` before finishing. Rebuilds prune stale generated files via `.redpen-manifest.json`; unknown files (for example `CNAME`) are preserved. On a docs-only site, remove `templates/tags.html` and rebuild to prune an old `/tags/` page.
 
 ## TOC
 
 - Config `toc: true` by default; frontmatter `toc: false` disables per page.
-- Headings `h2`–`h6` with `id` anchor attributes become `page.toc`: a list of `{level, id, title, url}` where `url` is `<page_url>#<id>` (fallback id slug derived from title when heading has no id; entities decoded). `h1` is not included.
+- Headings `h2` through `h6` with `id` anchor attributes become `page.toc`: a list of `{level, id, title, url}` where `url` is `<page_url>#<id>` (fallback id slug derived from title when heading has no id; entities decoded). `h1` is not included.
 - `page.toc_html` is trusted HTML `<nav class="toc" aria-label="On this page">…` (empty string when no entries); `page.has_toc` is a bool.
 - Theme templates include `partials/toc.html`, which renders `page.toc_html | safe` when `page.has_toc`. Use `{{ page.toc_html | safe }}` (already trusted) rather than rebuilding the nav by hand.
 
@@ -141,7 +142,7 @@ Markdown body for the card.
 ```
 
 - `callout`: `type` in `note|tip|info|warning|danger`, optional `title`; renders `<aside class="callout callout-<type>" role="note">` with optional `<p class="callout-title">`.
-- `figure`: `src` (required; relative/http/https only — `javascript:` etc. rejected), `alt`, optional `caption`, `width`, `height`, `loading` (`eager|lazy`, default `lazy` with `decoding="async"`).
+- `figure`: `src` (required; relative/http/https only; `javascript:` and other schemes are rejected), `alt`, optional `caption`, `width`, `height`, `loading` (`eager|lazy`, default `lazy` with `decoding="async"`).
 - `details`: `summary`; renders `<details class="details"><summary>…</summary>` plus rendered body.
 - `kbd`: inline text inside `<kbd>` (escaped).
 - `link-card`: `href` (relative/http/https only), `title`, optional `description`, `icon`; renders `<a class="link-card" href="…">` with optional icon/title/description spans.
@@ -166,12 +167,12 @@ There is no tabs shortcode (tabs need script or hidden content). Render alternat
 
 ## Markdown limits and migration notes
 
-- **Raw HTML is escaped by default; it is opt-in for trusted content.** `pkg/md` safe defaults (`unsafe_html: false`) apply unless frontmatter has `raw_html: true` or `site.yaml` has `allow_raw_html: true` (security warning: only for trusted content — never user-submitted Markdown). Shortcodes/highlighting/TOC still work when unsafe HTML is enabled. Prefer shortcodes or markup in templates (`index.html`, `404.html`, custom templates). HTML anchors (`<a id>`) can become heading anchors (`### accessibility` → `#accessibility`).
+- **Raw HTML is escaped by default; it is opt-in for trusted content.** `pkg/md` safe defaults (`unsafe_html: false`) apply unless frontmatter has `raw_html: true` or `site.yaml` has `allow_raw_html: true` (security warning: only for trusted content, never user-submitted Markdown). Shortcodes/highlighting/TOC still work when unsafe HTML is enabled. Prefer shortcodes or markup in templates (`index.html`, `404.html`, custom templates). HTML anchors (`<a id>`) can become heading anchors (`### accessibility` becomes `#accessibility`).
 - **Fence titles are supported** (see above). A bold code label above the fence still works as plain Markdown.
 - **Heading slugs follow `pkg/md`.** Punctuation and repeated hyphens can differ from Starlight/GitHub; update migrated `#fragment` links and run `redpen audit`, which reports stale fragments.
 - **Home page is included in search/llms.** `/` (`content/pages/index.md`, mirror `/index.md`) is indexed first among pages in `search-index.json`/`/search/` and included in `llms.txt`/`llms-full.txt`/`llms-small.txt`. A synthetic home without `index.md` is not indexed.
 - **Stale output is pruned safely.** Every build writes `<output>/.redpen-manifest.json`; the next build removes prior manifest paths not written this time (stale posts/tags/templates/pages/mirrors/bundles). Deletion is files-only, rejects unsafe paths, ignores missing files, excludes the manifest, and never touches unknown files (for example `CNAME`). A docs-only site no longer needs manual `/tags/` cleanup: remove `templates/tags.html` and rebuild.
-- **Drafts are excluded everywhere** unless `--drafts` (use for local preview, e.g. `redpen serve --drafts`) or `drafts: true` in `site.yaml`.
+- **Drafts are excluded everywhere** unless `--drafts` (use for local preview, for example `redpen serve --drafts`) or `drafts: true` in `site.yaml`.
 - **"Read as Markdown" mirrors work.** Link rewriting applies only to `.md` links inside rendered Markdown content, not template chrome, so the theme's mirror link and `<link rel="alternate">` keep pointing at `…/index.md`. You do not need a `?raw=1` query workaround.
 
 ## Blog pages: tags, topics, and archive
@@ -195,30 +196,30 @@ There is no tabs shortcode (tabs need script or hidden content). Render alternat
 ## Pagination, related posts, and series
 
 - `posts_per_page` (default 10) splits `/blog/` into `/blog/`, `/blog/page/2/`, …; with `paginate_tags: true` (default), `/tags/<slug>/` paginates to `/tags/<slug>/page/N/`. `0` (or zero items) yields a single slice.
-- Paginated templates receive the page's `posts` subset and `paginator`: `{page, total_pages, total_items, per_page, first_url, last_url, prev_url, next_url, pages: [{page, url, current}]}` (`prev_url`/`next_url` are `""` when absent).
+- Paginated templates receive the page's `posts` subset and `paginator`: `{page, total_pages, total_items, per_page, first_url, last_url, prev_url, next_url, window: [{page, url, current} or {gap: true}], pages: [{page, url, current}]}` (`prev_url`/`next_url` are `""` when absent). `window` is the short list to show: every page up to 9, else the first, the last, two either side of the current page, and one `gap` entry per skipped run. `pages` links every page; it is left out when the templates use `paginator.window` and never `paginator.pages`.
 - Paginated pages are emitted and appear in the sitemap. Include `partials/pagination.html` on `blog.html` and `tag.html`. `list_posts: true` pages receive all published `posts` (not paginated) plus `posts_by_year`.
 - Related posts: `related` on a post is a list of summaries that share tags with the current post (score = shared tag count > 0), excluding the current URL, sorted score desc, date desc, slug asc, capped by `related_count` (default 3).
 - Series: give posts frontmatter `series: "my-series"` and optional `series_order: 2` (u64, default `1000000`). Post pages get `series` (all posts in the non-empty series sorted by `series_order`, date asc, slug asc), `series_name`, and `has_series`.
 
 ## Search setup
 
-1. Leave `search_index: true` (default) to emit `/search-index.json`. Entries: `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}` in deterministic order (posts newest first, then pages — home page first when `content/pages/index.md` exists — then docs nav order); `text` is the raw Markdown body; `headings` is the TOC titles list. Drafts and hidden docs are excluded.
-2. Optionally set `search_ui: true` to emit `/search/` from `templates/search.html` (or the scaffold/theme template). It server-renders a static catalog of all indexed entries (works with JS disabled) and adds one small inline vanilla-JS enhancement that reads `/search-index.json`, filters as you type or `?q=`, and renders results with `textContent`. It is the only page allowed executable JS; header/footer link "Search" when enabled.
+1. Leave `search_index: true` (default) to emit `/search-index.json`. Entries: `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}` in deterministic order (posts newest first, then pages, with the home page first when `content/pages/index.md` exists, then docs nav order); `text` is the raw Markdown body; `headings` is the TOC titles list. Drafts and hidden docs are excluded.
+2. Optionally set `search_ui: true` to emit `/search/` from `templates/search.html` (or the scaffold/theme template). It server-renders a static catalog of all indexed entries (works with JS disabled) and adds one small inline vanilla-JS script that reads `/search-index.json`, filters as you type or `?q=`, and renders results with `textContent`. It is the only page allowed executable JS; header/footer link "Search" when enabled.
 3. On any page, set `search: false` to omit it from the index and `/search/`; `hidden: true`/`sidebar: false` omissions also apply.
 4. Use `redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]` for agent/local queries without building. Ranking: title > tags > headings > description > body.
 
 ## Markdown links
 
-Write links to other Markdown sources as relative `.md` links (`./install.md`, `../guides/setup.md#verify`, `/docs/guides/install.md`). In rendered Markdown content only, each `.md` `href` (with optional `#fragment`) is rewritten to the page URL (directory-style trailing slash, `./`/`../` resolved against the current page URL, fragment preserved). External `http(s)://`, `mailto:`, and `javascript:` links are left alone. Template links — including the "Read as Markdown" mirror link and `<link rel="alternate" type="text/markdown">` — are not rewritten. Markdown mirrors, `llms*.txt`, and `search-index.json` `text` keep the original `.md` links.
+Write links to other Markdown sources as relative `.md` links (`./install.md`, `../guides/setup.md#verify`, `/docs/guides/install.md`). In rendered Markdown content only, each `.md` `href` (with optional `#fragment`) is rewritten to the page URL (directory-style trailing slash, `./`/`../` resolved against the current page URL, fragment preserved). External `http(s)://`, `mailto:`, and `javascript:` links are left alone. Template links, including the "Read as Markdown" mirror link and `<link rel="alternate" type="text/markdown">`, are not rewritten. Markdown mirrors, `llms*.txt`, and `search-index.json` `text` keep the original `.md` links.
 
 ## Agent-facing outputs
 
-- `/llms.txt` — index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `index.md` exists), and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`). Drafts/hidden docs excluded.
-- `/llms-full.txt` — full Markdown bodies of posts, pages (including home), docs.
-- `/llms-small.txt` — abridged digest: H1, blockquote summary, and heading + canonical URL + description/excerpt per post/page (including home)/doc (no full bodies).
-- `/_llms-txt/docs*.txt` — per-section docs bundles: nested `guides/advanced` → `/_llms-txt/docs-guides-advanced.txt`, root docs section → `/_llms-txt/docs.txt`.
-- `<url>/index.md` — Markdown mirror next to every page, advertised with `<link rel="alternate" type="text/markdown">`.
-- `/search-index.json` — structured search entries.
+- `/llms.txt`: index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `index.md` exists), and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`). Drafts/hidden docs excluded.
+- `/llms-full.txt`: full Markdown bodies of posts, pages (including home), docs.
+- `/llms-small.txt`: abridged digest: H1, blockquote summary, and heading + canonical URL + description/excerpt per post/page (including home)/doc (no full bodies).
+- `/_llms-txt/docs*.txt`: per-section docs bundles: nested `guides/advanced` becomes `/_llms-txt/docs-guides-advanced.txt`, root docs section is `/_llms-txt/docs.txt`.
+- `<url>/index.md`: Markdown mirror next to every page, advertised with `<link rel="alternate" type="text/markdown">`.
+- `/search-index.json`: structured search entries.
 
 ## Verification
 
@@ -231,7 +232,7 @@ scripts/sync-skill.sh --check
 blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, docs sidebar, pager, /search/
 ```
 
-`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` enhancement only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, no duplicate ids, plus mirror/llms/search-index sanity.
+`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, no duplicate ids, plus mirror/llms/search-index sanity.
 
 ## Theme sync
 

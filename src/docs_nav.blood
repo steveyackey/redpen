@@ -1,0 +1,235 @@
+/// Docs sections, sidebar navigation, ordering and breadcrumbs.
+namespace redpen
+
+pub struct DocsSection {
+    pub slug: str
+    pub title: str
+    pub order: u64
+    pub url: str
+    pub pages: Vec<Doc>
+}
+
+/// Hidden docs (`hidden: true` or `sidebar: false`) still build but leave navigation.
+pub fn doc_is_hidden(d: Doc) -> bool {
+    value_bool_or(d.extra, "hidden", false) || !value_bool_or(d.extra, "sidebar", true)
+}
+
+pub fn doc_llms_visible(d: Doc) -> bool {
+    if !value_bool_or(d.extra, "llms", true) { return false }
+    if value_bool_or(d.extra, "hidden", false) { return false }
+    if d.kind is .Doc && !value_bool_or(d.extra, "sidebar", true) { return false }
+    true
+}
+
+pub fn doc_page_order(d: Doc) -> u64 {
+    value_u64_or(d.extra, "order", 1000u64)
+}
+
+priv fn docs_is_root_index(d: Doc) -> bool {
+    d.source == "index.md"
+}
+
+priv fn docs_is_section_index(d: Doc) -> bool {
+    d.source.ends_with("/index.md")
+}
+
+priv fn docs_page_precedes(a: Doc, b: Doc) -> bool {
+    let ai = docs_is_section_index(a)
+    let bi = docs_is_section_index(b)
+    if ai != bi { return ai }
+    let oa = doc_page_order(a)
+    let ob = doc_page_order(b)
+    if oa != ob { return oa < ob }
+    if a.title != b.title { return a.title < b.title }
+    a.source < b.source
+}
+
+priv fn docs_section_precedes(a: DocsSection, b: DocsSection) -> bool {
+    let ar = a.slug.is_empty()
+    let br = b.slug.is_empty()
+    if ar != br { return ar }
+    if a.order != b.order { return a.order < b.order }
+    a.slug < b.slug
+}
+
+priv fn doc_section_order_opt(d: Doc) -> Option<u64> {
+    match value_get(d.extra, "section_order") {
+        .UInt(n) => .Some(n),
+        .Int(n) => if n >= 0 { .Some(n.to_u64()) } else { .None },
+        .Float(n) => if n >= 0.0 { .Some(n.to_u64()) } else { .None },
+        .Str(s) => {
+            let v = std.num.parse_u64(s.trim().clone()) ?? u64.MAX
+            if v == u64.MAX { .None } else { .Some(v) }
+        },
+        _ => .None,
+    }
+}
+
+/// Group docs (excluding the root docs landing page) into ordered sections.
+pub fn build_docs_sections(docs: Vec<Doc>, docs_base: str, landing: Option<Doc>) -> Vec<DocsSection> {
+    let by_slug: Map<str, Vec<u64>> = Map.new()
+    // Folders holding only hidden docs do not become sections.
+    let slugs: Vec<str> = Vec.new()
+    let listed: Set<str> = Set.new()
+    for i in 0..docs.len() {
+        if docs_is_root_index(docs[i]) { continue }
+        let slug = parent_rel(docs[i].source).clone()
+        let members = by_slug.remove(slug) ?? Vec.new()
+        members.push(i)
+        by_slug.insert(slug.clone(), members)
+        if !doc_is_hidden(docs[i]) && listed.insert(slug.clone()) { slugs.push(slug) }
+    }
+    if landing is .Some(_) && listed.insert("") { slugs.push("") }
+
+    let sections = Vec.with_capacity(slugs.len())
+    for slug in slugs {
+        let pages = Vec.new()
+        for i in by_slug.lookup(slug) ?? Vec.new() { pages.push(docs[i].clone()) }
+        pages.sort_by { a, b => if docs_page_precedes(a, b) { .Less } else if docs_page_precedes(b, a) { .Greater } else { .Equal } }
+        sections.push(docs_section(slug, pages, docs_base, landing))
+    }
+    sections.sort_by { a, b => if docs_section_precedes(a, b) { .Less } else if docs_section_precedes(b, a) { .Greater } else { .Equal } }
+    sections
+}
+
+priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: Option<Doc>) -> DocsSection {
+    let is_root = slug.is_empty()
+    let title = if is_root { "Overview" } else { title_from_stem(base_name(slug)) }
+    let index_order: Option<u64> = .None
+    let first_order: Option<u64> = .None
+    // Without an `index.md` a section links to its first page, never to a missing directory URL.
+    let index_url = ""
+    let first_visible_url = ""
+    for p in pages {
+        if first_visible_url.is_empty() && !doc_is_hidden(p) { first_visible_url = p.url.clone() }
+        let order = doc_section_order_opt(p)
+        if first_order is .None { first_order = order }
+        if docs_is_section_index(p) {
+            let t = value_str_or(p.extra, "section_title", "")
+            if !t.is_empty() { title = t }
+            if order is .Some(_) { index_order = order }
+            if index_url.is_empty() { index_url = p.url.clone() }
+        }
+    }
+    if is_root && landing is .Some(d) {
+        let t = value_str_or(d.extra, "section_title", "")
+        if !t.is_empty() { title = t }
+    }
+    let url = if is_root {
+        docs_base.clone()
+    } else if !index_url.is_empty() {
+        index_url
+    } else if !first_visible_url.is_empty() {
+        first_visible_url
+    } else {
+        "${docs_base}${slug}/"
+    }
+    let order = if is_root { 0u64 } else { index_order ?? first_order ?? 1000u64 }
+    DocsSection { slug: slug.clone(), title: title, order: order, url: url, pages: pages }
+}
+
+pub fn docs_section_title(sections: Vec<DocsSection>, slug: str) -> str {
+    for s in sections {
+        if s.slug == slug { return s.title.clone() }
+    }
+    if slug.is_empty() { "Overview" } else { title_from_stem(base_name(slug)) }
+}
+
+pub fn docs_section_url(sections: Vec<DocsSection>, slug: str, docs_base: str) -> str {
+    for s in sections {
+        if s.slug == slug { return s.url.clone() }
+    }
+    if slug.is_empty() { docs_base.clone() } else { "${docs_base}${slug}/" }
+}
+
+/// Build the `docs_nav` value with `current` marked for `current_url`. With `only`, sections other
+/// than that slug are `collapsed`: a title and link without their pages.
+pub fn docs_nav_value(sections: Vec<DocsSection>, current_url: str, only: Option<str>) -> Value {
+    let nav_sections = Vec.with_capacity(sections.len())
+    for section in sections {
+        let collapsed = match only { .Some(slug) => slug != section.slug, .None => false }
+        let nav_pages = Vec.with_capacity(if collapsed { 0u64 } else { section.pages.len() })
+        let listed = false
+        for d in section.pages {
+            if doc_is_hidden(d) { continue }
+            listed = true
+            if collapsed { break }
+            let label = value_str_or(d.extra, "sidebar_label", "")
+            if label.is_empty() { label = d.title.clone() }
+            let m = Map.new()
+            m.insert("title", Value.Str(label.clone()))
+            m.insert("label", Value.Str(label))
+            m.insert("url", Value.Str(d.url.clone()))
+            m.insert("description", Value.Str(d.description.clone()))
+            m.insert("order", Value.UInt(doc_page_order(d)))
+            m.insert("current", Value.Bool(d.url == current_url))
+            nav_pages.push(Value.Map(m))
+        }
+        if !listed { continue }
+        let sm = Map.new()
+        sm.insert("title", Value.Str(section.title.clone()))
+        sm.insert("slug", Value.Str(section.slug.clone()))
+        sm.insert("url", Value.Str(section.url.clone()))
+        sm.insert("collapsed", Value.Bool(collapsed))
+        sm.insert("pages", Value.List(nav_pages))
+        nav_sections.push(Value.Map(sm))
+    }
+    Value.List(nav_sections)
+}
+
+pub fn docs_visible_flat(sections: Vec<DocsSection>) -> Vec<Doc> {
+    let out = Vec.new()
+    for section in sections {
+        for d in section.pages {
+            if !doc_is_hidden(d) { out.push(d.clone()) }
+        }
+    }
+    out
+}
+
+/// Docs ordered for search: landing first, then visible nav order, then hidden.
+pub fn docs_search_order(landing: Option<Doc>, sections: Vec<DocsSection>, all_docs: Vec<Doc>) -> Vec<Doc> {
+    let out: Vec<Doc> = Vec.new()
+    let seen: Set<str> = Set.new()
+    if landing is .Some(d) {
+        let _ = seen.insert(d.url.clone())
+        out.push(d.clone())
+    }
+    for d in docs_visible_flat(sections) {
+        if seen.insert(d.url.clone()) { out.push(d.clone()) }
+    }
+    for d in all_docs {
+        if !docs_is_root_index(d) && seen.insert(d.url.clone()) { out.push(d.clone()) }
+    }
+    out
+}
+
+pub fn docs_bundle_rel(slug: str) -> str {
+    if slug.is_empty() { "_llms-txt/docs.txt" } else { "_llms-txt/docs-${slug.replace("/", "-")}.txt" }
+}
+
+pub fn docs_breadcrumbs(cfg: SiteConfig, docs_base: str, section_slug: str, section_title: str, section_url: str, d: Doc) -> Value {
+    let items = Vec.new()
+    let root = Map.new()
+    root.insert("title", Value.Str(cfg.docs_title.clone()))
+    root.insert("url", Value.Str(docs_base.clone()))
+    items.push(Value.Map(root))
+    if !section_slug.is_empty() && d.url != section_url {
+        let sec = Map.new()
+        sec.insert("title", Value.Str(section_title.clone()))
+        sec.insert("url", Value.Str(section_url.clone()))
+        items.push(Value.Map(sec))
+    }
+    let cur = Map.new()
+    cur.insert("title", Value.Str(d.title.clone()))
+    cur.insert("url", Value.Str(d.url.clone()))
+    items.push(Value.Map(cur))
+    Value.List(items)
+}
+
+priv fn doc_index_in_list(docs: Vec<Doc>, url: str) -> Option<u64> {
+    for i in 0..docs.len() {
+        if docs[i].url == url { return .Some(i) }
+    }
+    .None
+}

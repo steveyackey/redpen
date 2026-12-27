@@ -1,7 +1,6 @@
 /// Template expression parser and evaluator.
 namespace redpen
 
-/// A template syntax or render failure with an optional source line.
 @derive(Eq, Show)
 pub struct TemplateError {
     pub message: str,
@@ -27,7 +26,6 @@ pub enum BinOp {
     In
 }
 
-/// Parsed template expression.
 pub enum Expr {
     Const(Value)
     Path(str)
@@ -38,7 +36,6 @@ pub enum Expr {
     Index { base: Expr, index: Expr }
 }
 
-/// A cursor over an expression string.
 pub struct ExprParser {
     pub src: str
     pub pos: u64
@@ -63,7 +60,6 @@ pub fn is_ident_cont(b: u8) -> bool {
     is_ident_start(b) || (b >= '0' && b <= '9')
 }
 
-/// Parse a complete expression, failing on trailing tokens.
 pub fn parse_expr(src: str) -> Expr fails { TemplateError } {
     let p = ExprParser { src: src.clone(), pos: 0 }
     let e = parse_expr_or(mut p)?
@@ -295,7 +291,10 @@ pub fn parse_expr_primary(mut p: ExprParser) -> Expr fails { TemplateError } {
             let f = std.num.parse_f64(p.src[start..p.pos]) ?? 0.0
             return Expr.Const(Value.Float(f))
         }
-        let n = std.num.parse_i64(p.src[start..p.pos]) ?? 0i64
+        let digits = p.src[start..p.pos].clone()
+        let n = std.num.parse_i64(digits) ?? -1i64
+        // Past i64, keep the magnitude as a float rather than silently reading 0.
+        if n < 0i64 { return .Const(.Float(std.num.parse_f64(digits) ?? 0.0)) }
         return Expr.Const(Value.Int(n))
     }
     if is_ident_start(b) {
@@ -380,70 +379,84 @@ pub fn eat_keyword(mut p: ExprParser, kw: str) -> bool {
     true
 }
 
-pub fn is_known_filter(name: str) -> bool {
-    name == "safe" || name == "raw" || name == "escape" || name == "default" || name == "length" ||
-        name == "upper" || name == "lower" || name == "trim" || name == "join" || name == "reverse" ||
-        name == "first" || name == "last" || name == "replace" || name == "split" || name == "urlencode" ||
-        name == "json" || name == "truncate" || name == "date" || name == "slugify" || name == "sort" ||
-        name == "sort_by" || name == "limit" || name == "slice" || name == "where" || name == "unique" ||
-        name == "items"
+/// One active loop. Its variables borrow the item being rendered.
+pub struct Frame {
+    pub name: view str
+    pub value: view Value
+    pub second: view str
+    pub other: view Value
+    pub index: u64
+    pub length: u64
+    pub parent: Option<view Frame>
 }
 
-/// Evaluate an expression against a context map. Unknown names yield `Null`.
-pub fn eval_expr(move e: Expr, ctx: Map<str, Value>) -> Value {
-    match move e {
-        .Const(v) => v,
-        .Path(path) => eval_path(path, ctx),
-        .Not(inner) => .Bool(!value_truthy(eval_expr(move inner, ctx))),
-        .Neg(inner) => expr_neg(eval_expr(move inner, ctx)),
+/// Everything a template can read without owning it. Variables made by `set` and include
+/// arguments are kept apart, in `sets`, and win over these.
+@derive(Copy)
+pub struct Env {
+    pub page: view Map<str, Value>
+    pub shared: view Map<str, Value>
+    pub frame: Option<view Frame>
+}
+
+/// Evaluate an expression. Unknown names yield `Null`.
+pub fn eval_in(e: Expr, env: Env, sets: Map<str, Value>) -> Value {
+    match e {
+        .Const(v) => v.clone(),
+        .Path(path) => eval_path(path, env, sets),
+        .Not(inner) => .Bool(!eval_truthy(inner, env, sets)),
+        .Neg(inner) => expr_neg(eval_in(inner, env, sets)),
         .Index { base, index } => {
-            let b = eval_expr(move base, ctx)
-            let k = eval_expr(move index, ctx)
+            let b = eval_in(base, env, sets)
+            let k = eval_in(index, env, sets)
             expr_index(b, k)
         },
         .Binary { op, left, right } => {
             match op {
                 .And => {
-                    if value_truthy(eval_expr(move left, ctx)) {
-                        .Bool(value_truthy(eval_expr(move right, ctx)))
+                    if eval_truthy(left, env, sets) {
+                        .Bool(eval_truthy(right, env, sets))
                     } else {
                         .Bool(false)
                     }
                 },
                 .Or => {
-                    if value_truthy(eval_expr(move left, ctx)) {
+                    if eval_truthy(left, env, sets) {
                         .Bool(true)
                     } else {
-                        .Bool(value_truthy(eval_expr(move right, ctx)))
+                        .Bool(eval_truthy(right, env, sets))
                     }
                 },
                 .Add | .Sub | .Mul | .Div | .Mod => {
-                    let a = eval_expr(move left, ctx)
-                    let b = eval_expr(move right, ctx)
+                    let a = eval_in(left, env, sets)
+                    let b = eval_in(right, env, sets)
                     expr_numeric_binary(op, a, b)
                 },
                 .Concat => {
-                    let a = eval_expr(move left, ctx)
-                    let b = eval_expr(move right, ctx)
+                    let a = eval_in(left, env, sets)
+                    let b = eval_in(right, env, sets)
                     .Str(expr_concat(value_text(a), value_text(b)))
                 },
                 .In => {
-                    let a = eval_expr(move left, ctx)
-                    let b = eval_expr(move right, ctx)
+                    let a = eval_in(left, env, sets)
+                    let b = eval_in(right, env, sets)
                     .Bool(expr_contains(b, a))
                 },
                 _ => {
-                    let a = eval_expr(move left, ctx)
-                    let b = eval_expr(move right, ctx)
+                    let a = eval_in(left, env, sets)
+                    let b = eval_in(right, env, sets)
                     .Bool(compare_values(op, a, b))
                 },
             }
         },
         .Filter { input, name, args } => {
-            let base = eval_expr(move input, ctx)
+            if name == "length" && args.is_empty() && input is .Path(path) && !is_loop_path(path) {
+                if path_view(path, env, sets) is .Some(v) { return .UInt(value_len(v)) }
+            }
+            let base = eval_in(input, env, sets)
             let eval_args = Vec.with_capacity(args.len())
-            for arg in move args {
-                eval_args.push(eval_expr(move arg, ctx))
+            for arg in args {
+                eval_args.push(eval_in(arg, env, sets))
             }
             apply_filter(name, base, eval_args)
         },
@@ -470,7 +483,7 @@ priv fn expr_contains(container: Value, needle: Value) -> bool {
     match container {
         .List(items) => {
             for item in items {
-                if values_equal(item.clone(), needle.clone()) { return true }
+                if values_equal(item, needle) { return true }
             }
             false
         },
@@ -485,7 +498,7 @@ priv fn expr_contains(container: Value, needle: Value) -> bool {
 }
 
 priv fn expr_neg(v: Value) -> Value {
-    let .Some(n) = number_of(v.clone()) else { return .Null }
+    let .Some(n) = number_of(v) else { return .Null }
     match v {
         .Float(_) => .Float(-n),
         .Int(_) => .Int((-n).to_i64()),
@@ -499,8 +512,8 @@ priv fn expr_numeric_result(r: f64, as_uint: bool) -> Value {
 }
 
 priv fn expr_numeric_binary(op: BinOp, a: Value, b: Value) -> Value {
-    let .Some(af) = number_of(a.clone()) else { return .Null }
-    let .Some(bf) = number_of(b.clone()) else { return .Null }
+    let .Some(af) = number_of(a) else { return .Null }
+    let .Some(bf) = number_of(b) else { return .Null }
     let a_float = a is .Float
     let b_float = b is .Float
     let both_uint = a is .UInt && b is .UInt
@@ -537,19 +550,95 @@ priv fn expr_numeric_binary(op: BinOp, a: Value, b: Value) -> Value {
     }
 }
 
-pub fn eval_path(path: str, ctx: Map<str, Value>) -> Value {
-    let parts = path.split(".")
-    if parts.len() == 0 { return .Null }
-    let head = parts[0]
-    let base = match ctx.lookup(head) {
-        .Some(v) => v,
-        .None => return .Null,
+/// The value named by a loop variable, the page or the site.
+priv fn env_root(name: str, env: Env) -> Option<view Value> from { env } {
+    let at = env.frame
+    while at is .Some(f) {
+        if f.name == name { return .Some(f.value) }
+        if !f.second.is_empty() && f.second == name { return .Some(f.other) }
+        at = f.parent
     }
-    let result = base
-    for i in 1..parts.len() {
-        result = value_get(result, parts[i])
+    if env.page.get_view(name) is .Some(v) { return .Some(v) }
+    env.shared.get_view(name)
+}
+
+/// Follow a dotted path without copying. Computed values such as `length` are not found.
+priv fn view_path(v: Value, path: str) -> Option<view Value> from { v } {
+    let end = find_from(path, 0, ".") ?? path.len()
+    let key = path[0..end]
+    let next: Option<view Value> = match v {
+        .Map(m) => m.get_view(key),
+        .List(items) => if items.is_empty() { .None } else if key == "first" { .Some(items[0]) } else if key == "last" { .Some(items[items.len() - 1]) } else { .None },
+        _ => .None,
     }
-    result
+    if end == path.len() { return next }
+    match next {
+        .Some(x) => view_path(x, path[end + 1..path.len()]),
+        .None => .None,
+    }
+}
+
+/// A dotted path among loop variables, the page and the site.
+pub fn env_view(path: str, env: Env) -> Option<view Value> from { env } {
+    let end = find_from(path, 0, ".") ?? path.len()
+    let .Some(root) = env_root(path[0..end], env) else { return .None }
+    if end == path.len() { return .Some(root) }
+    view_path(root, path[end + 1..path.len()])
+}
+
+/// Whether the first name of `path` was made by `set` or an include argument.
+pub fn path_is_set(path: str, sets: Map<str, Value>) -> bool {
+    sets.len() != 0u64 && sets.contains(path[0..find_from(path, 0, ".") ?? path.len()])
+}
+
+pub fn path_view(path: str, env: Env, sets: Map<str, Value>) -> Option<view Value> from { env, sets } {
+    if !path_is_set(path, sets) { return env_view(path, env) }
+    let end = find_from(path, 0, ".") ?? path.len()
+    let .Some(root) = sets.get_view(path[0..end]) else { return .None }
+    if end == path.len() { return .Some(root) }
+    view_path(root, path[end + 1..path.len()])
+}
+
+pub fn is_loop_path(path: str) -> bool { path == "loop" || path.starts_with("loop.") }
+
+priv fn loop_value(path: str, f: Frame) -> Value {
+    if path == "loop" { return make_loop_value(f.index, f.length) }
+    match path["loop.".len()..path.len()] {
+        "index" => .UInt(f.index + 1u64),
+        "index0" => .UInt(f.index),
+        "first" => .Bool(f.index == 0u64),
+        "last" => .Bool(f.index + 1u64 >= f.length),
+        "length" => .UInt(f.length),
+        _ => .Null,
+    }
+}
+
+priv fn eval_path(path: str, env: Env, sets: Map<str, Value>) -> Value {
+    if env.frame is .Some(f) && is_loop_path(path) && !sets.contains("loop") { return loop_value(path, f) }
+    if path_view(path, env, sets) is .Some(v) { return v.to_owned() }
+    // Only a computed last segment such as `length` can still have a value.
+    let dot: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) == '.' { dot = i }
+    }
+    if dot == 0u64 { return .Null }
+    match path_view(path[0..dot], env, sets) {
+        .Some(v) => value_get(v, path[dot + 1..path.len()]),
+        .None => .Null,
+    }
+}
+
+/// Truthiness of an expression, without copying what a plain path names.
+pub fn eval_truthy(e: Expr, env: Env, sets: Map<str, Value>) -> bool {
+    match e {
+        .Path(path) => {
+            if is_loop_path(path) { return value_truthy(eval_path(path, env, sets)) }
+            if path_view(path, env, sets) is .Some(v) { return value_truthy(v) }
+            value_truthy(eval_path(path, env, sets))
+        },
+        .Not(inner) => !eval_truthy(inner, env, sets),
+        _ => value_truthy(eval_in(e, env, sets)),
+    }
 }
 
 pub fn compare_values(op: BinOp, a: Value, b: Value) -> bool {
@@ -576,8 +665,8 @@ pub fn number_of(v: Value) -> Option<f64> {
 }
 
 pub fn values_equal(a: Value, b: Value) -> bool {
-    let na = number_of(a.clone())
-    let nb = number_of(b.clone())
+    let na = number_of(a)
+    let nb = number_of(b)
     if na is .Some(x) && nb is .Some(y) { return x == y }
     match a {
         .Null => b is .Null,
@@ -599,581 +688,10 @@ pub fn values_equal(a: Value, b: Value) -> bool {
 }
 
 pub fn values_less(a: Value, b: Value) -> bool {
-    let na = number_of(a.clone())
-    let nb = number_of(b.clone())
+    let na = number_of(a)
+    let nb = number_of(b)
     if na is .Some(x) && nb is .Some(y) { return x < y }
     let sa = value_text(a)
     let sb = value_text(b)
     str_compare(sa, sb) < 0
-}
-
-/// Lexicographic byte comparison: -1, 0 or 1.
-pub fn str_compare(a: str, b: str) -> i64 {
-    let n = if a.len() < b.len() { a.len() } else { b.len() }
-    for i in 0..n {
-        let x = a.byte(i)
-        let y = b.byte(i)
-        if x < y { return -1i64 }
-        if x > y { return 1i64 }
-    }
-    if a.len() < b.len() { -1i64 } else if a.len() > b.len() { 1i64 } else { 0i64 }
-}
-
-pub fn apply_filter(name: str, input: Value, args: Vec<Value>) -> Value {
-    if name == "safe" || name == "raw" {
-        return .Raw(value_text(input))
-    }
-    if name == "escape" {
-        return .Raw(escape_html(value_text(input)))
-    }
-    if name == "default" {
-        if value_truthy(input.clone()) { return input.clone() }
-        if args.len() > 0 { return args[0].clone() }
-        return input.clone()
-    }
-    if name == "length" { return .UInt(value_len(input)) }
-    if name == "upper" { return .Str(ascii_upper(value_text(input))) }
-    if name == "lower" { return .Str(ascii_lower(value_text(input))) }
-    if name == "trim" { return .Str(value_text(input).trim().clone()) }
-    if name == "urlencode" { return .Str(url_encode(value_text(input))) }
-    if name == "json" { return .Raw(value_json(input)) }
-    if name == "join" {
-        let sep = if args.len() > 0 { value_text(args[0].clone()) } else { "" }
-        return .Str(join_values(input, sep))
-    }
-    if name == "reverse" {
-        match input {
-            .List(items) => {
-                let out = Vec.with_capacity(items.len())
-                let i = items.len()
-                while i > 0 {
-                    i -= 1
-                    out.push(items[i].clone())
-                }
-                return .List(out)
-            },
-            _ => return input.clone(),
-        }
-    }
-    if name == "first" {
-        if input.clone() is .List(items) {
-            if items.len() > 0 { return clone_value(items[0].clone()) }
-        }
-        return .Null
-    }
-    if name == "last" {
-        if input.clone() is .List(items) {
-            if items.len() > 0 { return clone_value(items[items.len() - 1].clone()) }
-        }
-        return .Null
-    }
-    if name == "replace" {
-        if args.len() >= 2 {
-            let from = value_text(args[0].clone())
-            let to = value_text(args[1].clone())
-            return .Str(value_text(input).replace(from, to))
-        }
-        return input.clone()
-    }
-    if name == "split" {
-        let sep = if args.len() > 0 { value_text(args[0].clone()) } else { " " }
-        let parts = value_text(input).split(sep)
-        let out = Vec.with_capacity(parts.len())
-        for p in parts { out.push(Value.Str(p.clone())) }
-        return .List(out)
-    }
-    if name == "truncate" {
-        let n: u64 = 100u64
-        if args.len() > 0 {
-            match args[0].clone() {
-                .UInt(x) => { n = x }
-                .Int(x) => { if x >= 0i64 { n = x.to_u64() } }
-                .Str(x) => { n = std.num.parse_u64(x.trim()) ?? 100u64 }
-                _ => {}
-            }
-        }
-        let s = value_text(input)
-        if s.len() <= n { return .Str(s) }
-        let boundary = s.floor_char_boundary(n)
-        let out = ""
-        out.push(s[0..boundary].clone())
-        out.push("…")
-        return .Str(out)
-    }
-    if name == "date" {
-        let raw = value_text(input)
-        let trimmed = raw.trim()
-        if trimmed.is_empty() { return .Str(raw) }
-        let .Some(dt) = expr_parse_date_dt(trimmed) else { return .Str(raw) }
-        if args.len() > 0 {
-            let fmt = value_text(args[0].clone())
-            return .Str(std.time.format_civil(dt, fmt))
-        }
-        let human = std.time.format_civil(dt, "%B %e, %Y")
-        return .Str(human.replace("  ", " "))
-    }
-    if name == "slugify" {
-        return .Str(slugify(value_text(input)))
-    }
-    if name == "sort" || name == "sort_by" {
-        let key = if args.len() > 0 { value_text(args[0].clone()) } else { "" }
-        match input.clone() {
-            .List(items) => return .List(expr_sort_values(items, key)),
-            _ => return input.clone(),
-        }
-    }
-    if name == "limit" {
-        if args.len() == 0 { return input.clone() }
-        let .Some(n) = expr_count_arg(args[0].clone()) else { return input.clone() }
-        match input.clone() {
-            .List(items) => {
-                let total = items.len()
-                let take = if n < total { n } else { total }
-                let out = Vec.with_capacity(take)
-                for i in 0..take { out.push(items[i].clone()) }
-                return .List(out)
-            },
-            .Str(s) => return .Str(expr_prefix_chars(s, n)),
-            .Raw(s) => return .Str(expr_prefix_chars(s, n)),
-            _ => return input.clone(),
-        }
-    }
-    if name == "slice" {
-        if args.len() == 0 { return input.clone() }
-        let .Some(start) = expr_count_arg(args[0].clone()) else { return input.clone() }
-        let length: Option<u64> = if args.len() >= 2 { expr_count_arg(args[1].clone()) } else { .None }
-        match input.clone() {
-            .List(items) => {
-                let total = items.len()
-                let s = if start > total { total } else { start }
-                let end = match length {
-                    .Some(l) => {
-                        let remaining = total - s
-                        s + (if l < remaining { l } else { remaining })
-                    },
-                    .None => total,
-                }
-                let out = Vec.with_capacity(end - s)
-                for i in s..end { out.push(items[i].clone()) }
-                return .List(out)
-            },
-            .Str(text) => return .Str(expr_slice_chars(text, start, length)),
-            .Raw(text) => return .Str(expr_slice_chars(text, start, length)),
-            _ => return input.clone(),
-        }
-    }
-    if name == "where" {
-        match input.clone() {
-            .List(items) => {
-                if args.len() == 0 { return .List(items) }
-                let key = value_text(args[0].clone())
-                let has_value = args.len() >= 2
-                let target: Value = if has_value { args[1].clone() } else { .Null }
-                let out = Vec.new()
-                for item in move items {
-                    if item is .Map(_) {
-                        let field = value_get_path(item.clone(), key)
-                        let keep = if has_value { values_equal(field, target.clone()) } else { value_truthy(field) }
-                        if keep { out.push(item) }
-                    }
-                }
-                return .List(out)
-            },
-            _ => return .List(Vec.new()),
-        }
-    }
-    if name == "unique" {
-        match input.clone() {
-            .List(items) => {
-                let out: Vec<Value> = Vec.new()
-                for item in move items {
-                    let seen = false
-                    for i in 0..out.len() {
-                        if values_equal(out[i].clone(), item.clone()) { seen = true; break }
-                    }
-                    if !seen { out.push(item) }
-                }
-                return .List(out)
-            },
-            _ => return input.clone(),
-        }
-    }
-    if name == "items" {
-        match input.clone() {
-            .Map(m) => {
-                let keys = Vec.with_capacity(m.len())
-                for k in m.keys_view() { keys.push(k.clone()) }
-                let out = Vec.with_capacity(keys.len())
-                for k in keys {
-                    let pair = Map.new()
-                    pair.insert("key", Value.Str(k.clone()))
-                    if m.lookup(k) is .Some(v) { pair.insert("value", v) }
-                    out.push(Value.Map(pair))
-                }
-                return .List(out)
-            },
-            .List(items) => return .List(items),
-            _ => return input.clone(),
-        }
-    }
-    input.clone()
-}
-
-priv fn expr_count_arg(v: Value) -> Option<u64> {
-    match v {
-        .UInt(n) => .Some(n),
-        .Int(n) => if n < 0i64 { .Some(0u64) } else { .Some(n.to_u64()) },
-        .Float(n) => if n < 0.0 { .Some(0u64) } else { .Some(n.to_u64()) },
-        .Str(s) => {
-            let r: Result<u64, ()> = try {
-                Result<u64, ()>.Ok(std.num.parse_u64(s.trim())?)
-            } catch {
-                std.Malformed { .. } | std.Overflow { .. } => Result<u64, ()>.Err(())
-            }
-            match r {
-                .Ok(n) => .Some(n),
-                .Err(_) => .None,
-            }
-        },
-        _ => .None,
-    }
-}
-
-priv fn expr_prefix_chars(s: str, n: u64) -> str {
-    let out = ""
-    let i: u64 = 0u64
-    let count: u64 = 0u64
-    while i < s.len() && count < n {
-        let d = std.text.decode_char(s, i)
-        out.push(s[i..i + d.len])
-        i += d.len
-        count += 1u64
-    }
-    out
-}
-
-priv fn expr_slice_chars(s: str, start: u64, length: Option<u64>) -> str {
-    let max_len: u64 = match length {
-        .Some(l) => l,
-        .None => u64.MAX,
-    }
-    let out = ""
-    let i: u64 = 0u64
-    let count: u64 = 0u64
-    let taken: u64 = 0u64
-    while i < s.len() && taken < max_len {
-        let d = std.text.decode_char(s, i)
-        if count >= start {
-            out.push(s[i..i + d.len])
-            taken += 1u64
-        }
-        count += 1u64
-        i += d.len
-    }
-    out
-}
-
-priv fn expr_sort_values(move items: Vec<Value>, key: str) -> Vec<Value> {
-    let len = items.len()
-    let i: u64 = 1u64
-    while i < len {
-        let j = i
-        while j > 0u64 {
-            let a = expr_sort_key(items[j - 1u64].clone(), key)
-            let b = expr_sort_key(items[j].clone(), key)
-            if expr_sort_cmp(a, b) > 0i64 {
-                items.swap(j, j - 1u64)
-                j -= 1u64
-            } else {
-                break
-            }
-        }
-        i += 1u64
-    }
-    items
-}
-
-priv fn expr_sort_key(item: Value, key: str) -> Value {
-    if key.is_empty() { item } else { value_get_path(item, key) }
-}
-
-priv fn expr_sort_cmp(a: Value, b: Value) -> i64 {
-    let na = number_of(a.clone())
-    let nb = number_of(b.clone())
-    if na is .Some(x) && nb is .Some(y) {
-        if x < y { return -1i64 }
-        if x > y { return 1i64 }
-        return 0i64
-    }
-    str_compare(value_text(a), value_text(b))
-}
-
-pub fn join_values(input: Value, sep: str) -> str {
-    match input {
-        .List(items) => {
-            let out = ""
-            for i in 0..items.len() {
-                if i > 0 { out.push(sep.clone()) }
-                out.push(value_text(items[i].clone()))
-            }
-            out
-        },
-        _ => value_text(input),
-    }
-}
-
-/// ASCII-only uppercase, preserving UTF-8 bytes.
-pub fn ascii_upper(s: str) -> str {
-    let out = ""
-    let i: u64 = 0u64
-    while i < s.len() {
-        let b = s.byte(i)
-        if b >= 'a' && b <= 'z' {
-            out.push(byte_to_str(b - 32u8))
-            i += 1u64
-        } else if b < 0x80u8 {
-            out.push(s[i..i + 1u64])
-            i += 1u64
-        } else {
-            let d = std.text.decode_char(s, i)
-            out.push(s[i..i + d.len])
-            i += d.len
-        }
-    }
-    out
-}
-
-/// ASCII-only lowercase, preserving UTF-8 bytes.
-pub fn ascii_lower(s: str) -> str {
-    let out = ""
-    let i: u64 = 0u64
-    while i < s.len() {
-        let b = s.byte(i)
-        if b >= 'A' && b <= 'Z' {
-            out.push(byte_to_str(b + 32u8))
-            i += 1u64
-        } else if b < 0x80u8 {
-            out.push(s[i..i + 1u64])
-            i += 1u64
-        } else {
-            let d = std.text.decode_char(s, i)
-            out.push(s[i..i + d.len])
-            i += d.len
-        }
-    }
-    out
-}
-
-priv fn expr_pad2(n: u64) -> str {
-    if n < 10u64 { "0$n" } else { "$n" }
-}
-
-priv fn expr_pad4(n: u64) -> str {
-    if n < 10u64 { "000$n" } else if n < 100u64 { "00$n" } else if n < 1000u64 { "0$n" } else { "$n" }
-}
-
-priv fn expr_is_digits(s: str) -> bool {
-    if s.is_empty() { return false }
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b < '0' || b > '9' { return false }
-    }
-    true
-}
-
-priv fn expr_parse_u64(s: str, fallback: u64) -> u64 {
-    if !expr_is_digits(s) { return fallback }
-    std.num.parse_u64(s) ?? fallback
-}
-
-priv fn expr_is_ws(b: u8) -> bool {
-    b == ' ' || b == '\t' || b == '\n' || b == '\r'
-}
-
-priv fn expr_ws_tokens(s: str) -> Vec<str> {
-    let out = Vec.new()
-    let i: u64 = 0u64
-    while i < s.len() {
-        while i < s.len() && expr_is_ws(s.byte(i)) { i += 1u64 }
-        if i >= s.len() { break }
-        let start = i
-        while i < s.len() && !expr_is_ws(s.byte(i)) { i += 1u64 }
-        out.push(s[start..i].clone())
-    }
-    out
-}
-
-priv fn expr_parse_rfc3339_opt(s: str) -> Option<std.time.Timestamp> {
-    let r: Result<std.time.Timestamp, ()> = try {
-        Result<std.time.Timestamp, ()>.Ok(std.time.parse_rfc3339(s)?)
-    } catch {
-        std.Malformed { .. } => Result<std.time.Timestamp, ()>.Err(())
-    }
-    match r {
-        .Ok(ts) => .Some(ts),
-        .Err(_) => .None,
-    }
-}
-
-priv fn expr_parse_date_opt(s: str) -> Option<std.time.Date> {
-    let r: Result<std.time.Date, ()> = try {
-        Result<std.time.Date, ()>.Ok(std.time.parse_date(s)?)
-    } catch {
-        std.Malformed { .. } => Result<std.time.Date, ()>.Err(())
-    }
-    match r {
-        .Ok(d) => .Some(d),
-        .Err(_) => .None,
-    }
-}
-
-priv fn expr_month_number(name: str) -> Option<u64> {
-    let n = ascii_lower(name.trim())
-    if n.len() < 3u64 || !std.text.is_char_boundary(n, 3u64) { return .None }
-    let short = n[0..3u64].clone()
-    if short == "jan" { .Some(1u64) }
-    else if short == "feb" { .Some(2u64) }
-    else if short == "mar" { .Some(3u64) }
-    else if short == "apr" { .Some(4u64) }
-    else if short == "may" { .Some(5u64) }
-    else if short == "jun" { .Some(6u64) }
-    else if short == "jul" { .Some(7u64) }
-    else if short == "aug" { .Some(8u64) }
-    else if short == "sep" { .Some(9u64) }
-    else if short == "oct" { .Some(10u64) }
-    else if short == "nov" { .Some(11u64) }
-    else if short == "dec" { .Some(12u64) }
-    else { .None }
-}
-
-priv fn expr_parse_offset(tok: str) -> Option<i64> {
-    if !std.text.is_ascii(tok) { return .None }
-    if tok == "Z" || tok == "z" || tok == "GMT" || tok == "UTC" { return .Some(0i64) }
-    if (tok.len() == 5u64 || tok.len() == 6u64) && (tok.byte(0) == '+' || tok.byte(0) == '-') {
-        let colon = tok.len() == 6u64
-        if colon && tok.byte(3) != ':' { return .None }
-        let hs = tok[1..3u64].clone()
-        let ms = if colon { tok[4..6u64].clone() } else { tok[3..5u64].clone() }
-        if !expr_is_digits(hs.clone()) || !expr_is_digits(ms.clone()) { return .None }
-        let h = expr_parse_u64(hs, 99u64)
-        let m = expr_parse_u64(ms, 99u64)
-        if h > 23u64 || m > 59u64 { return .None }
-        let v = (h * 60u64 + m).to_i64()
-        return .Some(if tok.byte(0) == '-' { -v } else { v })
-    }
-    .None
-}
-
-priv fn expr_parse_time_token(tok: str) -> Option<(u64, u64, u64)> {
-    if !std.text.is_ascii(tok) { return .None }
-    if tok.len() < 5u64 || tok.byte(2) != ':' { return .None }
-    let hs = tok[0..2u64].clone()
-    let ms = tok[3..5u64].clone()
-    if !expr_is_digits(hs.clone()) || !expr_is_digits(ms.clone()) { return .None }
-    let h = expr_parse_u64(hs, 99u64)
-    let m = expr_parse_u64(ms, 99u64)
-    let s: u64 = if tok.len() >= 8u64 && tok.byte(5) == ':' {
-        let ss = tok[6..8u64].clone()
-        if !expr_is_digits(ss) { return .None }
-        expr_parse_u64(ss, 99u64)
-    } else { 0u64 }
-    if h > 23u64 || m > 59u64 || s > 60u64 { return .None }
-    .Some((h, m, s))
-}
-
-priv fn expr_ts_from_parts(y: u64, mo: u64, d: u64, h: u64, mi: u64, s: u64, offset_min: i64) -> Option<std.time.Timestamp> {
-    if y < 1u64 || y > 9999u64 || mo < 1u64 || mo > 12u64 || d < 1u64 || d > 31u64 { return .None }
-    if h > 23u64 || mi > 59u64 || s > 60u64 { return .None }
-    let abs_off: u64 = if offset_min < 0i64 { (-offset_min).to_u64() } else { offset_min.to_u64() }
-    if abs_off >= 24u64 * 60u64 { return .None }
-    let tz = if offset_min == 0i64 {
-        "Z"
-    } else {
-        let sign = if offset_min < 0i64 { "-" } else { "+" }
-        "${sign}${expr_pad2(abs_off / 60u64)}:${expr_pad2(abs_off % 60u64)}"
-    }
-    let candidate = "${expr_pad4(y)}-${expr_pad2(mo)}-${expr_pad2(d)}T${expr_pad2(h)}:${expr_pad2(mi)}:${expr_pad2(s)}${tz}"
-    expr_parse_rfc3339_opt(candidate)
-}
-
-priv fn expr_parse_named_opt(core: str) -> Option<std.time.Timestamp> {
-    let cleaned = core.replace(",", " ")
-    let toks = expr_ws_tokens(cleaned)
-    if toks.len() < 3u64 { return .None }
-    let month_idx: Option<u64> = .None
-    for i in 0..toks.len() {
-        if month_idx is .None && expr_month_number(toks[i].clone()) is .Some(_) {
-            month_idx = .Some(i)
-        }
-    }
-    let .Some(mi) = month_idx else { return .None }
-    let .Some(month) = expr_month_number(toks[mi].clone()) else { return .None }
-    let day: Option<u64> = .None
-    let year: Option<u64> = .None
-    let hour: u64 = 0u64
-    let minute: u64 = 0u64
-    let second: u64 = 0u64
-    let offset_min: i64 = 0i64
-    let meridiem: u64 = 0u64
-    for i in 0..toks.len() {
-        if i != mi {
-            let tok = toks[i].clone()
-            let low = ascii_lower(tok.clone())
-            if low == "am" {
-                meridiem = 1u64
-            } else if low == "pm" {
-                meridiem = 2u64
-            } else if expr_parse_offset(tok.clone()) is .Some(off) {
-                offset_min = off
-            } else if tok.contains(":") {
-                if expr_parse_time_token(tok.clone()) is .Some(hm) {
-                    hour = hm.0
-                    minute = hm.1
-                    second = hm.2
-                }
-            } else if expr_is_digits(tok.clone()) {
-                let n = expr_parse_u64(tok.clone(), 0u64)
-                if tok.len() == 4u64 && year is .None {
-                    year = .Some(n)
-                } else if day is .None && n >= 1u64 && n <= 31u64 {
-                    day = .Some(n)
-                } else if year is .None {
-                    year = .Some(n)
-                }
-            }
-        }
-    }
-    let .Some(dd) = day else { return .None }
-    let .Some(yy) = year else { return .None }
-    let adjusted_hour = if meridiem == 2u64 && hour < 12u64 {
-        hour + 12u64
-    } else if meridiem == 1u64 && hour == 12u64 {
-        0u64
-    } else {
-        hour
-    }
-    expr_ts_from_parts(yy, month, dd, adjusted_hour, minute, second, offset_min)
-}
-
-priv fn expr_parse_date_dt(s: str) -> Option<std.time.DateTime> {
-    let core = s.trim()
-    if core.is_empty() { return .None }
-    if expr_parse_rfc3339_opt(core.clone()) is .Some(ts) { return .Some(std.time.utc(ts)) }
-    if core.len() >= 10u64 && std.text.is_char_boundary(core, 10u64) {
-        let date_part = core[0..10u64].clone()
-        if expr_parse_date_opt(date_part) is .Some(d) {
-            let iso = std.time.format_date(d)
-            if core.len() > 10u64 && (core.byte(10) == 'T' || core.byte(10) == 't' || core.byte(10) == ' ') {
-                let rest = core[11u64..core.len()].clone()
-                let candidate = "${iso}T${rest}"
-                if expr_parse_rfc3339_opt(candidate.clone()) is .Some(ts) { return .Some(std.time.utc(ts)) }
-                let zoned = "${candidate}Z"
-                if expr_parse_rfc3339_opt(zoned) is .Some(ts) { return .Some(std.time.utc(ts)) }
-            }
-            let midnight = "${iso}T00:00:00Z"
-            if expr_parse_rfc3339_opt(midnight) is .Some(ts) { return .Some(std.time.utc(ts)) }
-        }
-    }
-    if expr_parse_named_opt(core.clone()) is .Some(ts) { return .Some(std.time.utc(ts)) }
-    .None
 }

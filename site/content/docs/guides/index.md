@@ -6,7 +6,7 @@ section_order: 2
 order: 1
 ---
 
-What comes after the first build. Each page covers one part of a real site: writing Markdown, shaping templates, configuring docs and blogs, and publishing the output.
+These guides cover the work after your first build: writing Markdown, editing templates, setting up docs and blogs, and publishing the output.
 
 ## Guides in this section
 
@@ -24,9 +24,9 @@ What comes after the first build. Each page covers one part of a real site: writ
 | [Migrating from Starlight](migrating-from-starlight.md) | Mapping Astro/Starlight concepts to redpen, checklist |
 | [Performance](performance.md) | Build model, benchmarks, zero-JS runtime, CSS, images |
 
-## How to read a guide
+## When you need every option
 
-Each guide leads with the task, then lists options, defaults, and examples you can copy. For exhaustive lists, use the [Reference](../reference/index.md):
+Guides explain a task with examples you can copy. The [Reference](../reference/index.md) lists every flag, field, and key:
 
 - [CLI reference](../reference/cli.md): commands, flags, exit codes.
 - [Frontmatter reference](../reference/frontmatter.md): every content field.

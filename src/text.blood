@@ -1,0 +1,283 @@
+/// ASCII, search and escaping helpers shared by every module.
+namespace redpen
+
+pub fn byte_to_str(c: u8) -> str {
+    std.text.from_utf8_slice([c]) ?? ""
+}
+
+const HEX_DIGITS: str = "0123456789abcdef"
+
+pub fn hex_char(n: u8) -> str {
+    let v = n & 15u8
+    HEX_DIGITS[v.to_u64()..v.to_u64() + 1]
+}
+
+pub fn escape_html(s: str) -> str {
+    let out = ""
+    write_html_escaped(mut out, s)
+    out
+}
+
+pub fn write_html_escaped(mut out: str, s: str) {
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '&' {
+            out.push("&amp;")
+            i += 1u64
+        } else if b == '<' {
+            out.push("&lt;")
+            i += 1u64
+        } else if b == '>' {
+            out.push("&gt;")
+            i += 1u64
+        } else if b == '"' {
+            out.push("&quot;")
+            i += 1u64
+        } else if b == '\'' {
+            out.push("&#39;")
+            i += 1u64
+        } else if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+}
+
+pub fn push_xml_escaped(mut out: str, s: str) {
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '&' {
+            out.push("&amp;")
+            i += 1u64
+        } else if b == '<' {
+            out.push("&lt;")
+            i += 1u64
+        } else if b == '>' {
+            out.push("&gt;")
+            i += 1u64
+        } else if b == '"' {
+            out.push("&quot;")
+            i += 1u64
+        } else if b == '\'' {
+            out.push("&apos;")
+            i += 1u64
+        } else if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+}
+
+pub fn cdata_safe(s: str) -> str {
+    s.replace("]]>", "]]]]><![CDATA[>")
+}
+
+/// Lexicographic byte comparison: -1, 0 or 1.
+pub fn str_compare(a: str, b: str) -> i64 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..n {
+        let x = a.byte(i)
+        let y = b.byte(i)
+        if x < y { return -1i64 }
+        if x > y { return 1i64 }
+    }
+    if a.len() < b.len() { -1i64 } else if a.len() > b.len() { 1i64 } else { 0i64 }
+}
+
+pub fn ascii_upper(s: str) -> str {
+    let out = ""
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 'a' && b <= 'z' {
+            out.push(byte_to_str(b - 32u8))
+            i += 1u64
+        } else if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+    out
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out = ""
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            out.push(byte_to_str(b + 32u8))
+            i += 1u64
+        } else if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+    out
+}
+
+fn is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+/// Find `needle` in `hay` at or after byte offset `from`.
+pub fn find_from(hay: str, from: u64, needle: str) -> Option<u64> {
+    let nlen = needle.len()
+    if nlen == 0 || from + nlen > hay.len() { return .None }
+    let last = hay.len() - nlen
+    let i = from
+    while i <= last {
+        let ok = true
+        for j in 0..nlen {
+            if hay.byte(i + j) != needle.byte(j) { ok = false; break }
+        }
+        if ok { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+pub fn is_ascii_alpha(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+pub fn is_ascii_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+pub fn lower_byte(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }
+}
+
+/// Whether `needle` occurs in `s` at byte offset `at`, ignoring ASCII case.
+pub fn matches_ci_at(s: str, at: u64, needle: str) -> bool {
+    if at + needle.len() > s.len() { return false }
+    for k in 0..needle.len() {
+        if lower_byte(s.byte(at + k)) != lower_byte(needle.byte(k)) { return false }
+    }
+    true
+}
+
+/// Remove every leading and trailing `/` after trimming whitespace.
+pub fn trim_slashes(s: str) -> str {
+    let t = s.trim()
+    let start: u64 = 0
+    let end = t.len()
+    while start < end && t.byte(start) == '/' { start += 1 }
+    while end > start && t.byte(end - 1) == '/' { end -= 1 }
+    t[start..end].clone()
+}
+
+priv fn entity_parse_digits(s: str, base: u64) -> Option<u64> {
+    if s.is_empty() || s.len() > 8u64 { return .None }
+    let val: u64 = 0u64
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let d: u64 = if b >= '0' && b <= '9' {
+            (b - '0').to_u64()
+        } else if b >= 'a' && b <= 'f' {
+            (b - 'a' + 10u8).to_u64()
+        } else if b >= 'A' && b <= 'F' {
+            (b - 'A' + 10u8).to_u64()
+        } else {
+            return .None
+        }
+        if d >= base { return .None }
+        val = val * base + d
+        if val > 0x10FFFFu64 { return .None }
+    }
+    .Some(val)
+}
+
+priv fn entity_utf8_char(cp: u64) -> str {
+    if cp >= 0xD800u64 && cp <= 0xDFFFu64 { return "" }
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    if cp < 0x80u64 {
+        b.push_byte(cp.to_u8())
+    } else if cp < 0x800u64 {
+        b.push_byte((0xC0u64 | (cp >> 6u64)).to_u8())
+        b.push_byte((0x80u64 | (cp & 0x3Fu64)).to_u8())
+    } else if cp < 0x10000u64 {
+        b.push_byte((0xE0u64 | (cp >> 12u64)).to_u8())
+        b.push_byte((0x80u64 | ((cp >> 6u64) & 0x3Fu64)).to_u8())
+        b.push_byte((0x80u64 | (cp & 0x3Fu64)).to_u8())
+    } else {
+        b.push_byte((0xF0u64 | (cp >> 18u64)).to_u8())
+        b.push_byte((0x80u64 | ((cp >> 12u64) & 0x3Fu64)).to_u8())
+        b.push_byte((0x80u64 | ((cp >> 6u64) & 0x3Fu64)).to_u8())
+        b.push_byte((0x80u64 | (cp & 0x3Fu64)).to_u8())
+    }
+    b.to_str() ?? ""
+}
+
+priv fn entity_value(ent: str) -> Option<str> {
+    if ent == "amp" { return .Some("&") }
+    if ent == "lt" { return .Some("<") }
+    if ent == "gt" { return .Some(">") }
+    if ent == "quot" { return .Some("\"") }
+    if ent == "apos" { return .Some("'") }
+    if ent == "nbsp" { return .Some(" ") }
+    if ent.starts_with("#") {
+        let rest = ent[1..ent.len()].clone()
+        let base: u64 = 10u64
+        if rest.starts_with("x") || rest.starts_with("X") {
+            rest = rest[1..rest.len()].clone()
+            base = 16u64
+        }
+        match entity_parse_digits(rest, base) {
+            .Some(cp) => {
+                if cp == 0u64 || cp > 0x10FFFFu64 { return .None }
+                return .Some(entity_utf8_char(cp))
+            },
+            .None => return .None,
+        }
+    }
+    .None
+}
+
+/// Decode numeric and common named HTML entities.
+pub fn decode_entities(s: str) -> str {
+    if !s.contains("&") { return s.clone() }
+    let out = ""
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '&' {
+            if find_from(s, i + 1u64, ";") is .Some(semi) {
+                if semi > i + 1u64 && semi - i <= 12u64 {
+                    let ent = s[i + 1u64..semi]
+                    if entity_value(ent) is .Some(decoded) {
+                        out.push(decoded)
+                        i = semi + 1u64
+                        continue
+                    }
+                }
+            }
+        }
+        if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+    out
+}

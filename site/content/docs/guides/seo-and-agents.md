@@ -5,7 +5,7 @@ order: 8
 sidebar_label: "SEO & agents"
 ---
 
-A static site is already easy for machines to read: every page is HTML at a stable URL. redpen adds structured formats so that search engines, feed readers, language models, and command-line agents do not have to scrape or guess.
+A static site is already easy for machines to read, because every page is HTML at a stable URL. redpen adds structured formats so that search engines, feed readers, language models, and command-line agents do not have to scrape or guess.
 
 ## Outputs at a glance
 
@@ -33,7 +33,7 @@ Exact paths and content details are in the [outputs reference](../reference/outp
 
 ### Sitemap
 
-`sitemap.xml` lists the home page, blog index, posts (with `lastmod` from their date), standalone pages, tag pages, topic routes, paginated pages, docs landing and visible docs, and `/search/` when rendered. Drafts and hidden docs are excluded.
+`sitemap.xml` lists the home page, blog index, posts, standalone pages, docs landing and visible docs (all with `lastmod` from `updated`, else `date`), tag pages, topic routes, paginated pages, and `/search/` when rendered. Drafts and hidden docs are excluded.
 
 ### robots.txt
 
@@ -47,7 +47,7 @@ Set `allow_ai_crawlers: false` to emit only the wildcard rule and sitemap line.
 
 The default theme's `base.html` emits:
 
-- `<title>` as `Page · Site`, or just `Site` on the home page when titles match.
+- `<title>` as `Page · Site`, or only `Site` on the home page when titles match.
 - Meta description with a site fallback, canonical URL (except `404.html`), theme color, favicon, and RSS autodiscovery.
 - A `<link rel="alternate" type="text/markdown">` pointing at the page's Markdown mirror when mirrors are enabled.
 - Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`, optional `og:image`) and Twitter card tags.
@@ -103,7 +103,7 @@ All links in `llms.txt`, `llms-full.txt`, `llms-small.txt`, and bundles use abso
 
 ### llms-small.txt
 
-`llms-small.txt` is the abridged digest for tight context budgets: for each post, doc, and page it lists a linked heading, description (or excerpt), and no full body. It also depends on `base_url` for canonical links.
+`llms-small.txt` is the abridged digest for tight context budgets. For each post, doc, and page it lists a linked heading, description (or excerpt), and no full body. It also depends on `base_url` for canonical links.
 
 ### Per-section docs bundles
 

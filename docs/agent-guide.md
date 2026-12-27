@@ -1,6 +1,6 @@
-# Agent guide: machine-readable surface
+# Agent guide: machine-readable outputs
 
-redpen v3 is designed to be driven by software agents without a browser or build step. This page lists the stable machine surface; see [`authoring.md`](authoring.md) for writing workflows, [`roadmap-v3.md`](roadmap-v3.md) for the current contract, and `README.md` for the full CLI/config reference.
+redpen v3 is designed to be driven by software agents without a browser or build step. This page lists the stable machine-readable outputs and commands; see [`authoring.md`](authoring.md) for writing workflows, [`roadmap-v3.md`](roadmap-v3.md) for the current contract, and `README.md` for the full CLI/config reference.
 
 ## Static outputs to read
 
@@ -9,7 +9,7 @@ redpen v3 is designed to be driven by software agents without a browser or build
 | `/llms.txt` | Markdown | Index of everything: `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (home page included when `content/pages/index.md` exists), `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`) |
 | `/llms-full.txt` | Markdown | All post/page (including home)/doc bodies for full-context reading |
 | `/llms-small.txt` | Markdown | Abridged digest (H1, blockquote summary, heading + canonical URL + description/excerpt per item) for tight context budgets |
-| `/_llms-txt/docs*.txt` | Markdown | Per-section docs bundles: root docs → `/_llms-txt/docs.txt`; nested `guides/advanced` → `/_llms-txt/docs-guides-advanced.txt` |
+| `/_llms-txt/docs*.txt` | Markdown | Per-section docs bundles: root docs is `/_llms-txt/docs.txt`; nested `guides/advanced` becomes `/_llms-txt/docs-guides-advanced.txt` |
 | `<url>/index.md` | Markdown | Raw Markdown mirror next to every page (frontmatter stripped; source `.md` links, shortcodes, and fence `title=` metadata preserved) |
 | `/search-index.json` | JSON | Structured catalog for search/tooling (when `search_index: true`, default) |
 | `/feed.xml`, `/sitemap.xml`, `/robots.txt` | XML / text | Standard feed/sitemap/crawler files (sitemap includes docs, topics, and paginated routes) |
@@ -17,7 +17,7 @@ redpen v3 is designed to be driven by software agents without a browser or build
 
 Drafts (`draft: true`), hidden docs (`hidden: true` / `sidebar: false`), and items with `llms: false` are excluded from llms outputs. Drafts are excluded from every output (HTML, listings, topics, RSS, sitemap, search, llms, `_redirects`) unless a build uses `--drafts`/`drafts: true` for local preview. `search: false` and hidden docs are excluded from search outputs (`search-index.json` and `/search/`). The home page `/` is **included** in search outputs (first in page order) and `llms*.txt` when `content/pages/index.md` exists; a synthetic home (no `index.md`) is not indexed. `_redirects` is written only when aliases exist.
 
-Topic routes: when `topics` is configured in `site.yaml` and `topics.html`/`topic.html` templates exist, builds emit `/topics/` and `/topics/<slug>/` (lists of `{name, slug, url, count}`); posts/tags in listings exclude drafts. Markdown content is escaped HTML by default; trusted documents may opt in with `raw_html: true` (or site `allow_raw_html: true`) — agents generating untrusted content should use shortcodes/templates instead.
+Topic routes: when `topics` is configured in `site.yaml` and `topics.html`/`topic.html` templates exist, builds emit `/topics/` and `/topics/<slug>/` (lists of `{name, slug, url, count}`); posts/tags in listings exclude drafts. Markdown content is escaped HTML by default; trusted documents may opt in with `raw_html: true` (or site `allow_raw_html: true`). Agents generating untrusted content should use shortcodes/templates instead.
 
 ### `search-index.json` entry shape
 
@@ -45,7 +45,7 @@ Compact JSON array, deterministic order: posts newest first, then pages (home pa
 
 ## Link behavior
 
-- Markdown outputs (mirrors, `llms*.txt`, `search-index.json` `text`) keep links as written — follow `.md` links directly.
+- Markdown outputs (mirrors, `llms*.txt`, `search-index.json` `text`) keep links as written, so follow `.md` links directly.
 - Rendered Markdown body HTML rewrites relative/root-relative `.md` hrefs to page URLs (trailing slash, `./`/`../` resolved, `#fragment` kept). Template links (the "Read as Markdown" mirror link and `<link rel="alternate">`) are not rewritten; they keep the mirror `.md` URL. External `http(s)://`, `mailto:`, and `javascript:` links are untouched.
 - Raw HTML in Markdown is escaped by default (`raw_html: true` per trusted doc or `allow_raw_html: true` site-wide opt-in); Markdown mirrors and `llms*.txt` keep raw source (shortcodes, fence titles, and `.md` links unexpanded).
 - Agents that prefer HTML can use the same page URLs already given in `llms.txt` and `search-index.json`.
@@ -61,7 +61,7 @@ All commands accept `DIR` (default `.`) and `--json`; JSON failures are `{"ok":f
 | `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) with URLs and metadata. |
 | `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output. |
 | `redpen audit [DIR] [-o OUT] [--json]` | Audit existing built HTML: `{ok, files, links_checked, problems}`; non-zero exit on problems. Checks one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and `/search/` only when `search_ui: true`), internal `href`/`src`/`srcset` targets, `#fragment` ids (catches heading-slug drift), duplicate ids, mirror/llms/search-index sanity. |
-| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Build then serve output over HTTP in-process (no Python). Serves `/path/` → `path/index.html`, exact files with correct `Content-Type` (`.md` as `text/markdown; charset=utf-8`), `404.html` with 404, `HEAD`; runs until interrupted. Start in background for e2e checks. |
+| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Preview the site from memory: pages are rendered when requested and nothing is written to disk. Edits to content, templates, static files, and `site.yaml` appear at once, and open pages reload themselves (CSS changes apply without a reload). A source that does not build shows its error in the browser until it is fixed. With `-o OUT`, builds into `OUT` once and serves those files as a host would, without reload. Clean URLs, `404.html` with status 404, `HEAD`, and correct `Content-Type`. Prints the URL and runs until interrupted. Start in background for e2e checks; pages carry `X-Redpen-Source` with their Markdown file. |
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create content non-interactively. `doc` writes docs frontmatter; `--section`/`--order` place and order docs. |
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md`. |
 | `redpen new DIR [--json]` | Scaffold a site with `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), starter docs section, `search_ui: true`, and authoring notes. |
@@ -89,4 +89,4 @@ blood run -- serve examples/docs -p 8080   # background; fetch pages to check be
 
 - In tests, stay deterministic: fixed dates, no network, no wall-clock timestamps; use `std.sys.MemFs` or `std.r#test.TempDir`.
 - Built-site gates are the source of truth: `redpen audit` (or the library `audit_site`) plus the browser e2e checks documented in [`testing.md`](testing.md).
-- When a flag or output shape matters, read `src/cli.blood`, `src/build.blood`, and the relevant v3 module (`src/code_meta.blood`, `src/shortcodes.blood`, `src/content.blood`, etc.) rather than guessing.
+- When a flag or output shape matters, read `src/cli*.blood`, `src/build.blood`, and the relevant v3 module (`src/code_meta.blood`, `src/shortcodes.blood`, `src/content.blood`, etc.) rather than guessing.

@@ -4,7 +4,7 @@ description: "Build a documentation site with redpen: folder sections, ordering,
 order: 5
 ---
 
-Docs mode turns a folder tree into a documentation site with navigation. It turns on when `docs_dir` (default `content/docs`) exists and contains Markdown. Pages are served under `/<docs_path>/` (default `/docs/`), and the shared files also feed the sitemap, llms bundles, Markdown mirrors, search index, and redirects.
+Docs mode turns a folder tree into a documentation site with navigation. It turns on when `docs_dir` (default `content/docs`) exists and contains Markdown. Pages are served under `/<docs_path>/` (default `/docs/`). The same pages also go into the sitemap, llms bundles, Markdown mirrors, search index, and redirects.
 
 ## Source paths and URLs
 
@@ -86,16 +86,17 @@ Docs pages receive these values in addition to the normal `page` fields:
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `docs_nav` | list | Sections in sidebar order: `{title, slug, url, pages}` |
+| `docs_nav` | list | Sections in sidebar order: `{title, slug, url, collapsed, pages}` |
 | `docs_nav[].pages[]` | map | `{title, label, url, description, order, current}` |
 | `page.is_doc` | bool | `true` for docs pages |
 | `page.doc_section` | string | Section slug; `""` for the root section |
 | `page.doc_section_title` | string | Section title, or the docs title on the root section |
 | `page.order` | number | Frontmatter `order` (default `1000`) |
-| `page.breadcrumbs` | list | `{title, url}` trail: Docs → section (if any) → page |
+| `page.breadcrumbs` | list | `{title, url}` trail: Docs, then the section if there is one, then the page |
 | `prev_doc`, `next_doc` | map or `Null` | Adjacent visible page in flattened sidebar order |
 | `page.toc`, `page.toc_html`, `page.has_toc` | list / raw HTML / bool | Table of contents for the page |
 
+- Past 400 visible docs, sections other than the current one are `collapsed`: they keep `title` and `url` but have no `pages`. Set `docs_sidebar: full` to list everything.
 - Hidden pages are omitted from `docs_nav`; `current` is `true` on the item matching the page being rendered.
 - `prev_doc` and `next_doc` follow flattened sidebar order and skip hidden pages; they are post-style summaries (`title`, `url`, `permalink`, `description`, `excerpt`, dates, reading time, tags, kind).
 - The docs landing page (`/docs/`) gets `docs_nav`, `docs_sections` (the same list), and the visible docs count as `docs` (and `docs_count`). It has no `prev_doc`/`next_doc`.

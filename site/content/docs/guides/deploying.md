@@ -4,7 +4,7 @@ description: "Publish redpen output to Cloudflare Pages, GitHub Pages, or any st
 order: 10
 ---
 
-A build produces a self-contained directory of static files. No server runtime, database, or build service: any host that serves files will do.
+A build produces a directory of static files, so any host that serves files will work. There is no server runtime or database to run.
 
 ## Before you deploy
 
@@ -108,7 +108,7 @@ jobs:
 
 The workflow also enables bubblewrap user namespaces on Linux before building.
 
-Attach the custom domain `use-redpen.dev` to the `redpen-docs` project in the Cloudflare Pages dashboard (Custom domains → Set up a custom domain). The site's `site.yaml` already sets `base_url: "https://use-redpen.dev"`, so links and metadata use the custom domain rather than the `pages.dev` hostname.
+Attach the custom domain `use-redpen.dev` to the `redpen-docs` project in the Cloudflare Pages dashboard (under Custom domains, choose Set up a custom domain). The site's `site.yaml` already sets `base_url: "https://use-redpen.dev"`, so links and metadata use the custom domain rather than the `pages.dev` hostname.
 
 ### Cloudflare `_headers` and `_redirects`
 
@@ -132,7 +132,7 @@ The installer fetches the latest release by default. To pin a version, set `REDP
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 ```
 
-For fully reproducible builds, use Nix instead of the release installer:
+For reproducible builds, use Nix instead of the release installer:
 
 ```yaml
       - uses: cachix/install-nix-action@v32
@@ -201,7 +201,7 @@ Notes for GitHub Pages:
 redpen output works on Netlify, S3/CloudFront, object storage behind a CDN, nginx, Caddy, or any static file server.
 
 - **Clean URLs:** pages are written as `<path>/index.html`. Configure the host to serve directory indexes (`try_files $uri $uri/ =404` in nginx, or equivalent).
-- **404 page:** upload `404.html` and configure it as the not-found document. Do not add a SPA fallback that serves `index.html` for unknown paths; the site is fully static.
+- **404 page:** upload `404.html` and configure it as the not-found document. Do not add a SPA fallback that serves `index.html` for unknown paths; the site is static.
 - **Headers and redirects:** Netlify reads `_headers` and `_redirects` directly. For other hosts, configure equivalent `Content-Type` rules for `.md`, `.json`, and `.txt` files and map `aliases` to 301 redirects.
 - **No server-side features:** there are no functions, image resizing endpoints, or rewrites. Optimize images before building with `scripts/optimize-images.sh` or `redpen optimize-images`.
 - **Static assets:** everything in `static/` is copied to the output root on every build. Prefer long-lived cache headers for hashed or versioned asset filenames; HTML references `/style.css` and `/favicon.svg` directly.

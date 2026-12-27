@@ -22,13 +22,13 @@ test "slugify has no spaces or uppercase across seeds" (seed: u64) {
     let state = seed
     for _ in 0..32 {
         let s = prop_string(mut state, 24u64, alphabet)
-        let slug = slugify(s.clone())
+        let slug = slugify(s)
         for i in 0..slug.len() {
             let b = slug.byte(i)
             assert b != ' '
             assert !(b >= 'A' && b <= 'Z')
         }
-        assert slugify(slug.clone()) == slug
+        assert slugify(slug) == slug
     }
     assert slugify("Café 日本語") == "café-日本語"
     assert slugify("HELLO É") == "hello-é"
@@ -67,7 +67,7 @@ test "safe_rel_path rejects any dotdot segment across seeds" (seed: u64) {
             path.push(part)
         }
         if has_dotdot {
-            assert safe_rel_path(path.clone()) is .None
+            assert safe_rel_path(path) is .None
         }
     }
     assert safe_rel_path("a/../b") is .None

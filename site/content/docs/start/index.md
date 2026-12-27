@@ -7,7 +7,7 @@ order: 1
 sidebar_label: "Overview"
 ---
 
-From an empty directory to a built, audited site. redpen is a single binary: no Node.js, bundler, or client-side framework.
+This section takes you from an empty directory to a built and audited site. redpen is a single binary, so there is no Node.js or bundler to set up.
 
 ## What you need
 
@@ -20,7 +20,7 @@ From an empty directory to a built, audited site. redpen is a single binary: no 
 2. **[Follow the quickstart](quickstart.md)** to scaffold a site, build it, preview it locally, and run the audit.
 3. **[Read the concepts](concepts.md)** to understand how sources become pages, mirrors, feeds, and indexes.
 
-## The shape of a site
+## Site layout
 
 ```text
 my-site/
@@ -34,15 +34,10 @@ my-site/
 └── public/          # generated output (never edit by hand)
 ```
 
-`redpen build` reads those folders, writes `public/`, and exits. No server state, no lockfile to reconcile.
+`redpen build` reads those folders, writes `public/`, and exits.
 
 {{< callout type="note" title="Scaffold first if you want examples to edit" >}}
 `redpen new my-site` writes a complete starter with a post, an about page, a two-page docs section, buildable templates, `static/style.css`, `AGENTS.md`, and `CLAUDE.md`. See the [Quickstart](quickstart.md).
 {{< /callout >}}
 
-## Next steps
-
-- [Install redpen](install.md)
-- [Quickstart](quickstart.md)
-- [How redpen works](concepts.md)
-- [Writing content](../guides/writing.md)
+After the three pages above, continue with [Writing content](../guides/writing.md).

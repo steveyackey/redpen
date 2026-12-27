@@ -1,6 +1,6 @@
 # Releasing redpen
 
-Releases are fully automated on every push to `main` by
+Releases are automated on every push to `main` by
 [`.github/workflows/release.yml`](../.github/workflows/release.yml).
 Commit messages are the release input: **use Conventional Commits**
 (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, and `!` or
@@ -10,7 +10,7 @@ Commit messages are the release input: **use Conventional Commits**
 
 1. **semantic-release** (`.releaserc.json`) analyzes commits since the last
    `vX.Y.Z` tag:
-   - `fix:` → patch, `feat:` → minor, breaking change → major.
+   - `fix:` is a patch release, `feat:` is a minor release, and a breaking change is a major release.
    - Updates `CHANGELOG.md`, and runs `scripts/set-version.sh <version>` to
      update `package.blood`, `flake.nix`, and `src/cli.blood`.
    - Commits `chore(release): <version>` and pushes the tag `v<version>`.

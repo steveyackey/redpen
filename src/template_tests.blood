@@ -1,5 +1,13 @@
 namespace redpen
 
+priv fn render_template(ts: TemplateSet, name: str, ctx_val: Value) -> str fails { TemplateError } {
+    let none: Map<str, Value> = Map.new()
+    match ctx_val {
+        .Map(m) => render_with(ts, name, none, m)?,
+        _ => render_with(ts, name, none, none)?,
+    }
+}
+
 priv fn template_test_render(src: str, move ctx: Map<str, Value>) -> str fails { TemplateError } {
     let ts = TemplateSet.new()
     ts.add("t.html", src)?
@@ -148,14 +156,15 @@ test "template errors fail cleanly" {
     assert bad_for.is_err()
 }
 
-test "template render_template_into appends to buffer" {
+test "template rendering appends to the buffer" {
     let ts = TemplateSet.new()
     ts.add("t.html", "Hi {{ name }}")?
     let ctx = Map.new()
     ctx.insert("name", Value.Str("Blood"))
     let out = std.bytes.Bytes.with_capacity(16)
     out.push_str("pre:")
-    render_template_into(ts, "t.html", Value.Map(ctx), mut out)?
+    let sets: Map<str, Value> = Map.new()
+    render_named_template(ts, "t.html", Env { page: ctx, shared: Map.new(), frame: .None }, mut sets, mut out, 0u64)?
     assert (out.to_str() ?? "") == "pre:Hi Blood"
 }
 

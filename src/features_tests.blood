@@ -24,7 +24,7 @@ priv fn features_docs_landing_template() -> str {
 }
 
 test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs, toc and agent outputs" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("docsite/site.yaml", "title: Docs Site\ndescription: Docs test site\nbase_url: https://example.com\n")?
         features_write("docsite/templates/base.html", features_base_template())?
         features_write("docsite/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
@@ -229,7 +229,7 @@ test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs
 }
 
 test "build pagination, related, series, shortcodes, toc, search ui, link rewriting and llms digest" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("feat/site.yaml", "title: Feature Site\ndescription: Feature tests\nbase_url: https://example.com\nposts_per_page: 2\npaginate_tags: true\nsearch_ui: true\nrelated_count: 2\n")?
         features_write("feat/templates/base.html", features_base_template())?
         features_write("feat/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
@@ -376,7 +376,7 @@ test "build pagination, related, series, shortcodes, toc, search ui, link rewrit
 }
 
 test "build tags pagination toggle and global toc disable" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("small/site.yaml", "title: Small Site\nbase_url: https://example.com\nposts_per_page: 1\npaginate_tags: false\ntoc: false\n")?
         features_write("small/templates/base.html", features_base_template())?
         features_write("small/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
@@ -435,26 +435,26 @@ test "config defaults and site value include v2 keys" {
         assert cfg.search_index == false
         assert cfg.search_ui == true
         assert cfg.toc == false
-        let site = site_value_with_docs(cfg.clone(), "https://example.com/feed.xml", true)
-        assert value_bool_or(site.clone(), "has_docs", false) == true
-        assert value_str_or(site.clone(), "docs_url", "") == "/manual/"
-        assert value_str_or(site.clone(), "docs_title", "") == "Manual"
-        assert value_str_or(site.clone(), "docs_description", "") == "Manual desc"
-        assert value_str_or(site.clone(), "blog_title", "") == "Notes"
-        assert value_str_or(site.clone(), "search_url", "") == "/search/"
-        assert value_str_or(site.clone(), "search_index_url", "") == "/search-index.json"
-        assert value_bool_or(site.clone(), "search_ui", false) == true
-        assert value_bool_or(site.clone(), "search_index", true) == false
-        assert value_bool_or(site.clone(), "toc", true) == false
-        assert value_str_or(site.clone(), "docs_dir", "") == "guides"
-        let no_docs = site_value(cfg.clone(), "https://example.com/feed.xml")
-        assert value_bool_or(no_docs.clone(), "has_docs", true) == false
+        let site = site_value_with_docs(cfg, "https://example.com/feed.xml", true)
+        assert value_bool_or(site, "has_docs", false) == true
+        assert value_str_or(site, "docs_url", "") == "/manual/"
+        assert value_str_or(site, "docs_title", "") == "Manual"
+        assert value_str_or(site, "docs_description", "") == "Manual desc"
+        assert value_str_or(site, "blog_title", "") == "Notes"
+        assert value_str_or(site, "search_url", "") == "/search/"
+        assert value_str_or(site, "search_index_url", "") == "/search-index.json"
+        assert value_bool_or(site, "search_ui", false) == true
+        assert value_bool_or(site, "search_index", true) == false
+        assert value_bool_or(site, "toc", true) == false
+        assert value_str_or(site, "docs_dir", "") == "guides"
+        let no_docs = site_value_with_docs(cfg, "https://example.com/feed.xml", false)
+        assert value_bool_or(no_docs, "has_docs", true) == false
         assert value_str_or(no_docs, "docs_url", "x") == ""
     }
 }
 
 test "content link rewriting preserves mirror links and template chrome" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("mirror/site.yaml", "title: Mirror Site\ndescription: Link rewrite test\nbase_url: https://example.com\n")?
         features_write("mirror/templates/base.html", "<!doctype html><html><head><title>{{ page.title }}</title><meta name=\"description\" content=\"{{ page.description }}\"><link rel=\"alternate\" type=\"text/markdown\" href=\"{{ page.markdown_url }}\"></head><body>{% block content %}{% endblock %}</body></html>\n")?
         features_write("mirror/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
@@ -475,7 +475,7 @@ test "content link rewriting preserves mirror links and template chrome" {
 }
 
 test "docs section without index links to its first visible page" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("nosec/site.yaml", "title: Docs Site\ndescription: Docs section fallback\nbase_url: https://example.com\n")?
         features_write("nosec/templates/base.html", features_base_template())?
         features_write("nosec/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
@@ -501,7 +501,7 @@ test "docs section without index links to its first visible page" {
 }
 
 test "homepage is included in search index, search page and llms outputs" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("home/site.yaml", "title: Home Site\ndescription: Home inclusion\nbase_url: https://example.com\nsearch_ui: true\n")?
         features_write("home/templates/base.html", features_base_template())?
         features_write("home/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
@@ -544,7 +544,7 @@ test "homepage is included in search index, search page and llms outputs" {
 }
 
 test "virtual docs sections without index.md: title, order, cards, nav, breadcrumbs and pager" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("virt/site.yaml", "title: Docs Site\ndescription: Virtual sections\nbase_url: https://example.com\n")?
         features_write("virt/templates/base.html", features_base_template())?
         features_write("virt/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
@@ -603,7 +603,7 @@ test "virtual docs sections without index.md: title, order, cards, nav, breadcru
 }
 
 test "blog parity contexts, topics routes and link rewriting" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("blog2/site.yaml", "title: Blog Parity\ndescription: Topics and years\nbase_url: https://example.com\ntopics:\n  - slug: rust\n    name: Rust\n    tags: [rust, cargo]\n  - slug: notes\n    name: Notes\n    tags: [misc]\n  - slug: \"\"\n    name: Broken\n    tags: [rust]\n  - slug: \"../evil\"\n    name: Bad\n    tags: [rust]\n")?
         features_write("blog2/templates/base.html", features_base_template())?
         features_write("blog2/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>Y:{% for y in posts_by_year %}{{ y.year }}({% for p in y.posts %}{{ p.title }},{% endfor %});{% endfor %}|T:{% for t in topics %}{{ t.name }}|{{ t.slug }}|{{ t.url }}|{{ t.count }}|{{ t.tags | join(\",\") }};{% endfor %}|P:{% for p in posts %}{{ p.title }},{% endfor %}|PY:{% for y in page.posts_by_year %}{{ y.year }};{% endfor %}{% endblock %}\n")?
@@ -674,7 +674,7 @@ test "blog parity contexts, topics routes and link rewriting" {
 }
 
 test "drafts are excluded from every output unless included" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("drafts/site.yaml", "title: Draft Site\ndescription: Draft coverage\nbase_url: https://example.com\nsearch_ui: true\ntopics:\n  - slug: rust\n    name: Rust\n    tags: [rust]\n")?
         features_write("drafts/templates/base.html", features_base_template())?
         features_write("drafts/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}{% endblock %}\n")?

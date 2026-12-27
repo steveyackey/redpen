@@ -1,0 +1,429 @@
+/// `redpen new`, `list`, `remove` and `search`.
+namespace redpen
+
+priv fn cli_doc_list_value(d: Doc) -> Value {
+    let m = Map.new()
+    m.insert("kind", Value.Str(cli_doc_kind(d)))
+    m.insert("title", Value.Str(d.title.clone()))
+    m.insert("slug", Value.Str(d.slug.clone()))
+    m.insert("url", Value.Str(d.url.clone()))
+    m.insert("source", Value.Str(d.source.clone()))
+    m.insert("section", Value.Str(cli_doc_section(d)))
+    m.insert("order", Value.UInt(doc_page_order(d)))
+    m.insert("hidden", Value.Bool(doc_is_hidden(d)))
+    m.insert("date", Value.Str(d.date_iso.clone()))
+    m.insert("draft", Value.Bool(d.draft))
+    m.insert("description", Value.Str(d.description.clone()))
+    m.insert("tags", Value.List(strings_to_values(d.tags)))
+    Value.Map(m)
+}
+
+priv fn cli_print_doc_json(c: CreatedDoc, json: bool) needs { std.sys.Stdio } {
+    if json {
+        let m = Map.new()
+        m.insert("ok", Value.Bool(true))
+        m.insert("path", Value.Str(c.path.clone()))
+        m.insert("file", Value.Str(c.rel.clone()))
+        m.insert("title", Value.Str(c.title.clone()))
+        m.insert("slug", Value.Str(c.slug.clone()))
+        m.insert("kind", Value.Str(c.kind.clone()))
+        m.insert("draft", Value.Bool(c.draft))
+        m.insert("date", Value.Str(c.date.clone()))
+        m.insert("url", Value.Str(c.url.clone()))
+        cli_print("${value_json(Value.Map(m))}\n")
+    } else {
+        cli_print("created ${c.path}\n")
+    }
+}
+
+priv fn cli_collection_dir(cfg: SiteConfig, kind: DocKind) -> str {
+    match kind {
+        .Post => cfg.posts_dir.clone(),
+        .Page => cfg.pages_dir.clone(),
+        .Doc => cfg.docs_dir.clone(),
+    }
+}
+
+/// Match a slug, URL (leading and trailing slashes optional) or source path.
+priv fn cli_doc_matches(d: Doc, query: str, collection_dir: str) -> bool {
+    let q = query.trim()
+    if q.is_empty() { return false }
+    q == d.slug || q == d.source || q == "$collection_dir/${d.source}"
+        || (q.contains("/") && trim_slashes(q) == trim_slashes(d.url))
+}
+
+priv fn cli_tags_from_csv(raw: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for part in raw.split(",") {
+        let t = part.trim().clone()
+        if !t.is_empty() { out.push(t) }
+    }
+    out
+}
+
+priv fn cli_parse_order(raw: str) -> Option<u64> {
+    let v = std.num.parse_u64(raw.trim().clone()) ?? u64.MAX
+    if v == u64.MAX { .None } else { .Some(v) }
+}
+
+priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let json = false
+    let draft = false
+    let description = ""
+    let tags: Vec<str> = Vec.new()
+    let section = ""
+    let order: Option<u64> = .None
+    let have_desc = false
+    let have_tags = false
+    let have_section = false
+    let have_order = false
+    let pos: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+            i += 1u64
+        } else if a == "--draft" {
+            draft = true
+            i += 1u64
+        } else if a == "--description" || a == "--tags" || a == "--section" || a == "--order" {
+            if i + 1u64 >= args.len() { return cli_usage_error("missing value for `$a`") }
+            let v = args[i + 1u64].clone()
+            if a == "--description" {
+                description = v
+                have_desc = true
+            } else if a == "--tags" {
+                tags = cli_tags_from_csv(v)
+                have_tags = true
+            } else if a == "--section" {
+                section = v
+                have_section = true
+            } else {
+                match cli_parse_order(v) {
+                    .Some(n) => {
+                        order = .Some(n)
+                        have_order = true
+                    },
+                    .None => return cli_usage_error("invalid value for `--order`: $v"),
+                }
+            }
+            i += 2u64
+        } else if a.starts_with("--description=") {
+            description = a[14..a.len()].clone()
+            have_desc = true
+            i += 1u64
+        } else if a.starts_with("--tags=") {
+            tags = cli_tags_from_csv(a[7..a.len()].clone())
+            have_tags = true
+            i += 1u64
+        } else if a.starts_with("--section=") {
+            section = a[10..a.len()].clone()
+            have_section = true
+            i += 1u64
+        } else if a.starts_with("--order=") {
+            let v = a[8..a.len()].clone()
+            match cli_parse_order(v) {
+                .Some(n) => {
+                    order = .Some(n)
+                    have_order = true
+                },
+                .None => return cli_usage_error("invalid value for `--order`: $v"),
+            }
+            i += 1u64
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            return cli_usage_error("unknown option `$a` for new")
+        } else {
+            pos.push(a)
+            i += 1u64
+        }
+    }
+    if pos.len() == 0u64 {
+        return cli_usage_error("missing DIR (or `post`/`page`/`doc`/`section`) for new")
+    }
+    let first = pos[0].clone()
+    if first == "post" || first == "page" || first == "doc" || first == "section" {
+        if pos.len() < 2u64 {
+            return cli_usage_error("missing title for `new $first`")
+        }
+        if pos.len() > 3u64 {
+            return cli_usage_error("unexpected argument `${pos[3]}` for `new $first`")
+        }
+        let title = pos[1].clone()
+        let root = if pos.len() == 3u64 { pos[2].clone() } else { "." }
+        if first == "section" {
+            if have_section {
+                return cli_usage_error("`--section` is not valid for `new section`")
+            }
+            let opts = NewDocOptions {
+                draft: false,
+                description: description,
+                tags: tags,
+                section: "",
+                order: order,
+            }
+            match create_section(root, title, opts) {
+                .Ok(c) => {
+                    cli_print_doc_json(c, json)
+                    0u8
+                },
+                .Err(m) => cli_fail(json, m),
+            }
+        } else {
+            if first != "doc" && have_section {
+                return cli_usage_error("`--section` is only valid for `new doc`")
+            }
+            if first != "doc" && have_order {
+                return cli_usage_error("`--order` is only valid for `new doc` and `new section`")
+            }
+            let opts = NewDocOptions {
+                draft: draft,
+                description: description,
+                tags: tags,
+                section: section,
+                order: order,
+            }
+            match create_document_with(root, first, title, opts) {
+                .Ok(c) => {
+                    cli_print_doc_json(c, json)
+                    0u8
+                },
+                .Err(m) => cli_fail(json, m),
+            }
+        }
+    } else {
+        if pos.len() > 1u64 {
+            return cli_usage_error("unexpected argument `${pos[1]}` for new")
+        }
+        if draft || have_desc || have_tags || have_section || have_order {
+            return cli_usage_error("options --draft/--description/--tags/--section/--order are only valid for `new post|page|doc|section`")
+        }
+        let dir = first
+        try {
+            if std.sys.Fs.exists(dir)? {
+                let entries = std.sys.Fs.list(dir)?
+                if entries.len() > 0u64 {
+                    return cli_fail(json, "refusing to scaffold into non-empty directory: $dir")
+                }
+            }
+            let count = scaffold_site(dir)?
+            if json {
+                let m = Map.new()
+                m.insert("ok", Value.Bool(true))
+                m.insert("dir", Value.Str(dir.clone()))
+                m.insert("files", Value.UInt(count))
+                cli_print("${value_json(Value.Map(m))}\n")
+            } else {
+                cli_print("created site in $dir ($count files)\n")
+                cli_print("next: redpen build $dir\n")
+                cli_print("agent skill: redpen skill install $dir\n")
+            }
+            0u8
+        } catch {
+            std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        }
+    }
+}
+
+priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let parsed = try { cli_parse_simple(args, "list", true)? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    let root = parsed.0
+    let json = parsed.1
+    try {
+        if !std.sys.Fs.exists(root)? { return cli_fail(json, "site directory not found: $root") }
+        let cfg = load_config(root)?
+        let content = load_site_content(root, cfg)?
+        let all = content.all()
+        if json {
+            let items = Vec.with_capacity(all.len())
+            for d in all { items.push(cli_doc_list_value(d)) }
+            cli_print("${value_json(Value.List(items))}\n")
+        } else {
+            let max_url: u64 = 5u64
+            let drafts: u64 = 0u64
+            for d in all {
+                if d.draft { drafts += 1u64 }
+                if d.url.len() > max_url { max_url = d.url.len() }
+            }
+            let out = "KIND  DRAFT  DATE        ${cli_pad_right("URL", max_url)}  TITLE\n"
+            for d in all { out.push(cli_list_row(d, max_url)) }
+            out.push("\n${content.posts.len()} posts, ${content.pages.len()} pages ($drafts drafts), ${content.docs.len()} docs\n")
+            cli_print(out)
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cli_list_row(d: Doc, max_url: u64) -> str {
+    let kind = cli_doc_kind(d)
+    let draft_text = if d.draft { "yes" } else { "no" }
+    let date = if d.date_iso.is_empty() { "-" } else { d.date_iso.clone() }
+    "$kind  ${cli_pad_right(draft_text, 5u64)}  ${cli_pad_right(date, 10u64)}  ${cli_pad_right(d.url, max_url)}  ${d.title}\n"
+}
+
+priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let json = cli_has_flag(args, "--json")
+    let rest = Vec.new()
+    for i in 0..args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            return cli_usage_error("unknown option `$a` for remove")
+        } else {
+            rest.push(a)
+        }
+    }
+    if rest.len() == 0u64 {
+        return cli_usage_error("missing <slug|url|source> for remove")
+    }
+    if rest.len() > 2u64 {
+        return cli_usage_error("unexpected extra arguments for remove")
+    }
+    let target = rest[0].clone()
+    let root_path = if rest.len() == 2u64 { rest[1].clone() } else { "." }
+    try {
+        let cfg = load_config(root_path)?
+        let found: Vec<Doc> = Vec.new()
+        for d in load_site_content(root_path, cfg)?.all() {
+            if cli_doc_matches(d, target, cli_collection_dir(cfg, d.kind)) { found.push(d.clone()) }
+        }
+        if found.is_empty() { return cli_fail(json, "no content matches `$target`") }
+        if found.len() > 1u64 {
+            return cli_fail(json, "ambiguous match for `$target` (${found.len()} files); use the source path")
+        }
+        let doc = found[0]
+        let .Some(safe_source) = safe_rel_path(doc.source) else {
+            return cli_fail(json, "refusing to remove unsafe path `${doc.source}`")
+        }
+        let rel = "${cli_collection_dir(cfg, doc.kind)}/$safe_source"
+        std.sys.Fs.remove(join_path(root_path, rel))?
+        if json {
+            let m = Map.new()
+            m.insert("ok", Value.Bool(true))
+            m.insert("removed", Value.Str(rel))
+            m.insert("kind", Value.Str(kind_label(doc.kind)))
+            m.insert("title", Value.Str(doc.title.clone()))
+            m.insert("url", Value.Str(doc.url.clone()))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else {
+            cli_print("removed $rel (${kind_label(doc.kind)}: ${doc.title})\n")
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let json = false
+    let kind = ""
+    let tag = ""
+    let limit: u64 = 20u64
+    let drafts = false
+    let pos: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+            i += 1u64
+        } else if a == "--drafts" {
+            drafts = true
+            i += 1u64
+        } else if a == "--kind" || a == "--tag" || a == "--limit" {
+            if i + 1u64 >= args.len() { return cli_usage_error("missing value for `$a` for search") }
+            let v = args[i + 1u64].clone()
+            if a == "--kind" {
+                if v != "post" && v != "page" && v != "doc" {
+                    return cli_usage_error("invalid --kind `$v` (expected post, page or doc)")
+                }
+                kind = v
+            } else if a == "--tag" {
+                tag = v
+            } else {
+                let n = std.num.parse_u64(v) ?? u64.MAX
+                if n == u64.MAX { return cli_usage_error("invalid --limit `$v` (expected a non-negative integer)") }
+                limit = n
+            }
+            i += 2u64
+        } else if a.starts_with("--kind=") {
+            let v = a[7..a.len()].clone()
+            if v != "post" && v != "page" && v != "doc" {
+                return cli_usage_error("invalid --kind `$v` (expected post, page or doc)")
+            }
+            kind = v
+            i += 1u64
+        } else if a.starts_with("--tag=") {
+            tag = a[6..a.len()].clone()
+            i += 1u64
+        } else if a.starts_with("--limit=") {
+            let v = a[8..a.len()].clone()
+            let n = std.num.parse_u64(v) ?? u64.MAX
+            if n == u64.MAX { return cli_usage_error("invalid --limit `$v` (expected a non-negative integer)") }
+            limit = n
+            i += 1u64
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            return cli_usage_error("unknown option `$a` for search")
+        } else {
+            pos.push(a)
+            i += 1u64
+        }
+    }
+    if pos.len() == 0u64 {
+        return cli_usage_error("missing <query> for search")
+    }
+    if pos.len() > 2u64 {
+        return cli_usage_error("unexpected argument `${pos[2]}` for search")
+    }
+    let query = pos[0].clone()
+    let root = if pos.len() == 2u64 { pos[1].clone() } else { "." }
+    try {
+        if !std.sys.Fs.exists(root)? { return cli_fail(json, "site directory not found: $root") }
+        let cfg = load_config(root)?
+        let include = drafts || cfg.include_drafts
+        let content = load_site_content(root, cfg)?
+        let posts = filter_published(content.posts.clone(), include)
+        let pages = filter_published(content.pages.clone(), include)
+        let docs = filter_published(content.docs.clone(), include)
+        let hits = search_content(query, posts, pages, docs, kind, tag, limit)
+        if json {
+            let results = Vec.with_capacity(hits.len())
+            for h in hits.clone() {
+                let hm = Map.new()
+                hm.insert("title", Value.Str(h.title.clone()))
+                hm.insert("url", Value.Str(h.url.clone()))
+                hm.insert("kind", Value.Str(h.kind.clone()))
+                hm.insert("score", Value.UInt(h.score))
+                hm.insert("snippet", Value.Str(h.snippet.clone()))
+                results.push(Value.Map(hm))
+            }
+            let m = Map.new()
+            m.insert("query", Value.Str(query.clone()))
+            m.insert("count", Value.UInt(hits.len()))
+            m.insert("results", Value.List(results))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else {
+            let out = ""
+            out.push("${hits.len()} result(s) for \"$query\"\n")
+            if hits.len() > 0u64 {
+                out.push("SCORE  KIND  TITLE  URL\n")
+                for h in hits {
+                    out.push("${h.score}  ${h.kind}  ${h.title}  ${h.url}\n")
+                    if !h.snippet.is_empty() { out.push("  ${h.snippet}\n") }
+                }
+            }
+            cli_print(out)
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}

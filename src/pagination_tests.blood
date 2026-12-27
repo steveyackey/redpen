@@ -8,7 +8,7 @@ test "paginate zero items yields one empty slice" {
     assert slices[0].start == 0
     assert slices[0].count == 0
     assert slices[0].url == "/blog/"
-    let paginator = slices[0].paginator.clone()
+    let paginator = paginator_value(slices[0], true)
     assert value_u64_or(paginator, "page", 0) == 1
     assert value_u64_or(paginator, "total_pages", 0) == 1
     assert value_u64_or(paginator, "total_items", 1) == 0
@@ -33,7 +33,7 @@ test "paginate per_page zero covers all items on one page" {
     assert slices[0].start == 0
     assert slices[0].count == 7
     assert slices[0].url == "/blog/"
-    let paginator = slices[0].paginator.clone()
+    let paginator = paginator_value(slices[0], true)
     assert value_u64_or(paginator, "total_pages", 0) == 1
     assert value_u64_or(paginator, "total_items", 0) == 7
     assert value_u64_or(paginator, "per_page", 1) == 0
@@ -80,7 +80,7 @@ test "paginate one page has empty prev and next" {
     assert slices[0].start == 0
     assert slices[0].count == 3
     assert slices[0].url == "/blog/"
-    let paginator = slices[0].paginator.clone()
+    let paginator = paginator_value(slices[0], true)
     assert value_str_or(paginator, "first_url", "") == "/blog/"
     assert value_str_or(paginator, "last_url", "") == "/blog/"
     assert value_str_or(paginator, "prev_url", "x") == ""
@@ -101,7 +101,7 @@ test "paginate tag base urls preserve prefix" {
     assert slices[0].count == 2
     assert slices[1].count == 2
     assert slices[2].count == 1
-    let paginator = slices[1].paginator.clone()
+    let paginator = paginator_value(slices[1], true)
     assert value_str_or(paginator, "first_url", "") == "/tags/rust/"
     assert value_str_or(paginator, "last_url", "") == "/tags/rust/page/3/"
     assert value_str_or(paginator, "prev_url", "") == "/tags/rust/"
@@ -111,7 +111,7 @@ test "paginate tag base urls preserve prefix" {
 test "paginate paginator value fields and current flags" {
     let slices = paginate("/blog/", 5, 2)
     assert slices.len() == 3
-    let p0 = slices[0].paginator.clone()
+    let p0 = paginator_value(slices[0], true)
     assert value_u64_or(p0, "page", 0) == 1
     assert value_u64_or(p0, "total_pages", 0) == 3
     assert value_u64_or(p0, "total_items", 0) == 5
@@ -133,7 +133,7 @@ test "paginate paginator value fields and current flags" {
     assert value_u64_or(link2, "page", 0) == 3
     assert value_str_or(link2, "url", "") == "/blog/page/3/"
 
-    let p1 = slices[1].paginator.clone()
+    let p1 = paginator_value(slices[1], true)
     assert value_u64_or(p1, "page", 0) == 2
     assert value_str_or(p1, "first_url", "") == "/blog/"
     assert value_str_or(p1, "last_url", "") == "/blog/page/3/"
@@ -144,7 +144,7 @@ test "paginate paginator value fields and current flags" {
     assert value_bool_or(value_index(pages1, 1), "current", false)
     assert value_bool_or(value_index(pages1, 2), "current", true) == false
 
-    let p2 = slices[2].paginator.clone()
+    let p2 = paginator_value(slices[2], true)
     assert value_u64_or(p2, "page", 0) == 3
     assert value_str_or(p2, "prev_url", "") == "/blog/page/2/"
     assert value_str_or(p2, "next_url", "x") == ""
@@ -156,8 +156,8 @@ test "paginate normalizes base without trailing slash" {
     assert one.len() == 2
     assert one[0].url == "/blog/"
     assert one[1].url == "/blog/page/2/"
-    assert value_str_or(one[0].paginator.clone(), "first_url", "") == "/blog/"
-    assert value_str_or(one[1].paginator.clone(), "last_url", "") == "/blog/page/2/"
+    assert value_str_or(paginator_value(one[0], true), "first_url", "") == "/blog/"
+    assert value_str_or(paginator_value(one[1], true), "last_url", "") == "/blog/page/2/"
     let zero = paginate("/tags/rust", 0, 5)
     assert zero.len() == 1
     assert zero[0].url == "/tags/rust/"

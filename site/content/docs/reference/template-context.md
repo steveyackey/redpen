@@ -47,7 +47,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `tag_links` | list of `{name, slug, url}` | Tag name, URL slug, and `/tags/<slug>/` URL |
 | `categories` | list of string | Frontmatter categories |
 | `markdown_url` | string | Mirror URL such as `/blog/hello/index.md`, or `""` when mirrors are off |
-| `source` | string | Source path relative to the collection directory (e.g. `guides/install.md`) |
+| `source` | string | Source path relative to the collection directory (for example `guides/install.md`) |
 | `toc` | list of `{level, id, title, url}` | Table-of-contents entries; `url` is `<page_url>#<id>` |
 | `toc_html` | Raw string | Trusted `<nav class="toc" aria-label="On this page">…` HTML, empty when no entries |
 | `has_toc` | bool | `true` when `toc` is non-empty |
@@ -60,7 +60,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `doc_section` | string | Section slug; `""` for the root section |
 | `doc_section_title` | string | Section title. On a docs landing page with a source `index.md` it is the root section title ("Overview" or the landing's `section_title`); on a synthetic docs landing page it is `docs_title` |
 | `order` | number | Frontmatter `order` (default `1000`) |
-| `breadcrumbs` | list of `{title, url}` | Docs → section (when applicable) → page. Synthetic docs landing has `[]` |
+| `breadcrumbs` | list of `{title, url}` | Docs, then the section when there is one, then the page. Synthetic docs landing has `[]` |
 
 ### Post-only page fields
 
@@ -68,8 +68,8 @@ Post templates also receive `related`, `series`, `series_name`, and `has_series`
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `related` | list of summaries | Shared-tag posts, score desc → date desc → slug asc, capped by `related_count` |
-| `series` | list of summaries | Posts in the same non-empty `series`, sorted `series_order` asc → date asc → slug asc |
+| `related` | list of summaries | Shared-tag posts sorted by score descending, then date descending, then slug ascending, capped by `related_count` |
+| `series` | list of summaries | Posts in the same non-empty `series`, sorted by `series_order` ascending, then date ascending, then slug ascending |
 | `series_name` | string | Frontmatter `series` or `""` |
 | `has_series` | bool | `true` when `series_name` is non-empty and the series list is non-empty |
 
@@ -147,6 +147,7 @@ When `content/pages/index.md` exists, the home page uses that document's full `p
     title: "Start",
     slug: "start",
     url: "/docs/start/",
+    collapsed: false,
     pages: [
       { title: "Overview", label: "Overview", url: "/docs/start/", description: "...", order: 1, current: false },
       { title: "Install", label: "Install", url: "/docs/start/install/", description: "...", order: 2, current: true }
@@ -159,7 +160,8 @@ When `content/pages/index.md` exists, the home page uses that document's full `p
 - `title` and `label` are the nav label (`sidebar_label` or the page title).
 - `current` is `true` for the page being rendered (always `false` on the docs landing page).
 - A virtual section (no `index.md`) has `url` set to its first visible doc URL.
-- `docs_sections` is the same list on the docs landing page.
+- `collapsed` is `true` for sections whose pages are left out by [`docs_sidebar`](site-config.md). Show them as a link to `url`.
+- `docs_sections` is the full list on the docs landing page, never collapsed.
 - `docs` (and `docs_count`) on the docs landing page is the number of visible docs, including the landing page when it is visible.
 
 ### `prev_doc` and `next_doc`
@@ -206,11 +208,12 @@ On `blog.html` and `tag.html` (including single-page results), `paginator` is:
 {
   page, total_pages, total_items, per_page,
   first_url, last_url, prev_url, next_url,
+  window: [{ page, url, current } or { gap: true }],
   pages: [{ page, url, current }]
 }
 ```
 
-`prev_url` and `next_url` are empty strings when there is no previous or next page. `pages` contains one entry per page number with `current` true on the active page. The home page and `list_posts` pages are not paginated and do not receive `paginator`.
+`prev_url` and `next_url` are empty strings when there is no previous or next page. `window` is the short list to show: every page up to 9, else the first, the last, two either side of the current page, and one `gap` entry per skipped run. `pages` links every page; it is left out when the templates use `paginator.window` and never `paginator.pages`. `current` is true on the active page. The home page and `list_posts` pages are not paginated and do not receive `paginator`.
 
 ## Post navigation
 
@@ -233,7 +236,7 @@ On `post.html`:
 { title, url, kind, description, section }
 ```
 
-It contains only the fields needed for the no-JavaScript catalog. The inline enhancement fetches `/search-index.json` for full entries (`headings`, `text`, `tags`, and other fields). Entries excluded from search (hidden, `search: false`, drafts) are absent from both.
+It contains only the fields needed for the no-JavaScript catalog. The inline script fetches `/search-index.json` for full entries (`headings`, `text`, `tags`, and other fields). Entries excluded from search (hidden, `search: false`, drafts) are absent from both.
 
 ## Next
 

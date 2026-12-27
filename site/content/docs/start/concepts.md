@@ -83,13 +83,13 @@ One source tree produces several output families:
 | HTML | Pages, posts, docs, tag/topic pages, search page, `404.html` | Per collection/template |
 | Markdown mirrors | `/blog/hello/index.md`, `/docs/guides/install/index.md` | `markdown_mirrors` |
 | Feeds and crawlers | `feed.xml`, `sitemap.xml`, `robots.txt` | `feed_path`, `sitemap`, `robots` |
-| Agent surfaces | `llms.txt`, `llms-full.txt`, `llms-small.txt`, `/_llms-txt/docs*.txt`, `search-index.json` | `llms`, `search_index` |
+| Agent outputs | `llms.txt`, `llms-full.txt`, `llms-small.txt`, `/_llms-txt/docs*.txt`, `search-index.json` | `llms`, `search_index` |
 | Host files | `_headers`, `_redirects` (aliases only) | `headers_file` |
 | Build bookkeeping | `.redpen-manifest.json`, static files | Always / `static_dir` |
 
 ## Invariants
 
-- **Zero JavaScript on content pages.** The only allowed `<script>` on ordinary pages is `<script type="application/ld+json">` data. When `search_ui: true`, `/search/index.html` may include one small inline enhancement; the server-rendered catalog still works with JavaScript disabled.
+- **Zero JavaScript on content pages.** The only allowed `<script>` on ordinary pages is `<script type="application/ld+json">` data. When `search_ui: true`, `/search/index.html` may include one small inline script; the server-rendered catalog still works with JavaScript disabled.
 - **Raw HTML is escaped by default.** Trusted documents can opt in with frontmatter `raw_html: true`; a whole build can opt in with `allow_raw_html: true`. Prefer shortcodes or template markup.
 - **Drafts are excluded everywhere.** A `draft: true` document does not appear in HTML, listings, feeds, sitemap, search, llms outputs, or redirects unless `--drafts` is passed or `drafts: true` is configured.
 - **Output is deterministic.** No build timestamps or random orderings are embedded. Template and tag ordering is stable.

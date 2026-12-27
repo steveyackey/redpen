@@ -4,11 +4,9 @@
   <h1>{{ page.title | default("Archive") }}</h1>
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 </header>
-{% set years = posts_by_year %}
-{% if not years %}{% set years = page.posts_by_year %}{% endif %}
-{% if years %}
+{% if posts_by_year %}
 <div class="archive">
-  {% for group in years %}
+  {% for group in posts_by_year %}
   <h2 class="archive-year">{{ group.year }}</h2>
   <ul class="archive-list">
     {% for post in group.posts %}

@@ -1,0 +1,13 @@
+/// Running fallible site work on every core with deterministic results.
+namespace redpen
+
+/// Any failure of site work, so a worker can hand it back as one value.
+pub enum SiteError {
+    Io(std.sys.IoError)
+    Text(std.Malformed)
+    Template(TemplateError)
+    Yaml(yaml.Error)
+}
+
+/// Items a worker takes at a time; small tiles keep uneven pages balanced.
+pub const PAR_TILE: u64 = 8

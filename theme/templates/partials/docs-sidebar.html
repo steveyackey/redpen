@@ -13,6 +13,8 @@
           {% endfor %}
         </ul>
       </div>
+      {% elif section.collapsed %}
+      <div class="docs-nav-section"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default("Overview") }}</a></div>
       {% endif %}
       {% endfor %}
     </nav>

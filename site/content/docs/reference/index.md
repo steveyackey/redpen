@@ -6,7 +6,7 @@ section_order: 3
 order: 1
 ---
 
-Look things up here while you build. These pages document what redpen accepts and writes: check them when a flag, field, or output shape matters.
+These pages list exactly what redpen accepts and what it writes. Use them when you need a specific flag, field, or output format.
 
 ## Reference pages
 

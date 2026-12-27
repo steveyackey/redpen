@@ -68,7 +68,6 @@ test "search_index_json entries, keys, order and escaping" {
     assert gh.at(0)?.as_str() == .Some("Install Steps")
     assert gh.at(1)?.as_str() == .Some("Verify & Test")
 
-    // Empty inputs produce an empty JSON array.
     assert search_index_json(Vec.new(), Vec.new(), Vec.new(), "https://example.com") == "[]"
 }
 

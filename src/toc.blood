@@ -1,35 +1,29 @@
 /// Table-of-contents extraction, value conversion and HTML rendering.
 namespace redpen
 
-/// One heading entry in a page table of contents.
 pub struct TocEntry {
     pub level: u64
     pub id: str
     pub title: str
 }
 
-priv fn toc_is_ws(b: u8) -> bool {
-    b == ' ' || b == '\t' || b == '\n' || b == '\r'
-}
-
-/// Read an attribute from an HTML opening-tag attribute string.
 priv fn toc_attr_value(attrs: str, wanted: str) -> Option<str> {
     let i: u64 = 0u64
     let n = attrs.len()
     while i < n {
-        while i < n && toc_is_ws(attrs.byte(i)) { i += 1u64 }
+        while i < n && is_ws(attrs.byte(i)) { i += 1u64 }
         if i >= n { break }
         let name_start = i
         while i < n {
             let b = attrs.byte(i)
-            if b == '=' || b == '/' || b == '>' || toc_is_ws(b) { break }
+            if b == '=' || b == '/' || b == '>' || is_ws(b) { break }
             i += 1u64
         }
         let name = attrs[name_start..i].clone()
-        while i < n && toc_is_ws(attrs.byte(i)) { i += 1u64 }
+        while i < n && is_ws(attrs.byte(i)) { i += 1u64 }
         if i < n && attrs.byte(i) == '=' {
             i += 1u64
-            while i < n && toc_is_ws(attrs.byte(i)) { i += 1u64 }
+            while i < n && is_ws(attrs.byte(i)) { i += 1u64 }
             let val = ""
             if i < n && (attrs.byte(i) == '"' || attrs.byte(i) == '\'') {
                 let q = attrs.byte(i)
@@ -40,7 +34,7 @@ priv fn toc_attr_value(attrs: str, wanted: str) -> Option<str> {
                 if i < n { i += 1u64 }
             } else {
                 let vstart = i
-                while i < n && !toc_is_ws(attrs.byte(i)) && attrs.byte(i) != '>' { i += 1u64 }
+                while i < n && !is_ws(attrs.byte(i)) && attrs.byte(i) != '>' { i += 1u64 }
                 val = attrs[vstart..i].clone()
             }
             if name == wanted { return .Some(val) }
@@ -93,7 +87,7 @@ pub fn toc_from_html(html_text: str) -> Vec<TocEntry> {
             let b = html_text.byte(cand + 2u64)
             if b >= '2' && b <= '6' {
                 let after = html_text.byte(cand + 3u64)
-                let ok_after = after == '>' || after == '/' || toc_is_ws(after)
+                let ok_after = after == '>' || after == '/' || is_ws(after)
                 if ok_after {
                     if find_from(html_text, cand + 3u64, ">") is .Some(open_end) {
                         let attrs = html_text[cand + 3u64..open_end]
@@ -124,7 +118,6 @@ pub fn toc_from_html(html_text: str) -> Vec<TocEntry> {
     entries
 }
 
-/// Convert TOC entries into template-friendly maps with `#id` URLs.
 pub fn toc_to_value(entries: Vec<TocEntry>, page_url: str) -> Value {
     let items = Vec.with_capacity(entries.len())
     for i in 0..entries.len() {

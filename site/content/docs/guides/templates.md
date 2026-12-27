@@ -49,7 +49,13 @@ With `extends`, the parent template renders and child `{% block %}` bodies repla
 
 ## Expressions and filters
 
-Expressions support dotted paths (`page.title`, `post.tag_links[0].url`), string/number/bool/`null` literals, `== != < <= > >=`, `and`/`or`/`not`, arithmetic `+ - * / %` with parentheses and unary minus, `~` for text concatenation, `in` for list membership or substring test, and `expr[index]` for list indexes and map keys.
+Expressions support:
+
+- Dotted paths and indexing: `page.title`, `post.tag_links[0].url`, `expr[index]` for list indexes and map keys.
+- String, number, boolean, and `null` literals.
+- Comparison with `== != < <= > >=`, and logic with `and`, `or`, `not`.
+- Arithmetic with `+ - * / %`, parentheses, and unary minus.
+- `~` to join text, and `in` to test list membership or a substring.
 
 Filters chain with `|` and bind tightly:
 
@@ -104,7 +110,7 @@ The canonical theme lives in `theme/` in the redpen repository. Site templates a
 | `archive.html` | Optional archive page grouped by year |
 | `topics.html`, `topic.html` | Optional topic index and topic post lists |
 | `tag.html`, `tags.html` | Tag post list and tag cloud |
-| `search.html` | Server-rendered search catalog plus optional inline enhancement |
+| `search.html` | Server-rendered search catalog plus optional inline script |
 | `404.html` | Not-found page with `noindex` |
 | `partials/header.html`, `partials/footer.html` | Shared navigation and footer |
 | `partials/post-card.html` | Reusable post summary card |
@@ -131,7 +137,7 @@ Do not emit `{{ value }}` or `{{ value | json }}` by itself inside a JSON-LD scr
 
 ## Starter templates vs. the default theme
 
-`redpen new DIR` scaffolds a self-contained starter with compact templates that link `/style.css` and cover code frames, cards, steps, docs, and search. The repository's `theme/` is the larger default theme: partials, inline CSS, skip link, post cards, JSON-LD, `article:*` metadata, Markdown alternates, docs sidebar and pager, TOC, pagination, related posts, series, archive/topics pages, and a complete stylesheet. You can start from either and replace templates freely.
+`redpen new DIR` scaffolds a compact starter whose templates link `/style.css` and cover code frames, cards, steps, docs, and search. The repository's `theme/` is the fuller default theme, with inline CSS, JSON-LD, post cards, pagination, and archive and topic pages. You can start from either one and replace any template. [Theming](theming.md) lists the differences.
 
 ## Next
 

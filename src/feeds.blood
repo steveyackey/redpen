@@ -1,0 +1,134 @@
+/// RSS, sitemap, robots.txt, `_headers` and `_redirects`.
+namespace redpen
+
+pub fn rss_xml(cfg: SiteConfig, site: Value, posts: Vec<Doc>) -> str {
+    let out = ""
+    out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push("<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:content=\"http://purl.org/rss/1.0/modules/content/\">\n")
+    out.push("  <channel>\n")
+    out.push("    <title>")
+    push_xml_escaped(mut out, cfg.title)
+    out.push("</title>\n")
+    let home = join_url(cfg.base_url, "/")
+    out.push("    <link>")
+    push_xml_escaped(mut out, home)
+    out.push("</link>\n")
+    out.push("    <description>")
+    push_xml_escaped(mut out, cfg.description)
+    out.push("</description>\n")
+    out.push("    <language>")
+    push_xml_escaped(mut out, cfg.language)
+    out.push("</language>\n")
+    if !cfg.author.is_empty() {
+        out.push("    <managingEditor>")
+        push_xml_escaped(mut out, cfg.author)
+        out.push("</managingEditor>\n")
+    }
+    let feed_url = join_url(cfg.base_url, "/${cfg.feed_path}")
+    out.push("    <atom:link href=\"")
+    push_xml_escaped(mut out, feed_url)
+    out.push("\" rel=\"self\" type=\"application/rss+xml\"/>\n")
+    if posts.len() > 0 && parse_timestamp(posts[0].date_rfc822) is .Some(_) {
+        out.push("    <lastBuildDate>")
+        push_xml_escaped(mut out, posts[0].date_rfc822.clone())
+        out.push("</lastBuildDate>\n")
+    }
+    for i in 0..posts.len() {
+        let d = posts[i]
+        out.push("    <item>\n")
+        out.push("      <title>")
+        push_xml_escaped(mut out, d.title)
+        out.push("</title>\n")
+        let link = join_url(cfg.base_url, d.url)
+        out.push("      <link>")
+        push_xml_escaped(mut out, link)
+        out.push("</link>\n")
+        out.push("      <guid isPermaLink=\"true\">")
+        push_xml_escaped(mut out, link)
+        out.push("</guid>\n")
+        if parse_timestamp(d.date_rfc822) is .Some(_) {
+            out.push("      <pubDate>")
+            push_xml_escaped(mut out, d.date_rfc822)
+            out.push("</pubDate>\n")
+        }
+        out.push("      <description>")
+        push_xml_escaped(mut out, d.excerpt)
+        out.push("</description>\n")
+        out.push("      <content:encoded><![CDATA[")
+        out.push(cdata_safe(doc_content_html(d)))
+        out.push("]]></content:encoded>\n")
+        for t in d.tags {
+            out.push("      <category>")
+            push_xml_escaped(mut out, t)
+            out.push("</category>\n")
+        }
+        out.push("    </item>\n")
+    }
+    out.push("  </channel>\n")
+    out.push("</rss>\n")
+    out
+}
+
+pub fn sitemap_xml(entries: Vec<(str, str)>) -> str {
+    let out = ""
+    out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
+    for e in entries {
+        out.push("  <url>\n    <loc>")
+        push_xml_escaped(mut out, e.0)
+        out.push("</loc>\n")
+        if !e.1.is_empty() {
+            out.push("    <lastmod>")
+            push_xml_escaped(mut out, e.1)
+            out.push("</lastmod>\n")
+        }
+        out.push("  </url>\n")
+    }
+    out.push("</urlset>\n")
+    out
+}
+
+pub fn robots_txt(cfg: SiteConfig) -> str {
+    let out = ""
+    out.push("User-agent: *\nAllow: /\n\n")
+    if value_bool_or(cfg.raw, "allow_ai_crawlers", true) {
+        let bots = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "PerplexityBot", "Google-Extended", "Applebot-Extended", "CCBot"]
+        for b in bots {
+            out.push("User-agent: $b\nAllow: /\n\n")
+        }
+    }
+    if cfg.sitemap { out.push("Sitemap: ${join_url(cfg.base_url, "/sitemap.xml")}\n") }
+    out
+}
+
+/// `lastmod` date for a document: `updated`, else `date`, else empty when unparseable.
+pub fn doc_lastmod(d: Doc) -> str {
+    let date = if d.updated_iso.is_empty() { d.date_iso } else { d.updated_iso }
+    if parse_timestamp(date) is .Some(_) { date.clone() } else { "" }
+}
+
+priv fn headers_text(cfg: SiteConfig, markdown_paths: Vec<str>, bundle_paths: Vec<str>) -> str {
+    let out = """
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+"""
+    for p in markdown_paths { out.push("/$p\n  Content-Type: text/markdown; charset=utf-8\n") }
+    for p in bundle_paths { out.push("/$p\n  Content-Type: text/plain; charset=utf-8\n") }
+    if cfg.search_index { out.push("/search-index.json\n  Content-Type: application/json; charset=utf-8\n") }
+    if cfg.llms {
+        for p in llms_files() { out.push("/$p\n  Content-Type: text/plain; charset=utf-8\n") }
+    }
+    out
+}
+
+pub fn redirects_text(docs: [Doc]) -> str {
+    let out = ""
+    for d in docs {
+        for a in d.aliases { out.push("${normalize_url(a)} ${d.url} 301\n") }
+    }
+    out
+}

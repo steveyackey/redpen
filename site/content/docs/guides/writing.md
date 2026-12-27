@@ -139,7 +139,7 @@ Shortcodes add callouts, figures, details, keyboard keys, link cards, cards, and
 ## Before you publish
 
 1. Every page has a `title` and a one-sentence `description`.
-2. Body headings start at `##`; headings are short and dash-friendly.
+2. Body headings start at `##`.
 3. Internal links use relative `.md` paths.
 4. Drafts are omitted from production builds (`redpen build` without `--drafts`).
 5. Run `redpen build`, `redpen audit`, and optionally `redpen search` before deploying.

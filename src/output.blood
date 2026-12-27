@@ -1,0 +1,202 @@
+/// Output writer, manifest pruning and static file copying.
+namespace redpen
+
+pub fn write_text_file(out_root: str, rel: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_byte_file(out_root, rel, content)?
+}
+
+/// Write a file unless it already holds `content`, so rebuilds touch only what changed.
+pub fn write_byte_file(out_root: str, rel: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = if rel.starts_with("/") { rel[1..rel.len()].clone() } else { rel.clone() }
+    let full = "$out_root/$path"
+    let parent = parent_rel(path)
+    let dir = if parent.is_empty() { out_root.clone() } else { "$out_root/$parent" }
+    // One `mkdir` covers almost every page; `make_dir_all` walks the whole path.
+    let made = try { std.sys.Fs.create_dir_mode(dir, 511u32)?; true } catch { std.sys.IoError { .. } => false }
+    if !made {
+        std.sys.Fs.make_dir_all(dir)?
+        if same_content(full, content) { return }
+    }
+    let fd = std.sys.Fs.open(full, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, content)?
+}
+
+priv fn same_content(path: str, content: str) -> bool needs { std.sys.Fs } {
+    try {
+        if std.sys.Fs.stat(path)?.len != content.len() { return false }
+        let old: [u8] = std.sys.Fs.read(path)?
+        let new: [u8] = content
+        old == new
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// Finds reasons the site cannot be written as configured: paths that escape the output
+/// directory, and two documents that would overwrite each other.
+pub struct OutputCheck {
+    pub problems: Vec<str>
+    owners: Map<str, str>
+}
+
+pub fn OutputCheck.new(cfg: SiteConfig) -> OutputCheck {
+    let problems: Vec<str> = Vec.new()
+    for (key, path) in [("blog_path", cfg.blog_path.clone()), ("docs_path", cfg.docs_path.clone()), ("feed_path", cfg.feed_path.clone())] {
+        if !path.is_empty() && safe_rel_path(path) is .None {
+            problems.push("`$key` (`$path`) points outside the output directory")
+        }
+    }
+    OutputCheck { problems: problems, owners: Map.new() }
+}
+
+pub fn OutputCheck.add(mut c: OutputCheck, docs: [Doc]) {
+    for d in docs {
+        let label = "${kind_label(d.kind)} `${d.source}`"
+        match safe_rel_path(d.output_path) {
+            .None => c.problems.push("$label has URL `${d.url}`, which points outside the output directory"),
+            .Some(path) => {
+                if c.owners.lookup(path) is .Some(other) {
+                    c.problems.push("$other and $label both build to `$path`")
+                } else {
+                    c.owners.insert(path, label)
+                }
+            },
+        }
+    }
+}
+
+pub const MANIFEST_FILE: str = ".redpen-manifest.json"
+
+priv fn manifest_record(mut written: Vec<str>, rel: str) {
+    if rel.is_empty() { return }
+    let norm = if rel.starts_with("/") { rel[1..rel.len()].clone() } else { rel.clone() }
+    if norm.is_empty() || norm == ".redpen-manifest.json" { return }
+    written.push(norm)
+}
+
+priv fn build_write_text(out_root: str, rel: str, content: str, mut written: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_text_file(out_root, rel, content)?
+    manifest_record(mut written, rel)
+}
+
+/// Read a prior manifest into a list of relative paths; missing or malformed manifests yield empty.
+pub fn read_manifest_paths(out_root: str) -> Vec<str> needs { std.sys.Fs } {
+    let paths: Vec<str> = Vec.new()
+    let full = "$out_root/.redpen-manifest.json"
+    let exists = std.sys.Fs.exists(full) ?? false
+    if !exists { return paths }
+    let res: Result<Vec<str>, ()> = try {
+        let text = std.sys.Fs.read_text(full)?
+        let parsed: std.json.Value = std.json.Value.parse(text)?
+        let out: Vec<str> = Vec.new()
+        let n = parsed.len()
+        let i: u64 = 0u64
+        while i < n {
+            let item = parsed.at(i)?
+            if item.as_str() is .Some(s) {
+                if !s.is_empty() { out.push(s.clone()) }
+            }
+            i += 1u64
+        }
+        .Ok(out)
+    } catch {
+        std.sys.IoError { .. } => .Err(()),
+        std.Malformed { .. } => .Err(()),
+        std.NotFound { .. } => .Err(()),
+        std.json.Bad { .. } => .Err(()),
+    }
+    match res {
+        .Ok(v) => v,
+        .Err(_) => Vec.new(),
+    }
+}
+
+/// Delete files recorded by the previous manifest that this build did not write.
+pub fn prune_manifest_paths(out_root: str, old_paths: Vec<str>, written: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if old_paths.is_empty() { return }
+    let kept: Set<str> = Set.new()
+    let by_lower: Map<str, str> = Map.new()
+    for p in written {
+        kept.insert(p.clone())
+        by_lower.insert(ascii_lower(p), p.clone())
+    }
+    for old in old_paths {
+        if old == MANIFEST_FILE || kept.contains(old) || safe_rel_path(old) != .Some(old.clone()) { continue }
+        let full = "$out_root/$old"
+        if !std.sys.Fs.exists(full)? { continue }
+        let st = std.sys.Fs.stat(full)?
+        if !(st.kind is .File) { continue }
+        // After a case-only rename on a case-insensitive disk, the old name still
+        // reaches the file that was just written.
+        if by_lower.lookup(ascii_lower(old)) is .Some(renamed) {
+            if std.sys.Fs.stat("$out_root/$renamed")?.file_id() == st.file_id() { continue }
+        }
+        std.sys.Fs.remove(full)?
+    }
+}
+
+pub fn write_manifest(out_root: str, move written: Vec<str>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    written.sort()
+    let text = std.bytes.Bytes.new()
+    text.push_byte('[')
+    let last = ""
+    for p in written {
+        if p.is_empty() || p == MANIFEST_FILE || p.starts_with("/") || p == last { continue }
+        if text.len() > 1u64 { text.push_byte(',') }
+        json_string_into(p, mut text)
+        last = p.clone()
+    }
+    text.push_byte(']')
+    let json = text.to_str() ?? "[]"
+    write_text_file(out_root, MANIFEST_FILE, json)?
+    json.len()
+}
+
+pub fn copy_static(root: str, static_rel: str, out_root: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    copy_static_dir("$root/$static_rel", "", out_root)?
+}
+
+pub fn copy_static_dir(src_dir: str, rel_prefix: str, out_root: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (count, _) = copy_static_stats(src_dir, rel_prefix, out_root)?
+    count
+}
+
+priv fn copy_static_stats(src_dir: str, rel_prefix: str, out_root: str) -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let written: Vec<str> = Vec.new()
+    copy_static_stats_tracked(src_dir, rel_prefix, out_root, mut written)?
+}
+
+priv fn copy_static_stats_tracked(src_dir: str, rel_prefix: str, out_root: str, mut written: Vec<str>) -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(src_dir)? { return (0u64, 0u64) }
+    let entries = std.sys.Fs.list(src_dir)?
+    let count: u64 = 0u64
+    let total: u64 = 0u64
+    for entry in entries {
+        if entry.hidden || entry.name.starts_with(".") { continue }
+        let rel = if rel_prefix.is_empty() { entry.name.clone() } else { "$rel_prefix/${entry.name}" }
+        if entry.kind is .Dir {
+            let (c, b) = copy_static_stats_tracked("$src_dir/${entry.name}", rel, out_root, mut written)?
+            count += c
+            total += b
+        } else if entry.kind is .File {
+            let bytes = std.sys.Fs.read("$src_dir/${entry.name}")?
+            let n = bytes.len()
+            write_file_vec(out_root, rel, bytes)?
+            manifest_record(mut written, rel)
+            count += 1u64
+            total += n
+        }
+    }
+    (count, total)
+}
+
+fn write_file_vec(out_root: str, rel: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = parent_rel(rel)
+    if !parent.is_empty() {
+        std.sys.Fs.make_dir_all("$out_root/$parent")?
+    } else if !out_root.is_empty() {
+        std.sys.Fs.make_dir_all(out_root)?
+    }
+    let fd = std.sys.Fs.open("$out_root/$rel", .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
+}

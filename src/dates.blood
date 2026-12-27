@@ -1,0 +1,144 @@
+/// Date parsing shared by frontmatter and the `date` template filter.
+namespace redpen
+
+pub struct DateInfo {
+    pub iso: str
+    pub rfc3339: str
+    pub rfc822: str
+    pub human: str
+}
+
+priv const MONTHS: str = "janfebmaraprmayjunjulaugsepoctnovdec"
+
+priv fn date_pad(n: u64, width: u64) -> str {
+    let out = "$n"
+    while out.len() < width { out = "0$out" }
+    out
+}
+
+priv fn date_digits(s: str) -> Option<u64> {
+    if s.is_empty() { return .None }
+    for i in 0..s.len() {
+        if !is_ascii_digit(s.byte(i)) { return .None }
+    }
+    let n = std.num.parse_u64(s) ?? u64.MAX
+    if n == u64.MAX { .None } else { .Some(n) }
+}
+
+priv fn date_rfc3339(s: str) -> Option<std.time.Timestamp> {
+    try { .Some(std.time.parse_rfc3339(s)?) } catch { std.Malformed { .. } => .None }
+}
+
+priv fn date_iso_prefix(s: str) -> Option<str> {
+    if s.len() < 10 || !s.is_char_boundary(10) { return .None }
+    try { .Some(std.time.format_date(std.time.parse_date(s[0..10])?)) } catch { std.Malformed { .. } => .None }
+}
+
+priv fn date_month(name: str) -> Option<u64> {
+    let n = ascii_lower(name)
+    if n.len() < 3 || !n.is_char_boundary(3) { return .None }
+    let .Some(at) = find_from(MONTHS, 0, n[0..3]) else { return .None }
+    if at % 3 == 0 { .Some(at / 3 + 1) } else { .None }
+}
+
+/// Parse `Z`, `GMT`, `UTC`, `+HHMM` or `+HH:MM` into an RFC 3339 offset.
+priv fn date_offset(tok: str) -> Option<str> {
+    if tok == "Z" || tok == "z" || tok == "GMT" || tok == "UTC" { return .Some("Z") }
+    if !std.text.is_ascii(tok) || (tok.len() != 5 && tok.len() != 6) { return .None }
+    if tok.byte(0) != '+' && tok.byte(0) != '-' { return .None }
+    if tok.len() == 6 && tok.byte(3) != ':' { return .None }
+    let h = date_digits(tok[1..3]) ?? 99
+    let m = date_digits(tok[tok.len() - 2..tok.len()]) ?? 99
+    if h > 23 || m > 59 { return .None }
+    .Some("${tok[0..1]}${date_pad(h, 2)}:${date_pad(m, 2)}")
+}
+
+/// Parse `H:MM` or `H:MM:SS`, ignoring fractional seconds.
+priv fn date_time(tok: str) -> Option<(u64, u64, u64)> {
+    let parts = tok.split(":")
+    if parts.len() < 2 || parts.len() > 3 { return .None }
+    let .Some(h) = date_digits(parts[0]) else { return .None }
+    let .Some(m) = date_digits(parts[1]) else { return .None }
+    let s: u64 = 0
+    if parts.len() == 3 {
+        let .Some(sec) = date_digits(parts[2].split(".")[0]) else { return .None }
+        s = sec
+    }
+    if h > 23 || m > 59 || s > 60 { return .None }
+    .Some((h, m, s))
+}
+
+/// Parse dates that spell out the month, such as RFC 822 or `March 5, 2026 3:00 PM`.
+priv fn date_named(core: str) -> Option<std.time.Timestamp> {
+    let month: Option<u64> = .None
+    let day: Option<u64> = .None
+    let year: Option<u64> = .None
+    let time: (u64, u64, u64) = (0, 0, 0)
+    let offset = "Z"
+    let meridiem = ""
+    for raw in core.replace(",", " ").replace("\t", " ").split(" ") {
+        let tok = raw.trim().clone()
+        if tok.is_empty() { continue }
+        let low = ascii_lower(tok)
+        if low.ends_with("am") || low.ends_with("pm") {
+            meridiem = low[low.len() - 2..low.len()].clone()
+            tok = tok[0..tok.len() - 2].clone()
+            if tok.is_empty() { continue }
+        }
+        if month is .None && date_month(tok) is .Some(m) {
+            month = .Some(m)
+        } else if date_offset(tok) is .Some(o) {
+            offset = o
+        } else if date_time(tok) is .Some(t) {
+            time = t
+        } else if date_digits(tok) is .Some(n) {
+            if tok.len() == 4 && year is .None {
+                year = .Some(n)
+            } else if day is .None && n >= 1 && n <= 31 {
+                day = .Some(n)
+            } else if year is .None {
+                year = .Some(n)
+            }
+        }
+    }
+    let .Some(mo) = month else { return .None }
+    let .Some(d) = day else { return .None }
+    let .Some(y) = year else { return .None }
+    let hour = time.0
+    if meridiem == "pm" && hour < 12 { hour += 12 }
+    if meridiem == "am" && hour == 12 { hour = 0 }
+    date_rfc3339("${date_pad(y, 4)}-${date_pad(mo, 2)}-${date_pad(d, 2)}T${date_pad(hour, 2)}:${date_pad(time.1, 2)}:${date_pad(time.2, 2)}$offset")
+}
+
+/// Parse an ISO date, RFC 3339 timestamp, RFC 822 date or human-readable date.
+/// Values without an offset are UTC.
+pub fn parse_timestamp(raw: str) -> Option<std.time.Timestamp> {
+    let core = raw.trim()
+    if date_rfc3339(core) is .Some(ts) { return .Some(ts) }
+    if date_iso_prefix(core) is .Some(iso) {
+        if core.len() > 11 && (core.byte(10) == 'T' || core.byte(10) == 't' || core.byte(10) == ' ') {
+            let local = "${iso}T${core[11..core.len()]}"
+            if date_rfc3339(local) is .Some(ts) { return .Some(ts) }
+            if date_rfc3339("${local}Z") is .Some(ts) { return .Some(ts) }
+        }
+        return date_rfc3339("${iso}T00:00:00Z")
+    }
+    date_named(core)
+}
+
+/// Build all date representations for a frontmatter date value. Unparseable
+/// text is kept verbatim in every field.
+pub fn date_info(raw: str) -> DateInfo {
+    let .Some(ts) = parse_timestamp(raw) else {
+        let core = raw.trim().clone()
+        return DateInfo { iso: core.clone(), rfc3339: core.clone(), rfc822: core.clone(), human: core }
+    }
+    let rfc3339 = std.time.format_rfc3339(ts)
+    let dt = std.time.utc(ts)
+    DateInfo {
+        iso: rfc3339[0..10].clone(),
+        rfc3339: rfc3339,
+        rfc822: std.time.format_civil(dt, "%a, %d %b %Y %H:%M:%S +0000"),
+        human: std.time.format_civil(dt, "%B %e, %Y").replace("  ", " "),
+    }
+}

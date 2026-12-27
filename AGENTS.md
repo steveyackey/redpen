@@ -13,6 +13,8 @@ blood test                          # full test suite
 bloodtest                           # fast reachability-based test selection
 blood lint                          # finish gate
 blood test --release                # optimized test run
+scripts/bench.sh --base-ref main    # end-to-end build benchmark vs a git ref (see docs/optimization.md)
+blood bench                         # hot-path micro-benchmarks
 nix build                           # release binary at ./result/bin/redpen
 nix flake check -L                  # sandboxed build, tests, skill/theme sync checks
 blood run -- <args>                 # run the CLI (redpen.main) without installing

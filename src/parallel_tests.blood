@@ -1,0 +1,88 @@
+namespace redpen
+
+priv fn scope_render(src: str) -> str fails { TemplateError } {
+    let ts = TemplateSet.new()
+    ts.add("row", "{{ x }}{{ label }}")?
+    ts.add("t", src)?
+    let page: Map<str, Value> = Map.new()
+    page.insert("xs", Value.List(strings_to_values(["a", "b"])))
+    page.insert("x", Value.Str("page"))
+    page.insert("m", Value.Map(page.clone()))
+    render_template(ts, "t", Value.Map(page))?
+}
+
+test "loop variables hide page values and set only until the loop ends" {
+    assert scope_render("{% for x in xs %}{{ x }}{% endfor %}{{ x }}")? == "abpage"
+    assert scope_render("{% set x = 'set' %}{% for x in xs %}{{ x }}{% endfor %}{{ x }}")? == "abset"
+    assert scope_render("{% for x in xs %}{% set x = 'z' %}{{ x }}{% endfor %}{{ x }}")? == "zzpage"
+    assert scope_render("{% for x in xs %}{% set last = x %}{% endfor %}{{ last }}")? == "b"
+    assert scope_render("{% for x in xs %}{% for x in xs %}{{ x }}{{ loop.index }}{% endfor %}{{ x }}{{ loop.index }}{% endfor %}")? == "a1b2a1a1b2b2"
+}
+
+test "loops read values made by set, filters and nested paths" {
+    assert scope_render("{% set ys = xs %}{% for y in ys %}{{ y }}{% endfor %}")? == "ab"
+    assert scope_render("{% for y in xs | reverse %}{{ y }}{% endfor %}")? == "ba"
+    assert scope_render("{% for y in m.xs %}{{ y }}{% if loop.last %}!{% endif %}{% endfor %}")? == "ab!"
+    assert scope_render("{{ xs.length }}{{ m.xs.first }}{{ m.xs.last }}{{ m.none.first }}{{ xs | length }}")? == "2ab2"
+}
+
+test "includes in loops see loop variables and arguments" {
+    assert scope_render("{% for x in xs %}{% include \"row\" with label=\"-\" %}{% endfor %}")? == "a-b-"
+    assert scope_render("{% for y in xs %}{% include \"row\" with x=y %}{% endfor %}{{ x }}")? == "abpage"
+}
+
+test "long paginators link a window of pages" {
+    let short = paginator_value(paginate("/blog/", 9, 1)[4], false)
+    assert value_len(value_get(short, "window")) == 9
+    assert value_get(short, "pages") is .Null
+    let shown = ""
+    let long = value_get(paginator_value(paginate("/blog/", 40, 1)[19], false), "window")
+    for i in 0..value_len(long) {
+        let link = value_index(long, i)
+        let page = value_u64_or(link, "page", 0)
+        shown.push(if value_bool_or(link, "gap", false) { "… " } else { "$page " })
+    }
+    assert shown == "1 … 18 19 20 21 22 … 40 "
+    assert value_len(value_get(paginator_value(paginate("/blog/", 40, 1)[19], true), "pages")) == 40
+}
+
+priv fn write_docs_site(root: str, config: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/templates")?
+    std.sys.write_text("$root/site.yaml", "title: S\nbase_url: https://example.com\n$config")?
+    std.sys.write_text("$root/templates/doc.html", "{% for section in docs_nav %}[{{ section.slug }}{% if section.collapsed %} {{ section.url }}{% endif %}{% for p in section.pages %} {{ p.title }}{% if p.current %}*{% endif %}{% endfor %}]{% endfor %}")?
+    std.sys.write_text("$root/templates/index.html", "home")?
+    for s in ["a", "b"] {
+        std.sys.Fs.make_dir_all("$root/content/docs/$s")?
+        for i in 1u64..=2u64 { std.sys.write_text("$root/content/docs/$s/p$i.md", "---\ntitle: $s$i\n---\nText\n")? }
+    }
+}
+
+test "docs_sidebar section lists only the current section's pages" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        write_docs_site("full", "")?
+        let _ = build_site("full", .Some("out-full"), false)?
+        assert std.sys.Fs.read_text("out-full/docs/a/p1/index.html")? == "[a a1* a2][b b1 b2]"
+        write_docs_site("one", "docs_sidebar: section\n")?
+        let _ = build_site("one", .Some("out-one"), false)?
+        assert std.sys.Fs.read_text("out-one/docs/a/p1/index.html")? == "[a a1* a2][b /docs/b/p1/]"
+    }
+}
+
+test "rebuilding writes the same site and leaves unchanged files alone" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-rebuild")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = "${tmp.path()}/site"
+        let _ = scaffold_site(root)?
+        let out = "${tmp.path()}/out"
+        let first = build_site(root, .Some(out.clone()), false)?
+        let manifest = std.sys.Fs.read_text("$out/.redpen-manifest.json")?
+        let home = std.sys.Fs.stat("$out/index.html")?
+        std.sys.write_text("$out/robots.txt", "stale")?
+        let second = build_site(root, .Some(out.clone()), false)?
+        assert first.files == second.files && first.bytes == second.bytes
+        assert std.sys.Fs.read_text("$out/.redpen-manifest.json")? == manifest
+        assert std.sys.Fs.stat("$out/index.html")? == home
+        assert std.sys.Fs.read_text("$out/robots.txt")? != "stale"
+    }
+}

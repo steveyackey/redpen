@@ -21,6 +21,10 @@ priv struct CodeInfoMeta {
     pub found: bool
 }
 
+/// First-line marker that ties a titled fence to its rendered block. Matching by
+/// position would miscount indented code, fences in lists and raw HTML `<pre>`.
+priv const CODE_TITLE_MARK: str = "REDPENCODETITLE"
+
 priv fn code_is_ws(b: u8) -> bool {
     b == ' ' || b == '\t' || b == '\r'
 }
@@ -59,7 +63,6 @@ priv fn code_parse_fence_open(line: str) -> Option<CodeFenceOpen> {
     })
 }
 
-/// True when `line` closes a fence opened with `ch` repeated at least `f_len` times.
 priv fn code_is_closing_fence(line: str, ch: u8, f_len: u64) -> bool {
     let n = line.len()
     let i: u64 = 0u64
@@ -157,7 +160,7 @@ priv fn code_parse_info(info: str) -> CodeInfoMeta {
 /// Untitled fences record an empty title; source without any `title=` is returned unchanged.
 pub fn prepare_code_fences(src: str) -> CodeMetaPrep {
     let titles: Vec<str> = Vec.new()
-    if !src.contains("title=") {
+    if !src.contains("title=") || src.contains(CODE_TITLE_MARK) {
         return CodeMetaPrep { source: src.clone(), titles: titles }
     }
     let out = std.text.with_capacity(src.len())
@@ -188,6 +191,10 @@ pub fn prepare_code_fences(src: str) -> CodeMetaPrep {
                     out.push(meta.language)
                 }
                 out.push(src[content_end..next])
+                if !meta.title.trim().is_empty() && next > line_end {
+                    out.push(line[0..open.indent_len])
+                    out.push("${CODE_TITLE_MARK}${titles.len() - 1}\n")
+                }
             } else {
                 out.push(src[pos..next])
             }
@@ -202,44 +209,40 @@ pub fn prepare_code_fences(src: str) -> CodeMetaPrep {
     CodeMetaPrep { source: out, titles: titles }
 }
 
-/// Wrap nth `<pre><code ...>...</code></pre>` blocks whose title is non-empty in
-/// `<figure class="code-frame"><figcaption class="code-title">ESCAPED</figcaption>...</figure>`.
-/// Untitled blocks are copied unchanged; a fast path returns `html` when no title is present.
+/// Wrap each code block that starts with a title marker in
+/// `<figure class="code-frame"><figcaption class="code-title">ESCAPED</figcaption>...</figure>`
+/// and drop the marker line. Other blocks are copied unchanged.
 pub fn apply_code_titles(html: str, titles: Vec<str>) -> str {
-    let any_title = for t in titles {
-        if !t.trim().is_empty() { break true }
-    } else { false }
-    if !any_title { return html.clone() }
-    let out = std.text.with_capacity(html.len() + titles.len() * 96u64 + 32u64)
-    let n = html.len()
+    if !html.contains(CODE_TITLE_MARK) { return html.clone() }
+    let out = std.text.with_capacity(html.len() + titles.len() * 96u64)
     let cursor: u64 = 0u64
-    let search: u64 = 0u64
-    let idx: u64 = 0u64
-    while search < n {
-        let .Some(open_pos) = find_from(html, search, "<pre><code") else { break }
-        let after = open_pos + 10u64
-        let valid = after < n && (html.byte(after) == '>' || code_is_ws(html.byte(after)))
-        if !valid {
-            search = after
-            continue
+    while find_from(html, cursor, CODE_TITLE_MARK) is .Some(mark) {
+        let i = mark + CODE_TITLE_MARK.len()
+        let idx: u64 = 0u64
+        while i < html.len() && is_ascii_digit(html.byte(i)) {
+            idx = idx * 10u64 + (html.byte(i) - '0').to_u64()
+            i += 1u64
         }
-        let .Some(close_pos) = find_from(html, after, "</code></pre>") else { break }
-        let block_end = close_pos + 13u64
-        let title_text = if idx < titles.len() { titles[idx].trim().clone() } else { "" }
-        out.push(html[cursor..open_pos])
-        if title_text.is_empty() {
-            out.push(html[open_pos..block_end])
-        } else {
+        if i < html.len() && html.byte(i) == '\n' { i += 1u64 }
+        let before = html[cursor..mark]
+        let open = before.rfind("<pre><code") ?? u64.MAX
+        let close = find_from(html, i, "</code></pre>") ?? u64.MAX
+        let opens_block = open != u64.MAX && before.ends_with(">") && !before[open + 10u64..before.len() - 1u64].contains(">")
+        if opens_block && close != u64.MAX && idx < titles.len() {
+            let block_end = close + 13u64
+            out.push(before[0..open])
             out.push("<figure class=\"code-frame\"><figcaption class=\"code-title\">")
-            out.push(escape_html(title_text))
+            out.push(escape_html(titles[idx].trim()))
             out.push("</figcaption>")
-            out.push(html[open_pos..block_end])
+            out.push(before[open..before.len()])
+            out.push(html[i..block_end])
             out.push("</figure>")
+            cursor = block_end
+        } else {
+            out.push(before)
+            cursor = i
         }
-        cursor = block_end
-        search = block_end
-        idx += 1u64
     }
-    out.push(html[cursor..n])
+    out.push(html[cursor..html.len()])
     out
 }

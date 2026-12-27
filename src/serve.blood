@@ -1,34 +1,6 @@
 /// In-process preview HTTP server for built sites (`redpen serve`).
 namespace redpen
 
-/// Decode `%XX` escapes in a URL path; invalid escapes are kept literally.
-pub fn percent_decode(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
-    let i: u64 = 0u64
-    while i < s.len() {
-        let b = s.byte(i)
-        if b == '%' && i + 2u64 < s.len() {
-            let hi = serve_hex_value(s.byte(i + 1u64))
-            let lo = serve_hex_value(s.byte(i + 2u64))
-            if hi < 16u8 && lo < 16u8 {
-                out.push_byte(hi * 16u8 + lo)
-                i += 3u64
-                continue
-            }
-        }
-        out.push_byte(b)
-        i += 1u64
-    }
-    out.to_str() ?? s.clone()
-}
-
-priv fn serve_hex_value(b: u8) -> u8 {
-    if b >= '0' && b <= '9' { return b - '0' }
-    if b >= 'a' && b <= 'f' { return b - 'a' + 10u8 }
-    if b >= 'A' && b <= 'F' { return b - 'A' + 10u8 }
-    255u8
-}
-
 /// Validate and normalize a raw request target (path plus optional query).
 ///
 /// Strips `?query`/`#fragment`, percent-decodes, requires a leading `/`,
@@ -77,7 +49,7 @@ pub fn sanitize_request_path(raw: str) -> Option<str> {
 /// `dir` (the caller decides whether it is a file, a directory redirect, or a
 /// miss). Unsafe targets return `None`.
 pub fn request_path_to_file(raw: str) -> Option<str> {
-    let path = match sanitize_request_path(raw.clone()) {
+    let path = match sanitize_request_path(raw) {
         .Some(p) => p,
         .None => return .None,
     }
@@ -91,7 +63,6 @@ pub fn request_path_to_file(raw: str) -> Option<str> {
     }
 }
 
-/// `Content-Type` for a file path, with `charset=utf-8` for text formats.
 pub fn content_type_for(path: str) -> str {
     let last_dot: u64 = u64.MAX
     let last_slash: u64 = u64.MAX
@@ -131,7 +102,6 @@ pub fn content_type_for(path: str) -> str {
     "application/octet-stream"
 }
 
-/// Reason phrase for a supported HTTP status code.
 pub fn http_status_text(status: u16) -> str {
     if status == 200u16 { return "OK" }
     if status == 301u16 { return "Moved Permanently" }
@@ -142,19 +112,12 @@ pub fn http_status_text(status: u16) -> str {
     "OK"
 }
 
-/// Build an HTTP/1.1 response head. The caller sends `body_len` bytes unless
-/// the request was `HEAD`.
-pub fn build_http_response(status: u16, content_type: str, body_len: u64) -> str {
-    let reason = http_status_text(status)
-    "HTTP/1.1 $status $reason\r\nContent-Type: $content_type\r\nContent-Length: $body_len\r\nConnection: close\r\n\r\n"
+/// Response head; `headers` are complete lines. Previews change under the browser, so nothing may be
+/// cached.
+priv fn http_head(status: u16, headers: str) -> str {
+    "HTTP/1.1 $status ${http_status_text(status)}\r\n${headers}Cache-Control: no-store\r\nConnection: close\r\n\r\n"
 }
 
-/// Build a 301 redirect response head.
-pub fn build_redirect_response(location: str) -> str {
-    "HTTP/1.1 301 Moved Permanently\r\nLocation: $location\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-}
-
-/// Parse an HTTP request line into `(method, target)`; `None` when malformed.
 pub fn parse_request_line(request: str) -> Option<(str, str)> {
     let line_end: u64 = request.len()
     let i: u64 = 0u64
@@ -190,10 +153,6 @@ pub fn parse_request_line(request: str) -> Option<(str, str)> {
     .Some((method, target))
 }
 
-priv fn serve_join(root: str, rel: str) -> str {
-    if root.is_empty() { rel.clone() } else if root.ends_with("/") { "${root}${rel}" } else { "$root/$rel" }
-}
-
 /// 0 = missing/other, 1 = regular file, 2 = directory.
 priv fn serve_path_kind(path: str) -> u8 needs { std.sys.Fs } {
     let kind: u8 = try {
@@ -205,91 +164,326 @@ priv fn serve_path_kind(path: str) -> u8 needs { std.sys.Fs } {
     kind
 }
 
-priv fn serve_send_text(client: std.os.Fd, status: u16, content_type: str, body: str, head_only: bool) needs { std.sys.Net } fails { std.sys.IoError } {
-    let head = build_http_response(status, content_type, body.len())
-    std.sys.Net.send(client, head)?
-    if !head_only && !body.is_empty() { std.sys.Net.send(client, body)? }
+/// One response, before it is sent.
+struct Reply {
+    status: u16
+    content_type: str
+    /// Complete header lines beyond the usual ones.
+    headers: str
+    body: Vec<u8>
 }
 
-priv fn serve_send_file(client: std.os.Fd, full: str, content_type: str, status: u16, head_only: bool) needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
-    let body = std.sys.Fs.read(full)?
-    let n = body.len()
-    let head = build_http_response(status, content_type, n)
+priv fn text_reply(status: u16, content_type: str, body: str) -> Reply {
+    Reply { status: status, content_type: content_type.clone(), headers: "", body: std.bytes.of_str(body) }
+}
+
+priv fn send_reply(client: std.os.Fd, reply: Reply, head_only: bool) needs { std.sys.Net } fails { std.sys.IoError } {
+    let head = http_head(reply.status, "Content-Type: ${reply.content_type}\r\nContent-Length: ${reply.body.len()}\r\n${reply.headers}")
     std.sys.Net.send(client, head)?
-    if !head_only && n > 0u64 {
-        std.sys.Net.send(client, body)?
+    if !head_only && !reply.body.is_empty() { std.sys.Net.send(client, reply.body)? }
+}
+
+/// `Location` for a directory request without its trailing slash: the path is
+/// percent-encoded again and any query string is kept.
+priv fn serve_redirect_location(decoded: str, target: str) -> str {
+    let out = ""
+    for seg in decoded.split("/") {
+        if !seg.is_empty() { out.push("/${url_encode(seg)}") }
     }
+    out.push("/")
+    let query = target.find("?") ?? target.len()
+    out.push(target[query..target.find("#") ?? target.len()])
+    out
 }
 
-/// Answer one HTTP connection and always close the client descriptor.
-pub fn handle_connection(out_root: str, move client: std.os.Fd) needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
-    defer std.sys.Net.close_quiet(move client)
+/// Where responses come from.
+pub struct ServeSource {
+    /// A finished build to serve as it is. Without one, `site` is rendered in memory with hot reload.
+    pub files: Option<str>
+    pub site: Preview
+}
+
+pub fn ServeSource.files(out_root: str) -> ServeSource needs { std.tasks.Tasks } { ServeSource { files: .Some(out_root.clone()), site: empty_preview("", false) } }
+
+pub fn ServeSource.live(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site } }
+
+/// How often files being worked on are checked while a page is open.
+const TOUCHED_EVERY_NS: u64 = 50000000
+
+const LIVE_SCRIPT_PATH: str = "/_redpen/live.js"
+const LIVE_EVENTS_PATH: str = "/_redpen/events"
+
+/// Runs in previewed pages only; `redpen build` never writes it. The stream is closed while the
+/// tab is hidden, because browsers allow only six connections to one host.
+const LIVE_SCRIPT: str = """
+(() => {
+  let version = document.currentScript.dataset.version;
+  let events = null;
+  const restyle = () => {
+    const links = [...document.querySelectorAll('link[rel~="stylesheet"]')]
+      .filter((link) => new URL(link.href).origin === location.origin);
+    if (links.length === 0) return location.reload();
+    for (const link of links) {
+      const url = new URL(link.href);
+      url.searchParams.set('v', version);
+      const next = link.cloneNode();
+      next.href = url.href;
+      next.onload = next.onerror = () => link.remove();
+      link.after(next);
+    }
+  };
+  const listen = () => {
+    if (events || document.hidden) return;
+    events = new EventSource('/_redpen/events?v=' + version);
+    events.addEventListener('reload', () => location.reload());
+    events.addEventListener('styles', (event) => { version = event.data; restyle(); });
+  };
+  const stop = () => { if (events) events.close(); events = null; };
+  document.addEventListener('visibilitychange', () => document.hidden ? stop() : listen());
+  addEventListener('pagehide', stop);
+  addEventListener('pageshow', listen);
+  listen();
+})();
+"""
+
+/// Add the reload script to a page about to be sent to a browser.
+pub fn with_live_script(html: str, version: str) -> str {
+    let tag = "<script src=\"$LIVE_SCRIPT_PATH\" data-version=\"$version\" defer></script>"
+    let at = html.len()
+    let from: u64 = 0u64
+    loop () {
+        let next = html.find_from("</body>", from) catch { std.NotFound { .. } => u64.MAX }
+        if next == u64.MAX { break }
+        at = next
+        from = next + 1u64
+        continue()
+    }
+    "${html[0..at]}$tag${html[at..html.len()]}"
+}
+
+priv fn error_page(message: str) -> str {
+    let shown = escape_html(message)
+    """
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build error</title>
+<style>
+body { margin: 0; padding: 3rem 1.5rem; font: 1rem/1.5 system-ui, sans-serif; background: Canvas; color: CanvasText; color-scheme: light dark; }
+main { max-width: 60rem; margin: auto; }
+h1 { font-size: 1.25rem; }
+pre { padding: 1rem; border: 1px solid; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+<h1>This site does not build</h1>
+<pre>$shown</pre>
+<p>The page reloads when the problem is fixed.</p>
+</main>
+</body>
+</html>
+"""
+}
+
+priv fn redirect_reply(decoded: str, target: str) -> Reply {
+    let reply = text_reply(301u16, "text/plain; charset=utf-8", "")
+    reply.headers = "Location: ${serve_redirect_location(decoded, target)}\r\n"
+    reply
+}
+
+priv fn not_found_reply() -> Reply { text_reply(404u16, "text/plain; charset=utf-8", "Not Found\n") }
+
+priv fn file_reply(status: u16, full: str) -> Reply needs { std.sys.Fs } fails { std.sys.IoError } {
+    Reply { status: status, content_type: content_type_for(full), headers: "", body: std.sys.Fs.read(full)? }
+}
+
+/// Answer from a build on disk.
+priv fn files_reply(out_root: str, decoded: str, rel: str, target: str) -> Reply needs { std.sys.Fs } fails { std.sys.IoError } {
+    let full = join_path(out_root, rel)
+    let kind = serve_path_kind(full)
+    if kind == 1u8 { return file_reply(200u16, full)? }
+    if kind == 2u8 && !decoded.ends_with("/") { return redirect_reply(decoded, target) }
+    let not_found = join_path(out_root, "404.html")
+    if serve_path_kind(not_found) == 1u8 { file_reply(404u16, not_found)? } else { not_found_reply() }
+}
+
+/// Answer from memory; static files are read from the site's static directory.
+priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: str) -> Reply needs { std.sys.Fs } fails { std.sys.IoError } {
+    if decoded == LIVE_SCRIPT_PATH { return text_reply(200u16, content_type_for(rel), LIVE_SCRIPT) }
+    let version = "$boot-${p.version}"
+    if Preview.static_file(p, rel) is .Some(full) {
+        let reply = file_reply(200u16, full)?
+        if rel.ends_with(".html") { reply.body = std.bytes.of_str(with_live_script(std.text.from_utf8_slice(reply.body) ?? "", version)) }
+        return reply
+    }
+    let is_page = decoded.ends_with("/") || rel.ends_with(".html") || content_type_for(rel) == "application/octet-stream"
+    if p.error is .Some(message) {
+        if is_page { return text_reply(500u16, "text/html; charset=utf-8", with_live_script(error_page(message), version)) }
+        return text_reply(500u16, "text/plain; charset=utf-8", "$message\n")
+    }
+    if !decoded.ends_with("/") && !Preview.has_output(p, rel) {
+        let index = "$rel/index.html"
+        if Preview.has_output(p, index) || Preview.static_file(p, index).is_some() { return redirect_reply(decoded, target) }
+    }
+    let status: u16 = if Preview.has_output(p, rel) { 200u16 } else { 404u16 }
+    let shown = if status == 200u16 { rel.clone() } else { "404.html" }
+    let rendered = try { Preview.render(mut p, shown)? } catch {
+        TemplateError { message, line } => {
+            let text = "$rel: ${cli_template_message(message, line)}"
+            return text_reply(500u16, "text/html; charset=utf-8", with_live_script(error_page(text), version))
+        },
+        _ => ?,
+    }
+    let .Some(body) = rendered else { return not_found_reply() }
+    let content_type = content_type_for(shown)
+    let reply = text_reply(status, content_type, if shown.ends_with(".html") { with_live_script(body, version) } else { body })
+    if Preview.source_of(p, shown) is .Some(source) {
+        let parts: Vec<str> = Vec.new()
+        for seg in source.split("/") { parts.push(url_encode(seg)) }
+        reply.headers = "X-Redpen-Source: ${std.text.join(parts, "/")}\r\n"
+    }
+    reply
+}
+
+priv fn read_request(client: std.os.Fd) -> str needs { std.sys.Net } fails { std.sys.IoError } {
     let buf = std.bytes.Bytes.with_capacity(4096)
-    let _ = std.sys.Net.recv_upto(client, mut buf, 8192)?
-    let request = buf.to_str() ?? ""
-    let parsed = parse_request_line(request)
-    if parsed is .None {
-        serve_send_text(client, 400u16, "text/plain; charset=utf-8", "Bad Request\n", false)?
-        return
+    let _ = std.sys.Net.recv_upto(client, mut buf, 65536)?
+    buf.to_str() ?? ""
+}
+
+/// Answer one request. Returns whether `client` stays open as an event stream.
+priv fn answer(mut source: ServeSource, boot: str, client: std.os.Fd) -> bool needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
+    let .Some((method, target)) = parse_request_line(read_request(client)?) else {
+        send_reply(client, text_reply(400u16, "text/plain; charset=utf-8", "Bad Request\n"), false)?
+        return false
     }
-    let .Some((method, target)) = parsed else { return }
     let head_only = method == "HEAD"
     if method != "GET" && !head_only {
-        serve_send_text(client, 405u16, "text/plain; charset=utf-8", "Method Not Allowed\n", false)?
-        return
+        send_reply(client, text_reply(405u16, "text/plain; charset=utf-8", "Method Not Allowed\n"), false)?
+        return false
     }
-    let decoded = match sanitize_request_path(target.clone()) {
-        .Some(p) => p,
-        .None => {
-            serve_send_text(client, 400u16, "text/plain; charset=utf-8", "Bad Request\n", head_only)?
-            return
-        },
+    let decoded = sanitize_request_path(target)
+    let mapped = request_path_to_file(target)
+    let .Some(path) = decoded else {
+        send_reply(client, text_reply(400u16, "text/plain; charset=utf-8", "Bad Request\n"), head_only)?
+        return false
     }
-    let rel = match request_path_to_file(target.clone()) {
-        .Some(r) => r,
-        .None => {
-            serve_send_text(client, 400u16, "text/plain; charset=utf-8", "Bad Request\n", head_only)?
-            return
-        },
+    let rel = mapped ?? "index.html"
+    if source.files is .Some(root) {
+        send_reply(client, files_reply(root, path, rel, target)?, head_only)?
+        return false
     }
-    let full = serve_join(out_root.clone(), rel.clone())
-    let kind = serve_path_kind(full.clone())
-    if !decoded.ends_with("/") && kind == 2u8 {
-        let location = "${decoded}/"
-        let head = build_redirect_response(location)
-        std.sys.Net.send(client, head)?
-        return
+    if path == LIVE_EVENTS_PATH && !head_only {
+        std.sys.Net.send(client, http_head(200u16, "Content-Type: text/event-stream\r\n"))?
+        // A page rendered before the last change missed that event.
+        let now = "$boot-${source.site.version}"
+        std.sys.Net.send(client, if target.ends_with("?v=$now") { ": ready\n\n" } else { "event: reload\ndata: $now\n\n" })?
+        return true
     }
-    let exists = kind == 1u8
-    if exists {
-        let ct = content_type_for(rel.clone())
-        serve_send_file(client, full, ct, 200u16, head_only)?
-        return
-    }
-    // Missing: serve the site's 404.html when present, else a plain 404.
-    let not_found = serve_join(out_root.clone(), "404.html")
-    if serve_path_kind(not_found.clone()) == 1u8 {
-        serve_send_file(client, not_found, "text/html; charset=utf-8", 404u16, head_only)?
-    } else {
-        serve_send_text(client, 404u16, "text/plain; charset=utf-8", "Not Found\n", head_only)?
+    send_reply(client, live_reply(mut source.site, boot, path, rel, target)?, head_only)?
+    false
+}
+
+priv fn serve_fd_token(fd: std.os.Fd) -> u64 { fd.borrow().raw_fd().to_u64() }
+
+/// Position of the connection with this token, or `u64.MAX`.
+priv fn fd_position(fds: Vec<std.os.Fd>, token: u64) -> u64 {
+    for i in 0..fds.len_linear() {
+        if serve_fd_token(fds.view_linear()[i]) == token { break i }
+    } else { u64.MAX }
+}
+
+priv fn drop_fd(mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, at: u64) needs { std.sys.Net, std.sys.Poll } {
+    fds.swap(at, fds.len_linear() - 1u64)
+    let fd = fds.pop_linear() catch { std.NotFound { .. } => return }
+    std.sys.Poll.deregister_fd(mut poller, fd.borrow()) ?? ()
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// Refresh the site and tell open pages. `log` prints a line for each change.
+priv fn refresh_live(mut site: Preview, boot: str, mut poller: std.sys.Poller, mut streams: Vec<std.os.Fd>, full: bool, log: bool) needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let start = std.perf.now_ns()
+    let change = if full { Preview.refresh(mut site) } else { Preview.refresh_touched(mut site) }
+    if change is .Unchanged { return }
+    if site.error is .Some(why) { cli_eprintln("error: $why") } else if log { cli_print("updated in ${cli_format_ms(std.perf.now_ns() - start)}\n") }
+    let message = "event: ${if change is .Styles { "styles" } else { "reload" }}\ndata: $boot-${site.version}\n\n"
+    let i: u64 = 0u64
+    while i < streams.len_linear() {
+        let sent = try {
+            std.sys.Net.send(streams.view_linear()[i], message)?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if sent { i += 1u64 } else { drop_fd(mut poller, mut streams, i) }
     }
 }
 
-/// Accept and answer connections on an already-bound listener. `max_requests`
-/// 0 means run until interrupted; otherwise stop after that many connections.
-/// Closes `listener` on return.
-pub fn serve_listener(move listener: std.os.Fd, out_root: str, max_requests: u64) needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
+/// Serve on an already-bound listener. `max_requests` 0 means run until interrupted; otherwise stop
+/// after that many requests. Closes `listener` on return.
+///
+/// Browsers open spare connections and leave them idle, so a connection is only read once it has
+/// data; the others wait in `clients` without blocking anyone. Sources are scanned for changes
+/// before a request. While a page is open, files being worked on are checked every 50 ms and the
+/// rest less often, depending on how long a full scan takes.
+pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_requests: u64, log: bool) needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     defer std.sys.Net.close_quiet(move listener)
+    let poller = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poller) ?? ()
+    let readable = std.sys.Interest.of(.Readable)
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: 0 }, readable)?
+    let clients = Vec.new_linear<std.os.Fd>()
+    defer clients.drain_with { move fd => std.sys.Net.close_quiet(move fd) }
+    let streams = Vec.new_linear<std.os.Fd>()
+    defer streams.drain_with { move fd => std.sys.Net.close_quiet(move fd) }
+    let events: Vec<std.sys.PollEvent> = Vec.new()
+    // Tells pages from an earlier run of the server apart.
+    let boot = "${std.perf.now_ns()}"
+    let live = source.files is .None
+    let scanned = std.perf.now_ns()
     let served: u64 = 0u64
     while max_requests == 0u64 || served < max_requests {
-        let client = std.sys.Net.accept(listener)?
-        let _ = try handle_connection(out_root.clone(), move client)
-        served += 1u64
+        let wait: Option<u64> = if streams.len_linear() > 0u64 { .Some(TOUCHED_EVERY_NS) } else { .None }
+        let _ = std.sys.Poll.wait(mut poller, mut events, wait)?
+        if live {
+            let age = std.perf.now_ns() - scanned
+            let scan_ns = source.site.scan_ns
+            // Assets of one page arrive together and share a full scan.
+            let full_every = if events.is_empty() { std.num.clamp(scan_ns * 40u64, TOUCHED_EVERY_NS, 2000000000u64) } else { std.num.max(scan_ns * 4u64, 10000000u64) }
+            let full = age >= full_every
+            if full || Preview.touched(source.site) {
+                refresh_live(mut source.site, boot, mut poller, mut streams, full, log)
+                scanned = std.perf.now_ns()
+            }
+        }
+        for ev in events {
+            if ev.token.raw == 0u64 {
+                let client = std.sys.Net.accept(listener)?
+                let watched = try {
+                    std.sys.Poll.register_fd(mut poller, client.borrow(), std.sys.Token { raw: serve_fd_token(client) }, readable)?
+                    true
+                } catch { std.sys.IoError { .. } => false }
+                if watched { clients.push_linear(move client) } else { std.sys.Net.close_quiet(move client) }
+                continue
+            }
+            let stream_at = fd_position(streams, ev.token.raw)
+            if stream_at != u64.MAX {
+                // A page sends nothing on its stream, so this is it closing.
+                drop_fd(mut poller, mut streams, stream_at)
+                continue
+            }
+            let at = fd_position(clients, ev.token.raw)
+            if at == u64.MAX { continue }
+            let keep = answer(mut source, boot, clients.view_linear()[at]) ?? false
+            served += 1u64
+            if keep {
+                clients.swap(at, clients.len_linear() - 1u64)
+                let client = clients.pop_linear() catch { std.NotFound { .. } => continue }
+                streams.push_linear(move client)
+            } else {
+                drop_fd(mut poller, mut clients, at)
+            }
+        }
     }
-}
-
-/// Bind loopback `127.0.0.1:<port>` and serve `out_root` until interrupted.
-pub fn serve_output(out_root: str, port: u16, max_requests: u64) needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
-    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {})?
-    serve_listener(move listener, out_root, max_requests)?
 }

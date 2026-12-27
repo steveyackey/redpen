@@ -48,11 +48,12 @@ Paginated pages receive the page's `posts` subset and a `paginator` map:
 {
   page, total_pages, total_items, per_page,
   first_url, last_url, prev_url, next_url,
+  window: [{ page, url, current } or { gap: true }],
   pages: [{ page, url, current }]
 }
 ```
 
-`prev_url` and `next_url` are empty strings when there is no previous or next page. Include `partials/pagination.html` in `blog.html` and `tag.html`. Paginated routes are written and listed in `sitemap.xml`; drafts are excluded.
+`prev_url` and `next_url` are empty strings when there is no previous or next page. `window` is the short list to show: every page up to 9, else the first, the last, two either side of the current page, and one `gap` entry per skipped run. `pages` links every page; it is left out when the templates use `paginator.window` and never `paginator.pages`. Include `partials/pagination.html` in `blog.html` and `tag.html`. Paginated routes are written and listed in `sitemap.xml`; drafts are excluded.
 
 ## Tags
 
@@ -105,7 +106,7 @@ list_posts: true
 ---
 ```
 
-Listing pages are not paginated: `list_posts` always supplies all published summaries, while pagination applies only to the blog index and tag pages.
+Listing pages are not paginated. `list_posts` always supplies all published summaries, and pagination applies only to the blog index and tag pages.
 
 ## Related posts
 
@@ -131,7 +132,7 @@ series_order: 2
 
 ## Newer and older posts
 
-Post pages receive `newer` and `older` in post-sort order: `newer` is the adjacent newer post summary, `older` the adjacent older summary, and either is `Null` at the ends. The default theme renders previous/next links with `rel="prev"` and `rel="next"`.
+Post pages receive `newer` and `older` in post-sort order. `newer` is the adjacent newer post summary and `older` is the adjacent older one. Either is `Null` at the ends. The default theme renders previous/next links with `rel="prev"` and `rel="next"`.
 
 ## Next
 

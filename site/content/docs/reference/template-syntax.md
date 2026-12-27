@@ -202,9 +202,9 @@ Template failures are reported as `template error at line N: message` where a li
 - Malformed `include` syntax or arguments.
 - Inheritance/include nesting deeper than 64 (`template inheritance/include nesting is too deep`).
 
-`redpen check`, `redpen build`, and `redpen serve` all load and parse templates, so syntax errors surface before output is written. Runtime failures with `--json` print `{"ok":false,"error":"…"}`; usage errors exit `2`.
+`redpen check`, `redpen build`, and `redpen serve` all load and parse templates, so syntax errors are reported before output is written. Runtime failures with `--json` print `{"ok":false,"error":"…"}`; usage errors exit `2`.
 
-Missing variables and fields are not errors: they resolve to `Null` and render as empty. A typo in a variable name can therefore silently produce blank output; check rendered pages during development.
+Missing variables and fields are not errors. They resolve to `Null` and render as empty. A typo in a variable name can therefore silently produce blank output; check rendered pages during development.
 
 ## Next
 

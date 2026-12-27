@@ -47,14 +47,14 @@ test "toc_to_value maps fields with fragment urls" {
     entries.push(TocEntry { level: 2u64, id: "intro", title: "Intro & Setup" })
     entries.push(TocEntry { level: 3u64, id: "next", title: "Next" })
     let v = toc_to_value(entries, "/docs/guide/")
-    assert value_len(v.clone()) == 2u64
-    let first = value_index(v.clone(), 0u64)
-    let second = value_index(v.clone(), 1u64)
-    assert value_u64_or(first.clone(), "level", 0u64) == 2u64
-    assert value_str_or(first.clone(), "id", "") == "intro"
-    assert value_str_or(first.clone(), "title", "") == "Intro & Setup"
-    assert value_str_or(first.clone(), "url", "") == "/docs/guide/#intro"
-    assert value_str_or(second.clone(), "url", "") == "/docs/guide/#next"
+    assert value_len(v) == 2u64
+    let first = value_index(v, 0u64)
+    let second = value_index(v, 1u64)
+    assert value_u64_or(first, "level", 0u64) == 2u64
+    assert value_str_or(first, "id", "") == "intro"
+    assert value_str_or(first, "title", "") == "Intro & Setup"
+    assert value_str_or(first, "url", "") == "/docs/guide/#intro"
+    assert value_str_or(second, "url", "") == "/docs/guide/#next"
     let empty = toc_to_value(Vec.new(), "/")
     assert value_len(empty) == 0u64
 }

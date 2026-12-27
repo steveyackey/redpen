@@ -4,7 +4,7 @@ description: "What redpen audit checks in built HTML, its JSON report shape, exi
 order: 8
 ---
 
-`redpen audit` is a post-build gate over the generated output. It does not rebuild or modify files: it walks every `.html` file in the output directory, collects metadata, ids, and internal links, and reports every problem it finds.
+`redpen audit` is a post-build gate over the generated output. It does not rebuild or modify files. It walks every `.html` file in the output directory, collects metadata, ids, and internal links, and reports every problem it finds.
 
 ```text
 redpen audit [DIR] [-o OUT] [--json]
@@ -33,12 +33,12 @@ Every `.html` file under the output directory is scanned. Checks are independent
 | Check | Failure condition | Problem message |
 | --- | --- | --- |
 | Script policy | Any `<script>` whose `type` is not `application/ld+json` | `<file>: executable <script> is not allowed` |
-| Search exception | Same, unless `<file>` is exactly `search/index.html` and the site config has `search_ui: true` | — |
+| Search exception | Same, unless `<file>` is exactly `search/index.html` and the site config has `search_ui: true` | none |
 | Inline event handlers | Any attribute whose name starts with `on` followed only by letters (for example `onclick`, `onload`, `onerror`) | `<file>: inline event handler attribute "onclick"` |
 | `javascript:` URLs | An `href` or `src` value starting with `javascript:` (case-insensitive) | `<file>: javascript: URL in "href"` |
 | `javascript:` in `srcset` | Any `srcset` candidate URL starting with `javascript:` | `<file>: javascript: URL in srcset` |
 
-JSON-LD blocks are data, not executable script, and are always allowed. The `/search/` page's inline enhancement is allowed only when `search_ui: true` is present in the site config that `redpen audit` reads. Auditing an alternate output directory with `-o` still uses `site.yaml` for this decision.
+JSON-LD blocks are data, not executable script, and are always allowed. The `/search/` page's inline script is allowed only when `search_ui: true` is present in the site config that `redpen audit` reads. Auditing an alternate output directory with `-o` still uses `site.yaml` for this decision.
 
 ### Ids and fragments
 
@@ -62,7 +62,7 @@ Everything else is treated as an internal output path:
 1. Query strings are stripped; a `#fragment` is split off for fragment checking.
 2. A path starting with `/` resolves from the output root; a relative path resolves from the directory of the HTML file containing the link (`./` and `../` are normalized).
 3. Paths ending in `/` (or `.`/`..`) resolve to `<path>/index.html`. Paths that do not end in `/` resolve as exact files. A link to `/docs` without a trailing slash looks for a file named `docs`, not `docs/index.html`, so use trailing slashes for pages.
-4. The resolved target must exist among all output files, not just HTML files.
+4. The resolved target must exist among the output files of any type, HTML or otherwise.
 5. If the link has a fragment and the target is `.html`, the fragment must exist in that target's id/name set.
 
 Failure message: `<file>: broken link "raw value"`.
@@ -143,7 +143,7 @@ redpen build && redpen audit
 redpen audit --json | jq '.problems'
 ```
 
-Run the audit after migrating content: heading slugs come from `pkg/md` and can change punctuation or repeated-hyphen handling, so stale `#fragment` links fail here rather than in production.
+Run the audit after migrating content. Heading slugs come from `pkg/md` and can change punctuation or repeated-hyphen handling, so stale `#fragment` links fail here rather than in production.
 
 ## Next
 

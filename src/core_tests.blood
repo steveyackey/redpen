@@ -14,10 +14,7 @@ test "slugify unicode preserves letters" {
     assert slugify("日本語 ブログ") == "日本語-ブログ"
 }
 
-test "url_path and join_url" {
-    assert url_path("blog/hello") == "/blog/hello/"
-    assert url_path("about") == "/about/"
-    assert url_path("") == "/"
+test "join_url keeps absolute urls" {
     assert join_url("https://example.com/", "/blog/hello/") == "https://example.com/blog/hello/"
     assert join_url("https://example.com", "blog/hello/") == "https://example.com/blog/hello/"
     assert join_url("https://example.com", "https://other.dev/x") == "https://other.dev/x"
@@ -27,10 +24,7 @@ test "escape_html covers five characters" {
     assert escape_html("<a href=\"x\" title='y'>&") == "&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;"
 }
 
-test "strip_quotes and safe_rel_path" {
-    assert strip_quotes("\"hello\"") == "hello"
-    assert strip_quotes("'hello'") == "hello"
-    assert strip_quotes("hello") == "hello"
+test "safe_rel_path normalizes and rejects traversal" {
     assert safe_rel_path("a/b/c.md") == .Some("a/b/c.md")
     assert safe_rel_path("../etc/passwd") == .None
     assert safe_rel_path("a/../b") == .None
@@ -41,8 +35,6 @@ test "helpers slug paths" {
     assert parent_rel("blog/hello.md") == "blog"
     assert parent_rel("hello.md") == ""
     assert base_name("blog/hello.md") == "hello.md"
-    assert strip_md_ext("blog/hello.md") == "blog/hello"
-    assert strip_suffix("feed.xml", ".xml") == "feed"
 }
 
 test "value truthiness and text" {
@@ -59,20 +51,20 @@ test "value truthiness and text" {
 
 test "yaml frontmatter values" {
     let v = parse_yaml_value("title: Hello\ndraft: true\ntags:\n  - blood\n  - redpen\nmeta:\n  rank: 3\n  note: \"true\"\n")?
-    assert value_str_or(v.clone(), "title", "x") == "Hello"
-    assert value_bool_or(v.clone(), "draft", false) == true
-    assert value_u64_or(v.clone(), "missing", 9) == 9
-    let tags = value_string_list(v.clone(), "tags")
+    assert value_str_or(v, "title", "x") == "Hello"
+    assert value_bool_or(v, "draft", false) == true
+    assert value_u64_or(v, "missing", 9) == 9
+    let tags = value_string_list(v, "tags")
     assert tags.len() == 2
     assert tags[0] == "blood"
     assert tags[1] == "redpen"
-    assert value_str_or(value_get(v.clone(), "meta"), "note", "x") == "true"
+    assert value_str_or(value_get(v, "meta"), "note", "x") == "true"
     assert value_u64_or(value_get(v, "meta"), "rank", 0) == 3
 }
 
 test "yaml empty and quote handling" {
     let v = parse_yaml_value("quoted: '2026-01-02'\nempty:\n")?
-    assert value_str_or(v.clone(), "quoted", "") == "2026-01-02"
+    assert value_str_or(v, "quoted", "") == "2026-01-02"
     assert value_get(v, "empty") is .Null
 }
 
@@ -86,7 +78,7 @@ test "value json escaping" {
 
 pub fn eval_expr_str(src: str, ctx: Map<str, Value>) -> str {
     let e = parse_expr(src) ?? return "<parse error>"
-    value_text(eval_expr(move e, ctx))
+    value_text(eval_expr(e, ctx))
 }
 
 test "expression filters and comparisons" {
@@ -95,16 +87,16 @@ test "expression filters and comparisons" {
     ctx.insert("n", Value.UInt(3))
     ctx.insert("tags", Value.List([Value.Str("a"), Value.Str("b")]))
     ctx.insert("missing", Value.Null)
-    assert eval_expr_str("title | upper", ctx.clone()) == "HELLO BLOOD"
-    assert eval_expr_str("title | lower | replace(\" \", \"-\")", ctx.clone()) == "hello-blood"
-    assert eval_expr_str("n > 2", ctx.clone()) == "true"
-    assert eval_expr_str("n == 3 and title", ctx.clone()) == "true"
-    assert eval_expr_str("missing | default(\"fallback\")", ctx.clone()) == "fallback"
-    assert eval_expr_str("tags | length", ctx.clone()) == "2"
-    assert eval_expr_str("tags | join(\", \")", ctx.clone()) == "a, b"
-    assert eval_expr_str("tags | first", ctx.clone()) == "a"
-    assert eval_expr_str("title | split(\" \") | last", ctx.clone()) == "Blood"
-    assert eval_expr_str("not missing", ctx.clone()) == "true"
+    assert eval_expr_str("title | upper", ctx) == "HELLO BLOOD"
+    assert eval_expr_str("title | lower | replace(\" \", \"-\")", ctx) == "hello-blood"
+    assert eval_expr_str("n > 2", ctx) == "true"
+    assert eval_expr_str("n == 3 and title", ctx) == "true"
+    assert eval_expr_str("missing | default(\"fallback\")", ctx) == "fallback"
+    assert eval_expr_str("tags | length", ctx) == "2"
+    assert eval_expr_str("tags | join(\", \")", ctx) == "a, b"
+    assert eval_expr_str("tags | first", ctx) == "a"
+    assert eval_expr_str("title | split(\" \") | last", ctx) == "Blood"
+    assert eval_expr_str("not missing", ctx) == "true"
     assert eval_expr_str("n <= 2 or n >= 3", ctx) == "true"
 }
 

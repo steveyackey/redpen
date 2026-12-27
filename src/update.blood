@@ -4,7 +4,6 @@ namespace redpen
 pub const UPDATE_API_URL: str = "https://api.github.com/repos/steveyackey/redpen/releases/latest"
 pub const UPDATE_DOWNLOAD_BASE: str = "https://github.com/steveyackey/redpen/releases/download/"
 
-/// Release asset name for a target platform, or `None` when unsupported.
 pub fn update_asset_name(os: std.os.Os, arch: std.os.CpuArch) -> Option<str> {
     match os {
         .Linux => match arch {
@@ -51,7 +50,6 @@ pub fn update_parse_version(tag: str) -> Option<(u64, u64, u64)> {
     .Some((major, minor, patch))
 }
 
-/// True when `latest` is a strictly newer SemVer than `current`.
 pub fn update_is_newer(latest: str, current: str) -> bool {
     let a = update_parse_version(latest) ?? return false
     let b = update_parse_version(current) ?? return false
@@ -73,7 +71,6 @@ pub fn update_nix_managed(path: str) -> bool {
     path.contains("/nix/store/") || path.contains("/.nix-profile/") || path.contains("/etc/profiles/") || path.contains("/run/current-system/")
 }
 
-/// Display form of a release tag (`v1.2.3` -> `1.2.3`).
 pub fn update_version_text(tag: str) -> str {
     let t = tag.trim()
     if t.starts_with("v") { t[1..t.len()].clone() } else { t.clone() }
@@ -120,7 +117,6 @@ Nix-managed installs (flake/profile) cannot self-replace; update them with
 `nix profile upgrade` or `nix flake update` instead.
 """
 
-/// Run `redpen update` with its arguments (after `update`).
 pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs } {
     let json = false
     let check_only = false
@@ -144,7 +140,7 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
     }
     try {
         let self_path = std.sys.Process.self_path() ?? ""
-        let nix_managed = update_nix_managed(self_path.clone())
+        let nix_managed = update_nix_managed(self_path)
         let cmd = std.sys.command("curl")
         std.sys.arg(mut cmd, "-fsSL")
         std.sys.arg(mut cmd, "-H")
@@ -157,9 +153,9 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
             return cli_fail(json, detail)
         }
         let tag = update_tag_from_json(out.stdout) ?? return cli_fail(json, "latest release response did not contain tag_name")
-        let latest = update_version_text(tag.clone())
+        let latest = update_version_text(tag)
         let current = CLI_VERSION.clone()
-        let available = update_is_newer(tag.clone(), current.clone())
+        let available = update_is_newer(tag, current)
         if check_only {
             if json {
                 let m = Map.new()
@@ -213,10 +209,10 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
         std.sys.arg(mut sh, "-c")
         std.sys.arg(mut sh, UPDATE_SCRIPT)
         std.sys.arg(mut sh, "redpen-update")
-        std.sys.arg(mut sh, tmp_dir.clone())
-        std.sys.arg(mut sh, asset.clone())
+        std.sys.arg(mut sh, tmp_dir)
+        std.sys.arg(mut sh, asset)
         std.sys.arg(mut sh, base)
-        std.sys.arg(mut sh, self_path.clone())
+        std.sys.arg(mut sh, self_path)
         let res = std.sys.Process.run_status(sh)?
         let res_ok = res.status is std.sys.Exit.Code { code: 0 }
         if !res_ok {

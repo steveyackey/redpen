@@ -4,22 +4,22 @@ description: "Guides and reference for redpen, a static site generator written i
 order: 1
 ---
 
-**redpen** turns Markdown, YAML frontmatter, and HTML templates into a static site: HTML pages, docs navigation, RSS, a sitemap, JSON-LD, and plain-text output for software agents. It is a single [Blood](https://github.com/steveyackey/blood) binary. No JavaScript runtime, no Node toolchain, no third-party requests.
+**redpen** turns Markdown, YAML frontmatter, and HTML templates into a static site: HTML pages, docs navigation, RSS, a sitemap, JSON-LD, and plain-text output for software agents. It ships as a single [Blood](https://github.com/steveyackey/blood) binary and needs no Node toolchain.
 
 ## What you get
 
-- **Zero JavaScript on content pages.** The default theme inlines CSS, so a page is one request plus the favicon. The only script exception is the optional `/search/` page when `search_ui: true`.
-- **Docs mode.** Folders become sections, `index.md` files become landing pages, and the sidebar, breadcrumbs, table of contents, and previous/next pager are generated from frontmatter.
-- **Blogs.** Posts, tags, topics, pagination, archives, related posts, and series go through the same build pipeline as docs.
-- **Agent-readable outputs.** Every content page has a Markdown mirror, and every build writes `llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, and `search-index.json`.
-- **Deterministic builds.** No build timestamps or random ordering. Rebuilds prune stale generated files using `.redpen-manifest.json` and leave unknown files such as `CNAME` alone.
+- Content pages contain no JavaScript. The default theme inlines its CSS, so a page is one request plus the favicon. The only page with a script is the optional `/search/` page, enabled by `search_ui: true`.
+- Folders under `content/docs/` become sections, and `index.md` files become their landing pages. The sidebar, breadcrumbs, table of contents, and previous/next links are generated from frontmatter.
+- Blog posts go through the same build and get tags, topics, pagination, archives, related posts, and series.
+- Every content page has a Markdown mirror, and every build writes `llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, and `search-index.json`.
+- The same input always produces the same output, with no build timestamps or random ordering. A rebuild deletes files it no longer generates and leaves unknown files such as `CNAME` alone.
 
 ## How these docs are organized
 
 | Section | What it covers |
 | --- | --- |
-| [Start](start/index.md) | Installing redpen, building your first site, and the mental model |
-| [Guides](guides/index.md) | Writing, shortcodes, templates, docs sites, blogs, search, output surfaces, theming, deployment, migration, and performance |
+| [Start](start/index.md) | Installing redpen, building your first site, and how a build works |
+| [Guides](guides/index.md) | Writing, shortcodes, templates, docs sites, blogs, search, generated outputs, theming, deployment, migration, and performance |
 | [Reference](reference/index.md) | Every CLI command, frontmatter field, `site.yaml` key, template construct, context value, output path, and audit check |
 
 For a working site, start with the [Quickstart](start/quickstart.md). To decide how to structure a project, read [How redpen works](start/concepts.md).
@@ -28,7 +28,7 @@ For a working site, start with the [Quickstart](start/quickstart.md). To decide 
 
 This site publishes the same content in several forms:
 
-| Surface | Where |
+| Format | Where |
 | --- | --- |
 | Site index | [/llms.txt](/llms.txt) |
 | Full Markdown corpus | [/llms-full.txt](/llms-full.txt) |

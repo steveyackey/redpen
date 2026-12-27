@@ -21,7 +21,7 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | --- | --- | --- | --- | --- |
 | `title` | string | Title Case of filename | all | Page heading, `<title>`, feeds, listings, llms. `hello-world.md` becomes "Hello World" |
 | `description` | string | `""` | all | One-sentence summary for meta description, cards, feeds, llms, search, and excerpts |
-| `summary` | string | — | all | Alias for `description` when `description` is empty |
+| `summary` | string | none | all | Alias for `description` when `description` is empty |
 | `date` | date string | `""` | all (posts sort) | Quote ISO dates. Posts sort newest first by date, then slug |
 | `updated` | date string | `""` | all | Normalized to ISO as `page.updated`; drives `article:modified_time` and JSON-LD `dateModified` |
 | `excerpt` | string | auto | all | Overrides the auto-generated excerpt |
@@ -29,7 +29,7 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `tag` | string | `""` | all | Singular tag appended to `tags` when non-empty and not already present; blanks ignored |
 | `categories` | list of strings | `[]` | all | Exposed to templates; no routes generated |
 | `slug` | string | filename stem | all | Overrides the final URL segment; docs keep their section directory |
-| `url`, `permalink` | string | — | all | Root-relative URL override, normalized with leading and trailing slash; `url` wins if both are set |
+| `url`, `permalink` | string | none | all | Root-relative URL override, normalized with leading and trailing slash; `url` wins if both are set |
 | `template`, `layout` | string | `post.html`, `page.html`, `doc.html` | all | Template name; `home index.md` uses `index.html` unless a non-`page.html` template is set; docs landing uses `docs.html` when present |
 | `draft` | bool | `false` | all | Excluded from every output unless `--drafts` or config `drafts: true` |
 | `aliases` | list of strings | `[]` | all | Emits `301` rules in `_redirects` from each alias to the document URL |
@@ -159,7 +159,7 @@ The page still builds at its URL and has a Markdown mirror, but does not appear 
 
 ## Validation
 
-Run `redpen check` to validate YAML syntax, template references, and required templates before a build. `redpen build` reports the same YAML and template errors with file/line context where available. Frontmatter has no schema: unknown fields are intentionally accepted and exposed to templates.
+Run `redpen check` to validate YAML syntax, template references, and required templates before a build. `redpen build` reports the same YAML and template errors with file/line context where available. Frontmatter has no schema. Unknown fields are accepted and exposed to templates.
 
 ## Next
 

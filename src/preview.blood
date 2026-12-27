@@ -1,0 +1,562 @@
+/// A site held in memory: outputs are rendered when asked for, and edits are picked up in place.
+///
+/// `redpen serve` is a thin HTTP layer over this. An editor uses the same calls: `preview_set_text`
+/// to preview unsaved Markdown, `source_of` to find the file behind a page, and `refresh` to learn
+/// what changed.
+namespace redpen
+
+/// Rendered text kept between edits; past this the cache starts over.
+const PREVIEW_CACHE_BYTES: u64 = 67108864
+
+/// Recently viewed or edited documents that `touched` looks at.
+const RECENT_FILES: u64 = 32
+
+/// What a refresh found.
+@derive(Copy, Eq, Show)
+pub enum PreviewChange {
+    Unchanged
+    /// Only stylesheets in the static directory changed.
+    Styles
+    /// Anything else, including a new or fixed error.
+    Pages
+}
+
+/// Identity of one source file; it differs whenever the file has to be read again.
+@derive(Eq)
+struct FileMark {
+    rel: str
+    stat: Option<std.sys.Stat>
+    /// Revision of the unsaved text standing in for the file, 0 when there is none.
+    edit: u64
+}
+
+@derive(Eq)
+struct SiteFiles {
+    config: Option<std.sys.Stat>
+    templates: Vec<FileMark>
+    posts: Vec<FileMark>
+    pages: Vec<FileMark>
+    docs: Vec<FileMark>
+    assets: Vec<FileMark>
+}
+
+struct UnsavedText {
+    text: str
+    edit: u64
+}
+
+@derive(Eq)
+struct SourceFile {
+    kind: DocKind
+    rel: str
+}
+
+pub struct Preview {
+    pub root: str
+    /// Grows with every change.
+    pub version: u64
+    /// Why the current sources do not build; pages keep their last good version meanwhile.
+    pub error: Option<str>
+    force_drafts: bool
+    cfg: SiteConfig
+    config_error: Option<str>
+    site: SiteBuild
+    /// Whether `site` has been loaded; it is an empty one until then.
+    has_site: bool
+    /// Parsed documents the site leaves out because they are drafts.
+    drafts: Vec<Doc>
+    routes: Map<str, Job>
+    assets: Set<str>
+    cache: Map<str, str>
+    cache_bytes: u64
+    unsaved: Map<str, UnsavedText>
+    /// What makes the loaded site unbuildable, such as two pages with one URL.
+    conflict: Option<str>
+    /// Whether body edits have made `site.listing` outdated.
+    listing_stale: bool
+    /// Files at the last scan, and files the current `site` was made from. They differ while
+    /// there is an error.
+    seen: SiteFiles
+    loaded: SiteFiles
+    recent: Vec<SourceFile>
+    /// How long the last look through all source files took.
+    scan_ns: u64
+}
+
+priv fn no_files() -> SiteFiles {
+    SiteFiles { config: .None, templates: Vec.new(), posts: Vec.new(), pages: Vec.new(), docs: Vec.new(), assets: Vec.new() }
+}
+
+/// Load the site at `root`. Problems in its sources are reported in `error`.
+pub fn Preview.open(root: str, force_drafts: bool) -> Preview needs { std.sys.Fs, std.tasks.Tasks } {
+    let p = empty_preview(root, force_drafts)
+    read_config(mut p)
+    let _ = Preview.refresh(mut p)
+    p
+}
+
+/// A preview with nothing in it.
+priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.tasks.Tasks } {
+    Preview {
+        root: root.clone(),
+        version: 0,
+        error: .None,
+        force_drafts: force_drafts,
+        cfg: default_config(),
+        config_error: .None,
+        site: derive_site(default_config(), TemplateSet.new(), Vec.new(), Vec.new(), Vec.new()),
+        has_site: false,
+        drafts: Vec.new(),
+        routes: Map.new(),
+        assets: Set.new(),
+        cache: Map.new(),
+        cache_bytes: 0,
+        unsaved: Map.new(),
+        conflict: .None,
+        listing_stale: false,
+        seen: no_files(),
+        loaded: no_files(),
+        recent: Vec.new(),
+        scan_ns: 0,
+    }
+}
+
+/// Pick up edits, additions and removals since the last call. Looks at every source file.
+pub fn Preview.refresh(mut p: Preview) -> PreviewChange needs { std.sys.Fs, std.tasks.Tasks } { refresh_files(mut p, true) }
+
+/// Pick up edits to the files `touched` looks at, and nothing else.
+pub fn Preview.refresh_touched(mut p: Preview) -> PreviewChange needs { std.sys.Fs, std.tasks.Tasks } { refresh_files(mut p, false) }
+
+priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.sys.Fs, std.tasks.Tasks } {
+    let start = std.perf.now_ns()
+    let config = stat_or_none("${p.root}/site.yaml")
+    let everything = full || config != p.seen.config
+    if config != p.seen.config { read_config(mut p) }
+    let files = if everything { scan_site(p, config) } else { scan_touched(p) }
+    if everything { p.scan_ns = std.perf.now_ns() - start }
+    if p.version > 0u64 && files == p.seen { return .Unchanged }
+    let before = std.mem.replace(mut p.seen, move files)
+    p.version += 1u64
+    if p.version > 1u64 {
+        for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
+            for rel in changed_files(doc_marks(before, kind), doc_marks(p.seen, kind)) { note_recent(mut p, kind, rel) }
+        }
+    }
+    p.assets.clear()
+    for m in p.seen.assets { p.assets.insert(m.rel.clone()) }
+
+    let had_error = p.error.is_some()
+    if p.config_error is .Some(message) {
+        p.error = .Some(message.clone())
+        return .Pages
+    }
+    if p.has_site && same_sources(p.seen, p.loaded) {
+        // An edit that broke the build was undone, or only static files changed.
+        if had_error {
+            p.error = p.conflict.clone()
+            return .Pages
+        }
+        for rel in changed_files(before.assets, p.seen.assets) {
+            if !rel.ends_with(".css") { return .Pages }
+        }
+        return .Styles
+    }
+    p.error = reload_site(mut p)
+    .Pages
+}
+
+/// Whether a file someone is likely working on changed: configuration, templates, stylesheets, and
+/// documents viewed or edited lately. Much cheaper than `refresh` on a large site, which has to
+/// look at every file.
+pub fn Preview.touched(p: Preview) -> bool needs { std.sys.Fs } {
+    if stat_or_none("${p.root}/site.yaml") != p.seen.config { return true }
+    for m in p.seen.templates {
+        if stat_or_none("${p.root}/${p.cfg.templates_dir}/${m.rel}") != m.stat { return true }
+    }
+    for m in p.seen.assets {
+        if m.rel.ends_with(".css") && stat_or_none("${p.root}/${p.cfg.static_dir}/${m.rel}") != m.stat { return true }
+    }
+    for f in p.recent {
+        if doc_mark(p, f) != seen_mark(doc_marks(p.seen, f.kind), f.rel) { return true }
+    }
+    false
+}
+
+priv fn docs_dir_of(cfg: SiteConfig, kind: DocKind) -> str {
+    match kind { .Post => cfg.posts_dir.clone(), .Page => cfg.pages_dir.clone(), .Doc => cfg.docs_dir.clone() }
+}
+
+priv fn doc_marks(files: SiteFiles, kind: DocKind) -> [FileMark] {
+    match kind { .Post => files.posts.view_of(), .Page => files.pages.view_of(), .Doc => files.docs.view_of() }
+}
+
+/// How a document stands now, or `None` when it is gone.
+priv fn doc_mark(p: Preview, f: SourceFile) -> Option<FileMark> needs { std.sys.Fs } {
+    let path = "${docs_dir_of(p.cfg, f.kind)}/${f.rel}"
+    let stat = stat_or_none("${p.root}/$path")
+    let edit = if p.unsaved.get_view(path) is .Some(u) { u.edit } else { 0u64 }
+    if stat is .None && edit == 0u64 { .None } else { .Some(FileMark { rel: f.rel.clone(), stat: stat, edit: edit }) }
+}
+
+/// Position in marks sorted by name, or `u64.MAX`.
+priv fn mark_position(marks: [FileMark], rel: str) -> u64 {
+    let lo: u64 = 0u64
+    let hi = marks.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2u64
+        if marks[mid].rel < rel { lo = mid + 1u64 } else { hi = mid }
+    }
+    if lo < marks.len() && marks[lo].rel == rel { lo } else { u64.MAX }
+}
+
+priv fn seen_mark(marks: [FileMark], rel: str) -> Option<FileMark> {
+    let i = mark_position(marks, rel)
+    if i == u64.MAX { .None } else { .Some(marks[i].clone()) }
+}
+
+/// The last scan brought up to date for the files `touched` looks at. A file that appeared or went
+/// away needs a full scan.
+priv fn scan_touched(p: Preview) -> SiteFiles needs { std.sys.Fs } {
+    let files = p.seen.clone()
+    files.templates = scan_tree(p, p.cfg.templates_dir, false)
+    for i in 0..files.assets.len() {
+        if files.assets[i].rel.ends_with(".css") { files.assets[i].stat = stat_or_none("${p.root}/${p.cfg.static_dir}/${files.assets[i].rel}") }
+    }
+    for f in p.recent {
+        let i = mark_position(doc_marks(files, f.kind), f.rel)
+        let now = doc_mark(p, f)
+        if i == u64.MAX && now is .None { continue }
+        let .Some(mark) = now else { return scan_site(p, files.config) }
+        if i == u64.MAX { return scan_site(p, files.config) }
+        match f.kind {
+            .Post => { files.posts[i] = mark },
+            .Page => { files.pages[i] = mark },
+            .Doc => { files.docs[i] = mark },
+        }
+    }
+    files
+}
+
+priv fn note_recent(mut p: Preview, kind: DocKind, rel: str) {
+    let file = SourceFile { kind: kind, rel: rel.clone() }
+    if p.recent.contains(file) { return }
+    if p.recent.len() >= RECENT_FILES { let _ = try p.recent.remove(0u64) }
+    p.recent.push(file)
+}
+
+/// Show `text` in place of the Markdown file at `path` (relative to the site root), which does not
+/// have to exist. Nothing is written. Takes effect at the next `refresh`, or
+/// `refresh_touched` if the file was there before.
+priv fn preview_set_text(mut p: Preview, path: str, text: str) {
+    let edit = if p.unsaved.get_view(path) is .Some(u) { u.edit + 1u64 } else { p.version + 1u64 }
+    p.unsaved.insert(path.clone(), UnsavedText { text: text.clone(), edit: edit })
+    note_path(mut p, path)
+}
+
+/// Go back to the file on disk.
+priv fn preview_clear_text(mut p: Preview, path: str) {
+    let _ = p.unsaved.remove(path)
+    note_path(mut p, path)
+}
+
+priv fn note_path(mut p: Preview, path: str) {
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
+        let dir = "${docs_dir_of(p.cfg, kind)}/"
+        if path.starts_with(dir) { note_recent(mut p, kind, path[dir.len()..path.len()].clone()) }
+    }
+}
+
+/// The generated output at `rel` (for example `blog/hello/index.html`), or `None` when the site has
+/// no such output. Text is the same as `redpen build` writes.
+pub fn Preview.render(mut p: Preview, rel: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+    let .Some(job) = p.routes.lookup(rel) else { return .None }
+    if job_source(p.site, job) is .Some(f) { note_recent(mut p, f.kind, f.rel) }
+    if p.cache.get_view(rel) is .Some(text) { return .Some(text.to_owned()) }
+    if p.listing_stale && (job is .Home || job is .Page(_)) {
+        p.site.listing = site_listing(p.site.ts, p.site.shared, p.site.summaries, p.site.topics)
+        p.listing_stale = false
+    }
+    let text = render_output(p.site, job, rel)?
+    if text is .Some(t) {
+        if p.cache_bytes + t.len() > PREVIEW_CACHE_BYTES {
+            p.cache.clear()
+            p.cache_bytes = 0u64
+        }
+        p.cache_bytes += t.len()
+        p.cache.insert(rel.clone(), t.clone())
+    }
+    text
+}
+
+/// Whether the site generates `rel`.
+pub fn Preview.has_output(p: Preview, rel: str) -> bool { p.routes.contains(rel) }
+
+/// Path of the static file that a build would copy to `rel`. Static files win over generated ones.
+pub fn Preview.static_file(p: Preview, rel: str) -> Option<str> {
+    if p.assets.contains(rel) { .Some("${p.root}/${p.cfg.static_dir}/$rel") } else { .None }
+}
+
+/// The Markdown file behind the output at `rel`, relative to the site root.
+pub fn Preview.source_of(p: Preview, rel: str) -> Option<str> {
+    let .Some(job) = p.routes.lookup(rel) else { return .None }
+    let .Some(f) = job_source(p.site, job) else { return .None }
+    .Some("${docs_dir_of(p.cfg, f.kind)}/${f.rel}")
+}
+
+priv fn job_source(b: SiteBuild, job: Job) -> Option<SourceFile> {
+    match job {
+        .Post(i) => .Some(SourceFile { kind: .Post, rel: b.posts[i].source.clone() }),
+        .Page(i) => .Some(SourceFile { kind: .Page, rel: b.pages[i].source.clone() }),
+        .Doc(i) => .Some(SourceFile { kind: .Doc, rel: b.docs[i].source.clone() }),
+        .Home => if b.has_home { .Some(SourceFile { kind: .Page, rel: b.pages[0].source.clone() }) } else { .None },
+        .DocsLanding => match b.landing { .Some(d) => .Some(SourceFile { kind: .Doc, rel: d.source.clone() }), .None => .None },
+        _ => .None,
+    }
+}
+
+/// Counts for the startup message: standalone pages, posts, and files a build would write.
+pub fn Preview.counts(p: Preview) -> (u64, u64, u64) {
+    (p.site.pages.len() - first_page(p.site), p.site.posts.len(), p.routes.len() + p.assets.len() + 1u64)
+}
+
+priv fn read_config(mut p: Preview) needs { std.sys.Fs } {
+    let read: Result<SiteConfig, str> = try { .Ok(load_config(p.root)?) } catch {
+        std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
+        std.Malformed { at } => .Err("site.yaml: malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => .Err("site.yaml: yaml error at line $line, column $col: $msg"),
+    }
+    match move read {
+        .Ok(cfg) => {
+            p.cfg = cfg
+            p.config_error = .None
+        },
+        .Err(message) => { p.config_error = .Some(message) },
+    }
+}
+
+priv fn stat_or_none(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.stat(path)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+priv fn same_sources(a: SiteFiles, b: SiteFiles) -> bool {
+    a.config == b.config && a.templates == b.templates && a.posts == b.posts && a.pages == b.pages && a.docs == b.docs
+}
+
+/// Names that were added, removed or modified.
+priv fn changed_files(before: [FileMark], after: [FileMark]) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    for m in after {
+        while i < before.len() && before[i].rel < m.rel {
+            out.push(before[i].rel.clone())
+            i += 1u64
+        }
+        if i < before.len() && before[i].rel == m.rel {
+            if before[i] != m { out.push(m.rel.clone()) }
+            i += 1u64
+        } else {
+            out.push(m.rel.clone())
+        }
+    }
+    while i < before.len() {
+        out.push(before[i].rel.clone())
+        i += 1u64
+    }
+    out
+}
+
+priv fn list_tree(dir: str, prefix: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) ?? Vec.new()
+    for entry in entries {
+        if entry.hidden || entry.name.starts_with(".") { continue }
+        if entry.kind is .Dir {
+            list_tree("$dir/${entry.name}", "$prefix${entry.name}/", mut out)
+        } else if entry.kind is .File {
+            out.push("$prefix${entry.name}")
+        }
+    }
+}
+
+/// One thread on purpose: threads statting one directory mostly wait for each other, and this runs
+/// for as long as a page is open.
+priv fn scan_tree(p: Preview, rel_dir: str, markdown: bool) -> Vec<FileMark> needs { std.sys.Fs } {
+    let dir = "${p.root}/$rel_dir"
+    let found: Vec<str> = Vec.new()
+    list_tree(dir, "", mut found)
+    let names: Vec<str> = Vec.with_capacity(found.len())
+    for name in move found {
+        if !markdown || name.ends_with(".md") { names.push(name) }
+    }
+    if markdown {
+        let known: Set<str> = Set.new()
+        if p.unsaved.len() > 0u64 {
+            for name in names { known.insert(name.clone()) }
+        }
+        for path in p.unsaved.keys_view() {
+            if path.starts_with("$rel_dir/") && path.ends_with(".md") {
+                let name = path[rel_dir.len() + 1u64..path.len()].clone()
+                if known.insert(name.clone()) { names.push(name) }
+            }
+        }
+    }
+    names.sort()
+    let stats: Vec<Option<std.sys.Stat>> = Vec.with_capacity(names.len())
+    for name in names { stats.push(stat_or_none("$dir/$name")) }
+    let marks: Vec<FileMark> = Vec.with_capacity(names.len())
+    for i in 0..names.len() {
+        let edit = if markdown && p.unsaved.get_view("$rel_dir/${names[i]}") is .Some(u) { u.edit } else { 0u64 }
+        marks.push(FileMark { rel: names[i].clone(), stat: stats[i], edit: edit })
+    }
+    marks
+}
+
+priv fn scan_site(p: Preview, config: Option<std.sys.Stat>) -> SiteFiles needs { std.sys.Fs } {
+    SiteFiles {
+        config: config,
+        templates: scan_tree(p, p.cfg.templates_dir, false),
+        posts: scan_tree(p, p.cfg.posts_dir, true),
+        pages: scan_tree(p, p.cfg.pages_dir, true),
+        docs: scan_tree(p, p.cfg.docs_dir, true),
+        assets: scan_tree(p, p.cfg.static_dir, false),
+    }
+}
+
+priv fn pool_key(kind: DocKind, rel: str) -> str { "${kind_label(kind)}:$rel" }
+
+/// Parse the documents of one directory that are new or modified since `loaded`. Fails with a
+/// message naming the file.
+priv fn parse_changed(p: Preview, kind: DocKind, rel_dir: str, loaded: Vec<FileMark>, now: Vec<FileMark>, mut out: Vec<Doc>) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
+    let present: Set<str> = Set.new()
+    for m in now { present.insert(m.rel.clone()) }
+    let names: Vec<str> = Vec.new()
+    for rel in changed_files(loaded, now) {
+        if present.contains(rel) { names.push(rel.clone()) }
+    }
+    let prefix = if kind is .Doc { p.cfg.docs_path.clone() } else { p.cfg.blog_path.clone() }
+    let excerpt_len = p.cfg.excerpt_len
+    let raw_html = p.cfg.allow_raw_html
+    let parsed = std.tasks.par_map_dynamic(names, PAR_TILE, { rel =>
+        let path = "$rel_dir/$rel"
+        let r: Result<Doc, str> = try {
+            let src = match p.unsaved.get_view(path) {
+                .Some(u) => u.text.clone(),
+                .None => std.sys.Fs.read_text("${p.root}/$path")?,
+            }
+            .Ok(doc_from_source_flags(kind, rel, src, prefix, excerpt_len, raw_html)?)
+        } catch {
+            std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
+            std.Malformed { at } => .Err("$path: malformed input at byte $at"),
+            yaml.Error { line, col, msg, .. } => .Err("$path: yaml error at line $line, column $col: $msg"),
+        }
+        r
+    })
+    for r in move parsed {
+        match move r {
+            .Ok(d) => out.push(d),
+            .Err(message) => return .Some(message),
+        }
+    }
+    .None
+}
+
+/// Rebuild `site` from `seen`, parsing only what changed. On failure the old site stays.
+priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
+    let keep = p.has_site && p.seen.config == p.loaded.config
+    let base = if keep { std.mem.replace(mut p.loaded, no_files()) } else { no_files() }
+    let parsed: Vec<Doc> = Vec.new()
+    let problem = parse_changed(p, .Post, p.cfg.posts_dir, base.posts, p.seen.posts, mut parsed)
+    if problem is .None { problem = parse_changed(p, .Page, p.cfg.pages_dir, base.pages, p.seen.pages, mut parsed) }
+    if problem is .None { problem = parse_changed(p, .Doc, p.cfg.docs_dir, base.docs, p.seen.docs, mut parsed) }
+    let templates: Option<TemplateSet> = .None
+    if problem is .None && !(keep && base.templates == p.seen.templates) {
+        let read: Result<TemplateSet, str> = try { .Ok(load_templates("${p.root}/${p.cfg.templates_dir}")?) } catch {
+            std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
+            std.Malformed { at } => .Err("templates: malformed input at byte $at"),
+            TemplateError { message, line } => .Err(cli_template_message(message, line)),
+        }
+        match move read {
+            .Ok(ts) => { templates = .Some(ts) },
+            .Err(message) => { problem = .Some(message) },
+        }
+    }
+    if problem is .Some(message) {
+        if keep { p.loaded = base }
+        return .Some(message.clone())
+    }
+
+    if keep && templates is .None && same_names(base, p.seen) && swap_bodies(mut p, parsed) {
+        p.loaded = p.seen.clone()
+        p.listing_stale = true
+        p.cache.clear()
+        p.cache_bytes = 0u64
+        return p.conflict.clone()
+    }
+
+    let pool: Map<str, Doc> = Map.new()
+    let drafts = std.mem.take(mut p.drafts)
+    if keep {
+        if templates is .None { templates = .Some(std.mem.replace(mut p.site.ts, TemplateSet.new())) }
+        for d in move std.mem.take(mut p.site.posts) { pool.insert(pool_key(.Post, d.source), d) }
+        for d in move std.mem.take(mut p.site.pages) { pool.insert(pool_key(.Page, d.source), d) }
+        for d in move std.mem.take(mut p.site.docs) { pool.insert(pool_key(.Doc, d.source), d) }
+        if p.site.landing is .Some(d) { pool.insert(pool_key(.Doc, d.source), d.clone()) }
+        for d in move drafts { pool.insert(pool_key(d.kind, d.source), d) }
+    }
+    for d in move parsed { pool.insert(pool_key(d.kind, d.source), d) }
+    let posts = published_from(mut p, mut pool, .Post, p.seen.posts.clone())
+    let pages = published_from(mut p, mut pool, .Page, p.seen.pages.clone())
+    let docs = published_from(mut p, mut pool, .Doc, p.seen.docs.clone())
+    let ts = move templates ?? TemplateSet.new()
+    p.site = derive_site(p.cfg.clone(), ts, posts, pages, docs)
+    p.has_site = true
+    p.listing_stale = false
+    p.loaded = p.seen.clone()
+    p.cache.clear()
+    p.cache_bytes = 0u64
+    site_error(mut p)
+}
+
+priv fn swap_bodies(mut p: Preview, docs: Vec<Doc>) -> bool {
+    for d in docs {
+        if !swap_body(mut p.site, d) { return false }
+    }
+    true
+}
+
+/// Whether no document was added or removed.
+priv fn same_names(a: SiteFiles, b: SiteFiles) -> bool {
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
+        let before = doc_marks(a, kind)
+        let after = doc_marks(b, kind)
+        if before.len() != after.len() { return false }
+        for i in 0..before.len() {
+            if before[i].rel != after[i].rel { return false }
+        }
+    }
+    true
+}
+
+priv fn published_from(mut p: Preview, mut pool: Map<str, Doc>, kind: DocKind, marks: Vec<FileMark>) -> Vec<Doc> {
+    let drafts = p.force_drafts || p.cfg.include_drafts
+    let out: Vec<Doc> = Vec.with_capacity(marks.len())
+    for m in marks {
+        if pool.remove(pool_key(kind, m.rel)) is .Some(d) {
+            if drafts || !d.draft { out.push(d) } else { p.drafts.push(d) }
+        }
+    }
+    out
+}
+
+/// Map every output to the job that renders it, and report what would make a build fail.
+priv fn site_error(mut p: Preview) -> Option<str> {
+    p.routes.clear()
+    let problems = site_problems(p.site)
+    for job in build_jobs(p.site) {
+        for rel in job_paths(p.site, job) {
+            if p.routes.contains(rel) && problems.is_empty() { problems.push(path_conflict(rel)) }
+            p.routes.insert(rel.clone(), job)
+        }
+    }
+    p.conflict = if problems.is_empty() { .None } else { .Some(std.text.join(problems, "; ")) }
+    p.conflict.clone()
+}

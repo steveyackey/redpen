@@ -4,11 +4,11 @@ description: "The deterministic search index, the optional /search/ page with no
 order: 7
 ---
 
-Search comes in three layers, so content pages stay zero-JavaScript:
+Search has three parts, and none of them adds JavaScript to content pages:
 
 1. A deterministic `search-index.json` written by the build.
 2. `redpen search`, which queries site content from the command line with no build step.
-3. An optional `/search/` page (`search_ui: true`) that renders a static catalog and adds one small inline enhancement.
+3. An optional `/search/` page (`search_ui: true`) that renders a static catalog and adds one small inline script.
 
 ## The search index
 
@@ -67,7 +67,7 @@ What the build writes:
 How the page behaves:
 
 - **Without JavaScript:** the template server-renders a static catalog of every indexed entry from `search_entries` (`{title, url, kind, description, section}`). It is a complete, readable list.
-- **With JavaScript:** one small inline vanilla-JS enhancement fetches `/search-index.json`, filters as you type or from a `?q=` query parameter, and renders results with `document.createElement` and `textContent`, never `innerHTML`. It also searches `headings` and `text`.
+- **With JavaScript:** one small inline vanilla-JS script fetches `/search-index.json`, filters as you type or from a `?q=` query parameter, and renders results with `document.createElement` and `textContent`, never `innerHTML`. It also searches `headings` and `text`.
 
 {{< callout type="warning" title="Search is the only script exception" >}}
 Every ordinary content page's only `<script>` is JSON-LD data. `redpen audit` allows an executable script only in `search/index.html`, and only when `search_ui: true` is set in the site config it reads. Do not add scripts elsewhere.
@@ -92,7 +92,7 @@ redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit
 | --- | --- | --- |
 | `DIR` | `.` | Site root to search |
 | `--kind K` | all | Restrict to `post`, `page`, or `doc` |
-| `--tag TAG` | — | Require an exact tag, matched case-insensitively |
+| `--tag TAG` | none | Require an exact tag, matched case-insensitively |
 | `--limit N` | `20` | Maximum results returned |
 | `--drafts` | off | Include draft documents (also included when `site.yaml` has `drafts: true`) |
 | `--json` | off | Print a JSON object instead of a table |

@@ -1,0 +1,159 @@
+/// Site configuration (`site.yaml`).
+namespace redpen
+
+pub struct SiteConfig {
+    pub title: str
+    pub description: str
+    pub base_url: str
+    pub author: str
+    pub language: str
+    pub posts_dir: str
+    pub pages_dir: str
+    pub templates_dir: str
+    pub static_dir: str
+    pub output_dir: str
+    pub blog_path: str
+    pub blog_title: str
+    pub feed_path: str
+    pub excerpt_len: u64
+    pub include_drafts: bool
+    pub sitemap: bool
+    pub robots: bool
+    pub llms: bool
+    pub markdown_mirrors: bool
+    pub headers_file: bool
+    pub docs_dir: str
+    pub docs_path: str
+    pub docs_title: str
+    /// `auto`, `full` or `section`.
+    pub docs_sidebar: str
+    pub docs_description: str
+    pub posts_per_page: u64
+    pub paginate_tags: bool
+    pub related_count: u64
+    pub search_index: bool
+    pub search_ui: bool
+    pub toc: bool
+    pub allow_raw_html: bool
+    pub raw: Value
+}
+
+pub fn default_config() -> SiteConfig {
+    SiteConfig {
+        title: "My Site",
+        description: "",
+        base_url: "",
+        author: "",
+        language: "en",
+        posts_dir: "content/posts",
+        pages_dir: "content/pages",
+        templates_dir: "templates",
+        static_dir: "static",
+        output_dir: "public",
+        blog_path: "blog",
+        blog_title: "Blog",
+        feed_path: "feed.xml",
+        excerpt_len: 240u64,
+        include_drafts: false,
+        sitemap: true,
+        robots: true,
+        llms: true,
+        markdown_mirrors: true,
+        headers_file: true,
+        docs_dir: "content/docs",
+        docs_path: "docs",
+        docs_title: "Docs",
+        docs_sidebar: "auto",
+        docs_description: "Documentation",
+        posts_per_page: 10u64,
+        paginate_tags: true,
+        related_count: 3u64,
+        search_index: true,
+        search_ui: false,
+        toc: true,
+        allow_raw_html: false,
+        raw: value_empty_map(),
+    }
+}
+
+pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let cfg = default_config()
+    let path = "$root/site.yaml"
+    if !std.sys.Fs.exists(path)? { return cfg }
+    let text = std.sys.Fs.read_text(path)?
+    let raw = parse_yaml_value(text)?
+    if !(raw.clone() is .Map(_)) { return cfg }
+    cfg.title = value_str_or(raw, "title", "My Site")
+    cfg.description = value_str_or(raw, "description", "")
+    cfg.author = value_str_or(raw, "author", "")
+    cfg.language = value_str_or(raw, "language", "en")
+    cfg.base_url = value_str_or(raw, "base_url", value_str_or(raw, "url", ""))
+    cfg.posts_dir = value_str_or(raw, "posts_dir", "content/posts")
+    cfg.pages_dir = value_str_or(raw, "pages_dir", "content/pages")
+    cfg.templates_dir = value_str_or(raw, "templates_dir", "templates")
+    cfg.static_dir = value_str_or(raw, "static_dir", "static")
+    cfg.output_dir = value_str_or(raw, "output_dir", "public")
+    cfg.blog_path = trim_slashes(value_str_or(raw, "blog_path", "blog"))
+    cfg.blog_title = value_str_or(raw, "blog_title", "Blog")
+    cfg.feed_path = trim_slashes(value_str_or(raw, "feed_path", "feed.xml"))
+    cfg.excerpt_len = value_u64_or(raw, "excerpt_length", 240u64)
+    cfg.include_drafts = value_bool_or(raw, "drafts", false)
+    cfg.sitemap = value_bool_or(raw, "sitemap", true)
+    cfg.robots = value_bool_or(raw, "robots", true)
+    cfg.llms = value_bool_or(raw, "llms", true)
+    cfg.markdown_mirrors = value_bool_or(raw, "markdown_mirrors", true)
+    cfg.headers_file = value_bool_or(raw, "headers_file", true)
+    cfg.docs_dir = value_str_or(raw, "docs_dir", "content/docs")
+    let docs_path = trim_slashes(value_str_or(raw, "docs_path", "docs"))
+    cfg.docs_path = if docs_path.is_empty() { "docs" } else { docs_path }
+    cfg.docs_title = value_str_or(raw, "docs_title", "Docs")
+    cfg.docs_sidebar = value_str_or(raw, "docs_sidebar", "auto")
+    cfg.docs_description = value_str_or(raw, "docs_description", "Documentation")
+    cfg.posts_per_page = value_u64_or(raw, "posts_per_page", 10u64)
+    cfg.paginate_tags = value_bool_or(raw, "paginate_tags", true)
+    cfg.related_count = value_u64_or(raw, "related_count", 3u64)
+    cfg.search_index = value_bool_or(raw, "search_index", true)
+    cfg.search_ui = value_bool_or(raw, "search_ui", false)
+    cfg.toc = value_bool_or(raw, "toc", true)
+    cfg.allow_raw_html = value_bool_or(raw, "allow_raw_html", false)
+    cfg.raw = raw
+    cfg
+}
+
+/// Root-relative docs base URL (`/docs/` by default).
+pub fn docs_url_base(docs_path: str) -> str {
+    normalize_url(docs_path)
+}
+
+pub fn site_value_with_docs(cfg: SiteConfig, feed_url: str, has_docs: bool) -> Value {
+    let m = match cfg.raw.clone() {
+        .Map(mm) => mm,
+        _ => Map.new(),
+    }
+    m.insert("title", Value.Str(cfg.title.clone()))
+    m.insert("description", Value.Str(cfg.description.clone()))
+    m.insert("base_url", Value.Str(cfg.base_url.clone()))
+    m.insert("url", Value.Str(cfg.base_url.clone()))
+    m.insert("author", Value.Str(cfg.author.clone()))
+    m.insert("language", Value.Str(cfg.language.clone()))
+    m.insert("blog_path", Value.Str(cfg.blog_path.clone()))
+    m.insert("blog_title", Value.Str(cfg.blog_title.clone()))
+    m.insert("docs_path", Value.Str(cfg.docs_path.clone()))
+    m.insert("docs_title", Value.Str(cfg.docs_title.clone()))
+    m.insert("docs_description", Value.Str(cfg.docs_description.clone()))
+    m.insert("docs_dir", Value.Str(cfg.docs_dir.clone()))
+    let docs_url = if has_docs { docs_url_base(cfg.docs_path) } else { "" }
+    m.insert("has_docs", Value.Bool(has_docs))
+    m.insert("docs_url", Value.Str(docs_url))
+    m.insert("search_index", Value.Bool(cfg.search_index))
+    m.insert("search_ui", Value.Bool(cfg.search_ui))
+    m.insert("search_url", Value.Str("/search/"))
+    m.insert("search_index_url", Value.Str("/search-index.json"))
+    m.insert("toc", Value.Bool(cfg.toc))
+    m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
+    m.insert("posts_per_page", Value.UInt(cfg.posts_per_page))
+    m.insert("paginate_tags", Value.Bool(cfg.paginate_tags))
+    m.insert("related_count", Value.UInt(cfg.related_count))
+    m.insert("feed_url", Value.Str(feed_url.clone()))
+    Value.Map(m)
+}

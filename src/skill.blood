@@ -1,7 +1,6 @@
 /// Installing the embedded redpen agent skill into a site repository.
 namespace redpen
 
-/// Outcome of installing the embedded skill.
 pub struct SkillInstall {
     pub root: str
     pub mode: str
@@ -10,16 +9,17 @@ pub struct SkillInstall {
 }
 
 pub const SKILL_AGENTS_REL: str = ".agents/skills/redpen/SKILL.md"
+
 pub const SKILL_CLAUDE_REL: str = ".claude/skills/redpen/SKILL.md"
+
 pub const SKILL_LINK_TARGET: str = "../../.agents/skills/redpen"
 
-/// Installed paths for the embedded skill under `root`.
 pub fn skill_agents_path(root: str) -> str {
-    scaffold_path(root.clone(), SKILL_AGENTS_REL.clone())
+    join_path(root, SKILL_AGENTS_REL.clone())
 }
 
 pub fn skill_claude_path(root: str) -> str {
-    scaffold_path(root.clone(), SKILL_CLAUDE_REL.clone())
+    join_path(root, SKILL_CLAUDE_REL.clone())
 }
 
 priv fn skill_lstat_kind(path: str) -> Result<Option<std.sys.FileKind>, str> needs { std.sys.Fs } {
@@ -57,21 +57,19 @@ priv fn skill_remove_entry(path: str) -> Result<bool, str> needs { std.sys.Fs } 
     }
 }
 
-/// Install the embedded skill under `root`.
-///
 /// Copy mode writes both `.agents/skills/redpen/SKILL.md` and
 /// `.claude/skills/redpen/SKILL.md`. Link mode writes the canonical file under
 /// `.agents/skills/redpen/SKILL.md` and makes `.claude/skills/redpen` a relative
 /// symlink to `../../.agents/skills/redpen`. Existing files are only replaced
 /// when `force` is true.
 pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall, str> needs { std.sys.Fs } {
-    let agents_file = skill_agents_path(root.clone())
-    let claude_entry = scaffold_path(root.clone(), ".claude/skills/redpen")
-    let claude_file = skill_claude_path(root.clone())
+    let agents_file = skill_agents_path(root)
+    let claude_entry = join_path(root, ".claude/skills/redpen")
+    let claude_file = skill_claude_path(root)
     let mode = if link { "link" } else { "copy" }
     let res: Result<bool, str> = try {
-        let agents_exists = std.sys.Fs.exists(agents_file.clone())?
-        let claude_kind_res = skill_lstat_kind(claude_entry.clone())
+        let agents_exists = std.sys.Fs.exists(agents_file)?
+        let claude_kind_res = skill_lstat_kind(claude_entry)
         let claude_kind = match claude_kind_res {
             .Ok(k) => k,
             .Err(m) => return .Err(m),
@@ -89,23 +87,23 @@ pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall,
             }
         }
         if link {
-            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".agents/skills/redpen"))?
-            std.sys.write_text(agents_file.clone(), embedded_skill())?
+            std.sys.Fs.make_dir_all(join_path(root, ".agents/skills/redpen"))?
+            std.sys.write_text(agents_file, embedded_skill())?
             if claude_exists {
-                let rm_res = skill_remove_entry(claude_entry.clone())
+                let rm_res = skill_remove_entry(claude_entry)
                 let _ = match rm_res {
                     .Ok(_) => true,
                     .Err(m) => return .Err(m),
                 }
             }
-            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".claude/skills"))?
-            std.sys.Fs.symlink(SKILL_LINK_TARGET.clone(), claude_entry.clone())?
+            std.sys.Fs.make_dir_all(join_path(root, ".claude/skills"))?
+            std.sys.Fs.symlink(SKILL_LINK_TARGET.clone(), claude_entry)?
             .Ok(true)
         } else {
             if claude_exists && force {
                 match claude_kind {
                     .Some(k) => if !(k is .Dir) {
-                        let rm_res = skill_remove_entry(claude_entry.clone())
+                        let rm_res = skill_remove_entry(claude_entry)
                         let _ = match rm_res {
                             .Ok(_) => true,
                             .Err(m) => return .Err(m),
@@ -114,10 +112,10 @@ pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall,
                     .None => (),
                 }
             }
-            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".agents/skills/redpen"))?
-            std.sys.write_text(agents_file.clone(), embedded_skill())?
-            std.sys.Fs.make_dir_all(claude_entry.clone())?
-            std.sys.write_text(claude_file.clone(), embedded_skill())?
+            std.sys.Fs.make_dir_all(join_path(root, ".agents/skills/redpen"))?
+            std.sys.write_text(agents_file, embedded_skill())?
+            std.sys.Fs.make_dir_all(claude_entry)?
+            std.sys.write_text(claude_file, embedded_skill())?
             .Ok(true)
         }
     } catch {
@@ -131,5 +129,70 @@ pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall,
             agents_file: agents_file,
             claude_file: claude_file,
         }),
+    }
+}
+
+priv fn cmd_skill(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() == 0u64 {
+        return cli_usage_error("missing subcommand for skill (expected `print` or `install`)")
+    }
+    let sub = args[0].clone()
+    if sub == "print" {
+        if args.len() > 1u64 {
+            return cli_usage_error("unexpected argument `${args[1]}` for `skill print`")
+        }
+        cli_print(embedded_skill())
+        return 0u8
+    }
+    if sub != "install" {
+        return cli_usage_error("unknown skill subcommand `$sub` (expected `print` or `install`)")
+    }
+    let json = false
+    let force = false
+    let link = false
+    let pos: Vec<str> = Vec.new()
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+        } else if a == "--force" {
+            force = true
+        } else if a == "--copy" {
+            link = false
+        } else if a == "--link" {
+            link = true
+        } else if a == "--help" || a == "-h" {
+            cli_print("Usage: redpen skill print\n       redpen skill install [--copy|--link] [--force] [--json] [DIR]\n")
+            return 0u8
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            return cli_usage_error("unknown option `$a` for skill install")
+        } else {
+            pos.push(a)
+        }
+        i += 1u64
+    }
+    if pos.len() > 1u64 {
+        return cli_usage_error("unexpected argument `${pos[1]}` for skill install")
+    }
+    let root = if pos.len() == 1u64 { pos[0].clone() } else { "." }
+    match install_skill(root, link, force) {
+        .Ok(inst) => {
+            if json {
+                let files = Vec.new()
+                files.push(Value.Str(inst.agents_file.clone()))
+                files.push(Value.Str(inst.claude_file.clone()))
+                let m = Map.new()
+                m.insert("ok", Value.Bool(true))
+                m.insert("mode", Value.Str(inst.mode.clone()))
+                m.insert("root", Value.Str(inst.root.clone()))
+                m.insert("installed", Value.List(files))
+                cli_print("${value_json(Value.Map(m))}\n")
+            } else {
+                cli_print("installed skill (${inst.mode}) in ${inst.root}\n  ${inst.agents_file}\n  ${inst.claude_file}\n")
+            }
+            0u8
+        },
+        .Err(m) => cli_fail(json, m),
     }
 }

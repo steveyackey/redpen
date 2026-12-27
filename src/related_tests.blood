@@ -20,16 +20,16 @@ test "related_indices ranks shared tags and excludes current url" {
     posts.push(nomatch)
     posts.push(delta)
     posts.push(upper)
-    let all = related_indices(current, posts, 100u64)
+    let all = related_indices(RelatedIndex.new(posts), current, posts, 100u64)
     assert all.len() == 4
     assert all[0] == 3u64
     assert all[1] == 2u64
     assert all[2] == 0u64
     assert all[3] == 5u64
-    let top2 = related_indices(current, posts, 2u64)
+    let top2 = related_indices(RelatedIndex.new(posts), current, posts, 2u64)
     assert top2.len() == 2
     assert top2[0] == 3u64 && top2[1] == 2u64
-    let none = related_indices(current, posts, 0u64)
+    let none = related_indices(RelatedIndex.new(posts), current, posts, 0u64)
     assert none.is_empty()
 }
 
@@ -46,7 +46,7 @@ test "related_indices tiebreaks date desc slug asc url asc source asc" {
     posts.push(b)
     posts.push(same_z)
     posts.push(same_a)
-    let order = related_indices(current, posts, 10u64)
+    let order = related_indices(RelatedIndex.new(posts), current, posts, 10u64)
     assert order.len() == 5
     assert order[0] == 2u64
     assert order[1] == 4u64
@@ -60,20 +60,20 @@ test "related_indices empty without shared tags or candidates" {
     let tagged = rel_doc("tagged.md", "---\ndate: 2026-01-02\ntags: [a]\n---\nTagged\n")?
     let no_tags = Vec.new()
     no_tags.push(tagged.clone())
-    let r1 = related_indices(plain, no_tags, 5u64)
+    let r1 = related_indices(RelatedIndex.new(no_tags), plain, no_tags, 5u64)
     assert r1.is_empty()
     let no_candidates = Vec.new()
     no_candidates.push(plain.clone())
-    let r2 = related_indices(tagged, no_candidates, 5u64)
+    let r2 = related_indices(RelatedIndex.new(no_candidates), tagged, no_candidates, 5u64)
     assert r2.is_empty()
     let empty = Vec.new<Doc>()
-    let r3 = related_indices(tagged, empty, 5u64)
+    let r3 = related_indices(RelatedIndex.new(empty), tagged, empty, 5u64)
     assert r3.is_empty()
     let no_self_match = Vec.new()
     let current = rel_doc("self.md", "---\ndate: 2026-01-01\ntags: [a]\n---\nS\n")?
     let candidate = rel_doc("other.md", "---\ndate: 2026-01-02\ntags: [a]\n---\nO\n")?
     no_self_match.push(candidate)
-    let r4 = related_indices(current, no_self_match, 5u64)
+    let r4 = related_indices(RelatedIndex.new(no_self_match), current, no_self_match, 5u64)
     assert r4.len() == 1 && r4[0] == 0u64
 }
 
@@ -106,7 +106,7 @@ test "series_indices groups same series and sorts order date slug" {
     posts.push(defaulted)
     posts.push(f)
     posts.push(zero)
-    let order = series_indices(current, posts)
+    let order = series_indices(RelatedIndex.new(posts), current, posts)
     assert order.len() == 6
     assert order[0] == 6u64
     assert order[1] == 1u64
@@ -123,13 +123,13 @@ test "series_indices empty when no series or no matches" {
     let posts = Vec.new()
     posts.push(blank.clone())
     posts.push(member.clone())
-    let r1 = series_indices(plain, posts)
+    let r1 = series_indices(RelatedIndex.new(posts), plain, posts)
     assert r1.is_empty()
-    let r2 = series_indices(blank, posts)
+    let r2 = series_indices(RelatedIndex.new(posts), blank, posts)
     assert r2.is_empty()
     let only_other = Vec.new()
     only_other.push(blank)
-    let r3 = series_indices(member, only_other)
+    let r3 = series_indices(RelatedIndex.new(only_other), member, only_other)
     assert r3.is_empty()
 }
 
@@ -145,12 +145,12 @@ test "related and series handle unicode crlf and string order" {
     posts.push(earlier)
     posts.push(current.clone())
     posts.push(later)
-    let rel = related_indices(current, posts, 10u64)
+    let rel = related_indices(RelatedIndex.new(posts), current, posts, 10u64)
     assert rel.len() == 3
     assert rel[0] == 0u64
     assert rel[1] == 1u64
     assert rel[2] == 3u64
-    let series = series_indices(current, posts)
+    let series = series_indices(RelatedIndex.new(posts), current, posts)
     assert series.len() == 3
     assert series[0] == 1u64
     assert series[1] == 2u64

@@ -1,0 +1,132 @@
+/// Tags, topics and yearly archives.
+namespace redpen
+
+pub struct TagBucket {
+    pub name: str
+    pub slug: str
+    pub indices: Vec<u64>
+}
+
+/// Tags by slug, sorted by name. Each post counts once per tag.
+pub fn collect_tags(posts: Vec<Doc>) -> Vec<TagBucket> {
+    let positions: Map<str, u64> = Map.new()
+    let tags: Vec<TagBucket> = Vec.new()
+    for i in 0..posts.len() {
+        for t in posts[i].tags {
+            let slug = slugify(t)
+            if slug.is_empty() { continue }
+            if positions.lookup(slug) is .Some(at) {
+                if tags[at].indices[tags[at].indices.len() - 1] != i { tags[at].indices.push(i) }
+            } else {
+                positions.insert(slug.clone(), tags.len())
+                tags.push(TagBucket { name: t.clone(), slug: slug, indices: [i] })
+            }
+        }
+    }
+    tags.sort_by { a, b => if a.name < b.name { .Less } else if b.name < a.name { .Greater } else { .Equal } }
+    tags
+}
+
+/// One configured topic group and the published post indices it matches.
+pub struct TopicBucket {
+    pub name: str
+    pub slug: str
+    pub tags: Vec<str>
+    pub indices: Vec<u64>
+}
+
+priv fn topic_slug_ok(s: str) -> bool {
+    if s.is_empty() || s.starts_with("/") || s.ends_with("/") { return false }
+    for part in s.split("/") {
+        if part.is_empty() || part == "." || part == ".." { return false }
+    }
+    true
+}
+
+/// Parse `topics` from config and match posts whose tags intersect a topic's tags (case-sensitive).
+pub fn collect_topics(raw: Value, posts: Vec<Doc>) -> Vec<TopicBucket> {
+    let out = Vec.new()
+    match value_get(raw, "topics") {
+        .List(items) => {
+            for item in items {
+                let slug_raw = value_str_or(item, "slug", "")
+                let slug = slug_raw.trim().clone()
+                if !topic_slug_ok(slug) { continue }
+                let name_raw = value_str_or(item, "name", "")
+                let name = if name_raw.trim().is_empty() {
+                    title_from_stem(base_name(slug))
+                } else {
+                    name_raw.trim().clone()
+                }
+                let tags = value_string_list(item, "tags")
+                let indices = Vec.new()
+                for i in 0..posts.len() {
+                    let matched = false
+                    for pt in posts[i].tags.clone() {
+                        for gt in tags.clone() {
+                            if !gt.is_empty() && pt == gt { matched = true }
+                        }
+                    }
+                    if matched { indices.push(i) }
+                }
+                out.push(TopicBucket { name: name, slug: slug, tags: tags, indices: indices })
+            }
+        },
+        _ => {},
+    }
+    out
+}
+
+pub fn topic_value(t: TopicBucket) -> Value {
+    let m = Map.new()
+    m.insert("name", Value.Str(t.name.clone()))
+    m.insert("slug", Value.Str(t.slug.clone()))
+    m.insert("url", Value.Str("/topics/${t.slug}/"))
+    m.insert("count", Value.UInt(t.indices.len()))
+    m.insert("tags", Value.List(strings_to_values(t.tags)))
+    Value.Map(m)
+}
+
+pub fn topics_value(topics: Vec<TopicBucket>) -> Value {
+    let out = Vec.with_capacity(topics.len())
+    for t in topics { out.push(topic_value(t)) }
+    Value.List(out)
+}
+
+priv fn year_is_valid(y: str) -> bool {
+    if y.len() != 4u64 { return false }
+    for i in 0..4u64 {
+        let b = y.byte(i)
+        if b < '0' || b > '9' { return false }
+    }
+    true
+}
+
+priv fn summary_year(s: Value) -> str {
+    let d = value_str_or(s, "date_iso", "")
+    if d.len() >= 4u64 && year_is_valid(d[0..4u64].clone()) { d[0..4u64].clone() } else { "Undated" }
+}
+
+/// Group post summaries into `[{year, posts}]`, newest year first and "Undated" last.
+/// Posts keep their input order.
+pub fn posts_by_year_value(summaries: Vec<Value>) -> Value {
+    let by_year: Map<str, Vec<Value>> = Map.new()
+    for s in summaries {
+        let year = summary_year(s)
+        let posts = by_year.remove(year) ?? Vec.new()
+        posts.push(s.clone())
+        by_year.insert(year, posts)
+    }
+    let years: Vec<str> = Vec.new()
+    for y in by_year.keys_view() { years.push(y.clone()) }
+    // "Undated" sorts above every digit, so descending order needs it moved to the end.
+    years.sort_by { a, b => if a == b { .Equal } else if (a == "Undated") != (b == "Undated") { if b == "Undated" { .Less } else { .Greater } } else if a > b { .Less } else { .Greater } }
+    let out = Vec.with_capacity(years.len())
+    for y in years {
+        let m = Map.new()
+        m.insert("posts", Value.List(by_year.lookup(y) ?? Vec.new()))
+        m.insert("year", Value.Str(y.clone()))
+        out.push(Value.Map(m))
+    }
+    Value.List(out)
+}

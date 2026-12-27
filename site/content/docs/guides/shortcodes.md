@@ -6,7 +6,13 @@ order: 3
 
 Shortcodes are small markers written in Markdown. At render time redpen expands them into accessible HTML. Markdown mirrors, `llms*.txt`, and the `text` field of `search-index.json` keep the original Markdown exactly as written.
 
-Shortcodes work outside fenced code blocks and inline code. Attributes are HTML-escaped, `href` and `src` accept relative, `http`, and `https` URLs only (protocol-relative `//` and other schemes are rejected), nested block shortcodes are limited to depth 8, and unknown shortcode names stay literal text.
+A few rules apply to every shortcode:
+
+- Shortcodes are not expanded inside fenced code blocks or inline code.
+- Attribute values are HTML-escaped.
+- `href` and `src` accept only relative, `http`, and `https` URLs. Protocol-relative `//` URLs and other schemes are rejected.
+- Block shortcodes can nest up to 8 levels deep.
+- An unknown shortcode name is left as literal text.
 
 ## Callouts
 
@@ -127,7 +133,7 @@ A single card can be written in self-closing form with a `description` attribute
 
 ## Steps
 
-`steps` wraps an ordered list and styles each top-level item with a numbered badge. Nested lists and Markdown inside items stay readable.
+`steps` wraps an ordered list and styles each top-level item with a numbered badge. Items can contain nested lists and other Markdown.
 
 ```markdown
 {{< steps >}}
@@ -168,7 +174,7 @@ Untitled fences render as a plain `<pre>` block. Titles are preserved in Markdow
 
 ## Zero-JavaScript patterns
 
-There is no tabs shortcode, because tabs need scripting or hidden content that is awkward without it. Use these patterns instead:
+There is no tabs shortcode, because tabs need JavaScript. Use these patterns instead:
 
 - **Alternatives:** render them as `details` disclosures or visible headings and bold labels.
 - **Multi-step workflows:** wrap an ordered list in `steps`.

@@ -59,20 +59,18 @@ test "serve: request lines and response heads" {
     assert parse_request_line("garbage") == .None
     assert parse_request_line("") == .None
 
-    let ok = build_http_response(200u16, "text/html; charset=utf-8", 12u64)
+    let ok = http_head(200u16, "Content-Type: text/html; charset=utf-8\r\n")
     assert ok.starts_with("HTTP/1.1 200 OK\r\n")
     assert ok.contains("Content-Type: text/html; charset=utf-8\r\n")
-    assert ok.contains("Content-Length: 12\r\n")
+    assert ok.contains("Cache-Control: no-store\r\n")
     assert ok.contains("Connection: close\r\n")
     assert ok.ends_with("\r\n\r\n")
 
-    let missing = build_http_response(404u16, "text/plain; charset=utf-8", 10u64)
+    let missing = http_head(404u16, "Content-Length: 10\r\n")
     assert missing.starts_with("HTTP/1.1 404 Not Found\r\n")
     assert missing.contains("Content-Length: 10\r\n")
 
-    let redirect = build_redirect_response("/docs/")
-    assert redirect.starts_with("HTTP/1.1 301 Moved Permanently\r\n")
-    assert redirect.contains("Location: /docs/\r\n")
-    assert redirect.contains("Content-Length: 0\r\n")
-    assert redirect.ends_with("\r\n\r\n")
+    let redirect = redirect_reply("/a b", "/a%20b?q=1")
+    assert redirect.status == 301u16
+    assert redirect.headers == "Location: /a%20b/?q=1\r\n"
 }

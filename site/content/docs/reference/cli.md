@@ -88,7 +88,7 @@ JSON result:
 
 ## serve
 
-Build once, then serve the output over HTTP on loopback.
+Preview the site from memory with hot reload. Nothing is written to disk.
 
 ```text
 redpen serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
@@ -96,17 +96,19 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `-o OUT`, `--out OUT` | configured output dir | Build into `OUT` and serve it |
-| `-p PORT`, `--port PORT` | `8080` | Port to listen on; must be `1`–`65535` |
+| `-o OUT`, `--out OUT` | none | Build into `OUT` once and serve those files, without hot reload |
+| `-p PORT`, `--port PORT` | `8080` | Port to listen on; must be `1` to `65535` |
 | `--drafts` | off | Include drafts in the preview build |
 | `--json` | off | Print a JSON object before serving |
 
 - Binds `127.0.0.1` on the given port and prints the URL (`http://127.0.0.1:PORT/`).
-- Serves clean URLs (`/path/` → `path/index.html`), exact files, and `404.html` with status `404` for missing paths.
-- Supports `HEAD` and sets `Content-Type` for HTML, CSS, JS, JSON, XML, TXT, Markdown (`text/markdown; charset=utf-8`), SVG, PNG, JPEG, WebP, AVIF, ICO, and WOFF2.
-- Handles one request at a time in-process with no external server or Python.
-- Builds only at startup; it is not a file watcher. Stop it with {{< kbd >}}Ctrl+C{{< /kbd >}}. It is a local preview server, not a production server.
-- With `--json`, prints `{ok, url, out, port, pages, posts, files}` and then serves until interrupted.
+- Renders each page when it is requested. Responses match what `redpen build` writes, plus one reload script on HTML pages. Built output never contains that script.
+- Watches content, templates, static files, and `site.yaml`. Open pages reload after an edit; CSS files from `static/` are swapped without a reload.
+- Shows build errors in the browser with the file and line, and reloads once they are fixed. If the first load fails, the command exits `1`.
+- Sends `X-Redpen-Source` with the Markdown file behind each page.
+- Serves clean URLs, exact files, and `404.html` with status `404`. Supports `HEAD` and disables caching.
+- Runs until you press {{< kbd >}}Ctrl+C{{< /kbd >}}. It is a local preview server, not a production server.
+- With `--json`, prints `{ok, url, live, out, port, pages, posts, files}` and then serves until interrupted. `live` is `false` and `out` is set only with `-o`.
 
 ## check
 
@@ -167,7 +169,7 @@ redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit
 | Option | Default | Effect |
 | --- | --- | --- |
 | `--kind K` | all | Restrict to `post`, `page`, or `doc` |
-| `--tag TAG` | — | Require an exact tag, matched case-insensitively |
+| `--tag TAG` | none | Require an exact tag, matched case-insensitively |
 | `--limit N` | `20` | Cap the number of results |
 | `--drafts` | off | Include drafts (also included when config `drafts: true`) |
 | `--json` | off | Print JSON instead of a table |
@@ -285,7 +287,7 @@ redpen skill install [--copy|--link] [--force] [--json] [DIR]
 redpen bench [N] [--json]
 ```
 
-Generates a synthetic site with `N` posts in a temporary directory, builds it, and reports timing. `N` defaults to `200` and must be `1`–`5000`. Only the build is timed; synthetic site generation is excluded. The temporary directory is removed afterward.
+Generates a synthetic site with `N` posts in a temporary directory, builds it, and reports timing. `N` defaults to `200` and must be `1` to `5000`. Only the build is timed; synthetic site generation is excluded. The temporary directory is removed afterward.
 
 ```json
 {

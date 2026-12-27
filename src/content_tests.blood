@@ -1,15 +1,15 @@
 namespace redpen
 
 priv fn content_test_write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let parent = parent_rel(path.clone()).clone()
+    let parent = parent_rel(path).clone()
     if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
     std.sys.Fs.write(path, std.bytes.of_str(text))?
 }
 
 test "split_frontmatter LF parses map and body" {
     let fm = split_frontmatter("---\ntitle: Hello\ntags:\n  - a\n  - b\n---\nBody line\n")?
-    assert value_str_or(fm.data.clone(), "title", "") == "Hello"
-    let tags = value_string_list(fm.data.clone(), "tags")
+    assert value_str_or(fm.data, "title", "") == "Hello"
+    let tags = value_string_list(fm.data, "tags")
     assert tags.len() == 2
     assert tags[0] == "a"
     assert tags[1] == "b"
@@ -18,20 +18,20 @@ test "split_frontmatter LF parses map and body" {
 
 test "split_frontmatter CRLF and closing dots" {
     let fm = split_frontmatter("---\r\ntitle: Crlf\r\n---\r\nBody\r\n")?
-    assert value_str_or(fm.data.clone(), "title", "") == "Crlf"
+    assert value_str_or(fm.data, "title", "") == "Crlf"
     assert fm.body == "Body\r\n"
     let fm2 = split_frontmatter("---\ntitle: Dots\n...\nBody2\n")?
-    assert value_str_or(fm2.data.clone(), "title", "") == "Dots"
+    assert value_str_or(fm2.data, "title", "") == "Dots"
     assert fm2.body == "Body2\n"
 }
 
 test "split_frontmatter missing delimiter and BOM" {
     let plain = split_frontmatter("# Heading\nSome body\n")?
     assert plain.data is .Map(_)
-    assert value_str_or(plain.data.clone(), "title", "") == ""
+    assert value_str_or(plain.data, "title", "") == ""
     assert plain.body == "# Heading\nSome body\n"
     let bom = split_frontmatter("\u{feff}---\ntitle: Bom\n---\nBody\n")?
-    assert value_str_or(bom.data.clone(), "title", "") == "Bom"
+    assert value_str_or(bom.data, "title", "") == "Bom"
     assert bom.body == "Body\n"
 }
 
@@ -39,7 +39,7 @@ test "split_frontmatter malformed yaml fails" {
     let r = try { split_frontmatter("---\ntitle: [unclosed\n---\nBody\n")? }
     assert r.is_err()
     let unclosed = split_frontmatter("---\ntitle: No closing\nBody\n")?
-    assert value_str_or(unclosed.data.clone(), "title", "") == ""
+    assert value_str_or(unclosed.data, "title", "") == ""
     assert unclosed.body.starts_with("---")
 }
 
@@ -96,7 +96,6 @@ test "date_info human and invalid" {
 test "escapers and case helpers preserve non-ASCII" {
     let text = "café — “quotes” & <tag>"
     assert escape_html(text) == "café — “quotes” &amp; &lt;tag&gt;"
-    assert xml_escape(text) == "café — “quotes” &amp; &lt;tag&gt;"
     let plain = "café — “quotes”"
     assert escape_html(plain) == plain
     assert value_json(Value.Str(plain.clone())) == "\"café — “quotes”\""
@@ -232,8 +231,8 @@ test "doc_from_source frontmatter fields and extra data" {
     assert d.date_human == "March 15, 2026"
     assert d.updated_iso == "2026-03-20"
     assert d.body == "Body text.\n"
-    assert value_str_or(d.extra.clone(), "author", "") == "Alice"
-    assert value_str_or(d.extra.clone(), "summary", "") == "Short summary"
+    assert value_str_or(d.extra, "author", "") == "Alice"
+    assert value_str_or(d.extra, "summary", "") == "Short summary"
 }
 
 test "doc_from_source explicit urls and excerpts" {
@@ -298,9 +297,9 @@ test "sort_posts newest first with slug tiebreak" {
     let b = doc_from_source(.Post, "b.md", "---\ndate: 2026-03-01\n---\nB\n", "blog", 240)?
     let c = doc_from_source(.Post, "c.md", "---\ndate: 2026-03-01\n---\nC\n", "blog", 240)?
     let d = doc_from_source(.Post, "d.md", "---\ndate: 2025-12-31\n---\nD\n", "blog", 240)?
-    assert doc_precedes(b.clone(), a.clone())
-    assert doc_precedes(b.clone(), c.clone())
-    assert !doc_precedes(c.clone(), b.clone())
+    assert doc_precedes(b, a)
+    assert doc_precedes(b, c)
+    assert !doc_precedes(c, b)
     let docs = Vec.new()
     docs.push(a)
     docs.push(b)
@@ -315,7 +314,7 @@ test "sort_posts newest first with slug tiebreak" {
 }
 
 test "load_collection reads nested markdown on memfs" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         content_test_write("site/content/posts/b.md", "---\ntitle: B\ndate: 2026-02-02\n---\nB body\n")?
         content_test_write("site/content/posts/a.md", "---\ntitle: A\ndate: 2026-01-01\n---\nA body\n")?
         content_test_write("site/content/posts/sub/c.md", "---\ntitle: C\ndate: 2026-03-03\n---\nC body\n")?
@@ -393,7 +392,7 @@ test "DocKind.Doc URL rules for index nested pages and overrides" {
 }
 
 test "load_docs loads nested docs on memfs with frontmatter extras" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         content_test_write("site/content/docs/index.md", "---\ntitle: Docs Home\ndescription: Start here\n---\n## Welcome\n")?
         content_test_write("site/content/docs/guides/index.md", "---\ntitle: Guides\norder: 2\n---\nGuide index\n")?
         content_test_write("site/content/docs/guides/install.md", "---\ntitle: Install\nslug: setup\ntags:\n  - Start\naliases:\n  - /old-install/\ndraft: true\norder: 5\n---\n## Steps\n")?
@@ -467,7 +466,7 @@ test "doc_from_source raw_html frontmatter opt-in and extra retention" {
 }
 
 test "load_collection_with and load_docs_with allow_raw_html policy" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         content_test_write("site/content/pages/raw.md", "---\ntitle: Raw\n---\n<div class=\"raw\">ok</div>\n")?
         content_test_write("site/content/pages/fm.md", "---\ntitle: FM\nraw_html: true\n---\n<div class=\"fm\">ok</div>\n")?
         let default_docs = load_collection("site", "content/pages", .Page, "blog", 240u64)?

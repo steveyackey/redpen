@@ -41,7 +41,6 @@ priv fn push_token(mut out: str, piece: str, tone: syntax.Tone) {
     out.push("</span>")
 }
 
-/// Highlight decoded code text for `lang` into `out`, preserving newlines.
 priv fn highlight_code(code: str, lang: str, mut out: str) {
     let lexer = syntax.start(lang)
     let spans = Vec.with_capacity(16)
@@ -63,8 +62,6 @@ priv fn highlight_code(code: str, lang: str, mut out: str) {
     }
 }
 
-/// Highlight fenced code blocks in rendered Markdown HTML.
-///
 /// Finds `<pre><code class="language-LANG">...</code></pre>` blocks, decodes
 /// the HTML-escaped code, lexes it with `pkg/syntax`, and re-escapes each token
 /// inside `<span class="tok tok-NAME">`. Blocks with an unsupported language

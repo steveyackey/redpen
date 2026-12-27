@@ -1,0 +1,187 @@
+/// llms.txt, llms-full.txt, llms-small.txt and per-section docs bundles.
+namespace redpen
+
+priv fn llms_files() -> Vec<str> { ["llms.txt", "llms-full.txt", "llms-small.txt"] }
+
+priv fn section_llms_docs(section: DocsSection, landing: Option<Doc>) -> Vec<Doc> {
+    let out: Vec<Doc> = Vec.new()
+    if section.slug.is_empty() && landing is .Some(ld) {
+        if doc_llms_visible(ld) { out.push(ld.clone()) }
+    }
+    for pi in 0..section.pages.len() {
+        let d = section.pages[pi]
+        if !doc_is_hidden(d) && doc_llms_visible(d) { out.push(d.clone()) }
+    }
+    out
+}
+
+pub fn llms_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>) -> str {
+    llms_txt_with_docs(cfg, posts, pages, Vec.new(), .None)
+}
+
+pub fn llms_txt_with_docs(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sections: Vec<DocsSection>, landing: Option<Doc>) -> str {
+    let out = ""
+    out.push("# ${cfg.title}\n\n")
+    if !cfg.description.is_empty() {
+        out.push("> ${cfg.description}\n\n")
+    }
+    out.push("This file lists the canonical pages of this site for language models and agents. ")
+    out.push("Full plain-text content is available in [llms-full.txt](${join_url(cfg.base_url, "/llms-full.txt")})")
+    out.push(" and an abridged digest in [llms-small.txt](${join_url(cfg.base_url, "/llms-small.txt")}).\n\n")
+    out.push("## Posts\n\n")
+    let any_posts = false
+    for d in posts {
+        if !doc_llms_visible(d) { continue }
+        any_posts = true
+        out.push("- [${d.title}](${join_url(cfg.base_url, d.url)})")
+        if !d.description.is_empty() { out.push(": ${d.description}") }
+        out.push("\n")
+    }
+    if !any_posts { out.push("- No posts yet.\n") }
+
+    out.push("\n## Docs\n\n")
+    let any_docs = false
+    for si in 0..sections.len() {
+        let section = sections[si]
+        let sdocs = section_llms_docs(section, landing)
+        if sdocs.len() == 0 { continue }
+        any_docs = true
+        let bundle_abs = join_url(cfg.base_url, "/${docs_bundle_rel(section.slug)}")
+        out.push("- [${section.title} docs bundle](${bundle_abs})\n")
+        for i in 0..sdocs.len() {
+            let d = sdocs[i]
+            out.push("  - [${d.title}](${join_url(cfg.base_url, d.url)})")
+            if !d.description.is_empty() { out.push(": ${d.description}") }
+            out.push("\n")
+        }
+    }
+    if !any_docs { out.push("- No docs yet.\n") }
+
+    out.push("\n## Pages\n\n")
+    for d in pages {
+        if !doc_llms_visible(d) { continue }
+        out.push("- [${d.title}](${join_url(cfg.base_url, d.url)})")
+        if !d.description.is_empty() { out.push(": ${d.description}") }
+        out.push("\n")
+    }
+    out.push("\n## Feeds & tools\n\n")
+    if !cfg.feed_path.is_empty() {
+        out.push("- [RSS feed](${join_url(cfg.base_url, "/${cfg.feed_path}")})\n")
+    }
+    if cfg.sitemap {
+        out.push("- [Sitemap](${join_url(cfg.base_url, "/sitemap.xml")})\n")
+    }
+    out.push("- [Full text (llms-full.txt)](${join_url(cfg.base_url, "/llms-full.txt")})\n")
+    out.push("- [Abridged digest (llms-small.txt)](${join_url(cfg.base_url, "/llms-small.txt")})\n")
+    if cfg.search_index {
+        out.push("- [Search index (search-index.json)](${join_url(cfg.base_url, "/search-index.json")})\n")
+    }
+    out
+}
+
+pub fn llms_full_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>) -> str {
+    llms_full_txt_with_docs(cfg, posts, pages, Vec.new(), .None)
+}
+
+pub fn llms_full_txt_with_docs(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sections: Vec<DocsSection>, landing: Option<Doc>) -> str {
+    let out = ""
+    out.push("# ${cfg.title}\n\n")
+    if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
+    out.push("Canonical site: ${cfg.base_url}\n\n")
+    out.push("---\n\n")
+    for d in posts {
+        if !doc_llms_visible(d) { continue }
+        out.push("# ${d.title}\n\n")
+        out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
+        if !d.date_iso.is_empty() { out.push("Date: ${d.date_iso}\n") }
+        if d.tags.len() > 0 { out.push("Tags: ${std.text.join(d.tags, ", ")}\n") }
+        out.push("\n${d.body}\n\n---\n\n")
+    }
+    for d in pages {
+        if !doc_llms_visible(d) { continue }
+        out.push("# ${d.title}\n\n")
+        out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
+        out.push("\n${d.body}\n\n---\n\n")
+    }
+    if landing is .Some(d) && doc_llms_visible(d) { push_full_doc(mut out, cfg, d) }
+    for section in sections {
+        for d in section.pages {
+            if !doc_is_hidden(d) && doc_llms_visible(d) { push_full_doc(mut out, cfg, d) }
+        }
+    }
+    out
+}
+
+priv fn push_full_doc(mut out: str, cfg: SiteConfig, d: Doc) {
+    out.push("# ${d.title}\n\n")
+    out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
+    if !d.description.is_empty() { out.push("Description: ${d.description}\n") }
+    out.push("\n${d.body}\n\n---\n\n")
+}
+
+priv fn llms_digest_item(d: Doc, base_url: str) -> str {
+    let out = ""
+    out.push("### [${d.title}](${join_url(base_url, d.url)})\n\n")
+    let summary = if !d.description.is_empty() { d.description.clone() } else { d.excerpt.clone() }
+    if !summary.is_empty() { out.push("${summary}\n\n") }
+    out
+}
+
+/// Abridged digest: titles, links and descriptions/excerpts, no full bodies.
+pub fn llms_small_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sections: Vec<DocsSection>, landing: Option<Doc>) -> str {
+    let out = ""
+    out.push("# ${cfg.title}\n\n")
+    if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
+    out.push("Canonical site: ${cfg.base_url}\n\n")
+    out.push("## Posts\n\n")
+    let any_posts = false
+    for d in posts {
+        if !doc_llms_visible(d) { continue }
+        any_posts = true
+        out.push(llms_digest_item(d, cfg.base_url))
+    }
+    if !any_posts { out.push("No posts yet.\n\n") }
+    out.push("## Docs\n\n")
+    let any_docs = false
+    if landing is .Some(d) && doc_llms_visible(d) {
+        any_docs = true
+        out.push(llms_digest_item(d, cfg.base_url))
+    }
+    for section in sections {
+        for d in section.pages {
+            if doc_is_hidden(d) || !doc_llms_visible(d) { continue }
+            any_docs = true
+            out.push(llms_digest_item(d, cfg.base_url))
+        }
+    }
+    if !any_docs { out.push("No docs yet.\n\n") }
+    out.push("## Pages\n\n")
+    for d in pages {
+        if !doc_llms_visible(d) { continue }
+        out.push(llms_digest_item(d, cfg.base_url))
+    }
+    out
+}
+
+pub fn docs_bundle_text(cfg: SiteConfig, section: DocsSection, docs: Vec<Doc>) -> str {
+    let out = ""
+    out.push("# ${cfg.title} — ${section.title} docs\n\n")
+    if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
+    out.push("Canonical site: ${cfg.base_url}\n\n")
+    out.push("---\n\n")
+    for i in 0..docs.len() {
+        let d = docs[i]
+        push_full_doc(mut out, cfg, d)
+    }
+    out
+}
+
+pub fn home_markdown(cfg: SiteConfig, home_doc: Option<Doc>) -> str {
+    if home_doc is .Some(hd) {
+        let d = hd.clone()
+        if !d.body.trim().is_empty() { return d.body.clone() }
+    }
+    let out = "# ${cfg.title}\n\n"
+    if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
+    out
+}
