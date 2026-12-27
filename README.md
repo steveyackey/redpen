@@ -28,6 +28,30 @@ ssg build            # write public/
 
 Requirements: Nix with flakes enabled. Everything else comes from the dev shell.
 
+### Install the CLI from the flake (no clone)
+
+The flake exposes `ssg` as `packages.default`, so you can use or install it straight from GitHub without cloning this repository:
+
+```sh
+# Run once without installing
+nix run github:steveyackey/ssg -- --help
+nix run github:steveyackey/ssg -- new my-site
+nix run github:steveyackey/ssg -- build my-site
+
+# Ephemeral shell with `ssg` on PATH
+nix shell github:steveyackey/ssg -c ssg --help
+
+# Install permanently into your Nix profile
+nix profile install github:steveyackey/ssg
+ssg --version
+ssg new my-site
+ssg build my-site
+```
+
+`blood-nix` and all Blood package dependencies are pinned by the flake (`flake.lock` + `pkgCacheHash`), so no local Blood toolchain or `blood pkg` setup is needed. To update later, run `nix profile upgrade` (or reinstall from the flake); inspect installed packages with `nix profile list`.
+
+### Work on ssg from this repository
+
 ```sh
 nix develop                                   # enter the dev shell (Blood, image tools, bloodtest)
 
