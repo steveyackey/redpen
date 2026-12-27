@@ -1,0 +1,52 @@
+# Optimization Plan
+
+## Build-time performance
+
+- **Compile templates once:** parse every template into an AST at startup; render pages from the cached `TemplateSet` (no per-page template parsing).
+- **Parse content once:** split frontmatter, normalize dates, count words, derive excerpts, and render Markdown once per document. Precompute post summaries and tag buckets once, then reuse clones for listings.
+- **Single-pass output:** render each page into a reusable `std.bytes.Bytes` buffer; write each output file exactly once through `Fs.open` + `Fs.write_all` (no atomic temp-file + fsync per output on the hot path).
+- **Avoid O(N²) work:** summaries/tag indexes computed once; index pages reuse precomputed `Value` summaries. Tag buckets store post indices, not cloned `Doc`s.
+- **Zero/minimal clones on hot paths:** keep strings/values borrowed where possible; list copies are bounded by template needs. Follow `traps.md` clone-elimination guidance (`get_view`, `keys_view`, moving last uses).
+- **Static assets:** recursive copy with directory setup only once per directory; consider `Fs.copy_file` for large binaries.
+- **Optional minification / CSS inlining:** default theme embeds a small critical CSS; inline CSS avoids an extra render-blocking request and benefits Lighthouse.
+- **Parallelism:** if benchmarks show per-page rendering dominates, investigate Blood concurrency for page rendering with bounded writer pool (target: one writer per output file, sorted deterministic output). Start single-threaded and measure first; research benchmarks show file I/O often dominates.
+- **Incremental builds (later):** content-hash cache keyed by template + site + document fingerprints; skip unchanged outputs. Not required for the first version; design output writer as the seam.
+
+## Runtime / Lighthouse performance
+
+- **Zero JavaScript by default**; no client framework, no hydration.
+- **Inline tiny critical CSS** in `<head>` (`theme/static/style.css` embedded or linked); system font stack; no web fonts.
+- **Semantic accessible HTML5:** `lang`, viewport, single `<h1>`, landmarks (`header`/`main`/`footer`), skip link, visible focus styles, color contrast, `prefers-color-scheme` dark mode, reduced motion respected (no animation needed).
+- **SEO/agent metadata:** charset, viewport, title, meta description, canonical, Open Graph, Twitter card, article published/modified time, tags, RSS autodiscovery, `<link rel="alternate" type="text/markdown">`, JSON-LD (`BlogPosting`, `WebSite`, `BreadcrumbList`, `Person`/`Organization`).
+- **Fast delivery:** stable URLs with trailing slash, `Cache-Control` guidance in `_headers`, precompressed assets optional (deferred until deploy tooling), no third-party requests.
+- **Images:** optional optimization pipeline (`scripts/optimize-images.sh` + `ssg optimize-images`) using ImageMagick/libwebp/libavif/oxipng/pngquant to produce AVIF/WebP/fallback; templates expose image fields; build should emit width/height when available and `loading="lazy"` for non-LCP images.
+
+## Images: external tools now, pure Blood later
+
+- **Now (bootstrap):** dev shell ships ImageMagick, libwebp (`cwebp`), libavif (`avifenc`), `oxipng`, `pngquant`, `jpegoptim`; `scripts/optimize-images.sh` and `ssg optimize-images` generate AVIF/WebP/optimized fallbacks.
+- **Later iteration (decided):** move image optimization **into pure Blood** — use `pkg/image` (decode/resize/encode PNG/JPEG/WebP/GIF/BMP/QOI in Blood), add pure-Blood encoders for AVIF (and WebP if needed), implement responsive variant generation and hashing in the build/CLI so image optimization needs no external binaries and works identically in tests, sandboxed Nix builds, and the future local editor. Keep external tools only as an optional fast path if benchmarks justify it. No C/native image dependencies or git submodules.
+
+## Benchmarks and targets
+
+- `ssg bench [N]` generates N synthetic posts in memory / temp dir and reports: posts/sec, ms/page, total bytes, output files, cold build time.
+- Targets to assert in tests (hardware-dependent, generous ceilings for CI):
+  - 100 synthetic posts build in < 2 s in `blood test --release` (native dev build in tests may be slower; use ratio/page ceiling).
+  - per-page overhead stays roughly linear; 2× posts should not exceed ~3× time.
+  - output HTML has zero `<script>` tags (default theme), one CSS block, meta/canonical/JSON-LD present.
+  - Markdown mirrors, feed, sitemap, llms files written with expected contents.
+- Track release build `blood build` / `nix build` sizes and cold-build timings in README.
+
+## Agentic SEO / Markdown delivery
+
+- `/llms.txt` (llmstxt.org format: H1, blockquote summary, links with descriptions), `/llms-full.txt` (all content markdown).
+- Markdown mirrors next to HTML (`.../index.md`) and `<link rel="alternate" type="text/markdown">`.
+- `_headers` sets markdown content type explicitly per mirror for Cloudflare Pages/Netlify; `_redirects` emits 301s for frontmatter `aliases`.
+- `robots.txt` allows `*` plus explicit AI crawler user agents (configurable `allow_ai_crawlers`).
+- JSON-LD and RSS 2.0 with `content:encoded`, categories, absolute URLs, RFC 822 dates.
+
+## Safety / robustness
+
+- Autoescape all template output; `Value.Raw`/`safe` explicit only.
+- Markdown uses `pkg/md` safe defaults (raw HTML escaped, URL scheme allowlist) unless frontmatter/config explicitly opts into unsafe HTML (future config).
+- Safe relative path normalization rejects `..` segments for any user-supplied paths.
+- YAML/JSON/XML/HTML escaping tested with adversarial payloads.

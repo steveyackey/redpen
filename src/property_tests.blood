@@ -1,0 +1,77 @@
+namespace ssg
+
+@overflow(wrap)
+priv fn prop_next(state: u64) -> u64 {
+    state * 6364136223846793005u64 + 1442695040888963407u64
+}
+
+priv fn prop_string(mut state: u64, max_len: u64, alphabet: str) -> str {
+    let out = ""
+    state = prop_next(state)
+    let len = state % (max_len + 1u64)
+    for _ in 0..len {
+        state = prop_next(state)
+        let idx = (state >> 16u64) % alphabet.len()
+        out.push(alphabet[idx..idx + 1u64])
+    }
+    out
+}
+
+test "slugify has no spaces or uppercase across seeds" (seed: u64) {
+    let alphabet = "abcXYZ 0123-_.!,/<>?&'"
+    let state = seed
+    for _ in 0..32 {
+        let s = prop_string(mut state, 24u64, alphabet)
+        let slug = slugify(s.clone())
+        for i in 0..slug.len() {
+            let b = slug.byte(i)
+            assert b != ' '
+            assert !(b >= 'A' && b <= 'Z')
+        }
+        assert slugify(slug.clone()) == slug
+    }
+    assert slugify("Café 日本語") == "café-日本語"
+    assert slugify("HELLO É") == "hello-é"
+    assert slugify("A\u{00a0}B") == "a-b"
+}
+
+test "escape_html leaves no raw angle brackets across seeds" (seed: u64) {
+    let alphabet = "abcXYZ 0123<>&\"'`~!?/\\"
+    let state = seed
+    for _ in 0..32 {
+        let s = prop_string(mut state, 24u64, alphabet)
+        let escaped = escape_html(s)
+        for i in 0..escaped.len() {
+            let b = escaped.byte(i)
+            assert b != '<'
+            assert b != '>'
+        }
+    }
+    assert escape_html("<a href=\"x\">&") == "&lt;a href=&quot;x&quot;&gt;&amp;"
+}
+
+test "safe_rel_path rejects any dotdot segment across seeds" (seed: u64) {
+    let parts = ["a", "b", "c", "..", ".", ""]
+    let state = seed
+    for _ in 0..32 {
+        let path = ""
+        let has_dotdot = false
+        state = prop_next(state)
+        let count = (state % 4u64) + 1u64
+        for i in 0..count {
+            if i > 0u64 { path.push("/") }
+            state = prop_next(state)
+            let idx = (state >> 16u64) % parts.len()
+            let part = parts[idx]
+            if part == ".." { has_dotdot = true }
+            path.push(part)
+        }
+        if has_dotdot {
+            assert safe_rel_path(path.clone()) is .None
+        }
+    }
+    assert safe_rel_path("a/../b") is .None
+    assert safe_rel_path("../secret") is .None
+    assert safe_rel_path("a/b/..") is .None
+    assert safe_rel_path("a/b/c") == .Some("a/b/c")
+}

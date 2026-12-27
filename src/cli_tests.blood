@@ -1,0 +1,385 @@
+namespace ssg
+
+priv fn cli_test_run(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    std.sys.Stdio.Capture.clear_stdout()
+    std.sys.Stdio.Capture.clear_stderr()
+    let code = run(args)
+    let out = std.sys.Stdio.Capture.stdout_text() ?? ""
+    let err = std.sys.Stdio.Capture.stderr_text() ?? ""
+    (code, out, err)
+}
+
+priv fn cli_test_new_site(dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    let r = cli_test_run(["new", dir.clone()])
+    r.0
+}
+
+test "cli: help, version and unknown command exit codes" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        let help = cli_test_run(["--help"])
+        assert help.0 == 0u8
+        assert help.1.contains("Usage: ssg")
+        assert help.1.contains("build [DIR]")
+        let ver = cli_test_run(["version"])
+        assert ver.0 == 0u8
+        assert ver.1 == "ssg 0.1.0\n"
+        let bad = cli_test_run(["frobnicate"])
+        assert bad.0 == 2u8
+        assert bad.2.contains("unknown command")
+        let empty = cli_test_run([])
+        assert empty.0 == 2u8
+    }
+}
+
+test "cli: new site scaffolds and builds a working zero-JS site" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        let created = cli_test_run(["new", "/site"])
+        assert created.0 == 0u8
+        assert created.1.contains("created site in /site")
+        assert std.sys.Fs.exists("/site/site.yaml")?
+        assert std.sys.Fs.exists("/site/content/posts/hello-world.md")?
+        assert std.sys.Fs.exists("/site/content/pages/about.md")?
+        assert std.sys.Fs.exists("/site/templates/base.html")?
+        assert std.sys.Fs.exists("/site/templates/404.html")?
+        assert std.sys.Fs.exists("/site/static/style.css")?
+        assert std.sys.Fs.exists("/site/static/favicon.svg")?
+
+        let built = cli_test_run(["build", "/site"])
+        assert built.0 == 0u8
+        assert built.1.starts_with("built 1 pages, 1 posts, 2 tags -> /site/public (")
+        assert built.1.contains("files, ")
+        assert std.sys.Fs.exists("/site/public/index.html")?
+        assert std.sys.Fs.exists("/site/public/blog/hello-world/index.html")?
+        assert std.sys.Fs.exists("/site/public/about/index.html")?
+        assert std.sys.Fs.exists("/site/public/blog/index.html")?
+        assert std.sys.Fs.exists("/site/public/tags/index.html")?
+        assert std.sys.Fs.exists("/site/public/tags/welcome/index.html")?
+        assert std.sys.Fs.exists("/site/public/404.html")?
+        assert std.sys.Fs.exists("/site/public/feed.xml")?
+        assert std.sys.Fs.exists("/site/public/sitemap.xml")?
+        assert std.sys.Fs.exists("/site/public/robots.txt")?
+        assert std.sys.Fs.exists("/site/public/llms.txt")?
+        assert std.sys.Fs.exists("/site/public/llms-full.txt")?
+        assert std.sys.Fs.exists("/site/public/_headers")?
+        assert std.sys.Fs.exists("/site/public/style.css")?
+        assert std.sys.Fs.exists("/site/public/favicon.svg")?
+        assert std.sys.Fs.exists("/site/public/index.md")?
+        assert std.sys.Fs.exists("/site/public/blog/hello-world/index.md")?
+
+        let html = std.sys.Fs.read_text("/site/public/blog/hello-world/index.html")?
+        assert html.contains("<!doctype html>")
+        assert html.contains("<h1>Hello, World!</h1>")
+        assert html.contains("rel=\"canonical\"")
+        assert html.contains("application/ld+json")
+        assert html.contains("application/rss+xml")
+        assert html.contains("class=\"skip-link\"")
+        assert html.contains("BlogPosting")
+        assert !html.contains("<script src")
+        assert !html.contains("javascript:")
+        let home = std.sys.Fs.read_text("/site/public/index.html")?
+        assert home.contains("\"@type\":\"WebSite\"")
+        let not_found = std.sys.Fs.read_text("/site/public/404.html")?
+        assert not_found.contains("noindex")
+        assert !not_found.contains("rel=\"canonical\"")
+    }
+}
+
+test "cli: new refuses a non-empty directory" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        assert cli_test_new_site("/site") == 0u8
+        let again = cli_test_run(["new", "/site"])
+        assert again.0 == 1u8
+        assert again.2.contains("non-empty")
+        let json = cli_test_run(["new", "/site", "--json"])
+        assert json.0 == 1u8
+        assert json.1.contains("\"ok\":false")
+        assert json.1.contains("non-empty")
+    }
+}
+
+test "cli: new post and page create deterministic markdown and respect drafts" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        assert cli_test_new_site("/site") == 0u8
+        let post = cli_test_run(["new", "post", "Second Post", "--draft", "/site"])
+        assert post.0 == 0u8
+        assert post.1.contains("content/posts/second-post.md")
+        let md = std.sys.Fs.read_text("/site/content/posts/second-post.md")?
+        assert md.contains("title: \"Second Post\"")
+        assert md.contains("date: 1970-01-01")
+        assert md.contains("draft: true")
+        assert md.contains("tags: []")
+
+        // Duplicate non-empty slug fails.
+        let dup = cli_test_run(["new", "post", "Second Post", "/site"])
+        assert dup.0 == 1u8
+        assert dup.2.contains("already exists")
+
+        // A page can be created too.
+        let page = cli_test_run(["new", "page", "Contact", "/site"])
+        assert page.0 == 0u8
+        assert std.sys.Fs.exists("/site/content/pages/contact.md")?
+        let page_md = std.sys.Fs.read_text("/site/content/pages/contact.md")?
+        assert page_md.contains("title: \"Contact\"")
+        assert page_md.contains("draft: false")
+
+        // Title markup is escaped in output and JSON-LD is breakout-safe.
+        let evil = cli_test_run(["new", "post", "A <script>alert(1)</script> & B", "--draft", "/site"])
+        assert evil.0 == 0u8
+        assert std.sys.Fs.exists("/site/content/posts/a-script-alert-1-script-b.md")?
+
+        // Default build ignores drafts.
+        let built = cli_test_run(["build", "/site", "--json"])
+        assert built.0 == 0u8
+        assert built.1.contains("\"posts\":1")
+        assert built.1.contains("\"ok\":true")
+        assert built.1.contains("\"output\":\"/site/public\"")
+        assert built.1.contains("\"duration_ns\":")
+        assert std.sys.Fs.exists("/site/public/contact/index.html")?
+        assert !std.sys.Fs.exists("/site/public/blog/second-post/index.html")?
+
+        // --drafts includes them.
+        let drafted = cli_test_run(["build", "/site", "--drafts", "--json"])
+        assert drafted.0 == 0u8
+        assert drafted.1.contains("\"posts\":3")
+        assert std.sys.Fs.exists("/site/public/contact/index.html")?
+        assert std.sys.Fs.exists("/site/public/blog/second-post/index.html")?
+        assert std.sys.Fs.exists("/site/public/blog/a-script-alert-1-script-b/index.html")?
+        let evil_html = std.sys.Fs.read_text("/site/public/blog/a-script-alert-1-script-b/index.html")?
+        assert !evil_html.contains("<script>alert(1)</script>")
+        assert evil_html.contains("&lt;script&gt;alert(1)&lt;/script&gt;")
+        assert evil_html.contains("\\u003cscript\\u003ealert(1)\\u003c/script\\u003e")
+
+        // Unknown options and missing titles are usage errors.
+        let missing = cli_test_run(["new", "post"])
+        assert missing.0 == 2u8
+        let badopt = cli_test_run(["new", "post", "X", "--bogus"])
+        assert badopt.0 == 2u8
+    }
+}
+
+test "cli: new post handles empty slugs and quoted titles" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        assert cli_test_new_site("/site") == 0u8
+        let first = cli_test_run(["new", "post", "!!!", "/site"])
+        assert first.0 == 0u8
+        assert std.sys.Fs.exists("/site/content/posts/post.md")?
+        let second = cli_test_run(["new", "post", "???", "/site"])
+        assert second.0 == 0u8
+        assert std.sys.Fs.exists("/site/content/posts/post-2.md")?
+        let quoted = cli_test_run(["new", "post", "He said \"Hi\"", "/site"])
+        assert quoted.0 == 0u8
+        assert std.sys.Fs.exists("/site/content/posts/he-said-hi.md")?
+        let md = std.sys.Fs.read_text("/site/content/posts/he-said-hi.md")?
+        assert md.contains("title: \"He said \\\"Hi\\\"\"")
+        let built = cli_test_run(["build", "/site", "--json"])
+        assert built.0 == 0u8
+        assert built.1.contains("\"posts\":4")
+        let html = std.sys.Fs.read_text("/site/public/blog/he-said-hi/index.html")?
+        assert html.contains("He said &quot;Hi&quot;")
+    }
+}
+
+test "cli: list prints a table and valid JSON including drafts" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        assert cli_test_new_site("/site") == 0u8
+        let add = cli_test_run(["new", "post", "Draft Idea", "--draft", "/site"])
+        assert add.0 == 0u8
+
+        let human = cli_test_run(["list", "/site"])
+        assert human.0 == 0u8
+        assert human.1.starts_with("KIND  DRAFT  DATE")
+        assert human.1.contains("Hello, World!")
+        assert human.1.contains("Draft Idea")
+        assert human.1.contains("2 posts, 1 pages (1 drafts)")
+
+        let listed = cli_test_run(["list", "/site", "--json"])
+        assert listed.0 == 0u8
+        let c = std.json.Cursor.new(std.bytes.of_str(listed.1))
+        let first = c.index(0)?
+        assert first.field("kind")?.as_str()? == "post"
+        assert first.field("title")?.as_str()? == "Hello, World!"
+        assert first.field("url")?.as_str()? == "/blog/hello-world/"
+        assert first.field("draft")?.as_bool()? == false
+        let second = c.index(1)?
+        assert second.field("title")?.as_str()? == "Draft Idea"
+        assert second.field("draft")?.as_bool()? == true
+        let third = c.index(2)?
+        assert third.field("kind")?.as_str()? == "page"
+        assert third.field("url")?.as_str()? == "/about/"
+    }
+}
+
+test "cli: inspect reports site, docs, tag graph and routes without writing output" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        assert cli_test_new_site("/site") == 0u8
+        let human = cli_test_run(["inspect", "/site"])
+        assert human.0 == 0u8
+        assert human.1.contains("Site: My Site")
+        assert human.1.contains("Routes (17):")
+        assert human.1.contains("/blog/hello-world/")
+        assert !std.sys.Fs.exists("/site/public")?
+
+        let inspected = cli_test_run(["inspect", "/site", "--json"])
+        assert inspected.0 == 0u8
+        assert inspected.1.contains("\"routes\":[")
+        assert inspected.1.contains("\"path\":\"blog/hello-world/index.html\"")
+        assert inspected.1.contains("\"path\":\"tags/welcome/index.html\"")
+        assert inspected.1.contains("\"kind\":\"home\"")
+        assert inspected.1.contains("\"slug\":\"hello-world\"")
+        assert inspected.1.contains("\"tags\":[{\"name\":\"blood\"")
+        let c = std.json.Cursor.new(std.bytes.of_str(inspected.1))
+        assert c.field("site")?.field("title")?.as_str()? == "My Site"
+        assert c.field("site")?.field("output_dir")?.as_str()? == "public"
+        let routes = c.field("routes")?
+        assert routes.index(0)?.field("path")?.as_str()? == "index.html"
+        assert routes.index(0)?.field("url")?.as_str()? == "/"
+        let tags = c.field("tags")?
+        assert tags.index(0)?.field("slug")?.as_str()? == "blood"
+        assert tags.index(0)?.field("count")?.as_u64()? == 1u64
+        assert c.field("posts")?.index(0)?.field("reading_time")?.as_u64()? == 1u64
+        assert c.field("pages")?.index(0)?.field("url")?.as_str()? == "/about/"
+        assert !std.sys.Fs.exists("/site/public")?
+    }
+}
+
+test "cli: check validates config, templates and content" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        assert cli_test_new_site("/site") == 0u8
+        let ok = cli_test_run(["check", "/site"])
+        assert ok.0 == 0u8
+        assert ok.1.starts_with("check ok: 1 pages, 1 posts (0 drafts), 2 tags, 8 templates")
+        let ok_json = cli_test_run(["check", "/site", "--json"])
+        assert ok_json.0 == 0u8
+        let c = std.json.Cursor.new(std.bytes.of_str(ok_json.1))
+        assert c.field("ok")?.as_bool()? == true
+        assert c.field("pages")?.as_u64()? == 1u64
+        assert c.field("posts")?.as_u64()? == 1u64
+        assert c.field("templates")?.as_u64()? == 8u64
+        assert !std.sys.Fs.exists("/site/public")?
+
+        // Broken template syntax is reported cleanly.
+        std.sys.write_text("/site/templates/post.html", "<h1>{{ page.title }")?
+        let bad = cli_test_run(["check", "/site", "--json"])
+        assert bad.0 == 1u8
+        assert bad.1.contains("\"ok\":false")
+        assert bad.1.contains("template error")
+
+        // Malformed site.yaml is reported too.
+        std.sys.write_text("/site/site.yaml", "title: [unclosed\n")?
+        let bad_yaml = cli_test_run(["check", "/site"])
+        assert bad_yaml.0 == 1u8
+        assert bad_yaml.2.contains("yaml error")
+
+        // Missing site directory fails with a readable error.
+        let missing = cli_test_run(["check", "/nope"])
+        assert missing.0 == 1u8
+        assert missing.2.starts_with("error:")
+    }
+}
+
+test "cli: build errors are human-readable or JSON" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        let human = cli_test_run(["build", "/nope"])
+        assert human.0 == 1u8
+        assert human.2.starts_with("error:")
+        assert human.1.is_empty()
+
+        let json = cli_test_run(["build", "/nope", "--json"])
+        assert json.0 == 1u8
+        let c = std.json.Cursor.new(std.bytes.of_str(json.1))
+        assert c.field("ok")?.as_bool()? == false
+        assert c.field("error")?.as_str()?.contains("templates")
+
+        assert cli_test_new_site("/site") == 0u8
+        // Invalid template during build produces a clean error and nonzero status.
+        std.sys.write_text("/site/templates/index.html", "{% if x %}broken")?
+        let broken = cli_test_run(["build", "/site", "--json"])
+        assert broken.0 == 1u8
+        assert broken.1.contains("\"ok\":false")
+        assert broken.1.contains("template error")
+
+        // Usage errors exit 2.
+        let badopt = cli_test_run(["build", "--bogus"])
+        assert badopt.0 == 2u8
+        assert badopt.2.contains("unknown option")
+        let missing_out = cli_test_run(["build", "/site", "-o"])
+        assert missing_out.0 == 2u8
+    }
+}
+
+test "cli: build -o overrides the output directory" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        assert cli_test_new_site("/site") == 0u8
+        let built = cli_test_run(["build", "/site", "-o", "/out", "--json"])
+        assert built.0 == 0u8
+        assert built.1.contains("\"output\":\"/out\"")
+        assert std.sys.Fs.exists("/out/index.html")?
+        assert std.sys.Fs.exists("/out/blog/hello-world/index.html")?
+        assert !std.sys.Fs.exists("/site/public")?
+    }
+}
+
+test "cli: remove deletes by slug, url or source within content directories" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        assert cli_test_new_site("/site") == 0u8
+        let add = cli_test_run(["new", "post", "Second Post", "/site"])
+        assert add.0 == 0u8
+
+        let removed = cli_test_run(["remove", "/blog/second-post/", "/site"])
+        assert removed.0 == 0u8
+        assert removed.1.contains("removed content/posts/second-post.md")
+        assert !std.sys.Fs.exists("/site/content/posts/second-post.md")?
+
+        let by_source = cli_test_run(["remove", "about.md", "/site", "--json"])
+        assert by_source.0 == 0u8
+        assert by_source.1.contains("\"ok\":true")
+        assert by_source.1.contains("\"removed\":\"content/pages/about.md\"")
+        assert !std.sys.Fs.exists("/site/content/pages/about.md")?
+
+        let missing = cli_test_run(["remove", "does-not-exist", "/site"])
+        assert missing.0 == 1u8
+        assert missing.2.contains("no content matches")
+
+        let traversal = cli_test_run(["remove", "../../etc/passwd", "/site", "--json"])
+        assert traversal.0 == 1u8
+        assert traversal.1.contains("\"ok\":false")
+
+        let no_target = cli_test_run(["remove"])
+        assert no_target.0 == 2u8
+    }
+}
+
+test "cli: optimize-images explains a missing script" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        assert cli_test_new_site("/site") == 0u8
+        let r = cli_test_run(["optimize-images", "/site"])
+        assert r.0 == 1u8
+        assert r.2.contains("scripts/optimize-images.sh not found")
+    }
+}
+
+test "cli: bench runs a synthetic build in a temporary directory" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        let r = cli_test_run(["bench", "20", "--json"])
+        assert r.0 == 0u8
+        let c = std.json.Cursor.new(std.bytes.of_str(r.1))
+        assert c.field("posts")?.as_u64()? == 20u64
+        assert c.field("files")?.as_u64()? > 20u64
+        assert c.field("bytes")?.as_u64()? > 1000u64
+        assert c.field("duration_ns")?.as_u64()? > 0u64
+        assert c.field("posts_per_sec")?.as_u64()? > 0u64
+
+        let human = cli_test_run(["bench", "5"])
+        assert human.0 == 0u8
+        assert human.1.starts_with("bench 5 posts: ")
+        assert human.1.contains("posts/s")
+        assert human.1.contains("files")
+
+        let too_many = cli_test_run(["bench", "5001"])
+        assert too_many.0 == 2u8
+        let zero = cli_test_run(["bench", "0"])
+        assert zero.0 == 2u8
+        let nan = cli_test_run(["bench", "abc"])
+        assert nan.0 == 2u8
+    }
+}

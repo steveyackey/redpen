@@ -1,0 +1,342 @@
+/// Dynamic values used by templates, frontmatter and site configuration.
+namespace ssg
+
+/// A small dynamic value tree. Maps preserve insertion order through `std.Map`.
+pub enum Value {
+    Null
+    Bool(bool)
+    Int(i64)
+    UInt(u64)
+    Float(f64)
+    Str(str)
+    Raw(str)
+    List(Vec<Value>)
+    Map(Map<str, Value>)
+}
+
+/// Deep clone, preserving map insertion order.
+pub fn clone_value(v: Value) -> Value {
+    match v {
+        .Null => .Null,
+        .Bool(b) => .Bool(b),
+        .Int(n) => .Int(n),
+        .UInt(n) => .UInt(n),
+        .Float(n) => .Float(n),
+        .Str(s) => .Str(s.clone()),
+        .Raw(s) => .Raw(s.clone()),
+        .List(items) => {
+            let out = Vec.with_capacity(items.len())
+            for item in items { out.push(clone_value(item.clone())) }
+            .List(out)
+        },
+        .Map(m) => {
+            let out = Map.new()
+            for k in m.keys_view() {
+                if m.get_view(k) is .Some(v) { out.insert(k.clone(), clone_value(v.clone())) }
+            }
+            .Map(out)
+        },
+    }
+}
+
+/// Common template truthiness: false, zero, empty containers and empty strings are false.
+pub fn value_truthy(v: Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool(b) => b,
+        .Int(n) => n != 0,
+        .UInt(n) => n != 0,
+        .Float(n) => n != 0.0,
+        .Str(s) => !s.is_empty(),
+        .Raw(s) => !s.is_empty(),
+        .List(items) => !items.is_empty(),
+        .Map(m) => m.len() != 0,
+    }
+}
+
+/// Display text for a value. Lists and maps render as empty text.
+pub fn value_text(v: Value) -> str {
+    match v {
+        .Null => "",
+        .Bool(b) => if b { "true" } else { "false" }.clone(),
+        .Int(n) => {
+            let s = ""
+            std.text.push_i64(mut s, n)
+            s
+        },
+        .UInt(n) => {
+            let s = ""
+            std.text.push_u64(mut s, n)
+            s
+        },
+        .Float(n) => "$n",
+        .Str(s) => s.clone(),
+        .Raw(s) => s.clone(),
+        .List(_) => "",
+        .Map(_) => "",
+    }
+}
+
+/// Number of items in a list/map, or bytes in a string. Other values have length 0.
+pub fn value_len(v: Value) -> u64 {
+    match v {
+        .Str(s) => s.len(),
+        .Raw(s) => s.len(),
+        .List(items) => items.len(),
+        .Map(m) => m.len(),
+        _ => 0u64,
+    }
+}
+
+/// Look up a map key. Missing keys and non-maps return `Null`.
+pub fn value_get(v: Value, key: str) -> Value {
+    match v {
+        .Map(m) => match m.lookup(key) {
+            .Some(x) => clone_value(x),
+            .None => .Null,
+        },
+        .List(items) => {
+            if key == "len" || key == "length" { return .UInt(items.len()) }
+            if key == "first" {
+                if items.len() > 0 { return clone_value(items[0].clone()) }
+            }
+            if key == "last" {
+                if items.len() > 0 { return clone_value(items[items.len() - 1].clone()) }
+            }
+            .Null
+        },
+        .Str(s) => {
+            if key == "len" || key == "length" { return .UInt(s.len()) }
+            .Null
+        },
+        _ => .Null,
+    }
+}
+
+/// Index a list. Out-of-range and non-lists return `Null`.
+pub fn value_index(v: Value, i: u64) -> Value {
+    match v {
+        .List(items) => {
+            if i < items.len() { clone_value(items[i].clone()) } else { .Null }
+        },
+        _ => .Null,
+    }
+}
+
+/// Follow a dotted path in nested maps/lists. Missing pieces yield `Null`.
+pub fn value_get_path(v: Value, path: str) -> Value {
+    let cur = clone_value(v)
+    for part in path.split(".") {
+        if !part.is_empty() { cur = value_get(cur, part) }
+    }
+    cur
+}
+
+/// Render a value as compact JSON.
+pub fn value_json(v: Value) -> str {
+    let out = std.bytes.Bytes.with_capacity(32)
+    value_json_into(v, mut out)
+    out.to_str() ?? ""
+}
+
+/// Append compact JSON for `v` to `out`.
+pub fn value_json_into(v: Value, mut out: std.bytes.Bytes) {
+    match v {
+        .Null => out.push_str("null"),
+        .Bool(b) => out.push_str(if b { "true" } else { "false" }),
+        .Int(n) => out.push_i64(n),
+        .UInt(n) => out.push_u64(n),
+        .Float(n) => out.push_str("$n"),
+        .Str(s) => json_string_into(s, mut out),
+        .Raw(s) => json_string_into(s, mut out),
+        .List(items) => {
+            out.push_byte('[')
+            let first = true
+            for i in 0..items.len() {
+                if !first { out.push_byte(',') }
+                first = false
+                value_json_into(items[i].clone(), mut out)
+            }
+            out.push_byte(']')
+        },
+        .Map(m) => {
+            out.push_byte('{')
+            let first = true
+            for k in m.keys_view() {
+                if !first { out.push_byte(',') }
+                first = false
+                json_string_into(k, mut out)
+                out.push_byte(':')
+                if m.get_view(k) is .Some(item) { value_json_into(item.clone(), mut out) }
+            }
+            out.push_byte('}')
+        },
+    }
+}
+
+/// Append a JSON string literal (with quotes) to `out`.
+pub fn json_string_into(s: str, mut out: std.bytes.Bytes) {
+    out.push_byte('"')
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        match b {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            c if c < 0x20 => {
+                out.push_str("\\u00")
+                out.push_byte(hex_digit(c >> 4))
+                out.push_byte(hex_digit(c))
+            },
+            _ => out.push_byte(b),
+        }
+    }
+    out.push_byte('"')
+}
+
+/// A hex digit for nibble values 0..15 (higher bits are masked).
+pub fn hex_digit(n: u8) -> u8 {
+    let v = n & 15u8
+    if v < 10 { '0' + v } else { 'a' + (v - 10) }
+}
+
+/// Convert a YAML document node into a `Value`. Plain scalars use YAML 1.2 Core Schema.
+pub fn yaml_to_value(doc: yaml.Doc, id: yaml.NodeId) -> Value {
+    match doc.kind(id) {
+        .Map => {
+            let m = Map.new()
+            let n = doc.pair_count(id)
+            let cur = doc.first_child(id)
+            for _ in 0..n {
+                let .Some(kid) = cur else { break }
+                let kstr = doc.as_str(kid) ?? ""
+                let .Some(vid) = doc.next_child(id, kid) else { break }
+                let v = yaml_to_value(doc, vid)
+                m.insert(kstr.clone(), v)
+                cur = doc.next_child(id, vid)
+            }
+            .Map(m)
+        },
+        .Seq => {
+            let items = Vec.new()
+            let cur = doc.first_child(id)
+            while cur is .Some(cid) {
+                items.push(yaml_to_value(doc, cid))
+                cur = doc.next_child(id, cid)
+            }
+            .List(items)
+        },
+        .Alias => {
+            let resolved = doc.resolve(id)
+            if resolved is .Some(target) { yaml_to_value(doc, target) } else { .Null }
+        },
+        _ => {
+            let style = doc.scalar_style(id)
+            if style != .Plain {
+                let s = doc.as_str(id) ?? ""
+                return .Str(s.clone())
+            }
+            if doc.is_null(id) { return .Null }
+            if doc.as_bool(id) is .Some(b) { return .Bool(b) }
+            let i = doc.as_i64(id)
+            let u = doc.as_u64(id)
+            if i is .Some(iv) {
+                if iv < 0 { return .Int(iv) }
+                if u is .Some(uv) { return .UInt(uv) }
+                return .Int(iv)
+            }
+            if u is .Some(uv) { return .UInt(uv) }
+            if doc.as_f64(id) is .Some(fv) { return .Float(fv) }
+            let s = doc.as_str(id) ?? ""
+            .Str(s.clone())
+        },
+    }
+}
+
+/// Parse a YAML document into a `Value`. Empty input yields `Null`.
+pub fn parse_yaml_value(text: str) -> Value fails { yaml.Error } {
+    let doc = yaml.parse(text)?
+    let .Some(root) = doc.root_id() else { return .Null }
+    yaml_to_value(doc, root)
+}
+
+/// Parse YAML, returning `Null` on parse errors.
+pub fn parse_yaml_or_null(text: str) -> Value {
+    try { parse_yaml_value(text)? } catch { yaml.Error { .. } => .Null }
+}
+
+/// Read a string map entry, returning `fallback` when absent or not scalar.
+pub fn value_str_or(v: Value, key: str, fallback: str) -> str {
+    let x = value_get(v, key)
+    match x {
+        .Str(s) => s.clone(),
+        .UInt(_) | .Int(_) | .Float(_) | .Bool(_) => value_text(x.clone()),
+        _ => fallback.clone(),
+    }
+}
+
+/// Read a bool map entry with a fallback.
+pub fn value_bool_or(v: Value, key: str, fallback: bool) -> bool {
+    match value_get(v, key) {
+        .Bool(b) => b,
+        .Str(s) => s == "true" || s == "yes" || s == "1",
+        .UInt(n) => n != 0,
+        .Int(n) => n != 0,
+        _ => fallback,
+    }
+}
+
+/// Read an unsigned integer map entry with a fallback.
+pub fn value_u64_or(v: Value, key: str, fallback: u64) -> u64 {
+    match value_get(v, key) {
+        .UInt(n) => n,
+        .Int(n) => if n >= 0 { n.to_u64() } else { fallback },
+        .Float(n) => if n >= 0.0 { n.to_u64() } else { fallback },
+        .Str(s) => std.num.parse_u64(s.trim()) ?? fallback,
+        _ => fallback,
+    }
+}
+
+/// Read a string-list map entry. Scalars become one-element lists; missing is empty.
+pub fn value_string_list(v: Value, key: str) -> Vec<str> {
+    let out = Vec.new()
+    let found = value_get(v, key)
+    match found {
+        .List(items) => {
+            for i in 0..items.len() {
+                let item = items[i].clone()
+                match item {
+                    .Str(s) => out.push(s.clone()),
+                    .UInt(_) | .Int(_) | .Float(_) | .Bool(_) => out.push(value_text(item.clone())),
+                    _ => {},
+                }
+            }
+        },
+        .Str(s) => {
+            if !s.is_empty() { out.push(s.clone()) }
+        },
+        _ => {},
+    }
+    out
+}
+
+/// Build a `Value` map from an owned map.
+pub fn value_of_map(move m: Map<str, Value>) -> Value { Value.Map(move m) }
+
+/// Convenience constructor for an empty map value.
+pub fn value_empty_map() -> Value { .Map(Map.new()) }
+
+/// Insert into a mutable map, cloning the key.
+pub fn map_put(mut m: Map<str, Value>, key: str, move v: Value) {
+    m.insert(key.clone(), move v)
+}
+
+/// Test helper: YAML parse followed by compact JSON.
+pub fn yaml_roundtrip_debug(text: str) -> str {
+    value_json(parse_yaml_or_null(text))
+}

@@ -1,0 +1,6 @@
+/// Program entry point for the `ssg` command-line tool.
+namespace ssg
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    run(std.os.args())
+}

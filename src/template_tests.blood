@@ -1,0 +1,160 @@
+namespace ssg
+
+priv fn template_test_render(src: str, move ctx: Map<str, Value>) -> str fails { TemplateError } {
+    let ts = TemplateSet.new()
+    ts.add("t.html", src)?
+    render_template(ts, "t.html", Value.Map(ctx))?
+}
+
+test "template autoescape raw and safe filters" {
+    let ctx = Map.new()
+    ctx.insert("title", Value.Str("<A & B>"))
+    ctx.insert("body", Value.Str("<b>bold</b>"))
+    let html = template_test_render("<h1>{{ title }}</h1><p>{{ body }}</p><div>{{ body | safe }}</div>", ctx)?
+    assert html == "<h1>&lt;A &amp; B&gt;</h1><p>&lt;b&gt;bold&lt;/b&gt;</p><div><b>bold</b></div>"
+}
+
+test "template filters cover builtins" {
+    let ctx = Map.new()
+    ctx.insert("xs", Value.List([Value.Str("a"), Value.Str("b"), Value.Str("c")]))
+    ctx.insert("s", Value.Str("  Hello World  "))
+    ctx.insert("missing", Value.Null)
+    assert template_test_render("{{ s | trim | upper }}", ctx.clone())? == "HELLO WORLD"
+    assert template_test_render("{{ s | trim | lower | replace(\" \", \"-\") }}", ctx.clone())? == "hello-world"
+    assert template_test_render("{{ xs | length }}", ctx.clone())? == "3"
+    assert template_test_render("{{ xs | join(\", \") }}", ctx.clone())? == "a, b, c"
+    assert template_test_render("{{ xs | reverse | join(\",\") }}", ctx.clone())? == "c,b,a"
+    assert template_test_render("{{ xs | first }}-{{ xs | last }}", ctx.clone())? == "a-c"
+    assert template_test_render("{{ missing | default(\"fallback\") }}", ctx.clone())? == "fallback"
+    assert template_test_render("{{ \"a-b-c\" | split(\"-\") | last }}", ctx.clone())? == "c"
+    assert template_test_render("{{ \"Hello World\" | truncate(5) }}", ctx.clone())? == "Hello…"
+    assert template_test_render("{{ \"a b&c\" | urlencode }}", ctx.clone())? == "a%20b%26c"
+    assert template_test_render("{{ \"<b>\" | escape }}", ctx.clone())? == "&lt;b&gt;"
+    assert template_test_render("{{ \"<x>\" | json }}", ctx.clone())? == "\"\\u003cx\\u003e\""
+    assert template_test_render("{{ \"café — “quotes”\" | upper }}", Map.new())? == "CAFé — “QUOTES”"
+    assert template_test_render("{{ \"CAFÉ — “Quotes”\" | lower }}", Map.new())? == "cafÉ — “quotes”"
+    assert template_test_render("{{ \"café\" | replace(\"é\", \"e\") }}", Map.new())? == "cafe"
+}
+
+test "template if elif else and logical operators" {
+    let ctx = Map.new()
+    ctx.insert("n", Value.UInt(2))
+    ctx.insert("name", Value.Str("a"))
+    ctx.insert("empty", Value.List(Vec.new<Value>()))
+    let src = "{% if n == 1 %}one{% elif n == 2 and name == \"a\" %}two{% else %}other{% endif %}|{% if empty %}yes{% else %}no{% endif %}|{% if not empty %}not-empty{% endif %}"
+    assert template_test_render(src, ctx)? == "two|no|not-empty"
+}
+
+test "template for loop metadata and else" {
+    let ctx = Map.new()
+    ctx.insert("tags", Value.List([Value.Str("a"), Value.Str("b")]))
+    ctx.insert("none", Value.List(Vec.new<Value>()))
+    let src = "{% for t in tags %}{{ loop.index }}:{{ loop.index0 }}:{{ loop.first }}:{{ loop.last }}:{{ loop.length }}:{{ t }};{% endfor %}|{% for t in none %}x{% else %}empty{% endfor %}"
+    assert template_test_render(src, ctx)? == "1:0:true:false:2:a;2:1:false:true:2:b;|empty"
+}
+
+test "template nested loops restore variables" {
+    let ctx = Map.new()
+    ctx.insert("rows", Value.List([Value.List([Value.Str("a"), Value.Str("b")]), Value.List([Value.Str("c")])]))
+    ctx.insert("x", Value.Str("outer"))
+    let src = "{% for row in rows %}({{ loop.index }}{% for x in row %}{{ x }}{% endfor %}){% endfor %}[{{ x }}]"
+    assert template_test_render(src, ctx)? == "(1ab)(2c)[outer]"
+}
+
+test "template set scopes and expression access" {
+    let ctx = Map.new()
+    ctx.insert("site", Value.Map(Map.new()))
+    let src = "{% set label = \"a\" | upper %}{{ label }}-{% set label = label | lower %}{{ label }}"
+    assert template_test_render(src, ctx)? == "A-a"
+}
+
+test "template comments whitespace trim and raw blocks" {
+    let ctx = Map.new()
+    ctx.insert("flag", Value.Bool(true))
+    ctx.insert("name", Value.Str("X"))
+    let trimmed = template_test_render("a \n {%- if flag -%} b {%- endif -%} \n c", ctx.clone())?
+    assert trimmed == "abc"
+    let variable_trim = template_test_render("A {{- name -}} B", ctx.clone())?
+    assert variable_trim == "AXB"
+    let comment = template_test_render("a{# hidden {{ x }} #}b", ctx.clone())?
+    assert comment == "ab"
+    let raw = template_test_render("{% raw %}{{ x }} {% if %}{% endraw %}", ctx)? 
+    assert raw == "{{ x }} {% if %}"
+}
+
+test "template missing variables render empty" {
+    let ctx = Map.new()
+    let html = template_test_render("[{{ missing }}][{{ missing.deep.path }}]", ctx)?
+    assert html == "[][]"
+}
+
+test "template inheritance blocks include partials and context" {
+    let ts = TemplateSet.new()
+    ts.add("base.html", r#"<html><head><title>{% block title %}{{ site.title }}{% endblock %}</title></head><body>{% include "partials/nav.html" %}<main>{% block content %}default{% endblock %}</main><footer>{% block footer %}base footer{% endblock %}</footer></body></html>"#)?
+    ts.add("partials/nav.html", r#"<nav>{{ site.title | upper }}</nav>"#)?
+    ts.add("post.html", r#"{% extends "base.html" %}{% block title %}{{ page.title }} - {{ site.title }}{% endblock %}{% block content %}<h1>{{ page.title }}</h1>{{ page.content }}{% endblock %}"#)?
+    ts.add("child.html", r#"{% extends "post.html" %}{% block footer %}child footer{% endblock %}"#)?
+    let site = Map.new()
+    site.insert("title", Value.Str("My Blog"))
+    let page = Map.new()
+    page.insert("title", Value.Str("Hello & World"))
+    page.insert("content", Value.Raw("<p>Body</p>"))
+    let ctx = Map.new()
+    ctx.insert("site", Value.Map(site))
+    ctx.insert("page", Value.Map(page))
+    let html = render_template(ts, "post.html", Value.Map(ctx.clone()))?
+    assert html == "<html><head><title>Hello &amp; World - My Blog</title></head><body><nav>MY BLOG</nav><main><h1>Hello &amp; World</h1><p>Body</p></main><footer>base footer</footer></body></html>"
+    let child = render_template(ts, "child.html", Value.Map(ctx))?
+    assert child == "<html><head><title>Hello &amp; World - My Blog</title></head><body><nav>MY BLOG</nav><main><h1>Hello &amp; World</h1><p>Body</p></main><footer>child footer</footer></body></html>"
+}
+
+test "template load_templates recursively on memfs" {
+    provide { std.sys.MemFs } {
+        content_test_write("site/templates/base.html", r#"<html>{% block content %}{% endblock %}</html>"#)?
+        content_test_write("site/templates/partials/nav.html", r#"<nav>nav</nav>"#)?
+        content_test_write("site/templates/page.html", r#"{% extends "base.html" %}{% block content %}{% include "partials/nav.html" %}<p>{{ page.title }}</p>{% endblock %}"#)?
+        content_test_write("site/templates/ignored.txt", "not a template")?
+        let ts = load_templates("site/templates")?
+        assert ts.len() == 3
+        assert ts.templates.contains("base.html")
+        assert ts.templates.contains("partials/nav.html")
+        assert ts.templates.contains("page.html")
+        let page = Map.new()
+        page.insert("title", Value.Str("Hello"))
+        let ctx = Map.new()
+        ctx.insert("page", Value.Map(page))
+        let html = render_template(ts, "page.html", Value.Map(ctx))?
+        assert html == "<html><nav>nav</nav><p>Hello</p></html>"
+    }
+}
+
+test "template errors fail cleanly" {
+    let ts = TemplateSet.new()
+    let unclosed_var = try { ts.add("a.html", "{{ title }")? }
+    assert unclosed_var.is_err()
+    let unclosed_if = try { ts.add("b.html", "{% if x %}no end")? }
+    assert unclosed_if.is_err()
+    let unknown_tag = try { ts.add("c.html", "{% unknown %}")? }
+    assert unknown_tag.is_err()
+    let unknown_filter = try { ts.add("d.html", "{{ title | nope }}")? }
+    assert unknown_filter.is_err()
+    let missing_parent = TemplateSet.new()
+    missing_parent.add("child.html", "{% extends \"missing.html\" %}")?
+    let r = try { render_template(missing_parent, "child.html", Value.Map(Map.new()))? }
+    assert r.is_err()
+    let missing_tpl = try { render_template(ts, "missing.html", Value.Map(Map.new()))? }
+    assert missing_tpl.is_err()
+    let bad_for = try { ts.add("e.html", "{% for x %}bad{% endfor %}")? }
+    assert bad_for.is_err()
+}
+
+test "template render_template_into appends to buffer" {
+    let ts = TemplateSet.new()
+    ts.add("t.html", "Hi {{ name }}")?
+    let ctx = Map.new()
+    ctx.insert("name", Value.Str("Blood"))
+    let out = std.bytes.Bytes.with_capacity(16)
+    out.push_str("pre:")
+    render_template_into(ts, "t.html", Value.Map(ctx), mut out)?
+    assert (out.to_str() ?? "") == "pre:Hi Blood"
+}

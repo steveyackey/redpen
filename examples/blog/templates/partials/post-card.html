@@ -1,0 +1,14 @@
+<article class="post-card">
+  <h2 class="post-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>
+  <p class="post-meta">
+    {% if post.date_human %}<time datetime="{{ post.date_iso }}">{{ post.date_human }}</time>{% endif %}
+    {% if post.date_human and post.reading_time %}<span aria-hidden="true">·</span>{% endif %}
+    {% if post.reading_time %}<span>{{ post.reading_time }} min read</span>{% endif %}
+  </p>
+  {% if post.excerpt %}<p class="post-card-excerpt">{{ post.excerpt }}</p>{% endif %}
+  {% if post.tag_links %}
+  <ul class="tags" aria-label="Tags">
+    {% for t in post.tag_links %}<li><a class="tag" href="{{ t.url }}">{{ t.name }}</a></li>{% endfor %}
+  </ul>
+  {% endif %}
+</article>

@@ -1,0 +1,820 @@
+/// Site configuration, output planning and the build pipeline.
+namespace ssg
+
+pub struct SiteConfig {
+    pub title: str
+    pub description: str
+    pub base_url: str
+    pub author: str
+    pub language: str
+    pub posts_dir: str
+    pub pages_dir: str
+    pub templates_dir: str
+    pub static_dir: str
+    pub output_dir: str
+    pub blog_path: str
+    pub feed_path: str
+    pub excerpt_len: u64
+    pub include_drafts: bool
+    pub sitemap: bool
+    pub robots: bool
+    pub llms: bool
+    pub markdown_mirrors: bool
+    pub headers_file: bool
+    pub raw: Value
+}
+
+pub struct BuildStats {
+    pub pages: u64
+    pub posts: u64
+    pub tags: u64
+    pub files: u64
+    pub bytes: u64
+    pub duration_ns: u64
+}
+
+pub fn default_config() -> SiteConfig {
+    SiteConfig {
+        title: "My Site",
+        description: "",
+        base_url: "",
+        author: "",
+        language: "en",
+        posts_dir: "content/posts",
+        pages_dir: "content/pages",
+        templates_dir: "templates",
+        static_dir: "static",
+        output_dir: "public",
+        blog_path: "blog",
+        feed_path: "feed.xml",
+        excerpt_len: 240u64,
+        include_drafts: false,
+        sitemap: true,
+        robots: true,
+        llms: true,
+        markdown_mirrors: true,
+        headers_file: true,
+        raw: value_empty_map(),
+    }
+}
+
+pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let cfg = default_config()
+    let path = "$root/site.yaml"
+    if !std.sys.Fs.exists(path)? { return cfg }
+    let text = std.sys.Fs.read_text(path)?
+    let raw = parse_yaml_value(text)?
+    if !(raw.clone() is .Map(_)) { return cfg }
+    cfg.title = value_str_or(raw.clone(), "title", "My Site")
+    cfg.description = value_str_or(raw.clone(), "description", "")
+    cfg.author = value_str_or(raw.clone(), "author", "")
+    cfg.language = value_str_or(raw.clone(), "language", "en")
+    cfg.base_url = value_str_or(raw.clone(), "base_url", value_str_or(raw.clone(), "url", ""))
+    cfg.posts_dir = value_str_or(raw.clone(), "posts_dir", "content/posts")
+    cfg.pages_dir = value_str_or(raw.clone(), "pages_dir", "content/pages")
+    cfg.templates_dir = value_str_or(raw.clone(), "templates_dir", "templates")
+    cfg.static_dir = value_str_or(raw.clone(), "static_dir", "static")
+    cfg.output_dir = value_str_or(raw.clone(), "output_dir", "public")
+    cfg.blog_path = value_str_or(raw.clone(), "blog_path", "blog")
+    cfg.feed_path = value_str_or(raw.clone(), "feed_path", "feed.xml")
+    cfg.excerpt_len = value_u64_or(raw.clone(), "excerpt_length", 240u64)
+    cfg.include_drafts = value_bool_or(raw.clone(), "drafts", false)
+    cfg.sitemap = value_bool_or(raw.clone(), "sitemap", true)
+    cfg.robots = value_bool_or(raw.clone(), "robots", true)
+    cfg.llms = value_bool_or(raw.clone(), "llms", true)
+    cfg.markdown_mirrors = value_bool_or(raw.clone(), "markdown_mirrors", true)
+    cfg.headers_file = value_bool_or(raw.clone(), "headers_file", true)
+    cfg.raw = raw
+    cfg
+}
+
+pub fn site_value(cfg: SiteConfig, feed_url: str) -> Value {
+    let m = match clone_value(cfg.raw.clone()) {
+        .Map(mm) => mm,
+        _ => Map.new(),
+    }
+    m.insert("title", Value.Str(cfg.title.clone()))
+    m.insert("description", Value.Str(cfg.description.clone()))
+    m.insert("base_url", Value.Str(cfg.base_url.clone()))
+    m.insert("url", Value.Str(cfg.base_url.clone()))
+    m.insert("author", Value.Str(cfg.author.clone()))
+    m.insert("language", Value.Str(cfg.language.clone()))
+    m.insert("blog_path", Value.Str(cfg.blog_path.clone()))
+    m.insert("feed_url", Value.Str(feed_url.clone()))
+    Value.Map(m)
+}
+
+pub fn tag_links_value(tags: Vec<str>) -> Value {
+    let items = Vec.with_capacity(tags.len())
+    for t in tags {
+        let slug = slugify(t)
+        let m = Map.new()
+        m.insert("name", Value.Str(t.clone()))
+        m.insert("slug", Value.Str(slug.clone()))
+        m.insert("url", Value.Str("/tags/$slug/"))
+        items.push(Value.Map(m))
+    }
+    Value.List(items)
+}
+
+/// Build the full template `page` value for a document.
+pub fn doc_page_value(d: Doc, base_url: str, markdown_mirrors: bool) -> Value {
+    let extra_clone = clone_value(d.extra.clone())
+    let m = match extra_clone {
+        .Map(mm) => mm,
+        _ => Map.new(),
+    }
+    m.insert("title", Value.Str(d.title.clone()))
+    m.insert("description", Value.Str(d.description.clone()))
+    m.insert("slug", Value.Str(d.slug.clone()))
+    m.insert("url", Value.Str(d.url.clone()))
+    m.insert("permalink", Value.Str(join_url(base_url.clone(), d.url.clone())))
+    m.insert("content", Value.Raw(d.html.clone()))
+    m.insert("excerpt", Value.Str(d.excerpt.clone()))
+    m.insert("date", Value.Str(d.date_iso.clone()))
+    m.insert("date_iso", Value.Str(d.date_iso.clone()))
+    m.insert("date_rfc3339", Value.Str(d.date_rfc3339.clone()))
+    m.insert("date_rfc822", Value.Str(d.date_rfc822.clone()))
+    m.insert("date_human", Value.Str(d.date_human.clone()))
+    m.insert("updated", Value.Str(d.updated_iso.clone()))
+    m.insert("reading_time", Value.UInt(d.reading_minutes))
+    m.insert("word_count", Value.UInt(d.word_count))
+    m.insert("draft", Value.Bool(d.draft))
+    m.insert("kind", Value.Str(if d.kind is .Post { "post" } else { "page" }.clone()))
+    m.insert("is_post", Value.Bool(d.kind is .Post))
+    m.insert("tags", Value.List(strings_to_values(d.tags.clone())))
+    m.insert("tag_links", tag_links_value(d.tags.clone()))
+    m.insert("categories", Value.List(strings_to_values(d.categories.clone())))
+    m.insert("markdown_url", Value.Str(if markdown_mirrors { "/${d.markdown_path}" } else { "" }.clone()))
+    m.insert("source", Value.Str(d.source.clone()))
+    Value.Map(m)
+}
+
+pub fn strings_to_values(xs: Vec<str>) -> Vec<Value> {
+    let out = Vec.with_capacity(xs.len())
+    for i in 0..xs.len() { out.push(Value.Str(xs[i].clone())) }
+    out
+}
+
+/// Lighter summary value for listings and feeds.
+pub fn doc_summary_value(d: Doc, base_url: str) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(d.title.clone()))
+    m.insert("description", Value.Str(d.description.clone()))
+    m.insert("slug", Value.Str(d.slug.clone()))
+    m.insert("url", Value.Str(d.url.clone()))
+    m.insert("permalink", Value.Str(join_url(base_url.clone(), d.url.clone())))
+    m.insert("excerpt", Value.Str(d.excerpt.clone()))
+    m.insert("date", Value.Str(d.date_iso.clone()))
+    m.insert("date_iso", Value.Str(d.date_iso.clone()))
+    m.insert("date_rfc3339", Value.Str(d.date_rfc3339.clone()))
+    m.insert("date_rfc822", Value.Str(d.date_rfc822.clone()))
+    m.insert("date_human", Value.Str(d.date_human.clone()))
+    m.insert("reading_time", Value.UInt(d.reading_minutes))
+    m.insert("word_count", Value.UInt(d.word_count))
+    m.insert("draft", Value.Bool(d.draft))
+    m.insert("tags", Value.List(strings_to_values(d.tags.clone())))
+    m.insert("tag_links", tag_links_value(d.tags.clone()))
+    m.insert("categories", Value.List(strings_to_values(d.categories.clone())))
+    m.insert("kind", Value.Str(if d.kind is .Post { "post" } else { "page" }.clone()))
+    Value.Map(m)
+}
+
+/// Context with `site` and `page` and optional extra keys helper.
+pub fn base_ctx(site: Value, page: Value) -> Map<str, Value> {
+    let ctx = Map.new()
+    ctx.insert("site", site.clone())
+    ctx.insert("page", page.clone())
+    ctx
+}
+
+pub fn copy_summary(v: Value) -> Value {
+    clone_value(v)
+}
+
+pub fn list_from_summaries(summaries: Vec<Value>, indices: Vec<u64>) -> Value {
+    let out = Vec.with_capacity(indices.len())
+    for idx in indices {
+        if idx < summaries.len() { out.push(clone_value(summaries[idx].clone())) }
+    }
+    Value.List(out)
+}
+
+pub fn clone_summaries(summaries: Vec<Value>) -> Value {
+    let out = Vec.with_capacity(summaries.len())
+    for s in summaries { out.push(clone_value(s)) }
+    Value.List(out)
+}
+
+pub fn filter_published(move docs: Vec<Doc>, include_drafts: bool) -> Vec<Doc> {
+    let out = Vec.with_capacity(docs.len())
+    for d in move docs {
+        if include_drafts || !d.draft { out.push(d) }
+    }
+    out
+}
+
+/// Write a UTF-8 file under `out_root`, creating parent directories.
+pub fn write_text_file(out_root: str, rel: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_byte_file(out_root, rel, content)?
+}
+
+/// Write bytes under `out_root`, creating parent directories and using one direct write.
+pub fn write_byte_file(out_root: str, rel: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = if rel.starts_with("/") { parent_rel(rel[1..rel.len()].clone()) } else { parent_rel(rel.clone()) }
+    if !parent.is_empty() {
+        std.sys.Fs.make_dir_all("$out_root/$parent")?
+    } else if !out_root.is_empty() {
+        std.sys.Fs.make_dir_all(out_root)?
+    }
+    let full = if rel.starts_with("/") { "$out_root${rel}" } else { "$out_root/$rel" }
+    let fd = std.sys.Fs.open(full, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, content)?
+}
+
+/// Recursively copy a static directory into the output root.
+pub fn copy_static(root: str, static_rel: str, out_root: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    copy_static_dir("$root/$static_rel", "", out_root)?
+}
+
+pub fn copy_static_dir(src_dir: str, rel_prefix: str, out_root: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (count, _) = copy_static_stats(src_dir, rel_prefix, out_root)?
+    count
+}
+
+priv fn copy_static_stats(src_dir: str, rel_prefix: str, out_root: str) -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(src_dir)? { return (0u64, 0u64) }
+    let entries = std.sys.Fs.list(src_dir)?
+    let count: u64 = 0u64
+    let total: u64 = 0u64
+    for entry in entries {
+        if entry.hidden || entry.name.starts_with(".") { continue }
+        let rel = if rel_prefix.is_empty() { entry.name.clone() } else { "$rel_prefix/${entry.name}" }
+        if entry.kind is .Dir {
+            let (c, b) = copy_static_stats("$src_dir/${entry.name}", rel, out_root)?
+            count += c
+            total += b
+        } else if entry.kind is .File {
+            let bytes = std.sys.Fs.read("$src_dir/${entry.name}")?
+            let n = bytes.len()
+            write_file_vec(out_root, rel, bytes)?
+            count += 1u64
+            total += n
+        }
+    }
+    (count, total)
+}
+
+fn write_file_vec(out_root: str, rel: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = parent_rel(rel.clone())
+    if !parent.is_empty() {
+        std.sys.Fs.make_dir_all("$out_root/$parent")?
+    } else if !out_root.is_empty() {
+        std.sys.Fs.make_dir_all(out_root)?
+    }
+    let fd = std.sys.Fs.open("$out_root/$rel", .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
+}
+
+/// XML-escape text (same character set as HTML escaping).
+priv fn xml_escape(s: str) -> str { escape_html(s) }
+
+pub fn push_xml_escaped(mut out: str, s: str) {
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '&' {
+            out.push("&amp;")
+            i += 1u64
+        } else if b == '<' {
+            out.push("&lt;")
+            i += 1u64
+        } else if b == '>' {
+            out.push("&gt;")
+            i += 1u64
+        } else if b == '"' {
+            out.push("&quot;")
+            i += 1u64
+        } else if b == '\'' {
+            out.push("&apos;")
+            i += 1u64
+        } else if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+}
+
+/// Build RSS 2.0 XML for all published posts.
+pub fn rss_xml(cfg: SiteConfig, site: Value, posts: Vec<Doc>) -> str {
+    let out = ""
+    out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push("<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:content=\"http://purl.org/rss/1.0/modules/content/\">\n")
+    out.push("  <channel>\n")
+    out.push("    <title>")
+    push_xml_escaped(mut out, cfg.title.clone())
+    out.push("</title>\n")
+    let home = join_url(cfg.base_url.clone(), "/")
+    out.push("    <link>")
+    push_xml_escaped(mut out, home.clone())
+    out.push("</link>\n")
+    out.push("    <description>")
+    push_xml_escaped(mut out, cfg.description.clone())
+    out.push("</description>\n")
+    out.push("    <language>")
+    push_xml_escaped(mut out, cfg.language.clone())
+    out.push("</language>\n")
+    if !cfg.author.is_empty() {
+        out.push("    <managingEditor>")
+        push_xml_escaped(mut out, cfg.author.clone())
+        out.push("</managingEditor>\n")
+    }
+    let feed_url = join_url(cfg.base_url.clone(), "/${cfg.feed_path}")
+    out.push("    <atom:link href=\"")
+    push_xml_escaped(mut out, feed_url)
+    out.push("\" rel=\"self\" type=\"application/rss+xml\"/>\n")
+    if posts.len() > 0 {
+        out.push("    <lastBuildDate>")
+        push_xml_escaped(mut out, posts[0].date_rfc822.clone())
+        out.push("</lastBuildDate>\n")
+    }
+    for i in 0..posts.len() {
+        let d = posts[i].clone()
+        out.push("    <item>\n")
+        out.push("      <title>")
+        push_xml_escaped(mut out, d.title.clone())
+        out.push("</title>\n")
+        let link = join_url(cfg.base_url.clone(), d.url.clone())
+        out.push("      <link>")
+        push_xml_escaped(mut out, link.clone())
+        out.push("</link>\n")
+        out.push("      <guid isPermaLink=\"true\">")
+        push_xml_escaped(mut out, link)
+        out.push("</guid>\n")
+        if !d.date_rfc822.is_empty() {
+            out.push("      <pubDate>")
+            push_xml_escaped(mut out, d.date_rfc822.clone())
+            out.push("</pubDate>\n")
+        }
+        out.push("      <description>")
+        push_xml_escaped(mut out, d.excerpt.clone())
+        out.push("</description>\n")
+        out.push("      <content:encoded><![CDATA[")
+        out.push(cdata_safe(d.html.clone()))
+        out.push("]]></content:encoded>\n")
+        for t in d.tags {
+            out.push("      <category>")
+            push_xml_escaped(mut out, t)
+            out.push("</category>\n")
+        }
+        out.push("    </item>\n")
+    }
+    out.push("  </channel>\n")
+    out.push("</rss>\n")
+    out
+}
+
+pub fn cdata_safe(s: str) -> str {
+    s.replace("]]>", "]]]]><![CDATA[>")
+}
+
+/// Build sitemap.xml from URL entries `(loc, lastmod)`.
+pub fn sitemap_xml(entries: Vec<(str, str)>) -> str {
+    let out = ""
+    out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
+    for e in entries {
+        out.push("  <url>\n    <loc>")
+        push_xml_escaped(mut out, e.0)
+        out.push("</loc>\n")
+        if !e.1.is_empty() {
+            out.push("    <lastmod>")
+            push_xml_escaped(mut out, e.1)
+            out.push("</lastmod>\n")
+        }
+        out.push("  </url>\n")
+    }
+    out.push("</urlset>\n")
+    out
+}
+
+/// Build robots.txt with explicit AI crawler allowances when enabled.
+pub fn robots_txt(cfg: SiteConfig) -> str {
+    let out = ""
+    out.push("User-agent: *\nAllow: /\n\n")
+    if value_bool_or(cfg.raw.clone(), "allow_ai_crawlers", true) {
+        let bots = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "PerplexityBot", "Google-Extended", "Applebot-Extended", "CCBot"]
+        for b in bots {
+            out.push("User-agent: $b\nAllow: /\n\n")
+        }
+    }
+    out.push("Sitemap: ")
+    out.push(join_url(cfg.base_url.clone(), "/sitemap.xml"))
+    out.push("\n")
+    out
+}
+
+/// Build llms.txt per the llmstxt.org proposal.
+pub fn llms_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>) -> str {
+    let out = ""
+    out.push("# ${cfg.title}\n\n")
+    if !cfg.description.is_empty() {
+        out.push("> ${cfg.description}\n\n")
+    }
+    out.push("This file lists the canonical pages of this site for language models and agents. ")
+    out.push("Full plain-text content is available in [llms-full.txt](${join_url(cfg.base_url.clone(), "/llms-full.txt")}).\n\n")
+    out.push("## Posts\n\n")
+    for i in 0..posts.len() {
+        let d = posts[i].clone()
+        out.push("- [${d.title}](${join_url(cfg.base_url.clone(), d.url.clone())})")
+        if !d.description.is_empty() { out.push(": ${d.description}") }
+        out.push("\n")
+    }
+    if posts.len() == 0 { out.push("- No posts yet.\n") }
+    out.push("\n## Pages\n\n")
+    for i in 0..pages.len() {
+        let d = pages[i].clone()
+        if d.url == "/" { continue }
+        out.push("- [${d.title}](${join_url(cfg.base_url.clone(), d.url.clone())})")
+        if !d.description.is_empty() { out.push(": ${d.description}") }
+        out.push("\n")
+    }
+    out.push("\n## Feeds\n\n")
+    out.push("- [RSS feed](${join_url(cfg.base_url.clone(), "/${cfg.feed_path}")})\n")
+    out.push("- [Sitemap](${join_url(cfg.base_url.clone(), "/sitemap.xml")})\n")
+    out
+}
+
+/// Build llms-full.txt with the full markdown of every post and page.
+pub fn llms_full_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>) -> str {
+    let out = ""
+    out.push("# ${cfg.title}\n\n")
+    if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
+    out.push("Canonical site: ${cfg.base_url}\n\n")
+    out.push("---\n\n")
+    for i in 0..posts.len() {
+        let d = posts[i].clone()
+        out.push("# ${d.title}\n\n")
+        out.push("URL: ${join_url(cfg.base_url.clone(), d.url.clone())}\n")
+        if !d.date_iso.is_empty() { out.push("Date: ${d.date_iso}\n") }
+        if d.tags.len() > 0 { out.push("Tags: ${std.text.join(d.tags.clone(), ", ")}\n") }
+        out.push("\n${d.body}\n\n---\n\n")
+    }
+    for i in 0..pages.len() {
+        let d = pages[i].clone()
+        if d.url == "/" { continue }
+        out.push("# ${d.title}\n\n")
+        out.push("URL: ${join_url(cfg.base_url.clone(), d.url.clone())}\n")
+        out.push("\n${d.body}\n\n---\n\n")
+    }
+    out
+}
+
+/// Build Cloudflare/Netlify-compatible `_headers` text for markdown mirrors.
+pub fn headers_file(markdown_paths: Vec<str>) -> str {
+    let out = ""
+    out.push("/*\n")
+    out.push("  X-Content-Type-Options: nosniff\n")
+    out.push("  Referrer-Policy: strict-origin-when-cross-origin\n")
+    out.push("  X-Frame-Options: DENY\n")
+    out.push("  Permissions-Policy: camera=(), microphone=(), geolocation=()\n")
+    for p in markdown_paths {
+        out.push("/$p\n")
+        out.push("  Content-Type: text/markdown; charset=utf-8\n")
+    }
+    out.push("/llms.txt\n  Content-Type: text/plain; charset=utf-8\n")
+    out.push("/llms-full.txt\n  Content-Type: text/plain; charset=utf-8\n")
+    out
+}
+
+/// Tag accumulator for taxonomy pages.
+pub struct TagBucket {
+    pub name: str
+    pub slug: str
+    pub indices: Vec<u64>
+}
+
+pub fn tag_precedes(a: TagBucket, b: TagBucket) -> bool {
+    a.name < b.name
+}
+
+pub fn sort_tags(move tags: Vec<TagBucket>) -> Vec<TagBucket> {
+    let i: u64 = 1u64
+    while i < tags.len() {
+        let j = i
+        while j > 0u64 && tag_precedes(tags[j], tags[j - 1u64]) {
+            tags.swap(j, j - 1u64)
+            j -= 1u64
+        }
+        i += 1u64
+    }
+    tags
+}
+
+pub fn collect_tags(posts: Vec<Doc>) -> Vec<TagBucket> {
+    let map = Map.new<str, TagBucket>()
+    for i in 0..posts.len() {
+        for t in posts[i].tags.clone() {
+            let slug = slugify(t.clone())
+            if slug.is_empty() { continue }
+            if map.lookup(slug) is .Some(bucket) {
+                let b = bucket
+                b.indices.push(i)
+                map.insert(slug.clone(), b)
+            } else {
+                let idx = Vec.new()
+                idx.push(i)
+                map.insert(slug.clone(), TagBucket { name: t.clone(), slug: slug.clone(), indices: idx })
+            }
+        }
+    }
+    let tags = Vec.with_capacity(map.len())
+    for k in map.keys_view() {
+        if map.lookup(k.clone()) is .Some(b) { tags.push(b) }
+    }
+    sort_tags(tags)
+}
+
+/// Render a full site from `root` into its configured output directory (or `output_override`).
+pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -> BuildStats needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+    let t0 = std.perf.now_ns()
+    let cfg = load_config(root)?
+    let include_drafts = force_drafts || cfg.include_drafts
+    let out_root = output_override ?? "$root/${cfg.output_dir}"
+    let ts = load_templates("$root/${cfg.templates_dir}")?
+
+    let posts_raw = load_collection(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len)?
+    let posts = sort_posts(filter_published(move posts_raw, include_drafts))
+    let pages_raw = load_collection(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len)?
+    let pages_pub = filter_published(move pages_raw, include_drafts)
+    let home_doc: Option<Doc> = .None
+    let pages = Vec.new()
+    for d in move pages_pub {
+        if d.url == "/" && home_doc is .None { home_doc = .Some(d) } else { pages.push(d) }
+    }
+    let pages_all = Vec.new()
+    for i in 0..pages.len() { pages_all.push(pages[i].clone()) }
+    if home_doc is .Some(hd) { pages_all.push(hd.clone()) }
+
+    let feed_url = if cfg.feed_path.is_empty() { "" } else { join_url(cfg.base_url.clone(), "/${cfg.feed_path}") }
+    let site = site_value(cfg.clone(), feed_url.clone())
+
+    let summaries = Vec.with_capacity(posts.len())
+    for i in 0..posts.len() { summaries.push(doc_summary_value(posts[i].clone(), cfg.base_url.clone())) }
+
+    let files: u64 = 0u64
+    let bytes: u64 = 0u64
+    let md_paths = Vec.new()
+
+    // Home page.
+    let home_ctx = base_ctx(site.clone(), home_page_value(cfg.clone(), home_doc.clone(), ts))
+    home_ctx.insert("posts", clone_summaries(summaries.clone()))
+    let home_tpl = if home_doc is .Some(hd) && !hd.template.is_empty() && !(hd.template == "page.html") { hd.template.clone() } else { "index.html" }
+    let home_html = render_template(ts, home_tpl, Value.Map(home_ctx))?
+    write_text_file(out_root, "index.html", home_html.clone())?
+    files += 1u64
+    bytes += home_html.len()
+    if cfg.markdown_mirrors {
+        let home_md = home_markdown(cfg.clone(), home_doc.clone())
+        write_text_file(out_root, "index.md", home_md.clone())?
+        md_paths.push("index.md")
+        files += 1u64
+        bytes += home_md.len()
+    }
+
+    // Posts and pages.
+    for i in 0..posts.len() {
+        let d = posts[i].clone()
+        let ctx = base_ctx(site.clone(), doc_page_value(d.clone(), cfg.base_url.clone(), cfg.markdown_mirrors))
+        if i > 0u64 { ctx.insert("newer", clone_value(summaries[i - 1u64].clone())) } else { ctx.insert("newer", Value.Null) }
+        if i + 1u64 < posts.len() { ctx.insert("older", clone_value(summaries[i + 1u64].clone())) } else { ctx.insert("older", Value.Null) }
+        let html = render_template(ts, d.template.clone(), Value.Map(ctx))?
+        write_text_file(out_root, d.output_path.clone(), html.clone())?
+        files += 1u64
+        bytes += html.len()
+        if cfg.markdown_mirrors {
+            write_text_file(out_root, d.markdown_path.clone(), d.body.clone())?
+            md_paths.push(d.markdown_path.clone())
+            files += 1u64
+            bytes += d.body.len()
+        }
+    }
+    for i in 0..pages.len() {
+        let d = pages[i].clone()
+        let ctx = base_ctx(site.clone(), doc_page_value(d.clone(), cfg.base_url.clone(), cfg.markdown_mirrors))
+        let html = render_template(ts, d.template.clone(), Value.Map(ctx))?
+        write_text_file(out_root, d.output_path.clone(), html.clone())?
+        files += 1u64
+        bytes += html.len()
+        if cfg.markdown_mirrors {
+            write_text_file(out_root, d.markdown_path.clone(), d.body.clone())?
+            md_paths.push(d.markdown_path.clone())
+            files += 1u64
+            bytes += d.body.len()
+        }
+    }
+
+    // Blog index.
+    let blog_url = normalize_url(cfg.blog_path.clone())
+    if !cfg.blog_path.is_empty() && ts.templates.contains("blog.html") {
+        let blog_page = synthetic_page("Blog", "Latest posts", blog_url.clone())
+        let ctx = base_ctx(site.clone(), blog_page)
+        ctx.insert("posts", clone_summaries(summaries.clone()))
+        let html = render_template(ts, "blog.html", Value.Map(ctx))?
+        write_text_file(out_root, url_to_output_path(blog_url.clone(), "index.html"), html.clone())?
+        files += 1u64
+        bytes += html.len()
+    }
+
+    // Tags.
+    let tags = collect_tags(posts.clone())
+    if tags.len() > 0 || ts.templates.contains("tags.html") {
+        if ts.templates.contains("tags.html") {
+            let tag_values = Vec.with_capacity(tags.len())
+            for i in 0..tags.len() {
+                let t = tags[i].clone()
+                let m = Map.new()
+                m.insert("name", Value.Str(t.name.clone()))
+                m.insert("slug", Value.Str(t.slug.clone()))
+                m.insert("url", Value.Str("/tags/${t.slug}/"))
+                m.insert("count", Value.UInt(t.indices.len()))
+                tag_values.push(Value.Map(m))
+            }
+            let page = synthetic_page("Tags", "Browse posts by tag", "/tags/")
+            let ctx = base_ctx(site.clone(), page)
+            ctx.insert("tags", Value.List(tag_values))
+            let html = render_template(ts, "tags.html", Value.Map(ctx))?
+            write_text_file(out_root, "tags/index.html", html.clone())?
+            files += 1u64
+            bytes += html.len()
+        }
+        if ts.templates.contains("tag.html") {
+            for i in 0..tags.len() {
+                let t = tags[i].clone()
+                let tag_url = "/tags/${t.slug}/"
+                let tag_map = Map.new()
+                tag_map.insert("name", Value.Str(t.name.clone()))
+                tag_map.insert("slug", Value.Str(t.slug.clone()))
+                tag_map.insert("url", Value.Str(tag_url.clone()))
+                tag_map.insert("count", Value.UInt(t.indices.len()))
+                let page = synthetic_page("Tag: ${t.name}", "", tag_url.clone())
+                let ctx = base_ctx(site.clone(), page)
+                ctx.insert("tag", Value.Map(tag_map))
+                ctx.insert("posts", list_from_summaries(summaries.clone(), t.indices.clone()))
+                let html = render_template(ts, "tag.html", Value.Map(ctx))?
+                write_text_file(out_root, url_to_output_path(tag_url, "index.html"), html.clone())?
+                files += 1u64
+                bytes += html.len()
+            }
+        }
+    }
+
+    // 404.
+    if ts.templates.contains("404.html") {
+        let page = synthetic_page("Page not found", "The page you requested does not exist.", "/404.html")
+        let ctx = base_ctx(site.clone(), page)
+        let html = render_template(ts, "404.html", Value.Map(ctx))?
+        write_text_file(out_root, "404.html", html.clone())?
+        files += 1u64
+        bytes += html.len()
+    }
+
+    // RSS feed.
+    if !cfg.feed_path.is_empty() {
+        let feed = rss_xml(cfg.clone(), site.clone(), posts.clone())
+        write_text_file(out_root, cfg.feed_path.clone(), feed.clone())?
+        files += 1u64
+        bytes += feed.len()
+    }
+
+    // Sitemap.
+    let sitemap_entries = Vec.new()
+    if cfg.sitemap {
+        sitemap_entries.push((join_url(cfg.base_url.clone(), "/"), ""))
+        if !cfg.blog_path.is_empty() && ts.templates.contains("blog.html") {
+            sitemap_entries.push((join_url(cfg.base_url.clone(), blog_url.clone()), ""))
+        }
+        for i in 0..posts.len() {
+            let d = posts[i].clone()
+            sitemap_entries.push((join_url(cfg.base_url.clone(), d.url.clone()), d.date_iso.clone()))
+        }
+        for i in 0..pages.len() {
+            let d = pages[i].clone()
+            sitemap_entries.push((join_url(cfg.base_url.clone(), d.url.clone()), d.date_iso.clone()))
+        }
+        if ts.templates.contains("tag.html") {
+            for i in 0..tags.len() {
+                let t = tags[i].clone()
+                sitemap_entries.push((join_url(cfg.base_url.clone(), "/tags/${t.slug}/"), ""))
+            }
+        }
+        let sitemap = sitemap_xml(sitemap_entries)
+        write_text_file(out_root, "sitemap.xml", sitemap.clone())?
+        files += 1u64
+        bytes += sitemap.len()
+    }
+
+    // robots.txt.
+    if cfg.robots {
+        let robots = robots_txt(cfg.clone())
+        write_text_file(out_root, "robots.txt", robots.clone())?
+        files += 1u64
+        bytes += robots.len()
+    }
+
+    // Agentic SEO: llms.txt and llms-full.txt.
+    let all_pages_for_llms = pages.clone()
+    let _ = all_pages_for_llms
+    if cfg.llms {
+        let ltxt = llms_txt(cfg.clone(), posts.clone(), pages_all.clone())
+        write_text_file(out_root, "llms.txt", ltxt.clone())?
+        files += 1u64
+        bytes += ltxt.len()
+        let lfull = llms_full_txt(cfg.clone(), posts.clone(), pages_all.clone())
+        write_text_file(out_root, "llms-full.txt", lfull.clone())?
+        files += 1u64
+        bytes += lfull.len()
+    }
+
+    // Cloudflare-style headers and redirects.
+    if cfg.headers_file {
+        let hf = headers_file(md_paths.clone())
+        write_text_file(out_root, "_headers", hf.clone())?
+        files += 1u64
+        bytes += hf.len()
+    }
+    let redirects = redirects_file(posts.clone(), pages_all.clone())
+    if !redirects.is_empty() {
+        write_text_file(out_root, "_redirects", redirects.clone())?
+        files += 1u64
+        bytes += redirects.len()
+    }
+
+    // Static files.
+    let (static_files, static_bytes) = copy_static_stats("$root/${cfg.static_dir}", "", out_root)?
+    files += static_files
+    bytes += static_bytes
+
+    let elapsed = std.perf.now_ns() - t0
+    BuildStats {
+        pages: pages.len(),
+        posts: posts.len(),
+        tags: tags.len(),
+        files: files,
+        bytes: bytes,
+        duration_ns: elapsed,
+    }
+}
+
+pub fn synthetic_page(title: str, description: str, url: str) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(title.clone()))
+    m.insert("description", Value.Str(description.clone()))
+    m.insert("url", Value.Str(url.clone()))
+    m.insert("content", Value.Raw(""))
+    m.insert("is_post", Value.Bool(false))
+    Value.Map(m)
+}
+
+pub fn home_page_value(cfg: SiteConfig, home_doc: Option<Doc>, ts: TemplateSet) -> Value {
+    if home_doc is .Some(hd) {
+        let d = hd.clone()
+        return doc_page_value(d, cfg.base_url.clone(), cfg.markdown_mirrors)
+    }
+    synthetic_page(cfg.title.clone(), cfg.description.clone(), "/")
+}
+
+pub fn home_markdown(cfg: SiteConfig, home_doc: Option<Doc>) -> str {
+    if home_doc is .Some(hd) {
+        let d = hd.clone()
+        if !d.body.trim().is_empty() { return d.body.clone() }
+    }
+    let out = "# ${cfg.title}\n\n"
+    if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
+    out
+}
+
+pub fn redirects_file(posts: Vec<Doc>, pages: Vec<Doc>) -> str {
+    let out = ""
+    for i in 0..posts.len() {
+        let d = posts[i].clone()
+        for a in d.aliases.clone() {
+            let from = normalize_url(a)
+            out.push("$from ${d.url} 301\n")
+        }
+    }
+    for i in 0..pages.len() {
+        let d = pages[i].clone()
+        for a in d.aliases.clone() {
+            let from = normalize_url(a)
+            out.push("$from ${d.url} 301\n")
+        }
+    }
+    out
+}

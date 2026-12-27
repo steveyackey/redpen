@@ -1,0 +1,27 @@
+# Site configuration for the ssg example blog.
+title: "Field Notes"
+description: "Essays on fast, accessible, agent-friendly static sites."
+base_url: "https://example.com"
+author: "Avery Quinn"
+language: "en"
+
+# Content and output locations (defaults shown).
+posts_dir: "content/posts"
+pages_dir: "content/pages"
+templates_dir: "templates"
+static_dir: "static"
+output_dir: "public"
+
+# Blog and feed.
+blog_path: "blog"
+feed_path: "feed.xml"
+excerpt_length: 240
+
+# Publishing and outputs.
+drafts: false
+sitemap: true
+robots: true
+llms: true
+markdown_mirrors: true
+headers_file: true
+allow_ai_crawlers: true

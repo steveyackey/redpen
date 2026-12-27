@@ -1,0 +1,190 @@
+/// URL-safe slug and path helpers.
+namespace ssg
+
+priv fn slug_is_unicode_space(c: u32) -> bool {
+    c == 0x85u32 || c == 0xA0u32 || c == 0x1680u32 || (c >= 0x2000u32 && c <= 0x200Au32)
+        || c == 0x2028u32 || c == 0x2029u32 || c == 0x202Fu32 || c == 0x205Fu32 || c == 0x3000u32
+}
+
+/// Turn an arbitrary title into a lowercase slug.
+/// Unicode letters are preserved; separators collapse to one hyphen.
+pub fn slugify(s: str) -> str {
+    let out = ""
+    let pending_dash = false
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        let b = s.byte(i)
+        if b < 0x80u8 {
+            if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+                if pending_dash && !out.is_empty() { out.push("-") }
+                pending_dash = false
+                out.push(s[i..i + 1])
+            } else if b >= 'A' && b <= 'Z' {
+                if pending_dash && !out.is_empty() { out.push("-") }
+                pending_dash = false
+                out.push(byte_to_str(b + 32u8))
+            } else {
+                if !out.is_empty() { pending_dash = true }
+            }
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            let scalar: u32 = d.c
+            if slug_is_unicode_space(scalar) {
+                if !out.is_empty() { pending_dash = true }
+            } else {
+                if pending_dash && !out.is_empty() { out.push("-") }
+                pending_dash = false
+                out.push(std.text.lower(s[i..i + d.len]))
+            }
+            i += d.len
+        }
+    }
+    out
+}
+
+const HEX_DIGITS: str = "0123456789abcdef"
+
+/// A one-byte ASCII string.
+pub fn byte_to_str(c: u8) -> str {
+    std.text.from_utf8_slice([c]) ?? ""
+}
+
+/// A single ASCII lowercase hex digit.
+pub fn hex_char(n: u8) -> str {
+    let v = n & 15u8
+    HEX_DIGITS[v.to_u64()..v.to_u64() + 1]
+}
+
+/// Convert a relative filesystem path into a root-relative URL path ending in `/`.
+priv fn url_path(rel: str) -> str {
+    let out = "/"
+    for part in rel.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if !out.ends_with("/") { out.push("/") }
+        out.push(part)
+    }
+    if !out.ends_with("/") { out.push("/") }
+    out
+}
+
+/// Join a base URL (trailing slash optional) and a root-relative path.
+pub fn join_url(base: str, path: str) -> str {
+    if path.starts_with("http://") || path.starts_with("https://") { return path.clone() }
+    let end = base.len()
+    while end > 0 && base.byte(end - 1) == '/' { end -= 1 }
+    if end == 0 { return path.clone() }
+    let b = base[0..end].clone()
+    if path.starts_with("/") { "$b$path" } else { "$b/$path" }
+}
+
+/// Escape a string for a URL path segment (RFC 3986 unreserved characters stay).
+pub fn url_encode(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '~' {
+            out.push(s[i..i + 1])
+        } else {
+            out.push("%")
+            out.push(hex_char(b >> 4))
+            out.push(hex_char(b))
+        }
+    }
+    out
+}
+
+/// Escape text for HTML text and attribute values.
+pub fn escape_html(s: str) -> str {
+    let out = ""
+    write_html_escaped(mut out, s)
+    out
+}
+
+/// Append HTML-escaped text to a `str` buffer.
+pub fn write_html_escaped(mut out: str, s: str) {
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '&' {
+            out.push("&amp;")
+            i += 1u64
+        } else if b == '<' {
+            out.push("&lt;")
+            i += 1u64
+        } else if b == '>' {
+            out.push("&gt;")
+            i += 1u64
+        } else if b == '"' {
+            out.push("&quot;")
+            i += 1u64
+        } else if b == '\'' {
+            out.push("&#39;")
+            i += 1u64
+        } else if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+}
+
+/// Strip leading and trailing whitespace.
+pub fn trim_str(s: str) -> str { s.trim() }
+
+/// Strip one pair of surrounding single or double quotes from a scalar.
+priv fn strip_quotes(s: str) -> str {
+    let t = s.trim()
+    if t.len() >= 2 && ((t.starts_with("\"") && t.ends_with("\"")) || (t.starts_with("'") && t.ends_with("'"))) {
+        return t[1..t.len() - 1].clone()
+    }
+    t.clone()
+}
+
+/// Normalize a relative path, rejecting `..` escapes and empty paths.
+pub fn safe_rel_path(p: str) -> Option<str> {
+    let out = ""
+    for part in p.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." { return .None }
+        if !out.is_empty() { out.push("/") }
+        out.push(part)
+    }
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+/// Parent directory of a relative path ("" when at root).
+pub fn parent_rel(p: str) -> str {
+    let idx: u64 = u64.MAX
+    for i in 0..p.len() {
+        if p.byte(i) == '/' { idx = i }
+    }
+    if idx == u64.MAX { "" } else { p[0..idx] }
+}
+
+/// Final path component.
+pub fn base_name(p: str) -> str {
+    let idx: u64 = u64.MAX
+    for i in 0..p.len() {
+        if p.byte(i) == '/' { idx = i }
+    }
+    if idx == u64.MAX { p.clone() } else { p[idx + 1..p.len()].clone() }
+}
+
+/// Remove a trailing `.md` extension.
+priv fn strip_md_ext(p: str) -> str {
+    if p.ends_with(".md") { p[0..p.len() - 3].clone() } else { p.clone() }
+}
+
+/// Remove a suffix from a string, returning a new owned string.
+priv fn strip_suffix(s: str, suffix: str) -> str {
+    if !suffix.is_empty() && s.len() >= suffix.len() && s.ends_with(suffix) {
+        s[0..s.len() - suffix.len()].clone()
+    } else {
+        s.clone()
+    }
+}

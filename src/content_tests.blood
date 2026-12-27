@@ -1,0 +1,334 @@
+namespace ssg
+
+priv fn content_test_write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = parent_rel(path.clone()).clone()
+    if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+test "split_frontmatter LF parses map and body" {
+    let fm = split_frontmatter("---\ntitle: Hello\ntags:\n  - a\n  - b\n---\nBody line\n")?
+    assert value_str_or(fm.data.clone(), "title", "") == "Hello"
+    let tags = value_string_list(fm.data.clone(), "tags")
+    assert tags.len() == 2
+    assert tags[0] == "a"
+    assert tags[1] == "b"
+    assert fm.body == "Body line\n"
+}
+
+test "split_frontmatter CRLF and closing dots" {
+    let fm = split_frontmatter("---\r\ntitle: Crlf\r\n---\r\nBody\r\n")?
+    assert value_str_or(fm.data.clone(), "title", "") == "Crlf"
+    assert fm.body == "Body\r\n"
+    let fm2 = split_frontmatter("---\ntitle: Dots\n...\nBody2\n")?
+    assert value_str_or(fm2.data.clone(), "title", "") == "Dots"
+    assert fm2.body == "Body2\n"
+}
+
+test "split_frontmatter missing delimiter and BOM" {
+    let plain = split_frontmatter("# Heading\nSome body\n")?
+    assert plain.data is .Map(_)
+    assert value_str_or(plain.data.clone(), "title", "") == ""
+    assert plain.body == "# Heading\nSome body\n"
+    let bom = split_frontmatter("\u{feff}---\ntitle: Bom\n---\nBody\n")?
+    assert value_str_or(bom.data.clone(), "title", "") == "Bom"
+    assert bom.body == "Body\n"
+}
+
+test "split_frontmatter malformed yaml fails" {
+    let r = try { split_frontmatter("---\ntitle: [unclosed\n---\nBody\n")? }
+    assert r.is_err()
+    let unclosed = split_frontmatter("---\ntitle: No closing\nBody\n")?
+    assert value_str_or(unclosed.data.clone(), "title", "") == ""
+    assert unclosed.body.starts_with("---")
+}
+
+test "date_info ISO date" {
+    let di = date_info("2026-03-15")
+    assert di.iso == "2026-03-15"
+    assert di.rfc3339 == "2026-03-15T00:00:00Z"
+    assert di.rfc822 == "Sun, 15 Mar 2026 00:00:00 +0000"
+    assert di.human == "March 15, 2026"
+}
+
+test "date_info RFC3339 timestamp and offset" {
+    let di = date_info("2026-03-15T12:30:00Z")
+    assert di.iso == "2026-03-15"
+    assert di.rfc3339 == "2026-03-15T12:30:00Z"
+    assert di.rfc822 == "Sun, 15 Mar 2026 12:30:00 +0000"
+    assert di.human == "March 15, 2026"
+    let off = date_info("2026-03-15T12:30:00+02:00")
+    assert off.iso == "2026-03-15"
+    assert off.rfc3339 == "2026-03-15T10:30:00Z"
+    assert off.rfc822 == "Sun, 15 Mar 2026 10:30:00 +0000"
+    let space = date_info("2026-03-15 12:30:00")
+    assert space.rfc3339 == "2026-03-15T12:30:00Z"
+}
+
+test "date_info RFC822" {
+    let di = date_info("Sun, 15 Mar 2026 12:30:00 +0000")
+    assert di.iso == "2026-03-15"
+    assert di.rfc3339 == "2026-03-15T12:30:00Z"
+    assert di.rfc822 == "Sun, 15 Mar 2026 12:30:00 +0000"
+    assert di.human == "March 15, 2026"
+    let off = date_info("Sun, 15 Mar 2026 07:30:00 -0500")
+    assert off.rfc3339 == "2026-03-15T12:30:00Z"
+}
+
+test "date_info human and invalid" {
+    let di = date_info("March 15, 2026")
+    assert di.iso == "2026-03-15"
+    assert di.rfc3339 == "2026-03-15T00:00:00Z"
+    assert di.rfc822 == "Sun, 15 Mar 2026 00:00:00 +0000"
+    assert di.human == "March 15, 2026"
+    let short = date_info("Dec 5, 2025")
+    assert short.iso == "2025-12-05"
+    assert short.human == "December 5, 2025"
+    let day_first = date_info("15 March 2026")
+    assert day_first.iso == "2026-03-15"
+    let empty = date_info("   ")
+    assert empty.iso == "" && empty.rfc3339 == "" && empty.rfc822 == "" && empty.human == ""
+    let bad = date_info("not a date")
+    assert bad.iso == "not a date"
+    assert bad.human == "not a date"
+}
+
+test "escapers and case helpers preserve non-ASCII" {
+    let text = "café — “quotes” & <tag>"
+    assert escape_html(text) == "café — “quotes” &amp; &lt;tag&gt;"
+    assert xml_escape(text) == "café — “quotes” &amp; &lt;tag&gt;"
+    let plain = "café — “quotes”"
+    assert escape_html(plain) == plain
+    assert value_json(Value.Str(plain.clone())) == "\"café — “quotes”\""
+    assert value_json(Value.Str("<script>")) == "\"\\u003cscript\\u003e\""
+    assert ascii_upper(plain) == "CAFé — “QUOTES”"
+    assert ascii_lower("CAFÉ — “Quotes”") == "cafÉ — “quotes”"
+    assert url_encode("café") == "caf%c3%a9"
+}
+
+test "count_words handles whitespace transitions" {
+    assert count_words("") == 0
+    assert count_words(" \t\n\r ") == 0
+    assert count_words("hello") == 1
+    assert count_words("hello world") == 2
+    assert count_words("  multiple   spaces\nand\ttabs  ") == 4
+    assert count_words("café au lait") == 3
+}
+
+test "truncate_text word boundary and unicode" {
+    assert truncate_text("Hello world from Blood", 100) == "Hello world from Blood"
+    assert truncate_text("Hello world from Blood", 12) == "Hello world…"
+    assert truncate_text("HelloWorld", 5) == "Hello…"
+    assert truncate_text("Café crème", 7) == "Café…"
+    assert truncate_text("Café crème", 4) == "Caf…"
+}
+
+test "excerpt_from_markdown more marker and first paragraph" {
+    let more = excerpt_from_markdown("Intro paragraph.\n<!-- more -->\nRest of the post.", 200)
+    assert more == "Intro paragraph."
+    let first = excerpt_from_markdown("First paragraph line one\nstill first.\n\nSecond paragraph.", 200)
+    assert first == "First paragraph line one still first."
+    let empty = excerpt_from_markdown("", 200)
+    assert empty == ""
+    let fenced = excerpt_from_markdown("Lead text\n```\ncode here\n```\n", 200)
+    assert fenced == "Lead text"
+}
+
+test "excerpt_from_markdown strips markdown and truncates" {
+    let s = excerpt_from_markdown("## Hello **world** and *friends* with [a link](https://example.com) and `code`.\n\nSecond.", 200)
+    assert s == "Hello world and friends with a link and code."
+    let img = excerpt_from_markdown("See ![alt text](img.png) here.", 200)
+    assert img == "See alt text here."
+    let lists = excerpt_from_markdown("> quoted item\n- **bullet**\n1. numbered", 200)
+    assert lists == "quoted item bullet numbered"
+    let cut = excerpt_from_markdown("Alpha beta gamma delta epsilon zeta", 15)
+    assert cut == "Alpha beta…"
+}
+
+test "render_markdown GFM tables tasks strike and heading ids" {
+    let body = "# Hello World\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n- [x] done\n- [ ] todo\n\n~~gone~~\n"
+    let html = render_markdown(body)
+    assert html.contains("<h1 id=\"hello-world\">Hello World</h1>")
+    assert html.contains("<table>")
+    assert html.contains("<th>A</th>")
+    assert html.contains("<td>1</td>")
+    assert html.contains("type=\"checkbox\"")
+    assert html.contains("<del>gone</del>")
+}
+
+test "render_markdown escapes raw html and unsafe urls" {
+    let html = render_markdown("Hello <script>alert(1)</script> <b>raw</b>\n\n[x](javascript:alert(1))\n")
+    assert html.contains("&lt;script&gt;")
+    assert !html.contains("<script>")
+    assert !html.contains("<b>raw</b>")
+    assert !html.contains("href=\"javascript:")
+}
+
+test "title_from_stem cases" {
+    assert title_from_stem("hello-world") == "Hello World"
+    assert title_from_stem("hello_world_again") == "Hello World Again"
+    assert title_from_stem("café-au-lait") == "Café Au Lait"
+    assert title_from_stem("mixedCase") == "MixedCase"
+}
+
+test "normalize_url and output paths" {
+    assert normalize_url("about") == "/about/"
+    assert normalize_url("/about") == "/about/"
+    assert normalize_url("about/") == "/about/"
+    assert normalize_url("") == "/"
+    assert normalize_url("/feed.xml") == "/feed.xml"
+    assert normalize_url("/blog/post.html") == "/blog/post.html"
+    assert url_to_output_path("/", "index.html") == "index.html"
+    assert url_to_output_path("/about/", "index.html") == "about/index.html"
+    assert url_to_output_path("/blog/hello/", "index.html") == "blog/hello/index.html"
+    assert url_to_output_path("/404.html", "index.html") == "404.html"
+    assert url_to_markdown_path("/") == "index.md"
+    assert url_to_markdown_path("/about/") == "about/index.md"
+    assert url_to_markdown_path("/blog/hello/") == "blog/hello/index.md"
+    assert url_to_markdown_path("/blog/hello.html") == "blog/hello.md"
+    assert url_to_markdown_path("/404.html") == "404.md"
+}
+
+test "doc_from_source post defaults and markdown rendering" {
+    let d = doc_from_source(.Post, "hello-world.md", "Just **three** words here.\n", "blog", 240)?
+    assert d.kind is .Post
+    assert d.title == "Hello World"
+    assert d.slug == "hello-world"
+    assert d.url == "/blog/hello-world/"
+    assert d.output_path == "blog/hello-world/index.html"
+    assert d.markdown_path == "blog/hello-world/index.md"
+    assert d.source == "hello-world.md"
+    assert d.template == "post.html"
+    assert d.draft == false
+    assert d.tags.len() == 0
+    assert d.aliases.len() == 0
+    assert d.word_count == 4
+    assert d.reading_minutes == 1
+    assert d.excerpt == "Just three words here."
+    assert d.html.contains("<strong>three</strong>")
+    assert d.date_iso == ""
+    assert d.date_rfc3339 == ""
+}
+
+test "doc_from_source frontmatter fields and extra data" {
+    let src = "---\ntitle: Custom & <Title>\nslug: my-slug\ndate: 2026-03-15\nupdated: 2026-03-20\ndraft: true\ntemplate: custom.html\ntags:\n  - Rust\n  - blood\naliases:\n  - /old-path/\n  - old-page\ncategories:\n  - tech\nsummary: Short summary\nauthor: Alice\n---\nBody text.\n"
+    let d = doc_from_source(.Post, "ignored-name.md", src, "blog", 240)?
+    assert d.title == "Custom & <Title>"
+    assert d.slug == "my-slug"
+    assert d.url == "/blog/my-slug/"
+    assert d.output_path == "blog/my-slug/index.html"
+    assert d.markdown_path == "blog/my-slug/index.md"
+    assert d.template == "custom.html"
+    assert d.draft == true
+    assert d.tags.len() == 2 && d.tags[0] == "Rust" && d.tags[1] == "blood"
+    assert d.aliases.len() == 2 && d.aliases[0] == "/old-path/" && d.aliases[1] == "old-page"
+    assert d.categories.len() == 1 && d.categories[0] == "tech"
+    assert d.description == "Short summary"
+    assert d.excerpt == "Short summary"
+    assert d.date_iso == "2026-03-15"
+    assert d.date_human == "March 15, 2026"
+    assert d.updated_iso == "2026-03-20"
+    assert d.body == "Body text.\n"
+    assert value_str_or(d.extra.clone(), "author", "") == "Alice"
+    assert value_str_or(d.extra.clone(), "summary", "") == "Short summary"
+}
+
+test "doc_from_source explicit urls and excerpts" {
+    let perm = doc_from_source(.Post, "post.md", "---\npermalink: /custom/spot\n---\nHi\n", "blog", 240)?
+    assert perm.url == "/custom/spot/"
+    assert perm.output_path == "custom/spot/index.html"
+    assert perm.markdown_path == "custom/spot/index.md"
+    let html_url = doc_from_source(.Post, "post.md", "---\nurl: /custom.html\n---\nHi\n", "blog", 240)?
+    assert html_url.url == "/custom.html"
+    assert html_url.output_path == "custom.html"
+    assert html_url.markdown_path == "custom.md"
+    let excerpt = doc_from_source(.Post, "post.md", "---\nexcerpt: Explicit excerpt\n---\nBody\n", "blog", 240)?
+    assert excerpt.excerpt == "Explicit excerpt"
+    let desc = doc_from_source(.Post, "post.md", "---\ndescription: A very long description that should be truncated\n---\nBody\n", "blog", 12u64)?
+    assert desc.excerpt == "A very long…"
+    let no_blog = doc_from_source(.Post, "post.md", "Body\n", "", 240)?
+    assert no_blog.url == "/post/"
+}
+
+test "doc_from_source accepts inline lists and quoted dates" {
+    let d = doc_from_source(.Post, "inline.md", "---\ntitle: Inline\ndate: '2026-07-04'\ntags: [Alpha, Beta]\naliases: [\"/old/\", \"/older/\"]\ncategories: [Engineering]\n---\nBody\n", "blog", 240)?
+    assert d.date_iso == "2026-07-04"
+    assert d.date_human == "July 4, 2026"
+    assert d.tags.len() == 2 && d.tags[0] == "Alpha" && d.tags[1] == "Beta"
+    assert d.aliases.len() == 2 && d.aliases[0] == "/old/" && d.aliases[1] == "/older/"
+    assert d.categories.len() == 1 && d.categories[0] == "Engineering"
+    assert d.url == "/blog/inline/"
+}
+
+test "doc_from_source page URL rules" {
+    let about = doc_from_source(.Page, "about.md", "---\ntitle: About\n---\nAbout body\n", "blog", 240)?
+    assert about.kind is .Page
+    assert about.slug == "about"
+    assert about.url == "/about/"
+    assert about.output_path == "about/index.html"
+    assert about.markdown_path == "about/index.md"
+    assert about.template == "page.html"
+    let home = doc_from_source(.Page, "index.md", "Home body\n", "blog", 240)?
+    assert home.slug == "index"
+    assert home.url == "/"
+    assert home.output_path == "index.html"
+    assert home.markdown_path == "index.md"
+    let nested = doc_from_source(.Page, "guides/getting-started.md", "---\ntitle: Start\n---\nGuide\n", "blog", 240)?
+    assert nested.url == "/guides/getting-started/"
+    assert nested.output_path == "guides/getting-started/index.html"
+    assert nested.markdown_path == "guides/getting-started/index.md"
+    let nested_index = doc_from_source(.Page, "guides/index.md", "Guide index\n", "blog", 240)?
+    assert nested_index.url == "/guides/"
+    let page_slug = doc_from_source(.Page, "about.md", "---\nslug: team\n---\nTeam\n", "blog", 240)?
+    assert page_slug.slug == "team"
+    assert page_slug.url == "/team/"
+    let page_layout = doc_from_source(.Page, "about.md", "---\nlayout: custom.html\nurl: /who/\n---\nWho\n", "blog", 240)?
+    assert page_layout.template == "custom.html"
+    assert page_layout.url == "/who/"
+    let index_slug = doc_from_source(.Page, "index.md", "---\nslug: landing\n---\nLanding\n", "blog", 240)?
+    assert index_slug.slug == "landing"
+    assert index_slug.url == "/landing/"
+}
+
+test "sort_posts newest first with slug tiebreak" {
+    let a = doc_from_source(.Post, "a.md", "---\ndate: 2026-01-01\n---\nA\n", "blog", 240)?
+    let b = doc_from_source(.Post, "b.md", "---\ndate: 2026-03-01\n---\nB\n", "blog", 240)?
+    let c = doc_from_source(.Post, "c.md", "---\ndate: 2026-03-01\n---\nC\n", "blog", 240)?
+    let d = doc_from_source(.Post, "d.md", "---\ndate: 2025-12-31\n---\nD\n", "blog", 240)?
+    assert doc_precedes(b.clone(), a.clone())
+    assert doc_precedes(b.clone(), c.clone())
+    assert !doc_precedes(c.clone(), b.clone())
+    let docs = Vec.new()
+    docs.push(a)
+    docs.push(b)
+    docs.push(c)
+    docs.push(d)
+    let sorted = sort_posts(move docs)
+    assert sorted.len() == 4
+    assert sorted[0].slug == "b"
+    assert sorted[1].slug == "c"
+    assert sorted[2].slug == "a"
+    assert sorted[3].slug == "d"
+}
+
+test "load_collection reads nested markdown on memfs" {
+    provide { std.sys.MemFs } {
+        content_test_write("site/content/posts/b.md", "---\ntitle: B\ndate: 2026-02-02\n---\nB body\n")?
+        content_test_write("site/content/posts/a.md", "---\ntitle: A\ndate: 2026-01-01\n---\nA body\n")?
+        content_test_write("site/content/posts/sub/c.md", "---\ntitle: C\ndate: 2026-03-03\n---\nC body\n")?
+        content_test_write("site/content/posts/.hidden.md", "---\ntitle: Hidden\n---\nNo\n")?
+        content_test_write("site/content/posts/note.txt", "not markdown")?
+        let docs = load_collection("site", "content/posts", .Post, "blog", 240u64)?
+        assert docs.len() == 3
+        assert docs[0].source == "a.md"
+        assert docs[0].title == "A"
+        assert docs[0].url == "/blog/a/"
+        assert docs[1].source == "b.md"
+        assert docs[2].source == "sub/c.md"
+        assert docs[2].title == "C"
+        assert docs[2].url == "/blog/c/"
+        assert docs[2].body == "C body\n"
+        let missing = load_collection("site", "content/nope", .Post, "blog", 240u64)?
+        assert missing.len() == 0
+    }
+}

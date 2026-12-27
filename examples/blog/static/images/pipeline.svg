@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" role="img" aria-labelledby="t d">
+  <title id="t">ssg build pipeline</title>
+  <desc id="d">Markdown content and HTML templates flow into the ssg builder, which emits HTML pages, an RSS feed, Markdown mirrors, llms.txt, and a sitemap.</desc>
+  <rect width="640" height="300" rx="16" fill="#f4f4f0"/>
+  <g font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="15" fill="#1b1b18">
+    <rect x="24" y="36" width="150" height="62" rx="10" fill="#ffffff" stroke="#c9c9c0"/>
+    <text x="99" y="63" text-anchor="middle" font-weight="600">Markdown</text>
+    <text x="99" y="83" text-anchor="middle" font-size="12" fill="#5a5a54">posts + pages</text>
+    <rect x="24" y="122" width="150" height="62" rx="10" fill="#ffffff" stroke="#c9c9c0"/>
+    <text x="99" y="149" text-anchor="middle" font-weight="600">Templates</text>
+    <text x="99" y="169" text-anchor="middle" font-size="12" fill="#5a5a54">HTML + inline CSS</text>
+    <rect x="24" y="208" width="150" height="62" rx="10" fill="#ffffff" stroke="#c9c9c0"/>
+    <text x="99" y="235" text-anchor="middle" font-weight="600">site.yaml</text>
+    <text x="99" y="255" text-anchor="middle" font-size="12" fill="#5a5a54">config</text>
+    <rect x="240" y="112" width="140" height="82" rx="14" fill="#1d4ed8"/>
+    <text x="310" y="148" text-anchor="middle" font-weight="700" fill="#ffffff" font-size="17">ssg build</text>
+    <text x="310" y="170" text-anchor="middle" fill="#dbe6ff" font-size="12">one pass, no JS</text>
+    <rect x="446" y="24" width="170" height="236" rx="12" fill="#ffffff" stroke="#c9c9c0"/>
+    <text x="531" y="52" text-anchor="middle" font-weight="600">public/</text>
+    <text x="531" y="80" text-anchor="middle" font-size="13">HTML pages</text>
+    <text x="531" y="104" text-anchor="middle" font-size="13">RSS feed</text>
+    <text x="531" y="128" text-anchor="middle" font-size="13">Markdown mirrors</text>
+    <text x="531" y="152" text-anchor="middle" font-size="13">llms.txt + llms-full.txt</text>
+    <text x="531" y="176" text-anchor="middle" font-size="13">sitemap.xml + robots.txt</text>
+    <text x="531" y="200" text-anchor="middle" font-size="13">_headers + _redirects</text>
+    <text x="531" y="224" text-anchor="middle" font-size="13">static assets</text>
+  </g>
+  <g fill="none" stroke="#1d4ed8" stroke-width="2.5" stroke-linecap="round">
+    <path d="M174 67 C 205 67, 210 140, 240 146"/>
+    <path d="M174 153 H 240"/>
+    <path d="M174 239 C 205 239, 210 166, 240 160"/>
+    <path d="M380 153 H 446"/>
+  </g>
+</svg>

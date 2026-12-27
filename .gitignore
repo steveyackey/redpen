@@ -1,0 +1,12 @@
+/app
+/result
+/result-*
+/.direnv/
+/.claude/skills/blood
+/.agents/skills/blood
+/.blood-nix-version
+public/
+.DS_Store
+bloodtest.graph
+
+/ssg

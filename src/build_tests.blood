@@ -1,0 +1,534 @@
+namespace ssg
+
+priv fn build_test_write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = parent_rel(path.clone()).clone()
+    if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn build_test_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+priv fn build_test_build_fails() -> bool needs { std.sys.Fs } {
+    let r: Result<BuildStats, ()> = try {
+        Result<BuildStats, ()>.Ok(build_site("site", .Some("out"), false)?)
+    } catch {
+        std.sys.IoError { .. } => Result<BuildStats, ()>.Err(())
+        std.Malformed { .. } => Result<BuildStats, ()>.Err(())
+        TemplateError { .. } => Result<BuildStats, ()>.Err(())
+        yaml.Error { .. } => Result<BuildStats, ()>.Err(())
+    }
+    r.is_err()
+}
+
+priv fn build_test_setup() -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    build_test_write("site/site.yaml", """
+        base_url: https://example.com
+        title: Example Site
+        description: A test site for Blood
+        author: Test Author
+        language: en
+        blog_path: blog
+        """)?
+    build_test_write("site/templates/base.html", """
+        <!DOCTYPE html>
+        <html lang="{{ site.language }}">
+        <head>
+        <meta charset="utf-8">
+        <meta name="author" content="{{ site.author }}">
+        <title>{% block title %}{{ page.title }} | {{ site.title }}{% endblock %}</title>
+        <meta name="description" content="{% block description %}{{ page.description | default(site.description) }}{% endblock %}">
+        <link rel="canonical" href="{{ page.permalink }}">
+        {% block head %}{% endblock %}
+        </head>
+        <body>
+        {% include "partials/nav.html" %}
+        <main>{% block content %}{% endblock %}</main>
+        </body>
+        </html>
+        """)?
+    build_test_write("site/templates/partials/nav.html", """
+        <nav><a href="{{ site.base_url }}/">{{ site.title }}</a> <a href="/blog/">Blog</a> <a href="/tags/">Tags</a></nav>
+        """)?
+    build_test_write("site/templates/index.html", """
+        {% extends "base.html" %}
+        {% block content %}
+        <h1>{{ site.title }}</h1>
+        <p>{{ site.description }}</p>
+        <ul>{% for p in posts %}<li><a href="{{ p.url }}">{{ p.title }}</a> <time datetime="{{ p.date_iso }}">{{ p.date_human }}</time></li>{% else %}<li>No posts</li>{% endfor %}</ul>
+        {% endblock %}
+        """)?
+    build_test_write("site/templates/post.html", """
+        {% extends "base.html" %}
+        {% block head %}
+        <link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">
+        <script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":{{ page.title | json | replace("<", "\\\\u003c") | safe }},"url":"{{ page.permalink }}","datePublished":"{{ page.date_rfc3339 }}"}</script>
+        {% endblock %}
+        {% block content %}
+        <article>
+        <h1>{{ page.title }}</h1>
+        <p class="meta">{{ page.date_human }} · {{ page.reading_time }} min · {{ page.word_count }} words</p>
+        <div class="content">{{ page.content }}</div>
+        {% if page.tags %}<ul class="tags">{% for t in page.tags %}<li><a href="/tags/{{ t | urlencode }}/">{{ t }}</a></li>{% endfor %}</ul>{% endif %}
+        {% if page.aliases %}<p class="aliases">{{ page.aliases | join(", ") }}</p>{% endif %}
+        </article>
+        {% endblock %}
+        """)?
+    build_test_write("site/templates/page.html", """
+        {% extends "base.html" %}
+        {% block content %}
+        <article><h1>{{ page.title }}</h1><div class="content">{{ page.content }}</div>{% if page.author %}<p class="author">{{ page.author }}</p>{% endif %}</article>
+        {% endblock %}
+        """)?
+    build_test_write("site/templates/blog.html", """
+        {% extends "base.html" %}
+        {% block content %}
+        <h1>Blog</h1>
+        <ul>{% for p in posts %}<li><a href="{{ p.url }}">{{ p.title }}</a> — {{ p.date_human }} ({{ p.tags | join(", ") }})</li>{% endfor %}</ul>
+        {% endblock %}
+        """)?
+    build_test_write("site/templates/tag.html", """
+        {% extends "base.html" %}
+        {% block content %}
+        <h1>Tag: {{ tag.name }}</h1>
+        <ul>{% for p in posts %}<li><a href="{{ p.url }}">{{ p.title }}</a></li>{% endfor %}</ul>
+        {% endblock %}
+        """)?
+    build_test_write("site/templates/tags.html", """
+        {% extends "base.html" %}
+        {% block content %}
+        <h1>Tags</h1>
+        <ul>{% for t in tags %}<li><a href="{{ t.url }}">{{ t.name }} ({{ t.count }})</a></li>{% endfor %}</ul>
+        {% endblock %}
+        """)?
+    build_test_write("site/templates/404.html", """
+        {% extends "base.html" %}
+        {% block content %}
+        <h1>{{ page.title }}</h1>
+        <p>{{ page.description }}</p>
+        {% endblock %}
+        """)?
+    build_test_write("site/content/posts/hello.md", """
+        ---
+        title: Hello Blood
+        date: 2026-03-15
+        tags:
+          - rust
+          - blood
+        description: First post description — café
+        aliases:
+          - /old-hello/
+          - legacy/hello
+        ---
+        # Hello Blood
+
+        First paragraph with **bold** text and a [link](https://example.com). Café — “quotes”.
+
+        <!-- more -->
+
+        Second part of the post.
+
+        - [x] done
+        - [ ] todo
+        """)?
+    build_test_write("site/content/posts/xss.md", """
+        ---
+        title: 'XSS </title><script>alert("title")</script> & "Quotes"'
+        date: 2026-02-01
+        tags:
+          - rust
+          - '<script>alert("tag")</script>'
+        description: 'Desc with <b>html</b> & "quotes"'
+        ---
+        Body with raw HTML <script>alert("body")</script> and <img src=x onerror=alert(1)>.
+
+        Safe **label** here.
+        """)?
+    build_test_write("site/content/posts/draft.md", """
+        ---
+        title: Draft Post
+        date: 2026-05-01
+        draft: true
+        tags:
+          - blood
+        description: Draft description
+        ---
+        Draft body must not appear.
+        """)?
+    build_test_write("site/content/pages/about.md", """
+        ---
+        title: About
+        description: About this site
+        author: Alice
+        ---
+        This is the about page with **bold** text.
+        """)?
+    build_test_write("site/content/pages/index.md", """
+        ---
+        title: Home
+        description: Home page description
+        ---
+        # Welcome
+
+        Home page body.
+        """)?
+    build_test_write("site/static/style.css", "body { color: #111; }\n")?
+    build_test_write("site/static/robots-extra.txt", "User-agent: none\nDisallow:\n")?
+}
+
+test "build_site fixture site on memfs emits all outputs" {
+    provide { std.sys.MemFs } {
+        build_test_setup()?
+        let stats = build_site("site", .Some("out"), false)?
+        assert stats.posts == 2
+        assert stats.pages == 1
+        assert stats.tags == 3
+        assert stats.files == 23
+        assert stats.bytes > 0u64
+
+        let index_html = build_test_read("out/index.html")?
+        assert index_html.contains("<html lang=\"en\">")
+        assert index_html.contains("<title>Home | Example Site</title>")
+        assert index_html.contains("<meta name=\"author\" content=\"Test Author\">")
+        assert index_html.contains("<h1>Example Site</h1>")
+        assert index_html.contains("/blog/hello/")
+        assert index_html.contains("/blog/xss/")
+        assert !index_html.contains("Draft Post")
+        assert !index_html.contains("/blog/draft/")
+        assert !index_html.contains("<script")
+
+        let index_md = build_test_read("out/index.md")?
+        assert index_md == "# Welcome\n\nHome page body."
+
+        let blog_html = build_test_read("out/blog/index.html")?
+        assert blog_html.contains("<title>Blog | Example Site</title>")
+        assert blog_html.contains("<h1>Blog</h1>")
+        let hello_pos = std.text.find(blog_html, "/blog/hello/") ?? 0u64
+        let xss_pos = std.text.find(blog_html, "/blog/xss/") ?? 0u64
+        assert blog_html.contains("/blog/hello/")
+        assert blog_html.contains("/blog/xss/")
+        assert hello_pos < xss_pos
+        assert !blog_html.contains("Draft Post")
+
+        let hello_html = build_test_read("out/blog/hello/index.html")?
+        assert hello_html.contains("<title>Hello Blood | Example Site</title>")
+        assert hello_html.contains("<h1>Hello Blood</h1>")
+        assert hello_html.contains("March 15, 2026")
+        assert hello_html.contains("min · ")
+        assert hello_html.contains("words</p>")
+        assert hello_html.contains("application/ld+json")
+        assert hello_html.contains("\"@type\":\"BlogPosting\"")
+        assert hello_html.contains("\"headline\":\"Hello Blood\"")
+        assert hello_html.contains("href=\"https://example.com/blog/hello/\"")
+        assert hello_html.contains("href=\"/blog/hello/index.md\"")
+        assert hello_html.contains("href=\"/tags/rust/\"")
+        assert hello_html.contains("href=\"/tags/blood/\"")
+        assert hello_html.contains("/old-hello/, legacy/hello")
+        assert hello_html.contains("<strong>bold</strong>")
+        assert hello_html.contains("<a href=\"https://example.com\">link</a>")
+        assert hello_html.contains("Café — “quotes”.")
+        assert hello_html.contains("content=\"First post description — café\"")
+        assert hello_html.contains("type=\"checkbox\"")
+        assert std.text.count(hello_html, "<script") == 1u64
+        assert std.text.count(hello_html, "</script>") == 1u64
+
+        let hello_src = build_test_read("site/content/posts/hello.md")?
+        let hello_fm = split_frontmatter(hello_src)?
+        let hello_md = build_test_read("out/blog/hello/index.md")?
+        assert hello_md == hello_fm.body
+        assert hello_md.starts_with("# Hello Blood")
+        assert hello_md.contains("<!-- more -->")
+
+        let xss_html = build_test_read("out/blog/xss/index.html")?
+        assert xss_html.contains("&lt;script&gt;alert(&quot;title&quot;)&lt;/script&gt;")
+        assert !xss_html.contains("<script>alert(\"title\")")
+        assert xss_html.contains("Desc with &lt;b&gt;html&lt;/b&gt; &amp; &quot;quotes&quot;")
+        assert xss_html.contains("\\u003c/script\\u003e")
+        assert std.text.count(xss_html, "<script") == 1u64
+        assert std.text.count(xss_html, "</script>") == 1u64
+        assert xss_html.contains("&lt;script") && xss_html.contains("&lt;img")
+        assert !xss_html.contains("<script>alert(\"body\")")
+        assert !xss_html.contains("<img src=x")
+        assert xss_html.contains("<strong>label</strong>")
+        assert xss_html.contains("&lt;script&gt;alert(&quot;tag&quot;)&lt;/script&gt;")
+        let xss_src = build_test_read("site/content/posts/xss.md")?
+        let xss_fm = split_frontmatter(xss_src)?
+        assert build_test_read("out/blog/xss/index.md")? == xss_fm.body
+
+        let about_html = build_test_read("out/about/index.html")?
+        assert about_html.contains("<title>About | Example Site</title>")
+        assert about_html.contains("<meta name=\"description\" content=\"About this site\">")
+        assert about_html.contains("href=\"https://example.com/about/\"")
+        assert about_html.contains("<h1>About</h1>")
+        assert about_html.contains("<strong>bold</strong>")
+        assert about_html.contains("<p class=\"author\">Alice</p>")
+        assert !about_html.contains("<script")
+        let about_src = build_test_read("site/content/pages/about.md")?
+        let about_fm = split_frontmatter(about_src)?
+        assert build_test_read("out/about/index.md")? == about_fm.body
+
+        let tags_html = build_test_read("out/tags/index.html")?
+        assert tags_html.contains("<title>Tags | Example Site</title>")
+        assert tags_html.contains("href=\"/tags/rust/\"")
+        assert tags_html.contains("href=\"/tags/blood/\"")
+        assert tags_html.contains("href=\"/tags/script-alert-tag-script/\"")
+        assert tags_html.contains(">blood (1)</a>")
+        assert tags_html.contains(">rust (2)</a>")
+        assert tags_html.contains("&lt;script&gt;alert(&quot;tag&quot;)&lt;/script&gt; (1)")
+
+        let tag_rust = build_test_read("out/tags/rust/index.html")?
+        assert tag_rust.contains("<h1>Tag: rust</h1>")
+        assert tag_rust.contains("Hello Blood")
+        assert tag_rust.contains("XSS ")
+        assert !tag_rust.contains("Draft Post")
+        let tag_blood = build_test_read("out/tags/blood/index.html")?
+        assert tag_blood.contains("<h1>Tag: blood</h1>")
+        assert tag_blood.contains("Hello Blood")
+        assert !tag_blood.contains("Draft Post")
+        let tag_xss = build_test_read("out/tags/script-alert-tag-script/index.html")?
+        assert tag_xss.contains("<h1>Tag: &lt;script&gt;alert(&quot;tag&quot;)&lt;/script&gt;</h1>")
+        assert tag_xss.contains("XSS ")
+        assert !tag_xss.contains("Hello Blood")
+
+        let not_found = build_test_read("out/404.html")?
+        assert not_found.contains("<title>Page not found | Example Site</title>")
+        assert not_found.contains("<h1>Page not found</h1>")
+        assert not_found.contains("The page you requested does not exist.")
+        assert !not_found.contains("<script")
+
+        let feed = build_test_read("out/feed.xml")?
+        assert feed.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+        assert feed.contains("<rss version=\"2.0\"")
+        assert feed.contains("<title>Example Site</title>")
+        assert feed.contains("<link>https://example.com/</link>")
+        assert feed.contains("<atom:link href=\"https://example.com/feed.xml\"")
+        assert feed.contains("<link>https://example.com/blog/hello/</link>")
+        assert feed.contains("<link>https://example.com/blog/xss/</link>")
+        assert feed.contains("<pubDate>Sun, 15 Mar 2026 00:00:00 +0000</pubDate>")
+        assert feed.contains("&lt;script&gt;alert(&quot;title&quot;)&lt;/script&gt; &amp; &quot;Quotes&quot;")
+        assert feed.contains("First post description — café")
+        assert feed.contains("Café — “quotes”.")
+        assert feed.contains("&amp;") && feed.contains("&lt;")
+        assert !feed.contains("Draft Post")
+        assert !feed.contains("<script>alert(\"title\")")
+        assert std.text.count(feed, "<item>") == 2u64
+        assert std.text.count(feed, "<category>") == 4u64
+
+        let sitemap = build_test_read("out/sitemap.xml")?
+        assert sitemap.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+        assert sitemap.contains("<loc>https://example.com/</loc>")
+        assert sitemap.contains("<loc>https://example.com/blog/</loc>")
+        assert sitemap.contains("<loc>https://example.com/blog/hello/</loc>")
+        assert sitemap.contains("<lastmod>2026-03-15</lastmod>")
+        assert sitemap.contains("<loc>https://example.com/blog/xss/</loc>")
+        assert sitemap.contains("<loc>https://example.com/about/</loc>")
+        assert sitemap.contains("<loc>https://example.com/tags/rust/</loc>")
+        assert sitemap.contains("<loc>https://example.com/tags/script-alert-tag-script/</loc>")
+        assert !sitemap.contains("/blog/draft/")
+        assert !sitemap.contains("Draft Post")
+
+        let robots = build_test_read("out/robots.txt")?
+        assert robots.contains("User-agent: *\nAllow: /\n")
+        assert robots.contains("User-agent: GPTBot\nAllow: /\n")
+        assert robots.contains("User-agent: ClaudeBot\nAllow: /\n")
+        assert robots.contains("User-agent: CCBot\nAllow: /\n")
+        assert robots.contains("Sitemap: https://example.com/sitemap.xml\n")
+
+        let llms = build_test_read("out/llms.txt")?
+        assert llms.starts_with("# Example Site\n\n")
+        assert llms.contains("> A test site for Blood")
+        assert llms.contains("- [Hello Blood](https://example.com/blog/hello/): First post description — café")
+        assert llms.contains("- [XSS ")
+        assert llms.contains("(https://example.com/blog/xss/)")
+        assert llms.contains("- [About](https://example.com/about/): About this site")
+        assert llms.contains("- [RSS feed](https://example.com/feed.xml)")
+        assert llms.contains("- [Sitemap](https://example.com/sitemap.xml)")
+        assert !llms.contains("Draft Post")
+        assert !llms.contains("- [Home]")
+
+        let llms_full = build_test_read("out/llms-full.txt")?
+        assert llms_full.starts_with("# Example Site\n\n")
+        assert llms_full.contains("Canonical site: https://example.com")
+        assert llms_full.contains("# Hello Blood\n\nURL: https://example.com/blog/hello/")
+        assert llms_full.contains("Date: 2026-03-15")
+        assert llms_full.contains("Tags: rust, blood")
+        assert llms_full.contains("First paragraph with **bold** text")
+        assert llms_full.contains("Café — “quotes”.")
+        assert llms_full.contains("# About\n\nURL: https://example.com/about/")
+        assert llms_full.contains("This is the about page with **bold** text.")
+        assert !llms_full.contains("Draft Post")
+
+        let headers = build_test_read("out/_headers")?
+        assert headers.contains("/*\n")
+        assert headers.contains("X-Content-Type-Options: nosniff")
+        assert headers.contains("Referrer-Policy: strict-origin-when-cross-origin")
+        assert headers.contains("/index.md\n  Content-Type: text/markdown; charset=utf-8")
+        assert headers.contains("/blog/hello/index.md\n  Content-Type: text/markdown; charset=utf-8")
+        assert headers.contains("/blog/xss/index.md\n  Content-Type: text/markdown; charset=utf-8")
+        assert headers.contains("/about/index.md\n  Content-Type: text/markdown; charset=utf-8")
+        assert headers.contains("/llms.txt\n  Content-Type: text/plain; charset=utf-8")
+        assert headers.contains("/llms-full.txt\n  Content-Type: text/plain; charset=utf-8")
+        assert !headers.contains("/blog/draft/index.md")
+
+        let redirects = build_test_read("out/_redirects")?
+        assert redirects == "/old-hello/ /blog/hello/ 301\n/legacy/hello/ /blog/hello/ 301\n"
+
+        assert build_test_read("out/style.css")? == "body { color: #111; }\n"
+        assert build_test_read("out/robots-extra.txt")? == "User-agent: none\nDisallow:\n"
+
+        assert !std.sys.Fs.exists("out/blog/draft/index.html")?
+        assert !std.sys.Fs.exists("out/blog/draft/index.md")?
+
+        let generated = [
+            "out/index.html", "out/index.md", "out/blog/index.html",
+            "out/blog/hello/index.html", "out/blog/hello/index.md",
+            "out/blog/xss/index.html", "out/blog/xss/index.md",
+            "out/about/index.html", "out/about/index.md",
+            "out/tags/index.html", "out/tags/rust/index.html",
+            "out/tags/blood/index.html", "out/tags/script-alert-tag-script/index.html",
+            "out/404.html", "out/feed.xml", "out/sitemap.xml", "out/robots.txt",
+            "out/llms.txt", "out/llms-full.txt", "out/_headers", "out/_redirects",
+            "out/style.css", "out/robots-extra.txt",
+        ]
+        let total_bytes: u64 = 0u64
+        for p in generated { total_bytes += build_test_read(p)?.len() }
+        assert stats.bytes == total_bytes
+    }
+}
+
+test "build_site include drafts override emits draft everywhere" {
+    provide { std.sys.MemFs } {
+        build_test_setup()?
+        let stats = build_site("site", .Some("out"), true)?
+        assert stats.posts == 3
+        assert stats.pages == 1
+        assert stats.tags == 3
+        assert stats.files == 25
+        assert std.sys.Fs.exists("out/blog/draft/index.html")?
+        assert std.sys.Fs.exists("out/blog/draft/index.md")?
+        let draft_html = build_test_read("out/blog/draft/index.html")?
+        assert draft_html.contains("<title>Draft Post | Example Site</title>")
+        assert draft_html.contains("<h1>Draft Post</h1>")
+        let draft_md = build_test_read("out/blog/draft/index.md")?
+        assert draft_md == "Draft body must not appear."
+        assert build_test_read("out/blog/index.html")?.contains("Draft Post")
+        assert build_test_read("out/index.html")?.contains("Draft Post")
+        assert build_test_read("out/feed.xml")?.contains("Draft Post")
+        assert build_test_read("out/sitemap.xml")?.contains("https://example.com/blog/draft/")
+        assert build_test_read("out/llms.txt")?.contains("Draft Post")
+        assert build_test_read("out/llms-full.txt")?.contains("Draft body must not appear.")
+        assert build_test_read("out/tags/blood/index.html")?.contains("Draft Post")
+        assert build_test_read("out/tags/index.html")?.contains(">blood (2)</a>")
+        assert build_test_read("out/_headers")?.contains("/blog/draft/index.md")
+        let blog_html = build_test_read("out/blog/index.html")?
+        let draft_pos = std.text.find(blog_html, "/blog/draft/") ?? 0u64
+        let hello_pos = std.text.find(blog_html, "/blog/hello/") ?? 0u64
+        assert draft_pos < hello_pos
+    }
+}
+
+test "escapers and rss preserve non-ASCII" {
+    let text = "café — “quotes” & <tag>"
+    assert escape_html(text) == "café — “quotes” &amp; &lt;tag&gt;"
+    assert xml_escape(text) == "café — “quotes” &amp; &lt;tag&gt;"
+    let plain = "Café — “quotes” Ünïcode"
+    assert escape_html(plain) == plain
+    assert xml_escape(plain) == plain
+    assert value_json(Value.Str(plain)) == "\"Café — “quotes” Ünïcode\""
+    let d = doc_from_source(.Post, "cafe.md", "---\ntitle: Café — “quotes”\ndate: 2026-03-15\ndescription: Résumé & <tag>\n---\nCafé — “quotes” Ünïcode.\n", "blog", 240)?
+    let cfg = default_config()
+    cfg.title = "Café Site"
+    cfg.description = "Description — “café” & <x>"
+    let site = site_value(cfg.clone(), "https://example.com/feed.xml")
+    let docs = Vec.new()
+    docs.push(d)
+    let feed = rss_xml(cfg, site, docs)
+    assert feed.contains("Café Site")
+    assert feed.contains("Café — “quotes”")
+    assert feed.contains("Résumé &amp; &lt;tag&gt;")
+    assert feed.contains("&lt;title&gt;") == false
+}
+
+test "build_site uses default output directory without override" {
+    provide { std.sys.MemFs } {
+        build_test_setup()?
+        let stats = build_site("site", .None, false)?
+        assert stats.posts == 2
+        assert stats.pages == 1
+        assert stats.tags == 3
+        assert stats.files == 23
+        assert std.sys.Fs.exists("site/public/index.html")?
+        assert std.sys.Fs.exists("site/public/feed.xml")?
+        assert std.sys.Fs.exists("site/public/style.css")?
+        assert build_test_read("site/public/index.html")?.contains("<h1>Example Site</h1>")
+    }
+}
+
+test "build_site malformed frontmatter fails" {
+    provide { std.sys.MemFs } {
+        build_test_setup()?
+        build_test_write("site/content/posts/hello.md", "---\ntitle: [unclosed\n---\nBody\n")?
+        assert build_test_build_fails()
+    }
+}
+
+test "build_site malformed template fails" {
+    provide { std.sys.MemFs } {
+        build_test_setup()?
+        build_test_write("site/templates/page.html", "{% if x %}unclosed")?
+        assert build_test_build_fails()
+    }
+}
+
+test "build_site unknown template fails" {
+    provide { std.sys.MemFs } {
+        build_test_setup()?
+        build_test_write("site/content/pages/about.md", "---\ntitle: About\ntemplate: missing.html\n---\nBody\n")?
+        assert build_test_build_fails()
+    }
+}
+
+test "load_config and robots allow_ai_crawlers option" {
+    provide { std.sys.MemFs } {
+        build_test_write("site/site.yaml", """
+            base_url: https://example.com
+            title: Example Site
+            description: Desc
+            author: Author
+            language: fr
+            blog_path: posts
+            excerpt_length: 100
+            drafts: true
+            sitemap: false
+            robots: true
+            llms: false
+            markdown_mirrors: false
+            headers_file: false
+            allow_ai_crawlers: false
+            """)?
+        let cfg = load_config("site")?
+        assert cfg.base_url == "https://example.com"
+        assert cfg.title == "Example Site"
+        assert cfg.language == "fr"
+        assert cfg.blog_path == "posts"
+        assert cfg.excerpt_len == 100u64
+        assert cfg.include_drafts == true
+        assert cfg.sitemap == false
+        assert cfg.robots == true
+        assert cfg.llms == false
+        assert cfg.markdown_mirrors == false
+        assert cfg.headers_file == false
+        let robots = robots_txt(cfg)
+        assert robots.contains("User-agent: *\nAllow: /\n")
+        assert !robots.contains("GPTBot")
+        assert robots.contains("Sitemap: https://example.com/sitemap.xml")
+        let defaults = load_config("empty-site")?
+        assert defaults.title == "My Site"
+        assert defaults.language == "en"
+        assert defaults.blog_path == "blog"
+        assert defaults.feed_path == "feed.xml"
+        assert defaults.excerpt_len == 240u64
+        assert defaults.markdown_mirrors == true
+    }
+}
