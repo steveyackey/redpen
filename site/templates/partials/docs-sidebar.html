@@ -1,0 +1,21 @@
+{% if docs_nav %}
+<aside class="docs-sidebar" aria-label="Documentation">
+  <details class="docs-nav-mobile" open>
+    <summary>Documentation menu</summary>
+    <nav class="docs-nav" aria-label="Docs">
+      {% for section in docs_nav %}
+      {% if section.pages %}
+      <div class="docs-nav-section">
+        <p class="docs-nav-title">{{ section.title | default("Overview") }}</p>
+        <ul class="docs-nav-list">
+          {% for item in section.pages %}
+          <li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      {% endfor %}
+    </nav>
+  </details>
+</aside>
+{% endif %}

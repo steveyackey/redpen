@@ -1,0 +1,133 @@
+---
+title: "Theming"
+description: "The default theme: template and CSS layout, design tokens, inline styles, and the sync script."
+order: 9
+---
+
+A redpen theme is just a `templates/` directory plus static assets in `static/`. There is no plugin system and no theme registry: copy a theme into your site, edit it, and rebuild. The redpen repository ships a complete default theme in `theme/`; this documentation site uses a custom theme built on the same template and shortcode contract.
+
+## Theme structure
+
+```text
+theme/
+├── static/
+│   ├── style.css        # readable canonical stylesheet
+│   └── favicon.svg
+└── templates/
+    ├── base.html        # head, SEO, JSON-LD, skip link, header/footer, <main>
+    ├── index.html       # home page: hero, optional page content, latest posts, topics
+    ├── blog.html        # post list + pagination partial
+    ├── post.html        # article, series, TOC, related, newer/older
+    ├── page.html        # standalone page with optional TOC
+    ├── doc.html         # docs page: sidebar, breadcrumbs, TOC, pager
+    ├── docs.html        # docs landing page with section/page cards
+    ├── archive.html     # optional page grouped by posts_by_year
+    ├── topics.html      # optional /topics/ index
+    ├── topic.html       # optional /topics/<slug>/ page
+    ├── search.html      # optional /search/ catalog + inline enhancement
+    ├── tag.html         # posts for one tag + pagination partial
+    ├── tags.html        # tag cloud with counts
+    ├── 404.html         # not-found page with noindex
+    └── partials/
+        ├── header.html
+        ├── footer.html
+        ├── post-card.html
+        ├── toc.html
+        ├── pagination.html
+        ├── docs-sidebar.html
+        └── styles.html  # generated minified CSS inside <style>
+```
+
+Optional templates (`archive.html`, `topics.html`, `topic.html`, `search.html`, `tags.html`, `tag.html`) render only when present and when their features/templates exist. Required templates depend on the site: pages need `page.html` (or `index.html` for the home page), posts need `post.html` and typically `blog.html`, and docs need `doc.html` (plus `docs.html` if you want a custom docs landing page). `redpen check` reports missing templates before a build.
+
+## Using the default theme
+
+Copy the theme into your site and edit freely:
+
+```sh title="terminal"
+cp -R theme/templates my-site/templates
+cp theme/static/favicon.svg theme/static/style.css my-site/static/
+```
+
+Or start from `redpen new my-site`, which scaffolds a compact starter theme that links `/style.css`, then replace templates as needed. The starter covers code frames, cards, steps, docs, and search; the default theme adds partials, inline CSS, skip link, post cards, tag cloud, JSON-LD, `article:*` metadata, Markdown alternates, docs sidebar and pager, TOC, pagination, related posts, series, archive/topics pages, and a larger stylesheet.
+
+### Inline CSS vs. external stylesheet
+
+The default theme inlines CSS through `{% include "partials/styles.html" %}` in `base.html`. That embeds the minified stylesheet in a `<style>` element, so a page is one HTML request plus the favicon with no render-blocking stylesheet fetch.
+
+If you prefer a cacheable external stylesheet, replace the include with a link and keep `static/style.css`:
+
+```html
+<link rel="stylesheet" href="/style.css">
+```
+
+The starter scaffold and this docs site take the external stylesheet approach. Both options are zero-JavaScript.
+
+## CSS tokens
+
+The default theme's `theme/static/style.css` uses CSS custom properties with light and dark values selected by `prefers-color-scheme`:
+
+| Token | Role |
+| --- | --- |
+| `--bg`, `--surface` | Page background and raised surfaces |
+| `--text`, `--muted` | Primary and secondary text |
+| `--border`, `--line` | Border color and shorthand border rule |
+| `--accent`, `--accent-hover` | Links, buttons, and focus outlines |
+| `--code-bg` | Inline code and code block background |
+| `--radius`, `--wrap` | Corner radius and content width |
+| `--sans`, `--mono` | System font stacks; no web fonts |
+| `--tk`, `--ts`, `--tc`, `--tn`, `--ty`, `--tf`, `--tp`, `--to`, `--td`, `--tx` | Syntax highlighting token colors |
+
+Re-theme by overriding tokens in your own stylesheet:
+
+```css
+:root {
+  --bg: #050505;
+  --surface: #0d0d10;
+  --text: #f6f2ec;
+  --muted: #a19a91;
+  --border: #242428;
+  --accent: #ff2e43;
+  --accent-hover: #ff5d6e;
+  --code-bg: #101013;
+  --wrap: 72rem;
+}
+```
+
+Tokens are a theme convention, not a template API. Templates depend on semantic classes such as `.callout`, `.callout-tip`, `.figure`, `.details`, `kbd`, `.code-frame`, `.code-title`, `.link-card`, `.cards`, `.card`, `.steps`, `.docs-layout`, `.toc`, `.pagination`, `.breadcrumbs`, `.doc-pager`, and `.search-form`. Style those classes consistently and shortcodes, docs pages, and search will look right.
+
+## Template responsibilities
+
+- `base.html` owns the document head (title, description, canonical, theme color, favicon, RSS and Markdown alternates, Open Graph, Twitter card, article metadata, JSON-LD), the skip link, header/footer includes, and `<main id="main">`.
+- Each page template supplies exactly one `<h1>` and extends `base.html`. `redpen audit` enforces one `<h1>` per page.
+- Include `partials/toc.html` on docs, post, and page templates so `page.toc_html` renders when `page.has_toc` is true.
+- Include `partials/pagination.html` on `blog.html` and `tag.html`; it uses `paginator`.
+- Include `partials/docs-sidebar.html` on docs pages; it uses `docs_nav` and sets `aria-current="page"`.
+- Keep JSON-LD values escaped with `| json | replace("<", "\\u003c") | safe`. See [Templates](templates.md) and the [template syntax reference](../reference/template-syntax.md).
+
+## Keeping theme and examples in sync
+
+`theme/` is canonical in the redpen repository. `theme/templates/partials/styles.html` is generated from `theme/static/style.css`. Never edit the generated partial by hand. After editing the theme:
+
+```sh title="terminal"
+scripts/sync-theme.sh          # regenerate styles.html and copy theme into examples
+scripts/sync-theme.sh --check  # exit 1 on drift
+```
+
+`scripts/sync-theme.sh` minifies `theme/static/style.css` into `partials/styles.html`, then copies `theme/templates` and `theme/static` (including `favicon.svg`) into `examples/blog` and `examples/docs`. `scripts/sync-theme.sh --check` and `scripts/check.sh` fail if the generated partial or example copies drift. Sites outside the repository own their templates directly and do not use the sync script.
+
+## Accessibility checklist
+
+- `<html lang>` from `site.language`, viewport meta, and one `<h1>` per page.
+- Landmarks: header, nav, main, footer; a skip link to `#main`.
+- Visible `:focus-visible` styles and contrast-checked colors in both light and dark schemes.
+- `aria-current="page"` in docs navigation and pagination; `rel="prev"`/`rel="next"` on pager and post navigation.
+- `aria-hidden="true"` on decorative separators and icons; meaningful `alt` text on figures.
+- No animations or third-party requests; no executable script on content pages.
+
+## Next
+
+- [Template syntax reference](../reference/template-syntax.md)
+- [Template context reference](../reference/template-context.md)
+- [Shortcodes](shortcodes.md)
+- [Deploying](deploying.md)

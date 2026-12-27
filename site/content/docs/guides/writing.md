@@ -1,0 +1,145 @@
+---
+title: "Writing content"
+description: "Frontmatter, Markdown, headings, excerpts, drafts, raw-HTML escaping, links, tags, and series in redpen."
+order: 2
+---
+
+Content is plain Markdown with a YAML frontmatter block. Posts, pages, and docs share the same format; docs add a few navigation fields covered in [Docs sites](docs-sites.md). The complete field list lives in the [frontmatter reference](../reference/frontmatter.md).
+
+## Where content lives
+
+| Source | URL | Template |
+| --- | --- | --- |
+| `content/posts/<slug>.md` | `/blog/<slug>/` (or `/` + `blog_path`) | `post.html` |
+| `content/pages/about.md` | `/about/` | `page.html` |
+| `content/pages/guides/setup.md` | `/guides/setup/` | `page.html` |
+| `content/pages/index.md` | `/` | `index.html` |
+| `content/docs/index.md` | `/docs/` (or `/` + `docs_path`) | `docs.html` if present, else `doc.html` |
+| `content/docs/guides/install.md` | `/docs/guides/install/` | `doc.html` |
+
+Posts are sorted newest first by `date`, then by slug. Pages keep path order. Set `slug` or `url`/`permalink` in frontmatter to override the computed URL, and `template` or `layout` to choose a different template.
+
+## Frontmatter basics
+
+A file starts with `---`, then the YAML fields, then a closing `---`. Give every page a `title` and a real `description`. The description feeds meta tags, cards, feeds, `llms.txt`, search results, and the docs sidebar.
+
+```yaml title="content/pages/example.md"
+---
+title: "Writing content"
+description: "Frontmatter, Markdown, headings, links, and tags in redpen."
+---
+
+Body Markdown starts here.
+```
+
+Titles default to a Title Case version of the filename (`hello-world.md` becomes "Hello World"). Quote dates so YAML treats them as strings:
+
+```yaml
+---
+title: "Designing a Zero-JavaScript Blog"
+date: "2026-12-10"
+updated: "2026-12-18"
+description: "Why plain HTML and CSS still make the most resilient blog."
+tags: [Performance, Design, Web]
+series: "Publishing on the open web"
+series_order: 1
+---
+```
+
+Accepted date inputs include ISO dates, RFC 3339 timestamps, RFC 822 dates, and common human-readable dates. Normalized values appear on the page as `date_iso`, `date_rfc3339`, `date_rfc822`, `date_human`, and `updated`. Any extra frontmatter keys are preserved and exposed as `page.<key>`. For example, `readTime: 4` becomes `page.readTime`.
+
+## Markdown and headings
+
+redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, and fenced code blocks. Language-tagged fences are syntax-highlighted at build time with `pkg/syntax`; unsupported languages stay escaped plain text.
+
+Start body headings at `##`. The frontmatter title renders as the page's only `<h1>`; `redpen audit` checks that every page has exactly one. Headings `h2` through `h6` get anchor ids and become the page's table of contents when `toc` is enabled (the default).
+
+```markdown
+## A section heading
+
+Some **bold**, *italic*, and `inline code`.
+```
+
+Heading ids come from `pkg/md`. Punctuation and repeated hyphens can produce different slugs than other generators, so after migrating content run `redpen audit`; it reports stale `#fragment` links.
+
+## Excerpts and reading time
+
+- If frontmatter sets `excerpt`, that text is used.
+- Otherwise, if `description` exists, it is truncated to `excerpt_length` bytes (default `240`) on a word boundary with `…`.
+- Otherwise an auto-excerpt uses the Markdown before `<!-- more -->` when present, or the first paragraph, truncated the same way.
+- Reading time is `ceil(word_count / 200)`; words are split on whitespace.
+
+## Drafts
+
+Set `draft: true` to create a draft. Drafts are excluded from every generated output: HTML pages, home/blog/tag/topic listings, RSS, sitemap, search index and search page, `llms*.txt` and bundles, and `_redirects`.
+
+Preview drafts locally with `--drafts`:
+
+```sh title="terminal"
+redpen serve --drafts -p 8080
+redpen build --drafts -o preview
+```
+
+A production build includes drafts only if `drafts: true` is set in `site.yaml`. Avoid enabling that for published sites.
+
+## Raw HTML is opt-in
+
+Raw HTML in Markdown is escaped by default. Tags such as `<kbd>` or `<div>` appear as literal text unless the document opts in.
+
+{{< callout type="warning" title="Trusted content only" >}}
+Enable raw HTML per trusted document with `raw_html: true` in frontmatter, or per build with `allow_raw_html: true` in `site.yaml`. Both disable Markdown's safe HTML filtering and pass markup through without sanitizing. Never enable them for user-submitted or untrusted Markdown. Prefer [shortcodes](shortcodes.md) or template markup.
+{{< /callout >}}
+
+When raw HTML is enabled, shortcodes, syntax highlighting, and TOC extraction still run. Markdown mirrors, `llms*.txt`, and search `text` keep the raw source as written.
+
+```yaml
+---
+title: "Trusted page"
+raw_html: true
+---
+```
+
+## Linking between pages
+
+Write internal links to other Markdown sources as relative `.md` paths:
+
+```markdown
+See [Shortcodes](shortcodes.md) and the [CLI reference](../reference/cli.md#update).
+```
+
+In built HTML, each relative or root-relative `.md` `href` (with optional `#fragment`) is rewritten to the page URL:
+
+- The trailing `index` segment is dropped and a directory-style trailing slash is added.
+- `./` and `../` resolve against the current page URL, including `index.md` pages resolved from their directory URL.
+- Fragments are preserved.
+- External `http(s)://`, `mailto:`, protocol-relative, fragment-only, and query-string links are left alone.
+
+Template links (including the `Read as Markdown` mirror link and `<link rel="alternate" type="text/markdown">`) are never rewritten. Markdown mirrors, `llms*.txt`, and `search-index.json` `text` keep the original `.md` links, so agents can follow them through the source tree.
+
+## Tags, topics, archives, and series
+
+- **Tags:** `tags: [A, B]` creates a tag page at `/tags/<slug>/` for each tag and a tag cloud at `/tags/` when templates exist. A singular `tag: "C"` is appended when non-empty and not already present; the `tags` list order is kept. Arbitrary extras such as `readTime` or `tagColor` stay available on `page.*`.
+- **Topics:** configured in `site.yaml` as groups of tags. See [Blogs](blogs.md#topics) for the config and route behavior.
+- **Archives and listing pages:** set `list_posts: true` on any page to receive `posts` and `posts_by_year`; add `template: "archive.html"` for the default archive layout.
+- **Related posts:** computed from shared tags on post pages, capped by `related_count` (default `3`).
+- **Series:** set `series: "name"` and optional `series_order` on posts to get `series`, `series_name`, and `has_series` context.
+
+## Code blocks and shortcodes
+
+Always name the language on fenced code blocks. Add a `title` to wrap the block in a styled code frame:
+
+````markdown
+```toml title="site.yaml"
+title: "My Site"
+```
+````
+
+Shortcodes add callouts, figures, details, keyboard keys, link cards, cards, and steps without raw HTML. They render in HTML only; Markdown mirrors and llms bundles keep the shortcode source. See [Shortcodes](shortcodes.md).
+
+## Before you publish
+
+1. Every page has a `title` and a one-sentence `description`.
+2. Body headings start at `##`; headings are short and dash-friendly.
+3. Internal links use relative `.md` paths.
+4. Drafts are omitted from production builds (`redpen build` without `--drafts`).
+5. Run `redpen build`, `redpen audit`, and optionally `redpen search` before deploying.

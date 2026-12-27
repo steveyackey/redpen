@@ -27,7 +27,7 @@ Fast gate for the redpen repository:
   4. blood check
   5. blood test
   6. blood lint
-  7. build + audit examples/blog and examples/docs into temp dirs (unless --quick)
+  7. build + audit examples/blog, examples/docs, and site/ into temp dirs (unless --quick)
 
 Options:
   --quick     skip the example builds/audits
@@ -74,7 +74,7 @@ blood lint
 if [ "$QUICK" -eq 0 ]; then
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/redpen-check.XXXXXX")
   trap 'rm -rf "$TMP"' EXIT
-  for example in examples/blog examples/docs; do
+  for example in examples/blog examples/docs site; do
     name=$(basename "$example")
     out="$TMP/$name"
     step "build + audit $example"

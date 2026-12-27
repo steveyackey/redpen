@@ -1,0 +1,243 @@
+---
+title: "Template context"
+description: "Every variable redpen makes available to templates: site, page, docs navigation, posts, tags, topics, paginator, related posts, series, and search entries."
+order: 5
+---
+
+Every template render starts with `site` and `page`. Depending on the template, redpen adds lists and maps such as `posts`, `docs_nav`, `tags`, `topics`, `paginator`, `related`, and `search_entries`. Missing variables resolve to `Null` and print empty.
+
+## `site`
+
+`site` contains every key from `site.yaml` (including unknown custom keys) plus derived values:
+
+| Key | Type | Value |
+| --- | --- | --- |
+| `title`, `description`, `author`, `language` | string | Normalized config values |
+| `base_url`, `url` | string | Absolute origin; `url` mirrors `base_url` |
+| `blog_path`, `blog_title` | string | Blog URL prefix and index title |
+| `docs_path`, `docs_title`, `docs_description`, `docs_dir` | string | Docs configuration |
+| `feed_url` | string | Absolute RSS URL, or `""` when `feed_path` is empty |
+| `has_docs` | bool | `true` when docs mode is active |
+| `docs_url` | string | Docs base URL (`"/docs/"` by default) when `has_docs`, else `""` |
+| `search_index`, `search_ui` | bool | Search toggles |
+| `search_url` | string | `"/search/"` |
+| `search_index_url` | string | `"/search-index.json"` |
+| `toc`, `allow_raw_html` | bool | TOC and raw-HTML switches |
+| `posts_per_page`, `paginate_tags`, `related_count` | number/bool | Content settings |
+
+## `page`
+
+`page` is the frontmatter map plus computed fields. Built-in fields override extras with the same name; arbitrary extras such as `readTime` or `tagColor` are copied onto `page` unchanged.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `title`, `description`, `excerpt` | string | Plain-text metadata |
+| `slug` | string | Final slug segment |
+| `url` | string | Root-relative URL with trailing slash (or exact file URL) |
+| `permalink` | string | Absolute URL built from `site.base_url` + `page.url`. Absent on synthetic pages |
+| `content` | Raw string | Trusted rendered HTML (shortcodes expanded, `.md` links rewritten) |
+| `date`, `date_iso` | string | ISO date (aliases) |
+| `date_rfc3339`, `date_rfc822`, `date_human` | string | Normalized date formats |
+| `updated` | string | ISO date or `""` |
+| `reading_time`, `word_count` | number | Computed reading metadata |
+| `draft` | bool | Draft flag |
+| `kind` | string | `"post"`, `"page"`, or `"doc"` |
+| `is_post`, `is_doc` | bool | Convenience flags |
+| `tags` | list of string | Tags after singular `tag` merge |
+| `tag_links` | list of `{name, slug, url}` | Tag name, URL slug, and `/tags/<slug>/` URL |
+| `categories` | list of string | Frontmatter categories |
+| `markdown_url` | string | Mirror URL such as `/blog/hello/index.md`, or `""` when mirrors are off |
+| `source` | string | Source path relative to the collection directory (e.g. `guides/install.md`) |
+| `toc` | list of `{level, id, title, url}` | Table-of-contents entries; `url` is `<page_url>#<id>` |
+| `toc_html` | Raw string | Trusted `<nav class="toc" aria-label="On this page">…` HTML, empty when no entries |
+| `has_toc` | bool | `true` when `toc` is non-empty |
+
+### Docs-only page fields
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `is_doc` | bool | `true` |
+| `doc_section` | string | Section slug; `""` for the root section |
+| `doc_section_title` | string | Section title. On a docs landing page with a source `index.md` it is the root section title ("Overview" or the landing's `section_title`); on a synthetic docs landing page it is `docs_title` |
+| `order` | number | Frontmatter `order` (default `1000`) |
+| `breadcrumbs` | list of `{title, url}` | Docs → section (when applicable) → page. Synthetic docs landing has `[]` |
+
+### Post-only page fields
+
+Post templates also receive `related`, `series`, `series_name`, and `has_series` on `page` as well as at the top level:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `related` | list of summaries | Shared-tag posts, score desc → date desc → slug asc, capped by `related_count` |
+| `series` | list of summaries | Posts in the same non-empty `series`, sorted `series_order` asc → date asc → slug asc |
+| `series_name` | string | Frontmatter `series` or `""` |
+| `has_series` | bool | `true` when `series_name` is non-empty and the series list is non-empty |
+
+### Summaries
+
+Post summary lists (`posts`, `related`, `series`, `newer`, `older`, `posts_by_year[].posts`) use a lighter map:
+
+```text
+{title, description, slug, url, permalink, excerpt,
+ date, date_iso, date_rfc3339, date_rfc822, date_human,
+ reading_time, word_count, draft, tags, tag_links, categories, kind}
+```
+
+`docs_nav` items and `prev_doc`/`next_doc` use the same summary shape (with `kind: "doc"`).
+
+## Top-level variables by template
+
+| Template | Extra context |
+| --- | --- |
+| `index.html` (home) | `posts` (all published summaries, newest first), `posts_by_year`, `topics` |
+| `blog.html` | `posts` (current page slice), `paginator` |
+| `tags.html` | `tags`: list of `{name, slug, url, count}` |
+| `tag.html` | `tag`: `{name, slug, url, count}`; `posts` (current page slice); `paginator` |
+| `topics.html` | `topics`: list of `{name, slug, url, count, tags}` |
+| `topic.html` | `topic`: `{name, slug, url, count, tags}`; `topics`; `posts` (filtered summaries) |
+| `post.html` | `related`, `series`, `series_name`, `has_series`, `newer`, `older` (all also on `page` except `newer`/`older`) |
+| `page.html` | `posts`, `posts_by_year`, `topics` when frontmatter `list_posts: true` (also attached to `page`) |
+| `doc.html` (docs pages) | `docs_nav`, `prev_doc`, `next_doc`, `breadcrumbs` (also `page.breadcrumbs`), docs page fields |
+| `docs.html` (docs landing) | `docs_nav`, `docs_sections` (same list), `docs` and `docs_count` (visible docs count), `prev_doc`/`next_doc` are `Null` |
+| `search.html` | `search_entries`: static catalog of indexed entries |
+| `404.html` | Synthetic `page` only (`site`, `page`) |
+
+Every template also has `site` and `page`.
+
+## Synthetic pages
+
+Routes without a source Markdown document receive a synthetic `page` with only:
+
+```text
+{title, description, url, content (Raw empty), is_post: false}
+```
+
+Synthetic pages have no `permalink`, `markdown_url`, `date_*`, `tags`, or TOC fields. Use `| default(...)` for fallback values in templates shared with real pages.
+
+| Route | Synthetic `page` values |
+| --- | --- |
+| `/` when no `content/pages/index.md` | `title` = `site.title`, `description` = `site.description`, `url` = `/` |
+| `/blog/` and `/blog/page/N/` | `title` = `blog_title`, `description` = "Latest posts", `url` = slice URL |
+| `/tags/` | `title` = "Tags", `description` = "Browse posts by tag", `url` = `/tags/` |
+| `/tags/<slug>/` and page N | `title` = `Tag: <name>`, `description` = "", `url` = slice URL |
+| `/topics/` | `title` = "Topics", `description` = "Browse posts by topic", `url` = `/topics/` |
+| `/topics/<slug>/` | `title` = topic name, `description` = "", `url` = `/topics/<slug>/` |
+| `/search/` | `title` = "Search", `description` = "Search this site", `url` = `/search/` |
+| `/404.html` | `title` = "Page not found", `description` = "The page you requested does not exist.", `url` = `/404.html` |
+
+When `content/pages/index.md` exists, the home page uses that document's full `page` map. Docs landing with a source `content/docs/index.md` uses that document's full map plus docs fields.
+
+## `posts` and `posts_by_year`
+
+`posts` is a list of post summaries. On `blog.html` and `tag.html` it is the current page's slice; on the home page and `list_posts: true` pages it is every published post, newest first. It is not paginated on `list_posts` pages.
+
+`posts_by_year` is a list of `{year, posts}`:
+
+- `year` is a four-digit string (`"2026"`); undated posts are grouped under `"Undated"`.
+- Years are sorted descending (`"Undated"` last); posts are newest-first inside each year.
+- Available on the home page, pages with `list_posts: true`, and `archive.html`-style pages.
+
+## Docs navigation
+
+`docs_nav` is a list of sections in sidebar order:
+
+```text
+[
+  {
+    title: "Start",
+    slug: "start",
+    url: "/docs/start/",
+    pages: [
+      { title: "Overview", label: "Overview", url: "/docs/start/", description: "...", order: 1, current: false },
+      { title: "Install", label: "Install", url: "/docs/start/install/", description: "...", order: 2, current: true }
+    ]
+  }
+]
+```
+
+- Sections with no visible pages are omitted. Hidden pages (`hidden: true` or `sidebar: false`) are omitted.
+- `title` and `label` are the nav label (`sidebar_label` or the page title).
+- `current` is `true` for the page being rendered (always `false` on the docs landing page).
+- A virtual section (no `index.md`) has `url` set to its first visible doc URL.
+- `docs_sections` is the same list on the docs landing page.
+- `docs` (and `docs_count`) on the docs landing page is the number of visible docs, including the landing page when it is visible.
+
+### `prev_doc` and `next_doc`
+
+On docs pages (`doc.html`), `prev_doc` and `next_doc` are the adjacent visible docs in flattened sidebar order, or `Null` at the ends. Both are `Null` on the docs landing page and on hidden pages. Their items have the summary shape with `kind: "doc"`.
+
+### `breadcrumbs`
+
+`page.breadcrumbs` (also top-level `breadcrumbs` on docs pages) is a list of `{title, url}`:
+
+1. The docs title linking to `/docs/` (on a docs landing page with `index.md`, this is the only crumb).
+2. The section title linking to the section URL, omitted for root-section pages and when the page *is* the section index.
+3. The current page title and URL.
+
+A synthetic docs landing page (no `content/docs/index.md`) gets an empty breadcrumb list.
+
+## Tags, topics, and pagination
+
+### `tags` and `tag`
+
+On `tags.html`, `tags` is a list sorted alphabetically by tag name:
+
+```text
+{ name, slug, url: "/tags/<slug>/", count }
+```
+
+On `tag.html`, `tag` is the current tag's `{name, slug, url, count}`.
+
+### `topics` and `topic`
+
+`topics` is a list in config order of:
+
+```text
+{ name, slug, url: "/topics/<slug>/", count, tags }
+```
+
+It appears on the home page, `list_posts: true` pages, `topics.html`, and `topic.html`. On `topic.html`, `topic` is the current topic with the same shape (including its configured `tags`), and `posts` is the filtered list of published post summaries. There is no separate top-level `tags` variable on topic pages; use `topic.tags`.
+
+### `paginator`
+
+On `blog.html` and `tag.html` (including single-page results), `paginator` is:
+
+```text
+{
+  page, total_pages, total_items, per_page,
+  first_url, last_url, prev_url, next_url,
+  pages: [{ page, url, current }]
+}
+```
+
+`prev_url` and `next_url` are empty strings when there is no previous or next page. `pages` contains one entry per page number with `current` true on the active page. The home page and `list_posts` pages are not paginated and do not receive `paginator`.
+
+## Post navigation
+
+On `post.html`:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `newer` | summary or `Null` | Adjacent newer post in sort order |
+| `older` | summary or `Null` | Adjacent older post in sort order |
+| `related` | list of summaries | Shared-tag posts (also `page.related`) |
+| `series` | list of summaries | Same-series posts (also `page.series`) |
+| `series_name` | string | Series name (also `page.series_name`) |
+| `has_series` | bool | Whether to render a series box (also `page.has_series`) |
+
+## Search page entries
+
+`search.html` receives `search_entries`: the static server-rendered catalog of indexed entries. Each item is:
+
+```text
+{ title, url, kind, description, section }
+```
+
+It contains only the fields needed for the no-JavaScript catalog. The inline enhancement fetches `/search-index.json` for full entries (`headings`, `text`, `tags`, and other fields). Entries excluded from search (hidden, `search: false`, drafts) are absent from both.
+
+## Next
+
+- [Template syntax reference](template-syntax.md)
+- [Templates guide](../guides/templates.md)
+- [Docs sites](../guides/docs-sites.md)
+- [Search](../guides/search.md)

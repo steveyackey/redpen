@@ -1,0 +1,170 @@
+---
+title: "Generated outputs"
+description: "Every file and path a redpen build writes, including Markdown mirrors, feeds, llms bundles, search index, headers, redirects, and manifest pruning."
+order: 6
+---
+
+A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agent indexes, hosting files, static assets, and `.redpen-manifest.json`. All paths are relative to the output directory (`public/` by default, or `output_dir` / `-o OUT`).
+
+## HTML pages
+
+| Path | Source | Template | Conditions |
+| --- | --- | --- | --- |
+| `index.html` | `content/pages/index.md` | `index.html` unless frontmatter template overrides | Always; synthetic when no `index.md` |
+| `index.md` | Home page Markdown mirror | — | `markdown_mirrors: true` |
+| `<blog_path>/<slug>/index.html` | `content/posts/<slug>.md` | `post.html` | One per published post |
+| `/<path>/index.html` | `content/pages/**/*.md` | `page.html` | One per non-home page; nested paths preserved; `.../index.md` maps to its directory |
+| `<blog_path>/index.html` | Synthetic | `blog.html` | `blog_path` non-empty and `blog.html` exists |
+| `<blog_path>/page/N/index.html` | Synthetic | `blog.html` | `posts_per_page` > 0 and more than one page of posts; `N` starts at 2 |
+| `tags/index.html` | Synthetic | `tags.html` | `tags.html` exists |
+| `tags/<slug>/index.html` | Synthetic | `tag.html` | `tag.html` exists and a published post uses the tag |
+| `tags/<slug>/page/N/index.html` | Synthetic | `tag.html` | `paginate_tags: true`, `posts_per_page` > 0, and enough posts |
+| `topics/index.html` | Synthetic | `topics.html` | `topics` configured and `topics.html` exists |
+| `topics/<slug>/index.html` | Synthetic | `topic.html` | `topics` configured and `topic.html` exists |
+| `<docs_path>/index.html` | `content/docs/index.md` or synthetic | `docs.html` if present, else source template or `doc.html` | Docs mode active |
+| `<docs_path>/<section>/index.html` | `content/docs/<section>/index.md` | `doc.html` or frontmatter template | Section landing pages |
+| `<docs_path>/<section>/<page>/index.html` | `content/docs/**/*.md` | `doc.html` | Every doc page, including hidden docs and section pages |
+| `search/index.html` | Synthetic | `search.html` | `search_ui: true` and `search.html` exists |
+| `404.html` | Synthetic | `404.html` | `404.html` exists |
+
+Notes:
+
+- `blog_path: ""` disables the blog index and publishes posts at `/<slug>/`.
+- Drafts are filtered before any route is generated, so no draft HTML, listing entry, feed item, sitemap entry, search entry, llms entry, mirror, or redirect is written unless `--drafts` or `drafts: true`.
+- Hidden docs still produce their HTML page and Markdown mirror. They are omitted from navigation, pager, sitemap, search, and llms outputs.
+- `content/docs/index.md` is the docs landing page and is not repeated as a section page. Section `index.md` files appear first in their section.
+- Titled code fences, shortcodes, and `page.content` link rewriting happen in rendered Markdown content only.
+
+## Markdown mirrors
+
+When `markdown_mirrors: true` (default), each content page gets a mirror at its URL with `index.md` in place of `index.html`:
+
+| Page | Mirror |
+| --- | --- |
+| Home (`/`) | `index.md` |
+| Post `/blog/hello/` | `blog/hello/index.md` |
+| Page `/about/` | `about/index.md` |
+| Docs landing `/docs/` | `docs/index.md` (only when `content/docs/index.md` exists) |
+| Docs page `/docs/guides/install/` | `docs/guides/install/index.md` |
+
+Mirror contents:
+
+- **Posts, pages, docs pages, and docs landing:** the raw Markdown body with frontmatter stripped. Shortcodes, fence `title=` metadata, and relative `.md` links stay as written.
+- **Home:** the body of `content/pages/index.md` when present and non-empty; otherwise a generated `# <title>` and blockquote description.
+- **Not generated for:** synthetic blog, tags, tag, topics, topic, search, and 404 routes, and a synthetic docs landing without a source `index.md`.
+- Mirrors are advertised with `<link rel="alternate" type="text/markdown">` and the default theme's `Read as Markdown` link. Both point directly at the mirror URL; link rewriting never changes them.
+- Hidden docs still get mirrors. Drafts do not. Set `markdown_mirrors: false` to disable all mirrors and set `page.markdown_url` to `""`.
+
+## Feeds and crawlers
+
+| Path | Toggle | Contents |
+| --- | --- | --- |
+| `<feed_path>` (default `feed.xml`) | `feed_path` non-empty | RSS 2.0: channel title, home link, description, language, managing editor, `atom:link`, `lastBuildDate`, and items with title, absolute link, `guid`, `pubDate`, excerpt description, full `content:encoded` in CDATA, and tag categories |
+| `sitemap.xml` | `sitemap: true` | Home, blog index, posts with `lastmod`, pages, tag pages, topic routes, paginated pages, docs landing and visible docs, `/search/` when rendered |
+| `robots.txt` | `robots: true` | `User-agent: *` + `Allow: /`, explicit AI crawler allows when `allow_ai_crawlers` is true, and `Sitemap: <base_url>/sitemap.xml` |
+
+- The RSS feed includes only published posts and uses the newest post's RFC 822 date for `lastBuildDate`; there is no build timestamp.
+- The sitemap excludes drafts and hidden docs. Hidden docs are excluded because they are not in the visible docs list.
+- AI crawler user agents: `GPTBot`, `OAI-SearchBot`, `ChatGPT-User`, `ClaudeBot`, `Claude-SearchBot`, `PerplexityBot`, `Google-Extended`, `Applebot-Extended`, `CCBot`.
+- All absolute URLs use `base_url`. If `base_url` is empty, sitemap/feed/llms links are still rooted as provided.
+
+## Agent surfaces
+
+| Path | Toggle | Contents |
+| --- | --- | --- |
+| `llms.txt` | `llms: true` | H1 title, blockquote description, `## Posts`, `## Docs` (per-section bundle links + pages), `## Pages` (including the home page when `index.md` exists), `## Feeds & tools` |
+| `llms-full.txt` | `llms: true` | Full raw Markdown body of every included post, page (including home), and doc, with title, canonical URL, and metadata (date/tags for posts, description for docs) |
+| `llms-small.txt` | `llms: true` | Abridged digest: linked headings and description/excerpt per post, doc, and page; no full bodies |
+| `_llms-txt/docs.txt` | `llms: true` | Full raw Markdown bundle for the root docs section, when it has included docs |
+| `_llms-txt/docs-<slug>.txt` | `llms: true` | Per-section bundle; nested `guides/advanced` becomes `docs-guides-advanced.txt`; sections with no included docs get no bundle |
+| `search-index.json` | `search_index: true` | Compact deterministic JSON array of indexed entries |
+| `search/index.html` | `search_ui: true` + `search.html` | Static catalog plus one inline enhancement |
+
+Exclusions and ordering:
+
+- Drafts are excluded from every agent surface.
+- `llms.txt`, `llms-full.txt`, `llms-small.txt`, and bundles exclude docs with `hidden: true` or `sidebar: false`, and any document with `llms: false`.
+- The home page is included in llms outputs and search only when `content/pages/index.md` exists; a synthetic home is not included. The home mirror still exists when mirrors are enabled.
+- `search-index.json` order: posts newest first, then pages (home first when `index.md` exists), then docs in navigation order (landing first). Entries exclude hidden, `search: false`, and (`sidebar: false` docs) pages.
+- `llms.txt` sections with no entries print a placeholder line ("No posts yet.", "No docs yet."). `## Feeds & tools` lists the RSS feed only when `feed_path` is set, the sitemap when enabled, `llms-full.txt`, `llms-small.txt`, and `search-index.json` when `search_index` is true.
+- Bundle headings use the site title, section title, description, canonical site URL, and each doc's title, URL, description, and raw body.
+
+## Hosting files
+
+### `_headers`
+
+Written when `headers_file: true` (default), in Cloudflare Pages / Netlify syntax:
+
+```text
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/<mirror path>
+  Content-Type: text/markdown; charset=utf-8
+
+/<bundle path>
+  Content-Type: text/plain; charset=utf-8
+
+/search-index.json          (when search_index is true)
+  Content-Type: application/json; charset=utf-8
+
+/llms.txt
+/llms-full.txt
+/llms-small.txt             (each with text/plain; charset=utf-8)
+```
+
+The security headers apply to all paths. Each Markdown mirror gets its own `text/markdown; charset=utf-8` block; each docs bundle and the three llms files get `text/plain; charset=utf-8`. No `Cache-Control` rules are emitted in the current release.
+
+### `_redirects`
+
+Written only when at least one published document has non-empty `aliases`. Each alias becomes a line:
+
+```text
+<normalized alias> <document url> 301
+```
+
+Aliases from posts, pages, docs landing, and docs pages are included. Drafts are excluded. If all aliases are removed, the next build prunes the previously written `_redirects` because it is no longer in the manifest.
+
+## Static files
+
+Everything under `static_dir` (default `static/`) is copied recursively to the output root after generated files are written. Dotfiles and dot-directories (names starting with `.`) are skipped. Static files are recorded in the manifest like generated output.
+
+If a static file has the same path as a generated file, the static copy happens later and overwrites it; avoid naming conflicts with generated routes.
+
+## `.redpen-manifest.json` and pruning
+
+Every build writes `<output>/.redpen-manifest.json`: a compact, deterministic, sorted JSON array of every output path written by that build:
+
+```json
+["_headers","docs/guides/index.html","docs/guides/index.md","index.html","index.md","style.css"]
+```
+
+- Recorded paths cover HTML, Markdown mirrors, feeds, sitemap, robots, llms files and bundles, search index/page, headers, redirects (when written), static copies, and `404.html`.
+- The manifest itself is never listed. Paths are relative to the output root with no leading slash.
+- **On the next build in the same output directory:** redpen reads the previous manifest and deletes any previously recorded path that is not written by the new build. This removes stale posts, pages, tags, topics, mirrors, feeds, bundles, and headers/redirects when content or templates are removed.
+- **Safety rules:** deletion is files only (directories are not removed), paths that are absolute or fail safe-relative validation are skipped, missing files are ignored, the manifest is never deleted by pruning, and files not present in the previous manifest are never scanned or deleted. Unknown files such as `CNAME` are preserved.
+- A missing or malformed previous manifest is treated as empty (no pruning); the new manifest is still written.
+- Each output file is opened and written once; pruning runs after all writes and the new manifest is written last.
+
+## HTML-only Markdown link rewriting
+
+During rendering of a Markdown body, redpen rewrites `href` values in the rendered HTML that end in `.md` (optionally followed by `#fragment`):
+
+- Relative and root-relative paths are resolved: `./` and `../` are normalized against the page URL (with `index.md` pages resolved relative to their directory), a trailing `index` segment is dropped, and a trailing slash is added.
+- Fragments are preserved: `../reference/cli.md#update` becomes `/docs/reference/cli/#update`.
+- Links with an external scheme (`http:`, `https:`, `mailto:`, `javascript:`, and any other scheme), protocol-relative `//` links, fragment-only links, and links containing `?` are untouched.
+- Rewriting applies only to rendered Markdown content HTML. Template output (including mirror links and `<link rel="alternate">`), Markdown mirrors, `llms*.txt`, `search-index.json` `text`, and static files are never rewritten.
+
+## Determinism
+
+Output is deterministic: no build timestamps, random ordering, or absolute environment paths are embedded. Ordering of posts, tags, topics, docs, sitemap entries, llms entries, search entries, and the manifest is stable for the same inputs.
+
+## Next
+
+- [Audit reference](audit.md)
+- [SEO and agents guide](../guides/seo-and-agents.md)
+- [Site configuration](site-config.md)
+- [Releases](releases.md)

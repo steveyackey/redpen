@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block body_class %}docs-page{% endblock %}
+{% block main_class %}docs-shell{% endblock %}
+{% block head %}
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Organization","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}},"publisher":{"@type":"Organization","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}}
+  </script>
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.url | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+  </script>
+{% endblock %}
+{% block content %}
+  {% include "partials/docs-sidebar.html" %}
+  <div class="docs-main">
+    {% if page.breadcrumbs %}
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <ol>
+        {% for b in page.breadcrumbs %}<li>{% if loop.last %}<span aria-current="page">{{ b.title }}</span>{% else %}<a href="{{ b.url }}">{{ b.title }}</a>{% endif %}</li>{% endfor %}
+      </ol>
+    </nav>
+    {% endif %}
+    <div class="{% if page.has_toc %}doc-grid{% endif %}">
+      <article class="doc">
+        <header class="doc-header">
+          <p class="doc-kicker">{% if page.doc_section_title %}{{ page.doc_section_title }}{% else %}Documentation{% endif %}</p>
+          <h1>{{ page.title }}</h1>
+          {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+        </header>
+        <div class="prose">{{ page.content | safe }}</div>
+        <footer class="doc-footer">
+          <div class="doc-footer-links">
+            {% if page.markdown_url %}<a href="{{ page.markdown_url }}">Read as Markdown</a>{% endif %}
+            <a href="https://github.com/steveyackey/redpen/edit/main/site/content/docs/{{ page.source }}" rel="noopener">Edit on GitHub</a>
+          </div>
+        </footer>
+      </article>
+      {% include "partials/toc.html" %}
+    </div>
+    {% if prev_doc or next_doc %}
+    <nav class="doc-pager" aria-label="Docs navigation">
+      {% if prev_doc %}<a class="doc-pager-link doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>Previous</span>{{ prev_doc.title }}</a>{% endif %}
+      {% if next_doc %}<a class="doc-pager-link doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>Next</span>{{ next_doc.title }}</a>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+{% endblock %}

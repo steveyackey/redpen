@@ -1,0 +1,152 @@
+---
+title: "Audit reference"
+description: "What redpen audit checks in built HTML, its JSON report shape, exit codes, examples, and what it does not check."
+order: 8
+---
+
+`redpen audit` is a post-build gate over the generated output. It does not rebuild or modify files: it walks every `.html` file in the output directory, collects metadata, ids, and internal links, and reports every problem it finds.
+
+```text
+redpen audit [DIR] [-o OUT] [--json]
+```
+
+- `DIR` defaults to `.`; configuration is read from `<DIR>/site.yaml` (in particular `output_dir` and `search_ui`).
+- `-o OUT` / `--out OUT` audits `OUT` instead of the configured output directory.
+- If the output directory does not exist, the command fails with `output directory not found: … (run \`redpen build\` first)`.
+- Exit code is `0` when there are no problems, `1` when problems are found or the command fails, and `2` for usage errors.
+
+## What is checked
+
+Every `.html` file under the output directory is scanned. Checks are independent unless noted.
+
+### Document structure and metadata
+
+| Check | Failure condition | Problem message |
+| --- | --- | --- |
+| Single `<h1>` | Number of `<h1>` tags is not exactly 1 | `<file>: expected exactly one <h1>, found N` |
+| Meta description | No `<meta name="description">` tag (name matched case-insensitively) | `<file>: missing meta description` |
+| Canonical URL | No `<link rel="canonical">` tag, except for the root `404.html` | `<file>: missing canonical link` |
+| JSON-LD parse | A `<script type="application/ld+json">` body is not valid JSON | `<file>: invalid JSON-LD` |
+
+### Script policy and unsafe attributes
+
+| Check | Failure condition | Problem message |
+| --- | --- | --- |
+| Script policy | Any `<script>` whose `type` is not `application/ld+json` | `<file>: executable <script> is not allowed` |
+| Search exception | Same, unless `<file>` is exactly `search/index.html` and the site config has `search_ui: true` | — |
+| Inline event handlers | Any attribute whose name starts with `on` followed only by letters (for example `onclick`, `onload`, `onerror`) | `<file>: inline event handler attribute "onclick"` |
+| `javascript:` URLs | An `href` or `src` value starting with `javascript:` (case-insensitive) | `<file>: javascript: URL in "href"` |
+| `javascript:` in `srcset` | Any `srcset` candidate URL starting with `javascript:` | `<file>: javascript: URL in srcset` |
+
+JSON-LD blocks are data, not executable script, and are always allowed. The `/search/` page's inline enhancement is allowed only when `search_ui: true` is present in the site config that `redpen audit` reads. Auditing an alternate output directory with `-o` still uses `site.yaml` for this decision.
+
+### Ids and fragments
+
+| Check | Failure condition | Problem message |
+| --- | --- | --- |
+| Duplicate ids | The same non-empty `id` value appears twice on one page | `<file>: duplicate id "foo"` |
+| Fragment targets | A link has a `#fragment` and the target is an `.html` file, but no element in that file has an `id` or `<a name>` equal to the fragment | `<file>: missing fragment "#foo" in "target/index.html"` |
+
+Fragment matches are literal (no percent-decoding) and are checked only for target files ending in `.html`. Duplicate `id` reporting is per page; empty `id` values are ignored.
+
+### Internal links and assets
+
+The audit collects `href` and `src` attributes and every URL in `srcset` (split on commas; `data:` URLs skipped; whitespace and descriptors ignored) from every HTML file. It skips:
+
+- Empty values, `#`-only links, and protocol-relative `//` URLs.
+- Any value with a URI scheme (`http:`, `https:`, `mailto:`, `tel:`, `data:`, and so on).
+- Canonical `<link rel="canonical">` URLs.
+
+Everything else is treated as an internal output path:
+
+1. Query strings are stripped; a `#fragment` is split off for fragment checking.
+2. A path starting with `/` resolves from the output root; a relative path resolves from the directory of the HTML file containing the link (`./` and `../` are normalized).
+3. Paths ending in `/` (or `.`/`..`) resolve to `<path>/index.html`. Paths that do not end in `/` resolve as exact files. A link to `/docs` without a trailing slash looks for a file named `docs`, not `docs/index.html`, so use trailing slashes for pages.
+4. The resolved target must exist among all output files, not just HTML files.
+5. If the link has a fragment and the target is `.html`, the fragment must exist in that target's id/name set.
+
+Failure message: `<file>: broken link "raw value"`.
+
+## What is not checked
+
+- External URLs are never fetched, so dead external links pass.
+- Non-HTML fragment targets (for example `feed.xml#x`) are not fragment-checked, though the file itself must exist.
+- `sitemap.xml`, `robots.txt`, `llms*.txt`, Markdown mirrors, `search-index.json`, `_headers`, `_redirects`, and `.redpen-manifest.json` contents are not validated by `redpen audit`. Only links to existing files are checked.
+- JSON-LD is parsed as JSON but not validated against Schema.org vocabularies or required properties.
+- Open Graph, Twitter card, and other meta tags beyond description/canonical are not required.
+- HTML validity, CSS, asset sizes, image dimensions, duplicate ids across different pages, and accessibility are not checked.
+- It does not rebuild; always build first (or run `redpen build` before `redpen audit`).
+
+## JSON report
+
+```json
+{
+  "ok": true,
+  "files": 24,
+  "links_checked": 812,
+  "problems": []
+}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ok` | bool | `true` only when `problems` is empty |
+| `files` | number | Number of HTML files scanned |
+| `links_checked` | number | Internal links checked (one increment per link candidate after skips) |
+| `problems` | list of strings | Each entry starts with the output-relative HTML path and a description |
+
+When problems are found, `ok` is `false` and the command exits `1`:
+
+```json
+{
+  "ok": false,
+  "files": 24,
+  "links_checked": 812,
+  "problems": [
+    "docs/guides/install/index.html: broken link \"../missing/\"",
+    "docs/guides/install/index.html: missing fragment \"#setup\" in \"docs/guides/install/index.html\"",
+    "docs/guides/install/index.html: duplicate id \"step\""
+  ]
+}
+```
+
+If the command itself fails before auditing (missing output directory, malformed `site.yaml`, I/O error), `--json` prints the usual failure object `{"ok":false,"error":"…"}` instead of a report.
+
+## Human output and examples
+
+Successful run:
+
+```text
+$ redpen build examples/docs
+$ redpen audit examples/docs
+audit ok: 24 files, 812 links checked
+```
+
+Failing run:
+
+```text
+$ redpen audit
+audit failed: 2 problem(s) in public
+  - docs/guides/old/index.html: broken link "../missing/"
+  - blog/post/index.html: missing fragment "#heading" in "blog/post/index.html"
+```
+
+`redpen audit` prints the human failure list on stdout (runtime errors go to stderr). CI only needs the exit code.
+
+```yaml title=".github/workflows/ci.yml"
+- run: redpen build site
+- run: redpen audit site
+```
+
+```sh title="terminal"
+redpen build && redpen audit
+redpen audit --json | jq '.problems'
+```
+
+Run the audit after migrating content: heading slugs come from `pkg/md` and can change punctuation or repeated-hyphen handling, so stale `#fragment` links fail here rather than in production.
+
+## Next
+
+- [CLI reference](cli.md)
+- [Outputs reference](outputs.md)
+- [SEO and agents](../guides/seo-and-agents.md)

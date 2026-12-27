@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 64" fill="none" role="img" aria-label="redpen">
+  <defs>
+    <!-- gradients run across the pen (local y), so they follow its tilt -->
+    <linearGradient id="rp-lacquer" x1="0" y1="-8.8" x2="0" y2="8.8" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff9aa5"/>
+      <stop offset=".1" stop-color="#ff5567"/>
+      <stop offset=".34" stop-color="#f51f36"/>
+      <stop offset=".62" stop-color="#c50f24"/>
+      <stop offset=".88" stop-color="#6d0713"/>
+      <stop offset="1" stop-color="#a3162a"/>
+    </linearGradient>
+    <linearGradient id="rp-grip" x1="0" y1="-6.8" x2="0" y2="6.8" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#73767f"/>
+      <stop offset=".16" stop-color="#34363d"/>
+      <stop offset=".55" stop-color="#15151a"/>
+      <stop offset=".86" stop-color="#070708"/>
+      <stop offset="1" stop-color="#4a141c"/>
+    </linearGradient>
+    <linearGradient id="rp-chrome" x1="0" y1="-9.4" x2="0" y2="9.4" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".22" stop-color="#dfe3e9"/>
+      <stop offset=".46" stop-color="#7b818c"/>
+      <stop offset=".58" stop-color="#f4f6f9"/>
+      <stop offset=".8" stop-color="#a9afb9"/>
+      <stop offset="1" stop-color="#e98492"/>
+    </linearGradient>
+    <linearGradient id="rp-clip" x1="0" y1="-13" x2="0" y2="-8.6" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".5" stop-color="#cfd4dc"/>
+      <stop offset="1" stop-color="#707682"/>
+    </linearGradient>
+    <linearGradient id="rp-nib" x1="0" y1="-4.8" x2="0" y2="4.8" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".3" stop-color="#e6e9ee"/>
+      <stop offset=".5" stop-color="#9299a4"/>
+      <stop offset=".62" stop-color="#eef0f4"/>
+      <stop offset="1" stop-color="#b8929a"/>
+    </linearGradient>
+    <linearGradient id="rp-shine" x1="-132" y1="0" x2="-42" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".12" stop-color="#fff" stop-opacity=".85"/>
+      <stop offset=".8" stop-color="#fff" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rp-ink" x1="8" y1="0" x2="147" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff2e43" stop-opacity="0"/>
+      <stop offset=".14" stop-color="#ff2e43" stop-opacity=".85"/>
+      <stop offset=".8" stop-color="#ff2e43"/>
+      <stop offset="1" stop-color="#ff7a88"/>
+    </linearGradient>
+    <radialGradient id="rp-pool" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(145 51.5) scale(12 5)">
+      <stop stop-color="#ff2e43" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#ff2e43" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="rp-blur" x="-10%" y="-200%" width="120%" height="500%">
+      <feGaussianBlur stdDeviation="1.7"/>
+    </filter>
+  </defs>
+
+  <!-- ink: glow, stroke, wet highlight -->
+  <ellipse cx="145" cy="51.5" rx="12" ry="5" fill="url(#rp-pool)"/>
+  <path d="M146.6 50.2C130 54.4 105 52 82 52.5 57 53 35 50.8 9 56c26-2.6 48 0 73-.3 25-.3 50 1.3 64.6-5.5Z" fill="#ff2e43" opacity=".55" filter="url(#rp-blur)"/>
+  <path d="M146.6 50.2C130 54.4 105 52 82 52.5 57 53 35 50.8 9 56c26-2.6 48 0 73-.3 25-.3 50 1.3 64.6-5.5Z" fill="url(#rp-ink)"/>
+  <path d="M104 53.4c13 .2 25 .4 36-1.6" stroke="#ffd0d5" stroke-opacity=".55" stroke-width=".5" stroke-linecap="round"/>
+
+  <!-- pen: drawn tip-at-origin, then tilted onto the line -->
+  <g transform="translate(146.6 50.2) rotate(13)">
+    <!-- barrel -->
+    <path d="M-92-7.4h49v14.8h-49z" fill="url(#rp-lacquer)"/>
+
+    <!-- posted cap -->
+    <path d="M-85-8.8h-44.4c-4.2 0-6.8 3.6-6.8 8.8s2.6 8.8 6.8 8.8H-85Z" fill="url(#rp-lacquer)"/>
+    <path d="M-131.6-8.5c-2.9.9-4.6 4.1-4.6 8.5s1.7 7.6 4.6 8.5Z" fill="url(#rp-chrome)"/>
+
+    <!-- lacquer reflections -->
+    <path d="M-129-5.3h40M-80-4.4h34" stroke="url(#rp-shine)" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M-128-2.6h38M-80-2.2h34" stroke="#fff" stroke-opacity=".14" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M-128 6.3h38M-80 5.2h34" stroke="#ff8f9a" stroke-opacity=".3" stroke-width=".8" stroke-linecap="round"/>
+
+    <!-- cap band -->
+    <rect x="-89.4" y="-9.4" width="5.4" height="18.8" rx="1" fill="url(#rp-chrome)"/>
+    <path d="M-87.6-9.2v18.4M-85.8-9.2v18.4" stroke="#2a0a0f" stroke-opacity=".35" stroke-width=".45"/>
+
+    <!-- clip -->
+    <path d="M-130.4-8.2c-.3-3 1.5-4.9 4.6-4.9l27.6.5c2.6 0 3.9 1.3 3.5 2.7-.4 1.5-2.6 1.9-3.6.7-.5-.7-1-1-2.1-1l-23.8-.5c-2 0-3 .9-3 2.5Z" fill="url(#rp-clip)"/>
+
+    <!-- section ring -->
+    <rect x="-44" y="-7.9" width="3.6" height="15.8" rx=".8" fill="url(#rp-chrome)"/>
+
+    <!-- grip section -->
+    <path d="M-40.4-6.7c6.6 0 11.8.5 17.4 1.4 1 .2 1.8.8 1.8 1.6v7.4c0 .8-.8 1.4-1.8 1.6-5.6.9-10.8 1.4-17.4 1.4Z" fill="url(#rp-grip)"/>
+    <path d="M-39-4.3c5.6 0 10.4.4 15.6 1.1" stroke="#fff" stroke-opacity=".45" stroke-width=".8" stroke-linecap="round"/>
+    <path d="M-36.5-6.4v12.8M-33.6-6.3v12.6" stroke="#000" stroke-opacity=".45" stroke-width=".5"/>
+
+    <!-- nib -->
+    <path d="M-21.4-4.7c7.6-.6 14.4 1.6 20.4 4.2.5.2.5.8 0 1-6 2.6-12.8 4.8-20.4 4.2Z" fill="url(#rp-nib)"/>
+    <path d="M-21.4-4.7c7.6-.6 14.4 1.6 20.4 4.2" stroke="#fff" stroke-width=".5" stroke-linecap="round"/>
+    <path d="M-14.6 0H-2" stroke="#3b0a11" stroke-width=".55" stroke-linecap="round"/>
+    <circle cx="-14.8" cy="0" r="1.15" fill="#3b0a11"/>
+    <path d="M-5.2-1.9C-3.4-1.3-1.9-.8-.7-.3c.3.2.3.4 0 .6-1.2.5-2.7 1-4.5 1.6Z" fill="#ff2e43"/>
+  </g>
+
+  <!-- glint -->
+  <path d="M64.6 16.6c.4 3 1.3 3.9 4.3 4.3-3 .4-3.9 1.3-4.3 4.3-.4-3-1.3-3.9-4.3-4.3 3-.4 3.9-1.3 4.3-4.3Z" fill="#fff"/>
+  <path d="M129.6 39.6c.2 1.5.7 2 2.2 2.2-1.5.2-2 .7-2.2 2.2-.2-1.5-.7-2-2.2-2.2 1.5-.2 2-.7 2.2-2.2Z" fill="#fff" opacity=".85"/>
+</svg>

@@ -1,0 +1,362 @@
+---
+title: "CLI reference"
+description: "Every redpen command, option, JSON result shape, and exit code."
+order: 2
+---
+
+The `redpen` binary is a thin wrapper around the build library. Commands take an optional site directory argument (default `.`), print human-readable output, and accept `--json` for machine-readable results.
+
+```text
+Usage: redpen <command> [options]
+
+Commands:
+  build [DIR] [-o OUT] [--drafts] [--json]    Build the site
+  serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
+                                               Build and serve over HTTP (default port 8080)
+  check [DIR] [--json]                        Validate config, templates and content
+  audit [DIR] [-o OUT] [--json]               Audit built HTML output (links, SEO, scripts)
+  search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
+                                               Search content locally (no build needed)
+  new DIR [--json]                            Create a new starter site
+  new post|page|doc "Title" [--draft] [--description TEXT] [--tags a,b]
+      [--section SEC] [--order N] [--json] [DIR]
+                                               Create a Markdown document
+  new section "Title" [--order N] [--description TEXT] [--json] [DIR]
+                                               Create content/docs/<slug>/index.md
+  list [DIR] [--json]                         List posts, pages and docs
+  remove <slug|url|source> [DIR] [--json]     Remove a content file
+  inspect [DIR] [--json]                      Show site, content and route plan
+  skill print                                  Print the embedded redpen agent skill
+  skill install [--copy|--link] [--force] [--json] [DIR]
+                                               Install .agents/skills/redpen and .claude/skills/redpen
+  bench [N] [--json]                          Benchmark a synthetic build (default 200)
+  optimize-images [DIR] [--json]              Run scripts/optimize-images.sh
+  update [--check] [--force] [--json]         Update redpen from the latest GitHub release
+  version | --version                         Print version
+  help | -h | --help                          Show this help
+
+Options:
+  -o, --out DIR   Write output to DIR instead of site.yaml output_dir
+  -p, --port N    Port for `serve` (default 8080)
+  --drafts        Include draft documents in builds, previews and search
+  --json          Print machine-readable JSON
+```
+
+## Global conventions
+
+- **Site directory:** positional optional `[DIR]`, default `.`. The directory must contain the project; `site.yaml` is optional and falls back to defaults.
+- **Output override:** `-o OUT`, `--out OUT`, `--out=OUT`, and `-o=OUT` are accepted by `build`, `serve`, and `audit`.
+- **Drafts:** `--drafts` is accepted by `build`, `serve`, and `search` (and include-draft behavior is also controlled by `drafts: true` in `site.yaml`).
+- **JSON errors:** when a command fails at runtime and `--json` was given, it prints `{"ok":false,"error":"…"}` on **stdout** and exits `1`.
+- **Usage errors:** unknown commands/options, missing values, or invalid arguments print an error and the usage summary on **stderr** and exit `2` (even if `--json` was present).
+- **Version:** `redpen version`, `redpen --version`, and `redpen -V` print `redpen` followed by the CLI version (for example `redpen 0.1.0`).
+
+## build
+
+Build the site into `output_dir` (default `public`) or an override.
+
+```text
+redpen build [DIR] [-o OUT] [--drafts] [--json]
+```
+
+| Option | Effect |
+| --- | --- |
+| `-o OUT`, `--out OUT` | Write to `OUT` instead of `<DIR>/<output_dir>` |
+| `--drafts` | Include `draft: true` documents in this build (local preview only) |
+| `--json` | Print build statistics as JSON |
+
+JSON result:
+
+```json
+{
+  "ok": true,
+  "pages": 3,
+  "posts": 4,
+  "tags": 2,
+  "files": 48,
+  "bytes": 152340,
+  "duration_ns": 21300000,
+  "output": "my-site/public"
+}
+```
+
+- `pages` is the number of non-home standalone pages; `posts` is published posts; `tags` is distinct tag count.
+- `files` counts every written file including the manifest and static copies; `bytes` is the total bytes written; `duration_ns` is the wall-clock build duration in nanoseconds.
+- `output` is the output path used (`<DIR>/<output_dir>`, or the `-o` value as given).
+- Human output: `built N pages, N posts, N tags -> OUT (N files, SIZE, TIME)`.
+- The build writes `.redpen-manifest.json` and prunes stale files from the previous manifest. See [Outputs](outputs.md).
+
+## serve
+
+Build once, then serve the output over HTTP on loopback.
+
+```text
+redpen serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `-o OUT`, `--out OUT` | configured output dir | Build into `OUT` and serve it |
+| `-p PORT`, `--port PORT` | `8080` | Port to listen on; must be `1`–`65535` |
+| `--drafts` | off | Include drafts in the preview build |
+| `--json` | off | Print a JSON object before serving |
+
+- Binds `127.0.0.1` on the given port and prints the URL (`http://127.0.0.1:PORT/`).
+- Serves clean URLs (`/path/` → `path/index.html`), exact files, and `404.html` with status `404` for missing paths.
+- Supports `HEAD` and sets `Content-Type` for HTML, CSS, JS, JSON, XML, TXT, Markdown (`text/markdown; charset=utf-8`), SVG, PNG, JPEG, WebP, AVIF, ICO, and WOFF2.
+- Handles one request at a time in-process with no external server or Python.
+- Builds only at startup; it is not a file watcher. Stop it with {{< kbd >}}Ctrl+C{{< /kbd >}}. It is a local preview server, not a production server.
+- With `--json`, prints `{ok, url, out, port, pages, posts, files}` and then serves until interrupted.
+
+## check
+
+Validate configuration, templates, and content without writing output.
+
+```text
+redpen check [DIR] [--json]
+```
+
+`check` parses `site.yaml`, loads templates, loads posts/pages/docs, and reports missing required templates:
+
+- Missing template referenced by a post, non-home page, or doc.
+- Missing `index.html` for the home page (home page template override is honored).
+- Missing `doc.html` when docs exist.
+- Missing `search.html` when `search_ui: true`.
+
+It also counts drafts, tags, topics, and templates. It does **not** check internal links, fragments, rendered HTML, or slug conflicts. For output checks, run `redpen audit` after building.
+
+```json
+{
+  "ok": true,
+  "pages": 3,
+  "posts": 4,
+  "docs": 26,
+  "drafts": 1,
+  "tags": 2,
+  "topics": 0,
+  "allow_raw_html": false,
+  "templates": 18
+}
+```
+
+Human output: `check ok: N pages, N posts, N docs (N drafts), N tags, N templates`. Failures return `check failed: <details>` with exit `1`.
+
+## audit
+
+Audit existing built output without rebuilding.
+
+```text
+redpen audit [DIR] [-o OUT] [--json]
+```
+
+- Output directory defaults to the configured `output_dir`; `-o OUT` audits another directory.
+- Reports `{ok, files, links_checked, problems}`; `files` is the number of HTML files scanned.
+- Exits `0` when `ok` is true, `1` when problems exist (or the output directory is missing), `2` for usage errors.
+- Failed audits print the problem list; runtime failures (for example a missing output directory) use the standard `{ok:false,error}` JSON object with `--json`.
+
+See the [audit reference](audit.md) for every check and example output.
+
+## search
+
+Search site content locally without building.
+
+```text
+redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N] [--drafts]
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `--kind K` | all | Restrict to `post`, `page`, or `doc` |
+| `--tag TAG` | — | Require an exact tag, matched case-insensitively |
+| `--limit N` | `20` | Cap the number of results |
+| `--drafts` | off | Include drafts (also included when config `drafts: true`) |
+| `--json` | off | Print JSON instead of a table |
+
+`--kind=`, `--tag=`, and `--limit=` forms are also accepted. Ranking: query terms are lowercased unique whitespace-separated tokens, and every term must match somewhere. Per term: title contains +100, whole word in title +50, tag +40, heading +25, description/excerpt +15, body +5. Results sort by score descending, then title ascending, then URL ascending. Hidden pages, docs with `sidebar: false`, and `search: false` pages are excluded.
+
+JSON result:
+
+```json
+{
+  "query": "shortcodes",
+  "count": 1,
+  "results": [
+    {
+      "title": "Shortcodes",
+      "url": "/docs/guides/shortcodes/",
+      "kind": "doc",
+      "score": 165,
+      "snippet": "Shortcodes are small markers written in Markdown..."
+    }
+  ]
+}
+```
+
+Human output prints a count and a `SCORE  KIND  TITLE  URL` table with snippets. Exit `0` even with zero results; invalid kind/limit is a usage error (`2`); missing directories and parse failures exit `1`.
+
+## new
+
+### Scaffold a site
+
+```text
+redpen new DIR [--json]
+```
+
+Creates a 24-file starter site: `site.yaml` (`search_ui: true`), `content/posts/hello-world.md`, `content/pages/about.md`, a two-page docs section (`content/docs/index.md`, `content/docs/guides/index.md`, `content/docs/guides/getting-started.md`), templates (`base`, `index`, `post`, `page`, `blog`, `tag`, `tags`, `404`, `docs`, `doc`, `search`, and partials `docs-sidebar`, `toc`, `pagination`), `static/style.css`, `static/favicon.svg`, `AGENTS.md`, and `CLAUDE.md` (which contains `@AGENTS.md`).
+
+Refuses to scaffold into a non-empty directory. `--json` prints `{ok, dir, files}`; human output prints the file count, `next: redpen build DIR`, and an agent-skill hint.
+
+### Create a content file
+
+```text
+redpen new post "Title" [--draft] [--description TEXT] [--tags a,b] [--json] [DIR]
+redpen new page "Title" [--draft] [--description TEXT] [--tags a,b] [--json] [DIR]
+redpen new doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]
+redpen new section "Title" [--description TEXT] [--order N] [--json] [DIR]
+```
+
+- `post` writes `content/posts/<slug>.md` (URL `/<blog_path>/<slug>/`, or `/<slug>/` if `blog_path` is empty).
+- `page` writes `content/pages/<slug>.md` (URL `/<slug>/`).
+- `doc` writes `content/docs/[<section>/]<slug>.md` (URL `/<docs_path>/[<section>/]<slug>/`). `--section` accepts a path; each segment is slugified. Without `--order`, docs get `order: 1000`.
+- `section` writes `content/docs/<slug>/index.md` with `section_title`, `section_order` (from `--order`, default `1000`), and `order: 1`.
+- Titles are slugified for filenames/URLs. `--description` and `--tags` may use separate or `=` forms. `--section` is valid only for `new doc`; `--order` only for `new doc` and `new section`.
+- The file date is the current local date. `--draft` writes `draft: true`.
+- Existing files are never overwritten (`file already exists: …`).
+- `--json` prints `{ok, path, file, title, slug, kind, draft, date, url}`; human output prints `created <path>`.
+
+## list
+
+```text
+redpen list [DIR] [--json]
+```
+
+Lists posts, pages, and docs (all of them, including drafts and hidden docs) with kind, title, slug, URL, source, section, order, hidden flag, date, draft flag, description, and tags.
+
+- Human output is a table (`KIND  DRAFT  DATE  URL  TITLE`) followed by counts such as `N posts, N pages (N drafts), N docs`.
+- `--json` returns a JSON array of items with fields: `kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `date`, `draft`, `description`, `tags`.
+
+## remove
+
+```text
+redpen remove <slug|url|source> [DIR] [--json]
+```
+
+- Matches **posts and pages** by slug, URL, source path, `<collection_dir>/<source>`, or normalized URL. Ambiguous matches fail with a message asking for the source path.
+- Removes the source Markdown file directly. There is **no confirmation prompt** and no undo; keep content under version control and verify the target with `redpen list` first.
+- Docs pages are not matched by `remove` in the current release; delete the docs source file directly.
+- Does not rebuild or prune output. Run `redpen build` afterward; the next build prunes stale generated files from the manifest.
+- `--json` prints `{ok, removed, kind, title, url}` where `removed` is the site-relative source path. Human output prints `removed <path> (<kind>: <title>)`.
+
+## inspect
+
+```text
+redpen inspect [DIR] [--json]
+```
+
+Prints the resolved site configuration, content metadata, tag graph, topic graph, and route plan without writing output.
+
+- Human output groups site settings, counts, `Posts`, `Pages`, `Docs`, `Tags`, `Topics`, and `Routes` (output path ← URL [kind]).
+- `--json` returns an object with keys:
+  - `site`: resolved configuration including `title`, `description`, `base_url`, `author`, `language`, directories, `blog_path`, `blog_title`, `docs_path`, `docs_title`, `docs_description`, `feed_path`, `include_drafts`, output toggles, pagination/related/search/toc settings, `allow_raw_html`, and `topics` (topic count).
+  - `posts`, `pages`, `docs`: arrays of content metadata (`kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `sidebar`, `sidebar_label`, `section_title`, `date`, `updated`, `draft`, `description`, `tags`, `categories`, `template`, `output_path`, `markdown_path`, `word_count`, `reading_time`, `list_posts`).
+  - `tags`: list of `{name, slug, url, count, posts}` where `posts` is a list of post URLs.
+  - `topics`: list of `{name, slug, url, count, tags, posts}`.
+  - `routes`: list of `{url, path, kind}` covering every planned output (for example `home`, `markdown`, `post`, `page`, `docs`, `doc`, `llms`, `blog`, `blog-page`, `tags`, `tag`, `tag-page`, `topics`, `topic`, `search`, `404`, `feed`, `sitemap`, `robots`, `llms`, `search-index`, `headers`, `redirects`).
+
+`inspect` does not accept `--drafts`; routes and counts use the `drafts` setting from `site.yaml`, while the content arrays list all documents.
+
+## skill
+
+```text
+redpen skill print
+redpen skill install [--copy|--link] [--force] [--json] [DIR]
+```
+
+- `skill print` prints the embedded redpen agent skill (`SKILL.md`) to stdout.
+- `skill install` installs the skill into the site repository:
+  - **Copy (default, or `--copy`):** writes `.agents/skills/redpen/SKILL.md` and `.claude/skills/redpen/SKILL.md`.
+  - **Link (`--link`):** writes `.agents/skills/redpen/SKILL.md` and creates a relative symlink `.claude/skills/redpen → ../../.agents/skills/redpen`.
+  - Existing skill files cause an error unless `--force` is passed.
+  - `--help` on `skill install` prints usage. `--json` returns `{ok, mode, root, installed:[agents_file, claude_file]}`.
+
+## bench
+
+```text
+redpen bench [N] [--json]
+```
+
+Generates a synthetic site with `N` posts in a temporary directory, builds it, and reports timing. `N` defaults to `200` and must be `1`–`5000`. Only the build is timed; synthetic site generation is excluded. The temporary directory is removed afterward.
+
+```json
+{
+  "posts": 200,
+  "duration_ns": 0,
+  "posts_per_sec": 0,
+  "files": 0,
+  "bytes": 0
+}
+```
+
+Human output: `bench N posts: TIME, N posts/s, N files, SIZE`. Invalid counts are usage errors (`2`). See [Performance](../guides/performance.md) for what the numbers mean.
+
+## optimize-images
+
+```text
+redpen optimize-images [DIR] [--json]
+```
+
+Runs `scripts/optimize-images.sh` on the site:
+
+- Looks for `scripts/optimize-images.sh` in `DIR`; if absent and `DIR` is not `.`, falls back to `scripts/optimize-images.sh` in the repository root.
+- Targets `<static_dir>/images` if it exists, otherwise `<static_dir>`.
+- Does not forward flags; run the script directly for `--max-width`, `--quality`, `--dry-run`, `--force`, and other options.
+- `--json` returns `{ok, script, dir, output}` where `output` is the script's stdout. Missing script or static directory fails with exit `1`.
+
+## update
+
+```text
+redpen update [--check] [--force] [--json]
+redpen update --help
+```
+
+Updates a release-binary install from the latest GitHub Release (identified via the GitHub API). Requires network access plus `curl`, `sh`, and `tar`.
+
+| Flag | Effect |
+| --- | --- |
+| `--check` | Report versions without modifying the binary |
+| `--force` | Reinstall even when the current version is already latest |
+| `--json` | Print a JSON object |
+| `-h`, `--help` | Print update usage |
+
+JSON results:
+
+- `--check`: `{ok, current, latest, tag, update_available, nix_managed}`.
+- Already current without `--force`: `{ok, updated:false, current, latest}`.
+- Updated: `{ok, updated:true, from, to, tag, path}`.
+
+Failures (network error, unsupported platform, checksum mismatch, Nix-managed install) return `{"ok":false,"error":"…"}` with `--json` and exit `1`. Nix-managed installs are detected from the running executable path (`/nix/store/`, `/.nix-profile/`, `/etc/profiles/`, `/run/current-system/`) and refused. See [Releases](releases.md).
+
+## version and help
+
+```text
+redpen version | --version | -V
+redpen help | -h | --help
+```
+
+- Prints `redpen <version>` or the usage summary respectively and exits `0`.
+- Subcommands do not implement a universal `--help` flag; `redpen update --help` and `redpen skill install --help` are the exceptions.
+
+## Exit codes summary
+
+| Code | When |
+| --- | --- |
+| `0` | Success, including `search` with no results, `update --check`, and `help`/`version` |
+| `1` | Runtime failure, build/template/YAML/I/O error, failed audit, failed update, missing files |
+| `2` | Usage error: unknown command/option, missing or invalid argument |
+
+## Next
+
+- [Audit reference](audit.md)
+- [Frontmatter reference](frontmatter.md)
+- [Site configuration](site-config.md)
+- [Releases](releases.md)

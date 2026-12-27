@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block body_class %}not-found-page{% endblock %}
+{% block main_class %}container{% endblock %}
+{% block content %}
+<section class="not-found">
+  <p class="not-found-code">404</p>
+  <div class="not-found-copy">
+    <p class="eyebrow"><span class="eyebrow-mark"></span> off the page</p>
+    <h1>{{ page.title | default("Page not found") }}</h1>
+    <p class="lead">{{ page.description | default("No page at this address. Try the docs or search.") }}</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="/">Back home</a>
+      <a class="btn btn-ghost" href="/docs/">Browse docs</a>
+      {% if site.search_ui %}<a class="btn btn-ghost" href="{{ site.search_url | default("/search/") }}">Search</a>{% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

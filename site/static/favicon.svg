@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#050505"/>
+  <defs>
+    <linearGradient id="fbody" x1="20" y1="24" x2="20" y2="40" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff8f9a"/><stop offset=".45" stop-color="#ff2e43"/><stop offset="1" stop-color="#9e0f1c"/>
+    </linearGradient>
+  </defs>
+  <path d="M56 46c-8 3-18 2.5-28 2.8-8 .3-15 .2-21 1 7 .6 14 .4 21 .2 10-.2 20-.3 28-2.2.8-.3.6-1.5 0-1.8Z" fill="#ff2e43" opacity=".9"/>
+  <rect x="4" y="25" width="4" height="12" rx="2" fill="#7e0b16"/>
+  <rect x="7" y="23" width="29" height="16" rx="7" fill="url(#fbody)"/>
+  <path d="M11 26h20" stroke="#fff" stroke-opacity=".45" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M12 22c.3-2.8 2-4 4.5-4h12c1.7 0 2.8.8 2.8 2 0 .5-.4.8-1 .8h-13c-2 0-3.2.7-3.7 2.2l-.4 1.2-1.5-.3.3-1.9Z" fill="#ff7c89"/>
+  <rect x="35" y="24" width="9" height="14" rx="2.5" fill="#32060a"/>
+  <rect x="37" y="24" width="2" height="14" rx="1" fill="#ffb3bc"/>
+  <polygon points="44,25.5 56,32 44,38.5" fill="#ffd7dc"/>
+  <path d="M44 32h11" stroke="#a63f4c" stroke-width="1" stroke-linecap="round"/>
+  <circle cx="48.5" cy="32" r="1.2" fill="#8f1624"/>
+  <polygon points="55.5,31 60,32 55.5,33" fill="#ff2e43"/>
+</svg>

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <radialGradient id="glow" cx="72%" cy="28%" r="55%">
+      <stop offset="0" stop-color="#ff2e43" stop-opacity=".30"/>
+      <stop offset="1" stop-color="#ff2e43" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse">
+      <path d="M46 0H0V46" fill="none" stroke="#ffffff" stroke-opacity=".045"/>
+    </pattern>
+    <linearGradient id="rp-body" x1="60" y1="15" x2="60" y2="41" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff8f9a"/><stop offset=".18" stop-color="#ff4053"/><stop offset=".55" stop-color="#e2172c"/><stop offset="1" stop-color="#8d0d19"/>
+    </linearGradient>
+    <linearGradient id="rp-grip" x1="96" y1="18" x2="96" y2="38" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5e0a11"/><stop offset=".5" stop-color="#33060a"/><stop offset="1" stop-color="#160305"/>
+    </linearGradient>
+    <linearGradient id="rp-metal" x1="86" y1="11" x2="86" y2="36" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff1f2"/><stop offset=".35" stop-color="#ffb3bc"/><stop offset=".7" stop-color="#e77886"/><stop offset="1" stop-color="#9c3b48"/>
+    </linearGradient>
+    <linearGradient id="rp-nib" x1="110" y1="21" x2="124" y2="34" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff3f4"/><stop offset=".45" stop-color="#ffc1c8"/><stop offset="1" stop-color="#e36c7c"/>
+    </linearGradient>
+    <linearGradient id="rp-clip" x1="20" y1="8" x2="60" y2="18" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffb0b9"/><stop offset=".5" stop-color="#ff5264"/><stop offset="1" stop-color="#b41220"/>
+    </linearGradient>
+    <linearGradient id="rp-ink" x1="12" y1="48" x2="134" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff2e43" stop-opacity=".25"/><stop offset=".25" stop-color="#ff2e43"/><stop offset=".82" stop-color="#ff2e43"/><stop offset="1" stop-color="#ff8491"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#050505"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect x="0.5" y="0.5" width="1199" height="629" fill="none" stroke="#242428"/>
+  <g transform="translate(604 86) scale(3.6)">
+    <path d="M136 42.2c-11.5 4.6-24 4.3-36.5 4.9-17 1-34 2.5-51 1.7-10-.5-19-.2-27 1.8 8.8.9 18 .8 27.3.6 17-.5 34 1 51-.2 13.4-.9 27-1.5 37.8-6.3.9-.5.5-1.8-.6-2.5Z" fill="url(#rp-ink)"/>
+    <circle cx="12.5" cy="49.8" r="1.4" fill="#ff2e43" opacity=".7"/>
+    <path d="M5 28.8c0-2.7 2-4.8 4.7-4.8h4.6v16H9.7C7 40 5 37.9 5 32.2v-3.4Z" fill="#7e0b16"/>
+    <path d="M11 17.2c0-2.5 2-4.5 4.5-4.5h55.8c6.2 0 11.2 3 11.2 6.7v16.2c0 3.7-5 6.7-11.2 6.7H15.5c-2.5 0-4.5-2-4.5-4.5V17.2Z" fill="url(#rp-body)"/>
+    <path d="M18 19.6h49.5" stroke="#fff" stroke-opacity=".5" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M12 36.8h68" stroke="#5b0810" stroke-opacity=".45" stroke-width="2" stroke-linecap="round"/>
+    <rect x="56.5" y="13.4" width="4.4" height="29.2" rx="2.2" fill="url(#rp-metal)"/>
+    <rect x="59.2" y="13.4" width="1.2" height="29.2" rx=".6" fill="#7c1520" opacity=".35"/>
+    <path d="M22 13.4C22.5 8.3 26 5.6 31.6 5.6h18.1c3.7 0 6.3 1.9 6.3 4.6 0 .9-.7 1.5-1.6 1.5H32.7c-3.6 0-5.8 1.3-6.6 4.1l-.7 2.3-3.4-.7V13.4Z" fill="url(#rp-clip)"/>
+    <path d="M24.2 13.8c.9-3.3 3.8-5 8.2-5h15" stroke="#fff" stroke-opacity=".45" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M86.6 18.2c1.7-1 3.8-1.4 6-1.4h10.2c2.9 0 5.3 2 5.3 4.5v12.4c0 2.5-2.4 4.5-5.3 4.5H92.6c-2.2 0-4.3-.5-6-1.4V18.2Z" fill="url(#rp-grip)"/>
+    <path d="M90 23.5h17.8M90 27.8h17.8M90 32.1h17.8" stroke="#ff4d60" stroke-opacity=".28" stroke-width="1.5"/>
+    <rect x="102.4" y="18.6" width="2.4" height="25.2" rx="1.2" fill="url(#rp-metal)"/>
+    <path d="M108.2 22.4 119.8 25.3c2.4.6 4.8 1.5 8.2 2.7-3.4 1.2-5.8 2.1-8.2 2.7l-11.6 2.9V22.4Z" fill="url(#rp-nib)"/>
+    <path d="M108.2 28c4.3-.2 9.7-.2 16.8 0" stroke="#a63f4c" stroke-width="1.1" stroke-linecap="round"/>
+    <circle cx="114.2" cy="28" r="1.5" fill="#8f1624"/>
+    <path d="M110 23.7 119 25.8" stroke="#fff" stroke-opacity=".7" stroke-width="1.1" stroke-linecap="round"/>
+    <path d="M127.8 27.9c1.6.5 2.8 1 4 1.6-1.2.6-2.4 1.1-4 1.6l-.5-1.6.5-1.6Z" fill="#ff3a4d"/>
+  </g>
+  <text x="80" y="460" font-family="Helvetica, Arial, sans-serif" font-size="124" font-weight="800" letter-spacing="-6" fill="#ffffff">redpen<tspan fill="#ff2e43">.</tspan></text>
+  <text x="84" y="522" font-family="Helvetica, Arial, sans-serif" font-size="34" fill="#d7d0c7">docs that ship at pen speed.</text>
+  <text x="84" y="580" font-family="Menlo, monospace" font-size="20" fill="#ff5d6e" letter-spacing="1">use-redpen.dev · static sites in Blood · zero-JS content</text>
+</svg>

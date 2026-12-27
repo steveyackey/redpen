@@ -1,0 +1,181 @@
+---
+title: "Shortcodes"
+description: "Add callouts, figures, collapsible details, keyboard keys, link cards, cards, steps, and titled code frames to Markdown without raw HTML."
+order: 3
+---
+
+Shortcodes are small markers written in Markdown. At render time redpen expands them into accessible HTML. Markdown mirrors, `llms*.txt`, and the `text` field of `search-index.json` keep the original Markdown exactly as written.
+
+Shortcodes work outside fenced code blocks and inline code. Attributes are HTML-escaped, `href` and `src` accept relative, `http`, and `https` URLs only (protocol-relative `//` and other schemes are rejected), nested block shortcodes are limited to depth 8, and unknown shortcode names stay literal text.
+
+## Callouts
+
+Wrap Markdown in a callout to set off a note, tip, warning, or danger. The type chooses the accent style; `title` is optional.
+
+```markdown
+{{< callout type="tip" title="Pro tip" >}}
+Markdown **body** text goes here, including lists and code.
+{{< /callout >}}
+```
+
+| Type | Use for |
+| --- | --- |
+| `note` | Neutral context (default when the type is missing or unknown) |
+| `tip` | Helpful shortcuts and recommendations |
+| `info` | Background that explains a decision or format |
+| `warning` | Steps that can lose data or break a build |
+| `caution`, `important` | Aliases styled with the warning/info accents |
+| `danger` | Destructive actions |
+
+{{< callout type="tip" title="Callouts are plain HTML" >}}
+A callout renders as `<aside class="callout callout-tip" role="note">` with an optional `<p class="callout-title">`. Screen readers announce it as a note, and no script is involved.
+{{< /callout >}}
+
+## Figures
+
+`figure` wraps an image in `<figure class="figure">` with a caption and optional dimensions.
+
+```markdown
+{{< figure src="/images/diagram.png" alt="Build pipeline" caption="How inputs become outputs." width="720" height="260" loading="lazy" >}}
+```
+
+{{< figure src="/pen.svg" alt="The redpen logo: a red pen drawing a line." caption="Static files in static/ are copied to the output root, ready for figures and templates." width="210" height="84" loading="lazy" >}}
+
+- `src` is required and must be a relative, `http`, or `https` URL.
+- `alt` describes the image; leave it empty only for decorative images.
+- `caption`, `width`, and `height` are optional.
+- `loading` defaults to `lazy`, with `decoding="async"`. Set `loading="eager"` for an image above the fold.
+- Width and height let the browser reserve space and avoid layout shift.
+
+A figure with a missing or unsafe `src` is omitted.
+
+## Collapsible details
+
+`details` renders a native `<details class="details">` element with a `<summary>`. It works without JavaScript and is keyboard accessible.
+
+```markdown
+{{< details summary="Show the full explanation" >}}
+Hidden Markdown body with **formatting**, lists, and links.
+{{< /details >}}
+```
+
+{{< details summary="Show the full explanation" >}}
+This paragraph is visible only after the reader opens the disclosure. It can contain **bold text**, lists, code, and links.
+
+1. First hidden step.
+2. Second hidden step.
+{{< /details >}}
+
+If `summary` is omitted, the label defaults to "Details".
+
+## Keyboard keys
+
+Wrap a key or shortcut in `kbd`:
+
+```markdown
+Press {{< kbd >}}Ctrl+K{{< /kbd >}} to open search.
+```
+
+Press {{< kbd >}}Ctrl+K{{< /kbd >}} to focus search, or {{< kbd >}}Ctrl+C{{< /kbd >}} to stop a preview server. The text inside is HTML-escaped and rendered inside `<kbd>`.
+
+## Link cards
+
+`link-card` renders a single standalone link as `<a class="link-card">` with an optional icon and description.
+
+```markdown
+{{< link-card href="/docs/reference/cli/" title="CLI reference" description="Every command, flag, and exit code." icon="→" >}}
+```
+
+{{< link-card href="/docs/reference/cli/" title="CLI reference" description="Every command, flag, exit code, and JSON result shape." icon="→" >}}
+
+`href` and `title` are required. `description` and `icon` are optional. Attributes are escaped and `href` is restricted to relative, `http`, and `https` URLs. A link card with a missing title or unsafe `href` is omitted.
+
+## Cards and grids
+
+Wrap one or more `card` blocks in a `cards` container to get a responsive grid. A card's title can link somewhere, and its body is rendered as Markdown.
+
+```markdown
+{{< cards >}}
+{{< card title="Templates" href="/docs/guides/templates/" icon="▸" >}}
+Layouts, includes, filters, and the template language.
+{{< /card >}}
+{{< card title="Docs sites" href="/docs/guides/docs-sites/" icon="#" >}}
+Sections, ordering, sidebar, TOC, and the pager.
+{{< /card >}}
+{{< /cards >}}
+```
+
+{{< cards >}}
+{{< card title="Templates" href="/docs/guides/templates/" icon="▸" >}}
+Layouts, includes, filters, and the **template language**.
+{{< /card >}}
+{{< card title="Docs sites" href="/docs/guides/docs-sites/" icon="#" >}}
+Sections, ordering, sidebar, TOC, breadcrumbs, and the pager.
+{{< /card >}}
+{{< /cards >}}
+
+A single card can be written in self-closing form with a `description` attribute instead of a body:
+
+```markdown
+{{< card title="CLI reference" href="/docs/reference/cli/" description="Every command and flag." icon="▸" >}}
+```
+
+- `title` is required; a card without a title is omitted.
+- `href` is optional. Without a valid URL the title renders as plain text instead of a link.
+- `description` and `icon` are optional; card bodies are rendered recursively as Markdown.
+- Nested shortcodes inside `cards` and `card` bodies are rendered up to depth 8.
+
+## Steps
+
+`steps` wraps an ordered list and styles each top-level item with a numbered badge. Nested lists and Markdown inside items stay readable.
+
+```markdown
+{{< steps >}}
+1. Write the page in Markdown with YAML frontmatter.
+2. Preview it with `redpen serve`.
+3. Build and audit before publishing.
+{{< /steps >}}
+```
+
+{{< steps >}}
+1. Write the page in Markdown with YAML frontmatter.
+2. Preview it with `redpen serve`.
+   - Check the rendered page and table of contents.
+   - Follow relative `.md` links to confirm they resolve.
+3. Publish with `redpen build` and gate it with `redpen audit`.
+   - `redpen audit` exits non-zero on broken links or fragments.
+   - Fix findings before deploying.
+{{< /steps >}}
+
+## Titled code fences
+
+Add a `title` to a fenced code block's info string to wrap it in a `<figure class="code-frame">` with a `<figcaption class="code-title">` caption bar. Syntax highlighting still uses the language after the fence; the title is HTML-escaped.
+
+```toml title="site.yaml"
+title: "Field Notes"
+description: "Essays on fast, accessible static sites."
+base_url: "https://example.com"
+```
+
+Title values may use double quotes, single quotes, or no quotes when there is no whitespace:
+
+```sh title=build.sh
+redpen build
+redpen audit
+```
+
+Untitled fences render as a plain `<pre>` block. Titles are preserved in Markdown mirrors and llms bundles.
+
+## Zero-JavaScript patterns
+
+There is no tabs shortcode, because tabs need scripting or hidden content that is awkward without it. Use these patterns instead:
+
+- **Alternatives:** render them as `details` disclosures or visible headings and bold labels.
+- **Multi-step workflows:** wrap an ordered list in `steps`.
+- **Navigation:** use `cards` or `link-card`.
+- **Keyboard hints:** use `kbd`.
+- **Raw layout:** put it in a template, or opt in to raw HTML for a specific trusted document only.
+
+{{< callout type="note" title="Shortcodes are Markdown-body only" >}}
+Shortcodes are expanded only in Markdown bodies, never in YAML frontmatter. Inside fenced code blocks they are left alone, which is how the examples on this page stay readable.
+{{< /callout >}}

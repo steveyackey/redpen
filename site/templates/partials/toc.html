@@ -1,0 +1,7 @@
+{% if page.has_toc %}
+<aside class="doc-toc-wrap" aria-label="On this page">
+  <div class="doc-toc-sticky">
+    {{ page.toc_html | safe }}
+  </div>
+</aside>
+{% endif %}

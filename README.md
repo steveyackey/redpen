@@ -775,6 +775,7 @@ redpen/
 │   └── *_tests.blood        # unit and integration tests
 ├── theme/                   # default theme (templates + static assets)
 ├── examples/blog/           # blog showcase using the theme
+├── site/                    # official docs site (use-redpen.dev)
 ├── examples/docs/           # docs showcase exercising docs mode
 ├── scripts/optimize-images.sh
 ├── scripts/sync-theme.sh    # sync/check theme -> examples
@@ -816,12 +817,24 @@ nix develop -c blood run -- bench 100
 - **Unit tests** cover values/YAML, slugs, expressions (including arithmetic, `~`, `in`, indexing, map loops, new filters), template inheritance/includes/includes-with-args/escaping, frontmatter (including singular `tag`, `raw_html`, extras), dates, excerpts, sorting, URL rules, TOC, shortcodes (including `link-card`/`card`/`cards`/`steps`), code fence titles (`code_meta`), pagination, related/series, search index, and link rewriting.
 - **Integration tests** build complete fixture sites on `std.sys.MemFs` and assert every output path and key contents, including docs mode (including virtual sections without `index.md`), pagination, related/series, topics/archive/`list_posts`/`posts_by_year`, homepage search/llms inclusion, manifest prune, draft exclusion from every output, raw HTML opt-in, search, llms bundles, shortcodes, link rewriting, and XSS/escaping cases.
 - **CLI and audit tests** cover `redpen new doc|section`, `list`/`inspect`/`check` with docs, `redpen search`, `redpen audit` (failing fixtures for broken link, `<script>`, missing `<h1>`, and passing example), and `redpen serve` (local loopback requests).
-- **Built-site gates** (`scripts/check.sh`) run sync checks, `scripts/check-versions.sh`, `blood check`/`test`/`lint`, then build `examples/blog` and `examples/docs` into fresh temp dirs and run `redpen audit` (one `<h1>`, JSON-LD parses, zero stray scripts, no broken internal links/fragments, no duplicate ids, mirrors/llms/search-index sanity); `scripts/sync-theme.sh --check` and `scripts/sync-skill.sh --check` verify example copies and the embedded skill. `nix flake check -L` runs the sandboxed build/tests plus skill/theme sync checks.
+- **Built-site gates** (`scripts/check.sh`) run sync checks, `scripts/check-versions.sh`, `blood check`/`test`/`lint`, then build `examples/blog` and `examples/docs` into fresh temp dirs and run `redpen audit` (one `<h1>`, JSON-LD parses, zero stray scripts, no broken internal links/fragments, no duplicate ids, mirrors/llms/search-index sanity); `scripts/sync-theme.sh --check` and `scripts/sync-skill.sh --check` verify example copies and the embedded skill. `nix flake check -L` runs the sandboxed build/tests plus skill/theme sync checks. `site/` (official docs) is built + audited alongside the examples.
 - **Browser e2e** (agent-browser) exercises the built docs and blog (navigation, TOC anchors, search page with and without JS, pagination, docs pager) and refreshes screenshots under `docs/screenshots/`.
 - **Determinism**: tests use fixed dates and never touch the network or wall clock; `build_site` writes only to the configured output directory.
 - **Benchmarks**: `redpen bench [N]` builds `N` synthetic posts in a temporary directory and reports total time, posts/sec, files, and bytes (`--json` for machine-readable output). `blood run -- bench 100` runs the same benchmark through the CLI entry point.
 
 See [`docs/testing.md`](docs/testing.md), [`docs/architecture.md`](docs/architecture.md), and [`docs/optimization.md`](docs/optimization.md) for the full design and test strategy.
+
+## Official docs site
+
+The official site lives in [`site/`](site/) and builds with redpen itself (black editorial theme, sideways red pen mark, full docs/search/agent outputs). It targets `https://use-redpen.dev`.
+
+```sh
+blood run -- build site -o site/public
+blood run -- serve site --port 8080
+blood run -- audit site -o site/public --json
+```
+
+**Cloudflare Pages:** [`.github/workflows/pages.yml`](.github/workflows/pages.yml) builds the site on every push touching `site/**` and deploys `site/public` with Wrangler to Pages project `redpen-docs`. Add repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (and create the Pages project once / attach the custom domain `use-redpen.dev` in Cloudflare). If the secrets are absent the workflow still builds and audits the site and skips deploy with a notice. Generated `_headers` and `_redirects` are deployed as-is.
 
 ## Releasing
 
