@@ -35,7 +35,7 @@
         pkgs: system: {
           default = blood-nix.lib.${system}.mkBloodPackage {
             pname = "redpen";
-            version = "1.0.1";
+            version = "0.1.0";
             src = ./.;
             entry = "redpen.main";
             # Recursive sha256 of the `blood pkg fetch` cache (package.lock).
@@ -59,7 +59,7 @@
         pkgs: system: {
           default = blood-nix.lib.${system}.mkBloodTest {
             pname = "redpen";
-            version = "1.0.1";
+            version = "0.1.0";
             src = ./.;
             pkgCacheHash = "sha256-wWlv6Sc0rEMPQzX/kSsnV5TkMMRjvoUhCDVlrV0O2T4=";
           };
@@ -96,6 +96,11 @@
 
       devShells = forEach (
         pkgs: system: {
+          # Minimal shell for release binary builds (no bloodtest/image tools).
+          release = blood-nix.lib.${system}.mkShell {
+            wasm = false;
+            installSkill = false;
+          };
           default = blood-nix.lib.${system}.mkShell {
             # Link the version-matched Blood agent skill into .claude/skills
             # and .agents/skills on shell entry.

@@ -28,8 +28,8 @@ Commit messages are the release input: **use Conventional Commits**
    portable release binary with system Clang, verifies it does not link
    `/nix/store`, writes a `.sha256` checksum, and uploads the tarball +
    checksum to the GitHub Release.
-3. The first automated release is `1.0.0` because the history includes a
-   breaking rename (`ssg` → `redpen`). Later releases follow SemVer.
+3. Releases follow SemVer from the `v0.1.0` baseline tag; a breaking change
+   promotes to `1.0.0`.
 
 Cachix cache `redpen` (`https://redpen.cachix.org`) is configured in
 `flake.nix` and receives builds from the workflow; `CACHIX_AUTH_TOKEN` is a

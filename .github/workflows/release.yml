@@ -53,7 +53,10 @@ jobs:
             tag="${{ inputs.tag }}"
           else
             npx semantic-release
-            tag=$(git tag --points-at HEAD | grep -E '^v[0-9]' | head -n 1 || true)
+            tag=""
+            if git log -1 --pretty=%s | grep -qE '^chore\(release\):'; then
+              tag=$(git tag --points-at HEAD | grep -E '^v[0-9]' | head -n 1 || true)
+            fi
           fi
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
 
@@ -109,10 +112,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          nix develop --accept-flake-config -c \
+          nix develop --accept-flake-config ".#devShells.${{ matrix.system }}.release" -c sh -c '
+            set -eu
+            blood pkg fetch
             env -u NIX_CFLAGS_COMPILE -u NIX_LDFLAGS -u CPATH -u LIBRARY_PATH \
-            BLOOD_CC=/usr/bin/clang \
-            blood build redpen.main --release -o dist/redpen
+              BLOOD_CC=/usr/bin/clang \
+              blood build redpen.main --release -o dist/redpen
+          '
           chmod 755 dist/redpen
           dist/redpen --version
           if [ "$RUNNER_OS" = "Linux" ]; then
