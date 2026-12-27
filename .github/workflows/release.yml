@@ -116,7 +116,11 @@ jobs:
           nix develop --accept-flake-config ".#devShells.${{ matrix.system }}.release" -c sh -c '
             set -eu
             blood pkg fetch
-            env -u NIX_CFLAGS_COMPILE -u NIX_LDFLAGS -u CPATH -u LIBRARY_PATH \
+            # Drop the Nix shell's compiler/linker search paths so the system
+            # clang uses the system C/C++ runtime instead of Nix store paths.
+            env -u NIX_CFLAGS_COMPILE -u NIX_LDFLAGS -u NIX_LD -u NIX_LD_LIBRARY_PATH \
+              -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH -u LIBRARY_PATH \
+              -u LD_LIBRARY_PATH -u PKG_CONFIG_PATH \
               BLOOD_CC=/usr/bin/clang \
               blood build redpen.main --release -o dist/redpen
           '
