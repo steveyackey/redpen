@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>{{ page.title | default(site.title) }}</h1>
+  {% if page.description or site.description %}<p class="lead">{{ page.description | default(site.description) }}</p>{% endif %}
+  <div class="hero-actions">
+    {% if site.has_docs %}
+    <a class="button" href="{{ site.docs_url }}">Read the docs</a>
+    {% if site.blog_path %}<a class="button secondary" href="/{{ site.blog_path }}/">Blog</a>{% endif %}
+    {% if site.search_ui %}<a class="button secondary" href="{{ site.search_url | default("/search/") }}">Search</a>{% endif %}
+    {% else %}
+    {% if site.blog_path %}<a class="button" href="/{{ site.blog_path }}/">Read the blog</a>{% endif %}
+    <a class="button secondary" href="/tags/">Browse tags</a>
+    {% if site.feed_url %}<a class="button secondary" href="{{ site.feed_url }}">RSS feed</a>{% endif %}
+    {% endif %}
+  </div>
+</section>
+{% if page.content %}
+<div class="prose">{{ page.content }}</div>
+{% endif %}
+{% if posts %}
+<section class="section" aria-labelledby="latest-posts">
+  <div class="section-head">
+    <h2 id="latest-posts">Latest posts</h2>
+    {% if site.blog_path %}<a class="more" href="/{{ site.blog_path }}/">All posts →</a>{% endif %}
+  </div>
+  <div class="post-list">
+    {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
+  </div>
+</section>
+{% elif not site.has_docs %}
+<section class="section" aria-labelledby="latest-posts">
+  <div class="section-head"><h2 id="latest-posts">Latest posts</h2></div>
+  <p class="empty">No posts yet.</p>
+</section>
+{% endif %}
+{% endblock %}

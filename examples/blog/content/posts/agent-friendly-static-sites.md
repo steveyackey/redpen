@@ -4,6 +4,8 @@ date: "2026-11-21"
 description: "Search engines are no longer the only readers. Here is how llms.txt, Markdown mirrors, RSS, and structured data make a site legible to both people and software agents."
 tags: [Agents, SEO, Web]
 categories: [Publishing]
+series: "Publishing on the open web"
+series_order: 2
 ---
 
 For twenty years, "SEO" meant making a page legible to a crawler that parsed HTML and followed links. That crawler still exists, but a growing share of readers arrive through language models, research agents, and command-line tools that would much rather read clean Markdown than reverse-engineer a navigation menu.

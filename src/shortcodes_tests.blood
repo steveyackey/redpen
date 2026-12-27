@@ -1,0 +1,162 @@
+namespace ssg
+
+test "callout renders aside title and markdown body" {
+    let html = render_markdown("{{< callout type=\"tip\" title=\"Pro tip\" >}}\nMarkdown **body** with `code`.\n{{< /callout >}}\n")
+    assert html.contains("<aside class=\"callout callout-tip\" role=\"note\">")
+    assert html.contains("<p class=\"callout-title\">Pro tip</p>")
+    assert html.contains("<p>Markdown <strong>body</strong> with <code>code</code>.</p>")
+    assert html.contains("</aside>")
+    assert !html.contains("{{&lt;")
+    assert !html.contains("SSGSC")
+}
+
+test "callout supports all types, single quotes, optional title and escaping" {
+    let types = ["note", "tip", "info", "warning", "caution", "important", "danger"]
+    for t in types {
+        let src = "{{< callout type='${t}' >}}\nBody\n{{< /callout >}}"
+        let html = render_markdown(src)
+        assert html.contains("<aside class=\"callout callout-${t}\" role=\"note\">")
+        assert !html.contains("callout-title")
+    }
+    let escaped = render_markdown("{{< callout type='warning' title='<b>A & \"B\"</b>' >}}\nBody\n{{< /callout >}}")
+    assert escaped.contains("<aside class=\"callout callout-warning\" role=\"note\">")
+    assert escaped.contains("<p class=\"callout-title\">&lt;b&gt;A &amp; &quot;B&quot;&lt;/b&gt;</p>")
+    let fallback = render_markdown("{{< callout type=\"bogus\" >}}\nBody\n{{< /callout >}}")
+    assert fallback.contains("<aside class=\"callout callout-note\" role=\"note\">")
+}
+
+test "callout body keeps highlighting and nested markdown" {
+    let src = "{{< callout type=\"note\" title=\"Code\" >}}\n```blood\npub fn add(a: u64, b: u64) -> u64 { a + b }\n```\n\n- item **one**\n{{< /callout >}}\n"
+    let html = render_markdown(src)
+    assert html.contains("<aside class=\"callout callout-note\" role=\"note\">")
+    assert html.contains("<pre><code class=\"language-blood\">")
+    assert html.contains("<span class=\"tok tok-keyword\">pub</span>")
+    assert html.contains("<li>item <strong>one</strong></li>")
+    assert html.contains("</aside>")
+}
+
+test "figure renders img attrs caption loading and figcaption" {
+    let html = render_markdown("{{< figure src=\"/images/x.png\" alt=\"A & B\" caption=\"Cap <here>\" width=\"800\" height=\"600\" loading=\"eager\" >}}")
+    assert html.contains("<figure class=\"figure\">")
+    assert html.contains("<img src=\"/images/x.png\" alt=\"A &amp; B\" width=\"800\" height=\"600\" loading=\"eager\" decoding=\"async\">")
+    assert html.contains("<figcaption>Cap &lt;here&gt;</figcaption>")
+    assert html.contains("</figure>")
+    assert !html.contains("<p><figure")
+
+    let def = render_markdown("{{< figure src='relative/path.png' >}}")
+    assert def.contains("<img src=\"relative/path.png\" alt=\"\" loading=\"lazy\" decoding=\"async\">")
+    assert !def.contains("width=")
+    assert !def.contains("height=")
+    assert !def.contains("figcaption")
+}
+
+test "figure allows relative and http(s) urls and rejects unsafe schemes" {
+    let ok = render_markdown("{{< figure src=\"/a.png\" >}}\n\n{{< figure src=\"img/b.png\" >}}\n\n{{< figure src=\"../c.png\" >}}\n\n{{< figure src=\"https://example.com/d.png\" >}}\n\n{{< figure src=\"HTTP://example.com/e.png\" >}}")
+    assert std.text.count(ok, "<img ") == 5u64
+    let bad = render_markdown("{{< figure src=\"javascript:alert(1)\" alt=\"x\" >}}\n\n{{< figure src=\"data:image/png;base64,AAAA\" alt=\"y\" >}}\n\n{{< figure src=\"vbscript:x\" >}}\n\n{{< figure src=\"mailto:a@b.c\" >}}\n\n{{< figure src=\"//evil.example/x.png\" >}}\n\n{{< figure alt=\"missing\" >}}")
+    assert !bad.contains("<img")
+    assert !bad.contains("<figure")
+    assert !bad.contains("javascript:")
+    assert !bad.contains("data:")
+}
+
+test "details renders summary and markdown body" {
+    let html = render_markdown("{{< details summary=\"More detail\" >}}\nHidden **markdown**.\n{{< /details >}}\n")
+    assert html.contains("<details class=\"details\"><summary>More detail</summary>")
+    assert html.contains("<p>Hidden <strong>markdown</strong>.</p>")
+    assert html.contains("</details>")
+    assert !html.contains("<p><details")
+    let defaults = render_markdown("{{< details >}}\nBody\n{{< /details >}}")
+    assert defaults.contains("<details class=\"details\"><summary>Details</summary>")
+}
+
+test "kbd renders escaped inline text without paragraph wrapper" {
+    let html = render_markdown("Press {{< kbd >}}Ctrl+K{{< /kbd >}} to search.")
+    assert html.contains("<p>Press <kbd>Ctrl+K</kbd> to search.</p>")
+    let escaped = render_markdown("{{< kbd >}}<b>&\"x\"{{< /kbd >}}")
+    assert escaped.contains("<kbd>&lt;b&gt;&amp;&quot;x&quot;</kbd>")
+    let trimmed = render_markdown("{{< kbd >}} Esc {{< /kbd >}}")
+    assert trimmed.contains("<kbd>Esc</kbd>")
+}
+
+test "shortcodes inside fenced and inline code are not processed" {
+    let fenced = render_markdown("```markdown\n{{< kbd >}}Ctrl+K{{< /kbd >}}\n```\n\nAfter {{< kbd >}}OK{{< /kbd >}}")
+    assert !fenced.contains("<kbd>Ctrl+K</kbd>")
+    assert fenced.contains("{{&lt; kbd &gt;}}Ctrl+K")
+    assert fenced.contains("<kbd>OK</kbd>")
+
+    let inline = render_markdown("Use `{{< kbd >}}raw{{< /kbd >}}` and {{< kbd >}}live{{< /kbd >}}.")
+    assert std.text.count(inline, "<kbd>") == 1u64
+    assert inline.contains("<kbd>live</kbd>")
+    assert inline.contains("{{&lt; kbd &gt;}}raw")
+}
+
+test "unknown and malformed shortcodes stay literal and escaped" {
+    let html = render_markdown("{{< mystery foo=\"bar\" >}}")
+    assert html.contains("{{&lt; mystery")
+    assert html.contains("&gt;}}")
+    assert !html.contains("<mystery")
+
+    let malformed = render_markdown("{{< callout type=unclosed >}}text")
+    assert malformed.contains("{{&lt; callout")
+    assert !malformed.contains("<aside")
+
+    let unclosed = render_markdown("{{< callout type=\"note\" >}}\nBody without close")
+    assert unclosed.contains("{{&lt; callout")
+    assert !unclosed.contains("<aside")
+}
+
+test "nested block shortcodes render recursively and respect depth limit" {
+    let nested = render_markdown("{{< callout type=\"info\" title=\"Outer\" >}}\nBefore\n\n{{< details summary=\"Inner\" >}}\nInner **body**\n{{< /details >}}\n\nAfter\n{{< /callout >}}")
+    assert nested.contains("<aside class=\"callout callout-info\" role=\"note\">")
+    assert nested.contains("<details class=\"details\"><summary>Inner</summary>")
+    assert nested.contains("Inner <strong>body</strong>")
+    assert nested.contains("Before")
+    assert nested.contains("After")
+
+    let deep = ""
+    for _ in 0..10u64 {
+        deep.push("{{< callout type=\"note\" >}}\n")
+    }
+    deep.push("Deepest")
+    for _ in 0..10u64 {
+        deep.push("\n{{< /callout >}}")
+    }
+    let html = render_markdown(deep)
+    assert html.contains("Deepest")
+    assert html.contains("callout callout-note")
+    assert html.contains("{{&lt; callout")
+    assert !html.contains("{{< callout")
+}
+
+test "tokens cannot collide with user text" {
+    let src = "SSGSC0TOKEN SSGSC0TOKENI0Z {{< kbd >}}K{{< /kbd >}}"
+    let html = render_markdown(src)
+    assert html.contains("SSGSC0TOKEN SSGSC0TOKENI0Z")
+    assert html.contains("<kbd>K</kbd>")
+    assert !html.contains("SSGSC0TOKEN1I0Z")
+    let src2 = "SSGSC0TOKEN SSGSC0TOKEN1 SSGSC0TOKEN2 {{< kbd >}}M{{< /kbd >}}"
+    let html2 = render_markdown(src2)
+    assert html2.contains("SSGSC0TOKEN SSGSC0TOKEN1 SSGSC0TOKEN2")
+    assert html2.contains("<kbd>M</kbd>")
+}
+
+test "shortcode blocks in nested body skip fences" {
+    let src = "{{< callout type=\"note\" >}}\n````\n{{< /callout >}}\n````\nStill inside\n{{< /callout >}}"
+    let html = render_markdown(src)
+    assert html.contains("<aside class=\"callout callout-note\" role=\"note\">")
+    assert html.contains("Still inside")
+    assert html.contains("{{&lt; /callout &gt;}}")
+}
+
+test "adjacent block shortcodes become separate blocks" {
+    let src = "{{< callout type=\"note\" >}}\nFirst\n{{< /callout >}}\n{{< callout type=\"tip\" >}}\nSecond\n{{< /callout >}}\n{{< figure src=\"/a.png\" alt=\"A\" >}}\n{{< figure src=\"/b.png\" alt=\"B\" >}}"
+    let html = render_markdown(src)
+    assert html.contains("<aside class=\"callout callout-note\" role=\"note\"><p>First</p></aside>")
+    assert html.contains("<aside class=\"callout callout-tip\" role=\"note\"><p>Second</p></aside>")
+    assert std.text.count(html, "<figure class=\"figure\">") == 2u64
+    assert !html.contains("<p><aside")
+    assert !html.contains("<p><figure")
+    assert std.text.count(html, "<aside ") == 2u64
+    assert std.text.count(html, "</aside>") == 2u64
+}

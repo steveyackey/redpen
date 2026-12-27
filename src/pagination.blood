@@ -1,0 +1,98 @@
+/// Pagination slicing and template paginator values.
+namespace ssg
+
+pub struct PageLink {
+    pub page: u64
+    pub url: str
+}
+
+pub struct PageSlice {
+    pub page: u64
+    pub total_pages: u64
+    pub start: u64
+    pub count: u64
+    pub url: str
+    pub paginator: Value
+}
+
+priv fn normalize_base_url(base_url: str) -> str {
+    if base_url.ends_with("/") { base_url.clone() } else { "$base_url/" }
+}
+
+priv fn page_url(base: str, page: u64) -> str {
+    if page <= 1u64 { base.clone() } else { "${base}page/$page/" }
+}
+
+priv fn page_link_value(page: u64, url: str, current: bool) -> Value {
+    let m = Map.new()
+    m.insert("page", Value.UInt(page))
+    m.insert("url", Value.Str(url.clone()))
+    m.insert("current", Value.Bool(current))
+    Value.Map(m)
+}
+
+priv fn pages_value(base: str, total_pages: u64, current_page: u64) -> Value {
+    let items = Vec.with_capacity(total_pages)
+    for i in 0..total_pages {
+        let page = i + 1u64
+        let url = page_url(base, page)
+        let current = page == current_page
+        items.push(page_link_value(page, url, current))
+    }
+    Value.List(items)
+}
+
+priv fn paginator_value(base: str, page: u64, total_pages: u64, total_items: u64, per_page: u64) -> Value {
+    let first_url = page_url(base, 1u64)
+    let last_url = page_url(base, total_pages)
+    let prev_url = if page > 1u64 { page_url(base, page - 1u64) } else { "" }
+    let next_url = if page < total_pages { page_url(base, page + 1u64) } else { "" }
+    let pages = pages_value(base, total_pages, page)
+    let m = Map.new()
+    m.insert("page", Value.UInt(page))
+    m.insert("total_pages", Value.UInt(total_pages))
+    m.insert("total_items", Value.UInt(total_items))
+    m.insert("per_page", Value.UInt(per_page))
+    m.insert("first_url", Value.Str(first_url))
+    m.insert("last_url", Value.Str(last_url))
+    m.insert("prev_url", Value.Str(prev_url))
+    m.insert("next_url", Value.Str(next_url))
+    m.insert("pages", pages)
+    Value.Map(m)
+}
+
+/// Split `total_items` into page slices for `base_url`, with a paginator value per slice.
+pub fn paginate(base_url: str, total_items: u64, per_page: u64) -> Vec<PageSlice> {
+    let base = normalize_base_url(base_url)
+    let slices = Vec.new()
+    if per_page == 0 || total_items == 0 {
+        let paginator = paginator_value(base, 1u64, 1u64, total_items, per_page)
+        slices.push(PageSlice {
+            page: 1u64,
+            total_pages: 1u64,
+            start: 0u64,
+            count: total_items,
+            url: base.clone(),
+            paginator: paginator,
+        })
+        return slices
+    }
+    let total_pages = total_items / per_page + if total_items % per_page != 0 { 1u64 } else { 0u64 }
+    for i in 0..total_pages {
+        let page = i + 1u64
+        let start = (page - 1u64) * per_page
+        let remaining = total_items - start
+        let count = if remaining < per_page { remaining } else { per_page }
+        let url = page_url(base, page)
+        let paginator = paginator_value(base, page, total_pages, total_items, per_page)
+        slices.push(PageSlice {
+            page: page,
+            total_pages: total_pages,
+            start: start,
+            count: count,
+            url: url,
+            paginator: paginator,
+        })
+    }
+    slices
+}

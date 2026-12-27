@@ -158,3 +158,183 @@ test "template render_template_into appends to buffer" {
     render_template_into(ts, "t.html", Value.Map(ctx), mut out)?
     assert (out.to_str() ?? "") == "pre:Hi Blood"
 }
+
+test "template for map iteration yields pairs and values" {
+    let page = Map.new()
+    page.insert("title", Value.Str("Hello"))
+    page.insert("author", Value.Str("Ada"))
+    page.insert("rank", Value.UInt(2))
+    let ctx = Map.new()
+    ctx.insert("page", Value.Map(page))
+    let pairs = template_test_render("{% for k, v in page %}{{ loop.index }}:{{ loop.index0 }}:{{ loop.first }}:{{ loop.last }}:{{ k }}={{ v }};{% endfor %}", ctx.clone())?
+    assert pairs == "1:0:true:false:title=Hello;2:1:false:false:author=Ada;3:2:false:true:rank=2;"
+    let values = template_test_render("{% for v in page %}{{ v }};{% endfor %}", ctx.clone())?
+    assert values == "Hello;Ada;2;"
+    let empty: Map<str, Value> = Map.new()
+    ctx.insert("empty", Value.Map(empty))
+    let none = template_test_render("{% for k, v in empty %}x{% else %}none{% endfor %}", ctx.clone())?
+    assert none == "none"
+    let none_single = template_test_render("{% for v in empty %}x{% else %}none{% endfor %}", ctx.clone())?
+    assert none_single == "none"
+    ctx.insert("k", Value.Str("outer-k"))
+    ctx.insert("v", Value.Str("outer-v"))
+    let restored = template_test_render("{% for k, v in page %}{{ k }}{% endfor %}[{{ k }}:{{ v }}]", ctx)?
+    assert restored == "titleauthorrank[outer-k:outer-v]"
+}
+
+test "template for two variables over lists" {
+    let ctx = Map.new()
+    ctx.insert("pairs", Value.List([Value.List([Value.Str("a"), Value.UInt(1)]), Value.List([Value.Str("b"), Value.UInt(2)])]))
+    ctx.insert("rows", Value.List([Value.Str("x"), Value.Str("y")]))
+    assert template_test_render("{% for k, v in pairs %}{{ k }}={{ v }};{% endfor %}", ctx.clone())? == "a=1;b=2;"
+    assert template_test_render("{% for a, b in rows %}{{ a }}:{{ b }};{% endfor %}", ctx)? == "x:;y:;"
+}
+
+test "template include with arguments overlays context" {
+    let ts = TemplateSet.new()
+    ts.add("partials/card.html", r#"<article><h2>{{ title }}</h2><p>{{ count }} / {{ site.name }}</p></article>"#)?
+    ts.add("t.html", r#"{% include "partials/card.html" with title=page.title, count=3 %}|{{ title }}"#)?
+    let site = Map.new()
+    site.insert("name", Value.Str("Site"))
+    let page = Map.new()
+    page.insert("title", Value.Str("Hello & World"))
+    let ctx = Map.new()
+    ctx.insert("site", Value.Map(site))
+    ctx.insert("page", Value.Map(page))
+    ctx.insert("title", Value.Str("Caller"))
+    let html = render_template(ts, "t.html", Value.Map(ctx))?
+    assert html == "<article><h2>Hello &amp; World</h2><p>3 / Site</p></article>|Caller"
+}
+
+test "template include with only and complex argument expressions" {
+    let ts = TemplateSet.new()
+    ts.add("p.html", r#"{{ title }}|{{ site.name | default("none") }}|{{ label }}|{{ nums | join(",") }}|{{ n }}|{{ extra | default("noextra") }}"#)?
+    ts.add("t_only.html", r#"{% include "p.html" with title=page.title, label=page.title | upper, nums=items | slice(0, 2) | join(", "), n=(1 + 2) * 3 only %}"#)?
+    ts.add("t_with.html", r#"{% include "p.html" with title=page.title, label=page.title | upper, nums=items | slice(0, 2), n=count + 1 %}"#)?
+    ts.add("t_plain.html", r#"{% include "p.html" %}"#)?
+    ts.add("only.html", r#"{{ page.title | default("empty") }}|{{ site.name | default("none") }}"#)?
+    ts.add("t_only_plain.html", r#"{% include "only.html" only %}"#)?
+    ts.add("outer.html", r#"{% include "inner.html" with label=title | upper, n=count + 1 %}"#)?
+    ts.add("inner.html", r#"{{ label }}:{{ n }}:{{ fallback | default("none") }}"#)?
+    ts.add("t_nested.html", r#"{% include "outer.html" with title="card", count=4 %}"#)?
+    ts.add("args.html", r#"{{ a }}|{{ b }}|{{ c }}|{{ d }}"#)?
+    ts.add("t_args.html", r#"{% include "args.html" with a=caller ~ "-x", b=caller | upper, c=obj["key"], d=flag and count >= 1 %}"#)?
+    let page = Map.new()
+    page.insert("title", Value.Str("Hello"))
+    let site = Map.new()
+    site.insert("name", Value.Str("Site"))
+    let obj = Map.new()
+    obj.insert("key", Value.Str("v"))
+    let ctx = Map.new()
+    ctx.insert("title", Value.Str("Caller"))
+    ctx.insert("label", Value.Str("from-caller"))
+    ctx.insert("n", Value.UInt(7))
+    ctx.insert("nums", Value.List([Value.Str("a"), Value.Str("b"), Value.Str("c")]))
+    ctx.insert("page", Value.Map(page))
+    ctx.insert("site", Value.Map(site))
+    ctx.insert("obj", Value.Map(obj))
+    ctx.insert("items", Value.List([Value.Str("a"), Value.Str("b"), Value.Str("c")]))
+    ctx.insert("count", Value.UInt(1))
+    ctx.insert("caller", Value.Str("caller"))
+    ctx.insert("flag", Value.Bool(true))
+    ctx.insert("extra", Value.Str("caller-extra"))
+    ctx.insert("fallback", Value.Str("from-caller"))
+    assert render_template(ts, "t_only.html", Value.Map(ctx.clone()))? == "Hello|none|HELLO|a, b|9|noextra"
+    assert render_template(ts, "t_with.html", Value.Map(ctx.clone()))? == "Hello|Site|HELLO|a,b|2|caller-extra"
+    assert render_template(ts, "t_plain.html", Value.Map(ctx.clone()))? == "Caller|Site|from-caller|a,b,c|7|caller-extra"
+    assert render_template(ts, "t_only_plain.html", Value.Map(ctx.clone()))? == "empty|none"
+    assert render_template(ts, "t_nested.html", Value.Map(ctx.clone()))? == "CARD:5:from-caller"
+    assert render_template(ts, "t_args.html", Value.Map(ctx))? == "caller-x|CALLER|v|true"
+}
+
+test "template include without arguments keeps caller context scope" {
+    let ts = TemplateSet.new()
+    ts.add("p.html", "[{{ x }}]")?
+    ts.add("setter.html", r#"{% set x = "changed" %}"#)?
+    ts.add("t.html", r#"{% include "p.html" %}|{% include "p.html" only %}|{% include "setter.html" %}{{ x }}"#)?
+    let ctx = Map.new()
+    ctx.insert("x", Value.Str("v"))
+    assert render_template(ts, "t.html", Value.Map(ctx))? == "[v]|[]|changed"
+}
+
+test "template v2 expressions filters indexing and date" {
+    let map = Map.new()
+    map.insert("title", Value.Str("Hi"))
+    map.insert("date", Value.Str("2026-01-02"))
+    let ctx = Map.new()
+    ctx.insert("title", Value.Str("Hello World!"))
+    ctx.insert("n", Value.UInt(3))
+    ctx.insert("items", Value.List([Value.Str("b"), Value.Str("a"), Value.Str("c")]))
+    ctx.insert("map", Value.Map(map))
+    ctx.insert("nums", Value.List([Value.UInt(1), Value.UInt(3)]))
+    let src = "{{ title | slugify }}|{{ n * 2 + 1 }}|{{ items[1] }}|{{ map[\"title\"] }}|{{ items | sort | join(\"\") }}|{{ items | limit(2) | join(\"\") }}|{{ \"a\" in items }}|{{ map.date | date }}|{{ title ~ \" - \" ~ n }}|{% if n in nums %}yes{% endif %}"
+    assert template_test_render(src, ctx.clone())? == "hello-world|7|a|Hi|abc|ba|true|January 2, 2026|Hello World! - 3|yes"
+    let items_src = "{% for pair in map | items %}{{ pair.key }}={{ pair.value }};{% endfor %}"
+    assert template_test_render(items_src, ctx.clone())? == "title=Hi;date=2026-01-02;"
+    let where_src = "{% for p in posts | where(\"featured\") | sort(\"n\") %}{{ p.title }};{% endfor %}"
+    let p1 = Map.new()
+    p1.insert("title", Value.Str("Alpha"))
+    p1.insert("n", Value.UInt(2))
+    p1.insert("featured", Value.Bool(true))
+    let p2 = Map.new()
+    p2.insert("title", Value.Str("Beta"))
+    p2.insert("n", Value.UInt(1))
+    p2.insert("featured", Value.Bool(false))
+    let p3 = Map.new()
+    p3.insert("title", Value.Str("Gamma"))
+    p3.insert("n", Value.UInt(1))
+    p3.insert("featured", Value.Bool(true))
+    ctx.insert("posts", Value.List([Value.Map(p1), Value.Map(p2), Value.Map(p3)]))
+    assert template_test_render(where_src, ctx)? == "Gamma;Alpha;"
+}
+
+test "template include argument syntax errors fail with line" {
+    let ts = TemplateSet.new()
+    let missing_eq = try { ts.add("a.html", r#"{% include "p.html" with title %}"#)?; false }
+        catch { TemplateError { .. } => true }
+    assert missing_eq
+    let trailing_comma = try { ts.add("b.html", r#"{% include "p.html" with title="x", %}"#)?; false }
+        catch { TemplateError { .. } => true }
+    assert trailing_comma
+    let trailing_text = try { ts.add("c.html", r#"{% include "p.html" with title="x" extra %}"#)?; false }
+        catch { TemplateError { .. } => true }
+    assert trailing_text
+    let line = try {
+        let _ = parse_template("one\ntwo\n{% include \"p.html\" with a= %}")?
+        0u64
+    } catch {
+        TemplateError { line, .. } => line
+    }
+    assert line == 3
+}
+
+test "template errors include source line numbers" {
+    let line1 = try {
+        let _ = parse_template("first\nsecond\n{{ x | nope }}")?
+        0u64
+    } catch {
+        TemplateError { line, .. } => line
+    }
+    assert line1 == 3
+    let line2 = try {
+        let _ = parse_template("a\n{% unknown %}")?
+        0u64
+    } catch {
+        TemplateError { line, .. } => line
+    }
+    assert line2 == 2
+    let line3 = try {
+        let _ = parse_template("a\nb\n{{ unclosed")?
+        0u64
+    } catch {
+        TemplateError { line, .. } => line
+    }
+    assert line3 == 3
+    let line4 = try {
+        let _ = parse_template("x\n{% if a == %}y{% endif %}")?
+        0u64
+    } catch {
+        TemplateError { line, .. } => line
+    }
+    assert line4 == 2
+}

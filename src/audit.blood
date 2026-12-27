@@ -1,0 +1,518 @@
+/// Built-site HTML audit: SEO tags, JSON-LD, scripts, ids and internal links.
+namespace ssg
+
+/// Result of auditing a built site.
+pub struct AuditReport {
+    pub ok: bool
+    pub files: u64
+    pub links_checked: u64
+    pub problems: Vec<str>
+}
+
+priv struct AuditTag {
+    name: str
+    attrs: Vec<(str, str)>
+    next: u64
+    self_closing: bool
+}
+
+priv fn audit_is_space(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+priv fn audit_is_alpha(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+priv fn audit_is_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+priv fn audit_lower(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }
+}
+
+priv fn audit_str_eq_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if audit_lower(a.byte(i)) != audit_lower(b.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn audit_starts_with_ci(a: str, prefix: str) -> bool {
+    if prefix.len() > a.len() { return false }
+    for i in 0..prefix.len() {
+        if audit_lower(a.byte(i)) != audit_lower(prefix.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn audit_match_at(s: str, at: u64, needle: str) -> bool {
+    if at + needle.len() > s.len() { return false }
+    for i in 0..needle.len() {
+        if s.byte(at + i) != needle.byte(i) { return false }
+    }
+    true
+}
+
+priv fn audit_find(s: str, from: u64, needle: str) -> u64 {
+    let i = from
+    while i + needle.len() <= s.len() {
+        if audit_match_at(s, i, needle) { return i }
+        i += 1
+    }
+    u64.MAX
+}
+
+priv fn audit_match_ci_at(s: str, at: u64, needle: str) -> bool {
+    if at + needle.len() > s.len() { return false }
+    for k in 0..needle.len() {
+        if audit_lower(s.byte(at + k)) != audit_lower(needle.byte(k)) { return false }
+    }
+    true
+}
+
+priv fn audit_find_ci(s: str, from: u64, needle: str) -> u64 {
+    let i = from
+    while i + needle.len() <= s.len() {
+        if audit_match_ci_at(s, i, needle) { return i }
+        i += 1
+    }
+    u64.MAX
+}
+
+priv fn audit_has_scheme(v: str) -> bool {
+    if v.is_empty() || !audit_is_alpha(v.byte(0)) { return false }
+    let i: u64 = 1
+    while i < v.len() {
+        let b = v.byte(i)
+        if b == ':' { return true }
+        if audit_is_alpha(b) || audit_is_digit(b) || b == '+' || b == '-' || b == '.' {
+            i += 1
+        } else {
+            return false
+        }
+    }
+    false
+}
+
+priv fn audit_is_event_attr(name: str) -> bool {
+    if name.len() <= 2 { return false }
+    if audit_lower(name.byte(0)) != 'o' || audit_lower(name.byte(1)) != 'n' { return false }
+    for i in 2..name.len() {
+        if !audit_is_alpha(name.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn audit_has_token_ci(s: str, token: str) -> bool {
+    for part in s.split(" ") {
+        if audit_str_eq_ci(part.trim(), token) { return true }
+    }
+    false
+}
+
+priv fn audit_find_attr_value(attrs: Vec<(str, str)>, name: str) -> Option<str> {
+    for a in attrs {
+        if audit_str_eq_ci(a.0, name) { return .Some(a.1.clone()) }
+    }
+    .None
+}
+
+priv fn audit_join(base: str, rel: str) -> str {
+    if base.is_empty() { return rel.clone() }
+    if base == "/" { return "/$rel" }
+    if base.ends_with("/") { return "${base}${rel}" }
+    "$base/$rel"
+}
+
+priv fn audit_read_text(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn audit_json_parses(text: str) -> bool {
+    try {
+        let _ = std.json.Value.parse(text)?
+        true
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+}
+
+priv fn audit_parse_tag(html: str, lt: u64) -> AuditTag {
+    let n = html.len()
+    let i = lt + 1
+    let name_start = i
+    while i < n {
+        let b = html.byte(i)
+        if audit_is_alpha(b) || audit_is_digit(b) || b == ':' || b == '-' || b == '_' {
+            i += 1
+        } else {
+            break
+        }
+    }
+    let name = html[name_start..i].clone()
+    let attrs: Vec<(str, str)> = Vec.new()
+    let self_close = false
+    let done = false
+    while i < n && !done {
+        while i < n && audit_is_space(html.byte(i)) { i += 1 }
+        if i >= n { break }
+        let b = html.byte(i)
+        if b == '>' {
+            i += 1
+            done = true
+        } else if b == '/' {
+            if i + 1 < n && html.byte(i + 1) == '>' {
+                self_close = true
+                i += 2
+                done = true
+            } else {
+                i += 1
+            }
+        } else {
+            let a_start = i
+            while i < n {
+                let c = html.byte(i)
+                if audit_is_space(c) || c == '=' || c == '>' || c == '/' { break }
+                i += 1
+            }
+            if i == a_start {
+                i += 1
+            } else {
+                let a_name = html[a_start..i].clone()
+                while i < n && audit_is_space(html.byte(i)) { i += 1 }
+                let a_val = ""
+                if i < n && html.byte(i) == '=' {
+                    i += 1
+                    while i < n && audit_is_space(html.byte(i)) { i += 1 }
+                    if i < n && (html.byte(i) == '"' || html.byte(i) == '\'') {
+                        let q = html.byte(i)
+                        i += 1
+                        let v_start = i
+                        while i < n && html.byte(i) != q { i += 1 }
+                        a_val = html[v_start..i].clone()
+                        if i < n { i += 1 }
+                    } else {
+                        let v_start = i
+                        while i < n {
+                            let c = html.byte(i)
+                            if audit_is_space(c) || c == '>' { break }
+                            i += 1
+                        }
+                        a_val = html[v_start..i].clone()
+                    }
+                }
+                attrs.push((a_name, a_val))
+            }
+        }
+    }
+    AuditTag { name: name, attrs: attrs, next: i, self_closing: self_close }
+}
+
+priv fn audit_meta_is_description(attrs: Vec<(str, str)>) -> bool {
+    let nv = audit_find_attr_value(attrs, "name")
+    if nv is .Some(v) {
+        audit_str_eq_ci(v.trim(), "description")
+    } else {
+        false
+    }
+}
+
+priv fn audit_link_is_canonical(attrs: Vec<(str, str)>) -> bool {
+    let rv = audit_find_attr_value(attrs, "rel")
+    if rv is .Some(v) {
+        audit_has_token_ci(v, "canonical")
+    } else {
+        false
+    }
+}
+
+priv fn audit_collect_srcset(rel: str, raw: str, mut links: Vec<(str, str)>, mut problems: Vec<str>) {
+    for part in raw.split(",") {
+        let p = part.trim()
+        if p.is_empty() { continue }
+        let k: u64 = 0
+        while k < p.len() && !audit_is_space(p.byte(k)) { k += 1 }
+        let url = p[0..k].clone()
+        if url.is_empty() { continue }
+        if audit_starts_with_ci(url, "javascript:") {
+            problems.push("$rel: javascript: URL in srcset")
+        } else if !audit_starts_with_ci(url, "data:") {
+            links.push((rel.clone(), url))
+        }
+    }
+}
+
+priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, mut problems: Vec<str>, mut ids_by_page: Map<str, Vec<str>>, mut links: Vec<(str, str)>) -> (u64, bool, bool) {
+    let n = html.len()
+    let i: u64 = 0
+    let h1: u64 = 0
+    let has_desc = false
+    let has_canonical = false
+    let ids: Vec<str> = Vec.new()
+    let seen_ids: Set<str> = Set.new()
+    while i < n {
+        if html.byte(i) != '<' {
+            i += 1
+            continue
+        }
+        let lt = i
+        if audit_match_at(html, lt, "<!--") {
+            let close = audit_find(html, lt + 4, "-->")
+            if close == u64.MAX { i = n } else { i = close + 3 }
+            continue
+        }
+        if lt + 1 >= n {
+            i = n
+            continue
+        }
+        let b1 = html.byte(lt + 1)
+        if b1 == '/' {
+            let k = lt + 2
+            while k < n && html.byte(k) != '>' { k += 1 }
+            i = if k < n { k + 1 } else { n }
+            continue
+        }
+        if b1 == '!' || b1 == '?' {
+            let k = lt + 2
+            while k < n && html.byte(k) != '>' { k += 1 }
+            i = if k < n { k + 1 } else { n }
+            continue
+        }
+        if !audit_is_alpha(b1) {
+            i = lt + 1
+            continue
+        }
+        let tag = audit_parse_tag(html, lt)
+        i = tag.next
+        if audit_str_eq_ci(tag.name, "script") {
+            let stype = audit_find_attr_value(tag.attrs, "type")
+            let is_ld = if stype is .Some(tv) {
+                audit_str_eq_ci(tv.trim(), "application/ld+json")
+            } else {
+                false
+            }
+            if is_ld {
+                let close = audit_find_ci(html, i, "</script")
+                let body_end = if close == u64.MAX { n } else { close }
+                let body = html[i..body_end]
+                if !audit_json_parses(body) {
+                    problems.push("$rel: invalid JSON-LD")
+                }
+                if close == u64.MAX {
+                    i = n
+                } else {
+                    let k = close + 8
+                    while k < n && html.byte(k) != '>' { k += 1 }
+                    i = if k < n { k + 1 } else { n }
+                }
+            } else {
+                if !(allow_search_script && rel == "search/index.html") {
+                    problems.push("$rel: executable <script> is not allowed")
+                }
+                if !tag.self_closing {
+                    let close = audit_find_ci(html, i, "</script")
+                    if close == u64.MAX {
+                        i = n
+                    } else {
+                        let k = close + 8
+                        while k < n && html.byte(k) != '>' { k += 1 }
+                        i = if k < n { k + 1 } else { n }
+                    }
+                }
+            }
+            continue
+        }
+        if audit_str_eq_ci(tag.name, "style") {
+            if !tag.self_closing {
+                let close = audit_find_ci(html, i, "</style")
+                if close == u64.MAX {
+                    i = n
+                } else {
+                    let k = close + 7
+                    while k < n && html.byte(k) != '>' { k += 1 }
+                    i = if k < n { k + 1 } else { n }
+                }
+            }
+            continue
+        }
+        let is_canonical_link = audit_str_eq_ci(tag.name, "link") && audit_link_is_canonical(tag.attrs)
+        if audit_str_eq_ci(tag.name, "h1") { h1 += 1 }
+        if audit_str_eq_ci(tag.name, "meta") && audit_meta_is_description(tag.attrs) { has_desc = true }
+        if is_canonical_link { has_canonical = true }
+        for ai in 0..tag.attrs.len() {
+            let an = tag.attrs[ai].0.clone()
+            let av = tag.attrs[ai].1.clone()
+            if audit_str_eq_ci(an, "id") {
+                if !av.is_empty() {
+                    if seen_ids.contains(av) {
+                        problems.push("$rel: duplicate id \"$av\"")
+                    } else {
+                        seen_ids.insert(av.clone())
+                        ids.push(av.clone())
+                    }
+                }
+            } else if audit_str_eq_ci(an, "name") && audit_str_eq_ci(tag.name, "a") {
+                if !av.is_empty() { ids.push(av.clone()) }
+            } else if audit_is_event_attr(an) {
+                problems.push("$rel: inline event handler attribute \"$an\"")
+            } else if audit_str_eq_ci(an, "href") || audit_str_eq_ci(an, "src") {
+                let hv = av.trim()
+                if audit_starts_with_ci(hv, "javascript:") {
+                    problems.push("$rel: javascript: URL in \"$an\"")
+                } else if audit_str_eq_ci(an, "href") && is_canonical_link {
+                    // Canonical URLs are not format-checked.
+                } else if !hv.is_empty() {
+                    links.push((rel.clone(), hv.clone()))
+                }
+            } else if audit_str_eq_ci(an, "srcset") {
+                audit_collect_srcset(rel, av, mut links, mut problems)
+            }
+        }
+    }
+    ids_by_page.insert(rel.clone(), ids)
+    (h1, has_desc, has_canonical)
+}
+
+priv fn audit_path_is_dir(p: str) -> bool {
+    if p.is_empty() || p.ends_with("/") || p == "." || p == ".." { return true }
+    let slash: u64 = u64.MAX
+    for i in 0..p.len() {
+        if p.byte(i) == '/' { slash = i }
+    }
+    let tail = if slash == u64.MAX { p } else { p[slash + 1..p.len()] }
+    tail == "." || tail == ".."
+}
+
+/// Resolve an internal URL path relative to the output file `current_rel`.
+priv fn audit_resolve_target(current_rel: str, path_part: str) -> str {
+    let stack: Vec<str> = Vec.new()
+    if !path_part.starts_with("/") {
+        let segs = current_rel.split("/")
+        let last = if segs.is_empty() { u64.MAX } else { segs.len() - 1 }
+        for i in 0..segs.len() {
+            if i == last { break }
+            let s = segs[i].clone()
+            if !s.is_empty() { stack.push(s) }
+        }
+    }
+    let is_dir = audit_path_is_dir(path_part)
+    let stripped = if path_part.starts_with("/") {
+        path_part[1..path_part.len()].clone()
+    } else {
+        path_part.clone()
+    }
+    for tok in stripped.split("/") {
+        if tok.is_empty() || tok == "." { continue }
+        if tok == ".." {
+            if !stack.is_empty() { stack.truncate(stack.len() - 1) }
+        } else {
+            stack.push(tok.clone())
+        }
+    }
+    if stack.is_empty() {
+        if is_dir { return "index.html" }
+        return ""
+    }
+    let joined = std.text.join(stack, "/")
+    if is_dir { "${joined}/index.html" } else { joined }
+}
+
+priv fn audit_walk(dir: str, prefix: str, mut files: Vec<str>, mut html_files: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries = std.sys.Fs.list(dir)?
+    for entry in entries {
+        let rel = if prefix.is_empty() { entry.name.clone() } else { "$prefix/${entry.name}" }
+        let full = audit_join(dir, entry.name)
+        if entry.kind is .Dir {
+            audit_walk(full, rel, mut files, mut html_files)?
+        } else if entry.kind is .File {
+            files.push(rel.clone())
+            if rel.ends_with(".html") { html_files.push(rel) }
+        }
+    }
+}
+
+/// Audit every HTML file under `out_root`.
+pub fn audit_site(out_root: str, allow_search_script: bool) -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } {
+    let files: Vec<str> = Vec.new()
+    let html_files: Vec<str> = Vec.new()
+    audit_walk(out_root, "", mut files, mut html_files)?
+    let all_files: Set<str> = Set.new()
+    for f in files { all_files.insert(f.clone()) }
+    html_files.sort()
+
+    let problems: Vec<str> = Vec.new()
+    let ids_by_page: Map<str, Vec<str>> = Map.new()
+    let links: Vec<(str, str)> = Vec.new()
+
+    for hi in 0..html_files.len() {
+        let rel = html_files[hi].clone()
+        let html = audit_read_text(audit_join(out_root, rel))?
+        let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, mut problems, mut ids_by_page, mut links)
+        if h1 != 1 {
+            problems.push("$rel: expected exactly one <h1>, found $h1")
+        }
+        if !has_desc {
+            problems.push("$rel: missing meta description")
+        }
+        if rel != "404.html" && !has_canonical {
+            problems.push("$rel: missing canonical link")
+        }
+    }
+
+    let links_checked: u64 = 0
+    for li in 0..links.len() {
+        let src_rel = links[li].0.clone()
+        let raw = links[li].1.clone()
+        let v = raw.trim().clone()
+        if v.is_empty() || v == "#" { continue }
+        if v.starts_with("//") { continue }
+        if audit_has_scheme(v) { continue }
+
+        let hash: u64 = u64.MAX
+        for k in 0..v.len() {
+            if v.byte(k) == '#' {
+                hash = k
+                break
+            }
+        }
+        let before_hash = if hash == u64.MAX { v.clone() } else { v[0..hash].clone() }
+        let frag = if hash == u64.MAX { "" } else { v[hash + 1..v.len()].clone() }
+        let qm: u64 = u64.MAX
+        for k in 0..before_hash.len() {
+            if before_hash.byte(k) == '?' {
+                qm = k
+                break
+            }
+        }
+        let path_part = if qm == u64.MAX { before_hash.clone() } else { before_hash[0..qm].clone() }
+        let target_rel = if path_part.is_empty() {
+            src_rel.clone()
+        } else {
+            audit_resolve_target(src_rel, path_part)
+        }
+        links_checked += 1
+        if target_rel.is_empty() || !all_files.contains(target_rel) {
+            problems.push("$src_rel: broken link \"$raw\"")
+        } else if !frag.is_empty() && target_rel.ends_with(".html") {
+            let found = false
+            if ids_by_page.get_view(target_rel) is .Some(target_ids) {
+                for id in target_ids {
+                    if id == frag {
+                        found = true
+                        break
+                    }
+                }
+            }
+            if !found {
+                problems.push("$src_rel: missing fragment \"#$frag\" in \"$target_rel\"")
+            }
+        }
+    }
+
+    let ok = problems.is_empty()
+    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems }
+}

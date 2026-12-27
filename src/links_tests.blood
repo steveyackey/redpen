@@ -1,0 +1,54 @@
+namespace ssg
+
+test "rewrite_md_links resolves relative links against page url" {
+    let page = "/docs/guides/install/"
+    assert rewrite_md_links("<a href=\"next.md\">Next</a>", page) == "<a href=\"/docs/guides/next/\">Next</a>"
+    assert rewrite_md_links("<a href=\"./next.md\">Next</a>", page) == "<a href=\"/docs/guides/next/\">Next</a>"
+    assert rewrite_md_links("<a href=\"../writing/index.md\">Writing</a>", page) == "<a href=\"/docs/writing/\">Writing</a>"
+    assert rewrite_md_links("<a href=\"./sub/page.md\">Sub</a>", page) == "<a href=\"/docs/guides/sub/page/\">Sub</a>"
+    assert rewrite_md_links("<a href=\"../index.md\">Guides</a>", page) == "<a href=\"/docs/\">Guides</a>"
+}
+
+test "rewrite_md_links resolves root-relative links and index.md" {
+    let page = "/docs/guides/install/"
+    assert rewrite_md_links("<a href=\"/docs/foo.md\">Foo</a>", page) == "<a href=\"/docs/foo/\">Foo</a>"
+    assert rewrite_md_links("<a href=\"/docs/foo/index.md\">Foo</a>", page) == "<a href=\"/docs/foo/\">Foo</a>"
+    assert rewrite_md_links("<a href=\"/index.md\">Home</a>", page) == "<a href=\"/\">Home</a>"
+    assert rewrite_md_links("<a href=\"index.md\">Here</a>", page) == "<a href=\"/docs/guides/\">Here</a>"
+}
+
+test "rewrite_md_links keeps fragments and quotes" {
+    let page = "/docs/guides/install/"
+    assert rewrite_md_links("<a href=\"next.md#setup\">Setup</a>", page) == "<a href=\"/docs/guides/next/#setup\">Setup</a>"
+    assert rewrite_md_links("<a href='../writing/index.md#top'>Top</a>", page) == "<a href='/docs/writing/#top'>Top</a>"
+    assert rewrite_md_links("<a href = './next.md#a-b'>Next</a>", page) == "<a href = '/docs/guides/next/#a-b'>Next</a>"
+}
+
+test "rewrite_md_links does not escape above root" {
+    let page = "/docs/guides/install/"
+    assert rewrite_md_links("<a href=\"../../../../../outside.md\">Out</a>", page) == "<a href=\"/outside/\">Out</a>"
+    assert rewrite_md_links("<a href=\"../../../../index.md\">Root</a>", page) == "<a href=\"/\">Root</a>"
+    assert rewrite_md_links("<a href=\"/a/b/../../../c.md\">C</a>", page) == "<a href=\"/c/\">C</a>"
+    assert rewrite_md_links("<a href=\"other.md\">Blog</a>", "/blog/hello/") == "<a href=\"/blog/other/\">Blog</a>"
+}
+
+test "rewrite_md_links preserves external, query, fragment and non-link content" {
+    let page = "/docs/guides/install/"
+    let html = "<p>café — <a href=\"https://example.com/a.md\">https</a> <a href=\"http://example.com/b.md#x\">http</a> <a href=\"//cdn.example.com/c.md\">cdn</a> <a href=\"mailto:a@example.com.md\">mail</a> <a href=\"tel:123.md\">tel</a> <a href=\"javascript:go('x.md')\">js</a> <a href=\"data:text/plain,a.md\">data</a> <a href=\"#section\">frag</a> <a href=\"next.md?raw=1\">query</a> <a href=\"#\">empty</a> <img src=\"pic.md.png\" alt=\"md\"> <code>next.md</code></p>"
+    assert rewrite_md_links(html, page) == html
+}
+
+test "rewrite_md_links rewrites multiple links and leaves other html untouched" {
+    let page = "/docs/guides/install/"
+    let html = "<p>Über <a href=\"a.md\">A</a> and <a href='b.md#frag'>B</a> and <a href=\"/c/index.md#top\">C</a>.</p>"
+    let want = "<p>Über <a href=\"/docs/guides/a/\">A</a> and <a href='/docs/guides/b/#frag'>B</a> and <a href=\"/c/#top\">C</a>.</p>"
+    assert rewrite_md_links(html, page) == want
+}
+
+test "rewrite_md_links fast path returns identical html" {
+    let page = "/docs/guides/install/"
+    let plain = "<!doctype html><html><body><h1>Hello</h1><a href=\"/about/\">About</a></body></html>"
+    assert rewrite_md_links(plain, page) == plain
+    let text_only = "<p>café a.md is text</p>"
+    assert rewrite_md_links(text_only, page) == text_only
+}

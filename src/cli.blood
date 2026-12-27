@@ -8,13 +8,24 @@ Usage: ssg <command> [options]
 
 Commands:
   build [DIR] [-o OUT] [--drafts] [--json]    Build the site
+  serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
+                                               Build and serve over HTTP (default port 8080)
   check [DIR] [--json]                        Validate config, templates and content
+  audit [DIR] [-o OUT] [--json]               Audit built HTML output (links, SEO, scripts)
+  search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
+                                               Search content locally (no build needed)
   new DIR [--json]                            Create a new starter site
-  new post "Title" [--draft] [DIR] [--json]   Create a Markdown post
-  new page "Title" [--draft] [DIR] [--json]   Create a Markdown page
-  list [DIR] [--json]                         List posts and pages
+  new post|page|doc "Title" [--draft] [--description TEXT] [--tags a,b]
+      [--section SEC] [--order N] [--json] [DIR]
+                                               Create a Markdown document
+  new section "Title" [--order N] [--description TEXT] [--json] [DIR]
+                                               Create content/docs/<slug>/index.md
+  list [DIR] [--json]                         List posts, pages and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content and route plan
+  skill print                                  Print the embedded ssg agent skill
+  skill install [--copy|--link] [--force] [--json] [DIR]
+                                               Install .agents/skills/ssg and .claude/skills/ssg
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
   optimize-images [DIR] [--json]              Run scripts/optimize-images.sh
   version | --version                         Print version
@@ -22,7 +33,8 @@ Commands:
 
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir
-  --drafts        Include draft posts and pages in the build
+  -p, --port N    Port for `serve` (default 8080)
+  --drafts        Include draft documents in builds, previews and search
   --json          Print machine-readable JSON
 """
 
@@ -120,13 +132,60 @@ priv fn cli_tags_value(tags: Vec<str>) -> Value {
     Value.List(strings_to_values(tags))
 }
 
+// v2 config accessors read through cfg.raw so the CLI stays compatible with
+// SiteConfig layouts that only carry the original fields.
+priv fn cli_cfg_str(cfg: SiteConfig, key: str, fallback: str) -> str {
+    value_str_or(cfg.raw.clone(), key, fallback)
+}
+
+priv fn cli_cfg_bool(cfg: SiteConfig, key: str, fallback: bool) -> bool {
+    value_bool_or(cfg.raw.clone(), key, fallback)
+}
+
+priv fn cli_cfg_u64(cfg: SiteConfig, key: str, fallback: u64) -> u64 {
+    value_u64_or(cfg.raw.clone(), key, fallback)
+}
+
+priv fn cli_docs_path(cfg: SiteConfig) -> str {
+    let raw = cli_cfg_str(cfg.clone(), "docs_path", "docs")
+    let start: u64 = 0u64
+    let end: u64 = raw.len()
+    while start < end && raw.byte(start) == '/' { start += 1u64 }
+    while end > start && raw.byte(end - 1u64) == '/' { end -= 1u64 }
+    if start == end { "docs" } else { raw[start..end].clone() }
+}
+
+priv fn cli_docs_dir(cfg: SiteConfig) -> str {
+    cli_cfg_str(cfg.clone(), "docs_dir", "content/docs")
+}
+
+pub fn cli_doc_kind(d: Doc) -> str {
+    if d.kind is .Post { "post" } else if d.kind is .Doc { "doc" } else { "page" }
+}
+
+priv fn cli_doc_section(d: Doc) -> str {
+    if d.kind is .Doc { parent_rel(d.source.clone()).clone() } else { "" }
+}
+
+priv fn cli_doc_hidden(d: Doc) -> bool {
+    if value_bool_or(d.extra.clone(), "hidden", false) { return true }
+    !value_bool_or(d.extra.clone(), "sidebar", true)
+}
+
+priv fn cli_doc_order(d: Doc) -> u64 {
+    value_u64_or(d.extra.clone(), "order", 1000u64)
+}
+
 priv fn cli_doc_list_value(d: Doc) -> Value {
     let m = Map.new()
-    m.insert("kind", Value.Str(if d.kind is .Post { "post" } else { "page" }.clone()))
+    m.insert("kind", Value.Str(cli_doc_kind(d.clone())))
     m.insert("title", Value.Str(d.title.clone()))
     m.insert("slug", Value.Str(d.slug.clone()))
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("source", Value.Str(d.source.clone()))
+    m.insert("section", Value.Str(cli_doc_section(d.clone())))
+    m.insert("order", Value.UInt(cli_doc_order(d.clone())))
+    m.insert("hidden", Value.Bool(cli_doc_hidden(d.clone())))
     m.insert("date", Value.Str(d.date_iso.clone()))
     m.insert("draft", Value.Bool(d.draft))
     m.insert("description", Value.Str(d.description.clone()))
@@ -136,11 +195,17 @@ priv fn cli_doc_list_value(d: Doc) -> Value {
 
 priv fn cli_doc_inspect_value(d: Doc) -> Value {
     let m = Map.new()
-    m.insert("kind", Value.Str(if d.kind is .Post { "post" } else { "page" }.clone()))
+    m.insert("kind", Value.Str(cli_doc_kind(d.clone())))
     m.insert("title", Value.Str(d.title.clone()))
     m.insert("slug", Value.Str(d.slug.clone()))
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("source", Value.Str(d.source.clone()))
+    m.insert("section", Value.Str(cli_doc_section(d.clone())))
+    m.insert("order", Value.UInt(cli_doc_order(d.clone())))
+    m.insert("hidden", Value.Bool(cli_doc_hidden(d.clone())))
+    m.insert("sidebar", Value.Bool(value_bool_or(d.extra.clone(), "sidebar", true)))
+    m.insert("sidebar_label", Value.Str(value_str_or(d.extra.clone(), "sidebar_label", "")))
+    m.insert("section_title", Value.Str(value_str_or(d.extra.clone(), "section_title", "")))
     m.insert("date", Value.Str(d.date_iso.clone()))
     m.insert("updated", Value.Str(d.updated_iso.clone()))
     m.insert("draft", Value.Bool(d.draft))
@@ -162,6 +227,24 @@ priv fn cli_doc_line(d: Doc) -> str {
     line.push("  ${d.url}  (${d.source})")
     if !d.date_iso.is_empty() { line.push("  ${d.date_iso}") }
     line
+}
+
+priv fn cli_print_doc_json(c: CreatedDoc, json: bool) needs { std.sys.Stdio } {
+    if json {
+        let m = Map.new()
+        m.insert("ok", Value.Bool(true))
+        m.insert("path", Value.Str(c.path.clone()))
+        m.insert("file", Value.Str(c.rel.clone()))
+        m.insert("title", Value.Str(c.title.clone()))
+        m.insert("slug", Value.Str(c.slug.clone()))
+        m.insert("kind", Value.Str(c.kind.clone()))
+        m.insert("draft", Value.Bool(c.draft))
+        m.insert("date", Value.Str(c.date.clone()))
+        m.insert("url", Value.Str(c.url.clone()))
+        cli_print("${value_json(Value.Map(m))}\n")
+    } else {
+        cli_print("created ${c.path}\n")
+    }
 }
 
 priv fn cli_doc_matches(d: Doc, query: str, collection_dir: str) -> bool {
@@ -205,7 +288,7 @@ pub struct CliUsageError {
 }
 
 /// Entry point with injectable arguments (used by tests).
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net } {
     if args.len() == 0u64 { return cli_usage_error("missing command") }
     let cmd = args[0].clone()
     let rest = Vec.with_capacity(if args.len() > 1u64 { args.len() - 1u64 } else { 0u64 })
@@ -219,11 +302,15 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
         return 0u8
     }
     if cmd == "build" { return cmd_build(rest) }
+    if cmd == "serve" { return cmd_serve(rest) }
     if cmd == "check" { return cmd_check(rest) }
+    if cmd == "audit" { return cmd_audit(rest) }
+    if cmd == "search" { return cmd_search(rest) }
     if cmd == "new" { return cmd_new(rest) }
     if cmd == "list" { return cmd_list(rest) }
     if cmd == "remove" { return cmd_remove(rest) }
     if cmd == "inspect" { return cmd_inspect(rest) }
+    if cmd == "skill" { return cmd_skill(rest) }
     if cmd == "bench" { return run_bench(rest) }
     if cmd == "optimize-images" { return cmd_optimize_images(rest) }
     cli_eprintln("error: unknown command `$cmd`")
@@ -309,10 +396,12 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         let ts = load_templates(scaffold_path(root.clone(), cfg.templates_dir.clone()))?
         let posts_all = load_collection(root.clone(), cfg.posts_dir.clone(), .Post, cfg.blog_path.clone(), cfg.excerpt_len)?
         let pages_all = load_collection(root.clone(), cfg.pages_dir.clone(), .Page, cfg.blog_path.clone(), cfg.excerpt_len)?
+        let docs_all = load_docs(root.clone(), cli_docs_dir(cfg.clone()), cli_docs_path(cfg.clone()), cfg.excerpt_len)?
         let posts_pub = sort_posts(filter_published(posts_all.clone(), false))
         let pages_pub = filter_published(pages_all.clone(), false)
-        let drafts = (posts_all.len() - posts_pub.len()) + (pages_all.len() - pages_pub.len())
-        let errors = Vec.new()
+        let docs_pub = filter_published(docs_all.clone(), false)
+        let drafts = (posts_all.len() - posts_pub.len()) + (pages_all.len() - pages_pub.len()) + (docs_all.len() - docs_pub.len())
+        let errors: Vec<str> = Vec.new()
         let home_tpl = "index.html"
         let has_home = false
         let page_count: u64 = 0u64
@@ -339,6 +428,20 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
                 errors.push("post `${d.source}` uses missing template `${d.template}`")
             }
         }
+        if docs_all.len() > 0u64 {
+            if !ts.templates.contains("doc.html") {
+                errors.push("missing template `doc.html` (required by docs pages)")
+            }
+            for i in 0..docs_pub.len() {
+                let d = docs_pub[i].clone()
+                if !ts.templates.contains(d.template.clone()) {
+                    errors.push("doc `${d.source}` uses missing template `${d.template}`")
+                }
+            }
+        }
+        if cli_cfg_bool(cfg.clone(), "search_ui", false) && !ts.templates.contains("search.html") {
+            errors.push("search_ui is enabled but template `search.html` is missing")
+        }
         if errors.len() > 0u64 {
             let joined = std.text.join(errors, "; ")
             return cli_fail(json, "check failed: $joined")
@@ -349,12 +452,13 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             m.insert("ok", Value.Bool(true))
             m.insert("pages", Value.UInt(page_count))
             m.insert("posts", Value.UInt(posts_pub.len()))
+            m.insert("docs", Value.UInt(docs_pub.len()))
             m.insert("drafts", Value.UInt(drafts))
             m.insert("tags", Value.UInt(tags.len()))
             m.insert("templates", Value.UInt(ts.len()))
             cli_print("${value_json(Value.Map(m))}\n")
         } else {
-            cli_print("check ok: $page_count pages, ${posts_pub.len()} posts ($drafts drafts), ${tags.len()} tags, ${ts.len()} templates\n")
+            cli_print("check ok: $page_count pages, ${posts_pub.len()} posts, ${docs_pub.len()} docs ($drafts drafts), ${tags.len()} tags, ${ts.len()} templates\n")
         }
         0u8
     } catch {
@@ -365,25 +469,97 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
+priv fn cli_tags_from_csv(raw: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for part in raw.split(",") {
+        let t = part.trim().clone()
+        if !t.is_empty() { out.push(t) }
+    }
+    out
+}
+
+priv fn cli_parse_order(raw: str) -> Option<u64> {
+    let v = std.num.parse_u64(raw.trim().clone()) ?? u64.MAX
+    if v == u64.MAX { .None } else { .Some(v) }
+}
+
 priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
-    let json = cli_has_flag(args, "--json")
-    let draft = cli_has_flag(args, "--draft")
-    let pos = Vec.new()
-    for i in 0..args.len() {
+    let json = false
+    let draft = false
+    let description = ""
+    let tags: Vec<str> = Vec.new()
+    let section = ""
+    let order: Option<u64> = .None
+    let have_desc = false
+    let have_tags = false
+    let have_section = false
+    let have_order = false
+    let pos: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    while i < args.len() {
         let a = args[i].clone()
-        if a == "--json" || a == "--draft" {
-            // flags handled above
+        if a == "--json" {
+            json = true
+            i += 1u64
+        } else if a == "--draft" {
+            draft = true
+            i += 1u64
+        } else if a == "--description" || a == "--tags" || a == "--section" || a == "--order" {
+            if i + 1u64 >= args.len() { return cli_usage_error("missing value for `$a`") }
+            let v = args[i + 1u64].clone()
+            if a == "--description" {
+                description = v
+                have_desc = true
+            } else if a == "--tags" {
+                tags = cli_tags_from_csv(v)
+                have_tags = true
+            } else if a == "--section" {
+                section = v
+                have_section = true
+            } else {
+                match cli_parse_order(v.clone()) {
+                    .Some(n) => {
+                        order = .Some(n)
+                        have_order = true
+                    },
+                    .None => return cli_usage_error("invalid value for `--order`: $v"),
+                }
+            }
+            i += 2u64
+        } else if a.starts_with("--description=") {
+            description = a[14..a.len()].clone()
+            have_desc = true
+            i += 1u64
+        } else if a.starts_with("--tags=") {
+            tags = cli_tags_from_csv(a[7..a.len()].clone())
+            have_tags = true
+            i += 1u64
+        } else if a.starts_with("--section=") {
+            section = a[10..a.len()].clone()
+            have_section = true
+            i += 1u64
+        } else if a.starts_with("--order=") {
+            let v = a[8..a.len()].clone()
+            match cli_parse_order(v.clone()) {
+                .Some(n) => {
+                    order = .Some(n)
+                    have_order = true
+                },
+                .None => return cli_usage_error("invalid value for `--order`: $v"),
+            }
+            i += 1u64
         } else if a.starts_with("-") && a.len() > 1u64 {
             return cli_usage_error("unknown option `$a` for new")
         } else {
             pos.push(a)
+            i += 1u64
         }
     }
     if pos.len() == 0u64 {
-        return cli_usage_error("missing DIR (or `post`/`page`) for new")
+        return cli_usage_error("missing DIR (or `post`/`page`/`doc`/`section`) for new")
     }
     let first = pos[0].clone()
-    if first == "post" || first == "page" {
+    if first == "post" || first == "page" || first == "doc" || first == "section" {
         if pos.len() < 2u64 {
             return cli_usage_error("missing title for `new $first`")
         }
@@ -392,29 +568,52 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
         }
         let title = pos[1].clone()
         let root = if pos.len() == 3u64 { pos[2].clone() } else { "." }
-        match create_document(root, first.clone(), title, draft) {
-            .Ok(c) => {
-                if json {
-                    let m = Map.new()
-                    m.insert("ok", Value.Bool(true))
-                    m.insert("path", Value.Str(c.path.clone()))
-                    m.insert("file", Value.Str(c.rel.clone()))
-                    m.insert("title", Value.Str(c.title.clone()))
-                    m.insert("slug", Value.Str(c.slug.clone()))
-                    m.insert("kind", Value.Str(c.kind.clone()))
-                    m.insert("draft", Value.Bool(c.draft))
-                    m.insert("date", Value.Str(c.date.clone()))
-                    cli_print("${value_json(Value.Map(m))}\n")
-                } else {
-                    cli_print("created ${c.path}\n")
-                }
-                0u8
-            },
-            .Err(m) => cli_fail(json, m),
+        if first == "section" {
+            if have_section {
+                return cli_usage_error("`--section` is not valid for `new section`")
+            }
+            let opts = NewDocOptions {
+                draft: false,
+                description: description,
+                tags: tags,
+                section: "",
+                order: order,
+            }
+            match create_section(root, title, opts) {
+                .Ok(c) => {
+                    cli_print_doc_json(c, json)
+                    0u8
+                },
+                .Err(m) => cli_fail(json, m),
+            }
+        } else {
+            if first != "doc" && have_section {
+                return cli_usage_error("`--section` is only valid for `new doc`")
+            }
+            if first != "doc" && have_order {
+                return cli_usage_error("`--order` is only valid for `new doc` and `new section`")
+            }
+            let opts = NewDocOptions {
+                draft: draft,
+                description: description,
+                tags: tags,
+                section: section,
+                order: order,
+            }
+            match create_document_with(root, first.clone(), title, opts) {
+                .Ok(c) => {
+                    cli_print_doc_json(c, json)
+                    0u8
+                },
+                .Err(m) => cli_fail(json, m),
+            }
         }
     } else {
         if pos.len() > 1u64 {
             return cli_usage_error("unexpected argument `${pos[1]}` for new")
+        }
+        if draft || have_desc || have_tags || have_section || have_order {
+            return cli_usage_error("options --draft/--description/--tags/--section/--order are only valid for `new post|page|doc|section`")
         }
         let dir = first
         try {
@@ -434,6 +633,7 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
             } else {
                 cli_print("created site in $dir ($count files)\n")
                 cli_print("next: ssg build $dir\n")
+                cli_print("agent skill: ssg skill install $dir\n")
             }
             0u8
         } catch {
@@ -451,10 +651,14 @@ priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         let cfg = load_config(root.clone())?
         let posts = sort_posts(load_collection(root.clone(), cfg.posts_dir.clone(), .Post, cfg.blog_path.clone(), cfg.excerpt_len)?)
         let pages = load_collection(root.clone(), cfg.pages_dir.clone(), .Page, cfg.blog_path.clone(), cfg.excerpt_len)?
+        let docs_dir = cli_docs_dir(cfg.clone())
+        let docs_path = cli_docs_path(cfg.clone())
+        let docs = load_docs(root.clone(), docs_dir, docs_path, cfg.excerpt_len)?
         if json {
-            let items = Vec.with_capacity(posts.len() + pages.len())
+            let items = Vec.with_capacity(posts.len() + pages.len() + docs.len())
             for i in 0..posts.len() { items.push(cli_doc_list_value(posts[i].clone())) }
             for i in 0..pages.len() { items.push(cli_doc_list_value(pages[i].clone())) }
+            for i in 0..docs.len() { items.push(cli_doc_list_value(docs[i].clone())) }
             cli_print("${value_json(Value.List(items))}\n")
         } else {
             let max_url: u64 = 5u64
@@ -469,11 +673,17 @@ priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
                 if d.draft { drafts += 1u64 }
                 if d.url.len() > max_url { max_url = d.url.len() }
             }
+            for i in 0..docs.len() {
+                let d = docs[i].clone()
+                if d.draft { drafts += 1u64 }
+                if d.url.len() > max_url { max_url = d.url.len() }
+            }
             let out = ""
             out.push("KIND  DRAFT  DATE        ${cli_pad_right("URL", max_url)}  TITLE\n")
             for i in 0..posts.len() { out.push(cli_list_row(posts[i].clone(), max_url)) }
             for i in 0..pages.len() { out.push(cli_list_row(pages[i].clone(), max_url)) }
-            out.push("\n${posts.len()} posts, ${pages.len()} pages ($drafts drafts)\n")
+            for i in 0..docs.len() { out.push(cli_list_row(docs[i].clone(), max_url)) }
+            out.push("\n${posts.len()} posts, ${pages.len()} pages ($drafts drafts), ${docs.len()} docs\n")
             cli_print(out)
         }
         0u8
@@ -485,7 +695,7 @@ priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
 }
 
 priv fn cli_list_row(d: Doc, max_url: u64) -> str {
-    let kind = if d.kind is .Post { "post" } else { "page" }
+    let kind = cli_doc_kind(d.clone())
     let draft_text = if d.draft { "yes" } else { "no" }
     let date = if d.date_iso.is_empty() { "-" } else { d.date_iso.clone() }
     "$kind  ${cli_pad_right(draft_text.clone(), 5u64)}  ${cli_pad_right(date, 10u64)}  ${cli_pad_right(d.url.clone(), max_url)}  ${d.title}\n"
@@ -579,6 +789,11 @@ priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
+priv fn cli_route_push(mut routes: Vec<(str, str, str)>, url: str, kind: str) {
+    let path = url_to_output_path(url.clone(), "index.html")
+    routes.push((url.clone(), path, kind.clone()))
+}
+
 priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let parsed = try { cli_parse_simple(args, "inspect", false)? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = parsed.0
@@ -586,17 +801,32 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     try {
         let cfg = load_config(root.clone())?
         let ts = load_templates(scaffold_path(root.clone(), cfg.templates_dir.clone()))?
+        let docs_dir = cli_docs_dir(cfg.clone())
+        let docs_path = cli_docs_path(cfg.clone())
+        let docs_title = cli_cfg_str(cfg.clone(), "docs_title", "Docs")
+        let docs_description = cli_cfg_str(cfg.clone(), "docs_description", "Documentation")
+        let blog_title = cli_cfg_str(cfg.clone(), "blog_title", "Blog")
+        let docs_base_url = normalize_url(docs_path.clone())
+        let posts_per_page = cli_cfg_u64(cfg.clone(), "posts_per_page", 10u64)
+        let paginate_tags = cli_cfg_bool(cfg.clone(), "paginate_tags", true)
+        let related_count = cli_cfg_u64(cfg.clone(), "related_count", 3u64)
+        let search_index = cli_cfg_bool(cfg.clone(), "search_index", true)
+        let search_ui = cli_cfg_bool(cfg.clone(), "search_ui", false)
+        let toc_enabled = cli_cfg_bool(cfg.clone(), "toc", true)
+
         let posts_all = sort_posts(load_collection(root.clone(), cfg.posts_dir.clone(), .Post, cfg.blog_path.clone(), cfg.excerpt_len)?)
         let pages_all = load_collection(root.clone(), cfg.pages_dir.clone(), .Page, cfg.blog_path.clone(), cfg.excerpt_len)?
+        let docs_all = load_docs(root.clone(), docs_dir.clone(), docs_path.clone(), cfg.excerpt_len)?
         let include_drafts = cfg.include_drafts
         let posts_pub = filter_published(posts_all.clone(), include_drafts)
         let pages_pub = filter_published(pages_all.clone(), include_drafts)
+        let docs_pub = filter_published(docs_all.clone(), include_drafts)
         let pages_nonhome = Vec.new()
         for i in 0..pages_pub.len() {
             let d = pages_pub[i].clone()
             if d.url != "/" { pages_nonhome.push(d) }
         }
-        let drafts = (posts_all.len() - posts_pub.len()) + (pages_all.len() - pages_pub.len())
+        let drafts = (posts_all.len() - posts_pub.len()) + (pages_all.len() - pages_pub.len()) + (docs_all.len() - docs_pub.len())
 
         // Tag graph over published posts.
         let tag_buckets = collect_tags(posts_pub.clone())
@@ -619,7 +849,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         }
 
         // Output routes in the same order the build writes them.
-        let routes = Vec.new()
+        let routes: Vec<(str, str, str)> = Vec.new()
         routes.push(("/", "index.html", "home"))
         if cfg.markdown_mirrors { routes.push(("/index.md", "index.md", "markdown")) }
         for i in 0..posts_pub.len() {
@@ -636,9 +866,62 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
                 routes.push(("/${d.markdown_path}", d.markdown_path.clone(), "markdown"))
             }
         }
+        // Docs pages, docs index and per-section llms bundles.
+        if docs_pub.len() > 0u64 {
+            let index_found = false
+            for i in 0..docs_pub.len() {
+                let d = docs_pub[i].clone()
+                if d.url == docs_base_url {
+                    index_found = true
+                    routes.push((d.url.clone(), d.output_path.clone(), "docs"))
+                    if cfg.markdown_mirrors {
+                        routes.push(("/${d.markdown_path}", d.markdown_path.clone(), "markdown"))
+                    }
+                }
+            }
+            if !index_found && ts.templates.contains("docs.html") {
+                cli_route_push(mut routes, docs_base_url.clone(), "docs")
+            }
+            for i in 0..docs_pub.len() {
+                let d = docs_pub[i].clone()
+                if d.url == docs_base_url { continue }
+                routes.push((d.url.clone(), d.output_path.clone(), "doc"))
+                if cfg.markdown_mirrors {
+                    routes.push(("/${d.markdown_path}", d.markdown_path.clone(), "markdown"))
+                }
+            }
+            if cfg.llms {
+                let seen_sections: Set<str> = Set.new()
+                for i in 0..docs_pub.len() {
+                    let d = docs_pub[i].clone()
+                    let sec = cli_doc_section(d)
+                    if seen_sections.contains(sec.clone()) { continue }
+                    seen_sections.insert(sec.clone())
+                    let bundle = if sec.is_empty() {
+                        "_llms-txt/docs.txt"
+                    } else {
+                        let flat = ""
+                        for part in sec.split("/") {
+                            if !flat.is_empty() { flat.push("-") }
+                            flat.push(part.clone())
+                        }
+                        "_llms-txt/docs-$flat.txt"
+                    }
+                    routes.push(("/$bundle", bundle.clone(), "llms"))
+                }
+            }
+        }
         if !cfg.blog_path.is_empty() && ts.templates.contains("blog.html") {
             let blog_url = normalize_url(cfg.blog_path.clone())
-            routes.push((blog_url.clone(), url_to_output_path(blog_url, "index.html"), "blog"))
+            routes.push((blog_url.clone(), url_to_output_path(blog_url.clone(), "index.html"), "blog"))
+            if posts_per_page > 0u64 && posts_pub.len() > posts_per_page {
+                let slices = paginate(blog_url.clone(), posts_pub.len(), posts_per_page)
+                for slice in slices {
+                    if slice.page > 1u64 {
+                        routes.push((slice.url.clone(), url_to_output_path(slice.url.clone(), "index.html"), "blog-page"))
+                    }
+                }
+            }
         }
         if tag_buckets.len() > 0u64 || ts.templates.contains("tags.html") {
             if ts.templates.contains("tags.html") {
@@ -648,9 +931,20 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
                 for i in 0..tag_buckets.len() {
                     let t = tag_buckets[i].clone()
                     let tag_url = "/tags/${t.slug}/"
-                    routes.push((tag_url.clone(), url_to_output_path(tag_url, "index.html"), "tag"))
+                    routes.push((tag_url.clone(), url_to_output_path(tag_url.clone(), "index.html"), "tag"))
+                    if paginate_tags && posts_per_page > 0u64 && t.indices.len() > posts_per_page {
+                        let slices = paginate(tag_url.clone(), t.indices.len(), posts_per_page)
+                        for slice in slices {
+                            if slice.page > 1u64 {
+                                routes.push((slice.url.clone(), url_to_output_path(slice.url.clone(), "index.html"), "tag-page"))
+                            }
+                        }
+                    }
                 }
             }
+        }
+        if search_ui && ts.templates.contains("search.html") {
+            routes.push(("/search/", "search/index.html", "search"))
         }
         if ts.templates.contains("404.html") {
             routes.push(("/404.html", "404.html", "404"))
@@ -663,6 +957,10 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         if cfg.llms {
             routes.push(("/llms.txt", "llms.txt", "llms"))
             routes.push(("/llms-full.txt", "llms-full.txt", "llms"))
+            routes.push(("/llms-small.txt", "llms-small.txt", "llms"))
+        }
+        if search_index {
+            routes.push(("/search-index.json", "search-index.json", "search-index"))
         }
         if cfg.headers_file { routes.push(("/_headers", "_headers", "headers")) }
         let redirects = redirects_file(posts_pub.clone(), pages_nonhome.clone())
@@ -677,10 +975,15 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         site_m.insert("language", Value.Str(cfg.language.clone()))
         site_m.insert("posts_dir", Value.Str(cfg.posts_dir.clone()))
         site_m.insert("pages_dir", Value.Str(cfg.pages_dir.clone()))
+        site_m.insert("docs_dir", Value.Str(docs_dir.clone()))
         site_m.insert("templates_dir", Value.Str(cfg.templates_dir.clone()))
         site_m.insert("static_dir", Value.Str(cfg.static_dir.clone()))
         site_m.insert("output_dir", Value.Str(cfg.output_dir.clone()))
         site_m.insert("blog_path", Value.Str(cfg.blog_path.clone()))
+        site_m.insert("blog_title", Value.Str(blog_title.clone()))
+        site_m.insert("docs_path", Value.Str(docs_path.clone()))
+        site_m.insert("docs_title", Value.Str(docs_title.clone()))
+        site_m.insert("docs_description", Value.Str(docs_description.clone()))
         site_m.insert("feed_path", Value.Str(cfg.feed_path.clone()))
         site_m.insert("include_drafts", Value.Bool(cfg.include_drafts))
         site_m.insert("sitemap", Value.Bool(cfg.sitemap))
@@ -688,6 +991,12 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         site_m.insert("llms", Value.Bool(cfg.llms))
         site_m.insert("markdown_mirrors", Value.Bool(cfg.markdown_mirrors))
         site_m.insert("headers_file", Value.Bool(cfg.headers_file))
+        site_m.insert("posts_per_page", Value.UInt(posts_per_page))
+        site_m.insert("paginate_tags", Value.Bool(paginate_tags))
+        site_m.insert("related_count", Value.UInt(related_count))
+        site_m.insert("search_index", Value.Bool(search_index))
+        site_m.insert("search_ui", Value.Bool(search_ui))
+        site_m.insert("toc", Value.Bool(toc_enabled))
 
         let post_vals = Vec.with_capacity(posts_all.len())
         let post_lines = ""
@@ -702,6 +1011,13 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             let d = pages_all[i].clone()
             page_vals.push(cli_doc_inspect_value(d.clone()))
             page_lines.push("  - ${cli_doc_line(d)}\n")
+        }
+        let doc_vals = Vec.with_capacity(docs_all.len())
+        let doc_lines = ""
+        for i in 0..docs_all.len() {
+            let d = docs_all[i].clone()
+            doc_vals.push(cli_doc_inspect_value(d.clone()))
+            doc_lines.push("  - ${cli_doc_line(d)}\n")
         }
         let route_vals = Vec.with_capacity(routes.len())
         let route_lines = ""
@@ -724,6 +1040,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             m.insert("site", Value.Map(site_m))
             m.insert("posts", Value.List(post_vals))
             m.insert("pages", Value.List(page_vals))
+            m.insert("docs", Value.List(doc_vals))
             m.insert("tags", Value.List(tag_vals))
             m.insert("routes", Value.List(route_vals))
             cli_print("${value_json(Value.Map(m))}\n")
@@ -733,16 +1050,18 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             if !cfg.description.is_empty() { out.push("  ${cfg.description}\n") }
             out.push("  base_url: ${cfg.base_url}\n")
             out.push("  author: ${cfg.author}  language: ${cfg.language}\n")
-            out.push("  dirs: posts=${cfg.posts_dir} pages=${cfg.pages_dir} templates=${cfg.templates_dir} static=${cfg.static_dir} output=${cfg.output_dir}\n")
-            out.push("  content: ${posts_pub.len()} published posts, ${pages_nonhome.len()} pages, $drafts drafts, ${tag_buckets.len()} tags, ${ts.len()} templates\n\n")
+            out.push("  dirs: posts=${cfg.posts_dir} pages=${cfg.pages_dir} docs=$docs_dir templates=${cfg.templates_dir} static=${cfg.static_dir} output=${cfg.output_dir}\n")
+            out.push("  docs: path=$docs_path title=$docs_title  blog_title=$blog_title  search_index=$search_index search_ui=$search_ui toc=$toc_enabled posts_per_page=$posts_per_page paginate_tags=$paginate_tags related_count=$related_count\n")
+            out.push("  content: ${posts_pub.len()} published posts, ${pages_nonhome.len()} pages, ${docs_pub.len()} docs, $drafts drafts, ${tag_buckets.len()} tags, ${ts.len()} templates\n\n")
             out.push("Posts (${posts_all.len()}):\n")
             if posts_all.len() == 0u64 { out.push("  (none)\n") } else { out.push(post_lines) }
             out.push("\nPages (${pages_all.len()}):\n")
             if pages_all.len() == 0u64 { out.push("  (none)\n") } else { out.push(page_lines) }
+            out.push("\nDocs (${docs_all.len()}):\n")
+            if docs_all.len() == 0u64 { out.push("  (none)\n") } else { out.push(doc_lines) }
             out.push("\nTags (${tag_buckets.len()}):\n")
             if tag_buckets.len() == 0u64 { out.push("  (none)\n") } else { out.push(tag_lines) }
-            out.push("\nRoutes (${routes.len()}):\n")
-            let _ = routes
+            out.push("\nRoutes (${route_vals.len()}):\n")
             out.push(route_lines)
             cli_print(out)
         }
@@ -807,5 +1126,346 @@ priv fn cmd_optimize_images(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.St
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
         yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let json = false
+    let kind = ""
+    let tag = ""
+    let limit: u64 = 20u64
+    let drafts = false
+    let pos: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+            i += 1u64
+        } else if a == "--drafts" {
+            drafts = true
+            i += 1u64
+        } else if a == "--kind" || a == "--tag" || a == "--limit" {
+            if i + 1u64 >= args.len() { return cli_usage_error("missing value for `$a` for search") }
+            let v = args[i + 1u64].clone()
+            if a == "--kind" {
+                if v != "post" && v != "page" && v != "doc" {
+                    return cli_usage_error("invalid --kind `$v` (expected post, page or doc)")
+                }
+                kind = v
+            } else if a == "--tag" {
+                tag = v
+            } else {
+                let n = std.num.parse_u64(v.clone()) ?? u64.MAX
+                if n == u64.MAX { return cli_usage_error("invalid --limit `$v` (expected a non-negative integer)") }
+                limit = n
+            }
+            i += 2u64
+        } else if a.starts_with("--kind=") {
+            let v = a[7..a.len()].clone()
+            if v != "post" && v != "page" && v != "doc" {
+                return cli_usage_error("invalid --kind `$v` (expected post, page or doc)")
+            }
+            kind = v
+            i += 1u64
+        } else if a.starts_with("--tag=") {
+            tag = a[6..a.len()].clone()
+            i += 1u64
+        } else if a.starts_with("--limit=") {
+            let v = a[8..a.len()].clone()
+            let n = std.num.parse_u64(v.clone()) ?? u64.MAX
+            if n == u64.MAX { return cli_usage_error("invalid --limit `$v` (expected a non-negative integer)") }
+            limit = n
+            i += 1u64
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            return cli_usage_error("unknown option `$a` for search")
+        } else {
+            pos.push(a)
+            i += 1u64
+        }
+    }
+    if pos.len() == 0u64 {
+        return cli_usage_error("missing <query> for search")
+    }
+    if pos.len() > 2u64 {
+        return cli_usage_error("unexpected argument `${pos[2]}` for search")
+    }
+    let query = pos[0].clone()
+    let root = if pos.len() == 2u64 { pos[1].clone() } else { "." }
+    try {
+        if !std.sys.Fs.exists(root.clone())? { return cli_fail(json, "site directory not found: $root") }
+        let cfg = load_config(root.clone())?
+        let include = drafts || cfg.include_drafts
+        let posts_raw = sort_posts(load_collection(root.clone(), cfg.posts_dir.clone(), .Post, cfg.blog_path.clone(), cfg.excerpt_len)?)
+        let pages_raw = load_collection(root.clone(), cfg.pages_dir.clone(), .Page, cfg.blog_path.clone(), cfg.excerpt_len)?
+        let docs_raw = load_docs(root.clone(), cli_docs_dir(cfg.clone()), cli_docs_path(cfg.clone()), cfg.excerpt_len)?
+        let posts = filter_published(posts_raw, include)
+        let pages = filter_published(pages_raw, include)
+        let docs = filter_published(docs_raw, include)
+        let hits = search_content(query.clone(), posts, pages, docs, kind.clone(), tag.clone(), limit)
+        if json {
+            let results = Vec.with_capacity(hits.len())
+            for h in hits.clone() {
+                let hm = Map.new()
+                hm.insert("title", Value.Str(h.title.clone()))
+                hm.insert("url", Value.Str(h.url.clone()))
+                hm.insert("kind", Value.Str(h.kind.clone()))
+                hm.insert("score", Value.UInt(h.score))
+                hm.insert("snippet", Value.Str(h.snippet.clone()))
+                results.push(Value.Map(hm))
+            }
+            let m = Map.new()
+            m.insert("query", Value.Str(query.clone()))
+            m.insert("count", Value.UInt(hits.len()))
+            m.insert("results", Value.List(results))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else {
+            let out = ""
+            out.push("${hits.len()} result(s) for \"$query\"\n")
+            if hits.len() > 0u64 {
+                out.push("SCORE  KIND  TITLE  URL\n")
+                for h in hits {
+                    out.push("${h.score}  ${h.kind}  ${h.title}  ${h.url}\n")
+                    if !h.snippet.is_empty() { out.push("  ${h.snippet}\n") }
+                }
+            }
+            cli_print(out)
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let json = false
+    let root = "."
+    let have_root = false
+    let out_opt: Option<str> = .None
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+            i += 1u64
+        } else if a == "-o" || a == "--out" {
+            if i + 1u64 >= args.len() { return cli_usage_error("missing value for `$a`") }
+            let v = args[i + 1u64].clone()
+            if v.is_empty() { return cli_usage_error("empty output directory for `$a`") }
+            out_opt = .Some(v)
+            i += 2u64
+        } else if a.starts_with("--out=") {
+            let v = a[6..a.len()].clone()
+            if v.is_empty() { return cli_usage_error("empty output directory for `--out=`") }
+            out_opt = .Some(v)
+            i += 1u64
+        } else if a.starts_with("-o=") {
+            let v = a[3..a.len()].clone()
+            if v.is_empty() { return cli_usage_error("empty output directory for `-o=`") }
+            out_opt = .Some(v)
+            i += 1u64
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            return cli_usage_error("unknown option `$a` for audit")
+        } else if have_root {
+            return cli_usage_error("unexpected argument `$a` for audit")
+        } else {
+            root = a
+            have_root = true
+            i += 1u64
+        }
+    }
+    try {
+        let cfg = load_config(root.clone())?
+        let out_path = match out_opt.clone() {
+            .Some(o) => o,
+            .None => cli_display_output(root.clone(), cfg.output_dir.clone()),
+        }
+        if !std.sys.Fs.exists(out_path.clone())? {
+            return cli_fail(json, "output directory not found: $out_path (run `ssg build` first)")
+        }
+        let allow_search = cli_cfg_bool(cfg.clone(), "search_ui", false)
+        let report = audit_site(out_path.clone(), allow_search)?
+        if json {
+            let problems = Vec.with_capacity(report.problems.len())
+            for p in report.problems.clone() { problems.push(Value.Str(p.clone())) }
+            let m = Map.new()
+            m.insert("ok", Value.Bool(report.ok))
+            m.insert("files", Value.UInt(report.files))
+            m.insert("links_checked", Value.UInt(report.links_checked))
+            m.insert("problems", Value.List(problems))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else if report.ok {
+            cli_print("audit ok: ${report.files} files, ${report.links_checked} links checked\n")
+        } else {
+            let out = "audit failed: ${report.problems.len()} problem(s) in $out_path\n"
+            for p in report.problems.clone() { out.push("  - $p\n") }
+            cli_print(out)
+        }
+        if report.ok { 0u8 } else { 1u8 }
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Net } {
+    let json = false
+    let drafts = false
+    let root = "."
+    let have_root = false
+    let out_opt: Option<str> = .None
+    let port: u16 = 8080u16
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+            i += 1u64
+        } else if a == "--drafts" {
+            drafts = true
+            i += 1u64
+        } else if a == "-o" || a == "--out" {
+            if i + 1u64 >= args.len() { return cli_usage_error("missing value for `$a`") }
+            let v = args[i + 1u64].clone()
+            if v.is_empty() { return cli_usage_error("empty output directory for `$a`") }
+            out_opt = .Some(v)
+            i += 2u64
+        } else if a.starts_with("--out=") {
+            let v = a[6..a.len()].clone()
+            if v.is_empty() { return cli_usage_error("empty output directory for `--out=`") }
+            out_opt = .Some(v)
+            i += 1u64
+        } else if a.starts_with("-o=") {
+            let v = a[3..a.len()].clone()
+            if v.is_empty() { return cli_usage_error("empty output directory for `-o=`") }
+            out_opt = .Some(v)
+            i += 1u64
+        } else if a == "-p" || a == "--port" {
+            if i + 1u64 >= args.len() { return cli_usage_error("missing value for `$a`") }
+            let v = args[i + 1u64].clone()
+            let n = std.num.parse_u64(v.clone()) ?? u64.MAX
+            if n == 0u64 || n > 65535u64 { return cli_usage_error("invalid port `$v` (expected 1-65535)") }
+            port = n.to_u16()
+            i += 2u64
+        } else if a.starts_with("--port=") {
+            let v = a[7..a.len()].clone()
+            let n = std.num.parse_u64(v.clone()) ?? u64.MAX
+            if n == 0u64 || n > 65535u64 { return cli_usage_error("invalid port `$v` (expected 1-65535)") }
+            port = n.to_u16()
+            i += 1u64
+        } else if a.starts_with("-p=") {
+            let v = a[3..a.len()].clone()
+            let n = std.num.parse_u64(v.clone()) ?? u64.MAX
+            if n == 0u64 || n > 65535u64 { return cli_usage_error("invalid port `$v` (expected 1-65535)") }
+            port = n.to_u16()
+            i += 1u64
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            return cli_usage_error("unknown option `$a` for serve")
+        } else if have_root {
+            return cli_usage_error("unexpected argument `$a` for serve")
+        } else {
+            root = a
+            have_root = true
+            i += 1u64
+        }
+    }
+    try {
+        let cfg = load_config(root.clone())?
+        let out_path = match out_opt.clone() {
+            .Some(o) => o,
+            .None => cli_display_output(root.clone(), cfg.output_dir.clone()),
+        }
+        std.sys.Fs.make_dir_all(out_path.clone())?
+        let stats = build_site(root, out_opt, drafts)?
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {})?
+        let url = "http://127.0.0.1:$port/"
+        if json {
+            let m = Map.new()
+            m.insert("ok", Value.Bool(true))
+            m.insert("url", Value.Str(url.clone()))
+            m.insert("out", Value.Str(out_path.clone()))
+            m.insert("port", Value.UInt(port.to_u64()))
+            m.insert("pages", Value.UInt(stats.pages))
+            m.insert("posts", Value.UInt(stats.posts))
+            m.insert("files", Value.UInt(stats.files))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else {
+            cli_print("serving $out_path at $url\n")
+        }
+        serve_listener(move listener, out_path, 0u64)?
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}
+
+priv fn cmd_skill(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() == 0u64 {
+        return cli_usage_error("missing subcommand for skill (expected `print` or `install`)")
+    }
+    let sub = args[0].clone()
+    if sub == "print" {
+        if args.len() > 1u64 {
+            return cli_usage_error("unexpected argument `${args[1]}` for `skill print`")
+        }
+        cli_print(embedded_skill())
+        return 0u8
+    }
+    if sub != "install" {
+        return cli_usage_error("unknown skill subcommand `$sub` (expected `print` or `install`)")
+    }
+    let json = false
+    let force = false
+    let link = false
+    let pos: Vec<str> = Vec.new()
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" {
+            json = true
+        } else if a == "--force" {
+            force = true
+        } else if a == "--copy" {
+            link = false
+        } else if a == "--link" {
+            link = true
+        } else if a == "--help" || a == "-h" {
+            cli_print("Usage: ssg skill print\n       ssg skill install [--copy|--link] [--force] [--json] [DIR]\n")
+            return 0u8
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            return cli_usage_error("unknown option `$a` for skill install")
+        } else {
+            pos.push(a)
+        }
+        i += 1u64
+    }
+    if pos.len() > 1u64 {
+        return cli_usage_error("unexpected argument `${pos[1]}` for skill install")
+    }
+    let root = if pos.len() == 1u64 { pos[0].clone() } else { "." }
+    match install_skill(root.clone(), link, force) {
+        .Ok(inst) => {
+            if json {
+                let files = Vec.new()
+                files.push(Value.Str(inst.agents_file.clone()))
+                files.push(Value.Str(inst.claude_file.clone()))
+                let m = Map.new()
+                m.insert("ok", Value.Bool(true))
+                m.insert("mode", Value.Str(inst.mode.clone()))
+                m.insert("root", Value.Str(inst.root.clone()))
+                m.insert("installed", Value.List(files))
+                cli_print("${value_json(Value.Map(m))}\n")
+            } else {
+                cli_print("installed skill (${inst.mode}) in ${inst.root}\n  ${inst.agents_file}\n  ${inst.claude_file}\n")
+            }
+            0u8
+        },
+        .Err(m) => cli_fail(json, m),
     }
 }

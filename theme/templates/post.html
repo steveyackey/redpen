@@ -17,6 +17,17 @@
     </ul>
     {% endif %}
   </header>
+  {% if page.has_series %}
+  <aside class="series" aria-label="Series">
+    <p class="series-title">Series: {{ page.series_name }}</p>
+    <ol>
+      {% for item in page.series %}
+      <li>{% if item.url != page.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}<span aria-current="page">{{ item.title }}</span>{% endif %}</li>
+      {% endfor %}
+    </ol>
+  </aside>
+  {% endif %}
+  {% include "partials/toc.html" %}
   <div class="prose">{{ page.content }}</div>
   {% if page.updated or page.markdown_url %}
   <footer class="post-footer">
@@ -30,5 +41,18 @@
   {% if newer %}<a class="post-nav-prev" href="{{ newer.url }}" rel="prev"><span>Newer</span>{{ newer.title }}</a>{% endif %}
   {% if older %}<a class="post-nav-next" href="{{ older.url }}" rel="next"><span>Older</span>{{ older.title }}</a>{% endif %}
 </nav>
+{% endif %}
+{% if page.related %}
+<section class="related" aria-labelledby="related-title">
+  <h2 id="related-title">Related posts</h2>
+  <ul class="related-list">
+    {% for item in page.related %}
+    <li class="post-card related-card">
+      <h3 class="post-card-title"><a href="{{ item.url }}">{{ item.title }}</a></h3>
+      {% if item.description %}<p class="post-card-excerpt">{{ item.description }}</p>{% elif item.excerpt %}<p class="post-card-excerpt">{{ item.excerpt }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
 {% endif %}
 {% endblock %}

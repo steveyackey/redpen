@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 260" width="720" height="260" role="img" aria-labelledby="title desc">
+  <title id="title">The ssg build pipeline</title>
+  <desc id="desc">Markdown content, HTML templates, and site.yaml feed into ssg build. The build writes HTML pages, RSS and sitemap files, llms text bundles, Markdown mirrors, and search-index.json.</desc>
+  <style>
+    :root { --bg: #f4f4f0; --panel: #fdfdfc; --line: #c9c9c0; --text: #1b1b18; --muted: #5a5a54; --accent: #1d4ed8; --acc-text: #fdfdfc; --soft: #eef4ff; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #1a1c19; --panel: #111210; --line: #3a3e37; --text: #e8e6e1; --muted: #a8a69f; --accent: #8ab4ff; --acc-text: #111210; --soft: #16233b; }
+    }
+    text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: var(--text); }
+    .label { font-size: 13px; font-weight: 600; }
+    .small { font-size: 11px; fill: var(--muted); }
+    .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .core { fill: var(--accent); }
+    .arrow { stroke: var(--muted); stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <rect width="720" height="260" rx="14" fill="var(--bg)"/>
+
+  <!-- Inputs -->
+  <rect class="box" x="24" y="30" width="170" height="48" rx="9"/>
+  <text class="label" x="42" y="52">Markdown</text>
+  <text class="small" x="42" y="68">posts · pages · docs</text>
+
+  <rect class="box" x="24" y="106" width="170" height="48" rx="9"/>
+  <text class="label" x="42" y="128">Templates</text>
+  <text class="small" x="42" y="144">HTML · partials</text>
+
+  <rect class="box" x="24" y="182" width="170" height="48" rx="9"/>
+  <text class="label" x="42" y="204">site.yaml</text>
+  <text class="small" x="42" y="220">docs · search · feeds</text>
+
+  <!-- Arrows into the core -->
+  <path class="arrow" d="M194 54 C 224 54, 224 118, 252 126"/>
+  <path class="arrow" d="M194 130 H 252"/>
+  <path class="arrow" d="M194 206 C 224 206, 224 142, 252 134"/>
+  <path class="arrow" d="M246 120 L 252 126 L 245 131"/>
+  <path class="arrow" d="M246 124 L 252 130 L 245 135" transform="translate(0,0)"/>
+
+  <!-- Build core -->
+  <rect class="core" x="258" y="92" width="170" height="76" rx="14"/>
+  <text class="label" x="343" y="124" text-anchor="middle" style="fill: var(--acc-text); font-size: 17px;">ssg build</text>
+  <text class="small" x="343" y="143" text-anchor="middle" style="fill: var(--acc-text);">one deterministic pass</text>
+
+  <!-- Arrows out -->
+  <path class="arrow" d="M428 116 C 456 100, 456 52, 482 48"/>
+  <path class="arrow" d="M428 126 C 456 112, 456 98, 482 94"/>
+  <path class="arrow" d="M428 138 C 456 152, 456 180, 482 190"/>
+  <path class="arrow" d="M428 144 C 456 172, 456 226, 482 236"/>
+
+  <!-- Outputs -->
+  <rect class="box" x="488" y="26" width="208" height="44" rx="9" style="fill: var(--soft); border-color: var(--accent);"/>
+  <text class="label" x="504" y="46">HTML pages</text>
+  <text class="small" x="504" y="61">zero JS · structured data</text>
+
+  <rect class="box" x="488" y="78" width="208" height="36" rx="9"/>
+  <text class="label" x="504" y="101">RSS · sitemap · robots</text>
+
+  <rect class="box" x="488" y="122" width="208" height="36" rx="9"/>
+  <text class="label" x="504" y="145">llms.txt · bundles</text>
+
+  <rect class="box" x="488" y="166" width="208" height="36" rx="9"/>
+  <text class="label" x="504" y="189">Markdown mirrors</text>
+
+  <rect class="box" x="488" y="210" width="208" height="36" rx="9"/>
+  <text class="label" x="504" y="233">search-index.json</text>
+</svg>

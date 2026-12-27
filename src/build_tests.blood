@@ -184,7 +184,7 @@ test "build_site fixture site on memfs emits all outputs" {
         assert stats.posts == 2
         assert stats.pages == 1
         assert stats.tags == 3
-        assert stats.files == 23
+        assert stats.files == 25
         assert stats.bytes > 0u64
 
         let index_html = build_test_read("out/index.html")?
@@ -369,7 +369,25 @@ test "build_site fixture site on memfs emits all outputs" {
         assert headers.contains("/about/index.md\n  Content-Type: text/markdown; charset=utf-8")
         assert headers.contains("/llms.txt\n  Content-Type: text/plain; charset=utf-8")
         assert headers.contains("/llms-full.txt\n  Content-Type: text/plain; charset=utf-8")
+        assert headers.contains("/llms-small.txt\n  Content-Type: text/plain; charset=utf-8")
+        assert headers.contains("/search-index.json\n  Content-Type: application/json; charset=utf-8")
         assert !headers.contains("/blog/draft/index.md")
+
+        let search_idx = build_test_read("out/search-index.json")?
+        assert search_idx.starts_with("[")
+        assert search_idx.contains("\"url\":\"/blog/hello/\"")
+        assert search_idx.contains("\"url\":\"/about/\"")
+        assert search_idx.contains("\"kind\":\"post\"")
+        assert search_idx.contains("\"kind\":\"page\"")
+        assert !search_idx.contains("Draft Post")
+        let small = build_test_read("out/llms-small.txt")?
+        assert small.starts_with("# Example Site\n\n")
+        assert small.contains("### [Hello Blood](https://example.com/blog/hello/)")
+        assert !small.contains("First paragraph with **bold** text")
+        assert llms.contains("## Feeds & tools")
+        assert llms.contains("- [Full text (llms-full.txt)](https://example.com/llms-full.txt)")
+        assert llms.contains("- [Abridged digest (llms-small.txt)](https://example.com/llms-small.txt)")
+        assert llms.contains("- [Search index (search-index.json)](https://example.com/search-index.json)")
 
         let redirects = build_test_read("out/_redirects")?
         assert redirects == "/old-hello/ /blog/hello/ 301\n/legacy/hello/ /blog/hello/ 301\n"
@@ -388,7 +406,8 @@ test "build_site fixture site on memfs emits all outputs" {
             "out/tags/index.html", "out/tags/rust/index.html",
             "out/tags/blood/index.html", "out/tags/script-alert-tag-script/index.html",
             "out/404.html", "out/feed.xml", "out/sitemap.xml", "out/robots.txt",
-            "out/llms.txt", "out/llms-full.txt", "out/_headers", "out/_redirects",
+            "out/llms.txt", "out/llms-full.txt", "out/llms-small.txt",
+            "out/search-index.json", "out/_headers", "out/_redirects",
             "out/style.css", "out/robots-extra.txt",
         ]
         let total_bytes: u64 = 0u64
@@ -404,7 +423,7 @@ test "build_site include drafts override emits draft everywhere" {
         assert stats.posts == 3
         assert stats.pages == 1
         assert stats.tags == 3
-        assert stats.files == 25
+        assert stats.files == 27
         assert std.sys.Fs.exists("out/blog/draft/index.html")?
         assert std.sys.Fs.exists("out/blog/draft/index.md")?
         let draft_html = build_test_read("out/blog/draft/index.html")?
@@ -457,7 +476,7 @@ test "build_site uses default output directory without override" {
         assert stats.posts == 2
         assert stats.pages == 1
         assert stats.tags == 3
-        assert stats.files == 23
+        assert stats.files == 25
         assert std.sys.Fs.exists("site/public/index.html")?
         assert std.sys.Fs.exists("site/public/feed.xml")?
         assert std.sys.Fs.exists("site/public/style.css")?

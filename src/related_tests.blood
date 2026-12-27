@@ -1,0 +1,158 @@
+namespace ssg
+
+priv fn rel_doc(rel: str, src: str) -> Doc fails { yaml.Error } {
+    doc_from_source(.Post, rel, src, "blog", 240)?
+}
+
+test "related_indices ranks shared tags and excludes current url" {
+    let current = rel_doc("current.md", "---\ntitle: Current\ndate: 2026-05-01\ntags: [rust, blood, ssg]\n---\nCurrent body\n")?
+    let alpha = rel_doc("alpha.md", "---\ndate: 2026-04-01\ntags: [rust]\n---\nA\n")?
+    let beta = rel_doc("beta.md", "---\ndate: 2026-01-01\ntags: [rust, blood]\n---\nB\n")?
+    let gamma = rel_doc("gamma.md", "---\ndate: 2026-01-01\ntags: [rust, blood, ssg]\n---\nG\n")?
+    let nomatch = rel_doc("nomatch.md", "---\ndate: 2026-12-31\ntags: [other]\n---\nN\n")?
+    let delta = rel_doc("delta.md", "---\ndate: 2026-03-01\ntags: [rust]\n---\nD\n")?
+    let upper = rel_doc("upper.md", "---\ndate: 2026-06-01\ntags: [Rust]\n---\nU\n")?
+    let posts = Vec.new()
+    posts.push(alpha)
+    posts.push(current.clone())
+    posts.push(beta)
+    posts.push(gamma)
+    posts.push(nomatch)
+    posts.push(delta)
+    posts.push(upper)
+    let all = related_indices(current, posts, 100u64)
+    assert all.len() == 4
+    assert all[0] == 3u64
+    assert all[1] == 2u64
+    assert all[2] == 0u64
+    assert all[3] == 5u64
+    let top2 = related_indices(current, posts, 2u64)
+    assert top2.len() == 2
+    assert top2[0] == 3u64 && top2[1] == 2u64
+    let none = related_indices(current, posts, 0u64)
+    assert none.is_empty()
+}
+
+test "related_indices tiebreaks date desc slug asc url asc source asc" {
+    let current = rel_doc("current.md", "---\ndate: 2026-05-01\ntags: [x]\n---\nC\n")?
+    let z = rel_doc("z.md", "---\ndate: 2026-02-01\nslug: zeta\ntags: [x]\n---\nZ\n")?
+    let old = rel_doc("old.md", "---\ndate: 2026-01-01\nslug: alpha\ntags: [x]\n---\nO\n")?
+    let b = rel_doc("b.md", "---\ndate: 2026-02-01\nslug: beta\ntags: [x]\n---\nB\n")?
+    let same_z = rel_doc("z-same.md", "---\ndate: 2026-02-01\nslug: same\ntags: [x]\n---\nSZ\n")?
+    let same_a = rel_doc("a-same.md", "---\ndate: 2026-02-01\nslug: same\ntags: [x]\n---\nSA\n")?
+    let posts = Vec.new()
+    posts.push(z)
+    posts.push(old)
+    posts.push(b)
+    posts.push(same_z)
+    posts.push(same_a)
+    let order = related_indices(current, posts, 10u64)
+    assert order.len() == 5
+    assert order[0] == 2u64
+    assert order[1] == 4u64
+    assert order[2] == 3u64
+    assert order[3] == 0u64
+    assert order[4] == 1u64
+}
+
+test "related_indices empty without shared tags or candidates" {
+    let plain = rel_doc("plain.md", "---\ndate: 2026-01-01\n---\nPlain\n")?
+    let tagged = rel_doc("tagged.md", "---\ndate: 2026-01-02\ntags: [a]\n---\nTagged\n")?
+    let no_tags = Vec.new()
+    no_tags.push(tagged.clone())
+    let r1 = related_indices(plain, no_tags, 5u64)
+    assert r1.is_empty()
+    let no_candidates = Vec.new()
+    no_candidates.push(plain.clone())
+    let r2 = related_indices(tagged, no_candidates, 5u64)
+    assert r2.is_empty()
+    let empty = Vec.new<Doc>()
+    let r3 = related_indices(tagged, empty, 5u64)
+    assert r3.is_empty()
+    let no_self_match = Vec.new()
+    let current = rel_doc("self.md", "---\ndate: 2026-01-01\ntags: [a]\n---\nS\n")?
+    let candidate = rel_doc("other.md", "---\ndate: 2026-01-02\ntags: [a]\n---\nO\n")?
+    no_self_match.push(candidate)
+    let r4 = related_indices(current, no_self_match, 5u64)
+    assert r4.len() == 1 && r4[0] == 0u64
+}
+
+test "series_name trims frontmatter and handles missing" {
+    let named = rel_doc("named.md", "---\nseries: \"  Rust Notes  \"\n---\nBody\n")?
+    assert series_name(named) == "Rust Notes"
+    let missing = rel_doc("missing.md", "---\ntitle: No Series\n---\nBody\n")?
+    assert series_name(missing) == ""
+    let blank = rel_doc("blank.md", "---\nseries: \"   \"\n---\nBody\n")?
+    assert series_name(blank) == ""
+    let unicode = rel_doc("uni.md", "---\nseries: \"Café 系列\"\n---\nBody\n")?
+    assert series_name(unicode) == "Café 系列"
+}
+
+test "series_indices groups same series and sorts order date slug" {
+    let current = rel_doc("b.md", "---\nseries: Rust\nseries_order: 2\ndate: 2026-03-01\n---\nB\n")?
+    let other = rel_doc("other.md", "---\nseries: Other\ndate: 2026-01-01\n---\nO\n")?
+    let first = rel_doc("a.md", "---\nseries: Rust\nseries_order: 1\ndate: 2026-05-01\n---\nA\n")?
+    let c = rel_doc("c.md", "---\nseries: Rust\nseries_order: 2\ndate: 2026-03-01\n---\nC\n")?
+    let defaulted = rel_doc("d.md", "---\nseries: Rust\ndate: 2026-01-01\n---\nD\n")?
+    let f = rel_doc("z.md", "---\nseries: Rust\nseries_order: 2\ndate: 2026-01-01\n---\nZ\n")?
+    let zero = rel_doc("zero.md", "---\nseries: Rust\nseries_order: 0\ndate: 2026-12-01\n---\nZero\n")?
+    assert series_order(first) == 1u64
+    assert series_order(defaulted) == 1_000_000u64
+    let posts = Vec.new()
+    posts.push(other)
+    posts.push(first)
+    posts.push(current.clone())
+    posts.push(c)
+    posts.push(defaulted)
+    posts.push(f)
+    posts.push(zero)
+    let order = series_indices(current, posts)
+    assert order.len() == 6
+    assert order[0] == 6u64
+    assert order[1] == 1u64
+    assert order[2] == 5u64
+    assert order[3] == 2u64
+    assert order[4] == 3u64
+    assert order[5] == 4u64
+}
+
+test "series_indices empty when no series or no matches" {
+    let plain = rel_doc("plain.md", "---\ndate: 2026-01-01\n---\nPlain\n")?
+    let blank = rel_doc("blank.md", "---\nseries: \"  \"\n---\nBlank\n")?
+    let member = rel_doc("member.md", "---\nseries: Rust\ndate: 2026-01-02\n---\nM\n")?
+    let posts = Vec.new()
+    posts.push(blank.clone())
+    posts.push(member.clone())
+    let r1 = series_indices(plain, posts)
+    assert r1.is_empty()
+    let r2 = series_indices(blank, posts)
+    assert r2.is_empty()
+    let only_other = Vec.new()
+    only_other.push(blank)
+    let r3 = series_indices(member, only_other)
+    assert r3.is_empty()
+}
+
+test "related and series handle unicode crlf and string order" {
+    let current = rel_doc("cur.md", "---\r\ntitle: Café\r\nseries: Café 系列\r\nseries_order: \"2\"\r\ndate: 2026-02-01\r\ntags: [Café, 日本語]\r\n---\r\nBody\r\n")?
+    let earlier = rel_doc("early.md", "---\r\nseries: Café 系列\r\nseries_order: 1\r\ndate: 2026-03-01\r\ntags: [Café]\r\n---\r\nE\r\n")?
+    let later = rel_doc("late.md", "---\r\nseries: Café 系列\r\ndate: 2026-01-01\r\ntags: [日本語]\r\n---\r\nL\r\n")?
+    let outside = rel_doc("out.md", "---\r\nseries: Autre\r\ndate: 2026-04-01\r\ntags: [Café]\r\n---\r\nO\r\n")?
+    assert series_name(current) == "Café 系列"
+    assert series_order(current) == 2u64
+    let posts = Vec.new()
+    posts.push(outside)
+    posts.push(earlier)
+    posts.push(current.clone())
+    posts.push(later)
+    let rel = related_indices(current, posts, 10u64)
+    assert rel.len() == 3
+    assert rel[0] == 0u64
+    assert rel[1] == 1u64
+    assert rel[2] == 3u64
+    let series = series_indices(current, posts)
+    assert series.len() == 3
+    assert series[0] == 1u64
+    assert series[1] == 2u64
+    assert series[2] == 3u64
+}

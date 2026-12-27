@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block main_class %}container container-wide{% endblock %}
+{% block head %}
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  </script>
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.url | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+  </script>
+{% endblock %}
+{% block content %}
+<div class="docs-layout">
+  {% include "partials/docs-sidebar.html" %}
+  <div class="docs-main">
+    {% if page.breadcrumbs %}
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <ol>
+        {% for b in page.breadcrumbs %}<li>{% if loop.last %}<span aria-current="page">{{ b.title }}</span>{% else %}<a href="{{ b.url }}">{{ b.title }}</a>{% endif %}</li>{% endfor %}
+      </ol>
+    </nav>
+    {% endif %}
+    <div class="{% if page.has_toc %}doc-grid{% endif %}">
+      <article class="doc">
+        <header class="post-header">
+          <h1>{{ page.title }}</h1>
+          {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+        </header>
+        <div class="prose">{{ page.content | safe }}</div>
+        {% if page.updated or page.markdown_url %}
+        <footer class="post-footer">
+          {% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+          {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>{% endif %}
+        </footer>
+        {% endif %}
+      </article>
+      {% include "partials/toc.html" %}
+    </div>
+    {% if prev_doc or next_doc %}
+    <nav class="doc-pager" aria-label="Docs navigation">
+      {% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>Previous</span>{{ prev_doc.title }}</a>{% endif %}
+      {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>Next</span>{{ next_doc.title }}</a>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

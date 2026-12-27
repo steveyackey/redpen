@@ -1,0 +1,168 @@
+/// HTML-only rewriting of Markdown links to their rendered page URLs.
+namespace ssg
+
+priv fn links_is_space(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+priv fn links_is_alpha(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+priv fn links_is_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+priv fn links_lower(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }
+}
+
+priv fn links_match_ci_at(s: str, at: u64, needle: str) -> bool {
+    if at + needle.len() > s.len() { return false }
+    for k in 0..needle.len() {
+        if links_lower(s.byte(at + k)) != links_lower(needle.byte(k)) { return false }
+    }
+    true
+}
+
+/// Find the opening quote of the next `href="..."` / `href='...'` attribute.
+/// Returns `u64.MAX` when none remains.
+priv fn links_find_href_quote(s: str, from: u64) -> u64 {
+    let n = s.len()
+    let i = from
+    while i < n {
+        if links_lower(s.byte(i)) == 'h' && links_match_ci_at(s, i, "href") {
+            let ok_before = i == 0 || links_is_space(s.byte(i - 1)) || s.byte(i - 1) == '<'
+            if ok_before {
+                let j = i + 4
+                while j < n && links_is_space(s.byte(j)) { j += 1 }
+                if j < n && s.byte(j) == '=' {
+                    j += 1
+                    while j < n && links_is_space(s.byte(j)) { j += 1 }
+                    if j < n && (s.byte(j) == '"' || s.byte(j) == '\'') {
+                        return j
+                    }
+                }
+            }
+        }
+        i += 1
+    }
+    u64.MAX
+}
+
+/// True when the value begins with a URI scheme (`http:`, `mailto:`, `javascript:`, ...).
+priv fn links_has_scheme(v: str) -> bool {
+    if v.is_empty() || !links_is_alpha(v.byte(0)) { return false }
+    let i: u64 = 1
+    while i < v.len() {
+        let b = v.byte(i)
+        if b == ':' { return true }
+        if links_is_alpha(b) || links_is_digit(b) || b == '+' || b == '-' || b == '.' {
+            i += 1
+        } else {
+            return false
+        }
+    }
+    false
+}
+
+/// Rewrite one Markdown href value. Returns `None` when it should stay unchanged.
+priv fn links_rewrite_href(value: str, page_url: str) -> Option<str> {
+    let v = value.trim()
+    if v.is_empty() { return .None }
+    if v.starts_with("#") { return .None }
+    if v.starts_with("//") { return .None }
+    if links_has_scheme(v) { return .None }
+    if v.contains("?") { return .None }
+
+    let hash: u64 = u64.MAX
+    for k in 0..v.len() {
+        if v.byte(k) == '#' {
+            hash = k
+            break
+        }
+    }
+    let path = if hash == u64.MAX { v.clone() } else { v[0..hash].clone() }
+    let frag = if hash == u64.MAX { "" } else { v[hash..v.len()].clone() }
+    if !path.ends_with(".md") { return .None }
+
+    let stack = Vec.new()
+    if !path.starts_with("/") {
+        // Relative links resolve from the authored page's directory: the parent
+        // of the page URL's final path segment.
+        let page_parts = Vec.new()
+        for part in page_url.split("/") {
+            if part.is_empty() || part == "." { continue }
+            if part == ".." {
+                if !page_parts.is_empty() { page_parts.truncate(page_parts.len() - 1) }
+            } else {
+                page_parts.push(part.clone())
+            }
+        }
+        if !page_parts.is_empty() { page_parts.truncate(page_parts.len() - 1) }
+        for part in page_parts { stack.push(part.clone()) }
+    }
+
+    let stem = path[0..path.len() - 3].clone()
+    let tokens = stem.split("/")
+    let last_idx = if tokens.is_empty() { u64.MAX } else { tokens.len() - 1 }
+    for ti in 0..tokens.len() {
+        let tok = tokens[ti].clone()
+        if tok.is_empty() || tok == "." { continue }
+        if tok == ".." {
+            if !stack.is_empty() { stack.truncate(stack.len() - 1) }
+            continue
+        }
+        if ti == last_idx && tok == "index" { continue }
+        stack.push(tok)
+    }
+
+    let out = ""
+    out.push("/")
+    for i in 0..stack.len() {
+        if i > 0 { out.push("/") }
+        out.push(stack[i].clone())
+    }
+    if !stack.is_empty() { out.push("/") }
+    out.push(frag)
+    .Some(out)
+}
+
+/// Rewrite relative and root-relative Markdown links in rendered HTML.
+///
+/// Only `href="..."` / `href='...'` values ending in `.md` (optionally followed
+/// by `#fragment`) are changed. External URLs, query strings, and fragment-only
+/// links are preserved verbatim.
+pub fn rewrite_md_links(html: str, page_url: str) -> str {
+    if !html.contains(".md") { return html.clone() }
+    let out = ""
+    let last: u64 = 0
+    let changed = false
+    let scan: u64 = 0
+    let n = html.len()
+    while scan < n {
+        let q = links_find_href_quote(html, scan)
+        if q == u64.MAX { break }
+        let quote = html.byte(q)
+        let vstart = q + 1
+        let k = vstart
+        while k < n && html.byte(k) != quote { k += 1 }
+        if k >= n { break }
+        let value = html[vstart..k].clone()
+        let rewritten = links_rewrite_href(value, page_url)
+        if rewritten is .Some(new_value) {
+            if !changed {
+                out.push(html[0..q + 1])
+                changed = true
+            } else {
+                out.push(html[last..q + 1])
+            }
+            out.push(new_value)
+            last = k
+        }
+        scan = k + 1
+    }
+    if !changed { return html.clone() }
+    if last < n { out.push(html[last..n]) }
+    out
+}

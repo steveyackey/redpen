@@ -30,6 +30,17 @@
             # Recursive sha256 of the `blood pkg fetch` cache (package.lock).
             pkgCacheHash = "sha256-wWlv6Sc0rEMPQzX/kSsnV5TkMMRjvoUhCDVlrV0O2T4=";
           };
+          # Version-matched agent skill for Nix/home-manager skill linking:
+          # $out/share/skills/ssg/ssg/SKILL.md
+          ssg-skill = pkgs.runCommand "ssg-skill" {
+            passthru = {
+              skillDir = "${placeholder "out"}/share/skills/ssg/ssg";
+              skillsDir = "${placeholder "out"}/share/skills/ssg";
+            };
+          } ''
+            mkdir -p "$out/share/skills/ssg"
+            cp -R ${./.agents/skills/ssg} "$out/share/skills/ssg/ssg"
+          '';
         }
       );
 
@@ -41,6 +52,21 @@
             src = ./.;
             pkgCacheHash = "sha256-wWlv6Sc0rEMPQzX/kSsnV5TkMMRjvoUhCDVlrV0O2T4=";
           };
+          # Fail when src/skill_embed.blood drifts from .agents/skills/ssg/SKILL.md.
+          skill-sync = pkgs.runCommand "ssg-skill-sync" {
+            nativeBuildInputs = [
+              pkgs.bash
+              pkgs.coreutils
+              pkgs.diffutils
+              pkgs.python3
+            ];
+          } ''
+            cd ${self}
+            bash scripts/sync-skill.sh --check
+            test -s .agents/skills/ssg/SKILL.md
+            test -s src/skill_embed.blood
+            touch $out
+          '';
         }
       );
 
@@ -52,6 +78,7 @@
             installSkill = true;
             packages = [
               bloodtest.packages.${system}.default
+              pkgs.python3
               pkgs.imagemagick
               pkgs.libwebp
               pkgs.libavif

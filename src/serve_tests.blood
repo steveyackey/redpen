@@ -1,0 +1,78 @@
+namespace ssg
+
+test "serve: path mapping maps slash and directory indexes" {
+    assert sanitize_request_path("/") == .Some("/")
+    assert request_path_to_file("/") == .Some("index.html")
+    assert request_path_to_file("/docs/") == .Some("docs/index.html")
+    assert request_path_to_file("/docs") == .Some("docs")
+    assert request_path_to_file("/style.css") == .Some("style.css")
+    assert request_path_to_file("/blog/hello/?q=1#frag") == .Some("blog/hello/index.html")
+    assert request_path_to_file("/search-index.json?x=1") == .Some("search-index.json")
+}
+
+test "serve: path decoding handles basic percent escapes" {
+    assert percent_decode("/a%20b") == "/a b"
+    assert percent_decode("/caf%C3%A9") == "/café"
+    assert percent_decode("/bad%ZZ") == "/bad%ZZ"
+    assert request_path_to_file("/my%20page/") == .Some("my page/index.html")
+    assert request_path_to_file("/my%2Dpage") == .Some("my-page")
+}
+
+test "serve: traversal and malformed targets are rejected" {
+    assert sanitize_request_path("/../etc/passwd") == .None
+    assert sanitize_request_path("/docs/../../secret") == .None
+    assert sanitize_request_path("/%2e%2e/secret") == .None
+    assert sanitize_request_path("/%2E%2E%2Fsecret") == .None
+    assert sanitize_request_path("/..%2fsecret") == .None
+    assert sanitize_request_path("/a\\b") == .None
+    assert sanitize_request_path("/a%00b") == .None
+    assert sanitize_request_path("relative/path") == .None
+    assert sanitize_request_path("") == .None
+    assert request_path_to_file("/../etc/passwd") == .None
+    assert request_path_to_file("/%2e%2e/secret") == .None
+}
+
+test "serve: content types cover text, data, images and fonts" {
+    assert content_type_for("index.html") == "text/html; charset=utf-8"
+    assert content_type_for("style.css") == "text/css; charset=utf-8"
+    assert content_type_for("app.js") == "text/javascript; charset=utf-8"
+    assert content_type_for("search-index.json") == "application/json; charset=utf-8"
+    assert content_type_for("sitemap.xml") == "application/xml; charset=utf-8"
+    assert content_type_for("robots.txt") == "text/plain; charset=utf-8"
+    assert content_type_for("docs/guides/index.md") == "text/markdown; charset=utf-8"
+    assert content_type_for("favicon.svg") == "image/svg+xml"
+    assert content_type_for("img/logo.PNG") == "image/png"
+    assert content_type_for("img/a.jpg") == "image/jpeg"
+    assert content_type_for("img/a.jpeg") == "image/jpeg"
+    assert content_type_for("img/a.webp") == "image/webp"
+    assert content_type_for("img/a.avif") == "image/avif"
+    assert content_type_for("favicon.ico") == "image/x-icon"
+    assert content_type_for("font.woff2") == "font/woff2"
+    assert content_type_for("archive.bin") == "application/octet-stream"
+    assert content_type_for("README") == "application/octet-stream"
+    assert content_type_for("dir.with.dot/file") == "application/octet-stream"
+}
+
+test "serve: request lines and response heads" {
+    assert parse_request_line("GET /docs/ HTTP/1.1\r\nHost: x\r\n\r\n") == .Some(("GET", "/docs/"))
+    assert parse_request_line("HEAD /index.html HTTP/1.0\n\n") == .Some(("HEAD", "/index.html"))
+    assert parse_request_line("garbage") == .None
+    assert parse_request_line("") == .None
+
+    let ok = build_http_response(200u16, "text/html; charset=utf-8", 12u64)
+    assert ok.starts_with("HTTP/1.1 200 OK\r\n")
+    assert ok.contains("Content-Type: text/html; charset=utf-8\r\n")
+    assert ok.contains("Content-Length: 12\r\n")
+    assert ok.contains("Connection: close\r\n")
+    assert ok.ends_with("\r\n\r\n")
+
+    let missing = build_http_response(404u16, "text/plain; charset=utf-8", 10u64)
+    assert missing.starts_with("HTTP/1.1 404 Not Found\r\n")
+    assert missing.contains("Content-Length: 10\r\n")
+
+    let redirect = build_redirect_response("/docs/")
+    assert redirect.starts_with("HTTP/1.1 301 Moved Permanently\r\n")
+    assert redirect.contains("Location: /docs/\r\n")
+    assert redirect.contains("Content-Length: 0\r\n")
+    assert redirect.ends_with("\r\n\r\n")
+}

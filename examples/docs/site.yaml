@@ -1,0 +1,41 @@
+# Site configuration for the ssg docs example.
+title: "ssg Docs"
+description: "Guides and reference for ssg, a fast, accessible, zero-JavaScript static site generator written in Blood."
+base_url: "https://example.com"
+author: "ssg contributors"
+language: "en"
+
+# Content and output locations (defaults shown).
+posts_dir: "content/posts"
+pages_dir: "content/pages"
+docs_dir: "content/docs"
+docs_path: "docs"
+templates_dir: "templates"
+static_dir: "static"
+output_dir: "public"
+
+# Docs navigation and labels.
+docs_title: "Docs"
+docs_description: "Everything you need to build, theme, and publish a fast, agent-friendly site with ssg."
+toc: true
+
+# This example is a docs site: no blog or RSS feed.
+blog_path: ""
+feed_path: ""
+excerpt_length: 240
+
+# Lists, related posts, and search.
+posts_per_page: 10
+paginate_tags: true
+related_count: 3
+search_index: true
+search_ui: true
+
+# Publishing and outputs.
+drafts: false
+sitemap: true
+robots: true
+llms: true
+markdown_mirrors: true
+headers_file: true
+allow_ai_crawlers: true

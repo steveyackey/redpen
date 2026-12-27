@@ -1,0 +1,126 @@
+/// Related posts by shared tags and series ordering.
+namespace ssg
+
+priv fn related_contains(xs: [str], needle: str) -> bool {
+    for x in xs {
+        if x == needle { return true }
+    }
+    false
+}
+
+/// Number of distinct tags shared by two tag lists.
+priv fn related_score(a: [str], b: [str]) -> u64 {
+    let score: u64 = 0u64
+    for i in 0..a.len() {
+        let tag = a[i]
+        let seen = for j in 0..i {
+            if a[j] == tag { break true }
+        } else {
+            false
+        }
+        if !seen && related_contains(b, tag) {
+            score += 1u64
+        }
+    }
+    score
+}
+
+priv fn related_precedes(a: u64, b: u64, current: Doc, posts: [Doc]) -> bool {
+    let sa = related_score(current.tags, posts[a].tags)
+    let sb = related_score(current.tags, posts[b].tags)
+    if sa != sb { return sa > sb }
+    let da = posts[a].date_iso
+    let db = posts[b].date_iso
+    if da != db { return da > db }
+    let sla = posts[a].slug
+    let slb = posts[b].slug
+    if sla != slb { return sla < slb }
+    let ua = posts[a].url
+    let ub = posts[b].url
+    if ua != ub { return ua < ub }
+    let srca = posts[a].source
+    let srcb = posts[b].source
+    if srca != srcb { return srca < srcb }
+    a < b
+}
+
+/// Indices of posts most related to `current` by shared tags.
+/// Excludes the current URL, requires at least one shared tag, and sorts
+/// by score desc, date desc, slug asc, url asc, source asc, index asc.
+pub fn related_indices(current: Doc, posts: [Doc], limit: u64) -> Vec<u64> {
+    let out = Vec.new()
+    if limit == 0u64 { return out }
+    let ranked = Vec.new()
+    for i in 0..posts.len() {
+        if posts[i].url == current.url { continue }
+        if related_score(current.tags, posts[i].tags) == 0u64 { continue }
+        ranked.push(i)
+    }
+    let i: u64 = 1u64
+    while i < ranked.len() {
+        let j = i
+        while j > 0u64 && related_precedes(ranked[j], ranked[j - 1u64], current, posts) {
+            ranked.swap(j, j - 1u64)
+            j -= 1u64
+        }
+        i += 1u64
+    }
+    let n = if ranked.len() < limit { ranked.len() } else { limit }
+    for i in 0..n {
+        out.push(ranked[i])
+    }
+    out
+}
+
+/// Trimmed frontmatter `series` name, or empty string when absent.
+pub fn series_name(d: Doc) -> str {
+    let raw = value_str_or(d.extra, "series", "")
+    raw.trim().clone()
+}
+
+/// Frontmatter `series_order` as u64, defaulting to 1_000_000.
+pub fn series_order(d: Doc) -> u64 {
+    value_u64_or(d.extra, "series_order", 1_000_000u64)
+}
+
+priv fn series_precedes(a: u64, b: u64, posts: [Doc]) -> bool {
+    let oa = series_order(posts[a])
+    let ob = series_order(posts[b])
+    if oa != ob { return oa < ob }
+    let da = posts[a].date_iso
+    let db = posts[b].date_iso
+    if da != db { return da < db }
+    let sla = posts[a].slug
+    let slb = posts[b].slug
+    if sla != slb { return sla < slb }
+    let ua = posts[a].url
+    let ub = posts[b].url
+    if ua != ub { return ua < ub }
+    let srca = posts[a].source
+    let srcb = posts[b].source
+    if srca != srcb { return srca < srcb }
+    a < b
+}
+
+/// Indices of posts sharing the current post's nonempty series name, sorted
+/// by series_order asc, date asc, slug asc, url asc, source asc, index asc.
+pub fn series_indices(current: Doc, posts: [Doc]) -> Vec<u64> {
+    let out = Vec.new()
+    let name = series_name(current)
+    if name.is_empty() { return out }
+    for i in 0..posts.len() {
+        if series_name(posts[i]) == name {
+            out.push(i)
+        }
+    }
+    let i: u64 = 1u64
+    while i < out.len() {
+        let j = i
+        while j > 0u64 && series_precedes(out[j], out[j - 1u64], posts) {
+            out.swap(j, j - 1u64)
+            j -= 1u64
+        }
+        i += 1u64
+    }
+    out
+}

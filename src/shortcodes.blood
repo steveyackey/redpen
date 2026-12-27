@@ -1,0 +1,470 @@
+/// Markdown shortcode preprocessing and HTML postprocessing.
+namespace ssg
+
+/// Maximum nested block-shortcode rendering depth.
+priv const SC_MAX_DEPTH: u64 = 8u64
+
+/// One shortcode replacement staged during source preprocessing.
+pub struct ShortcodeReplacement {
+    pub token: str
+    pub before: str
+    pub body: str
+    pub after: str
+    pub has_body: bool
+    pub block: bool
+}
+
+/// A Markdown source with shortcodes replaced by unique placeholder tokens.
+pub struct ShortcodePrepared {
+    pub source: str
+    pub replacements: Vec<ShortcodeReplacement>
+}
+
+priv struct ScTag {
+    pub name: str
+    pub closing: bool
+    pub attrs: Vec<(str, str)>
+    pub end: u64
+}
+
+priv fn sc_is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+priv fn sc_is_name_char(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+priv fn sc_starts_tag(src: str, at: u64) -> bool {
+    at + 3u64 <= src.len() && src.byte(at) == '{' && src.byte(at + 1u64) == '{' && src.byte(at + 2u64) == '<'
+}
+
+/// Parse a `{{< ... >}}` tag at `at`, returning None when malformed.
+priv fn sc_parse_tag(src: str, at: u64) -> Option<ScTag> {
+    if !sc_starts_tag(src, at) { return .None }
+    let .Some(close_idx) = find_from(src, at + 3u64, ">}}") else { return .None }
+    let end = close_idx + 3u64
+    let inner = src[at + 3u64..close_idx].trim()
+    if inner.is_empty() { return .None }
+    let n = inner.len()
+    let i: u64 = 0u64
+    let closing = inner.byte(0) == '/'
+    if closing { i = 1u64 }
+    while i < n && sc_is_ws(inner.byte(i)) { i += 1u64 }
+    let name_start = i
+    while i < n && sc_is_name_char(inner.byte(i)) { i += 1u64 }
+    if i == name_start { return .None }
+    let name = inner[name_start..i].clone()
+    let attrs: Vec<(str, str)> = Vec.new()
+    if closing {
+        while i < n && sc_is_ws(inner.byte(i)) { i += 1u64 }
+        if i != n { return .None }
+        return .Some(ScTag { name: name, closing: true, attrs: attrs, end: end })
+    }
+    while i < n {
+        while i < n && sc_is_ws(inner.byte(i)) { i += 1u64 }
+        if i >= n { break }
+        let a_start = i
+        while i < n && sc_is_name_char(inner.byte(i)) { i += 1u64 }
+        if i == a_start { return .None }
+        let aname = inner[a_start..i].clone()
+        while i < n && sc_is_ws(inner.byte(i)) { i += 1u64 }
+        if i >= n || inner.byte(i) != '=' { return .None }
+        i += 1u64
+        while i < n && sc_is_ws(inner.byte(i)) { i += 1u64 }
+        if i >= n { return .None }
+        let q = inner.byte(i)
+        let val = ""
+        if q == '"' || q == '\'' {
+            i += 1u64
+            let v_start = i
+            while i < n && inner.byte(i) != q { i += 1u64 }
+            if i >= n { return .None }
+            val = inner[v_start..i].clone()
+            i += 1u64
+        } else {
+            let v_start = i
+            while i < n && !sc_is_ws(inner.byte(i)) { i += 1u64 }
+            if i == v_start { return .None }
+            val = inner[v_start..i].clone()
+        }
+        attrs.push((aname, val))
+    }
+    .Some(ScTag { name: name, closing: false, attrs: attrs, end: end })
+}
+
+priv fn sc_attr(attrs: Vec<(str, str)>, key: str) -> str {
+    for i in 0..attrs.len() {
+        if attrs[i].0 == key { return attrs[i].1.clone() }
+    }
+    ""
+}
+
+/// Skip an inline code span starting at `at` (or one backtick if unmatched).
+priv fn sc_skip_code_span(src: str, at: u64) -> u64 {
+    let n = src.len()
+    if at >= n || src.byte(at) != '`' { return at + 1u64 }
+    let run_end = at
+    while run_end < n && src.byte(run_end) == '`' { run_end += 1u64 }
+    let run_len = run_end - at
+    let i = run_end
+    while i < n {
+        if src.byte(i) == '`' {
+            let r_start = i
+            while i < n && src.byte(i) == '`' { i += 1u64 }
+            if i - r_start == run_len { return i }
+        } else {
+            i += 1u64
+        }
+    }
+    at + 1u64
+}
+
+/// If a fenced code block opens at line-start `at`, return the index after
+/// its closing fence line (or the end of input when unclosed).
+priv fn sc_skip_fence(src: str, at: u64) -> Option<u64> {
+    let n = src.len()
+    if at >= n { return .None }
+    let i: u64 = at
+    let spaces: u64 = 0u64
+    while i < n && spaces < 3u64 && src.byte(i) == ' ' {
+        i += 1u64
+        spaces += 1u64
+    }
+    if i >= n { return .None }
+    let ch = src.byte(i)
+    if ch != '`' && ch != '~' { return .None }
+    let f_start = i
+    while i < n && src.byte(i) == ch { i += 1u64 }
+    let f_len = i - f_start
+    if f_len < 3u64 { return .None }
+    let .Some(first_nl) = find_from(src, i, "\n") else { return .Some(n) }
+    let pos = first_nl + 1u64
+    let mut_pos = pos
+    while mut_pos < n {
+        let line_end = match find_from(src, mut_pos, "\n") {
+            .Some(e) => e,
+            .None => n,
+        }
+        let j: u64 = mut_pos
+        let lead: u64 = 0u64
+        while j < line_end && lead < 3u64 && src.byte(j) == ' ' {
+            j += 1u64
+            lead += 1u64
+        }
+        let c_start = j
+        while j < line_end && src.byte(j) == ch { j += 1u64 }
+        let c_len = j - c_start
+        let rest_ok = true
+        while j < line_end {
+            if !sc_is_ws(src.byte(j)) {
+                rest_ok = false
+                break
+            }
+            j += 1u64
+        }
+        if c_len >= f_len && rest_ok {
+            if line_end < n { return .Some(line_end + 1u64) } else { return .Some(line_end) }
+        }
+        if line_end >= n { break }
+        mut_pos = line_end + 1u64
+    }
+    .Some(n)
+}
+
+/// Find the matching close tag for a shortcode block, skipping fenced code,
+/// inline code spans and nested same-name blocks.
+priv fn sc_find_close(src: str, from: u64, name: str) -> Option<(u64, u64)> {
+    let pos: u64 = from
+    let n = src.len()
+    let depth: u64 = 0u64
+    while pos < n {
+        let line_start = pos == 0u64 || src.byte(pos - 1u64) == '\n'
+        if line_start {
+            if sc_skip_fence(src, pos) is .Some(next) {
+                pos = next
+                continue
+            }
+        }
+        let b = src.byte(pos)
+        if b == '`' {
+            pos = sc_skip_code_span(src, pos)
+            continue
+        }
+        if sc_starts_tag(src, pos) {
+            if sc_parse_tag(src, pos) is .Some(tag) {
+                if tag.name == name {
+                    if tag.closing {
+                        if depth == 0u64 { return .Some((pos, tag.end)) }
+                        depth -= 1u64
+                    } else {
+                        depth += 1u64
+                    }
+                }
+                pos = tag.end
+                continue
+            }
+        }
+        if b < 0x80u8 {
+            pos += 1u64
+        } else {
+            let d = std.text.decode_char(src, pos)
+            pos += d.len
+        }
+    }
+    .None
+}
+
+/// Choose a deterministic token prefix guaranteed absent from `src`.
+priv fn sc_token_prefix(src: str, depth: u64) -> str {
+    let base = "SSGSC${depth}TOKEN"
+    let cand = base.clone()
+    let n: u64 = 0u64
+    while src.contains(cand) {
+        n += 1u64
+        cand = "${base}${n}"
+    }
+    cand
+}
+
+priv fn sc_safe_url(url: str) -> bool {
+    let u = url.trim()
+    if u.is_empty() { return false }
+    if u.starts_with("//") { return false }
+    for i in 0..u.len() {
+        let b = u.byte(i)
+        if b < 0x20u8 || b == 0x7fu8 { return false }
+    }
+    for i in 0..u.len() {
+        let b = u.byte(i)
+        if b == '/' || b == '?' || b == '#' { return true }
+        if b == ':' {
+            let scheme = ascii_lower(u[0..i].clone())
+            return scheme == "http" || scheme == "https"
+        }
+    }
+    true
+}
+
+priv fn sc_allowed_callout(t: str) -> bool {
+    t == "note" || t == "tip" || t == "info" || t == "warning"
+        || t == "caution" || t == "important" || t == "danger"
+}
+
+priv fn sc_callout_before(attrs: Vec<(str, str)>) -> str {
+    let raw_type = sc_attr(attrs, "type")
+    let lowered = ascii_lower(raw_type.trim())
+    let kind = if sc_allowed_callout(lowered) { lowered } else { "note" }
+    let out = "<aside class=\"callout callout-${kind}\" role=\"note\">"
+    let raw_title = sc_attr(attrs, "title")
+    let title = raw_title.trim().clone()
+    if !title.is_empty() {
+        out.push("<p class=\"callout-title\">")
+        out.push(escape_html(title))
+        out.push("</p>")
+    }
+    out
+}
+
+priv fn sc_details_before(attrs: Vec<(str, str)>) -> str {
+    let raw_summary = sc_attr(attrs, "summary")
+    let summary = raw_summary.trim().clone()
+    let label = if summary.is_empty() { "Details" } else { summary }
+    let out = "<details class=\"details\"><summary>"
+    out.push(escape_html(label))
+    out.push("</summary>")
+    out
+}
+
+priv fn sc_render_figure(attrs: Vec<(str, str)>) -> Option<str> {
+    let raw_src = sc_attr(attrs, "src")
+    let src = raw_src.trim().clone()
+    if !sc_safe_url(src) { return .None }
+    let alt = sc_attr(attrs, "alt")
+    let caption = sc_attr(attrs, "caption")
+    let width = sc_attr(attrs, "width").trim().clone()
+    let height = sc_attr(attrs, "height").trim().clone()
+    let raw_loading = sc_attr(attrs, "loading")
+    let loading_raw = ascii_lower(raw_loading.trim())
+    let loading = if loading_raw == "eager" { "eager" } else { "lazy" }
+    let out = "<figure class=\"figure\"><img src=\""
+    out.push(escape_html(src))
+    out.push("\" alt=\"")
+    out.push(escape_html(alt))
+    out.push("\"")
+    if !width.is_empty() {
+        out.push(" width=\"")
+        out.push(escape_html(width))
+        out.push("\"")
+    }
+    if !height.is_empty() {
+        out.push(" height=\"")
+        out.push(escape_html(height))
+        out.push("\"")
+    }
+    out.push(" loading=\"${loading}\" decoding=\"async\">")
+    if !caption.trim().is_empty() {
+        out.push("<figcaption>")
+        out.push(escape_html(caption))
+        out.push("</figcaption>")
+    }
+    out.push("</figure>")
+    .Some(out)
+}
+
+/// Replace shortcodes outside fenced code and inline code with unique tokens.
+pub fn shortcodes_preprocess(src: str, depth: u64) -> ShortcodePrepared {
+    let replacements: Vec<ShortcodeReplacement> = Vec.new()
+    if depth >= SC_MAX_DEPTH {
+        return ShortcodePrepared { source: src.clone(), replacements: replacements }
+    }
+    let prefix = sc_token_prefix(src, depth)
+    let out = std.text.with_capacity(src.len() + 32u64)
+    let pos: u64 = 0u64
+    let n = src.len()
+    while pos < n {
+        let line_start = pos == 0u64 || src.byte(pos - 1u64) == '\n'
+        if line_start {
+            if sc_skip_fence(src, pos) is .Some(next) {
+                out.push(src[pos..next])
+                pos = next
+                continue
+            }
+        }
+        let b = src.byte(pos)
+        if b == '`' {
+            let next = sc_skip_code_span(src, pos)
+            out.push(src[pos..next])
+            pos = next
+            continue
+        }
+        if sc_starts_tag(src, pos) {
+            if sc_parse_tag(src, pos) is .Some(tag) {
+                if !tag.closing {
+                    if tag.name == "callout" || tag.name == "details" {
+                        if sc_find_close(src, tag.end, tag.name) is .Some(close) {
+                            let token = "${prefix}I${replacements.len()}Z"
+                            let body = src[tag.end..close.0].clone()
+                            let before = if tag.name == "callout" {
+                                sc_callout_before(tag.attrs)
+                            } else {
+                                sc_details_before(tag.attrs)
+                            }
+                            let after = if tag.name == "callout" { "</aside>" } else { "</details>" }
+                            replacements.push(ShortcodeReplacement {
+                                token: token.clone(),
+                                before: before,
+                                body: body,
+                                after: after,
+                                has_body: true,
+                                block: true,
+                            })
+                            out.push("\n")
+                            out.push(token)
+                            out.push("\n")
+                            pos = close.1
+                            continue
+                        }
+                    } else if tag.name == "kbd" {
+                        if sc_find_close(src, tag.end, tag.name) is .Some(close) {
+                            let raw = src[tag.end..close.0].trim().clone()
+                            let html = "<kbd>"
+                            html.push(escape_html(raw))
+                            html.push("</kbd>")
+                            let token = "${prefix}I${replacements.len()}Z"
+                            replacements.push(ShortcodeReplacement {
+                                token: token.clone(),
+                                before: html,
+                                body: "",
+                                after: "",
+                                has_body: false,
+                                block: false,
+                            })
+                            out.push(token)
+                            pos = close.1
+                            continue
+                        }
+                    } else if tag.name == "figure" {
+                        let token = "${prefix}I${replacements.len()}Z"
+                        let html = match sc_render_figure(tag.attrs) {
+                            .Some(v) => v,
+                            .None => "",
+                        }
+                        replacements.push(ShortcodeReplacement {
+                            token: token.clone(),
+                            before: html,
+                            body: "",
+                            after: "",
+                            has_body: false,
+                            block: true,
+                        })
+                        out.push("\n")
+                        out.push(token)
+                        out.push("\n")
+                        pos = tag.end
+                        continue
+                    }
+                }
+                out.push(src[pos..tag.end])
+                pos = tag.end
+                continue
+            }
+        }
+        if b < 0x80u8 {
+            out.push(src[pos..pos + 1u64])
+            pos += 1u64
+        } else {
+            let d = std.text.decode_char(src, pos)
+            out.push(src[pos..pos + d.len])
+            pos += d.len
+        }
+    }
+    ShortcodePrepared { source: out, replacements: replacements }
+}
+
+/// Replace one placeholder token, unwrapping a standalone `<p>token</p>` for blocks.
+priv fn sc_replace_token(html: str, token: str, replacement: str, block: bool) -> str {
+    let out = ""
+    let cursor: u64 = 0u64
+    let search: u64 = 0u64
+    let n = html.len()
+    let tlen = token.len()
+    while search < n {
+        let .Some(idx) = find_from(html, search, token) else { break }
+        let wrapped = block && idx >= 3u64
+            && html[idx - 3u64..idx] == "<p>"
+            && idx + tlen + 4u64 <= n
+            && html[idx + tlen..idx + tlen + 4u64] == "</p>"
+        if wrapped {
+            out.push(html[cursor..idx - 3u64])
+            out.push(replacement)
+            cursor = idx + tlen + 4u64
+            search = cursor
+        } else {
+            out.push(html[cursor..idx])
+            out.push(replacement)
+            cursor = idx + tlen
+            search = cursor
+        }
+    }
+    out.push(html[cursor..n])
+    out
+}
+
+/// Substitute staged shortcode replacements into rendered HTML. Block bodies
+/// are rendered recursively as Markdown up to `SC_MAX_DEPTH`.
+pub fn shortcodes_postprocess(html_in: str, prepared: ShortcodePrepared, depth: u64) -> str {
+    let html = html_in.clone()
+    for i in 0..prepared.replacements.len() {
+        let r = prepared.replacements[i].clone()
+        let replacement = if r.has_body {
+            let body_html = render_markdown_depth(r.body, depth + 1u64)
+            let trimmed = body_html.trim().clone()
+            "${r.before}${trimmed}${r.after}"
+        } else {
+            "${r.before}${r.after}"
+        }
+        html = sc_replace_token(html, r.token, replacement, r.block)
+    }
+    html
+}

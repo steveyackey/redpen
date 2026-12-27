@@ -1,0 +1,73 @@
+namespace ssg
+
+test "toc_from_html extracts h2 through h6 and ignores h1" {
+    let src = "<h1 id=\"top\">Title</h1>\n<h2 id=\"one\">One</h2>\n<h3 id=\"two\">Two</h3>\n<h4 id=\"three\">Three</h4>\n<h5 id=\"four\">Four</h5>\n<h6 id=\"five\">Five</h6>\n<h2 id=\"six\">Six</h2>\n"
+    let entries = toc_from_html(src)
+    assert entries.len() == 6
+    assert entries[0].level == 2u64 && entries[0].id == "one" && entries[0].title == "One"
+    assert entries[1].level == 3u64 && entries[1].id == "two"
+    assert entries[2].level == 4u64
+    assert entries[3].level == 5u64
+    assert entries[4].level == 6u64
+    assert entries[5].level == 2u64 && entries[5].id == "six"
+}
+
+test "toc_from_html decodes entities strips tags and falls back to slug" {
+    let src = "<h2 id=\"a\">A &amp; B <code>c</code></h2>\n<h2>No Id Here!</h2>\n<h3 id=\"\">Empty Id</h3>\n<h2 id=\"amp\">Fish &lt; Chips</h2>\n"
+    let entries = toc_from_html(src)
+    assert entries.len() == 4
+    assert entries[0].title == "A & B c"
+    assert entries[1].id == "no-id-here" && entries[1].title == "No Id Here!"
+    assert entries[2].id == "empty-id" && entries[2].title == "Empty Id"
+    assert entries[3].title == "Fish < Chips" && entries[3].id == "amp"
+}
+
+test "toc_from_html handles attribute order and skips empty or malformed headings" {
+    let src = "<h2>No id <em>em</em></h2><h3 class=\"x\" id='single'>Single</h3><h4 id=bare>Bare</h4><h2 id=\"x\">   </h2><p>Not a heading</p><h10 id=\"nope\">Nope</h10>"
+    let entries = toc_from_html(src)
+    assert entries.len() == 3
+    assert entries[0].level == 2u64 && entries[0].id == "no-id-em" && entries[0].title == "No id em"
+    assert entries[1].level == 3u64 && entries[1].id == "single"
+    assert entries[2].level == 4u64 && entries[2].id == "bare"
+    assert toc_from_html("").len() == 0
+    assert toc_from_html("<p>no headings</p>").len() == 0
+}
+
+test "toc_from_html works on rendered markdown" {
+    let rendered = render_markdown("## First Section\n\n### Sub &amp; More\n\n#### Deep *topic*\n")
+    let entries = toc_from_html(rendered)
+    assert entries.len() == 3
+    assert entries[0].id == "first-section" && entries[0].title == "First Section"
+    assert entries[1].id == "sub-amp-more" && entries[1].title == "Sub & More"
+    assert entries[2].id == "deep-topic" && entries[2].title == "Deep topic"
+}
+
+test "toc_to_value maps fields with fragment urls" {
+    let entries = Vec.new()
+    entries.push(TocEntry { level: 2u64, id: "intro", title: "Intro & Setup" })
+    entries.push(TocEntry { level: 3u64, id: "next", title: "Next" })
+    let v = toc_to_value(entries, "/docs/guide/")
+    assert value_len(v.clone()) == 2u64
+    let first = value_index(v.clone(), 0u64)
+    let second = value_index(v.clone(), 1u64)
+    assert value_u64_or(first.clone(), "level", 0u64) == 2u64
+    assert value_str_or(first.clone(), "id", "") == "intro"
+    assert value_str_or(first.clone(), "title", "") == "Intro & Setup"
+    assert value_str_or(first.clone(), "url", "") == "/docs/guide/#intro"
+    assert value_str_or(second.clone(), "url", "") == "/docs/guide/#next"
+    let empty = toc_to_value(Vec.new(), "/")
+    assert value_len(empty) == 0u64
+}
+
+test "toc_html renders navigation with escaping and empty case" {
+    let empty: Vec<TocEntry> = Vec.new()
+    assert toc_html(empty) == ""
+    let entries = Vec.new()
+    entries.push(TocEntry { level: 2u64, id: "a&b", title: "A <B> & \"C\"" })
+    entries.push(TocEntry { level: 4u64, id: "deep", title: "Deep" })
+    let html = toc_html(entries)
+    assert html.starts_with("<nav class=\"toc\" aria-label=\"On this page\"><p class=\"toc-title\">On this page</p><ol class=\"toc-list\">")
+    assert html.contains("<li class=\"toc-item toc-level-2\"><a href=\"#a&amp;b\">A &lt;B&gt; &amp; &quot;C&quot;</a></li>")
+    assert html.contains("<li class=\"toc-item toc-level-4\"><a href=\"#deep\">Deep</a></li>")
+    assert html.ends_with("</ol></nav>")
+}

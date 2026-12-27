@@ -2,7 +2,7 @@
 
 A fast, beautiful, zero-JavaScript static site generator written in [Blood](https://github.com/steveyackey/blood).
 
-`ssg` turns Markdown and YAML frontmatter into a complete static site: semantic HTML with a tiny inline stylesheet, RSS, sitemap, `robots.txt`, JSON-LD, Open Graph, and agent-friendly outputs (`llms.txt`, `llms-full.txt`, and Markdown mirrors next to every page). It is designed to be pleasant for people, cheap for servers, legible to software agents, and fast enough that a cold build feels instant.
+`ssg` turns Markdown and YAML frontmatter into a complete static site: semantic HTML with a tiny inline stylesheet, RSS, sitemap, `robots.txt`, JSON-LD, Open Graph, and agent-friendly outputs (`llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, `search-index.json`, and Markdown mirrors next to every page). It builds blogs and documentation sites (sections, sidebar, TOC, breadcrumbs, prev/next pager, shortcodes, pagination, related posts and series), with a local search CLI, an `ssg serve` preview server, and a built-site `ssg audit` gate. It is designed to be pleasant for people, cheap for servers, legible to software agents, and fast enough that a cold build feels instant.
 
 ```sh
 nix develop          # Blood compiler, image tools, bloodtest
@@ -13,16 +13,21 @@ ssg build            # write public/
 
 ## Features
 
-- **Zero JavaScript by default.** No client framework, no hydration, no third-party requests. The only `<script>` in the default theme is a JSON-LD data block.
+- **Zero JavaScript on content pages.** No client framework, no hydration, no third-party requests. The only `<script>` on ordinary pages is a `<script type="application/ld+json">` data block. When `search_ui: true`, the optional `/search/` page adds one small inline vanilla-JS enhancement (server-rendered results still work with JS disabled); no other page gets executable script.
 - **Fast by construction.** Templates are parsed once into a cached AST, Markdown is rendered once per document, summaries and tag buckets are reused, and each output file is written exactly once.
-- **Markdown + YAML frontmatter.** GitHub-flavored Markdown with heading anchors, tables, task lists, strikethrough, autolinks, and fenced code blocks. Language-tagged code blocks are syntax-highlighted at build time with `pkg/syntax` (zero JavaScript); unsupported languages stay escaped plain text.
-- **Flexible templates.** `{{ escaped }}` output, filters, `if`/`elif`/`else`, `for` loops with `loop.*`, `set`, `include`, `extends` + `block` inheritance, raw blocks, whitespace trim markers, and comments.
-- **SEO and agentic SEO built in.** Canonical URLs, meta descriptions, Open Graph, Twitter cards, `article:*` metadata, JSON-LD (`BlogPosting` / `WebSite`), RSS 2.0 with full content, sitemap, `robots.txt` with explicit AI crawler allowances, `llms.txt`, `llms-full.txt`, Markdown mirrors with `<link rel="alternate" type="text/markdown">`, `_headers`, and `_redirects`.
-- **Accessible, Lighthouse-friendly default theme.** System fonts, inline CSS (no render-blocking request), light/dark via `prefers-color-scheme`, skip link, landmarks, visible focus styles, contrast-checked colors, readable measure, responsive layout.
+- **Markdown + YAML frontmatter.** GitHub-flavored Markdown with heading anchors, tables, task lists, strikethrough, autolinks, and fenced code blocks. Language-tagged code blocks are syntax-highlighted at build time with `pkg/syntax` (zero JavaScript); unsupported languages stay escaped plain text. A table of contents is extracted from `h2`–`h6` headings.
+- **Shortcodes.** `callout` (note/tip/info/warning/danger), `figure`, `details`, and `kbd` in Markdown bodies; HTML attributes are escaped and `figure` URLs are limited to relative/http/https.
+- **Flexible templates.** `{{ escaped }}` output, filters, arithmetic (`+ - * / %`), text concatenation (`~`), membership (`in`), indexing (`expr[index]`), `if`/`elif`/`else`, `for` loops with `loop.*` (lists and maps), `set`, `include` (now with `with key=expr` arguments and optional `only`), `extends` + `block` inheritance, raw blocks, whitespace trim markers, and comments. New filters: `date`, `slugify`, `sort`/`sort_by`, `limit`, `slice`, `where`, `unique`, `items`.
+- **Docs mode.** Point `docs_dir` at a Markdown tree and get a documentation site: sections derived from folders, manual ordering via `order`/`section_order`, nav labels (`sidebar_label`, `section_title`), hidden/unlisted pages, sidebar context (`docs_nav`), breadcrumbs, previous/next doc pager, per-page TOC, docs `TechArticle` + `BreadcrumbList` JSON-LD, docs index, sitemap/llms/mirror/redirect integration. See [docs/authoring.md](docs/authoring.md).
+- **Pagination, related posts, and series.** Blog and tag indexes paginate via `posts_per_page` / `paginate_tags` with a rich `paginator` context; post pages get tag-based `related` posts and `series` navigation.
+- **Search.** Deterministic `search-index.json` with structured entries (headings, section, raw Markdown text), `ssg search` for local/agent queries over content without a build, and an optional zero-dependency `/search/` page (`search_ui: true`, on by default in scaffolds and examples).
+- **SEO and agentic SEO built in.** Canonical URLs, meta descriptions, Open Graph, Twitter cards, `article:*` metadata, JSON-LD (`BlogPosting` / `WebSite` / docs `TechArticle` + `BreadcrumbList`), RSS 2.0 with full content, sitemap (including docs and paginated routes), `robots.txt` with explicit AI crawler allowances, `llms.txt` (Posts, Docs with per-section bundles, Pages, Feeds & tools), `llms-full.txt`, `llms-small.txt`, per-section docs bundles under `/_llms-txt/`, `search-index.json`, Markdown mirrors with `<link rel="alternate" type="text/markdown">`, HTML-only `.md` link rewriting, `_headers`, and `_redirects`.
+- **Accessible, Lighthouse-friendly default theme.** System fonts, inline CSS (no render-blocking request), light/dark via `prefers-color-scheme`, skip link, landmarks, visible focus styles, contrast-checked colors, readable measure, responsive layout, docs sidebar/TOC layout, callouts, figures, details, kbd, pagination, related/series cards.
 - **Image pipeline.** `scripts/optimize-images.sh` (and `ssg optimize-images`) resizes originals, optimizes them losslessly, and emits WebP + AVIF derivatives using ImageMagick, libwebp, libavif, oxipng/pngquant, and jpegoptim.
-- **Agent-friendly CLI.** Deterministic output, clear errors, `--json` results, `inspect`, `check`, `bench`.
-- **Library first.** `build_site` is a plain library function; the CLI is a thin wrapper, ready for a preview server and local visual editor later.
-- **No git submodules.** All dependencies are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs.
+- **Authoring and preview CLI.** `ssg new DIR` scaffolds a site with `AGENTS.md`/`CLAUDE.md` (and a starter docs section); `ssg new post|page|doc` and `ssg new section` create content; `ssg serve` builds and previews in-process over HTTP; `ssg audit` checks built HTML for broken links/fragments, duplicate ids, missing SEO tags, JSON-LD validity, and stray executable scripts.
+- **Agent-friendly CLI.** Deterministic output, clear errors, `--json` results, `inspect`, `check`, `search`, `audit`, `serve`, `bench`.
+- **Library first.** `build_site` is a plain library function; the CLI is a thin wrapper, ready for a local visual editor later.
+- **No git submodules.** All dependencies are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs. `scripts/sync-theme.sh` keeps the canonical theme and example sites in sync (`--check` fails on drift).
 
 ## Quick start
 
@@ -72,10 +77,13 @@ nix build && ./result/bin/ssg build examples/blog   # release binary
 export PATH="$PWD/result/bin:$PATH" && ssg build examples/blog
 ```
 
-The example blog lives in [`examples/blog/`](examples/blog/):
+The examples live in [`examples/blog/`](examples/blog/) and [`examples/docs/`](examples/docs/):
 
 ```sh
 blood run -- build examples/blog              # output in examples/blog/public/
+blood run -- build examples/docs              # output in examples/docs/public/
+blood run -- serve examples/docs -p 8080      # build + preview over HTTP
+blood run -- audit examples/docs              # audit the existing output
 python3 -m http.server -d examples/blog/public 8000
 ```
 
@@ -87,41 +95,53 @@ Commands accept a site directory `DIR` (default `.`) and print human-readable ou
 Usage: ssg <command> [options]
 
 Commands:
-  build [DIR] [-o OUT] [--drafts] [--json]    Build the site
-  check [DIR] [--json]                        Validate config, templates and content
-  new DIR [--json]                            Create a new starter site
-  new post "Title" [--draft] [DIR] [--json]   Create a Markdown post
-  new page "Title" [--draft] [DIR] [--json]   Create a Markdown page
-  list [DIR] [--json]                         List posts and pages
-  remove <slug|url|source> [DIR] [--json]     Remove a content file
-  inspect [DIR] [--json]                      Show site, content and route plan
-  bench [N] [--json]                          Benchmark a synthetic build (default 200)
-  optimize-images [DIR] [--json]              Run scripts/optimize-images.sh
-  version | --version                         Print version
-  help | -h | --help                          Show this help
+  build [DIR] [-o OUT] [--drafts] [--json]      Build the site
+  serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
+                                                Build and serve over HTTP (default port 8080)
+  check [DIR] [--json]                          Validate config, templates and content
+  audit [DIR] [-o OUT] [--json]                 Audit built HTML output (links, SEO, scripts)
+  search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
+                                                Search content locally (no build needed)
+  new DIR [--json]                              Create a new starter site
+  new post|page|doc "Title" [--draft] [--description TEXT] [--tags a,b]
+      [--section SEC] [--order N] [--json] [DIR]  Create a Markdown document
+  new section "Title" [--order N] [DIR]         Create content/docs/<slug>/index.md
+  list [DIR] [--json]                           List posts, pages and docs
+  remove <slug|url|source> [DIR] [--json]       Remove a content file
+  inspect [DIR] [--json]                        Show site, content and route plan
+  bench [N] [--json]                            Benchmark a synthetic build (default 200)
+  optimize-images [DIR] [--json]                Run scripts/optimize-images.sh
+  version | --version                           Print version
+  help | -h | --help                            Show this help
 
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir
-  --drafts        Include draft posts and pages in the build
+  -p, --port N    Port for `serve` (default 8080)
+  --drafts        Include draft documents in builds / previews
   --json          Print machine-readable JSON
 ```
 
 | Command | Description |
 | --- | --- |
 | `ssg build [DIR] [-o OUT] [--drafts] [--json]` | Build the site rooted at `DIR` (default `.`) into `<DIR>/public` or `OUT`. `--drafts` includes documents with `draft: true`; `--json` prints machine-readable stats (`ok`, `pages`, `posts`, `tags`, `files`, `bytes`, `duration_ns`, `output`). |
-| `ssg check [DIR] [--json]` | Validate `site.yaml`, templates, and content without writing output. |
-| `ssg new DIR [--json]` | Scaffold a new starter site in `DIR`: `site.yaml`, `content/posts/hello-world.md`, `content/pages/about.md`, templates, `static/style.css`, and `static/favicon.svg`. |
-| `ssg new post "Title" [--draft] [DIR] [--json]` | Create `content/posts/<slug>.md` with frontmatter (`title`, today's date, `draft`, `tags: []`, `description: ""`) and a placeholder body. Fails if the file already exists. |
-| `ssg new page "Title" [--draft] [DIR] [--json]` | Create `content/pages/<slug>.md` the same way. |
-| `ssg list [DIR] [--json]` | List posts and pages with their URLs and metadata. |
+| `ssg serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Build the site, then serve the output in-process over HTTP (no Python or external server). Serves `/path/` → `path/index.html`, exact files, and `404.html` with status 404; supports `HEAD` and correct `Content-Type` for HTML, CSS, JS, JSON, XML, TXT, Markdown (`text/markdown; charset=utf-8`), SVG, images, ICO, and WOFF2. Prints the URL, handles one request at a time, and runs until interrupted. |
+| `ssg check [DIR] [--json]` | Validate `site.yaml`, templates, and content (including docs) without writing output. |
+| `ssg audit [DIR] [-o OUT] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` enhancement only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
+| `ssg search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search site content locally without building. Deterministic ranking: title match > tags > headings > description > body; multiple terms combine their scores. `--kind` and `--tag` filter results, `--limit` caps them. Human output is a table; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`. Exit 0 even with zero results; errors exit 1. |
+| `ssg new DIR [--json]` | Scaffold a new starter site in `DIR`: `site.yaml` (with `search_ui: true`), posts/pages plus a starter docs section, templates (including docs/search templates), `static/style.css` + `static/favicon.svg`, and site authoring docs (`AGENTS.md`, `CLAUDE.md` importing it, and content/template notes). |
+| `ssg new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create `content/posts/<slug>.md`, `content/pages/<slug>.md`, or `content/docs/[<section>/]<slug>.md`. `doc` writes docs frontmatter (`title`, date, `draft`, `description`, `order`, `tags`); `--section` places the doc under a docs section and `--order` sets its sidebar order. Fails if the file already exists. |
+| `ssg new section "Title" [--order N] [DIR]` | Create a docs section landing page at `content/docs/<slug>/index.md` (with title/order frontmatter and a placeholder body). |
+| `ssg list [DIR] [--json]` | List posts, pages, and docs (kind `doc`) with their URLs and metadata. |
 | `ssg remove <slug\|url\|source> [DIR] [--json]` | Remove a content document identified by slug, URL, or source path. |
-| `ssg inspect [DIR] [--json]` | Print the site, content metadata, tag graph, and route plan without writing output. |
+| `ssg inspect [DIR] [--json]` | Print the site, content metadata, config (including docs keys), tag graph, and route plan (including docs and paginated routes, kinds/sections/sidebar info) without writing output. |
 | `ssg bench [N] [--json]` | Generate `N` synthetic posts in a temporary directory and build them; reports duration, posts/sec, files, and bytes. |
 | `ssg optimize-images [DIR] [--json]` | Run `scripts/optimize-images.sh` (found in the site, else the repository root) on `<DIR>/static/images`, or `<DIR>/static` when there is no `images/` folder. |
 | `ssg version`, `ssg --version` | Print the CLI version. |
 | `ssg help`, `ssg -h`, `ssg --help` | Show usage. |
 
 Exit codes: `0` success, `1` build/runtime failure, `2` usage error. Errors are written to stderr; with `--json`, failures are emitted as `{"ok":false,"error":"…"}` on stdout.
+
+`ssg context` / `ssg docs <topic>` are optional ideas on the roadmap, not required commands; rely on this README, the skill, and `--help`.
 
 ## Content and frontmatter
 
@@ -133,6 +153,10 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. Errors are 
 | `content/pages/about.md` | `/about/` | `page.html` |
 | `content/pages/guides/setup.md` | `/guides/setup/` | `page.html` |
 | `content/pages/index.md` | `/` | `index.html` |
+| `content/docs/index.md` | `/docs/` (or `/<docs_path>/`) | `docs.html` if present, else `doc.html` |
+| `content/docs/guides/index.md` | `/docs/guides/` | `doc.html` |
+| `content/docs/guides/install.md` | `/docs/guides/install/` | `doc.html` |
+| `content/docs/guides/advanced/tuning.md` | `/docs/guides/advanced/tuning/` | `doc.html` |
 
 - Posts are sorted newest first by `date`, then by slug. Pages keep filename order.
 - `content/pages/index.md` becomes the home page. Its body renders below the hero on `index.html`; without it, the hero uses `site.title` and `site.description`.
@@ -140,6 +164,7 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. Errors are 
 - Frontmatter `template` (or `layout`) selects a different template, e.g. `template: "post.html"`.
 - Drafts (`draft: true`) are skipped unless `site.yaml` has `drafts: true` or the build is invoked with `--drafts`.
 - `blog_path: ""` disables the `/blog/` index and serves posts at `/<slug>/`; `feed_path: ""` disables the RSS feed.
+- Docs mode activates when `docs_dir` (default `content/docs`) exists and contains Markdown; see [Docs sites](#docs-sites) and [docs/authoring.md](docs/authoring.md).
 
 ### Frontmatter fields
 
@@ -158,7 +183,22 @@ template: "post.html"               # or layout:; defaults to post.html / page.h
 draft: false
 aliases: ["/old-zero-js/"]          # 301 redirects written to _redirects
 image: "https://example.com/card.png" # absolute URL; used for og:image, twitter:image, JSON-LD image
+series: "zero-js"                   # optional; groups posts into a series
+series_order: 2                     # optional u64; ordering within the series (default 1000000)
 ---
+```
+
+Docs pages (`content/docs/**/*.md`) accept the same core fields plus:
+
+```yaml
+order: 10                           # u64; orders pages within a section and sections (default 1000)
+sidebar_label: "Install"            # nav label override; falls back to title
+hidden: true                        # or sidebar: false; route still builds, omitted from sidebar/llms index/search index/sitemap
+section_title: "Guides"             # on a section index.md; overrides derived section title
+section_order: 20                   # on a section index.md; orders sections (after root)
+toc: false                          # disable the TOC for this page (config toc defaults true)
+llms: false                         # omit from llms outputs
+search: false                       # omit from search-index.json and the search UI
 ```
 
 - Titles default to a title-cased filename (`hello-world.md` → "Hello World").
@@ -167,7 +207,51 @@ image: "https://example.com/card.png" # absolute URL; used for og:image, twitter
 - Reading time is `ceil(word_count / 200)`; word count splits on whitespace.
 - Any extra frontmatter keys (for example `author`, `image`, `series`) are passed through to templates as `page.<key>`.
 - Dates are normalized to ISO (`date_iso`), RFC 3339 (`date_rfc3339`), RFC 822 (`date_rfc822`), and a human form (`date_human`, e.g. "December 10, 2026").
-- Body headings should start at `##`; the frontmatter title is the page's only `<h1>`.
+- Body headings should start at `##`; the frontmatter title is the page's only `<h1>`. Headings `h2`–`h6` become the page TOC.
+
+### Docs sites
+
+Docs mode builds a documentation site from `content/docs/` (config `docs_dir`), served under `/<docs_path>/` (default `docs`). See [`docs/authoring.md`](docs/authoring.md) for a full walkthrough and [`examples/docs/`](examples/docs/) for a working site.
+
+- **Sections come from folders.** A doc's section is its parent directory relative to `docs_dir`: root (`""`, title "Overview"/"General", slug `""`), `guides` → "Guides", nested `guides/advanced` → "Advanced" (slug `guides/advanced`).
+- **Section landing pages.** `content/docs/<section>/index.md` maps to `/docs/<section>/` and appears first in its section; root `content/docs/index.md` maps to `/docs/` and uses template `docs.html` if present (otherwise `doc.html`). Without a root `index.md`, `/docs/` is synthetic using `docs_title` and `docs_description`.
+- **Ordering.** Root section first, then sections by `section_order` (when set on a section `index.md`), then alphabetically by section slug. Pages within a section sort by `order` (default 1000), then title. Section index pages appear first in their section.
+- **Navigation.** `docs_nav` lists `{title, slug, url, pages:[{title, label, url, description, order, current}]}`; hidden/sidebar-false pages are omitted and `current` marks the active page. `prev_doc` / `next_doc` follow flattened sidebar order (hidden pages excluded).
+- **Page context.** Docs pages get `page.is_doc: true`, `page.doc_section`, `page.doc_section_title`, `page.order`, `page.breadcrumbs` (`[{title,url}]`: Docs → section if any → page), `page.toc`, `page.toc_html`, `page.has_toc`. The `/docs/` index gets `docs_nav`, `docs_sections` (same list), and `docs` (count).
+- **Site context.** `site.has_docs`, `site.docs_url` (`/<docs_path>/`), `site.docs_title`.
+- **SEO and outputs.** Docs routes are added to the sitemap, `llms.txt` (`## Docs` with per-section bundles), `llms-full.txt`, `llms-small.txt`, `search-index.json`, Markdown mirrors, and `_redirects` (aliases). The theme emits `TechArticle` + `BreadcrumbList` JSON-LD for docs pages. Default template is `doc.html`.
+- **Frontmatter controls.** `order`, `sidebar_label`, `hidden: true` / `sidebar: false`, `section_title`, `section_order`, `toc`, `llms`, `search`, `draft`, `url`/`slug`, `aliases`, `tags`, `template`.
+
+### Shortcodes
+
+Markdown bodies support block and inline shortcodes outside fenced code blocks (rendered into HTML only; raw Markdown mirrors, llms bundles, and search `text` keep the source as written):
+
+```markdown
+{{< callout type="tip" title="Pro tip" >}}
+Markdown body inside a callout.
+{{< /callout >}}
+
+{{< figure src="/images/diagram.png" alt="Architecture" caption="How it fits" width="800" height="450" loading="lazy" >}}
+
+{{< details summary="More detail" >}}
+Markdown body hidden until expanded.
+{{< /details >}}
+
+Press {{< kbd >}}Ctrl+K{{< /kbd >}} to search.
+```
+
+- `callout`: `type` is `note`, `tip`, `info`, `warning`, or `danger`; optional `title`; renders `<aside class="callout callout-<type>" role="note">` with rendered Markdown body.
+- `figure`: `src`, `alt`, optional `caption`, `width`, `height`, `loading` (`lazy` default, or `eager`); renders `<figure class="figure">` with `loading="lazy" decoding="async"` by default. `src` allows relative/http/https URLs only (no `javascript:` etc.).
+- `details`: `summary`; renders `<details class="details">` with rendered Markdown body.
+- `kbd`: renders `<kbd>` with escaped inline text.
+- Attributes are HTML-escaped; unknown shortcodes stay literal/escaped; nested block shortcodes are depth-limited.
+
+### Pagination, related posts, and series
+
+- **Pagination** (`posts_per_page` default 10, `paginate_tags` default true): blog page 1 is `/blog/`, page N is `/blog/page/N/`; tag pages are `/tags/<slug>/` and `/tags/<slug>/page/N/`. Paginated pages are emitted, listed in the sitemap, and receive the page's `posts` subset plus `paginator`.
+- `paginator` is a map: `{page, total_pages, total_items, per_page, first_url, last_url, prev_url, next_url, pages: [{page, url, current}]}`. `prev_url`/`next_url` are `""` when absent.
+- **Related posts** (`related_count` default 3): `related` on a post is a list of summaries scored by shared tags (score > 0), excluding the current post, ordered by score desc, date desc, slug asc.
+- **Series:** frontmatter `series` (string) and `series_order` (u64, default `1000000`) give a post `series` (all posts in the same non-empty series sorted by `series_order`, date asc, slug asc), `series_name` (string), and `has_series` (bool).
 
 ## Templates
 
@@ -179,23 +263,33 @@ Templates are `.html` files under `templates/`, loaded recursively. Names are re
 {{ page.title }}                          {# HTML-escaped output #}
 {{ page.content }}                        {# Value.Raw prints as trusted HTML #}
 {{ page.excerpt | truncate(80) }}         {# filters chain with | #}
+{{ page.date_iso | date("%B %e, %Y") }}   {# new in v2: date formatting #}
+{{ site.base_url ~ page.url }}            {# new in v2: ~ concatenates as text #}
+{% if "blood" in page.tags %}...{% endif %}
 {% if page.is_post and page.tags %}...{% elif page.draft %}...{% else %}...{% endif %}
 {% for post in posts %}...{% else %}No posts yet.{% endfor %}
+{% for key, value in site %}{{ key }}={{ value }}{% endfor %}
+{{ docs_nav[0].title }}                   {# indexing: list index or map key #}
 {% set canonical = page.permalink %}
 {% include "partials/post-card.html" %}
+{% include "partials/card.html" with title=page.title, count=3 %}
+{% include "partials/meta.html" with page=page only %}
 {% extends "base.html" %}
 {% block content %}...{% endblock %}
 {% raw %}{{ not evaluated }}{% endraw %}
 {# comments disappear #}
 ```
 
-- Inside a `for` loop: `loop.index` (1-based), `loop.index0`, `loop.first`, `loop.last`, `loop.length`.
-- `include` renders in the current context, so a partial can use the loop variable (`post`).
+- **Operators:** arithmetic `+ - * / %` on numbers (with parentheses and unary minus; `%`, `*`, `/` bind tighter than `+`, `-`), `~` concatenates values as text, `x in y` tests list membership or substring containment (text of `x` in string `y`), and `expr[index]` indexes a list (`u64`) or map (`str`) — missing yields `Null`.
+- **Map loops:** `{% for key, value in map_expr %}` iterates a map in insertion order; `{% for x in map_expr %}` yields values; `{% for x in list %}` is unchanged.
+- Inside a `for` loop: `loop.index` (1-based), `loop.index0`, `loop.first`, `loop.last`, `loop.length`. Loops have no `break`/`continue`; use `limit`/`slice`/`where` to shape data first.
+- `include` renders in the current context, so a partial can use the loop variable (`post`). `with key=expr, …` overlays argument expressions (evaluated in the caller context) on a shallow copy of the current context; a trailing `only` renders with only the given arguments (empty base context).
 - With `extends`, only `{% block %}` bodies in the child override the parent; parent content outside blocks renders normally. Blocks can nest.
 - Whitespace trim markers: `{{-`, `-}}`, `{%-`, `-%}` trim adjacent whitespace.
 - Expressions support dotted paths, string/number/bool/`null` literals, `== != < <= > >=`, `and or not`, parentheses, and filters.
-- Missing variables resolve to `Null` and render as empty; empty strings/lists/maps and `0` are falsy.
-- There is no string concatenation, arithmetic, list literal, or `in` operator in expressions. Build URLs from the fields provided (`page.url`, `page.permalink`, `post.url`, `tag_links[].url`).
+- Missing variables resolve to `Null` and render as empty; empty strings/lists/maps and `0` are falsy. There is no strict/undefined-variable mode: typos render empty rather than failing, so check `blood check` and rendered output. Unknown filters are template errors. Template inheritance/include nesting is capped (depth 64).
+- Parenthesize when mixing operators, filters, and comparisons; filters bind tightly.
+- Build URLs from the fields provided (`page.url`, `page.permalink`, `post.url`, `tag_links[].url`) or `~`; template expressions have no list/dict literals.
 
 ### Filters
 
@@ -214,10 +308,18 @@ Templates are `.html` files under `templates/`, loaded recursively. Names are re
 | `urlencode` | `{{ query \| urlencode }}` | Percent-encode for URLs |
 | `json` | `{{ page.title \| json }}` | Compact JSON value (Raw) |
 | `truncate(n)` | `{{ text \| truncate(100) }}` | Cut to `n` bytes on a character boundary, append `…` |
+| `date(fmt?)` | `{{ page.date_iso \| date("%B %e, %Y") }}` | Parse a date and format with `std.time.format_civil` directives (`%Y`, `%B`, `%d`, `%e`, `%H`, `%M`, `%a`, `%b`, …). No argument uses `%B %e, %Y`; invalid/empty input returns the input text |
+| `slugify` | `{{ page.title \| slugify }}` | ASCII lowercase slug |
+| `sort(key?)`, `sort_by(key?)` | `{{ posts \| sort("title") }}` | Sort a list ascending, stable. Without a key compares text; with a key path compares that field as text/number |
+| `limit(n)` | `{{ posts \| limit(5) }}` | First `n` list items, or first `n` characters of a string |
+| `slice(start, len?)` | `{{ posts \| slice(1, 3) }}` | List/string slice |
+| `where(key, value?)` | `{{ posts \| where("draft") }}` | List of maps whose field `key` equals `value` (or is truthy when `value` is omitted) |
+| `unique` | `{{ tags \| unique }}` | De-duplicate a list, preserving order |
+| `items` | `{{ map \| items }}` | Map → list of `{key, value}` maps; a list is returned unchanged |
 
 ### Template context
 
-`site` — every key from `site.yaml` plus `title`, `description`, `base_url`, `url`, `author`, `language`, `blog_path`, `feed_url` (absolute URL, or empty).
+`site` — every key from `site.yaml` plus `title`, `description`, `base_url`, `url`, `author`, `language`, `blog_path`, `blog_title`, `docs_path`, `feed_url` (absolute URL, or empty), `has_docs` (bool), `docs_url` (`/<docs_path>/`), `docs_title`, `search_index` (bool), `search_ui` (bool), `toc` (bool).
 
 `page` — frontmatter extras plus:
 
@@ -228,18 +330,32 @@ Templates are `.html` files under `templates/`, loaded recursively. Names are re
 | `content` | Trusted rendered HTML (`Raw`) |
 | `date_iso`, `date_rfc3339`, `date_rfc822`, `date_human`, `updated` | Normalized dates (`updated` is ISO or empty) |
 | `reading_time`, `word_count` | Numbers |
-| `draft`, `is_post`, `kind` | `kind` is `"post"` or `"page"` |
+| `draft`, `is_post`, `kind` | `kind` is `"post"`, `"page"`, or `"doc"` |
 | `tags`, `tag_links`, `categories` | `tag_links` items are `{name, slug, url}` |
-| `markdown_url` | Markdown mirror path, e.g. `/blog/hello/index.md` (empty when mirrors are off) |
+| `markdown_url` | Markdown mirror path, e.g. `/blog/hello/index.md` or `/docs/guides/install/index.md` (empty when mirrors are off) |
 | `source` | Source path relative to the collection directory |
+| `toc`, `toc_html`, `has_toc` | On docs, posts, and pages: `toc` is a list of `{level, id, title, url}` (`url` is `<page_url>#<id>`), `toc_html` is trusted `<nav class="toc" aria-label="On this page">` HTML (empty without headings), `has_toc` is a bool. Controlled by config `toc` (default true) and frontmatter `toc: false` |
+| `is_doc`, `doc_section`, `doc_section_title`, `order`, `breadcrumbs` | Docs pages only: bool, section slug, section title, frontmatter order, `[{title, url}]` trail (Docs → section if any → page) |
 
-`posts` — post summaries on `index.html`, `blog.html`, and `tag.html` (`title`, `description`, `slug`, `url`, `permalink`, `excerpt`, `date_*`, `reading_time`, `word_count`, `draft`, `tags`, `tag_links`, `categories`, `kind`).
+`posts` — post summaries on `index.html`, `blog.html`, and `tag.html` (the paginated subset when pagination applies): `title`, `description`, `slug`, `url`, `permalink`, `excerpt`, `date_*`, `reading_time`, `word_count`, `draft`, `tags`, `tag_links`, `categories`, `kind`.
+
+`paginator` — on paginated blog/tag pages (and home when applicable): `{page, total_pages, total_items, per_page, first_url, last_url, prev_url, next_url, pages: [{page, url, current}]}`. See [Pagination](#pagination-related-posts-and-series).
+
+`related`, `series`, `series_name`, `has_series` — on `post.html`: `related` and `series` are lists of post summaries, `series_name` is a string, `has_series` a bool.
+
+Docs pages also receive:
+
+- `docs_nav` (and `docs_sections` on the docs index): sections `{title, slug, url, pages: [{title, label, url, description, order, current}]}`, in sidebar order; hidden pages excluded; `current` true for the active URL.
+- `prev_doc` / `next_doc`: previous/next doc summary in flattened sidebar order, or `Null`.
+- On the docs index (`/docs/`): `docs` is the doc count.
 
 `tags` — on `tags.html`, a list of `{name, slug, url, count}`. `tag` — on `tag.html`, the current tag map.
 
 `newer` / `older` — on `post.html`, the adjacent post summaries or `Null`.
 
-Synthetic pages (`blog.html`, `tags.html`, `tag.html`, `404.html`, and home without `index.md`) only provide `title`, `description`, `url`, `content`, and `is_post`; use `| default(...)` for descriptions and the inline canonical pattern from `theme/templates/base.html`.
+Synthetic pages (`blog.html`, `tags.html`, `tag.html`, `404.html`, and home without `index.md`) only provide `title`, `description`, `url`, `content`, and `is_post`; use `| default(...)` for descriptions and the inline canonical pattern from `theme/templates/base.html`. The synthetic blog page uses `blog_title` for its title.
+
+The optional `search.html` template is server-rendered with a static catalog of all indexed entries and may include the single allowed inline search enhancement. See [Search](#search) and `src/build.blood` for its exact context keys when authoring a custom template.
 
 ### JSON-LD escaping
 
@@ -249,7 +365,7 @@ Synthetic pages (`blog.html`, `tags.html`, `tag.html`, `404.html`, and home with
 {{ page.title | json | replace("<", "\\u003c") | safe }}
 ```
 
-The default theme's `base.html` does this for every field and emits `BlogPosting` on posts and `WebSite` on other pages.
+The default theme's `base.html` does this for every field and emits `BlogPosting` on posts, `TechArticle` + `BreadcrumbList` on docs, and `WebSite` on other pages.
 
 ## Theming
 
@@ -263,17 +379,23 @@ theme/
 └── templates/
     ├── base.html        # head/SEO/JSON-LD, skip link, header/footer, <main>
     ├── index.html       # hero + optional home content + latest posts
-    ├── blog.html        # all posts
-    ├── post.html        # article, meta, tags, Markdown link, newer/older nav
-    ├── page.html        # standalone page
-    ├── tag.html         # posts for one tag
+    ├── blog.html        # all posts + pagination partial
+    ├── post.html        # article, meta, tags, Markdown link, TOC, related, series, newer/older
+    ├── page.html        # standalone page (with TOC partial)
+    ├── doc.html         # docs page: sidebar, breadcrumbs, TOC, prev/next pager
+    ├── docs.html        # docs landing page: sections/pages cards
+    ├── search.html      # optional /search/ page (static catalog + small enhancement)
+    ├── tag.html         # posts for one tag + pagination partial
     ├── tags.html        # tag cloud with counts
     ├── 404.html         # friendly not-found page (noindex)
     └── partials/
         ├── header.html
         ├── footer.html
         ├── post-card.html
-        └── styles.html  # minified style.css inside <style>
+        ├── toc.html          # uses page.has_toc / page.toc_html
+        ├── pagination.html   # uses paginator
+        ├── docs-sidebar.html # uses docs_nav, aria-current
+        └── styles.html       # minified style.css inside <style>
 ```
 
 ### Design notes
@@ -281,9 +403,9 @@ theme/
 - **Zero requests beyond the HTML page** (plus the favicon): CSS is inlined from `partials/styles.html`, so there is no render-blocking stylesheet fetch.
 - **System font stack** for body and monospace; no web fonts.
 - **Light and dark mode** through `prefers-color-scheme` and CSS custom properties, with contrast-checked colors.
-- **Accessibility**: skip link to `#main`, `header`/`nav`/`main`/`footer` landmarks, labeled navigation, one `<h1>` per page, `:focus-visible` outlines, `aria-hidden` on decorative separators, `noindex` on 404.
-- **Content styles** for paragraphs, headings, lists, tables (horizontally scrollable), blockquotes, inline code, fenced code blocks, task lists, images, and horizontal rules.
-- **No animations** and no JavaScript.
+- **Accessibility**: skip link to `#main`, `header`/`nav`/`main`/`footer` landmarks, labeled navigation, one `<h1>` per page, `:focus-visible` outlines, `aria-hidden` on decorative separators, `aria-current="page"` in docs sidebars, `rel="prev"`/`rel="next"` on pager links, `noindex` on 404.
+- **Content styles** for paragraphs, headings, lists, tables (horizontally scrollable), blockquotes, inline code, fenced code blocks, task lists, images, horizontal rules, plus callouts, figures, details, kbd, docs sidebar/TOC layout, pagination, related/series cards, and the search page.
+- **No animations.** Executable JavaScript appears only on `/search/` when `search_ui: true` (one small inline vanilla-JS enhancement); every other page's only `<script>` is JSON-LD data.
 
 ### Using the theme in a site
 
@@ -294,26 +416,20 @@ cp -R theme/templates my-site/templates
 cp theme/static/favicon.svg theme/static/style.css my-site/static/
 ```
 
-`examples/blog/` is kept in sync with `theme/`. After editing `theme/templates/*` or `theme/static/style.css`:
+`theme/` is canonical; `examples/blog/` and `examples/docs/` are kept in sync with it (templates, `static/style.css`, `static/favicon.svg`). After editing the theme (CSS or templates):
 
 ```sh
-cp -R theme/templates/. examples/blog/templates/
-cp theme/static/favicon.svg theme/static/style.css examples/blog/static/
+scripts/sync-theme.sh              # regenerate partials/styles.html and copy theme/templates + theme/static into examples/blog and examples/docs
+scripts/sync-theme.sh --check      # verify no drift; exits 1 on drift
 ```
 
-`theme/templates/partials/styles.html` is the minified form of `theme/static/style.css`. To regenerate it:
-
-```sh
-perl -0pe 's{/\*.*?\*/}{}gs; s/\s+/ /g; s/ *([{};,>]) */$1/g; s/;}/}/g; s/: /:/g; s/^\s+//g' theme/static/style.css > /tmp/ssg-style.min.css
-{ printf '<style>'; cat /tmp/ssg-style.min.css; printf '</style>\n'; } > theme/templates/partials/styles.html
-cp theme/templates/partials/styles.html examples/blog/templates/partials/styles.html
-```
+`theme/templates/partials/styles.html` is the minified form of `theme/static/style.css`; edit `style.css` (not the generated partial) and let `scripts/sync-theme.sh` regenerate it.
 
 Prefer an external stylesheet? Replace `{% include "partials/styles.html" %}` in `base.html` with `<link rel="stylesheet" href="/style.css">` and keep `static/style.css` (already present in `examples/blog/static/`).
 
 ### Starter templates vs. the default theme
 
-`ssg new DIR` scaffolds a self-contained starter site with compact templates that link `/style.css`. The `theme/` directory is the fuller default theme used by `examples/blog/`: it adds partials, inline CSS, skip link, tag cloud, post cards, JSON-LD, `article:*` metadata, and Markdown alternates. You can start from either.
+`ssg new DIR` scaffolds a self-contained starter site with compact templates that link `/style.css`, plus `search.html` when `search_ui: true`, docs starter templates/pages, and site authoring notes (`AGENTS.md`, `CLAUDE.md`). The `theme/` directory is the fuller default theme used by `examples/blog/` and `examples/docs/`: it adds partials, inline CSS, skip link, tag cloud, post cards, JSON-LD, `article:*` metadata, Markdown alternates, docs sidebar/pager, TOC, pagination, related/series, and shortcode styles. You can start from either.
 
 ## Configuration (`site.yaml`)
 
@@ -341,6 +457,19 @@ llms: true
 markdown_mirrors: true
 headers_file: true
 allow_ai_crawlers: true             # explicit Allow: / blocks for major AI crawlers in robots.txt
+
+# v2: docs, pagination, related/series, search, TOC
+docs_dir: "content/docs"            # docs collection root; docs mode activates when it has Markdown
+docs_path: "docs"                   # URL prefix for docs pages (/docs/...)
+docs_title: "Docs"                  # docs index/section title
+docs_description: "Documentation"   # docs index fallback description
+blog_title: "Blog"                  # synthetic blog index title
+posts_per_page: 10                  # blog/tag page size (0 or missing items → one page)
+paginate_tags: true                 # paginate /tags/<slug>/ pages too
+related_count: 3                    # related posts shown on post pages
+toc: true                           # generate TOC from h2–h6 headings (frontmatter toc: false disables per page)
+search_index: true                  # emit /search-index.json
+search_ui: false                    # emit /search/ page with small inline enhancement (true in scaffold/examples)
 ```
 
 | Key | Default | Notes |
@@ -351,15 +480,26 @@ allow_ai_crawlers: true             # explicit Allow: / blocks for major AI craw
 | `author` | `""` | Feed managing editor, JSON-LD author/publisher |
 | `language` | `"en"` | `<html lang>` and JSON-LD `inLanguage` |
 | `posts_dir`, `pages_dir` | `content/posts`, `content/pages` | Markdown collections |
+| `docs_dir` | `content/docs` | Docs collection root; docs mode is active when it exists with Markdown |
 | `templates_dir`, `static_dir`, `output_dir` | `templates`, `static`, `public` | Paths relative to the site root |
 | `blog_path` | `blog` | Prefix for post URLs and the blog index |
+| `blog_title` | `Blog` | Title for the synthetic blog index page |
+| `docs_path` | `docs` | URL prefix for docs pages (`/docs/...`) |
+| `docs_title` | `Docs` | Docs index title and site docs label |
+| `docs_description` | `Documentation` | Fallback docs index description |
 | `feed_path` | `feed.xml` | RSS output path relative to `public/` |
 | `excerpt_length` | `240` | Auto-excerpt length in bytes |
 | `drafts` | `false` | Include drafts in builds |
+| `posts_per_page` | `10` | Blog/tag pagination page size (`0` disables splitting) |
+| `paginate_tags` | `true` | Paginate tag pages as well as the blog index |
+| `related_count` | `3` | Maximum related posts on a post page |
+| `toc` | `true` | Build TOC from rendered headings `h2`–`h6` |
+| `search_index` | `true` | Write `/search-index.json` and list it in `llms.txt` |
+| `search_ui` | `false` | Emit `/search/`; `true` in `ssg new` scaffolds and examples |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
 | `allow_ai_crawlers` | `true` | Explicit AI crawler allowances in `robots.txt` |
 
-Unknown keys are preserved and exposed to templates as `site.<key>`.
+Unknown keys are preserved and exposed to templates as `site.<key>` (`site.blog_title`, `site.docs_path`, `site.search_index`, etc. are available).
 
 ## SEO and agentic outputs
 
@@ -368,14 +508,20 @@ Every build produces, alongside the HTML pages:
 | Output | What it contains |
 | --- | --- |
 | `feed.xml` | RSS 2.0: title, link, description, language, managing editor, `atom:link`, `lastBuildDate`, items with `guid`, `pubDate`, `description`, full `content:encoded`, and categories |
-| `sitemap.xml` | Home, blog index, posts (with `lastmod`), pages, and tag pages |
+| `sitemap.xml` | Home, blog index, posts (with `lastmod`), pages, tag pages, docs routes, paginated pages (`page > 1`), and `/search/` when enabled; hidden docs and drafts excluded |
 | `robots.txt` | `User-agent: *` + `Allow: /`, explicit allows for GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, Applebot-Extended, CCBot (when `allow_ai_crawlers`), and the sitemap URL |
-| `llms.txt` | [llmstxt.org](https://llmstxt.org/)-style index: H1, summary blockquote, links to every post and page with descriptions, feed and sitemap links |
-| `llms-full.txt` | Site header followed by the full Markdown body of every post and page |
+| `llms.txt` | [llmstxt.org](https://llmstxt.org/)-style index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages`, and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`) |
+| `llms-full.txt` | Site header followed by the full Markdown body of every post, page, and doc |
+| `llms-small.txt` | Abridged digest: H1, blockquote summary, then heading + canonical URL + description/excerpt for each post/page/doc (no full bodies); respects drafts/hidden docs |
+| `/_llms-txt/docs*.txt` | Per-section docs bundles with full raw Markdown of docs in that section: nested `guides/advanced` → `/_llms-txt/docs-guides-advanced.txt`; the root docs section is `/_llms-txt/docs.txt` |
+| `search-index.json` | Compact JSON array (see [Search](#search)); written when `search_index: true` (default) |
 | `<url>/index.md` | Markdown mirror next to every rendered page, advertised with `<link rel="alternate" type="text/markdown">` and the theme's "Read as Markdown" link |
-| `_headers` | Security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`), `text/markdown; charset=utf-8` for mirrors, `text/plain` for `llms*.txt` (Cloudflare Pages / Netlify format) |
-| `_redirects` | `301` rules from frontmatter `aliases` to the document's canonical URL (written only when aliases exist) |
+| `/search/index.html` | Only when `search_ui: true`: server-rendered catalog of indexed entries + one small inline vanilla-JS enhancement reading `/search-index.json` |
+| `_headers` | Security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`), `text/markdown; charset=utf-8` for mirrors, `text/plain` for `llms*.txt`, `application/json` for `search-index.json` |
+| `_redirects` | `301` rules from frontmatter `aliases` (including docs aliases) to the document's canonical URL (written only when aliases exist) |
 | `404.html` | Not-found page with `noindex` and a link home |
+
+Markdown outputs are raw Markdown: mirrors, `llms*.txt`, and `search-index.json` `text` keep the source as written, including relative `.md` links and shortcode syntax. Rendered HTML expands shortcodes and rewrites relative/root-relative `.md` `href`s to page URLs (resolving `./`/`../` against the current page URL, preserving `#fragment`); external `http(s)://`, `mailto:`, and `javascript:` links are untouched. Only HTML output is rewritten, so agents following Markdown keep working `.md` links.
 
 In HTML, the default theme adds:
 
@@ -383,9 +529,36 @@ In HTML, the default theme adds:
 - RSS autodiscovery and Markdown alternate links.
 - Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`, optional `og:image`) and Twitter card tags.
 - For posts: `article:published_time`, `article:modified_time` (when `updated` is set), and `article:tag` per tag.
-- JSON-LD: `BlogPosting` on posts (headline, description, dates, URL, `mainEntityOfPage`, author, publisher, language, word count, reading time, keywords, optional image) and `WebSite` on other pages (name, description, URL, language, optional author and `mainEntityOfPage`).
+- JSON-LD: `BlogPosting` on posts (headline, description, dates, URL, `mainEntityOfPage`, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` + `BreadcrumbList` on docs pages, and `WebSite` on other pages (name, description, URL, language, optional author and `mainEntityOfPage`).
 
 All outputs are deterministic: no build timestamps or random ordering.
+
+## Search
+
+Search ships in three layers, so the default output stays zero-JS except for the opt-in `/search/` page:
+
+1. **`/search-index.json`** (when `search_index: true`, default). Compact deterministic JSON array ordered posts newest first, then pages, then docs in docs nav order. Entries:
+   `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}` — `kind` is `"post"`, `"page"`, or `"doc"`; `section` is the doc section slug or `""`; `headings` is the TOC titles list; `text` is the raw Markdown body. Drafts, hidden docs (`hidden: true`/`sidebar: false`), and pages with `search: false` are omitted. Linked from `llms.txt` (`## Feeds & tools`) and served as `application/json` via `_headers`.
+2. **`ssg search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]`** — local search over content with no build needed. Deterministic ranking: title match > tags > headings > description > body; multiple terms are combined (AND-ish, scores summed). Human output is a table; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`. Exit 0 with empty results, 1 on error.
+3. **Optional `/search/` page** when `search_ui: true` (default false in the library; `true` in `ssg new` scaffolds and examples). `templates/search.html` renders a static catalog of all indexed entries server-side (readable with JS disabled) plus one small inline vanilla-JS enhancement that reads `/search-index.json`, filters as you type or from `?q=`, and renders results with `textContent` (no `innerHTML` injection). Header/footer link "Search" when enabled; `/search/` is in the sitemap and `_headers`. This is the only page allowed executable JavaScript; `ssg audit` permits it only when `search_ui: true`.
+
+## Preview server (`ssg serve`)
+
+`ssg serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` builds the site and then serves the output over HTTP using `std.sys.Net` + `std.sys.Fs` — in-process, with no Python or extra dependency. It serves `/path/` from `path/index.html`, exact files with correct `Content-Type` (`.html`, `.css`, `.js`, `.json`, `.xml`, `.txt`, `.md` as `text/markdown; charset=utf-8`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`, `.ico`, `.woff2`), `404.html` with status 404 for missing paths, and supports `HEAD`. It prints the URL, handles requests one at a time, and runs until interrupted (Ctrl+C). Start it in the background for browser checks or e2e tests.
+
+## Built-site audit (`ssg audit`)
+
+`ssg audit [DIR] [-o OUT] [--json]` audits an existing build (it does not rebuild; output defaults to `output_dir` or `OUT`) and reports `{ok, files, links_checked, problems}` with exit status non-zero when problems exist. It checks every `.html` file for:
+
+- exactly one `<h1>`, a meta description, and a canonical URL (except `404.html`);
+- parseable JSON-LD;
+- no executable `<script>` other than `application/ld+json` (and the `/search/` enhancement only for `search/index.html` when `search_ui: true`);
+- internal `href`/`src`/`srcset` targets exist (external/`mailto:`/`tel:`/`#` ignored);
+- `#fragment` targets exist as `id`/`name` in the target page;
+- no duplicate `id` attributes;
+- Markdown mirrors and `llms*`/`search-index.json` sanity/coverage basics.
+
+Use it as the final gate after building `examples/blog` or `examples/docs`, and after editing theme or templates.
 
 ## Image optimization
 
@@ -433,22 +606,37 @@ Reference the results responsively in Markdown/HTML:
 
 Keep originals in `static/`; derivatives are regenerable. Use explicit `width`/`height` and `loading="lazy"` for images below the fold to avoid layout shift.
 
-## Example site
+## Example sites
 
-[`examples/blog/`](examples/blog/) is a complete site called **Field Notes** that uses the default theme:
+[`examples/blog/`](examples/blog/) is a complete blog called **Field Notes** that uses the default theme (with TOC, related posts, pagination, and a search page):
 
-- `site.yaml` — title, description, `base_url: https://example.com`, author, language, output toggles.
+- `site.yaml` — title, description, `base_url: https://example.com`, author, language, output toggles, v2 keys.
 - Four posts: a zero-JavaScript design essay, an agent-friendly publishing guide, a Markdown kitchen-sink reference (tables, task lists, code blocks, quotes, image, Unicode), and a Blood tooling write-up.
 - Pages: `index.md` (home hero + intro) and `about.md`.
-- `templates/` — a copy of `theme/templates/`.
+- `templates/` — a copy of `theme/templates/` (including docs/search templates).
 - `static/` — `favicon.svg`, `style.css`, and `images/pipeline.svg`.
+
+[`examples/docs/`](examples/docs/) is a complete documentation site built with docs mode:
+
+- ≥2 sections and ≥6 docs pages, a root/index page, section `index.md` landings, and a hidden page demonstrating sidebar exclusion.
+- Exercises TOC headings, callouts, figure, details, kbd, code highlighting, docs pager, breadcrumbs, docs sidebar, search page, and an Agents docs page describing llms/mirrors/search/CLI.
 
 ```sh
 ssg build examples/blog
-find examples/blog/public -type f | sort
+ssg build examples/docs
+ssg audit examples/blog
+ssg audit examples/docs
+scripts/sync-theme.sh --check
+find examples/docs/public -type f | sort
 ```
 
-The output includes `index.html`, `blog/index.html`, four post pages, `about/`, `tags/` plus nine tag pages, `404.html`, Markdown mirrors, `feed.xml`, `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-full.txt`, `_headers`, and static assets.
+The blog output includes `index.html`, `blog/index.html` plus paginated pages, four post pages, `about/`, `tags/` plus tag pages, `404.html`, Markdown mirrors, `feed.xml`, `sitemap.xml`, `robots.txt`, `llms.txt`, `llms-small.txt`, `llms-full.txt`, `search-index.json`, `/search/`, `_headers`, and static assets. The docs output adds `/docs/`, section landings, docs pages, `/_llms-txt/*.txt` section bundles, and docs mirrors.
+
+## Docs authoring and agent guides
+
+- [`docs/authoring.md`](docs/authoring.md) — how to write docs pages and sections, ordering/labels/hidden pages, TOC, shortcodes, search, links, llms outputs, and verification commands.
+- [`docs/agent-guide.md`](docs/agent-guide.md) — the machine-readable surface for agents: `llms*.txt`, per-section bundles, `search-index.json`, Markdown mirrors, link behavior, `ssg search`/`inspect`/`audit`/`serve`, and JSON outputs.
+- [`docs/architecture.md`](docs/architecture.md), [`docs/optimization.md`](docs/optimization.md), [`docs/testing.md`](docs/testing.md) — design, performance, and test strategy.
 
 ## Project layout
 
@@ -456,25 +644,37 @@ The output includes `index.html`, `blog/index.html`, four post pages, `about/`, 
 ssg/
 ├── src/                     # Blood source (namespace ssg)
 │   ├── main.blood           # entry point (run(std.os.args()))
-│   ├── cli.blood            # CLI commands: build, check, new, list, remove, inspect, optimize-images
-│   ├── scaffold.blood       # starter-site scaffolding and `new post` / `new page`
+│   ├── cli.blood            # CLI commands: build, serve, check, audit, search, new, list, remove, inspect, bench
+│   ├── scaffold.blood       # starter-site scaffolding and `new post|page|doc|section`
 │   ├── bench.blood          # synthetic benchmark for `ssg bench`
-│   ├── build.blood          # site build pipeline, feeds, sitemap, llms, headers
-│   ├── content.blood        # frontmatter, dates, excerpts, Markdown, collections
+│   ├── build.blood          # site build pipeline, docs, pagination, feeds, sitemap, llms, search, headers
+│   ├── content.blood        # frontmatter, dates, excerpts, Markdown, collections, docs collection
+│   ├── toc.blood            # TOC extraction and rendering
+│   ├── shortcodes.blood     # callout/figure/details/kbd preprocessing/postprocessing
+│   ├── pagination.blood     # blog/tag pagination and paginator context
+│   ├── related.blood        # related posts and series ordering
+│   ├── search.blood         # search-index.json generation
+│   ├── links.blood          # HTML-only Markdown link rewriting
+│   ├── audit.blood          # built-site HTML audit (`ssg audit`)
+│   ├── serve.blood          # in-process preview server (`ssg serve`)
 │   ├── template.blood       # template lexer/parser/renderer, inheritance, includes
 │   ├── expr.blood           # expression parser, evaluator, filters
 │   ├── value.blood          # dynamic Value tree, YAML→Value, JSON, escaping helpers
 │   ├── slug.blood           # slugs, URLs, paths
+│   ├── highlight.blood      # pure-Blood syntax highlighting
 │   └── *_tests.blood        # unit and integration tests
 ├── theme/                   # default theme (templates + static assets)
-├── examples/blog/           # complete example site using the theme
+├── examples/blog/           # blog showcase using the theme
+├── examples/docs/           # docs showcase exercising docs mode
 ├── scripts/optimize-images.sh
-├── docs/                    # architecture.md, optimization.md, testing.md
+├── scripts/sync-theme.sh    # sync/check theme -> examples
+├── docs/                    # architecture.md, optimization.md, testing.md, authoring.md, agent-guide.md, roadmap-v2.md
+├── research_notes/          # reference audits that shaped v2
 ├── .agents/skills/ssg/      # agent skill for working with ssg sites
 ├── .claude/skills/ssg -> ../../.agents/skills/ssg
 ├── package.blood, package.lock
 ├── flake.nix, flake.lock
-└── README.md, AGENTS.md
+└── README.md, AGENTS.md, CLAUDE.md
 ```
 
 ## Testing and benchmarks
@@ -486,11 +686,19 @@ nix develop -c bloodtest            # fast reachability-based test selection
 nix develop -c blood lint
 nix develop -c blood test --release
 nix develop -c nix flake check -L
+nix develop -c scripts/sync-theme.sh --check
+nix develop -c blood run -- build examples/blog
+nix develop -c blood run -- build examples/docs
+nix develop -c blood run -- audit examples/blog
+nix develop -c blood run -- audit examples/docs
 nix develop -c blood run -- bench 100
 ```
 
-- **Unit tests** cover values/YAML, slugs, expressions, filters, template inheritance/includes/escaping, frontmatter, dates, excerpts, sorting, and URL rules.
-- **Integration tests** build complete fixture sites on `std.sys.MemFs` and assert every output path and key contents, including XSS/escaping cases.
+- **Unit tests** cover values/YAML, slugs, expressions (including arithmetic, `~`, `in`, indexing, map loops, new filters), template inheritance/includes/includes-with-args/escaping, frontmatter, dates, excerpts, sorting, URL rules, TOC, shortcodes, pagination, related/series, search index, and link rewriting.
+- **Integration tests** build complete fixture sites on `std.sys.MemFs` and assert every output path and key contents, including docs mode, pagination, related/series, search, llms bundles, shortcodes, link rewriting, and XSS/escaping cases.
+- **CLI and audit tests** cover `ssg new doc|section`, `list`/`inspect`/`check` with docs, `ssg search`, `ssg audit` (failing fixtures for broken link, `<script>`, missing `<h1>`, and passing example), and `ssg serve` (local loopback requests).
+- **Built-site gates** build `examples/blog` and `examples/docs` and run `ssg audit` (one `<h1>`, JSON-LD parses, zero stray scripts, no broken internal links/fragments, no duplicate ids, mirrors/llms/search-index sanity), plus `scripts/sync-theme.sh --check`.
+- **Browser e2e** (agent-browser) exercises the built docs and blog (navigation, TOC anchors, search page with and without JS, pagination, docs pager) and refreshes screenshots under `docs/screenshots/`.
 - **Determinism**: tests use fixed dates and never touch the network or wall clock; `build_site` writes only to the configured output directory.
 - **Benchmarks**: `ssg bench [N]` builds `N` synthetic posts in a temporary directory and reports total time, posts/sec, files, and bytes (`--json` for machine-readable output). `blood run -- bench 100` runs the same benchmark through the CLI entry point.
 
@@ -498,12 +706,15 @@ See [`docs/testing.md`](docs/testing.md), [`docs/architecture.md`](docs/architec
 
 ## Roadmap
 
-- **Preview server** — `ssg serve` that builds into memory or a temp directory, watches content, and serves with correct `Content-Type` for HTML, Markdown, feeds, and `llms*.txt`.
+**v2 (in progress / landing, contract in [`docs/roadmap-v2.md`](docs/roadmap-v2.md)):** template arithmetic/`~`/`in`/indexing/map loops/include-with-args/new filters, TOC, shortcodes, pagination, related/series, docs mode (sidebar/order/breadcrumbs/pager/TechArticle JSON-LD), search index + `ssg search` + optional `/search/` UI, `llms-small.txt` + per-section docs bundles, HTML-only `.md` link rewriting, `ssg serve`, `ssg audit`, `new doc`/`new section`, scaffold `AGENTS.md`/`CLAUDE.md`, `scripts/sync-theme.sh`, `examples/docs`. Some items land incrementally; verify exact behavior in `src/*.blood` and commands before relying on edge cases.
+
+Planned next:
+
 - **Local visual editor** — `ssg edit`, built on the same content model and build plan (`ssg inspect --json` exposes the route graph, metadata, and tag graph), with round-trippable frontmatter edits.
-- **Pagination** — configurable `paginator` for blog and tag indexes.
 - **Incremental builds** — content-hash cache keyed by template + site + document fingerprints.
 - **Delivery extras** — precompressed assets, optional CSS minification step, automatic image dimensions from static metadata.
-- **Optional syntax highlighting** — server-side, zero-JS, escaped and allowlisted.
+- **Pure-Blood image pipeline** — move resize/encode/variants into Blood (`pkg/image` + pure-Blood codecs) so image optimization needs no external binaries.
+- **Optional extras** — `ssg context` / `ssg docs <topic>` embedded version-exact docs, `--help --json`, feed.json, versioned/localized docs.
 
 ## Dependencies and no submodules
 

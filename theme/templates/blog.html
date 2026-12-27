@@ -7,4 +7,5 @@
 <div class="post-list">
   {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
 </div>
+{% include "partials/pagination.html" %}
 {% endblock %}

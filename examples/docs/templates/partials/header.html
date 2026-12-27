@@ -1,0 +1,14 @@
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="/"{% if page.url == "/" %} aria-current="page"{% endif %}>{{ site.title }}</a>
+    <nav class="site-nav" aria-label="Primary">
+      <ul>
+        {% if site.blog_path %}<li><a href="/{{ site.blog_path }}/">Posts</a></li>{% endif %}
+        {% if site.has_docs %}<li><a href="{{ site.docs_url }}"{% if page.url == site.docs_url %} aria-current="page"{% endif %}>Docs</a></li>{% endif %}
+        {% if site.blog_path %}<li><a href="/tags/">Tags</a></li>{% endif %}
+        {% if site.search_ui %}<li><a href="{{ site.search_url | default("/search/") }}">Search</a></li>{% endif %}
+        {% if site.feed_url %}<li><a href="{{ site.feed_url }}">RSS</a></li>{% endif %}
+      </ul>
+    </nav>
+  </div>
+</header>

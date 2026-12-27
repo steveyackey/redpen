@@ -5,11 +5,13 @@ updated: "2026-12-18"
 description: "Why the fastest, most accessible blog is still plain HTML and CSS — and how a few deliberate choices make it feel polished."
 tags: [Performance, Design, Web]
 categories: [Engineering]
+series: "Publishing on the open web"
+series_order: 1
 ---
 
 A blog has one job: deliver words quickly, then get out of the way. Every kilobyte of script shipped to a reader is a tax on that job, and most blogs collect far more tax than they need.
 
-This site ships **zero bytes of JavaScript**. Not because scripts are bad, but because nothing here needs one: no comments widget, no client-side search, no analytics beacon, no hydration. What remains is a single HTML document per page with its stylesheet inlined in the head.
+This site ships **zero bytes of JavaScript on its content pages**. Not because scripts are bad, but because nothing here needs one: no comments widget, no analytics beacon, no hydration. The optional search page is the one place a small script earns its keep; the article you are reading stays plain HTML with its stylesheet inlined in the head.
 
 ## The page is the application
 
@@ -51,7 +53,7 @@ Without scripts, CSS carries the whole presentation layer. A small set of custom
 }
 ```
 
-The whole theme is under seven kilobytes minified. That is smaller than most JavaScript bundles' *loading states*.
+The whole theme is about twelve kilobytes minified. That is smaller than most JavaScript bundles' *loading states*.
 
 ## Accessibility is a performance feature
 
@@ -68,6 +70,6 @@ A short checklist I keep coming back to:
 
 ## What we gave up, and didn't miss
 
-Static pages cannot do everything. There is no live search box, no threaded comments, and no reading-progress bar. In exchange, the site works with JavaScript disabled, loads on slow connections, prints cleanly, and is trivially readable by tools that fetch the Markdown mirror instead of scraping HTML.
+Static pages cannot do everything. There are no threaded comments and no reading-progress bar, and the search page still renders its full catalog with JavaScript disabled. In exchange, the site loads on slow connections, prints cleanly, and is trivially readable by tools that fetch the Markdown mirror instead of scraping HTML.
 
 If a feature truly needs interactivity, it can be a separate page or a progressive enhancement. The article itself stays plain.

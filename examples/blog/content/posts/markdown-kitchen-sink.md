@@ -1,7 +1,7 @@
 ---
 title: "Markdown Kitchen Sink"
 date: "2026-10-08"
-description: "A reference post that exercises every Markdown feature the default theme styles: headings, lists, tables, task lists, code blocks, quotes, images, and Unicode."
+description: "A reference post that exercises every feature the default theme styles: Markdown syntax, tables, task lists, code blocks, quotes, images, shortcodes, and Unicode."
 tags: [Markdown, Reference]
 categories: [Reference]
 ---
@@ -95,3 +95,17 @@ Images scale to the column width and keep their aspect ratio. Below is a small S
 ![Diagram: Markdown, templates, and site.yaml flow into ssg build, which emits HTML pages, RSS, Markdown mirrors, llms.txt, a sitemap, headers, and static assets.](/images/pipeline.svg)
 
 *Figure: one source tree, many outputs — all written in a single build pass.*
+
+## Callouts, details, and Keys
+
+Shortcodes add a little structure without raw HTML:
+
+{{< callout type="tip" title="Shortcodes are optional" >}}
+Callouts, figures, collapsible details, and keyboard keys are written as double-brace shortcode markers and expanded only in the rendered HTML. Markdown mirrors keep the original source.
+{{< /callout >}}
+
+{{< details summary="What is inside this disclosure?" >}}
+A native `<details>` element, which works with JavaScript disabled and is announced correctly by screen readers. Press {{< kbd >}}Enter{{< /kbd >}} or {{< kbd >}}Space{{< /kbd >}} to toggle it.
+{{< /details >}}
+
+{{< figure src="/images/pipeline.svg" alt="Diagram: Markdown, templates, and site.yaml flow into ssg build, which emits HTML pages, RSS, Markdown mirrors, llms.txt, a sitemap, headers, and static assets." caption="The figure shortcode wraps an image with a caption and optional dimensions." width="720" height="360" loading="lazy" >}}

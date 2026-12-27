@@ -1,0 +1,159 @@
+/// Table-of-contents extraction, value conversion and HTML rendering.
+namespace ssg
+
+/// One heading entry in a page table of contents.
+pub struct TocEntry {
+    pub level: u64
+    pub id: str
+    pub title: str
+}
+
+priv fn toc_is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+/// Read an attribute from an HTML opening-tag attribute string.
+priv fn toc_attr_value(attrs: str, wanted: str) -> Option<str> {
+    let i: u64 = 0u64
+    let n = attrs.len()
+    while i < n {
+        while i < n && toc_is_ws(attrs.byte(i)) { i += 1u64 }
+        if i >= n { break }
+        let name_start = i
+        while i < n {
+            let b = attrs.byte(i)
+            if b == '=' || b == '/' || b == '>' || toc_is_ws(b) { break }
+            i += 1u64
+        }
+        let name = attrs[name_start..i].clone()
+        while i < n && toc_is_ws(attrs.byte(i)) { i += 1u64 }
+        if i < n && attrs.byte(i) == '=' {
+            i += 1u64
+            while i < n && toc_is_ws(attrs.byte(i)) { i += 1u64 }
+            let val = ""
+            if i < n && (attrs.byte(i) == '"' || attrs.byte(i) == '\'') {
+                let q = attrs.byte(i)
+                i += 1u64
+                let vstart = i
+                while i < n && attrs.byte(i) != q { i += 1u64 }
+                val = attrs[vstart..i].clone()
+                if i < n { i += 1u64 }
+            } else {
+                let vstart = i
+                while i < n && !toc_is_ws(attrs.byte(i)) && attrs.byte(i) != '>' { i += 1u64 }
+                val = attrs[vstart..i].clone()
+            }
+            if name == wanted { return .Some(val) }
+        } else {
+            if name == wanted { return .Some("") }
+        }
+        if i == name_start { i += 1u64 }
+    }
+    .None
+}
+
+/// Strip inline HTML tags from a heading's inner HTML, preserving text.
+priv fn toc_strip_tags(s: str) -> str {
+    let out = ""
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        let b = s.byte(i)
+        if b == '<' {
+            if find_from(s, i + 1u64, ">") is .Some(gt) {
+                i = gt + 1u64
+            } else {
+                i += 1u64
+            }
+        } else if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+    out
+}
+
+/// Extract `<h2>`..`<h6>` headings from rendered HTML into TOC entries.
+///
+/// Headings without an `id` attribute fall back to a slug of the title.
+/// Inline tags are stripped and HTML entities decoded in titles. Entries
+/// with an empty title or empty computed id are skipped.
+pub fn toc_from_html(html_text: str) -> Vec<TocEntry> {
+    let entries: Vec<TocEntry> = Vec.new()
+    let pos: u64 = 0u64
+    let n = html_text.len()
+    while pos < n {
+        let .Some(cand) = find_from(html_text, pos, "<h") else { break }
+        let mut_ok = false
+        if cand + 3u64 < n {
+            let b = html_text.byte(cand + 2u64)
+            if b >= '2' && b <= '6' {
+                let after = html_text.byte(cand + 3u64)
+                let ok_after = after == '>' || after == '/' || toc_is_ws(after)
+                if ok_after {
+                    if find_from(html_text, cand + 3u64, ">") is .Some(open_end) {
+                        let attrs = html_text[cand + 3u64..open_end]
+                        let inner_start = open_end + 1u64
+                        let close_tag = "</h${byte_to_str(b)}>"
+                        if find_from(html_text, inner_start, close_tag) is .Some(close_idx) {
+                            let inner = html_text[inner_start..close_idx]
+                            let stripped = toc_strip_tags(inner)
+                            let decoded = html.decode_entities(stripped)
+                            let title = decoded.trim().clone()
+                            let id_raw = match toc_attr_value(attrs, "id") {
+                                .Some(v) => html.decode_entities(v).trim().clone(),
+                                .None => "",
+                            }
+                            let id = if id_raw.is_empty() { slugify(title) } else { id_raw }
+                            if !title.is_empty() && !id.is_empty() {
+                                entries.push(TocEntry { level: (b - 48u8).to_u64(), id: id, title: title })
+                            }
+                            pos = close_idx + close_tag.len()
+                            mut_ok = true
+                        }
+                    }
+                }
+            }
+        }
+        if !mut_ok { pos = cand + 2u64 }
+    }
+    entries
+}
+
+/// Convert TOC entries into template-friendly maps with `#id` URLs.
+pub fn toc_to_value(entries: Vec<TocEntry>, page_url: str) -> Value {
+    let items = Vec.with_capacity(entries.len())
+    for i in 0..entries.len() {
+        let e = entries[i].clone()
+        let m = Map.new()
+        m.insert("level", Value.UInt(e.level))
+        m.insert("id", Value.Str(e.id.clone()))
+        m.insert("title", Value.Str(e.title.clone()))
+        m.insert("url", Value.Str("${page_url}#${e.id}"))
+        items.push(Value.Map(m))
+    }
+    Value.List(items)
+}
+
+/// Render TOC entries as trusted one-line navigation HTML (empty when none).
+pub fn toc_html(entries: Vec<TocEntry>) -> str {
+    if entries.len() == 0u64 { return "" }
+    let out = std.text.with_capacity(entries.len() * 128u64 + 128u64)
+    out.push("<nav class=\"toc\" aria-label=\"On this page\"><p class=\"toc-title\">On this page</p><ol class=\"toc-list\">")
+    for i in 0..entries.len() {
+        let e = entries[i].clone()
+        let id_attr = escape_html(e.id)
+        let title_html = escape_html(e.title)
+        out.push("<li class=\"toc-item toc-level-${e.level}\"><a href=\"#")
+        out.push(id_attr)
+        out.push("\">")
+        out.push(title_html)
+        out.push("</a></li>")
+    }
+    out.push("</ol></nav>")
+    out
+}

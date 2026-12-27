@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block main_class %}container container-wide{% endblock %}
+{% block content %}
+<header class="page-header">
+  <h1>Search</h1>
+  <p class="lead">Find posts, pages, and documentation. The catalog below is rendered at build time and works without JavaScript; when scripts are enabled it filters the full index as you type.</p>
+</header>
+<form class="search-form" action="/search/" method="get" role="search">
+  <label for="search-input">Search this site</label>
+  <div class="search-row">
+    <input id="search-input" name="q" type="search" placeholder="Search posts, pages, and docs" autocomplete="off">
+    <button class="button" type="submit">Search</button>
+  </div>
+</form>
+<p id="search-status" class="search-status" role="status" aria-live="polite">{% if search_entries %}{{ search_entries | length }} indexed entries{% else %}No indexed entries{% endif %}</p>
+<ul id="search-results" class="search-results">
+  {% for entry in search_entries %}
+  <li class="post-card search-result">
+    <a class="post-card-title" href="{{ entry.url }}">{{ entry.title }}</a>
+    <span class="tag">{{ entry.kind | default("page") }}</span>
+    {% if entry.section %}<span class="tag">{{ entry.section }}</span>{% endif %}
+    {% if entry.description %}<p class="post-card-excerpt">{{ entry.description }}</p>{% endif %}
+  </li>
+  {% else %}
+  <li class="empty">Nothing indexed yet.</li>
+  {% endfor %}
+</ul>
+<noscript><p class="search-noscript">JavaScript is off, so the full build-time catalog is shown above. You can also read the raw <a href="/search-index.json">search-index.json</a>.</p></noscript>
+<script>
+(function () {
+  var input = document.getElementById("search-input");
+  var list = document.getElementById("search-results");
+  var status = document.getElementById("search-status");
+  if (!input || !list || !status) return;
+  var entries = [];
+  var query = new URLSearchParams(window.location.search).get("q") || "";
+  input.value = query;
+
+  function add(parent, tag, cls, value) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (value !== undefined && value !== null) el.textContent = value;
+    parent.appendChild(el);
+    return el;
+  }
+
+  function render(q) {
+    var terms = q.toLowerCase().split(/\s+/).filter(function (t) { return t.length > 0; });
+    list.textContent = "";
+    if (terms.length === 0) {
+      status.textContent = "Type to filter " + entries.length + " indexed entries.";
+      return;
+    }
+    var count = 0;
+    entries.forEach(function (item) {
+      var hay = [item.title, item.description, item.section, (item.tags || []).join(" "), (item.headings || []).join(" "), item.text].join(" ").toLowerCase();
+      var match = terms.every(function (term) { return hay.indexOf(term) !== -1; });
+      if (!match) return;
+      count += 1;
+      var li = add(list, "li", "post-card search-result");
+      var a = add(li, "a", "post-card-title", item.title || item.url);
+      a.href = item.url || "/";
+      add(li, "span", "tag", item.kind || "page");
+      if (item.section) add(li, "span", "tag", item.section);
+      if (item.description) add(li, "p", "post-card-excerpt", item.description);
+    });
+    if (count === 0) add(list, "li", "empty", "No results for \u201c" + q.trim() + "\u201d.");
+    status.textContent = count + (count === 1 ? " result" : " results") + " for \u201c" + q.trim() + "\u201d.";
+  }
+
+  input.addEventListener("input", function () {
+    if (entries.length > 0) render(input.value);
+  });
+
+  fetch("/search-index.json").then(function (response) {
+    if (!response.ok) throw new Error("search index unavailable");
+    return response.json();
+  }).then(function (data) {
+    if (Array.isArray(data)) entries = data;
+    if (query.trim().length > 0) render(query);
+    else status.textContent = "Search " + entries.length + " entries as you type.";
+  }).catch(function () {
+    status.textContent = "Search index unavailable; showing the build-time catalog.";
+  });
+})();
+</script>
+{% endblock %}

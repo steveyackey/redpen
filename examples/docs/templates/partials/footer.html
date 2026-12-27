@@ -1,0 +1,15 @@
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <p>© {{ site.title }}{% if site.author %} · {{ site.author }}{% endif %}</p>
+    <nav aria-label="Footer">
+      <ul class="footer-links">
+        {% if site.blog_path %}<li><a href="/{{ site.blog_path }}/">Posts</a></li>{% endif %}
+        {% if site.has_docs %}<li><a href="{{ site.docs_url }}">Docs</a></li>{% endif %}
+        {% if site.search_ui %}<li><a href="{{ site.search_url | default("/search/") }}">Search</a></li>{% endif %}
+        {% if site.feed_url %}<li><a href="{{ site.feed_url }}">RSS</a></li>{% endif %}
+        <li><a href="/sitemap.xml">Sitemap</a></li>
+        <li><a href="/llms.txt">llms.txt</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>

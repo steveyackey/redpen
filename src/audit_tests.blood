@@ -1,0 +1,220 @@
+namespace ssg
+
+priv fn audit_test_write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = parent_rel(path).clone()
+    if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn audit_test_valid_site() needs { std.sys.Fs } fails { std.sys.IoError } {
+    audit_test_write("/out/index.html", """
+        <!doctype html>
+        <html lang="en"><head>
+        <meta name="description" content="Home description">
+        <link rel="canonical" href="https://example.com/">
+        <link rel="stylesheet" href="/style.css">
+        <script type="application/ld+json">{"@type":"WebSite"}</script>
+        </head><body>
+        <h1 id="top">Home</h1>
+        <a href="/about/">About</a>
+        <a href='#top'>Top</a>
+        <a href="#">Skip</a>
+        <a href="https://example.com/a.md">External</a>
+        <a href="mailto:hi@example.com">Mail</a>
+        <img src="/logo.svg" alt="Logo">
+        </body></html>
+        """)?
+    audit_test_write("/out/about/index.html", """
+        <!doctype html>
+        <html lang="en"><head>
+        <meta name="description" content="About description">
+        <link rel="canonical" href="https://example.com/about/">
+        <script type="application/ld+json">{"@type":"WebPage","name":"About"}</script>
+        </head><body>
+        <h1 id="about">About</h1>
+        <h2 id="team">Team</h2>
+        <a href='../'>Home</a>
+        <a href="/index.html">Index</a>
+        <a href="/style.css?v=1">CSS</a>
+        <a href="#team">Team</a>
+        </body></html>
+        """)?
+    audit_test_write("/out/404.html", """
+        <!doctype html>
+        <html lang="en"><head>
+        <meta name="description" content="Not found">
+        <meta name="robots" content="noindex">
+        <script type="application/ld+json">{"@type":"WebPage"}</script>
+        </head><body>
+        <h1>Not Found</h1>
+        <a href="/">Home</a>
+        </body></html>
+        """)?
+    audit_test_write("/out/style.css", "body { color: #111; }\n")?
+    audit_test_write("/out/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n")?
+}
+
+priv fn audit_test_page(title: str, body: str) -> str {
+    let page = ""
+    page.push("<!doctype html>\n<html><head>\n<meta name=\"description\" content=\"$title\">\n<link rel=\"canonical\" href=\"https://example.com/page/\">\n</head><body>\n")
+    page.push(body)
+    page.push("\n</body></html>\n")
+    page
+}
+
+test "audit_site passes a valid site" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        let report = audit_site("/out", false)?
+        assert report.ok
+        assert report.files == 3
+        assert report.links_checked == 9
+        assert report.problems.len() == 0
+    }
+}
+
+test "audit_site reports broken internal links and assets" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/extra/index.html", audit_test_page("Extra", "<h1>Extra</h1>\n<a href=\"/nope/\">Broken</a>"))?
+        let report = audit_site("/out", false)?
+        assert !report.ok
+        assert report.problems.len() == 1
+        assert report.problems[0].contains("broken link")
+        assert report.problems[0].contains("/nope/")
+    }
+}
+
+test "audit_site resolves relative links and checks fragments" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/docs/guides/writing/index.html", audit_test_page("Writing", "<h1 id=\"setup\">Writing</h1>\n<a href=\"../install/\">Install</a>"))?
+        audit_test_write("/out/docs/guides/install/index.html", audit_test_page("Install", "<h1>Install</h1>\n<a href=\"../writing/\">Writing</a>\n<a href=\"../writing/index.html#setup\">Setup</a>\n<a href=\"/style.css?v=2#ignored\">CSS</a>"))?
+        let report = audit_site("/out", false)?
+        assert report.ok
+        assert report.problems.len() == 0
+    }
+}
+
+test "audit_site reports missing fragments" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/bad/index.html", audit_test_page("Bad", "<h1>Bad</h1>\n<a href=\"/about/#missing\">Bad</a>"))?
+        let report = audit_site("/out", false)?
+        assert !report.ok
+        assert report.problems.len() == 1
+        assert report.problems[0].contains("missing fragment")
+        assert report.problems[0].contains("#missing")
+    }
+}
+
+test "audit_site reports duplicate ids" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/bad/index.html", audit_test_page("Bad", "<h1 id=\"dup\">A</h1>\n<p id=\"dup\">B</p>"))?
+        let report = audit_site("/out", false)?
+        assert !report.ok
+        assert report.problems.len() == 1
+        assert report.problems[0].contains("duplicate id")
+        assert report.problems[0].contains("dup")
+    }
+}
+
+test "audit_site enforces one h1, description and canonical" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/no-h1/index.html", """
+            <!doctype html>
+            <html><head><meta name="description" content="x"><link rel="canonical" href="https://example.com/x/"></head>
+            <body><p>No heading</p></body></html>
+            """)?
+        let no_h1 = audit_site("/out", false)?
+        assert !no_h1.ok
+        assert no_h1.problems.len() == 1
+        assert no_h1.problems[0].contains("h1")
+
+        audit_test_write("/out/no-desc/index.html", """
+            <!doctype html>
+            <html><head><link rel="canonical" href="https://example.com/x/"></head>
+            <body><h1>Title</h1></body></html>
+            """)?
+        let no_desc = audit_site("/out", false)?
+        assert !no_desc.ok
+        assert no_desc.problems.len() == 2
+        assert no_desc.problems[0].contains("description")
+
+        audit_test_write("/out/no-canonical/index.html", """
+            <!doctype html>
+            <html><head><meta name="description" content="x"></head>
+            <body><h1>Title</h1></body></html>
+            """)?
+        let no_canon = audit_site("/out", false)?
+        assert !no_canon.ok
+        assert no_canon.problems.len() == 3
+        assert no_canon.problems[0].contains("canonical")
+    }
+}
+
+test "audit_site rejects malformed JSON-LD" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/bad/index.html", """
+            <!doctype html>
+            <html><head><meta name="description" content="x"><link rel="canonical" href="https://example.com/bad/">
+            <script type="application/ld+json">{"@type":}</script></head>
+            <body><h1>Bad</h1></body></html>
+            """)?
+        let report = audit_site("/out", false)?
+        assert !report.ok
+        assert report.problems.len() == 1
+        assert report.problems[0].contains("JSON-LD")
+    }
+}
+
+test "audit_site allows executable script only on search page when enabled" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/search/index.html", audit_test_page("Search", "<h1>Search</h1>\n<script>document.title = 'search'</script>"))?
+        audit_test_write("/out/other.md", "mirror\n")?
+        let blocked = audit_site("/out", false)?
+        assert !blocked.ok
+        assert blocked.problems.len() == 1
+        assert blocked.problems[0].contains("script")
+        let allowed = audit_site("/out", true)?
+        assert allowed.ok
+        assert allowed.problems.len() == 0
+
+        audit_test_write("/out/extra/index.html", audit_test_page("Extra", "<h1>Extra</h1>\n<script>alert(1)</script>"))?
+        let still_bad = audit_site("/out", true)?
+        assert !still_bad.ok
+        assert still_bad.problems.len() == 1
+        assert still_bad.problems[0].contains("extra/index.html")
+        assert still_bad.problems[0].contains("script")
+    }
+}
+
+test "audit_site rejects event handlers and javascript URLs" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/bad/index.html", audit_test_page("Bad", "<h1>Bad</h1>\n<button onclick=\"go()\">Go</button>\n<a href=\"javascript:alert(1)\">JS</a>\n<img src=\"javascript:alert(2)\" alt=\"x\">"))?
+        let report = audit_site("/out", false)?
+        assert !report.ok
+        assert report.problems.len() == 3
+        assert report.problems[0].contains("event handler")
+        assert report.problems[0].contains("onclick")
+        assert report.problems[1].contains("javascript:")
+        assert report.problems[2].contains("javascript:")
+    }
+}
+
+test "audit_site checks srcset candidates" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/gallery/index.html", audit_test_page("Gallery", "<h1>Gallery</h1>\n<img src=\"/logo.svg\" srcset=\"/logo.svg 1x, /missing.png 2x\" alt=\"x\">"))?
+        let report = audit_site("/out", false)?
+        assert !report.ok
+        assert report.problems.len() == 1
+        assert report.problems[0].contains("/missing.png")
+        assert report.problems[0].contains("broken link")
+    }
+}

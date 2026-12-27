@@ -13,6 +13,7 @@ pub struct SiteConfig {
     pub static_dir: str
     pub output_dir: str
     pub blog_path: str
+    pub blog_title: str
     pub feed_path: str
     pub excerpt_len: u64
     pub include_drafts: bool
@@ -21,6 +22,16 @@ pub struct SiteConfig {
     pub llms: bool
     pub markdown_mirrors: bool
     pub headers_file: bool
+    pub docs_dir: str
+    pub docs_path: str
+    pub docs_title: str
+    pub docs_description: str
+    pub posts_per_page: u64
+    pub paginate_tags: bool
+    pub related_count: u64
+    pub search_index: bool
+    pub search_ui: bool
+    pub toc: bool
     pub raw: Value
 }
 
@@ -46,6 +57,7 @@ pub fn default_config() -> SiteConfig {
         static_dir: "static",
         output_dir: "public",
         blog_path: "blog",
+        blog_title: "Blog",
         feed_path: "feed.xml",
         excerpt_len: 240u64,
         include_drafts: false,
@@ -54,6 +66,16 @@ pub fn default_config() -> SiteConfig {
         llms: true,
         markdown_mirrors: true,
         headers_file: true,
+        docs_dir: "content/docs",
+        docs_path: "docs",
+        docs_title: "Docs",
+        docs_description: "Documentation",
+        posts_per_page: 10u64,
+        paginate_tags: true,
+        related_count: 3u64,
+        search_index: true,
+        search_ui: false,
+        toc: true,
         raw: value_empty_map(),
     }
 }
@@ -76,6 +98,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.static_dir = value_str_or(raw.clone(), "static_dir", "static")
     cfg.output_dir = value_str_or(raw.clone(), "output_dir", "public")
     cfg.blog_path = value_str_or(raw.clone(), "blog_path", "blog")
+    cfg.blog_title = value_str_or(raw.clone(), "blog_title", "Blog")
     cfg.feed_path = value_str_or(raw.clone(), "feed_path", "feed.xml")
     cfg.excerpt_len = value_u64_or(raw.clone(), "excerpt_length", 240u64)
     cfg.include_drafts = value_bool_or(raw.clone(), "drafts", false)
@@ -84,11 +107,30 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.llms = value_bool_or(raw.clone(), "llms", true)
     cfg.markdown_mirrors = value_bool_or(raw.clone(), "markdown_mirrors", true)
     cfg.headers_file = value_bool_or(raw.clone(), "headers_file", true)
+    cfg.docs_dir = value_str_or(raw.clone(), "docs_dir", "content/docs")
+    cfg.docs_path = value_str_or(raw.clone(), "docs_path", "docs")
+    cfg.docs_title = value_str_or(raw.clone(), "docs_title", "Docs")
+    cfg.docs_description = value_str_or(raw.clone(), "docs_description", "Documentation")
+    cfg.posts_per_page = value_u64_or(raw.clone(), "posts_per_page", 10u64)
+    cfg.paginate_tags = value_bool_or(raw.clone(), "paginate_tags", true)
+    cfg.related_count = value_u64_or(raw.clone(), "related_count", 3u64)
+    cfg.search_index = value_bool_or(raw.clone(), "search_index", true)
+    cfg.search_ui = value_bool_or(raw.clone(), "search_ui", false)
+    cfg.toc = value_bool_or(raw.clone(), "toc", true)
     cfg.raw = raw
     cfg
 }
 
+/// Root-relative docs base URL (`/docs/` by default).
+pub fn docs_url_base(docs_path: str) -> str {
+    normalize_url(docs_path.clone())
+}
+
 pub fn site_value(cfg: SiteConfig, feed_url: str) -> Value {
+    site_value_with_docs(cfg, feed_url, false)
+}
+
+pub fn site_value_with_docs(cfg: SiteConfig, feed_url: str, has_docs: bool) -> Value {
     let m = match clone_value(cfg.raw.clone()) {
         .Map(mm) => mm,
         _ => Map.new(),
@@ -100,6 +142,22 @@ pub fn site_value(cfg: SiteConfig, feed_url: str) -> Value {
     m.insert("author", Value.Str(cfg.author.clone()))
     m.insert("language", Value.Str(cfg.language.clone()))
     m.insert("blog_path", Value.Str(cfg.blog_path.clone()))
+    m.insert("blog_title", Value.Str(cfg.blog_title.clone()))
+    m.insert("docs_path", Value.Str(cfg.docs_path.clone()))
+    m.insert("docs_title", Value.Str(cfg.docs_title.clone()))
+    m.insert("docs_description", Value.Str(cfg.docs_description.clone()))
+    m.insert("docs_dir", Value.Str(cfg.docs_dir.clone()))
+    let docs_url = if has_docs { docs_url_base(cfg.docs_path.clone()) } else { "" }
+    m.insert("has_docs", Value.Bool(has_docs))
+    m.insert("docs_url", Value.Str(docs_url))
+    m.insert("search_index", Value.Bool(cfg.search_index))
+    m.insert("search_ui", Value.Bool(cfg.search_ui))
+    m.insert("search_url", Value.Str("/search/"))
+    m.insert("search_index_url", Value.Str("/search-index.json"))
+    m.insert("toc", Value.Bool(cfg.toc))
+    m.insert("posts_per_page", Value.UInt(cfg.posts_per_page))
+    m.insert("paginate_tags", Value.Bool(cfg.paginate_tags))
+    m.insert("related_count", Value.UInt(cfg.related_count))
     m.insert("feed_url", Value.Str(feed_url.clone()))
     Value.Map(m)
 }
@@ -119,11 +177,20 @@ pub fn tag_links_value(tags: Vec<str>) -> Value {
 
 /// Build the full template `page` value for a document.
 pub fn doc_page_value(d: Doc, base_url: str, markdown_mirrors: bool) -> Value {
+    doc_page_value_with_toc(d, base_url, markdown_mirrors, true)
+}
+
+pub fn doc_page_value_with_toc(d: Doc, base_url: str, markdown_mirrors: bool, toc_enabled: bool) -> Value {
     let extra_clone = clone_value(d.extra.clone())
     let m = match extra_clone {
         .Map(mm) => mm,
         _ => Map.new(),
     }
+    let kind = if d.kind is .Post { "post" } else if d.kind is .Doc { "doc" } else { "page" }
+    let toc_entries = if toc_enabled { d.toc.clone() } else { Vec.new() }
+    let toc_value = if toc_entries.len() > 0u64 { toc_to_value(toc_entries.clone(), d.url.clone()) } else { Value.List(Vec.new()) }
+    let toc_h = if toc_entries.len() > 0u64 { toc_html(toc_entries.clone()) } else { "" }
+    let has_toc = toc_entries.len() > 0u64
     m.insert("title", Value.Str(d.title.clone()))
     m.insert("description", Value.Str(d.description.clone()))
     m.insert("slug", Value.Str(d.slug.clone()))
@@ -140,13 +207,17 @@ pub fn doc_page_value(d: Doc, base_url: str, markdown_mirrors: bool) -> Value {
     m.insert("reading_time", Value.UInt(d.reading_minutes))
     m.insert("word_count", Value.UInt(d.word_count))
     m.insert("draft", Value.Bool(d.draft))
-    m.insert("kind", Value.Str(if d.kind is .Post { "post" } else { "page" }.clone()))
+    m.insert("kind", Value.Str(kind.clone()))
     m.insert("is_post", Value.Bool(d.kind is .Post))
+    m.insert("is_doc", Value.Bool(d.kind is .Doc))
     m.insert("tags", Value.List(strings_to_values(d.tags.clone())))
     m.insert("tag_links", tag_links_value(d.tags.clone()))
     m.insert("categories", Value.List(strings_to_values(d.categories.clone())))
     m.insert("markdown_url", Value.Str(if markdown_mirrors { "/${d.markdown_path}" } else { "" }.clone()))
     m.insert("source", Value.Str(d.source.clone()))
+    m.insert("toc", toc_value)
+    m.insert("toc_html", Value.Raw(toc_h))
+    m.insert("has_toc", Value.Bool(has_toc))
     Value.Map(m)
 }
 
@@ -176,7 +247,8 @@ pub fn doc_summary_value(d: Doc, base_url: str) -> Value {
     m.insert("tags", Value.List(strings_to_values(d.tags.clone())))
     m.insert("tag_links", tag_links_value(d.tags.clone()))
     m.insert("categories", Value.List(strings_to_values(d.categories.clone())))
-    m.insert("kind", Value.Str(if d.kind is .Post { "post" } else { "page" }.clone()))
+    let summary_kind = if d.kind is .Post { "post" } else if d.kind is .Doc { "doc" } else { "page" }
+    m.insert("kind", Value.Str(summary_kind.clone()))
     Value.Map(m)
 }
 
@@ -212,6 +284,290 @@ pub fn filter_published(move docs: Vec<Doc>, include_drafts: bool) -> Vec<Doc> {
         if include_drafts || !d.draft { out.push(d) }
     }
     out
+}
+
+/// Apply HTML Markdown-link rewriting while preserving `<link>` tags such as
+/// `<link rel="alternate" type="text/markdown" href=".../index.md">`.
+pub fn rewrite_page_links(html: str, page_url: str) -> str {
+    if !html.contains(".md") { return html.clone() }
+    let out = ""
+    let pos: u64 = 0u64
+    while pos < html.len() {
+        match find_from(html, pos, "<link") {
+            .Some(ls) => {
+                if ls > pos {
+                    let seg = html[pos..ls].clone()
+                    out.push(rewrite_md_links(seg, page_url.clone()))
+                }
+                match find_from(html, ls, ">") {
+                    .Some(gt) => {
+                        out.push(html[ls..gt + 1u64].clone())
+                        pos = gt + 1u64
+                    },
+                    .None => {
+                        out.push(html[ls..html.len()].clone())
+                        pos = html.len()
+                    },
+                }
+            },
+            .None => {
+                let seg = html[pos..html.len()].clone()
+                out.push(rewrite_md_links(seg, page_url.clone()))
+                pos = html.len()
+            },
+        }
+    }
+    out
+}
+
+/// Directory-style index pages (`index.md`) resolve relative `.md` links from
+/// their directory URL, so present them as `<dir>/index/` to the link rewriter.
+pub fn link_rewrite_base(url: str, index_page: bool) -> str {
+    if !index_page { return url.clone() }
+    let base = if url.ends_with("/") { url.clone() } else { "$url/" }
+    "${base}index/"
+}
+
+pub fn doc_uses_index_dir_url(d: Doc) -> bool {
+    if d.kind is .Post { return false }
+    base_name(d.source.clone()) == "index.md"
+}
+
+/// Insert into a map-shaped `Value`, returning the modified value (non-maps unchanged).
+pub fn map_value_put(v: Value, key: str, move val: Value) -> Value {
+    let cloned = clone_value(v.clone())
+    let m = match cloned {
+        .Map(mm) => mm,
+        _ => Map.new(),
+    }
+    m.insert(key.clone(), move val)
+    Value.Map(m)
+}
+
+/// A docs section derived from a directory under the docs collection.
+pub struct DocsSection {
+    pub slug: str
+    pub title: str
+    pub order: u64
+    pub url: str
+    pub pages: Vec<Doc>
+}
+
+/// Hidden docs (`hidden: true` or `sidebar: false`) still build but leave navigation.
+pub fn doc_is_hidden(d: Doc) -> bool {
+    value_bool_or(d.extra.clone(), "hidden", false) || !value_bool_or(d.extra.clone(), "sidebar", true)
+}
+
+/// Whether a document participates in llms.txt / llms-full.txt / llms-small.txt.
+pub fn doc_llms_visible(d: Doc) -> bool {
+    if !value_bool_or(d.extra.clone(), "llms", true) { return false }
+    if value_bool_or(d.extra.clone(), "hidden", false) { return false }
+    if d.kind is .Doc && !value_bool_or(d.extra.clone(), "sidebar", true) { return false }
+    true
+}
+
+pub fn doc_page_order(d: Doc) -> u64 {
+    value_u64_or(d.extra.clone(), "order", 1000u64)
+}
+
+priv fn docs_is_root_index(d: Doc) -> bool {
+    d.source == "index.md"
+}
+
+priv fn docs_is_section_index(d: Doc) -> bool {
+    d.source.ends_with("/index.md")
+}
+
+priv fn docs_page_precedes(a: Doc, b: Doc) -> bool {
+    let ai = docs_is_section_index(a.clone())
+    let bi = docs_is_section_index(b.clone())
+    if ai != bi { return ai }
+    let oa = doc_page_order(a.clone())
+    let ob = doc_page_order(b.clone())
+    if oa != ob { return oa < ob }
+    if a.title != b.title { return a.title < b.title }
+    a.source < b.source
+}
+
+priv fn docs_section_precedes(a: DocsSection, b: DocsSection) -> bool {
+    let ar = a.slug.is_empty()
+    let br = b.slug.is_empty()
+    if ar != br { return ar }
+    if a.order != b.order { return a.order < b.order }
+    a.slug < b.slug
+}
+
+/// Group docs (excluding the root docs landing page) into ordered sections.
+pub fn build_docs_sections(docs: Vec<Doc>, docs_base: str, landing: Option<Doc>) -> Vec<DocsSection> {
+    let slugs: Vec<str> = Vec.new()
+    for i in 0..docs.len() {
+        let d = docs[i].clone()
+        if docs_is_root_index(d.clone()) { continue }
+        let src = d.source.clone()
+        let slug = parent_rel(src).clone()
+        let seen = false
+        for existing in slugs.clone() {
+            if existing == slug { seen = true }
+        }
+        if !seen { slugs.push(slug) }
+    }
+    if landing is .Some(_) {
+        let seen_root = false
+        for existing in slugs.clone() {
+            if existing.is_empty() { seen_root = true }
+        }
+        if !seen_root {
+            let empty_slug = ""
+            slugs.push(empty_slug)
+        }
+    }
+
+    let sections = Vec.new()
+    for si in 0..slugs.len() {
+        let slug = slugs[si].clone()
+        let pages = Vec.new()
+        for i in 0..docs.len() {
+            let d = docs[i].clone()
+            if docs_is_root_index(d.clone()) { continue }
+            if parent_rel(d.source.clone()) == slug { pages.push(d) }
+        }
+        let pi: u64 = 1u64
+        while pi < pages.len() {
+            let pj = pi
+            while pj > 0u64 && docs_page_precedes(pages[pj].clone(), pages[pj - 1u64].clone()) {
+                pages.swap(pj, pj - 1u64)
+                pj -= 1u64
+            }
+            pi += 1u64
+        }
+
+        let derived_title = if slug.is_empty() { "Overview" } else { title_from_stem(base_name(slug.clone())) }
+        let title = derived_title
+        let order: u64 = if slug.is_empty() { 0u64 } else { 1000u64 }
+        for j in 0..pages.len() {
+            let p = pages[j].clone()
+            if docs_is_section_index(p.clone()) {
+                let t = value_str_or(p.extra.clone(), "section_title", "")
+                if !t.is_empty() { title = t }
+                if !slug.is_empty() {
+                    order = value_u64_or(p.extra.clone(), "section_order", 1000u64)
+                }
+            }
+        }
+        if slug.is_empty() && landing is .Some(ld) {
+            let t = value_str_or(ld.clone().extra, "section_title", "")
+            if !t.is_empty() { title = t }
+        }
+        let url = if slug.is_empty() { docs_base.clone() } else { "${docs_base}${slug}/" }
+        sections.push(DocsSection { slug: slug, title: title, order: order, url: url, pages: pages })
+    }
+
+    let i: u64 = 1u64
+    while i < sections.len() {
+        let j = i
+        while j > 0u64 && docs_section_precedes(sections[j].clone(), sections[j - 1u64].clone()) {
+            sections.swap(j, j - 1u64)
+            j -= 1u64
+        }
+        i += 1u64
+    }
+    sections
+}
+
+pub fn docs_section_title(sections: Vec<DocsSection>, slug: str) -> str {
+    for s in sections {
+        if s.slug == slug { return s.title.clone() }
+    }
+    if slug.is_empty() { "Overview" } else { title_from_stem(base_name(slug)) }
+}
+
+pub fn docs_section_url(sections: Vec<DocsSection>, slug: str, docs_base: str) -> str {
+    for s in sections {
+        if s.slug == slug { return s.url.clone() }
+    }
+    if slug.is_empty() { docs_base.clone() } else { "${docs_base}${slug}/" }
+}
+
+/// Build `docs_nav` value with `current` marked for `current_url`.
+pub fn docs_nav_value(sections: Vec<DocsSection>, current_url: str) -> Value {
+    let nav_sections = Vec.new()
+    for si in 0..sections.len() {
+        let section = sections[si].clone()
+        let nav_pages = Vec.new()
+        for pi in 0..section.pages.len() {
+            let d = section.pages[pi].clone()
+            if doc_is_hidden(d.clone()) { continue }
+            let label_raw = value_str_or(d.extra.clone(), "sidebar_label", "")
+            let label = if label_raw.is_empty() { d.title.clone() } else { label_raw }
+            let m = Map.new()
+            m.insert("title", Value.Str(label.clone()))
+            m.insert("label", Value.Str(label))
+            m.insert("url", Value.Str(d.url.clone()))
+            m.insert("description", Value.Str(d.description.clone()))
+            m.insert("order", Value.UInt(doc_page_order(d.clone())))
+            m.insert("current", Value.Bool(d.url == current_url))
+            nav_pages.push(Value.Map(m))
+        }
+        if nav_pages.len() > 0u64 {
+            let sm = Map.new()
+            sm.insert("title", Value.Str(section.title.clone()))
+            sm.insert("slug", Value.Str(section.slug.clone()))
+            sm.insert("url", Value.Str(section.url.clone()))
+            sm.insert("pages", Value.List(nav_pages))
+            nav_sections.push(Value.Map(sm))
+        }
+    }
+    Value.List(nav_sections)
+}
+
+/// All visible (non-hidden) non-landing docs in flattened sidebar order.
+pub fn docs_visible_flat(sections: Vec<DocsSection>) -> Vec<Doc> {
+    let out = Vec.new()
+    for si in 0..sections.len() {
+        let section = sections[si].clone()
+        for pi in 0..section.pages.len() {
+            let d = section.pages[pi].clone()
+            if !doc_is_hidden(d.clone()) { out.push(d) }
+        }
+    }
+    out
+}
+
+priv fn doc_list_contains_url(docs: Vec<Doc>, url: str) -> bool {
+    for d in docs {
+        if d.url == url { return true }
+    }
+    false
+}
+
+/// Docs ordered for search: landing first, then visible nav order, then hidden.
+pub fn docs_search_order(landing: Option<Doc>, sections: Vec<DocsSection>, move all_docs: Vec<Doc>) -> Vec<Doc> {
+    let out: Vec<Doc> = Vec.new()
+    if landing is .Some(ld) { out.push(ld.clone()) }
+    for d in docs_visible_flat(sections.clone()) {
+        if !doc_list_contains_url(out.clone(), d.url.clone()) { out.push(d.clone()) }
+    }
+    for d in move all_docs {
+        if docs_is_root_index(d.clone()) { continue }
+        if !doc_list_contains_url(out.clone(), d.url.clone()) { out.push(d.clone()) }
+    }
+    out
+}
+
+/// Visible docs in llms order: landing first, then flattened sidebar order.
+pub fn docs_llms_order(landing: Option<Doc>, sections: Vec<DocsSection>) -> Vec<Doc> {
+    let out: Vec<Doc> = Vec.new()
+    if landing is .Some(ld) {
+        if doc_llms_visible(ld.clone()) { out.push(ld.clone()) }
+    }
+    for d in docs_visible_flat(sections) {
+        if doc_llms_visible(d.clone()) { out.push(d.clone()) }
+    }
+    out
+}
+
+pub fn docs_bundle_rel(slug: str) -> str {
+    if slug.is_empty() { "_llms-txt/docs.txt" } else { "_llms-txt/docs-${slug.replace("/", "-")}.txt" }
 }
 
 /// Write a UTF-8 file under `out_root`, creating parent directories.
@@ -420,57 +776,179 @@ pub fn robots_txt(cfg: SiteConfig) -> str {
     out
 }
 
+priv fn filter_llms_docs(move docs: Vec<Doc>) -> Vec<Doc> {
+    let out = Vec.new()
+    for d in move docs {
+        if doc_llms_visible(d.clone()) { out.push(d) }
+    }
+    out
+}
+
+priv fn section_llms_docs(section: DocsSection, landing: Option<Doc>) -> Vec<Doc> {
+    let out: Vec<Doc> = Vec.new()
+    if section.slug.is_empty() && landing is .Some(ld) {
+        if doc_llms_visible(ld.clone()) { out.push(ld.clone()) }
+    }
+    for pi in 0..section.pages.len() {
+        let d = section.pages[pi].clone()
+        if !doc_is_hidden(d.clone()) && doc_llms_visible(d.clone()) { out.push(d) }
+    }
+    out
+}
+
 /// Build llms.txt per the llmstxt.org proposal.
 pub fn llms_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>) -> str {
+    llms_txt_with_docs(cfg, posts, pages, Vec.new(), .None)
+}
+
+pub fn llms_txt_with_docs(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sections: Vec<DocsSection>, landing: Option<Doc>) -> str {
     let out = ""
     out.push("# ${cfg.title}\n\n")
     if !cfg.description.is_empty() {
         out.push("> ${cfg.description}\n\n")
     }
     out.push("This file lists the canonical pages of this site for language models and agents. ")
-    out.push("Full plain-text content is available in [llms-full.txt](${join_url(cfg.base_url.clone(), "/llms-full.txt")}).\n\n")
+    out.push("Full plain-text content is available in [llms-full.txt](${join_url(cfg.base_url.clone(), "/llms-full.txt")})")
+    out.push(" and an abridged digest in [llms-small.txt](${join_url(cfg.base_url.clone(), "/llms-small.txt")}).\n\n")
     out.push("## Posts\n\n")
-    for i in 0..posts.len() {
-        let d = posts[i].clone()
+    let llms_posts = filter_llms_docs(posts.clone())
+    for i in 0..llms_posts.len() {
+        let d = llms_posts[i].clone()
         out.push("- [${d.title}](${join_url(cfg.base_url.clone(), d.url.clone())})")
         if !d.description.is_empty() { out.push(": ${d.description}") }
         out.push("\n")
     }
-    if posts.len() == 0 { out.push("- No posts yet.\n") }
+    if llms_posts.len() == 0 { out.push("- No posts yet.\n") }
+
+    out.push("\n## Docs\n\n")
+    let any_docs = false
+    for si in 0..sections.len() {
+        let section = sections[si].clone()
+        let sdocs = section_llms_docs(section.clone(), landing.clone())
+        if sdocs.len() == 0 { continue }
+        any_docs = true
+        let bundle_abs = join_url(cfg.base_url.clone(), "/${docs_bundle_rel(section.slug.clone())}")
+        out.push("- [${section.title} docs bundle](${bundle_abs})\n")
+        for i in 0..sdocs.len() {
+            let d = sdocs[i].clone()
+            out.push("  - [${d.title}](${join_url(cfg.base_url.clone(), d.url.clone())})")
+            if !d.description.is_empty() { out.push(": ${d.description}") }
+            out.push("\n")
+        }
+    }
+    if !any_docs { out.push("- No docs yet.\n") }
+
     out.push("\n## Pages\n\n")
-    for i in 0..pages.len() {
-        let d = pages[i].clone()
+    let llms_pages = filter_llms_docs(pages.clone())
+    for i in 0..llms_pages.len() {
+        let d = llms_pages[i].clone()
         if d.url == "/" { continue }
         out.push("- [${d.title}](${join_url(cfg.base_url.clone(), d.url.clone())})")
         if !d.description.is_empty() { out.push(": ${d.description}") }
         out.push("\n")
     }
-    out.push("\n## Feeds\n\n")
-    out.push("- [RSS feed](${join_url(cfg.base_url.clone(), "/${cfg.feed_path}")})\n")
-    out.push("- [Sitemap](${join_url(cfg.base_url.clone(), "/sitemap.xml")})\n")
+    out.push("\n## Feeds & tools\n\n")
+    if !cfg.feed_path.is_empty() {
+        out.push("- [RSS feed](${join_url(cfg.base_url.clone(), "/${cfg.feed_path}")})\n")
+    }
+    if cfg.sitemap {
+        out.push("- [Sitemap](${join_url(cfg.base_url.clone(), "/sitemap.xml")})\n")
+    }
+    out.push("- [Full text (llms-full.txt)](${join_url(cfg.base_url.clone(), "/llms-full.txt")})\n")
+    out.push("- [Abridged digest (llms-small.txt)](${join_url(cfg.base_url.clone(), "/llms-small.txt")})\n")
+    if cfg.search_index {
+        out.push("- [Search index (search-index.json)](${join_url(cfg.base_url.clone(), "/search-index.json")})\n")
+    }
     out
 }
 
 /// Build llms-full.txt with the full markdown of every post and page.
 pub fn llms_full_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>) -> str {
+    llms_full_txt_with_docs(cfg, posts, pages, Vec.new(), .None)
+}
+
+pub fn llms_full_txt_with_docs(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sections: Vec<DocsSection>, landing: Option<Doc>) -> str {
     let out = ""
     out.push("# ${cfg.title}\n\n")
     if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
     out.push("Canonical site: ${cfg.base_url}\n\n")
     out.push("---\n\n")
-    for i in 0..posts.len() {
-        let d = posts[i].clone()
+    let html_posts = filter_llms_docs(posts.clone())
+    for i in 0..html_posts.len() {
+        let d = html_posts[i].clone()
         out.push("# ${d.title}\n\n")
         out.push("URL: ${join_url(cfg.base_url.clone(), d.url.clone())}\n")
         if !d.date_iso.is_empty() { out.push("Date: ${d.date_iso}\n") }
         if d.tags.len() > 0 { out.push("Tags: ${std.text.join(d.tags.clone(), ", ")}\n") }
         out.push("\n${d.body}\n\n---\n\n")
     }
-    for i in 0..pages.len() {
-        let d = pages[i].clone()
+    let html_pages = filter_llms_docs(pages.clone())
+    for i in 0..html_pages.len() {
+        let d = html_pages[i].clone()
         if d.url == "/" { continue }
         out.push("# ${d.title}\n\n")
         out.push("URL: ${join_url(cfg.base_url.clone(), d.url.clone())}\n")
+        out.push("\n${d.body}\n\n---\n\n")
+    }
+    let docs = docs_llms_order(landing, sections)
+    for i in 0..docs.len() {
+        let d = docs[i].clone()
+        out.push("# ${d.title}\n\n")
+        out.push("URL: ${join_url(cfg.base_url.clone(), d.url.clone())}\n")
+        if !d.description.is_empty() { out.push("Description: ${d.description}\n") }
+        out.push("\n${d.body}\n\n---\n\n")
+    }
+    out
+}
+
+priv fn llms_digest_item(d: Doc, base_url: str) -> str {
+    let out = ""
+    out.push("### [${d.title}](${join_url(base_url, d.url.clone())})\n\n")
+    let summary = if !d.description.is_empty() { d.description.clone() } else { d.excerpt.clone() }
+    if !summary.is_empty() { out.push("${summary}\n\n") }
+    out
+}
+
+/// Abridged digest: titles, links and descriptions/excerpts, no full bodies.
+pub fn llms_small_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sections: Vec<DocsSection>, landing: Option<Doc>) -> str {
+    let out = ""
+    out.push("# ${cfg.title}\n\n")
+    if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
+    out.push("Canonical site: ${cfg.base_url}\n\n")
+    out.push("## Posts\n\n")
+    let s_posts = filter_llms_docs(posts.clone())
+    for i in 0..s_posts.len() {
+        out.push(llms_digest_item(s_posts[i].clone(), cfg.base_url.clone()))
+    }
+    if s_posts.len() == 0 { out.push("No posts yet.\n\n") }
+    out.push("## Docs\n\n")
+    let docs = docs_llms_order(landing, sections)
+    for i in 0..docs.len() {
+        out.push(llms_digest_item(docs[i].clone(), cfg.base_url.clone()))
+    }
+    if docs.len() == 0 { out.push("No docs yet.\n\n") }
+    out.push("## Pages\n\n")
+    let s_pages = filter_llms_docs(pages.clone())
+    for i in 0..s_pages.len() {
+        let d = s_pages[i].clone()
+        if d.url == "/" { continue }
+        out.push(llms_digest_item(d, cfg.base_url.clone()))
+    }
+    out
+}
+
+/// Full raw Markdown bundle for one docs section.
+pub fn docs_bundle_text(cfg: SiteConfig, section: DocsSection, docs: Vec<Doc>) -> str {
+    let out = ""
+    out.push("# ${cfg.title} — ${section.title} docs\n\n")
+    if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
+    out.push("Canonical site: ${cfg.base_url}\n\n")
+    out.push("---\n\n")
+    for i in 0..docs.len() {
+        let d = docs[i].clone()
+        out.push("# ${d.title}\n\n")
+        out.push("URL: ${join_url(cfg.base_url.clone(), d.url.clone())}\n")
+        if !d.description.is_empty() { out.push("Description: ${d.description}\n") }
         out.push("\n${d.body}\n\n---\n\n")
     }
     out
@@ -478,6 +956,14 @@ pub fn llms_full_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>) -> str {
 
 /// Build Cloudflare/Netlify-compatible `_headers` text for markdown mirrors.
 pub fn headers_file(markdown_paths: Vec<str>) -> str {
+    headers_file_with_search(markdown_paths, false)
+}
+
+pub fn headers_file_with_search(markdown_paths: Vec<str>, search_index: bool) -> str {
+    headers_file_full(markdown_paths, search_index, Vec.new())
+}
+
+pub fn headers_file_full(markdown_paths: Vec<str>, search_index: bool, bundle_paths: Vec<str>) -> str {
     let out = ""
     out.push("/*\n")
     out.push("  X-Content-Type-Options: nosniff\n")
@@ -488,8 +974,17 @@ pub fn headers_file(markdown_paths: Vec<str>) -> str {
         out.push("/$p\n")
         out.push("  Content-Type: text/markdown; charset=utf-8\n")
     }
+    for p in bundle_paths {
+        out.push("/$p\n")
+        out.push("  Content-Type: text/plain; charset=utf-8\n")
+    }
+    if search_index {
+        out.push("/search-index.json\n")
+        out.push("  Content-Type: application/json; charset=utf-8\n")
+    }
     out.push("/llms.txt\n  Content-Type: text/plain; charset=utf-8\n")
     out.push("/llms-full.txt\n  Content-Type: text/plain; charset=utf-8\n")
+    out.push("/llms-small.txt\n  Content-Type: text/plain; charset=utf-8\n")
     out
 }
 
@@ -547,6 +1042,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
     let cfg = load_config(root)?
     let include_drafts = force_drafts || cfg.include_drafts
     let out_root = output_override ?? "$root/${cfg.output_dir}"
+    std.sys.Fs.make_dir_all(out_root.clone())?
     let ts = load_templates("$root/${cfg.templates_dir}")?
 
     let posts_raw = load_collection(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len)?
@@ -562,8 +1058,31 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
     for i in 0..pages.len() { pages_all.push(pages[i].clone()) }
     if home_doc is .Some(hd) { pages_all.push(hd.clone()) }
 
+    // Docs collection, sections and navigation.
+    let docs_raw = load_docs(root, cfg.docs_dir.clone(), cfg.docs_path.clone(), cfg.excerpt_len)?
+    let docs_pub = filter_published(move docs_raw, include_drafts)
+    let docs_base = docs_url_base(cfg.docs_path.clone())
+    let landing_doc: Option<Doc> = .None
+    let docs_non_root = Vec.new()
+    for d in move docs_pub {
+        if docs_is_root_index(d.clone()) && landing_doc is .None {
+            landing_doc = .Some(d)
+        } else {
+            docs_non_root.push(d)
+        }
+    }
+    let docs_sections = build_docs_sections(docs_non_root.clone(), docs_base.clone(), landing_doc.clone())
+    let visible_docs = docs_visible_flat(docs_sections.clone())
+    let docs_search = docs_search_order(landing_doc.clone(), docs_sections.clone(), docs_non_root.clone())
+    let has_docs = landing_doc is .Some(_) || docs_non_root.len() > 0u64
+    let mut_docs_count: u64 = visible_docs.len()
+    if landing_doc is .Some(ld) {
+        if !doc_is_hidden(ld.clone()) { mut_docs_count += 1u64 }
+    }
+    let docs_count = mut_docs_count
+
     let feed_url = if cfg.feed_path.is_empty() { "" } else { join_url(cfg.base_url.clone(), "/${cfg.feed_path}") }
-    let site = site_value(cfg.clone(), feed_url.clone())
+    let site = if has_docs { site_value_with_docs(cfg.clone(), feed_url.clone(), true) } else { site_value(cfg.clone(), feed_url.clone()) }
 
     let summaries = Vec.with_capacity(posts.len())
     for i in 0..posts.len() { summaries.push(doc_summary_value(posts[i].clone(), cfg.base_url.clone())) }
@@ -571,12 +1090,17 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
     let files: u64 = 0u64
     let bytes: u64 = 0u64
     let md_paths = Vec.new()
+    let bundle_paths: Vec<str> = Vec.new()
+    let paginated_urls = Vec.new()
+    let docs_landing_rendered = false
+    let search_rendered = false
 
     // Home page.
     let home_ctx = base_ctx(site.clone(), home_page_value(cfg.clone(), home_doc.clone(), ts))
     home_ctx.insert("posts", clone_summaries(summaries.clone()))
     let home_tpl = if home_doc is .Some(hd) && !hd.template.is_empty() && !(hd.template == "page.html") { hd.template.clone() } else { "index.html" }
-    let home_html = render_template(ts, home_tpl, Value.Map(home_ctx))?
+    let home_html_raw = render_template(ts, home_tpl, Value.Map(home_ctx))?
+    let home_html = rewrite_page_links(home_html_raw, "/")
     write_text_file(out_root, "index.html", home_html.clone())?
     files += 1u64
     bytes += home_html.len()
@@ -588,13 +1112,29 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
         bytes += home_md.len()
     }
 
-    // Posts and pages.
+    // Posts.
     for i in 0..posts.len() {
         let d = posts[i].clone()
-        let ctx = base_ctx(site.clone(), doc_page_value(d.clone(), cfg.base_url.clone(), cfg.markdown_mirrors))
+        let base_page = doc_page_value_with_toc(d.clone(), cfg.base_url.clone(), cfg.markdown_mirrors, cfg.toc)
+        let rel_idx = related_indices(d.clone(), posts.clone(), cfg.related_count)
+        let related_val = list_from_summaries(summaries.clone(), rel_idx)
+        let sname = series_name(d.clone())
+        let s_idx = series_indices(d.clone(), posts.clone())
+        let series_val = list_from_summaries(summaries.clone(), s_idx.clone())
+        let has_series = !sname.is_empty() && s_idx.len() > 0u64
+        let page_a = map_value_put(base_page, "related", related_val.clone())
+        let page_b = map_value_put(page_a, "series", series_val.clone())
+        let page_c = map_value_put(page_b, "series_name", Value.Str(sname.clone()))
+        let page_val = map_value_put(page_c, "has_series", Value.Bool(has_series))
+        let ctx = base_ctx(site.clone(), page_val)
+        ctx.insert("related", related_val)
+        ctx.insert("series", series_val)
+        ctx.insert("series_name", Value.Str(sname))
+        ctx.insert("has_series", Value.Bool(has_series))
         if i > 0u64 { ctx.insert("newer", clone_value(summaries[i - 1u64].clone())) } else { ctx.insert("newer", Value.Null) }
         if i + 1u64 < posts.len() { ctx.insert("older", clone_value(summaries[i + 1u64].clone())) } else { ctx.insert("older", Value.Null) }
-        let html = render_template(ts, d.template.clone(), Value.Map(ctx))?
+        let html_raw = render_template(ts, d.template.clone(), Value.Map(ctx))?
+        let html = rewrite_page_links(html_raw, link_rewrite_base(d.url.clone(), doc_uses_index_dir_url(d.clone())))
         write_text_file(out_root, d.output_path.clone(), html.clone())?
         files += 1u64
         bytes += html.len()
@@ -605,10 +1145,14 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
             bytes += d.body.len()
         }
     }
+
+    // Pages (non-home).
     for i in 0..pages.len() {
         let d = pages[i].clone()
-        let ctx = base_ctx(site.clone(), doc_page_value(d.clone(), cfg.base_url.clone(), cfg.markdown_mirrors))
-        let html = render_template(ts, d.template.clone(), Value.Map(ctx))?
+        let page_val = doc_page_value_with_toc(d.clone(), cfg.base_url.clone(), cfg.markdown_mirrors, cfg.toc)
+        let ctx = base_ctx(site.clone(), page_val)
+        let html_raw = render_template(ts, d.template.clone(), Value.Map(ctx))?
+        let html = rewrite_page_links(html_raw, link_rewrite_base(d.url.clone(), doc_uses_index_dir_url(d.clone())))
         write_text_file(out_root, d.output_path.clone(), html.clone())?
         files += 1u64
         bytes += html.len()
@@ -620,19 +1164,123 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
         }
     }
 
-    // Blog index.
-    let blog_url = normalize_url(cfg.blog_path.clone())
-    if !cfg.blog_path.is_empty() && ts.templates.contains("blog.html") {
-        let blog_page = synthetic_page("Blog", "Latest posts", blog_url.clone())
-        let ctx = base_ctx(site.clone(), blog_page)
-        ctx.insert("posts", clone_summaries(summaries.clone()))
-        let html = render_template(ts, "blog.html", Value.Map(ctx))?
-        write_text_file(out_root, url_to_output_path(blog_url.clone(), "index.html"), html.clone())?
-        files += 1u64
-        bytes += html.len()
+    // Docs landing page (/docs/).
+    if has_docs {
+        let landing_tpl = ""
+        if ts.templates.contains("docs.html") {
+            landing_tpl = "docs.html"
+        } else if landing_doc is .Some(ld) {
+            landing_tpl = ld.clone().template
+        } else if ts.templates.contains("doc.html") {
+            landing_tpl = "doc.html"
+        }
+        if !landing_tpl.is_empty() {
+            let landing_page = if landing_doc is .Some(ld) {
+                let root_title = docs_section_title(docs_sections.clone(), "")
+                let lp0 = doc_page_value_with_toc(ld.clone(), cfg.base_url.clone(), cfg.markdown_mirrors, cfg.toc)
+                let lp1 = map_value_put(lp0, "is_doc", Value.Bool(true))
+                let lp2 = map_value_put(lp1, "doc_section", Value.Str(""))
+                let lp3 = map_value_put(lp2, "doc_section_title", Value.Str(root_title))
+                let lp4 = map_value_put(lp3, "order", Value.UInt(doc_page_order(ld.clone())))
+                let bc_items = Vec.new()
+                let root_crumb = Map.new()
+                root_crumb.insert("title", Value.Str(cfg.docs_title.clone()))
+                root_crumb.insert("url", Value.Str(docs_base.clone()))
+                bc_items.push(Value.Map(root_crumb))
+                map_value_put(lp4, "breadcrumbs", Value.List(bc_items))
+            } else {
+                synthetic_docs_page(cfg.clone(), docs_base.clone())
+            }
+            let nav = docs_nav_value(docs_sections.clone(), "")
+            let ctx = base_ctx(site.clone(), landing_page)
+            ctx.insert("docs_nav", nav.clone())
+            ctx.insert("docs_sections", nav)
+            ctx.insert("docs", Value.UInt(docs_count))
+            ctx.insert("docs_count", Value.UInt(docs_count))
+            ctx.insert("prev_doc", Value.Null)
+            ctx.insert("next_doc", Value.Null)
+            let html_raw = render_template(ts, landing_tpl.clone(), Value.Map(ctx))?
+            let landing_link_base = if landing_doc is .Some(ld) { link_rewrite_base(docs_base.clone(), doc_uses_index_dir_url(ld.clone())) } else { docs_base.clone() }
+            let html = rewrite_page_links(html_raw, landing_link_base)
+            let out_path = if landing_doc is .Some(ld) { ld.clone().output_path } else { url_to_output_path(docs_base.clone(), "index.html") }
+            write_text_file(out_root, out_path, html.clone())?
+            docs_landing_rendered = true
+            files += 1u64
+            bytes += html.len()
+            if cfg.markdown_mirrors {
+                if landing_doc is .Some(ld2) {
+                    write_text_file(out_root, ld2.markdown_path.clone(), ld2.body.clone())?
+                    md_paths.push(ld2.markdown_path.clone())
+                    files += 1u64
+                    bytes += ld2.body.len()
+                }
+            }
+        }
     }
 
-    // Tags.
+    // Docs pages (including hidden pages, which are rendered but not navigated).
+    for i in 0..docs_non_root.len() {
+        let d = docs_non_root[i].clone()
+        let src_sec = d.source.clone()
+        let sec_slug = parent_rel(src_sec).clone()
+        let sec_title = docs_section_title(docs_sections.clone(), sec_slug.clone())
+        let sec_url = docs_section_url(docs_sections.clone(), sec_slug.clone(), docs_base.clone())
+        let base_page = doc_page_value_with_toc(d.clone(), cfg.base_url.clone(), cfg.markdown_mirrors, cfg.toc)
+        let page_a = map_value_put(base_page, "is_doc", Value.Bool(true))
+        let page_b = map_value_put(page_a, "doc_section", Value.Str(sec_slug.clone()))
+        let page_c = map_value_put(page_b, "doc_section_title", Value.Str(sec_title.clone()))
+        let page_d = map_value_put(page_c, "order", Value.UInt(doc_page_order(d.clone())))
+        let bcs = docs_breadcrumbs(cfg.clone(), docs_base.clone(), sec_slug.clone(), sec_title.clone(), sec_url.clone(), d.clone())
+        let page_val = map_value_put(page_d, "breadcrumbs", bcs.clone())
+        let ctx = base_ctx(site.clone(), page_val)
+        ctx.insert("docs_nav", docs_nav_value(docs_sections.clone(), d.url.clone()))
+        ctx.insert("breadcrumbs", bcs)
+        let prev_v: Value = .Null
+        let next_v: Value = .Null
+        if !doc_is_hidden(d.clone()) {
+            match doc_index_in_list(visible_docs.clone(), d.url.clone()) {
+                .Some(idx) => {
+                    if idx > 0u64 { prev_v = doc_summary_value(visible_docs[idx - 1u64].clone(), cfg.base_url.clone()) }
+                    if idx + 1u64 < visible_docs.len() { next_v = doc_summary_value(visible_docs[idx + 1u64].clone(), cfg.base_url.clone()) }
+                },
+                .None => {},
+            }
+        }
+        ctx.insert("prev_doc", prev_v)
+        ctx.insert("next_doc", next_v)
+        let html_raw = render_template(ts, d.template.clone(), Value.Map(ctx))?
+        let html = rewrite_page_links(html_raw, link_rewrite_base(d.url.clone(), doc_uses_index_dir_url(d.clone())))
+        write_text_file(out_root, d.output_path.clone(), html.clone())?
+        files += 1u64
+        bytes += html.len()
+        if cfg.markdown_mirrors {
+            write_text_file(out_root, d.markdown_path.clone(), d.body.clone())?
+            md_paths.push(d.markdown_path.clone())
+            files += 1u64
+            bytes += d.body.len()
+        }
+    }
+
+    // Blog index with pagination.
+    let blog_url = normalize_url(cfg.blog_path.clone())
+    if !cfg.blog_path.is_empty() && ts.templates.contains("blog.html") {
+        let blog_slices = paginate(blog_url.clone(), summaries.len(), cfg.posts_per_page)
+        for si in 0..blog_slices.len() {
+            let slice = blog_slices[si].clone()
+            let blog_page = synthetic_page(cfg.blog_title.clone(), "Latest posts", slice.url.clone())
+            let ctx = base_ctx(site.clone(), blog_page)
+            ctx.insert("posts", summaries_slice_value(summaries.clone(), slice.start, slice.count))
+            ctx.insert("paginator", slice.paginator.clone())
+            let html_raw = render_template(ts, "blog.html", Value.Map(ctx))?
+            let html = rewrite_page_links(html_raw, slice.url.clone())
+            write_text_file(out_root, url_to_output_path(slice.url.clone(), "index.html"), html.clone())?
+            files += 1u64
+            bytes += html.len()
+            if slice.page > 1u64 { paginated_urls.push(slice.url.clone()) }
+        }
+    }
+
+    // Tags index and tag pages (with optional pagination).
     let tags = collect_tags(posts.clone())
     if tags.len() > 0 || ts.templates.contains("tags.html") {
         if ts.templates.contains("tags.html") {
@@ -649,7 +1297,8 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
             let page = synthetic_page("Tags", "Browse posts by tag", "/tags/")
             let ctx = base_ctx(site.clone(), page)
             ctx.insert("tags", Value.List(tag_values))
-            let html = render_template(ts, "tags.html", Value.Map(ctx))?
+            let html_raw = render_template(ts, "tags.html", Value.Map(ctx))?
+            let html = rewrite_page_links(html_raw, "/tags/")
             write_text_file(out_root, "tags/index.html", html.clone())?
             files += 1u64
             bytes += html.len()
@@ -658,19 +1307,32 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
             for i in 0..tags.len() {
                 let t = tags[i].clone()
                 let tag_url = "/tags/${t.slug}/"
-                let tag_map = Map.new()
-                tag_map.insert("name", Value.Str(t.name.clone()))
-                tag_map.insert("slug", Value.Str(t.slug.clone()))
-                tag_map.insert("url", Value.Str(tag_url.clone()))
-                tag_map.insert("count", Value.UInt(t.indices.len()))
-                let page = synthetic_page("Tag: ${t.name}", "", tag_url.clone())
-                let ctx = base_ctx(site.clone(), page)
-                ctx.insert("tag", Value.Map(tag_map))
-                ctx.insert("posts", list_from_summaries(summaries.clone(), t.indices.clone()))
-                let html = render_template(ts, "tag.html", Value.Map(ctx))?
-                write_text_file(out_root, url_to_output_path(tag_url, "index.html"), html.clone())?
-                files += 1u64
-                bytes += html.len()
+                let per_page = if cfg.paginate_tags { cfg.posts_per_page } else { 0u64 }
+                let slices = paginate(tag_url.clone(), t.indices.len(), per_page)
+                for s_i in 0..slices.len() {
+                    let slice = slices[s_i].clone()
+                    let tag_map = Map.new()
+                    tag_map.insert("name", Value.Str(t.name.clone()))
+                    tag_map.insert("slug", Value.Str(t.slug.clone()))
+                    tag_map.insert("url", Value.Str(tag_url.clone()))
+                    tag_map.insert("count", Value.UInt(t.indices.len()))
+                    let page = synthetic_page("Tag: ${t.name}", "", slice.url.clone())
+                    let ctx = base_ctx(site.clone(), page)
+                    ctx.insert("tag", Value.Map(tag_map))
+                    let sub_indices = Vec.new()
+                    let end_k = slice.start + slice.count
+                    for k in slice.start..end_k {
+                        if k < t.indices.len() { sub_indices.push(t.indices[k]) }
+                    }
+                    ctx.insert("posts", list_from_summaries(summaries.clone(), sub_indices))
+                    ctx.insert("paginator", slice.paginator.clone())
+                    let html_raw = render_template(ts, "tag.html", Value.Map(ctx))?
+                    let html = rewrite_page_links(html_raw, slice.url.clone())
+                    write_text_file(out_root, url_to_output_path(slice.url.clone(), "index.html"), html.clone())?
+                    files += 1u64
+                    bytes += html.len()
+                    if slice.page > 1u64 { paginated_urls.push(slice.url.clone()) }
+                }
             }
         }
     }
@@ -679,10 +1341,24 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
     if ts.templates.contains("404.html") {
         let page = synthetic_page("Page not found", "The page you requested does not exist.", "/404.html")
         let ctx = base_ctx(site.clone(), page)
-        let html = render_template(ts, "404.html", Value.Map(ctx))?
+        let html_raw = render_template(ts, "404.html", Value.Map(ctx))?
+        let html = rewrite_page_links(html_raw, "/404.html")
         write_text_file(out_root, "404.html", html.clone())?
         files += 1u64
         bytes += html.len()
+    }
+
+    // Optional search page.
+    if cfg.search_ui && ts.templates.contains("search.html") {
+        let search_page = synthetic_page("Search", "Search this site", "/search/")
+        let ctx = base_ctx(site.clone(), search_page)
+        ctx.insert("search_entries", search_entries_value(posts.clone(), pages.clone(), docs_search.clone()))
+        let html_raw = render_template(ts, "search.html", Value.Map(ctx))?
+        let html = rewrite_page_links(html_raw, "/search/")
+        write_text_file(out_root, url_to_output_path("/search/", "index.html"), html.clone())?
+        files += 1u64
+        bytes += html.len()
+        search_rendered = true
     }
 
     // RSS feed.
@@ -714,6 +1390,25 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
                 sitemap_entries.push((join_url(cfg.base_url.clone(), "/tags/${t.slug}/"), ""))
             }
         }
+        for i in 0..paginated_urls.len() {
+            sitemap_entries.push((join_url(cfg.base_url.clone(), paginated_urls[i].clone()), ""))
+        }
+        if has_docs && docs_landing_rendered {
+            let landing_hidden = if landing_doc is .Some(ld) { doc_is_hidden(ld.clone()) } else { false }
+            if !landing_hidden {
+                let landing_lastmod = if landing_doc is .Some(ld) { ld.clone().date_iso } else { "" }
+                sitemap_entries.push((join_url(cfg.base_url.clone(), docs_base.clone()), landing_lastmod))
+            }
+        }
+        if has_docs {
+            for i in 0..visible_docs.len() {
+                let d = visible_docs[i].clone()
+                sitemap_entries.push((join_url(cfg.base_url.clone(), d.url.clone()), d.date_iso.clone()))
+            }
+        }
+        if search_rendered {
+            sitemap_entries.push((join_url(cfg.base_url.clone(), "/search/"), ""))
+        }
         let sitemap = sitemap_xml(sitemap_entries)
         write_text_file(out_root, "sitemap.xml", sitemap.clone())?
         files += 1u64
@@ -728,28 +1423,52 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
         bytes += robots.len()
     }
 
-    // Agentic SEO: llms.txt and llms-full.txt.
-    let all_pages_for_llms = pages.clone()
-    let _ = all_pages_for_llms
+    // Search index.
+    if cfg.search_index {
+        let sj = search_index_json(posts.clone(), pages.clone(), docs_search.clone(), cfg.base_url.clone())
+        write_text_file(out_root, "search-index.json", sj.clone())?
+        files += 1u64
+        bytes += sj.len()
+    }
+
+    // Agentic SEO: llms.txt, llms-full.txt, llms-small.txt and per-section docs bundles.
     if cfg.llms {
-        let ltxt = llms_txt(cfg.clone(), posts.clone(), pages_all.clone())
+        for si in 0..docs_sections.len() {
+            let section = docs_sections[si].clone()
+            let sdocs = section_llms_docs(section.clone(), landing_doc.clone())
+            if sdocs.len() == 0u64 { continue }
+            let brel = docs_bundle_rel(section.slug.clone())
+            let btxt = docs_bundle_text(cfg.clone(), section, sdocs)
+            write_text_file(out_root, brel.clone(), btxt.clone())?
+            bundle_paths.push(brel)
+            files += 1u64
+            bytes += btxt.len()
+        }
+        let ltxt = llms_txt_with_docs(cfg.clone(), posts.clone(), pages_all.clone(), docs_sections.clone(), landing_doc.clone())
         write_text_file(out_root, "llms.txt", ltxt.clone())?
         files += 1u64
         bytes += ltxt.len()
-        let lfull = llms_full_txt(cfg.clone(), posts.clone(), pages_all.clone())
+        let lfull = llms_full_txt_with_docs(cfg.clone(), posts.clone(), pages_all.clone(), docs_sections.clone(), landing_doc.clone())
         write_text_file(out_root, "llms-full.txt", lfull.clone())?
         files += 1u64
         bytes += lfull.len()
+        let lsmall = llms_small_txt(cfg.clone(), posts.clone(), pages_all.clone(), docs_sections.clone(), landing_doc.clone())
+        write_text_file(out_root, "llms-small.txt", lsmall.clone())?
+        files += 1u64
+        bytes += lsmall.len()
     }
 
     // Cloudflare-style headers and redirects.
     if cfg.headers_file {
-        let hf = headers_file(md_paths.clone())
+        let hf = headers_file_full(md_paths.clone(), cfg.search_index, bundle_paths.clone())
         write_text_file(out_root, "_headers", hf.clone())?
         files += 1u64
         bytes += hf.len()
     }
-    let redirects = redirects_file(posts.clone(), pages_all.clone())
+    let redirect_docs = Vec.new()
+    if landing_doc is .Some(ld) { redirect_docs.push(ld.clone()) }
+    for i in 0..docs_non_root.len() { redirect_docs.push(docs_non_root[i].clone()) }
+    let redirects = redirects_file_with_docs(posts.clone(), pages_all.clone(), redirect_docs)
     if !redirects.is_empty() {
         write_text_file(out_root, "_redirects", redirects.clone())?
         files += 1u64
@@ -785,7 +1504,7 @@ pub fn synthetic_page(title: str, description: str, url: str) -> Value {
 pub fn home_page_value(cfg: SiteConfig, home_doc: Option<Doc>, ts: TemplateSet) -> Value {
     if home_doc is .Some(hd) {
         let d = hd.clone()
-        return doc_page_value(d, cfg.base_url.clone(), cfg.markdown_mirrors)
+        return doc_page_value_with_toc(d, cfg.base_url.clone(), cfg.markdown_mirrors, cfg.toc)
     }
     synthetic_page(cfg.title.clone(), cfg.description.clone(), "/")
 }
@@ -801,6 +1520,10 @@ pub fn home_markdown(cfg: SiteConfig, home_doc: Option<Doc>) -> str {
 }
 
 pub fn redirects_file(posts: Vec<Doc>, pages: Vec<Doc>) -> str {
+    redirects_file_with_docs(posts, pages, Vec.new())
+}
+
+pub fn redirects_file_with_docs(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>) -> str {
     let out = ""
     for i in 0..posts.len() {
         let d = posts[i].clone()
@@ -816,5 +1539,130 @@ pub fn redirects_file(posts: Vec<Doc>, pages: Vec<Doc>) -> str {
             out.push("$from ${d.url} 301\n")
         }
     }
+    for i in 0..docs.len() {
+        let d = docs[i].clone()
+        for a in d.aliases.clone() {
+            let from = normalize_url(a)
+            out.push("$from ${d.url} 301\n")
+        }
+    }
     out
+}
+
+/// Synthetic `/docs/` page used when no `content/docs/index.md` exists.
+pub fn synthetic_docs_page(cfg: SiteConfig, docs_base: str) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(cfg.docs_title.clone()))
+    m.insert("description", Value.Str(cfg.docs_description.clone()))
+    m.insert("slug", Value.Str(""))
+    m.insert("url", Value.Str(docs_base.clone()))
+    m.insert("permalink", Value.Str(join_url(cfg.base_url.clone(), docs_base.clone())))
+    m.insert("content", Value.Raw(""))
+    m.insert("excerpt", Value.Str(""))
+    m.insert("date", Value.Str(""))
+    m.insert("date_iso", Value.Str(""))
+    m.insert("date_rfc3339", Value.Str(""))
+    m.insert("date_rfc822", Value.Str(""))
+    m.insert("date_human", Value.Str(""))
+    m.insert("updated", Value.Str(""))
+    m.insert("reading_time", Value.UInt(0u64))
+    m.insert("word_count", Value.UInt(0u64))
+    m.insert("draft", Value.Bool(false))
+    m.insert("kind", Value.Str("doc"))
+    m.insert("is_post", Value.Bool(false))
+    m.insert("is_doc", Value.Bool(true))
+    m.insert("tags", Value.List(Vec.new()))
+    m.insert("tag_links", Value.List(Vec.new()))
+    m.insert("categories", Value.List(Vec.new()))
+    m.insert("markdown_url", Value.Str(""))
+    m.insert("source", Value.Str(""))
+    m.insert("toc", Value.List(Vec.new()))
+    m.insert("toc_html", Value.Raw(""))
+    m.insert("has_toc", Value.Bool(false))
+    m.insert("doc_section", Value.Str(""))
+    m.insert("doc_section_title", Value.Str(cfg.docs_title.clone()))
+    m.insert("order", Value.UInt(0u64))
+    m.insert("breadcrumbs", Value.List(Vec.new()))
+    Value.Map(m)
+}
+
+/// Build breadcrumb list `[{title, url}]` for a docs page.
+pub fn docs_breadcrumbs(cfg: SiteConfig, docs_base: str, section_slug: str, section_title: str, section_url: str, d: Doc) -> Value {
+    let items = Vec.new()
+    let root = Map.new()
+    root.insert("title", Value.Str(cfg.docs_title.clone()))
+    root.insert("url", Value.Str(docs_base.clone()))
+    items.push(Value.Map(root))
+    if !section_slug.is_empty() && d.url != section_url {
+        let sec = Map.new()
+        sec.insert("title", Value.Str(section_title.clone()))
+        sec.insert("url", Value.Str(section_url.clone()))
+        items.push(Value.Map(sec))
+    }
+    let cur = Map.new()
+    cur.insert("title", Value.Str(d.title.clone()))
+    cur.insert("url", Value.Str(d.url.clone()))
+    items.push(Value.Map(cur))
+    Value.List(items)
+}
+
+/// Build `search_entries` for the optional `/search/` page.
+pub fn search_entries_value(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>) -> Value {
+    let entries = Vec.new()
+    for i in 0..posts.len() {
+        let d = posts[i].clone()
+        if search_is_indexable(d.clone()) {
+            entries.push(search_entry_ui_value(d))
+        }
+    }
+    for i in 0..pages.len() {
+        let d = pages[i].clone()
+        if search_is_indexable(d.clone()) {
+            entries.push(search_entry_ui_value(d))
+        }
+    }
+    for i in 0..docs.len() {
+        let d = docs[i].clone()
+        if search_is_indexable(d.clone()) {
+            entries.push(search_entry_ui_value(d))
+        }
+    }
+    Value.List(entries)
+}
+
+priv fn search_entry_ui_value(d: Doc) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(d.title.clone()))
+    m.insert("url", Value.Str(d.url.clone()))
+    m.insert("kind", Value.Str(kind_of(d.clone())))
+    m.insert("description", Value.Str(d.description.clone()))
+    m.insert("section", Value.Str(search_section_of(d)))
+    Value.Map(m)
+}
+
+/// Filter a summary value list to the contiguous slice `[start, start+count)`.
+pub fn summaries_slice_value(summaries: Vec<Value>, start: u64, count: u64) -> Value {
+    let out = Vec.new()
+    let end = start + count
+    for i in 0..summaries.len() {
+        if i >= start && i < end { out.push(clone_value(summaries[i].clone())) }
+    }
+    Value.List(out)
+}
+
+/// Filter a summary value list to the given indices.
+pub fn summaries_index_value(summaries: Vec<Value>, indices: Vec<u64>) -> Value {
+    let out = Vec.new()
+    for j in 0..indices.len() {
+        let idx = indices[j]
+        if idx < summaries.len() { out.push(clone_value(summaries[idx].clone())) }
+    }
+    Value.List(out)
+}
+
+priv fn doc_index_in_list(docs: Vec<Doc>, url: str) -> Option<u64> {
+    for i in 0..docs.len() {
+        if docs[i].url == url { return .Some(i) }
+    }
+    .None
 }

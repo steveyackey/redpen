@@ -5,26 +5,41 @@
 1. **Unit tests (pure):**
    - `value` / YAML: ordered maps, scalar resolution, JSON escaping, list coercions.
    - `slug`: slugify edge cases, Unicode, URLs, path safety, HTML/XML escaping.
-   - `expr`: precedence, short-circuit, comparisons, filters, quoting, parse errors.
-   - `template`: autoescape, raw/safe, inheritance/blocks (child overrides parent), includes, loops and `loop.*`, `if/elif/else`, `set`, whitespace trimming, missing variables, syntax errors (unclosed tags, unknown tag, unknown filter).
-   - `content`: frontmatter split (LF/CRLF, missing delimiter), dates (ISO, RFC3339, RFC822, human), word count, excerpts, titles, URL/output/mirror path rules, sort order, drafts.
+   - `expr`: precedence (including arithmetic `+ - * / %`, unary minus, parentheses), short-circuit, comparisons, `~` concatenation, `in` membership, indexing, filters (existing + `date`, `slugify`, `sort`/`sort_by`, `limit`, `slice`, `where`, `unique`, `items`), quoting, parse errors.
+   - `template`: autoescape, raw/safe, inheritance/blocks (child overrides parent), includes, includes with `with` args and `only`, list/map loops and `loop.*`, `if/elif/else`, `set`, whitespace trimming, missing variables, syntax errors (unclosed tags, unknown tag, unknown filter), nesting depth cap.
+   - `toc`: `h2`–`h6` extraction, `id` decoding/fallback slugs, `toc_to_value` URLs, `toc_html` shape/empty, `toc: false` disabling.
+   - `shortcodes`: callout types/title/body markdown, figure attrs/default lazy/caption/URL rejection, details, kbd escaping, unknown literal, fenced-code exemption, nesting depth limit; raw Markdown unaffected.
+   - `pagination`: page 1/N URLs, `page/N/`, tag base URLs, `per_page == 0`/zero items, `prev_url`/`next_url` empty edges, `paginator` map shape.
+   - `related` / series: shared-tag scoring/ordering/limit/exclusion, series order by `series_order`/date/slug, empty series.
+   - `search`: deterministic entry order, entry keys/types, raw `text`, hidden/`search: false` exclusion, JSON escaping.
+   - `links`: relative/root-relative `.md` rewrite, `./`/`../` resolution, `#fragment` preservation, externals/mailto/javascript untouched, non-HTML outputs unaffected.
+   - `content`: frontmatter split (LF/CRLF, missing delimiter), dates (ISO, RFC3339, RFC822, human), word count, excerpts, titles, URL/output/mirror path rules, sort order, drafts, docs URL/section mapping.
+   - `audit`: passing and failing fixtures (broken link, missing fragment, duplicate id, `<script>`, missing `<h1>`, missing canonical/description, invalid JSON-LD, wrong search-script allowance) — tests-of-gates so failures are caught.
 2. **Integration tests on `std.sys.MemFs`:**
    - Build a complete fixture site (site.yaml, templates, posts, pages, tags, static files, aliases) and assert every output path and key contents.
-   - Assertions: HTML titles/meta/canonical/JSON-LD, zero scripts, RSS XML escaping and absolute URLs, sitemap entries, robots, `llms.txt`/`llms-full.txt`, markdown mirrors, `_headers`/`_redirects`, 404, tags index/tag pages, static copy, draft exclusion, include-drafts override, error cases for malformed frontmatter/template.
-   - XSS/SEO security tests: `<script>` in title/tags/body is escaped where needed; feed XML escapes `& < >`; markdown raw HTML escaped by default.
+   - Assertions: HTML titles/meta/canonical/JSON-LD, zero scripts (except allowed search page), RSS XML escaping and absolute URLs, sitemap entries (including paginated and docs routes), robots, `llms.txt`/`llms-full.txt`/`llms-small.txt`, per-section `_llms-txt/docs*.txt` bundles, Markdown mirrors, `search-index.json`, `_headers`/`_redirects`, 404, tags index/tag pages, pagination pages and `paginator` context, related/series context, static copy, draft exclusion, include-drafts override, error cases for malformed frontmatter/template.
+   - Docs integration: `examples/blog`-like fixture plus docs fixture with ≥2 sections, root/section indexes, ordering (`order`, `section_order`, `section_title`), `sidebar_label`, hidden exclusion, breadcrumbs, `prev_doc`/`next_doc`, docs index `docs.html`/synthetic, docs sitemap/llms/search/mirrors/`_redirects`, `TechArticle` + `BreadcrumbList` JSON-LD, `site.has_docs`/`docs_url`/`docs_title`, TOC fields.
+   - Shortcode + link integration: HTML expands shortcodes and rewrites `.md` links while mirrors/llms/search `text` keep raw source.
+   - XSS/SEO security tests: `<script>` in title/tags/body/attributes is escaped where needed; shortcode attributes and `figure` URLs escaped/allowlisted; feed XML escapes `& < >`; markdown raw HTML escaped by default; search page static catalog escapes entries.
 3. **Seeded/property-style tests:** Blood `(seed: u64)` tests / `--seeds` for slug idempotency, escape round-trips, and safe path rejection; optionally `pkg/verify` properties if added as test dep.
-4. **CLI tests:** run `ssg` commands with `std.sys.Stdio.Capture`, `std.sys.Env.Test`, and `MemFs`/TempDir for `build`, `new`, `list`, `inspect --json`, `bench`, `--json` error output; exit codes 0/1/2.
+4. **CLI tests:** run `ssg` commands with `std.sys.Stdio.Capture`, `std.sys.Env.Test`, and `MemFs`/TempDir for `build`, `serve` (local loopback requests where feasible), `search` (human/`--json`/filters/empty exit 0/errors exit 1), `audit` (pass/fail + `--json`), `new` (site/post/page/doc/section flags), `list`, `inspect --json` (docs/config/routes/sidebar), `check`, `bench`, `--json` error output; exit codes 0/1/2.
 5. **Performance checks:** `ssg bench` smoke test; regression ceiling on synthetic build; assert linear-ish scaling and output file counts. Also run `blood test --release`.
-6. **Quality gates (finish):**
+6. **Built-site gates (examples, audit, sync, e2e):**
    - `blood check`
    - `blood lint`
-   - `blood test`
+   - `blood test` and `blood test --release`
    - `bloodtest` inside `nix develop` (reachability-based fast iteration)
-   - `nix flake check -L` and `nix build && nix run` once CLI/theme land.
+   - `nix flake check -L` and `nix build && nix run`
+   - `scripts/sync-theme.sh --check` (fails on theme/example drift)
+   - Build `examples/blog` and `examples/docs`; run `ssg audit` on each (one `<h1>`, meta description, canonical except 404, JSON-LD parses, zero executable scripts except `/search/` when `search_ui: true`, internal `href`/`src`/`srcset` targets exist, `#fragment` ids exist, no duplicate ids, mirrors/llms/search-index sanity)
+   - Docs/blog acceptance assertions: TOC anchors resolve, pagination links work, docs sidebar/pager links work, search page works with JS disabled and enhancement loads without console errors, hidden docs absent from sidebar/llms/search/sitemap
+   - agent-browser e2e + refreshed screenshots for blog and docs under `docs/screenshots/`
+   - `ssg serve` smoke check: start in background, fetch `/`, a docs page, a `.md` mirror (`text/markdown; charset=utf-8`), `/search-index.json`, `/llms.txt`, and a missing path (404); stop the server.
 
 ## Determinism and hygiene
 
-- Fixed dates/fixtures; no network in tests; no wall-clock timestamps embedded in output.
+- Fixed dates/fixtures; no network in tests (loopback-only `ssg serve` tests excepted); no wall-clock timestamps embedded in output.
 - Tests use `std.sys.MemFs` or `std.r#test.TempDir` and never write to the repo.
 - Avoid `let mut` (old syntax), use `priv fn` for test helpers when appropriate, avoid assertless tests, keep big tests split into focused cases.
 - Every module has sibling `*_tests.blood`; tests are fast and parallelizable.
+- Fixture sites for gates live in test-owned temp dirs / MemFs; examples (`examples/blog`, `examples/docs`) are verified by building + auditing them separately. Generated outputs under `public/` and `examples/*/public/` are never hand-edited or committed as fixtures.

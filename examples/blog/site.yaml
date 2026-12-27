@@ -17,6 +17,14 @@ blog_path: "blog"
 feed_path: "feed.xml"
 excerpt_length: 240
 
+# Lists, related posts, and search.
+posts_per_page: 3
+paginate_tags: true
+related_count: 3
+search_index: true
+search_ui: true
+toc: true
+
 # Publishing and outputs.
 drafts: false
 sitemap: true

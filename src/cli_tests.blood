@@ -1,6 +1,6 @@
 namespace ssg
 
-priv fn cli_test_run(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process } {
+priv fn cli_test_run(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net } {
     std.sys.Stdio.Capture.clear_stdout()
     std.sys.Stdio.Capture.clear_stderr()
     let code = run(args)
@@ -9,17 +9,23 @@ priv fn cli_test_run(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs, std.s
     (code, out, err)
 }
 
-priv fn cli_test_new_site(dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process } {
+priv fn cli_test_new_site(dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net } {
     let r = cli_test_run(["new", dir.clone()])
     r.0
 }
 
 test "cli: help, version and unknown command exit codes" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         let help = cli_test_run(["--help"])
         assert help.0 == 0u8
         assert help.1.contains("Usage: ssg")
         assert help.1.contains("build [DIR]")
+        assert help.1.contains("serve [DIR]")
+        assert help.1.contains("search <query>")
+        assert help.1.contains("audit [DIR]")
+        assert help.1.contains("new post|page|doc")
+        assert help.1.contains("new section")
+        assert help.1.contains("skill print")
         let ver = cli_test_run(["version"])
         assert ver.0 == 0u8
         assert ver.1 == "ssg 0.1.0\n"
@@ -32,7 +38,7 @@ test "cli: help, version and unknown command exit codes" {
 }
 
 test "cli: new site scaffolds and builds a working zero-JS site" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         let created = cli_test_run(["new", "/site"])
         assert created.0 == 0u8
         assert created.1.contains("created site in /site")
@@ -43,6 +49,18 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
         assert std.sys.Fs.exists("/site/templates/404.html")?
         assert std.sys.Fs.exists("/site/static/style.css")?
         assert std.sys.Fs.exists("/site/static/favicon.svg")?
+        assert std.sys.Fs.exists("/site/AGENTS.md")?
+        assert std.sys.Fs.exists("/site/CLAUDE.md")?
+        assert std.sys.Fs.exists("/site/content/docs/index.md")?
+        assert std.sys.Fs.exists("/site/content/docs/guides/index.md")?
+        assert std.sys.Fs.exists("/site/content/docs/guides/getting-started.md")?
+        assert std.sys.Fs.read_text("/site/CLAUDE.md")?.trim() == "@AGENTS.md"
+        assert std.sys.Fs.exists("/site/templates/docs.html")?
+        assert std.sys.Fs.exists("/site/templates/doc.html")?
+        assert std.sys.Fs.exists("/site/templates/search.html")?
+        assert std.sys.Fs.exists("/site/templates/partials/docs-sidebar.html")?
+        assert std.sys.Fs.exists("/site/templates/partials/toc.html")?
+        assert std.sys.Fs.exists("/site/templates/partials/pagination.html")?
 
         let built = cli_test_run(["build", "/site"])
         assert built.0 == 0u8
@@ -65,6 +83,18 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
         assert std.sys.Fs.exists("/site/public/favicon.svg")?
         assert std.sys.Fs.exists("/site/public/index.md")?
         assert std.sys.Fs.exists("/site/public/blog/hello-world/index.md")?
+        assert std.sys.Fs.exists("/site/public/docs/index.html")?
+        assert std.sys.Fs.exists("/site/public/docs/guides/index.html")?
+        assert std.sys.Fs.exists("/site/public/docs/guides/getting-started/index.html")?
+        assert std.sys.Fs.exists("/site/public/docs/index.md")?
+        assert std.sys.Fs.exists("/site/public/search/index.html")?
+        assert std.sys.Fs.exists("/site/public/search-index.json")?
+        assert std.sys.Fs.exists("/site/public/llms-small.txt")?
+        assert std.sys.Fs.exists("/site/public/_llms-txt/docs.txt")?
+        assert std.sys.Fs.exists("/site/public/_llms-txt/docs-guides.txt")?
+        let audit = cli_test_run(["audit", "/site", "--json"])
+        assert audit.0 == 0u8
+        assert audit.1.contains("\"ok\":true")
 
         let html = std.sys.Fs.read_text("/site/public/blog/hello-world/index.html")?
         assert html.contains("<!doctype html>")
@@ -85,7 +115,7 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
 }
 
 test "cli: new refuses a non-empty directory" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         assert cli_test_new_site("/site") == 0u8
         let again = cli_test_run(["new", "/site"])
         assert again.0 == 1u8
@@ -98,7 +128,7 @@ test "cli: new refuses a non-empty directory" {
 }
 
 test "cli: new post and page create deterministic markdown and respect drafts" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         assert cli_test_new_site("/site") == 0u8
         let post = cli_test_run(["new", "post", "Second Post", "--draft", "/site"])
         assert post.0 == 0u8
@@ -158,7 +188,7 @@ test "cli: new post and page create deterministic markdown and respect drafts" {
 }
 
 test "cli: new post handles empty slugs and quoted titles" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         assert cli_test_new_site("/site") == 0u8
         let first = cli_test_run(["new", "post", "!!!", "/site"])
         assert first.0 == 0u8
@@ -180,7 +210,7 @@ test "cli: new post handles empty slugs and quoted titles" {
 }
 
 test "cli: list prints a table and valid JSON including drafts" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         assert cli_test_new_site("/site") == 0u8
         let add = cli_test_run(["new", "post", "Draft Idea", "--draft", "/site"])
         assert add.0 == 0u8
@@ -210,13 +240,16 @@ test "cli: list prints a table and valid JSON including drafts" {
 }
 
 test "cli: inspect reports site, docs, tag graph and routes without writing output" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         assert cli_test_new_site("/site") == 0u8
         let human = cli_test_run(["inspect", "/site"])
         assert human.0 == 0u8
         assert human.1.contains("Site: My Site")
-        assert human.1.contains("Routes (17):")
+        assert human.1.contains("Routes (28):")
         assert human.1.contains("/blog/hello-world/")
+        assert human.1.contains("Docs (3):")
+        assert human.1.contains("[docs]")
+        assert human.1.contains("[search]")
         assert !std.sys.Fs.exists("/site/public")?
 
         let inspected = cli_test_run(["inspect", "/site", "--json"])
@@ -226,6 +259,12 @@ test "cli: inspect reports site, docs, tag graph and routes without writing outp
         assert inspected.1.contains("\"path\":\"tags/welcome/index.html\"")
         assert inspected.1.contains("\"kind\":\"home\"")
         assert inspected.1.contains("\"slug\":\"hello-world\"")
+        assert inspected.1.contains("\"docs\":[")
+        assert inspected.1.contains("\"kind\":\"doc\"")
+        assert inspected.1.contains("\"docs_path\":\"docs\"")
+        assert inspected.1.contains("\"search_ui\":true")
+        assert inspected.1.contains("\"path\":\"search/index.html\"")
+        assert inspected.1.contains("\"path\":\"search-index.json\"")
         assert inspected.1.contains("\"tags\":[{\"name\":\"blood\"")
         let c = std.json.Cursor.new(std.bytes.of_str(inspected.1))
         assert c.field("site")?.field("title")?.as_str()? == "My Site"
@@ -243,18 +282,19 @@ test "cli: inspect reports site, docs, tag graph and routes without writing outp
 }
 
 test "cli: check validates config, templates and content" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         assert cli_test_new_site("/site") == 0u8
         let ok = cli_test_run(["check", "/site"])
         assert ok.0 == 0u8
-        assert ok.1.starts_with("check ok: 1 pages, 1 posts (0 drafts), 2 tags, 8 templates")
+        assert ok.1.starts_with("check ok: 1 pages, 1 posts, 3 docs (0 drafts), 2 tags, 14 templates")
         let ok_json = cli_test_run(["check", "/site", "--json"])
         assert ok_json.0 == 0u8
         let c = std.json.Cursor.new(std.bytes.of_str(ok_json.1))
         assert c.field("ok")?.as_bool()? == true
         assert c.field("pages")?.as_u64()? == 1u64
         assert c.field("posts")?.as_u64()? == 1u64
-        assert c.field("templates")?.as_u64()? == 8u64
+        assert c.field("templates")?.as_u64()? == 14u64
+        assert c.field("docs")?.as_u64()? == 3u64
         assert !std.sys.Fs.exists("/site/public")?
 
         // Broken template syntax is reported cleanly.
@@ -278,7 +318,7 @@ test "cli: check validates config, templates and content" {
 }
 
 test "cli: build errors are human-readable or JSON" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         let human = cli_test_run(["build", "/nope"])
         assert human.0 == 1u8
         assert human.2.starts_with("error:")
@@ -308,7 +348,7 @@ test "cli: build errors are human-readable or JSON" {
 }
 
 test "cli: build -o overrides the output directory" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         assert cli_test_new_site("/site") == 0u8
         let built = cli_test_run(["build", "/site", "-o", "/out", "--json"])
         assert built.0 == 0u8
@@ -320,7 +360,7 @@ test "cli: build -o overrides the output directory" {
 }
 
 test "cli: remove deletes by slug, url or source within content directories" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         assert cli_test_new_site("/site") == 0u8
         let add = cli_test_run(["new", "post", "Second Post", "/site"])
         assert add.0 == 0u8
@@ -350,7 +390,7 @@ test "cli: remove deletes by slug, url or source within content directories" {
 }
 
 test "cli: optimize-images explains a missing script" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         assert cli_test_new_site("/site") == 0u8
         let r = cli_test_run(["optimize-images", "/site"])
         assert r.0 == 1u8
@@ -359,7 +399,7 @@ test "cli: optimize-images explains a missing script" {
 }
 
 test "cli: bench runs a synthetic build in a temporary directory" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
         let r = cli_test_run(["bench", "20", "--json"])
         assert r.0 == 0u8
         let c = std.json.Cursor.new(std.bytes.of_str(r.1))
@@ -381,5 +421,243 @@ test "cli: bench runs a synthetic build in a temporary directory" {
         assert zero.0 == 2u8
         let nan = cli_test_run(["bench", "abc"])
         assert nan.0 == 2u8
+    }
+}
+
+test "cli: new doc and section create docs content seen by list, inspect, search and check" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
+        assert cli_test_new_site("/site") == 0u8
+        let doc = cli_test_run(["new", "doc", "Install Guide", "--description", "How to install", "--tags", "setup,install", "--section", "guides", "--order", "5", "/site", "--json"])
+        assert doc.0 == 0u8
+        assert doc.1.contains("\"ok\":true")
+        assert doc.1.contains("\"kind\":\"doc\"")
+        assert doc.1.contains("\"url\":\"/docs/guides/install-guide/\"")
+        let md = std.sys.Fs.read_text("/site/content/docs/guides/install-guide.md")?
+        assert md.contains("title: \"Install Guide\"")
+        assert md.contains("date: 1970-01-01")
+        assert md.contains("draft: false")
+        assert md.contains("description: \"How to install\"")
+        assert md.contains("order: 5")
+        assert md.contains("  - \"setup\"")
+        assert md.contains("  - \"install\"")
+
+        let dup = cli_test_run(["new", "doc", "Install Guide", "--section", "guides", "/site"])
+        assert dup.0 == 1u8
+        assert dup.2.contains("already exists")
+
+        let section = cli_test_run(["new", "section", "Reference", "--order", "20", "--description", "API reference", "/site", "--json"])
+        assert section.0 == 0u8
+        assert section.1.contains("\"kind\":\"section\"")
+        assert section.1.contains("\"url\":\"/docs/reference/\"")
+        let sec_md = std.sys.Fs.read_text("/site/content/docs/reference/index.md")?
+        assert sec_md.contains("section_title: \"Reference\"")
+        assert sec_md.contains("section_order: 20")
+        assert sec_md.contains("description: \"API reference\"")
+        assert sec_md.contains("order: 1")
+
+        let listed = cli_test_run(["list", "/site", "--json"])
+        assert listed.0 == 0u8
+        assert listed.1.contains("\"kind\":\"doc\"")
+        assert listed.1.contains("\"url\":\"/docs/guides/install-guide/\"")
+        assert listed.1.contains("\"section\":\"guides\"")
+        assert listed.1.contains("\"order\":5")
+        assert listed.1.contains("\"hidden\":false")
+        let human_list = cli_test_run(["list", "/site"])
+        assert human_list.0 == 0u8
+        assert human_list.1.contains("5 docs")
+        assert human_list.1.contains("Install Guide")
+
+        let inspected = cli_test_run(["inspect", "/site", "--json"])
+        assert inspected.0 == 0u8
+        assert inspected.1.contains("\"docs\":[")
+        assert inspected.1.contains("\"section\":\"guides\"")
+        assert inspected.1.contains("\"path\":\"docs/guides/install-guide/index.html\"")
+        assert inspected.1.contains("\"kind\":\"doc\"")
+
+        let checked = cli_test_run(["check", "/site", "--json"])
+        assert checked.0 == 0u8
+        assert checked.1.contains("\"docs\":5")
+
+        let found = cli_test_run(["search", "setup install", "/site", "--json"])
+        assert found.0 == 0u8
+        let c = std.json.Cursor.new(std.bytes.of_str(found.1))
+        assert c.field("query")?.as_str()? == "setup install"
+        assert c.field("count")?.as_u64()? == 1u64
+        let first = c.field("results")?.index(0)?
+        assert first.field("title")?.as_str()? == "Install Guide"
+        assert first.field("url")?.as_str()? == "/docs/guides/install-guide/"
+        assert first.field("kind")?.as_str()? == "doc"
+        assert first.field("score")?.as_u64()? > 0u64
+        assert !first.field("snippet")?.as_str()?.is_empty()
+
+        let by_kind = cli_test_run(["search", "setup install", "/site", "--kind", "doc", "--tag", "setup", "--limit", "1", "--json"])
+        assert by_kind.0 == 0u8
+        assert by_kind.1.contains("\"count\":1")
+        assert by_kind.1.contains("\"url\":\"/docs/guides/install-guide/\"")
+        let wrong_kind = cli_test_run(["search", "setup install", "/site", "--kind", "post", "--json"])
+        assert wrong_kind.0 == 0u8
+        assert wrong_kind.1.contains("\"count\":0")
+        assert wrong_kind.1.contains("\"results\":[]")
+        let wrong_tag = cli_test_run(["search", "setup install", "/site", "--tag", "missing", "--json"])
+        assert wrong_tag.0 == 0u8
+        assert wrong_tag.1.contains("\"count\":0")
+        let empty = cli_test_run(["search", "", "/site", "--json"])
+        assert empty.0 == 0u8
+        assert empty.1.contains("\"count\":0")
+        let human = cli_test_run(["search", "setup install", "/site"])
+        assert human.0 == 0u8
+        assert human.1.contains("1 result(s)")
+        assert human.1.contains("Install Guide")
+        assert human.1.contains("SCORE  KIND  TITLE  URL")
+
+        let bad_kind = cli_test_run(["search", "setup install", "/site", "--kind", "bogus"])
+        assert bad_kind.0 == 2u8
+        let bad_limit = cli_test_run(["search", "setup install", "/site", "--limit", "nope"])
+        assert bad_limit.0 == 2u8
+        let no_query = cli_test_run(["search"])
+        assert no_query.0 == 2u8
+        let missing_root = cli_test_run(["search", "docs", "/nope", "--json"])
+        assert missing_root.0 == 1u8
+        assert missing_root.1.contains("site directory not found")
+        let missing_human = cli_test_run(["search", "docs", "/nope"])
+        assert missing_human.0 == 1u8
+        assert missing_human.2.contains("site directory not found")
+
+        let built = cli_test_run(["build", "/site"])
+        assert built.0 == 0u8
+        let audit = cli_test_run(["audit", "/site"])
+        assert audit.0 == 0u8
+        assert audit.1.starts_with("audit ok: ")
+    }
+}
+
+test "cli: new post and page accept description and tags" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
+        assert cli_test_new_site("/site") == 0u8
+        let post = cli_test_run(["new", "post", "Tagged Post", "--description", "A tagged post", "--tags", "alpha, beta", "/site", "--json"])
+        assert post.0 == 0u8
+        assert post.1.contains("\"url\":\"/blog/tagged-post/\"")
+        let md = std.sys.Fs.read_text("/site/content/posts/tagged-post.md")?
+        assert md.contains("description: \"A tagged post\"")
+        assert md.contains("tags:\n  - \"alpha\"\n  - \"beta\"")
+        let page = cli_test_run(["new", "page", "Colophon", "--description=About the site", "--tags=meta", "/site"])
+        assert page.0 == 0u8
+        let pmd = std.sys.Fs.read_text("/site/content/pages/colophon.md")?
+        assert pmd.contains("description: \"About the site\"")
+        assert pmd.contains("  - \"meta\"")
+        let section_on_post = cli_test_run(["new", "post", "Nope", "--section", "guides", "/site"])
+        assert section_on_post.0 == 2u8
+        let bad_order = cli_test_run(["new", "doc", "Nope", "--order", "abc", "/site"])
+        assert bad_order.0 == 2u8
+        let missing_desc = cli_test_run(["new", "post", "Nope", "--description"])
+        assert missing_desc.0 == 2u8
+        let checked = cli_test_run(["check", "/site"])
+        assert checked.0 == 0u8
+    }
+}
+
+test "cli: audit reports missing output, failures and JSON problems" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
+        assert cli_test_new_site("/site") == 0u8
+        let missing = cli_test_run(["audit", "/site"])
+        assert missing.0 == 1u8
+        assert missing.2.contains("output directory not found")
+        let missing_json = cli_test_run(["audit", "/site", "--json"])
+        assert missing_json.0 == 1u8
+        assert missing_json.1.contains("\"ok\":false")
+
+        let built = cli_test_run(["build", "/site"])
+        assert built.0 == 0u8
+        let ok = cli_test_run(["audit", "/site", "--json"])
+        assert ok.0 == 0u8
+        let c = std.json.Cursor.new(std.bytes.of_str(ok.1))
+        assert c.field("ok")?.as_bool()? == true
+        assert c.field("files")?.as_u64()? > 0u64
+        assert c.field("links_checked")?.as_u64()? > 0u64
+        assert ok.1.contains("\"problems\":[]")
+
+        std.sys.Fs.make_dir_all("/site/public/broken")?
+        std.sys.write_text("/site/public/broken/index.html", "<!doctype html><html><head><title>Broken</title></head><body><h1>Broken</h1><a href=\"/missing/\">Missing</a></body></html>")?
+        let bad = cli_test_run(["audit", "/site", "--json"])
+        assert bad.0 == 1u8
+        assert bad.1.contains("\"ok\":false")
+        assert bad.1.contains("broken link")
+        let bad_human = cli_test_run(["audit", "/site"])
+        assert bad_human.0 == 1u8
+        assert bad_human.1.contains("audit failed:")
+        assert bad_human.1.contains("/missing/")
+
+        let out_override = cli_test_run(["build", "/site", "-o", "/out"])
+        assert out_override.0 == 0u8
+        let out_audit = cli_test_run(["audit", "/site", "-o", "/out", "--json"])
+        assert out_audit.0 == 0u8
+        assert out_audit.1.contains("\"ok\":true")
+        let bad_opt = cli_test_run(["audit", "/site", "--bogus"])
+        assert bad_opt.0 == 2u8
+    }
+}
+
+test "cli: skill print and install copy/link modes" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
+        let printed = cli_test_run(["skill", "print"])
+        assert printed.0 == 0u8
+        assert printed.1 == embedded_skill()
+        assert printed.1.starts_with("---\nname: ssg\n")
+        assert printed.1.contains("ssg serve")
+
+        let inst = cli_test_run(["skill", "install", "--copy", "/site", "--json"])
+        assert inst.0 == 0u8
+        assert inst.1.contains("\"ok\":true")
+        assert inst.1.contains("\"mode\":\"copy\"")
+        assert std.sys.Fs.read_text("/site/.agents/skills/ssg/SKILL.md")? == embedded_skill()
+        assert std.sys.Fs.read_text("/site/.claude/skills/ssg/SKILL.md")? == embedded_skill()
+
+        let again = cli_test_run(["skill", "install", "/site"])
+        assert again.0 == 1u8
+        assert again.2.contains("already exists")
+
+        let linked = cli_test_run(["skill", "install", "--link", "--force", "/site", "--json"])
+        assert linked.0 == 0u8
+        assert linked.1.contains("\"mode\":\"link\"")
+        assert std.sys.Fs.read_link("/site/.claude/skills/ssg")? == "../../.agents/skills/ssg"
+        assert std.sys.Fs.read_text("/site/.claude/skills/ssg/SKILL.md")? == embedded_skill()
+
+        let copied = cli_test_run(["skill", "install", "--copy", "--force", "/site"])
+        assert copied.0 == 0u8
+        assert copied.1.contains("installed skill (copy)")
+        assert std.sys.Fs.read_text("/site/.claude/skills/ssg/SKILL.md")? == embedded_skill()
+
+        let fresh = cli_test_run(["skill", "install", "--link", "/linked"])
+        assert fresh.0 == 0u8
+        assert std.sys.Fs.read_link("/linked/.claude/skills/ssg")? == "../../.agents/skills/ssg"
+        let bad_sub = cli_test_run(["skill", "bogus"])
+        assert bad_sub.0 == 2u8
+        let bad_opt = cli_test_run(["skill", "install", "--bogus"])
+        assert bad_opt.0 == 2u8
+    }
+}
+
+test "cli: check validates docs and search templates" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
+        assert cli_test_new_site("/site") == 0u8
+        std.sys.Fs.remove("/site/templates/doc.html")?
+        let no_doc = cli_test_run(["check", "/site", "--json"])
+        assert no_doc.0 == 1u8
+        assert no_doc.1.contains("doc.html")
+        std.sys.Fs.remove("/site/templates/search.html")?
+        let no_search = cli_test_run(["check", "/site"])
+        assert no_search.0 == 1u8
+        assert no_search.2.contains("search.html")
+    }
+}
+
+test "cli: serve validates options without binding" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
+        let zero = cli_test_run(["serve", "/site", "-p", "0"])
+        assert zero.0 == 2u8
+        let big = cli_test_run(["serve", "/site", "--port", "70000"])
+        assert big.0 == 2u8
+        let bad = cli_test_run(["serve", "/site", "--bogus"])
+        assert bad.0 == 2u8
     }
 }

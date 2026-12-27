@@ -1,0 +1,454 @@
+namespace ssg
+
+priv fn features_write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let owned_path = path.clone()
+    let parent = parent_rel(owned_path).clone()
+    if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn features_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+priv fn features_base_template() -> str {
+    "<!doctype html><html><head><title>{{ page.title }}</title><meta name=\"description\" content=\"{{ page.description }}\"></head><body>{% block content %}{% endblock %}</body></html>\n"
+}
+
+priv fn features_doc_template() -> str {
+    "{% extends \"base.html\" %}{% block content %}<article data-doc=\"{{ page.is_doc }}\" data-section=\"{{ page.doc_section }}\" data-section-title=\"{{ page.doc_section_title }}\" data-order=\"{{ page.order }}\"><h1>{{ page.title }}</h1><nav class=\"crumbs\">{% for b in page.breadcrumbs %}<a href=\"{{ b.url }}\">{{ b.title }}</a>{% endfor %}</nav><nav class=\"side\">{% for section in docs_nav %}<div class=\"nav-section\" data-slug=\"{{ section.slug }}\" data-title=\"{{ section.title }}\" data-url=\"{{ section.url }}\">{% for item in section.pages %}<a class=\"nav-item\" href=\"{{ item.url }}\" data-label=\"{{ item.label }}\" data-current=\"{{ item.current }}\">{{ item.title }}</a>{% endfor %}</div>{% endfor %}</nav><p id=\"prev\">{{ prev_doc.title | default(\"none\") }}|{{ prev_doc.url | default(\"\") }}</p><p id=\"next\">{{ next_doc.title | default(\"none\") }}|{{ next_doc.url | default(\"\") }}</p><div id=\"toc\">{{ page.toc_html | safe }}</div><ul id=\"toclist\">{% for t in page.toc %}<li data-level=\"{{ t.level }}\" data-url=\"{{ t.url }}\">{{ t.title }}</li>{% endfor %}</ul><div id=\"content\">{{ page.content }}</div></article>{% endblock %}\n"
+}
+
+priv fn features_docs_landing_template() -> str {
+    "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1><p id=\"desc\">{{ page.description }}</p><p id=\"count\">{{ docs }}</p><p id=\"count2\">{{ docs_count }}</p>{% for section in docs_nav %}<section class=\"landing-section\" data-slug=\"{{ section.slug }}\" data-title=\"{{ section.title }}\" data-url=\"{{ section.url }}\"><h2>{{ section.title }}</h2>{% for item in section.pages %}<a class=\"landing-item\" href=\"{{ item.url }}\">{{ item.label | default(item.title) }}</a>{% endfor %}</section>{% endfor %}{% endblock %}\n"
+}
+
+test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs, toc and agent outputs" {
+    provide { std.sys.MemFs } {
+        features_write("docsite/site.yaml", "title: Docs Site\ndescription: Docs test site\nbase_url: https://example.com\n")?
+        features_write("docsite/templates/base.html", features_base_template())?
+        features_write("docsite/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
+        features_write("docsite/templates/doc.html", features_doc_template())?
+        features_write("docsite/templates/docs.html", features_docs_landing_template())?
+        features_write("docsite/templates/search.html", "<html><body><h1>{{ page.title }}</h1><ul>{% for e in search_entries %}<li data-kind=\"{{ e.kind }}\" data-section=\"{{ e.section }}\" data-url=\"{{ e.url }}\">{{ e.title }}</li>{% endfor %}</ul></body></html>\n")?
+
+        features_write("docsite/content/docs/index.md", "---\ntitle: Docs Home\ndescription: Landing description\n---\nWelcome to the docs landing. See [Changelog](changelog.md).\n")?
+        features_write("docsite/content/docs/changelog.md", "---\ntitle: Changelog\norder: 2\ndescription: Release notes\n---\nChangelog body.\n")?
+        features_write("docsite/content/docs/guides/index.md", "---\ntitle: Guides Start\nsection_title: Guides\nsection_order: 2\norder: 1\nsidebar_label: Guide overview\ndescription: Guides landing\n---\nGuides landing body. See [Setup](setup.md).\n")?
+        features_write("docsite/content/docs/guides/setup.md", "---\ntitle: Setup\norder: 2\ndescription: Setup description\naliases:\n  - /old-setup/\n---\n## Install\n\nRun it.\n\n### Verify\n\nSee [No TOC](notoc.md#heading).\n")?
+        features_write("docsite/content/docs/guides/notoc.md", "---\ntitle: No TOC\norder: 4\ntoc: false\n---\n## Hidden From TOC\n\nNotoc body.\n")?
+        features_write("docsite/content/docs/guides/hidden.md", "---\ntitle: Secret\norder: 3\nhidden: true\naliases:\n  - /old-hidden/\n---\nHIDDEN_DOC_BODY_MARKER\n")?
+        features_write("docsite/content/docs/guides/unlisted.md", "---\ntitle: Unlisted\norder: 5\nsidebar: false\n---\nUNLISTED_DOC_BODY_MARKER\n")?
+        features_write("docsite/content/docs/guides/advanced/index.md", "---\ntitle: Advanced Start\nsection_title: Advanced topics\nsection_order: 1\norder: 1\nsidebar_label: Advanced overview\ndescription: Advanced landing\n---\nAdvanced landing body.\n")?
+        features_write("docsite/content/docs/guides/advanced/tuning.md", "---\ntitle: Tuning\norder: 2\ndescription: Tuning guide\n---\n## Tune\n\nTuning body.\n")?
+
+        let stats = build_site("docsite", .Some("out"), false)?
+        assert stats.posts == 0
+        assert stats.pages == 0
+
+        // Landing page.
+        let landing = features_read("out/docs/index.html")?
+        assert landing.contains("<title>Docs Home</title>")
+        assert landing.contains("<p id=\"desc\">Landing description</p>")
+        assert landing.contains("<p id=\"count\">7</p>")
+        assert landing.contains("<p id=\"count2\">7</p>")
+        let overview_pos = std.text.find(landing, "data-slug=\"\"") ?? 0u64
+        let advanced_pos = std.text.find(landing, "data-slug=\"guides/advanced\"") ?? 0u64
+        let guides_pos = std.text.find(landing, "data-slug=\"guides\"") ?? 0u64
+        assert overview_pos < advanced_pos
+        assert advanced_pos < guides_pos
+        assert landing.contains("data-title=\"Overview\"")
+        assert landing.contains("data-title=\"Advanced topics\"")
+        assert landing.contains("data-title=\"Guides\"")
+        assert landing.contains("data-url=\"/docs/\"")
+        assert landing.contains("data-url=\"/docs/guides/advanced/\"")
+        assert landing.contains("data-url=\"/docs/guides/\"")
+        assert landing.contains("href=\"/docs/guides/\"")
+        assert landing.contains(">Guide overview</a>")
+        assert landing.contains(">Advanced overview</a>")
+        assert landing.contains("href=\"/docs/changelog/\"")
+        assert !landing.contains("href=\"/changelog/\"")
+        assert !landing.contains("Secret")
+        assert !landing.contains("Unlisted")
+        assert !landing.contains("Docs Home</a>")
+
+        // Guides section page: breadcrumbs, current, pager, toc, link rewriting.
+        let setup = features_read("out/docs/guides/setup/index.html")?
+        assert setup.contains("data-doc=\"true\"")
+        assert setup.contains("data-section=\"guides\"")
+        assert setup.contains("data-section-title=\"Guides\"")
+        assert setup.contains("data-order=\"2\"")
+        assert setup.contains("<a href=\"/docs/\">Docs</a>")
+        assert setup.contains("<a href=\"/docs/guides/\">Guides</a>")
+        assert setup.contains("<a href=\"/docs/guides/setup/\">Setup</a>")
+        assert std.text.count(setup, "data-current=\"true\"") == 1u64
+        assert setup.contains("href=\"/docs/guides/setup/\" data-label=\"Setup\" data-current=\"true\"")
+        assert setup.contains("<p id=\"prev\">Guides Start|/docs/guides/</p>")
+        assert setup.contains("<p id=\"next\">No TOC|/docs/guides/notoc/</p>")
+        assert setup.contains("<nav class=\"toc\" aria-label=\"On this page\">")
+        assert setup.contains("href=\"#install\"")
+        assert setup.contains("href=\"#verify\"")
+        assert setup.contains("toc-level-2")
+        assert setup.contains("toc-level-3")
+        assert setup.contains("data-level=\"2\" data-url=\"/docs/guides/setup/#install\"")
+        assert setup.contains("data-level=\"3\" data-url=\"/docs/guides/setup/#verify\"")
+        assert setup.contains("href=\"/docs/guides/notoc/#heading\"")
+        assert setup.contains("<a class=\"nav-item\" href=\"/docs/guides/\" data-label=\"Guide overview\"")
+        // Sidebar order: Overview, Advanced topics, Guides.
+        let s_over = std.text.find(setup, "data-slug=\"\"") ?? 0u64
+        let s_adv = std.text.find(setup, "data-slug=\"guides/advanced\"") ?? 0u64
+        let s_guides = std.text.find(setup, "data-slug=\"guides\"") ?? 0u64
+        assert s_over < s_adv
+        assert s_adv < s_guides
+        assert !setup.contains("Secret")
+        assert !setup.contains("Unlisted")
+        // Raw mirror keeps original markdown links and has no rendered shortcode.
+        let setup_md = features_read("out/docs/guides/setup/index.md")?
+        assert setup_md.contains("(notoc.md#heading)")
+        assert !setup_md.contains("/docs/guides/notoc/#heading")
+
+        // Section landing page breadcrumbs skip duplicate section crumb and has pager.
+        let guides_index = features_read("out/docs/guides/index.html")?
+        assert guides_index.contains("<p id=\"prev\">Tuning|/docs/guides/advanced/tuning/</p>")
+        assert guides_index.contains("<p id=\"next\">Setup|/docs/guides/setup/</p>")
+        assert guides_index.contains("href=\"/docs/guides/advanced/\"")
+        assert guides_index.contains("href=\"/docs/guides/\" data-label=\"Guide overview\"")
+        assert guides_index.contains("href=\"/docs/guides/setup/\"")
+        assert !guides_index.contains("href=\"/docs/setup/\"")
+
+        // toc: false disables TOC even with headings.
+        let notoc = features_read("out/docs/guides/notoc/index.html")?
+        assert notoc.contains("data-doc=\"true\"")
+        assert notoc.contains("<div id=\"toc\"></div>")
+        assert !notoc.contains("On this page")
+        assert !notoc.contains("toc-level")
+
+        // Hidden / sidebar:false pages are still rendered with mirrors.
+        assert std.sys.Fs.exists("out/docs/guides/hidden/index.html")?
+        assert std.sys.Fs.exists("out/docs/guides/hidden/index.md")?
+        assert std.sys.Fs.exists("out/docs/guides/unlisted/index.html")?
+        assert std.sys.Fs.exists("out/docs/guides/unlisted/index.md")?
+        let hidden_html = features_read("out/docs/guides/hidden/index.html")?
+        assert hidden_html.contains("HIDDEN_DOC_BODY_MARKER")
+        assert hidden_html.contains("<p id=\"prev\">none|</p>")
+        assert hidden_html.contains("<p id=\"next\">none|</p>")
+
+        // Landing mirror exists and keeps raw relative Markdown links.
+        let landing_md = features_read("out/docs/index.md")?
+        assert landing_md.contains("Welcome to the docs landing.")
+        assert landing_md.contains("(changelog.md)")
+        assert !landing_md.contains("(/docs/changelog/)")
+
+        // Sitemap includes docs landing and visible docs, excludes hidden docs.
+        let sitemap = features_read("out/sitemap.xml")?
+        assert sitemap.contains("<loc>https://example.com/docs/</loc>")
+        assert sitemap.contains("<loc>https://example.com/docs/changelog/</loc>")
+        assert sitemap.contains("<loc>https://example.com/docs/guides/</loc>")
+        assert sitemap.contains("<loc>https://example.com/docs/guides/setup/</loc>")
+        assert sitemap.contains("<loc>https://example.com/docs/guides/advanced/tuning/</loc>")
+        assert !sitemap.contains("/docs/guides/hidden/")
+        assert !sitemap.contains("/docs/guides/unlisted/")
+        assert !sitemap.contains("/search/")
+
+        // Search index order and exclusions.
+        let sidx = features_read("out/search-index.json")?
+        assert sidx.contains("\"url\":\"/docs/guides/setup/\"")
+        assert sidx.contains("\"kind\":\"doc\"")
+        assert sidx.contains("\"section\":\"guides\"")
+        assert sidx.contains("\"url\":\"/docs/changelog/\"")
+        assert sidx.contains("\"url\":\"/docs/\"")
+        assert !sidx.contains("/docs/guides/hidden/")
+        assert !sidx.contains("/docs/guides/unlisted/")
+        let p_land = std.text.find(sidx, "\"url\":\"/docs/\"") ?? 0u64
+        let p_change = std.text.find(sidx, "\"url\":\"/docs/changelog/\"") ?? 0u64
+        let p_setup = std.text.find(sidx, "\"url\":\"/docs/guides/setup/\"") ?? 0u64
+        assert p_land < p_change
+        assert p_change < p_setup
+        assert !std.sys.Fs.exists("out/search/index.html")?
+
+        // Docs in llms.txt and docs bodies in llms-full.txt digest.
+        let llms = features_read("out/llms.txt")?
+        assert llms.contains("## Posts")
+        assert llms.contains("## Docs")
+        assert llms.contains("## Pages")
+        assert llms.contains("## Feeds & tools")
+        assert llms.contains("https://example.com/_llms-txt/docs.txt")
+        assert llms.contains("https://example.com/_llms-txt/docs-guides.txt")
+        assert llms.contains("https://example.com/_llms-txt/docs-guides-advanced.txt")
+        assert llms.contains("- [Docs Home](https://example.com/docs/): Landing description")
+        assert llms.contains("- [Setup](https://example.com/docs/guides/setup/): Setup description")
+        assert llms.contains("- [Changelog](https://example.com/docs/changelog/): Release notes")
+        assert llms.contains("- [Search index (search-index.json)](https://example.com/search-index.json)")
+        assert !llms.contains("Secret")
+        assert !llms.contains("Unlisted")
+        let lfull = features_read("out/llms-full.txt")?
+        assert lfull.contains("# Docs Home")
+        assert lfull.contains("Welcome to the docs landing.")
+        assert lfull.contains("# Setup")
+        assert lfull.contains("Run it.")
+        assert lfull.contains("# Changelog")
+        assert !lfull.contains("HIDDEN_DOC_BODY_MARKER")
+        assert !lfull.contains("UNLISTED_DOC_BODY_MARKER")
+        let lsmall = features_read("out/llms-small.txt")?
+        assert lsmall.contains("### [Setup](https://example.com/docs/guides/setup/)")
+        assert lsmall.contains("Setup description")
+        assert lsmall.contains("### [Docs Home](https://example.com/docs/)")
+        assert !lsmall.contains("Run it.")
+        assert !lsmall.contains("HIDDEN_DOC_BODY_MARKER")
+
+        // Per-section bundles contain raw markdown for visible docs only.
+        let b_root = features_read("out/_llms-txt/docs.txt")?
+        assert b_root.contains("# Docs Home")
+        assert b_root.contains("Welcome to the docs landing.")
+        assert b_root.contains("# Changelog")
+        assert !b_root.contains("HIDDEN_DOC_BODY_MARKER")
+        let b_guides = features_read("out/_llms-txt/docs-guides.txt")?
+        assert b_guides.contains("# Guides Start")
+        assert b_guides.contains("# Setup")
+        assert b_guides.contains("(notoc.md#heading)")
+        assert b_guides.contains("# No TOC")
+        assert !b_guides.contains("Secret")
+        assert !b_guides.contains("Unlisted")
+        let b_adv = features_read("out/_llms-txt/docs-guides-advanced.txt")?
+        assert b_adv.contains("# Advanced Start")
+        assert b_adv.contains("# Tuning")
+        assert b_adv.contains("Tuning body.")
+
+        // Redirects include docs aliases, including hidden docs.
+        let redirects = features_read("out/_redirects")?
+        assert redirects.contains("/old-setup/ /docs/guides/setup/ 301")
+        assert redirects.contains("/old-hidden/ /docs/guides/hidden/ 301")
+
+        // Headers list docs mirrors and search-index JSON.
+        let headers = features_read("out/_headers")?
+        assert headers.contains("/docs/index.md\n  Content-Type: text/markdown; charset=utf-8")
+        assert headers.contains("/docs/guides/setup/index.md\n  Content-Type: text/markdown; charset=utf-8")
+        assert headers.contains("/docs/guides/hidden/index.md\n  Content-Type: text/markdown; charset=utf-8")
+        assert headers.contains("/search-index.json\n  Content-Type: application/json; charset=utf-8")
+    }
+}
+
+test "build pagination, related, series, shortcodes, toc, search ui, link rewriting and llms digest" {
+    provide { std.sys.MemFs } {
+        features_write("feat/site.yaml", "title: Feature Site\ndescription: Feature tests\nbase_url: https://example.com\nposts_per_page: 2\npaginate_tags: true\nsearch_ui: true\nrelated_count: 2\n")?
+        features_write("feat/templates/base.html", features_base_template())?
+        features_write("feat/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
+        features_write("feat/templates/post.html", "{% extends \"base.html\" %}{% block content %}<article data-has-series=\"{{ page.has_series }}\" data-series-name=\"{{ page.series_name }}\" data-toc=\"{{ page.has_toc }}\"><h1>{{ page.title }}</h1><div id=\"toc\">{{ page.toc_html | safe }}</div><ul id=\"series\">{% for s in page.series %}<li><a href=\"{{ s.url }}\">{{ s.title }}</a></li>{% endfor %}</ul><ul id=\"related\">{% for r in page.related %}<li><a href=\"{{ r.url }}\">{{ r.title }}</a></li>{% endfor %}</ul><div id=\"content\">{{ page.content }}</div></article>{% endblock %}\n")?
+        features_write("feat/templates/blog.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1><p id=\"pag\" data-page=\"{{ paginator.page }}\" data-total=\"{{ paginator.total_pages }}\" data-items=\"{{ paginator.total_items }}\" data-per=\"{{ paginator.per_page }}\" data-first=\"{{ paginator.first_url }}\" data-last=\"{{ paginator.last_url }}\" data-prev=\"{{ paginator.prev_url }}\" data-next=\"{{ paginator.next_url }}\"></p><ul id=\"posts\">{% for p in posts %}<li><a href=\"{{ p.url }}\">{{ p.title }}</a></li>{% endfor %}</ul>{% endblock %}\n")?
+        features_write("feat/templates/tag.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1><p id=\"tpag\" data-page=\"{{ paginator.page }}\" data-total=\"{{ paginator.total_pages }}\" data-items=\"{{ paginator.total_items }}\"></p><ul id=\"tposts\">{% for p in posts %}<li><a href=\"{{ p.url }}\">{{ p.title }}</a></li>{% endfor %}</ul>{% endblock %}\n")?
+        features_write("feat/templates/search.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1><p id=\"sdesc\">{{ page.description }}</p><ul id=\"entries\">{% for e in search_entries %}<li data-kind=\"{{ e.kind }}\" data-section=\"{{ e.section }}\" data-url=\"{{ e.url }}\">{{ e.title }}|{{ e.description }}</li>{% endfor %}</ul>{% endblock %}\n")?
+
+        features_write("feat/content/posts/post-one.md", "---\ntitle: Post One\ndate: 2026-03-01\ndescription: Summary post one\ntags: [rust, blood]\nseries: Rust Series\nseries_order: 2\n---\nUNIQUE_P1_BODY with [Two](post-two.md#more).\n\n## Alpha\n\n{{< callout type=\"tip\" title=\"Heads up\" >}}\nBody **bold**\n{{< /callout >}}\n\n### Beta\n\nPress {{< kbd >}}Ctrl+K{{< /kbd >}}.\n\n{{< details summary=\"More\" >}}\nHidden **detail**\n{{< /details >}}\n\n{{< figure src=\"/images/x.png\" alt=\"Diagram\" caption=\"Cap\" width=\"640\" height=\"360\" >}}\n")?
+        features_write("feat/content/posts/post-two.md", "---\ntitle: Post Two\ndate: 2026-02-01\ndescription: Summary post two\ntags: [rust, blood]\nseries: Rust Series\nseries_order: 1\n---\nUNIQUE_P2_BODY\n\n## More\n\nMore body.\n")?
+        features_write("feat/content/posts/post-three.md", "---\ntitle: Post Three\ndate: 2026-01-01\ndescription: Summary post three\ntags: [blood]\n---\nUNIQUE_P3_BODY\n")?
+        features_write("feat/content/posts/post-four.md", "---\ntitle: Post Four\ndate: 2025-12-01\ndescription: Summary post four\ntags: [rust]\n---\nUNIQUE_P4_BODY\n")?
+        features_write("feat/content/posts/post-five.md", "---\ntitle: Post Five\ndate: 2025-11-01\ndescription: Summary post five\ntags: [rust]\n---\nUNIQUE_P5_BODY\n")?
+
+        let stats = build_site("feat", .Some("out"), false)?
+        assert stats.posts == 5
+        assert stats.tags == 2
+
+        // Blog pagination.
+        let blog1 = features_read("out/blog/index.html")?
+        assert blog1.contains("<h1>Blog</h1>")
+        assert blog1.contains("data-page=\"1\" data-total=\"3\" data-items=\"5\" data-per=\"2\" data-first=\"/blog/\" data-last=\"/blog/page/3/\" data-prev=\"\" data-next=\"/blog/page/2/\"")
+        assert blog1.contains("Post One")
+        assert blog1.contains("Post Two")
+        assert !blog1.contains("Post Three")
+        let blog2 = features_read("out/blog/page/2/index.html")?
+        assert blog2.contains("data-page=\"2\" data-total=\"3\" data-items=\"5\" data-per=\"2\" data-first=\"/blog/\" data-last=\"/blog/page/3/\" data-prev=\"/blog/\" data-next=\"/blog/page/3/\"")
+        assert blog2.contains("Post Three")
+        assert blog2.contains("Post Four")
+        assert !blog2.contains("Post One")
+        let blog3 = features_read("out/blog/page/3/index.html")?
+        assert blog3.contains("data-page=\"3\" data-total=\"3\" data-items=\"5\" data-per=\"2\" data-first=\"/blog/\" data-last=\"/blog/page/3/\" data-prev=\"/blog/page/2/\" data-next=\"\"")
+        assert blog3.contains("Post Five")
+        assert !blog3.contains("Post Four")
+
+        // Tag pagination (rust has 4 posts -> 2 pages; blood has 3 -> 2 pages).
+        let tag_rust1 = features_read("out/tags/rust/index.html")?
+        assert tag_rust1.contains("<h1>Tag: rust</h1>")
+        assert tag_rust1.contains("data-page=\"1\" data-total=\"2\" data-items=\"4\"")
+        assert tag_rust1.contains("Post One")
+        assert tag_rust1.contains("Post Two")
+        assert !tag_rust1.contains("Post Four")
+        let tag_rust2 = features_read("out/tags/rust/page/2/index.html")?
+        assert tag_rust2.contains("data-page=\"2\" data-total=\"2\" data-items=\"4\"")
+        assert tag_rust2.contains("Post Four")
+        assert tag_rust2.contains("Post Five")
+        let tag_blood1 = features_read("out/tags/blood/index.html")?
+        assert tag_blood1.contains("data-page=\"1\" data-total=\"2\" data-items=\"3\"")
+        let tag_blood2 = features_read("out/tags/blood/page/2/index.html")?
+        assert tag_blood2.contains("data-page=\"2\" data-total=\"2\" data-items=\"3\"")
+        assert tag_blood2.contains("Post Three")
+        assert !tag_blood2.contains("Post One")
+
+        let sitemap = features_read("out/sitemap.xml")?
+        assert sitemap.contains("<loc>https://example.com/blog/</loc>")
+        assert sitemap.contains("<loc>https://example.com/blog/page/2/</loc>")
+        assert sitemap.contains("<loc>https://example.com/blog/page/3/</loc>")
+        assert sitemap.contains("<loc>https://example.com/tags/rust/page/2/</loc>")
+        assert sitemap.contains("<loc>https://example.com/tags/blood/page/2/</loc>")
+        assert sitemap.contains("<loc>https://example.com/search/</loc>")
+
+        // Related posts and series.
+        let p1 = features_read("out/blog/post-one/index.html")?
+        assert p1.contains("data-has-series=\"true\"")
+        assert p1.contains("data-series-name=\"Rust Series\"")
+        assert p1.contains("data-toc=\"true\"")
+        let rel_pos = std.text.find(p1, "<ul id=\"related\">") ?? 0u64
+        let rel_end = find_from(p1, rel_pos, "</ul>") ?? p1.len()
+        let rel_html = p1[rel_pos..rel_end]
+        let r_two = std.text.find(rel_html, "Post Two") ?? 0u64
+        let r_three = std.text.find(rel_html, "Post Three") ?? 0u64
+        assert r_two < r_three
+        assert std.text.count(rel_html, "<li>") == 2u64
+        let series_pos = std.text.find(p1, "<ul id=\"series\">") ?? 0u64
+        let series_end = find_from(p1, series_pos, "</ul>") ?? p1.len()
+        let series_html = p1[series_pos..series_end]
+        let s_two = std.text.find(series_html, "Post Two") ?? 0u64
+        let s_one = std.text.find(series_html, "Post One") ?? 0u64
+        assert s_two < s_one
+        assert std.text.count(series_html, "<li>") == 2u64
+        let p3 = features_read("out/blog/post-three/index.html")?
+        assert p3.contains("data-has-series=\"false\"")
+        assert p3.contains("<ul id=\"series\"></ul>")
+
+        // Shortcodes expand in HTML only, TOC extracted.
+        assert p1.contains("<aside class=\"callout callout-tip\" role=\"note\">")
+        assert p1.contains("<p class=\"callout-title\">Heads up</p>")
+        assert p1.contains("<strong>bold</strong>")
+        assert p1.contains("<kbd>Ctrl+K</kbd>")
+        assert p1.contains("<details class=\"details\"><summary>More</summary>")
+        assert p1.contains("<figure class=\"figure\">")
+        assert p1.contains("<figcaption>Cap</figcaption>")
+        assert p1.contains("loading=\"lazy\"")
+        assert p1.contains("decoding=\"async\"")
+        assert p1.contains("<nav class=\"toc\" aria-label=\"On this page\">")
+        assert p1.contains("href=\"#alpha\"")
+        assert p1.contains("href=\"#beta\"")
+        assert p1.contains("toc-level-2")
+        assert p1.contains("toc-level-3")
+        // Link rewriting for post HTML.
+        assert p1.contains("href=\"/blog/post-two/#more\"")
+
+        // Mirror stays raw Markdown: no shortcode expansion, no rewritten link.
+        let p1_md = features_read("out/blog/post-one/index.md")?
+        assert p1_md.contains("{{< callout type=\"tip\" title=\"Heads up\" >}}")
+        assert p1_md.contains("(post-two.md#more)")
+        assert !p1_md.contains("<aside class=\"callout")
+        assert !p1_md.contains("/blog/post-two/#more")
+
+        // Search index and search UI page.
+        let sidx = features_read("out/search-index.json")?
+        assert sidx.contains("\"url\":\"/blog/post-one/\"")
+        assert sidx.contains("\"kind\":\"post\"")
+        assert sidx.contains("(post-two.md#more)")
+        assert !sidx.contains("UNIQUE_P1_BODY</p>")
+        let search_html = features_read("out/search/index.html")?
+        assert search_html.contains("<h1>Search</h1>")
+        assert search_html.contains("<p id=\"sdesc\">Search this site</p>")
+        assert std.text.count(search_html, "data-kind=\"post\"") == 5u64
+        assert search_html.contains("data-url=\"/blog/post-one/\"")
+        assert search_html.contains("Post One|Summary post one")
+        // Search page order matches posts newest first.
+        let sp1 = std.text.find(search_html, "data-url=\"/blog/post-one/\"") ?? 0u64
+        let sp5 = std.text.find(search_html, "data-url=\"/blog/post-five/\"") ?? 0u64
+        assert sp1 < sp5
+
+        // llms.txt, llms-full.txt, llms-small.txt.
+        let llms = features_read("out/llms.txt")?
+        assert llms.contains("- [Post One](https://example.com/blog/post-one/): Summary post one")
+        assert llms.contains("- [Full text (llms-full.txt)](https://example.com/llms-full.txt)")
+        assert llms.contains("- [Abridged digest (llms-small.txt)](https://example.com/llms-small.txt)")
+        assert llms.contains("- [Search index (search-index.json)](https://example.com/search-index.json)")
+        let lfull = features_read("out/llms-full.txt")?
+        assert lfull.contains("UNIQUE_P1_BODY")
+        assert lfull.contains("{{< callout type=\"tip\"")
+        assert !lfull.contains("<aside class=\"callout")
+        let lsmall = features_read("out/llms-small.txt")?
+        assert lsmall.contains("### [Post One](https://example.com/blog/post-one/)")
+        assert lsmall.contains("Summary post one")
+        assert lsmall.contains("### [Post Five](https://example.com/blog/post-five/)")
+        assert !lsmall.contains("UNIQUE_P1_BODY")
+        assert !lsmall.contains("<aside class=\"callout")
+    }
+}
+
+test "build tags pagination toggle and global toc disable" {
+    provide { std.sys.MemFs } {
+        features_write("small/site.yaml", "title: Small Site\nbase_url: https://example.com\nposts_per_page: 1\npaginate_tags: false\ntoc: false\n")?
+        features_write("small/templates/base.html", features_base_template())?
+        features_write("small/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
+        features_write("small/templates/blog.html", "<h1>{{ page.title }}</h1>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}|{{ paginator.total_pages }}")?
+        features_write("small/templates/tag.html", "<h1>{{ page.title }}</h1>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}|{{ paginator.total_pages }}")?
+        features_write("small/templates/post.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1><p data-toc=\"{{ page.has_toc }}\">{{ page.toc_html }}</p>{% endblock %}\n")?
+        features_write("small/content/posts/a.md", "---\ntitle: A\ndate: 2026-02-01\ntags: [one]\n---\n## Heading A\n\nBody A.\n")?
+        features_write("small/content/posts/b.md", "---\ntitle: B\ndate: 2026-01-01\ntags: [one]\n---\n## Heading B\n\nBody B.\n")?
+
+        build_site("small", .Some("out"), false)?
+        let blog1 = features_read("out/blog/index.html")?
+        assert blog1.contains("|2")
+        assert blog1.contains("/blog/a/")
+        assert !blog1.contains("/blog/b/")
+        let blog2 = features_read("out/blog/page/2/index.html")?
+        assert blog2.contains("/blog/b/")
+        // Tag pages are not paginated when paginate_tags is false.
+        let tag = features_read("out/tags/one/index.html")?
+        assert tag.contains("|1")
+        assert tag.contains("/blog/a/")
+        assert tag.contains("/blog/b/")
+        assert !std.sys.Fs.exists("out/tags/one/page/2/index.html")?
+        // Global toc: false disables TOC.
+        let post = features_read("out/blog/a/index.html")?
+        assert post.contains("data-toc=\"false\"")
+        assert !post.contains("On this page")
+        assert !post.contains("toc-level")
+    }
+}
+
+test "config defaults and site value include v2 keys" {
+    provide { std.sys.MemFs } {
+        let defaults = load_config("empty")?
+        assert defaults.docs_dir == "content/docs"
+        assert defaults.docs_path == "docs"
+        assert defaults.docs_title == "Docs"
+        assert defaults.docs_description == "Documentation"
+        assert defaults.blog_title == "Blog"
+        assert defaults.posts_per_page == 10u64
+        assert defaults.paginate_tags == true
+        assert defaults.related_count == 3u64
+        assert defaults.search_index == true
+        assert defaults.search_ui == false
+        assert defaults.toc == true
+
+        features_write("conf/site.yaml", "title: Configured\nbase_url: https://example.com\ndocs_dir: guides\ndocs_path: manual\ndocs_title: Manual\ndocs_description: Manual desc\nblog_title: Notes\nposts_per_page: 4\npaginate_tags: false\nrelated_count: 5\nsearch_index: false\nsearch_ui: true\ntoc: false\n")?
+        let cfg = load_config("conf")?
+        assert cfg.docs_dir == "guides"
+        assert cfg.docs_path == "manual"
+        assert cfg.docs_title == "Manual"
+        assert cfg.docs_description == "Manual desc"
+        assert cfg.blog_title == "Notes"
+        assert cfg.posts_per_page == 4u64
+        assert cfg.paginate_tags == false
+        assert cfg.related_count == 5u64
+        assert cfg.search_index == false
+        assert cfg.search_ui == true
+        assert cfg.toc == false
+        let site = site_value_with_docs(cfg.clone(), "https://example.com/feed.xml", true)
+        assert value_bool_or(site.clone(), "has_docs", false) == true
+        assert value_str_or(site.clone(), "docs_url", "") == "/manual/"
+        assert value_str_or(site.clone(), "docs_title", "") == "Manual"
+        assert value_str_or(site.clone(), "docs_description", "") == "Manual desc"
+        assert value_str_or(site.clone(), "blog_title", "") == "Notes"
+        assert value_str_or(site.clone(), "search_url", "") == "/search/"
+        assert value_str_or(site.clone(), "search_index_url", "") == "/search-index.json"
+        assert value_bool_or(site.clone(), "search_ui", false) == true
+        assert value_bool_or(site.clone(), "search_index", true) == false
+        assert value_bool_or(site.clone(), "toc", true) == false
+        assert value_str_or(site.clone(), "docs_dir", "") == "guides"
+        let no_docs = site_value(cfg.clone(), "https://example.com/feed.xml")
+        assert value_bool_or(no_docs.clone(), "has_docs", true) == false
+        assert value_str_or(no_docs, "docs_url", "x") == ""
+    }
+}

@@ -10,13 +10,26 @@ language: "en"
 
 posts_dir: "content/posts"
 pages_dir: "content/pages"
+docs_dir: "content/docs"
 templates_dir: "templates"
 static_dir: "static"
 output_dir: "public"
 blog_path: "blog"
+blog_title: "Blog"
+docs_path: "docs"
+docs_title: "Docs"
+docs_description: "Guides and reference for this site."
 feed_path: "feed.xml"
 
-# Optional features (all enabled by default)
+# Docs, search and content features
+posts_per_page: 10
+paginate_tags: true
+related_count: 3
+search_index: true
+search_ui: true
+toc: true
+
+# Optional outputs (all enabled by default)
 sitemap: true
 robots: true
 llms: true
@@ -96,7 +109,8 @@ const SCAFFOLD_BASE_HTML: str = """
     {% elif page.url == \"/\" %}<link rel=\"alternate\" type=\"text/markdown\" href=\"/index.md\">
     {% endif %}<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">
     <link rel=\"stylesheet\" href=\"/style.css\">
-    <script type=\"application/ld+json\">{% if page.is_post %}{\"@context\":\"https://schema.org\",\"@type\":\"BlogPosting\",\"headline\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"datePublished\":{{ page.date_iso | json | replace(\"<\", \"\\\\u003c\") | safe }},\"dateModified\":{{ page.updated | default(page.date_iso) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"author\":{\"@type\":\"Person\",\"name\":{{ site.author | default(site.title) | json | replace(\"<\", \"\\\\u003c\") | safe }}},\"publisher\":{\"@type\":\"Organization\",\"name\":{{ site.title | json | replace(\"<\", \"\\\\u003c\") | safe }}},\"mainEntityOfPage\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% elif page.url == \"/\" %}{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":{{ site.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ site.description | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ site.base_url | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% else %}{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% endif %}</script>
+    <script type=\"application/ld+json\">{% if page.is_post %}{\"@context\":\"https://schema.org\",\"@type\":\"BlogPosting\",\"headline\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"datePublished\":{{ page.date_iso | json | replace(\"<\", \"\\\\u003c\") | safe }},\"dateModified\":{{ page.updated | default(page.date_iso) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"author\":{\"@type\":\"Person\",\"name\":{{ site.author | default(site.title) | json | replace(\"<\", \"\\\\u003c\") | safe }}},\"publisher\":{\"@type\":\"Organization\",\"name\":{{ site.title | json | replace(\"<\", \"\\\\u003c\") | safe }}},\"mainEntityOfPage\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% elif page.is_doc %}{\"@context\":\"https://schema.org\",\"@type\":\"TechArticle\",\"headline\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"author\":{\"@type\":\"Person\",\"name\":{{ site.author | default(site.title) | json | replace(\"<\", \"\\\\u003c\") | safe }}}}{% elif page.url == \"/\" %}{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":{{ site.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ site.description | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ site.base_url | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% else %}{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% endif %}</script>
+    {% block head %}{% endblock %}
     </head>
     <body>
     <a class=\"skip-link\" href=\"#main\">Skip to content</a>
@@ -107,18 +121,21 @@ const SCAFFOLD_BASE_HTML: str = """
     <ul class=\"nav\">
     <li><a href=\"/\">Home</a></li>
     {% if site.blog_path %}<li><a href=\"/{{ site.blog_path }}/\">Blog</a></li>{% endif %}
+    {% if site.has_docs %}<li><a href=\"{{ site.docs_url }}\">{{ site.docs_title | default(\"Docs\") }}</a></li>{% endif %}
     <li><a href=\"/tags/\">Tags</a></li>
+    {% if site.search_ui %}<li><a href=\"/search/\">Search</a></li>{% endif %}
     {% if site.feed_url %}<li><a href=\"{{ site.feed_url }}\">RSS</a></li>{% endif %}
     </ul>
     </nav>
     </div>
     </header>
-    <main id=\"main\" class=\"wrap\">
+    <main id=\"main\" class=\"{% block main_class %}wrap{% endblock %}\">
     {% block content %}{% endblock %}
     </main>
     <footer class=\"site-footer\">
     <div class=\"wrap\">
     <p>© {{ site.title }}{% if site.author %} · {{ site.author }}{% endif %}</p>
+    <p class=\"footer-links\">{% if site.has_docs %}<a href=\"{{ site.docs_url }}\">Docs</a> · {% endif %}{% if site.search_ui %}<a href=\"/search/\">Search</a> · {% endif %}<a href=\"/sitemap.xml\">Sitemap</a> · <a href=\"/llms.txt\">llms.txt</a></p>
     </div>
     </footer>
     </body>
@@ -171,8 +188,25 @@ const SCAFFOLD_POST_HTML: str = """
 {% if page.tag_links %}<ul class="tags" aria-label="Tags">{% for tag in page.tag_links %}<li><a href="{{ tag.url }}">{{ tag.name }}</a></li>{% endfor %}</ul>{% endif %}
 </header>
 {{ page.content }}
+{% include "partials/toc.html" %}
 {% if page.markdown_url %}<p class="mirror"><a href="{{ page.markdown_url }}">Read this post as Markdown</a></p>{% endif %}
 </article>
+{% if related %}
+<section class="related" aria-labelledby="related-posts">
+<h2 id="related-posts">Related posts</h2>
+<ul class="post-list">
+{% for post in related %}<li class="post-card"><h3><a href="{{ post.url }}">{{ post.title }}</a></h3><p>{{ post.excerpt }}</p></li>{% endfor %}
+</ul>
+</section>
+{% endif %}
+{% if has_series and series %}
+<section class="series" aria-labelledby="series-posts">
+<h2 id="series-posts">Series: {{ series_name }}</h2>
+<ul class="post-list">
+{% for post in series %}<li class="post-card"><h3><a href="{{ post.url }}">{{ post.title }}</a></h3></li>{% endfor %}
+</ul>
+</section>
+{% endif %}
 {% if newer or older %}
 <nav class="post-nav" aria-label="More posts">
 {% if newer %}<a class="nav-prev" href="{{ newer.url }}"><span>Newer</span>{{ newer.title }}</a>{% endif %}
@@ -188,6 +222,7 @@ const SCAFFOLD_PAGE_HTML: str = """
 <article class="page prose">
 <h1>{{ page.title }}</h1>
 {{ page.content }}
+{% include "partials/toc.html" %}
 {% if page.markdown_url %}<p class="mirror"><a href="{{ page.markdown_url }}">Read this page as Markdown</a></p>{% endif %}
 </article>
 {% endblock %}
@@ -220,6 +255,7 @@ const SCAFFOLD_BLOG_HTML: str = """
 {% else %}
 <p>No posts published yet.</p>
 {% endif %}
+{% include "partials/pagination.html" %}
 </section>
 {% endblock %}
 """
@@ -248,6 +284,7 @@ const SCAFFOLD_TAG_HTML: str = """
 {% else %}
 <p>No posts with this tag yet.</p>
 {% endif %}
+{% include "partials/pagination.html" %}
 <p><a href="/tags/">← All tags</a></p>
 </section>
 {% endblock %}
@@ -286,6 +323,371 @@ const SCAFFOLD_404_HTML: str = """
 <p><a href="/">Go home</a></p>
 </section>
 {% endblock %}
+"""
+
+const SCAFFOLD_DOCS_HTML: str = """
+{% extends "base.html" %}
+{% block title %}{{ page.title | default(site.docs_title) | default("Docs") }} · {{ site.title }}{% endblock %}
+{% block main_class %}wrap wrap-wide{% endblock %}
+{% block content %}
+<header class="section-head docs-header">
+<div>
+<h1>{{ page.title | default(site.docs_title) | default("Docs") }}</h1>
+<p class="lead">{{ page.description | default(site.docs_description) | default("Documentation") }}</p>
+</div>
+</header>
+{% if page.content %}<div class="prose docs-intro">{{ page.content }}</div>{% endif %}
+{% if docs_nav %}
+<div class="docs-cards">
+{% for section in docs_nav %}
+{% if section.pages %}
+<section class="post-card docs-card">
+<h2><a href="{{ section.url }}">{{ section.title | default("Overview") }}</a></h2>
+<ul>
+{% for item in section.pages %}
+<li><a href="{{ item.url }}">{{ item.label | default(item.title) }}</a>{% if item.description %}<span>{{ item.description }}</span>{% endif %}</li>
+{% endfor %}
+</ul>
+</section>
+{% endif %}
+{% endfor %}
+</div>
+{% endif %}
+{% endblock %}
+"""
+
+const SCAFFOLD_DOC_HTML: str = """
+{% extends "base.html" %}
+{% block main_class %}wrap wrap-wide{% endblock %}
+{% block head %}
+<script type=\"application/ld+json\">
+{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{% for b in page.breadcrumbs %}{\"@type\":\"ListItem\",\"position\":{{ loop.index }},\"name\":{{ b.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"item\":{{ b.url | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+</script>
+{% endblock %}
+{% block content %}
+<div class="docs-layout">
+{% include "partials/docs-sidebar.html" %}
+<div class="docs-main">
+{% if page.breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+<ol>
+{% for b in page.breadcrumbs %}<li>{% if loop.last %}<span aria-current="page">{{ b.title }}</span>{% else %}<a href="{{ b.url }}">{{ b.title }}</a>{% endif %}</li>{% endfor %}
+</ol>
+</nav>
+{% endif %}
+<div class="{% if page.has_toc %}doc-grid{% endif %}">
+<article class="doc prose">
+<header class="post-header">
+<h1>{{ page.title }}</h1>
+{% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+</header>
+{{ page.content }}
+{% if page.updated or page.markdown_url %}
+<footer class="post-footer">
+{% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+{% if page.markdown_url %}<p class="mirror"><a href="{{ page.markdown_url }}">Read this page as Markdown</a></p>{% endif %}
+</footer>
+{% endif %}
+</article>
+{% include "partials/toc.html" %}
+</div>
+{% if prev_doc or next_doc %}
+<nav class="doc-pager" aria-label="Docs navigation">
+{% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>Previous</span>{{ prev_doc.title }}</a>{% endif %}
+{% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>Next</span>{{ next_doc.title }}</a>{% endif %}
+</nav>
+{% endif %}
+</div>
+</div>
+{% endblock %}
+"""
+
+const SCAFFOLD_DOCS_SIDEBAR_HTML: str = """
+{% if docs_nav %}
+<aside class="docs-sidebar" aria-label="Documentation">
+<details class="docs-nav-mobile" open>
+<summary>Docs menu</summary>
+<nav class="docs-nav" aria-label="Docs">
+{% for section in docs_nav %}
+{% if section.pages %}
+<div class="docs-nav-section">
+<p class="docs-nav-title">{{ section.title | default("Overview") }}</p>
+<ul class="docs-nav-list">
+{% for item in section.pages %}
+<li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+{% endfor %}
+</ul>
+</div>
+{% endif %}
+{% endfor %}
+</nav>
+</details>
+</aside>
+{% endif %}
+"""
+
+const SCAFFOLD_TOC_HTML: str = """
+{% if page.has_toc %}{{ page.toc_html | safe }}{% endif %}
+"""
+
+const SCAFFOLD_PAGINATION_HTML: str = """
+{% if paginator and paginator.total_pages > 1 %}
+<nav class="pagination" aria-label="Pagination">
+{% if paginator.prev_url %}<a class="pagination-prev" href="{{ paginator.prev_url }}" rel="prev">← Previous</a>{% endif %}
+<ol class="pagination-pages">
+{% for p in paginator.pages %}
+<li><a href="{{ p.url }}"{% if p.current %} aria-current="page"{% endif %}>{{ p.page }}</a></li>
+{% endfor %}
+</ol>
+{% if paginator.next_url %}<a class="pagination-next" href="{{ paginator.next_url }}" rel="next">Next →</a>{% endif %}
+</nav>
+{% endif %}
+"""
+
+const SCAFFOLD_SEARCH_HTML: str = """
+{% extends "base.html" %}
+{% block title %}Search · {{ site.title }}{% endblock %}
+{% block main_class %}wrap wrap-wide{% endblock %}
+{% block content %}
+<header class="section-head">
+<div>
+<h1>Search</h1>
+<p class="lead">Search posts, pages, and docs. The catalog below works without JavaScript; with scripts enabled it filters the full index as you type.</p>
+</div>
+</header>
+<form class="search-form" action="/search/" method="get" role="search">
+<label for="search-input">Search this site</label>
+<div class="search-row">
+<input id="search-input" name="q" type="search" placeholder="Search posts, pages, and docs" autocomplete="off">
+<button class="button" type="submit">Search</button>
+</div>
+</form>
+<p id="search-status" class="search-status" role="status" aria-live="polite">{% if search_entries %}{{ search_entries | length }} indexed entries{% else %}No indexed entries{% endif %}</p>
+<ul id="search-results" class="search-results">
+{% for entry in search_entries %}
+<li class="post-card search-result">
+<a class="post-card-title" href="{{ entry.url }}">{{ entry.title }}</a>
+<span class="tag">{{ entry.kind | default("page") }}</span>
+{% if entry.section %}<span class="tag">{{ entry.section }}</span>{% endif %}
+{% if entry.description %}<p class="post-card-excerpt">{{ entry.description }}</p>{% endif %}
+</li>
+{% else %}
+<li class="empty">Nothing indexed yet.</li>
+{% endfor %}
+</ul>
+<noscript><p class="search-noscript">JavaScript is off, so the full build-time catalog is shown above. You can also read the raw <a href="/search-index.json">search-index.json</a>.</p></noscript>
+<script>
+(function () {
+  var input = document.getElementById("search-input");
+  var list = document.getElementById("search-results");
+  var status = document.getElementById("search-status");
+  if (!input || !list || !status) return;
+  var entries = [];
+  var query = new URLSearchParams(window.location.search).get("q") || "";
+  input.value = query;
+
+  function add(parent, tag, cls, value) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (value !== undefined && value !== null) el.textContent = value;
+    parent.appendChild(el);
+    return el;
+  }
+
+  function render(q) {
+    var parts = q.toLowerCase().trim().split(" ");
+    var terms = parts.filter(function (t) { return t.length > 0; });
+    list.textContent = "";
+    if (terms.length === 0) {
+      status.textContent = "Type to filter " + entries.length + " indexed entries.";
+      return;
+    }
+    var count = 0;
+    entries.forEach(function (item) {
+      var hay = [item.title, item.description, item.section, (item.tags || []).join(" "), (item.headings || []).join(" "), item.text].join(" ").toLowerCase();
+      var match = terms.every(function (term) { return hay.indexOf(term) !== -1; });
+      if (!match) return;
+      count += 1;
+      var li = add(list, "li", "post-card search-result");
+      var a = add(li, "a", "post-card-title", item.title || item.url);
+      a.href = item.url || "/";
+      add(li, "span", "tag", item.kind || "page");
+      if (item.section) add(li, "span", "tag", item.section);
+      if (item.description) add(li, "p", "post-card-excerpt", item.description);
+    });
+    if (count === 0) add(list, "li", "empty", "No results for " + q.trim() + ".");
+    status.textContent = count + (count === 1 ? " result" : " results") + " for " + q.trim() + ".";
+  }
+
+  input.addEventListener("input", function () {
+    if (entries.length > 0) render(input.value);
+  });
+
+  fetch("/search-index.json").then(function (response) {
+    if (!response.ok) throw new Error("search index unavailable");
+    return response.json();
+  }).then(function (data) {
+    if (Array.isArray(data)) entries = data;
+    if (query.trim().length > 0) render(query);
+    else status.textContent = "Search " + entries.length + " entries as you type.";
+  }).catch(function () {
+    status.textContent = "Search index unavailable; showing the build-time catalog.";
+  });
+})();
+</script>
+{% endblock %}
+"""
+
+const SCAFFOLD_DOCS_INDEX: str = """
+---
+title: "Documentation"
+description: "Guides and reference for this site."
+date: 2026-12-27
+draft: false
+order: 1
+---
+
+Welcome to the documentation for this site. These pages are generated from
+Markdown in `content/docs/` and live under `/docs/`.
+
+## Start here
+
+- [Getting Started](/docs/guides/getting-started.md) — create content, build, and preview locally.
+- [Guides](/docs/guides/index.md) — task-focused how-to pages.
+
+Tip: run `ssg search "docs"` to search all content locally, or open [/search/](/search/) in the built site.
+"""
+
+const SCAFFOLD_DOCS_GUIDES_INDEX: str = """
+---
+title: "Guides"
+description: "Task-focused guides for writing and publishing this site."
+date: 2026-12-27
+draft: false
+section_title: "Guides"
+section_order: 10
+order: 1
+---
+
+These guides cover everyday tasks: writing pages, previewing locally, and
+publishing the generated site.
+
+## In this section
+
+- [Getting Started](/docs/guides/getting-started.md) — the authoring and build loop.
+"""
+
+const SCAFFOLD_DOCS_GETTING_STARTED: str = """
+---
+title: "Getting Started"
+description: "Create content, build the site, and preview it locally."
+date: 2026-12-27
+draft: false
+order: 2
+---
+
+This guide walks through the authoring loop for a site generated by **ssg**.
+
+## Write content
+
+- Posts live in `content/posts/` and build to `/blog/<slug>/`.
+- Pages live in `content/pages/` and build to `/<slug>/`.
+- Docs live in `content/docs/` and build to `/docs/...`.
+
+Create a new document from the command line:
+
+```sh
+ssg new doc "Install" --section guides --order 10
+ssg new post "Release Notes" --tags release,ssg
+```
+
+## Build and preview
+
+Run `ssg build` to write the static site into `public/`, then `ssg serve` to
+preview it at `http://127.0.0.1:8080/`.
+
+{{< callout type="tip" title="Preview locally" >}}
+Run `ssg serve` while writing. It rebuilds the site and serves it over HTTP
+from memory, with no Python or external server required.
+{{< /callout >}}
+
+## Verify the output
+
+`ssg audit` checks every generated HTML page for broken links, missing SEO
+tags, invalid JSON-LD, duplicate ids, and stray executable scripts.
+
+## Agent-friendly outputs
+
+Every build emits `llms.txt`, `llms-full.txt`, `llms-small.txt`,
+`search-index.json`, and Markdown mirrors next to each page. See
+[the search page](/search/) or read `/search-index.json` directly.
+
+## Next steps
+
+{{< details summary="How do I change the layout?" >}}
+Edit the templates in `templates/`. `base.html` defines the shared shell, and
+`doc.html` lays out documentation pages with the sidebar, table of contents,
+and previous/next pager.
+{{< /details >}}
+"""
+
+const SCAFFOLD_AGENTS_MD: str = """
+# AGENTS.md
+
+Guidance for coding agents working in this ssg site.
+
+## Commands
+
+Run these from the site root (add a path to target another directory):
+
+```sh
+ssg build              # render content into public/
+ssg check              # validate site.yaml, templates, and content
+ssg audit              # audit the built HTML in public/
+ssg serve -p 8080      # build and preview at http://127.0.0.1:8080/
+ssg search "query" --json
+ssg list --json
+ssg inspect --json
+ssg new post "Title"
+ssg new doc "Title" --section guides --order 10
+ssg new section "Guides" --order 20
+```
+
+## Where things live
+
+- `site.yaml` — site title, base URL, docs/search settings, and output options.
+- `content/posts/*.md` — blog posts (`/blog/<slug>/`, template `post.html`).
+- `content/pages/*.md` — standalone pages (`/<slug>/`, template `page.html`).
+- `content/docs/**/*.md` — documentation (`/docs/...`, template `doc.html`).
+- `templates/` — HTML templates; `partials/` holds sidebar, TOC, and pagination.
+- `static/` — CSS, favicon, images copied to the output root.
+- `public/` — generated output. Never edit it by hand; change sources and rebuild.
+
+## Authoring rules
+
+- Frontmatter is YAML between `---` lines. Give every page a title and a real
+  description; docs use `order`, `section_title`/`section_order`, and
+  `hidden`/`sidebar: false` to control navigation.
+- Start body headings at `##`; the page title renders as the single `<h1>`.
+- Link between docs with relative `.md` links; HTML output rewrites them to
+  page URLs while Markdown mirrors keep the `.md` links.
+- Keep pages zero-JavaScript. The only `<script>` on ordinary pages is
+  `<script type="application/ld+json">` data; the optional `/search/` page may
+  include its small inline search enhancement.
+- Run `ssg build` and `ssg audit` after edits; fix broken links rather than
+  deleting content.
+
+## Generated outputs
+
+The build writes `llms.txt`, `llms-full.txt`, `llms-small.txt`,
+`search-index.json`, per-section docs bundles under `/_llms-txt/`, Markdown
+mirrors next to pages, `sitemap.xml`, `robots.txt`, the RSS feed, `_headers`,
+and `_redirects` (when aliases exist). Use `ssg search` for local queries
+without building.
+"""
+
+const SCAFFOLD_CLAUDE_MD: str = """
+@AGENTS.md
 """
 
 const SCAFFOLD_STYLE_CSS: str = """
@@ -452,6 +854,76 @@ p { margin: 0 0 1rem; }
   .post-nav a { max-width: 100%; }
   .nav-next { margin-left: 0; text-align: left; }
 }
+/* v2: docs, TOC, pagination, shortcodes, related/series and search */
+.wrap-wide { width: min(100% - 2rem, 64rem); }
+.footer-links a { color: var(--muted); }
+.button { display: inline-block; padding: 0.45rem 0.9rem; border: 1px solid var(--accent); border-radius: 0.45rem; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; cursor: pointer; }
+.button:hover { text-decoration: none; filter: brightness(1.08); }
+.docs-layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 2rem; align-items: start; }
+.docs-sidebar { position: sticky; top: 1rem; font-size: 0.92rem; }
+.docs-nav-mobile summary { cursor: pointer; font-weight: 600; margin-bottom: 0.5rem; }
+.docs-nav-section { margin-bottom: 1rem; }
+.docs-nav-title { margin: 0 0 0.35rem; font-weight: 700; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.docs-nav-list { list-style: none; margin: 0; padding: 0; }
+.docs-nav-link { display: block; padding: 0.15rem 0.5rem; border-left: 2px solid var(--border); color: var(--fg); text-decoration: none; }
+.docs-nav-link:hover { border-color: var(--accent); color: var(--accent); }
+.docs-nav-link[aria-current="page"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.docs-main { min-width: 0; }
+.breadcrumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 1.25rem; padding: 0; font-size: 0.88rem; color: var(--muted); }
+.breadcrumbs li + li::before { content: "/"; margin-right: 0.35rem; color: var(--muted); }
+.doc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 2rem; align-items: start; }
+.toc { position: sticky; top: 1rem; border-left: 1px solid var(--border); padding-left: 1rem; font-size: 0.88rem; }
+.toc-title, .toc p { font-weight: 700; margin: 0 0 0.4rem; }
+.toc ul { list-style: none; margin: 0; padding: 0; }
+.toc ul ul { padding-left: 0.75rem; }
+.toc a { display: block; padding: 0.12rem 0; color: var(--muted); text-decoration: none; }
+.toc a:hover { color: var(--accent); text-decoration: underline; }
+.doc-pager, .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+.doc-pager a { display: flex; flex-direction: column; text-decoration: none; max-width: 48%; }
+.doc-pager a span { font-size: 0.78rem; color: var(--muted); }
+.doc-pager-next, .pagination-next { margin-left: auto; text-align: right; }
+.pagination-pages { list-style: none; display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; }
+.pagination-pages a { display: inline-block; min-width: 2rem; text-align: center; padding: 0.25rem 0.5rem; border: 1px solid var(--border); border-radius: 0.4rem; text-decoration: none; color: var(--fg); }
+.pagination-pages a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pagination-prev, .pagination-next { text-decoration: none; font-weight: 600; }
+.docs-cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); margin-top: 1.5rem; }
+.docs-card h2 { margin: 0 0 0.5rem; font-size: 1.15rem; }
+.docs-card h2 a { color: var(--fg); text-decoration: none; }
+.docs-card ul { margin: 0; padding-left: 1.1rem; }
+.docs-card li { margin-bottom: 0.35rem; }
+.docs-card li span { display: block; color: var(--muted); font-size: 0.88rem; }
+.callout { margin: 1.5rem 0; padding: 0.9rem 1rem; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 0.5rem; background: var(--card); }
+.callout-title { font-weight: 700; margin-bottom: 0.35rem; }
+.callout-tip, .callout-info { border-left-color: #0b7285; }
+.callout-warning, .callout-caution, .callout-important { border-left-color: #b45309; }
+.callout-danger { border-left-color: #b3261e; }
+.callout > :last-child { margin-bottom: 0; }
+.figure { margin: 1.5rem 0; }
+.figure img { display: block; max-width: 100%; height: auto; border-radius: 0.5rem; border: 1px solid var(--border); }
+.figure figcaption { margin-top: 0.45rem; color: var(--muted); font-size: 0.88rem; }
+.details { margin: 1.25rem 0; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--card); }
+.details summary { cursor: pointer; font-weight: 600; }
+.prose kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82em; background: var(--bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 0.3rem; padding: 0.05rem 0.35rem; }
+.related, .series { margin-top: 2.5rem; }
+.related h2, .series h2 { font-size: 1.2rem; }
+.post-footer { margin-top: 2rem; color: var(--muted); font-size: 0.88rem; }
+.search-form { margin: 1.5rem 0 0.75rem; }
+.search-form label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
+.search-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.search-row input { flex: 1 1 16rem; padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: 0.45rem; background: var(--bg); color: var(--fg); font: inherit; }
+.search-status { color: var(--muted); font-size: 0.9rem; }
+.search-results { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 0.75rem; }
+.search-result { display: block; }
+.post-card-title { font-weight: 700; color: var(--fg); text-decoration: none; margin-right: 0.5rem; }
+.post-card-title:hover { color: var(--accent); text-decoration: underline; }
+.tag { display: inline-block; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.5rem; font-size: 0.75rem; color: var(--muted); }
+.post-card-excerpt { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.92rem; }
+.search-noscript { margin-top: 1rem; color: var(--muted); font-size: 0.9rem; }
+@media (max-width: 50rem) {
+  .docs-layout, .doc-grid { grid-template-columns: 1fr; gap: 1.5rem; }
+  .docs-sidebar, .toc { position: static; }
+  .toc { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 0.75rem; }
+}
 """
 
 const SCAFFOLD_FAVICON_SVG: str = """
@@ -461,7 +933,7 @@ const SCAFFOLD_FAVICON_SVG: str = """
 </svg>
 """
 
-/// A document created by `ssg new post` / `ssg new page`.
+/// A document created by `ssg new post` / `ssg new page` / `ssg new doc` / `ssg new section`.
 pub struct CreatedDoc {
     pub path: str
     pub rel: str
@@ -470,6 +942,16 @@ pub struct CreatedDoc {
     pub kind: str
     pub draft: bool
     pub date: str
+    pub url: str
+}
+
+/// Options accepted by `ssg new post|page|doc` and `ssg new section`.
+pub struct NewDocOptions {
+    pub draft: bool
+    pub description: str
+    pub tags: Vec<str>
+    pub section: str
+    pub order: Option<u64>
 }
 
 /// Join a root directory and a relative path without doubling separators.
@@ -502,9 +984,20 @@ pub fn scaffold_site(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoErr
     scaffold_write(dir, "templates/tag.html", SCAFFOLD_TAG_HTML)?
     scaffold_write(dir, "templates/tags.html", SCAFFOLD_TAGS_HTML)?
     scaffold_write(dir, "templates/404.html", SCAFFOLD_404_HTML)?
+    scaffold_write(dir, "templates/docs.html", SCAFFOLD_DOCS_HTML)?
+    scaffold_write(dir, "templates/doc.html", SCAFFOLD_DOC_HTML)?
+    scaffold_write(dir, "templates/search.html", SCAFFOLD_SEARCH_HTML)?
+    scaffold_write(dir, "templates/partials/docs-sidebar.html", SCAFFOLD_DOCS_SIDEBAR_HTML)?
+    scaffold_write(dir, "templates/partials/toc.html", SCAFFOLD_TOC_HTML)?
+    scaffold_write(dir, "templates/partials/pagination.html", SCAFFOLD_PAGINATION_HTML)?
+    scaffold_write(dir, "content/docs/index.md", SCAFFOLD_DOCS_INDEX)?
+    scaffold_write(dir, "content/docs/guides/index.md", SCAFFOLD_DOCS_GUIDES_INDEX)?
+    scaffold_write(dir, "content/docs/guides/getting-started.md", SCAFFOLD_DOCS_GETTING_STARTED)?
     scaffold_write(dir, "static/style.css", SCAFFOLD_STYLE_CSS)?
     scaffold_write(dir, "static/favicon.svg", SCAFFOLD_FAVICON_SVG)?
-    13u64
+    scaffold_write(dir, "AGENTS.md", SCAFFOLD_AGENTS_MD)?
+    scaffold_write(dir, "CLAUDE.md", SCAFFOLD_CLAUDE_MD)?
+    24u64
 }
 
 priv fn scaffold_doc_exists(path: str) -> Result<bool, str> needs { std.sys.Fs } {
@@ -548,10 +1041,59 @@ priv fn scaffold_yaml_quote(s: str) -> str {
     out
 }
 
+priv fn scaffold_trim_slashes(s: str) -> str {
+    let start: u64 = 0u64
+    let end: u64 = s.len()
+    while start < end && s.byte(start) == '/' { start += 1u64 }
+    while end > start && s.byte(end - 1u64) == '/' { end -= 1u64 }
+    s[start..end].clone()
+}
+
+/// Normalize a docs section argument into a safe relative directory path.
+pub fn sanitize_doc_section(raw: str) -> str {
+    let out = ""
+    for part in raw.trim().split("/") {
+        let seg = slugify(part.clone())
+        if seg.is_empty() { continue }
+        if !out.is_empty() { out.push("/") }
+        out.push(seg)
+    }
+    out
+}
+
+priv fn scaffold_tags_yaml(tags: Vec<str>) -> str {
+    if tags.len() == 0u64 { return "tags: []" }
+    let out = "tags:\n"
+    for tag in tags {
+        out.push("  - ${scaffold_yaml_quote(tag.clone())}\n")
+    }
+    out.trim_end().clone()
+}
+
+priv fn scaffold_today() -> str needs { std.sys.Clock } {
+    let ts = std.sys.Clock.wall()
+    let rfc = std.time.format_rfc3339(ts)
+    if rfc.len() >= 10u64 { rfc[0..10u64].clone() } else { rfc.clone() }
+}
+
 /// Create a new markdown post or page under the configured content directory.
 /// Returns a human-readable error message on failure.
 pub fn create_document(root: str, kind: str, title: str, draft: bool) -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
+    let tags: Vec<str> = Vec.new()
+    let opts = NewDocOptions {
+        draft: draft,
+        description: "",
+        tags: tags,
+        section: "",
+        order: .None,
+    }
+    create_document_with(root, kind, title, opts)
+}
+
+/// Create a post, page or doc with description, tags, section and order options.
+pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOptions) -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
     let is_post = kind == "post"
+    let is_doc = kind == "doc"
     let cfg_res: Result<SiteConfig, str> = try {
         .Ok(load_config(root)?)
     } catch {
@@ -563,9 +1105,21 @@ pub fn create_document(root: str, kind: str, title: str, draft: bool) -> Result<
         .Ok(c) => c,
         .Err(m) => return .Err(m),
     }
-    let rel_dir = if is_post { cfg.posts_dir.clone() } else { cfg.pages_dir.clone() }
+    let docs_dir = value_str_or(cfg.raw.clone(), "docs_dir", "content/docs")
+    let docs_path = scaffold_trim_slashes(value_str_or(cfg.raw.clone(), "docs_path", "docs"))
+    let blog_path = scaffold_trim_slashes(cfg.blog_path.clone())
+    let section = if is_doc { sanitize_doc_section(opts.section.clone()) } else { "" }
+    let base_dir = if is_post {
+        cfg.posts_dir.clone()
+    } else if is_doc {
+        docs_dir.clone()
+    } else {
+        cfg.pages_dir.clone()
+    }
+    let rel_dir = if is_doc && !section.is_empty() { "$base_dir/$section" } else { base_dir.clone() }
     let slug = slugify(title.clone())
-    let base = if slug.is_empty() { if is_post { "post" } else { "page" } } else { slug.clone() }
+    let fallback = if is_post { "post" } else if is_doc { "doc" } else { "page" }
+    let base = if slug.is_empty() { fallback.clone() } else { slug.clone() }
     let stem = base.clone()
     let suffix: u64 = 2u64
     let chosen = ""
@@ -573,7 +1127,7 @@ pub fn create_document(root: str, kind: str, title: str, draft: bool) -> Result<
     let root_owned = root.clone()
     while !found {
         let candidate_rel = "$rel_dir/$stem.md"
-        let candidate_full = scaffold_path(root_owned, candidate_rel.clone())
+        let candidate_full = scaffold_path(root_owned.clone(), candidate_rel.clone())
         let e_res = scaffold_doc_exists(candidate_full.clone())
         let e = match e_res {
             .Ok(b) => b,
@@ -583,28 +1137,102 @@ pub fn create_document(root: str, kind: str, title: str, draft: bool) -> Result<
             chosen = candidate_rel
             found = true
         } else if !slug.is_empty() {
-            return .Err("file already exists: ${scaffold_path(root_owned, candidate_rel.clone())}")
+            return .Err("file already exists: $candidate_full")
         } else {
             stem = "${base}-${suffix}"
             suffix += 1u64
         }
     }
     let rel = chosen
-    let full = scaffold_path(root_owned, rel.clone())
-    let ts = std.sys.Clock.wall()
-    let rfc = std.time.format_rfc3339(ts)
-    let date = if rfc.len() >= 10u64 { rfc[0..10u64].clone() } else { rfc.clone() }
+    let full = scaffold_path(root_owned.clone(), rel.clone())
+    let date = scaffold_today()
     let q = scaffold_yaml_quote(title.clone())
-    let draft_text = if draft { "true" } else { "false" }
+    let desc_q = scaffold_yaml_quote(opts.description.clone())
+    let draft_text = if opts.draft { "true" } else { "false" }
+    let tags_yaml = scaffold_tags_yaml(opts.tags.clone())
     let placeholder = if is_post {
         "Write your post here. Start with a clear opening paragraph, then add headings, lists, and links."
+    } else if is_doc {
+        "Write this documentation page here. Start with an overview, then add sections with `##` headings."
     } else {
         "Write your page here. Use Markdown headings, lists, and links to structure the content."
     }
-    let content = "---\ntitle: $q\ndate: $date\ndraft: $draft_text\ntags: []\ndescription: \"\"\n---\n\n$placeholder\n"
+    let content = if is_doc {
+        let order = match opts.order {
+            .Some(n) => n,
+            .None => 1000u64,
+        }
+        "---\ntitle: $q\ndate: $date\ndraft: $draft_text\ndescription: $desc_q\norder: $order\n$tags_yaml\n---\n\n$placeholder\n"
+    } else {
+        "---\ntitle: $q\ndate: $date\ndraft: $draft_text\n$tags_yaml\ndescription: $desc_q\n---\n\n$placeholder\n"
+    }
     let parent = parent_rel(rel.clone()).clone()
     let write_res: Result<bool, str> = try {
-        if !parent.is_empty() { std.sys.Fs.make_dir_all(scaffold_path(root, parent))? }
+        if !parent.is_empty() { std.sys.Fs.make_dir_all(scaffold_path(root.clone(), parent))? }
+        std.sys.write_text(full.clone(), content)?
+        .Ok(true)
+    } catch {
+        std.sys.IoError { kind: k, path: p } => .Err(cli_io_message(k, p)),
+    }
+    let url_slug = stem.clone()
+    let url = if is_post {
+        if blog_path.is_empty() { "/$url_slug/" } else { "/$blog_path/$url_slug/" }
+    } else if is_doc {
+        if section.is_empty() { "/$docs_path/$url_slug/" } else { "/$docs_path/$section/$url_slug/" }
+    } else {
+        "/$url_slug/"
+    }
+    match write_res {
+        .Ok(_) => .Ok(CreatedDoc {
+            path: full,
+            rel: rel,
+            title: title.clone(),
+            slug: url_slug,
+            kind: kind.clone(),
+            draft: opts.draft,
+            date: date,
+            url: url,
+        }),
+        .Err(m) => .Err(m),
+    }
+}
+
+/// Create a docs section landing page at `<docs_dir>/<slug>/index.md`.
+pub fn create_section(root: str, title: str, opts: NewDocOptions) -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
+    let cfg_res: Result<SiteConfig, str> = try {
+        .Ok(load_config(root)?)
+    } catch {
+        std.sys.IoError { kind: k, path: p } => .Err(cli_io_message(k, p)),
+        std.Malformed { at } => .Err("malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => .Err("yaml error at line $line, column $col: $msg"),
+    }
+    let cfg = match cfg_res {
+        .Ok(c) => c,
+        .Err(m) => return .Err(m),
+    }
+    let docs_dir = value_str_or(cfg.raw.clone(), "docs_dir", "content/docs")
+    let docs_path = scaffold_trim_slashes(value_str_or(cfg.raw.clone(), "docs_path", "docs"))
+    let slug = slugify(title.clone())
+    let sec_slug = if slug.is_empty() { "section" } else { slug.clone() }
+    let rel = "$docs_dir/$sec_slug/index.md"
+    let full = scaffold_path(root.clone(), rel.clone())
+    let e_res = scaffold_doc_exists(full.clone())
+    let exists = match e_res {
+        .Ok(b) => b,
+        .Err(m) => return .Err(m),
+    }
+    if exists { return .Err("file already exists: $full") }
+    let date = scaffold_today()
+    let q = scaffold_yaml_quote(title.clone())
+    let desc_q = scaffold_yaml_quote(opts.description.clone())
+    let section_order = match opts.order {
+        .Some(n) => n,
+        .None => 1000u64,
+    }
+    let content = "---\ntitle: $q\ndate: $date\ndraft: false\ndescription: $desc_q\nsection_title: $q\nsection_order: $section_order\norder: 1\n---\n\nWrite the overview for this section here. Add pages under `$docs_dir/$sec_slug/` and link them from this landing page.\n"
+    let parent = parent_rel(rel.clone()).clone()
+    let write_res: Result<bool, str> = try {
+        if !parent.is_empty() { std.sys.Fs.make_dir_all(scaffold_path(root.clone(), parent))? }
         std.sys.write_text(full.clone(), content)?
         .Ok(true)
     } catch {
@@ -615,10 +1243,11 @@ pub fn create_document(root: str, kind: str, title: str, draft: bool) -> Result<
             path: full,
             rel: rel,
             title: title.clone(),
-            slug: slug,
-            kind: kind.clone(),
-            draft: draft,
+            slug: sec_slug,
+            kind: "section",
+            draft: false,
             date: date,
+            url: "/$docs_path/$sec_slug/",
         }),
         .Err(m) => .Err(m),
     }

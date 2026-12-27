@@ -332,3 +332,95 @@ test "load_collection reads nested markdown on memfs" {
         assert missing.len() == 0
     }
 }
+
+test "doc_from_source extracts TOC and honors toc false" {
+    let d = doc_from_source(.Post, "toc-post.md", "## Intro\n\n### Sub &amp; More\n\n## Intro\n", "blog", 240)?
+    assert d.toc.len() == 3u64
+    assert d.toc[0].level == 2u64 && d.toc[0].id == "intro" && d.toc[0].title == "Intro"
+    assert d.toc[1].level == 3u64 && d.toc[1].id == "sub-amp-more" && d.toc[1].title == "Sub & More"
+    assert d.toc[2].id == "intro-1"
+    let no_toc = doc_from_source(.Post, "off.md", "---\ntoc: false\n---\n## Hidden from TOC\n", "blog", 240)?
+    assert no_toc.toc.len() == 0u64
+    assert no_toc.html.contains("<h2 id=\"hidden-from-toc\">")
+    let h1_only = doc_from_source(.Page, "page.md", "# Title Only\n", "blog", 240)?
+    assert h1_only.toc.len() == 0u64
+}
+
+test "doc_from_source renders shortcodes and docs defaults" {
+    let src = "---\ntitle: Guides\n---\n## Start Here\n\n{{< callout type=\"tip\" title=\"Note\" >}}\nUse **shortcodes**.\n{{< /callout >}}\n"
+    let d = doc_from_source(.Doc, "guides/install.md", src, "docs", 240)?
+    assert d.kind is .Doc
+    assert d.template == "doc.html"
+    assert d.url == "/docs/guides/install/"
+    assert d.output_path == "docs/guides/install/index.html"
+    assert d.markdown_path == "docs/guides/install/index.md"
+    assert d.toc.len() == 1u64 && d.toc[0].title == "Start Here"
+    assert d.html.contains("<aside class=\"callout callout-tip\" role=\"note\">")
+    assert d.html.contains("<strong>shortcodes</strong>")
+    assert d.body.contains("{{< callout")
+}
+
+test "DocKind.Doc URL rules for index nested pages and overrides" {
+    let root = doc_from_source(.Doc, "index.md", "---\ntitle: Docs Home\n---\n## A\n", "docs", 240)?
+    assert root.url == "/docs/" && root.output_path == "docs/index.html" && root.markdown_path == "docs/index.md"
+    let section = doc_from_source(.Doc, "guides/index.md", "---\ntitle: Guides\n---\nGuide index\n", "docs", 240)?
+    assert section.url == "/docs/guides/" && section.output_path == "docs/guides/index.html" && section.markdown_path == "docs/guides/index.md"
+    let nested = doc_from_source(.Doc, "guides/advanced/tuning.md", "---\ntitle: Tuning\n---\nBody\n", "docs", 240)?
+    assert nested.url == "/docs/guides/advanced/tuning/"
+    assert nested.output_path == "docs/guides/advanced/tuning/index.html"
+    assert nested.markdown_path == "docs/guides/advanced/tuning/index.md"
+    let slashed = doc_from_source(.Doc, "guides/install.md", "Body\n", "/docs/", 240)?
+    assert slashed.url == "/docs/guides/install/"
+    let slug_override = doc_from_source(.Doc, "guides/install.md", "---\nslug: setup\n---\nBody\n", "docs", 240)?
+    assert slug_override.slug == "setup"
+    assert slug_override.url == "/docs/guides/setup/"
+    let root_slug = doc_from_source(.Doc, "index.md", "---\nslug: landing\n---\nBody\n", "docs", 240)?
+    assert root_slug.url == "/docs/landing/"
+    let section_slug = doc_from_source(.Doc, "guides/index.md", "---\nslug: overview\n---\nBody\n", "docs", 240)?
+    assert section_slug.url == "/docs/guides/overview/"
+    let custom_url = doc_from_source(.Doc, "guides/install.md", "---\nurl: /manual/start/\n---\nBody\n", "docs", 240)?
+    assert custom_url.url == "/manual/start/"
+    assert custom_url.output_path == "manual/start/index.html"
+    let custom_permalink = doc_from_source(.Doc, "guides/install.md", "---\npermalink: /guide.html\n---\nBody\n", "docs", 240)?
+    assert custom_permalink.url == "/guide.html"
+    assert custom_permalink.output_path == "guide.html"
+    assert custom_permalink.markdown_path == "guide.md"
+    let custom_base = doc_from_source(.Doc, "reference/api.md", "Body\n", "manual", 240)?
+    assert custom_base.url == "/manual/reference/api/"
+}
+
+test "load_docs loads nested docs on memfs with frontmatter extras" {
+    provide { std.sys.MemFs } {
+        content_test_write("site/content/docs/index.md", "---\ntitle: Docs Home\ndescription: Start here\n---\n## Welcome\n")?
+        content_test_write("site/content/docs/guides/index.md", "---\ntitle: Guides\norder: 2\n---\nGuide index\n")?
+        content_test_write("site/content/docs/guides/install.md", "---\ntitle: Install\nslug: setup\ntags:\n  - Start\naliases:\n  - /old-install/\ndraft: true\norder: 5\n---\n## Steps\n")?
+        content_test_write("site/content/docs/reference/api.md", "---\ntitle: API\n---\n## Functions\n")?
+        content_test_write("site/content/docs/.hidden.md", "Hidden\n")?
+        content_test_write("site/content/docs/note.txt", "not markdown\n")?
+        let docs = load_docs("site", "content/docs", "docs", 240u64)?
+        assert docs.len() == 4u64
+        assert docs[0].source == "guides/index.md"
+        assert docs[0].url == "/docs/guides/"
+        assert docs[1].source == "guides/install.md"
+        assert docs[1].url == "/docs/guides/setup/"
+        assert docs[1].slug == "setup"
+        assert docs[1].draft == true
+        assert docs[1].tags.len() == 1 && docs[1].tags[0] == "Start"
+        assert docs[1].aliases.len() == 1 && docs[1].aliases[0] == "/old-install/"
+        assert value_u64_or(docs[1].extra.clone(), "order", 0u64) == 5u64
+        assert docs[1].template == "doc.html"
+        assert docs[1].toc.len() == 1u64 && docs[1].toc[0].title == "Steps"
+        assert docs[2].source == "index.md"
+        assert docs[2].url == "/docs/"
+        assert docs[2].output_path == "docs/index.html"
+        assert docs[3].source == "reference/api.md"
+        assert docs[3].url == "/docs/reference/api/"
+        for i in 0..docs.len() {
+            assert docs[i].kind is .Doc
+        }
+        let missing = load_docs("site", "content/missing", "docs", 240u64)?
+        assert missing.len() == 0u64
+        let manual = load_docs("site", "content/docs", "manual", 240u64)?
+        assert manual[2].url == "/manual/"
+    }
+}

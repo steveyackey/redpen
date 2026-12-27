@@ -1,0 +1,602 @@
+/// Search index generation, deterministic local query scoring and snippets.
+///
+/// Everything here is pure (no filesystem effects): callers pass already filtered
+/// `Doc` lists and receive JSON text or ranked `SearchHit` values.
+namespace ssg
+
+@derive(Eq, Show)
+pub struct SearchHit {
+    pub title: str
+    pub url: str
+    pub kind: str
+    pub score: u64
+    pub snippet: str
+}
+
+/// Classify a document as "post", "doc" or "page".
+///
+/// Only `is .Post` is checked so the helper stays compatible with additional
+/// `DocKind` variants; doc-ness is detected from the template name.
+pub fn kind_of(d: Doc) -> str {
+    if d.kind is .Post { return "post" }
+    if d.template.starts_with("doc") { return "doc" }
+    "page"
+}
+
+/// Whether a document participates in the search index and local search.
+/// Frontmatter `hidden: true`, `search: false` and `sidebar: false` opt out.
+pub fn search_is_indexable(d: Doc) -> bool {
+    if value_bool_or(d.extra, "hidden", false) { return false }
+    if !value_bool_or(d.extra, "search", true) { return false }
+    if !value_bool_or(d.extra, "sidebar", true) { return false }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// Small text helpers (kept local to avoid coupling to template/expr internals)
+// ---------------------------------------------------------------------------
+
+priv fn search_is_word_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+priv fn search_lower(s: str) -> str {
+    let out = ""
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            out.push(byte_to_str(b + 32u8))
+            i += 1u64
+        } else if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+    out
+}
+
+priv fn search_find_from(hay: str, from: u64, needle: str) -> Option<u64> {
+    let n = needle.len()
+    if n == 0u64 { return .Some(from) }
+    if from > hay.len() || n > hay.len() - from { return .None }
+    let last = hay.len() - n
+    let i = from
+    while i <= last {
+        let matched = true
+        let j: u64 = 0u64
+        while j < n {
+            if hay.byte(i + j) != needle.byte(j) {
+                matched = false
+                break
+            }
+            j += 1u64
+        }
+        if matched { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn search_contains(hay: str, needle: str) -> bool {
+    search_find_from(hay, 0u64, needle) is .Some(_)
+}
+
+priv fn search_any_contains(items: Vec<str>, needle: str) -> bool {
+    for item in items {
+        if search_contains(item, needle) { return true }
+    }
+    false
+}
+
+priv fn search_contains_word(hay: str, word: str) -> bool {
+    if word.is_empty() { return false }
+    let start: u64 = 0u64
+    while start <= hay.len() {
+        let .Some(idx) = search_find_from(hay, start, word) else { return false }
+        let before_ok = if idx == 0u64 { true } else { !search_is_word_byte(hay.byte(idx - 1u64)) }
+        let end = idx + word.len()
+        let after_ok = if end >= hay.len() { true } else { !search_is_word_byte(hay.byte(end)) }
+        if before_ok && after_ok { return true }
+        start = idx + 1u64
+    }
+    false
+}
+
+priv fn search_collapse_ws(s: str) -> str {
+    let out = ""
+    let prev_space = true
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == ' ' || b == '\n' || b == '\r' || b == '\t' {
+            if !prev_space { out.push(" ") }
+            prev_space = true
+            i += 1u64
+        } else if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            prev_space = false
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            prev_space = false
+            i += d.len
+        }
+    }
+    out.trim().clone()
+}
+
+// ---------------------------------------------------------------------------
+// Heading extraction from rendered HTML
+// ---------------------------------------------------------------------------
+
+priv fn search_parse_digits(s: str, base: u64) -> Option<u64> {
+    if s.is_empty() || s.len() > 8u64 { return .None }
+    let val: u64 = 0u64
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let d: u64 = if b >= '0' && b <= '9' {
+            (b - '0').to_u64()
+        } else if b >= 'a' && b <= 'f' {
+            (b - 'a' + 10u8).to_u64()
+        } else if b >= 'A' && b <= 'F' {
+            (b - 'A' + 10u8).to_u64()
+        } else {
+            return .None
+        }
+        if d >= base { return .None }
+        val = val * base + d
+        if val > 0x10FFFFu64 { return .None }
+    }
+    .Some(val)
+}
+
+priv fn search_utf8_char(cp: u64) -> str {
+    if cp >= 0xD800u64 && cp <= 0xDFFFu64 { return "" }
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    if cp < 0x80u64 {
+        b.push_byte(cp.to_u8())
+    } else if cp < 0x800u64 {
+        b.push_byte((0xC0u64 | (cp >> 6u64)).to_u8())
+        b.push_byte((0x80u64 | (cp & 0x3Fu64)).to_u8())
+    } else if cp < 0x10000u64 {
+        b.push_byte((0xE0u64 | (cp >> 12u64)).to_u8())
+        b.push_byte((0x80u64 | ((cp >> 6u64) & 0x3Fu64)).to_u8())
+        b.push_byte((0x80u64 | (cp & 0x3Fu64)).to_u8())
+    } else {
+        b.push_byte((0xF0u64 | (cp >> 18u64)).to_u8())
+        b.push_byte((0x80u64 | ((cp >> 12u64) & 0x3Fu64)).to_u8())
+        b.push_byte((0x80u64 | ((cp >> 6u64) & 0x3Fu64)).to_u8())
+        b.push_byte((0x80u64 | (cp & 0x3Fu64)).to_u8())
+    }
+    b.to_str() ?? ""
+}
+
+priv fn search_entity_value(ent: str) -> Option<str> {
+    if ent == "amp" { return .Some("&") }
+    if ent == "lt" { return .Some("<") }
+    if ent == "gt" { return .Some(">") }
+    if ent == "quot" { return .Some("\"") }
+    if ent == "apos" { return .Some("'") }
+    if ent == "nbsp" { return .Some(" ") }
+    if ent.starts_with("#") {
+        let rest = ent[1..ent.len()].clone()
+        let base: u64 = 10u64
+        if rest.starts_with("x") || rest.starts_with("X") {
+            rest = rest[1..rest.len()].clone()
+            base = 16u64
+        }
+        match search_parse_digits(rest, base) {
+            .Some(cp) => {
+                if cp == 0u64 || cp > 0x10FFFFu64 { return .None }
+                return .Some(search_utf8_char(cp))
+            },
+            .None => return .None,
+        }
+    }
+    .None
+}
+
+priv fn search_decode_entities(s: str) -> str {
+    if !s.contains("&") { return s.clone() }
+    let out = ""
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '&' {
+            if search_find_from(s, i + 1u64, ";") is .Some(semi) {
+                if semi > i + 1u64 && semi - i <= 12u64 {
+                    let ent = s[i + 1u64..semi]
+                    if search_entity_value(ent) is .Some(decoded) {
+                        out.push(decoded)
+                        i = semi + 1u64
+                        continue
+                    }
+                }
+            }
+        }
+        if b < 0x80u8 {
+            out.push(s[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(s, i)
+            out.push(s[i..i + d.len])
+            i += d.len
+        }
+    }
+    out
+}
+
+priv fn search_strip_tags(html: str) -> str {
+    let out = ""
+    let i: u64 = 0u64
+    while i < html.len() {
+        let b = html.byte(i)
+        if b == '<' {
+            if search_find_from(html, i + 1u64, ">") is .Some(gt) {
+                i = gt + 1u64
+            } else {
+                break
+            }
+        } else if b < 0x80u8 {
+            out.push(html[i..i + 1u64])
+            i += 1u64
+        } else {
+            let d = std.text.decode_char(html, i)
+            out.push(html[i..i + d.len])
+            i += d.len
+        }
+    }
+    out
+}
+
+/// Extract h2..h6 heading titles from rendered HTML, tags stripped and entities decoded.
+pub fn search_extract_headings(html: str) -> Vec<str> {
+    let out = Vec.new()
+    let i: u64 = 0u64
+    while i < html.len() {
+        let .Some(open) = search_find_from(html, i, "<h") else { break }
+        if open + 3u64 >= html.len() { break }
+        let lvl = html.byte(open + 2u64)
+        if lvl < '2' || lvl > '6' {
+            i = open + 2u64
+            continue
+        }
+        let after = html.byte(open + 3u64)
+        let tag_ok = after == '>' || after == ' ' || after == '\t' || after == '\n' || after == '\r' || after == '/'
+        if !tag_ok {
+            i = open + 3u64
+            continue
+        }
+        let .Some(gt) = search_find_from(html, open + 3u64, ">") else { break }
+        let content_start = gt + 1u64
+        let .Some(close) = search_find_from(html, content_start, "</h") else { break }
+        let .Some(close_gt) = search_find_from(html, close + 3u64, ">") else { break }
+        let raw = html[content_start..close]
+        let stripped = search_strip_tags(raw)
+        let decoded = search_decode_entities(stripped)
+        let plain = search_collapse_ws(decoded)
+        if !plain.is_empty() { out.push(plain) }
+        i = close_gt + 1u64
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Search index JSON
+// ---------------------------------------------------------------------------
+
+/// Best-effort doc section slug derived from the source path, with a URL fallback.
+/// Posts and pages have no section.
+pub fn search_section_of(d: Doc) -> str {
+    if kind_of(d) != "doc" { return "" }
+    let dir = parent_rel(d.source).clone()
+    let trimmed = dir.trim().clone()
+    let from_source = ""
+    if trimmed.starts_with("content/docs/") {
+        from_source = trimmed[13..trimmed.len()].clone()
+    } else if trimmed == "content/docs" || trimmed == "docs" {
+        from_source = ""
+    } else if trimmed.starts_with("docs/") {
+        from_source = trimmed[5..trimmed.len()].clone()
+    } else if trimmed == "." {
+        from_source = ""
+    } else {
+        from_source = trimmed.clone()
+    }
+    if !from_source.is_empty() { return from_source }
+
+    // Source may be a bare filename; infer `base/section/page/` from the URL.
+    let u = d.url.trim()
+    let path = if u.starts_with("/") { u[1..u.len()].clone() } else { u.clone() }
+    let tail = if path.ends_with("/") { path[0..path.len() - 1u64].clone() } else { path.clone() }
+    if tail.is_empty() { return "" }
+    let segs = Vec.new()
+    for seg in tail.split("/") {
+        if !seg.is_empty() { segs.push(seg.clone()) }
+    }
+    if segs.len() < 3u64 { return "" }
+    let mid = Vec.new()
+    let k: u64 = 1u64
+    while k + 1u64 < segs.len() {
+        mid.push(segs[k].clone())
+        k += 1u64
+    }
+    std.text.join(mid, "/")
+}
+
+priv fn search_entry_value(d: Doc, base_url: str) -> Value {
+    let m = Map.new()
+    m.insert("title", Value.Str(d.title.clone()))
+    m.insert("url", Value.Str(d.url.clone()))
+    m.insert("permalink", Value.Str(join_url(base_url, d.url)))
+    m.insert("kind", Value.Str(kind_of(d)))
+    m.insert("section", Value.Str(search_section_of(d)))
+    m.insert("lang", Value.Str(""))
+    m.insert("description", Value.Str(d.description.clone()))
+    m.insert("excerpt", Value.Str(d.excerpt.clone()))
+    let tags = Vec.with_capacity(d.tags.len())
+    for t in d.tags.clone() { tags.push(Value.Str(t.clone())) }
+    m.insert("tags", Value.List(tags))
+    m.insert("date", Value.Str(d.date_iso.clone()))
+    m.insert("reading_time", Value.UInt(d.reading_minutes))
+    let headings = search_extract_headings(d.html)
+    let heading_values = Vec.with_capacity(headings.len())
+    for h in headings { heading_values.push(Value.Str(h.clone())) }
+    m.insert("headings", Value.List(heading_values))
+    m.insert("text", Value.Str(d.body.clone()))
+    Value.Map(m)
+}
+
+/// Build the compact, deterministic search index JSON array.
+///
+/// Order is posts (as given, newest first), then pages, then docs. Documents
+/// with `hidden: true`, `search: false` or `sidebar: false` are omitted.
+pub fn search_index_json(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, base_url: str) -> str {
+    let entries = Vec.new()
+    for d in posts {
+        if search_is_indexable(d) {
+            entries.push(search_entry_value(d, base_url))
+        }
+    }
+    for d in pages {
+        if search_is_indexable(d) {
+            entries.push(search_entry_value(d, base_url))
+        }
+    }
+    for d in docs {
+        if search_is_indexable(d) {
+            entries.push(search_entry_value(d, base_url))
+        }
+    }
+    value_json(Value.List(entries))
+}
+
+// ---------------------------------------------------------------------------
+// Local query search
+// ---------------------------------------------------------------------------
+
+priv fn search_query_terms(query: str) -> Vec<str> {
+    let out = Vec.new()
+    let i: u64 = 0u64
+    while i < query.len() {
+        let b = query.byte(i)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+            i += 1u64
+            continue
+        }
+        let start = i
+        while i < query.len() {
+            let c = query.byte(i)
+            if c == ' ' || c == '\t' || c == '\n' || c == '\r' { break }
+            i += 1u64
+        }
+        let term = search_lower(query[start..i].clone())
+        let seen = false
+        for existing in out.clone() {
+            if existing == term { seen = true }
+        }
+        if !seen { out.push(term) }
+    }
+    out
+}
+
+priv fn search_first_match(hay: str, terms: Vec<str>) -> Option<(u64, u64)> {
+    let best: u64 = u64.MAX
+    let best_len: u64 = 0u64
+    for term in terms {
+        if term.is_empty() { continue }
+        if search_find_from(hay, 0u64, term) is .Some(idx) {
+            if idx < best {
+                best = idx
+                best_len = term.len()
+            }
+        }
+    }
+    if best == u64.MAX { .None } else { .Some((best, best_len)) }
+}
+
+/// Return roughly 120 bytes of context around the first query-term match,
+/// walking UTF-8 boundaries and adding ellipses where the text is cut.
+pub fn search_make_snippet(terms: Vec<str>, body: str, description: str, excerpt: str) -> str {
+    let body_l = search_lower(body)
+    let desc_l = search_lower(description)
+    let excerpt_l = search_lower(excerpt)
+    let corp = ""
+    let match_info: Option<(u64, u64)> = .None
+
+    if search_first_match(body_l, terms) is .Some(m) {
+        corp = body.clone()
+        match_info = .Some(m)
+    } else if search_first_match(desc_l, terms) is .Some(m) {
+        corp = description.clone()
+        match_info = .Some(m)
+    } else if search_first_match(excerpt_l, terms) is .Some(m) {
+        corp = excerpt.clone()
+        match_info = .Some(m)
+    } else if !excerpt.is_empty() {
+        corp = excerpt.clone()
+    } else if !description.is_empty() {
+        corp = description.clone()
+    } else {
+        corp = body.clone()
+    }
+
+    if corp.is_empty() { return "" }
+    let n = corp.len()
+    let window: u64 = 120u64
+    let start: u64 = 0u64
+    let end: u64 = 0u64
+    match match_info {
+        .Some(m) => {
+            let idx = m.0
+            let term_len = m.1
+            let raw_start = if idx > 40u64 { idx - 40u64 } else { 0u64 }
+            start = corp.floor_char_boundary(raw_start)
+            let raw_end = start + window
+            if raw_end >= n {
+                end = n
+            } else {
+                let need_end = idx + term_len
+                let target = if raw_end < need_end { need_end } else { raw_end }
+                let capped = if target > n { n } else { target }
+                let floored = corp.floor_char_boundary(capped)
+                if floored < need_end { end = need_end } else { end = floored }
+            }
+        },
+        .None => {
+            start = 0u64
+            end = if n > window { corp.floor_char_boundary(window) } else { n }
+        },
+    }
+    let piece = corp[start..end].clone()
+    let clean = search_collapse_ws(piece)
+    let out = ""
+    if start > 0u64 { out.push("…") }
+    out.push(clean)
+    if end < n { out.push("…") }
+    out
+}
+
+priv fn search_score_doc(d: Doc, terms: Vec<str>, kf: str, tf: str) -> Option<SearchHit> {
+    if !search_is_indexable(d) { return .None }
+    let kind = kind_of(d)
+    if !kf.is_empty() && search_lower(kind) != kf { return .None }
+    if !tf.is_empty() {
+        let tag_ok = false
+        for t in d.tags.clone() {
+            if search_lower(t) == tf { tag_ok = true }
+        }
+        if !tag_ok { return .None }
+    }
+
+    let title_l = search_lower(d.title)
+    let desc_l = search_lower(d.description)
+    let excerpt_l = search_lower(d.excerpt)
+    let body_l = search_lower(d.body)
+    let tag_ls = Vec.new()
+    for t in d.tags.clone() { tag_ls.push(search_lower(t)) }
+    let heading_ls = Vec.new()
+    for h in search_extract_headings(d.html) { heading_ls.push(search_lower(h)) }
+
+    let score: u64 = 0u64
+    for term in terms {
+        let matched = false
+        let term_score: u64 = 0u64
+        if search_contains(title_l, term) {
+            matched = true
+            term_score += 100u64
+            if search_contains_word(title_l, term) { term_score += 50u64 }
+        }
+        if search_any_contains(tag_ls, term) {
+            matched = true
+            term_score += 40u64
+        }
+        if search_any_contains(heading_ls, term) {
+            matched = true
+            term_score += 25u64
+        }
+        if search_contains(desc_l, term) || search_contains(excerpt_l, term) {
+            matched = true
+            term_score += 15u64
+        }
+        if search_contains(body_l, term) {
+            matched = true
+            term_score += 5u64
+        }
+        if !matched { return .None }
+        score += term_score
+    }
+
+    let snippet = search_make_snippet(terms, d.body, d.description, d.excerpt)
+    .Some(SearchHit {
+        title: d.title.clone(),
+        url: d.url.clone(),
+        kind: kind,
+        score: score,
+        snippet: snippet,
+    })
+}
+
+priv fn search_hit_precedes(a: SearchHit, b: SearchHit) -> bool {
+    if a.score != b.score { return a.score > b.score }
+    if a.title != b.title { return a.title < b.title }
+    a.url < b.url
+}
+
+/// Search already-filtered documents with deterministic scoring.
+///
+/// Query terms are split on whitespace and lowercased (ASCII). Every term must
+/// match somewhere (AND semantics). Per term: title contains +100, exact title
+/// word +50, any tag +40, any heading +25, description/excerpt +15, body +5.
+/// Results sort by score desc, title asc, url asc. `kind_filter` is
+/// "post"/"page"/"doc" or ""; `tag_filter` is an exact case-insensitive tag or
+/// ""; `limit` 0 defaults to 20.
+pub fn search_content(query: str, posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, kind_filter: str, tag_filter: str, limit: u64) -> Vec<SearchHit> {
+    let terms = search_query_terms(query)
+    if terms.is_empty() { return Vec.new() }
+    let kf = search_lower(kind_filter.trim().clone())
+    let tf = search_lower(tag_filter.trim().clone())
+
+    let hits = Vec.new()
+    for d in posts {
+        if search_score_doc(d, terms, kf, tf) is .Some(hit) {
+            hits.push(hit)
+        }
+    }
+    for d in pages {
+        if search_score_doc(d, terms, kf, tf) is .Some(hit) {
+            hits.push(hit)
+        }
+    }
+    for d in docs {
+        if search_score_doc(d, terms, kf, tf) is .Some(hit) {
+            hits.push(hit)
+        }
+    }
+
+    let i: u64 = 1u64
+    while i < hits.len() {
+        let j = i
+        while j > 0u64 && search_hit_precedes(hits[j].clone(), hits[j - 1u64].clone()) {
+            hits.swap(j, j - 1u64)
+            j -= 1u64
+        }
+        i += 1u64
+    }
+
+    let lim = if limit == 0u64 { 20u64 } else { limit }
+    let count = if hits.len() < lim { hits.len() } else { lim }
+    let out = Vec.with_capacity(count)
+    let k: u64 = 0u64
+    while k < count {
+        out.push(hits[k].clone())
+        k += 1u64
+    }
+    out
+}

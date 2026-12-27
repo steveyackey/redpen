@@ -1,0 +1,135 @@
+/// Installing the embedded ssg agent skill into a site repository.
+namespace ssg
+
+/// Outcome of installing the embedded skill.
+pub struct SkillInstall {
+    pub root: str
+    pub mode: str
+    pub agents_file: str
+    pub claude_file: str
+}
+
+pub const SKILL_AGENTS_REL: str = ".agents/skills/ssg/SKILL.md"
+pub const SKILL_CLAUDE_REL: str = ".claude/skills/ssg/SKILL.md"
+pub const SKILL_LINK_TARGET: str = "../../.agents/skills/ssg"
+
+/// Installed paths for the embedded skill under `root`.
+pub fn skill_agents_path(root: str) -> str {
+    scaffold_path(root.clone(), SKILL_AGENTS_REL.clone())
+}
+
+pub fn skill_claude_path(root: str) -> str {
+    scaffold_path(root.clone(), SKILL_CLAUDE_REL.clone())
+}
+
+priv fn skill_lstat_kind(path: str) -> Result<Option<std.sys.FileKind>, str> needs { std.sys.Fs } {
+    let res: Result<Option<std.sys.FileKind>, str> = try {
+        let st = std.sys.Fs.lstat(path)?
+        .Ok(.Some(st.kind))
+    } catch {
+        std.sys.IoError { kind: .NotFound, path: _ } => .Ok(.None),
+        std.sys.IoError { kind, path: p } => .Err(cli_io_message(kind, p)),
+    }
+    res
+}
+
+priv fn skill_remove_entry(path: str) -> Result<bool, str> needs { std.sys.Fs } {
+    let kind_res = skill_lstat_kind(path)
+    let kind = match kind_res {
+        .Ok(k) => k,
+        .Err(m) => return .Err(m),
+    }
+    match kind {
+        .None => .Ok(false),
+        .Some(k) => {
+            let rm_res: Result<bool, str> = try {
+                if k is .Dir {
+                    std.sys.Fs.remove_tree(path)?
+                } else {
+                    std.sys.Fs.remove(path)?
+                }
+                .Ok(true)
+            } catch {
+                std.sys.IoError { kind, path: p } => .Err(cli_io_message(kind, p)),
+            }
+            rm_res
+        },
+    }
+}
+
+/// Install the embedded skill under `root`.
+///
+/// Copy mode writes both `.agents/skills/ssg/SKILL.md` and
+/// `.claude/skills/ssg/SKILL.md`. Link mode writes the canonical file under
+/// `.agents/skills/ssg/SKILL.md` and makes `.claude/skills/ssg` a relative
+/// symlink to `../../.agents/skills/ssg`. Existing files are only replaced
+/// when `force` is true.
+pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall, str> needs { std.sys.Fs } {
+    let agents_file = skill_agents_path(root.clone())
+    let claude_entry = scaffold_path(root.clone(), ".claude/skills/ssg")
+    let claude_file = skill_claude_path(root.clone())
+    let mode = if link { "link" } else { "copy" }
+    let res: Result<bool, str> = try {
+        let agents_exists = std.sys.Fs.exists(agents_file.clone())?
+        let claude_kind_res = skill_lstat_kind(claude_entry.clone())
+        let claude_kind = match claude_kind_res {
+            .Ok(k) => k,
+            .Err(m) => return .Err(m),
+        }
+        let claude_exists = match claude_kind {
+            .Some(_) => true,
+            .None => false,
+        }
+        if !force {
+            if agents_exists {
+                return .Err("skill already exists: $agents_file (use --force to overwrite)")
+            }
+            if claude_exists {
+                return .Err("skill already exists: $claude_entry (use --force to overwrite)")
+            }
+        }
+        if link {
+            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".agents/skills/ssg"))?
+            std.sys.write_text(agents_file.clone(), embedded_skill())?
+            if claude_exists {
+                let rm_res = skill_remove_entry(claude_entry.clone())
+                let _ = match rm_res {
+                    .Ok(_) => true,
+                    .Err(m) => return .Err(m),
+                }
+            }
+            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".claude/skills"))?
+            std.sys.Fs.symlink(SKILL_LINK_TARGET.clone(), claude_entry.clone())?
+            .Ok(true)
+        } else {
+            if claude_exists && force {
+                match claude_kind {
+                    .Some(k) => if !(k is .Dir) {
+                        let rm_res = skill_remove_entry(claude_entry.clone())
+                        let _ = match rm_res {
+                            .Ok(_) => true,
+                            .Err(m) => return .Err(m),
+                        }
+                    },
+                    .None => (),
+                }
+            }
+            std.sys.Fs.make_dir_all(scaffold_path(root.clone(), ".agents/skills/ssg"))?
+            std.sys.write_text(agents_file.clone(), embedded_skill())?
+            std.sys.Fs.make_dir_all(claude_entry.clone())?
+            std.sys.write_text(claude_file.clone(), embedded_skill())?
+            .Ok(true)
+        }
+    } catch {
+        std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
+    }
+    match res {
+        .Err(m) => .Err(m),
+        .Ok(_) => .Ok(SkillInstall {
+            root: root.clone(),
+            mode: mode.clone(),
+            agents_file: agents_file,
+            claude_file: claude_file,
+        }),
+    }
+}

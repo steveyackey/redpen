@@ -5,8 +5,8 @@ namespace ssg
 @derive(Eq, Show)
 pub enum Tok {
     Text(str)
-    Var { expr: str, raw: bool }
-    Tag(str)
+    Var { expr: str, raw: bool, line: u64 }
+    Tag { tag: str, line: u64 }
 }
 
 pub struct Branch {
@@ -19,8 +19,8 @@ pub enum Node {
     Text(str)
     Output { expr: Expr, raw: bool }
     If { branches: Vec<Branch>, otherwise: Vec<Node> }
-    For { var: str, iter: Expr, body: Vec<Node>, otherwise: Vec<Node> }
-    Include(str)
+    For { var: str, second: str, iter: Expr, body: Vec<Node>, otherwise: Vec<Node> }
+    Include { name: str, args: Vec<(str, Expr)>, only: bool }
     Block { name: str, body: Vec<Node> }
     Set { name: str, expr: Expr }
 }
@@ -106,11 +106,23 @@ pub fn trim_last_text(mut toks: Vec<Tok>) {
     }
 }
 
+priv fn lex_newlines(s: str, from: u64, to: u64) -> u64 {
+    let count: u64 = 0u64
+    let i = from
+    let end = if to < s.len() { to } else { s.len() }
+    while i < end {
+        if s.byte(i) == '\n' { count += 1u64 }
+        i += 1u64
+    }
+    count
+}
+
 /// Lex template source into text, variable and tag tokens.
 pub fn lex_template(src: str) -> Vec<Tok> fails { TemplateError } {
     let toks = Vec.new()
     let pos: u64 = 0u64
     let trim_next = false
+    let line: u64 = 1u64
     let n = src.len()
     while pos < n {
         let v_open = find_from(src, pos, "{{")
@@ -132,21 +144,24 @@ pub fn lex_template(src: str) -> Vec<Tok> fails { TemplateError } {
             if trim_next { text = ltrim_ws(text) }
             trim_next = false
             if !text.is_empty() { toks.push(Tok.Text(text)) }
+            line += lex_newlines(src, pos, next)
         } else {
             trim_next = false
         }
+        let token_line = line
         if kind == 3u64 {
             let .Some(close) = find_from(src, next + 2, "#}") else {
-                fail TemplateError { message: "unclosed template comment", line: 0 }
+                fail TemplateError { message: "unclosed template comment", line: token_line }
             }
-            pos = close + 2
+            line += lex_newlines(src, next, close + 2u64)
+            pos = close + 2u64
             continue
         }
         let raw = kind == 1u64 && next + 2 < n && src.byte(next + 2) == '{'
         let open_len: u64 = if raw { 3u64 } else { 2u64 }
         let close_needle: str = if raw { "}}}" } else if kind == 1u64 { "}}" } else { "%}" }
         let .Some(close) = find_from(src, next + open_len, close_needle) else {
-            fail TemplateError { message: "unclosed template tag", line: 0 }
+            fail TemplateError { message: "unclosed template tag", line: token_line }
         }
         let inner_start = next + open_len
         let inner_end = close
@@ -162,11 +177,13 @@ pub fn lex_template(src: str) -> Vec<Tok> fails { TemplateError } {
         if cut_left { trim_last_text(mut toks) }
         let inner = src[inner_start..inner_end].clone()
         if kind == 1u64 {
-            if !trim_ws(inner.clone()).is_empty() { toks.push(Tok.Var { expr: inner, raw: raw }) }
+            if !trim_ws(inner.clone()).is_empty() { toks.push(Tok.Var { expr: inner, raw: raw, line: token_line }) }
         } else {
-            if !trim_ws(inner.clone()).is_empty() { toks.push(Tok.Tag(inner)) }
+            if !trim_ws(inner.clone()).is_empty() { toks.push(Tok.Tag { tag: inner, line: token_line }) }
         }
-        pos = close + close_needle.len()
+        let new_pos = close + close_needle.len()
+        line += lex_newlines(src, next, new_pos)
+        pos = new_pos
     }
     toks
 }
@@ -192,13 +209,113 @@ pub fn is_stop_tag(tag: str) -> bool {
     word == "endif" || word == "else" || word == "elif" || word == "endfor" || word == "endblock"
 }
 
+priv fn parser_stop_line(p: NodeParser) -> u64 {
+    if p.pos < p.toks.len() {
+        match p.toks[p.pos].clone() {
+            .Tag { line, .. } => line,
+            _ => 0u64,
+        }
+    } else {
+        0u64
+    }
+}
+
+priv fn parse_expr_at(src: str, line: u64) -> Expr fails { TemplateError } {
+    let r: Result<Expr, TemplateError> = try {
+        Result<Expr, TemplateError>.Ok(parse_expr(src)?)
+    } catch {
+        TemplateError { message, .. } => Result<Expr, TemplateError>.Err(TemplateError { message: message, line: line })
+    }
+    match r {
+        .Ok(e) => e,
+        .Err(e) => fail e,
+    }
+}
+
+priv fn parse_expr_or_at(mut p: ExprParser, line: u64) -> Expr fails { TemplateError } {
+    let r: Result<Expr, TemplateError> = try {
+        let e = parse_expr_or(mut p)?
+        Result<Expr, TemplateError>.Ok(e)
+    } catch {
+        TemplateError { message, .. } => Result<Expr, TemplateError>.Err(TemplateError { message: message, line: line })
+    }
+    match r {
+        .Ok(e) => e,
+        .Err(e) => fail e,
+    }
+}
+
+priv fn parse_include_name(t: str, line: u64) -> (str, u64) fails { TemplateError } {
+    let p = ExprParser { src: t.clone(), pos: 0u64 }
+    let r: Result<(str, u64), TemplateError> = try {
+        let name = parse_string_literal(mut p)?
+        Result<(str, u64), TemplateError>.Ok((name, p.pos))
+    } catch {
+        TemplateError { message, .. } => Result<(str, u64), TemplateError>.Err(TemplateError { message: message, line: line })
+    }
+    match r {
+        .Ok(pair) => pair,
+        .Err(e) => fail e,
+    }
+}
+
+priv fn parse_include_tag(rest: str, line: u64) -> (str, Vec<(str, Expr)>, bool) fails { TemplateError } {
+    let t = trim_ws(rest)
+    if t.is_empty() || (t.byte(0) != '"' && t.byte(0) != '\'') {
+        fail TemplateError { message: "expected a quoted template name after include", line: line }
+    }
+    let (name, end_pos) = parse_include_name(t.clone(), line)?
+    let tail = trim_ws(t[end_pos..t.len()])
+    let args = Vec.new<(str, Expr)>()
+    let only = false
+    if tail.is_empty() { return (name, args, only) }
+    let p = ExprParser { src: tail.clone(), pos: 0u64 }
+    if eat_keyword(mut p, "with") {
+        skip_expr_ws(mut p)
+        if p.pos >= p.src.len() {
+            fail TemplateError { message: "expected include arguments after `with`", line: line }
+        }
+        loop {
+            let arg_name = parse_ident(mut p)?
+            skip_expr_ws(mut p)
+            if !(p.pos < p.src.len() && p.src.byte(p.pos) == '=') {
+                fail TemplateError { message: "expected `=` after include argument `$arg_name`", line: line }
+            }
+            p.pos += 1u64
+            skip_expr_ws(mut p)
+            let value = parse_expr_or_at(mut p, line)?
+            args.push((arg_name, value))
+            skip_expr_ws(mut p)
+            if p.pos < p.src.len() && p.src.byte(p.pos) == ',' {
+                p.pos += 1u64
+                skip_expr_ws(mut p)
+                if p.pos >= p.src.len() {
+                    fail TemplateError { message: "expected include argument after `,`", line: line }
+                }
+            } else {
+                break
+            }
+        }
+        skip_expr_ws(mut p)
+    }
+    if eat_keyword(mut p, "only") {
+        only = true
+        skip_expr_ws(mut p)
+    }
+    if p.pos < p.src.len() {
+        fail TemplateError { message: "unexpected text after include tag: `${p.src[p.pos..]}", line: line }
+    }
+    (name, args, only)
+}
+
 /// Parse template source into a template AST.
 pub fn parse_template(src: str) -> Template fails { TemplateError } {
     let toks = lex_template(src)?
     let p = NodeParser { toks: toks, pos: 0u64, extends_name: .None }
     let (nodes, stop) = parse_nodes(mut p)?
     if !stop.is_empty() {
-        fail TemplateError { message: "unexpected template tag `$stop`", line: 0 }
+        let line = parser_stop_line(p)
+        fail TemplateError { message: "unexpected template tag `$stop`", line: line }
     }
     Template { name: "", nodes: nodes, extends: p.extends_name }
 }
@@ -212,45 +329,45 @@ pub fn parse_nodes(mut p: NodeParser) -> (Vec<Node>, str) fails { TemplateError 
                 nodes.push(Node.Text(s))
                 p.pos += 1
             },
-            .Var { expr, raw } => {
-                let e = parse_expr(expr)?
+            .Var { expr, raw, line } => {
+                let e = parse_expr_at(expr, line)?
                 nodes.push(Node.Output { expr: e, raw: raw })
                 p.pos += 1
             },
-            .Tag(tag) => {
+            .Tag { tag, line } => {
                 if is_stop_tag(tag) {
                     return (nodes, tag)
                 }
                 let (kw, rest) = first_word(tag)
                 p.pos += 1
                 if kw == "if" {
-                    let node = parse_if(mut p, rest)?
+                    let node = parse_if(mut p, rest, line)?
                     nodes.push(node)
                 } else if kw == "for" {
-                    let node = parse_for(mut p, rest)?
+                    let node = parse_for(mut p, rest, line)?
                     nodes.push(node)
                 } else if kw == "block" {
                     let name = trim_ws(rest)
                     let (body, stop) = parse_nodes(mut p)?
                     let sw = first_word(stop).0
                     if sw != "endblock" {
-                        fail TemplateError { message: "expected `endblock` for block `$name`, found `$stop`", line: 0 }
+                        fail TemplateError { message: "expected `endblock` for block `$name`, found `$stop`", line: line }
                     }
                     p.pos += 1
                     nodes.push(Node.Block { name: name, body: body })
                 } else if kw == "extends" {
-                    let parent = parse_string_arg(rest)?
+                    let parent = parse_string_arg_at(rest, line)?
                     p.extends_name = .Some(parent)
                 } else if kw == "include" {
-                    let name = parse_string_arg(rest)?
-                    nodes.push(Node.Include(name))
+                    let (name, args, only) = parse_include_tag(rest, line)?
+                    nodes.push(Node.Include { name: name, args: args, only: only })
                 } else if kw == "set" {
                     let .Some(eq) = find_from(rest, 0, "=") else {
-                        fail TemplateError { message: "expected `=` in set tag", line: 0 }
+                        fail TemplateError { message: "expected `=` in set tag", line: line }
                     }
                     let name = trim_ws(rest[0..eq])
                     let value_src = trim_ws(rest[eq + 1..rest.len()])
-                    let value = parse_expr(value_src)?
+                    let value = parse_expr_at(value_src, line)?
                     nodes.push(Node.Set { name: name, expr: value })
                 } else if kw == "raw" {
                     // Raw block: collect literal text until endraw.
@@ -261,14 +378,14 @@ pub fn parse_nodes(mut p: NodeParser) -> (Vec<Node>, str) fails { TemplateError 
                         p.pos += 1
                         match t {
                             .Text(s) => raw.push(s),
-                            .Var { expr, raw: is_raw } => {
+                            .Var { expr, raw: is_raw, line: _ } => {
                                 raw.push("{{")
                                 if is_raw { raw.push("{") }
                                 raw.push(expr)
                                 if is_raw { raw.push("}") }
                                 raw.push("}}")
                             },
-                            .Tag(tag) => {
+                            .Tag { tag, line: _ } => {
                                 if first_word(tag).0 == "endraw" { done = true; break }
                                 raw.push("{%")
                                 raw.push(tag)
@@ -277,11 +394,11 @@ pub fn parse_nodes(mut p: NodeParser) -> (Vec<Node>, str) fails { TemplateError 
                         }
                     }
                     if !done {
-                        fail TemplateError { message: "unclosed raw block", line: 0 }
+                        fail TemplateError { message: "unclosed raw block", line: line }
                     }
                     nodes.push(Node.Text(raw))
                 } else {
-                    fail TemplateError { message: "unknown template tag `$kw`", line: 0 }
+                    fail TemplateError { message: "unknown template tag `$kw`", line: line }
                 }
             },
         }
@@ -290,6 +407,10 @@ pub fn parse_nodes(mut p: NodeParser) -> (Vec<Node>, str) fails { TemplateError 
 }
 
 pub fn parse_string_arg(rest: str) -> str fails { TemplateError } {
+    parse_string_arg_at(rest, 0u64)?
+}
+
+priv fn parse_string_arg_at(rest: str, line: u64) -> str fails { TemplateError } {
     let t = trim_ws(rest)
     if t.len() >= 2 {
         let a = t.byte(0)
@@ -298,14 +419,14 @@ pub fn parse_string_arg(rest: str) -> str fails { TemplateError } {
             return t[1..t.len() - 1].clone()
         }
     }
-    fail TemplateError { message: "expected a quoted template name, found `$t`", line: 0 }
+    fail TemplateError { message: "expected a quoted template name, found `$t`", line: line }
 }
 
-pub fn parse_if(mut p: NodeParser, first_cond: str) -> Node fails { TemplateError } {
+pub fn parse_if(mut p: NodeParser, first_cond: str, line: u64) -> Node fails { TemplateError } {
     let branches = Vec.new()
     let cond_src = first_cond.clone()
     let (body, stop) = parse_nodes(mut p)?
-    branches.push(Branch { cond: parse_expr(cond_src)?, body: body })
+    branches.push(Branch { cond: parse_expr_at(cond_src, line)?, body: body })
     let otherwise = Vec.new()
     let done = false
     let current_stop = stop
@@ -315,7 +436,7 @@ pub fn parse_if(mut p: NodeParser, first_cond: str) -> Node fails { TemplateErro
             p.pos += 1
             cond_src = srest
             let (b, next_stop) = parse_nodes(mut p)?
-            branches.push(Branch { cond: parse_expr(cond_src)?, body: b })
+            branches.push(Branch { cond: parse_expr_at(cond_src, line)?, body: b })
             current_stop = next_stop
         } else if sw == "else" {
             p.pos += 1
@@ -323,7 +444,7 @@ pub fn parse_if(mut p: NodeParser, first_cond: str) -> Node fails { TemplateErro
             otherwise = b
             let ew = first_word(next_stop).0
             if ew != "endif" {
-                fail TemplateError { message: "expected `endif`, found `$next_stop`", line: 0 }
+                fail TemplateError { message: "expected `endif`, found `$next_stop`", line: line }
             }
             p.pos += 1
             done = true
@@ -331,20 +452,27 @@ pub fn parse_if(mut p: NodeParser, first_cond: str) -> Node fails { TemplateErro
             p.pos += 1
             done = true
         } else {
-            fail TemplateError { message: "expected `endif`, found `$current_stop`", line: 0 }
+            fail TemplateError { message: "expected `endif`, found `$current_stop`", line: line }
         }
     }
     Node.If { branches: branches, otherwise: otherwise }
 }
 
-pub fn parse_for(mut p: NodeParser, header: str) -> Node fails { TemplateError } {
+pub fn parse_for(mut p: NodeParser, header: str, line: u64) -> Node fails { TemplateError } {
     let .Some(in_pos) = find_from(header, 0, " in ") else {
-        fail TemplateError { message: "expected `for name in expression`", line: 0 }
+        fail TemplateError { message: "expected `for name in expression`", line: line }
     }
-    let var = trim_ws(header[0..in_pos])
+    let names = trim_ws(header[0..in_pos])
     let iter_src = trim_ws(header[in_pos + 4..header.len()])
-    if var.is_empty() || iter_src.is_empty() {
-        fail TemplateError { message: "expected `for name in expression`", line: 0 }
+    let var = names.clone()
+    let second = ""
+    let comma = find_from(names, 0, ",")
+    if comma is .Some(idx) {
+        var = trim_ws(names[0..idx])
+        second = trim_ws(names[idx + 1..names.len()])
+    }
+    if var.is_empty() || iter_src.is_empty() || (comma is .Some(_) && second.is_empty()) {
+        fail TemplateError { message: "expected `for name in expression`", line: line }
     }
     let (body, stop) = parse_nodes(mut p)?
     let otherwise = Vec.new()
@@ -355,15 +483,15 @@ pub fn parse_for(mut p: NodeParser, header: str) -> Node fails { TemplateError }
         otherwise = b
         sw = first_word(next_stop).0
         if sw != "endfor" {
-            fail TemplateError { message: "expected `endfor`, found `$next_stop`", line: 0 }
+            fail TemplateError { message: "expected `endfor`, found `$next_stop`", line: line }
         }
         p.pos += 1
     } else if sw == "endfor" {
         p.pos += 1
     } else {
-        fail TemplateError { message: "expected `endfor`, found `$stop`", line: 0 }
+        fail TemplateError { message: "expected `endfor`, found `$stop`", line: line }
     }
-    Node.For { var: var, iter: parse_expr(iter_src)?, body: body, otherwise: otherwise }
+    Node.For { var: var, second: second, iter: parse_expr_at(iter_src, line)?, body: body, otherwise: otherwise }
 }
 
 /// Render a named template from the set with a context value.
@@ -463,6 +591,16 @@ pub fn make_loop_value(index: u64, length: u64) -> Value {
     Value.Map(m)
 }
 
+priv fn expr_copy_context(src: Map<str, Value>) -> Map<str, Value> {
+    let out = Map.new()
+    for k in src.keys_view() {
+        if src.lookup(k) is .Some(v) {
+            out.insert(k.clone(), v)
+        }
+    }
+    out
+}
+
 pub fn render_nodes(ts: TemplateSet, move nodes: Vec<Node>, mut ctx: Map<str, Value>, mut out: std.bytes.Bytes, depth: u64, overrides: Map<str, Vec<Node>>) fails { TemplateError } {
     for node in move nodes {
         match node {
@@ -480,8 +618,17 @@ pub fn render_nodes(ts: TemplateSet, move nodes: Vec<Node>, mut ctx: Map<str, Va
                 let v = eval_expr(move expr, ctx)
                 ctx.insert(name, v)
             },
-            .Include(name) => {
-                render_named_template(ts, name, mut ctx, mut out, depth + 1u64)?
+            .Include { name, args, only } => {
+                if args.len() == 0u64 && !only {
+                    render_named_template(ts, name, mut ctx, mut out, depth + 1u64)?
+                } else {
+                    let child = if only { Map.new() } else { expr_copy_context(ctx) }
+                    for (arg_name, arg_expr) in move args {
+                        let v = eval_expr(move arg_expr, ctx)
+                        child.insert(arg_name, v)
+                    }
+                    render_named_template(ts, name, mut child, mut out, depth + 1u64)?
+                }
             },
             .Block { name, body } => {
                 if overrides.lookup(name) is .Some(override_body) {
@@ -505,28 +652,89 @@ pub fn render_nodes(ts: TemplateSet, move nodes: Vec<Node>, mut ctx: Map<str, Va
                     render_nodes(ts, otherwise, mut ctx, mut out, depth, copy_node_map(overrides))?
                 }
             },
-            .For { var, iter, body, otherwise } => {
+            .For { var, second, iter, body, otherwise } => {
                 let seq = eval_expr(move iter, ctx)
-                let is_list = seq.clone() is .List(_)
+                let has_second = !second.is_empty()
                 let handled = false
-                if is_list {
-                    let .List(items) = seq else { break }
-                    let len = items.len()
-                    if len > 0u64 {
-                        handled = true
-                        let saved = ctx.lookup(var)
-                        let had_saved = saved is .Some(_)
-                        let old = saved ?? .Null
-                        let idx: u64 = 0u64
-                        for item in move items {
-                            ctx.insert(var.clone(), item)
-                            ctx.insert("loop", make_loop_value(idx, len))
-                            render_nodes(ts, body.clone(), mut ctx, mut out, depth, copy_node_map(overrides))?
-                            idx += 1u64
+                match seq {
+                    .List(items) => {
+                        let len = items.len()
+                        if len > 0u64 {
+                            handled = true
+                            let saved = ctx.lookup(var)
+                            let had_saved = saved is .Some(_)
+                            let old = saved ?? .Null
+                            let saved2: Option<Value> = if has_second { ctx.lookup(second) } else { .None }
+                            let had_saved2 = saved2 is .Some(_)
+                            let old2 = saved2 ?? .Null
+                            let idx: u64 = 0u64
+                            for item in move items {
+                                if has_second {
+                                    match item {
+                                        .List(pair) => {
+                                            if pair.len() >= 2u64 {
+                                                ctx.insert(var.clone(), pair[0].clone())
+                                                ctx.insert(second.clone(), pair[1].clone())
+                                            } else {
+                                                ctx.insert(var.clone(), Value.Null)
+                                                ctx.insert(second.clone(), Value.Null)
+                                            }
+                                        },
+                                        other => {
+                                            ctx.insert(var.clone(), other)
+                                            ctx.insert(second.clone(), Value.Null)
+                                        },
+                                    }
+                                } else {
+                                    ctx.insert(var.clone(), item)
+                                }
+                                ctx.insert("loop", make_loop_value(idx, len))
+                                render_nodes(ts, body.clone(), mut ctx, mut out, depth, copy_node_map(overrides))?
+                                idx += 1u64
+                            }
+                            if had_saved { ctx.insert(var.clone(), old) } else { let _ = ctx.remove(var) }
+                            if has_second {
+                                if had_saved2 { ctx.insert(second.clone(), old2) } else { let _ = ctx.remove(second) }
+                            }
+                            let _ = ctx.remove("loop")
                         }
-                        if had_saved { ctx.insert(var.clone(), old) } else { let _ = ctx.remove(var) }
-                        let _ = ctx.remove("loop")
-                    }
+                    },
+                    .Map(m) => {
+                        let len = m.len()
+                        if len > 0u64 {
+                            handled = true
+                            let saved = ctx.lookup(var)
+                            let had_saved = saved is .Some(_)
+                            let old = saved ?? .Null
+                            let saved2: Option<Value> = if has_second { ctx.lookup(second) } else { .None }
+                            let had_saved2 = saved2 is .Some(_)
+                            let old2 = saved2 ?? .Null
+                            let keys = Vec.with_capacity(len)
+                            for k in m.keys_view() { keys.push(k.clone()) }
+                            let idx: u64 = 0u64
+                            for k in move keys {
+                                let val = match m.lookup(k) {
+                                    .Some(v) => v,
+                                    .None => Value.Null,
+                                }
+                                if has_second {
+                                    ctx.insert(var.clone(), Value.Str(k))
+                                    ctx.insert(second.clone(), val)
+                                } else {
+                                    ctx.insert(var.clone(), val)
+                                }
+                                ctx.insert("loop", make_loop_value(idx, len))
+                                render_nodes(ts, body.clone(), mut ctx, mut out, depth, copy_node_map(overrides))?
+                                idx += 1u64
+                            }
+                            if had_saved { ctx.insert(var.clone(), old) } else { let _ = ctx.remove(var) }
+                            if has_second {
+                                if had_saved2 { ctx.insert(second.clone(), old2) } else { let _ = ctx.remove(second) }
+                            }
+                            let _ = ctx.remove("loop")
+                        }
+                    },
+                    _ => {},
                 }
                 if !handled {
                     render_nodes(ts, otherwise, mut ctx, mut out, depth, copy_node_map(overrides))?

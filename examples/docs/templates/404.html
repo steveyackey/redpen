@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="not-found">
+  <p class="error-code" aria-hidden="true">404</p>
+  <h1>{{ page.title }}</h1>
+  <p class="lead">{{ page.description | default(site.description) }}</p>
+  <p><a class="button" href="/">Go back home</a></p>
+  <p class="empty">Or browse the {% if site.blog_path %}<a href="/{{ site.blog_path }}/">blog</a> and {% endif %}<a href="/tags/">tags</a>.</p>
+</section>
+{% endblock %}
