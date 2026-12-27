@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.0](https://github.com/steveyackey/redpen/compare/v0.1.0...v0.2.0) (2026-12-27)
+
+### Features
+
+* live in-memory preview with hot reload and parallel builds ([2f549b5](https://github.com/steveyackey/redpen/commit/2f549b51a80e4d92267c20c9acf91af70b4cb357))
+
 ## 0.1.0 (2026-12-27)
 
 ### Features
