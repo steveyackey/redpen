@@ -28,7 +28,7 @@ test "cli: help, version and unknown command exit codes" {
         assert help.1.contains("skill print")
         let ver = cli_test_run(["version"])
         assert ver.0 == 0u8
-        assert ver.1 == "redpen 0.1.0\n"
+        assert ver.1 == "redpen ${CLI_VERSION}\n"
         let bad = cli_test_run(["frobnicate"])
         assert bad.0 == 2u8
         assert bad.2.contains("unknown command")

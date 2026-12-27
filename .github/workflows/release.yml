@@ -92,6 +92,10 @@ jobs:
           name: redpen
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
+      - name: Enable bubblewrap user namespaces (Linux)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Install system Clang (Linux)
         if: runner.os == 'Linux'
         run: |
