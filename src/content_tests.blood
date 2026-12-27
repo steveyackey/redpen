@@ -157,10 +157,13 @@ test "render_markdown GFM tables tasks strike and heading ids" {
 }
 
 test "render_markdown escapes raw html and unsafe urls" {
-    let html = render_markdown("Hello <script>alert(1)</script> <b>raw</b>\n\n[x](javascript:alert(1))\n")
+    let html = render_markdown("Hello <script>alert(1)</script> <b>raw</b>\n\nPress <kbd>Ctrl+K</kbd> <a id=\"anchor\">here</a>.\n\n[x](javascript:alert(1))\n")
     assert html.contains("&lt;script&gt;")
     assert !html.contains("<script>")
     assert !html.contains("<b>raw</b>")
+    assert html.contains("&lt;kbd&gt;Ctrl+K&lt;/kbd&gt;")
+    assert !html.contains("<kbd>")
+    assert !html.contains("<a id=\"anchor\">")
     assert !html.contains("href=\"javascript:")
 }
 

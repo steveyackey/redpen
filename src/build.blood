@@ -196,7 +196,10 @@ pub fn doc_page_value_with_toc(d: Doc, base_url: str, markdown_mirrors: bool, to
     m.insert("slug", Value.Str(d.slug.clone()))
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("permalink", Value.Str(join_url(base_url.clone(), d.url.clone())))
-    m.insert("content", Value.Raw(d.html.clone()))
+    // Rewrite `.md` links only in rendered Markdown content, never template chrome
+    // such as the "Read as Markdown" mirror link or `<link rel="alternate">`.
+    let content_html = rewrite_md_links(d.html.clone(), link_rewrite_base(d.url.clone(), doc_uses_index_dir_url(d.clone())))
+    m.insert("content", Value.Raw(content_html))
     m.insert("excerpt", Value.Str(d.excerpt.clone()))
     m.insert("date", Value.Str(d.date_iso.clone()))
     m.insert("date_iso", Value.Str(d.date_iso.clone()))
@@ -282,40 +285,6 @@ pub fn filter_published(move docs: Vec<Doc>, include_drafts: bool) -> Vec<Doc> {
     let out = Vec.with_capacity(docs.len())
     for d in move docs {
         if include_drafts || !d.draft { out.push(d) }
-    }
-    out
-}
-
-/// Apply HTML Markdown-link rewriting while preserving `<link>` tags such as
-/// `<link rel="alternate" type="text/markdown" href=".../index.md">`.
-pub fn rewrite_page_links(html: str, page_url: str) -> str {
-    if !html.contains(".md") { return html.clone() }
-    let out = ""
-    let pos: u64 = 0u64
-    while pos < html.len() {
-        match find_from(html, pos, "<link") {
-            .Some(ls) => {
-                if ls > pos {
-                    let seg = html[pos..ls].clone()
-                    out.push(rewrite_md_links(seg, page_url.clone()))
-                }
-                match find_from(html, ls, ">") {
-                    .Some(gt) => {
-                        out.push(html[ls..gt + 1u64].clone())
-                        pos = gt + 1u64
-                    },
-                    .None => {
-                        out.push(html[ls..html.len()].clone())
-                        pos = html.len()
-                    },
-                }
-            },
-            .None => {
-                let seg = html[pos..html.len()].clone()
-                out.push(rewrite_md_links(seg, page_url.clone()))
-                pos = html.len()
-            },
-        }
     }
     out
 }
@@ -444,9 +413,15 @@ pub fn build_docs_sections(docs: Vec<Doc>, docs_base: str, landing: Option<Doc>)
         let derived_title = if slug.is_empty() { "Overview" } else { title_from_stem(base_name(slug.clone())) }
         let title = derived_title
         let order: u64 = if slug.is_empty() { 0u64 } else { 1000u64 }
+        let has_index = slug.is_empty()
+        let first_visible_url = ""
+        let first_any_url = ""
         for j in 0..pages.len() {
             let p = pages[j].clone()
+            if j == 0u64 { first_any_url = p.url.clone() }
+            if first_visible_url.is_empty() && !doc_is_hidden(p.clone()) { first_visible_url = p.url.clone() }
             if docs_is_section_index(p.clone()) {
+                has_index = true
                 let t = value_str_or(p.extra.clone(), "section_title", "")
                 if !t.is_empty() { title = t }
                 if !slug.is_empty() {
@@ -458,7 +433,14 @@ pub fn build_docs_sections(docs: Vec<Doc>, docs_base: str, landing: Option<Doc>)
             let t = value_str_or(ld.clone().extra, "section_title", "")
             if !t.is_empty() { title = t }
         }
-        let url = if slug.is_empty() { docs_base.clone() } else { "${docs_base}${slug}/" }
+        // A section without `index.md` has no landing route; link section cards and
+        // breadcrumbs to its first page instead of a non-existent directory URL.
+        let fallback_url = if first_visible_url.is_empty() { first_any_url.clone() } else { first_visible_url.clone() }
+        let url = if has_index || fallback_url.is_empty() {
+            if slug.is_empty() { docs_base.clone() } else { "${docs_base}${slug}/" }
+        } else {
+            fallback_url.clone()
+        }
         sections.push(DocsSection { slug: slug, title: title, order: order, url: url, pages: pages })
     }
 
@@ -1099,8 +1081,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
     let home_ctx = base_ctx(site.clone(), home_page_value(cfg.clone(), home_doc.clone(), ts))
     home_ctx.insert("posts", clone_summaries(summaries.clone()))
     let home_tpl = if home_doc is .Some(hd) && !hd.template.is_empty() && !(hd.template == "page.html") { hd.template.clone() } else { "index.html" }
-    let home_html_raw = render_template(ts, home_tpl, Value.Map(home_ctx))?
-    let home_html = rewrite_page_links(home_html_raw, "/")
+    let home_html = render_template(ts, home_tpl, Value.Map(home_ctx))?
     write_text_file(out_root, "index.html", home_html.clone())?
     files += 1u64
     bytes += home_html.len()
@@ -1133,8 +1114,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
         ctx.insert("has_series", Value.Bool(has_series))
         if i > 0u64 { ctx.insert("newer", clone_value(summaries[i - 1u64].clone())) } else { ctx.insert("newer", Value.Null) }
         if i + 1u64 < posts.len() { ctx.insert("older", clone_value(summaries[i + 1u64].clone())) } else { ctx.insert("older", Value.Null) }
-        let html_raw = render_template(ts, d.template.clone(), Value.Map(ctx))?
-        let html = rewrite_page_links(html_raw, link_rewrite_base(d.url.clone(), doc_uses_index_dir_url(d.clone())))
+        let html = render_template(ts, d.template.clone(), Value.Map(ctx))?
         write_text_file(out_root, d.output_path.clone(), html.clone())?
         files += 1u64
         bytes += html.len()
@@ -1151,8 +1131,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
         let d = pages[i].clone()
         let page_val = doc_page_value_with_toc(d.clone(), cfg.base_url.clone(), cfg.markdown_mirrors, cfg.toc)
         let ctx = base_ctx(site.clone(), page_val)
-        let html_raw = render_template(ts, d.template.clone(), Value.Map(ctx))?
-        let html = rewrite_page_links(html_raw, link_rewrite_base(d.url.clone(), doc_uses_index_dir_url(d.clone())))
+        let html = render_template(ts, d.template.clone(), Value.Map(ctx))?
         write_text_file(out_root, d.output_path.clone(), html.clone())?
         files += 1u64
         bytes += html.len()
@@ -1199,9 +1178,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
             ctx.insert("docs_count", Value.UInt(docs_count))
             ctx.insert("prev_doc", Value.Null)
             ctx.insert("next_doc", Value.Null)
-            let html_raw = render_template(ts, landing_tpl.clone(), Value.Map(ctx))?
-            let landing_link_base = if landing_doc is .Some(ld) { link_rewrite_base(docs_base.clone(), doc_uses_index_dir_url(ld.clone())) } else { docs_base.clone() }
-            let html = rewrite_page_links(html_raw, landing_link_base)
+            let html = render_template(ts, landing_tpl.clone(), Value.Map(ctx))?
             let out_path = if landing_doc is .Some(ld) { ld.clone().output_path } else { url_to_output_path(docs_base.clone(), "index.html") }
             write_text_file(out_root, out_path, html.clone())?
             docs_landing_rendered = true
@@ -1248,8 +1225,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
         }
         ctx.insert("prev_doc", prev_v)
         ctx.insert("next_doc", next_v)
-        let html_raw = render_template(ts, d.template.clone(), Value.Map(ctx))?
-        let html = rewrite_page_links(html_raw, link_rewrite_base(d.url.clone(), doc_uses_index_dir_url(d.clone())))
+        let html = render_template(ts, d.template.clone(), Value.Map(ctx))?
         write_text_file(out_root, d.output_path.clone(), html.clone())?
         files += 1u64
         bytes += html.len()
@@ -1271,8 +1247,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
             let ctx = base_ctx(site.clone(), blog_page)
             ctx.insert("posts", summaries_slice_value(summaries.clone(), slice.start, slice.count))
             ctx.insert("paginator", slice.paginator.clone())
-            let html_raw = render_template(ts, "blog.html", Value.Map(ctx))?
-            let html = rewrite_page_links(html_raw, slice.url.clone())
+            let html = render_template(ts, "blog.html", Value.Map(ctx))?
             write_text_file(out_root, url_to_output_path(slice.url.clone(), "index.html"), html.clone())?
             files += 1u64
             bytes += html.len()
@@ -1297,8 +1272,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
             let page = synthetic_page("Tags", "Browse posts by tag", "/tags/")
             let ctx = base_ctx(site.clone(), page)
             ctx.insert("tags", Value.List(tag_values))
-            let html_raw = render_template(ts, "tags.html", Value.Map(ctx))?
-            let html = rewrite_page_links(html_raw, "/tags/")
+            let html = render_template(ts, "tags.html", Value.Map(ctx))?
             write_text_file(out_root, "tags/index.html", html.clone())?
             files += 1u64
             bytes += html.len()
@@ -1326,8 +1300,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
                     }
                     ctx.insert("posts", list_from_summaries(summaries.clone(), sub_indices))
                     ctx.insert("paginator", slice.paginator.clone())
-                    let html_raw = render_template(ts, "tag.html", Value.Map(ctx))?
-                    let html = rewrite_page_links(html_raw, slice.url.clone())
+                    let html = render_template(ts, "tag.html", Value.Map(ctx))?
                     write_text_file(out_root, url_to_output_path(slice.url.clone(), "index.html"), html.clone())?
                     files += 1u64
                     bytes += html.len()
@@ -1341,8 +1314,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
     if ts.templates.contains("404.html") {
         let page = synthetic_page("Page not found", "The page you requested does not exist.", "/404.html")
         let ctx = base_ctx(site.clone(), page)
-        let html_raw = render_template(ts, "404.html", Value.Map(ctx))?
-        let html = rewrite_page_links(html_raw, "/404.html")
+        let html = render_template(ts, "404.html", Value.Map(ctx))?
         write_text_file(out_root, "404.html", html.clone())?
         files += 1u64
         bytes += html.len()
@@ -1353,8 +1325,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
         let search_page = synthetic_page("Search", "Search this site", "/search/")
         let ctx = base_ctx(site.clone(), search_page)
         ctx.insert("search_entries", search_entries_value(posts.clone(), pages.clone(), docs_search.clone()))
-        let html_raw = render_template(ts, "search.html", Value.Map(ctx))?
-        let html = rewrite_page_links(html_raw, "/search/")
+        let html = render_template(ts, "search.html", Value.Map(ctx))?
         write_text_file(out_root, url_to_output_path("/search/", "index.html"), html.clone())?
         files += 1u64
         bytes += html.len()

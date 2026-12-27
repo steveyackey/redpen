@@ -452,3 +452,50 @@ test "config defaults and site value include v2 keys" {
         assert value_str_or(no_docs, "docs_url", "x") == ""
     }
 }
+
+test "content link rewriting preserves mirror links and template chrome" {
+    provide { std.sys.MemFs } {
+        features_write("mirror/site.yaml", "title: Mirror Site\ndescription: Link rewrite test\nbase_url: https://example.com\n")?
+        features_write("mirror/templates/base.html", "<!doctype html><html><head><title>{{ page.title }}</title><meta name=\"description\" content=\"{{ page.description }}\"><link rel=\"alternate\" type=\"text/markdown\" href=\"{{ page.markdown_url }}\"></head><body>{% block content %}{% endblock %}</body></html>\n")?
+        features_write("mirror/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
+        features_write("mirror/templates/page.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1><div id=\"content\">{{ page.content }}</div><a id=\"mirror\" href=\"{{ page.markdown_url }}\">Read as Markdown</a><a id=\"chrome\" href=\"other.md\">Chrome</a>{% endblock %}\n")?
+        features_write("mirror/content/pages/about.md", "---\ntitle: About\ndescription: About page\n---\nSee [Other](other.md#top).\n")?
+        features_write("mirror/content/pages/other.md", "---\ntitle: Other\ndescription: Other page\n---\nOther body.\n")?
+
+        build_site("mirror", .Some("out"), false)?
+        let about = features_read("out/about/index.html")?
+        assert about.contains("href=\"/other/#top\"")
+        assert about.contains("<a id=\"mirror\" href=\"/about/index.md\">Read as Markdown</a>")
+        assert about.contains("<a id=\"chrome\" href=\"other.md\">Chrome</a>")
+        assert about.contains("<link rel=\"alternate\" type=\"text/markdown\" href=\"/about/index.md\">")
+        let about_md = features_read("out/about/index.md")?
+        assert about_md.contains("(other.md#top)")
+        assert !about_md.contains("/other/#top")
+    }
+}
+
+test "docs section without index links to its first visible page" {
+    provide { std.sys.MemFs } {
+        features_write("nosec/site.yaml", "title: Docs Site\ndescription: Docs section fallback\nbase_url: https://example.com\n")?
+        features_write("nosec/templates/base.html", features_base_template())?
+        features_write("nosec/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
+        features_write("nosec/templates/doc.html", features_doc_template())?
+        features_write("nosec/templates/docs.html", features_docs_landing_template())?
+        features_write("nosec/content/docs/index.md", "---\ntitle: Docs Home\ndescription: Docs landing\n---\nLanding.\n")?
+        features_write("nosec/content/docs/start/quick.md", "---\ntitle: Quick Start\ndescription: Quick\norder: 1\n---\nQuick body.\n")?
+        features_write("nosec/content/docs/start/install.md", "---\ntitle: Install\ndescription: Install\norder: 2\n---\nInstall body.\n")?
+        features_write("nosec/content/docs/start/hidden.md", "---\ntitle: Hidden\norder: 0\nhidden: true\n---\nHidden body.\n")?
+
+        build_site("nosec", .Some("out"), false)?
+        let docs_home = features_read("out/docs/index.html")?
+        assert docs_home.contains("data-slug=\"start\"")
+        assert docs_home.contains("data-url=\"/docs/start/quick/\"")
+        assert !docs_home.contains("href=\"/docs/start/\"")
+        let install = features_read("out/docs/start/install/index.html")?
+        assert install.contains("<a href=\"/docs/start/quick/\">Start</a>")
+        assert !install.contains("href=\"/docs/start/\"")
+        let quick = features_read("out/docs/start/quick/index.html")?
+        assert !quick.contains("href=\"/docs/start/\"")
+        assert !quick.contains("Hidden")
+    }
+}

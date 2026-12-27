@@ -15,7 +15,7 @@ ssg v2 is designed to be driven by software agents without a browser or build st
 | `/feed.xml`, `/sitemap.xml`, `/robots.txt` | XML / text | Standard feed/sitemap/crawler files |
 | `_headers`, `_redirects` | text | Hosting headers (incl. `text/markdown; charset=utf-8` for mirrors, `application/json` for `search-index.json`) and alias redirects |
 
-Drafts, hidden docs (`hidden: true` / `sidebar: false`), and items with `llms: false` are excluded from llms outputs. `search: false` and hidden docs are excluded from search outputs. `_redirects` is written only when aliases exist.
+Drafts, hidden docs (`hidden: true` / `sidebar: false`), and items with `llms: false` are excluded from llms outputs. `search: false`, hidden docs, and the home page `/` are excluded from search outputs (`search-index.json` and `/search/`); `/` is also omitted from `llms*.txt` (its Markdown mirror `/index.md` is still written). `_redirects` is written only when aliases exist.
 
 ### `search-index.json` entry shape
 
@@ -44,7 +44,8 @@ Compact JSON array, deterministic order: posts newest first, then pages, then do
 ## Link behavior
 
 - Markdown outputs (mirrors, `llms*.txt`, `search-index.json` `text`) keep links as written — follow `.md` links directly.
-- Rendered HTML rewrites relative/root-relative `.md` hrefs to page URLs (trailing slash, `./`/`../` resolved, `#fragment` kept). External `http(s)://`, `mailto:`, and `javascript:` links are untouched.
+- Rendered Markdown body HTML rewrites relative/root-relative `.md` hrefs to page URLs (trailing slash, `./`/`../` resolved, `#fragment` kept). Template links (the "Read as Markdown" mirror link and `<link rel="alternate">`) are not rewritten; they keep the mirror `.md` URL. External `http(s)://`, `mailto:`, and `javascript:` links are untouched.
+- Raw HTML in Markdown is escaped; Markdown mirrors and `llms*.txt` keep raw source (shortcodes and `.md` links unexpanded).
 - Agents that prefer HTML can use the same page URLs already given in `llms.txt` and `search-index.json`.
 
 ## CLI for agents
@@ -70,9 +71,11 @@ All commands accept `DIR` (default `.`) and `--json`; JSON failures are `{"ok":f
 ## Verification loop for agents
 
 ```sh
+scripts/check.sh                           # sync + check/test/lint + fresh example builds/audits
 blood run -- build examples/docs
 blood run -- audit examples/docs
 scripts/sync-theme.sh --check
+scripts/sync-skill.sh --check
 blood run -- search "shortcodes" examples/docs --json
 blood run -- serve examples/docs -p 8080   # background; fetch pages to check behavior
 ```

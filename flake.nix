@@ -67,6 +67,19 @@
             test -s src/skill_embed.blood
             touch $out
           '';
+          # Fail when theme/, generated styles partial, or example copies drift.
+          theme-sync = pkgs.runCommand "ssg-theme-sync" {
+            nativeBuildInputs = [
+              pkgs.bash
+              pkgs.coreutils
+              pkgs.diffutils
+              pkgs.python3
+            ];
+          } ''
+            cd ${self}
+            bash scripts/sync-theme.sh --check
+            touch $out
+          '';
         }
       );
 

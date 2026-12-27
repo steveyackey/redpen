@@ -21,6 +21,8 @@ description: Manage, write content for, theme, build, preview, and troubleshoot 
 ## Golden rules
 
 - **Never edit `public/` (or any build output) by hand.** Change content, `site.yaml`, templates, or static files and rebuild.
+- **`ssg build` does not prune stale files** in the output directory. Remove `public/` (or build to a fresh `-o` dir) after deleting content/templates; on a docs-only site, delete `templates/tags.html` to stop emitting an empty `/tags/` page.
+- **Raw HTML in Markdown is escaped** (`pkg/md` safe defaults; no opt-in): `<div>`, `<kbd>`, `<a id>`, etc. render as text. Use the shortcodes or put markup in templates. Fenced code info strings after the language are dropped (no fence titles). Heading slugs follow `pkg/md`; `ssg audit` catches stale `#fragment` links after a migration.
 - **No git submodules.** Dependencies are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs.
 - **Keep `theme/` and the examples in sync.** `examples/blog/` and `examples/docs/` hold copies of `theme/templates/` + `theme/static/`. After editing the theme, run `scripts/sync-theme.sh` (it regenerates `partials/styles.html` and copies into both examples); `scripts/sync-theme.sh --check` must pass.
 - **`partials/styles.html` is generated from `theme/static/style.css`** (minified inside `<style>…</style>`). Edit `style.css`, never the generated partial; `scripts/sync-theme.sh` regenerates it.
@@ -113,13 +115,15 @@ llms: false                         # omit from llms outputs
 search: false                       # omit from search-index.json and /search/
 ```
 
-Arbitrary extra frontmatter keys are merged into `page` and usable as `page.<key>`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Write `<!-- more -->` to mark the end of the excerpt source.
+Arbitrary extra frontmatter keys are merged into `page` and usable as `page.<key>`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Raw HTML in Markdown is escaped, not rendered: use `{{< kbd >}}`, `{{< figure >}}`, `{{< callout >}}`, `{{< details >}}` or template markup instead. Fenced code info strings after the language are ignored (no `title=` captions). Write `<!-- more -->` to mark the end of the excerpt source.
+
+The home page (`content/pages/index.md` → `/`, mirror `/index.md`) is rendered normally but is **excluded** from `search-index.json`, `/search/`, and `llms.txt`/`llms-full.txt`/`llms-small.txt`; put core overview content in `content/docs/index.md` or a separate page if agents must find it. `ssg build` leaves stale files from deleted content/templates in the output directory; remove the output directory or build with `-o` to a fresh path for a clean site.
 
 ## Docs site authoring (v2 workflow)
 
 1. **Create pages/sections:** put Markdown under `content/docs/`, e.g. `content/docs/index.md`, `content/docs/guides/index.md`, `content/docs/guides/install.md`, `content/docs/guides/advanced/tuning.md`; or use `ssg new doc "Title" --section guides --order 10` and `ssg new section "Guides" --order 20`.
 2. **URLs:** root `index.md` → `/docs/`; `section/index.md` → `/docs/<section>/` (section landing page, first in its section); `section/page.md` → `/docs/<section>/<page>/`; nested dirs keep their path.
-3. **Order and labels:** sections sort root first, then `section_order` (when set on a section `index.md`), then slug alphabetically; pages sort section index first, then `order` (default 1000), then title. Use `sidebar_label` for a short nav name, `section_title` to rename a section, and `hidden: true` / `sidebar: false` for unlisted pages (route still builds; excluded from sidebar, llms index, search index, sitemap, pager).
+3. **Order and labels:** sections sort root first, then `section_order` (when set on a section `index.md`), then slug alphabetically; pages sort section index first, then `order` (default 1000), then title. Use `sidebar_label` for a short nav name, `section_title` to rename a section, and `hidden: true` / `sidebar: false` for unlisted pages (route still builds; excluded from sidebar, llms index, search index, sitemap, pager). Give every section an `index.md`: `section_title`/`section_order` are read only from it (a hidden `index.md` works for a section that needs ordering without a visible overview). Without `index.md`, section cards and breadcrumbs link the section's first visible page because `/docs/<section>/` does not exist.
 4. **Index page:** `/docs/` uses `templates/docs.html` if present, else `doc.html`; if `content/docs/index.md` is missing, a synthetic index uses `docs_title`/`docs_description`. Docs index context has `docs_nav` (same as `docs_sections`) and `docs` count; docs pages get `breadcrumbs` (`Docs → section → page`), `prev_doc`, `next_doc`, `doc_section`, `doc_section_title`, `is_doc`, `order`.
 5. **TOC:** headings `h2`–`h6` become `page.toc` (`{level, id, title, url}`), `page.toc_html` (trusted `<nav class="toc">`), `page.has_toc`. Include `partials/toc.html` in `doc.html`/`post.html`/`page.html`. Disable globally with `toc: false` or per page with frontmatter `toc: false`.
 6. **Shortcodes:** use outside fenced code in Markdown bodies:
@@ -128,7 +132,7 @@ Arbitrary extra frontmatter keys are merged into `page` and usable as `page.<key
    - `{{< details summary="…" >}}Markdown{{< /details >}}` → `<details class="details">`
    - `{{< kbd >}}Ctrl+K{{< /kbd >}}` → `<kbd>`
    Unknown shortcodes stay literal/escaped; attributes are HTML-escaped; nesting is depth-limited. Shortcodes expand in HTML only.
-7. **Links:** write relative `.md` links (`[Install](../guides/install.md#verify)`). HTML output rewrites `.md` hrefs to page URLs (trailing slash, `../`/`./` resolved, fragment kept); Markdown mirrors, `llms*.txt`, and search `text` keep `.md` links. External `http(s)://`, `mailto:`, `javascript:` untouched.
+7. **Links:** write relative `.md` links (`[Install](../guides/install.md#verify)`). HTML output rewrites `.md` hrefs in the rendered Markdown body to page URLs (trailing slash, `../`/`./` resolved, fragment kept); template links (including "Read as Markdown" mirror links and `<link rel="alternate">`) are not rewritten, and Markdown mirrors, `llms*.txt`, and search `text` keep `.md` links. External `http(s)://`, `mailto:`, `javascript:` untouched.
 8. **Theme requirements:** theme provides `doc.html`, `docs.html`, `partials/docs-sidebar.html`, `partials/toc.html`, `partials/pagination.html`, `partials/styles.html`, plus `search.html`. `base.html` header links Docs when `site.has_docs`; footer links Search when enabled. Docs pages emit `TechArticle` + `BreadcrumbList` JSON-LD (escaped like all JSON-LD).
 
 See `examples/docs/` for a complete showcase (≥2 sections, root + section indexes, TOC, callout, figure, details, kbd, code, pager, breadcrumbs, hidden page, Agents page).
@@ -138,7 +142,7 @@ See `examples/docs/` for a complete showcase (≥2 sections, root + section inde
 - **Index:** `search_index: true` (default) writes `/search-index.json` — deterministic array ordered posts newest first, then pages, then docs nav order. Entries: `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}`. `kind` is `"post"`/`"page"`/`"doc"`; `headings` = TOC titles; `text` = raw Markdown body. Respects `search: false` and hidden docs; listed in `llms.txt` `## Feeds & tools`; `application/json` in `_headers`.
 - **CLI:** `ssg search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]` searches content without building. Ranking: title > tags > headings > description > body; multiple terms combine scores; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`; exit 0 with empty results.
 - **Optional UI:** set `search_ui: true` (default false in the library, true in `ssg new` scaffolds and examples) and provide `templates/search.html`. `/search/` is server-rendered with a static catalog of all indexed entries (works with JS disabled) plus one small inline vanilla-JS enhancement reading `/search-index.json`, filtering as you type or `?q=`, rendering with `textContent`. It is the only page allowed executable JS; `ssg audit` allows it only when `search_ui: true`. Header/footer link "Search" when enabled.
-- **Per-page opt-out:** frontmatter `search: false` (or `hidden: true` / `sidebar: false` for docs).
+- **Per-page opt-out:** frontmatter `search: false` (or `hidden: true` / `sidebar: false` for docs). The home page `/` is always excluded from the search index and `/search/` catalog.
 
 ## Pagination, related posts, and series (v2)
 
@@ -218,7 +222,7 @@ The builder emits these automatically (toggle in `site.yaml`):
 - `llms.txt` — index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages`, `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`).
 - `llms-full.txt` — full Markdown bodies of posts/pages/docs; `llms-small.txt` — abridged digest (H1, blockquote summary, heading + canonical URL + description/excerpt; no full body); `_llms-txt/docs*.txt` — per-section docs bundles (nested `guides/advanced` → `docs-guides-advanced.txt`; root → `docs.txt`).
 - `search-index.json` — structured search entries (when `search_index: true`); `/search/` when `search_ui: true`.
-- Markdown mirror next to every page (`…/index.md`) plus `<link rel="alternate" type="text/markdown">`; the theme links "Read as Markdown". Mirrors/llms/search `text` keep raw Markdown (including `.md` links/shortcodes); rendered HTML rewrites relative/root-relative `.md` links to page URLs.
+- Markdown mirror next to every page (`…/index.md`) plus `<link rel="alternate" type="text/markdown">`; the theme links "Read as Markdown" directly to the mirror. Mirrors/llms/search `text` keep raw Markdown (including `.md` links/shortcodes); only rendered Markdown body HTML rewrites relative/root-relative `.md` links to page URLs. The homepage `/` is excluded from `llms*.txt`.
 - `_headers` for Cloudflare Pages/Netlify: security headers, `text/markdown; charset=utf-8` for mirrors, `text/plain` for `llms*.txt`, `application/json` for `search-index.json`; `_redirects` for frontmatter `aliases` (including docs aliases).
 - JSON-LD (`BlogPosting` / docs `TechArticle` + `BreadcrumbList` / `WebSite`), Open Graph, Twitter cards, `article:published_time` / `article:modified_time` / `article:tag`.
 
@@ -282,6 +286,7 @@ Unknown keys are preserved and exposed to templates as `site.<key>`.
 ## Testing and verification
 
 ```sh
+nix develop -c scripts/check.sh       # fast gate: sync checks + check/test/lint + example build/audit
 nix develop -c blood check
 nix develop -c blood test
 nix develop -c bloodtest              # fast reachability-based selection
@@ -289,11 +294,20 @@ nix develop -c blood lint
 nix develop -c blood test --release
 nix develop -c nix flake check -L
 nix develop -c scripts/sync-theme.sh --check
+nix develop -c scripts/sync-skill.sh --check
 nix develop -c ssg build examples/blog
 nix develop -c ssg build examples/docs
 nix develop -c ssg audit examples/blog
 nix develop -c ssg audit examples/docs
 ```
+
+### Diff / migration notes (Astro/Starlight and similar)
+
+- Raw HTML in Markdown is escaped (see Content conventions). Convert `<kbd>` to `{{< kbd >}}`, `<aside>`/callouts to `{{< callout >}}`, hero/terminal markup to templates.
+- No Tabs/Steps/LinkCard components: use headings/bold labels for tabs, ordered lists for steps, and Markdown links for cards; `<details>` shortcode for disclosures.
+- Titled fences (` ```toml title="x" `): put a bold code label line above the fence.
+- Heading slug punctuation can differ from Starlight/GitHub; run `ssg audit` to find stale fragments.
+- If you remove templates/content, rebuild into a clean output directory because old files are not pruned.
 
 ### Serve / audit e2e loop
 

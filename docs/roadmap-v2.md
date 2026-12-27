@@ -1,5 +1,7 @@
 # ssg v2 Roadmap and Contracts
 
+> **Historical contract.** This file records the original v2 integration contract and acceptance gates. Behavior that evolved during implementation (section ordering/fallbacks, link rewriting scope, theme/skill sync checks, CLI flags) is documented in [`../README.md`](../README.md), [`authoring.md`](authoring.md), [`agent-guide.md`](agent-guide.md), and [`architecture.md`](architecture.md), and enforced by tests. Treat those as authoritative when this contract and current behavior differ.
+
 This is the integration contract for the v2 mega-swarm. Each workstream owns its files; the build pipeline integrates the modules.
 
 ## 1. Template engine (`src/expr.blood`, `src/template.blood`)

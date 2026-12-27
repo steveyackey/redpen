@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Fast validation gate for ssg: sync checks, Blood check/test/lint, and
+# fresh example builds + audits in temporary directories.
+#
+# Usage:
+#   scripts/check.sh           run everything
+#   scripts/check.sh --quick   skip building/auditing the example sites
+#   scripts/check.sh -h        show help
+#
+# Runs inside the Nix dev shell; if `blood` is not on PATH, it re-execs itself
+# through `nix develop -c`.
+
+set -euo pipefail
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT"
+
+QUICK=0
+usage() {
+  cat <<'EOF'
+Usage: scripts/check.sh [--quick]
+
+Fast gate for the ssg repository:
+  1. scripts/sync-skill.sh --check
+  2. scripts/sync-theme.sh --check
+  3. blood check
+  4. blood test
+  5. blood lint
+  6. build + audit examples/blog and examples/docs into temp dirs (unless --quick)
+
+Options:
+  --quick     skip the example builds/audits
+  -h, --help  show this help
+EOF
+}
+
+for arg in "$@"; do
+  case "$arg" in
+    --quick) QUICK=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) printf 'check: unknown option: %s (try --help)\n' "$arg" >&2; exit 2 ;;
+  esac
+done
+
+if ! command -v blood >/dev/null 2>&1; then
+  if command -v nix >/dev/null 2>&1; then
+    exec nix develop -c "$ROOT/scripts/check.sh" "$@"
+  fi
+  printf 'check: blood is not on PATH; run inside `nix develop`\n' >&2
+  exit 2
+fi
+
+step() { printf '==> %s\n' "$1"; }
+
+step "sync-skill --check"
+scripts/sync-skill.sh --check
+
+step "sync-theme --check"
+scripts/sync-theme.sh --check
+
+step "blood check"
+blood check
+
+step "blood test"
+blood test
+
+step "blood lint"
+blood lint
+
+if [ "$QUICK" -eq 0 ]; then
+  TMP=$(mktemp -d "${TMPDIR:-/tmp}/ssg-check.XXXXXX")
+  trap 'rm -rf "$TMP"' EXIT
+  for example in examples/blog examples/docs; do
+    name=$(basename "$example")
+    out="$TMP/$name"
+    step "build + audit $example"
+    blood run -- build "$example" -o "$out" >/dev/null
+    blood run -- audit "$example" -o "$out"
+  done
+fi
+
+printf 'check ok\n'

@@ -39,6 +39,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 
 - **Sections are directories.** Section = parent directory of the doc relative to `docs_dir`. Root (`""`) is the overview section; `guides` derives title "Guides"; `guides/advanced` derives "Advanced" with slug `guides/advanced`.
 - **Section landing pages.** A `section/index.md` is the section landing page and appears first in its section. Root `index.md` is the docs index and uses `docs.html` when present. Without `content/docs/index.md`, `/docs/` is generated from `docs_title` and `docs_description`.
+  Give each section an `index.md`. `section_title` and `section_order` are read **only** from the section's `index.md`; use a hidden `index.md` (`hidden: true`) when a section needs ordering or a custom title without a visible overview. Without `index.md`, `/docs/<section>/` is not built and section cards/breadcrumbs fall back to the section's first visible page.
 - **Defaults.** Docs pages use `doc.html` and expose `page.is_doc: true`, `page.doc_section`, `page.doc_section_title`, `page.order`, `page.breadcrumbs`, and TOC fields.
 - **Navigation context.** `docs_nav` (and `docs_sections` on the docs index) is a list of sections `{title, slug, url, pages: [{title, label, url, description, order, current}]}`. `prev_doc` / `next_doc` follow flattened sidebar order; hidden pages are excluded. The docs index gets `docs` (count).
 - **Site context.** `site.has_docs`, `site.docs_url`, `site.docs_title`.
@@ -92,7 +93,7 @@ Ordering rules:
 - Write relative `.md` links: `[Install](../guides/install.md#verify)`. Rendered HTML rewrites them to page URLs; Markdown mirrors/llms keep `.md` links.
 - Keep navigation editorial with `order`, `section_order`, `section_title`, and `sidebar_label` rather than moving files just for sort order.
 - Put task steps first, options in tables, and code fences with language tags.
-- Exercise the built output with `ssg audit` and `ssg serve` before finishing.
+- Exercise the built output with `ssg audit` and `ssg serve` before finishing; build into a clean output directory when templates/content were removed (`ssg build` does not prune stale files).
 
 ## TOC
 
@@ -124,6 +125,16 @@ Press {{< kbd >}}Ctrl+K{{< /kbd >}} to open search.
 - `details`: `summary`; renders `<details class="details"><summary>…</summary>` plus rendered body.
 - `kbd`: inline text inside `<kbd>` (escaped).
 
+## Markdown limits and migration notes
+
+- **Raw HTML in Markdown is escaped, not rendered.** `pkg/md` uses safe defaults (`unsafe_html: false`) and there is no config opt-in. `<kbd>`, `<div>`, `<a id>`, `<picture>`, etc. appear as text. Use the `kbd`/`figure`/`callout`/`details` shortcodes, Markdown, or markup in templates instead (`index.html`, `404.html`, custom templates). HTML anchors (`<a id>`) become heading anchors (`### accessibility` → `#accessibility`).
+- **No fence titles/captions.** An info string such as ` ```toml title="config.toml" ` keeps only the language; put a bold code label line above the fence instead.
+- **No Tabs/Steps/LinkCard components.** Without JavaScript, render tabs as headings or bold labels (all content visible), steps as ordered lists, and link cards as Markdown links or a template partial. Starlight's `<Aside>` maps to the `callout` shortcode.
+- **Heading slugs follow `pkg/md`.** Punctuation and repeated hyphens can differ from Starlight/GitHub; update migrated `#fragment` links and run `ssg audit`, which reports stale fragments.
+- **Home page is excluded from search/llms.** `/` (`content/pages/index.md`, mirror `/index.md`) is rendered and mirrored, but omitted from `search-index.json`, `/search/`, and `llms*.txt`. Put core overview content in `content/docs/index.md` or a separate page.
+- **Stale output is not pruned.** `ssg build` writes/overwrites files but does not delete outputs for removed content or templates. Delete `public/` (or build with `-o` to a fresh directory) after removals. On a docs-only site, remove `templates/tags.html` (its presence emits an empty `/tags/` page).
+- **"Read as Markdown" mirrors work.** Link rewriting applies only to `.md` links inside rendered Markdown content, not template chrome, so the theme's mirror link and `<link rel="alternate">` keep pointing at `…/index.md`. You do not need a `?raw=1` query workaround.
+
 ## Pagination, related posts, and series
 
 - `posts_per_page` (default 10) splits `/blog/` into `/blog/`, `/blog/page/2/`, …; with `paginate_tags: true` (default), `/tags/<slug>/` paginates to `/tags/<slug>/page/N/`. `0` (or zero items) yields a single slice.
@@ -141,7 +152,7 @@ Press {{< kbd >}}Ctrl+K{{< /kbd >}} to open search.
 
 ## Markdown links
 
-Write links to other Markdown sources as relative `.md` links (`./install.md`, `../guides/setup.md#verify`, `/docs/guides/install.md`). In rendered HTML only, each `.md` `href` (with optional `#fragment`) is rewritten to the page URL (directory-style trailing slash, `./`/`../` resolved against the current page URL, fragment preserved). External `http(s)://`, `mailto:`, and `javascript:` links are left alone. Markdown mirrors, `llms*.txt`, and `search-index.json` `text` keep the original `.md` links.
+Write links to other Markdown sources as relative `.md` links (`./install.md`, `../guides/setup.md#verify`, `/docs/guides/install.md`). In rendered Markdown content only, each `.md` `href` (with optional `#fragment`) is rewritten to the page URL (directory-style trailing slash, `./`/`../` resolved against the current page URL, fragment preserved). External `http(s)://`, `mailto:`, and `javascript:` links are left alone. Template links — including the "Read as Markdown" mirror link and `<link rel="alternate" type="text/markdown">` — are not rewritten. Markdown mirrors, `llms*.txt`, and `search-index.json` `text` keep the original `.md` links.
 
 ## Agent-facing outputs
 
@@ -155,9 +166,11 @@ Write links to other Markdown sources as relative `.md` links (`./install.md`, `
 ## Verification
 
 ```sh
+scripts/check.sh                           # sync checks + blood check/test/lint + example build/audit
 blood run -- build examples/blog && blood run -- audit examples/blog
 blood run -- build examples/docs && blood run -- audit examples/docs
 scripts/sync-theme.sh --check
+scripts/sync-skill.sh --check
 blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, docs sidebar, pager, /search/
 ```
 
@@ -172,4 +185,4 @@ blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, d
 - Lead with the task; put options in tables (type, default, behavior, example).
 - Use callouts for warnings/tips; use `<details>` for optional deep dives; use `kbd` shortcode for key combos.
 - Describe images with meaningful `alt` text; include `width`/`height` on figures.
-- Prefer plain Markdown over raw HTML so mirrors and llms bundles stay clean.
+- Raw HTML in Markdown is escaped; use shortcodes or template markup instead, and keep mirrors/llms bundles plain Markdown.

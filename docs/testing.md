@@ -25,12 +25,14 @@
 4. **CLI tests:** run `ssg` commands with `std.sys.Stdio.Capture`, `std.sys.Env.Test`, and `MemFs`/TempDir for `build`, `serve` (local loopback requests where feasible), `search` (human/`--json`/filters/empty exit 0/errors exit 1), `audit` (pass/fail + `--json`), `new` (site/post/page/doc/section flags), `list`, `inspect --json` (docs/config/routes/sidebar), `check`, `bench`, `--json` error output; exit codes 0/1/2.
 5. **Performance checks:** `ssg bench` smoke test; regression ceiling on synthetic build; assert linear-ish scaling and output file counts. Also run `blood test --release`.
 6. **Built-site gates (examples, audit, sync, e2e):**
+   - `scripts/check.sh` — fast gate: `scripts/sync-skill.sh --check`, `scripts/sync-theme.sh --check`, `blood check`, `blood test`, `blood lint`, then fresh `examples/blog` + `examples/docs` builds and `ssg audit` in temp dirs (`--quick` skips examples; re-execs via `nix develop` if needed)
+   - `scripts/sync-skill.sh --check` (fails on `src/skill_embed.blood` drift; also `checks.skill-sync` in flake)
    - `blood check`
    - `blood lint`
    - `blood test` and `blood test --release`
    - `bloodtest` inside `nix develop` (reachability-based fast iteration)
    - `nix flake check -L` and `nix build && nix run`
-   - `scripts/sync-theme.sh --check` (fails on theme/example drift)
+   - `scripts/sync-theme.sh --check` (fails on theme/example drift; also `checks.theme-sync` in flake)
    - Build `examples/blog` and `examples/docs`; run `ssg audit` on each (one `<h1>`, meta description, canonical except 404, JSON-LD parses, zero executable scripts except `/search/` when `search_ui: true`, internal `href`/`src`/`srcset` targets exist, `#fragment` ids exist, no duplicate ids, mirrors/llms/search-index sanity)
    - Docs/blog acceptance assertions: TOC anchors resolve, pagination links work, docs sidebar/pager links work, search page works with JS disabled and enhancement loads without console errors, hidden docs absent from sidebar/llms/search/sitemap
    - agent-browser e2e + refreshed screenshots for blog and docs under `docs/screenshots/`
