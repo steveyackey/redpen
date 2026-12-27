@@ -1,0 +1,245 @@
+/// Fenced code block metadata (`lang title="..."`) extraction and title frame rendering.
+namespace ssg
+
+/// Source after code-fence metadata stripping plus one optional title per fenced block.
+pub struct CodeMetaPrep {
+    pub source: str
+    pub titles: Vec<str>
+}
+
+@derive(Copy)
+priv struct CodeFenceOpen {
+    pub indent_len: u64
+    pub fence_char: u8
+    pub fence_len: u64
+    pub info_start: u64
+}
+
+priv struct CodeInfoMeta {
+    pub language: str
+    pub title: str
+    pub found: bool
+}
+
+priv fn code_is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r'
+}
+
+priv fn code_starts_at(s: str, at: u64, lit: str) -> bool {
+    if at + lit.len() > s.len() { return false }
+    for k in 0..lit.len() {
+        if s.byte(at + k) != lit.byte(k) { return false }
+    }
+    true
+}
+
+/// Parse an opening fence at the start of `line` (up to three leading spaces).
+priv fn code_parse_fence_open(line: str) -> Option<CodeFenceOpen> {
+    let n = line.len()
+    let i: u64 = 0u64
+    let spaces: u64 = 0u64
+    while i < n && spaces < 3u64 && line.byte(i) == ' ' {
+        i += 1u64
+        spaces += 1u64
+    }
+    if i >= n { return .None }
+    let ch = line.byte(i)
+    if ch != '`' && ch != '~' { return .None }
+    let f_start = i
+    while i < n && line.byte(i) == ch { i += 1u64 }
+    let f_len = i - f_start
+    if f_len < 3u64 { return .None }
+    // CommonMark: a backtick fence's info string cannot contain a backtick.
+    if ch == '`' && line[i..n].contains("`") { return .None }
+    .Some(CodeFenceOpen {
+        indent_len: spaces,
+        fence_char: ch,
+        fence_len: f_len,
+        info_start: i,
+    })
+}
+
+/// True when `line` closes a fence opened with `ch` repeated at least `f_len` times.
+priv fn code_is_closing_fence(line: str, ch: u8, f_len: u64) -> bool {
+    let n = line.len()
+    let i: u64 = 0u64
+    let spaces: u64 = 0u64
+    while i < n && spaces < 3u64 && line.byte(i) == ' ' {
+        i += 1u64
+        spaces += 1u64
+    }
+    let start = i
+    while i < n && line.byte(i) == ch { i += 1u64 }
+    if i - start < f_len { return false }
+    while i < n {
+        let b = line.byte(i)
+        if b != ' ' && b != '\t' && b != '\r' { return false }
+        i += 1u64
+    }
+    true
+}
+
+/// Split a fence info string into its language token and optional `title=...` value.
+/// Accepts double-quoted, single-quoted (with backslash escapes) and unquoted titles.
+priv fn code_parse_info(info: str) -> CodeInfoMeta {
+    let n = info.len()
+    let i: u64 = 0u64
+    let language = ""
+    let title = ""
+    let found = false
+    while i < n {
+        while i < n && code_is_ws(info.byte(i)) { i += 1u64 }
+        if i >= n { break }
+        if code_starts_at(info, i, "title=") {
+            let v_start = i + 6u64
+            let val = ""
+            if v_start >= n {
+                val = ""
+                i = n
+            } else {
+                let q = info.byte(v_start)
+                if q == '"' || q == '\'' {
+                    let buf = ""
+                    let j = v_start + 1u64
+                    while j < n && info.byte(j) != q {
+                        if info.byte(j) == '\\' && j + 1u64 < n
+                            && (info.byte(j + 1u64) == q || info.byte(j + 1u64) == '\\') {
+                            buf.push(info[j + 1u64..j + 2u64])
+                            j += 2u64
+                        } else {
+                            let d = std.text.decode_char(info, j)
+                            buf.push(info[j..j + d.len])
+                            j += d.len
+                        }
+                    }
+                    val = buf
+                    if j < n { j += 1u64 }
+                    i = j
+                } else {
+                    let j = v_start
+                    while j < n && !code_is_ws(info.byte(j)) { j += 1u64 }
+                    val = info[v_start..j]
+                    i = j
+                }
+            }
+            if !found {
+                title = val.clone()
+                found = true
+            }
+            continue
+        }
+        let t_start = i
+        let j = i
+        let has_eq = false
+        while j < n && !code_is_ws(info.byte(j)) {
+            let b = info.byte(j)
+            if b == '=' { has_eq = true }
+            if b == '"' || b == '\'' {
+                let q = b
+                j += 1u64
+                while j < n && info.byte(j) != q { j += 1u64 }
+                if j < n { j += 1u64 }
+                continue
+            }
+            j += 1u64
+        }
+        let tok = info[t_start..j]
+        if language.is_empty() && !has_eq {
+            language = tok.clone()
+        }
+        i = j
+    }
+    CodeInfoMeta { language: language, title: title, found: found }
+}
+
+/// Rewrite fenced code opening info strings to keep only the language token,
+/// collecting one optional title per fenced block in source order.
+/// Untitled fences record an empty title; source without any `title=` is returned unchanged.
+pub fn prepare_code_fences(src: str) -> CodeMetaPrep {
+    let titles: Vec<str> = Vec.new()
+    if !src.contains("title=") {
+        return CodeMetaPrep { source: src.clone(), titles: titles }
+    }
+    let out = std.text.with_capacity(src.len())
+    let n = src.len()
+    let pos: u64 = 0u64
+    let in_fence = false
+    let fence_char: u8 = '`'
+    let fence_len: u64 = 0u64
+    while pos < n {
+        let line_end = match find_from(src, pos, "\n") {
+            .Some(i) => i,
+            .None => n,
+        }
+        let next = if line_end < n { line_end + 1u64 } else { line_end }
+        let content_end = if line_end > pos && src.byte(line_end - 1u64) == '\r' { line_end - 1u64 } else { line_end }
+        let line = src[pos..content_end]
+        if in_fence {
+            if code_is_closing_fence(line, fence_char, fence_len) { in_fence = false }
+            out.push(src[pos..next])
+        } else if code_parse_fence_open(line) is .Some(open) {
+            let info = line[open.info_start..line.len()].clone()
+            let meta = code_parse_info(info)
+            if meta.found { titles.push(meta.title.clone()) } else { titles.push("") }
+            if meta.found {
+                out.push(line[0..open.indent_len])
+                out.push(line[open.indent_len..open.info_start])
+                if !meta.language.is_empty() {
+                    out.push(meta.language)
+                }
+                out.push(src[content_end..next])
+            } else {
+                out.push(src[pos..next])
+            }
+            in_fence = true
+            fence_char = open.fence_char
+            fence_len = open.fence_len
+        } else {
+            out.push(src[pos..next])
+        }
+        pos = next
+    }
+    CodeMetaPrep { source: out, titles: titles }
+}
+
+/// Wrap nth `<pre><code ...>...</code></pre>` blocks whose title is non-empty in
+/// `<figure class="code-frame"><figcaption class="code-title">ESCAPED</figcaption>...</figure>`.
+/// Untitled blocks are copied unchanged; a fast path returns `html` when no title is present.
+pub fn apply_code_titles(html: str, titles: Vec<str>) -> str {
+    let any_title = for t in titles {
+        if !t.trim().is_empty() { break true }
+    } else { false }
+    if !any_title { return html.clone() }
+    let out = std.text.with_capacity(html.len() + titles.len() * 96u64 + 32u64)
+    let n = html.len()
+    let cursor: u64 = 0u64
+    let search: u64 = 0u64
+    let idx: u64 = 0u64
+    while search < n {
+        let .Some(open_pos) = find_from(html, search, "<pre><code") else { break }
+        let after = open_pos + 10u64
+        let valid = after < n && (html.byte(after) == '>' || code_is_ws(html.byte(after)))
+        if !valid {
+            search = after
+            continue
+        }
+        let .Some(close_pos) = find_from(html, after, "</code></pre>") else { break }
+        let block_end = close_pos + 13u64
+        let title_text = if idx < titles.len() { titles[idx].trim().clone() } else { "" }
+        out.push(html[cursor..open_pos])
+        if title_text.is_empty() {
+            out.push(html[open_pos..block_end])
+        } else {
+            out.push("<figure class=\"code-frame\"><figcaption class=\"code-title\">")
+            out.push(escape_html(title_text))
+            out.push("</figcaption>")
+            out.push(html[open_pos..block_end])
+            out.push("</figure>")
+        }
+        cursor = block_end
+        search = block_end
+        idx += 1u64
+    }
+    out.push(html[cursor..n])
+    out
+}

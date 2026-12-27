@@ -49,9 +49,9 @@ Ordered lists count up:
 
 ## Code blocks
 
-Fenced code blocks are escaped and scroll horizontally on narrow screens. A Blood snippet:
+Fenced code blocks are escaped and scroll horizontally on narrow screens. Add `title="filename"` to the info string to render a titled frame with a caption bar. A Blood snippet:
 
-```blood
+```blood title="word_count.blood"
 pub fn word_count(text: str) -> u64 {
     let n: u64 = 0u64
     for w in text.split(" ") {
@@ -109,3 +109,30 @@ A native `<details>` element, which works with JavaScript disabled and is announ
 {{< /details >}}
 
 {{< figure src="/images/pipeline.svg" alt="Diagram: Markdown, templates, and site.yaml flow into ssg build, which emits HTML pages, RSS, Markdown mirrors, llms.txt, a sitemap, headers, and static assets." caption="The figure shortcode wraps an image with a caption and optional dimensions." width="720" height="360" loading="lazy" >}}
+
+## Link cards, cards, and steps
+
+A `link-card` turns one link into a scannable card with an optional icon, title, and description:
+
+{{< link-card href="/blog/agent-friendly-static-sites/" title="Agent-Friendly Static Sites" description="How llms.txt, Markdown mirrors, RSS, and structured data make a site legible to both people and software agents." icon="🤖" >}}
+
+Wrap several `card` blocks in `cards` for a responsive grid. Each card can carry Markdown in its body:
+
+{{< cards >}}
+{{< card title="Designing a Zero-JavaScript Blog" href="/blog/designing-a-zero-js-blog/" icon="⚡" >}}
+Why plain HTML and CSS still make the fastest, most accessible blog — and the few deliberate choices that keep it feeling polished.
+{{< /card >}}
+{{< card title="Writing Tools in Blood" href="/blog/writing-tools-in-blood/" icon="🧰" >}}
+Notes from building a static site generator in **Blood**: explicit effects, predictable performance, and a library-first build pipeline.
+{{< /card >}}
+{{< /cards >}}
+
+For procedures, `steps` adds CSS-numbered badges around an ordered list while nested Markdown stays readable:
+
+{{< steps >}}
+1. Write the draft in Markdown with YAML frontmatter.
+2. Run `ssg build` to render HTML, feeds, and agent-facing files.
+   - Check the Markdown mirror in `public/`.
+   - Inspect `/llms.txt` and `/search-index.json`.
+3. Run `ssg audit` and fix any reported links or metadata before publishing.
+{{< /steps >}}

@@ -25,6 +25,21 @@ search_index: true
 search_ui: true
 toc: true
 
+# Topics group related tags into landing pages at /topics/<slug>/.
+topics:
+  - slug: "web"
+    name: "Web"
+    tags: [Web, Design, Performance]
+  - slug: "agents"
+    name: "Agents"
+    tags: [Agents, SEO]
+  - slug: "blood"
+    name: "Blood"
+    tags: [Blood, Programming]
+  - slug: "markdown"
+    name: "Markdown"
+    tags: [Markdown, Reference]
+
 # Publishing and outputs.
 drafts: false
 sitemap: true

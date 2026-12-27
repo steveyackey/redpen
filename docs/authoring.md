@@ -1,6 +1,6 @@
-# Authoring sites with ssg v2
+# Authoring sites with ssg v3
 
-This guide covers writing and organizing content for ssg v2: docs sites, sections and ordering, TOC, shortcodes, pagination, related posts/series, search, links, and verification. For the machine-readable surface (llms files, mirrors, JSON CLI), see [`agent-guide.md`](agent-guide.md). For exact module behavior see [`architecture.md`](architecture.md) and `src/*.blood`.
+This guide covers writing and organizing content for ssg v3: docs sites, sections and ordering, TOC, shortcodes, titled code fences, opt-in raw HTML, tags/topics/archive pages, pagination, related posts/series, search, links, drafts, manifest pruning, and verification. For the machine-readable surface (llms files, mirrors, JSON CLI), see [`agent-guide.md`](agent-guide.md). For exact module behavior see [`architecture.md`](architecture.md) and `src/*.blood`; the current contract is [`roadmap-v3.md`](roadmap-v3.md).
 
 ## Quick commands
 
@@ -12,6 +12,7 @@ ssg new doc "Install" --section guides --order 10 my-site
 ssg new section "Guides" --order 20 my-site  # content/docs/guides/index.md
 ssg build my-site                       # render to my-site/public
 ssg serve my-site -p 8080               # build + preview over HTTP
+ssg serve my-site --drafts -p 8080      # local preview including drafts (never for production)
 ssg audit my-site                       # audit existing output
 ssg search "install" my-site --json     # search content without building
 ```
@@ -37,9 +38,9 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `content/docs/guides/install.md` | `/docs/guides/install/` | `doc.html` |
 | `content/docs/guides/advanced/tuning.md` | `/docs/guides/advanced/tuning/` | `doc.html` |
 
-- **Sections are directories.** Section = parent directory of the doc relative to `docs_dir`. Root (`""`) is the overview section; `guides` derives title "Guides"; `guides/advanced` derives "Advanced" with slug `guides/advanced`.
+- **Sections are directories.** Section = parent directory of the doc relative to `docs_dir`. Root (`""`) is the overview section, order 0, title "Overview". `guides` derives title "Guides"; `guides/advanced` derives "Advanced" with slug `guides/advanced`. Sections are derived from every doc source folder, **including folders without an `index.md`** (virtual sections).
 - **Section landing pages.** A `section/index.md` is the section landing page and appears first in its section. Root `index.md` is the docs index and uses `docs.html` when present. Without `content/docs/index.md`, `/docs/` is generated from `docs_title` and `docs_description`.
-  Give each section an `index.md`. `section_title` and `section_order` are read **only** from the section's `index.md`; use a hidden `index.md` (`hidden: true`) when a section needs ordering or a custom title without a visible overview. Without `index.md`, `/docs/<section>/` is not built and section cards/breadcrumbs fall back to the section's first visible page.
+  With a virtual section (no `index.md`), no `/docs/<section>/` route is built; section cards, breadcrumbs, and `docs_nav` link the section's first visible doc instead. The section title is `section_title` from a section `index.md` when present, else Title Case of the last slug segment. The section order is `section_order` from the section `index.md`, else the first doc in the section that sets `section_order`, else 1000. Add a section `index.md` (use `hidden: true` for ordering/custom title without a visible overview) when you want a `/docs/<section>/` route or a custom `section_title`.
 - **Defaults.** Docs pages use `doc.html` and expose `page.is_doc: true`, `page.doc_section`, `page.doc_section_title`, `page.order`, `page.breadcrumbs`, and TOC fields.
 - **Navigation context.** `docs_nav` (and `docs_sections` on the docs index) is a list of sections `{title, slug, url, pages: [{title, label, url, description, order, current}]}`. `prev_doc` / `next_doc` follow flattened sidebar order; hidden pages are excluded. The docs index gets `docs` (count).
 - **Site context.** `site.has_docs`, `site.docs_url`, `site.docs_title`.
@@ -60,6 +61,8 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
 | `paginate_tags` | `true` | Paginate tag pages too |
 | `related_count` | `3` | Related posts per post page |
+| `allow_raw_html` | `false` | Allow raw HTML in all Markdown for this build (trusted content only; prefer per-page `raw_html: true` or shortcodes) |
+| `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
 
 ### Frontmatter for docs pages
 
@@ -67,24 +70,26 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 ---
 title: "Install"                    # required; the page <h1>
 description: "How to install ssg"   # required for good meta/llms
-order: 10                           # u64; pages within a section, and sections when on a section index (default 1000)
+order: 10                           # u64; pages within a section (default 1000)
 sidebar_label: "Install now"        # nav label; falls back to title
 hidden: true                        # or sidebar: false: builds the route but omits from sidebar, llms index, search index, sitemap
-section_title: "Guides"             # section index.md only: override derived section title
-section_order: 20                   # section index.md only: order sections (root is always first)
+section_title: "Guides"             # section index.md: override derived section title
+section_order: 20                   # section index.md (or first doc setting it): order sections (root is always first)
 toc: false                          # disable TOC on this page (config toc defaults true)
 llms: false                         # omit from llms outputs
 search: false                       # omit from search-index.json and /search/
-draft: true                         # excluded unless --drafts / config drafts
+raw_html: true                      # opt-in raw HTML for this trusted doc (default false; or site allow_raw_html: true)
+draft: true                         # excluded from every output unless --drafts (local preview) / config drafts
 aliases: ["/old-install/"]          # 301 rules in _redirects
 ---
 ```
 
 Ordering rules:
 
-- **Sections:** root section first, then sections by `section_order` (when present on a section `index.md`), then alphabetically by section slug.
+- **Sections:** root section first (order 0), then sections by `section_order` (from the section `index.md`, else the first doc in the section that sets `section_order`, else 1000), then alphabetically by section slug.
 - **Pages within a section:** section `index.md` first (when present), then `order` ascending (default 1000), then title.
 - **Hidden pages:** `hidden: true` or `sidebar: false` still builds the URL and mirror, but is omitted from `docs_nav`, the docs/llms index, `search-index.json`, and the sitemap. `prev_doc`/`next_doc` skip hidden pages.
+- **Drafts:** excluded from production builds and every generated output; use `--drafts` only for local preview.
 
 ### Docs content checklist
 
@@ -92,8 +97,8 @@ Ordering rules:
 - Give every page a real `description` (used in meta, cards, `llms.txt`, `llms-small.txt`, search results).
 - Write relative `.md` links: `[Install](../guides/install.md#verify)`. Rendered HTML rewrites them to page URLs; Markdown mirrors/llms keep `.md` links.
 - Keep navigation editorial with `order`, `section_order`, `section_title`, and `sidebar_label` rather than moving files just for sort order.
-- Put task steps first, options in tables, and code fences with language tags.
-- Exercise the built output with `ssg audit` and `ssg serve` before finishing; build into a clean output directory when templates/content were removed (`ssg build` does not prune stale files).
+- Put task steps first, options in tables, and code fences with language tags (add `title="file.toml"` for a styled code frame).
+- Exercise the built output with `ssg audit` and `ssg serve` before finishing. Rebuilds prune stale generated files via `.ssg-manifest.json`; unknown files (for example `CNAME`) are preserved. On a docs-only site, remove `templates/tags.html` and rebuild to prune an old `/tags/` page.
 
 ## TOC
 
@@ -118,34 +123,86 @@ Hidden Markdown body.
 {{< /details >}}
 
 Press {{< kbd >}}Ctrl+K{{< /kbd >}} to open search.
+
+{{< link-card href="/docs/" title="Documentation" description="Guides and reference" icon="book" >}}
+
+{{< cards >}}
+{{< card title="Install" description="Get ssg on your machine" href="/docs/guides/install/" icon="download" >}}
+Markdown body for the card.
+{{< /card >}}
+{{< link-card href="/blog/" title="Blog" description="Field notes" >}}
+{{< /cards >}}
+
+{{< steps >}}
+1. Install the CLI.
+2. Scaffold a site.
+3. Run `ssg build`.
+{{< /steps >}}
 ```
 
 - `callout`: `type` in `note|tip|info|warning|danger`, optional `title`; renders `<aside class="callout callout-<type>" role="note">` with optional `<p class="callout-title">`.
 - `figure`: `src` (required; relative/http/https only — `javascript:` etc. rejected), `alt`, optional `caption`, `width`, `height`, `loading` (`eager|lazy`, default `lazy` with `decoding="async"`).
 - `details`: `summary`; renders `<details class="details"><summary>…</summary>` plus rendered body.
 - `kbd`: inline text inside `<kbd>` (escaped).
+- `link-card`: `href` (relative/http/https only), `title`, optional `description`, `icon`; renders `<a class="link-card" href="…">` with optional icon/title/description spans.
+- `card`: `title`, optional `description`, `href`, `icon`; block form renders `<article class="card">` with an optional linked title and rendered Markdown body (self-closing form allowed).
+- `cards`: block wrapper rendering `<div class="cards">` around recursively rendered content (nested `card`/`link-card`/other shortcodes).
+- `steps`: block wrapper rendering `<div class="steps">` around rendered content (theme styles the ordered list as numbered steps).
+- Attributes are HTML-escaped; unknown shortcodes stay literal/escaped; block nesting is depth-limited; fenced code is skipped.
+
+### Titled code fences
+
+A fenced code block info string can include a title: ```` ```toml title="config.toml" ```` (single quotes, double quotes, or unquoted `title=` accepted). It renders:
+
+```html
+<figure class="code-frame"><figcaption class="code-title">config.toml</figcaption><pre>…</pre></figure>
+```
+
+The title is HTML-escaped, metadata is stripped before rendering so highlighting still receives the language, and untitled fences render unchanged. Titles are included in the Markdown source/mirrors.
+
+### Zero-JS content patterns
+
+There is no tabs shortcode (tabs need script or hidden content). Render alternatives as `details` disclosures or visible headings/bold labels; use `steps` around an ordered list for workflows; use `cards`/`link-card` for navigation cards. Starlight's `<Aside>` maps to `callout`, `<Steps>` to `steps`/ordered lists, and `<LinkCard>` to `link-card`.
 
 ## Markdown limits and migration notes
 
-- **Raw HTML in Markdown is escaped, not rendered.** `pkg/md` uses safe defaults (`unsafe_html: false`) and there is no config opt-in. `<kbd>`, `<div>`, `<a id>`, `<picture>`, etc. appear as text. Use the `kbd`/`figure`/`callout`/`details` shortcodes, Markdown, or markup in templates instead (`index.html`, `404.html`, custom templates). HTML anchors (`<a id>`) become heading anchors (`### accessibility` → `#accessibility`).
-- **No fence titles/captions.** An info string such as ` ```toml title="config.toml" ` keeps only the language; put a bold code label line above the fence instead.
-- **No Tabs/Steps/LinkCard components.** Without JavaScript, render tabs as headings or bold labels (all content visible), steps as ordered lists, and link cards as Markdown links or a template partial. Starlight's `<Aside>` maps to the `callout` shortcode.
+- **Raw HTML is escaped by default; it is opt-in for trusted content.** `pkg/md` safe defaults (`unsafe_html: false`) apply unless frontmatter has `raw_html: true` or `site.yaml` has `allow_raw_html: true` (security warning: only for trusted content — never user-submitted Markdown). Shortcodes/highlighting/TOC still work when unsafe HTML is enabled. Prefer shortcodes or markup in templates (`index.html`, `404.html`, custom templates). HTML anchors (`<a id>`) can become heading anchors (`### accessibility` → `#accessibility`).
+- **Fence titles are supported** (see above). A bold code label above the fence still works as plain Markdown.
 - **Heading slugs follow `pkg/md`.** Punctuation and repeated hyphens can differ from Starlight/GitHub; update migrated `#fragment` links and run `ssg audit`, which reports stale fragments.
-- **Home page is excluded from search/llms.** `/` (`content/pages/index.md`, mirror `/index.md`) is rendered and mirrored, but omitted from `search-index.json`, `/search/`, and `llms*.txt`. Put core overview content in `content/docs/index.md` or a separate page.
-- **Stale output is not pruned.** `ssg build` writes/overwrites files but does not delete outputs for removed content or templates. Delete `public/` (or build with `-o` to a fresh directory) after removals. On a docs-only site, remove `templates/tags.html` (its presence emits an empty `/tags/` page).
+- **Home page is included in search/llms.** `/` (`content/pages/index.md`, mirror `/index.md`) is indexed first among pages in `search-index.json`/`/search/` and included in `llms.txt`/`llms-full.txt`/`llms-small.txt`. A synthetic home without `index.md` is not indexed.
+- **Stale output is pruned safely.** Every build writes `<output>/.ssg-manifest.json`; the next build removes prior manifest paths not written this time (stale posts/tags/templates/pages/mirrors/bundles). Deletion is files-only, rejects unsafe paths, ignores missing files, excludes the manifest, and never touches unknown files (for example `CNAME`). A docs-only site no longer needs manual `/tags/` cleanup: remove `templates/tags.html` and rebuild.
+- **Drafts are excluded everywhere** unless `--drafts` (use for local preview, e.g. `ssg serve --drafts`) or `drafts: true` in `site.yaml`.
 - **"Read as Markdown" mirrors work.** Link rewriting applies only to `.md` links inside rendered Markdown content, not template chrome, so the theme's mirror link and `<link rel="alternate">` keep pointing at `…/index.md`. You do not need a `?raw=1` query workaround.
+
+## Blog pages: tags, topics, and archive
+
+- **Tags:** `tags: [A, B]`; optional singular `tag: "C"` is appended when non-empty and not already present (list order kept). Each tag gets `/tags/<slug>/` (+ pagination). Extras like `readTime` and `tagColor` are arbitrary frontmatter exposed as `page.readTime`/`page.tagColor`.
+- **Listing pages:** frontmatter `list_posts: true` gives a page `posts` (all published summaries, newest first) and `posts_by_year`. The home page always gets `posts_by_year`.
+- **`posts_by_year`:** list of `{year: "<YYYY>", posts: [summaries]}`, years descending, posts newest-first within a year. Archive page:
+
+  ```yaml
+  ---
+  title: "Archive"
+  description: "All posts by year"
+  template: "archive.html"
+  list_posts: true
+  ---
+  ```
+
+- **Topics config:** in `site.yaml`, `topics` is a list of `{slug, name, tags: [str]}`. Each topic collects published posts whose tags include any group tag (case-sensitive), preserving post order. Context `topics` is `[{name, slug, url: "/topics/<slug>/", count, tags}]` on home and `list_posts` pages.
+- **Topic routes:** when `topics` is configured and templates exist, builds emit `/topics/` (`topics.html`; synthetic `page`, `topics`) and `/topics/<slug>/` (`topic.html`; synthetic `page` with the topic's name/description, `topic` map `{name, slug, url, count}`, `tags`, filtered `posts`). Routes are added to the sitemap; drafts are excluded. The `ssg new` scaffold does not add `topics` by default.
 
 ## Pagination, related posts, and series
 
 - `posts_per_page` (default 10) splits `/blog/` into `/blog/`, `/blog/page/2/`, …; with `paginate_tags: true` (default), `/tags/<slug>/` paginates to `/tags/<slug>/page/N/`. `0` (or zero items) yields a single slice.
 - Paginated templates receive the page's `posts` subset and `paginator`: `{page, total_pages, total_items, per_page, first_url, last_url, prev_url, next_url, pages: [{page, url, current}]}` (`prev_url`/`next_url` are `""` when absent).
-- Paginated pages are emitted and appear in the sitemap. Include `partials/pagination.html` on `blog.html` and `tag.html`.
+- Paginated pages are emitted and appear in the sitemap. Include `partials/pagination.html` on `blog.html` and `tag.html`. `list_posts: true` pages receive all published `posts` (not paginated) plus `posts_by_year`.
 - Related posts: `related` on a post is a list of summaries that share tags with the current post (score = shared tag count > 0), excluding the current URL, sorted score desc, date desc, slug asc, capped by `related_count` (default 3).
 - Series: give posts frontmatter `series: "my-series"` and optional `series_order: 2` (u64, default `1000000`). Post pages get `series` (all posts in the non-empty series sorted by `series_order`, date asc, slug asc), `series_name`, and `has_series`.
 
 ## Search setup
 
-1. Leave `search_index: true` (default) to emit `/search-index.json`. Entries: `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}` in deterministic order (posts newest first, then pages, then docs nav order); `text` is the raw Markdown body; `headings` is the TOC titles list.
+1. Leave `search_index: true` (default) to emit `/search-index.json`. Entries: `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}` in deterministic order (posts newest first, then pages — home page first when `content/pages/index.md` exists — then docs nav order); `text` is the raw Markdown body; `headings` is the TOC titles list. Drafts and hidden docs are excluded.
 2. Optionally set `search_ui: true` to emit `/search/` from `templates/search.html` (or the scaffold/theme template). It server-renders a static catalog of all indexed entries (works with JS disabled) and adds one small inline vanilla-JS enhancement that reads `/search-index.json`, filters as you type or `?q=`, and renders results with `textContent`. It is the only page allowed executable JS; header/footer link "Search" when enabled.
 3. On any page, set `search: false` to omit it from the index and `/search/`; `hidden: true`/`sidebar: false` omissions also apply.
 4. Use `ssg search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]` for agent/local queries without building. Ranking: title > tags > headings > description > body.
@@ -156,9 +213,9 @@ Write links to other Markdown sources as relative `.md` links (`./install.md`, `
 
 ## Agent-facing outputs
 
-- `/llms.txt` — index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages`, and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`).
-- `/llms-full.txt` — full Markdown bodies of posts, pages, docs.
-- `/llms-small.txt` — abridged digest: H1, blockquote summary, and heading + canonical URL + description/excerpt per post/page/doc (no full bodies).
+- `/llms.txt` — index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `index.md` exists), and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`). Drafts/hidden docs excluded.
+- `/llms-full.txt` — full Markdown bodies of posts, pages (including home), docs.
+- `/llms-small.txt` — abridged digest: H1, blockquote summary, and heading + canonical URL + description/excerpt per post/page (including home)/doc (no full bodies).
 - `/_llms-txt/docs*.txt` — per-section docs bundles: nested `guides/advanced` → `/_llms-txt/docs-guides-advanced.txt`, root docs section → `/_llms-txt/docs.txt`.
 - `<url>/index.md` — Markdown mirror next to every page, advertised with `<link rel="alternate" type="text/markdown">`.
 - `/search-index.json` — structured search entries.
@@ -185,4 +242,4 @@ blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, d
 - Lead with the task; put options in tables (type, default, behavior, example).
 - Use callouts for warnings/tips; use `<details>` for optional deep dives; use `kbd` shortcode for key combos.
 - Describe images with meaningful `alt` text; include `width`/`height` on figures.
-- Raw HTML in Markdown is escaped; use shortcodes or template markup instead, and keep mirrors/llms bundles plain Markdown.
+- Raw HTML in Markdown is escaped by default; use shortcodes or template markup instead, reserve `raw_html`/`allow_raw_html` for trusted content, keep mirrors/llms bundles plain Markdown, and add `title="file"` to code fences that benefit from a caption.

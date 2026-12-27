@@ -14,7 +14,7 @@ This example site is the documentation you are reading. It is built from the sam
 - **[Install](docs/start/install.md)** — build from the Nix flake, the dev shell, or source.
 - **[Writing content](docs/guides/writing.md)** — frontmatter, docs sections, callouts, and relative links.
 - **[Templates and theme](docs/guides/templates.md)** — template syntax, filters, includes, and the default theme.
-- **[Shortcodes](docs/guides/shortcodes.md)** — callouts, figures, details, and keyboard keys in Markdown.
+- **[Shortcodes](docs/guides/shortcodes.md)** — titled code fences, callouts, figures, details, link cards, cards, steps, and keyboard keys in Markdown.
 - **[SEO and agents](docs/guides/seo-and-agents.md)** — `llms.txt`, Markdown mirrors, `search-index.json`, and `ssg search`.
 - **[CLI reference](docs/reference/cli.md)** — every command and flag.
 

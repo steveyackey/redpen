@@ -34,4 +34,20 @@
   <p class="empty">No posts yet.</p>
 </section>
 {% endif %}
+{% if topics %}
+<section class="section" aria-labelledby="topics">
+  <div class="section-head">
+    <h2 id="topics">Topics</h2>
+    <a class="more" href="/topics/">All topics →</a>
+  </div>
+  <div class="cards">
+    {% for topic in topics %}
+    <a class="link-card" href="{{ topic.url }}">
+      <span class="link-card-title">{{ topic.name }}</span>
+      <span class="link-card-description">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

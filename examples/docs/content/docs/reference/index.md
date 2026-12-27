@@ -12,6 +12,7 @@ Use this section while you build. The [CLI reference](cli.md) lists commands and
 
 - **[CLI reference](cli.md)** — `build`, `new`, `list`, `inspect`, `check`, `audit`, `serve`, `search`, `bench`, and `optimize-images`.
 - **[Frontmatter reference](frontmatter.md)** — fields for posts, pages, and docs, plus docs navigation controls.
+- **[Raw HTML opt-in](raw-html.md)** — `raw_html` and `allow_raw_html` for trusted Markdown, and why escaping is the default.
 
 ## Conventions
 

@@ -427,3 +427,95 @@ test "load_docs loads nested docs on memfs with frontmatter extras" {
         assert manual[2].url == "/manual/"
     }
 }
+
+test "render_markdown keeps raw html escaped by default" {
+    let html = render_markdown("Hello <kbd>Ctrl</kbd>\n\n<div class=\"raw\">block</div>\n\n<b>bold</b>\n")
+    assert html.contains("&lt;kbd&gt;Ctrl&lt;/kbd&gt;")
+    assert !html.contains("<kbd>")
+    assert !html.contains("<div")
+    assert !html.contains("<b>bold</b>")
+    assert html.contains("&lt;div class=&quot;raw&quot;&gt;")
+}
+
+test "render_markdown_flags unsafe_html passes raw html and keeps pipeline" {
+    let src = "<kbd>Ctrl</kbd>\n\n## Raw Heading\n\n```blood\npub fn flagged() {}\n```\n\n{{< callout type=\"tip\" >}}\n**shortcode body**\n{{< /callout >}}\n"
+    let html = render_markdown_flags(src, true)
+    assert html.contains("<kbd>Ctrl</kbd>")
+    assert html.contains("<h2 id=\"raw-heading\">Raw Heading</h2>")
+    assert html.contains("<pre><code class=\"language-blood\">")
+    assert html.contains("<span class=\"tok tok-keyword\">pub</span>")
+    assert html.contains("<aside class=\"callout callout-tip\" role=\"note\">")
+    assert html.contains("<strong>shortcode body</strong>")
+    assert !html.contains("{{&lt; callout")
+    let still_safe = render_markdown_flags(src, false)
+    assert !still_safe.contains("<kbd>Ctrl</kbd>")
+    assert still_safe.contains("&lt;kbd&gt;Ctrl&lt;/kbd&gt;")
+    assert still_safe.contains("<h2 id=\"raw-heading\">Raw Heading</h2>")
+}
+
+test "doc_from_source raw_html frontmatter opt-in and extra retention" {
+    let src = "---\ntitle: Raw\nraw_html: true\n---\n<div class=\"raw\">ok</div>\n\n<kbd>K</kbd>\n"
+    let d = doc_from_source(.Page, "raw.md", src, "blog", 240)?
+    assert d.html.contains("<div class=\"raw\">ok</div>")
+    assert d.html.contains("<kbd>K</kbd>")
+    assert value_bool_or(d.extra, "raw_html", false) == true
+    let safe = doc_from_source(.Page, "plain.md", "---\ntitle: Plain\n---\n<div class=\"raw\">ok</div>\n\n<kbd>K</kbd>\n", "blog", 240)?
+    assert !safe.html.contains("<div class=\"raw\">")
+    assert !safe.html.contains("<kbd>K</kbd>")
+    assert safe.html.contains("&lt;div class=&quot;raw&quot;&gt;")
+    assert safe.html.contains("&lt;kbd&gt;K&lt;/kbd&gt;")
+}
+
+test "load_collection_with and load_docs_with allow_raw_html policy" {
+    provide { std.sys.MemFs } {
+        content_test_write("site/content/pages/raw.md", "---\ntitle: Raw\n---\n<div class=\"raw\">ok</div>\n")?
+        content_test_write("site/content/pages/fm.md", "---\ntitle: FM\nraw_html: true\n---\n<div class=\"fm\">ok</div>\n")?
+        let default_docs = load_collection("site", "content/pages", .Page, "blog", 240u64)?
+        assert default_docs.len() == 2
+        assert default_docs[0].html.contains("<div class=\"fm\">")
+        assert !default_docs[1].html.contains("<div class=\"raw\">")
+        let opted = load_collection_with("site", "content/pages", .Page, "blog", 240u64, true)?
+        assert opted[0].html.contains("<div class=\"fm\">ok</div>")
+        assert opted[1].html.contains("<div class=\"raw\">ok</div>")
+        let perm = load_collection("site", "content/pages", .Page, "blog", 240u64)?
+        assert perm[0].html.contains("<div class=\"fm\">ok</div>")
+        assert !perm[1].html.contains("<div class=\"raw\">")
+
+        content_test_write("site/content/docs/raw.md", "---\ntitle: Raw\n---\n<kbd>K</kbd>\n")?
+        content_test_write("site/content/docs/fm.md", "---\ntitle: FM\nraw_html: true\n---\n<kbd>F</kbd>\n")?
+        let docs_default = load_docs("site", "content/docs", "docs", 240u64)?
+        assert docs_default.len() == 2
+        assert docs_default[0].html.contains("<kbd>F</kbd>")
+        assert !docs_default[1].html.contains("<kbd>K</kbd>")
+        let docs_opted = load_docs_with("site", "content/docs", "docs", 240u64, true)?
+        assert docs_opted[0].html.contains("<kbd>F</kbd>")
+        assert docs_opted[1].html.contains("<kbd>K</kbd>")
+    }
+}
+
+test "singular tag merges after tags with dedupe and blank ignored" {
+    let appended = doc_from_source(.Post, "p.md", "---\ntags:\n  - Rust\n  - blood\ntag: AI\n---\nBody\n", "blog", 240)?
+    assert appended.tags.len() == 3
+    assert appended.tags[0] == "Rust"
+    assert appended.tags[1] == "blood"
+    assert appended.tags[2] == "AI"
+    assert value_str_or(appended.extra, "tag", "") == "AI"
+
+    let deduped = doc_from_source(.Post, "p.md", "---\ntags:\n  - Rust\n  - blood\ntag: \" blood \"\n---\nBody\n", "blog", 240)?
+    assert deduped.tags.len() == 2
+    assert deduped.tags[0] == "Rust"
+    assert deduped.tags[1] == "blood"
+
+    let only = doc_from_source(.Post, "p.md", "---\ntag: Solo\n---\nBody\n", "blog", 240)?
+    assert only.tags.len() == 1
+    assert only.tags[0] == "Solo"
+
+    let blank = doc_from_source(.Post, "p.md", "---\ntags:\n  - One\ntag: \"   \"\n---\nBody\n", "blog", 240)?
+    assert blank.tags.len() == 1
+    assert blank.tags[0] == "One"
+
+    let extras = doc_from_source(.Post, "p.md", "---\ntitle: T\ntagColor: \"#123456\"\nreadTime: 7\ntag: AI\n---\nBody\n", "blog", 240)?
+    assert extras.tags.len() == 1 && extras.tags[0] == "AI"
+    assert value_str_or(extras.extra, "tagColor", "") == "#123456"
+    assert value_u64_or(extras.extra, "readTime", 0u64) == 7u64
+}

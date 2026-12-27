@@ -661,3 +661,60 @@ test "cli: serve validates options without binding" {
         assert bad.0 == 2u8
     }
 }
+
+test "cli: scaffold includes v3 config/CSS and inspect reports topics and list_posts pages" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live } {
+        assert cli_test_new_site("/site") == 0u8
+        let yaml = std.sys.Fs.read_text("/site/site.yaml")?
+        assert yaml.contains("allow_raw_html: false")
+        let css = std.sys.Fs.read_text("/site/static/style.css")?
+        assert css.contains(".code-frame")
+        assert css.contains(".code-title")
+        assert css.contains(".link-card")
+        assert css.contains(".cards")
+        assert css.contains(".card")
+        assert css.contains(".steps")
+        let starter = std.sys.Fs.read_text("/site/content/docs/guides/getting-started.md")?
+        assert starter.contains("title=\"terminal\"")
+        assert starter.contains("{{< link-card")
+        assert starter.contains("{{< steps >}}")
+
+        let yaml2 = yaml.clone()
+        yaml2.push("\ntopics:\n  - slug: rust\n    name: Rust\n    tags: [rust]\n")
+        std.sys.write_text("/site/site.yaml", yaml2)?
+        std.sys.write_text("/site/templates/topics.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% for t in topics %}<a href=\"{{ t.url }}\">{{ t.name }} {{ t.count }}</a>{% endfor %}{% endblock %}\n")?
+        std.sys.write_text("/site/templates/topic.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}{% endblock %}\n")?
+        std.sys.write_text("/site/content/posts/rust-note.md", "---\ntitle: Rust Note\ndate: 2026-04-01\ntags: [rust]\n---\nRust note body.\n")?
+        std.sys.write_text("/site/templates/archive.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% for y in posts_by_year %}<h2>{{ y.year }}</h2>{% for p in y.posts %}<a href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}{% endfor %}{% endblock %}\n")?
+        std.sys.write_text("/site/content/pages/archive.md", "---\ntitle: Archive\ndescription: All posts\nlist_posts: true\ntemplate: archive.html\n---\nArchive intro.\n")?
+
+        let human = cli_test_run(["inspect", "/site"])
+        assert human.0 == 0u8
+        assert human.1.contains("allow_raw_html=false")
+        assert human.1.contains("Topics (1):")
+        assert human.1.contains("topics/index.html")
+        let inspected = cli_test_run(["inspect", "/site", "--json"])
+        assert inspected.0 == 0u8
+        let c = std.json.Cursor.new(std.bytes.of_str(inspected.1))
+        assert c.field("site")?.field("allow_raw_html")?.as_bool()? == false
+        assert c.field("site")?.field("topics")?.as_u64()? == 1u64
+        assert inspected.1.contains("\"topics\":[{\"name\":\"Rust\",\"slug\":\"rust\",\"url\":\"/topics/rust/\"")
+        assert inspected.1.contains("\"path\":\"topics/index.html\"")
+        assert inspected.1.contains("\"kind\":\"topics\"")
+        assert inspected.1.contains("\"path\":\"topics/rust/index.html\"")
+        assert inspected.1.contains("\"kind\":\"topic\"")
+        assert inspected.1.contains("\"path\":\"archive/index.html\"")
+        assert inspected.1.contains("\"list_posts\":true")
+
+        let built = cli_test_run(["build", "/site"])
+        assert built.0 == 0u8
+        assert std.sys.Fs.exists("/site/public/topics/index.html")?
+        assert std.sys.Fs.exists("/site/public/topics/rust/index.html")?
+        assert std.sys.Fs.exists("/site/public/archive/index.html")?
+        let archive_html = std.sys.Fs.read_text("/site/public/archive/index.html")?
+        assert archive_html.contains("Rust Note")
+        let audit = cli_test_run(["audit", "/site", "--json"])
+        assert audit.0 == 0u8
+        assert audit.1.contains("\"ok\":true")
+    }
+}

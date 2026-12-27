@@ -184,7 +184,7 @@ test "build_site fixture site on memfs emits all outputs" {
         assert stats.posts == 2
         assert stats.pages == 1
         assert stats.tags == 3
-        assert stats.files == 25
+        assert stats.files == 26
         assert stats.bytes > 0u64
 
         let index_html = build_test_read("out/index.html")?
@@ -342,10 +342,13 @@ test "build_site fixture site on memfs emits all outputs" {
         assert llms.contains("- [XSS ")
         assert llms.contains("(https://example.com/blog/xss/)")
         assert llms.contains("- [About](https://example.com/about/): About this site")
+        assert llms.contains("- [Home](https://example.com/): Home page description")
         assert llms.contains("- [RSS feed](https://example.com/feed.xml)")
         assert llms.contains("- [Sitemap](https://example.com/sitemap.xml)")
         assert !llms.contains("Draft Post")
-        assert !llms.contains("- [Home]")
+        let llms_home = std.text.find(llms, "- [Home](https://example.com/)") ?? 0u64
+        let llms_about = std.text.find(llms, "- [About](https://example.com/about/)") ?? 0u64
+        assert llms_home < llms_about
 
         let llms_full = build_test_read("out/llms-full.txt")?
         assert llms_full.starts_with("# Example Site\n\n")
@@ -357,6 +360,8 @@ test "build_site fixture site on memfs emits all outputs" {
         assert llms_full.contains("Café — “quotes”.")
         assert llms_full.contains("# About\n\nURL: https://example.com/about/")
         assert llms_full.contains("This is the about page with **bold** text.")
+        assert llms_full.contains("# Home\n\nURL: https://example.com/")
+        assert llms_full.contains("Home page body.")
         assert !llms_full.contains("Draft Post")
 
         let headers = build_test_read("out/_headers")?
@@ -377,13 +382,26 @@ test "build_site fixture site on memfs emits all outputs" {
         assert search_idx.starts_with("[")
         assert search_idx.contains("\"url\":\"/blog/hello/\"")
         assert search_idx.contains("\"url\":\"/about/\"")
+        assert search_idx.contains("\"url\":\"/\"")
         assert search_idx.contains("\"kind\":\"post\"")
         assert search_idx.contains("\"kind\":\"page\"")
         assert !search_idx.contains("Draft Post")
+        let s_home = std.text.find(search_idx, "\"url\":\"/\"") ?? 0u64
+        let s_about = std.text.find(search_idx, "\"url\":\"/about/\"") ?? 0u64
+        assert s_home < s_about
         let small = build_test_read("out/llms-small.txt")?
         assert small.starts_with("# Example Site\n\n")
         assert small.contains("### [Hello Blood](https://example.com/blog/hello/)")
+        assert small.contains("### [Home](https://example.com/)")
         assert !small.contains("First paragraph with **bold** text")
+        let manifest = build_test_read("out/.ssg-manifest.json")?
+        assert manifest.starts_with("[")
+        assert manifest.contains("\"index.html\"")
+        assert manifest.contains("\"blog/hello/index.md\"")
+        assert manifest.contains("\"style.css\"")
+        assert manifest.contains("\"robots-extra.txt\"")
+        assert !manifest.contains(".ssg-manifest.json")
+        assert manifest.contains("\"llms-small.txt\"")
         assert llms.contains("## Feeds & tools")
         assert llms.contains("- [Full text (llms-full.txt)](https://example.com/llms-full.txt)")
         assert llms.contains("- [Abridged digest (llms-small.txt)](https://example.com/llms-small.txt)")
@@ -408,7 +426,7 @@ test "build_site fixture site on memfs emits all outputs" {
             "out/404.html", "out/feed.xml", "out/sitemap.xml", "out/robots.txt",
             "out/llms.txt", "out/llms-full.txt", "out/llms-small.txt",
             "out/search-index.json", "out/_headers", "out/_redirects",
-            "out/style.css", "out/robots-extra.txt",
+            "out/style.css", "out/robots-extra.txt", "out/.ssg-manifest.json",
         ]
         let total_bytes: u64 = 0u64
         for p in generated { total_bytes += build_test_read(p)?.len() }
@@ -423,7 +441,7 @@ test "build_site include drafts override emits draft everywhere" {
         assert stats.posts == 3
         assert stats.pages == 1
         assert stats.tags == 3
-        assert stats.files == 27
+        assert stats.files == 28
         assert std.sys.Fs.exists("out/blog/draft/index.html")?
         assert std.sys.Fs.exists("out/blog/draft/index.md")?
         let draft_html = build_test_read("out/blog/draft/index.html")?
@@ -476,7 +494,7 @@ test "build_site uses default output directory without override" {
         assert stats.posts == 2
         assert stats.pages == 1
         assert stats.tags == 3
-        assert stats.files == 25
+        assert stats.files == 26
         assert std.sys.Fs.exists("site/public/index.html")?
         assert std.sys.Fs.exists("site/public/feed.xml")?
         assert std.sys.Fs.exists("site/public/style.css")?
@@ -525,6 +543,7 @@ test "load_config and robots allow_ai_crawlers option" {
             markdown_mirrors: false
             headers_file: false
             allow_ai_crawlers: false
+            allow_raw_html: true
             """)?
         let cfg = load_config("site")?
         assert cfg.base_url == "https://example.com"
@@ -538,6 +557,7 @@ test "load_config and robots allow_ai_crawlers option" {
         assert cfg.llms == false
         assert cfg.markdown_mirrors == false
         assert cfg.headers_file == false
+        assert cfg.allow_raw_html == true
         let robots = robots_txt(cfg)
         assert robots.contains("User-agent: *\nAllow: /\n")
         assert !robots.contains("GPTBot")
@@ -549,5 +569,92 @@ test "load_config and robots allow_ai_crawlers option" {
         assert defaults.feed_path == "feed.xml"
         assert defaults.excerpt_len == 240u64
         assert defaults.markdown_mirrors == true
+        assert defaults.allow_raw_html == false
+    }
+}
+
+test "build manifest prunes stale files and preserves unknown files" {
+    provide { std.sys.MemFs } {
+        build_test_setup()?
+        build_site("site", .Some("out"), false)?
+        build_test_write("out/CNAME", "example.com\n")?
+        build_test_write("out/keep-unknown.txt", "keep\n")?
+        assert std.sys.Fs.exists("out/blog/hello/index.html")?
+        assert std.sys.Fs.exists("out/tags/index.html")?
+        assert std.sys.Fs.exists("out/about/index.html")?
+
+        std.sys.Fs.remove("site/content/posts/hello.md")?
+        std.sys.Fs.remove("site/content/pages/about.md")?
+        std.sys.Fs.remove("site/templates/tags.html")?
+        build_site("site", .Some("out"), false)?
+
+        assert !std.sys.Fs.exists("out/blog/hello/index.html")?
+        assert !std.sys.Fs.exists("out/blog/hello/index.md")?
+        assert !std.sys.Fs.exists("out/about/index.html")?
+        assert !std.sys.Fs.exists("out/about/index.md")?
+        assert !std.sys.Fs.exists("out/tags/index.html")?
+        assert std.sys.Fs.exists("out/blog/xss/index.html")?
+        assert std.sys.Fs.exists("out/blog/xss/index.md")?
+        assert std.sys.Fs.exists("out/tags/rust/index.html")?
+        assert build_test_read("out/CNAME")? == "example.com\n"
+        assert build_test_read("out/keep-unknown.txt")? == "keep\n"
+
+        let manifest = build_test_read("out/.ssg-manifest.json")?
+        assert manifest.contains("\"blog/xss/index.html\"")
+        assert manifest.contains("\"tags/rust/index.html\"")
+        assert !manifest.contains("blog/hello")
+        assert !manifest.contains("\"about/")
+        assert !manifest.contains(".ssg-manifest.json")
+
+        // Malformed manifests are ignored rather than failing the build.
+        build_test_write("out/.ssg-manifest.json", "{not json")?
+        build_test_write("out/CNAME", "example.com\n")?
+        build_site("site", .Some("out"), false)?
+        assert build_test_read("out/CNAME")? == "example.com\n"
+        assert build_test_read("out/.ssg-manifest.json")?.starts_with("[")
+    }
+}
+
+test "build manifest prune works on TempDir" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("ssg-manifest")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+        build_test_write("$root/site.yaml", "title: Temp\ndescription: Temp site\nbase_url: https://example.com\n")?
+        build_test_write("$root/templates/base.html", "<!doctype html><html><head><title>{{ page.title }}</title><meta name=\"description\" content=\"{{ page.description }}\"><link rel=\"canonical\" href=\"{{ page.permalink }}\"></head><body>{% block content %}{% endblock %}</body></html>\n")?
+        build_test_write("$root/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
+        build_test_write("$root/templates/post.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% endblock %}\n")?
+        build_test_write("$root/content/posts/old.md", "---\ntitle: Old\ndate: 2026-01-01\n---\nOld body.\n")?
+        build_test_write("$root/content/posts/new.md", "---\ntitle: New\ndate: 2026-02-01\n---\nNew body.\n")?
+        build_test_write("$root/static/site.css", "body{}\n")?
+        build_site(root.clone(), .None, false)?
+        build_test_write("$root/public/CNAME", "example.com\n")?
+        assert std.sys.Fs.exists("$root/public/blog/old/index.html")?
+        std.sys.Fs.remove("$root/content/posts/old.md")?
+        build_site(root.clone(), .None, false)?
+        assert !std.sys.Fs.exists("$root/public/blog/old/index.html")?
+        assert !std.sys.Fs.exists("$root/public/blog/old/index.md")?
+        assert std.sys.Fs.exists("$root/public/blog/new/index.html")?
+        assert build_test_read("$root/public/CNAME")? == "example.com\n"
+        let manifest = build_test_read("$root/public/.ssg-manifest.json")?
+        assert manifest.contains("\"blog/new/index.html\"")
+        assert manifest.contains("\"site.css\"")
+        assert !manifest.contains("blog/old")
+    }
+}
+
+test "build allow_raw_html config renders raw HTML when enabled" {
+    provide { std.sys.MemFs } {
+        build_test_setup()?
+        build_test_write("site/content/pages/about.md", "---\ntitle: About\ndescription: About this site\n---\nRaw <span class=\"raw-inline\">Hi</span>.\n")?
+        build_test_write("site/site.yaml", "base_url: https://example.com\ntitle: Example Site\ndescription: A test site for Blood\n")?
+        build_site("site", .Some("out-escaped"), false)?
+        let escaped = build_test_read("out-escaped/about/index.html")?
+        assert escaped.contains("&lt;span class=&quot;raw-inline&quot;&gt;Hi&lt;/span&gt;")
+        assert !escaped.contains("<span class=\"raw-inline\">")
+        build_test_write("site/site.yaml", "base_url: https://example.com\ntitle: Example Site\ndescripton: A test site for Blood\nallow_raw_html: true\n")?
+        build_site("site", .Some("out-raw"), false)?
+        let raw = build_test_read("out-raw/about/index.html")?
+        assert raw.contains("<span class=\"raw-inline\">Hi</span>")
     }
 }

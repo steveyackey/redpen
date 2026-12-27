@@ -5,14 +5,18 @@
 - **Compile templates once:** parse every template into an AST at startup; render pages from the cached `TemplateSet` (no per-page template parsing).
 - **Parse content once:** split frontmatter, normalize dates, count words, derive excerpts, and render Markdown + shortcodes + highlighting once per document. Precompute post summaries and tag buckets once, then reuse clones for listings.
 - **TOC reuse:** extract `toc` once from rendered HTML during document load; `toc_to_value`/`toc_html` are derived per render/context without re-parsing HTML.
+- **Code fence metadata (`code_meta`):** parse `lang title="…"` once per Markdown body before rendering, strip metadata so highlighting sees only the language, and track nth-block alignment with titles; no extra Markdown pass or HTML re-parse per block. Untitled blocks skip frame wrapping entirely.
 - **Single-pass output:** render each page into a reusable `std.bytes.Bytes` buffer; write each output file exactly once through `Fs.open` + `Fs.write_all` (no atomic temp-file + fsync per output on the hot path).
+- **Manifest prune:** the writer records each output relative path as it writes (no directory walk) and emits one deterministic `.ssg-manifest.json` JSON array. The next build reads the prior manifest once and deletes only prior paths not written this build (files only; unknown files are never scanned or touched), so pruning cost is O(prior outputs) and does not slow down the write path.
+- **Topics and archive contexts:** compute `posts_by_year` once from the already-sorted post list (single pass grouping) and topic → post-index sets once from `topics` config + precomputed tag buckets; home, `list_posts` pages, archive, and topic routes reuse those values instead of rescanning posts per template.
+- **Homepage in search/llms:** include the home `Doc` once in the existing page list ordering (home first) so `search-index.json` and the llms writers reuse the same loop with no duplicate work; synthetic home pages are skipped.
 - **Avoid O(N²) work:** summaries/tag indexes computed once; index pages reuse precomputed `Value` summaries. Tag buckets store post indices, not cloned `Doc`s.
 - **Pagination:** `paginate` is pure arithmetic over item counts; page slices index into the already-sorted post list, so paginated routes add only render/write cost, not re-sorting.
 - **Related & series:** compute related indices per post with a shared-tag count over precomputed tag buckets (`related_count` default 3) and series groups with one pass + sort by `series_order`/date/slug; avoid re-scanning all posts inside templates.
-- **Docs navigation:** derive sections once from docs source paths; sort sections (root, `section_order`, slug) and pages (`index.md` first, `order`, title) once; reuse the section list for `docs_nav`/`docs_sections`, `prev_doc`/`next_doc`, sitemap, llms bundles, and search order.
+- **Docs navigation:** derive sections once from all docs source paths (including virtual sections without `index.md`); sort sections (root, `section_order` from section index/first doc/default 1000, slug) and pages (`index.md` first, `order`, title) once; resolve section index-or-first-visible URLs once; reuse the section list for `docs_nav`/`docs_sections`, `prev_doc`/`next_doc`, sitemap, llms bundles, and search order.
 - **Markdown link rewriting (HTML only):** `rewrite_md_links` runs once per rendered HTML page during build, scanning only `href` values for `.md` suffixes; it never touches Markdown mirrors, llms bundles, or `search-index.json` text. Keep it linear in HTML length and avoid regex backtracking.
 - **Search index:** `search_index_json` builds one compact JSON array by streaming entries in deterministic order (posts newest first, pages, docs nav order), reusing already-computed metadata/TOC titles and raw Markdown bodies; JSON-escape via shared helpers. One write at the output root; skipped when `search_index: false`. `ssg search` reads sources/index once and ranks in memory; no build step.
-- **llms outputs:** `llms.txt`, `llms-full.txt`, `llms-small.txt`, and per-section `_llms-txt/docs*.txt` reuse precomputed summaries and raw bodies (no re-rendering); abridged `llms-small.txt` omits bodies by design, keeping token/size cost low.
+- **llms outputs:** `llms.txt`, `llms-full.txt`, `llms-small.txt` (home page included when `content/pages/index.md` exists), and per-section `_llms-txt/docs*.txt` reuse precomputed summaries and raw bodies (no re-rendering); abridged `llms-small.txt` omits bodies by design, keeping token/size cost low. Drafts are filtered once up front and never reach any writer.
 - **Audit (separate gate):** `ssg audit` scans built HTML once per file, building id/fragment sets and link targets; it is a post-build gate, not on the build hot path.
 - **Serve (dev/preview):** `ssg serve` builds once then serves files directly from disk with simple path mapping and `Content-Type` lookup; one request at a time, no watcher required.
 - **Zero/minimal clones on hot paths:** keep strings/values borrowed where possible; list copies are bounded by template needs. Follow `traps.md` clone-elimination guidance (`get_view`, `keys_view`, moving last uses).
@@ -44,13 +48,14 @@
   - output HTML has zero executable `<script>` tags (default theme; `/search/` only when `search_ui: true`), one CSS block, meta/canonical/JSON-LD present.
   - Markdown mirrors, feed, sitemap, llms files, and search-index written with expected contents.
 - Track release build `blood build` / `nix build` sizes and cold-build timings in README.
-- New v2 surfaces (`links.rewrite_md_links`, `search_index_json`, TOC extraction, pagination) should stay linear in content size; add focused unit timing or size sanity where cheap, not brittle wall-clock assertions.
+- New v2/v3 surfaces (`links.rewrite_md_links`, `search_index_json`, TOC extraction, pagination, `code_meta` fence-title parsing, manifest prune, topics/`posts_by_year`) should stay linear in content/output size; add focused unit timing or size sanity where cheap, not brittle wall-clock assertions.
 
 ## Agentic SEO / Markdown delivery
 
 - `/llms.txt` (llmstxt.org format: H1, blockquote summary, Posts/Docs/Pages/Feeds & tools sections with links and descriptions), `/llms-full.txt` (all content markdown), `/llms-small.txt` (abridged digest without full bodies), per-section `/_llms-txt/docs*.txt` bundles.
-- `/search-index.json` deterministic JSON (posts newest, pages, docs nav order) with TOC `headings`, `section`, and raw Markdown `text`.
-- Markdown mirrors next to HTML (`.../index.md`) and `<link rel="alternate" type="text/markdown">`; HTML-only `.md` link rewriting keeps mirrors/llms/search links valid for agents.
+- `/search-index.json` deterministic JSON (posts newest, pages with home first, docs nav order) with TOC `headings`, `section`, and raw Markdown `text`; drafts/hidden docs excluded.
+- Markdown mirrors next to HTML (`.../index.md`) and `<link rel="alternate" type="text/markdown">`; HTML-only `.md` link rewriting keeps mirrors/llms/search links valid for agents. Home page `index.md` is included in search and llms outputs.
+- `.ssg-manifest.json` gives hosts/agents the exact output path list; rebuilds prune stale generated files without touching unknown files.
 - `_headers` sets markdown content type explicitly per mirror for Cloudflare Pages/Netlify and lists `search-index.json` as JSON; `_redirects` emits 301s for frontmatter `aliases` (including docs).
 - `robots.txt` allows `*` plus explicit AI crawler user agents (configurable `allow_ai_crawlers`).
 - JSON-LD, RSS 2.0 with `content:encoded`, categories, absolute URLs, RFC 822 dates.
@@ -59,7 +64,8 @@
 ## Safety / robustness
 
 - Autoescape all template output; `Value.Raw`/`safe` explicit only.
-- Markdown uses `pkg/md` safe defaults (raw HTML escaped, URL scheme allowlist); shortcode attributes are escaped and `figure` `src` allows relative/http/https only.
+- Markdown uses `pkg/md` safe defaults (raw HTML escaped, URL scheme allowlist); `raw_html: true`/`allow_raw_html: true` is an explicit opt-in for trusted content only (never a default weakening). Shortcode attributes are escaped; `figure` `src`, `link-card`/`card` `href`, and other URL attributes allow relative/http/https only. Code fence titles are escaped.
+- Manifest pruning deletes files only within the previous manifest, rejects unsafe/escaping paths, ignores missing entries, and never removes unknown files (e.g. `CNAME`).
 - Template inheritance/include depth is bounded; nested block shortcodes are depth-limited.
 - Search page JS renders with `textContent` and never injects `innerHTML`; `/search/` is the only page permitted executable script.
 - Safe relative path normalization rejects `..` segments for any user-supplied paths.

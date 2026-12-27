@@ -1,0 +1,119 @@
+namespace ssg
+
+test "code fence title renders frame and keeps highlighting" {
+    let src = "```blood title=\"src/main.blood\"\npub fn add(a: u64, b: u64) -> u64 { a + b }\n```\n"
+    let prep = prepare_code_fences(src)
+    assert prep.titles.len() == 1
+    assert prep.titles[0] == "src/main.blood"
+    assert prep.source.contains("```blood\n")
+    assert !prep.source.contains("title=")
+    let html = render_markdown(src)
+    assert html.contains("<figure class=\"code-frame\"><figcaption class=\"code-title\">src/main.blood</figcaption><pre><code class=\"language-blood\">")
+    assert html.contains("<span class=\"tok tok-keyword\">pub</span>")
+    assert html.contains("</code></pre></figure>")
+    assert std.text.count(html, "code-frame") == 1
+}
+
+test "code fence titles accept single quoted unquoted tilde and indentation" {
+    let single = render_markdown("```text title='my notes.md'\nhello\n```\n")
+    assert single.contains("<figcaption class=\"code-title\">my notes.md</figcaption>")
+    let unquoted = render_markdown("~~~js title=app.js\nlet x = 1\n~~~\n")
+    assert unquoted.contains("<figcaption class=\"code-title\">app.js</figcaption>")
+    assert unquoted.contains("<pre><code class=\"language-js\">")
+    let indented = render_markdown("  ```rust title=\"indented.rs\"\n  let x = 1;\n  ```\n")
+    assert indented.contains("<figcaption class=\"code-title\">indented.rs</figcaption>")
+    assert indented.contains("<pre><code class=\"language-rust\">")
+}
+
+test "code fence titles escape HTML quotes and UTF-8" {
+    let escaped = render_markdown("```html title='A & \"B\" <x>'\n<b>x</b>\n```\n")
+    assert escaped.contains("<figcaption class=\"code-title\">A &amp; &quot;B&quot; &lt;x&gt;</figcaption>")
+    assert !escaped.contains("<figcaption class=\"code-title\">A & \"B\"")
+    let script = render_markdown("```text title=\"<script>alert(1)</script>\"\nx\n```\n")
+    assert script.contains("&lt;script&gt;alert(1)&lt;/script&gt;")
+    assert !script.contains("<script>alert(1)</script>")
+    let utf8 = render_markdown("```text title=\"café 日本語.md\"\nx\n```\n")
+    assert utf8.contains("<figcaption class=\"code-title\">café 日本語.md</figcaption>")
+}
+
+test "code fence titles align with untitled blocks and multiple titles" {
+    let src = "```text\nfirst\n```\n\n```blood title=\"one.blood\"\npub fn one() {}\n```\n\n```text\nthird\n```\n\n```text title=two.txt\nfourth\n```\n"
+    let prep = prepare_code_fences(src)
+    assert prep.titles.len() == 4
+    assert prep.titles[0] == ""
+    assert prep.titles[1] == "one.blood"
+    assert prep.titles[2] == ""
+    assert prep.titles[3] == "two.txt"
+    let html = render_markdown(src)
+    assert std.text.count(html, "code-frame") == 2
+    assert html.contains("<figcaption class=\"code-title\">one.blood</figcaption>")
+    assert html.contains("<figcaption class=\"code-title\">two.txt</figcaption>")
+    assert html.contains("<pre><code class=\"language-text\">first\n</code></pre>")
+    assert html.contains("<pre><code class=\"language-text\">third\n</code></pre>")
+    assert std.text.count(html, "<pre><code") == 4
+    // The first block is untitled and stays a bare pre block at the start.
+    assert html.starts_with("<pre><code class=\"language-text\">first")
+}
+
+test "code fence title metadata inside code blocks is ignored" {
+    let src = "````markdown\n```js title=\"inner.js\"\nlet x = 1\n```\n````\n"
+    let prep = prepare_code_fences(src)
+    assert prep.titles.len() == 1
+    assert prep.titles[0] == ""
+    assert prep.source == src
+    let html = render_markdown(src)
+    assert !html.contains("code-frame")
+    assert !html.contains("inner.js</figcaption>")
+}
+
+test "code fence without title has fast path and unchanged html" {
+    let src = "```blood\npub fn f() {}\n```\n"
+    let prep = prepare_code_fences(src)
+    assert prep.source == src
+    assert prep.titles.len() == 0
+    let html = render_markdown(src)
+    assert !html.contains("code-frame")
+    assert !html.contains("code-title")
+    assert html.contains("<pre><code class=\"language-blood\">")
+    assert apply_code_titles(html, Vec.new()) == html
+}
+
+test "code fence title with empty title strips metadata without wrapping" {
+    let src = "```text title=\"\"\nbody\n```\n"
+    let prep = prepare_code_fences(src)
+    assert prep.titles.len() == 1
+    assert prep.titles[0] == ""
+    assert !prep.source.contains("title=")
+    let html = render_markdown(src)
+    assert !html.contains("code-frame")
+    assert html.contains("<pre><code class=\"language-text\">body\n</code></pre>")
+}
+
+test "code fence title without language renders frame" {
+    let src = "``` title=\"only.txt\"\nbody\n```\n"
+    let prep = prepare_code_fences(src)
+    assert prep.titles.len() == 1
+    assert prep.titles[0] == "only.txt"
+    assert prep.source.starts_with("```\n")
+    let html = render_markdown(src)
+    assert html.contains("<figure class=\"code-frame\"><figcaption class=\"code-title\">only.txt</figcaption><pre><code>")
+    assert html.contains("body\n</code></pre></figure>")
+}
+
+test "code fence title inside nested shortcode body renders recursively" {
+    let src = "{{< callout type=\"note\" >}}\n```blood title=\"nested.blood\"\npub fn nested() {}\n```\n{{< /callout >}}\n"
+    let html = render_markdown(src)
+    assert html.contains("<aside class=\"callout callout-note\" role=\"note\">")
+    assert html.contains("<figure class=\"code-frame\"><figcaption class=\"code-title\">nested.blood</figcaption><pre><code class=\"language-blood\">")
+    assert html.contains("<span class=\"tok tok-keyword\">pub</span>")
+    assert html.contains("</figure></aside>")
+}
+
+test "code fence titles preserve outer blocks around nested shortcodes" {
+    let src = "```text title=\"outer.txt\"\nouter\n```\n\n{{< card title=\"C\" >}}\n```text title=\"inner.txt\"\ninner\n```\n{{< /card >}}\n\n```text title=\"after.txt\"\nafter\n```\n"
+    let html = render_markdown(src)
+    assert std.text.count(html, "code-frame") == 3
+    assert html.contains("<figcaption class=\"code-title\">outer.txt</figcaption>")
+    assert html.contains("<figcaption class=\"code-title\">inner.txt</figcaption>")
+    assert html.contains("<figcaption class=\"code-title\">after.txt</figcaption>")
+}

@@ -172,12 +172,19 @@ priv fn sc_skip_fence(src: str, at: u64) -> Option<u64> {
     .Some(n)
 }
 
+/// Shortcode names that open block regions with a closing tag (or may be
+/// self-closing when no matching close exists, as with `card`).
+priv fn sc_is_block_name(name: str) -> bool {
+    name == "callout" || name == "details" || name == "card" || name == "cards" || name == "steps"
+}
+
 /// Find the matching close tag for a shortcode block, skipping fenced code,
-/// inline code spans and nested same-name blocks.
+/// inline code spans, nested same-name blocks and nested balanced blocks of
+/// other block-shortcode names. A nested block with no close (a self-closing
+/// `card`) is skipped by its opening tag alone.
 priv fn sc_find_close(src: str, from: u64, name: str) -> Option<(u64, u64)> {
     let pos: u64 = from
     let n = src.len()
-    let depth: u64 = 0u64
     while pos < n {
         let line_start = pos == 0u64 || src.byte(pos - 1u64) == '\n'
         if line_start {
@@ -193,12 +200,17 @@ priv fn sc_find_close(src: str, from: u64, name: str) -> Option<(u64, u64)> {
         }
         if sc_starts_tag(src, pos) {
             if sc_parse_tag(src, pos) is .Some(tag) {
-                if tag.name == name {
-                    if tag.closing {
-                        if depth == 0u64 { return .Some((pos, tag.end)) }
-                        depth -= 1u64
-                    } else {
-                        depth += 1u64
+                if tag.closing {
+                    if tag.name == name { return .Some((pos, tag.end)) }
+                } else if tag.name == name {
+                    if sc_find_close(src, tag.end, name) is .Some(inner) {
+                        pos = inner.1
+                        continue
+                    }
+                } else if sc_is_block_name(tag.name) {
+                    if sc_find_close(src, tag.end, tag.name) is .Some(inner) {
+                        pos = inner.1
+                        continue
                     }
                 }
                 pos = tag.end
@@ -312,6 +324,67 @@ priv fn sc_render_figure(attrs: Vec<(str, str)>) -> Option<str> {
     .Some(out)
 }
 
+/// Render `link-card` to a safe anchor. Missing/blank title or an unsafe or
+/// missing href omits the shortcode (same policy as an invalid `figure`).
+priv fn sc_render_link_card(attrs: Vec<(str, str)>) -> Option<str> {
+    let href = sc_attr(attrs, "href").trim().clone()
+    let title = sc_attr(attrs, "title").trim().clone()
+    if title.is_empty() || !sc_safe_url(href) { return .None }
+    let description = sc_attr(attrs, "description").trim().clone()
+    let icon = sc_attr(attrs, "icon").trim().clone()
+    let out = "<a class=\"link-card\" href=\""
+    out.push(escape_html(href))
+    out.push("\">")
+    if !icon.is_empty() {
+        out.push("<span class=\"link-card-icon\">")
+        out.push(escape_html(icon))
+        out.push("</span>")
+    }
+    out.push("<span class=\"link-card-title\">")
+    out.push(escape_html(title))
+    out.push("</span>")
+    if !description.is_empty() {
+        out.push("<span class=\"link-card-description\">")
+        out.push(escape_html(description))
+        out.push("</span>")
+    }
+    out.push("</a>")
+    .Some(out)
+}
+
+/// Render the opening portion of a `card` (everything before its body).
+/// Missing/blank title omits the card; an invalid href renders an unlinked title.
+priv fn sc_render_card_before(attrs: Vec<(str, str)>) -> Option<str> {
+    let title = sc_attr(attrs, "title").trim().clone()
+    if title.is_empty() { return .None }
+    let href = sc_attr(attrs, "href").trim().clone()
+    let description = sc_attr(attrs, "description").trim().clone()
+    let icon = sc_attr(attrs, "icon").trim().clone()
+    let out = "<article class=\"card\">"
+    if !icon.is_empty() {
+        out.push("<span class=\"card-icon\">")
+        out.push(escape_html(icon))
+        out.push("</span>")
+    }
+    if sc_safe_url(href) {
+        out.push("<a class=\"card-title\" href=\"")
+        out.push(escape_html(href))
+        out.push("\">")
+        out.push(escape_html(title))
+        out.push("</a>")
+    } else {
+        out.push("<span class=\"card-title\">")
+        out.push(escape_html(title))
+        out.push("</span>")
+    }
+    if !description.is_empty() {
+        out.push("<p class=\"card-description\">")
+        out.push(escape_html(description))
+        out.push("</p>")
+    }
+    .Some(out)
+}
+
 /// Replace shortcodes outside fenced code and inline code with unique tokens.
 pub fn shortcodes_preprocess(src: str, depth: u64) -> ShortcodePrepared {
     let replacements: Vec<ShortcodeReplacement> = Vec.new()
@@ -403,6 +476,95 @@ pub fn shortcodes_preprocess(src: str, depth: u64) -> ShortcodePrepared {
                         out.push("\n")
                         pos = tag.end
                         continue
+                    } else if tag.name == "link-card" {
+                        let token = "${prefix}I${replacements.len()}Z"
+                        let html = match sc_render_link_card(tag.attrs) {
+                            .Some(v) => v,
+                            .None => "",
+                        }
+                        replacements.push(ShortcodeReplacement {
+                            token: token.clone(),
+                            before: html,
+                            body: "",
+                            after: "",
+                            has_body: false,
+                            block: true,
+                        })
+                        out.push("\n")
+                        out.push(token)
+                        out.push("\n")
+                        pos = tag.end
+                        continue
+                    } else if tag.name == "card" {
+                        let token = "${prefix}I${replacements.len()}Z"
+                        let before_opt = sc_render_card_before(tag.attrs)
+                        if sc_find_close(src, tag.end, tag.name) is .Some(close) {
+                            let body = src[tag.end..close.0].clone()
+                            match before_opt.clone() {
+                                .Some(before) => {
+                                    replacements.push(ShortcodeReplacement {
+                                        token: token.clone(),
+                                        before: before,
+                                        body: body,
+                                        after: "</article>",
+                                        has_body: true,
+                                        block: true,
+                                    })
+                                },
+                                .None => {
+                                    replacements.push(ShortcodeReplacement {
+                                        token: token.clone(),
+                                        before: "",
+                                        body: "",
+                                        after: "",
+                                        has_body: false,
+                                        block: true,
+                                    })
+                                },
+                            }
+                            out.push("\n")
+                            out.push(token)
+                            out.push("\n")
+                            pos = close.1
+                            continue
+                        }
+                        let html = match before_opt {
+                            .Some(before) => "${before}</article>",
+                            .None => "",
+                        }
+                        replacements.push(ShortcodeReplacement {
+                            token: token.clone(),
+                            before: html,
+                            body: "",
+                            after: "",
+                            has_body: false,
+                            block: true,
+                        })
+                        out.push("\n")
+                        out.push(token)
+                        out.push("\n")
+                        pos = tag.end
+                        continue
+                    } else if tag.name == "cards" || tag.name == "steps" {
+                        if sc_find_close(src, tag.end, tag.name) is .Some(close) {
+                            let token = "${prefix}I${replacements.len()}Z"
+                            let body = src[tag.end..close.0].clone()
+                            let class_name = if tag.name == "cards" { "cards" } else { "steps" }
+                            let before = "<div class=\"${class_name}\">"
+                            replacements.push(ShortcodeReplacement {
+                                token: token.clone(),
+                                before: before,
+                                body: body,
+                                after: "</div>",
+                                has_body: true,
+                                block: true,
+                            })
+                            out.push("\n")
+                            out.push(token)
+                            out.push("\n")
+                            pos = close.1
+                            continue
+                        }
                     }
                 }
                 out.push(src[pos..tag.end])
@@ -452,13 +614,18 @@ priv fn sc_replace_token(html: str, token: str, replacement: str, block: bool) -
 }
 
 /// Substitute staged shortcode replacements into rendered HTML. Block bodies
-/// are rendered recursively as Markdown up to `SC_MAX_DEPTH`.
+/// are rendered recursively as Markdown up to `SC_MAX_DEPTH` with raw HTML disabled.
 pub fn shortcodes_postprocess(html_in: str, prepared: ShortcodePrepared, depth: u64) -> str {
+    shortcodes_postprocess_flags(html_in, prepared, depth, false)
+}
+
+/// Like `shortcodes_postprocess`, carrying the raw HTML policy into nested bodies.
+priv fn shortcodes_postprocess_flags(html_in: str, prepared: ShortcodePrepared, depth: u64, unsafe_html: bool) -> str {
     let html = html_in.clone()
     for i in 0..prepared.replacements.len() {
         let r = prepared.replacements[i].clone()
         let replacement = if r.has_body {
-            let body_html = render_markdown_depth(r.body, depth + 1u64)
+            let body_html = render_markdown_depth(r.body, depth + 1u64, unsafe_html)
             let trimmed = body_html.trim().clone()
             "${r.before}${trimmed}${r.after}"
         } else {

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+  <h1>{{ page.title | default("Topics") }}</h1>
+  {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+</header>
+{% if topics %}
+<div class="cards">
+  {% for topic in topics %}
+  <article class="card">
+    <h2 class="card-title"><a href="{{ topic.url }}">{{ topic.name }}</a></h2>
+    <p class="post-meta">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</p>
+    {% if topic.tags %}
+    <ul class="tags" aria-label="Tags">
+      {% for t in topic.tags %}<li><span class="tag">{{ t }}</span></li>{% endfor %}
+    </ul>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">No topics yet.</p>
+{% endif %}
+{% endblock %}

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents in the `ssg` repository. User-facing documentation is in `README.md`; the step-by-step site/CLI playbook is `.agents/skills/ssg/SKILL.md`; the docs index is `docs/README.md` (authoring, agent guide, architecture, testing, optimization, v2 contract). Read the relevant doc on demand instead of duplicating it here.
+Guidance for coding agents in the `ssg` repository. User-facing documentation is in `README.md`; the step-by-step site/CLI playbook is `.agents/skills/ssg/SKILL.md`; the docs index is `docs/README.md` (authoring, agent guide, architecture, testing, optimization, v3 contract). Read the relevant doc on demand instead of duplicating it here.
 
 ## Commands
 
@@ -31,10 +31,10 @@ scripts/sync-skill.sh               # regenerate src/skill_embed.blood from the 
 - **Theme sync:** `theme/` is canonical. `theme/templates/partials/styles.html` is generated from `theme/static/style.css` (never hand-edit it). Edit the theme, then run `scripts/sync-theme.sh`; `scripts/sync-theme.sh --check` and `scripts/check.sh` fail on drift.
 - **Skill sync:** `.agents/skills/ssg/SKILL.md` is embedded into the binary as `src/skill_embed.blood` (generated; never hand-edit). Edit the skill, then run `scripts/sync-skill.sh`.
 - **Security invariants (audit and tests enforce):** zero executable JavaScript on content pages; the only allowed `<script>` is `<script type="application/ld+json">` data, except `/search/index.html` when `search_ui: true` (inline enhancement reads `/search-index.json`, renders with `textContent`, no `innerHTML`). No inline event handlers or `javascript:` URLs. JSON-LD values use `{{ value | json | replace("<", "\\u003c") | safe }}`. See README "JSON-LD escaping" and "Built-site audit".
-- **Content limits are intentional:** Markdown raw HTML is escaped (use shortcodes/templates); the homepage `/` is excluded from search and llms outputs; `ssg build` does not prune stale files in the output directory. Do not "fix" these without updating tests, README, `docs/authoring.md`, and the skill.
+- **v3 content behavior:** raw HTML stays escaped unless trusted content opts in (`raw_html` frontmatter or `allow_raw_html` config); prefer shortcodes/templates. Builds write `.ssg-manifest.json` and prune stale generated files (unknown files like `CNAME` kept). Homepage `index.md` is in search/llms; docs sections work without `index.md`; drafts are excluded from every output unless `--drafts` (local preview) or `drafts: true`. Update tests, README, `docs/authoring.md`, and the skill when changing these.
 - **Keep docs and behavior aligned:** when changing CLI flags, config keys, template context, or generated output, update README/skill/docs and add or adjust tests. Helpers and site behavior live in `src/*.blood`; `examples/blog` and `examples/docs` must stay buildable and `ssg audit`-clean.
 - **Safety:** do not commit, force-push, rewrite history, or delete branches unless the user asks. Confirm before destructive actions (`ssg remove`, deleting content/`static/` originals, `--force` cleanups); never delete user posts or images to make a build pass. Preserve unknown frontmatter fields and user edits; make targeted changes.
-- **Generated/reference files:** never hand-edit `public/`, `examples/*/public/`, `src/skill_embed.blood`, or `theme/templates/partials/styles.html`. `.claude/skills/blood` and `.agents/skills/blood` are dev-shell-managed symlinks; `.claude/skills/ssg` links to `../../.agents/skills/ssg`. `research_notes/**` is read-only context. `docs/roadmap-v2.md` is the historical v2 contract; current behavior is defined by code and README/authoring/architecture.
+- **Generated/reference files:** never hand-edit `public/`, `examples/*/public/`, `src/skill_embed.blood`, or `theme/templates/partials/styles.html`. `.claude/skills/blood` and `.agents/skills/blood` are dev-shell-managed symlinks; `.claude/skills/ssg` links to `../../.agents/skills/ssg`. `research_notes/**` is read-only context. `docs/roadmap-v3.md` is the current contract; `docs/roadmap-v2.md` is historical; behavior is defined by code and README/authoring/architecture.
 
 ## Area map
 

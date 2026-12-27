@@ -1,10 +1,26 @@
 ---
 title: "Shortcodes"
-description: "Add callouts, figures, collapsible details, and keyboard keys to Markdown with zero-JavaScript shortcodes."
+description: "Add callouts, figures, collapsible details, link cards, cards, steps, titled code fences, and keyboard keys to Markdown with zero-JavaScript shortcodes."
 order: 4
 ---
 
 Shortcodes are small markers you write in Markdown. During rendering, ssg expands them into accessible HTML for the page; Markdown mirrors, `llms*.txt`, and the `text` field of `search-index.json` keep the original Markdown.
+
+## Titled code fences
+
+Add a `title` to a fenced code block's info string to wrap it in a `<figure class="code-frame">` with a `<figcaption class="code-title">` caption bar. Syntax highlighting still uses the language that follows the backticks, and the title is HTML-escaped:
+
+```blood title="word_count.blood"
+pub fn word_count(text: str) -> u64 {
+    let n: u64 = 0u64
+    for w in text.split(" ") {
+        if !w.is_empty() { n += 1u64 }
+    }
+    n
+}
+```
+
+Quote the title with double or single quotes, or leave it unquoted when it has no spaces: ```` ```sh title=build.sh ````. Untitled fences render as a plain `<pre>` block, exactly as before.
 
 ## Callouts
 
@@ -79,6 +95,66 @@ Press {{< kbd >}}Ctrl+K{{< /kbd >}} to open search.
 ```
 
 Press {{< kbd >}}Ctrl+K{{< /kbd >}} to focus search, or {{< kbd >}}Ctrl+C{{< /kbd >}} to stop a preview server. The text inside is HTML-escaped and rendered as `<kbd>`.
+
+## Link cards
+
+`link-card` renders a single prominent link as `<a class="link-card">` with an optional icon, title, and description:
+
+```markdown
+{{< link-card href="/docs/guides/templates/" title="Templates and theme" description="Template syntax, filters, includes, and the default theme." icon="📄" >}}
+```
+
+{{< link-card href="/docs/guides/templates/" title="Templates and theme" description="Template syntax, filters, includes with arguments, inheritance, and the default theme." icon="📄" >}}
+
+`href` must be relative, `http`, or `https`; every attribute is HTML-escaped.
+
+## Cards and grids
+
+Wrap one or more `card` blocks in a `cards` container to get a responsive grid. A card's title can link somewhere, and its body is rendered as Markdown:
+
+```markdown
+{{< cards >}}
+{{< card title="Writing content" href="/docs/guides/writing/" icon="✍️" >}}
+Frontmatter, docs sections, **ordering**, and cross-links.
+{{< /card >}}
+{{< card title="SEO and agents" href="/docs/guides/seo-and-agents/" icon="🔎" >}}
+JSON-LD, `llms.txt`, Markdown mirrors, and the search index.
+{{< /card >}}
+{{< /cards >}}
+```
+
+{{< cards >}}
+{{< card title="Writing content" href="/docs/guides/writing/" icon="✍️" >}}
+Frontmatter, docs sections, **ordering**, and cross-links for Markdown pages.
+{{< /card >}}
+{{< card title="SEO and agents" href="/docs/guides/seo-and-agents/" icon="🔎" >}}
+JSON-LD, `llms.txt`, Markdown mirrors, and the search index.
+{{< /card >}}
+{{< /cards >}}
+
+A `card` without a body can be written in a self-closing form with a `description` attribute: `{{< card title="CLI reference" href="/docs/reference/cli/" description="Every command and flag." icon="⌨️" >}}`. Nested shortcodes inside `cards` and `card` bodies are rendered recursively, up to a safe depth.
+
+## Steps
+
+`steps` wraps an ordered list and styles each top-level item with a CSS counter number badge. Nested lists and Markdown inside items stay readable:
+
+```markdown
+{{< steps >}}
+1. Write the page in Markdown with YAML frontmatter.
+2. Preview it with `ssg serve`.
+3. Build and audit before publishing.
+{{< /steps >}}
+```
+
+{{< steps >}}
+1. Write the page in Markdown with YAML frontmatter.
+2. Preview it with `ssg serve`.
+   - Check the rendered page and table of contents.
+   - Follow relative `.md` links to confirm redirects.
+3. Build and audit before publishing:
+   - Run `ssg build`.
+   - Run `ssg audit` and fix anything it reports.
+{{< /steps >}}
 
 ## Nesting and escaping
 

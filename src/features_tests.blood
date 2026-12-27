@@ -499,3 +499,247 @@ test "docs section without index links to its first visible page" {
         assert !quick.contains("Hidden")
     }
 }
+
+test "homepage is included in search index, search page and llms outputs" {
+    provide { std.sys.MemFs } {
+        features_write("home/site.yaml", "title: Home Site\ndescription: Home inclusion\nbase_url: https://example.com\nsearch_ui: true\n")?
+        features_write("home/templates/base.html", features_base_template())?
+        features_write("home/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
+        features_write("home/templates/page.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% endblock %}\n")?
+        features_write("home/templates/post.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% endblock %}\n")?
+        features_write("home/templates/search.html", "<html><body><h1>{{ page.title }}</h1>{% for e in search_entries %}<li data-kind=\"{{ e.kind }}\" data-url=\"{{ e.url }}\">{{ e.title }}</li>{% endfor %}</body></html>\n")?
+        features_write("home/content/pages/index.md", "---\ntitle: Home\ndescription: Home page\n---\nHome body.\n")?
+        features_write("home/content/pages/about.md", "---\ntitle: About\ndescription: About page\n---\nAbout body.\n")?
+        features_write("home/content/posts/hello.md", "---\ntitle: Hello\ndate: 2026-03-01\ndescription: Hello post\n---\nHello body.\n")?
+
+        build_site("home", .Some("out"), false)?
+        let sidx = features_read("out/search-index.json")?
+        let i_post = std.text.find(sidx, "\"url\":\"/blog/hello/\"") ?? 0u64
+        let i_home = std.text.find(sidx, "\"url\":\"/\"") ?? 0u64
+        let i_about = std.text.find(sidx, "\"url\":\"/about/\"") ?? 0u64
+        assert i_post < i_home
+        assert i_home < i_about
+        assert std.text.count(sidx, "\"url\":\"/\"") == 1u64
+        let sidx_page = features_read("out/search/index.html")?
+        assert std.text.count(sidx_page, "data-url=\"/\"") == 1u64
+        assert sidx_page.contains("data-url=\"/\"")
+        let s_home = std.text.find(sidx_page, "data-url=\"/\"") ?? 0u64
+        let s_about = std.text.find(sidx_page, "data-url=\"/about/\"") ?? 0u64
+        assert s_home < s_about
+
+        let llms = features_read("out/llms.txt")?
+        assert llms.contains("- [Home](https://example.com/): Home page")
+        assert llms.contains("- [About](https://example.com/about/): About page")
+        assert std.text.count(llms, "- [Home]") == 1u64
+        let l_home = std.text.find(llms, "- [Home]") ?? 0u64
+        let l_about = std.text.find(llms, "- [About]") ?? 0u64
+        assert l_home < l_about
+        let lfull = features_read("out/llms-full.txt")?
+        assert lfull.contains("# Home\n\nURL: https://example.com/")
+        assert lfull.contains("Home body.")
+        let lsmall = features_read("out/llms-small.txt")?
+        assert lsmall.contains("### [Home](https://example.com/)")
+        assert std.text.count(lsmall, "### [Home]") == 1u64
+    }
+}
+
+test "virtual docs sections without index.md: title, order, cards, nav, breadcrumbs and pager" {
+    provide { std.sys.MemFs } {
+        features_write("virt/site.yaml", "title: Docs Site\ndescription: Virtual sections\nbase_url: https://example.com\n")?
+        features_write("virt/templates/base.html", features_base_template())?
+        features_write("virt/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% endblock %}\n")?
+        features_write("virt/templates/doc.html", features_doc_template())?
+        features_write("virt/templates/docs.html", features_docs_landing_template())?
+        features_write("virt/content/docs/index.md", "---\ntitle: Docs Home\ndescription: Docs landing\n---\nLanding.\n")?
+        features_write("virt/content/docs/guides/setup.md", "---\ntitle: Setup\ndescription: Setup guide\norder: 1\n---\nSetup body.\n")?
+        features_write("virt/content/docs/guides/install.md", "---\ntitle: Install\ndescription: Install guide\norder: 2\n---\nInstall body.\n")?
+        features_write("virt/content/docs/guides/advanced/tuning.md", "---\ntitle: Tuning\ndescription: Tuning guide\norder: 1\n---\nTuning body.\n")?
+        features_write("virt/content/docs/guides/advanced/ref.md", "---\ntitle: Ref\ndescription: Reference\norder: 2\n---\nRef body.\n")?
+        features_write("virt/content/docs/reference/api.md", "---\ntitle: API\ndescription: API reference\nsection_order: 5\norder: 1\n---\nAPI body.\n")?
+        features_write("virt/content/docs/reference/errors.md", "---\ntitle: Errors\ndescription: Error reference\norder: 2\n---\nErrors body.\n")?
+        features_write("virt/content/docs/hiddenonly/secret.md", "---\ntitle: Secret\nhidden: true\n---\nSecret body.\n")?
+
+        build_site("virt", .Some("out"), false)?
+        let landing = features_read("out/docs/index.html")?
+        assert landing.contains("data-slug=\"guides\" data-title=\"Guides\" data-url=\"/docs/guides/setup/\"")
+        assert landing.contains("data-slug=\"guides/advanced\" data-title=\"Advanced\" data-url=\"/docs/guides/advanced/tuning/\"")
+        assert landing.contains("data-slug=\"reference\" data-title=\"Reference\" data-url=\"/docs/reference/api/\"")
+        assert !landing.contains("data-slug=\"hiddenonly\"")
+        assert !landing.contains("href=\"/docs/guides/\"")
+        let pos_ref = std.text.find(landing, "data-slug=\"reference\"") ?? landing.len()
+        let pos_guides = std.text.find(landing, "data-slug=\"guides\"") ?? landing.len()
+        let pos_adv = std.text.find(landing, "data-slug=\"guides/advanced\"") ?? landing.len()
+        assert pos_ref < pos_guides
+        assert pos_guides < pos_adv
+
+        let install = features_read("out/docs/guides/install/index.html")?
+        assert install.contains("data-section=\"guides\" data-section-title=\"Guides\"")
+        assert install.contains("<a href=\"/docs/guides/setup/\">Guides</a>")
+        assert install.contains("data-slug=\"guides\" data-title=\"Guides\" data-url=\"/docs/guides/setup/\"")
+        assert install.contains("data-slug=\"reference\" data-title=\"Reference\" data-url=\"/docs/reference/api/\"")
+        assert install.contains("<p id=\"prev\">Setup|/docs/guides/setup/</p>")
+        assert install.contains("<p id=\"next\">Tuning|/docs/guides/advanced/tuning/</p>")
+        assert !install.contains("Secret")
+
+        let ref = features_read("out/docs/guides/advanced/ref/index.html")?
+        assert ref.contains("data-section=\"guides/advanced\" data-section-title=\"Advanced\"")
+        assert ref.contains("<a href=\"/docs/guides/advanced/tuning/\">Advanced</a>")
+        assert ref.contains("data-slug=\"guides/advanced\" data-title=\"Advanced\" data-url=\"/docs/guides/advanced/tuning/\"")
+
+        let api = features_read("out/docs/reference/api/index.html")?
+        assert api.contains("data-section=\"reference\" data-section-title=\"Reference\"")
+        assert api.contains("<p id=\"prev\">none|</p>")
+        assert api.contains("<p id=\"next\">Errors|/docs/reference/errors/</p>")
+        let errors = features_read("out/docs/reference/errors/index.html")?
+        assert errors.contains("<p id=\"prev\">API|/docs/reference/api/</p>")
+        assert errors.contains("<a href=\"/docs/reference/api/\">Reference</a>")
+
+        let sitemap = features_read("out/sitemap.xml")?
+        assert sitemap.contains("<loc>https://example.com/docs/reference/api/</loc>")
+        assert sitemap.contains("<loc>https://example.com/docs/guides/advanced/ref/</loc>")
+        assert !sitemap.contains("/docs/guides/\n")
+        assert !sitemap.contains("secret")
+    }
+}
+
+test "blog parity contexts, topics routes and link rewriting" {
+    provide { std.sys.MemFs } {
+        features_write("blog2/site.yaml", "title: Blog Parity\ndescription: Topics and years\nbase_url: https://example.com\ntopics:\n  - slug: rust\n    name: Rust\n    tags: [rust, cargo]\n  - slug: notes\n    name: Notes\n    tags: [misc]\n  - slug: \"\"\n    name: Broken\n    tags: [rust]\n  - slug: \"../evil\"\n    name: Bad\n    tags: [rust]\n")?
+        features_write("blog2/templates/base.html", features_base_template())?
+        features_write("blog2/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>Y:{% for y in posts_by_year %}{{ y.year }}({% for p in y.posts %}{{ p.title }},{% endfor %});{% endfor %}|T:{% for t in topics %}{{ t.name }}|{{ t.slug }}|{{ t.url }}|{{ t.count }}|{{ t.tags | join(\",\") }};{% endfor %}|P:{% for p in posts %}{{ p.title }},{% endfor %}|PY:{% for y in page.posts_by_year %}{{ y.year }};{% endfor %}{% endblock %}\n")?
+        features_write("blog2/templates/post.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% endblock %}\n")?
+        features_write("blog2/templates/page.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>|P:{% for p in posts %}{{ p.title }},{% endfor %}|Y:{% for y in posts_by_year %}{{ y.year }}({% for p in y.posts %}{{ p.title }},{% endfor %});{% endfor %}|T:{% for t in topics %}{{ t.slug }},{% endfor %}|PY:{% for y in page.posts_by_year %}{{ y.year }};{% endfor %}{% endblock %}\n")?
+        features_write("blog2/templates/topics.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1><p>{{ page.description }}</p>{% for t in topics %}<a href=\"{{ t.url }}\" data-count=\"{{ t.count }}\">{{ t.name }}</a>{% endfor %}{% endblock %}\n")?
+        features_write("blog2/templates/topic.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1><p id=\"desc\">{{ page.description }}</p><p id=\"topic\" data-slug=\"{{ topic.slug }}\" data-url=\"{{ topic.url }}\" data-count=\"{{ topic.count }}\" data-tags=\"{{ topic.tags | join(\",\") }}\"></p>{% for p in posts %}<a class=\"tpost\" href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}<p id=\"alltopics\">{% for t in topics %}{{ t.slug }},{% endfor %}</p>{% endblock %}\n")?
+        features_write("blog2/content/posts/p1.md", "---\ntitle: P1\ndate: 2026-03-01\ntags: [rust]\n---\nP1 body.\n")?
+        features_write("blog2/content/posts/p2.md", "---\ntitle: P2\ndate: 2026-02-01\ntags: [misc]\n---\nP2 body.\n")?
+        features_write("blog2/content/posts/p3.md", "---\ntitle: P3\ndate: 2025-12-01\ntags: [cargo, misc]\n---\nP3 body.\n")?
+        features_write("blog2/content/posts/p4.md", "---\ntitle: P4\ndate: 2026-01-01\ntags: [Rust]\n---\nP4 body.\n")?
+        features_write("blog2/content/posts/p5.md", "---\ntitle: P5\ntags: [rust]\n---\nP5 body.\n")?
+        features_write("blog2/content/pages/archive.md", "---\ntitle: Archive\ndescription: All posts\nlist_posts: true\ntemplate: page.html\n---\nArchive.\n")?
+        features_write("blog2/content/pages/about.md", "---\ntitle: About\ndescription: About\n---\nAbout.\n")?
+
+        build_site("blog2", .Some("out"), false)?
+        let home = features_read("out/index.html")?
+        assert home.contains("Y:2026(P1,P2,P4,);2025(P3,);Undated(P5,);")
+        assert home.contains("T:Rust|rust|/topics/rust/|3|rust,cargo;Notes|notes|/topics/notes/|2|misc;")
+        assert !home.contains("Broken")
+        assert !home.contains("evil")
+        assert home.contains("P:P1,P2,P4,P3,P5,")
+        assert home.contains("PY:2026;2025;Undated;")
+
+        let archive = features_read("out/archive/index.html")?
+        assert archive.contains("P:P1,P2,P4,P3,P5,")
+        assert archive.contains("Y:2026(P1,P2,P4,);2025(P3,);Undated(P5,);")
+        assert archive.contains("T:rust,notes,")
+        assert archive.contains("PY:2026;2025;Undated;")
+        let about = features_read("out/about/index.html")?
+        assert about.contains("|P:|Y:|T:|PY:")
+
+        let topics_html = features_read("out/topics/index.html")?
+        assert topics_html.contains("<h1>Topics</h1>")
+        assert topics_html.contains("<p>Browse posts by topic</p>")
+        assert topics_html.contains("data-count=\"3\">Rust</a>")
+        assert topics_html.contains("data-count=\"2\">Notes</a>")
+        assert !topics_html.contains("Broken")
+
+        let rust = features_read("out/topics/rust/index.html")?
+        assert rust.contains("<h1>Rust</h1>")
+        assert rust.contains("<p id=\"desc\"></p>")
+        assert rust.contains("data-slug=\"rust\" data-url=\"/topics/rust/\" data-count=\"3\" data-tags=\"rust,cargo\"")
+        assert rust.contains("href=\"/blog/p1/\">P1</a>")
+        assert rust.contains("href=\"/blog/p3/\">P3</a>")
+        assert rust.contains("href=\"/blog/p5/\">P5</a>")
+        assert !rust.contains(">P4</a>")
+        assert !rust.contains(">P2</a>")
+        assert rust.contains("<p id=\"alltopics\">rust,notes,</p>")
+        let r1 = std.text.find(rust, ">P1</a>") ?? 0u64
+        let r3 = std.text.find(rust, ">P3</a>") ?? 0u64
+        let r5 = std.text.find(rust, ">P5</a>") ?? 0u64
+        assert r1 < r3
+        assert r3 < r5
+        let notes = features_read("out/topics/notes/index.html")?
+        assert notes.contains("href=\"/blog/p2/\">P2</a>")
+        assert notes.contains("href=\"/blog/p3/\">P3</a>")
+        assert !notes.contains(">P1</a>")
+        assert !std.sys.Fs.exists("out/topics/evil/index.html")?
+        assert !std.sys.Fs.exists("out/topics/index.md")?
+
+        let sitemap = features_read("out/sitemap.xml")?
+        assert sitemap.contains("<loc>https://example.com/topics/</loc>")
+        assert sitemap.contains("<loc>https://example.com/topics/rust/</loc>")
+        assert sitemap.contains("<loc>https://example.com/topics/notes/</loc>")
+        assert !sitemap.contains("/topics/evil/")
+    }
+}
+
+test "drafts are excluded from every output unless included" {
+    provide { std.sys.MemFs } {
+        features_write("drafts/site.yaml", "title: Draft Site\ndescription: Draft coverage\nbase_url: https://example.com\nsearch_ui: true\ntopics:\n  - slug: rust\n    name: Rust\n    tags: [rust]\n")?
+        features_write("drafts/templates/base.html", features_base_template())?
+        features_write("drafts/templates/index.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ site.title }}</h1>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}{% endblock %}\n")?
+        features_write("drafts/templates/post.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% endblock %}\n")?
+        features_write("drafts/templates/page.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% endblock %}\n")?
+        features_write("drafts/templates/blog.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}{% endblock %}\n")?
+        features_write("drafts/templates/tags.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% for t in tags %}<a href=\"{{ t.url }}\">{{ t.name }} {{ t.count }}</a>{% endfor %}{% endblock %}\n")?
+        features_write("drafts/templates/tag.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}{% endblock %}\n")?
+        features_write("drafts/templates/topics.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% for t in topics %}<a href=\"{{ t.url }}\">{{ t.name }} {{ t.count }}</a>{% endfor %}{% endblock %}\n")?
+        features_write("drafts/templates/topic.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }}</a>{% endfor %}{% endblock %}\n")?
+        features_write("drafts/templates/doc.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% endblock %}\n")?
+        features_write("drafts/templates/404.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% endblock %}\n")?
+        features_write("drafts/templates/search.html", "{% extends \"base.html\" %}{% block content %}<h1>{{ page.title }}</h1>{% for e in search_entries %}<a href=\"{{ e.url }}\">{{ e.title }}</a>{% endfor %}{% endblock %}\n")?
+        features_write("drafts/content/posts/pub.md", "---\ntitle: Published\ndate: 2026-02-01\ntags: [rust]\n---\nPUBLIC_BODY\n")?
+        features_write("drafts/content/posts/secret.md", "---\ntitle: DraftSecret\ndate: 2026-03-01\ndraft: true\ntags: [rust]\naliases: [\"/old-secret/\"]\n---\nDRAFTSECRET_BODY\n")?
+        features_write("drafts/content/pages/secretpage.md", "---\ntitle: DraftPage\ndraft: true\n---\nDRAFTPAGE_BODY\n")?
+        features_write("drafts/content/docs/index.md", "---\ntitle: Docs Home\ndescription: Docs\n---\nDocs landing.\n")?
+        features_write("drafts/content/docs/guides/visible.md", "---\ntitle: Visible Doc\norder: 1\n---\nVISIBLE_DOC_BODY\n")?
+        features_write("drafts/content/docs/guides/secret.md", "---\ntitle: DraftDoc\ndraft: true\n---\nDRAFTDOC_BODY\n")?
+
+        build_site("drafts", .Some("out"), false)?
+        assert features_read("out/index.html")?.contains("Published")
+        assert features_read("out/tags/rust/index.html")?.contains("1")
+        assert features_read("out/topics/rust/index.html")?.contains("1")
+        assert features_read("out/topics/index.html")?.contains("Rust 1")
+        assert !features_read("out/index.html")?.contains("DraftSecret")
+        assert !std.sys.Fs.exists("out/blog/secret/index.html")?
+        assert !std.sys.Fs.exists("out/secretpage/index.html")?
+        assert !std.sys.Fs.exists("out/docs/guides/secret/index.html")?
+        assert !features_read("out/blog/index.html")?.contains("DraftSecret")
+        assert !features_read("out/tags/rust/index.html")?.contains("DraftSecret")
+        assert !features_read("out/topics/rust/index.html")?.contains("DraftSecret")
+        assert !features_read("out/topics/index.html")?.contains("DraftSecret")
+        assert !features_read("out/feed.xml")?.contains("DraftSecret")
+        assert !features_read("out/sitemap.xml")?.contains("secret")
+        assert !features_read("out/search-index.json")?.contains("DraftSecret")
+        assert !features_read("out/search-index.json")?.contains("DraftPage")
+        assert !features_read("out/search-index.json")?.contains("DraftDoc")
+        assert !features_read("out/search/index.html")?.contains("DraftSecret")
+        assert !features_read("out/llms.txt")?.contains("DraftSecret")
+        assert !features_read("out/llms-full.txt")?.contains("DRAFTSECRET_BODY")
+        assert !features_read("out/llms-small.txt")?.contains("DraftSecret")
+        assert !features_read("out/_llms-txt/docs-guides.txt")?.contains("DRAFTDOC_BODY")
+        if std.sys.Fs.exists("out/_redirects")? {
+            assert !features_read("out/_redirects")?.contains("old-secret")
+        }
+
+        build_site("drafts", .Some("out-drafts"), true)?
+        assert std.sys.Fs.exists("out-drafts/blog/secret/index.html")?
+        assert std.sys.Fs.exists("out-drafts/secretpage/index.html")?
+        assert std.sys.Fs.exists("out-drafts/docs/guides/secret/index.html")?
+        assert features_read("out-drafts/index.html")?.contains("DraftSecret")
+        assert features_read("out-drafts/blog/index.html")?.contains("DraftSecret")
+        assert features_read("out-drafts/tags/rust/index.html")?.contains("DraftSecret")
+        assert features_read("out-drafts/tags/rust/index.html")?.contains("Published")
+        assert features_read("out-drafts/topics/rust/index.html")?.contains("DraftSecret")
+        assert features_read("out-drafts/topics/rust/index.html")?.contains("Published")
+        assert features_read("out-drafts/topics/index.html")?.contains("Rust 2")
+        assert features_read("out-drafts/feed.xml")?.contains("DraftSecret")
+        assert features_read("out-drafts/sitemap.xml")?.contains("secret")
+        assert features_read("out-drafts/search-index.json")?.contains("DraftSecret")
+        assert features_read("out-drafts/search/index.html")?.contains("DraftSecret")
+        assert features_read("out-drafts/llms.txt")?.contains("DraftSecret")
+        assert features_read("out-drafts/llms-full.txt")?.contains("DRAFTSECRET_BODY")
+        assert features_read("out-drafts/llms-small.txt")?.contains("DraftSecret")
+        assert features_read("out-drafts/_redirects")?.contains("/old-secret/ /blog/secret/ 301")
+    }
+}

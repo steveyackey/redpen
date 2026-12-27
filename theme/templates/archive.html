@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+  <h1>{{ page.title | default("Archive") }}</h1>
+  {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+</header>
+{% set years = posts_by_year %}
+{% if not years %}{% set years = page.posts_by_year %}{% endif %}
+{% if years %}
+<div class="archive">
+  {% for group in years %}
+  <h2 class="archive-year">{{ group.year }}</h2>
+  <ul class="archive-list">
+    {% for post in group.posts %}
+    <li>
+      {% if post.date_human %}<time datetime="{{ post.date_iso }}">{{ post.date_human }}</time>{% endif %}
+      <a href="{{ post.url }}">{{ post.title }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">No posts yet.</p>
+{% endif %}
+{% endblock %}

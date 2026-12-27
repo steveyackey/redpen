@@ -160,3 +160,177 @@ test "adjacent block shortcodes become separate blocks" {
     assert std.text.count(html, "<aside ") == 2u64
     assert std.text.count(html, "</aside>") == 2u64
 }
+
+test "link-card renders anchor with optional icon title and description" {
+    let html = render_markdown("{{< link-card href=\"/docs/\" title=\"Docs\" description=\"Read the guide\" icon=\"book\" >}}")
+    assert html.contains("<a class=\"link-card\" href=\"/docs/\">")
+    assert html.contains("<span class=\"link-card-icon\">book</span>")
+    assert html.contains("<span class=\"link-card-title\">Docs</span>")
+    assert html.contains("<span class=\"link-card-description\">Read the guide</span>")
+    assert html.contains("</a>")
+    assert !html.contains("<p><a class=\"link-card\"")
+    let minimal = render_markdown("{{< link-card href='https://example.com/x' title='Example' >}}")
+    assert minimal.contains("<a class=\"link-card\" href=\"https://example.com/x\">")
+    assert minimal.contains("<span class=\"link-card-title\">Example</span>")
+    assert !minimal.contains("link-card-icon")
+    assert !minimal.contains("link-card-description")
+    let relative = render_markdown("{{< link-card href=\"../guide.html\" title=\"Guide\" >}}\n\n{{< link-card href=\"#section\" title=\"Jump\" >}}\n\n{{< link-card href=\"HTTP://example.com\" title=\"Upper\" >}}")
+    assert std.text.count(relative, "class=\"link-card\"") == 3
+}
+
+test "link-card escapes attrs and omits invalid href or missing title" {
+    let escaped = render_markdown("{{< link-card href=\"/ok/\" title='A & \"B\" <b>' description='<script>x</script>' icon='<i>' >}}")
+    assert escaped.contains("<span class=\"link-card-title\">A &amp; &quot;B&quot; &lt;b&gt;</span>")
+    assert escaped.contains("<span class=\"link-card-description\">&lt;script&gt;x&lt;/script&gt;</span>")
+    assert escaped.contains("<span class=\"link-card-icon\">&lt;i&gt;</span>")
+    assert !escaped.contains("<script>x</script>")
+    assert !escaped.contains("<b>")
+    let utf8 = render_markdown("{{< link-card href=\"/café/\" title=\"Café 日本語\" description=\"naïve\" >}}")
+    assert utf8.contains("href=\"/café/\"")
+    assert utf8.contains("Café 日本語")
+    assert utf8.contains("naïve")
+    let bad = render_markdown("{{< link-card href=\"javascript:alert(1)\" title=\"X\" >}}\n\n{{< link-card href=\"data:text/html,x\" title=\"Y\" >}}\n\n{{< link-card href=\"//evil.example/x\" title=\"Z\" >}}\n\n{{< link-card href=\"mailto:a@b.c\" title=\"M\" >}}\n\n{{< link-card href=\"/ok/\" >}}\n\n{{< link-card title=\"No href\" >}}")
+    assert !bad.contains("<a class=\"link-card\"")
+    assert !bad.contains("javascript:")
+    assert !bad.contains("data:")
+    assert !bad.contains("mailto:")
+}
+
+test "card block renders article with body markdown and linked title" {
+    let html = render_markdown("{{< card title=\"Install\" description=\"Quick start\" href=\"/docs/install/\" icon=\"rocket\" >}}\nRun **this** command.\n{{< /card >}}\n")
+    assert html.contains("<article class=\"card\">")
+    assert html.contains("<span class=\"card-icon\">rocket</span>")
+    assert html.contains("<a class=\"card-title\" href=\"/docs/install/\">Install</a>")
+    assert html.contains("<p class=\"card-description\">Quick start</p>")
+    assert html.contains("<p>Run <strong>this</strong> command.</p>")
+    assert html.contains("</article>")
+    assert !html.contains("<p><article")
+    assert !html.contains("{{&lt; card")
+    assert !html.contains("{{&lt; /card")
+}
+
+test "card supports self-closing form unlinked title and invalid href" {
+    let self_closing = render_markdown("{{< card title=\"Standalone\" >}}")
+    assert self_closing.contains("<article class=\"card\"><span class=\"card-title\">Standalone</span></article>")
+    assert !self_closing.contains("<a class=\"card-title\"")
+    assert !self_closing.contains("card-description")
+    let bad_href = render_markdown("{{< card title=\"Bad\" href=\"javascript:alert(1)\" >}}\nBody\n{{< /card >}}")
+    assert bad_href.contains("<article class=\"card\"><span class=\"card-title\">Bad</span>")
+    assert !bad_href.contains("javascript:")
+    assert !bad_href.contains("<a class=\"card-title\"")
+    assert bad_href.contains("<p>Body</p>")
+    let bad_href2 = render_markdown("{{< card title=\"Bad\" href=\"//evil.example/x\" >}}")
+    assert bad_href2.contains("<span class=\"card-title\">Bad</span>")
+    assert !bad_href2.contains("href=")
+    let missing_title = render_markdown("{{< card description=\"no title\" >}}\nBody\n{{< /card >}}")
+    assert !missing_title.contains("<article")
+    assert !missing_title.contains("no title")
+    assert !missing_title.contains("Body")
+}
+
+test "card escapes attrs and preserves UTF-8" {
+    let html = render_markdown("{{< card title='A & \"B\" <b>' description='<img src=x>' href=\"/ok/\" icon='<i>' >}}\nCafé **body**\n{{< /card >}}")
+    assert html.contains("<a class=\"card-title\" href=\"/ok/\">A &amp; &quot;B&quot; &lt;b&gt;</a>")
+    assert html.contains("<p class=\"card-description\">&lt;img src=x&gt;</p>")
+    assert html.contains("<span class=\"card-icon\">&lt;i&gt;</span>")
+    assert html.contains("Café <strong>body</strong>")
+    assert !html.contains("<b>")
+    assert !html.contains("<img")
+    let utf8 = render_markdown("{{< card title=\"日本語\" description=\"café\" >}}")
+    assert utf8.contains("日本語")
+    assert utf8.contains("café")
+}
+
+test "cards wraps recursively rendered cards link-cards and shortcodes" {
+    let src = "{{< cards >}}\n{{< card title=\"One\" >}}\nBody **one**\n{{< /card >}}\n{{< card title=\"Two\" href=\"/two/\" >}}\nBody two\n{{< /card >}}\n{{< link-card href=\"/three/\" title=\"Three\" description=\"Desc\" >}}\n{{< /cards >}}\n"
+    let html = render_markdown(src)
+    assert html.contains("<div class=\"cards\">")
+    assert html.contains("<article class=\"card\"><span class=\"card-title\">One</span><p>Body <strong>one</strong></p></article>")
+    assert html.contains("<a class=\"card-title\" href=\"/two/\">Two</a>")
+    assert html.contains("<a class=\"link-card\" href=\"/three/\">")
+    assert html.contains("</div>")
+    assert std.text.count(html, "<article class=\"card\">") == 2
+    assert std.text.count(html, "<div class=\"cards\">") == 1
+}
+
+test "cards supports self-closing cards and nested shortcodes" {
+    let src = "{{< cards >}}\n{{< card title=\"A\" description=\"alpha\" >}}\n{{< card title=\"B\" href=\"/b/\" >}}\n{{< /cards >}}\n"
+    let html = render_markdown(src)
+    assert html.contains("<div class=\"cards\">")
+    assert html.contains("<article class=\"card\"><span class=\"card-title\">A</span><p class=\"card-description\">alpha</p></article>")
+    assert html.contains("<article class=\"card\"><a class=\"card-title\" href=\"/b/\">B</a></article>")
+    assert html.contains("</div>")
+    let nested_callout = render_markdown("{{< cards >}}\n{{< card title=\"A\" >}}\n{{< callout type=\"tip\" >}}\nNested **tip**\n{{< /callout >}}\n{{< /card >}}\n{{< /cards >}}")
+    assert nested_callout.contains("<div class=\"cards\">")
+    assert nested_callout.contains("<aside class=\"callout callout-tip\" role=\"note\"><p>Nested <strong>tip</strong></p></aside>")
+    assert nested_callout.contains("</article></div>")
+    let nested_cards_in_card = render_markdown("{{< card title=\"Outer\" >}}\n{{< card title=\"Inner\" >}}\nInner body\n{{< /card >}}\n{{< /card >}}")
+    assert std.text.count(nested_cards_in_card, "<article class=\"card\">") == 2
+    assert nested_cards_in_card.contains("<span class=\"card-title\">Outer</span>")
+    assert nested_cards_in_card.contains("<span class=\"card-title\">Inner</span>")
+    assert nested_cards_in_card.contains("Inner body")
+}
+
+test "steps wraps rendered ordered list and nested shortcodes" {
+    let html = render_markdown("{{< steps >}}\n1. Install **deps**\n2. Run build\n{{< /steps >}}\n")
+    assert html.contains("<div class=\"steps\">")
+    assert html.contains("<ol>")
+    assert html.contains("<li>Install <strong>deps</strong></li>")
+    assert html.contains("<li>Run build</li>")
+    assert html.contains("</ol></div>")
+    assert !html.contains("<p><div class=\"steps\"")
+    let nested = render_markdown("{{< steps >}}\n{{< callout type=\"warning\" >}}\nCareful\n{{< /callout >}}\n{{< /steps >}}")
+    assert nested.contains("<div class=\"steps\"><aside class=\"callout callout-warning\" role=\"note\">")
+    assert nested.contains("</aside></div>")
+}
+
+test "new shortcodes stay literal inside fenced and inline code" {
+    let fenced = render_markdown("```markdown\n{{< link-card href=\"/x/\" title=\"X\" >}}\n{{< card title=\"C\" >}}body{{< /card >}}\n{{< cards >}}x{{< /cards >}}\n{{< steps >}}y{{< /steps >}}\n```\n")
+    assert !fenced.contains("<a class=\"link-card\"")
+    assert !fenced.contains("<article class=\"card\"")
+    assert !fenced.contains("<div class=\"cards\"")
+    assert !fenced.contains("<div class=\"steps\"")
+    assert fenced.contains("{{&lt; link-card")
+    let inline = render_markdown("Use `{{< card title=\"X\" >}}` and {{< card title=\"Live\" >}}.")
+    assert std.text.count(inline, "<article class=\"card\"") == 1
+    assert inline.contains("<span class=\"card-title\">Live</span>")
+    assert inline.contains("{{&lt; card title=&quot;X&quot;")
+}
+
+test "cards and card respect depth limit and remain safe" {
+    let deep = ""
+    for _ in 0..10u64 {
+        deep.push("{{< cards >}}\n")
+    }
+    deep.push("{{< card title=\"Deep\" >}}\nDeepest **text**\n{{< /card >}}\n")
+    for _ in 0..10u64 {
+        deep.push("{{< /cards >}}\n")
+    }
+    let html = render_markdown(deep)
+    assert html.contains("Deepest <strong>text</strong>")
+    assert html.contains("<div class=\"cards\">")
+    assert html.contains("{{&lt; cards &gt;}}")
+    assert !html.contains("{{< cards")
+    let deep_cards = ""
+    for _ in 0..10u64 {
+        deep_cards.push("{{< card title=\"Nested\" >}}\n")
+    }
+    deep_cards.push("Bottom")
+    for _ in 0..10u64 {
+        deep_cards.push("\n{{< /card >}}")
+    }
+    let html2 = render_markdown(deep_cards)
+    assert html2.contains("Bottom")
+    assert html2.contains("<article class=\"card\">")
+    assert html2.contains("{{&lt; card")
+    assert !html2.contains("{{< card")
+}
+
+test "self-closing card inside callout does not swallow close tag" {
+    let html = render_markdown("{{< callout type=\"note\" >}}\n{{< card title=\"Solo\" >}}\nAfter card\n{{< /callout >}}")
+    assert html.contains("<aside class=\"callout callout-note\" role=\"note\">")
+    assert html.contains("<article class=\"card\"><span class=\"card-title\">Solo</span></article>")
+    assert html.contains("After card")
+    assert html.contains("</aside>")
+    assert !html.contains("{{&lt; /callout")
+}

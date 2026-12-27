@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+  <h1>{{ page.title }}</h1>
+  <p class="lead">{% if page.description %}{{ page.description }} · {% endif %}{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}</p>
+  <p class="post-meta"><a href="/topics/">← All topics</a></p>
+</header>
+<div class="post-list">
+  {% for post in posts %}{% include "partials/post-card.html" with post=post %}{% else %}<p class="empty">No posts in this topic yet.</p>{% endfor %}
+</div>
+{% endblock %}

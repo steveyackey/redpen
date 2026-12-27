@@ -217,6 +217,7 @@ priv fn cli_doc_inspect_value(d: Doc) -> Value {
     m.insert("markdown_path", Value.Str(d.markdown_path.clone()))
     m.insert("word_count", Value.UInt(d.word_count))
     m.insert("reading_time", Value.UInt(d.reading_minutes))
+    m.insert("list_posts", Value.Bool(value_bool_or(d.extra.clone(), "list_posts", false)))
     Value.Map(m)
 }
 
@@ -447,6 +448,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             return cli_fail(json, "check failed: $joined")
         }
         let tags = collect_tags(posts_pub.clone())
+        let topics = collect_topics(cfg.raw.clone(), posts_pub.clone())
         if json {
             let m = Map.new()
             m.insert("ok", Value.Bool(true))
@@ -455,6 +457,8 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             m.insert("docs", Value.UInt(docs_pub.len()))
             m.insert("drafts", Value.UInt(drafts))
             m.insert("tags", Value.UInt(tags.len()))
+            m.insert("topics", Value.UInt(topics.len()))
+            m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
             m.insert("templates", Value.UInt(ts.len()))
             cli_print("${value_json(Value.Map(m))}\n")
         } else {
@@ -813,6 +817,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         let search_index = cli_cfg_bool(cfg.clone(), "search_index", true)
         let search_ui = cli_cfg_bool(cfg.clone(), "search_ui", false)
         let toc_enabled = cli_cfg_bool(cfg.clone(), "toc", true)
+        let allow_raw_html = cli_cfg_bool(cfg.clone(), "allow_raw_html", false)
 
         let posts_all = sort_posts(load_collection(root.clone(), cfg.posts_dir.clone(), .Post, cfg.blog_path.clone(), cfg.excerpt_len)?)
         let pages_all = load_collection(root.clone(), cfg.pages_dir.clone(), .Page, cfg.blog_path.clone(), cfg.excerpt_len)?
@@ -846,6 +851,27 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             tm.insert("posts", Value.List(post_urls))
             tag_vals.push(Value.Map(tm))
             tag_lines.push("  - ${t.name} (${t.slug}): ${t.indices.len()} post(s)\n")
+        }
+
+        // Topic graph over published posts.
+        let topic_buckets = collect_topics(cfg.raw.clone(), posts_pub.clone())
+        let topic_vals = Vec.with_capacity(topic_buckets.len())
+        let topic_lines = ""
+        for i in 0..topic_buckets.len() {
+            let t = topic_buckets[i].clone()
+            let post_urls = Vec.with_capacity(t.indices.len())
+            for j in t.indices.clone() {
+                if j < posts_pub.len() { post_urls.push(Value.Str(posts_pub[j].url.clone())) }
+            }
+            let tm = Map.new()
+            tm.insert("name", Value.Str(t.name.clone()))
+            tm.insert("slug", Value.Str(t.slug.clone()))
+            tm.insert("url", Value.Str("/topics/${t.slug}/"))
+            tm.insert("count", Value.UInt(t.indices.len()))
+            tm.insert("tags", Value.List(strings_to_values(t.tags.clone())))
+            tm.insert("posts", Value.List(post_urls))
+            topic_vals.push(Value.Map(tm))
+            topic_lines.push("  - ${t.name} (${t.slug}): ${t.indices.len()} post(s)\n")
         }
 
         // Output routes in the same order the build writes them.
@@ -943,6 +969,18 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
                 }
             }
         }
+        if topic_buckets.len() > 0u64 {
+            if ts.templates.contains("topics.html") {
+                routes.push(("/topics/", "topics/index.html", "topics"))
+            }
+            if ts.templates.contains("topic.html") {
+                for i in 0..topic_buckets.len() {
+                    let t = topic_buckets[i].clone()
+                    let topic_url = "/topics/${t.slug}/"
+                    routes.push((topic_url.clone(), url_to_output_path(topic_url, "index.html"), "topic"))
+                }
+            }
+        }
         if search_ui && ts.templates.contains("search.html") {
             routes.push(("/search/", "search/index.html", "search"))
         }
@@ -997,6 +1035,8 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         site_m.insert("search_index", Value.Bool(search_index))
         site_m.insert("search_ui", Value.Bool(search_ui))
         site_m.insert("toc", Value.Bool(toc_enabled))
+        site_m.insert("allow_raw_html", Value.Bool(allow_raw_html))
+        site_m.insert("topics", Value.UInt(topic_buckets.len()))
 
         let post_vals = Vec.with_capacity(posts_all.len())
         let post_lines = ""
@@ -1042,6 +1082,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             m.insert("pages", Value.List(page_vals))
             m.insert("docs", Value.List(doc_vals))
             m.insert("tags", Value.List(tag_vals))
+            m.insert("topics", Value.List(topic_vals))
             m.insert("routes", Value.List(route_vals))
             cli_print("${value_json(Value.Map(m))}\n")
         } else {
@@ -1051,8 +1092,8 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             out.push("  base_url: ${cfg.base_url}\n")
             out.push("  author: ${cfg.author}  language: ${cfg.language}\n")
             out.push("  dirs: posts=${cfg.posts_dir} pages=${cfg.pages_dir} docs=$docs_dir templates=${cfg.templates_dir} static=${cfg.static_dir} output=${cfg.output_dir}\n")
-            out.push("  docs: path=$docs_path title=$docs_title  blog_title=$blog_title  search_index=$search_index search_ui=$search_ui toc=$toc_enabled posts_per_page=$posts_per_page paginate_tags=$paginate_tags related_count=$related_count\n")
-            out.push("  content: ${posts_pub.len()} published posts, ${pages_nonhome.len()} pages, ${docs_pub.len()} docs, $drafts drafts, ${tag_buckets.len()} tags, ${ts.len()} templates\n\n")
+            out.push("  docs: path=$docs_path title=$docs_title  blog_title=$blog_title  search_index=$search_index search_ui=$search_ui toc=$toc_enabled allow_raw_html=$allow_raw_html posts_per_page=$posts_per_page paginate_tags=$paginate_tags related_count=$related_count\n")
+            out.push("  content: ${posts_pub.len()} published posts, ${pages_nonhome.len()} pages, ${docs_pub.len()} docs, $drafts drafts, ${tag_buckets.len()} tags, ${topic_buckets.len()} topics, ${ts.len()} templates\n\n")
             out.push("Posts (${posts_all.len()}):\n")
             if posts_all.len() == 0u64 { out.push("  (none)\n") } else { out.push(post_lines) }
             out.push("\nPages (${pages_all.len()}):\n")
@@ -1061,6 +1102,8 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             if docs_all.len() == 0u64 { out.push("  (none)\n") } else { out.push(doc_lines) }
             out.push("\nTags (${tag_buckets.len()}):\n")
             if tag_buckets.len() == 0u64 { out.push("  (none)\n") } else { out.push(tag_lines) }
+            out.push("\nTopics (${topic_buckets.len()}):\n")
+            if topic_buckets.len() == 0u64 { out.push("  (none)\n") } else { out.push(topic_lines) }
             out.push("\nRoutes (${route_vals.len()}):\n")
             out.push(route_lines)
             cli_print(out)
