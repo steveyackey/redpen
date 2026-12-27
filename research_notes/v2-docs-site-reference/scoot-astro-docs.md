@@ -1,6 +1,6 @@
 # Reference audit: scoot's Astro/Starlight docs site
 
-Inspected 2026-12-27 for the `ssg` v2 docs-site workstream (`/Users/steveyackey/code/ssg/docs/roadmap-v2.md`).
+Inspected 2026-12-27 for the `ssg` v2 docs-site workstream (`<repo>/docs/roadmap-v2.md`).
 
 **Caveat on generated output:** `scoot/site/dist/` is stale (built Oct 31, generator meta says Astro `7.3.5` / Starlight `0.42.5`; `site/package.json` currently declares Astro `7.4.14` / Starlight `0.43.3` / `starlight-llms-txt` `0.12.0`). `dist/` has 77 Pagefind pages and 12 `_llms-txt` sets, while current sources have **85 docs files** (83 `.md` + 2 `.mdx`; 84 sidebar pages + `404.md`) and config declares **14 customSets**. Treat `dist/` evidence as shape/format evidence, not as a fresh build. No build was run (read-only audit; pnpm/node_modules are partial and network is not needed).
 
@@ -10,23 +10,23 @@ Inspected 2026-12-27 for the `ssg` v2 docs-site workstream (`/Users/steveyackey/
 
 | Piece | Path |
 | --- | --- |
-| Astro/Starlight config (all-in-one) | `/Users/steveyackey/code/scoot/site/astro.config.mjs` (399 lines) |
-| Package + scripts | `/Users/steveyackey/code/scoot/site/package.json` |
-| Workspace overrides | `/Users/steveyackey/code/scoot/site/pnpm-workspace.yaml` |
-| Content collection schema | `/Users/steveyackey/code/scoot/site/src/content.config.ts` |
-| Docs content | `/Users/steveyackey/code/scoot/site/src/content/docs/**/*.{md,mdx}` |
-| Per-page `.md` twin route | `/Users/steveyackey/code/scoot/site/src/pages/[...page].md.ts` |
-| Processed images/fonts | `/Users/steveyackey/code/scoot/site/src/assets/` |
-| Static passthrough assets | `/Users/steveyackey/code/scoot/site/public/` |
-| Styles | `/Users/steveyackey/code/scoot/site/src/styles/{look-tokens.css,custom.css}` |
-| Build/gate scripts | `/Users/steveyackey/code/scoot/site/scripts/*` |
-| Site map / brand rules | `/Users/steveyackey/code/scoot/site/OUTLINE.md` |
-| Site README / add-a-page / gates | `/Users/steveyackey/code/scoot/site/README.md` |
-| Nix derivation (offline build + gates) | `/Users/steveyackey/code/scoot/nix/docs-site.nix` |
-| Deploy workflow | `/Users/steveyackey/code/scoot/.github/workflows/docs-site-deploy.yml` |
-| Project agent instructions | `/Users/steveyackey/code/scoot/CLAUDE.md` (no `site/AGENTS.md`) |
-| Docs-writing skill | `/Users/steveyackey/code/scoot/.claude/skills/update-docs/SKILL.md` |
-| Repo fixtures (truth for snippet gate) | `/Users/steveyackey/code/scoot/site/{cli-help,config-keys}/` |
+| Astro/Starlight config (all-in-one) | `<workspace>/scoot/site/astro.config.mjs` (399 lines) |
+| Package + scripts | `<workspace>/scoot/site/package.json` |
+| Workspace overrides | `<workspace>/scoot/site/pnpm-workspace.yaml` |
+| Content collection schema | `<workspace>/scoot/site/src/content.config.ts` |
+| Docs content | `<workspace>/scoot/site/src/content/docs/**/*.{md,mdx}` |
+| Per-page `.md` twin route | `<workspace>/scoot/site/src/pages/[...page].md.ts` |
+| Processed images/fonts | `<workspace>/scoot/site/src/assets/` |
+| Static passthrough assets | `<workspace>/scoot/site/public/` |
+| Styles | `<workspace>/scoot/site/src/styles/{look-tokens.css,custom.css}` |
+| Build/gate scripts | `<workspace>/scoot/site/scripts/*` |
+| Site map / brand rules | `<workspace>/scoot/site/OUTLINE.md` |
+| Site README / add-a-page / gates | `<workspace>/scoot/site/README.md` |
+| Nix derivation (offline build + gates) | `<workspace>/scoot/nix/docs-site.nix` |
+| Deploy workflow | `<workspace>/scoot/.github/workflows/docs-site-deploy.yml` |
+| Project agent instructions | `<workspace>/scoot/CLAUDE.md` (no `site/AGENTS.md`) |
+| Docs-writing skill | `<workspace>/scoot/.claude/skills/update-docs/SKILL.md` |
+| Repo fixtures (truth for snippet gate) | `<workspace>/scoot/site/{cli-help,config-keys}/` |
 
 **Stack:** Astro 7 + `@astrojs/starlight` (pinned exact versions), `starlight-llms-txt` 0.12.0, `sharp`, pnpm `11.25.0`, TypeScript config, no React/Vue, no custom Astro components in `src/`. All site UI comes from Starlight + one CSS file; the only first-party site code is the `.md` twin route and build scripts. Built offline via Nix and deployed to GitHub Pages.
 

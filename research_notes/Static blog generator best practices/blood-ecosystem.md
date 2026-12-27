@@ -7,7 +7,7 @@ Blood 0.0.25 already ships strong first-party building blocks for a fast SSG: `p
 
 ### Cited Findings
 
-**Verification legend used below:** “VERIFIED” means compiled and/or executed in a scratch Blood 0.0.25 package (`/private/var/folders/kx/mc82cbps4cj18f9xtdg4scc00000gn/T/opencode/blood-ssg-research/scratch`) with `blood check`, `blood test`, `blood run`, or `blood bench`. “DOCS/SOURCE” means read from the fetched package source/README under `~/.cache/blood/v1/pkgs/<hash>/` or `blood guide`/`blood show` but not executed.
+**Verification legend used below:** “VERIFIED” means compiled and/or executed in a scratch Blood 0.0.25 package (`<tmp>/blood-ssg-research/scratch`) with `blood check`, `blood test`, `blood run`, or `blood bench`. “DOCS/SOURCE” means read from the fetched package source/README under `~/.cache/blood/v1/pkgs/<hash>/` or `blood guide`/`blood show` but not executed.
 
 #### Markdown — `pkg/md` (VERIFIED for rendering/options/frontmatter behavior)
 
@@ -197,7 +197,7 @@ Source: `~/.cache/blood/v1/pkgs/e1e070411ac897501c68b054850c97eda1167027e3fb2fba
     Similarly `watch --caps Clock,Env,Fs --allow-ffi` needs `Grant { via: ["watch", "walk"], caps: [.Env, .Fs], allow_ffi: true }`. These lines go in `package.blood` (standalone) or `workspace.blood`.
   - Offline lock verification: after `rm package.lock`, `blood pkg lock --offline` in scratch printed `pkg: 14 verified dependencies` / `walk: ffi (0 c_sources, 0 libs)` and recreated `package.lock`, using cache only.
   - `blood pkg info md` in ssg showed cached path `~/.cache/blood/v1/pkgs/658604...`; env vars: `BLOOD_PKG_CACHE` default `~/.cache/blood/v1/pkgs`; `BLOOD_OFFLINE=1`; `BLOOD_PKG_ALLOW_LOCAL=1`; `BLOOD_TOOLCHAIN=local` is set by `nix develop` in this repo.
-- Nix integration (source `/Users/steveyackey/code/blood-nix/nix/lib.nix`, verified by temp build):
+- Nix integration (source `<workspace>/blood-nix/nix/lib.nix`, verified by temp build):
   - `mkBloodPackage` builds `pkgCache` via `mkPkgCache` when `pkgCacheHash` is non-null: fixed-output derivation over only `package.blood` + `package.lock`, running `blood pkg fetch` with `BLOOD_PKG_CACHE=$out/cache`, then deleting `$out/cache/git` and `$out/cache/ffi-symbols`; `outputHashMode = "recursive"`.
   - Build/check phases set `HOME=$TMPDIR`, `BLOOD_CACHE_DIR=$TMPDIR/blood-cache`, copy `pkgCache` to `$TMPDIR/blood-pkgs`, set `BLOOD_OFFLINE=1`; `buildPhase` runs `blood check`, `blood lint`, `blood build <entry> --release -o <name>`; `checkPhase` runs `blood test`; `mkBloodTest` runs `blood test` only.
   - Temp project `nixproj` with `package.blood` deps `md` (lock: ansi/html/md) and `pkgCacheHash = pkgs.lib.fakeHash;`: `nix build .#default --no-link` failed with exact hash:
@@ -206,7 +206,7 @@ Source: `~/.cache/blood/v1/pkgs/e1e070411ac897501c68b054850c97eda1167027e3fb2fba
     got:       sha256-UISdoaBpSd+LXyYD5uJYC7slTH/eFeWFXMwRSyofLRY=
     ```
     Replacing with that hash let the build phase succeed (`built ssg 115.9 KiB aarch64-apple-darwin release`), but `checkPhase` failed because `nixproj` had no tests: `0 passed 1 refused: no matching tests` (`blood test` exits 2 when no tests match). Adding one `test "ok"` made `nix build` succeed. **So any Blood project with `mkBloodPackage` must contain at least one matching test or Nix build fails.**
-  - Current `/Users/steveyackey/code/ssg/flake.nix` at research time still has `# pkgCacheHash = "sha256-…";` commented out; if `package.blood` has deps (it was concurrently changed to md/html/yaml; see caveat below), `nix build` needs a real `pkgCacheHash` computed via fakeHash (hash depends on the exact package set/lock; regenerate for ssg).
+  - Current `<repo>/flake.nix` at research time still has `# pkgCacheHash = "sha256-…";` commented out; if `package.blood` has deps (it was concurrently changed to md/html/yaml; see caveat below), `nix build` needs a real `pkgCacheHash` computed via fakeHash (hash depends on the exact package set/lock; regenerate for ssg).
   - Network: `blood pkg add`/first `pkg fetch` fetches GitHub (git URL) and compiler release tags; after cache is warm, `--offline` works. Nix fixed-output fetch needs network once to populate the cache derivation; subsequent builds are offline from the Nix store.
 
 ### Inferences
@@ -233,7 +233,7 @@ Source: `~/.cache/blood/v1/pkgs/e1e070411ac897501c68b054850c97eda1167027e3fb2fba
 - Package cache hash is global to `package.blood`+`package.lock`, not per-package; any lock change requires recomputing it.
 - `blood pkg add` refuses transitive caps unless `Grant` lines are pre-added by hand; no single command writes both manifest and grants for `http`.
 - `blood pkg` has no central registry; package discovery is via the Blood repo’s `pkg/` tree and Git tags; local packages need `.Path`/workspace or git URLs.
-- **Concurrent-work caveat:** during this research another process modified `/Users/steveyackey/code/ssg` (package.blood gained md/html/yaml deps + package.lock at 12:10–12:13, `flake.nix` pname changed to ssg, `src/` created). I did not edit any ssg manifest/source/config files (only wrote this research note); all experiments were in the scratch/temp directories above. Re-read ssg before applying commands/hashes.
+- **Concurrent-work caveat:** during this research another process modified `<repo>` (package.blood gained md/html/yaml deps + package.lock at 12:10–12:13, `flake.nix` pname changed to ssg, `src/` created). I did not edit any ssg manifest/source/config files (only wrote this research note); all experiments were in the scratch/temp directories above. Re-read ssg before applying commands/hashes.
 
 ## What language/std constraints and performance features matter for a fast static blog generator?
 
@@ -323,7 +323,7 @@ Blood has enough first-party code to build a fast SSG without any C/FFI except `
 - Safer to treat `pkg/http` preview server as optional dev tooling because of its early TLS/crypto warning and caps/grants overhead; for production static hosting no server code is needed at all.
 
 ### Gaps
-- No turnkey SSG package or reference SSG in the repo/local projects (searched `/Users/steveyackey/code` for `md.to_html`; at research time only current ssg `src/value.blood` used `yaml.parse`, no existing Blood SSG template).
+- No turnkey SSG package or reference SSG in the repo/local projects (searched `<workspace>` for `md.to_html`; at research time only current ssg `src/value.blood` used `yaml.parse`, no existing Blood SSG template).
 - No frontmatter schema/hot-reload/template inheritance; no link checker, image dimension extraction from Markdown, footnotes, or math rendering in md.
 - No official YAML conformance pass count; no TOML→struct derive (manual traversal/`toml.Value`).
 - No benchmarked parallel walk or full-site benchmark yet; `pkg/watch` and `pkg/http` were not compiled/tested in scratch (only dry-run/source-read), so integration effort is an estimate.

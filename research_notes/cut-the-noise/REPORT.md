@@ -1,9 +1,9 @@
 # Cut-the-noise report — ssg
 
 Date: 2026-12-27
-Repo: `/Users/steveyackey/code/ssg` (baseline `main` at `f757c0c`, working tree clean at start)
+Repo: `<repo>` (baseline `main` at `f757c0c`, working tree clean at start)
 Scope: agent-facing prose + enforcement, with conversion gaps from
-`/Users/steveyackey/code/scoot-docs-ssg/CONVERSION_NOTES.md` (read-only).
+`<workspace>/scoot-docs-ssg/CONVERSION_NOTES.md` (read-only).
 
 ## 1. Inventory and classification
 
@@ -68,7 +68,7 @@ Documented in README, `docs/authoring.md`, `docs/agent-guide.md`, `.agents/skill
 
 ## 3. Verification results (measured)
 
-Run in `/Users/steveyackey/code/ssg` inside the Nix dev shell. `nix build` creates a root `result` symlink; it was removed before re-running Blood (Blood refuses a `result` symlink in the load path).
+Run in `<repo>` inside the Nix dev shell. `nix build` creates a root `result` symlink; it was removed before re-running Blood (Blood refuses a `result` symlink in the load path).
 
 | Gate | Result |
 | --- | --- |
@@ -127,4 +127,4 @@ Added:
 - `docs/cut-the-noise-ablation.md`
 - `research_notes/cut-the-noise/REPORT.md` (this report)
 
-No commits made; working tree left for lead review. No changes made outside `/Users/steveyackey/code/ssg`.
+No commits made; working tree left for lead review. No changes made outside `<repo>`.

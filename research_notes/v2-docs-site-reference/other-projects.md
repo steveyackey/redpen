@@ -1,6 +1,6 @@
 # Sibling-project survey: docs sites, blogs, and agent-friendly patterns for ssg v2
 
-Surveyed 2026-12-27 under `/Users/steveyackey/code` (excluding `ssg` itself), read-only.
+Surveyed 2026-12-27 under `<workspace>` (excluding `ssg` itself), read-only.
 Goal: extract concrete patterns from sibling static/docs/blog sites and repo-agent tooling that should shape `ssg` v2 (`docs/roadmap-v2.md`), especially search, preview/dev server, content CLI, docs theme/example, gates, and agent instructions.
 
 **How to read this note:** Section 1 is the ranked recommendation list (what to do). Section 2 is per-project evidence with the survey fields (generator, structure, content, nav, search, SEO/llms, dark mode, images, Nix, CLI/scripts, agents, tests/CI, ease-of-use). Section 3 is cross-cutting patterns. Section 4 compares roadmap v2 against the evidence. Section 5 lists exact file paths worth opening.
@@ -69,7 +69,7 @@ Goal: extract concrete patterns from sibling static/docs/blog sites and repo-age
 
 ### 2.1 `scoot/site` — Astro Starlight docs site (most relevant reference)
 
-- **Path:** `/Users/steveyackey/code/scoot/site` (78–79 docs pages; also copied at `scoot-portal/site`, `scoot-wt-*/site`, `wt-lvf/site`, `scoot-wt-YAC-520/site`, etc.).
+- **Path:** `<workspace>/scoot/site` (78–79 docs pages; also copied at `scoot-portal/site`, `scoot-wt-*/site`, `wt-lvf/site`, `scoot-wt-YAC-520/site`, etc.).
 - **Generator/framework:** Astro `7.4.14` + `@astrojs/starlight` `0.43.3` + `starlight-llms-txt` `0.12.0`, `sharp`, pnpm `11.25.0` pinned; Node/pnpm only through Nix.
 - **Site structure/config:** `astro.config.mjs` is the single source of truth: `site`+`base` derived from one `DEPLOY_TARGET` (`www` → `https://www.scoot.sh/`, `apex`, else project pages `/scoot/`); explicit `sidebar` array of groups with nested `slug`s (`start/install`, `desktop/*`, `scoot/keybindings`, `msg/*`, `scootbar/*`, `scootbg/*`, `scootlaunch/*`, `scootnotify/*`, `agents/*`, `reference/*`); `customCss` (look tokens + custom); `expressiveCode` pair; component overrides `ThemeSelect`/`ThemeProvider`; `plugins: [starlightLlmsTxt({projectName, description, details, promote, customSets})]`; integrations `mdLinksToPages()`, `wbrDottedCode()`, `tableCardLabels()` (HTML-only post-build transforms). `README.md` + `OUTLINE.md` map the page tree, audiences, and content contract.
 - **Content conventions/frontmatter:** `src/content/docs/**/*.md` (plain Markdown only — the `.md` twin serves raw body); only `start/install.mdx` and `start/compose.mdx` are MDX and may use only `@astrojs/starlight/components` (`Tabs`/`TabItem`, `Steps`, `Aside`, `LinkCard`/`CardGrid`). Frontmatter: `title`, `description`, optional `template: splash` + `hero.{title,tagline,image.html,actions[]}` (home), `pagefind: false` (home opt-out). Underscore-prefixed files are treated as drafts and excluded (mirrors Starlight loader). Inline `<kbd>` allowed in source; twins convert it to backticks. Raw HTML accents limited to hero art, looks grid, 404 chrome, with real links/alt text.
@@ -86,13 +86,13 @@ Goal: extract concrete patterns from sibling static/docs/blog sites and repo-age
 
 ### 2.2 `scoot-portal/site` — earlier Starlight snapshot
 
-- **Path:** `/Users/steveyackey/code/scoot-portal/site` (same layout; `@astrojs/starlight` `0.42.5`, Astro `7.3.5`, `starlight-llms-txt` `0.12.0`). No `package-lock`/no `verify` lockfile/snippet-names/tour-hero scripts yet; same `check-llms`, `check-md-links`, `check-assets`, `test-snippets`, `test-nix`, `test-mdx-twin`, `test-install`.
+- **Path:** `<workspace>/scoot-portal/site` (same layout; `@astrojs/starlight` `0.42.5`, Astro `7.3.5`, `starlight-llms-txt` `0.12.0`). No `package-lock`/no `verify` lockfile/snippet-names/tour-hero scripts yet; same `check-llms`, `check-md-links`, `check-assets`, `test-snippets`, `test-nix`, `test-mdx-twin`, `test-install`.
 - **Differences:** dark-only theme (`ThemeSelect` no-op, `ThemeProvider` forces `data-theme="dark"`), `looks` section is one page, no `tour-hero`; same llms + twins + `md-links.mjs` post-build rewrite and same `README.md` rationale ("Why Starlight, why this plugin" table evaluating `starlight-llms-txt` vs `@wave-rf/starlight-llm-tools`, `starlight-llm-actions`, `astro-slop`, `astro-markdown-for-agents`).
 - **Use:** read `scoot-portal/site/README.md` for the plugin evaluation and gate descriptions; read `scoot/site/README.md` for the current state.
 
 ### 2.3 `wt-lvf` (and `scoot-wt-*`) — worktrees carrying the docs-site design rationale
 
-- **Path:** `/Users/steveyackey/code/wt-lvf` (older `scoot` worktree with `docs/backlog/`). The site copy is `wt-lvf/site` (same Starlight setup).
+- **Path:** `<workspace>/wt-lvf` (older `scoot` worktree with `docs/backlog/`). The site copy is `wt-lvf/site` (same Starlight setup).
 - **Relevant backlog docs:**
   - `docs/backlog/resolved/docs-site-done.md` — why Starlight was chosen, the "LLM support from the first page" requirement (llms.txt index, llms-full, small variant, per-page Markdown at stable URL, generated by build, CI checks files exist/list every page), audience split (user docs vs contributor `dev/`), task-first pages, CI path filters, Nix reproducibility.
   - `docs/backlog/resolved/agent-friendly-help-done.md` — the `--help` contract (complete/discoverable, example-led, stable/plain, machine-readable `--help --json` with `schema_version`, errors that teach with exit 2, single source, measured by an agent task list).
@@ -104,7 +104,7 @@ Goal: extract concrete patterns from sibling static/docs/blog sites and repo-age
 
 ### 2.4 `blog` — Astro 5 personal blog (Vue islands, content collections)
 
-- **Path:** `/Users/steveyackey/code/blog`.
+- **Path:** `<workspace>/blog`.
 - **Generator/framework:** Astro `5.16.15`, `@astrojs/rss`, `@astrojs/vue`, Vue islands, `@ui-sdk/core` + `@ui-sdk/vue`, Fontsource variable fonts; npm (`package-lock.json`), no Nix flake in repo.
 - **Structure/config:** `astro.config.mjs` only sets `site: 'https://steveyackey.com'` + `vue()`; `src/content.config.ts` defines `blog` collection with `glob({pattern:'**/*.md', base:'./src/content/blog'})` and a Zod schema. Pages: `index.astro`, `blog/[...slug].astro`, `archive.astro`, `topics/[slug].astro`, `rss.xml.ts`. Libs: `src/lib/posts.ts` (`getPosts`, `toListItem`, `formatDate`), `src/lib/trace.ts` (derive per-section reading "trace" spans from headings + word counts), `src/topics.ts` (`topicDefinitions` mapping slug → display name → tags).
 - **Content conventions/frontmatter:** `title`, `description`, `date` (coerced Date), `readTime` (string like "5 min read"), `tag` (single string), `tagColor` enum `mint|blue|indigo|amber|sky` default indigo, `draft` bool default false. Home features the latest published post automatically (no `featured` flag). Drafts visible in `astro dev`, excluded from production build and RSS (`src/lib/posts.ts` checks `import.meta.env.PROD`; RSS filters `!data.draft`). Topics hidden until 5+ posts and 2+ unique topics (README).
@@ -121,7 +121,7 @@ Goal: extract concrete patterns from sibling static/docs/blog sites and repo-age
 
 ### 2.5 `steveyackey.com` — Hugo PaperMod (v1) + Next.js MDX (v2) migration
 
-- **Path:** `/Users/steveyackey/code/steveyackey.com`.
+- **Path:** `<workspace>/steveyackey.com`.
 - **v1 generator/framework:** Hugo with PaperMod theme vendored as a git submodule (`themes/PaperMod`, `.gitmodules`; README reminds `git submodule init && git submodule update`).
 - **v1 config:** `config.yml` — `baseURL`, `title`, `paginate: 5`, `theme: PaperMod`, `enableRobotsTXT`, `buildDrafts/Future/Expired: false`, `minify` on, `params`: `env`, `description`, keywords, author, `DateFormat: "January 2, 2006"`, `defaultTheme: auto`, `disableThemeToggle: false`, `ShowReadingTime`, `ShowShareButtons`, `ShowPostNavLinks`, `ShowBreadCrumbs`, `ShowCodeCopyButtons`, `showtoc: true`, `tocopen: false`, `socialIcons`, `cover.*`; `fuseOpts` (Fuse.js search: case-insensitive, keys `title`, `permalink`, `summary`, `content`, threshold 0.4, distance 1000); `menu.main` (posts `/`, tags `/tags/`, about `/about/`).
 - **v1 content:** `content/post/<slug>/index.md` page bundles with co-located `cover.png/jpg` (Hugo image resources); `content/about/index.md` + `profile.jpg`; `archetypes/{default,post}.md`; `layouts/partials/home_info.html` override; `static/images/profile.jpg`.
@@ -131,7 +131,7 @@ Goal: extract concrete patterns from sibling static/docs/blog sites and repo-age
 
 ### 2.6 `ai-engineering-from-scratch` — custom Node static site generated from repo docs
 
-- **Path:** `/Users/steveyackey/code/ai-engineering-from-scratch` (site in `site/`).
+- **Path:** `<workspace>/ai-engineering-from-scratch` (site in `site/`).
 - **Generator/framework:** hand-rolled vanilla HTML/CSS/JS site + `site/build.js` (Node, no framework): parses `README.md`, `ROADMAP.md`, `glossary/terms.md` at repo root into `site/data.js`; `index.html`, `lesson.html`, `catalog.html`, `glossary.html`, `about.html`, `prereqs.html`, `app.js`, `cmdpalette.js` (client command palette), `progress.js`, `header.js`, `stats.json`, `og-image.png`, `robots.txt`, `style.css`, per-topic `figures-*.js`.
 - **Content conventions:** repo `AGENTS.md` is the operating manual: curriculum layout `phases/NN-phase/NN-lesson/{docs/en.md, code/, quiz.json, outputs/}`, lesson contract (`docs/en.md` with `# Title`, `> hook`, `**Type:**`, `**Languages:**`, `**Prerequisites:**`, `**Time:**`, Learning Objectives; `quiz.json` exactly 6 questions 1 pre/3 check/2 post with zero-indexed `correct`); every fenced code block language-tagged; Mermaid or SVG only; generated files never committed (`catalog.json`, `site/data.js`); validation via `scripts/audit_lessons.py` and `.github/workflows/curriculum.yml`. `LESSON_TEMPLATE.md`.
 - **Search/JS:** `cmdpalette.js` client-side; JS-heavy, no static index.
@@ -141,47 +141,47 @@ Goal: extract concrete patterns from sibling static/docs/blog sites and repo-age
 
 ### 2.7 Agent-tooling / repo-agent projects (patterns, not sites)
 
-#### `claude-agents` (`/Users/steveyackey/code/claude-agents`)
+#### `claude-agents` (`<workspace>/claude-agents`)
 - Container image for long-lived Claude Code agents (goose/nektas) on a cluster: `Containerfile` (Debian bookworm, node 24, tmux, Claude Code installed at first boot into `$HOME`), `entrypoint.sh`, `image-bin/{inject,agent-scheduler,schedule,precompact-hook}`, `crontab` reference, `test/scheduler-test.sh` (37 tests), `.github/workflows/ci.yml`, `skel/` seeded onto fresh volumes.
 - **Agent-friendly pattern:** `skel/agent-browser/SKILL.md` is a *discovery stub* with full frontmatter (`name`, `description`, `allowed-tools`, `hidden: true`) whose body says: "This file is a discovery stub, not the usage guide. Before running any command, load the actual workflow content from the CLI: `agent-browser skills get core` / `--full`; the CLI serves skill content that always matches the installed version." — i.e. skills shipped with the tool/version, not copied into repos. This is the same idea as yauth's `context` and ssg's `ssg context`/`ssg docs`.
 
-#### `claude-container` (`/Users/steveyackey/code/claude-container`)
+#### `claude-container` (`<workspace>/claude-container`)
 - `workspace-skel/CLAUDE.md` is an agent home-directory config: `@SOUL.md @IDENTITY.md @USER.md @TOOLS.md @MEMORY.md` imports; daily notes `memory/YYYY-MM-DD.md`; long-term `MEMORY.md`; skill authoring in `~/.claude/skills/<slug>/SKILL.md`; `/new` rotation; `schedule` CLI for self-scheduled prompts; `HEARTBEAT.md`. Not a site; useful as an example of tiny root instruction files that import memory/context.
 
-#### `agent-box` (`/Users/steveyackey/code/agent-box`)
+#### `agent-box` (`<workspace>/agent-box`)
 - Go + Vue 3/Vite messenger for Claude Code sessions (headless `stream-json`, REST + WebSocket, `AGENT_BOX_*` env config, `run.sh`). No static site; its README documents HTTP/WS API and env table cleanly (good README pattern: API table + config table + security warning).
 
-#### `agent-playground` (`/Users/steveyackey/code/agent-playground`)
+#### `agent-playground` (`<workspace>/agent-playground`)
 - Day-by-day agent experiments; `CLAUDE.md` defines `DAY.md` current-day workflow, guide `chat-agent-stacks.md`, pnpm/uv preferences. Only `day-*/package.json`; not a site.
 
-#### `freshstrings` (`/Users/steveyackey/code/freshstrings`)
+#### `freshstrings` (`<workspace>/freshstrings`)
 - Go + Vue 3 app (not static). `CLAUDE.md` documents project structure, `task` single entrypoint, testing against deployed app with `.test-credentials` + `agent-browser` skill; `.claude/skills/catalog-refresh`; `Taskfile.yml`; mise; `.env` loading in Taskfile. Pattern: task-runner as the discoverable single entrypoint, skills for repeatable ops.
 
-#### `ghostline` (`/Users/steveyackey/code/ghostline`)
+#### `ghostline` (`<workspace>/ghostline`)
 - Rust/Axum/Postgres service; `CLAUDE.md` (goals, stack, layout, local dev, deploy, conventions), `docs/plans/<slug>/{PRD,architecture,dependencies,milestone-N}.md`, `docs/learnings/`, `docs/vision/safety.md`, `learnings.md`, `vocabulary.md`, `.claude/hooks/rust-precommit.sh`. Not a site; its `docs/plans/<feature>/` pattern is a useful "agent plan artifact" but not needed for ssg.
 
-#### `angelinasmithyackey.com` (`/Users/steveyackey/code/angelinasmithyackey.com`)
+#### `angelinasmithyackey.com` (`<workspace>/angelinasmithyackey.com`)
 - Go + Vue storefront, not a static generator (legacy/ holds the old static coming-soon HTML/CSS/JS). Docs/agent patterns worth noting: `AGENTS.md` (54 KB) is the canonical instruction file and `CLAUDE.md` is a 11-byte pointer (`@AGENTS.md`-style); `docs/README.md` is a "which document owns what / read it when" index table; `docs/backlog.md` is "start here — what to do next"; `docs/for-angelina.md` is a plain-language operator task list separate from engineering docs; `CUTOVER.md` is a guard describing why CI cannot change production; `skills-lock.json` pins external Agent Skills (`stripe/ai` skills with source/sourceType/skillPath/computedHash); `.claude/skills/{observability,stripe-*}`; `Taskfile.yml` is the command entrypoint; `AGENTS.md` warns "generic template advice belongs in `yack-stack`, not here" (keep repo-specific rules). Pattern: a single authoritative AGENTS.md + Claude pointer avoids drift; a docs index with audience/trigger columns is excellent for agents.
 
-#### `dubloon-council` (`/Users/steveyackey/code/dubloon-council`)
+#### `dubloon-council` (`<workspace>/dubloon-council`)
 - Only `Vision.md` (design vision, lexicon, architecture) + `example.html` (static mockup). No generator/config. Not relevant except as a content/brand spec.
 
-#### `yackey-cloud` (`/Users/steveyackey/code/yackey-cloud`)
+#### `yackey-cloud` (`<workspace>/yackey-cloud`)
 - Talos/Kubernetes config only (`.git`, `README.md`, `talos/`). No site.
 
-#### `blood-nix` (`/Users/steveyackey/code/blood-nix`)
+#### `blood-nix` (`<workspace>/blood-nix`)
 - Nix flake + templates for Blood projects. `templates/default/` emits `flake.nix`, `package.blood`, `main.blood`, `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), ignores. `AGENTS.md` is 4 lines: project is a Blood package; run `blood guide`, `blood guide std`, `blood guide list`; run `blood check`/`blood test`. Skill `skills/blood-scaffold/SKILL.md`: use the template instead of hand-writing a flake; don't run curl installer/`blood update` (toolchain comes from Nix, `BLOOD_TOOLCHAIN=local`); dev shell links version-matched Blood skill at `.claude/skills/blood` and `.agents/skills/blood`. Also `nix/scaffold-skill.nix`, `nix/skill.nix`, `editors/{nvim,zed}` language support, `scripts/update-blood.py`, `upgrade-project.py`, CI `ci.yml`/`update.yml`. Pattern: minimal scaffold AGENTS + a skill that starts agents at `blood guide` (self-describing toolchain), plus version-matched skill symlinks.
 
-#### `yauth` (`/Users/steveyackey/code/yauth`)
+#### `yauth` (`<workspace>/yauth`)
 - Go auth library + CLI. README "Agent / AI context (version-exact, embedded)": CLI embeds docs and schema; `yauth context` (llms.txt-style index of commands, doc topics, plugins), `yauth docs [topic]`, `yauth schema config` (JSON Schema reflected from Go structs), `yauth check`, `yauth init`, `yauth migrate up`, `yauth version`. Suggests one line in a project's `AGENTS.md`: "When working with yauth, run `go tool yauth context` first…" — nothing to install/sync, can't drift from binary; a thin `.claude/skills/yauth/` for contributors. Direct template for ssg's `ssg context` / `ssg docs` / `ssg schema`.
 
-#### `sprocketv2` (`/Users/steveyackey/code/sprocketv2`)
+#### `sprocketv2` (`<workspace>/sprocketv2`)
 - Go AI agent TUI (Charm stack). `AGENTS.md` with cross-platform requirements; OKF (Open Knowledge Format) knowledge bundles in `bundles/<pkg>/{index.md,log.md,provenance.md,+concept files}` with YAML frontmatter (`type` required, `title`, `description`, `resource`, `tags`, `timestamp`) and markdown links; `.claude/skills/okf-update/SKILL.md` defines bundle mutation rules (orient before editing, add concept, preserve unknown frontmatter keys, update index.md/log.md, prefer bundle-relative links). `internal/skills/skills.go` implements the Agent Skills open standard loader (frontmatter `name`+`description`; discovery paths `~/.sprocket/skills`, `./.sprocket/skills`, `./.agents/skills` shared interop location, `./.claude/skills`; lenient validation warnings; treats cloned-repo skills as untrusted). Pattern: `.agents/skills` as the cross-client location (ssg already uses it), plus structured docs-as-concepts frontmatter if ssg ever wants a knowledge-bundle mode.
 
-#### `sleuth` (`/Users/steveyackey/code/sleuth`)
+#### `sleuth` (`<workspace>/sleuth`)
 - Rust disk-space CLI. `AGENTS.md` is written *for agents using the tool*: default to `--actions` NDJSON (stable `id`, `kind`, `bytes`, `safety`, `command`, `needs_sudo`, `stale`, `note`), full `--json` with `schema_version`; safety rule ("don't run `review` commands without the user's go-ahead; `safe` ones still say what you're about to clear"); error JSON on stderr with `exit_code`; exit codes 0/1/2; no color/progress when not a TTY. Pattern: document the machine contract (streams, exit codes, schema_version, safety classes) in `AGENTS.md` itself, not just in `--help`.
 
-#### `KubeCon2026` (`/Users/steveyackey/code/KubeCon2026`)
+#### `KubeCon2026` (`<workspace>/KubeCon2026`)
 - Planning repo: `refresh.sh` runs `parse_schedule.py <html> data` (HTML → `data/sessions.{json,csv}`) then `render_markdown.py data/sessions.json schedule` (per-day Markdown + room-by-time HTML tables in Markdown + index). `CLAUDE.md` explicitly marks generated (`data/`, `schedule/*`) vs hand-written (`schedule/evenings.md`, `plans/<name>.md`), states stdlib-only scripts, no tests/lint, and "no relevance scoring" (a removed keyword scorer). Pattern: crisp generated-vs-handwritten ownership in agent instructions (ssg's `AGENTS.md` already does this for `public/`).
 
 #### Other surveyed, not relevant to ssg site generation
@@ -251,59 +251,59 @@ Goal: extract concrete patterns from sibling static/docs/blog sites and repo-age
 ## 5. Concrete file paths worth opening (evidence index)
 
 **scoot Starlight docs site (primary reference)**
-- `/Users/steveyackey/code/scoot/site/astro.config.mjs` — sidebar, `DEPLOY_TARGET`, `starlightLlmsTxt` options (`promote`, `customSets`), integrations, theme pair, component overrides.
-- `/Users/steveyackey/code/scoot/site/README.md` — "Add a page" checklist, gate table, image/screenshot notes, Nix build.
-- `/Users/steveyackey/code/scoot/site/OUTLINE.md` — page map and audience split.
-- `/Users/steveyackey/code/scoot/site/src/pages/[...page].md.ts` — per-page `.md` twin route.
-- `/Users/steveyackey/code/scoot/site/scripts/{md-links.mjs,check-llms.mjs,check-md-links.mjs,check-assets.mjs,mdx-twin.mjs,test-snippets.mjs,check-nix.mjs,test-tour-hero.mjs,test-install.sh}` — gates + fixture tests.
-- `/Users/steveyackey/code/scoot/site/src/content.config.ts` — Starlight collection config.
-- `/Users/steveyackey/code/scoot/site/src/content/docs/index.md` — splash frontmatter + hero `<picture>` + video pattern.
-- `/Users/steveyackey/code/scoot/site/src/content/docs/agents/index.md` — "Agents" docs page showing the llms/Markdown surface.
-- `/Users/steveyackey/code/scoot/site/dist/{llms.txt,llms-full.txt,llms-small.txt,index.md,_llms-txt/*.txt,pagefind/,sitemap-0.xml}` — built outputs (check `dist` for exact shapes).
-- `/Users/steveyackey/code/scoot/site/cli-help/*.txt`, `config-keys/*.txt` — generated snapshots pinned by Rust tests.
-- `/Users/steveyackey/code/scoot/nix/docs-site.nix` — offline flake build running every gate.
-- `/Users/steveyackey/code/scoot/.claude/skills/update-docs/SKILL.md` — docs-writing rubric.
-- `/Users/steveyackey/code/scoot/CLAUDE.md` — "Docs land in the same PR" rule (lines ~68–71).
+- `<workspace>/scoot/site/astro.config.mjs` — sidebar, `DEPLOY_TARGET`, `starlightLlmsTxt` options (`promote`, `customSets`), integrations, theme pair, component overrides.
+- `<workspace>/scoot/site/README.md` — "Add a page" checklist, gate table, image/screenshot notes, Nix build.
+- `<workspace>/scoot/site/OUTLINE.md` — page map and audience split.
+- `<workspace>/scoot/site/src/pages/[...page].md.ts` — per-page `.md` twin route.
+- `<workspace>/scoot/site/scripts/{md-links.mjs,check-llms.mjs,check-md-links.mjs,check-assets.mjs,mdx-twin.mjs,test-snippets.mjs,check-nix.mjs,test-tour-hero.mjs,test-install.sh}` — gates + fixture tests.
+- `<workspace>/scoot/site/src/content.config.ts` — Starlight collection config.
+- `<workspace>/scoot/site/src/content/docs/index.md` — splash frontmatter + hero `<picture>` + video pattern.
+- `<workspace>/scoot/site/src/content/docs/agents/index.md` — "Agents" docs page showing the llms/Markdown surface.
+- `<workspace>/scoot/site/dist/{llms.txt,llms-full.txt,llms-small.txt,index.md,_llms-txt/*.txt,pagefind/,sitemap-0.xml}` — built outputs (check `dist` for exact shapes).
+- `<workspace>/scoot/site/cli-help/*.txt`, `config-keys/*.txt` — generated snapshots pinned by Rust tests.
+- `<workspace>/scoot/nix/docs-site.nix` — offline flake build running every gate.
+- `<workspace>/scoot/.claude/skills/update-docs/SKILL.md` — docs-writing rubric.
+- `<workspace>/scoot/CLAUDE.md` — "Docs land in the same PR" rule (lines ~68–71).
 
 **scoot older snapshot + design rationale**
-- `/Users/steveyackey/code/scoot-portal/site/README.md` — plugin evaluation table ("Why Starlight, why this plugin"), gate descriptions, dark-only rationale.
-- `/Users/steveyackey/code/scoot-portal/site/astro.config.mjs` — `DEPLOY_TARGET`, dark-only `ThemeSelect`/`ThemeProvider`, sidebar, `starlightLlmsTxt`.
-- `/Users/steveyackey/code/wt-lvf/docs/backlog/resolved/docs-site-done.md` — requirements for docs site, llms support from first page, A11y.
-- `/Users/steveyackey/code/wt-lvf/docs/backlog/resolved/agent-friendly-help-done.md` — `--help`/`--json` contract.
-- `/Users/steveyackey/code/wt-lvf/docs/backlog/resolved/site-md-links-done.md` — why post-build `.md` link rewrite.
-- `/Users/steveyackey/code/wt-lvf/docs/backlog/core/site-search-alts-pass.md` — Pagefind decision + ranking check.
-- `/Users/steveyackey/code/wt-lvf/docs/backlog/resolved/docs-contributor-tree-done.md` — audience split.
+- `<workspace>/scoot-portal/site/README.md` — plugin evaluation table ("Why Starlight, why this plugin"), gate descriptions, dark-only rationale.
+- `<workspace>/scoot-portal/site/astro.config.mjs` — `DEPLOY_TARGET`, dark-only `ThemeSelect`/`ThemeProvider`, sidebar, `starlightLlmsTxt`.
+- `<workspace>/wt-lvf/docs/backlog/resolved/docs-site-done.md` — requirements for docs site, llms support from first page, A11y.
+- `<workspace>/wt-lvf/docs/backlog/resolved/agent-friendly-help-done.md` — `--help`/`--json` contract.
+- `<workspace>/wt-lvf/docs/backlog/resolved/site-md-links-done.md` — why post-build `.md` link rewrite.
+- `<workspace>/wt-lvf/docs/backlog/core/site-search-alts-pass.md` — Pagefind decision + ranking check.
+- `<workspace>/wt-lvf/docs/backlog/resolved/docs-contributor-tree-done.md` — audience split.
 
 **blog (Astro)**
-- `/Users/steveyackey/code/blog/CLAUDE.md` — image rules + content schema + drafts + conditional sections.
-- `/Users/steveyackey/code/blog/astro.config.mjs`, `package.json`, `src/content.config.ts`.
-- `/Users/steveyackey/code/blog/src/lib/posts.ts`, `src/lib/trace.ts`, `src/topics.ts`.
-- `/Users/steveyackey/code/blog/src/pages/rss.xml.ts`, `src/pages/blog/[...slug].astro`, `src/pages/archive.astro`, `src/pages/topics/[slug].astro`.
-- `/Users/steveyackey/code/blog/src/components/Header.astro` — build-time palette entries; `src/components/vue/CommandPalette.vue`, `src/components/vue/PostIndex.vue` — search/filter UI islands.
-- `/Users/steveyackey/code/blog/src/layouts/BaseLayout.astro` — meta/favicons/RSS alternate.
-- `/Users/steveyackey/code/blog/src/styles/global.css` — dark-only CSS vars.
+- `<workspace>/blog/CLAUDE.md` — image rules + content schema + drafts + conditional sections.
+- `<workspace>/blog/astro.config.mjs`, `package.json`, `src/content.config.ts`.
+- `<workspace>/blog/src/lib/posts.ts`, `src/lib/trace.ts`, `src/topics.ts`.
+- `<workspace>/blog/src/pages/rss.xml.ts`, `src/pages/blog/[...slug].astro`, `src/pages/archive.astro`, `src/pages/topics/[slug].astro`.
+- `<workspace>/blog/src/components/Header.astro` — build-time palette entries; `src/components/vue/CommandPalette.vue`, `src/components/vue/PostIndex.vue` — search/filter UI islands.
+- `<workspace>/blog/src/layouts/BaseLayout.astro` — meta/favicons/RSS alternate.
+- `<workspace>/blog/src/styles/global.css` — dark-only CSS vars.
 
 **steveyackey.com (Hugo/Next)**
-- `/Users/steveyackey/code/steveyackey.com/config.yml` — PaperMod params, Fuse search opts, menu, `showtoc`, `defaultTheme`.
-- `/Users/steveyackey/code/steveyackey.com/content/post/<slug>/index.md` — page bundles with covers.
-- `/Users/steveyackey/code/steveyackey.com/v2/next.config.mjs`, `v2/package.json`, `v2/src/lib/posts.ts`, `v2/content/posts/*.mdx`, `v2/README.md`.
+- `<workspace>/steveyackey.com/config.yml` — PaperMod params, Fuse search opts, menu, `showtoc`, `defaultTheme`.
+- `<workspace>/steveyackey.com/content/post/<slug>/index.md` — page bundles with covers.
+- `<workspace>/steveyackey.com/v2/next.config.mjs`, `v2/package.json`, `v2/src/lib/posts.ts`, `v2/content/posts/*.mdx`, `v2/README.md`.
 
 **agent-friendly tooling**
-- `/Users/steveyackey/code/yauth/README.md` (search "Agent / AI context") — `context`/`docs`/`schema` embedded docs.
-- `/Users/steveyackey/code/claude-agents/skel/agent-browser/SKILL.md` — CLI-served skill discovery stub; `claude-agents/README.md`.
-- `/Users/steveyackey/code/blood-nix/templates/default/AGENTS.md`, `.../CLAUDE.md`, `blood-nix/skills/blood-scaffold/SKILL.md` — minimal scaffold agent files + toolchain guide.
-- `/Users/steveyackey/code/sprocketv2/internal/skills/skills.go` — Agent Skills loader/paths; `sprocketv2/.claude/skills/okf-update/SKILL.md`, `sprocketv2/bundles/index.md`.
-- `/Users/steveyackey/code/sleuth/AGENTS.md` — CLI contract for agents (JSON/NDJSON, `schema_version`, exit codes, safety).
-- `/Users/steveyackey/code/angelinasmithyackey.com/AGENTS.md`, `CLAUDE.md`, `docs/README.md`, `skills-lock.json` — canonical AGENTS + docs index + pinned external skills.
-- `/Users/steveyackey/code/freshstrings/CLAUDE.md` — Taskfile entrypoint + testing against deployed app.
-- `/Users/steveyackey/code/ai-engineering-from-scratch/AGENTS.md` + `site/build.js` — repo-docs → static data generator; lesson contract.
-- `/Users/steveyackey/code/KubeCon2026/CLAUDE.md` — generated vs hand-written file ownership.
+- `<workspace>/yauth/README.md` (search "Agent / AI context") — `context`/`docs`/`schema` embedded docs.
+- `<workspace>/claude-agents/skel/agent-browser/SKILL.md` — CLI-served skill discovery stub; `claude-agents/README.md`.
+- `<workspace>/blood-nix/templates/default/AGENTS.md`, `.../CLAUDE.md`, `blood-nix/skills/blood-scaffold/SKILL.md` — minimal scaffold agent files + toolchain guide.
+- `<workspace>/sprocketv2/internal/skills/skills.go` — Agent Skills loader/paths; `sprocketv2/.claude/skills/okf-update/SKILL.md`, `sprocketv2/bundles/index.md`.
+- `<workspace>/sleuth/AGENTS.md` — CLI contract for agents (JSON/NDJSON, `schema_version`, exit codes, safety).
+- `<workspace>/angelinasmithyackey.com/AGENTS.md`, `CLAUDE.md`, `docs/README.md`, `skills-lock.json` — canonical AGENTS + docs index + pinned external skills.
+- `<workspace>/freshstrings/CLAUDE.md` — Taskfile entrypoint + testing against deployed app.
+- `<workspace>/ai-engineering-from-scratch/AGENTS.md` + `site/build.js` — repo-docs → static data generator; lesson contract.
+- `<workspace>/KubeCon2026/CLAUDE.md` — generated vs hand-written file ownership.
 
 **ssg baseline**
-- `/Users/steveyackey/code/ssg/docs/roadmap-v2.md`, `README.md`, `AGENTS.md`, `.agents/skills/ssg/SKILL.md`, `docs/{architecture.md,optimization.md,testing.md}`.
-- `/Users/steveyackey/code/ssg/src/{cli.blood,scaffold.blood,build.blood,content.blood,template.blood,expr.blood,main.blood}`.
-- `/Users/steveyackey/code/ssg/theme/templates/{base.html,post.html,page.html,partials/styles.html}`, `theme/static/style.css`.
-- `/Users/steveyackey/code/ssg/examples/blog/`.
+- `<repo>/docs/roadmap-v2.md`, `README.md`, `AGENTS.md`, `.agents/skills/ssg/SKILL.md`, `docs/{architecture.md,optimization.md,testing.md}`.
+- `<repo>/src/{cli.blood,scaffold.blood,build.blood,content.blood,template.blood,expr.blood,main.blood}`.
+- `<repo>/theme/templates/{base.html,post.html,page.html,partials/styles.html}`, `theme/static/style.css`.
+- `<repo>/examples/blog/`.
 
 ---
 

@@ -255,17 +255,17 @@ the main branch.
 ### Worktree/session setup
 
 ```sh
-REPO=/Users/steveyackey/code/ssg
+REPO=$(git rev-parse --show-toplevel)
 BASE=$(git -C "$REPO" rev-parse HEAD)      # lead: commit baseline + fixture first
 for c in A B C; do
-  git -C "$REPO" worktree add "/tmp/ssg-ablation-$c-base" -b "ablation/$c" "$BASE"
+  git -C "$REPO" worktree add "${TMPDIR:-/tmp}/ssg-ablation-$c-base" -b "ablation/$c" "$BASE"
   # apply that condition's text edits, then:
-  git -C "/tmp/ssg-ablation-$c-base" add -A
-  git -C "/tmp/ssg-ablation-$c-base" commit -m "ablation: condition $c text"
-  git -C "$REPO" worktree remove "/tmp/ssg-ablation-$c-base"
+  git -C "${TMPDIR:-/tmp}/ssg-ablation-$c-base" add -A
+  git -C "${TMPDIR:-/tmp}/ssg-ablation-$c-base" commit -m "ablation: condition $c text"
+  git -C "$REPO" worktree remove "${TMPDIR:-/tmp}/ssg-ablation-$c-base"
 done
 # For each condition and replicate 1..3:
-git -C "$REPO" worktree add "/tmp/ssg-ablation-$c-$r" "ablation/$c"
+git -C "$REPO" worktree add "${TMPDIR:-/tmp}/ssg-ablation-$c-$r" "ablation/$c"
 # open a fresh agent session in /tmp/ssg-ablation-$c-$r, paste the task prompt
 ```
 
