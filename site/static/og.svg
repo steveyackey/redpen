@@ -51,6 +51,6 @@
     <path d="M127.8 27.9c1.6.5 2.8 1 4 1.6-1.2.6-2.4 1.1-4 1.6l-.5-1.6.5-1.6Z" fill="#ff3a4d"/>
   </g>
   <text x="80" y="460" font-family="Helvetica, Arial, sans-serif" font-size="124" font-weight="800" letter-spacing="-6" fill="#ffffff">redpen<tspan fill="#ff2e43">.</tspan></text>
-  <text x="84" y="522" font-family="Helvetica, Arial, sans-serif" font-size="34" fill="#d7d0c7">docs that ship at pen speed.</text>
+  <text x="84" y="522" font-family="Helvetica, Arial, sans-serif" font-size="34" fill="#d7d0c7">a static site generator, written in Blood.</text>
   <text x="84" y="580" font-family="Menlo, monospace" font-size="20" fill="#ff5d6e" letter-spacing="1">use-redpen.dev · static sites in Blood · zero-JS content</text>
 </svg>

@@ -7,8 +7,8 @@
   <div class="container hero-inner">
     <div class="hero-copy">
       <p class="eyebrow"><span class="eyebrow-dot"></span> static site generator · written in Blood</p>
-      <h1>write docs.<br><span class="hero-red">ship at pen speed.</span></h1>
-      <p class="hero-lead">redpen compiles Markdown, templates, and YAML into static docs and blogs. Content pages ship <strong>zero JavaScript</strong>, and every one has a Markdown mirror for agents.</p>
+      <h1>markdown in.<br><span class="hero-red">plain html out.</span></h1>
+      <p class="hero-lead">redpen builds docs sites and blogs from Markdown, YAML, and HTML templates. Content pages ship <strong>no JavaScript</strong>, and each one is also published as Markdown that agents can read.</p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="/docs/start/quickstart/">Get started <span aria-hidden="true">→</span></a>
         <a class="btn btn-ghost" href="/docs/start/install/">Install</a>
@@ -37,7 +37,7 @@
   <div class="container stats-grid">
     <div class="stat"><span class="stat-num">&lt;1s</span><span class="stat-label">typical docs build</span></div>
     <div class="stat"><span class="stat-num">0 KB</span><span class="stat-label">JS on content pages</span></div>
-    <div class="stat"><span class="stat-num">3</span><span class="stat-label">binary targets · linux + macos</span></div>
+    <div class="stat"><span class="stat-num">3</span><span class="stat-label">prebuilt binaries · linux + macos</span></div>
     <div class="stat"><span class="stat-num">220+</span><span class="stat-label">tests · check + lint + audit</span></div>
   </div>
 </section>
@@ -53,45 +53,45 @@
 <section class="section features">
   <div class="container">
     <div class="section-head">
-      <p class="eyebrow"><span class="eyebrow-mark"></span> why redpen</p>
-      <h2>one binary. <span class="muted">plain files out.</span></h2>
-      <p class="section-lead">A native executable that reads a folder and writes a site: HTML for browsers, Markdown and JSON for programs.</p>
+      <p class="eyebrow"><span class="eyebrow-mark"></span> features</p>
+      <h2>what redpen builds.</h2>
+      <p class="section-lead">One native binary reads a folder and writes a site: HTML for browsers, plus Markdown and JSON for programs.</p>
     </div>
     <div class="feature-grid">
       <article class="feature-card">
         <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-12H12l1-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span class="feature-num">01</span></div>
-        <h3>short build path</h3>
-        <p>Templates are parsed once, each output is written once, and a manifest prunes stale files. No Node runtime, no bundler, no plugin graph.</p>
+        <h3>fast builds</h3>
+        <p>Each template is parsed once and each file is written once, so a typical docs site builds in under a second. The next build removes any output it no longer generates.</p>
         <a class="card-link" href="/docs/guides/performance/">Performance notes <span aria-hidden="true">→</span></a>
       </article>
       <article class="feature-card">
         <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="18" cy="15" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span class="feature-num">02</span></div>
-        <h3>agent-readable by default</h3>
-        <p>The build writes <code>llms.txt</code>, full and small bundles, per-section docs bundles, Markdown mirrors, JSON-LD, a sitemap, RSS, and <code>search-index.json</code>. No plugins.</p>
+        <h3>readable by agents</h3>
+        <p>Every build also writes <code>llms.txt</code>, a Markdown copy of each page, and <code>search-index.json</code>, along with RSS, a sitemap, and JSON-LD.</p>
         <a class="card-link" href="/docs/guides/seo-and-agents/">Agents &amp; SEO <span aria-hidden="true">→</span></a>
       </article>
       <article class="feature-card">
         <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 4 4-4 4M12 16h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="feature-num">03</span></div>
-        <h3>zero-JS content pages</h3>
-        <p>Semantic HTML and CSS, no framework runtime. Content pages carry no executable JavaScript. The optional <code>/search/</code> page adds one small inline script.</p>
+        <h3>no JavaScript on content pages</h3>
+        <p>Pages are HTML and CSS. The one exception is the optional <code>/search/</code> page, which adds a small inline script and still works without it.</p>
         <a class="card-link" href="/docs/guides/search/">Search &amp; JS policy <span aria-hidden="true">→</span></a>
       </article>
       <article class="feature-card">
         <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h9l5 5v11H5V4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 13h8M8 17h5M14 4v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="feature-num">04</span></div>
         <h3>docs from folders</h3>
-        <p>Folders become sections. Frontmatter sets order and sidebar labels. Breadcrumbs, TOC, previous/next pager, hidden pages, and <code>TechArticle</code> + <code>BreadcrumbList</code> JSON-LD come with it.</p>
+        <p>Folders become sections, and frontmatter sets the order and sidebar labels. The sidebar, breadcrumbs, table of contents, and previous/next links are generated for you.</p>
         <a class="card-link" href="/docs/guides/docs-sites/">Docs sites <span aria-hidden="true">→</span></a>
       </article>
       <article class="feature-card">
         <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 9h8M8 13h8M8 17h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="feature-num">05</span></div>
-        <h3>blogs, same pipeline</h3>
-        <p>Posts, tags, topics, archives by year, pagination, related posts, series, reading time, excerpts, RSS, and drafts.</p>
+        <h3>blogs too</h3>
+        <p>The same build handles posts, with tags, topics, yearly archives, pagination, related posts, series, drafts, and RSS.</p>
         <a class="card-link" href="/docs/guides/blogs/">Blog guide <span aria-hidden="true">→</span></a>
       </article>
       <article class="feature-card">
         <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7v5c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V7l-8-4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m8.5 12 2.4 2.4 4.6-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="feature-num">06</span></div>
         <h3>audit before you ship</h3>
-        <p><code>redpen audit</code> checks built pages for broken links and fragments, missing assets, duplicate ids, invalid JSON-LD, and stray scripts. It exits non-zero, so CI can gate on it.</p>
+        <p><code>redpen audit</code> checks the built pages for broken links and anchors, missing assets, duplicate ids, invalid JSON-LD, and stray scripts. It exits non-zero on any problem, so CI can block the deploy.</p>
         <a class="card-link" href="/docs/reference/audit/">Audit reference <span aria-hidden="true">→</span></a>
       </article>
     </div>
@@ -101,9 +101,9 @@
 <section class="section duo-section">
   <div class="container duo">
     <div class="duo-panel">
-      <p class="eyebrow"><span class="eyebrow-mark"></span> for humans</p>
-      <h2>pages built for reading.</h2>
-      <p>System fonts, keyboard-friendly navigation, and one stylesheet to restyle it. Templates have inheritance, includes, loops, filters, and autoescaping that is on by default.</p>
+      <p class="eyebrow"><span class="eyebrow-mark"></span> for readers</p>
+      <h2>plain pages you can restyle.</h2>
+      <p>The default theme uses system fonts, works from the keyboard, and is styled by one stylesheet. Templates support inheritance, includes, loops, and filters, and they escape output by default.</p>
       <div class="terminal">
         <div class="terminal-bar"><span></span><span></span><span></span><em>redpen build</em></div>
         <pre><code><span class="prompt">$</span> redpen build examples/blog
@@ -111,12 +111,12 @@ built 2 pages, 4 posts, 9 tags -> examples/blog/public (45 files, 588.4 KiB, 30.
 <span class="prompt">$</span> redpen audit examples/blog
 audit ok: 26 files, 466 links checked</code></pre>
       </div>
-      <a class="btn btn-ghost" href="/docs/guides/templates/">Explore templates</a>
+      <a class="btn btn-ghost" href="/docs/guides/templates/">Templates guide</a>
     </div>
     <div class="duo-panel duo-panel-dark">
       <p class="eyebrow"><span class="eyebrow-mark"></span> for agents</p>
-      <h2>every word is addressable.</h2>
-      <p>Point an agent at the index, a Markdown mirror, or the CLI. JSON output is stable, ordering is deterministic, and pages can opt out. Automation stays boring.</p>
+      <h2>the same content as text and JSON.</h2>
+      <p>An agent can read <code>llms.txt</code>, fetch any page as Markdown, or call the CLI. JSON output keeps the same shape and order between builds, and any page can opt out.</p>
       <div class="file-tree" aria-label="Generated outputs">
         <div class="tree-row"><span class="tree-tag">html</span><span>docs/guides/templates/index.html</span></div>
         <div class="tree-row"><span class="tree-tag">md</span><span>docs/guides/templates/index.md</span></div>
@@ -130,7 +130,7 @@ audit ok: 26 files, 466 links checked</code></pre>
         <pre><code><span class="prompt">$</span> redpen search "shortcodes" --json
 {"count":3,"results":[{"title":"Shortcodes…","url":"/docs/guides/shortcodes/",…}]}</code></pre>
       </div>
-      <a class="btn btn-ghost" href="/docs/guides/seo-and-agents/">Read the agent guide</a>
+      <a class="btn btn-ghost" href="/docs/guides/seo-and-agents/">SEO and agents guide</a>
     </div>
   </div>
 </section>
@@ -138,8 +138,8 @@ audit ok: 26 files, 466 links checked</code></pre>
 <section class="section steps-section">
   <div class="container">
     <div class="section-head">
-      <p class="eyebrow"><span class="eyebrow-mark"></span> from empty directory to deploy</p>
-      <h2>three steps. one red pen.</h2>
+      <p class="eyebrow"><span class="eyebrow-mark"></span> getting started</p>
+      <h2>install, build, deploy.</h2>
     </div>
     <div class="steps-grid">
       <div class="step-card">
@@ -151,15 +151,15 @@ audit ok: 26 files, 466 links checked</code></pre>
       <div class="step-card">
         <span class="step-num">02</span>
         <h3>write &amp; build</h3>
-        <p>Scaffold a site, add Markdown, then preview and audit it locally.</p>
+        <p>Scaffold a site, add Markdown, and preview it locally.</p>
         <pre class="code-mini"><code>redpen new my-docs
 redpen build my-docs
 redpen serve my-docs --port 8080</code></pre>
       </div>
       <div class="step-card">
         <span class="step-num">03</span>
-        <h3>ship anywhere</h3>
-        <p>Deploy to Cloudflare Pages, GitHub Pages, or any bucket. Rebuilds prune stale files from the manifest, so there is no <code>--clean</code> step.</p>
+        <h3>deploy</h3>
+        <p>Upload the output to Cloudflare Pages, GitHub Pages, or any static host. Each build removes files it no longer generates, so there is no <code>--clean</code> step.</p>
         <pre class="code-mini"><code>redpen build site -o site/public
 # deploy site/public with _headers + _redirects</code></pre>
       </div>
@@ -174,13 +174,13 @@ redpen serve my-docs --port 8080</code></pre>
 <section class="cta-band">
   <div class="container cta-inner">
     <div>
-      <p class="eyebrow"><span class="eyebrow-mark"></span> your turn</p>
-      <h2>pick up the red pen.</h2>
-      <p>Open source, single binary, no trackers, no required JavaScript. Written in Blood.</p>
+      <p class="eyebrow"><span class="eyebrow-mark"></span> install</p>
+      <h2>try redpen.</h2>
+      <p>redpen is open source and installs as a single binary.</p>
     </div>
     <div class="cta-actions">
       <a class="btn btn-primary" href="/docs/start/install/">Install redpen</a>
-      <a class="btn btn-ghost" href="https://github.com/steveyackey/redpen" rel="noopener">Star on GitHub</a>
+      <a class="btn btn-ghost" href="https://github.com/steveyackey/redpen" rel="noopener">View on GitHub</a>
     </div>
   </div>
 </section>
