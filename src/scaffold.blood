@@ -298,6 +298,21 @@ const SCAFFOLD_STYLE_CSS: str = """
   --card: #f3f4f6;
   --border: #e2e4e8;
   --focus: #0b5fff;
+  --tok-keyword: #7c3aed;
+  --tok-string: #0f6b3f;
+  --tok-comment: #5c5f66;
+  --tok-number: #a04a00;
+  --tok-type: #0b5cad;
+  --tok-function: #1d4ed8;
+  --tok-property: #0b5cad;
+  --tok-parameter: #8a4b00;
+  --tok-variable: #1c1c1e;
+  --tok-constant: #b3261e;
+  --tok-operator: #5c5f66;
+  --tok-punctuation: #4a4a44;
+  --tok-addition: #0f6b3f;
+  --tok-deletion: #b3261e;
+  --tok-info: #0b5cad;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -308,6 +323,21 @@ const SCAFFOLD_STYLE_CSS: str = """
     --card: #181b20;
     --border: #2a2f37;
     --focus: #7aa7ff;
+    --tok-keyword: #d2a8ff;
+    --tok-string: #7ee787;
+    --tok-comment: #9ca3af;
+    --tok-number: #ffa657;
+    --tok-type: #79c0ff;
+    --tok-function: #ffd580;
+    --tok-property: #79c0ff;
+    --tok-parameter: #ffa657;
+    --tok-variable: #e8eaed;
+    --tok-constant: #ff7b72;
+    --tok-operator: #c9d1d9;
+    --tok-punctuation: #b1b5bd;
+    --tok-addition: #7ee787;
+    --tok-deletion: #ff7b72;
+    --tok-info: #79c0ff;
   }
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -391,6 +421,21 @@ p { margin: 0 0 1rem; }
 .prose pre { background: var(--card); border: 1px solid var(--border); border-radius: 0.5rem; padding: 1rem; overflow-x: auto; }
 .prose code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
 .prose :not(pre) > code { background: var(--card); border: 1px solid var(--border); border-radius: 0.25rem; padding: 0.05rem 0.3rem; }
+.prose .tok-keyword { color: var(--tok-keyword); font-weight: 600; }
+.prose .tok-string { color: var(--tok-string); }
+.prose .tok-comment { color: var(--tok-comment); font-style: italic; }
+.prose .tok-number { color: var(--tok-number); }
+.prose .tok-type { color: var(--tok-type); }
+.prose .tok-function { color: var(--tok-function); }
+.prose .tok-property { color: var(--tok-property); }
+.prose .tok-parameter { color: var(--tok-parameter); }
+.prose .tok-variable { color: var(--tok-variable); }
+.prose .tok-constant { color: var(--tok-constant); }
+.prose .tok-operator { color: var(--tok-operator); }
+.prose .tok-punctuation { color: var(--tok-punctuation); }
+.prose .tok-addition { color: var(--tok-addition); }
+.prose .tok-deletion { color: var(--tok-deletion); }
+.prose .tok-info { color: var(--tok-info); }
 .prose blockquote { margin: 1.5rem 0; padding-left: 1rem; border-left: 3px solid var(--accent); color: var(--muted); }
 .prose table { border-collapse: collapse; width: 100%; }
 .prose th, .prose td { border: 1px solid var(--border); padding: 0.4rem 0.6rem; text-align: left; }

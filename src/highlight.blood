@@ -1,0 +1,103 @@
+/// Build-time syntax highlighting for fenced code blocks in rendered Markdown.
+namespace ssg
+
+priv const CODE_OPEN: str = "<pre><code class=\"language-"
+priv const CODE_ATTR_END: str = "\">"
+priv const CODE_CLOSE: str = "</code></pre>"
+
+/// Map a `pkg/syntax` tone to a stable CSS class (empty for unstyled runs).
+priv fn tone_class(tone: syntax.Tone) -> str {
+    match tone {
+        .Plain => "",
+        .Space => "",
+        .Keyword => "tok-keyword",
+        .StringLit => "tok-string",
+        .Comment => "tok-comment",
+        .Number => "tok-number",
+        .Type => "tok-type",
+        .Function => "tok-function",
+        .Property => "tok-property",
+        .Parameter => "tok-parameter",
+        .Variable => "tok-variable",
+        .Constant => "tok-constant",
+        .Operator => "tok-operator",
+        .Punctuation => "tok-punctuation",
+        .Addition => "tok-addition",
+        .Deletion => "tok-deletion",
+        .Info => "tok-info",
+    }
+}
+
+priv fn push_token(mut out: str, piece: str, tone: syntax.Tone) {
+    let cls = tone_class(tone)
+    if cls.is_empty() {
+        write_html_escaped(mut out, piece)
+        return
+    }
+    out.push("<span class=\"tok ")
+    out.push(cls)
+    out.push("\">")
+    write_html_escaped(mut out, piece)
+    out.push("</span>")
+}
+
+/// Highlight decoded code text for `lang` into `out`, preserving newlines.
+priv fn highlight_code(code: str, lang: str, mut out: str) {
+    let lexer = syntax.start(lang)
+    let spans = Vec.with_capacity(16)
+    let n = code.len()
+    let line_start: u64 = 0u64
+    while line_start <= n {
+        let line_end = match find_from(code, line_start, "\n") {
+            .Some(i) => i,
+            .None => n,
+        }
+        let line = code[line_start..line_end]
+        syntax.lex_line(mut lexer, line, mut spans)
+        for span in spans {
+            push_token(mut out, line[span.start..span.end], span.tone)
+        }
+        if line_end >= n { break }
+        out.push("\n")
+        line_start = line_end + 1u64
+    }
+}
+
+/// Highlight fenced code blocks in rendered Markdown HTML.
+///
+/// Finds `<pre><code class="language-LANG">...</code></pre>` blocks, decodes
+/// the HTML-escaped code, lexes it with `pkg/syntax`, and re-escapes each token
+/// inside `<span class="tok tok-NAME">`. Blocks with an unsupported language
+/// (including HTML, XML, and CSS, which `pkg/syntax` does not lex) are left
+/// exactly as rendered by Markdown. The fast path returns `src` unchanged when
+/// there are no fenced code blocks.
+pub fn highlight_code_blocks(src: str) -> str {
+    if find_from(src, 0u64, CODE_OPEN) is .None { return src.clone() }
+    let out = std.text.with_capacity(src.len() + src.len() / 2u64 + 64u64)
+    let cursor: u64 = 0u64
+    let search: u64 = 0u64
+    let n = src.len()
+    while search < n {
+        let .Some(open_pos) = find_from(src, search, CODE_OPEN) else { break }
+        let lang_start = open_pos + CODE_OPEN.len()
+        let .Some(attr_end) = find_from(src, lang_start, CODE_ATTR_END) else { break }
+        let lang_text = html.decode_entities(src[lang_start..attr_end].clone())
+        let lang = lang_text.trim().clone()
+        let lang_kind = syntax.lang_from_name(lang)
+        if lang_kind is .Plain {
+            search = attr_end + CODE_ATTR_END.len()
+            continue
+        }
+        let body_start = attr_end + CODE_ATTR_END.len()
+        let .Some(body_end) = find_from(src, body_start, CODE_CLOSE) else { break }
+        out.push(src[cursor..open_pos])
+        out.push(src[open_pos..body_start])
+        let code = html.decode_entities(src[body_start..body_end].clone())
+        highlight_code(code, lang, mut out)
+        out.push(CODE_CLOSE)
+        cursor = body_end + CODE_CLOSE.len()
+        search = cursor
+    }
+    out.push(src[cursor..n])
+    out
+}

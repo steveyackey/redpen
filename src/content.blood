@@ -445,11 +445,12 @@ pub fn excerpt_from_markdown(body: str, max_len: u64) -> str {
     truncate_text(plain.trim().clone(), max_len)
 }
 
-/// Render markdown to HTML with a GFM flavor and heading anchors.
+/// Render markdown to HTML with a GFM flavor, heading anchors, and highlight spans in code blocks.
 pub fn render_markdown(body: str) -> str {
     let opts = md.Options.gfm()
     opts.heading_ids = true
-    md.to_html_with(body, opts)
+    let rendered = md.to_html_with(body, opts)
+    highlight_code_blocks(rendered)
 }
 
 /// Read the stem of a filename, e.g. `blog/hello.md` -> `hello`.

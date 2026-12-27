@@ -15,7 +15,7 @@ ssg build            # write public/
 
 - **Zero JavaScript by default.** No client framework, no hydration, no third-party requests. The only `<script>` in the default theme is a JSON-LD data block.
 - **Fast by construction.** Templates are parsed once into a cached AST, Markdown is rendered once per document, summaries and tag buckets are reused, and each output file is written exactly once.
-- **Markdown + YAML frontmatter.** GitHub-flavored Markdown with heading anchors, tables, task lists, strikethrough, autolinks, and fenced code blocks.
+- **Markdown + YAML frontmatter.** GitHub-flavored Markdown with heading anchors, tables, task lists, strikethrough, autolinks, and fenced code blocks. Language-tagged code blocks are syntax-highlighted at build time with `pkg/syntax` (zero JavaScript); unsupported languages stay escaped plain text.
 - **Flexible templates.** `{{ escaped }}` output, filters, `if`/`elif`/`else`, `for` loops with `loop.*`, `set`, `include`, `extends` + `block` inheritance, raw blocks, whitespace trim markers, and comments.
 - **SEO and agentic SEO built in.** Canonical URLs, meta descriptions, Open Graph, Twitter cards, `article:*` metadata, JSON-LD (`BlogPosting` / `WebSite`), RSS 2.0 with full content, sitemap, `robots.txt` with explicit AI crawler allowances, `llms.txt`, `llms-full.txt`, Markdown mirrors with `<link rel="alternate" type="text/markdown">`, `_headers`, and `_redirects`.
 - **Accessible, Lighthouse-friendly default theme.** System fonts, inline CSS (no render-blocking request), light/dark via `prefers-color-scheme`, skip link, landmarks, visible focus styles, contrast-checked colors, readable measure, responsive layout.

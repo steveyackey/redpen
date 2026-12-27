@@ -28,7 +28,7 @@
             src = ./.;
             entry = "ssg.main";
             # Recursive sha256 of the `blood pkg fetch` cache (package.lock).
-            pkgCacheHash = "sha256-yhA4GQfdZqBnrwtgg2KY5vl183HTzwirLjL5/zYSmfQ=";
+            pkgCacheHash = "sha256-wWlv6Sc0rEMPQzX/kSsnV5TkMMRjvoUhCDVlrV0O2T4=";
           };
         }
       );
@@ -39,7 +39,7 @@
             pname = "ssg";
             version = "0.1.0";
             src = ./.;
-            pkgCacheHash = "sha256-yhA4GQfdZqBnrwtgg2KY5vl183HTzwirLjL5/zYSmfQ=";
+            pkgCacheHash = "sha256-wWlv6Sc0rEMPQzX/kSsnV5TkMMRjvoUhCDVlrV0O2T4=";
           };
         }
       );

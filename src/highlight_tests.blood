@@ -1,0 +1,88 @@
+namespace ssg
+
+test "highlight_code_blocks highlights Blood, shell, JSON, and Rust fences" {
+    let blood = render_markdown("```blood\npub fn add(a: u64, b: u64) -> u64 {\n    // café 🚀\n    a + b + 1u64\n}\n```\n")
+    assert blood.contains("<pre><code class=\"language-blood\">")
+    assert blood.contains("<span class=\"tok tok-keyword\">pub</span>")
+    assert blood.contains("<span class=\"tok tok-keyword\">fn</span>")
+    assert blood.contains("<span class=\"tok tok-function\">add</span>")
+    assert blood.contains("<span class=\"tok tok-type\">u64</span>")
+    assert blood.contains("<span class=\"tok tok-comment\">// café 🚀</span>")
+    assert blood.contains("<span class=\"tok tok-punctuation\">{</span>")
+    assert blood.ends_with("</code></pre>\n")
+
+    let bash = render_markdown("```bash\necho \"hi & <tag>\"\ncase \"$$x\" in\n  a) echo ok ;;\nesac\n```\n")
+    assert bash.contains("<pre><code class=\"language-bash\">")
+    assert bash.contains("<span class=\"tok tok-string\">&quot;hi &amp; &lt;tag&gt;&quot;</span>")
+    assert bash.contains("<span class=\"tok tok-keyword\">case</span>")
+    assert bash.contains("<span class=\"tok tok-keyword\">esac</span>")
+
+    let json = render_markdown("```json\n{\"name\": \"café\", \"n\": 42}\n```\n")
+    assert json.contains("<pre><code class=\"language-json\">")
+    assert json.contains("<span class=\"tok tok-property\">&quot;name&quot;</span>")
+    assert json.contains("<span class=\"tok tok-string\">&quot;café&quot;</span>")
+    assert json.contains("<span class=\"tok tok-number\">42</span>")
+
+    let rust = render_markdown("```rust\nfn main() { let x = 1; }\n```\n")
+    assert rust.contains("<span class=\"tok tok-function\">main</span>")
+    assert rust.contains("<span class=\"tok tok-keyword\">let</span>")
+    assert rust.contains("<span class=\"tok tok-number\">1</span>")
+}
+
+test "highlight_code_blocks escapes tokens and keeps UTF-8 safe" {
+    let html = render_markdown("```python\n# café 🚀 comment\ns = \"a < b & \\\"c\\\"\"\nname = \"Zürich & 東京\"\n```\n")
+    assert html.contains("<span class=\"tok tok-comment\"># café 🚀 comment</span>")
+    assert html.contains("<span class=\"tok tok-string\">&quot;a &lt; b &amp; \\&quot;c\\&quot;&quot;</span>")
+    assert html.contains("Zürich &amp; 東京")
+    assert !html.contains("<b>")
+}
+
+test "highlight_code_blocks does not double escape entities" {
+    let html = render_markdown("```rust\nlet s = \"&lt;tag&gt;\";\n```\n")
+    assert html.contains("&amp;lt;tag&amp;gt;")
+    assert !html.contains("&amp;amp;lt;")
+}
+
+test "highlight_code_blocks never emits executable scripts" {
+    let md = "<script>alert(1)</script>\n\n```js\nconst x = \"</script><script>alert(2)</script>\";\n```\n"
+    let html = render_markdown(md)
+    assert html.contains("&lt;script&gt;alert(1)&lt;/script&gt;")
+    assert html.contains("<span class=\"tok tok-string\">&quot;&lt;/script&gt;&lt;script&gt;alert(2)&lt;/script&gt;&quot;</span>")
+    assert !html.contains("<script")
+}
+
+test "highlight_code_blocks leaves unsupported and plain fences untouched" {
+    let no_lang = "<pre><code>x &lt; y &amp; z</code></pre>\n"
+    assert highlight_code_blocks(no_lang) == no_lang
+    let unknown = "<pre><code class=\"language-unknown\">a &lt; b &amp; c</code></pre>\n"
+    assert highlight_code_blocks(unknown) == unknown
+    let html_block = render_markdown("```html\n<p class=\"x\">Hi & bye</p>\n```\n")
+    assert !html_block.contains("tok-")
+    assert html_block.contains("&lt;p class=&quot;x&quot;&gt;Hi &amp; bye&lt;/p&gt;")
+    let plain_text = "<p>Nothing to highlight &amp; no code.</p>\n"
+    assert highlight_code_blocks(plain_text) == plain_text
+}
+
+test "highlight_code_blocks handles multiple blocks and skips unsupported ones" {
+    let src = "<p>before</p>\n<pre><code class=\"language-bogus\">a &lt; b</code></pre>\n<pre><code class=\"language-rust\">fn main() { let x = 1; }</code></pre>\n<p>after</p>\n"
+    let out = highlight_code_blocks(src)
+    assert out.contains("<pre><code class=\"language-bogus\">a &lt; b</code></pre>")
+    assert out.contains("<pre><code class=\"language-rust\">")
+    assert out.contains("<span class=\"tok tok-keyword\">fn</span>")
+    assert out.ends_with("<p>after</p>\n")
+    assert out.contains("<p>before</p>\n<pre><code class=\"language-bogus\">")
+}
+
+test "highlight_code_blocks accepts language aliases and case" {
+    let rust = highlight_code_blocks("<pre><code class=\"language-RUST\">fn main() {}</code></pre>")
+    assert rust.contains("tok-keyword")
+    let shell = highlight_code_blocks("<pre><code class=\"language-sh\">echo hi</code></pre>")
+    assert shell.contains("tok-keyword")
+}
+
+test "highlight_code_blocks keeps multiline lexer state" {
+    let html = render_markdown("```c\n/* start\nstill comment */\nint x = 1;\n```\n")
+    assert html.contains("<span class=\"tok tok-comment\">/* start</span>")
+    assert html.contains("<span class=\"tok tok-comment\">still comment */</span>")
+    assert html.contains("<span class=\"tok tok-type\">int</span>")
+}
