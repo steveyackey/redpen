@@ -33,7 +33,7 @@ redpen new my-site
 redpen edit my-site
 ```
 
-There is also a [Docker image](../docs/start/install.md#with-docker). See [Install](../docs/start/install.md) for every option and the [Quickstart](../docs/start/quickstart.md) for the next steps.
+You can also run it with [Docker](../docs/start/install.md#with-docker). See [Install](../docs/start/install.md) for every option and the [Quickstart](../docs/start/quickstart.md) for the next steps.
 
 ## Write on the page itself
 
