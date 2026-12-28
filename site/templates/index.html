@@ -8,22 +8,27 @@
     <div class="hero-copy">
       <p class="eyebrow"><span class="eyebrow-dot"></span> static site generator · written in Blood</p>
       <h1>markdown in.<br><span class="hero-red">plain html out.</span></h1>
-      <p class="hero-lead">redpen builds docs sites and blogs from Markdown, YAML, and HTML templates. Content pages ship <strong>no JavaScript</strong>, and each one is also published as Markdown that agents can read.</p>
+      <p class="hero-lead">redpen builds docs sites and blogs from Markdown, YAML, and HTML templates. Pages are plain HTML and CSS, <strong>JavaScript is opt-in</strong>, and each page is also published as Markdown that agents can read.</p>
+      <div class="install">
+        <p class="install-label" id="install-sh">macOS and Linux</p>
+        <pre aria-labelledby="install-sh"><code>curl -fsSL https://use-redpen.dev/install.sh | sh</code></pre>
+        <p class="install-label" id="install-nix">With Nix</p>
+        <pre aria-labelledby="install-nix"><code>nix profile install github:steveyackey/redpen</code></pre>
+        <p class="install-label" id="install-next">Then make a site and open the editor</p>
+        <pre aria-labelledby="install-next"><code>redpen new my-site
+redpen edit my-site</code></pre>
+        <p class="install-note">For macOS on Apple silicon and Linux on x86_64 or arm64. <a href="https://github.com/steveyackey/redpen/blob/main/scripts/install.sh" rel="noopener">Read the install script</a>.</p>
+      </div>
       <div class="hero-actions">
         <a class="btn btn-primary" href="/docs/start/quickstart/">Get started <span aria-hidden="true">→</span></a>
-        <a class="btn btn-ghost" href="/docs/start/install/">Install</a>
-        <a class="btn btn-link" href="https://github.com/steveyackey/redpen" rel="noopener"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.3 1.9 1.3 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>GitHub</a>
-      </div>
-      <div class="install-pill" aria-label="Run redpen from the flake">
-        <span class="prompt">$</span>
-        <code>nix run github:steveyackey/redpen -- --help</code>
+        <a class="btn btn-ghost" href="/docs/start/install/">All install options</a>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
       <div class="pen-card">
         <div class="pen-glow"></div>
         <img class="hero-pen" src="/pen.svg" alt="">
-        <span class="chip chip-a">0 KB JS</span>
+        <span class="chip chip-a">feed.xml</span>
         <span class="chip chip-b">llms.txt</span>
         <span class="chip chip-c">search-index.json</span>
         <span class="chip chip-d">audit ✓</span>
@@ -36,9 +41,9 @@
 <section class="stats-strip" aria-label="redpen at a glance">
   <div class="container stats-grid">
     <div class="stat"><span class="stat-num">&lt;1s</span><span class="stat-label">typical docs build</span></div>
-    <div class="stat"><span class="stat-num">0 KB</span><span class="stat-label">JS on content pages</span></div>
+    <div class="stat"><span class="stat-num">1</span><span class="stat-label">binary to install</span></div>
     <div class="stat"><span class="stat-num">3</span><span class="stat-label">prebuilt binaries · linux + macos</span></div>
-    <div class="stat"><span class="stat-num">220+</span><span class="stat-label">tests · check + lint + audit</span></div>
+    <div class="stat"><span class="stat-num">280+</span><span class="stat-label">tests · check + lint + audit</span></div>
   </div>
 </section>
 
@@ -72,9 +77,9 @@
       </article>
       <article class="feature-card">
         <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 4 4-4 4M12 16h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="feature-num">03</span></div>
-        <h3>no JavaScript on content pages</h3>
-        <p>Pages are HTML and CSS. The one exception is the optional <code>/search/</code> page, which adds a small inline script and still works without it.</p>
-        <a class="card-link" href="/docs/guides/search/">Search &amp; JS policy <span aria-hidden="true">→</span></a>
+        <h3>JavaScript is opt-in</h3>
+        <p>Pages are plain HTML and CSS. Turn on the <code>/search/</code> page when you want results as you type.</p>
+        <a class="card-link" href="/docs/guides/search/">Search guide <span aria-hidden="true">→</span></a>
       </article>
       <article class="feature-card">
         <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h9l5 5v11H5V4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 13h8M8 17h5M14 4v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="feature-num">04</span></div>
@@ -149,16 +154,16 @@ audit ok: 26 files, 466 links checked</code></pre>
       <div class="step-card">
         <span class="step-num">01</span>
         <h3>install</h3>
-        <p>Download a prebuilt binary, or run from the Nix flake.</p>
-        <pre class="code-mini"><code>curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh</code></pre>
+        <p>One command on macOS and Linux, or one with Nix.</p>
+        <pre class="code-mini"><code>curl -fsSL https://use-redpen.dev/install.sh | sh</code></pre>
       </div>
       <div class="step-card">
         <span class="step-num">02</span>
         <h3>write &amp; build</h3>
-        <p>Scaffold a site, add Markdown, and preview it locally.</p>
+        <p>Make a site, write in the editor or in Markdown files, and build it.</p>
         <pre class="code-mini"><code>redpen new my-docs
-redpen build my-docs
-redpen serve my-docs --port 8080</code></pre>
+redpen edit my-docs
+redpen build my-docs</code></pre>
       </div>
       <div class="step-card">
         <span class="step-num">03</span>

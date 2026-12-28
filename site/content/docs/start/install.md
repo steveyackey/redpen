@@ -5,7 +5,7 @@ order: 2
 sidebar_label: "Install"
 ---
 
-redpen ships as a single native executable. Use the release installer for the shortest path, the Nix flake for reproducible builds, or the Blood toolchain to work on redpen itself.
+redpen is one program. On macOS and Linux, one command installs it. With Nix, install it from the flake. To work on redpen itself, build it with Blood.
 
 ## Supported platforms
 
@@ -17,14 +17,28 @@ redpen ships as a single native executable. Use the release installer for the sh
 | macOS Intel | No | Blood requires Apple silicon |
 | Windows | No | Build from source only, unsupported by the installer and updater |
 
-## Install a prebuilt binary
+## macOS and Linux
 
 ```sh title="terminal"
-curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
+curl -fsSL https://use-redpen.dev/install.sh | sh
 redpen --version
 ```
 
-The installer detects the platform, downloads the matching release asset, verifies its SHA-256 checksum, and installs the binary to `~/.local/bin/redpen`. Add that directory to your `PATH` if the installer reminds you to.
+The short address leads to the installer of the latest release on GitHub. You can [read the script](https://github.com/steveyackey/redpen/blob/main/scripts/install.sh) first, or use the full address:
+
+```sh title="terminal"
+curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
+```
+
+If your shell cannot find `redpen`, add its directory to your `PATH`:
+
+```sh title="terminal"
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Put that line in `~/.zshrc` or `~/.bashrc` to keep it.
+
+The installer detects the platform, downloads the matching release asset, verifies its SHA-256 checksum, and installs the binary to `~/.local/bin/redpen`.
 
 | Environment variable | Effect |
 | --- | --- |
@@ -33,22 +47,20 @@ The installer detects the platform, downloads the matching release asset, verifi
 
 Supported release assets are listed in [Releases](../reference/releases.md).
 
-## Run from the Nix flake
+## With Nix
 
 The repository's flake exposes `redpen` as `packages.default` and pins Blood and every package dependency, so you do not need a local Blood toolchain.
 
 ```sh title="terminal"
-# Run once without installing
-nix run github:steveyackey/redpen -- --help
-nix run github:steveyackey/redpen -- new my-site
-nix run github:steveyackey/redpen -- build my-site
-
-# Ephemeral shell with redpen on PATH
-nix shell github:steveyackey/redpen -c redpen --help
-
 # Install into your Nix profile
 nix profile install github:steveyackey/redpen
 redpen --version
+
+# Or run it once without installing
+nix run github:steveyackey/redpen -- new my-site
+
+# Or open a shell with redpen on PATH
+nix shell github:steveyackey/redpen
 ```
 
 To update a Nix-managed install, use `nix profile upgrade` or `nix flake update` rather than `redpen update`. Nix builds are cached on Cachix at https://redpen.cachix.org, which `flake.nix` configures automatically.

@@ -4,7 +4,13 @@ description: "Scaffold a redpen site, build and preview it, create Markdown page
 order: 3
 ---
 
-Build a small site from scratch. Run the commands with a `redpen` binary on your `PATH` or with `blood run --` inside the repository dev shell. See [Install](install.md) if you do not have the CLI yet.
+Build a small site from scratch. First install redpen on macOS or Linux:
+
+```sh title="terminal"
+curl -fsSL https://use-redpen.dev/install.sh | sh
+```
+
+With Nix, run `nix profile install github:steveyackey/redpen` instead. [Install redpen](install.md) has the details, and what to do if your shell cannot find `redpen`.
 
 ## 1. Scaffold a site
 

@@ -94,6 +94,11 @@ main { flex: 1 0 auto; }
 .hero-lead { max-width: 54ch; margin: 0 0 1.7rem; color: #c8c1b7; font-size: clamp(1.04rem, 1.6vw, 1.2rem); line-height: 1.6; }
 .hero-lead strong { color: #fff; }
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-bottom: 1.35rem; }
+.install { margin: 0 0 1.6rem; max-width: 36rem; }
+.install-label { margin: .8rem 0 .3rem; color: var(--text-soft); font-size: .88rem; font-weight: 600; }
+.install pre { margin: 0; padding: .7rem .9rem; border: 1px solid var(--border-strong); border-radius: 10px; background: #08080a; color: #e4ddd4; font-size: .84rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.install-note { margin: .8rem 0 0; color: var(--muted); font-size: .85rem; }
+.install-note a { color: var(--text-soft); }
 .install-pill { display: inline-flex; align-items: center; gap: .65rem; max-width: 100%; padding: .65rem .85rem; border: 1px solid var(--border); border-radius: 10px; background: rgba(10,10,12,.78); font-family: var(--mono); font-size: .8rem; color: var(--text-soft); overflow-x: auto; }
 .install-pill .prompt { color: var(--red); font-weight: 700; }
 .install-pill code { white-space: nowrap; }
@@ -398,7 +403,7 @@ main { flex: 1 0 auto; }
 }
 @media (max-width: 900px) {
   .hero-inner { grid-template-columns: minmax(0, 1fr); }
-  .hero-art { order: -1; }
+  .hero-art { }
   .pen-card { max-width: 460px; aspect-ratio: 1.5; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat:nth-child(3) { border-left: 0; padding-left: 0; }

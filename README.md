@@ -2,26 +2,43 @@
 
 # redpen
 
-A static site generator for docs and blogs, written in [Blood](https://github.com/steveyackey/blood). Content pages ship no JavaScript.
+A static site generator for docs and blogs, with a visual editor, written in [Blood](https://github.com/steveyackey/blood).
 
-`redpen` turns Markdown and YAML frontmatter into a static site. The output is semantic HTML with a small inline stylesheet, plus RSS, a sitemap, `robots.txt`, JSON-LD, and Open Graph tags. Each build also writes files for software agents: `llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, `search-index.json`, and a Markdown mirror next to every page.
+## Install
 
-It builds blogs and documentation sites. Docs get sections, a sidebar, a TOC, breadcrumbs, and a previous/next pager. Blogs get pagination, related posts, series, topic groups, and archive pages. The CLI includes local search, the `redpen serve` preview server, and the `redpen audit` check for built output.
+On macOS (Apple silicon) and Linux (x86_64 or arm64):
 
 ```sh
-nix develop          # Blood compiler and bloodtest
-redpen new my-site      # scaffold a starter site
-cd my-site
-redpen build            # write public/
+curl -fsSL https://use-redpen.dev/install.sh | sh
 ```
+
+With Nix:
+
+```sh
+nix profile install github:steveyackey/redpen
+```
+
+Then make a site, write in it, and build it:
+
+```sh
+redpen new my-site      # a starter blog and docs site
+redpen edit my-site     # write in your browser
+redpen build my-site    # HTML in my-site/public, ready to upload
+```
+
+The installer puts `redpen` in `~/.local/bin`. If your shell cannot find it, run `export PATH="$HOME/.local/bin:$PATH"` and add that line to `~/.zshrc` or `~/.bashrc`. You can [read the script](scripts/install.sh) first. More ways to install, and how to update, are in the [install guide](https://use-redpen.dev/docs/start/install/).
 
 ![The editor: page list on the left, the page itself in the middle, its settings on the right](docs/screenshots/editor-light.png)
 
 `redpen edit` opens the site in your browser and lets you write on the real page. See [Visual editor](#visual-editor).
 
+`redpen` turns Markdown and YAML frontmatter into a static site. The output is semantic HTML with a small inline stylesheet, plus RSS, a sitemap, `robots.txt`, JSON-LD, and Open Graph tags. Each build also writes files for software agents: `llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, `search-index.json`, and a Markdown mirror next to every page.
+
+It builds blogs and documentation sites. Docs get sections, a sidebar, a TOC, breadcrumbs, and a previous/next pager. Blogs get pagination, related posts, series, topic groups, and archive pages. The CLI includes local search, the `redpen serve` preview server, and the `redpen audit` check for built output.
+
 ## Features
 
-- **Zero JavaScript on content pages.** No client framework, hydration, or third-party requests. The only `<script>` on ordinary pages is a `<script type="application/ld+json">` data block. When `search_ui: true`, the optional `/search/` page adds one small inline vanilla-JS script (server-rendered results still work with JS disabled); no other page gets executable script.
+- **JavaScript is opt-in.** Pages are plain HTML and CSS. The only `<script>` on ordinary pages is a `<script type="application/ld+json">` data block. When `search_ui: true`, the optional `/search/` page adds one small inline vanilla-JS script (server-rendered results still work with JS disabled); no other page gets executable script.
 - **Fast builds.** Templates are parsed once into a cached AST, Markdown is rendered once per document, summaries and tag buckets are reused, and each output file is written exactly once.
 - **Markdown + YAML frontmatter.** GitHub-flavored Markdown with heading anchors, tables, task lists, strikethrough, autolinks, and fenced code blocks. Raw HTML in Markdown is escaped by default; trusted content can opt in with frontmatter `raw_html: true` or site config `allow_raw_html: true` (prefer shortcodes or templates). Language-tagged code blocks are syntax-highlighted at build time with `pkg/syntax` (zero JavaScript); unsupported languages stay escaped plain text. Fenced blocks can carry a `title="filename"` caption (rendered as a styled `.code-frame`/`.code-title` frame) and a table of contents is extracted from `h2` through `h6` headings.
 - **Shortcodes.** `callout` (note/tip/info/warning/danger), `figure`, `details`, and `kbd`, plus `link-card`, `card`, `cards`, and `steps` in Markdown bodies; HTML attributes are escaped and `href`/`src` URLs are limited to relative/http/https.
@@ -41,73 +58,9 @@ redpen build            # write public/
 - **Library first.** `build_site` is a library function; the CLI, live preview and editor are thin layers over the same code.
 - **No git submodules.** All dependencies are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs. `scripts/sync-theme.sh` keeps the canonical theme and example sites in sync (`--check` fails on drift).
 
-## Quick start
+## Updating
 
-Requirements: Nix with flakes enabled. Everything else comes from the dev shell.
-
-### Install the CLI from the flake (no clone)
-
-The flake exposes `redpen` as `packages.default`, so you can use or install it straight from GitHub without cloning this repository:
-
-```sh
-# Run once without installing
-nix run github:steveyackey/redpen -- --help
-nix run github:steveyackey/redpen -- new my-site
-nix run github:steveyackey/redpen -- build my-site
-
-# Ephemeral shell with `redpen` on PATH
-nix shell github:steveyackey/redpen -c redpen --help
-
-# Install permanently into your Nix profile
-nix profile install github:steveyackey/redpen
-redpen --version
-redpen new my-site
-redpen build my-site
-```
-
-`blood-nix` and all Blood package dependencies are pinned by the flake (`flake.lock` + `pkgCacheHash`), so no local Blood toolchain or `blood pkg` setup is needed. To update later, run `nix profile upgrade` (or reinstall from the flake); inspect installed packages with `nix profile list`.
-
-### Install prebuilt binaries (no Nix required)
-
-```sh
-curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
-redpen update --check      # compare current and latest release
-redpen update              # download, verify SHA-256, replace this binary
-```
-
-Supported assets: Linux x86_64, Linux arm64, macOS arm64. The installer defaults to `~/.local/bin` (override with `REDPEN_INSTALL_DIR`). `redpen update` refuses to overwrite Nix-managed installs; use `nix profile upgrade` or `nix flake update` there. See [`docs/releasing.md`](docs/releasing.md).
-
-### Work on redpen from this repository
-
-```sh
-nix develop                                   # enter the dev shell (Blood, bloodtest)
-
-blood run -- new my-site                      # scaffold a site (site.yaml, content/, templates/, static/)
-blood run -- build my-site                    # render the site into my-site/public/
-blood run -- bench 100                        # synthetic benchmark
-blood test                                    # run the test suite
-bloodtest                                     # fast, reachability-based test selection
-```
-
-In the rest of this README, commands are written as `redpen …`. From this repository you can run them in any of these ways:
-
-```sh
-blood run -- build examples/blog              # run the package entry directly (no build step)
-nix run . -- build examples/blog              # build and run via the flake
-nix build && ./result/bin/redpen build examples/blog   # release binary
-# or put the binary on your PATH:
-export PATH="$PWD/result/bin:$PATH" && redpen build examples/blog
-```
-
-The examples live in [`examples/blog/`](examples/blog/) and [`examples/docs/`](examples/docs/):
-
-```sh
-blood run -- build examples/blog              # output in examples/blog/public/
-blood run -- build examples/docs              # output in examples/docs/public/
-blood run -- serve examples/docs -p 8080      # live preview with hot reload
-blood run -- audit examples/docs              # audit the existing output
-python3 -m http.server -d examples/blog/public 8000
-```
+`redpen update` downloads the latest release, checks its SHA-256, and replaces the binary; `redpen update --check` only compares versions. The installer reads `REDPEN_INSTALL_DIR` for another directory and `REDPEN_VERSION` for a fixed version. An install from Nix is updated with `nix profile upgrade`. See [`docs/releasing.md`](docs/releasing.md).
 
 ## CLI reference
 
@@ -796,6 +749,40 @@ The blog output includes `index.html`, `blog/index.html` plus paginated pages, f
 - [`docs/architecture.md`](docs/architecture.md), [`docs/optimization.md`](docs/optimization.md), [`docs/testing.md`](docs/testing.md): design, performance, and test strategy.
 - [`docs/roadmap-v3.md`](docs/roadmap-v3.md): current v3 gap-fill contract (raw HTML opt-in, code fence titles, new shortcodes, topics/archive, manifest prune, homepage search/llms, virtual docs sections, drafts).
 - [`docs/cut-the-noise-ablation.md`](docs/cut-the-noise-ablation.md): protocol for the blinded instruction-ablation eval.
+
+## Working on redpen
+
+The dev shell needs Nix with flakes enabled and has everything else.
+
+```sh
+nix develop                                   # enter the dev shell (Blood, bloodtest)
+
+blood run -- new my-site                      # scaffold a site (site.yaml, content/, templates/, static/)
+blood run -- build my-site                    # render the site into my-site/public/
+blood run -- bench 100                        # synthetic benchmark
+blood test                                    # run the test suite
+bloodtest                                     # fast, reachability-based test selection
+```
+
+In the rest of this README, commands are written as `redpen …`. From this repository you can run them in any of these ways:
+
+```sh
+blood run -- build examples/blog              # run the package entry directly (no build step)
+nix run . -- build examples/blog              # build and run via the flake
+nix build && ./result/bin/redpen build examples/blog   # release binary
+# or put the binary on your PATH:
+export PATH="$PWD/result/bin:$PATH" && redpen build examples/blog
+```
+
+The examples live in [`examples/blog/`](examples/blog/) and [`examples/docs/`](examples/docs/):
+
+```sh
+blood run -- build examples/blog              # output in examples/blog/public/
+blood run -- build examples/docs              # output in examples/docs/public/
+blood run -- serve examples/docs -p 8080      # live preview with hot reload
+blood run -- audit examples/docs              # audit the existing output
+python3 -m http.server -d examples/blog/public 8000
+```
 
 ## Project layout
 

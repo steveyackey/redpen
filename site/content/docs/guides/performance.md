@@ -51,11 +51,11 @@ What to expect:
 
 ## Runtime performance
 
-- **Zero JavaScript on content pages.** No framework, hydration, client router, or third-party requests. The only script on ordinary pages is JSON-LD data.
+- **Plain HTML and CSS by default.** The only script on ordinary pages is JSON-LD data.
 - **One optional script.** When `search_ui: true`, `/search/` adds one small inline vanilla-JS script that fetches `/search-index.json`; the page still works as a static catalog with JavaScript disabled.
 - **Inline or external CSS choice.** The default theme inlines its minified CSS (about 14 KB in the repository theme) in a `<style>` block, avoiding a render-blocking request. The tradeoff is repeated CSS in every HTML response and no shared cache. Linking `/style.css` (as the starter scaffold does) adds one cacheable request. Both are reasonable; test with your traffic.
 - **System fonts only.** The default theme uses system sans-serif and monospace stacks; no web font request or layout shift from font loading.
-- **No animations or trackers.** The default theme ships no animation and no external requests.
+- **Self-contained output.** The pages redpen generates refer only to files in the same site.
 - **Accessibility:** skip link, landmarks, one `<h1>`, visible focus styles, `aria-current` docs sidebar, native `<details>` for disclosures, and light/dark colors via `prefers-color-scheme`.
 - **Clean URLs and static delivery:** directory-style URLs serve `index.html` directly; `_headers` sets content types for Markdown mirrors, llms files, and JSON. The default theme does not emit asset-hash filenames, so configure caching according to how often you change static assets.
 
