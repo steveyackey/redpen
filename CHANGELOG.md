@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.2](https://github.com/steveyackey/redpen/compare/v0.7.1...v0.7.2) (2026-12-28)
+
+### Bug Fixes
+
+* name the Nix update command that works, and report strict audits as failed ([eeb6cc4](https://github.com/steveyackey/redpen/commit/eeb6cc4bb967e86024c80974f75d817a4f67fd79))
+
 ## [0.7.1](https://github.com/steveyackey/redpen/compare/v0.7.0...v0.7.1) (2026-12-28)
 
 ### Bug Fixes
