@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.1](https://github.com/steveyackey/redpen/compare/v0.7.0...v0.7.1) (2026-12-28)
+
+### Bug Fixes
+
+* write lists with a serial comma in help, messages, and the starter site ([525b3b4](https://github.com/steveyackey/redpen/commit/525b3b4c714fd3e8bc3df3d036eb8d2d015faed1))
+
 ## [0.7.0](https://github.com/steveyackey/redpen/compare/v0.6.1...v0.7.0) (2026-12-28)
 
 ### Features
