@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.0](https://github.com/steveyackey/redpen/compare/v0.7.6...v0.8.0) (2026-12-28)
+
+### Features
+
+* one set of design rules for the theme, new sites, the site, and the editor ([e19a922](https://github.com/steveyackey/redpen/commit/e19a92225deff3b1391a2fc27d2d345fe0264586))
+
 ## [0.7.6](https://github.com/steveyackey/redpen/compare/v0.7.5...v0.7.6) (2026-12-28)
 
 ### Bug Fixes
