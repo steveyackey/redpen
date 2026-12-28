@@ -8,17 +8,17 @@ sidebar_label: "Overview"
 updated: "2026-12-27"
 ---
 
-This section takes you from an empty directory to a built and audited site. redpen is a single binary, so installing it is one download.
+This section takes you from an empty directory to a published site. redpen is a single binary, so installing it is one download.
 
 ## What you need
 
 - A terminal and a text editor. Content is Markdown; templates are plain HTML.
-- One way to install redpen: a prebuilt binary for Linux x86_64, Linux arm64, macOS arm64 (15 or later), or Windows x86_64, or Nix with flakes enabled. Building from source requires Blood 0.0.25.
+- One way to install redpen: a prebuilt binary for Linux x86_64, Linux arm64, macOS arm64 (15 or later), or Windows x86_64; Nix with flakes enabled; or Docker. Building from source requires Blood 0.0.25.
 
 ## Start here
 
-1. **[Install redpen](install.md)** with the release installer, the Nix flake, or from source.
-2. **[Follow the quickstart](quickstart.md)** to scaffold a site, build it, preview it locally, and run the audit.
+1. **[Install redpen](install.md)** with a single command on macOS, Linux, and Windows, or with Nix, Docker, or from source.
+2. **[Follow the quickstart](quickstart.md)** to create a site, preview it, write in it, check it, and publish it.
 3. **[Read the concepts](concepts.md)** to understand how sources become pages, mirrors, feeds, and indexes.
 
 ## Site layout
@@ -38,7 +38,7 @@ my-site/
 `redpen build` reads those folders, writes `public/`, and exits.
 
 {{< callout type="note" title="Scaffold first if you want examples to edit" >}}
-`redpen new my-site` writes a complete starter with a post, an about page, a two-page docs section, buildable templates, `static/style.css`, `AGENTS.md`, and `CLAUDE.md`. See the [Quickstart](quickstart.md).
+`redpen new my-site` writes a complete starter with a post, an about page, a two-page docs section, templates, `static/style.css`, `AGENTS.md`, and `CLAUDE.md`. See the [Quickstart](quickstart.md).
 {{< /callout >}}
 
 After the three pages above, continue with [Writing content](../guides/writing.md).

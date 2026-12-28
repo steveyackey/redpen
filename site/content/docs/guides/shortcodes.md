@@ -83,7 +83,7 @@ Wrap a key or shortcut in `kbd`:
 Press {{< kbd >}}Ctrl+K{{< /kbd >}} to open search.
 ```
 
-Press {{< kbd >}}Ctrl+K{{< /kbd >}} to focus search, or {{< kbd >}}Ctrl+C{{< /kbd >}} to stop a preview server. The text inside is HTML-escaped and rendered inside `<kbd>`.
+Press {{< kbd >}}Ctrl+K{{< /kbd >}} to open search, or {{< kbd >}}Ctrl+C{{< /kbd >}} to stop a preview server. The text inside is HTML-escaped and rendered inside `<kbd>`.
 
 ## Link cards
 
@@ -172,6 +172,10 @@ redpen audit
 ```
 
 Untitled fences render as a plain `<pre>` block. Titles are preserved in Markdown mirrors and llms bundles.
+
+## Your own shortcodes
+
+An HTML file in `templates/components/` becomes a shortcode with its own fields. See [Your own components](components.md).
 
 ## Patterns for tabs and disclosures
 

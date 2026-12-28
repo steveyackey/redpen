@@ -15,6 +15,8 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | --- | --- | --- |
 | `title`, `description`, `author`, `language` | string | Normalized config values |
 | `base_url`, `url` | string | Absolute origin; `url` mirrors `base_url` |
+| `home_url` | string | Absolute address of the home page, with a slash at the end |
+| `image_url` | string | `image` from `site.yaml` as an absolute URL, or `""` |
 | `blog_path`, `blog_title` | string | Blog URL prefix and index title |
 | `docs_path`, `docs_title`, `docs_description`, `docs_dir` | string | Docs configuration |
 | `feed_url` | string | Absolute RSS URL, or `""` when `feed_path` is empty |
@@ -37,7 +39,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `slug` | string | Final slug segment |
 | `image_url` | string | `image` from the frontmatter as an absolute URL, or `""` |
 | `url` | string | Root-relative URL with trailing slash (or exact file URL) |
-| `permalink` | string | Absolute URL built from `site.base_url` + `page.url`. Absent on synthetic pages |
+| `permalink` | string | Absolute URL built from `site.base_url` + `page.url` |
 | `content` | Raw string | Trusted rendered HTML (shortcodes expanded, `.md` links rewritten) |
 | `date`, `date_iso` | string | ISO date (aliases) |
 | `date_rfc3339`, `date_rfc822`, `date_human` | string | Normalized date formats |
@@ -63,7 +65,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `doc_section` | string | Section slug; `""` for the root section |
 | `doc_section_title` | string | Section title. On a docs landing page with a source `index.md` it is the root section title ("Overview" or the landing's `section_title`); on a synthetic docs landing page it is `docs_title` |
 | `order` | number | Frontmatter `order` (default `1000`) |
-| `breadcrumbs` | list of `{title, url}` | Docs, then the section when there is one, then the page. Synthetic docs landing has `[]` |
+| `breadcrumbs` | list of `{title, url, permalink}` | Docs, then the section when there is one, then the page. Synthetic docs landing has `[]` |
 
 ### Post-only page fields
 
@@ -86,7 +88,7 @@ Post summary lists (`posts`, `related`, `series`, `newer`, `older`, `posts_by_ye
  reading_time, word_count, draft, tags, tag_links, categories, kind}
 ```
 
-`docs_nav` items and `prev_doc`/`next_doc` use the same summary shape (with `kind: "doc"`).
+`prev_doc` and `next_doc` use the same summary shape (with `kind: "doc"`). The pages in `docs_nav` have [their own shape](#docs-navigation).
 
 ## Top-level variables by template
 
@@ -112,10 +114,10 @@ Every template also has `site` and `page`.
 Routes without a source Markdown document receive a synthetic `page` with only:
 
 ```text
-{title, description, url, content (Raw empty), is_post: false}
+{title, description, url, permalink, content (Raw empty), is_post: false}
 ```
 
-Synthetic pages have no `permalink`, `markdown_url`, `date_*`, `tags`, or TOC fields. Use `| default(...)` for fallback values in templates shared with real pages.
+The 404 page, and `/tags/` on a site without tags, also have `robots: "noindex"`. Synthetic pages have no `markdown_url`, `date_*`, `tags`, or TOC fields. Use `| default(...)` for fallback values in templates shared with real pages.
 
 | Route | Synthetic `page` values |
 | --- | --- |
@@ -173,7 +175,7 @@ On docs pages (`doc.html`), `prev_doc` and `next_doc` are the adjacent visible d
 
 ### `breadcrumbs`
 
-`page.breadcrumbs` (also top-level `breadcrumbs` on docs pages) is a list of `{title, url}`:
+`page.breadcrumbs` (also top-level `breadcrumbs` on docs pages) is a list of `{title, url, permalink}`:
 
 1. The docs title linking to `/docs/` (on a docs landing page with `index.md`, this is the only crumb).
 2. The section title linking to the section URL, omitted for root-section pages and when the page *is* the section index.

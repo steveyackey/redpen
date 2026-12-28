@@ -1,6 +1,6 @@
 ---
 title: "Quickstart"
-description: "Scaffold a redpen site, build and preview it, create Markdown pages, and run the audit from the terminal."
+description: "Create a redpen site, preview it, write pages, check the result, and publish it."
 order: 3
 updated: "2026-12-27"
 ---
@@ -11,7 +11,7 @@ Build a small site from scratch. First install redpen on macOS 15 or later, or L
 curl -fsSL https://use-redpen.dev/install.sh | sh
 ```
 
-With Nix, run `nix profile install github:steveyackey/redpen` instead. On Windows, run `irm https://use-redpen.dev/install.ps1 | iex` in PowerShell. [Install redpen](install.md) has the details, and what to do if your shell cannot find `redpen`.
+With Nix, run `nix profile install github:steveyackey/redpen` instead. On Windows, run `irm https://use-redpen.dev/install.ps1 | iex` in PowerShell. There is also a [Docker image](install.md#with-docker). [Install redpen](install.md) has the details, and what to do if your shell cannot find `redpen`.
 
 ## 1. Scaffold a site
 
@@ -116,9 +116,27 @@ redpen audit
 A document with `draft: true` is excluded from HTML, listings, RSS, sitemap, search, `llms*.txt`, and redirects unless you pass `--drafts` or set `drafts: true` in `site.yaml`. Use `--drafts` for local preview only.
 {{< /callout >}}
 
+## 7. Publish
+
+First set the address of your site in `site.yaml`. Links in feeds, the sitemap, and social cards start with it:
+
+```yaml title="site.yaml"
+base_url: "https://www.example.com"
+```
+
+Then, build again and upload the `public/` folder to a static host:
+
+```sh title="terminal"
+redpen build
+redpen audit
+```
+
+For a first try, you can drag the folder into the browser: [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/) and [Netlify](https://docs.netlify.com/deploy/create-deploys/) both accept uploads. To publish on every push, copy the workflow for Cloudflare Pages, GitHub Pages, or GitLab Pages from [Deploying](../guides/deploying.md).
+
 ## Next steps
 
 - [How redpen works](concepts.md) explains the build pipeline and output model.
 - [Writing content](../guides/writing.md) covers Markdown, frontmatter, links, and excerpts.
 - [Docs sites](../guides/docs-sites.md) covers sections, ordering, sidebar, TOC, and pager.
+- [Deploying](../guides/deploying.md) covers hosts, workflows, and custom domains.
 - [CLI reference](../reference/cli.md) lists every command and flag.

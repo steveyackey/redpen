@@ -65,7 +65,7 @@ Everything else is treated as an internal output path:
 1. Query strings are stripped; a `#fragment` is split off for fragment checking.
 2. A path starting with `/` resolves from the output root; a relative path resolves from the directory of the HTML file containing the link (`./` and `../` are normalized).
 3. Paths ending in `/` (or `.`/`..`) resolve to `<path>/index.html`. Paths that do not end in `/` resolve as exact files. A link to `/docs` without a trailing slash looks for a file named `docs`, not `docs/index.html`, so use trailing slashes for pages.
-4. The resolved target must exist among the output files of any type, HTML or otherwise.
+4. The resolved target must exist among the output files of any type, or be an address that `_redirects` redirects.
 5. If the link has a fragment and the target is `.html`, the fragment must exist in that target's id/name set.
 
 Failure message: `<file>: broken link "raw value"`.
@@ -89,7 +89,7 @@ The sitemap checks need an absolute `base_url`. A hidden page that should also s
 
 - External URLs are never fetched, so dead external links pass.
 - Non-HTML fragment targets (for example `feed.xml#x`) are not fragment-checked, though the file itself must exist.
-- `robots.txt`, `llms*.txt`, Markdown mirrors, `search-index.json`, `_redirects`, and `.redpen-manifest.json` contents are not validated by `redpen audit`. Only links to existing files are checked.
+- `robots.txt`, `llms*.txt`, Markdown mirrors, `search-index.json`, and `.redpen-manifest.json` contents are not validated by `redpen audit`. Only links to existing files are checked.
 - JSON-LD is parsed as JSON but not validated against Schema.org vocabularies or required properties.
 - Open Graph, Twitter card, and other meta tags beyond description/canonical are not required.
 - HTML validity, CSS, color contrast, keyboard use, and asset sizes are not checked. No automatic check proves that a page is accessible.
@@ -141,7 +141,7 @@ Successful run:
 ```text
 $ redpen build examples/docs
 $ redpen audit examples/docs
-audit ok: 24 files, 812 links checked
+audit ok: 18 files, 561 links checked
 ```
 
 Failing run:

@@ -52,7 +52,7 @@ redpen is a file-to-file site generator. It reads a site directory, parses every
 2. **Load content.** Each Markdown file is split into YAML frontmatter and a body. The body is rendered once with GitHub-flavored Markdown, shortcodes, build-time syntax highlighting, heading anchors, and TOC extraction. Relative `.md` links are rewritten in the rendered HTML only.
 3. **Derive site data.** Posts are sorted newest first; summaries, tag buckets, topic groups, `posts_by_year`, related posts, series lists, and docs sections/navigation are computed once and reused by templates and output writers.
 4. **Render pages.** Templates are parsed once into a cached AST. Each page renders with a context of `site`, `page`, and page-specific keys such as `posts`, `docs_nav`, or `paginator`.
-5. **Write outputs.** Every generated file is written exactly once, and its relative path is recorded in `written`.
+5. **Write outputs.** Each generated file is written once, and not at all when the file on disk already has the same content.
 6. **Prune and record.** Paths from the previous `.redpen-manifest.json` that were not written this time are deleted. Unknown files are never touched. The new manifest is written last.
 
 ## URLs and collections
@@ -97,15 +97,15 @@ One source tree produces several output families:
 - **Rebuilds prune stale generated files.** A file recorded in the previous manifest that is no longer produced is deleted on the next build. Unknown files such as `CNAME` are preserved.
 
 {{< callout type="info" title="Full rebuilds, safe pruning" >}}
-Every build re-renders all content. There is no incremental content cache in this release; the manifest exists so removed or renamed content does not leave stale HTML, tags, mirrors, or bundles behind.
+Every build renders all content, and then writes only the files that changed. The manifest makes sure that removed or renamed content leaves no stale HTML, tags, mirrors, or bundles behind.
 {{< /callout >}}
 
-## What redpen does not do
+## Where redpen stops
 
-- Pages navigate as ordinary links; there is no client-side router.
-- No production server. `redpen serve` is for local preview.
-- No image processing during the build. Images are shrunk when you add them in `redpen edit` or run `redpen optimize-images`; the build only offers the smaller copies it finds.
-- No tabs or other script-dependent components. Use `details`, headings, cards, steps, or [your own components](../guides/components.md) instead.
+- **Hosting:** `redpen serve` is for previews. Publish the output directory on any static host.
+- **Images:** they are shrunk when you add them in `redpen edit` or run `redpen optimize-images`. The build offers browsers the smaller copies it finds.
+- **Navigation:** pages are ordinary links, and the browser loads each one.
+- **Tabs:** use `details`, headings, cards, steps, or [your own components](../guides/components.md) instead.
 
 ## Next
 

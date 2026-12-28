@@ -39,7 +39,7 @@
    - `bloodtest` inside `nix develop` (reachability-based fast iteration)
    - `nix flake check -L` and `nix build && nix run`
    - `scripts/sync-theme.sh --check` (fails on theme/example drift; also `checks.theme-sync` in flake)
-   - Build `examples/blog` and `examples/docs`; run `redpen audit` on each (one `<h1>`, meta description, canonical except 404, JSON-LD parses, zero executable scripts except `/search/` when `search_ui: true`, internal `href`/`src`/`srcset` targets exist, `#fragment` ids exist, no duplicate ids, mirrors/llms/search-index sanity)
+   - Build `examples/blog` and `examples/docs`; run `redpen audit` on each (one `<h1>`, meta description, canonical except 404, JSON-LD parses, zero executable scripts except the ones redpen writes, internal `href`/`src`/`srcset` targets exist, `#fragment` ids exist, no duplicate ids)
    - Docs/blog acceptance assertions: TOC anchors resolve, pagination links work, docs sidebar/pager links work, search page works with JS disabled and the inline script loads without console errors, hidden docs absent from sidebar/llms/search/sitemap
    - agent-browser e2e + refreshed screenshots for blog and docs under `docs/screenshots/` (archive/topics pages, titled code frames, cards/steps, docs sidebar/TOC/pager, search page)
    - Preview: `src/preview_tests.blood` compares every output of an in-place update with a fresh load after each kind of edit, and with the files a build writes. Extend `pv_site` when adding an output or a source type.

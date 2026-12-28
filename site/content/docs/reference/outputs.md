@@ -66,7 +66,7 @@ Mirror contents:
 
 - The RSS feed includes only published posts and uses the newest post's RFC 822 date for `lastBuildDate`; there is no build timestamp.
 - The sitemap excludes drafts and hidden docs. Hidden docs are excluded because they are not in the visible docs list.
-- AI crawler user agents: `GPTBot`, `OAI-SearchBot`, `ChatGPT-User`, `ClaudeBot`, `Claude-SearchBot`, `PerplexityBot`, `Google-Extended`, `Applebot-Extended`, `CCBot`.
+- AI crawler user agents: `GPTBot`, `ClaudeBot`, `Google-Extended`, `Applebot-Extended`, and `CCBot` for training; `OAI-SearchBot`, `ChatGPT-User`, `Claude-SearchBot`, `Claude-User`, `PerplexityBot`, and `Perplexity-User` for search.
 - All absolute URLs use `base_url`. If `base_url` is empty, sitemap/feed/llms links are still rooted as provided.
 
 ## Agent outputs
@@ -145,7 +145,7 @@ Aliases from posts, pages, docs landing, and docs pages are included. Drafts are
 
 Everything under `static_dir` (default `static/`) is copied recursively to the output root after generated files are written. Dotfiles and dot-directories (names starting with `.`) are skipped. Static files are recorded in the manifest like generated output.
 
-If a static file has the same path as a generated file, the static copy happens later and overwrites it; avoid naming conflicts with generated routes.
+If a static file has the same path as a generated file, the static copy happens later and overwrites it (except `_redirects`, which is [merged](#_redirects)); avoid naming conflicts with generated routes.
 
 ## `.redpen-manifest.json` and pruning
 
@@ -160,7 +160,7 @@ Every build writes `<output>/.redpen-manifest.json`: a compact, deterministic, s
 - **On the next build in the same output directory:** redpen reads the previous manifest and deletes any previously recorded path that is not written by the new build. This removes stale posts, pages, tags, topics, mirrors, feeds, bundles, and headers/redirects when content or templates are removed.
 - **Safety rules:** deletion is files only (directories are not removed), paths that are absolute or fail safe-relative validation are skipped, missing files are ignored, the manifest is never deleted by pruning, and files not present in the previous manifest are never scanned or deleted. Unknown files such as `CNAME` are preserved.
 - A missing or malformed previous manifest is treated as empty (no pruning); the new manifest is still written.
-- Each output file is opened and written once; pruning runs after all writes and the new manifest is written last.
+- A generated file that already has the same content is not written again. Pruning runs after all writes, and the new manifest is written last.
 
 ## HTML-only Markdown link rewriting
 

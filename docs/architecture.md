@@ -7,7 +7,7 @@
 - **Agent-friendly:** deterministic output, clear errors, `--json` CLI results, inspectable build plan, `llms.txt` (including home page), `llms-full.txt`, `llms-small.txt`, per-section docs bundles, `search-index.json`, `redpen search`, Markdown mirrors, RSS, sitemap, robots.txt, explicit AI crawler allowances, HTML-only `.md` link rewriting, `.redpen-manifest.json`.
 - **Good default theme:** accessible, responsive, dark-mode-aware, and plain HTML and CSS; JavaScript is opt-in (`search_ui: true` for `/search/`, `page_script: true` for the page script).
 - **Fast iteration:** `bloodtest` for reachability-based test selection, `blood test`, `blood check`, seeded tests, reproducible benchmark, built-site `redpen audit`, in-process `redpen serve` preview.
-- **Editor-ready:** the site builder is a library; the CLI is a thin wrapper. A local visual editor can consume the same content model and build plan later.
+- **One library:** the site builder is a library, and the CLI is a thin wrapper. The visual editor (`redpen edit`) uses the same content model and build plan.
 - **No git submodules:** all dependencies are Blood packages via `package.blood` / `package.lock` or Nix flake inputs.
 
 ## Layers
@@ -38,26 +38,26 @@
    - Everything is loaded and validated before the output directory is touched: a URL that escapes it, or two documents (or a document and a generated page) with the same output path, fail the build instead of losing a page.
    - `load_config` (site.yaml, including `allow_raw_html` and `topics`), then `load_templates`, then `load_collection_with` (posts/pages) and `load_docs_with` (when `docs_dir` has Markdown, with `allow_raw_html`), then filter drafts, then sort posts, then derive summaries/tags/related/series, `posts_by_year`, topic groups, then build docs sections/nav/pager from all source folders (virtual sections without `index.md` fall back to derived title/order and first visible doc URLs), then render pages (including `list_posts` pages and archive), blog index + pagination, tag pages + pagination, topic index + topic pages, docs index/section/docs pages, search page, 404, then emit feeds, sitemap (including docs, topic, and paginated routes), robots, `llms.txt` (home included), `llms-full.txt`, `llms-small.txt`, per-section `_llms-txt/docs*.txt` bundles, `search-index.json` (home first among pages), Markdown mirrors, `_headers`, `_redirects`, then copy `static/`.
    - **Manifest prune:** the writer records every output relative path written this build (HTML, mirrors, feeds, sitemap, robots, llms files, bundles, search index/page, headers, redirects, static files) and writes deterministic `.redpen-manifest.json` (manifest itself excluded). Before/with the build it reads the previous manifest and deletes prior paths not written this build: files only, unsafe paths rejected, missing paths ignored, unknown files (for example `CNAME`) never touched. Drafts are filtered before any route/output generation, so they never appear in HTML, listings, RSS, sitemap, search, llms, or `_redirects`.
-   - Output writer creates parent directories and writes each file once with a direct `open` + `write_all` (no per-file fsync, no temp files).
+   - Output writer creates parent directories, skips files whose content is already on disk, and writes the others once with a direct `open` + `write_all` (no per-file fsync, no temp files).
 6. **Built-site audit & preview:** `src/audit.blood`, `src/serve.blood`
-   - `audit_site(out_root, allow_search_script)` inspects every `.html` file for one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except `application/ld+json` (plus `search/index.html` when allowed), internal `href`/`src`/`srcset` targets, `#fragment` ids, duplicate `id`s, and mirror/llms/search-index sanity; returns `{ok, files, links_checked, problems}`.
+   - `audit_site(out_root, allow_search_script, page_script, today)` inspects every `.html` file for one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except `application/ld+json` (plus `search/index.html` and the page script when allowed), internal `href`/`src`/`srcset` targets, `#fragment` ids, and duplicate `id`s. `src/audit_warnings.blood` adds warnings about accessibility, metadata, structured data, and the sitemap. Returns `{ok, files, links_checked, problems, warnings}`.
    - `src/preview.blood` holds a site in memory (`Preview`): a route table from output path to build job, rendering on request, and refresh from changed files. `serve` is the HTTP layer over it (`std.sys.Net`, in-process): clean URLs, static files from the static directory, `404.html` with 404, `HEAD`, correct `Content-Type` (Markdown as `text/markdown; charset=utf-8`), and server-sent events at `/_redpen/events`. The reload script is added to responses only, never to built output. With `-o`, `serve` builds once and serves those files unchanged. Requests are answered one at a time; connections are polled, so an idle one does not block the rest.
 7. **CLI:** `src/main.blood` + `src/cli.blood` (dispatch, shared helpers) + `src/cli_site.blood` (build/serve/edit/check/audit) + `src/cli_images.blood` (optimize-images) + `src/cli_content.blood` (new/list/remove/search) + `src/cli_inspect.blood` + `src/scaffold.blood` (text in `src/scaffold_assets.blood`) + `src/skill.blood` + `src/bench.blood` + `src/update.blood`
    - `redpen build [DIR] [-o OUT] [--drafts] [--json]`
-   - `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]`
+   - `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]`
    - `redpen check [DIR] [--json]`, `redpen audit [DIR] [-o OUT] [--strict] [--json]`, `redpen search <query> [DIR] [--json] [--kind …] [--tag …] [--limit N]`
-   - `redpen new DIR` (starter site incl. docs section + `AGENTS.md`/`CLAUDE.md` + search page), `redpen new post|page|doc "Title" …`, `redpen new section "Title"`, `redpen list`, `redpen remove`, `redpen inspect [--json]`, `redpen bench [N]`, `redpen optimize-images [DIR]`, `redpen help`.
+   - `redpen new DIR` (starter site incl. docs section + `AGENTS.md`/`CLAUDE.md` + search page), `redpen new post|page|doc "Title" …`, `redpen new section "Title"`, `redpen list`, `redpen remove`, `redpen inspect [--json]`, `redpen bench [N]`, `redpen optimize-images [DIR]`, `redpen skill print|install`, `redpen update`, `redpen help`.
    - `redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]` (`src/cli_listen.blood` plans the address, token, and printed links)
 8. **Visual editor:** `src/editor.blood` (HTTP API over the live `Preview`), `src/edit_blocks.blood` (maps each rendered block to its source lines), `src/editor_labels.blood` (site-wide tag and category changes), `editor/` (browser side, embedded as `src/editor_embed.blood` by `scripts/sync-editor.sh`)
    - The page being edited is the site's own page. A save replaces only the source lines of changed blocks and is refused when the file changed since it was opened.
-   - The API answers loopback `Host`/`Origin` only and needs the `X-Redpen-Edit: 1` header, so other websites cannot reach it.
+   - The API checks `Host` and `Origin` and needs the `X-Redpen-Edit: 1` header, so other websites cannot reach it. Beyond loopback every request needs a session; see [Who may reach the server](#who-may-reach-the-server).
 9. **Components and images:** `src/components.blood` (`templates/components/NAME.html` as shortcodes, with a field description for the editor), `src/images.blood` (`<picture>` around images with smaller copies), `src/optimize.blood` (turn, scale, recompress)
 
 Module file names reflect the v2/v3 contracts (`roadmap-v2.md`, `roadmap-v3.md`); see `src/` for the exact current layout.
 
 ## Template context
 
-- `site`: all `site.yaml` fields plus `title`, `description`, `base_url`, `url`, `author`, `language`, `blog_path`, `blog_title`, `docs_path`, `feed_url`, `has_docs`, `docs_url`, `docs_title`, `search_index`, `search_ui`, `toc`, `allow_raw_html`, `topics`.
+- `site`: all `site.yaml` fields plus `title`, `description`, `base_url`, `url`, `author`, `language`, `blog_path`, `blog_title`, `docs_path`, `feed_url`, `has_docs`, `docs_url`, `docs_title`, `home_url`, `image_url`, `search_index`, `search_ui`, `page_script`, `toc`, `allow_raw_html`, `topics`.
 - `page`: typed fields plus arbitrary frontmatter fields: `title`, `description`, `slug`, `url`, `permalink`, `content` (trusted HTML), `excerpt`, `date`, `date_iso`, `date_rfc3339`, `date_rfc822`, `date_human`, `updated`, `reading_time`, `word_count`, `draft`, `kind`, `is_post`, `tags`, `tag_links`, `categories`, `markdown_url`, `source`, `toc`, `toc_html`, `has_toc`; docs pages add `is_doc`, `doc_section`, `doc_section_title`, `order`, `breadcrumbs`. Extras like `readTime`/`tagColor` stay available as `page.<key>`.
 - `posts`: list of post summaries on home/blog/tag pages (paginated subset where applicable) and on `list_posts: true` pages (all published); `paginator` on paginated blog/tag pages.
 - `posts_by_year`: `{year, posts}` list on home, `list_posts: true`, and archive pages.
@@ -69,9 +69,7 @@ Module file names reflect the v2/v3 contracts (`roadmap-v2.md`, `roadmap-v3.md`)
 
 ## Roadmap notes
 
-- **Contract:** current v3 behavior is specified in [`roadmap-v3.md`](roadmap-v3.md); [`roadmap-v2.md`](roadmap-v2.md) is historical.
-- **Image pipeline:** external image tools in the dev shell/scripts now; a later iteration moves resize/encode/variant generation to pure Blood (`pkg/image` plus pure-Blood codecs) so builds are dependency-free and testable with `MemFs`/in-memory images.
-- **Local visual editor:** reuse the library build plan, content model, and JSON inspect output; preview through `Preview`, which already renders unsaved text and reports changes.
+- [`roadmap.md`](roadmap.md) lists what is planned. [`roadmap-v3.md`](roadmap-v3.md) and [`roadmap-v2.md`](roadmap-v2.md) are the contracts of shipped versions.
 - **Incremental builds:** content-addressed manifest keyed by templates, site config, assets, and document hashes. `.redpen-manifest.json` is the output-path manifest seam; the next extension can add content hashes to skip unchanged renders.
 
 ## Data contract for the visual editor

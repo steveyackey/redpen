@@ -21,7 +21,7 @@ This page covers what keeps builds fast, how to measure them, and what keeps the
 | Manifest pruning | Reads the previous manifest and deletes only stale files; cost is proportional to prior outputs |
 | Few client assets | The stylesheet and the optional page script are copied as they are, with nothing to bundle |
 
-There is no incremental cache in the current release. Every build renders every page. A rebuild then skips writing files that have not changed and removes files listed in the prior manifest that are no longer generated.
+Every build renders every page. A rebuild then skips writing files that have not changed and removes files listed in the prior manifest that are no longer generated.
 
 ## Benchmarking with `redpen bench`
 
@@ -35,14 +35,14 @@ redpen bench 1000 --json
 ```json
 {
   "posts": 200,
-  "duration_ns": 0,
-  "posts_per_sec": 0,
-  "files": 0,
-  "bytes": 0
+  "duration_ns": 39869833,
+  "posts_per_sec": 5016,
+  "files": 461,
+  "bytes": 968428
 }
 ```
 
-The JSON fields are `posts`, `duration_ns` (nanoseconds), `posts_per_sec`, `files`, and `bytes`; the values above are placeholders showing the shape. The human output prints the same information as a formatted line with milliseconds, posts per second, file count, and byte size. `N` must be between `1` and `5000`.
+These numbers are from one run on a Mac with Apple silicon. `duration_ns` is in nanoseconds. The human output prints the same information as a formatted line with milliseconds, posts per second, file count, and byte size. `N` must be between `1` and `5000`.
 
 What to expect:
 
@@ -86,9 +86,9 @@ With `fingerprint: true`, pages load stylesheets, icons, and images from `/_asse
 
 ## Images
 
-Images are shrunk when you add them in the [visual editor](editor.md) or run `redpen optimize-images`, not on every build. Both are part of redpen and need no other programs.
+redpen can resize images and make their files smaller. That happens when you add them in the [visual editor](editor.md) or run `redpen optimize-images`, not on every build. Both are part of redpen and need no other programs.
 
-- **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the colour profile is kept.
+- **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the color profile is kept.
 - **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
 - A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP, and AVIF files are left alone.
 

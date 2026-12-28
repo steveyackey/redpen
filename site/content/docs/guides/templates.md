@@ -111,13 +111,14 @@ The canonical theme lives in `theme/` in the redpen repository. Site templates a
 | `archive.html` | Optional archive page grouped by year |
 | `topics.html`, `topic.html` | Optional topic index and topic post lists |
 | `tag.html`, `tags.html` | Tag post list and tag cloud |
-| `search.html` | Server-rendered search catalog plus optional inline script |
+| `search.html` | List of all pages, plus the search script |
 | `404.html` | Not-found page with `noindex` |
 | `partials/header.html`, `partials/footer.html` | Shared navigation and footer |
 | `partials/post-card.html` | Reusable post summary card |
 | `partials/toc.html` | Renders `page.toc_html` when `page.has_toc` is true |
 | `partials/pagination.html` | Previous/next and numbered paginator links |
 | `partials/docs-sidebar.html` | Docs sidebar from `docs_nav` with `aria-current` |
+| `partials/page-script.html`, `partials/search-panel.html` | The page script and the search panel, with `page_script: true` |
 | `partials/styles.html` | Generated minified CSS embedded inline |
 
 See [Theming](theming.md) for layout structure, CSS tokens, and keeping copies in sync.
@@ -138,7 +139,7 @@ Do not emit `{{ value }}` or `{{ value | json }}` by itself inside a JSON-LD scr
 
 ## Starter templates vs. the default theme
 
-`redpen new DIR` scaffolds a compact starter whose templates link `/style.css` and cover code frames, cards, steps, docs, and search. The repository's `theme/` is the fuller default theme, with inline CSS, JSON-LD, post cards, pagination, and archive and topic pages. You can start from either one and replace any template. [Theming](theming.md) lists the differences.
+`redpen new DIR` scaffolds a compact starter whose templates link `/style.css`. The repository's `theme/` is the fuller default theme, with inline CSS and archive and topic pages. You can start from either one and replace any template. [Theming](theming.md) lists the differences.
 
 ## Next
 

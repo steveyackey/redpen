@@ -144,7 +144,7 @@ Markdown body for the card.
 {{< /steps >}}
 ```
 
-- `callout`: `type` in `note|tip|info|warning|danger`, optional `title`; renders `<aside class="callout callout-<type>" role="note">` with optional `<p class="callout-title">`.
+- `callout`: `type` in `note|tip|info|warning|caution|important|danger`, optional `title`; renders `<aside class="callout callout-<type>" role="note">` with optional `<p class="callout-title">`.
 - `figure`: `src` (required; relative/http/https only; `javascript:` and other schemes are rejected), `alt`, optional `caption`, `width`, `height`, `loading` (`eager|lazy`, default `lazy` with `decoding="async"`).
 - `details`: `summary`; renders `<details class="details"><summary>…</summary>` plus rendered body.
 - `kbd`: inline text inside `<kbd>` (escaped).
@@ -156,7 +156,7 @@ Markdown body for the card.
 
 ### Components
 
-`templates/components/NAME.html` is the shortcode `NAME`: attributes are variables, the Markdown body is `content`, and an optional `{# … #}` YAML comment at the top (`label`, `description`, `fields`) describes the editor form. See "Components" in the README.
+`templates/components/NAME.html` is the shortcode `NAME`: attributes are variables, the Markdown body is `content`, and an optional `{# … #}` YAML comment at the top (`label`, `description`, `fields`) describes the editor form. See [Your own components](../site/content/docs/guides/components.md).
 
 ### Titled code fences
 
@@ -239,7 +239,7 @@ scripts/sync-skill.sh --check
 blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, docs sidebar, pager, /search/
 ```
 
-`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script with `search_ui: true` and the page script with `page_script: true`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, no duplicate ids, plus mirror/llms/search-index sanity.
+`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script with `search_ui: true` and the page script with `page_script: true`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, and no duplicate ids. It also warns about accessibility, metadata, and the sitemap; `--strict` turns warnings into failures.
 
 ## Theme sync
 

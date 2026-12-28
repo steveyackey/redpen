@@ -114,7 +114,7 @@ The `page`, list, and docs context values are documented in the [template contex
 
 ```yaml title="site.yaml"
 title: "redpen"
-description: "The fast, agent-friendly static site generator written in Blood."
+description: "redpen is a static site generator written in Blood."
 base_url: "https://use-redpen.dev"
 author: "redpen contributors"
 language: "en"
@@ -131,6 +131,8 @@ feed_path: ""
 
 search_index: true
 search_ui: true
+page_script: true
+fingerprint: true
 
 drafts: false
 sitemap: true

@@ -6,7 +6,7 @@ sidebar_label: "From Starlight"
 updated: "2026-12-27"
 ---
 
-Starlight is an Astro integration; redpen is a standalone generator with its own template language. There is no Astro compatibility layer, but the content model maps closely: Markdown files become docs pages, folders become sections, and Starlight components become shortcodes or template markup. The migrated site ships no JavaScript on content pages.
+Starlight is an Astro integration; redpen is a standalone generator with its own template language. There is no Astro compatibility layer, but the content model maps closely: Markdown files become docs pages, folders become sections, and Starlight components become shortcodes or template markup. Pages are plain HTML and CSS, and JavaScript is opt-in.
 
 ## Concept mapping
 
@@ -27,7 +27,7 @@ Starlight is an Astro integration; redpen is a standalone generator with its own
 | `<kbd>` HTML | `kbd` shortcode | Raw HTML is escaped by default |
 | `<details>` HTML | `details` shortcode | Native disclosure, no script |
 | Expressive Code fence titles | ```` ```toml title="file.toml" ```` | Works directly and renders a `.code-frame`/`.code-title` figure |
-| Pagefind search | `search-index.json`, optional `/search/`, `redpen search` | Server-rendered catalog plus one small inline script; no external index service |
+| Pagefind search | `search-index.json`, optional `/search/`, `redpen search` | Lists every page and finds them as you type. `page_script: true` adds a search box to every page |
 | Astro integrations / React / Vue islands | None | redpen output has no client framework and no component islands |
 
 ## Frontmatter mapping
@@ -75,8 +75,9 @@ Heading anchor ids come from `pkg/md` and can differ from GitHub/Starlight slugs
 Starlight commonly uses Pagefind for client-side static search. redpen instead:
 
 - Writes `/search-index.json` with raw Markdown text, headings, tags, and metadata (default `search_index: true`).
-- Optionally renders `/search/` when `search_ui: true` and `search.html` exists. The catalog is server-rendered and works without JavaScript; a small inline script filters it as you type and supports `?q=`.
-- Provides `redpen search <query>` for terminal and agent use with deterministic ranking. It is substring/term matching, not a fuzzy full-text engine.
+- Optionally renders `/search/` when `search_ui: true` and `search.html` exists. The catalog is server-rendered and works without JavaScript; a small inline script shows results as you type and supports `?q=`.
+- Optionally opens search from any page with `page_script: true`, also with {{< kbd >}}/{{< /kbd >}} and {{< kbd >}}Ctrl K{{< /kbd >}}.
+- Provides `redpen search <query>` for terminal and agent use, with the same [ranking](search.md#ranking). It matches words and parts of words, and does not correct misspelled ones.
 
 If your Starlight site relied on Pagefind's result UI or fuzzy ranking, expect search to behave differently. The index is plain JSON, so you can also load it into your own tooling.
 
@@ -98,7 +99,7 @@ redpen generates from the same content:
 5. **Convert components and raw HTML.** Replace `<Aside>`, `<Steps>`, `<LinkCard>`, `<CardGrid>`, `<Tabs>`, `<Badge>`, and HTML `<kbd>`/`<details>` with shortcodes or plain Markdown. Use `raw_html: true` only on trusted pages that need it.
 6. **Fix internal links and anchors.** Convert internal links to relative `.md` paths where practical, then run `redpen build` and `redpen audit`. Resolve every broken link and missing fragment.
 7. **Adapt the theme.** Use the default `doc.html`, `docs.html`, `partials/docs-sidebar.html`, `partials/toc.html`, and `partials/pagination.html` as a starting point. Keep one `<h1>` per page and preserve the JSON-LD escaping pattern.
-8. **Configure search and outputs.** Confirm `search_index: true`, decide on `search_ui`, and check `/search/` both with JavaScript disabled and enabled. Check `/llms.txt`, a section bundle, and a `.md` mirror.
+8. **Configure search and outputs.** Confirm `search_index: true`, decide on `search_ui` and `page_script`, and check `/search/` both with JavaScript disabled and enabled. Check `/llms.txt`, a section bundle, and a `.md` mirror.
 9. **Preserve old URLs.** Add `aliases: ["/old/path/"]` to moved documents so `_redirects` emits 301s on Cloudflare Pages/Netlify, or configure redirects on your host. Compare the new `sitemap.xml` with the old one.
 10. **Preview and gate.** Run `redpen serve` and `redpen audit`; then deploy the built output and verify the live 404 page and headers.
 

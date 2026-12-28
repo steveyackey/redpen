@@ -78,6 +78,9 @@ jobs:
           name: redpen
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
+      - name: Enable bubblewrap user namespaces (Linux)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Build official docs site
         run: |
           set -euo pipefail
@@ -95,7 +98,7 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to deploy to Cloudflare Pages."
+            echo "::notice::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets to deploy to Cloudflare Pages (project redpen-docs)."
           fi
 
       - name: Deploy to Cloudflare Pages
@@ -107,7 +110,7 @@ jobs:
           command: pages deploy site/public --project-name=redpen-docs --branch=main
 ```
 
-The workflow also enables bubblewrap user namespaces on Linux before building.
+For a site of your own, you can replace the three Nix steps with the [release installer](#pinning-redpen-in-ci).
 
 Attach the custom domain `use-redpen.dev` to the `redpen-docs` project in the Cloudflare Pages dashboard (under Custom domains, choose Set up a custom domain). The site's `site.yaml` already sets `base_url: "https://use-redpen.dev"`, so links and metadata use the custom domain rather than the `pages.dev` hostname.
 
@@ -127,7 +130,7 @@ The installer fetches the latest release by default. To pin a version, set `REDP
 ```yaml
       - name: Install redpen
         env:
-          REDPEN_VERSION: v0.1.0
+          REDPEN_VERSION: v0.7.1
         run: |
           curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -179,20 +182,23 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: redpen build site && redpen audit site
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site/public
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 ```
+
+The workflow expects the site in the directory `site/`. When `site.yaml` is at the top of the repository, leave `site` out of both commands and set `path: public`. In the repository settings, under Pages, choose **GitHub Actions** as the source.
 
 Notes for GitHub Pages:
 
+- Links start at the root of the domain. Use a custom domain, or a repository named `<user>.github.io`. A project site at `<user>.github.io/<repository>/` needs a custom domain.
 - If you use a custom domain, add a `CNAME` file to `static/`. redpen copies it to the output root, and manifest pruning never deletes unknown files such as `CNAME`.
 - Set `base_url` to the final site URL (custom domain if configured, otherwise the `github.io` URL).
 - GitHub Pages does not read `_headers` or `_redirects`. Configure redirects through your own mechanism if you rely on `aliases`, and set content types in your host/CDN settings.
@@ -215,7 +221,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: docker run --rm -v "${PWD}:/site" ghcr.io/steveyackey/redpen build
       - run: docker run --rm -v "${PWD}:/site" ghcr.io/steveyackey/redpen audit
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: public
 ```
@@ -237,7 +243,7 @@ pages:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
-Use a version tag such as `ghcr.io/steveyackey/redpen:0.7.0` to keep builds repeatable.
+Use a version tag such as `ghcr.io/steveyackey/redpen:0.7.1` to keep builds repeatable.
 
 ## Other static hosts
 
@@ -261,7 +267,7 @@ redpen update             # verify SHA-256 and replace the binary
 redpen update --force     # reinstall the latest release
 ```
 
-For Nix-managed installs, use `nix profile upgrade` or `nix flake update`; `redpen update` refuses to overwrite Nix-managed paths. See [Install](../start/install.md) and [Releases](../reference/releases.md).
+For Nix-managed installs, use `nix profile upgrade redpen` or `nix flake update`; `redpen update` refuses to overwrite Nix-managed paths. See [Install](../start/install.md) and [Releases](../reference/releases.md).
 
 ## Deployment checklist
 

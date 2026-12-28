@@ -1,5 +1,7 @@
 # redpen v3 gap-fill contract
 
+> **Shipped.** Everything here is in the current release. For behavior today, read the [documentation site](https://use-redpen.dev/docs/) and [`architecture.md`](architecture.md); [`roadmap.md`](roadmap.md) lists what is planned.
+
 Fills conversion + personal-blog gaps while keeping builds fast and default output safe/zero-JS.
 
 ## 1. Content / Markdown / shortcodes (`src/content.blood`, `src/shortcodes.blood`, new `src/code_meta.blood`)

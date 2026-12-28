@@ -53,9 +53,8 @@
 - Targets to assert in tests (hardware-dependent, generous ceilings for CI):
   - 100 synthetic posts build in < 2 s in `blood test --release` (native dev build in tests may be slower; use ratio/page ceiling).
   - per-page overhead stays roughly linear; 2× posts should not exceed ~3× time.
-  - output HTML has zero executable `<script>` tags (default theme; `/search/` only when `search_ui: true`), one CSS block, meta/canonical/JSON-LD present.
+  - output HTML has zero executable `<script>` tags (default theme; `/search/` only when `search_ui: true`, one deferred tag when `page_script: true`), one CSS block, meta/canonical/JSON-LD present.
   - Markdown mirrors, feed, sitemap, llms files, and search-index written with expected contents.
-- Track release build `blood build` / `nix build` sizes and cold-build timings in README.
 - New v2/v3 code paths (`links.rewrite_md_links`, `search_index_json`, TOC extraction, pagination, `code_meta` fence-title parsing, manifest prune, topics/`posts_by_year`) should stay linear in content/output size; add focused unit timing or size sanity where cheap, not brittle wall-clock assertions.
 
 ## Agentic SEO / Markdown delivery
@@ -67,7 +66,7 @@
 - `_headers` sets markdown content type explicitly per mirror for Cloudflare Pages/Netlify and lists `search-index.json` as JSON; `_redirects` emits 301s for frontmatter `aliases` (including docs).
 - `robots.txt` allows `*` plus AI crawler user agents (`allow_ai_training`, `allow_ai_search`, `allow_ai_crawlers`).
 - JSON-LD, RSS 2.0 with `content:encoded`, categories, absolute URLs, RFC 822 dates.
-- `redpen audit` validates the built agent outputs (mirror/llms/search-index sanity, links/fragments, scripts) as a repeatable gate.
+- `redpen audit` checks links, fragments, scripts, and the sitemap of the built site as a repeatable gate. It does not read mirrors, llms files, or the search index.
 
 ## Safety / robustness
 
@@ -75,6 +74,6 @@
 - Markdown uses `pkg/md` safe defaults (raw HTML escaped, URL scheme allowlist); `raw_html: true`/`allow_raw_html: true` is an explicit opt-in for trusted content only (never a default weakening). Shortcode attributes are escaped; `figure` `src`, `link-card`/`card` `href`, and other URL attributes allow relative/http/https only. Code fence titles are escaped.
 - Manifest pruning deletes files only within the previous manifest, rejects unsafe/escaping paths, ignores missing entries, and never removes unknown files (for example `CNAME`).
 - Template inheritance/include depth is bounded; nested block shortcodes are depth-limited.
-- Search page JS renders with `textContent` and never injects `innerHTML`; `/search/` is the only page permitted executable script.
+- Search page JS renders with `textContent` and never injects `innerHTML`; the scripts redpen writes for `/search/` (`search_ui`) and for every page (`page_script`) are the only ones allowed.
 - Safe relative path normalization rejects `..` segments for any user-supplied paths.
 - YAML/JSON/XML/HTML escaping tested with adversarial payloads.

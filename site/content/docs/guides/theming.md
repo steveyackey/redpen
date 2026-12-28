@@ -36,6 +36,8 @@ theme/
         ├── toc.html
         ├── pagination.html
         ├── docs-sidebar.html
+        ├── page-script.html   # with page_script: true
+        ├── search-panel.html  # with page_script: true
         └── styles.html  # generated minified CSS inside <style>
 ```
 
@@ -46,14 +48,15 @@ Optional templates (`archive.html`, `topics.html`, `topic.html`, `search.html`, 
 Copy the theme into your site and edit it:
 
 ```sh title="terminal"
-cp -R theme/templates my-site/templates
+mkdir -p my-site/templates my-site/static
+cp -R theme/templates/. my-site/templates/
 cp theme/static/favicon.svg theme/static/style.css my-site/static/
 ```
 
-Or start from `redpen new my-site`, which scaffolds a compact starter theme that links `/style.css`, and replace templates as you go. The two differ in scope:
+Or start from `redpen new my-site` and change its templates as you go. Both cover posts, docs, tags, search, pagination, related posts, series, JSON-LD, and Markdown links. They differ in this:
 
-- **Starter:** code frames, cards, steps, docs, and search.
-- **Default theme:** everything in the starter, plus partials, inline CSS, a skip link, post cards, a tag cloud, JSON-LD, `article:*` metadata, Markdown alternates, the docs sidebar and pager, TOC, pagination, related posts, series, archive and topic pages, and a larger stylesheet.
+- **Starter:** compact templates that link `/style.css`, with the header and footer in `base.html`.
+- **Default theme:** inline CSS, archive and topic pages, topics on the home page, `theme-color` in light and dark mode, and separate partials for the header, footer, and post cards.
 
 ### Inline CSS vs. external stylesheet
 

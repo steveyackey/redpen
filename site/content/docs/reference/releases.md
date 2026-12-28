@@ -31,8 +31,10 @@ On a push:
    - `package.blood`
    - `flake.nix`
    - `src/cli.blood` (`CLI_VERSION`)
-3. It commits `chore(release): <version>`, creates and pushes tag `v<version>`, and creates the GitHub Release as a draft with generated notes, `scripts/install.sh`, and `scripts/install.ps1`. The draft becomes the latest release once the macOS and Linux files are uploaded and their checksums verified; the Windows zip can follow a little later.
-4. If there are no releasable commits, nothing is released and no binaries are built.
+3. It commits `chore(release): <version>`, creates and pushes tag `v<version>`, and creates the GitHub Release as a draft with generated notes, `scripts/install.sh`, and `scripts/install.ps1`. If there are no releasable commits, nothing is released and no binaries are built.
+4. The macOS and Linux programs are built and uploaded to the draft. When GitHub has no Mac free, that build is tried once more on a newer kind.
+5. A **publish** job downloads the files of the draft, verifies their checksums, and runs the program. Then, it makes the release the latest one and installs it from the public addresses. If a build failed, the release stays a draft, and the previous release stays the latest.
+6. The Windows zip can follow a little later, and the Docker image is built from the published release.
 
 ### Version consistency
 
@@ -40,7 +42,7 @@ On a push:
 
 ## Binary assets
 
-A second job in the release workflow builds and uploads release assets for each supported platform:
+The release workflow builds and uploads these files:
 
 | Platform | Runner | Asset |
 | --- | --- | --- |
@@ -49,16 +51,17 @@ A second job in the release workflow builds and uploads release assets for each 
 | macOS arm64 | `macos-15` | `redpen-macos-arm64.tar.gz` |
 | Windows x86_64 | `windows-2025` | `redpen-windows-x86_64.zip` |
 
-Windows has its own job, without Nix: it downloads the Blood release for Windows, checks that the program needs only libraries that Windows ships, and uploads a zip and its checksum. For each other platform the job:
+Windows has its own job, without Nix: it downloads the Blood release for Windows, checks that the program needs only libraries that Windows ships, and uploads a zip and its checksum. After the release is published, another job installs it with `install.ps1` in both PowerShell versions. For each other platform the job:
 
 1. Checks out the release tag, installs Nix, and configures the Cachix cache.
 2. Builds the Nix package (`nix build .#packages.<system>.default`).
 3. Builds a portable release binary with system Clang (`blood build redpen.main --release`).
 4. Verifies the binary does not link `/nix/store` libraries (`ldd` on Linux, `otool -L` on macOS).
 5. Writes `<asset>.sha256`, packages `redpen` in a `.tar.gz`, and uploads the tarball and checksum to the GitHub Release.
-6. `install.sh` (and `install.ps1` for Windows) is attached to the release and is also reachable at the stable URL `https://github.com/steveyackey/redpen/releases/latest/download/install.sh`.
 
-Once the binaries are uploaded, the `docker` workflow puts the two Linux ones into the image `ghcr.io/steveyackey/redpen`. See [Install with Docker](../start/install.md#with-docker).
+`install.sh` and `install.ps1` are attached to the release too. `https://github.com/steveyackey/redpen/releases/latest/download/install.sh` always leads to the latest one.
+
+Once the release is published, the `docker` workflow puts the two Linux ones into the image `ghcr.io/steveyackey/redpen`. See [Install with Docker](../start/install.md#with-docker).
 
 The Cachix cache `redpen` (`https://redpen.cachix.org`) is configured in `flake.nix` and receives builds from CI using the `CACHIX_AUTH_TOKEN` Actions secret.
 
@@ -90,16 +93,16 @@ redpen update [--check] [--force] [--json]
 | `--force` | Reinstall the latest release even when already up to date |
 | `--json` | Print a machine-readable result |
 
-`redpen update` downloads the matching asset and its `.sha256` from the latest GitHub Release, verifies the checksum, and replaces the running executable. It refuses to overwrite Nix-managed installs (paths under `/nix/store`, `/.nix-profile/`, `/etc/profiles/`, or `/run/current-system/`); update those with `nix profile upgrade` or `nix flake update`. The command requires `curl`, `sh`, and `tar` at runtime; on Windows, the `curl` and `tar` that come with it.
+`redpen update` downloads the matching asset and its `.sha256` from the latest GitHub Release, verifies the checksum, and replaces the running executable. It refuses to overwrite Nix-managed installs (paths under `/nix/store`, `/.nix-profile/`, `/etc/profiles/`, or `/run/current-system/`); update those with `nix profile upgrade redpen` or `nix flake update`. In the Docker image it changes nothing and names the `docker pull` command to use. The command requires `curl`, `sh`, and `tar` at runtime; on Windows, the `curl` and `tar` that come with it.
 
 Illustrative JSON results:
 
 ```json
-{"ok":true,"current":"0.1.0","latest":"0.2.0","tag":"v0.2.0","update_available":true,"nix_managed":false}
+{"ok":true,"current":"0.7.0","latest":"0.7.1","tag":"v0.7.1","update_available":true,"nix_managed":false}
 ```
 
 ```json
-{"ok":true,"updated":true,"from":"0.1.0","to":"0.2.0","tag":"v0.2.0","path":"/home/you/.local/bin/redpen"}
+{"ok":true,"updated":true,"from":"0.7.0","to":"0.7.1","tag":"v0.7.1","path":"/home/you/.local/bin/redpen"}
 ```
 
 `--check` returns `current`, `latest`, `tag`, `update_available`, and `nix_managed`. When already up to date without `--force`, the result is `{ok, updated:false, current, latest}`.

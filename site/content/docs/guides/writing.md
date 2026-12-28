@@ -20,6 +20,9 @@ Content is plain Markdown with a YAML frontmatter block. Posts, pages, and docs 
 
 Posts are sorted newest first by `date`, then by slug. Pages keep path order. Set `slug` or `url`/`permalink` in frontmatter to override the computed URL, and `template` or `layout` to choose a different template.
 
+- Dots in file names are kept: `node.js.md` becomes `/node.js/`.
+- Two pages with the same address stop the build, and so does an address outside the output directory. `redpen check` finds clashes between your own pages. A clash with a generated page such as `/tags/` shows up in `redpen build`.
+
 ## Frontmatter basics
 
 A file starts with `---`, then the YAML fields, then a closing `---`. Give every page a `title` and a real `description`. The description feeds meta tags, cards, feeds, `llms.txt`, search results, and the docs sidebar.

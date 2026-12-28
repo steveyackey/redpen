@@ -15,7 +15,7 @@ redpen is one program. On macOS, Linux, and Windows, a single command installs i
 | Linux x86_64 | Yes | `redpen-linux-x86_64.tar.gz` |
 | Linux arm64 | Yes | `redpen-linux-aarch64.tar.gz` |
 | macOS 15 or later, arm64 (Apple silicon) | Yes | `redpen-macos-arm64.tar.gz` |
-| macOS Intel | No | Blood requires Apple silicon |
+| macOS Intel | No | There is no build yet; use the [Docker image](#with-docker) |
 | Windows x86_64 (10 or 11) | Yes | `redpen-windows-x86_64.zip` |
 | Windows on ARM (11) | Yes | Runs the x86_64 program; there is no ARM build yet |
 
@@ -45,7 +45,7 @@ The installer detects the platform, downloads the matching release asset, verifi
 | Environment variable | Effect |
 | --- | --- |
 | `REDPEN_INSTALL_DIR` | Install directory; defaults to `~/.local/bin` |
-| `REDPEN_VERSION` | Pin a release tag such as `v0.1.0` (a leading `v` is added if omitted) |
+| `REDPEN_VERSION` | Pin a release tag such as `v0.7.1` (a leading `v` is added if omitted) |
 
 Supported release assets are listed in [Releases](../reference/releases.md).
 
@@ -65,19 +65,19 @@ nix run github:steveyackey/redpen -- new my-site
 nix shell github:steveyackey/redpen
 ```
 
-To update a Nix-managed install, use `nix profile upgrade` or `nix flake update` rather than `redpen update`. Nix builds are cached in the [redpen Cachix cache](https://redpen.cachix.org), which `flake.nix` configures automatically.
+To update a Nix-managed install, use `nix profile upgrade redpen` or `nix flake update` rather than `redpen update`. Nix builds are cached in the [redpen Cachix cache](https://redpen.cachix.org), which `flake.nix` configures automatically.
 
 ### Work on redpen from a clone
 
 ```sh title="terminal"
 git clone https://github.com/steveyackey/redpen.git
 cd redpen
-nix develop          # Blood 0.0.25, pinned packages, image tools, bloodtest
+nix develop          # Blood 0.0.25, bloodtest, and Python
 nix build            # release binary at ./result/bin/redpen
 ./result/bin/redpen --help
 ```
 
-Inside `nix develop`, run the CLI without building a binary with `blood run -- <args>`, or invoke the built binary as `./result/bin/redpen`. The dev shell also provides `scripts/check.sh` and the optional image tools used by the image pipeline.
+Inside `nix develop`, run the CLI without building a binary with `blood run -- <args>`, or invoke the built binary as `./result/bin/redpen`. `scripts/check.sh` runs the checks, the tests, and the example builds.
 
 ## Windows
 
@@ -157,13 +157,13 @@ services:
 | --- | --- |
 | `latest` | The newest release |
 | `X.Y`, such as `0.7` | The newest patch release of that version |
-| `X.Y.Z`, such as `0.7.0` | One release. Use this in CI |
+| `X.Y.Z`, such as `0.7.1` | One release. Use this in CI |
 
-Update with `docker pull ghcr.io/steveyackey/redpen`.
+Update with `docker pull ghcr.io/steveyackey/redpen`; `redpen update` does not work inside the image.
 
 ## Build from source with Blood
 
-redpen targets **Blood 0.0.25** and pins its dependencies (`md`, `html`, `yaml`, `syntax`) in `package.blood` and `package.lock`. With a matching Blood compiler on your `PATH`:
+redpen targets **Blood 0.0.25** and pins its dependencies (`md`, `html`, `yaml`, `syntax`, and `image`) in `package.blood` and `package.lock`. With a matching Blood compiler on your `PATH`:
 
 ```sh title="terminal"
 blood pkg install
@@ -201,6 +201,24 @@ redpen update --force      # reinstall the latest release
 On Windows, the replaced program stays next to the new one as `redpen.exe.old` until the next update.
 
 `redpen update` refuses to overwrite Nix-managed installs under `/nix/store`, `~/.nix-profile`, `/etc/profiles`, or `/run/current-system`; update those with Nix instead. See the [CLI reference](../reference/cli.md#update) and [Releases](../reference/releases.md).
+
+## Uninstall
+
+Delete the program. Your sites stay as they are.
+
+```sh title="macOS and Linux"
+rm ~/.local/bin/redpen
+```
+
+```powershell title="Windows"
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\redpen"
+```
+
+With Nix, run `nix profile remove redpen`. With Docker, run `docker image rm ghcr.io/steveyackey/redpen`. If you chose another directory with `REDPEN_INSTALL_DIR`, delete the program there.
+
+## License
+
+redpen is open source under the [MIT license](https://github.com/steveyackey/redpen/blob/main/LICENSE).
 
 ## Next
 

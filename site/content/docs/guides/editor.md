@@ -18,11 +18,27 @@ redpen edit my-site -p 9000 --no-open
 - Press {{< kbd >}}/{{< /kbd >}} to insert a heading, list, table, code block, image, callout, or one of [your own components](components.md).
 - Drag a block by its handle to move it.
 - Use **Markdown** in the top bar to edit the source, and **Visual** to come back.
+- A draft shows **Publish** in the top bar, which removes the draft mark. The next build then includes the page.
 - Changes save as you type. If a published page has `updated:`, changing its text, title, or description sets that date to today.
 
 ## Add images
 
 Drop, paste, or choose a file. Images are saved in `static/images/`. Large photos are turned upright, scaled to 1600 pixels, and stripped of location data first; the editor tells you how much smaller the file became. Describe each image for people who cannot see it, or mark it as only decoration. Select an image to change its description or caption. **Optimize** shrinks an image that was already in the site and keeps the original in `.redpen-trash/`.
+
+## Keyboard shortcuts
+
+On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}}.
+
+| Keys | What they do |
+| --- | --- |
+| {{< kbd >}}/{{< /kbd >}} | Insert a block or component |
+| {{< kbd >}}Ctrl+B{{< /kbd >}}, {{< kbd >}}Ctrl+I{{< /kbd >}}, {{< kbd >}}Ctrl+E{{< /kbd >}} | Bold, italic, and code |
+| {{< kbd >}}Ctrl+K{{< /kbd >}} | Add or change a link; type to find a page of your site |
+| {{< kbd >}}Ctrl+Z{{< /kbd >}}, {{< kbd >}}Ctrl+Shift+Z{{< /kbd >}} | Undo and redo |
+| {{< kbd >}}Alt+Shift+↑{{< /kbd >}}, {{< kbd >}}Alt+Shift+↓{{< /kbd >}} | Move the block up or down |
+| {{< kbd >}}Ctrl+D{{< /kbd >}} | Duplicate the block |
+| {{< kbd >}}Ctrl+P{{< /kbd >}} | Find a page to open |
+| {{< kbd >}}Ctrl+S{{< /kbd >}} | Save now |
 
 ## Organize
 
@@ -38,7 +54,7 @@ The side panel holds the title, description, date, draft status, tags, categorie
 
 ## Forward a port from another machine
 
-redpen often runs in a sandbox, a container, or a development machine in the cloud, with its port forwarded to you.
+redpen often runs in a sandbox, a container, or a development machine in the cloud. With port forwarding, you still write in the browser on your own computer.
 
 **Forwarded to localhost** (`ssh -L`, VS Code, `docker -p`): nothing to set up, also with another local port.
 
@@ -63,7 +79,7 @@ In GitHub Codespaces redpen knows its public name and prints the whole link. If 
 redpen edit --host
 ```
 
-This listens on all network addresses and prints a sign-in link for each. Open one on a device in the same network. The editor fits a phone screen.
+This listens on all network addresses and prints a link for each. To sign in, open one on a device in the same network. The editor fits a phone screen.
 
 Traffic is not encrypted, so do this only on a network you trust. Over the internet, use `ssh -L` as above. A private network such as Tailscale works too, and so does a proxy that adds HTTPS, with `--allowed-hosts`.
 

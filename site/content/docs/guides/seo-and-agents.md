@@ -105,11 +105,11 @@ allow_ai_training: false
 The default theme's `base.html` emits:
 
 - `<title>` as `Page · Site`, or only `Site` on the home page when titles match.
-- Meta description with a site fallback, a robots tag, canonical URL (except `404.html`), theme color, favicon, and RSS autodiscovery.
+- Meta description with a site fallback, a robots tag, canonical URL (except `404.html`), `theme-color` for light and dark mode, favicon, and RSS autodiscovery.
 - A `<link rel="alternate" type="text/markdown">` pointing at the page's Markdown mirror when mirrors are enabled.
-- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`) and Twitter card tags. With `image` in the page's frontmatter or in `site.yaml`, also `og:image` as an absolute URL, and `og:image:alt` from `image_alt`.
+- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`) and Twitter card tags. To set a share image, put `image` in the page's frontmatter or in `site.yaml`. The page then gets `og:image` as an absolute URL, and `og:image:alt` from `image_alt`.
 - For posts: `article:published_time`, `article:modified_time` when `updated` is set, and one `article:tag` per tag.
-- JSON-LD: `BlogPosting` on posts (with dates, URL, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` on docs pages, `BreadcrumbList` on docs pages below the landing page, and `WebSite` on the home page only, where [Google reads the site name](https://developers.google.com/search/docs/appearance/site-names).
+- JSON-LD: `BlogPosting` on posts (with dates, URL, `mainEntityOfPage`, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` on docs pages, `BreadcrumbList` on docs pages below the landing page, and `WebSite` on the home page only, where [Google reads the site name](https://developers.google.com/search/docs/appearance/site-names).
 
 Custom themes own their JSON-LD. Whatever template emits it must escape values correctly:
 
@@ -132,23 +132,26 @@ These are a convenience for coding agents and for people who paste docs into a c
 ```text
 # redpen
 
-> The fast, agent-friendly static site generator written in Blood.
+> redpen is a static site generator written in Blood. Markdown and templates in; static docs, sites, and blogs out.
+
+This file lists the canonical pages of this site for language models and agents. …
 
 ## Posts
 
-- [Hello, World!](https://use-redpen.dev/blog/hello-world/): Welcome to the site.
+- No posts yet.
 
 ## Docs
 
 - [Get started docs bundle](https://use-redpen.dev/_llms-txt/docs-start.txt)
-  - [Install redpen](https://use-redpen.dev/docs/start/install/): Install from a release binary, Nix, or source.
+  - [Install redpen](https://use-redpen.dev/docs/start/install/): Install redpen from a prebuilt release binary, …
 
 ## Pages
 
-- [redpen](https://use-redpen.dev/): The fast, agent-friendly static site generator written in Blood.
+- [redpen](https://use-redpen.dev/): redpen is a static site generator for docs, sites, and blogs, written in Blood.
 
 ## Feeds & tools
 
+- [Sitemap](https://use-redpen.dev/sitemap.xml)
 - [Full text (llms-full.txt)](https://use-redpen.dev/llms-full.txt)
 - [Abridged digest (llms-small.txt)](https://use-redpen.dev/llms-small.txt)
 - [Search index (search-index.json)](https://use-redpen.dev/search-index.json)

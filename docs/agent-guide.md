@@ -1,6 +1,6 @@
 # Agent guide: machine-readable outputs
 
-redpen v3 is designed to be driven by software agents without a browser or build step. This page lists the stable machine-readable outputs and commands; see [`authoring.md`](authoring.md) for writing workflows, [`roadmap-v3.md`](roadmap-v3.md) for the current contract, and `README.md` for the full CLI/config reference.
+redpen v3 is designed to be driven by software agents without a browser or build step. This page lists the stable machine-readable outputs and commands; see [`authoring.md`](authoring.md) for writing workflows, [`roadmap-v3.md`](roadmap-v3.md) for the current contract, and the [CLI](../site/content/docs/reference/cli.md) and [site configuration](../site/content/docs/reference/site-config.md) references for every command and key.
 
 ## Static outputs to read
 
@@ -30,7 +30,7 @@ Compact JSON array, deterministic order: posts newest first, then pages (home pa
   "permalink": "https://example.com/docs/guides/install/",
   "kind": "doc",
   "section": "guides",
-  "lang": "en",
+  "lang": "",
   "description": "How to install redpen",
   "excerpt": "…",
   "tags": ["install"],
@@ -61,20 +61,24 @@ All commands accept `DIR` (default `.`) and `--json`; JSON failures are `{"ok":f
 | `redpen inspect [DIR] [--json]` | Site config (including docs keys, `allow_raw_html`, and `topics`), content metadata, tag graph, and route plan (docs, topics, `list_posts` pages, and paginated routes, kinds/sections/sidebar info) without writing output. |
 | `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) with URLs and metadata. |
 | `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output. |
-| `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML: `{ok, files, links_checked, problems, warnings}`; non-zero exit on problems. Checks one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except the ones redpen writes (`/search/` with `search_ui: true`, the page script with `page_script: true`), internal `href`/`src`/`srcset` targets, `#fragment` ids (catches heading-slug drift), duplicate ids, mirror/llms/search-index sanity. |
-| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Preview the site from memory: pages are rendered when requested and nothing is written to disk. Edits to content, templates, static files, and `site.yaml` appear at once, and open pages reload themselves (CSS changes apply without a reload). A source that does not build shows its error in the browser until it is fixed. With `-o OUT`, builds into `OUT` once and serves those files as a host would, without reload. Clean URLs, `404.html` with status 404, `HEAD`, and correct `Content-Type`. Prints the URL and runs until interrupted. Start in background for e2e checks; pages carry `X-Redpen-Source` with their Markdown file. |
+| `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML: `{ok, files, links_checked, problems, warnings}`; non-zero exit on problems. Checks one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except the ones redpen writes (`/search/` with `search_ui: true`, the page script with `page_script: true`), internal `href`/`src`/`srcset` targets, `#fragment` ids (catches heading-slug drift), and duplicate ids. Warnings cover accessibility, metadata, and the sitemap; `--strict` fails on them. |
+| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]` | Preview the site from memory: pages are rendered when requested and nothing is written to disk. Edits to content, templates, static files, and `site.yaml` appear at once, and open pages reload themselves (CSS changes apply without a reload). A source that does not build shows its error in the browser until it is fixed. With `-o OUT`, builds into `OUT` once and serves those files as a host would, without reload. Clean URLs, `404.html` with status 404, `HEAD`, and correct `Content-Type`. Prints the URL and runs until interrupted. Start in background for e2e checks; pages carry `X-Redpen-Source` with their Markdown file. |
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create content non-interactively. `doc` writes docs frontmatter; `--section`/`--order` place and order docs. |
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md`. |
 | `redpen new DIR [--json]` | Scaffold a site with `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), starter docs section, `search_ui: true`, and authoring notes. |
 | `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build; `--json` reports `ok`, `pages`, `posts`, `tags`, `files`, `bytes`, `duration_ns`, `output`. |
+| `redpen edit [DIR] [--no-open] [--json]` | Visual editor for people. It saves to the same Markdown files, so an agent and a person can work on one site. |
+| `redpen remove <slug\|url\|source> [DIR] [--json]` | Delete a post, page, or doc. There is no confirmation. |
+| `redpen optimize-images [DIR] [--dry-run] [--json]` | Shrink PNG and JPEG files in the static directory. |
+| `redpen skill install [DIR]` | Install the redpen skill for coding agents into a site. |
 | `redpen bench [N] [--json]` | Synthetic build benchmark. |
 
-`redpen context` / `redpen docs <topic>` / `--help --json` are optional roadmap ideas, not required commands; use this guide, `README.md`, and `--help`.
+`redpen help` lists every command. The [CLI reference](../site/content/docs/reference/cli.md) has the options and JSON shapes.
 
 ## Releases and updates
 
-- Pushing Conventional Commits to `main` auto-releases via semantic-release (`CHANGELOG.md`, version files, tag, GitHub Release) and builds Linux x86_64/arm64 + macOS arm64 + Windows x86_64 binaries with checksums and `install.sh`.
-- `redpen update --check|--force|--json` updates release-binary installs; Nix-managed installs must use `nix profile upgrade` / `nix flake update`. See `docs/releasing.md`.
+- Pushing Conventional Commits to `main` auto-releases via semantic-release (`CHANGELOG.md`, version files, tag, GitHub Release) and builds Linux x86_64/arm64 + macOS arm64 + Windows x86_64 binaries with checksums, `install.sh`, `install.ps1`, and a Docker image.
+- `redpen update --check|--force|--json` updates release-binary installs; Nix-managed installs must use `nix profile upgrade redpen` / `nix flake update`. See `docs/releasing.md`.
 
 ## Verification loop for agents
 

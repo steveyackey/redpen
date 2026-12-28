@@ -5,12 +5,13 @@ order: 1
 updated: "2026-12-27"
 ---
 
-**redpen** turns Markdown, YAML frontmatter, and HTML templates into a static site: HTML pages, docs navigation, RSS, a sitemap, JSON-LD, and plain-text output for software agents. It ships as a single binary written in [Blood](https://github.com/steveyackey/blood).
+**redpen** turns Markdown, YAML frontmatter, and HTML templates into a static site: HTML pages, docs navigation, RSS, a sitemap, JSON-LD, and plain-text output for software agents. It is a single program written in [Blood](https://github.com/anomalyco/blood).
 
 ## What you get
 
 - Pages are plain HTML and CSS. The default theme inlines its CSS, so a page is one request plus the favicon.
 - JavaScript is opt-in. Set `page_script: true` for instant search and copy buttons; this site has it enabled. See [Search](guides/search.md#search-on-every-page).
+- `redpen edit` opens a [visual editor](guides/editor.md) in your browser. You write on the page itself, and it saves Markdown.
 - Folders under `content/docs/` become sections, and `index.md` files become their landing pages. The sidebar, breadcrumbs, table of contents, and previous/next links are generated from frontmatter.
 - Blog posts go through the same build and get tags, topics, pagination, archives, related posts, and series.
 - Every content page has a Markdown mirror, and every build writes `llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, and `search-index.json`.
@@ -20,8 +21,8 @@ updated: "2026-12-27"
 
 | Section | What it covers |
 | --- | --- |
-| [Get started](start/index.md) | Installing redpen, building your first site, and how a build works |
-| [Guides](guides/index.md) | Writing, shortcodes, templates, docs sites, blogs, search, generated outputs, theming, deployment, migration, and performance |
+| [Get started](start/index.md) | Installing redpen, building and publishing your first site, and how a build works |
+| [Guides](guides/index.md) | The visual editor, writing, shortcodes, components, templates, docs sites, blogs, search, SEO, theming, deployment, migration, and performance |
 | [Reference](reference/index.md) | Every CLI command, frontmatter field, `site.yaml` key, template construct, context value, output path, and audit check |
 
 For a working site, start with the [Quickstart](start/quickstart.md). To decide how to structure a project, read [How redpen works](start/concepts.md).

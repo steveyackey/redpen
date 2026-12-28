@@ -129,7 +129,7 @@ redpen update --json       # machine-readable result
 `redpen update` verifies the release asset's SHA-256 before replacing the
 running executable. On Windows the old program is renamed to
 `redpen.exe.old` first, and the next update removes it. Nix-managed installs (`/nix/store`, profile links) are
-never overwritten: update them with `nix profile upgrade` or
+never overwritten: update them with `nix profile upgrade redpen` or
 `nix flake update`.
 
 ## Version consistency

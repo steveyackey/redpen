@@ -14,16 +14,16 @@ These guides cover the work after your first build: writing Markdown, editing te
 | Guide | What it covers |
 | --- | --- |
 | [Writing content](writing.md) | Frontmatter, Markdown, excerpts, drafts, raw HTML opt-in, links, tags, series |
-| [Visual editor](editor.md) | Writing on the page, images, tags and categories, what happens to files |
+| [Visual editor](editor.md) | Writing on the page, images, tags and categories, keyboard shortcuts, port forwarding, editing from a phone, sign-in |
 | [Shortcodes](shortcodes.md) | Callouts, figures, details, keyboard keys, link cards, cards, steps, titled code fences |
 | [Your own components](components.md) | Templates as shortcodes, fields, editor forms |
 | [Templates](templates.md) | Template syntax, inheritance, includes, default theme layout, JSON-LD escaping |
 | [Docs sites](docs-sites.md) | Folders as sections, ordering, sidebar, breadcrumbs, TOC, prev/next pager |
 | [Blogs](blogs.md) | Posts, pagination, tags, topics, archives, related posts, series |
-| [Search](search.md) | Search index, optional `/search/` page, CLI search, scoring |
-| [SEO and agents](seo-and-agents.md) | RSS, sitemap, robots, JSON-LD, `llms*.txt`, mirrors, `_headers`, `_redirects` |
+| [Search](search.md) | Search index, `/search/` page, search box on every page, CLI search, ranking |
+| [SEO and agents](seo-and-agents.md) | Search engines, AI crawlers, share images, RSS, sitemap, robots, JSON-LD, `llms*.txt`, mirrors, `_headers`, `_redirects` |
 | [Theming](theming.md) | Theme structure, CSS tokens, inline styles, sync script |
-| [Deploying](deploying.md) | Static hosting, Cloudflare Pages workflow, Nix builds, redirects, updates |
+| [Deploying](deploying.md) | Cloudflare Pages, GitHub Pages, GitLab Pages, Docker, Nix, redirects, updates |
 | [Migrating from Starlight](migrating-from-starlight.md) | Mapping Astro/Starlight concepts to redpen, checklist |
 | [Performance](performance.md) | Build model, benchmarks, what pages load, caching, CSS, images |
 

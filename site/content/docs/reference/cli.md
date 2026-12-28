@@ -12,9 +12,10 @@ Usage: redpen <command> [options]
 
 Commands:
   build [DIR] [-o OUT] [--drafts] [--json]    Build the site
-  serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
+  serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
                                                Live preview with hot reload (default port 8080)
-  edit [DIR] [-p PORT] [--no-open] [--json]   Visual editor for posts, pages, and docs
+  edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
+                                               Visual editor for posts, pages, and docs
   check [DIR] [--json]                        Validate config, templates, and content
   audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
@@ -33,7 +34,7 @@ Commands:
                                                Install .agents/skills/redpen and .claude/skills/redpen
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
   optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
-                                               Shrink PNG and JPEG files in the static directory
+                                              Shrink PNG and JPEG files in the static directory
   update [--check] [--force] [--json]         Update redpen from the latest GitHub release
   version | --version                         Print version
   help | -h | --help                          Show this help
@@ -41,6 +42,9 @@ Commands:
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir
   -p, --port N    Port for `serve` and `edit` (default 8080)
+  --host [ADDR]   Let other devices reach `serve` and `edit`: listen on ADDR, or on all addresses
+  --allowed-hosts NAMES
+                  Also answer to these host names (comma-separated; .example.com covers all below it)
   --drafts        Include draft documents in builds, previews, and search
   --json          Print machine-readable JSON
 ```
@@ -52,7 +56,7 @@ Options:
 - **Drafts:** `--drafts` is accepted by `build`, `serve`, and `search` (and include-draft behavior is also controlled by `drafts: true` in `site.yaml`).
 - **JSON errors:** when a command fails at runtime and `--json` was given, it prints `{"ok":false,"error":"…"}` on **stdout** and exits `1`.
 - **Usage errors:** unknown commands/options, missing values, or invalid arguments print an error and the usage summary on **stderr** and exit `2` (even if `--json` was present).
-- **Version:** `redpen version`, `redpen --version`, and `redpen -V` print `redpen` followed by the CLI version (for example `redpen 0.1.0`).
+- **Version:** `redpen version`, `redpen --version`, and `redpen -V` print `redpen` followed by the CLI version (for example `redpen 0.7.1`).
 
 ## build
 
@@ -108,7 +112,7 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [-
 
 - Listens on `127.0.0.1` unless you pass `--host`, and prints the address. With `--host`, anyone who can reach it can read the site.
 - Renders each page when it is requested. Responses match what `redpen build` writes, plus one reload script on HTML pages. Built output never contains that script.
-- Watches content, templates, static files, and `site.yaml`. Open pages reload after an edit; CSS files from `static/` are swapped without a reload.
+- Watches content, templates, static files, and `site.yaml`. Only changed documents are read again. Open pages reload after an edit; CSS files from `static/` are swapped without a reload.
 - Shows build errors in the browser with the file and line, and reloads once they are fixed. If the first load fails, the command exits `1`.
 - Sends `X-Redpen-Source` with the Markdown file behind each page.
 - Serves clean URLs, exact files, and `404.html` with status `404`. Supports `HEAD` and disables caching.
@@ -149,8 +153,10 @@ redpen check [DIR] [--json]
 - Missing `index.html` for the home page (home page template override is honored).
 - Missing `doc.html` when docs exist.
 - Missing `search.html` when `search_ui: true`.
+- Two content files with the same address, or an address outside the output directory.
+- An error in a [component](../guides/components.md).
 
-It also counts drafts, tags, topics, and templates. It does **not** check internal links, fragments, rendered HTML, or slug conflicts. For output checks, run `redpen audit` after building.
+It also counts drafts, tags, topics, and templates. It does **not** check internal links, fragments, or rendered HTML, and it does not see a content page that clashes with a generated one such as `/tags/`; `redpen build` stops on that. For output checks, run `redpen audit` after building.
 
 ```json
 {
@@ -177,8 +183,9 @@ redpen audit [DIR] [-o OUT] [--strict] [--json]
 ```
 
 - Output directory defaults to the configured `output_dir`; `-o OUT` audits another directory.
-- Reports `{ok, files, links_checked, problems}`; `files` is the number of HTML files scanned.
+- Reports `{ok, files, links_checked, problems, warnings}`; `files` is the number of HTML files scanned.
 - Exits `0` when `ok` is true, `1` when problems exist (or the output directory is missing), `2` for usage errors.
+- Warnings are listed but do not change the exit code. With `--strict`, they fail the audit too.
 - Failed audits print the problem list; runtime failures (for example a missing output directory) use the standard `{ok:false,error}` JSON object with `--json`.
 
 See the [audit reference](audit.md) for every check and example output.
@@ -211,8 +218,9 @@ JSON result:
     {
       "title": "Shortcodes",
       "url": "/docs/guides/shortcodes/",
+      "anchor": "",
       "kind": "doc",
-      "score": 165,
+      "score": 2298,
       "snippet": "Shortcodes are small markers written in Markdown..."
     }
   ]
@@ -268,9 +276,8 @@ Lists posts, pages, and docs (all of them, including drafts and hidden docs) wit
 redpen remove <slug|url|source> [DIR] [--json]
 ```
 
-- Matches **posts and pages** by slug, URL, source path, `<collection_dir>/<source>`, or normalized URL. Ambiguous matches fail with a message asking for the source path.
+- Matches posts, pages, and docs by slug, URL, source path, `<collection_dir>/<source>`, or normalized URL. Ambiguous matches fail with a message asking for the source path.
 - Removes the source Markdown file directly. There is **no confirmation prompt** and no undo; keep content under version control and verify the target with `redpen list` first.
-- Docs pages are not matched by `remove` in the current release; delete the docs source file directly.
 - Does not rebuild or prune output. Run `redpen build` afterward; the next build prunes stale generated files from the manifest.
 - `--json` prints `{ok, removed, kind, title, url}` where `removed` is the site-relative source path. Human output prints `removed <path> (<kind>: <title>)`.
 
@@ -317,10 +324,10 @@ Generates a synthetic site with `N` posts in a temporary directory, builds it, a
 ```json
 {
   "posts": 200,
-  "duration_ns": 0,
-  "posts_per_sec": 0,
-  "files": 0,
-  "bytes": 0
+  "duration_ns": 39869833,
+  "posts_per_sec": 5016,
+  "files": 461,
+  "bytes": 968428
 }
 ```
 
@@ -343,7 +350,7 @@ redpen optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--jso
 
 Works on `<static_dir>/images` if it exists, otherwise `<static_dir>`. A missing static directory fails with exit `1`; a bad option exits `2`.
 
-- **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the colour profile is kept.
+- **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the color profile is kept.
 - **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
 - A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP, and AVIF files are left alone.
 
@@ -369,7 +376,7 @@ JSON results:
 - Already current without `--force`: `{ok, updated:false, current, latest}`.
 - Updated: `{ok, updated:true, from, to, tag, path}`.
 
-Failures (network error, unsupported platform, checksum mismatch, Nix-managed install) return `{"ok":false,"error":"…"}` with `--json` and exit `1`. Nix-managed installs are detected from the running executable path (`/nix/store/`, `/.nix-profile/`, `/etc/profiles/`, `/run/current-system/`) and refused. See [Releases](releases.md).
+Failures (network error, unsupported platform, checksum mismatch, Nix-managed install) return `{"ok":false,"error":"…"}` with `--json` and exit `1`. Nix-managed installs are detected from the running executable path (`/nix/store/`, `/.nix-profile/`, `/etc/profiles/`, `/run/current-system/`) and refused. In the Docker image, update with `docker pull ghcr.io/steveyackey/redpen` instead. See [Releases](releases.md).
 
 ## version and help
 

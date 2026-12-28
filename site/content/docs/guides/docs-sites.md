@@ -91,9 +91,9 @@ Docs pages receive these values in addition to the normal `page` fields:
 | `docs_nav[].pages[]` | map | `{title, label, url, description, order, current}` |
 | `page.is_doc` | bool | `true` for docs pages |
 | `page.doc_section` | string | Section slug; `""` for the root section |
-| `page.doc_section_title` | string | Section title, or the docs title on the root section |
+| `page.doc_section_title` | string | Section title. On the root section, "Overview" or the `section_title` of `content/docs/index.md` |
 | `page.order` | number | Frontmatter `order` (default `1000`) |
-| `page.breadcrumbs` | list | `{title, url}` trail: Docs, then the section if there is one, then the page |
+| `page.breadcrumbs` | list | `{title, url, permalink}` trail: Docs, then the section if there is one, then the page |
 | `prev_doc`, `next_doc` | map or `Null` | Adjacent visible page in flattened sidebar order |
 | `page.toc`, `page.toc_html`, `page.has_toc` | list / raw HTML / bool | Table of contents for the page |
 
