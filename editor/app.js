@@ -12,16 +12,19 @@ const BUILTIN_ATTRIBUTES = {
   'link-card': { title: 'Title', href: '/' }, figure: { src: '/images/', alt: '' },
 };
 
+/** Ask the server. An error without a `status` means that no whole answer came, so a change may have been made. */
 async function request(action, options = {}) {
   let response;
+  // Pictures take as long as they take. Everything else is done in a few seconds, on large sites too.
+  const signal = /^(upload|optimize)/.test(action) ? null : AbortSignal.timeout(30000);
   try {
-    response = await fetch('/_redpen/api/' + action, { ...options, headers: { 'X-Redpen-Edit': '1' } });
-  } catch {
-    throw new Error('The editor is not running. Start "redpen edit" again; your text is still here.');
+    response = await fetch('/_redpen/api/' + action, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
+  } catch (error) {
+    throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : 'The editor is not running. Start "redpen edit" again; your text is still here.');
   }
   const version = Number(response.headers.get('X-Redpen-Version') ?? 0);
   if (version) app.version = Math.max(app.version, version);
-  const body = await response.json().catch(() => ({ error: 'Unexpected answer from the server.' }));
+  const body = await response.json().catch(() => { throw new Error('Unexpected answer from the server.'); });
   if (!response.ok) throw Object.assign(new Error(body.error), { status: response.status });
   return body;
 }
@@ -55,6 +58,8 @@ const app = {
   /** Load the site list again, and the open document if its file changed. */
   async refresh() {
     while (changing) await changing;
+    // The server is there again, or it made a change without an answer.
+    if (this.arrived) return this.arrived(true);
     await this.loadSite();
     if (!this.doc) return;
     const { path } = this.doc;
@@ -92,7 +97,7 @@ const app = {
       return;
     }
     if (turn !== this.turn) return;
-    await this.show(doc);
+    try { await this.show(doc); } catch (error) { this.notice(error.message, h('button', { onclick: () => this.open(path, stay) }, 'Try again')); }
     if (turn === this.turn) this.opening = false;
   },
 
@@ -118,6 +123,7 @@ const app = {
     this.doc = null;
     this.dirty = this.conflict = false;
     root = null;
+    this.arrived?.();
   },
 
   /** Name the open page in the address bar. A page that was not there yet becomes a step for the Back button. */
@@ -158,6 +164,7 @@ const app = {
       $('source').value = doc.source;
       if (keepPlace) $('source').setSelectionRange(at, at);
     }
+    this.arrived?.();
     if (doc.problem) this.notice(doc.problem);
     this.drawMode();
     drawBar();
@@ -226,10 +233,9 @@ const app = {
     return arrange('address', { path: doc.path, slug }, (done) => 'The address is now ' + done.url + '.' + linksNote(done) + (doc.fields.draft ? '' : ' The old one leads there too.')).then((done) => { if (!done) drawDetails(); });
   },
 
-
   /**
-   * Change files on the server while nobody can write in the page. Everything typed before is saved
-   * first. `run` gets a function to call once the files are written and `doc` names the right one.
+   * Do something while nobody can write in the page. Everything typed before is saved first.
+   * `run` gets a function to call once the files are written and `doc` names the right one.
    */
   async alone(run) {
     do {
@@ -242,14 +248,81 @@ const app = {
     changing = new Promise((done) => { release = done; });
     const mine = changing;
     const written = () => { if (changing === mine) changing = null; release(); };
-    const parts = [$('stage'), $('details')];
+    // The notice stays in reach, for its "Try again".
+    const parts = [$('bar'), $('canvas'), $('details')];
     const focused = document.activeElement;
+    this.blocked++;
+    hideTools();
+    $('handle').hidden = true;
     for (const part of parts) part.inert = true;
     try { return await run(written); } finally {
       written();
-      for (const part of parts) part.inert = false;
+      if (!--this.blocked) for (const part of parts) part.inert = false;
       if (focused?.isConnected && document.activeElement === document.body) focused.focus();
     }
+  },
+
+  /** How many changes keep the page closed for writing. */
+  blocked: 0,
+  /** Ends the wait for "Try again", while there is one. */
+  arrived: null,
+
+  /**
+   * Change several files on the server, and load what that left. Nobody can write until the open page is
+   * back from the server: before that, the text on the screen is not the text of its file.
+   * Returns null when there was unsaved text that could not be saved. Throws when the change was not made.
+   */
+  send(action, body) {
+    return this.alone(async (written) => {
+      let done;
+      try { done = await api(action, body); } catch (error) {
+        written();
+        if (error.status === 409) await this.loadSite().catch(() => {});
+        if (error.status) throw error;
+        // Never sent again by itself: the change may have been made.
+        await this.settle(() => this.reload(), error);
+        throw new Error('There was no answer to the last change. See whether it was made before you try again.');
+      }
+      const own = this.follow(done.files);
+      written();
+      await this.settle(() => this.reload(!!own));
+      return { ...done, own };
+    });
+  },
+
+  /** Load until it works, and ask before each new try. Opening another page ends it too. */
+  async settle(load, error = null) {
+    for (;;) {
+      if (!error) try { return await load(); } catch (failure) { error = failure; }
+      if ($('dialog').open) $('dialog').close();
+      const again = await new Promise((done) => {
+        this.arrived = (retry = false) => done(retry);
+        this.notice(error.message, h('button', { onclick: () => done(true) }, 'Try again'));
+      });
+      this.arrived = error = null;
+      if (!again) return null;
+      $('notice').hidden = true;
+    }
+  },
+
+  /** Load the list, and the open page when its file is another one than on the screen. */
+  async reload(changed = false) {
+    await this.loadSite();
+    const { doc } = this;
+    if (!doc) return;
+    let there;
+    try { there = await request('doc?path=' + encodeURIComponent(doc.path)); } catch (error) {
+      if (error.status !== 404) throw error;
+      if (this.doc !== doc) return;
+      this.forget();
+      this.address();
+      drawTree();
+      drawDetails();
+      welcome();
+      return;
+    }
+    if (this.doc !== doc) return;
+    if (changed || there.hash !== doc.hash || !this.onScreen()) await this.show(there, true); else this.refreshPage();
   },
 
   /** Keep to the open page when its file moved or got new text. Returns its entry in `files`. */
@@ -263,17 +336,13 @@ const app = {
   },
 
   /** Put back what a change to several files did, and open a page. */
-  undoChange(files, path) {
-    return this.alone(async (written) => {
-      let done;
-      try { done = await api('revert', { files }); } catch (error) { return toast(error.message); }
-      this.follow(done.files);
-      written();
-      await this.loadSite();
-      await (path ? this.open(path, true) : this.refresh());
-      if (done.error) this.notice(done.error);
-      return say('Undone');
-    });
+  async undoChange(files, path) {
+    let done;
+    try { done = await this.send('revert', { files }); } catch (error) { return toast(error.message); }
+    if (!done) return null;
+    if (path && this.doc?.path !== path) await this.open(path, true);
+    if (done.error) this.notice(done.error);
+    return say('Undone');
   },
 
   async trash() {
@@ -282,20 +351,18 @@ const app = {
       await this.open(path);
       return toast('Another page was on the screen. This is the page to move to the trash; try again.');
     }
-    return this.alone(async (written) => {
-      let gone;
-      try { gone = await api('trash', { path }); } catch (error) { return toast(error.message); }
-      this.follow(gone.files);
-      written();
-      await this.loadSite();
+    let gone;
+    try { gone = await this.send('trash', { path }); } catch (error) { return toast(error.message); }
+    if (!gone) return null;
+    if (!this.doc) {
       drawDetails();
       welcome();
-      return toast('Moved to the trash', { label: 'Undo', run: async () => {
-        try { await api('restore', { path, from: gone.path }); } catch (error) { return toast(error.message); }
-        await this.loadSite();
-        return this.open(path);
-      } });
-    });
+    }
+    return toast('Moved to the trash', { label: 'Undo', run: async () => {
+      try { await api('restore', { path, from: gone.path }); } catch (error) { return toast(error.message); }
+      await this.loadSite().catch((error) => toast(error.message));
+      return this.open(path);
+    } });
   },
 
   async upload(file) {
@@ -337,6 +404,8 @@ const app = {
     if (saving) { await saving; return this.dirty ? this.save() : true; }
     const { doc } = this;
     if (!doc || this.conflict) return !this.dirty;
+    // The text on the screen is of the file as it was before a change. It must be loaded again first.
+    if (this.dirty && root && !this.onScreen()) { this.status('Not saved'); return false; }
     const change = this.pending();
     if (!change) { this.dirty = false; this.status(); return true; }
     this.dirty = false;

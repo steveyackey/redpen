@@ -62,7 +62,7 @@ const button = (text, inside = "body") => `[...document.querySelectorAll("${insi
 const shown = () => run(`
   const inFrame = document.querySelector("#page").contentWindow.location.search;
   return { address: decodeURIComponent(location.hash.slice(1)), view: new URLSearchParams(inFrame).get("path"), title: document.querySelector("#details label input")?.value, list: document.querySelector("#tree a[aria-current]")?.getAttribute("title")?.split(" · ")[0] ?? null };`);
-const settled = (file) => until(file + " is open", `return document.querySelector("#where").title === ${JSON.stringify(file)} && document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]")`);
+const settled = (file) => until(file + " is open", `return document.querySelector("#where").title === ${JSON.stringify(file)} && new URLSearchParams(document.querySelector("#page").contentWindow.location.search).get("path") === ${JSON.stringify(file)} && document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]") && !document.querySelector("#canvas").inert`);
 
 try {
   // ---- Back and Forward --------------------------------------------------
@@ -206,6 +206,70 @@ try {
   await until("the page is in the trash", `return document.querySelector("#where").textContent === "" || !document.querySelector("#welcome").hidden`);
   expect("words typed right before the trash", fs.readFileSync(path.join(site, ".redpen-trash/content/docs/part-2/page-1-2.md"), "utf8").includes("LAST-WORDS"), true);
   expect("no message after the trash", await notice(), "");
+
+  // ---- A request that fails right after a change -----------------------------
+  await open(site, "content/docs/part-1/page-3.md");
+  await settled("content/docs/part-1/page-3.md");
+  const third = path.join(site, "content/docs/part-1/page-3-2.md"), moved = path.join(site, "content/docs/part-2/page-3-2.md");
+  /** Fail (or never answer) the requests to `target` that come after one to `action`, until `window.healed`. */
+  const failAfter = (action, target, hang = false) => run(`window.realFetch ??= window.fetch; let armed = false; window.healed = false; window.fetch = async (...a) => {
+    if (armed && !healed && a[0].includes("/api/${target}")) { if (!${hang}) throw new TypeError("failed"); return new Promise((_, no) => a[1].signal.addEventListener("abort", () => no(a[1].signal.reason))); }
+    if (a[0].endsWith("/api/${action}")) armed = true;
+    return realFetch(...a); }`);
+  const everything = () => JSON.stringify([third, moved].map((f) => fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null));
+  const tryAgain = button("Try again", "#notice");
+  /** Words typed while the page is not back yet are not taken, and nothing says that they are saved. */
+  const closed = async (what) => {
+    await until(what + ": a way to try again", `return ${tryAgain}`);
+    const then = everything();
+    await run('const f = document.querySelector("#page"); f.contentWindow.focus(); f.contentDocument.querySelector("[data-rp-root]")?.focus()');
+    await send("Input.insertText", { text: "TYPED" });
+    await sleep(1100);
+    expect(what + ": no typing before the page is back", await run('return !!document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.textContent.includes("TYPED")'), false);
+    expect(what + ": files", everything(), then);
+    await run("window.healed = true");
+    await click(tryAgain);
+  };
+  for (const [place, target, hang] of [["place", "site"], ["place", "doc?", true], ["place", "place"]]) {
+    const what = "no " + target + " after a move";
+    await run("const real = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = (ms) => real(Math.min(ms, 700))");
+    if (target === "place") await run('window.realFetch ??= window.fetch; let lost = false; window.fetch = async (...a) => { const r = await realFetch(...a); if (!lost && a[0].endsWith("/api/place")) { lost = true; throw new TypeError("lost"); } return r; }');
+    else await failAfter(place, target, hang);
+    await drag(row("Chapter 1.3"), row("Chapter 2.3"), false);
+    if (target !== "place") await closed(what); else {
+      // The answer was lost, so the page is no longer where it was, and the change is not sent again.
+      await until("the start page", 'return !document.querySelector("#welcome").hidden');
+      expect(what + ": moved once", [fs.existsSync(third), fs.existsSync(moved)], [false, true]);
+      break;
+    }
+    await settled("content/docs/part-2/page-3-2.md");
+    await write(" AFTER");
+    await until(what + ": typing works again", `return document.querySelector("#status").textContent === "Editing"`);
+    await sleep(1200);
+    expect(what + ": words are saved again", fs.readFileSync(moved, "utf8").includes("AFTER"), true);
+    await run("window.fetch = realFetch");
+    await click(row("Chapter 1.4"));
+    await settled("content/docs/part-1/page-4.md");
+    await click(row("Chapter 1.3"));
+    await settled("content/docs/part-2/page-3-2.md");
+    await drag(row("Chapter 1.3"), row("Chapter 1.5"), false);
+    await settled("content/docs/part-1/page-3-2.md");
+    await failAfter("revert", "site");
+    await click(button("Undo", "#toasts"));
+    await closed("an undo");
+    await settled("content/docs/part-2/page-3-2.md");
+    await run("window.fetch = realFetch");
+    await drag(row("Chapter 1.3"), row("Chapter 1.5"), false);
+    await settled("content/docs/part-1/page-3-2.md");
+  }
+  await run("window.fetch = realFetch");
+  await click(row("Chapter 1.4"));
+  await settled("content/docs/part-1/page-4.md");
+  await failAfter("trash", "site");
+  await click(button("Move to trash", "#details"));
+  await closed("the trash");
+  await until("the start page after the trash", 'return !document.querySelector("#welcome").hidden && document.querySelector("#notice").hidden');
+  await run("window.fetch = realFetch");
 
   expect("filters on a small site", await run('return document.querySelector("#show").hidden'), true);
 

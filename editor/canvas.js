@@ -45,12 +45,16 @@ let stopLoading = null;
 /** Show the page of a document. Resolves to true when its content is in place, false when another page took its turn. */
 async function openPage(path, body, titles) {
   stopLoading?.(false);
+  let limit;
   const loaded = await new Promise((done) => {
     stopLoading = done;
+    limit = setTimeout(done, 30000, null);
     frame.onload = () => { if (new URLSearchParams(frame.contentWindow.location.search).get('path') === path) done(true); };
     // Setting `src` would add a step to the browser's history, and Back would then change only the frame.
     frame.contentWindow.location.replace(location.origin + '/_redpen/edit/page?path=' + encodeURIComponent(path));
   });
+  clearTimeout(limit);
+  if (loaded === null) throw new Error('The page did not load.');
   if (!loaded) return false;
   frame.onload = stopLoading = null;
   page = frame.contentDocument;
@@ -1342,6 +1346,14 @@ let refreshCode = null;
 
 function listen() {
   page.execCommand('defaultParagraphSeparator', false, 'p');
+  // `inert` does not reach into a frame that already has the keyboard.
+  for (const type of ['keydown', 'beforeinput', 'cut', 'paste', 'drop']) {
+    page.addEventListener(type, (event) => {
+      if (!app.blocked) return;
+      event.stopImmediatePropagation();
+      if (type !== 'keydown') event.preventDefault();
+    }, true);
+  }
   page.addEventListener('input', onInput);
   page.addEventListener('keydown', (event) => {
     if (!canvas.onShortcut(event)) onKey(event);
