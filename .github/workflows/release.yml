@@ -116,14 +116,20 @@ jobs:
           nix develop --accept-flake-config ".#devShells.${{ matrix.system }}.release" -c sh -c '
             set -eu
             blood pkg fetch
+            blood=$(command -v blood)
+            if [ "$(uname)" = Linux ]; then
+              # The wrapper runs blood in a sandbox with the loader of Nix, where the system clang
+              # cannot start. These runners have the usual loader, so skip it.
+              blood=$(grep -o "/nix/store/[^ ]*/libexec/blood/blood" "$blood" | tail -n 1)
+            fi
             # No apostrophes here: this script is single-quoted.
             # Drop the compiler/linker search paths of the Nix shell so the system
             # clang uses the system C/C++ runtime instead of Nix store paths.
             env -u NIX_CFLAGS_COMPILE -u NIX_LDFLAGS -u NIX_LD -u NIX_LD_LIBRARY_PATH \
               -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH -u LIBRARY_PATH \
               -u LD_LIBRARY_PATH -u PKG_CONFIG_PATH \
-              BLOOD_CC=/usr/bin/clang \
-              blood build redpen.main --release -o dist/redpen
+              BLOOD_CC=/usr/bin/clang BLOOD_TOOLCHAIN=local \
+              "$blood" build redpen.main --release -o dist/redpen
           '
           chmod 755 dist/redpen
           dist/redpen --version
