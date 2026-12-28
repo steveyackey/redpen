@@ -161,6 +161,7 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
                 tags: tags,
                 section: "",
                 order: order,
+                date: "",
             }
             match create_section(root, title, opts) {
                 .Ok(c) => {
@@ -182,6 +183,7 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
                 tags: tags,
                 section: section,
                 order: order,
+                date: "",
             }
             match create_document_with(root, first, title, opts) {
                 .Ok(c) => {

@@ -80,7 +80,7 @@ Warnings do not change the exit code unless you pass `--strict`. Each names the 
 | Links | Text such as "here" or "read more" that says nothing on its own (Lighthouse's English list), and a web address as text |
 | Metadata | Missing `<title>` or viewport, the same title or description on several pages, relative addresses in `og:image`, `og:url`, `twitter:image`, or the canonical link |
 | Structured data | No `WebSite` on the home page, `BreadcrumbList` with relative addresses or fewer than two steps |
-| Sitemap | An address without a page, twice, outside the site, or different from the page's canonical link; a `noindex` page in it; an indexable page missing from it; a date that is invalid or in the future |
+| Sitemap | An address without a page, twice, outside the site, or different from the page's canonical link; a `noindex` page in it; an indexable page missing from it; a date that is invalid or in the future in every time zone |
 | Loading | Images without `width` and `height`, more than 100 rules in `_headers` (the Cloudflare Pages limit) |
 
 The sitemap checks need an absolute `base_url`. A hidden page that should also stay out of search needs `robots: "noindex"`; until then it is reported as missing from the sitemap.

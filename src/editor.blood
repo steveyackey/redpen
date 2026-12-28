@@ -354,7 +354,10 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
     let kind = value_str_or(input, "kind", "post")
     let title = value_str_or(input, "title", "").trim().clone()
     if title.is_empty() { return edit_error(422u16, "Give it a title first.") }
-    let opts = NewDocOptions { draft: true, description: "", tags: Vec.new(), section: value_str_or(input, "section", ""), order: .None }
+    // The writer's own calendar day: the browser can be in another time zone than this computer.
+    let today = value_str_or(input, "today", "")
+    let date = try { std.time.format_date(std.time.parse_date(today)?) } catch { std.Malformed { .. } => local_today() }
+    let opts = NewDocOptions { draft: true, description: "", tags: Vec.new(), section: value_str_or(input, "section", ""), order: .None, date: date }
     let made = if kind == "section" { create_section(p.root, title, opts) } else { create_document_with(p.root, kind, title, opts) }
     let doc = match move made {
         .Ok(d) => d,
@@ -367,10 +370,6 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
         _ => ?,
     }
     let head = made_head ?? ""
-    // The writer's own calendar day, which can differ from the UTC one.
-    let today = value_str_or(input, "today", "")
-    let utc = "\ndate: ${scaffold_today()}"
-    if yaml_date(today) { head = head.replace(utc, "\ndate: $today") }
     if !head.is_empty() { std.sys.write_text(full, "$head\n")? }
     let _ = Preview.refresh(mut p)
     let m: Map<str, Value> = Map.new()

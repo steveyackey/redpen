@@ -24,6 +24,13 @@ in_image "$tmp/empty" new my-site >/dev/null
 [ -f "$tmp/empty/my-site/site.yaml" ] || fail "new did not create a site"
 mine "$tmp/empty"
 
+# New files take the date of the zone in TZ. These two zones are always a calendar day or more apart.
+for zone in Pacific/Kiritimati Pacific/Pago_Pago; do
+  docker run --rm -e TZ="$zone" -v "$tmp/empty/my-site:/site" "$image" new post "$zone" --json >"$tmp/post.json"
+  grep -q "\"date\":\"$(TZ="$zone" date +%F)\"" "$tmp/post.json" || fail "TZ=$zone gave $(cat "$tmp/post.json")"
+done
+rm "$tmp/empty/my-site/content/posts/pacific-"*
+
 cp -R "$root/examples/blog" "$tmp/blog"
 cp -R "$root/examples/docs" "$tmp/docs"
 mv "$tmp/empty/my-site" "$tmp/new"

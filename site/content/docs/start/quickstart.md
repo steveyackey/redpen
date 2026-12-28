@@ -88,7 +88,7 @@ redpen new section "Reference" --order 30 --description "Every command and setti
 | `redpen new doc "Title" --section guides` | `content/docs/guides/<slug>.md` | `/docs/guides/<slug>/` |
 | `redpen new section "Reference" --order 30` | `content/docs/reference/index.md` | `/docs/reference/` |
 
-Titles are slugified for filenames and URLs. The generated files include frontmatter and a placeholder body for you to edit. A new document gets the current date in UTC, which can be a day ahead of or behind yours, and an existing file is never overwritten.
+Titles are slugified for filenames and URLs. The generated files include frontmatter and a placeholder body for you to edit. A new document gets today's date in your time zone, and an existing file is never overwritten.
 
 ## 5. Inspect and search
 

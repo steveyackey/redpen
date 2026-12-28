@@ -67,7 +67,7 @@ nix develop -c blood run -- bench 100 --json
 | `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML output (`--strict` fails on warnings too): one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids; `{ok, files, links_checked, problems, warnings}`; non-zero exit on problems |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content locally without building; ranking title > headings > tags > description > body; `--json` → `{query, count, results}`; exits 0 on empty |
 | `redpen new DIR [--json]` | Scaffold a starter site (`search_ui: true`, starter docs section, `AGENTS.md`, `CLAUDE.md`, authoring notes) |
-| `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create a post/page/doc; `doc` writes docs frontmatter and honors `--section`/`--order` |
+| `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create a post/page/doc; `doc` writes docs frontmatter and honors `--section`/`--order`. The file gets today's date in the local time zone (`TZ`) |
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md` |
 | `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) |
 | `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page, or doc (confirm before destructive use) |

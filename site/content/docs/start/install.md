@@ -128,6 +128,7 @@ docker run --rm -it -p 127.0.0.1:8080:8080 -v "${PWD}:/site" ghcr.io/steveyackey
 - **Keep `127.0.0.1:` in `-p`.** Without it, Docker offers the port to your whole network.
 - **Another port:** with `-p 127.0.0.1:3000:8080`, change 8080 to 3000 in the printed link.
 - **Files belong to you.** redpen writes as the owner of the mounted directory, so you never need `--user`.
+- **Dates are in UTC.** To date new files by your own calendar, add `-e TZ=America/Chicago` with the name of your time zone. The editor uses the date of your browser, so it needs no setting.
 
 To type `redpen edit` as usual, add this to `~/.zshrc` or `~/.bashrc`:
 

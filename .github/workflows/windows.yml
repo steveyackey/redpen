@@ -89,6 +89,18 @@ jobs:
           dist/redpen.exe new doc Nested --section 'guides\deep' made-here
           dist/redpen.exe remove 'guides\deep\nested.md' made-here
           [ ! -e made-here/content/docs/guides/deep/nested.md ]
+      - name: New posts take the date of the Windows time zone
+        shell: pwsh
+        run: |
+          # These two zones are always a calendar day or more apart.
+          foreach ($zone in 'Line Islands Standard Time', 'Dateline Standard Time') {
+            tzutil /s $zone
+            $want = [DateTime]::UtcNow.Add([TimeZoneInfo]::FindSystemTimeZoneById($zone).BaseUtcOffset).ToString('yyyy-MM-dd')
+            $made = dist/redpen.exe new post $zone --json made-here | ConvertFrom-Json
+            if ($made.date -ne $want) { throw "${zone}: $($made.date), not $want" }
+            "${zone}: $want"
+          }
+          tzutil /s UTC
       - name: Installer in PowerShell 7
         shell: pwsh
         run: scripts/test-install.ps1 -Assets .

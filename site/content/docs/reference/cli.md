@@ -256,7 +256,7 @@ redpen new section "Title" [--description TEXT] [--order N] [--json] [DIR]
 - `doc` writes `content/docs/[<section>/]<slug>.md` (URL `/<docs_path>/[<section>/]<slug>/`). `--section` accepts a path; each segment is slugified. Without `--order`, docs get `order: 1000`.
 - `section` writes `content/docs/<slug>/index.md` with `section_title`, `section_order` (from `--order`, default `1000`), and `order: 1`.
 - Titles are slugified for filenames/URLs. `--description` and `--tags` may use separate or `=` forms. `--section` is valid only for `new doc`; `--order` only for `new doc` and `new section`.
-- The file date is the current date in UTC. `--draft` writes `draft: true`.
+- The file date is today's date in the time zone of your computer. Set `TZ`, such as `TZ=America/Chicago`, to use another zone on macOS and Linux. [In Docker](../start/install.md#with-docker), the zone is UTC until you set `TZ`. If the zone is unknown, the date is in UTC. `--draft` writes `draft: true`.
 - Existing files are never overwritten (`file already exists: …`).
 - `--json` prints `{ok, path, file, title, slug, kind, draft, date, url}`; human output prints `created <path>`.
 

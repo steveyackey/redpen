@@ -1,0 +1,72 @@
+namespace redpen
+
+/// A clock stopped at 2026-12-29 01:30 UTC, in Chicago (UTC-6).
+priv layer ChicagoEvening: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 1798507800000000000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { -6 * 3600 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+/// A clock stopped at 2026-12-28 21:30 UTC, in Sydney (UTC+11).
+priv layer SydneyMorning: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 1798493400000000000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 11 * 3600 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+/// The instant of `ChicagoEvening` on a computer that cannot tell its time zone.
+priv layer UnknownZone: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 1798507800000000000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { fail std.sys.IoError { kind: .NotFound, path: "zone" } }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+test "today: the calendar day of the writer, on both sides of UTC" {
+    provide { ChicagoEvening } {
+        assert std.time.format_rfc3339(std.sys.Clock.wall()).starts_with("2026-12-29T01:30:00")
+        assert local_today() == "2026-12-28"
+    }
+    provide { SydneyMorning } {
+        assert std.time.format_rfc3339(std.sys.Clock.wall()).starts_with("2026-12-28T21:30:00")
+        assert local_today() == "2026-12-29"
+    }
+    provide { UnknownZone } { assert local_today() == "2026-12-29" }
+}
+
+test "today: posts, pages, docs and sections all use the local date" {
+    provide { std.sys.MemFs, ChicagoEvening } {
+        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://e.com\n")?
+        for kind in ["post", "page", "doc"] {
+            let made = create_document_with("/s", kind, "Late $kind", NewDocOptions { draft: false, description: "", tags: Vec.new(), section: "", order: .None, date: "" })
+            assert made is .Ok(_)
+            let .Ok(d) = made else { return }
+            assert d.date == "2026-12-28"
+            assert std.sys.Fs.read_text(d.path)?.contains("\ndate: 2026-12-28\n")
+        }
+        let made = create_section("/s", "Late", NewDocOptions { draft: false, description: "", tags: Vec.new(), section: "", order: .None, date: "" })
+        assert made is .Ok(_)
+        assert std.sys.Fs.read_text("/s/content/docs/late/index.md")?.contains("\ndate: 2026-12-28\n")
+    }
+}
+
+test "today: the audit accepts a date from any time zone" {
+    // Written in the morning in Sydney, audited at the same moment on a server in UTC.
+    provide { SydneyMorning } { assert local_today() <= latest_today() && latest_today() == "2026-12-29" }
+    provide { ChicagoEvening } { assert latest_today() == "2026-12-29" }
+}
+
+test "today: the browser's date wins in the editor, and a bad one is ignored" {
+    provide { std.sys.MemFs, ChicagoEvening, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let p = Preview.open("/s", true)
+        let cases = [("Tokyo", "2026-12-29", "2026-12-29"), ("None", "", "2026-12-28"), ("Bad", "2026-99-99", "2026-12-28")]
+        for c in cases {
+            let made = ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"post\",\"title\":\"${c.0}\",\"today\":\"${c.1}\"}")
+            assert made.0 == 200u16
+            assert std.sys.Fs.read_text("/s/${value_str_or(made.1, "path", "")}")?.contains("\ndate: ${c.2}\n")
+        }
+    }
+}
