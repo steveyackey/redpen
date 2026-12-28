@@ -93,8 +93,8 @@ pub fn apply_filter(name: str, input: Value, args: Vec<Value>) -> Value {
     }
     if name == "date" {
         let raw = value_text(input)
-        let .Some(ts) = parse_timestamp(raw) else { return .Str(raw) }
-        let dt = std.time.utc(ts)
+        let .Some(d) = parse_written_date(raw) else { return .Str(raw) }
+        let dt = std.time.at_offset(d.at, d.offset)
         if args.len() > 0 {
             let fmt = value_text(args[0].clone())
             return .Str(std.time.format_civil(dt, fmt))

@@ -68,17 +68,17 @@ Section ordering: root section, then `section_order`, then section slug. Page or
 
 ## Dates
 
-`date` accepts ISO dates (`2026-12-10`), RFC 3339 timestamps (`2026-12-10T14:30:00Z`), RFC 822 dates (`Thu, 10 Dec 2026 14:30:00 GMT`), and common human-readable dates (`December 10, 2026`). The normalized values exposed to templates are:
+`date` accepts ISO dates (`2026-12-10`), RFC 3339 timestamps (`2026-12-10T14:30:00Z`), RFC 822 dates (`Thu, 10 Dec 2026 14:30:00 GMT`), and common human-readable dates (`December 10, 2026`). The time can leave out seconds and end with an offset, as in `2026-12-10 20:00 -0500`. A date or time without an offset is read as UTC. Pages show the day you wrote, in every time zone, and feeds carry the same moment in UTC. The normalized values exposed to templates are:
 
 | Field | Example |
 | --- | --- |
 | `page.date`, `page.date_iso` | `2026-12-10` |
 | `page.date_rfc3339` | `2026-12-10T00:00:00Z` |
-| `page.date_rfc822` | `Thu, 10 Dec 2026 00:00:00 GMT` |
+| `page.date_rfc822` | `Thu, 10 Dec 2026 00:00:00 +0000` |
 | `page.date_human` | `December 10, 2026` |
 | `page.updated` | ISO date or `""` |
 
-Empty or unparseable dates normalize to empty strings; they do not fail the build.
+An empty date stays empty, and text that is not a date is kept as you wrote it. Neither fails the build.
 
 ## Excerpts, reading time, and tags
 

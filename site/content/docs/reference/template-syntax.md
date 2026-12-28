@@ -153,7 +153,7 @@ Filters chain with `|`, optionally take parenthesized arguments, and are evaluat
 | `urlencode` | Percent-encode text for URLs |
 | `json` | Compact JSON serialization, returned as raw output |
 | `truncate(n)` | Truncate to `n` bytes (default `100`) on a UTF-8 character boundary and append `…` when shortened |
-| `date(fmt?)` | Parse a date and format it with `std.time.format_civil` directives (`%Y`, `%B`, `%d`, `%e`, `%H`, `%M`, `%a`, `%b`, and others). Default format is `%B %e, %Y`. Empty or unparseable input is returned unchanged |
+| `date(fmt?)` | Parse a date and format it with `std.time.format_civil` directives (`%Y`, `%B`, `%d`, `%e`, `%H`, `%M`, `%a`, `%b`, and others). Default format is `%B %e, %Y`. A time with an offset is shown as written. Empty or unparseable input is returned unchanged |
 | `slugify` | Lowercase URL slug: Unicode letters preserved, separators collapsed to one hyphen |
 | `sort(key?)`, `sort_by(key?)` | Stable ascending sort of a list. Without a key compares text; with a key path compares that field as number or text |
 | `limit(n)` | First `n` items of a list, or first `n` characters of a string. With no argument returns the input |

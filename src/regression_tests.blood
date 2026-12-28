@@ -76,6 +76,28 @@ test "regression: dates honour offsets and am/pm" {
     assert date_info("March 5, 2026 12:30 AM").rfc3339 == "2026-03-05T00:30:00Z"
 }
 
+test "regression: a date with an offset stays on the day its author wrote" {
+    // Hugo writes the first form, Jekyll the second, feeds the last.
+    for raw in ["2026-12-28T20:00:00-05:00", "2026-12-28 20:00 -0500", "2026-12-28 20:00:00 -0500", "2026-12-28T20:00-05:00", "Mon, 28 Dec 2026 20:00:00 -0500"] {
+        let d = date_info(raw)
+        assert d.iso == "2026-12-28" && d.human == "December 28, 2026"
+        assert d.rfc3339 == "2026-12-29T01:00:00Z" && d.rfc822 == "Tue, 29 Dec 2026 01:00:00 +0000"
+    }
+    let tokyo = date_info("2026-12-28T06:00:00+09:00")
+    assert tokyo.iso == "2026-12-28" && tokyo.human == "December 28, 2026"
+    assert tokyo.rfc3339 == "2026-12-27T21:00:00Z"
+    let args: Vec<Value> = [Value.Str("%Y-%m-%d %H:%M")]
+    assert value_text(apply_filter("date", Value.Str("2026-12-28T20:00:00-05:00"), args)) == "2026-12-28 20:00"
+}
+
+test "regression: a time without seconds is kept" {
+    assert date_info("2026-12-28 20:00").rfc3339 == "2026-12-28T20:00:00Z"
+    assert date_info("2026-12-28T20:00").rfc3339 == "2026-12-28T20:00:00Z"
+    // An unknown zone keeps the day.
+    assert date_info("2026-12-28 20:00 America/New_York").rfc3339 == "2026-12-28T00:00:00Z"
+    assert date_info("2026-12-28").iso == "2026-12-28"
+}
+
 test "regression: dotted names build directory pages" {
     let d = reg_post("v1.2.md", "x")?
     assert d.url == "/blog/v1.2/"

@@ -29,6 +29,35 @@ priv fn date_rfc3339(s: str) -> Option<std.time.Timestamp> {
     try { .Some(std.time.parse_rfc3339(s)?) } catch { std.Malformed { .. } => .None }
 }
 
+/// A moment, and the UTC offset in seconds of the clock it was written by.
+@derive(Copy)
+pub struct WrittenDate {
+    pub at: std.time.Timestamp
+    pub offset: i64
+}
+
+priv fn written_date(rfc3339: str) -> Option<WrittenDate> {
+    let .Some(at) = date_rfc3339(rfc3339) else { return .None }
+    let n = rfc3339.len()
+    let offset: i64 = 0
+    if rfc3339.byte(n - 1) != 'Z' && rfc3339.byte(n - 1) != 'z' {
+        let minutes = (date_digits(rfc3339[n - 5..n - 3]) ?? 0) * 60 + (date_digits(rfc3339[n - 2..n]) ?? 0)
+        offset = minutes.to_i64() * 60
+        if rfc3339.byte(n - 6) == '-' { offset = 0 - offset }
+    }
+    .Some(WrittenDate { at: at, offset: offset })
+}
+
+/// The time after an ISO date: `20:00`, `20:00:00`, `20:00 -0500`, `20:00:00+01:00`.
+priv fn date_iso_time(iso: str, rest: str) -> Option<WrittenDate> {
+    let end: u64 = 0
+    while end < rest.len() && (is_ascii_digit(rest.byte(end)) || rest.byte(end) == ':' || rest.byte(end) == '.') { end += 1 }
+    let .Some(t) = date_time(rest[0..end]) else { return .None }
+    let zone = rest[end..rest.len()].trim()
+    let .Some(offset) = date_offset(if zone.is_empty() { "Z" } else { zone.clone() }) else { return .None }
+    written_date("${iso}T${date_pad(t.0, 2)}:${date_pad(t.1, 2)}:${date_pad(t.2, 2)}$offset")
+}
+
 priv fn date_iso_prefix(s: str) -> Option<str> {
     if s.len() < 10 || !s.is_char_boundary(10) { return .None }
     try { .Some(std.time.format_date(std.time.parse_date(s[0..10])?)) } catch { std.Malformed { .. } => .None }
@@ -69,7 +98,7 @@ priv fn date_time(tok: str) -> Option<(u64, u64, u64)> {
 }
 
 /// Parse dates that spell out the month, such as RFC 822 or `March 5, 2026 3:00 PM`.
-priv fn date_named(core: str) -> Option<std.time.Timestamp> {
+priv fn date_named(core: str) -> Option<WrittenDate> {
     let month: Option<u64> = .None
     let day: Option<u64> = .None
     let year: Option<u64> = .None
@@ -107,38 +136,43 @@ priv fn date_named(core: str) -> Option<std.time.Timestamp> {
     let hour = time.0
     if meridiem == "pm" && hour < 12 { hour += 12 }
     if meridiem == "am" && hour == 12 { hour = 0 }
-    date_rfc3339("${date_pad(y, 4)}-${date_pad(mo, 2)}-${date_pad(d, 2)}T${date_pad(hour, 2)}:${date_pad(time.1, 2)}:${date_pad(time.2, 2)}$offset")
+    written_date("${date_pad(y, 4)}-${date_pad(mo, 2)}-${date_pad(d, 2)}T${date_pad(hour, 2)}:${date_pad(time.1, 2)}:${date_pad(time.2, 2)}$offset")
 }
 
 /// Parse an ISO date, RFC 3339 timestamp, RFC 822 date or human-readable date.
 /// Values without an offset are UTC.
-pub fn parse_timestamp(raw: str) -> Option<std.time.Timestamp> {
+pub fn parse_written_date(raw: str) -> Option<WrittenDate> {
     let core = raw.trim()
-    if date_rfc3339(core) is .Some(ts) { return .Some(ts) }
+    if written_date(core) is .Some(d) { return .Some(d) }
     if date_iso_prefix(core) is .Some(iso) {
         if core.len() > 11 && (core.byte(10) == 'T' || core.byte(10) == 't' || core.byte(10) == ' ') {
-            let local = "${iso}T${core[11..core.len()]}"
-            if date_rfc3339(local) is .Some(ts) { return .Some(ts) }
-            if date_rfc3339("${local}Z") is .Some(ts) { return .Some(ts) }
+            let rest = core[11..core.len()]
+            if written_date("${iso}T$rest") is .Some(d) { return .Some(d) }
+            if written_date("${iso}T${rest}Z") is .Some(d) { return .Some(d) }
+            if date_iso_time(iso, rest) is .Some(d) { return .Some(d) }
         }
-        return date_rfc3339("${iso}T00:00:00Z")
+        return written_date("${iso}T00:00:00Z")
     }
     date_named(core)
 }
 
+pub fn parse_timestamp(raw: str) -> Option<std.time.Timestamp> {
+    if parse_written_date(raw) is .Some(d) { .Some(d.at) } else { .None }
+}
+
 /// Build all date representations for a frontmatter date value. Unparseable
-/// text is kept verbatim in every field.
+/// text is kept verbatim in every field. Readers see the day the author wrote; feeds and
+/// metadata carry the same moment in UTC.
 pub fn date_info(raw: str) -> DateInfo {
-    let .Some(ts) = parse_timestamp(raw) else {
+    let .Some(d) = parse_written_date(raw) else {
         let core = raw.trim().clone()
         return DateInfo { iso: core.clone(), rfc3339: core.clone(), rfc822: core.clone(), human: core }
     }
-    let rfc3339 = std.time.format_rfc3339(ts)
-    let dt = std.time.utc(ts)
+    let here = std.time.at_offset(d.at, d.offset)
     DateInfo {
-        iso: rfc3339[0..10].clone(),
-        rfc3339: rfc3339,
-        rfc822: std.time.format_civil(dt, "%a, %d %b %Y %H:%M:%S +0000"),
-        human: std.time.format_civil(dt, "%B %e, %Y").replace("  ", " "),
+        iso: std.time.format_date(here.date),
+        rfc3339: std.time.format_rfc3339(d.at),
+        rfc822: std.time.format_civil(std.time.utc(d.at), "%a, %d %b %Y %H:%M:%S +0000"),
+        human: std.time.format_civil(here, "%B %e, %Y").replace("  ", " "),
     }
 }
