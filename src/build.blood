@@ -664,6 +664,8 @@ priv fn render_not_found(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs }
 priv fn render_search(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let ctx = page_ctx(synthetic_page("Search", "Search this site", "/search/"))
     ctx.insert("search_entries", search_entries_value(b.posts, b.pages, docs_search_order(b.landing, b.sections, b.docs)))
+    // A function scope keeps the names of the script off the page.
+    ctx.insert("search_script", Value.Str("(() => {\n${SEARCH_PAGE_JS}})();"))
     emit_page(b, mut out, "search.html", "search/index.html", ctx)?
 }
 

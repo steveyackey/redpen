@@ -1,3 +1,5 @@
+<p align="center"><img src="site/static/pen.svg" width="280" alt="A red fountain pen drawing a red line"></p>
+
 # redpen
 
 A static site generator for docs and blogs, written in [Blood](https://github.com/steveyackey/blood). Content pages ship no JavaScript.
@@ -7,11 +9,15 @@ A static site generator for docs and blogs, written in [Blood](https://github.co
 It builds blogs and documentation sites. Docs get sections, a sidebar, a TOC, breadcrumbs, and a previous/next pager. Blogs get pagination, related posts, series, topic groups, and archive pages. The CLI includes local search, the `redpen serve` preview server, and the `redpen audit` check for built output.
 
 ```sh
-nix develop          # Blood compiler, image tools, bloodtest
+nix develop          # Blood compiler and bloodtest
 redpen new my-site      # scaffold a starter site
 cd my-site
 redpen build            # write public/
 ```
+
+![The editor: page list on the left, the page itself in the middle, its settings on the right](docs/screenshots/editor-light.png)
+
+`redpen edit` opens the site in your browser and lets you write on the real page. See [Visual editor](#visual-editor).
 
 ## Features
 
@@ -74,7 +80,7 @@ Supported assets: Linux x86_64, Linux arm64, macOS arm64. The installer defaults
 ### Work on redpen from this repository
 
 ```sh
-nix develop                                   # enter the dev shell (Blood, image tools, bloodtest)
+nix develop                                   # enter the dev shell (Blood, bloodtest)
 
 blood run -- new my-site                      # scaffold a site (site.yaml, content/, templates/, static/)
 blood run -- build my-site                    # render the site into my-site/public/
@@ -147,7 +153,7 @@ Options:
 | `redpen edit [DIR] [-p/--port 8080] [--no-open] [--json]` | Open the visual editor in your browser. Drafts are included. Listens on `127.0.0.1` only. See [Visual editor](#visual-editor). |
 | `redpen check [DIR] [--json]` | Validate `site.yaml`, templates, and content (including docs) without writing output. |
 | `redpen audit [DIR] [-o OUT] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
-| `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search site content locally without building. Deterministic ranking: title match > tags > headings > description > body; multiple terms combine their scores. `--kind` and `--tag` filter results, `--limit` caps them. Human output is a table; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`. Exit 0 even with zero results; errors exit 1. |
+| `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search site content locally without building. Deterministic ranking: title > headings > tags > description > body; pages with every word come before pages with some, and a query equal to a title puts that page first. The `/search/` page uses the same order. `--kind` and `--tag` filter results, `--limit` caps them. Human output is a table; `--json` returns `{query, count, results:[{title, url, anchor, kind, score, snippet}]}`. Exit 0 even with zero results; errors exit 1. |
 | `redpen new DIR [--json]` | Scaffold a new starter site in `DIR`: `site.yaml` (with `search_ui: true`), posts/pages plus a starter docs section, templates (including docs/search templates), `static/style.css` (including styles for code frames, cards/link cards, and steps) + `static/favicon.svg`, and site authoring docs (`AGENTS.md`, `CLAUDE.md` importing it, and content/template notes). |
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create `content/posts/<slug>.md`, `content/pages/<slug>.md`, or `content/docs/[<section>/]<slug>.md`. `doc` writes docs frontmatter (`title`, date, `draft`, `description`, `order`, `tags`); `--section` places the doc under a docs section and `--order` sets its sidebar order. Fails if the file already exists. |
 | `redpen new section "Title" [--order N] [DIR]` | Create a docs section landing page at `content/docs/<slug>/index.md` (with title/order frontmatter and a placeholder body). |
@@ -172,8 +178,6 @@ redpen edit my-site -p 9000 --no-open
 ```
 
 You edit posts, pages and docs on the page as visitors will see it, with your own theme.
-
-![The editor: page list on the left, the page itself in the middle, its settings on the right](docs/screenshots/editor-light.png)
 
 - **Write:** type Markdown shortcuts (`#` for a heading, `-` for a list, `>` for a quote, three backticks for code) or press `/` for blocks: headings, lists, tables, code, images, callouts and your components. Drag blocks to move them. Switch to Markdown at any time.
 - **Images:** drop, paste or choose a file. Large photos are turned upright, scaled and stripped of location data before they are saved to `static/images/`.
@@ -697,8 +701,8 @@ All outputs are deterministic: no build timestamps or random ordering.
 Search ships in three layers, so the default output stays zero-JS except for the opt-in `/search/` page:
 
 1. **`/search-index.json`** (when `search_index: true`, default). Compact deterministic JSON array ordered posts newest first, then pages (home page first when `content/pages/index.md` exists), then docs in docs nav order. Entries:
-   `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}`: `kind` is `"post"`, `"page"`, or `"doc"`; `section` is the doc section slug or `""`; `headings` is the TOC titles list; `text` is the raw Markdown body. Drafts, hidden docs (`hidden: true`/`sidebar: false`), and pages with `search: false` are omitted; the home page is included when it has a source `index.md`. Linked from `llms.txt` (`## Feeds & tools`) and served as `application/json` via `_headers`.
-2. **`redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]`**: local search over content with no build needed. Deterministic ranking: title match > tags > headings > description > body; multiple terms are combined (AND-ish, scores summed). Human output is a table; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`. Exit 0 with empty results, 1 on error.
+   `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, heading_ids, text}`: `kind` is `"post"`, `"page"`, or `"doc"`; `section` is the doc section slug or `""`; `headings` is the TOC titles list and `heading_ids` holds their ids; `text` is the raw Markdown body. Drafts, hidden docs (`hidden: true`/`sidebar: false`), and pages with `search: false` are omitted; the home page is included when it has a source `index.md`. Linked from `llms.txt` (`## Feeds & tools`) and served as `application/json` via `_headers`.
+2. **`redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]`**: local search over content with no build needed. Deterministic ranking: title > headings > tags > description > body; the same order as the `/search/` page. Human output is a table; `--json` returns `{query, count, results:[{title, url, anchor, kind, score, snippet}]}`. Exit 0 with empty results, 1 on error.
 3. **Optional `/search/` page** when `search_ui: true` (default false in the library; `true` in `redpen new` scaffolds and examples). `templates/search.html` renders a static catalog of all indexed entries server-side (readable with JS disabled) plus one small inline vanilla-JS script that reads `/search-index.json`, filters as you type or from `?q=`, and renders results with `textContent` (no `innerHTML` injection). Header/footer link "Search" when enabled; `/search/` is in the sitemap and `_headers`. The home page is included in the catalog when `content/pages/index.md` exists. This is the only page allowed executable JavaScript; `redpen audit` permits it only when `search_ui: true`.
 
 ## Preview server (`redpen serve`)

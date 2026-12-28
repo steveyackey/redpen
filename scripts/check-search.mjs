@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+// Checks that the browser (client/search.js) and `redpen search` rank alike:
+// for every page title and a list of common queries, on one built site.
+//
+// Usage: node scripts/check-search.mjs SITE_DIR BUILT_DIR redpen [args...]
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+const [site, out, command, ...args] = process.argv.slice(2);
+const code = readFileSync(new URL("../client/search.js", import.meta.url), "utf8");
+const { prepare, search, headingFor } = new Function(code + "\nreturn { prepare, search, headingFor };")();
+const pages = JSON.parse(readFileSync(out + "/search-index.json", "utf8")).map(prepare);
+
+const titles = pages.map((page) => page.item.title);
+const queries = [
+  "install", "editor", "Visual Editor", "images", "optimize", "deploy", "shortcode", "callouts", "drafts", "tag",
+  "table of contents", "custom domain", "site config", "raw-html", "e", "instal", "deploy nosuchword", "nosuchword", "search-index.json",
+  ...titles, ...titles.map((title) => title.toUpperCase()),
+];
+const show = (hits) => hits.map((hit) => hit.score + " " + hit.url).join("\n");
+let failures = 0;
+
+for (const query of queries) {
+  const cli = JSON.parse(execFileSync(command, [...args, "search", "--json", "--limit", "1000", query, site], { encoding: "utf8" })).results;
+  const { hits, terms, phrase } = search(pages, query);
+  const browser = hits.map(({ item, score }) => {
+    const id = item.heading_ids[headingFor(item, terms, phrase)];
+    return { score, url: item.url + (id ? "#" + id : "") };
+  });
+  const expected = show(cli.map((hit) => ({ score: hit.score, url: hit.url + (hit.anchor ? "#" + hit.anchor : "") })));
+  if (show(browser) !== expected) {
+    failures++;
+    console.error(`"${query}" ranks differently\n--- browser\n${show(browser)}\n--- redpen search\n${expected}`);
+  }
+}
+for (const title of titles) {
+  for (const query of [title, title.toUpperCase(), title.toLowerCase()]) {
+    const first = search(pages, query).hits[0]?.item.title;
+    if (first?.toLowerCase() !== title.toLowerCase()) {
+      failures++;
+      console.error(`"${query}" puts "${first}" first`);
+    }
+  }
+}
+if (failures) process.exit(1);
+console.log(`Search order matches for ${queries.length} queries.`);

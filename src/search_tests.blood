@@ -67,6 +67,9 @@ test "search_index_json entries, keys, order and escaping" {
     assert gh.len() == 2u64
     assert gh.at(0)?.as_str() == .Some("Install Steps")
     assert gh.at(1)?.as_str() == .Some("Verify & Test")
+    let ids = guide_entry.get("heading_ids")?
+    assert ids.len() == 2u64
+    assert ids.at(0)?.as_str() == .Some("install-steps")
 
     assert search_index_json(Vec.new(), Vec.new(), Vec.new(), "https://example.com") == "[]"
 }
@@ -118,13 +121,13 @@ test "heading extraction strips tags and decodes entities" {
     let html = "<h1>Skip</h1><h2 id=\"one\">One <code>two</code></h2><h3>Tom &amp; Jerry &#39;quote&#39; &#x41;</h3><h6>Six</h6><p>not a heading</p>"
     let headings = search_extract_headings(html)
     assert headings.len() == 3u64
-    assert headings[0] == "One two"
-    assert headings[1] == "Tom & Jerry 'quote' A"
-    assert headings[2] == "Six"
+    assert headings[0] == ("One two", "one")
+    assert headings[1] == ("Tom & Jerry 'quote' A", "")
+    assert headings[2] == ("Six", "")
     assert search_extract_headings("<p>none</p>").len() == 0u64
 }
 
-test "search_content ranks title over tags over headings over description over body" {
+test "search_content ranks title over headings over tags over description over body" {
     let title_doc = search_test_post("title.md", "---\ntitle: Rust Guide\ndescription: unrelated\nexcerpt: unrelated\n---\nnothing here\n")?
     let tag_doc = search_test_post("tag.md", "---\ntitle: Tagged\ndescription: unrelated\nexcerpt: unrelated\ntags: [rust]\n---\nnothing here\n")?
     let heading_doc = search_test_post("heading.md", "---\ntitle: Heading\ndescription: unrelated\nexcerpt: unrelated\n---\n## Rust notes\n\nnothing\n")?
@@ -134,30 +137,63 @@ test "search_content ranks title over tags over headings over description over b
     let hits = search_content("rust", [tag_doc.clone(), body_doc.clone(), title_doc.clone(), desc_doc.clone(), heading_doc.clone()], Vec.new(), Vec.new(), "", "", 0u64)
     assert hits.len() == 5u64
     assert hits[0].title == "Rust Guide"
-    assert hits[1].title == "Tagged"
-    assert hits[2].title == "Heading"
+    assert hits[1].title == "Heading"
+    assert hits[2].title == "Tagged"
     assert hits[3].title == "Described"
     assert hits[4].title == "Body"
-    assert hits[0].score == 150u64
-    assert hits[1].score == 40u64
-    assert hits[2].score == 30u64
-    assert hits[3].score == 15u64
-    assert hits[4].score == 5u64
+    assert hits[1].anchor == "rust-notes"
+    assert hits[0].anchor == ""
     assert hits[0].kind == "post"
     assert hits[0].url == "/blog/title/"
 
-    // Case-insensitive query and exact title word bonus.
+    // Any letter case scores the same.
     let upper = search_content("RUST", [title_doc.clone()], Vec.new(), Vec.new(), "", "", 0u64)
     assert upper.len() == 1u64
-    assert upper[0].score == 150u64
-    // Substring that is not a whole title word gets only the contains bonus.
-    let substring_doc = search_test_post("rusty.md", "---\ntitle: Rusty\ndescription: unrelated\nexcerpt: unrelated\n---\nnothing\n")?
-    let sub = search_content("rust", [substring_doc.clone()], Vec.new(), Vec.new(), "", "", 0u64)
-    assert sub.len() == 1u64
-    assert sub[0].score == 100u64
+    assert upper[0].score == hits[0].score
+    // A whole word beats the start of a word, which beats the inside of one.
+    let start = search_test_post("rusty.md", "---\ntitle: Rusty\ndescription: unrelated\nexcerpt: unrelated\n---\nnothing\n")?
+    let inside = search_test_post("trust.md", "---\ntitle: Trust\ndescription: unrelated\nexcerpt: unrelated\n---\nnothing\n")?
+    assert search_test_titles("rust", [inside.clone(), start.clone(), title_doc.clone()]) == ["Rust Guide", "Rusty", "Trust"]
 }
 
-test "search_content requires all terms and ignores empty queries" {
+priv fn search_test_titles(query: str, posts: Vec<Doc>) -> Vec<str> {
+    let out = Vec.new()
+    for hit in search_content(query, posts, Vec.new(), Vec.new(), "", "", 0u64) { out.push(hit.title.clone()) }
+    out
+}
+
+test "a query equal to a title puts that page first in any letter case" {
+    let overview = search_test_post("guides.md", "---\ntitle: Guides\ndescription: The visual editor and visual editor tips\ntags: [visual editor]\n---\n## Visual editor\n\nVisual editor. Visual editor. Visual editor.\n\n## The visual editor again\n")?
+    let editor = search_test_post("editor.md", "---\ntitle: Visual editor\ndescription: Write in the browser\n---\nOpen it with a command.\n")?
+    let longer = search_test_post("longer.md", "---\ntitle: Visual editor themes\ndescription: visual editor\ntags: [visual, editor]\n---\n## Visual editor\n\nvisual editor\n")?
+    let posts: Vec<Doc> = [overview.clone(), longer.clone(), editor.clone()]
+    for query in ["Visual editor", "Visual Editor", "VISUAL EDITOR", "  visual   editor "] {
+        assert search_test_titles(query, posts)[0] == "Visual editor"
+    }
+    for post in posts {
+        assert search_test_titles(std.text.upper(post.title), posts)[0] == post.title
+    }
+    let accented = search_test_post("ete.md", "---\ntitle: Été à Paris\n---\ntext\n")?
+    assert search_test_titles("ÉTÉ À PARIS", [editor.clone(), accented.clone()]) == ["Été à Paris"]
+}
+
+test "search matches singular and plural and does not reward repetition" {
+    let repeats = ""
+    for _ in 0..200u64 { repeats.push("shortcode ") }
+    let long = search_test_post("long.md", "---\ntitle: Everything\n---\n$repeats\n")?
+    let topic = search_test_post("shortcodes.md", "---\ntitle: Shortcodes\n---\nBlocks.\n")?
+    let image = search_test_post("image.md", "---\ntitle: Image galleries\n---\nPictures.\n")?
+    let category = search_test_post("category.md", "---\ntitle: Category pages\n---\nLists.\n")?
+    let theming = search_test_post("theming.md", "---\ntitle: Theming\n---\nColours.\n")?
+    let posts: Vec<Doc> = [long.clone(), topic.clone(), image.clone(), category.clone(), theming.clone()]
+    assert search_test_titles("theme", posts) == ["Theming"]
+    assert search_test_titles("shortcode", posts) == ["Shortcodes", "Everything"]
+    assert search_test_titles("images", posts) == ["Image galleries"]
+    assert search_test_titles("gallery", posts) == ["Image galleries"]
+    assert search_test_titles("categories", posts) == ["Category pages"]
+}
+
+test "search_content prefers pages with every word and ignores empty queries" {
     let both = search_test_post("both.md", "---\ntitle: Rust Async\n---\ncontent\n")?
     let only_rust = search_test_post("only-rust.md", "---\ntitle: Rust Only\n---\ncontent\n")?
     let only_async = search_test_post("only-async.md", "---\ntitle: Async Only\n---\ncontent\n")?
@@ -165,8 +201,9 @@ test "search_content requires all terms and ignores empty queries" {
     assert hits.len() == 1u64
     assert hits[0].title == "Rust Async"
 
-    let none = search_content("rust missingterm", [both.clone(), only_rust.clone(), only_async.clone()], Vec.new(), Vec.new(), "", "", 0u64)
-    assert none.len() == 0u64
+    // With no page that has every word, the pages with the most words remain.
+    assert search_test_titles("rust missingterm", [both.clone(), only_rust.clone(), only_async.clone()]) == ["Rust Async", "Rust Only"]
+    assert search_test_titles("missingterm", [both.clone(), only_rust.clone()]).is_empty()
 
     assert search_content("", [both.clone()], Vec.new(), Vec.new(), "", "", 0u64).len() == 0u64
     assert search_content(" \t\n ", [both.clone()], Vec.new(), Vec.new(), "", "", 0u64).len() == 0u64

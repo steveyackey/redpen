@@ -193,7 +193,7 @@ redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit
 | `--drafts` | off | Include drafts (also included when config `drafts: true`) |
 | `--json` | off | Print JSON instead of a table |
 
-`--kind=`, `--tag=`, and `--limit=` forms are also accepted. Ranking: query terms are lowercased unique whitespace-separated tokens, and every term must match somewhere. Per term: title contains +100, whole word in title +50, tag +40, heading +25, description/excerpt +15, body +5. Results sort by score descending, then title ascending, then URL ascending. Hidden pages, docs with `sidebar: false`, and `search: false` pages are excluded.
+`--kind=`, `--tag=`, and `--limit=` forms are also accepted. Results come in the same order as on the `/search/` page; see [Ranking](../guides/search.md#ranking). Hidden pages, docs with `sidebar: false`, and `search: false` pages are excluded.
 
 JSON result:
 

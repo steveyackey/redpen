@@ -398,6 +398,7 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
                 let hm = Map.new()
                 hm.insert("title", Value.Str(h.title.clone()))
                 hm.insert("url", Value.Str(h.url.clone()))
+                hm.insert("anchor", Value.Str(h.anchor.clone()))
                 hm.insert("kind", Value.Str(h.kind.clone()))
                 hm.insert("score", Value.UInt(h.score))
                 hm.insert("snippet", Value.Str(h.snippet.clone()))
@@ -414,7 +415,8 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
             if hits.len() > 0u64 {
                 out.push("SCORE  KIND  TITLE  URL\n")
                 for h in hits {
-                    out.push("${h.score}  ${h.kind}  ${h.title}  ${h.url}\n")
+                    let at = if h.anchor.is_empty() { h.url.clone() } else { "${h.url}#${h.anchor}" }
+                    out.push("${h.score}  ${h.kind}  ${h.title}  $at\n")
                     if !h.snippet.is_empty() { out.push("  ${h.snippet}\n") }
                 }
             }

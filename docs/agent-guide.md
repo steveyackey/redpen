@@ -37,11 +37,12 @@ Compact JSON array, deterministic order: posts newest first, then pages (home pa
   "date": "2026-12-10",
   "reading_time": 3,
   "headings": ["Requirements", "Steps"],
+  "heading_ids": ["requirements", "steps"],
   "text": "raw markdown body…"
 }
 ```
 
-`kind` is `"post"`, `"page"`, or `"doc"`; `section` is the docs section slug or `""`; `headings` is the TOC titles list; `text` is the raw Markdown body (shortcodes and `.md` links unexpanded).
+`kind` is `"post"`, `"page"`, or `"doc"`; `section` is the docs section slug or `""`; `headings` is the TOC titles list and `heading_ids` holds their ids; `text` is the raw Markdown body (shortcodes and `.md` links unexpanded).
 
 ## Link behavior
 
@@ -56,7 +57,7 @@ All commands accept `DIR` (default `.`) and `--json`; JSON failures are `{"ok":f
 
 | Command | Agent use |
 | --- | --- |
-| `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content without building. Deterministic ranking: title > tags > headings > description > body; multiple terms combine scores. `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`; exit 0 with empty results. |
+| `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content without building. Deterministic ranking: title > headings > tags > description > body; same order as the `/search/` page. `--json` returns `{query, count, results:[{title, url, anchor, kind, score, snippet}]}`; exit 0 with empty results. |
 | `redpen inspect [DIR] [--json]` | Site config (including docs keys, `allow_raw_html`, and `topics`), content metadata, tag graph, and route plan (docs, topics, `list_posts` pages, and paginated routes, kinds/sections/sidebar info) without writing output. |
 | `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) with URLs and metadata. |
 | `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output. |

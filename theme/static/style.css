@@ -132,7 +132,15 @@ main { flex: 1 0 auto; padding-block: 2.25rem 3.5rem; }
 .docs-layout { display: grid; gap: 1.5rem; }
 .docs-main { min-width: 0; }
 .docs-sidebar { font-size: .93rem; }
-.docs-nav-mobile > summary { margin-bottom: .7rem; padding: .45rem .7rem; border: var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+/* The docs menu is closed on small screens; wide ones always show it. */
+.docs-nav-mobile > summary { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: .45rem .8rem; border: var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer; list-style: none; }
+.docs-nav-mobile > summary::-webkit-details-marker { display: none; }
+.docs-nav-mobile[open] > summary { margin-bottom: .9rem; }
+.docs-menu-icon, .docs-menu-arrow { flex: none; }
+.docs-menu-label { font-weight: 700; }
+.docs-menu-page { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.docs-menu-arrow { margin-left: auto; }
+.docs-nav-mobile[open] .docs-menu-arrow { transform: rotate(180deg); }
 .docs-nav-section { margin-bottom: 1rem; }
 .docs-nav-title { margin: 0 0 .25rem; font-size: .78rem; font-weight: 700; text-transform: uppercase; }
 .docs-nav-list { margin: 0; padding: 0; border-left: var(--line); list-style: none; }
@@ -152,7 +160,15 @@ main { flex: 1 0 auto; padding-block: 2.25rem 3.5rem; }
 @media (min-width: 56rem) {
   .docs-layout { grid-template-columns: 15rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
   .docs-sidebar { position: sticky; top: 1.25rem; max-height: calc(100vh - 2.5rem); overflow: auto; }
-  .docs-nav-mobile > summary { display: none; }
+}
+@supports selector(::details-content) {
+  @media (min-width: 56rem) {
+    .docs-nav-mobile > summary { display: none; }
+    .docs-nav-mobile::details-content { display: block; content-visibility: visible; }
+  }
+}
+@media (max-width: 55.99rem) {
+  .docs-nav-link { padding-block: .55rem; }
 }
 @media (min-width: 64rem) {
   .doc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; gap: 2rem; align-items: start; }

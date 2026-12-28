@@ -59,6 +59,8 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
         assert std.sys.Fs.exists("/site/templates/doc.html")?
         assert std.sys.Fs.exists("/site/templates/search.html")?
         assert std.sys.Fs.exists("/site/templates/partials/docs-sidebar.html")?
+        // Phones start with the docs menu closed.$1        // Wide code must scroll in its own box, not widen the page on a phone.
+        assert SCAFFOLD_STYLE_CSS.contains(".docs-layout, .doc-grid { grid-template-columns: minmax(0, 1fr);")
         assert std.sys.Fs.exists("/site/templates/partials/toc.html")?
         assert std.sys.Fs.exists("/site/templates/partials/pagination.html")?
 

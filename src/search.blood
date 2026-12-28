@@ -8,6 +8,10 @@ pub struct SearchHit {
     pub kind: str
     pub score: u64
     pub snippet: str
+    /// Id of the heading that answers the query, or "" for the page itself.
+    pub anchor: str
+    /// How many of the query words the page has.
+    pub matched: u64
 }
 
 pub fn kind_of(d: Doc) -> str {
@@ -25,29 +29,77 @@ pub fn search_is_indexable(d: Doc) -> bool {
     true
 }
 
-priv fn search_is_word_byte(b: u8) -> bool {
-    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+/// Lowercase words with one space before, between and after them, so a
+/// whole-word test is a search for " word ".
+priv fn search_fold(text: str) -> str {
+    let lower = std.text.lower(text)
+    let out = std.bytes.Bytes.with_capacity(lower.len() + 2u64)
+    out.push_byte(' ')
+    let spaced = true
+    let i: u64 = 0u64
+    while i < lower.len() {
+        let d = std.text.decode_char(lower, i)
+        if lower.byte(i) == '_' || std.text.is_alphanumeric(d.c) {
+            out.push_str(lower[i..i + d.len])
+            spaced = false
+        } else if !spaced {
+            out.push_byte(' ')
+            spaced = true
+        }
+        i += d.len
+    }
+    if !spaced { out.push_byte(' ') }
+    out.to_str() ?? " "
 }
 
-priv fn search_any_contains(items: Vec<str>, needle: str) -> bool {
+/// Folded items on lines of their own, so a phrase cannot span two of them.
+priv fn search_lines(items: Vec<str>) -> str {
+    let out = "\n"
     for item in items {
-        if item.contains(needle) { return true }
+        out.push(search_fold(item))
+        out.push("\n")
     }
-    false
+    out
 }
 
-priv fn search_contains_word(hay: str, word: str) -> bool {
-    if word.is_empty() { return false }
-    let start: u64 = 0u64
-    while start <= hay.len() {
-        let .Some(idx) = find_from(hay, start, word) else { return false }
-        let before_ok = if idx == 0u64 { true } else { !search_is_word_byte(hay.byte(idx - 1u64)) }
-        let end = idx + word.len()
-        let after_ok = if end >= hay.len() { true } else { !search_is_word_byte(hay.byte(end)) }
-        if before_ok && after_ok { return true }
-        start = idx + 1u64
+priv struct SearchTerm {
+    text: str
+    forms: Vec<str>
+}
+
+/// The same English word in singular or plural, or ending in -ing.
+priv fn search_forms(term: str) -> Vec<str> {
+    let n = term.len()
+    if n < 3u64 { return Vec.new() }
+    for i in 0u64..n {
+        if term.byte(i) >= 0x80u8 { return Vec.new() }
     }
-    false
+    let out = ["${term}s", "${term}es"]
+    if term.ends_with("y") { out.push("${term[0..n - 1u64]}ies") }
+    if term.ends_with("e") { out.push("${term[0..n - 1u64]}ing") }
+    if n < 4u64 { return out }
+    if term.ends_with("ies") { out.push("${term[0..n - 3u64]}y") }
+    if term.ends_with("es") { out.push(term[0..n - 2u64].clone()) }
+    if term.ends_with("s") { out.push(term[0..n - 1u64].clone()) }
+    out
+}
+
+/// 4 for a whole word, 2 for the start of a word, 1 inside a word, 0 for none.
+priv fn search_quality(field: str, term: SearchTerm) -> u64 {
+    let inside = field.contains(term.text)
+    if inside && field.contains(" ${term.text} ") { return 4u64 }
+    for form in term.forms {
+        if field.contains(" $form ") { return 4u64 }
+    }
+    if !inside { return 0u64 }
+    if field.contains(" ${term.text}") { 2u64 } else { 1u64 }
+}
+
+priv fn search_answers(text: str, terms: Vec<SearchTerm>) -> bool {
+    for term in terms {
+        if search_quality(text, term) < 2u64 { return false }
+    }
+    true
 }
 
 priv fn search_collapse_ws(s: str) -> str {
@@ -97,7 +149,14 @@ priv fn search_strip_tags(html: str) -> str {
     out
 }
 
-pub fn search_extract_headings(html: str) -> Vec<str> {
+priv fn search_id_of(tag: str) -> str {
+    let .Some(at) = find_from(tag, 0u64, " id=\"") else { return "" }
+    let .Some(end) = find_from(tag, at + 5u64, "\"") else { return "" }
+    decode_entities(tag[at + 5u64..end].clone())
+}
+
+/// The headings h2 to h6 of a rendered page as `(text, id)`.
+pub fn search_extract_headings(html: str) -> Vec<(str, str)> {
     let out = Vec.new()
     let i: u64 = 0u64
     while i < html.len() {
@@ -122,7 +181,7 @@ pub fn search_extract_headings(html: str) -> Vec<str> {
         let stripped = search_strip_tags(raw)
         let decoded = decode_entities(stripped)
         let plain = search_collapse_ws(decoded)
-        if !plain.is_empty() { out.push(plain) }
+        if !plain.is_empty() { out.push((plain, search_id_of(html[open..gt]))) }
         i = close_gt + 1u64
     }
     out
@@ -184,8 +243,13 @@ priv fn search_entry_value(d: Doc, base_url: str) -> Value {
     m.insert("reading_time", Value.UInt(d.reading_minutes))
     let headings = search_extract_headings(d.html)
     let heading_values = Vec.with_capacity(headings.len())
-    for h in headings { heading_values.push(Value.Str(h.clone())) }
+    let id_values = Vec.with_capacity(headings.len())
+    for h in headings {
+        heading_values.push(Value.Str(h.0.clone()))
+        id_values.push(Value.Str(h.1.clone()))
+    }
     m.insert("headings", Value.List(heading_values))
+    m.insert("heading_ids", Value.List(id_values))
     m.insert("text", Value.Str(d.body.clone()))
     Value.Map(m)
 }
@@ -204,29 +268,22 @@ pub fn search_index_json(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, base_
     out.to_str() ?? "[]"
 }
 
-priv fn search_query_terms(query: str) -> Vec<str> {
-    let out = Vec.new()
-    let i: u64 = 0u64
-    while i < query.len() {
-        let b = query.byte(i)
-        if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
-            i += 1u64
-            continue
+priv fn search_query_terms(phrase: str) -> Vec<SearchTerm> {
+    let out: Vec<SearchTerm> = Vec.new()
+    for word in phrase.split(" ") {
+        let seen = word.is_empty()
+        for term in out {
+            if term.text == word { seen = true }
         }
-        let start = i
-        while i < query.len() {
-            let c = query.byte(i)
-            if c == ' ' || c == '\t' || c == '\n' || c == '\r' { break }
-            i += 1u64
-        }
-        let term = ascii_lower(query[start..i].clone())
-        let seen = false
-        for existing in out.clone() {
-            if existing == term { seen = true }
-        }
-        if !seen { out.push(term) }
+        if !seen { out.push(SearchTerm { text: word.clone(), forms: search_forms(word) }) }
     }
     out
+}
+
+/// Lowercase without moving any byte, so an offset also fits the original.
+priv fn search_lower_in_place(text: str) -> str {
+    let lower = std.text.lower(text)
+    if lower.len() == text.len() { lower } else { ascii_lower(text) }
 }
 
 priv fn search_first_match(hay: str, terms: Vec<str>) -> Option<(u64, u64)> {
@@ -247,9 +304,9 @@ priv fn search_first_match(hay: str, terms: Vec<str>) -> Option<(u64, u64)> {
 /// Return roughly 120 bytes of context around the first query-term match,
 /// walking UTF-8 boundaries and adding ellipses where the text is cut.
 pub fn search_make_snippet(terms: Vec<str>, body: str, description: str, excerpt: str) -> str {
-    let body_l = ascii_lower(body)
-    let desc_l = ascii_lower(description)
-    let excerpt_l = ascii_lower(excerpt)
+    let body_l = search_lower_in_place(body)
+    let desc_l = search_lower_in_place(description)
+    let excerpt_l = search_lower_in_place(excerpt)
     let corp = ""
     let match_info: Option<(u64, u64)> = .None
 
@@ -306,63 +363,84 @@ pub fn search_make_snippet(terms: Vec<str>, body: str, description: str, excerpt
     out
 }
 
-priv fn search_score_doc(d: Doc, terms: Vec<str>, kf: str, tf: str) -> Option<SearchHit> {
+/// The id of the heading to link to, unless the title already answers the query.
+priv fn search_anchor(title: str, headings: Vec<(str, str)>, terms: Vec<SearchTerm>, phrase: str) -> str {
+    if search_answers(title, terms) { return "" }
+    for h in headings {
+        if search_fold(h.0).contains(phrase) { return h.1.clone() }
+    }
+    for h in headings {
+        if search_answers(search_fold(h.0), terms) { return h.1.clone() }
+    }
+    ""
+}
+
+priv fn search_score_doc(d: Doc, terms: Vec<SearchTerm>, phrase: str, kf: str, tf: str) -> Option<SearchHit> {
     if !search_is_indexable(d) { return .None }
     let kind = kind_of(d)
-    if !kf.is_empty() && ascii_lower(kind) != kf { return .None }
+    if !kf.is_empty() && kind != kf { return .None }
     if !tf.is_empty() {
         let tag_ok = false
-        for t in d.tags.clone() {
+        for t in d.tags {
             if ascii_lower(t) == tf { tag_ok = true }
         }
         if !tag_ok { return .None }
     }
 
-    let title_l = ascii_lower(d.title)
-    let desc_l = ascii_lower(d.description)
-    let excerpt_l = ascii_lower(d.excerpt)
-    let body_l = ascii_lower(d.body)
-    let tag_ls = Vec.new()
-    for t in d.tags.clone() { tag_ls.push(ascii_lower(t)) }
-    let heading_ls = Vec.new()
-    for h in search_extract_headings(d.html) { heading_ls.push(ascii_lower(h)) }
+    let title = search_fold(d.title)
+    let headings = search_extract_headings(d.html)
+    let heading_texts = Vec.with_capacity(headings.len())
+    for h in headings { heading_texts.push(h.0.clone()) }
+    let heading_lines = search_lines(heading_texts)
+    // Points per quality step, bonus for the whole phrase, text.
+    let fields: Vec<(u64, u64, str)> = [
+        (60u64, 200u64, title.clone()),
+        (12u64, 100u64, heading_lines.clone()),
+        (10u64, 40u64, search_lines(d.tags)),
+        (6u64, 40u64, search_lines([d.description.clone(), d.excerpt.clone()])),
+        (2u64, 20u64, search_fold(d.body)),
+    ]
 
+    let n = terms.len()
     let score: u64 = 0u64
+    let matched: u64 = 0u64
+    let title_words: u64 = 0u64
+    for word in title.split(" ") {
+        if !word.is_empty() { title_words += 1u64 }
+    }
+    let whole_title = title_words == n
+    let words = Vec.new()
     for term in terms {
-        let matched = false
-        let term_score: u64 = 0u64
-        if title_l.contains(term) {
-            matched = true
-            term_score += 100u64
-            if search_contains_word(title_l, term) { term_score += 50u64 }
+        let points: u64 = 0u64
+        for f in fields { points += f.0 * search_quality(f.2, term) }
+        if points > 0u64 { matched += 1u64 }
+        score += points
+        if search_quality(title, term) != 4u64 { whole_title = false }
+        words.push(term.text.clone())
+        for form in term.forms { words.push(form.clone()) }
+    }
+    if matched == 0u64 { return .None }
+    if n > 1u64 {
+        for f in fields {
+            if f.2.contains(phrase) { score += f.1 }
         }
-        if search_any_contains(tag_ls, term) {
-            matched = true
-            term_score += 40u64
-        }
-        if search_any_contains(heading_ls, term) {
-            matched = true
-            term_score += 25u64
-        }
-        if desc_l.contains(term) || excerpt_l.contains(term) {
-            matched = true
-            term_score += 15u64
-        }
-        if body_l.contains(term) {
-            matched = true
-            term_score += 5u64
-        }
-        if !matched { return .None }
-        score += term_score
+    }
+    if title.starts_with(phrase) { score += 50u64 }
+    if heading_lines.contains("\n${phrase}\n") { score += 30u64 }
+    if title == phrase {
+        score += 2000u64 * n
+    } else if whole_title {
+        score += 1000u64 * n
     }
 
-    let snippet = search_make_snippet(terms, d.body, d.description, d.excerpt)
     .Some(SearchHit {
         title: d.title.clone(),
         url: d.url.clone(),
         kind: kind,
         score: score,
-        snippet: snippet,
+        snippet: search_make_snippet(words, d.body, d.description, d.excerpt),
+        anchor: search_anchor(title, headings, terms, phrase),
+        matched: matched,
     })
 }
 
@@ -372,26 +450,36 @@ priv fn search_hit_precedes(a: SearchHit, b: SearchHit) -> bool {
     a.url < b.url
 }
 
-/// Search already-filtered documents with deterministic scoring.
+/// Search already-filtered documents. client/search.js ranks the same way.
 ///
-/// Query terms are split on whitespace and lowercased (ASCII). Every term must
-/// match somewhere (AND semantics). Per term: title contains +100, exact title
-/// word +50, any tag +40, any heading +25, description/excerpt +15, body +5.
-/// Results sort by score desc, title asc, url asc. `kind_filter` is
+/// The query and every field are folded to lowercase words. A query word scores
+/// once in each field that has it: title 60, headings 12, tags 10, description
+/// and excerpt 6, body 2, times 4 for a whole word (singular, plural
+/// or -ing), 2 for
+/// the start of a word and 1 inside a word. Phrase bonuses favour fields that
+/// hold the whole query, and a title that equals the query always wins. Pages
+/// that have every word are returned; when there are none, those with the most
+/// words. Ties sort by title, then URL. `kind_filter` is
 /// "post"/"page"/"doc" or ""; `tag_filter` is an exact case-insensitive tag or
 /// ""; `limit` 0 defaults to 20.
 pub fn search_content(query: str, posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, kind_filter: str, tag_filter: str, limit: u64) -> Vec<SearchHit> {
-    let terms = search_query_terms(query)
+    let phrase = search_fold(query)
+    let terms = search_query_terms(phrase)
     if terms.is_empty() { return Vec.new() }
     let kf = ascii_lower(kind_filter.trim().clone())
     let tf = ascii_lower(tag_filter.trim().clone())
 
-    let hits = Vec.new()
+    let found = Vec.new()
+    let most: u64 = 0u64
     for group in [posts.view_of(), pages.view_of(), docs.view_of()] {
         for d in group {
-            if search_score_doc(d, terms, kf, tf) is .Some(hit) { hits.push(hit) }
+            if search_score_doc(d, terms, phrase, kf, tf) is .Some(hit) {
+                if hit.matched > most { most = hit.matched }
+                found.push(hit)
+            }
         }
     }
+    let hits = found.filter { hit => hit.matched == most }
     hits.sort_by { a, b => if search_hit_precedes(a, b) { .Less } else if search_hit_precedes(b, a) { .Greater } else { .Equal } }
     let lim = if limit == 0u64 { 20u64 } else { limit }
     hits.slice(0u64, if hits.len() < lim { hits.len() } else { lim })

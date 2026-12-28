@@ -208,10 +208,10 @@ There is no tabs shortcode (tabs need script or hidden content). Render alternat
 
 ## Search setup
 
-1. Leave `search_index: true` (default) to emit `/search-index.json`. Entries: `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, text}` in deterministic order (posts newest first, then pages, with the home page first when `content/pages/index.md` exists, then docs nav order); `text` is the raw Markdown body; `headings` is the TOC titles list. Drafts and hidden docs are excluded.
+1. Leave `search_index: true` (default) to emit `/search-index.json`. Entries: `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, heading_ids, text}` in deterministic order (posts newest first, then pages, with the home page first when `content/pages/index.md` exists, then docs nav order); `text` is the raw Markdown body; `headings` is the TOC titles list. Drafts and hidden docs are excluded.
 2. Optionally set `search_ui: true` to emit `/search/` from `templates/search.html` (or the scaffold/theme template). It server-renders a static catalog of all indexed entries (works with JS disabled) and adds one small inline vanilla-JS script that reads `/search-index.json`, filters as you type or `?q=`, and renders results with `textContent`. It is the only page allowed executable JS; header/footer link "Search" when enabled.
 3. On any page, set `search: false` to omit it from the index and `/search/`; `hidden: true`/`sidebar: false` omissions also apply.
-4. Use `redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]` for agent/local queries without building. Ranking: title > tags > headings > description > body.
+4. Use `redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]` for agent/local queries without building. Ranking: title > headings > tags > description > body.
 
 ## Markdown links
 

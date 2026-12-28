@@ -29,6 +29,7 @@ Fast gate for the redpen repository:
   6. blood test
   7. blood lint
   8. build + audit examples/blog, examples/docs, and site/ into temp dirs (unless --quick)
+  9. check that the search page and `redpen search` rank alike (needs node; unless --quick)
 
 Options:
   --quick     skip the example builds/audits
@@ -85,6 +86,11 @@ if [ "$QUICK" -eq 0 ]; then
     blood run -- build "$example" -o "$out" >/dev/null
     blood run -- audit "$example" -o "$out"
   done
+  if command -v node >/dev/null 2>&1; then
+    step "search order: browser vs redpen search"
+    blood build -o "$TMP/redpen" >/dev/null
+    node scripts/check-search.mjs site "$TMP/site" "$TMP/redpen"
+  fi
 fi
 
 printf 'check ok\n'

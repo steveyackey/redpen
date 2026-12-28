@@ -99,7 +99,7 @@ Post summary lists (`posts`, `related`, `series`, `newer`, `older`, `posts_by_ye
 | `page.html` | `posts`, `posts_by_year`, `topics` when frontmatter `list_posts: true` (also attached to `page`) |
 | `doc.html` (docs pages) | `docs_nav`, `prev_doc`, `next_doc`, `breadcrumbs` (also `page.breadcrumbs`), docs page fields |
 | `docs.html` (docs landing) | `docs_nav`, `docs_sections` (same list), `docs` and `docs_count` (visible docs count), `prev_doc`/`next_doc` are `Null` |
-| `search.html` | `search_entries`: static catalog of indexed entries |
+| `search.html` | `search_entries`: static catalog of indexed entries; `search_script`: the search script |
 | `404.html` | Synthetic `page` only (`site`, `page`) |
 
 Every template also has `site` and `page`.
@@ -236,7 +236,7 @@ On `post.html`:
 { title, url, kind, description, section }
 ```
 
-It contains only the fields needed for the no-JavaScript catalog. The inline script fetches `/search-index.json` for full entries (`headings`, `text`, `tags`, and other fields). Entries excluded from search (hidden, `search: false`, drafts) are absent from both.
+It contains only the fields needed for the no-JavaScript catalog. The template also receives `search_script`, the script that shows results as you type; print it with `<script>{{ search_script | safe }}</script>`. It fetches `/search-index.json` for full entries (`headings`, `text`, `tags`, and other fields). Entries excluded from search (hidden, `search: false`, drafts) are absent from both.
 
 ## Next
 
