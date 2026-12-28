@@ -196,8 +196,8 @@ const SCAFFOLD_POST_HTML: str = """
 <p class="meta">{% if page.author or site.author %}By {{ page.author | default(site.author) }} · {% endif %}<time datetime="{{ page.date }}">{{ page.date_human }}</time>{% if page.updated %} · Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time>{% endif %} · {{ page.reading_time }} min read{% if page.draft %} · <span class="badge">Draft</span>{% endif %}</p>
 {% if page.tag_links %}<ul class="tags" aria-label="Tags">{% for tag in page.tag_links %}<li><a href="{{ tag.url }}">{{ tag.name }}</a></li>{% endfor %}</ul>{% endif %}
 </header>
+{% if (page.toc | length) > 1 %}{% include "partials/toc.html" %}{% endif %}
 {{ page.content }}
-{% include "partials/toc.html" %}
 {% if page.markdown_url %}<p class="mirror"><a href="{{ page.markdown_url }}">Read this post as Markdown</a></p>{% endif %}
 </article>
 {% if related %}
@@ -229,9 +229,12 @@ const SCAFFOLD_PAGE_HTML: str = """
 {% extends "base.html" %}
 {% block content %}
 <article class="page prose">
+<header class="post-header">
 <h1>{{ page.title }}</h1>
+{% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+</header>
+{% if (page.toc | length) > 1 %}{% include "partials/toc.html" %}{% endif %}
 {{ page.content }}
-{% include "partials/toc.html" %}
 {% if page.markdown_url %}<p class="mirror"><a href="{{ page.markdown_url }}">Read this page as Markdown</a></p>{% endif %}
 </article>
 {% endblock %}
@@ -242,11 +245,9 @@ const SCAFFOLD_BLOG_HTML: str = """
 {% block title %}{{ page.title }} · {{ site.title }}{% endblock %}
 {% block content %}
 <section>
-<header class="section-head">
-<div>
+<header class="page-header">
 <h1>{{ page.title }}</h1>
 <p class="lead">{{ page.description | default("All posts, newest first.") }}</p>
-</div>
 </header>
 {% if posts %}
 <ul class="post-list">
@@ -274,7 +275,7 @@ const SCAFFOLD_TAG_HTML: str = """
 {% block title %}{{ page.title }} · {{ site.title }}{% endblock %}
 {% block content %}
 <section>
-<header>
+<header class="page-header">
 <h1>Tag: {{ tag.name }}</h1>
 <p class="lead">{{ tag.count }} post{% if tag.count != 1 %}s{% endif %}</p>
 </header>
@@ -294,7 +295,7 @@ const SCAFFOLD_TAG_HTML: str = """
 <p>No posts with this tag yet.</p>
 {% endif %}
 {% include "partials/pagination.html" %}
-<p><a href="/tags/">← All tags</a></p>
+<p class="more"><a href="/tags/">← All tags</a></p>
 </section>
 {% endblock %}
 """
@@ -304,7 +305,7 @@ const SCAFFOLD_TAGS_HTML: str = """
 {% block title %}{{ page.title }} · {{ site.title }}{% endblock %}
 {% block content %}
 <section>
-<header>
+<header class="page-header">
 <h1>Tags</h1>
 <p class="lead">Browse posts by topic.</p>
 </header>
@@ -329,23 +330,14 @@ const SCAFFOLD_404_HTML: str = """
 <p class="code">404</p>
 <h1>Page not found</h1>
 <p>{{ page.description }}</p>
-<p><a href="/">Go home</a></p>
+<p><a class="button" href="/">Go home</a></p>
 </section>
 {% endblock %}
 """
 
 const SCAFFOLD_DOCS_HTML: str = """
-{% extends "base.html" %}
-{% block title %}{{ page.title | default(site.docs_title) | default("Docs") }} · {{ site.title }}{% endblock %}
-{% block main_class %}wrap wrap-wide{% endblock %}
-{% block content %}
-<header class="section-head docs-header">
-<div>
-<h1>{{ page.title | default(site.docs_title) | default("Docs") }}</h1>
-<p class="lead">{{ page.description | default(site.docs_description) | default("Documentation") }}</p>
-</div>
-</header>
-{% if page.content %}<div class="prose docs-intro">{{ page.content }}</div>{% endif %}
+{% extends "doc.html" %}
+{% block doc_extra %}
 {% if docs_nav %}
 <div class="docs-cards">
 {% for section in docs_nav %}
@@ -377,7 +369,7 @@ const SCAFFOLD_DOC_HTML: str = """
 <div class="docs-layout">
 {% include "partials/docs-sidebar.html" %}
 <div class="docs-main">
-{% if page.breadcrumbs %}
+{% if (page.breadcrumbs | length) > 1 %}
 <nav class="breadcrumbs" aria-label="Breadcrumb">
 <ol>
 {% for b in page.breadcrumbs %}<li>{% if loop.last %}<span aria-current="page">{{ b.title }}</span>{% else %}<a href="{{ b.url }}">{{ b.title }}</a>{% endif %}</li>{% endfor %}
@@ -391,6 +383,7 @@ const SCAFFOLD_DOC_HTML: str = """
 {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 </header>
 {{ page.content }}
+{% block doc_extra %}{% endblock %}
 {% if page.updated or page.markdown_url %}
 <footer class="post-footer">
 {% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
@@ -461,13 +454,10 @@ const SCAFFOLD_PAGINATION_HTML: str = """
 const SCAFFOLD_SEARCH_HTML: str = """
 {% extends "base.html" %}
 {% block title %}Search · {{ site.title }}{% endblock %}
-{% block main_class %}wrap wrap-wide{% endblock %}
 {% block content %}
-<header class="section-head">
-<div>
+<header class="page-header">
 <h1>Search</h1>
 <p class="lead">Search posts, pages, and docs. Type a word or two, or pick from the list below.</p>
-</div>
 </header>
 <form class="search-form" action="/search/" method="get" role="search">
 <label for="search-input">Search this site</label>
@@ -735,8 +725,9 @@ a:hover { text-decoration-thickness: 2px; }
 .site-header { border-bottom: 1px solid var(--border); padding: 0.4rem 0; margin-bottom: 2.5rem; }
 .header-inner { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; justify-content: space-between; }
 .brand { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; font-size: 1.15rem; color: var(--fg); text-decoration: none; }
-.nav { list-style: none; display: flex; flex-wrap: wrap; gap: 0 1rem; margin: 0; padding: 0; }
-.nav a, .nav button { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; color: var(--muted); text-decoration: none; font-size: 0.95rem; }
+/* The padding keeps the gaps even; the margin lines the text up with the page. */
+.nav { list-style: none; display: flex; flex-wrap: wrap; margin: 0 -0.5rem; padding: 0; }
+.nav a, .nav button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 0.5rem; color: var(--muted); text-decoration: none; font-size: 0.95rem; }
 .nav a:hover { color: var(--fg); text-decoration: underline; }
 main { padding-bottom: 3rem; }
 h1, h2, h3 { line-height: 1.2; letter-spacing: -0.015em; margin: 0 0 0.75rem; }
@@ -746,18 +737,20 @@ h3, .post-card h2 { font-size: 1.2rem; margin: 0 0 0.35rem; }
 h3 a, .post-card h2 a { color: var(--fg); text-decoration: none; }
 h3 a:hover, .post-card h2 a:hover { color: var(--accent); text-decoration: underline; }
 p { margin: 0 0 1rem; }
-.hero { padding: 1rem 0 2.5rem; }
+.hero { padding-bottom: 1.5rem; }
 .lead { font-size: 1.2rem; color: var(--muted); max-width: 38rem; }
 .meta { color: var(--muted); font-size: 0.9rem; margin-bottom: 0.5rem; }
 .mirror { margin-top: 2.5rem; font-size: 0.9rem; }
 .section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem 1rem; margin-bottom: 1rem; }
-.section-head h2, .section-head h1 { margin: 0 0 0.25rem; }
+.section-head h2 { margin: 0 0 0.25rem; }
 .post-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
 .post-card { background: var(--card); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1.25rem; }
 .post-card h2 { margin: 0 0 0.35rem; font-size: 1.2rem; }
 .post-card h2 a { color: var(--fg); text-decoration: none; }
 .post-card h2 a:hover { color: var(--accent); text-decoration: underline; }
 .post-card:hover { border-color: var(--accent); }
+.post-card > :last-child, .post-card article > :last-child { margin-bottom: 0; }
+.more { margin-top: 1.5rem; }
 .tags { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .tags a {
   display: inline-block;
@@ -770,7 +763,7 @@ p { margin: 0 0 1rem; }
   color: var(--muted);
 }
 .tags a:hover { color: var(--fg); border-color: var(--accent); }
-.tag-cloud { list-style: none; margin: 1.5rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.tag-cloud { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .tag-cloud a {
   display: inline-flex;
   gap: 0.4rem;
@@ -783,7 +776,9 @@ p { margin: 0 0 1rem; }
 }
 .tag-cloud a:hover { border-color: var(--accent); }
 .count { color: var(--muted); font-size: 0.8rem; }
-.post-header { margin-bottom: 1.75rem; }
+.page-header, .post-header { margin-bottom: 1.75rem; }
+.page-header h1, .post-header h1 { margin-bottom: 0.5rem; }
+.page-header .lead, .post-header .lead { margin-bottom: 0; }
 .badge { background: var(--accent); color: var(--bg); border-radius: 999px; padding: 0.05rem 0.5rem; font-size: 0.75rem; }
 .prose { max-width: 42rem; }
 .prose img { max-width: 100%; height: auto; border-radius: 0.5rem; }
@@ -823,9 +818,10 @@ p { margin: 0 0 1rem; }
   .nav-next { margin-left: 0; text-align: left; }
 }
 /* v2: docs, TOC, pagination, shortcodes, related/series, and search */
-.wrap-wide { width: min(100% - 2rem, 64rem); }
+/* The header and footer of a docs page are as wide as the page. */
+.wrap-wide, body:has(> .wrap-wide) .wrap { width: min(100% - 2rem, 64rem); }
 .footer-links a { display: inline-block; padding: 0.15rem 0; color: var(--muted); }
-.button { display: inline-block; padding: 0.45rem 0.9rem; border: 1px solid var(--accent); border-radius: 0.45rem; background: var(--accent); color: var(--bg); font-weight: 600; text-decoration: none; cursor: pointer; }
+.button { display: inline-block; padding: 0.45rem 0.9rem; border: 1px solid var(--accent); border-radius: 0.45rem; background: var(--accent); color: var(--bg); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
 .button:hover { text-decoration: none; filter: brightness(1.08); }
 .docs-layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 2rem; align-items: start; }
 .docs-sidebar { position: sticky; top: 1rem; font-size: 0.92rem; }
@@ -848,10 +844,11 @@ p { margin: 0 0 1rem; }
 .breadcrumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 1.25rem; padding: 0; font-size: 0.88rem; color: var(--muted); }
 .breadcrumbs li + li::before { content: "/"; margin-right: 0.35rem; color: var(--muted); }
 .doc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 2rem; align-items: start; }
-.toc { position: sticky; top: 1rem; border-left: 1px solid var(--border); padding-left: 1rem; font-size: 0.88rem; }
+.toc { margin-bottom: 2rem; border-left: 1px solid var(--border); padding-left: 1rem; font-size: 0.88rem; }
+.doc-grid > .toc { position: sticky; top: 1rem; margin-bottom: 0; }
 .toc-title, .toc p { font-weight: 700; margin: 0 0 0.4rem; }
-.toc ul { list-style: none; margin: 0; padding: 0; }
-.toc ul ul { padding-left: 0.75rem; }
+.toc :is(ol, ul) { list-style: none; margin: 0; padding: 0; }
+.toc :is(ol, ul) :is(ol, ul) { padding-left: 0.75rem; }
 .toc a { display: block; padding: 0.2rem 0; color: var(--muted); text-decoration: none; }
 .toc a:hover { color: var(--accent); text-decoration: underline; }
 .doc-pager, .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
@@ -863,17 +860,16 @@ p { margin: 0 0 1rem; }
 .pagination-pages a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .pagination-prev, .pagination-next { text-decoration: none; font-weight: 600; }
 .docs-cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); margin-top: 1.5rem; }
-.docs-card h2 { margin: 0 0 0.5rem; font-size: 1.15rem; }
-.docs-card h2 a { color: var(--fg); text-decoration: none; }
-.docs-card ul { margin: 0; padding-left: 1.1rem; }
-.docs-card li { margin-bottom: 0.35rem; }
+.docs-card ul { list-style: none; margin: 0; padding: 0; }
+.docs-card li { margin-top: 0.6rem; }
+.docs-card li a { font-weight: 600; }
 .docs-card li span { display: block; color: var(--muted); font-size: 0.88rem; }
 .callout { margin: 1.5rem 0; padding: 0.9rem 1rem; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 0.5rem; background: var(--card); }
 .callout-title { font-weight: 700; margin-bottom: 0.35rem; }
 .callout-tip, .callout-info { border-left-color: #0b7285; }
 .callout-warning, .callout-caution, .callout-important { border-left-color: #b45309; }
 .callout-danger { border-left-color: #b3261e; }
-.callout > :last-child { margin-bottom: 0; }
+.callout > :last-child, .details > :last-child { margin-bottom: 0; }
 .figure { margin: 1.5rem 0; }
 .figure img { display: block; max-width: 100%; height: auto; border-radius: 0.5rem; border: 1px solid var(--border); }
 .figure figcaption { margin-top: 0.45rem; color: var(--muted); font-size: 0.88rem; }
@@ -883,7 +879,7 @@ p { margin: 0 0 1rem; }
 .related, .series { margin-top: 2.5rem; }
 .related h2, .series h2 { font-size: 1.2rem; }
 .post-footer { margin-top: 2rem; color: var(--muted); font-size: 0.88rem; }
-.search-form { margin: 1.5rem 0 0.75rem; }
+.search-form { margin: 0 0 0.75rem; }
 .search-form label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
 .search-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .search-row input { flex: 1 1 16rem; padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: 0.45rem; background: var(--bg); color: var(--fg); font: inherit; }
@@ -917,8 +913,8 @@ p { margin: 0 0 1rem; }
 @media (max-width: 50rem) {
   .docs-nav-link { padding-block: 0.55rem; }
   .docs-layout, .doc-grid { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
-  .docs-sidebar, .toc { position: static; }
-  .toc { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 0.75rem; }
+  .docs-sidebar, .doc-grid > .toc { position: static; }
+  .doc-grid > .toc { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 0.75rem; }
 }
 """
 

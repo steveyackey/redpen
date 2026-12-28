@@ -107,7 +107,7 @@ The canonical theme lives in `theme/` in the redpen repository. Site templates a
 | `post.html` | Article, series box, TOC, related posts, newer/older navigation |
 | `page.html` | Standalone page with optional TOC |
 | `doc.html` | Docs page with sidebar, breadcrumbs, TOC, pager, `TechArticle` JSON-LD |
-| `docs.html` | Docs landing page with section and page cards |
+| `docs.html` | Docs landing page: extends `doc.html` and adds section and page cards |
 | `archive.html` | Optional archive page grouped by year |
 | `topics.html`, `topic.html` | Optional topic index and topic post lists |
 | `tag.html`, `tags.html` | Tag post list and tag cloud |

@@ -156,7 +156,7 @@ A docs page template uses the page fields directly:
 
 ### Structured data
 
-The default theme's `doc.html` emits `TechArticle` JSON-LD with title, description, URL, language, author, and dates, plus a `BreadcrumbList` built from `page.breadcrumbs`. All values are JSON-escaped with `<` replaced by `\u003c`. The docs landing page uses `docs.html` and has none of its own.
+The default theme's `doc.html` emits `TechArticle` JSON-LD with title, description, URL, language, author, and dates, plus a `BreadcrumbList` built from `page.breadcrumbs`. All values are JSON-escaped with `<` replaced by `\u003c`. The docs landing page does the same: its `docs.html` extends `doc.html`, so it also has the sidebar, and adds the section cards at the end.
 
 ## Discovery and outputs
 

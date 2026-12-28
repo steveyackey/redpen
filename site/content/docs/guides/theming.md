@@ -21,7 +21,7 @@ theme/
     ├── post.html        # article, series, TOC, related, newer/older
     ├── page.html        # standalone page with optional TOC
     ├── doc.html         # docs page: sidebar, breadcrumbs, TOC, pager
-    ├── docs.html        # docs landing page with section/page cards
+    ├── docs.html        # docs landing page: doc.html plus section/page cards
     ├── archive.html     # optional page grouped by posts_by_year
     ├── topics.html      # optional /topics/ index
     ├── topic.html       # optional /topics/<slug>/ page
@@ -119,7 +119,7 @@ Tokens are a theme convention, not a template API. Templates depend on semantic 
 
 - `base.html` owns the document head (title, description, canonical, theme color, favicon, RSS and Markdown alternates, Open Graph, Twitter card, article metadata, JSON-LD), the skip link, header/footer includes, and `<main id="main">`.
 - Each page template supplies exactly one `<h1>` and extends `base.html`. `redpen audit` enforces one `<h1>` per page.
-- Include `partials/toc.html` on docs, post, and page templates so `page.toc_html` renders when `page.has_toc` is true.
+- Include `partials/toc.html` on docs, post, and page templates so `page.toc_html` renders when `page.has_toc` is true. On posts and pages, the default theme shows it only when there are at least two headings.
 - Include `partials/pagination.html` on `blog.html` and `tag.html`; it uses `paginator`.
 - Include `partials/docs-sidebar.html` on docs pages; it uses `docs_nav` and sets `aria-current="page"`.
 - Keep JSON-LD values escaped with `| json | replace("<", "\\u003c") | safe`. See [Templates](templates.md) and the [template syntax reference](../reference/template-syntax.md).

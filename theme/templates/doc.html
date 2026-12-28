@@ -14,7 +14,7 @@
 <div class="docs-layout">
   {% include "partials/docs-sidebar.html" %}
   <div class="docs-main">
-    {% if page.breadcrumbs %}
+    {% if (page.breadcrumbs | length) > 1 %}
     <nav class="breadcrumbs" aria-label="Breadcrumb">
       <ol>
         {% for b in page.breadcrumbs %}<li>{% if loop.last %}<span aria-current="page">{{ b.title }}</span>{% else %}<a href="{{ b.url }}">{{ b.title }}</a>{% endif %}</li>{% endfor %}
@@ -27,7 +27,8 @@
           <h1>{{ page.title }}</h1>
           {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
         </header>
-        <div class="prose">{{ page.content | safe }}</div>
+        {% if page.content %}<div class="prose">{{ page.content | safe }}</div>{% endif %}
+        {% block doc_extra %}{% endblock %}
         {% if page.updated or page.markdown_url %}
         <footer class="post-footer">
           {% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}

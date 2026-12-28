@@ -1,17 +1,5 @@
-{% extends "base.html" %}
-{% block main_class %}container container-wide{% endblock %}
-{% block content %}
-<header class="page-header docs-header">
-  <h1>{{ page.title | default(site.docs_title) | default("Docs") }}</h1>
-  {% if page.description %}<p class="lead">{{ page.description }}</p>{% elif site.docs_description %}<p class="lead">{{ site.docs_description }}</p>{% endif %}
-  {% if site.docs_url %}
-  <p class="doc-meta">
-    <a href="{{ site.docs_url }}">{{ site.docs_title | default("Docs") }} home</a>
-    {% if page.markdown_url %}<span aria-hidden="true">·</span> <a href="{{ page.markdown_url }}">Read as Markdown</a>{% endif %}
-  </p>
-  {% endif %}
-</header>
-{% if page.content %}<div class="prose docs-intro">{{ page.content | safe }}</div>{% endif %}
+{% extends "doc.html" %}
+{% block doc_extra %}
 {% if docs_nav %}
 <div class="docs-cards">
   {% for section in docs_nav %}

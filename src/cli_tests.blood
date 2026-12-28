@@ -110,7 +110,9 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
         assert std.sys.Fs.exists("/site/templates/doc.html")?
         assert std.sys.Fs.exists("/site/templates/search.html")?
         assert std.sys.Fs.exists("/site/templates/partials/docs-sidebar.html")?
-        // Phones start with the docs menu closed.$1        // Wide code must scroll in its own box, not widen the page on a phone.
+        // Phones start with the docs menu closed.
+        assert std.sys.Fs.read_text("/site/templates/partials/docs-sidebar.html")?.contains("<details class=\"docs-nav-mobile\">")
+        // Wide code must scroll in its own box, not widen the page on a phone.
         assert SCAFFOLD_STYLE_CSS.contains(".docs-layout, .doc-grid { grid-template-columns: minmax(0, 1fr);")
         assert std.sys.Fs.exists("/site/templates/partials/toc.html")?
         assert std.sys.Fs.exists("/site/templates/partials/pagination.html")?
@@ -120,6 +122,13 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
         assert built.1.starts_with("built 1 pages, 1 posts, 2 tags -> /site/public (")
         assert built.1.contains("files, ")
         assert std.sys.Fs.exists("/site/public/index.html")?
+        // The docs landing page is laid out like the other docs pages.
+        let docs_home = std.sys.Fs.read_text("/site/public/docs/index.html")?
+        assert docs_home.contains("<aside class=\"docs-sidebar\"")
+        assert docs_home.contains("<section class=\"post-card docs-card\">")
+        assert !docs_home.contains("class=\"breadcrumbs\"")
+        // A contents list of a single heading helps nobody.
+        assert !std.sys.Fs.read_text("/site/public/about/index.html")?.contains("On this page")
         assert std.sys.Fs.exists("/site/public/blog/hello-world/index.html")?
         assert std.sys.Fs.exists("/site/public/about/index.html")?
         assert std.sys.Fs.exists("/site/public/blog/index.html")?

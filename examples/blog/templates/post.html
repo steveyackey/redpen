@@ -28,7 +28,7 @@
     </ol>
   </aside>
   {% endif %}
-  {% include "partials/toc.html" %}
+  {% if (page.toc | length) > 1 %}{% include "partials/toc.html" %}{% endif %}
   <div class="prose">{{ page.content }}</div>
   {% if page.updated or page.markdown_url %}
   <footer class="post-footer">

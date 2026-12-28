@@ -29,7 +29,7 @@ layout="${LAYOUT:-runaway}"
 for width in 900 1350 1800; do encode "hero-$layout" blog "$width"; done
 for width in 720 1080; do encode hero-phone blog-phone "$width"; done
 # The component form, for the section about the editor: the page and the panel, and closer for phones.
-magick "$work/component.png" -crop 2742x1230+618+0 +repage "$work/component-wide.png"
+magick "$work/component.png" -crop 2700x1211+660+0 +repage "$work/component-wide.png"
 magick "$work/component.png" -crop 1290x1230+2070+0 +repage "$work/component-close.png"
 for width in 900 1350; do encode component-wide form "$width"; done
 for width in 720 1080; do encode component-close form-phone "$width"; done
