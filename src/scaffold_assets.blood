@@ -678,10 +678,10 @@ const SCAFFOLD_STYLE_CSS: str = """
   --radius: 0.5rem;
   --radius-s: 0.25rem;
   --pill: 999px;
-  /* Width of the page, and of its text (about 75 characters) */
+  /* Width of the page, and of the text of docs (about 85 characters) */
   --wrap: 40rem;
   --gutter: 1rem;
-  --measure: 33em;
+  --measure: 40rem;
   --tok-keyword: #7c3aed;
   --tok-string: #0f6b3f;
   --tok-comment: #5c5f66;
@@ -812,8 +812,6 @@ p { margin: 0 0 1rem; }
 .page-header .lead, .post-header .lead { margin-bottom: 0; }
 .badge { background: var(--accent); color: var(--bg); border-radius: var(--pill); padding: 0.125rem 0.5rem; font-size: var(--t-xs); }
 .prose { overflow-wrap: break-word; }
-/* Text keeps a readable width; code, tables, and pictures may use the whole column. */
-.prose :is(p, ul, ol, blockquote) { max-width: var(--measure); }
 .prose img { max-width: 100%; height: auto; border-radius: var(--radius); }
 .prose pre { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; font-size: var(--t-code); overflow-x: auto; }
 .prose code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875em; }
@@ -838,6 +836,15 @@ p { margin: 0 0 1rem; }
 .table-scroll { margin: 0 0 1rem; overflow-x: auto; }
 .prose table { border-collapse: collapse; width: 100%; }
 .prose th, .prose td { border: 1px solid var(--border); padding: 0.375rem 0.625rem; text-align: left; }
+.prose :is(th, td):first-child { min-width: 6rem; }
+@media (min-width: 40rem) {
+  .prose :is(th, td):first-child { min-width: 7.5rem; }
+  /* Four columns and more fit when long paths may wrap. */
+  .prose tr:has(> :nth-child(4)) > :first-child { min-width: 9rem; }
+  .prose tr:has(> :nth-child(4)) > :last-child { min-width: 12rem; }
+  .prose tr:has(> :nth-child(4):last-child) > :nth-child(2) { min-width: 9rem; }
+  .prose tr:has(> :nth-child(4)) > :nth-child(-n + 2) code { overflow-wrap: anywhere; }
+}
 .prose hr { border: 0; border-top: 1px solid var(--border); margin: 2rem 0; }
 .post-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
 .post-nav a { display: flex; flex-direction: column; text-decoration: none; max-width: 48%; }
@@ -853,11 +860,11 @@ p { margin: 0 0 1rem; }
 }
 /* v2: docs, TOC, pagination, shortcodes, related/series, and search */
 /* The header and footer of a docs page are as wide as the page. */
-.wrap-wide, body:has(> .wrap-wide) .wrap { width: min(100% - 2 * var(--gutter), 72rem); }
+@media (min-width: 50.01rem) { .wrap-wide, body:has(> .wrap-wide) .wrap { width: min(100% - 2 * var(--gutter), var(--measure) + 32rem); } }
 .footer-links a { display: inline-block; padding: 0.125rem 0; color: var(--muted); }
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); padding: 0.375rem 1rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--bg); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
 .button:hover { text-decoration: none; filter: brightness(1.08); }
-.docs-layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 2rem; align-items: start; }
+.docs-layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
 .docs-sidebar { font-size: var(--t-s); }
 /* The docs menu is closed on small screens; wide ones always show it. */
 .docs-nav-mobile > summary { display: flex; align-items: center; gap: 0.625rem; min-height: 2.75rem; padding: 0.375rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; list-style: none; }
@@ -875,6 +882,8 @@ p { margin: 0 0 1rem; }
 .docs-nav-link:hover { border-color: var(--accent); color: var(--accent); }
 .docs-nav-link[aria-current="page"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .docs-main { min-width: 0; }
+/* Everything in the column of text shares its width. */
+.docs-main > * { max-width: var(--measure); margin-inline: auto; }
 .breadcrumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0 0 1.25rem; padding: 0; font-size: var(--t-s); color: var(--muted); }
 .breadcrumbs li + li::before { content: "/"; margin-right: 0.375rem; color: var(--muted); }
 .toc { margin-bottom: 2rem; border-left: 1px solid var(--border); padding-left: 1rem; font-size: var(--t-s); }
@@ -952,8 +961,10 @@ p { margin: 0 0 1rem; }
     .docs-nav-mobile > summary { display: none; }
     .docs-nav-mobile::details-content { display: block; content-visibility: visible; }
   }
-  @media (min-width: 64rem) {
-    .doc-grid > .doc { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; column-gap: 2rem; }
+  @media (min-width: 70rem) {
+    .docs-main > * { max-width: min(var(--measure), 100% - 15.5rem); margin-inline: 0; }
+    .docs-main > .doc-grid { max-width: none; }
+    .doc-grid > .doc { display: grid; grid-template-columns: minmax(0, var(--measure)) 13rem; justify-content: space-between; column-gap: 2.5rem; }
     .doc-grid > .doc > * { grid-column: 1; min-width: 0; }
     .doc-grid > .doc > .toc-box { grid-column: 2; grid-row: 1 / span 20; align-self: start; margin: 0; padding-left: 1rem; border: 0; border-left: 1px solid var(--border); border-radius: 0; }
     /* It stays in view when all of it fits; a longer list is part of the page. */
@@ -961,7 +972,6 @@ p { margin: 0 0 1rem; }
       .doc-grid > .doc > .toc-box:not(.toc-long) { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
     }
     .toc-box > summary { display: none; }
-    .doc-grid + .doc-pager { margin-right: 15rem; }
     .toc-box::details-content { display: block; content-visibility: visible; }
     .toc-box .toc { padding: 0; }
     .toc-box .toc-title { display: block; }

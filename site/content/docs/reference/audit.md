@@ -13,7 +13,7 @@ redpen audit [DIR] [-o OUT] [--strict] [--json]
 
 - `DIR` defaults to `.`; configuration is read from `<DIR>/site.yaml` (in particular `output_dir`, `search_ui`, and `page_script`).
 - `-o OUT` / `--out OUT` audits `OUT` instead of the configured output directory.
-- If the output directory does not exist, the command fails with `output directory not found: … (run \`redpen build\` first)`.
+- If the output directory does not exist, the command fails with ``output directory not found: … (run `redpen build` first)``.
 - `--strict` fails on warnings too.
 - Exit code is `0` when there are no problems, `1` when problems are found or the command fails, and `2` for usage errors.
 

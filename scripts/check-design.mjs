@@ -106,11 +106,24 @@ try {
       const art = one(".hero-art");
       // The file has room for the glow around the editor: 5.3% of its width on the right.
       if (art && innerWidth > 640) { const { right, width } = box(art); same("the home page picture", null, right - width * .053); }
+      // Everything in a column of text starts and ends where the column does.
+      for (const column of document.querySelectorAll(".prose, .doc, .doc-body, .callout, .docs-main")) {
+        if (!seen(column)) continue;
+        const style = getComputedStyle(column);
+        const text = column.matches(".doc, .docs-main") ? [...column.children].find((e) => seen(e) && e.matches("header, .breadcrumbs")) : null;
+        const left = text ? box(text).left : box(column).left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+        const right = text ? box(text).right : box(column).right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
+        for (const e of column.querySelectorAll(":scope > *, :scope > .table-scroll > table")) {
+          if (!seen(e) || e.matches(".toc-box, .doc-grid, img, a, .tags") || /^inline/.test(getComputedStyle(e).display)) continue;
+          const wide = e.matches("table") && box(e).right > right;
+          if (Math.abs(box(e).left - left) > 1.5 || (Math.abs(box(e).right - right) > 1.5 && !wide)) problems.push("its own width in a column of text: " + e.tagName.toLowerCase() + (e.classList[0] ? "." + e.classList[0] : "") + " ends " + Math.round(box(e).right - right) + " px from the edge");
+        }
+      }
       if (docs) {
         same("the docs layout", box(docs).left, box(docs).right);
         const title = one(".docs-nav-title"), toc = one(".toc-box"), side = one(".docs-sidebar");
         if (title && !one(".docs-nav-mobile > summary")) same("the page list", box(title).left, null);
-        if (toc) same("On this page", null, box(toc).right);
+        if (toc && !seen(toc.querySelector("summary"))) same("On this page", null, box(toc).right);
         if (side && box(side).bottom > box(foot).top + 1) problems.push("the page list runs into the footer");
         for (const e of docs.querySelectorAll("*")) if (/auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1 && !e.closest("pre, table")) problems.push("scrolls by itself: ." + (e.classList[0] ?? e.tagName));
       }

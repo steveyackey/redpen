@@ -86,7 +86,7 @@ The default theme's `theme/static/style.css` uses CSS custom properties with lig
 | `--t-xs` to `--t-2xl`, `--t-code` | Text sizes |
 | `--control` | Height of buttons and fields |
 | `--radius`, `--radius-s`, `--pill` | Corners |
-| `--wrap`, `--gutter`, `--measure` | Width of the page, the space beside it, and the width of its text (about 75 characters) |
+| `--wrap`, `--gutter`, `--measure` | Width of posts and pages, the space beside them, and the width of the text on docs pages (about 85 characters) |
 | `--sans`, `--mono` | System font stacks |
 | `--tk`, `--ts`, `--tc`, `--tn`, `--ty`, `--tf`, `--tp`, `--to`, `--td`, `--tx` | Syntax highlighting token colors |
 
@@ -102,7 +102,7 @@ Re-theme by overriding tokens in your own stylesheet:
   --accent: #ff2e43;
   --accent-hover: #ff5d6e;
   --code-bg: #101013;
-  --wrap: 72rem;
+  --wrap: 44rem;
 }
 ```
 

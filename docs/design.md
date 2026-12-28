@@ -9,7 +9,7 @@ Set colors, text sizes, corners, and control heights once, in `:root` at the top
 | Token | What it sets |
 | --- | --- |
 | `--t-xs` to `--t-2xl` | Text sizes. `--t-m` is body text, `--t-code` is code blocks |
-| `--measure` | Width of running text: `33em`, about 75 characters |
+| `--measure` | Width of the column of text in docs, 80 to 85 characters. Posts and pages use `--wrap`, which is as wide in the default theme |
 | `--wrap`, `--gutter` | Width of the page, and the space beside it. The top bar, docs columns, and footer all use them |
 | `--control` | Height of buttons and fields: 44 px on sites; 30 px in the editor, 40 px for touch |
 | `--radius`, `--radius-s`, `--pill` | Corners |
@@ -29,7 +29,8 @@ Margins, padding, and gaps are multiples of 2 px. In the default theme and new s
 | Edges | The top bar, docs columns, and footer start and end within 1.5 px of each other, at every width | They read as a single page |
 | Scrolling | Only the page scrolls up and down: no scroll area of its own for the page list or "On this page" | Every link is reached the same way |
 | Wider text spacing | Nothing is cut off | [WCAG 1.4.12](https://www.w3.org/WAI/WCAG22/Understanding/text-spacing.html) |
-| Line length | 80 characters at most | [Baymard](https://baymard.com/blog/line-length-readability) |
+| Line length | 85 characters at most, on average over a paragraph's full lines | A little over the 50 to 75 that [Baymard](https://baymard.com/blog/line-length-readability) found best, so tables and code have room |
+| A column of text | Everything in it starts and ends at the same two edges | Different widths in a column look like mistakes |
 | Text size and line height | 12 px at least; running text 1.5 at least | Our own limits |
 | Reader settings | Follow light or dark, reduced motion, more contrast, and forced colors | [NN/g on dark mode](https://www.nngroup.com/articles/dark-mode/) |
 
@@ -37,6 +38,7 @@ Margins, padding, and gaps are multiples of 2 px. In the default theme and new s
 
 - **Table of contents:** under the title as a closed list on small screens; a plain column that stays in view on wide ones ([NN/g](https://www.nngroup.com/articles/table-of-contents/)). It is the `.toc-box` element in `doc.html` and needs no JavaScript. More than 24 entries, or a window less than 720 px high, and it scrolls with the page instead.
 - **Page list of a docs site:** part of the page, not pinned. A pinned list that is taller than the window hides its last links.
+- **Column of text:** set the width on the column, never on a paragraph, list, or table inside it. Tables fill it. Tables with four or more columns wrap long paths; on phones a table that cannot fit scrolls in its own box.
 - **Chosen items** need more than a background color, which forced colors remove.
 - **Menus** opened from a button take the focus and give it back when they close. Menus opened by typing leave the focus in the text and say the current choice.
 - **Choices that replace someone's work** offer Undo.

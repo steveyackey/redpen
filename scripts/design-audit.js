@@ -101,16 +101,27 @@
     if (back && contrast(over(edge, back), back) < 3) found.add(`faint edge ${contrast(over(edge, back), back).toFixed(2)}: ${name(field)}`);
   }
 
-  // Running text has at most 80 characters in a line (WCAG 1.4.8).
-  let longest = 0, longestIn;
+  // Running text has at most 85 characters in a line: the average of its full lines.
+  let longest = 0, longestIn, paragraphs = 0;
   for (const text of all(".prose p, .prose li, .lead")) {
-    const style = css(text), content = text.textContent.trim();
-    if (content.length < 90) continue;
-    canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const line = parseFloat(style.width) / (canvas.measureText(content).width / content.length);
+    const style = css(text), height = parseFloat(style.lineHeight), content = text.innerText.trim();
+    if (content.length < 90 || text.querySelector("ul, ol, pre, p")) continue;
+    if (height / parseFloat(style.fontSize) < 1.5) found.add("tight lines: " + name(text));
+    if (content.length < 200 || paragraphs++ > 12) continue;
+    // Count what is on each line, word by word; the last one is not full.
+    const lines = [], range = document.createRange(), walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    let bottom = -Infinity;
+    while (walk.nextNode()) for (const word of walk.currentNode.data.matchAll(/\S+\s*/g)) {
+      range.setStart(walk.currentNode, word.index);
+      range.setEnd(walk.currentNode, word.index + word[0].trimEnd().length);
+      const box = range.getBoundingClientRect();
+      if (box.top > bottom - 4) { lines.push(0); bottom = box.bottom; }
+      lines[lines.length - 1] += word[0].length;
+    }
+    lines.pop();
+    const line = lines.reduce((sum, n) => sum + n, 0) / lines.length;
     if (line > longest) [longest, longestIn] = [line, text];
-    if (parseFloat(style.lineHeight) / parseFloat(style.fontSize) < 1.5) found.add("tight lines: " + name(text));
   }
-  if (longest > 80.5) found.add(`lines of ${Math.round(longest)} characters: ${name(longestIn)}`);
+  if (longest > 85.5) found.add(`lines of ${Math.round(longest)} characters: ${name(longestIn)}`);
   return [...found];
 }

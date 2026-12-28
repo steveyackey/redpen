@@ -32,7 +32,9 @@
   --t-xs: .8125rem; --t-code: .875rem; --t-s: .9375rem; --t-m: 1.0625rem; --t-l: clamp(1.0625rem, 1.6vw, 1.1875rem); --t-xl: 1.5rem;
   --t-2xl: clamp(2rem, 4vw, 2.875rem); --t-hero: clamp(2.65rem, 5.6vw, 4.7rem); --t-404: clamp(5rem, 16vw, 11rem);
   /* Running text: about 75 characters in a line */
-  --measure: 33em;
+  /* The text of docs, and the width of their column: 80 to 85 characters. Nothing in the column sets a width of its own. */
+  --t-read: clamp(1.0625rem, 1.25vw, 1.125rem);
+  --measure: calc(38 * var(--t-read));
   /* The top bar, home page, docs columns, and footer share this width and the space beside it. */
   --wrap: 1440px;
   --gutter: clamp(1.5rem, 4vw, 4rem);
@@ -260,7 +262,8 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .docs-nav-link { display: block; padding: .25rem .75rem; border-left: 2px solid transparent; border-radius: 0 var(--radius-s) var(--radius-s) 0; color: var(--muted); font-size: var(--t-s); line-height: 1.4; text-decoration: none; }
 .docs-nav-link:hover { color: var(--text); background: var(--panel); }
 .docs-nav-link[aria-current="page"] { color: var(--strong); border-left-color: var(--red); background: linear-gradient(90deg, rgba(255,46,67,.14), rgba(255,46,67,.02)); }
-.docs-main { min-width: 0; padding: 2.25rem 0 5rem 2.75rem; }
+.docs-main { min-width: 0; padding: 2.25rem 0 5rem 2.5rem; }
+.docs-main > * { max-width: var(--measure); margin-inline: auto; }
 .breadcrumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; margin: 0 0 1.75rem; padding: 0; list-style: none; font-size: var(--t-xs); }
 .breadcrumbs li { display: inline-flex; align-items: center; gap: .375rem; color: var(--faint); }
 .breadcrumbs li + li::before { content: "/"; color: var(--faint); }
@@ -288,8 +291,12 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .toc-level-3 { padding-left: .75rem; }
 .toc-level-4, .toc-level-5, .toc-level-6 { padding-left: 1.25rem; }
 @supports selector(::details-content) {
-  @media (min-width: 1081px) {
-    .doc-grid > .doc { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; column-gap: 2.5rem; }
+  @media (min-width: 1200px) {
+    /* Page list, text, and headings, with the same space on both sides of the text. */
+    .docs-main { padding-left: max(2.5rem, (100% - var(--measure) - 13rem) / 2); }
+    .docs-main > * { max-width: min(var(--measure), 100% - 15.5rem); margin-inline: 0; }
+    .docs-main > .doc-grid { max-width: none; }
+    .doc-grid > .doc { display: grid; grid-template-columns: minmax(0, var(--measure)) 13rem; justify-content: space-between; column-gap: 2.5rem; }
     .doc-grid > .doc > * { grid-column: 1; min-width: 0; }
     .doc-grid > .doc > .toc-box { grid-column: 2; grid-row: 1 / span 20; align-self: start; margin: 0; border: 0; }
     /* It stays in view when all of it fits; a longer list is part of the page. */
@@ -297,7 +304,6 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
       .doc-grid > .doc > .toc-box:not(.toc-long) { position: sticky; top: 5.5rem; max-height: calc(100vh - 7rem); overflow-y: auto; }
     }
     .toc-box > summary { display: none; }
-    .doc-grid + .doc-pager { margin-right: 15.5rem; }
     .toc-box::details-content { display: block; content-visibility: visible; }
     .toc-box .toc { padding: 0; font-size: var(--t-xs); }
     .toc-box .toc-title { display: block; }
@@ -315,9 +321,7 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .doc-pager-next { text-align: right; }
 
 /* Prose */
-/* Text keeps a readable width; code and tables may use the whole column. */
-.prose :is(p, ul, ol, blockquote) { max-width: var(--measure); }
-.prose { overflow-wrap: break-word; font-size: var(--t-m); line-height: 1.72; }
+.prose { overflow-wrap: break-word; font-size: var(--t-read); line-height: 1.72; }
 .prose > :first-child { margin-top: 0; }
 .prose h2 { margin: 2.5rem 0 1rem; padding-top: 1.25rem; border-top: 1px solid var(--border); font-size: var(--t-xl); letter-spacing: -.035em; color: var(--strong); }
 .prose h3 { margin: 1.875rem 0 .625rem; font-size: var(--t-l); letter-spacing: -.025em; color: var(--strong); }
@@ -336,11 +340,21 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .prose blockquote p:last-child { margin-bottom: 0; }
 .prose hr { margin: 2.5rem 0; border: 0; border-top: 1px solid var(--border); }
 .table-scroll { margin: 0 0 1.125rem; overflow-x: auto; }
-.prose table { max-width: 100%; border-collapse: collapse; font-size: var(--t-s); }
+.prose table { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
 .prose .table-scroll table { margin: 0; }
-.prose th, .prose td { padding: .5rem .75rem; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.prose th, .prose td { padding: .5rem .625rem; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+/* The first column keeps short names on a single line. */
+.prose :is(th, td):first-child { min-width: 6rem; }
 /* Keep code in cells whole; a wide table scrolls. */
-.prose td code, .prose th code { overflow-wrap: break-word; }
+.prose td code, .prose th code { font-size: .8125em; overflow-wrap: break-word; }
+@media (min-width: 641px) {
+  .prose :is(th, td):first-child { min-width: 7.5rem; }
+  /* Four columns and more fit when long paths may wrap. */
+  .prose tr:has(> :nth-child(4)) > :first-child { min-width: 9rem; }
+  .prose tr:has(> :nth-child(4)) > :last-child { min-width: 12rem; }
+  .prose tr:has(> :nth-child(4):last-child) > :nth-child(2) { min-width: 9rem; }
+  .prose tr:has(> :nth-child(4)) > :nth-child(-n + 2) code { overflow-wrap: anywhere; }
+}
 .prose th { background: var(--panel-2); color: var(--strong); font-weight: 650; }
 .prose tr:nth-child(even) td { background: rgba(255,255,255,.015); }
 .prose img { border: 1px solid var(--border); border-radius: var(--radius); }
@@ -436,6 +450,8 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 @media (max-width: 900px) {
   .footer-inner { grid-template-columns: minmax(0, 1fr); }
   .docs-shell { display: block; }
+  /* A single column: the bar and the footer are as wide as the text. */
+  .docs-shell, body:has(> .docs-shell) .container { width: min(100% - 2 * var(--gutter), var(--measure)); }
   .docs-sidebar { padding: 1.375rem 0 0; border-right: 0; }
   .docs-nav-mobile[open] > summary { margin-bottom: 1rem; }
   .docs-nav { padding: .25rem .25rem .5rem; }
