@@ -281,6 +281,8 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
             m.insert("problems", Value.List(problems))
             m.insert("warnings", audit_warnings_value(report.warnings))
             cli_print("${value_json(Value.Map(m))}\n")
+        } else if report.ok && !passed {
+            cli_print("audit failed: --strict does not allow warnings\n${audit_warnings_text(report.warnings)}")
         } else if report.ok {
             cli_print("audit ok: ${report.files} files, ${report.links_checked} links checked\n${audit_warnings_text(report.warnings)}")
         } else {

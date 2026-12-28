@@ -259,7 +259,7 @@ priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.ta
 }
 
 priv fn cli_list_row(d: Doc, max_url: u64) -> str {
-    let kind = cli_doc_kind(d)
+    let kind = cli_pad_right(cli_doc_kind(d), 4u64)
     let draft_text = if d.draft { "yes" } else { "no" }
     let date = if d.date_iso.is_empty() { "-" } else { d.date_iso.clone() }
     "$kind  ${cli_pad_right(draft_text, 5u64)}  ${cli_pad_right(date, 10u64)}  ${cli_pad_right(d.url, max_url)}  ${d.title}\n"

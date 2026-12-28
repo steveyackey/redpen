@@ -43,6 +43,11 @@ test "update detects nix managed binaries" {
     assert !update_nix_managed("/Users/me/.local/bin/redpen")
 }
 
+// `nix profile upgrade` needs the name of the package.
+test "update names the nix command that works" {
+    for text in [UPDATE_USAGE, UPDATE_NIX_MANAGED] { assert text.contains("`nix profile upgrade redpen`") }
+}
+
 test "update needs the asset and its checksum in the release" {
     let both = "{\"tag_name\":\"v1.0.0\",\"assets\":[{\"name\":\"a.zip\"},{\"name\":\"b.zip\"},{\"name\":\"a.zip.sha256\"}]}"
     assert update_has_asset(both, "a.zip")

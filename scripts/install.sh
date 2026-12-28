@@ -20,7 +20,7 @@ case "$os" in
   Darwin)
     case "$arch" in
       arm64|aarch64) asset="redpen-macos-arm64.tar.gz" ;;
-      *) printf 'install: macOS Intel is not supported by redpen (Blood requires Apple silicon)\n' >&2; exit 1 ;;
+      *) printf 'install: there is no redpen build for Intel Macs yet; the Docker image works there: ghcr.io/steveyackey/redpen\n' >&2; exit 1 ;;
     esac
     ;;
   *)

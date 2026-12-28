@@ -128,8 +128,10 @@ Options:
   -h, --help  Show this help
 
 Nix-managed installs (flake/profile) cannot self-replace; update them with
-`nix profile upgrade` or `nix flake update` instead.
+`nix profile upgrade redpen` or `nix flake update` instead.
 """
+
+const UPDATE_NIX_MANAGED: str = "redpen is installed from Nix; update it with `nix profile upgrade redpen` or `nix flake update`"
 
 priv fn update_unix(tmp: str, asset: str, base: str, self_path: str) -> Option<str> needs { std.sys.Process } fails { std.sys.IoError } {
     let sh = std.sys.command("sh")
@@ -216,7 +218,7 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
             return 0u8
         }
         if nix_managed {
-            return cli_fail(json, "redpen is installed from Nix; update it with `nix profile upgrade` or `nix flake update`")
+            return cli_fail(json, UPDATE_NIX_MANAGED)
         }
         let os = std.os.target()
         let arch = std.os.host_arch() ?? .X86_64

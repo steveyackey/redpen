@@ -465,6 +465,7 @@ test "cli: new doc and section create docs content seen by list, inspect, search
         let human_list = cli_test_run(["list", "/site"])
         assert human_list.0 == 0u8
         assert human_list.1.contains("5 docs")
+        assert human_list.1.contains("\ndoc   no     ")
         assert human_list.1.contains("Install Guide")
 
         let inspected = cli_test_run(["inspect", "/site", "--json"])
@@ -575,6 +576,18 @@ test "cli: audit reports missing output, failures and JSON problems" {
         assert c.field("files")?.as_u64()? > 0u64
         assert c.field("links_checked")?.as_u64()? > 0u64
         assert ok.1.contains("\"problems\":[]")
+
+        // A warning alone fails the audit only with `--strict`, and the text says so.
+        let about = std.sys.Fs.read_text("/site/public/about/index.html")?
+        std.sys.write_text("/site/public/about/index.html", about.replace("</body>", "<img src=\"/favicon.svg\" alt=\"Pen\"></body>"))?
+        let warned = cli_test_run(["audit", "/site"])
+        assert warned.0 == 0u8
+        assert warned.1.starts_with("audit ok:")
+        assert warned.1.contains("without width and height")
+        let strict = cli_test_run(["audit", "/site", "--strict"])
+        assert strict.0 == 1u8
+        assert strict.1.starts_with("audit failed:")
+        assert strict.1.contains("without width and height")
 
         std.sys.Fs.make_dir_all("/site/public/broken")?
         std.sys.write_text("/site/public/broken/index.html", "<!doctype html><html><head><title>Broken</title></head><body><h1>Broken</h1><a href=\"/missing/\">Missing</a></body></html>")?
