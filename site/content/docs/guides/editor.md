@@ -85,6 +85,10 @@ Traffic is not encrypted, so do this only on a network you trust. Over the inter
 
 ## Who can use the editor
 
+The editor asks people to sign in whenever others could reach it.
+
+### Sign in
+
 - On your computer only, there is no sign-in. redpen listens on `127.0.0.1` and refuses requests from other websites.
 - In every other case each request needs a session, for the site and its files as well as for the editor. There is no option to turn that off.
 - The link holds a new random token each time redpen starts. To choose your own, set `REDPEN_TOKEN`, or `REDPEN_TOKEN_FILE` with the path of a file. It needs at least 16 characters, and redpen does not print it.

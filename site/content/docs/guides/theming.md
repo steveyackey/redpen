@@ -101,6 +101,18 @@ Re-theme by overriding tokens in your own stylesheet:
 }
 ```
 
+### Dark mode
+
+The default theme and new sites follow the setting of the reader's device, in light and dark mode. The dark values are in the `prefers-color-scheme: dark` blocks of the stylesheet. Change them there, and check that text stays readable in both.
+
+To use a single look, delete those blocks and set `color-scheme: light` or `color-scheme: dark` on `:root`.
+
+### Favicon
+
+Replace `static/favicon.svg` with your own icon. To use a PNG or ICO file, put it in `static/` and change the `<link rel="icon">` tag in `templates/base.html`.
+
+### Classes
+
 Tokens are a theme convention, not a template API. Templates depend on semantic classes such as `.callout`, `.callout-tip`, `.figure`, `.details`, `kbd`, `.code-frame`, `.code-title`, `.link-card`, `.cards`, `.card`, `.steps`, `.docs-layout`, `.toc`, `.pagination`, `.breadcrumbs`, `.doc-pager`, and `.search-form`. If your stylesheet covers those classes, shortcodes, docs pages, and search are styled.
 
 ## Template responsibilities

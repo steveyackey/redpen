@@ -14,6 +14,7 @@ Commands:
   build [DIR] [-o OUT] [--drafts] [--json]    Build the site
   serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
                                                Live preview with hot reload (default port 8080)
+                                               With -o: build into OUT once and serve it, without reload
   edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
                                                Visual editor for posts, pages, and docs
   check [DIR] [--json]                        Validate config, templates, and content
@@ -255,7 +256,7 @@ redpen new section "Title" [--description TEXT] [--order N] [--json] [DIR]
 - `doc` writes `content/docs/[<section>/]<slug>.md` (URL `/<docs_path>/[<section>/]<slug>/`). `--section` accepts a path; each segment is slugified. Without `--order`, docs get `order: 1000`.
 - `section` writes `content/docs/<slug>/index.md` with `section_title`, `section_order` (from `--order`, default `1000`), and `order: 1`.
 - Titles are slugified for filenames/URLs. `--description` and `--tags` may use separate or `=` forms. `--section` is valid only for `new doc`; `--order` only for `new doc` and `new section`.
-- The file date is the current local date. `--draft` writes `draft: true`.
+- The file date is the current date in UTC. `--draft` writes `draft: true`.
 - Existing files are never overwritten (`file already exists: …`).
 - `--json` prints `{ok, path, file, title, slug, kind, draft, date, url}`; human output prints `created <path>`.
 
@@ -386,7 +387,7 @@ redpen help | -h | --help
 ```
 
 - Prints `redpen <version>` or the usage summary respectively and exits `0`.
-- Subcommands do not implement a universal `--help` flag; `redpen update --help` and `redpen skill install --help` are the exceptions.
+- `redpen <command> --help` explains a single command, and does nothing else. `-h` works too.
 
 ## Exit codes summary
 

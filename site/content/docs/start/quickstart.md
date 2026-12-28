@@ -78,7 +78,7 @@ Run `redpen build` to write the files you deploy. To preview drafts, run `redpen
 redpen new post "Release Notes" --description "What shipped in this release." --tags release,redpen
 redpen new page "Contact" --description "How to reach the project."
 redpen new doc "Tuning" --section guides --order 20 --description "Adjust build and output settings."
-redpen new section "Reference" --order 30
+redpen new section "Reference" --order 30 --description "Every command and setting."
 ```
 
 | Command | Writes | URL |
@@ -88,7 +88,7 @@ redpen new section "Reference" --order 30
 | `redpen new doc "Title" --section guides` | `content/docs/guides/<slug>.md` | `/docs/guides/<slug>/` |
 | `redpen new section "Reference" --order 30` | `content/docs/reference/index.md` | `/docs/reference/` |
 
-Titles are slugified for filenames and URLs. The generated files include frontmatter and a placeholder body for you to edit. A new document is dated with the current local date, and an existing file is never overwritten.
+Titles are slugified for filenames and URLs. The generated files include frontmatter and a placeholder body for you to edit. A new document gets the current date in UTC, which can be a day ahead of or behind yours, and an existing file is never overwritten.
 
 ## 5. Inspect and search
 

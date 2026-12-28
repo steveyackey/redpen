@@ -54,7 +54,7 @@ Accepted date inputs include ISO dates, RFC 3339 timestamps, RFC 822 dates, and 
 
 ## Markdown and headings
 
-redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, and fenced code blocks. Language-tagged fences are syntax-highlighted at build time with `pkg/syntax`; unsupported languages stay escaped plain text.
+redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, and fenced code blocks. Language-tagged fences are syntax-highlighted at build time with `pkg/syntax`; unsupported languages stay escaped plain text. Math such as `$x^2$` is not supported; redpen treats it as ordinary text.
 
 Start body headings at `##`. The frontmatter title renders as the page's only `<h1>`; `redpen audit` checks that every page has exactly one. Headings `h2` through `h6` get anchor ids and become the page's table of contents when `toc` is enabled (the default).
 

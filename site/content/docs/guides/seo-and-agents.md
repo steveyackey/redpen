@@ -100,6 +100,17 @@ allow_ai_training: false
 - `robots.txt` is a request. OpenAI and Perplexity say that `ChatGPT-User` and `Perplexity-User` may ignore it, because a person asked for the page.
 - Ad review is separate, and redpen never blocks it. If you advertise in ChatGPT, OpenAI [requires that `OAI-AdsBot` can visit](https://help.openai.com/en/articles/20001243) your landing page; `AdsBot-Google` [ignores rules for `*`](https://developers.google.com/crawling/docs/crawlers-fetchers/google-special-case-crawlers) and has to be named to be blocked.
 
+## Share image
+
+The share image is the picture that chat apps and social networks show with a link. Set it in a page's frontmatter, or in `site.yaml` for every page without its own:
+
+```yaml
+image: "/images/card.png"
+image_alt: "What the picture shows"
+```
+
+A picture of 1200 by 630 pixels suits most of them. The path starts at the root of your site; redpen turns it into the absolute address that they need, so `base_url` has to be right.
+
 ## Metadata and JSON-LD
 
 The default theme's `base.html` emits:
@@ -107,7 +118,7 @@ The default theme's `base.html` emits:
 - `<title>` as `Page · Site`, or only `Site` on the home page when titles match.
 - Meta description with a site fallback, a robots tag, canonical URL (except `404.html`), `theme-color` for light and dark mode, favicon, and RSS autodiscovery.
 - A `<link rel="alternate" type="text/markdown">` pointing at the page's Markdown mirror when mirrors are enabled.
-- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`) and Twitter card tags. To set a share image, put `image` in the page's frontmatter or in `site.yaml`. The page then gets `og:image` as an absolute URL, and `og:image:alt` from `image_alt`.
+- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`) and Twitter card tags. With a [share image](#share-image), also `og:image` and `og:image:alt`.
 - For posts: `article:published_time`, `article:modified_time` when `updated` is set, and one `article:tag` per tag.
 - JSON-LD: `BlogPosting` on posts (with dates, URL, `mainEntityOfPage`, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` on docs pages, `BreadcrumbList` on docs pages below the landing page, and `WebSite` on the home page only, where [Google reads the site name](https://developers.google.com/search/docs/appearance/site-names).
 
