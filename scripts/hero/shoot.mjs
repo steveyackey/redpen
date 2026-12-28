@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const [redpen, chrome, work] = process.argv.slice(2);
 const site = path.join(work, "site");
-const EDIT = 8941, VIEW = 8942;
-let port = 8943;
+const EDIT = Number(process.env.PORT ?? 8941), VIEW = EDIT + 1;
+let port = EDIT + 2;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const children = [];
 const start = (command, args) => { const child = spawn(command, args, { stdio: "ignore" }); children.push(child); return child; };
@@ -20,10 +20,11 @@ async function browser() {
   const DEBUG = port++;
   start(chrome, ["--headless=new", "--remote-debugging-port=" + DEBUG, "--user-data-dir=" + path.join(work, "chrome-" + DEBUG), "--hide-scrollbars", "--allow-file-access-from-files", "about:blank"]);
   let target;
-  for (let i = 0; i < 100 && !target; i++) {
+  for (let i = 0; i < 200 && !target; i++) {
     await sleep(100);
     target = await fetch(`http://127.0.0.1:${DEBUG}/json`).then((r) => r.json()).then((all) => all.find((t) => t.type === "page")).catch(() => null);
   }
+  if (!target) throw new Error(`Chrome did not start on port ${DEBUG}. Is the port in use? Set PORT to another number.`);
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((done) => { socket.onopen = done; });
   let id = 0;
@@ -82,6 +83,17 @@ try {
     await page.shoot("phone");
     start(redpen, ["edit", site, "--no-open", "-p", String(EDIT)]);
     await sleep(1000);
+    await page.open(`http://127.0.0.1:${EDIT}/_redpen/edit#content/posts/the-green-cup.md`, 1120, 640, 3, 2500);
+    // A click on the card opens its form in the side panel.
+    const at = await page.run(`(() => {
+      const frame = document.querySelector("iframe"), card = frame.contentWindow.document.querySelector(".glaze");
+      card.scrollIntoView({ block: "center", behavior: "instant" });
+      const box = card.getBoundingClientRect(), outer = frame.getBoundingClientRect();
+      return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + 20 };
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    await sleep(1000);
+    await page.shoot("component");
     await page.open(`http://127.0.0.1:${EDIT}/_redpen/edit#content/posts/the-green-cup.md`, 1200, 800, 3, 2500);
     // A new line after the first paragraph, then "/" to open the insert menu.
     await page.run(`(() => {

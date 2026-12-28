@@ -37,20 +37,23 @@ You can also run it with [Docker](../docs/start/install.md#with-docker). See [In
 
 ## Write on the page itself
 
-`redpen edit` opens your site in the browser. Click any text and type, drop in images, and fill in components with a form. It saves plain Markdown files. See [Visual editor](../docs/guides/editor.md).
+`redpen edit` opens a visual Markdown editor, allowing you to write freely, drop in images, and add custom components, directly in the visual editor.
+
+Finished making changes? redpen saves plain Markdown files, making it easy to store in git.
+
+See [Visual editor](../docs/guides/editor.md).
 
 ## What you can build
 
 - [Docs from folders](../docs/guides/docs-sites.md): the sidebar, breadcrumbs, table of contents, and previous/next links are made for you.
-- [Blogs](../docs/guides/blogs.md): tags, topics, archives, pagination, related posts, series, drafts, and RSS.
+- [Blogs](../docs/guides/blogs.md): build once, and automatically create posts with tags, topics, yearly archives, pagination, related posts, series, drafts, and RSS.
 - [Your own design](../docs/guides/templates.md): a single stylesheet, and HTML templates with inheritance, loops, and filters.
-- [Instant search, opt-in](../docs/guides/search.md): a single setting adds search to every page and copy buttons to code.
-- [Fast builds](../docs/guides/performance.md): a typical docs site builds in under a second.
+- [Fast builds](../docs/guides/performance.md): a typical doc site builds in under a second.
 - [A check before you publish](../docs/reference/audit.md): `redpen audit` finds broken links, missing assets, duplicate ids, and invalid JSON-LD.
 
-## Text and JSON for agents
+## The same content, for agents
 
-Every build also writes `llms.txt`, a Markdown copy of each page, and `search-index.json`, along with RSS, a sitemap, and JSON-LD. See [SEO and agents](../docs/guides/seo-and-agents.md).
+redpen also makes your site easy for AI agents to read. Each build creates a Markdown copy of every page, and an `llms.txt` file that lists them. You choose which pages to include in `llms.txt`. See [SEO and agents](../docs/guides/seo-and-agents.md).
 
 ## Publish
 

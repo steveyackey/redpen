@@ -3,7 +3,8 @@
     <div class="footer-brand">
       <img src="/pen.svg" width="46" height="18" alt="">
       <p><strong>redpen</strong> is a static site generator written in Blood.</p>
-      <p class="footer-note">This site is built with redpen. Every page is also available as Markdown.</p>
+      {% if page.markdown_url %}<p class="footer-agent">Sending this site to your agent? Here's <a href="{{ page.markdown_url }}">a link to this page in Markdown</a>.</p>{% endif %}
+      <p class="footer-note">This site is built with redpen.</p>
     </div>
     <nav class="footer-nav" aria-label="Footer">
       <div>

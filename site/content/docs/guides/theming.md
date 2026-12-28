@@ -124,7 +124,7 @@ scripts/sync-theme.sh --check  # exit 1 on drift
 
 - `<html lang>` from `site.language`, viewport meta, and one `<h1>` per page.
 - Landmarks: header, nav, main, footer; a skip link to `#main`.
-- Visible `:focus-visible` styles and contrast-checked colors in both light and dark schemes.
+- Visible `:focus-visible` styles and contrast-checked colors in both light and dark mode.
 - `aria-current="page"` in docs navigation and pagination; `rel="prev"`/`rel="next"` on pager and post navigation.
 - `aria-hidden="true"` on decorative separators and icons; meaningful `alt` text on figures.
 - Templates load files from the same site; scripts are limited to the ones redpen writes, which `redpen audit` checks.

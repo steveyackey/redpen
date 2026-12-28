@@ -73,7 +73,7 @@ Use `section_order` and `section_title` on each section's `index.md`, and `order
 | `toc: false` | Config `toc` (default `true`) | Disables the table of contents for this page |
 | `llms: false` | `true` | Omits the page from `llms*.txt` and section bundles |
 | `search: false` | `true` | Omits the page from `search-index.json` and `/search/` |
-| `raw_html: true` | `false` | Opts this trusted page into raw HTML in Markdown |
+| `raw_html: true` | `false` | Enables raw HTML in the Markdown of this trusted page |
 | `draft: true` | `false` | Excluded from every output unless `--drafts` or config `drafts: true` |
 | `aliases: ["/old/"]` | `[]` | 301 rules written to `_redirects` |
 

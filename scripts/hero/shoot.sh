@@ -4,6 +4,7 @@
 #
 #   scripts/hero/shoot.sh                 build redpen, take the screenshots, compose, write site/static/hero
 #   REDPEN=path/to/redpen scripts/hero/shoot.sh
+#   PORT=8971 scripts/hero/shoot.sh       use other ports (six in a row)
 #   LAYOUT=layered scripts/hero/shoot.sh  use the other composition (see compose.html)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,5 +28,10 @@ encode() { # source, name, width
 layout="${LAYOUT:-runaway}"
 for width in 900 1350 1800; do encode "hero-$layout" editor "$width"; done
 for width in 720 1080; do encode hero-phone editor-phone "$width"; done
+# The component form, for the section about the editor: the page and the panel, and closer for phones.
+magick "$work/component.png" -crop 2742x1230+618+0 +repage "$work/component-wide.png"
+magick "$work/component.png" -crop 1290x1230+2070+0 +repage "$work/component-close.png"
+for width in 900 1350; do encode component-wide component "$width"; done
+for width in 720 1080; do encode component-close component-phone "$width"; done
 magick "$work/hero-share.png" -resize 1200x630 -quality 90 site/static/share.jpg
 ls -l "$out" site/static/share.jpg

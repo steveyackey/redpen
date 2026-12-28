@@ -38,7 +38,7 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `image_alt` | string | `""` | all | Description of `image` for `og:image:alt` |
 | `robots` | string | `""` | all | Content of the robots meta tag, such as `noindex` or `nosnippet`. `noindex` also removes the page from the sitemap. See [Keep a page out](../guides/seo-and-agents.md#keep-a-page-out) |
 | `author` | string | `site.author` | all | Per-page author; the default theme's `BlogPosting` uses `page.author` when set |
-| `raw_html` | bool | `false` | all | Trusted-document opt-in for raw HTML in Markdown; never enable for untrusted content |
+| `raw_html` | bool | `false` | all | Set to `true` to enable raw HTML in the Markdown of a trusted document; never enable it for untrusted content |
 | `toc` | bool | config `toc` (`true`) | all | Set `false` to disable TOC extraction for this page. Global `toc: false` disables TOCs everywhere |
 | `llms` | bool | `true` | all | Set `false` to omit the page from `llms*.txt` and docs bundles |
 | `search` | bool | `true` | all | Set `false` to omit the page from `search-index.json`, `/search/`, and `redpen search` |

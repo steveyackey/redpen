@@ -41,24 +41,16 @@ redpen edit my-site</code></pre>
   <div class="container split">
     <div>
       <h2>write on the page itself.</h2>
-      <p><code>redpen edit</code> opens your site in the browser. Click any text and type, drop in images, and fill in components with a form.</p>
-      <p>It saves plain Markdown files, so git and your own editor still work. The file here is the page in the picture above.</p>
+      <p><code>redpen edit</code> opens a visual Markdown editor, allowing you to write freely, drop in images, and add custom components, directly in the visual editor.</p>
+      <p>Finished making changes? redpen saves plain Markdown files, making it easy to store in git.</p>
       <p><a href="/docs/guides/editor/">Visual editor guide</a></p>
     </div>
-    <pre class="source" tabindex="0"><code>---
-title: "The green cup"
-date: 2026-12-20
-description: "Eleven tries at one glaze."
-tags: [glaze, studio]
----
-
-It took eleven tries to get this green right.
-
-![A green cup with a bare clay foot](/images/green-cup.jpg)
-
-{% raw %}{{&lt; glaze name="Celadon" heat="1,280 °C" hours="11" &gt;}}{{&lt; /glaze &gt;}}{% endraw %}
-
-The foot is left bare, so the clay shows.</code></pre>
+    <picture class="shot">
+      <source media="(max-width: 640px)" type="image/avif" srcset="/hero/component-phone-720.avif 720w, /hero/component-phone-1080.avif 1080w" sizes="calc(100vw - 2rem)" width="1080" height="1030">
+      <source media="(max-width: 640px)" type="image/webp" srcset="/hero/component-phone-720.webp 720w, /hero/component-phone-1080.webp 1080w" sizes="calc(100vw - 2rem)" width="1080" height="1030">
+      <source type="image/avif" srcset="/hero/component-900.avif 900w, /hero/component-1350.avif 1350w" sizes="(max-width: 960px) calc(100vw - 3rem), 50vw">
+      <img src="/hero/component-1350.webp" srcset="/hero/component-900.webp 900w, /hero/component-1350.webp 1350w" sizes="(max-width: 960px) calc(100vw - 3rem), 50vw" width="1350" height="606" loading="lazy" decoding="async" alt="A custom component selected in the visual editor: a green card that reads Celadon, 1,280 °C, 11 hours. Beside it, a form holds the same name, heat, and hours.">
+    </picture>
   </div>
 </section>
 
@@ -72,19 +64,15 @@ The foot is left bare, so the clay shows.</code></pre>
       </article>
       <article>
         <h3><a href="/docs/guides/blogs/">Blogs</a></h3>
-        <p>The same build handles posts, with tags, topics, yearly archives, pagination, related posts, series, drafts, and RSS.</p>
+        <p>Build once, and automatically create posts with tags, topics, yearly archives, pagination, related posts, series, drafts, and RSS.</p>
       </article>
       <article>
         <h3><a href="/docs/guides/templates/">Your own design</a></h3>
-        <p>The default theme works from the keyboard and in light and dark. Change its single stylesheet, or write HTML templates with inheritance, loops, and filters.</p>
-      </article>
-      <article>
-        <h3><a href="/docs/guides/search/">Instant search, opt-in</a></h3>
-        <p>Pages are plain HTML and CSS. A single setting adds search to every page and copy buttons to code. This site has it enabled.</p>
+        <p>The default theme works from the keyboard, and in light and dark mode. Change its single stylesheet, or write HTML templates with inheritance, loops, and filters.</p>
       </article>
       <article>
         <h3><a href="/docs/guides/performance/">Fast builds</a></h3>
-        <p>Each template is parsed once and each file is written once, so a typical docs site builds in under a second.</p>
+        <p>Each template is parsed once and each file is written once, so a typical doc site builds in under a second.</p>
       </article>
       <article>
         <h3><a href="/docs/reference/audit/">A check before you publish</a></h3>
@@ -98,7 +86,7 @@ The foot is left bare, so the clay shows.</code></pre>
   <div class="container split">
     <div>
       <h2>the same content, for agents.</h2>
-      <p>Every build also writes your site as text and JSON. An agent can read <code>llms.txt</code>, fetch any page as Markdown, or call the CLI. You can opt any page out of <code>llms.txt</code>.</p>
+      <p>redpen also makes your site easy for AI agents to read. Each build creates a Markdown copy of every page, and an <code>llms.txt</code> file that lists them. You choose which pages to include in <code>llms.txt</code>.</p>
       <p><a href="/docs/guides/seo-and-agents/">SEO and agents guide</a></p>
     </div>
     <dl class="outputs">

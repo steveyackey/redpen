@@ -668,7 +668,7 @@ Markdown outputs are raw Markdown: mirrors, `llms*.txt`, and `search-index.json`
 
 In HTML, the default theme adds:
 
-- `<title>` as `Page · Site` (or only `Site` on the home page when titles match), meta description with a site fallback, canonical URL, theme-color for light and dark, and a favicon link.
+- `<title>` as `Page · Site` (or only `Site` on the home page when titles match), meta description with a site fallback, canonical URL, theme-color for light and dark mode, and a favicon link.
 - RSS autodiscovery and Markdown alternate links.
 - Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`, `og:image`, and `og:image:alt` from `image`/`image_alt` of the page or site) and Twitter card tags.
 - For posts: `article:published_time`, `article:modified_time` (when `updated` is set), and `article:tag` per tag.

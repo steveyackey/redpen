@@ -17,7 +17,7 @@ redpen v3 is designed to be driven by software agents without a browser or build
 
 Drafts (`draft: true`), hidden docs (`hidden: true` / `sidebar: false`), and items with `llms: false` are excluded from llms outputs. Drafts are excluded from every output (HTML, listings, topics, RSS, sitemap, search, llms, `_redirects`) unless a build uses `--drafts`/`drafts: true` for local preview. `search: false` and hidden docs are excluded from search outputs (`search-index.json` and `/search/`). The home page `/` is **included** in search outputs (first in page order) and `llms*.txt` when `content/pages/index.md` exists; a synthetic home (no `index.md`) is not indexed. `_redirects` is written only when aliases exist.
 
-Topic routes: when `topics` is configured in `site.yaml` and `topics.html`/`topic.html` templates exist, builds emit `/topics/` and `/topics/<slug>/` (lists of `{name, slug, url, count}`); posts/tags in listings exclude drafts. Markdown content is escaped HTML by default; trusted documents may opt in with `raw_html: true` (or site `allow_raw_html: true`). Agents generating untrusted content should use shortcodes/templates instead.
+Topic routes: when `topics` is configured in `site.yaml` and `topics.html`/`topic.html` templates exist, builds emit `/topics/` and `/topics/<slug>/` (lists of `{name, slug, url, count}`); posts/tags in listings exclude drafts. Markdown content is escaped HTML by default; for trusted documents, you can enable raw HTML with `raw_html: true` (or site `allow_raw_html: true`). Agents generating untrusted content should use shortcodes/templates instead.
 
 ### `search-index.json` entry shape
 

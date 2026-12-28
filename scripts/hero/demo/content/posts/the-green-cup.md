@@ -9,6 +9,6 @@ It took eleven tries to get this green right.
 
 ![A green cup with a bare clay foot](/images/green-cup.jpg)
 
-{{< glaze name="Celadon" heat="1,280 °C" hours="11" >}}{{< /glaze >}}
+{{< glaze name="Celadon" heat="1,280 °C" hours="11" >}}
 
 The foot is left bare, so the clay shows.

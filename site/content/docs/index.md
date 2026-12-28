@@ -37,7 +37,7 @@ This site publishes the same content in several forms:
 | Abridged digest | [/llms-small.txt](/llms-small.txt) |
 | Structured search entries | [/search-index.json](/search-index.json) |
 | Browser search | [/search/](/search/) |
-| Raw page Markdown | Any page's `Read as Markdown` link, or append `index.md` to its URL |
+| Raw page Markdown | The Markdown link at the bottom of any page, or append `index.md` to its URL |
 
 {{< callout type="tip" title="Links inside Markdown mirrors stay as Markdown" >}}
 Docs pages are written with relative `.md` links such as `[Install](start/install.md)`. Built HTML rewrites them to page URLs; Markdown mirrors, `llms*.txt`, and the search index keep the original `.md` links.

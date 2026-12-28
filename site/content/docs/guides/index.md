@@ -39,5 +39,5 @@ Guides explain a task with examples you can copy. The [Reference](../reference/i
 - [Audit](../reference/audit.md): what the built-site gate checks.
 
 {{< callout type="tip" title="Every page has a Markdown mirror" >}}
-The `Read as Markdown` link on each docs page points to the raw `.md` copy. Links written as relative `.md` paths stay as Markdown in mirrors and `llms*.txt`, and are rewritten to page URLs only in built HTML.
+The Markdown link at the bottom of each page points to the raw `.md` copy. Links written as relative `.md` paths stay as Markdown in mirrors and `llms*.txt`, and are rewritten to page URLs only in built HTML.
 {{< /callout >}}
