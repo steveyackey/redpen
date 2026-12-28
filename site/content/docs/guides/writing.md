@@ -85,7 +85,7 @@ A production build includes drafts only if `drafts: true` is set in `site.yaml`.
 
 ## Raw HTML is opt-in
 
-Raw HTML in Markdown is escaped by default. Tags such as `<kbd>` or `<div>` appear as literal text unless the document opts in.
+Raw HTML in Markdown is escaped by default. Tags such as `<kbd>` or `<div>` appear as literal text unless you enable raw HTML for the document.
 
 {{< callout type="warning" title="Trusted content only" >}}
 Enable raw HTML per trusted document with `raw_html: true` in frontmatter, or per build with `allow_raw_html: true` in `site.yaml`. Both disable Markdown's safe HTML filtering and pass markup through without sanitizing. Never enable them for user-submitted or untrusted Markdown. Prefer [shortcodes](shortcodes.md) or template markup.

@@ -91,7 +91,7 @@ One source tree produces several output families:
 ## Invariants
 
 - **JavaScript is opt-in.** Pages are plain HTML and CSS plus `<script type="application/ld+json">` data. `page_script: true` adds one deferred script for instant search and copy buttons, and `search_ui: true` adds `/search/` with a small inline script and a full server-rendered list. `redpen audit` rejects any other script.
-- **Raw HTML is escaped by default.** Trusted documents can opt in with frontmatter `raw_html: true`; a whole build can opt in with `allow_raw_html: true`. Prefer shortcodes or template markup.
+- **Raw HTML is escaped by default.** For content you trust, you can enable it in a document with frontmatter `raw_html: true`, or for the whole site with `allow_raw_html: true`. Prefer shortcodes or template markup.
 - **Drafts are excluded everywhere.** A `draft: true` document does not appear in HTML, listings, feeds, sitemap, search, llms outputs, or redirects unless `--drafts` is passed or `drafts: true` is configured.
 - **Output is deterministic.** No build timestamps or random orderings are embedded. Template and tag ordering is stable.
 - **Rebuilds prune stale generated files.** A file recorded in the previous manifest that is no longer produced is deleted on the next build. Unknown files such as `CNAME` are preserved.

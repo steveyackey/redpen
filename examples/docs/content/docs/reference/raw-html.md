@@ -32,7 +32,7 @@ Inline raw HTML works alongside Markdown: press <kbd>Ctrl</kbd> + <kbd>K</kbd> t
 
 <div class="callout callout-tip" role="note">
   <p class="callout-title">Raw HTML block</p>
-  <p>This box renders because the page opts in with <code>raw_html: true</code>. Without the opt-in, the tags would be shown as escaped text.</p>
+  <p>This box renders because its frontmatter sets <code>raw_html: true</code>. Without that, the tags would be shown as escaped text.</p>
 </div>
 
 Keep the same limits in mind as with template markup: no executable scripts, no inline event handlers, and no `javascript:` URLs.
