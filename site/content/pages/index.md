@@ -43,7 +43,7 @@ See [Install](../docs/start/install.md) for every option and the [Quickstart](..
 
 - [Docs from folders](../docs/guides/docs-sites.md): the sidebar, breadcrumbs, table of contents, and previous/next links are made for you.
 - [Blogs](../docs/guides/blogs.md): tags, topics, archives, pagination, related posts, series, drafts, and RSS.
-- [Your own design](../docs/guides/templates.md): one stylesheet, and HTML templates with inheritance, loops, and filters.
+- [Your own design](../docs/guides/templates.md): a single stylesheet, and HTML templates with inheritance, loops, and filters.
 - [Instant search, opt-in](../docs/guides/search.md): one setting adds search on every page and copy buttons on code.
 - [Fast builds](../docs/guides/performance.md): a typical docs site builds in under a second.
 - [A check before you publish](../docs/reference/audit.md): `redpen audit` finds broken links, missing assets, duplicate ids, and invalid JSON-LD.
