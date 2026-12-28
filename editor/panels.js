@@ -24,6 +24,7 @@ const ICONS = {
   redo: 'M10.5 3 13 5.5 10.5 8M13 5.5H7a3.75 3.75 0 0 0 0 7.5h3',
   link: 'M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5',
   close: 'M4 4l8 8M12 4l-8 8',
+  view: 'M7 3.5H3.5v9h9V9M9.5 3h3.5v3.5M13 3 7.5 8.5',
   code: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5',
 };
 
@@ -45,12 +46,20 @@ function toast(message, action) {
   const note = h('div', { className: 'toast' }, h('span', {}, message));
   if (action) note.append(h('button', { onclick: () => { note.remove(); action.run(); } }, action.label));
   $('toasts').append(note);
-  setTimeout(() => note.remove(), action ? 9000 : 4000);
+  // It stays while someone reads it or is about to press the button.
+  let timer;
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => note.remove(), action ? 9000 : 4000); };
+  for (const type of ['pointerenter', 'focusin']) note.addEventListener(type, () => clearTimeout(timer));
+  for (const type of ['pointerleave', 'focusout']) note.addEventListener(type, wait);
+  wait();
 }
 
 // ---- Menu ----------------------------------------------------------------
 
-/** The open menu: {items, shown, at, onPick, onClose}. */
+/** Tell people who use a screen reader what changed on the screen. */
+function say(message) { if ($('said').textContent !== message) $('said').textContent = message; }
+
+/** The open menu: {items, shown, at, from, onPick, onClose}. `from` is the button that opened it, or the field that searches it. */
 let menu = null;
 
 /** Open a list of {label, hint, group, run, danger} next to a rectangle. */
@@ -58,6 +67,14 @@ function openMenu(items, box, options = {}) {
   closeMenu();
   menu = { items, shown: items, at: 0, ...options };
   menu.box = box;
+  const from = document.activeElement;
+  if (from?.matches('button, input')) {
+    menu.from = from;
+    from.setAttribute('aria-expanded', 'true');
+    from.setAttribute('aria-controls', 'menu');
+  }
+  menu.takesFocus = !!from?.matches('button');
+  $('menu').setAttribute('role', menu.takesFocus ? 'menu' : 'listbox');
   $('menu').hidden = false;
   drawMenu();
 }
@@ -83,7 +100,7 @@ function drawMenu() {
     const heading = item.group !== group && !menu.query ? h('div', { className: 'group' }, item.group ?? '') : null;
     group = item.group;
     return [heading, h('button', {
-      role: 'option', className: item.danger ? 'danger' : '', 'aria-selected': String(i === menu.at),
+      role: menu.takesFocus ? 'menuitem' : 'option', id: 'menu-' + i, tabIndex: -1, className: item.danger ? 'danger' : '',
       onmousedown: (event) => event.preventDefault(),
       onmousemove: () => { if (menu.at !== i) { menu.at = i; markMenu(); } },
       onclick: () => pickMenu(i),
@@ -95,12 +112,19 @@ function drawMenu() {
   const below = menu.box.bottom + 6 + height < innerHeight || menu.box.top < height + 6;
   list.style.left = Math.max(8, Math.min(menu.box.left, innerWidth - width - 8)) + 'px';
   list.style.top = Math.max(8, below ? Math.min(menu.box.bottom + 6, innerHeight - height - 8) : menu.box.top - height - 6) + 'px';
+  markMenu();
 }
 
 function markMenu() {
   [...$('menu').querySelectorAll('button')].forEach((button, i) => {
-    button.setAttribute('aria-selected', String(i === menu.at));
-    if (i === menu.at) button.scrollIntoView({ block: 'nearest' });
+    button.classList.toggle('at', i === menu.at);
+    if (!menu.takesFocus) button.setAttribute('aria-selected', String(i === menu.at));
+    if (i !== menu.at) return;
+    button.scrollIntoView({ block: 'nearest' });
+    if (menu.takesFocus) button.focus();
+    else if (menu.from) menu.from.setAttribute('aria-activedescendant', button.id);
+    // The caret is in the page, another document, so the choice is said instead.
+    else say(menu.shown[i].label + ', ' + (i + 1) + ' of ' + menu.shown.length);
   });
 }
 
@@ -115,9 +139,13 @@ function pickMenu(i) {
 
 function closeMenu(quiet = false) {
   if (!menu) return;
-  const { onClose } = menu;
+  const { onClose, from, takesFocus } = menu;
+  const inside = $('menu').contains(document.activeElement);
   menu = null;
   $('menu').hidden = true;
+  from?.removeAttribute('aria-activedescendant');
+  from?.setAttribute('aria-expanded', 'false');
+  if (takesFocus && inside && from.isConnected) from.focus();
   if (!quiet) onClose?.();
 }
 
@@ -535,7 +563,7 @@ function markdownSettings(element) {
 /** A dialog with a form. submit may return a message that keeps it open. */
 function ask(title, content, action, submit, options = {}) {
   const dialog = $('dialog');
-  const problem = h('p', { className: 'problem', hidden: true });
+  const problem = h('p', { className: 'problem', role: 'alert', hidden: true });
   const form = h('form', { method: 'dialog', onsubmit: async (event) => {
     event.preventDefault();
     const message = await submit();

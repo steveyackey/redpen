@@ -79,9 +79,14 @@ The default theme's `theme/static/style.css` uses CSS custom properties with lig
 | `--bg`, `--surface` | Page background and raised surfaces |
 | `--text`, `--muted` | Primary and secondary text |
 | `--border`, `--line` | Border color and shorthand border rule |
+| `--field` | Edge of text fields; keep it at 3:1 against the page |
 | `--accent`, `--accent-hover` | Links, buttons, and focus outlines |
+| `--note`, `--tip`, `--warn`, `--danger` | Callouts |
 | `--code-bg` | Inline code and code block background |
-| `--radius`, `--wrap` | Corner radius and content width |
+| `--t-xs` to `--t-2xl`, `--t-code` | Text sizes |
+| `--control` | Height of buttons and fields |
+| `--radius`, `--radius-s`, `--pill` | Corners |
+| `--wrap`, `--gutter`, `--measure` | Width of the page, the space beside it, and the width of its text (about 75 characters) |
 | `--sans`, `--mono` | System font stacks |
 | `--tk`, `--ts`, `--tc`, `--tn`, `--ty`, `--tf`, `--tp`, `--to`, `--td`, `--tx` | Syntax highlighting token colors |
 
@@ -113,13 +118,13 @@ Replace `static/favicon.svg` with your own icon. To use a PNG or ICO file, put i
 
 ### Classes
 
-Tokens are a theme convention, not a template API. Templates depend on semantic classes such as `.callout`, `.callout-tip`, `.figure`, `.details`, `kbd`, `.code-frame`, `.code-title`, `.link-card`, `.cards`, `.card`, `.steps`, `.docs-layout`, `.toc`, `.pagination`, `.breadcrumbs`, `.doc-pager`, and `.search-form`. If your stylesheet covers those classes, shortcodes, docs pages, and search are styled.
+Tokens are a theme convention, not a template API. Templates depend on semantic classes such as `.callout`, `.callout-tip`, `.figure`, `.details`, `kbd`, `.code-frame`, `.code-title`, `.link-card`, `.cards`, `.card`, `.steps`, `.docs-layout`, `.toc`, `.toc-box`, `.pagination`, `.breadcrumbs`, `.doc-pager`, and `.search-form`. If your stylesheet covers those classes, shortcodes, docs pages, and search are styled.
 
 ## Template responsibilities
 
 - `base.html` owns the document head (title, description, canonical, theme color, favicon, RSS and Markdown alternates, Open Graph, Twitter card, article metadata, JSON-LD), the skip link, header/footer includes, and `<main id="main">`.
 - Each page template supplies exactly one `<h1>` and extends `base.html`. `redpen audit` enforces one `<h1>` per page.
-- Include `partials/toc.html` on docs, post, and page templates so `page.toc_html` renders when `page.has_toc` is true. On posts and pages, the default theme shows it only when there are at least two headings.
+- Include `partials/toc.html` on post and page templates so `page.toc_html` renders when `page.has_toc` is true. On posts and pages, the default theme shows it only when there are at least two headings. The theme's `doc.html` prints it inside `<details class="toc-box">`: a closed list under the title on small screens, and a column beside the text on wide ones.
 - Include `partials/pagination.html` on `blog.html` and `tag.html`; it uses `paginator`.
 - Include `partials/docs-sidebar.html` on docs pages; it uses `docs_nav` and sets `aria-current="page"`.
 - Keep JSON-LD values escaped with `| json | replace("<", "\\u003c") | safe`. See [Templates](templates.md) and the [template syntax reference](../reference/template-syntax.md).

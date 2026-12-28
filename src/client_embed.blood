@@ -116,6 +116,12 @@ const names = list.dataset;
 const limit = 50;
 let pages = null;
 let failed = false;
+let reading = false;
+function read() {
+if (reading) return;
+reading = true;
+readIndex("/search-index.json").then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
+}
 function show(hit, result) {
 const { href, name, label, text } = describe(hit, result);
 const li = add(list, "li", names.item, "");
@@ -158,7 +164,7 @@ function remember() {
 const query = input.value.trim();
 history.replaceState(null, "", location.pathname + (query ? "?q=" + encodeURIComponent(query) : ""));
 }
-input.addEventListener("input", render);
+input.addEventListener("input", () => { read(); render(); });
 input.addEventListener("change", remember);
 input.form.addEventListener("submit", (event) => {
 event.preventDefault();
@@ -167,8 +173,9 @@ render();
 input.blur();
 });
 input.value ||= new URLSearchParams(location.search).get("q") || "";
+if (input.value) read();
+else addEventListener("load", () => setTimeout(read, 500));
 render();
-readIndex("/search-index.json").then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
 "##
 
 const SEARCH_PANEL_JS: str = r##"const fold = (text) => " " + (text || "").toLowerCase().replace(/[^\p{Alphabetic}\p{N}_]+/gu, " ").trim() + " ";

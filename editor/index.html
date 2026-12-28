@@ -20,18 +20,18 @@
 </nav>
 <main id="stage">
   <header id="bar">
-    <button id="toggle-sidebar" class="icon" aria-label="Show or hide the page list" title="Page list"></button>
+    <button id="toggle-sidebar" class="icon" aria-label="Page list" aria-controls="sidebar" title="Page list"></button>
     <div id="where"></div>
-    <span id="status" role="status"></span>
+    <button id="status" title="Saving" aria-haspopup="menu"></button>
     <span class="spacer"></span>
     <button id="undo" class="icon" aria-label="Undo" title="Undo"></button>
     <button id="redo" class="icon" aria-label="Redo" title="Redo"></button>
     <div class="segments" role="group" aria-label="Editing mode">
       <button id="visual" aria-pressed="true">Visual</button><button id="markdown" aria-pressed="false">Markdown</button>
     </div>
-    <a id="view" class="button" target="_blank">View</a>
+    <a id="view" class="button" target="_blank" aria-label="View the page"><span>View</span></a>
     <button id="publish" class="primary" hidden>Publish</button>
-    <button id="toggle-details" class="icon" aria-label="Show or hide the details" title="Details"></button>
+    <button id="toggle-details" class="icon" aria-label="Details" aria-controls="details" title="Details"></button>
   </header>
   <div id="notice" role="alert" hidden></div>
   <div id="canvas">
@@ -46,7 +46,8 @@
 </div>
 <div id="drop-line" hidden></div>
 <div id="tools" role="toolbar" aria-label="Formatting" hidden></div>
-<div id="menu" role="listbox" hidden></div>
+<div id="menu" hidden></div>
+<div id="said" class="said" role="status"></div>
 <div id="toasts" role="status" aria-live="polite"></div>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 <script type="module" src="/_redpen/edit/app.js"></script>

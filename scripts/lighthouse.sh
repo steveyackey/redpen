@@ -61,7 +61,8 @@ for (const site of sites) {
 
 const scores = new Map();
 const failures = [];
-const measure = (job) => new Promise((done) => {
+const left = new Set();
+const measure = (job, again = true) => new Promise((done) => {
   const out = `${reports}/${job.name}_${job.page.replaceAll("/", "_")}.${job.form}.${job.scheme}.${job.run}.json`;
   const args = [`http://127.0.0.1:${job.port}/${job.page}`, "--quiet", "--output=json", "--output-path=" + out, "--only-categories=" + job.only,
     "--chrome-flags=--headless=new --blink-settings=preferredColorScheme=" + (job.scheme === "dark" ? 0 : 1)];
@@ -69,6 +70,8 @@ const measure = (job) => new Promise((done) => {
   const own = process.env.LIGHTHOUSE;
   execFile(own || "npx", own ? args : ["--yes", "lighthouse@" + VERSION, ...args], (error) => {
     const where = `${job.name} /${job.page} ${job.form} ${job.scheme}`;
+    // Chrome sometimes ends without a report. That is not a score, so the run gets a second try.
+    if (error && again) return measure(job, false).then(done);
     if (error) { failures.push(where + ": " + error.message.split("\n")[0]); return done(); }
     const report = JSON.parse(readFileSync(out, "utf8"));
     for (const [id, category] of Object.entries(report.categories)) {
@@ -77,6 +80,9 @@ const measure = (job) => new Promise((done) => {
       scores.get(key).push(Math.round(category.score * 100));
       if (id !== "performance" && category.score < 1) {
         const why = category.auditRefs.filter((r) => r.weight > 0 && report.audits[r.id].score !== null && report.audits[r.id].score < 1);
+        // A page that asks search engines to leave it out is meant to; every other SEO rule still counts.
+        const html = readFileSync(`${work}/out/${job.name}/${job.page}index.html`, "utf8");
+        if (id === "seo" && why.length === 1 && why[0].id === "is-crawlable" && /<meta name="?robots"? content="?[^">]*noindex/.test(html)) { scores.get(key).pop(); left.add(job.name + " /" + job.page); continue; }
         failures.push(`${key}: ${Math.round(category.score * 100)} (${why.map((r) => r.id + " " + (report.audits[r.id].details?.items ?? []).slice(0, 3).map((i) => i.node?.selector ?? "").join(", ")).join("; ")})`);
       }
     }
@@ -98,6 +104,7 @@ const measure = (job) => new Promise((done) => {
     if (median < 97) failures.push(`${key}: ${median}`);
   }
   console.log(`${jobs.length} runs, ${scores.size} scores, lowest median performance ${lowest}`);
+  if (left.size) console.log("not for search engines, by their own noindex: " + [...left].join(", "));
   if (failures.length) { console.error(failures.join("\n")); process.exit(1); }
   console.log("Lighthouse ok: 100 for accessibility, best practices and SEO");
 })();

@@ -10,6 +10,7 @@ Read the page that matches your task:
 | [`authoring.md`](authoring.md) | Writing docs/blog sites: sections (incl. virtual sections), ordering, hidden pages, TOC, shortcodes, titled code fences, raw HTML opt-in, tags/topics/archive, pagination, search, drafts, manifest prune, links, verification |
 | [`agent-guide.md`](agent-guide.md) | Driving redpen from an agent: llms files, bundles, `search-index.json`, mirrors, `.redpen-manifest.json`, `redpen search`/`inspect`/`audit`/`serve`, JSON outputs |
 | [`architecture.md`](architecture.md) | Module/layer map (`code_meta`, shortcodes, build pipeline), manifest prune, template context, visual editor, components |
+| [`design.md`](design.md) | Changing how anything looks: shared tokens, the measurable checklist, patterns, and `check-design.mjs` |
 | [`optimization.md`](optimization.md) | Build-time performance, runtime/Lighthouse goals, manifest/topics costs, image pipeline, benchmarks |
 | [`testing.md`](testing.md) | Test layers, built-site gates, examples/e2e/sync checks, draft/manifest coverage, determinism rules |
 | [`roadmap.md`](roadmap.md) | What is planned |

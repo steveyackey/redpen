@@ -1,56 +1,26 @@
 // The visual editor at every window width, in headless Chrome: the page must keep its room and
 // every control must stay in reach, with the page list and the details open and closed.
 // Usage: node scripts/check-editor.mjs path/to/redpen   (CHROME=path/to/chrome for another browser)
-import { spawn, execFileSync } from "node:child_process";
-import fs from "node:fs";
-import net from "node:net";
-import os from "node:os";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { freePort, openBrowser, sleep, workspace } from "./browser.mjs";
 
 const redpen = path.resolve(process.argv[2] ?? "result/bin/redpen");
-const chrome = process.env.CHROME ?? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find((file) => fs.existsSync(file));
-if (!chrome) { console.error("error: set CHROME to the path of Chrome"); process.exit(1); }
 const WIDTHS = [559, 560, 759, 760, 761, 1099, 1101, 1280];
 for (let width = 320; width <= 1100; width += 20) if (!WIDTHS.includes(width)) WIDTHS.push(width);
 const PAGE = "content/pages/about.md";
 
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "redpen-check-editor-"));
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const children = [];
-const finish = async (code) => {
-  await Promise.all(children.map((child) => new Promise((done) => { if (child.exitCode !== null) return done(); child.on("exit", done); child.kill(); })));
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 });
-  process.exit(code);
-};
-setTimeout(() => { console.error("error: took longer than three minutes"); finish(1); }, 180000).unref();
+const space = workspace("check-editor", 3);
+const { work, start, finish } = space;
 
 const failures = [];
 try {
   const site = path.join(work, "site");
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
-  const port = await new Promise((done) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => done(port)); }); });
-  children.push(spawn(redpen, ["edit", site, "--no-open", "-p", String(port)], { stdio: "ignore" }));
-  const browser = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + path.join(work, "chrome"), "--no-first-run", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
-  children.push(browser);
-  const debug = await new Promise((done) => { let said = ""; browser.stderr.on("data", (data) => { said += data; const at = /ws:\/\/([^/]+)/.exec(said); if (at) done(at[1]); }); });
-  const target = (await (await fetch(`http://${debug}/json`)).json()).find((t) => t.type === "page");
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((done) => { socket.onopen = done; });
-  let id = 0, loads = 0;
-  const waiting = new Map();
-  socket.onmessage = (event) => { const m = JSON.parse(event.data); waiting.get(m.id)?.(m.result ?? m); waiting.delete(m.id); };
-  // Chrome can lose the answer of a page that is just being replaced.
-  const send = (method, params = {}) => new Promise((done) => {
-    const mine = ++id, late = setTimeout(() => { waiting.delete(mine); done({ exceptionDetails: { text: "no answer to " + method } }); }, 1000);
-    waiting.set(mine, (reply) => { clearTimeout(late); done(reply); });
-    socket.send(JSON.stringify({ id: mine, method, params }));
-  });
-  const run = async (body) => {
-    const reply = await send("Runtime.evaluate", { expression: `(async () => { ${body} })()`, awaitPromise: true, returnByValue: true });
-    if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
-    return reply.result.value;
-  };
-  const size = (width) => send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+  const port = await freePort();
+  start(redpen, ["edit", site, "--no-open", "-p", String(port)]);
+  const { send, run, size } = await openBrowser(space);
+  let loads = 0;
   const load = async () => {
     const nth = ++loads;
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/_redpen/edit?load=${nth}#${PAGE}` });

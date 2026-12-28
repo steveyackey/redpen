@@ -70,7 +70,7 @@ What the build writes:
 How the page behaves:
 
 - **Without JavaScript:** the template server-renders a static catalog of every indexed entry from `search_entries` (`{title, url, kind, description, section}`). It is a complete, readable list.
-- **With JavaScript:** results appear as you type, best first, with the matching heading and text. `/search/?q=callouts` opens with a query, so a search can be bookmarked or linked. The script reads `/search-index.json` and never uses `innerHTML`. If the index does not load, the page says so and searches titles and descriptions.
+- **With JavaScript:** results appear as you type, best first, with the matching heading and text. `/search/?q=callouts` opens with a query, so a search can be bookmarked or linked. The script reads `/search-index.json` after the page is on the screen, or as soon as you type, and never uses `innerHTML`. If the index does not load, the page says so and searches titles and descriptions.
 
 The script comes with redpen: `search.html` prints it with `<script>{{ search_script | safe }}</script>`. The class names of a result are the `data-item`, `data-title`, `data-tag`, and `data-text` attributes of the results list. A site made with an older version keeps its own script until you copy the new `search.html` from the theme.
 

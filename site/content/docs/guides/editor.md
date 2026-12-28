@@ -49,7 +49,7 @@ The side panel holds the title, description, date, draft status, tags, categorie
 ## What happens to your files
 
 - Only the blocks you change are rewritten. Everything else in the file stays exactly as it was, including frontmatter fields redpen does not know.
-- If a file changed on disk since you opened it, the editor asks before replacing anything.
+- If a file changed on disk since you opened it, the editor asks which version to keep. **Undo** brings back the other one.
 - Deleted pages move to `.redpen-trash/` in the site directory and can be restored. Add that directory to `.gitignore`.
 
 ## Forward a port from another machine

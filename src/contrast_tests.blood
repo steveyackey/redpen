@@ -40,13 +40,14 @@ priv fn css_color(css: str, name: str, dark: bool) -> str {
     part[start..start + 7u64].clone()
 }
 
-priv fn low_contrast(css: str, texts: [str], backgrounds: [str]) -> Vec<str> {
+/// The pairs under `least` to 1.
+priv fn low_contrast(css: str, texts: [str], backgrounds: [str], least: f64 = 4.5f64) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     for dark in [false, true] {
         for text in texts {
             for background in backgrounds {
                 let ratio = contrast(css_color(css, text, dark), css_color(css, background, dark))
-                if ratio < 4.5f64 { out.push("$text on $background, dark: $dark") }
+                if ratio < least { out.push("$text on $background, dark: $dark") }
             }
         }
     }
@@ -61,6 +62,8 @@ test "contrast: the calculation knows black, white and a known pair" {
 test "contrast: new sites are readable in light and dark" {
     let texts = ["fg", "muted", "accent", "tok-keyword", "tok-string", "tok-comment", "tok-number", "tok-type", "tok-function", "tok-property", "tok-parameter", "tok-variable", "tok-constant", "tok-operator", "tok-punctuation", "tok-addition", "tok-deletion", "tok-info"]
     assert low_contrast(SCAFFOLD_STYLE_CSS, texts, ["bg", "card"]) == []
+    // The edge of a text field needs 3 to 1 (WCAG 1.4.11).
+    assert low_contrast(SCAFFOLD_STYLE_CSS, ["field"], ["bg", "card"], 3.0f64) == []
     // Buttons, badges and the current page number use the background colour on the accent.
     assert !SCAFFOLD_STYLE_CSS.contains("color: #fff")
 }
@@ -69,6 +72,7 @@ test "contrast: the default theme is readable in light and dark" {
     provide { std.sys.Host } {
         let css = std.sys.Fs.read_text("theme/static/style.css")?
         assert low_contrast(css, ["text", "muted", "accent", "accent-hover"], ["bg", "surface", "code-bg"]) == []
+        assert low_contrast(css, ["field"], ["bg", "surface"], 3.0f64) == []
         assert low_contrast(css, ["tk", "ts", "tc", "tn", "ty", "tf", "tp", "to", "td", "tx"], ["code-bg"]) == []
     }
 }

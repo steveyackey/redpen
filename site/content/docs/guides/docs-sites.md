@@ -152,6 +152,7 @@ A docs page template uses the page fields directly:
 - Config `toc` defaults to `true`. Headings `h2` through `h6` with `id` anchors become `page.toc`: a list of `{level, id, title, url}` where `url` is `<page_url>#<id>`.
 - `page.toc_html` is trusted `<nav class="toc" aria-label="On this page">` HTML, empty when there are no headings. `page.has_toc` is a boolean.
 - Frontmatter `toc: false` disables the TOC for one page. `h1` is never included.
+- The default theme shows it on docs pages as a closed list under the title on small screens, and as a column beside the text on wide ones, which stays in view when it has at most 24 entries. Browsers that support it mark the section being read, without JavaScript.
 - The theme's `partials/toc.html` renders `page.toc_html` when `page.has_toc` is true. Print it directly; it is already trusted HTML.
 
 ### Structured data

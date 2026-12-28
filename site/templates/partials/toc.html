@@ -1,7 +1,6 @@
 {% if page.has_toc %}
-<aside class="doc-toc-wrap" aria-label="On this page">
-  <div class="doc-toc-sticky">
-    {{ page.toc_html | safe }}
-  </div>
-</aside>
+<details class="toc-box{% if (page.toc | length) > 24 %} toc-long{% endif %}">
+  <summary>On this page</summary>
+  {{ page.toc_html | safe }}
+</details>
 {% endif %}

@@ -8,6 +8,14 @@ const names = list.dataset;
 const limit = 50;
 let pages = null;
 let failed = false;
+let reading = false;
+
+// The index is much larger than the page, so it waits until the page is on the screen or someone types.
+function read() {
+  if (reading) return;
+  reading = true;
+  readIndex("/search-index.json").then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
+}
 
 function show(hit, result) {
   const { href, name, label, text } = describe(hit, result);
@@ -54,7 +62,7 @@ function remember() {
   history.replaceState(null, "", location.pathname + (query ? "?q=" + encodeURIComponent(query) : ""));
 }
 
-input.addEventListener("input", render);
+input.addEventListener("input", () => { read(); render(); });
 input.addEventListener("change", remember);
 input.form.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -65,5 +73,6 @@ input.form.addEventListener("submit", (event) => {
 });
 
 input.value ||= new URLSearchParams(location.search).get("q") || "";
+if (input.value) read();
+else addEventListener("load", () => setTimeout(read, 500));
 render();
-readIndex("/search-index.json").then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);

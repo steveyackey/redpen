@@ -150,7 +150,7 @@ const app = {
     else {
       this.set('draft', this.doc.fields.draft === undefined ? null : false);
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
-      toast('Published. It is part of the next build.');
+      toast('Published. It is part of the next build.', { label: 'Undo', run: () => { this.setDraft(true); drawDetails(); } });
     }
     drawBar();
   },
@@ -286,8 +286,9 @@ const app = {
 
   status(text) {
     const status = $('status');
-    status.textContent = text ?? (!this.doc ? '' : this.conflict ? 'Not saved' : this.dirty ? (this.autosave ? 'Editing' : 'Unsaved changes') : 'Saved');
+    status.textContent = text ?? (!this.doc ? '' : this.conflict ? 'Not saved' : this.dirty ? (this.autosave ? 'Editing' : 'Unsaved') : 'Saved');
     status.dataset.state = this.dirty || this.conflict ? 'dirty' : 'saved';
+    if (this.doc && !this.dirty && !text) say('Saved');
     drawCount();
   },
 
@@ -304,8 +305,13 @@ const app = {
     this.notice(message,
       h('button', { onclick: async () => {
         // Save this version over the file as it is now.
+        const { path } = this.doc;
+        let other;
+        try {
+          other = gone ? null : await request('doc?path=' + encodeURIComponent(path));
+          this.doc.hash = other?.hash ?? await emptyHash();
+        } catch (error) { return toast(error.message); }
         this.conflict = false;
-        try { this.doc.hash = gone ? await emptyHash() : (await request('doc?path=' + encodeURIComponent(this.doc.path))).hash; } catch (error) { return toast(error.message); }
         if (this.mode === 'visual') savedBody = null;
         if (gone) {
           const source = this.mode === 'markdown' ? $('source').value : this.doc.source;
@@ -313,9 +319,33 @@ const app = {
           this.doc.hash = made.hash;
           this.doc.source = made.source;
         }
-        return this.save();
+        const saved = await this.save();
+        if (saved && other) toast('Kept your version.', { label: 'Undo', run: () => this.putBack(path, other.source) });
+        return saved;
       } }, 'Keep my version'),
-      gone ? null : h('button', { onclick: async () => { this.dirty = false; await this.show(await request('doc?path=' + encodeURIComponent(this.doc.path)), true); } }, 'Use the other version'));
+      gone ? null : h('button', { onclick: async () => {
+        const { path } = this.doc;
+        try {
+          const other = await request('doc?path=' + encodeURIComponent(path));
+          if (this.mode === 'visual') savedBody = null;
+          const change = this.pending();
+          const mine = change && await api('save', { path, base: other.hash, ...change, dry: true });
+          this.dirty = false;
+          await this.show(other, true);
+          if (mine) toast('Using the other version.', { label: 'Undo', run: () => this.putBack(path, mine.source) });
+        } catch (error) { toast(error.message); }
+      } }, 'Use the other version'));
+  },
+
+  /** Write the version of a page that someone just decided against. */
+  async putBack(path, source) {
+    try {
+      const now = await request('doc?path=' + encodeURIComponent(path));
+      await api('save', { path, base: now.hash, source });
+      this.dirty = false;
+      await this.loadSite();
+      await this.show(await request('doc?path=' + encodeURIComponent(path)), true);
+    } catch (error) { toast(error.message); }
   },
 };
 
@@ -367,7 +397,6 @@ function drawTree() {
 function drawBar() {
   const { doc } = app;
   const entry = doc && app.site.docs.find((one) => one.path === doc.path);
-  $('where').textContent = doc ? doc.path : '';
   document.title = (entry?.title ?? 'Editor') + ' · ' + app.site.title;
   $('view').hidden = !doc?.url;
   if (doc?.url) $('view').href = doc.url;
@@ -376,11 +405,11 @@ function drawBar() {
 }
 
 function drawCount() {
-  if (!app.doc) return;
+  if (!app.doc) { $('where').textContent = ''; return; }
   const text = app.mode === 'visual' && root ? root.textContent : $('source').value.replace(/^---[\s\S]*?\n---\n/, '');
   const count = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
   $('where').title = app.doc.path;
-  $('where').dataset.count = plural(count, 'word') + ' · ' + Math.max(1, Math.round(count / 200)) + ' min';
+  $('where').textContent = plural(count, 'word') + ' · ' + Math.max(1, Math.round(count / 200)) + ' min';
 }
 
 function welcome() {
@@ -486,7 +515,7 @@ function editLink() {
   }
   linking = true;
   const box = inWindow(caretRange().getBoundingClientRect());
-  const input = h('input', { type: 'text', placeholder: 'Find a page or paste an address', 'aria-label': 'Link to', value: existing?.getAttribute('href') ?? '', spellcheck: false });
+  const input = h('input', { type: 'text', role: 'combobox', 'aria-expanded': 'false', placeholder: 'Find a page or paste an address', 'aria-label': 'Link to', value: existing?.getAttribute('href') ?? '', spellcheck: false });
   const finish = (url) => {
     linking = false;
     closeMenu(true);
@@ -644,7 +673,7 @@ function placeHandle() {
     return;
   }
   // Beside a page with little margin the two buttons stand on top of each other, so they stay off the text.
-  handle.classList.toggle('narrow', box.left - area.left < 46);
+  handle.classList.toggle('narrow', box.left - area.left < 50);
   handle.style.left = Math.max(area.left + 2, box.left - handle.offsetWidth - (nested ? 20 : 10)) + 'px';
   handle.style.top = Math.max(area.top + 4, box.top + Math.max(0, Math.min(lift, box.height) / 2 - 14)) + 'px';
 }
@@ -803,7 +832,12 @@ function shortcut(event) {
   return false;
 }
 
-document.addEventListener('keydown', (event) => { if (!linking && !menuKey(event)) shortcut(event); });
+document.addEventListener('keydown', (event) => {
+  if (linking || menuKey(event)) return;
+  // Where a panel lies over the page, Escape puts it away.
+  const over = event.key === 'Escape' && !$('dialog').open && ['sidebar', 'details'].find((name) => getComputedStyle($(name)).position === 'fixed' && $(name).contains(document.activeElement));
+  if (over) { document.body.classList.add('no-' + over); $('toggle-' + over).focus(); } else shortcut(event);
+});
 document.addEventListener('mousedown', (event) => { if (menu && !$('menu').contains(event.target) && !$('tools').contains(event.target)) closeMenu(); });
 frame.addEventListener('load', () => {
   const doc = frame.contentDocument;
@@ -811,7 +845,10 @@ frame.addEventListener('load', () => {
   doc.addEventListener('mouseup', () => { pointerDown = false; setTimeout(drawTools, 0); });
 });
 
-for (const [id, name] of [['toggle-sidebar', 'sidebar'], ['undo', 'undo'], ['redo', 'redo'], ['toggle-details', 'details'], ['add-block', 'plus'], ['grip', 'grip']]) $(id).append(icon(name));
+for (const [id, name] of [['toggle-sidebar', 'sidebar'], ['undo', 'undo'], ['redo', 'redo'], ['toggle-details', 'details'], ['add-block', 'plus'], ['grip', 'grip'], ['view', 'view']]) $(id).append(icon(name));
+const panels = () => { for (const name of ['sidebar', 'details']) $('toggle-' + name).setAttribute('aria-expanded', String(!document.body.classList.contains('no-' + name))); };
+new MutationObserver(panels).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+panels();
 $('toggle-sidebar').onclick = () => document.body.classList.toggle('no-sidebar');
 $('toggle-details').onclick = () => document.body.classList.toggle('no-details');
 $('undo').onclick = undo;

@@ -28,12 +28,7 @@
           {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
           {% block doc_actions %}{% endblock %}
         </header>
-        {% if page.has_toc %}
-        <details class="toc-inline">
-          <summary>On this page</summary>
-          {{ page.toc_html | safe }}
-        </details>
-        {% endif %}
+        {% include "partials/toc.html" %}
         <div class="prose">{{ page.content | safe }}</div>
         {% block doc_extra %}{% endblock %}
         <footer class="doc-footer">
@@ -43,7 +38,6 @@
           </div>
         </footer>
       </article>
-      {% include "partials/toc.html" %}
     </div>
     {% if prev_doc or next_doc %}
     <nav class="doc-pager" aria-label="Docs navigation">
