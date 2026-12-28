@@ -46,8 +46,12 @@ base="https://github.com/$REPO/releases/download/$tag"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/redpen-install.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-curl -fsSL -o "$tmp/$asset" "$base/$asset"
-curl -fsSL -o "$tmp/$asset.sha256" "$base/$asset.sha256"
+for file in "$asset" "$asset.sha256"; do
+  if ! curl -fsSL -o "$tmp/$file" "$base/$file"; then
+    printf 'install: could not download %s of %s; set REDPEN_VERSION to use another release\n' "$file" "$tag" >&2
+    exit 1
+  fi
+done
 
 expected=$(awk '{print $1}' "$tmp/$asset.sha256")
 if command -v sha256sum >/dev/null 2>&1; then

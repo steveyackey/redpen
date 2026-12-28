@@ -42,3 +42,11 @@ test "update detects nix managed binaries" {
     assert update_nix_managed("/etc/profiles/per-user/me/bin/redpen")
     assert !update_nix_managed("/Users/me/.local/bin/redpen")
 }
+
+test "update needs the asset and its checksum in the release" {
+    let both = "{\"tag_name\":\"v1.0.0\",\"assets\":[{\"name\":\"a.zip\"},{\"name\":\"b.zip\"},{\"name\":\"a.zip.sha256\"}]}"
+    assert update_has_asset(both, "a.zip")
+    assert !update_has_asset(both, "b.zip")
+    assert !update_has_asset("{\"tag_name\":\"v1.0.0\",\"assets\":[]}", "a.zip")
+    assert !update_has_asset("", "a.zip")
+}

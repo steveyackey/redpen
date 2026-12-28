@@ -68,6 +68,18 @@ pub fn update_tag_from_json(text: str) -> Option<str> {
     if t.is_empty() { .None } else { .Some(t.clone()) }
 }
 
+/// Whether the release in this GitHub API response has `asset` and its checksum.
+pub fn update_has_asset(text: str, asset: str) -> bool {
+    let found: u64 = 0u64
+    if value_get(parse_yaml_or_null(text), "assets") is .List(items) {
+        for item in items {
+            let name = value_str_or(item, "name", "")
+            if name == asset || name == "$asset.sha256" { found += 1u64 }
+        }
+    }
+    found == 2u64
+}
+
 /// True for executables managed by Nix (store or profile symlinks).
 pub fn update_nix_managed(path: str) -> bool {
     path.contains("/nix/store/") || path.contains("/.nix-profile/") || path.contains("/etc/profiles/") || path.contains("/run/current-system/")
@@ -208,6 +220,9 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
         let asset = match update_asset_name(os, arch) {
             .Some(a) => a.clone(),
             .None => return cli_fail(json, "no redpen binary is published for this platform/architecture"),
+        }
+        if !update_has_asset(out.stdout, asset) {
+            return cli_fail(json, "release $tag has no $asset yet; nothing was changed, try again later")
         }
         if self_path.is_empty() {
             return cli_fail(json, "could not determine the current redpen executable path")

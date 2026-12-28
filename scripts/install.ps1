@@ -36,7 +36,13 @@ function Install-Redpen {
     $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dir)
     $tag = $env:REDPEN_VERSION
     if (-not $tag) {
-        $tag = (Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$repo/releases/latest" -UserAgent 'redpen').tag_name
+        # The Windows file can arrive after the others, so take the newest release that has it.
+        $releases = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$repo/releases?per_page=30" -UserAgent 'redpen'
+        foreach ($release in $releases) {
+            if ($release.draft -or $release.prerelease) { continue }
+            $names = @($release.assets | ForEach-Object { $_.name })
+            if ($names -contains $asset -and $names -contains "$asset.sha256") { $tag = $release.tag_name; break }
+        }
         if (-not $tag) { throw 'install: could not determine the latest redpen release' }
     } elseif (-not $tag.StartsWith('v')) {
         $tag = "v$tag"
@@ -47,8 +53,12 @@ function Install-Redpen {
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
         $zip = Join-Path $tmp $asset
-        Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $zip
-        Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset.sha256" -OutFile "$zip.sha256"
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $zip
+            Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset.sha256" -OutFile "$zip.sha256"
+        } catch {
+            throw "install: could not download $asset of $tag. $_"
+        }
         $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split '\s+')[0]
         $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
         if ($expected -ne $actual) { throw "install: checksum mismatch for $asset" }

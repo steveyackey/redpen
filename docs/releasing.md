@@ -14,7 +14,7 @@ Commit messages are the release input: **use Conventional Commits**
    - Updates `CHANGELOG.md`, and runs `scripts/set-version.sh <version>` to
      update `package.blood`, `flake.nix`, and `src/cli.blood`.
    - Commits `chore(release): <version>` and pushes the tag `v<version>`.
-   - Creates the GitHub Release with generated notes and attaches
+   - Creates the GitHub Release as a draft with generated notes and attaches
      `scripts/install.sh` and `scripts/install.ps1`.
    - If there are no releasable commits, nothing is released.
    - `package.json` replaces `@semantic-release/npm` with a tiny package that is
@@ -32,7 +32,14 @@ Commit messages are the release input: **use Conventional Commits**
    portable release binary with system Clang, verifies it does not link
    `/nix/store`, writes a `.sha256` checksum, and uploads the tarball +
    checksum to the GitHub Release.
-3. **Windows** builds `redpen-windows-x86_64.zip` in its own job on
+   When GitHub finds no Mac within 15 minutes it drops the job, so the Mac build
+   is tried once more on `macos-26`.
+3. **Publish** downloads the draft's files, verifies the checksums and runs the
+   program, then publishes the release as the latest. Until then the previous
+   release stays the latest one. It then downloads everything again through the
+   `/releases/latest/` addresses and runs `install.sh`. If a build failed, the
+   release stays a draft: run the workflow by hand with its tag, or push a fix.
+4. **Windows** builds `redpen-windows-x86_64.zip` in its own job on
    `windows-2025`, so a problem there does not hold back the other platforms.
    - Nix does not run there. `.github/actions/blood-windows` downloads the
      Blood release for Windows and checks its SHA-256. Change the version and
@@ -44,7 +51,9 @@ Commit messages are the release input: **use Conventional Commits**
      needs that file. Drop this once Blood does it.
    - A last job installs the published release with `install.ps1` in Windows
      PowerShell 5.1 and PowerShell 7, then runs `redpen update --force`.
-4. Releases follow SemVer from the `v0.1.0` baseline tag; a breaking change
+   - It can finish after the release is published. `install.ps1` takes the
+     newest release that has the Windows file.
+5. Releases follow SemVer from the `v0.1.0` baseline tag; a breaking change
    promotes to `1.0.0`.
 
 Cachix cache `redpen` (`https://redpen.cachix.org`) is configured in

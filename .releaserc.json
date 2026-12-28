@@ -16,6 +16,7 @@
     [
       "@semantic-release/github",
       {
+        "draftRelease": true,
         "assets": [
           {
             "path": "scripts/install.sh",

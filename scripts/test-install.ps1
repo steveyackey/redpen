@@ -10,7 +10,7 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ('redpen test ' + [Guid]::NewGuid()
 New-Item -ItemType Directory $work | Out-Null
 $global:Asked = @()
 $global:From = $Assets
-function global:Invoke-RestMethod { param($Uri, $UserAgent, [switch]$UseBasicParsing) $global:Asked += $Uri; [pscustomobject]@{ tag_name = 'v9.8.7' } }
+function global:Invoke-RestMethod { param($Uri, $UserAgent, [switch]$UseBasicParsing) $global:Asked += $Uri; $files = 'redpen-windows-x86_64.zip', 'redpen-windows-x86_64.zip.sha256' | ForEach-Object { [pscustomobject]@{ name = $_ } }; @([pscustomobject]@{ tag_name = 'v9.9.0'; assets = @() }, [pscustomobject]@{ tag_name = 'v9.8.7'; assets = $files }, [pscustomobject]@{ tag_name = 'v9.8.6'; assets = $files }) }
 function global:Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) $global:Asked += $Uri; Copy-Item (Join-Path $global:From (Split-Path $Uri -Leaf)) $OutFile }
 function Check($ok, $what) { if (-not $ok) { throw "test-install: $what" }; Write-Host "ok: $what" }
 function StoredPath { (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
@@ -28,7 +28,7 @@ try {
     $script | Invoke-Expression
     Check (Test-Path $exe) 'installs under LOCALAPPDATA by default'
     Check ((& $exe --version) -match '^redpen \d') 'the installed program runs'
-    Check ($global:Asked[1] -eq 'https://github.com/steveyackey/redpen/releases/download/v9.8.7/redpen-windows-x86_64.zip') 'downloads the latest release'
+    Check ($global:Asked[1] -eq 'https://github.com/steveyackey/redpen/releases/download/v9.8.7/redpen-windows-x86_64.zip') 'downloads the newest release that has the Windows file'
     Check ((StoredPath) -eq "%USERPROFILE%\some bin;C:\Other;$dir") 'adds the user PATH and keeps what was there'
     Check ((Get-Command redpen).Source -eq $exe) 'redpen is found in this session'
 
