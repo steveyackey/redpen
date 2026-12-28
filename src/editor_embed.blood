@@ -230,15 +230,30 @@ dialog h2 { font-size: 1rem; }
 .topics .chips { flex: 1; }
 
 @media (max-width: 1100px) {
-  body, body.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) 0; }
-  body.no-details { grid-template-columns: 15.5rem minmax(0, 1fr) 0; }
-  body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
+  /* The details lie over the page. */
+  body, body.no-details { grid-template-columns: 15.5rem minmax(0, 1fr) 0; }
+  body.no-sidebar, body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
   #details { position: fixed; z-index: 15; inset: 3rem 0 0 auto; width: 18.5rem; background: var(--chrome); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
 }
 @media (max-width: 760px) {
-  body.no-details, body { grid-template-columns: 0 minmax(0, 1fr) 0; }
+  /* The panels lie over the page, so it is the only column. */
+  body, body.no-sidebar, body.no-details, body.no-sidebar.no-details { grid-template-columns: minmax(0, 1fr); }
+  #details { width: min(18.5rem, 100vw); }
+  button, .button, .page, button.small, button.group, #tools button { min-height: 2.5rem; }
+  .segments button { min-height: 2.25rem; }
+  button.icon, #tools button { min-width: 2.5rem; }
+  /* Safari zooms in on smaller text fields. */
+  input:not([type="checkbox"], [type="color"]), textarea, select, #source { font-size: 1rem; }
+  #source { padding: 1rem; }
+  #welcome { padding: 2rem 1.25rem; }
   #sidebar { position: fixed; z-index: 15; inset: 3rem auto 0 0; width: 17rem; background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
-  #where, #undo, #redo { display: none; }
+  #where, #undo, #redo, #bar:has(#publish:not([hidden])) #view { display: none; }
+}
+@media (max-width: 400px) {
+  #bar { gap: .125rem; padding-inline: .125rem; }
+  #bar button, #bar .button { padding-inline: .4375rem; }
+  #bar button.icon { min-width: 2.25rem; padding: 0; }
+  #status { min-width: 1.4375rem; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (prefers-reduced-motion: no-preference) {
   button, .page { transition: background-color .12s; }
@@ -2773,6 +2788,7 @@ const app = {
   },
 
   async open(path) {
+    if (innerWidth <= 760) document.body.classList.add('no-sidebar');
     if (this.doc && this.dirty && !await this.save()) return;
     let doc;
     try { doc = await request('doc?path=' + encodeURIComponent(path)); } catch (error) { return toast(error.message); }
@@ -3344,6 +3360,12 @@ function placeHandle() {
   const nested = handled.parentElement !== root;
   const lift = parseFloat(page.defaultView.getComputedStyle(handled).lineHeight) || 24;
   handle.hidden = box.bottom < area.top + 8 || box.top > area.bottom - 20;
+  // A phone has no margin beside the text, so the handle goes above the end of the line there.
+  if (innerWidth <= 760) {
+    handle.style.left = area.right - 88 + 'px';
+    handle.style.top = Math.max(area.top + 4, box.top - 40) + 'px';
+    return;
+  }
   handle.style.left = Math.max(area.left + 2, box.left - (nested ? 68 : 58)) + 'px';
   handle.style.top = Math.max(area.top + 4, box.top + Math.max(0, Math.min(lift, box.height) / 2 - 14)) + 'px';
 }
@@ -3576,14 +3598,19 @@ const outside = (event) => {
 };
 /** Browsers allow six connections to one host, so tabs in the background give theirs up. */
 let events = null;
+let polling = 0;
 const listenOutside = () => {
   if (events || document.hidden) return;
   // The server answers with its version, which catches up on what happened in between.
   events = new EventSource('/_redpen/events');
+  // Some proxies hold a stream back until it ends. Ask for the version instead then.
+  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); }, 2000); }, 4000);
+  polling = timer;
+  events.addEventListener('ready', () => clearTimeout(timer));
   events.addEventListener('reload', outside);
   events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
 };
-const stopListening = () => { events?.close(); events = null; };
+const stopListening = () => { clearInterval(polling); events?.close(); events = null; };
 addEventListener('pagehide', stopListening);
 addEventListener('pageshow', listenOutside);
 
@@ -3591,8 +3618,8 @@ try {
   await app.loadSite();
   app.version = app.site.version;
   listenOutside();
-  if (innerWidth < 1100) document.body.classList.add('no-details');
-  if (innerWidth < 760) document.body.classList.add('no-sidebar');
+  if (innerWidth <= 1100) document.body.classList.add('no-details');
+  if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = decodeURIComponent(location.hash.slice(1));
   if (app.site.error) app.notice(app.site.error);
   if (start && app.site.docs.some((doc) => doc.path === start)) await app.open(start);

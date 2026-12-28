@@ -79,11 +79,7 @@ pub fn content_type_for(path: str) -> str {
         return "application/octet-stream"
     }
     let raw_ext = path[last_dot + 1u64..path.len()].clone()
-    let ext = ""
-    for i in 0..raw_ext.len() {
-        let b = raw_ext.byte(i)
-        if b >= 'A' && b <= 'Z' { ext.push(byte_to_str(b + 32u8)) } else { ext.push(raw_ext[i..i + 1u64].clone()) }
-    }
+    let ext = ascii_lower(raw_ext)
     if ext == "html" || ext == "htm" { return "text/html; charset=utf-8" }
     if ext == "css" { return "text/css; charset=utf-8" }
     if ext == "js" || ext == "mjs" { return "text/javascript; charset=utf-8" }
@@ -107,6 +103,10 @@ pub fn content_type_for(path: str) -> str {
 pub fn http_status_text(status: u16) -> str {
     if status == 200u16 { return "OK" }
     if status == 301u16 { return "Moved Permanently" }
+    if status == 303u16 { return "See Other" }
+    if status == 401u16 { return "Unauthorized" }
+    if status == 429u16 { return "Too Many Requests" }
+    if status == 503u16 { return "Service Unavailable" }
     if status == 400u16 { return "Bad Request" }
     if status == 404u16 { return "Not Found" }
     if status == 403u16 { return "Forbidden" }
@@ -184,10 +184,13 @@ priv fn text_reply(status: u16, content_type: str, body: str) -> Reply {
     Reply { status: status, content_type: content_type.clone(), headers: "", body: std.bytes.of_str(body) }
 }
 
-priv fn send_reply(client: std.os.Fd, reply: Reply, head_only: bool) needs { std.sys.Net } fails { std.sys.IoError } {
+/// The reply as it goes over the wire.
+priv fn reply_bytes(reply: Reply, head_only: bool) -> std.bytes.Bytes {
     let head = http_head(reply.status, "Content-Type: ${reply.content_type}\r\nContent-Length: ${reply.body.len()}\r\n${reply.headers}")
-    std.sys.Net.send(client, head)?
-    if !head_only && !reply.body.is_empty() { std.sys.Net.send(client, reply.body)? }
+    let out = std.bytes.Bytes.with_capacity(head.len() + reply.body.len())
+    out.push_str(head)
+    if !head_only { out.push_bytes(reply.body) }
+    out
 }
 
 /// `Location` for a directory request without its trailing slash: the path is
@@ -198,8 +201,9 @@ priv fn serve_redirect_location(decoded: str, target: str) -> str {
         if !seg.is_empty() { out.push("/${url_encode(seg)}") }
     }
     out.push("/")
-    let query = target.find("?") ?? target.len()
-    out.push(target[query..target.find("#") ?? target.len()])
+    let end = target.find("#") ?? target.len()
+    let query = target.find("?") ?? end
+    if query < end { out.push(target[query..end]) }
     out
 }
 
@@ -210,19 +214,22 @@ pub struct ServeSource {
     pub site: Preview
     /// Whether the editor is available.
     pub editing: bool
+    pub access: Access
+    told: bool
 }
 
-pub fn ServeSource.files(out_root: str) -> ServeSource needs { std.tasks.Tasks } { ServeSource { files: .Some(out_root.clone()), site: empty_preview("", false), editing: false } }
+pub fn ServeSource.files(out_root: str) -> ServeSource needs { std.tasks.Tasks } { ServeSource { files: .Some(out_root.clone()), site: empty_preview("", false), editing: false, access: Access.local("serve"), told: false } }
 
-pub fn ServeSource.live(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, editing: false } }
+pub fn ServeSource.live(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, editing: false, access: Access.local("serve"), told: false } }
 
-pub fn ServeSource.editor(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, editing: true } }
+pub fn ServeSource.editor(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, editing: true, access: Access.local("edit"), told: false } }
 
 /// How often files being worked on are checked while a page is open.
 const TOUCHED_EVERY_NS: u64 = 50000000
 
 const LIVE_SCRIPT_PATH: str = "/_redpen/live.js"
 const LIVE_EVENTS_PATH: str = "/_redpen/events"
+const LIVE_VERSION_PATH: str = "/_redpen/version"
 
 /// Runs in previewed pages only; `redpen build` never writes it. The stream is closed while the
 /// tab is hidden, because browsers allow only six connections to one host.
@@ -236,7 +243,7 @@ const LIVE_SCRIPT: str = """
     link.style.cssText = 'position:fixed;right:1rem;bottom:1rem;z-index:9999;padding:.5rem .875rem;border-radius:999px;font:500 .875rem/1.25 system-ui,sans-serif;color:#fff;background:#171717;text-decoration:none;box-shadow:0 2px 12px #0004';
     document.body.append(link);
   }
-  let events = null;
+  let events = null, timer = 0;
   const restyle = () => {
     const links = [...document.querySelectorAll('link[rel~="stylesheet"]')]
       .filter((link) => new URL(link.href).origin === location.origin);
@@ -253,10 +260,17 @@ const LIVE_SCRIPT: str = """
   const listen = () => {
     if (events || document.hidden) return;
     events = new EventSource('/_redpen/events?v=' + version);
+    // Some proxies hold a stream back until it ends. Ask for the version instead then.
+    timer = setTimeout(() => { stop(); timer = setInterval(ask, 2000); }, 4000);
+    events.addEventListener('ready', () => clearTimeout(timer));
     events.addEventListener('reload', () => location.reload());
     events.addEventListener('styles', (event) => { version = event.data; restyle(); });
   };
-  const stop = () => { if (events) events.close(); events = null; };
+  const ask = async () => {
+    const response = await fetch('/_redpen/version').catch(() => null);
+    if (response?.ok && await response.text() !== version) location.reload();
+  };
+  const stop = () => { clearInterval(timer); if (events) events.close(); events = null; };
   document.addEventListener('visibilitychange', () => document.hidden ? stop() : listen());
   addEventListener('pagehide', stop);
   addEventListener('pageshow', listen);
@@ -328,6 +342,45 @@ priv fn files_reply(out_root: str, decoded: str, rel: str, target: str) -> Reply
     if serve_path_kind(not_found) == 1u8 { file_reply(404u16, not_found)? } else { not_found_reply() }
 }
 
+/// The last `<` before `at`, up to the next `>`: the tag an attribute belongs to.
+priv fn tag_around(html: str, at: u64) -> str {
+    let start = at
+    while start > 0u64 && html.byte(start) != '<' { start -= 1u64 }
+    html[start..html.find_from(">", at) ?? html.len()].clone()
+}
+
+/// Links to the site's own public address, made to work wherever the preview is opened. What names
+/// the public address on purpose (canonical and alternate links, `<meta>`, JSON-LD) stays as built.
+pub fn with_own_links(html: str, base_url: str) -> str {
+    let base = if base_url.ends_with("/") { base_url[0..base_url.len() - 1u64].clone() } else { base_url.clone() }
+    if base.is_empty() || !html.contains(base) { return html.clone() }
+    let out = ""
+    let done: u64 = 0u64
+    let from: u64 = 0u64
+    loop () {
+        let at = html.find_from(base, from) ?? u64.MAX
+        if at == u64.MAX { break }
+        let end = at + base.len()
+        from = end
+        let next = if end < html.len() { html.byte(end) } else { ' ' }
+        if next != '/' && next != '"' && next != '\'' && next != '?' && next != '#' { continue() }
+        // The attribute the address is in: `name="` right before it, or further back in a srcset.
+        let tag = tag_around(html, at)
+        let open = html[0..at].rfind("=\"") ?? 0u64
+        let is_first = open + 2u64 == at
+        let in_set = !is_first && html[0..open].ends_with("srcset") && !html[open + 2u64..at].contains("\"")
+        let named = html[0..open].ends_with("href") || html[0..open].ends_with("src") || html[0..open].ends_with("action") || html[0..open].ends_with("poster") || html[0..open].ends_with("srcset")
+        if !(is_first && named) && !in_set { continue() }
+        if tag.starts_with("<link") && (tag.contains("canonical") || tag.contains("alternate")) { continue() }
+        out.push(html[done..at])
+        if next != '/' { out.push("/") }
+        done = end
+        continue()
+    }
+    out.push(html[done..html.len()])
+    out
+}
+
 /// Answer from memory; static files are read from the site's static directory.
 priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: str) -> Reply needs { std.sys.Fs } fails { std.sys.IoError } {
     if decoded == LIVE_SCRIPT_PATH { return text_reply(200u16, content_type_for(rel), LIVE_SCRIPT) }
@@ -357,7 +410,7 @@ priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: st
     }
     let .Some(body) = rendered else { return not_found_reply() }
     let content_type = content_type_for(shown)
-    let reply = text_reply(status, content_type, if shown.ends_with(".html") { with_live_script(body, version) } else { body })
+    let reply = text_reply(status, content_type, if shown.ends_with(".html") { with_live_script(with_own_links(body, p.cfg.base_url), version) } else { body })
     if Preview.source_of(p, shown) is .Some(source) {
         let parts: Vec<str> = Vec.new()
         for seg in source.split("/") { parts.push(url_encode(seg)) }
@@ -370,84 +423,115 @@ priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: st
 const MAX_BODY: u64 = 67108864
 const MAX_HEAD: u64 = 65536
 
-/// A header of `head` by its lower-case name.
-priv fn header_value(head: str, name: str) -> str {
-    for line in head.split("\n") {
-        let colon = line.find(":") ?? u64.MAX
-        if colon == u64.MAX { continue }
-        if ascii_lower(line[0..colon].clone()) == name { return line[colon + 1u64..line.len()].trim().clone() }
-    }
-    ""
+/// A sign-in form or a small request that is refused may still be read to its end.
+const MAX_REFUSED_BODY: u64 = 65536
+/// Connections open at once, and how many of them may be event streams.
+const MAX_CONNECTIONS: u64 = 200
+const MAX_STREAMS: u64 = 64
+/// Replies waiting for their clients. Beyond this, the ones that wait longest are given up.
+const MAX_WAITING: u64 = 268435456
+/// How long a stranger's request may take to arrive, and how long a pause in an upload may be.
+const REQUEST_NS: u64 = 10000000000
+const STALL_NS: u64 = 300000000000
+/// Events a page may leave unread before it is dropped.
+const MAX_UNREAD_EVENTS: u64 = 65536
+
+/// One connection: reading a request, sending the reply, or an open event stream.
+priv struct Connection {
+    token: u64
+    /// Order of arrival.
+    since: u64
+    input: std.bytes.Bytes
+    /// How much of `input` was searched for the end of the head.
+    searched: u64
+    /// Length of the head and of the whole request, once the head is complete.
+    head: u64
+    need: u64
+    output: std.bytes.Bytes
+    sent: u64
+    stream: bool
+    /// Whether the request may have a large body, which takes a session where one is needed.
+    trusted: bool
+    /// When the request began and when bytes last went through.
+    began: u64
+    moved: u64
 }
 
-/// The request head and its body. `None` when it is malformed or too large.
-priv fn read_request(client: std.os.Fd) -> Option<(str, std.bytes.Bytes)> needs { std.sys.Net } fails { std.sys.IoError } {
-    let buf = std.bytes.Bytes.with_capacity(4096)
-    let end = u64.MAX
-    let from: u64 = 0u64
-    while end == u64.MAX {
-        if buf.len() > MAX_HEAD || std.sys.Net.recv_upto(client, mut buf, MAX_HEAD)? == 0u64 { return .None }
-        let bytes = buf.view_of()
-        for i in from..bytes.len() {
+@derive(Copy)
+priv enum Arrived { More, Request, Closed }
+
+/// Take what has arrived on `client`. Never waits.
+priv fn receive(source: ServeSource, client: std.os.Fd, mut c: Connection) -> Arrived needs { std.sys.Net } {
+    let room = if c.need == 0u64 { MAX_HEAD } else { std.num.min(c.need - c.input.len(), 1048576u64) }
+    let got = try { std.sys.Net.recv_upto(client, mut c.input, room)? } catch { std.sys.IoError { kind, .. } => return if kind == .WouldBlock { .More } else { .Closed } }
+    if got == 0u64 { return .Closed }
+    c.moved = std.perf.now_ns()
+    if c.began == 0u64 { c.began = c.moved }
+    if c.need == 0u64 {
+        let bytes = c.input.view_of()
+        let end: u64 = 0u64
+        for i in c.searched..bytes.len() {
             if bytes[i] == '\n' && i >= 3u64 && bytes[i - 1u64] == '\r' && bytes[i - 2u64] == '\n' {
                 end = i + 1u64
                 break
             }
         }
-        from = bytes.len()
+        c.searched = bytes.len()
+        if end == 0u64 { return if c.input.len() > MAX_HEAD { .Request } else { .More } }
+        c.head = end
+        let head = std.text.from_utf8_slice(bytes[0..end]) ?? ""
+        c.trusted = source.editing && check_access(source.access, head) is .Allowed
+        c.need = end + (body_length(source, head) ?? 0u64)
     }
-    let head = std.text.from_utf8_slice(buf.view_of()[0..end]) ?? ""
-    let length = std.num.parse_u64(header_value(head, "content-length")) ?? 0u64
-    if length > MAX_BODY || !header_value(head, "transfer-encoding").is_empty() { return .None }
-    let body = std.bytes.Bytes.with_capacity(length)
-    body.push_bytes(buf.view_of()[end..buf.len()])
-    while body.len() < length { if std.sys.Net.recv_upto(client, mut body, length - body.len())? == 0u64 { return .None } }
-    .Some((head, body))
+    if c.input.len() >= c.need { .Request } else { .More }
 }
 
-/// Answer one request. Returns whether `client` stays open as an event stream.
-priv fn answer(mut source: ServeSource, boot: str, client: std.os.Fd) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
-    let (head, body) = read_request(client)? ?? ("", std.bytes.Bytes.new())
-    let .Some((method, target)) = parse_request_line(head) else {
-        send_reply(client, text_reply(400u16, "text/plain; charset=utf-8", "Bad Request\n"), false)?
-        return false
-    }
+/// How much body to read for this head; `None` when the request is answered without it.
+priv fn body_length(source: ServeSource, head: str) -> Option<u64> {
+    if !header_value(head, "transfer-encoding").is_empty() { return .None }
+    let length = std.num.parse_u64(header_value(head, "content-length")) ?? 0u64
+    let most = if source.editing && check_access(source.access, head) is .Allowed { MAX_BODY } else { MAX_REFUSED_BODY }
+    if length > most { .None } else { .Some(length) }
+}
+
+/// The answer to one complete request, and whether the connection stays open as an event stream.
+priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.Bytes) -> (std.bytes.Bytes, bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let .Some((method, target)) = parse_request_line(head) else { return (reply_bytes(text_reply(400u16, "text/plain; charset=utf-8", "Bad Request\n"), false), false) }
     let head_only = method == "HEAD"
-    if source.editing && (target.starts_with(EDIT_PATH) || target.starts_with(EDIT_API)) {
-        let at = target.find("?") ?? target.len()
-        let request = EditRequest {
-            method: method,
-            path: target[0..at].clone(),
-            query: if at < target.len() { target[at + 1u64..target.len()].clone() } else { "" },
-            body: body,
-            host: header_value(head, "host"),
-            origin: header_value(head, "origin"),
-            from_app: header_value(head, "x-redpen-edit") == "1",
-        }
-        send_reply(client, editor_reply(mut source.site, request), head_only)?
-        return false
+    let at = target.find("?") ?? target.len()
+    let where = target[0..at].clone()
+    let query = if at < target.len() { target[at + 1u64..target.len()].clone() } else { "" }
+    let is_api = where.starts_with(EDIT_API)
+    let verdict = check_access(source.access, head)
+    if verdict is .Refused(why) {
+        return (reply_bytes(if is_api { edit_error(403u16, why) } else { text_reply(403u16, "text/plain; charset=utf-8", why) }, head_only), false)
     }
-    if method != "GET" && !head_only {
-        send_reply(client, text_reply(405u16, "text/plain; charset=utf-8", "Method Not Allowed\n"), false)?
-        return false
+    if source.editing && where == SIGN_IN_PATH {
+        return (reply_bytes(sign_in(mut source.access, SignIn { head: head.clone(), method: method, query: query, form: body.to_str() ?? "", now: std.perf.now_ns() }), head_only), false)
     }
-    let decoded = sanitize_request_path(target)
-    let mapped = request_path_to_file(target)
-    let .Some(path) = decoded else {
-        send_reply(client, text_reply(400u16, "text/plain; charset=utf-8", "Bad Request\n"), head_only)?
-        return false
+    if verdict is .SignIn {
+        source.explain_sign_in()
+        return (reply_bytes(if is_api { edit_error(401u16, "You are signed out. Open the sign-in link from the terminal where redpen runs.") } else { sign_in_page(401u16, "") }, head_only), false)
     }
-    let rel = mapped ?? "index.html"
-    if source.files is .Some(root) {
-        send_reply(client, files_reply(root, path, rel, target)?, head_only)?
-        return false
+    if body_length(source, head) is .None { return (reply_bytes(edit_error(413u16, "This is too large. The limit is 64 MB."), head_only), false) }
+    if source.editing && (target.starts_with(EDIT_PATH) || is_api) {
+        let request = EditRequest { method: method, path: where, query: query, body: body.clone(), from_app: header_value(head, "x-redpen-edit") == "1" }
+        return (reply_bytes(editor_reply(mut source.site, request), head_only), false)
     }
+    if method != "GET" && !head_only { return (reply_bytes(text_reply(405u16, "text/plain; charset=utf-8", "Method Not Allowed\n"), false), false) }
+    let .Some(path) = sanitize_request_path(target) else { return (reply_bytes(text_reply(400u16, "text/plain; charset=utf-8", "Bad Request\n"), head_only), false) }
+    let rel = request_path_to_file(target) ?? "index.html"
+    if source.files is .Some(root) { return (reply_bytes(files_reply(root, path, rel, target)?, head_only), false) }
+    let now = "$boot-${source.site.version}"
+    if path == LIVE_VERSION_PATH { return (reply_bytes(text_reply(200u16, "text/plain; charset=utf-8", now), head_only), false) }
     if path == LIVE_EVENTS_PATH && !head_only {
-        std.sys.Net.send(client, http_head(200u16, "Content-Type: text/event-stream\r\n"))?
+        let out = std.bytes.Bytes.new()
+        // Asks proxies to pass events on at once.
+        out.push_str(http_head(200u16, "Content-Type: text/event-stream\r\nX-Accel-Buffering: no\r\n"))
+        out.push_str("event: ready\ndata: $now\n\n")
         // A page rendered before the last change missed that event.
-        let now = "$boot-${source.site.version}"
-        std.sys.Net.send(client, if target.ends_with("?v=$now") { ": ready\n\n" } else { "event: reload\ndata: $now\n\n" })?
-        return true
+        if !target.ends_with("?v=$now") { out.push_str("event: reload\ndata: $now\n\n") }
+        return (out, true)
     }
     let reply = live_reply(mut source.site, boot, path, rel, target)?
     if source.editing && reply.headers.starts_with("X-Redpen-Source: ") {
@@ -455,74 +539,157 @@ priv fn answer(mut source: ServeSource, boot: str, client: std.os.Fd) -> bool ne
         let page = std.text.from_utf8_slice(reply.body) ?? ""
         reply.body = std.bytes.of_str(page.replace("<script src=\"$LIVE_SCRIPT_PATH\"", "<script src=\"$LIVE_SCRIPT_PATH\" data-edit=\"$file\""))
     }
-    send_reply(client, reply, head_only)?
-    false
+    (reply_bytes(reply, head_only), false)
+}
+
+/// The terminal shows no token while only this computer is served, so show it once it is needed.
+priv fn ServeSource.explain_sign_in(mut source: ServeSource) needs { std.sys.Stdio } {
+    if source.access.always || source.access.token.is_empty() || source.told { return }
+    source.told = true
+    cli_eprintln("A forwarded request needs a sign-in. Enter this token on the sign-in page: ${source.access.token}")
 }
 
 priv fn serve_fd_token(fd: std.os.Fd) -> u64 { fd.borrow().raw_fd().to_u64() }
 
 /// Position of the connection with this token, or `u64.MAX`.
-priv fn fd_position(fds: Vec<std.os.Fd>, token: u64) -> u64 {
-    for i in 0..fds.len_linear() {
-        if serve_fd_token(fds.view_linear()[i]) == token { break i }
-    } else { u64.MAX }
+priv fn position(open: Vec<Connection>, token: u64) -> u64 {
+    for i in 0..open.len() { if open[i].token == token { break i } } else { u64.MAX }
 }
 
-priv fn drop_fd(mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, at: u64) needs { std.sys.Net, std.sys.Poll } {
+priv fn drop_connection(mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, mut open: Vec<Connection>, at: u64) needs { std.sys.Net, std.sys.Poll } {
     fds.swap(at, fds.len_linear() - 1u64)
+    open.swap(at, open.len() - 1u64)
+    let _ = try open.pop()
     let fd = fds.pop_linear() catch { std.NotFound { .. } => return }
     std.sys.Poll.deregister_fd(mut poller, fd.borrow()) ?? ()
     std.sys.Net.close_quiet(move fd)
 }
 
+/// Make room for one more connection. The oldest one that is not sending a body with a session or
+/// following changes goes: browsers leave spare ones idle, and so do slow or hostile clients.
+priv fn make_room(mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, mut open: Vec<Connection>) -> bool needs { std.sys.Net, std.sys.Poll } {
+    if open.len() < MAX_CONNECTIONS { return true }
+    let oldest = u64.MAX
+    for i in 0..open.len() {
+        if !open[i].stream && !open[i].trusted && (oldest == u64.MAX || open[i].since < open[oldest].since) { oldest = i }
+    }
+    if oldest == u64.MAX { return false }
+    drop_connection(mut poller, mut fds, mut open, oldest)
+    true
+}
+
+/// Whether a request has begun and not fully arrived.
+priv fn is_arriving(c: Connection) -> bool { !c.stream && c.began != 0u64 && c.output.is_empty() }
+
+/// Give up on requests that take too long to arrive. A client may take its time to read a reply, as
+/// a paused video does; it only loses it when others need the room.
+priv fn drop_stalled(mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, mut open: Vec<Connection>, now: u64) needs { std.sys.Net, std.sys.Poll } {
+    let i: u64 = 0u64
+    while i < open.len() {
+        let slow = is_arriving(open[i]) && if open[i].trusted { now - open[i].moved > STALL_NS } else { now - open[i].began > REQUEST_NS }
+        if slow { drop_connection(mut poller, mut fds, mut open, i) } else { i += 1u64 }
+    }
+}
+
+/// Keep the memory for waiting replies within bounds. The connection `token` stays.
+priv fn drop_waiting(mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, mut open: Vec<Connection>, token: u64) needs { std.sys.Net, std.sys.Poll } {
+    loop () {
+        let waiting: u64 = 0u64
+        let oldest = u64.MAX
+        for i in 0..open.len() {
+            waiting += open[i].output.len()
+            if !open[i].output.is_empty() && open[i].token != token && (oldest == u64.MAX || open[i].moved < open[oldest].moved) { oldest = i }
+        }
+        if waiting <= MAX_WAITING || oldest == u64.MAX { break }
+        drop_connection(mut poller, mut fds, mut open, oldest)
+        continue()
+    }
+}
+
+/// Send as much as the client takes now. Returns whether the connection is still of use.
+priv fn send_some(mut poller: std.sys.Poller, client: std.os.Fd, mut c: Connection) -> bool needs { std.sys.Net, std.sys.Poll } {
+    let before = c.sent < c.output.len()
+    while c.sent < c.output.len() {
+        let took = try { std.sys.Net.send_from(client, c.output, c.sent)? } catch { std.sys.IoError { kind, .. } => {
+            if kind != .WouldBlock { return false }
+            break
+        } }
+        c.sent += took
+        c.moved = std.perf.now_ns()
+    }
+    let waiting = c.sent < c.output.len()
+    if !waiting {
+        if !c.stream { return false }
+        c.output = std.bytes.Bytes.new()
+        c.sent = 0u64
+    } else if c.stream && c.output.len() - c.sent > MAX_UNREAD_EVENTS { return false }
+    if !before { return true }
+    let interest = if waiting && c.stream { std.sys.Interest.of(.Readable).with(.Writable) } else if waiting { std.sys.Interest.of(.Writable) } else { std.sys.Interest.of(.Readable) }
+    try {
+        std.sys.Poll.modify_fd(mut poller, client.borrow(), std.sys.Token { raw: c.token }, interest)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
 /// Refresh the site and tell open pages. `log` prints a line for each change.
-priv fn refresh_live(mut site: Preview, boot: str, mut poller: std.sys.Poller, mut streams: Vec<std.os.Fd>, full: bool, log: bool) needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+priv fn refresh_live(mut site: Preview, boot: str, mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, mut open: Vec<Connection>, full: bool, log: bool) needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     let start = std.perf.now_ns()
     let change = if full { Preview.refresh(mut site) } else { Preview.refresh_touched(mut site) }
     if change is .Unchanged { return }
     if site.error is .Some(why) { cli_eprintln("error: $why") } else if log { cli_print("updated in ${cli_format_ms(std.perf.now_ns() - start)}\n") }
-    announce(site, boot, mut poller, mut streams, if change is .Styles { "styles" } else { "reload" })
+    announce(site, boot, mut poller, mut fds, mut open, if change is .Styles { "styles" } else { "reload" })
 }
 
 /// Send an event to every open page.
-priv fn announce(site: Preview, boot: str, mut poller: std.sys.Poller, mut streams: Vec<std.os.Fd>, event: str) needs { std.sys.Net, std.sys.Poll } {
+priv fn announce(site: Preview, boot: str, mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, mut open: Vec<Connection>, event: str) needs { std.sys.Net, std.sys.Poll } {
     let message = "event: $event\ndata: $boot-${site.version}\n\n"
     let i: u64 = 0u64
-    while i < streams.len_linear() {
-        let sent = try {
-            std.sys.Net.send(streams.view_linear()[i], message)?
-            true
-        } catch { std.sys.IoError { .. } => false }
-        if sent { i += 1u64 } else { drop_fd(mut poller, mut streams, i) }
+    while i < open.len() {
+        if !open[i].stream {
+            i += 1u64
+            continue
+        }
+        open[i].output.push_str(message)
+        if send_some(mut poller, fds.view_linear()[i], mut open[i]) { i += 1u64 } else { drop_connection(mut poller, mut fds, mut open, i) }
     }
 }
 
-/// Serve on an already-bound listener. `max_requests` 0 means run until interrupted; otherwise stop
-/// after that many requests. Closes `listener` on return.
+/// Serve on an already-bound listener. `max_requests` 0 means run until Ctrl+C or a request to
+/// stop; otherwise stop after that many requests. Closes `listener` on return.
 ///
-/// Browsers open spare connections and leave them idle, so a connection is only read once it has
-/// data; the others wait in `clients` without blocking anyone. Sources are scanned for changes
-/// before a request. While a page is open, files being worked on are checked every 50 ms and the
-/// rest less often, depending on how long a full scan takes.
-pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_requests: u64, log: bool) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+/// One loop serves everyone and never waits for a single client: requests are collected and replies
+/// sent piece by piece, as each connection is ready. Sources are scanned for changes before a
+/// request. While a page is open, files being worked on are checked every 50 ms and the rest less
+/// often, depending on how long a full scan takes.
+pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_requests: u64, log: bool) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
     defer std.sys.Net.close_quiet(move listener)
     let poller = std.sys.Poll.open()?
     defer std.sys.Poll.close(mut poller) ?? ()
     let readable = std.sys.Interest.of(.Readable)
     std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: 0 }, readable)?
-    let clients = Vec.new_linear<std.os.Fd>()
-    defer clients.drain_with { move fd => std.sys.Net.close_quiet(move fd) }
-    let streams = Vec.new_linear<std.os.Fd>()
-    defer streams.drain_with { move fd => std.sys.Net.close_quiet(move fd) }
+    // As the first process of a container nothing else would end this on Ctrl+C or `docker stop`.
+    let stop = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])?
+    defer std.sys.Signals.close(move stop) ?? ()
+    let wakes = false
+    if std.sys.Signals.poll_fd(stop) is .Some(fd) {
+        std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: u64.MAX }, readable)?
+        wakes = true
+    }
+    let fds = Vec.new_linear<std.os.Fd>()
+    defer fds.drain_with { move fd => std.sys.Net.close_quiet(move fd) }
+    let open: Vec<Connection> = Vec.new()
     let events: Vec<std.sys.PollEvent> = Vec.new()
     // Tells pages from an earlier run of the server apart.
     let boot = "${std.perf.now_ns()}"
     let live = source.files is .None
     let scanned = std.perf.now_ns()
     let served: u64 = 0u64
-    while max_requests == 0u64 || served < max_requests {
-        let wait: Option<u64> = if streams.len_linear() > 0u64 { .Some(TOUCHED_EVERY_NS) } else { .None }
+    let arrived: u64 = 0u64
+    while max_requests == 0u64 || served < max_requests || is_sending(open) {
+        let wait: Option<u64> = if stream_count(open) > 0u64 { .Some(TOUCHED_EVERY_NS) } else if !wakes { .Some(250000000u64) } else if has_arriving(open) { .Some(1000000000u64) } else { .None }
         let _ = std.sys.Poll.wait(mut poller, mut events, wait)?
+        // Windows has no descriptor that wakes the loop for a signal.
+        if !wakes && std.sys.Signals.try_recv(stop)? is .Some(_) { return }
         if live {
             let age = std.perf.now_ns() - scanned
             let scan_ns = source.site.scan_ns
@@ -530,39 +697,73 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
             let full_every = if events.is_empty() { std.num.clamp(scan_ns * 40u64, TOUCHED_EVERY_NS, 2000000000u64) } else { std.num.max(scan_ns * 4u64, 10000000u64) }
             let full = age >= full_every
             if full || Preview.touched(source.site) {
-                refresh_live(mut source.site, boot, mut poller, mut streams, full, log)
+                refresh_live(mut source.site, boot, mut poller, mut fds, mut open, full, log)
                 scanned = std.perf.now_ns()
             }
         }
         for ev in events {
+            if ev.token.raw == u64.MAX { return }
             if ev.token.raw == 0u64 {
-                let client = std.sys.Net.accept(listener)?
-                let watched = try {
-                    std.sys.Poll.register_fd(mut poller, client.borrow(), std.sys.Token { raw: serve_fd_token(client) }, readable)?
+                let client = std.sys.Net.accept_nonblocking(listener) catch { std.sys.IoError { .. } => continue }
+                let token = serve_fd_token(client)
+                let watched = make_room(mut poller, mut fds, mut open) && try {
+                    std.sys.Poll.register_fd(mut poller, client.borrow(), std.sys.Token { raw: token }, readable)?
                     true
                 } catch { std.sys.IoError { .. } => false }
-                if watched { clients.push_linear(move client) } else { std.sys.Net.close_quiet(move client) }
+                if watched {
+                    arrived += 1u64
+                    fds.push_linear(move client)
+                    open.push(Connection { token: token, since: arrived, input: std.bytes.Bytes.new(), searched: 0u64, head: 0u64, need: 0u64, output: std.bytes.Bytes.new(), sent: 0u64, stream: false, trusted: false, began: 0u64, moved: 0u64 })
+                } else { std.sys.Net.close_quiet(move client) }
                 continue
             }
-            let stream_at = fd_position(streams, ev.token.raw)
-            if stream_at != u64.MAX {
-                // A page sends nothing on its stream, so this is it closing.
-                drop_fd(mut poller, mut streams, stream_at)
-                continue
-            }
-            let at = fd_position(clients, ev.token.raw)
+            let at = position(open, ev.token.raw)
             if at == u64.MAX { continue }
-            let version = source.site.version
-            let keep = answer(mut source, boot, clients.view_linear()[at]) ?? false
-            if source.site.version != version { announce(source.site, boot, mut poller, mut streams, "reload") }
-            served += 1u64
-            if keep {
-                clients.swap(at, clients.len_linear() - 1u64)
-                let client = clients.pop_linear() catch { std.NotFound { .. } => continue }
-                streams.push_linear(move client)
-            } else {
-                drop_fd(mut poller, mut clients, at)
+            if open[at].sent < open[at].output.len() {
+                if ev.writable && !send_some(mut poller, fds.view_linear()[at], mut open[at]) { drop_connection(mut poller, mut fds, mut open, at) }
+                continue
             }
+            // A page sends nothing on its stream, so this is it closing.
+            let got = if open[at].stream { Arrived.Closed } else { receive(source, fds.view_linear()[at], mut open[at]) }
+            if got is .More { continue }
+            if got is .Closed {
+                drop_connection(mut poller, mut fds, mut open, at)
+                continue
+            }
+            let version = source.site.version
+            let input = open[at].input.view_of()
+            let head = std.text.from_utf8_slice(input[0..open[at].head]) ?? ""
+            let body = std.bytes.Bytes.with_capacity(input.len() - open[at].head)
+            body.push_bytes(input[open[at].head..input.len()])
+            open[at].input = std.bytes.Bytes.new()
+            let (output, stream) = answer(mut source, boot, head, body) ?? (reply_bytes(text_reply(500u16, "text/plain; charset=utf-8", "This file could not be read.\n"), false), false)
+            let full = stream && stream_count(open) >= MAX_STREAMS
+            open[at].output = if full { reply_bytes(text_reply(503u16, "text/plain; charset=utf-8", "Too many open pages.\n"), false) } else { output }
+            open[at].stream = stream && !full
+            open[at].moved = std.perf.now_ns()
+            served += 1u64
+            drop_waiting(mut poller, mut fds, mut open, ev.token.raw)
+            at = position(open, ev.token.raw)
+            if !send_some(mut poller, fds.view_linear()[at], mut open[at]) { drop_connection(mut poller, mut fds, mut open, at) }
+            if source.site.version != version { announce(source.site, boot, mut poller, mut fds, mut open, "reload") }
         }
+        // After the events, so what arrived while the server was busy counts.
+        drop_stalled(mut poller, mut fds, mut open, std.perf.now_ns())
     }
+}
+
+priv fn stream_count(open: Vec<Connection>) -> u64 {
+    let n: u64 = 0u64
+    for c in open { if c.stream { n += 1u64 } }
+    n
+}
+
+priv fn has_arriving(open: Vec<Connection>) -> bool {
+    for c in open { if is_arriving(c) { return true } }
+    false
+}
+
+priv fn is_sending(open: Vec<Connection>) -> bool {
+    for c in open { if !c.stream && c.sent < c.output.len() { return true } }
+    false
 }

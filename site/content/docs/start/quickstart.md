@@ -5,7 +5,7 @@ order: 3
 updated: "2026-12-27"
 ---
 
-Build a small site from scratch. First install redpen on macOS or Linux:
+Build a small site from scratch. First install redpen on macOS 15 or later, or Linux:
 
 ```sh title="terminal"
 curl -fsSL https://use-redpen.dev/install.sh | sh

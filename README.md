@@ -6,7 +6,7 @@ A static site generator for docs and blogs, with a visual editor, written in [Bl
 
 ## Install
 
-On macOS (Apple silicon) and Linux (x86_64 or arm64):
+On macOS 15 or later (Apple silicon) and Linux (x86_64 or arm64):
 
 ```sh
 curl -fsSL https://use-redpen.dev/install.sh | sh
@@ -23,6 +23,14 @@ On 64-bit Windows, in PowerShell:
 ```powershell
 irm https://use-redpen.dev/install.ps1 | iex
 ```
+
+With Docker, in the directory of your site:
+
+```sh
+docker run --rm -it -p 127.0.0.1:8080:8080 -v "${PWD}:/site" ghcr.io/steveyackey/redpen edit
+```
+
+Open the link it prints. `new my-site`, `build` and every other command work the same way.
 
 Then make a site, write in it, and build it:
 
@@ -77,9 +85,10 @@ Usage: redpen <command> [options]
 
 Commands:
   build [DIR] [-o OUT] [--drafts] [--json]      Build the site
-  serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
+  serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
                                                 Live preview with hot reload (default port 8080)
-  edit [DIR] [-p PORT] [--no-open] [--json]     Visual editor for posts, pages and docs
+  edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
+                                                Visual editor for posts, pages and docs
   check [DIR] [--json]                          Validate config, templates and content
   audit [DIR] [-o OUT] [--strict] [--json]      Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
@@ -101,6 +110,9 @@ Commands:
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir; `serve` writes only with it
   -p, --port N    Port for `serve` and `edit` (default 8080)
+  --host [ADDR]   Let other devices reach `serve` and `edit`: listen on ADDR, or on all addresses
+  --allowed-hosts NAMES
+                  Also answer to these host names (comma-separated; .example.com covers all below it)
   --drafts        Include draft documents in builds / previews
   --json          Print machine-readable JSON
 ```
@@ -109,7 +121,7 @@ Options:
 | --- | --- |
 | `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build the site rooted at `DIR` (default `.`) into `<DIR>/public` or `OUT`. `--drafts` includes documents with `draft: true` (for local preview; production builds omit drafts from every output); `--json` prints machine-readable stats (`ok`, `pages`, `posts`, `tags`, `files`, `bytes`, `duration_ns`, `output`). Each build records written output paths in `.redpen-manifest.json` and deletes stale generated files from the previous build that were not written this time (files only; unknown files such as `CNAME` are preserved; missing files are ignored). |
 | `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Preview the site from memory: pages are rendered when requested and nothing is written to disk. Edits to content, templates, static files, and `site.yaml` appear at once, and open pages reload themselves (CSS changes apply without a reload). A source that does not build shows its error in the browser until it is fixed. With `-o OUT`, builds into `OUT` once and serves those files as a host would, without reload. Clean URLs, `404.html` with status 404, `HEAD`, and correct `Content-Type`. Prints the URL and runs until interrupted. |
-| `redpen edit [DIR] [-p/--port 8080] [--no-open] [--json]` | Open the visual editor in your browser. Drafts are included. Listens on `127.0.0.1` only. See [Visual editor](#visual-editor). |
+| `redpen edit [DIR] [-p/--port 8080] [--no-open] [--json]` | Open the visual editor in your browser. Drafts are included. Listens on `127.0.0.1`; `--host` and `--allowed-hosts` open it to other devices, with a sign-in. See [Visual editor](#visual-editor). |
 | `redpen check [DIR] [--json]` | Validate `site.yaml`, templates, and content (including docs) without writing output. |
 | `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except the ones redpen writes (`/search/` with `search_ui: true`, the page script with `page_script: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search site content locally without building. Deterministic ranking: title > headings > tags > description > body; pages with every word come before pages with some, and a query equal to a title puts that page first. The `/search/` page uses the same order. `--kind` and `--tag` filter results, `--limit` caps them. Human output is a table; `--json` returns `{query, count, results:[{title, url, anchor, kind, score, snippet}]}`. Exit 0 even with zero results; errors exit 1. |
@@ -143,7 +155,7 @@ You edit posts, pages and docs on the page as visitors will see it, with your ow
 - **Organize:** set the title, description, date, tags, categories, series, address and docs position in the side panel. Rename, merge or remove a tag or category across the whole site. Changing the address of a published page adds a redirect from the old one.
 - **Safe files:** changes save as you type. Only the blocks you edit are rewritten; the rest of the file, unknown frontmatter included, stays as it was. If the file changed on disk meanwhile, the editor asks. Deleted pages go to `.redpen-trash/` in the site and can be restored.
 
-The editor runs on your machine only and is never part of the built site.
+The editor is never part of the built site. It listens on `127.0.0.1` only. `redpen edit --host` opens it to your phone or another computer in your network, and `--allowed-hosts` to the web address of a forwarded port; both need the sign-in link that redpen prints. See the [editor guide](https://use-redpen.dev/docs/guides/editor/#forward-a-port-from-another-machine).
 
 ## Content and frontmatter
 
@@ -682,7 +694,7 @@ Search ships in layers; turn on the ones you want:
 - **Errors:** when a source does not build, pages show the error with its file and line, and reload once it is fixed. The first load must succeed; otherwise the command exits `1`.
 - **Source header:** pages made from Markdown carry `X-Redpen-Source: content/posts/hello.md`, so tools can go from a URL to its file.
 - **Finished builds:** `-o OUT` builds into `OUT` once and serves those files as they are, with no script and no reload. Use it to check exactly what will be deployed.
-- **Both modes** listen on `127.0.0.1` only, support `HEAD`, serve `/path/` from `path/index.html`, answer missing paths with `404.html` and status 404, and disable caching. Use `--drafts` to preview drafts.
+- **Both modes** listen on `127.0.0.1` unless `--host` is given, answer only to local and `--allowed-hosts` names, support `HEAD`, serve `/path/` from `path/index.html`, answer missing paths with `404.html` and status 404, and disable caching. Use `--drafts` to preview drafts.
 
 ## Built-site audit (`redpen audit`)
 

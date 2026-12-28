@@ -201,7 +201,7 @@ test "regression: audit decodes URLs and sees disguised scripts" {
 priv fn reg_get(port: u16, target: str) -> str needs { std.sys.Net } fails { std.sys.IoError } {
     let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
     defer std.sys.Net.close_quiet(move fd)
-    std.sys.Net.send(fd, "GET $target HTTP/1.1\r\nHost: x\r\n\r\n")?
+    std.sys.Net.send(fd, "GET $target HTTP/1.1\r\nHost: localhost\r\n\r\n")?
     let buf = std.bytes.Bytes.new()
     while std.sys.Net.recv_upto(fd, mut buf, 4096)? > 0u64 {}
     buf.to_str() ?? ""

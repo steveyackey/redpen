@@ -1,0 +1,107 @@
+# Publishes ghcr.io/steveyackey/redpen from the binaries of a release. Started by release.yml once
+# they are uploaded, or by hand for an existing tag.
+name: docker
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish an image for, such as v0.7.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Fetch the release binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/docker-context.sh "$TAG" context
+      - name: Build and test
+        run: |
+          docker build -f docker/Dockerfile -t redpen-test context
+          scripts/docker-smoke.sh redpen-test "context/${{ matrix.arch }}/redpen"
+
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Fetch the release binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/docker-context.sh "$TAG" context
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          tags=(-t "$IMAGE:$version")
+          # Only the newest release moves the shared tags. 0.x has no major tag: minor versions may
+          # change behavior.
+          if [ "$(gh release view --json tagName --jq .tagName)" = "$TAG" ]; then
+            tags+=(-t "$IMAGE:latest" -t "$IMAGE:${version%.*}")
+            [ "${version%%.*}" = 0 ] || tags+=(-t "$IMAGE:${version%%.*}")
+          fi
+          labels=(
+            "org.opencontainers.image.title=redpen"
+            "org.opencontainers.image.description=Static site generator for docs and blogs, with a visual editor"
+            "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+            "org.opencontainers.image.url=https://use-redpen.dev"
+            "org.opencontainers.image.version=$version"
+            "org.opencontainers.image.revision=$(git rev-parse HEAD)"
+          )
+          args=()
+          for label in "${labels[@]}"; do args+=(--label "$label" --annotation "index,manifest:$label"); done
+          docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
+            --provenance=mode=max --sbom=true "${args[@]}" "${tags[@]}" --push context
+
+  # The published image as a job container, the way other repositories use it.
+  container-job:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/${{ github.repository }}:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: redpen build examples/docs && redpen audit examples/docs

@@ -161,6 +161,9 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
             return cli_usage_error("unexpected argument `$a` for update")
         }
     }
+    if std.sys.Env.var("REDPEN_DOCKER") == .Some("1") && !check_only {
+        return cli_fail(json, "this redpen comes from a Docker image; update it with: docker pull ghcr.io/steveyackey/redpen")
+    }
     try {
         let self_path = std.sys.Process.self_path() ?? ""
         let nix_managed = update_nix_managed(self_path)

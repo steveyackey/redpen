@@ -1,0 +1,264 @@
+/// Who may use a running `redpen serve` or `redpen edit`.
+///
+/// On this computer nobody signs in: the server listens on the loopback address and only answers to
+/// loopback names. The editor writes files, so as soon as it can be reached in another way (a wider
+/// address, an allowed name, a forwarder) every request needs the session cookie that the sign-in
+/// link hands out.
+namespace redpen
+
+const SIGN_IN_PATH: str = "/_redpen/sign-in"
+/// Wrong tokens accepted before a pause, and the length of that pause.
+const SIGN_IN_TRIES: u64 = 10
+const SIGN_IN_PAUSE_NS: u64 = 60000000000
+/// Shortest token a user may choose.
+const TOKEN_MIN: u64 = 16
+
+pub struct Access {
+    /// Names beyond the loopback ones, in lower case. A leading dot stands for every name below it.
+    pub names: Vec<str>
+    /// Whether this server writes files. Only then does anyone need to sign in.
+    pub guarded: bool
+    /// Whether requests from this computer must sign in as well.
+    pub always: bool
+    /// Opens a session. Empty when there is none, and then nobody can sign in.
+    pub token: str
+    /// The cookie value of this run.
+    pub session: str
+    /// Whether the user chose the token. Only then can it be guessed.
+    pub own_token: bool
+    pub command: str
+    tries: u64
+    paused_until: u64
+}
+
+/// Answers to this computer only.
+pub fn Access.local(command: str) -> Access {
+    Access { names: Vec.new(), guarded: command == "edit", always: false, token: "", session: "", own_token: false, command: command.clone(), tries: 0u64, paused_until: 0u64 }
+}
+
+pub enum Verdict {
+    Allowed,
+    SignIn,
+    /// With the reason, as plain text.
+    Refused(str),
+}
+
+/// A header of `head` by its lower-case name.
+pub fn header_value(head: str, name: str) -> str {
+    for line in head.split("\n") {
+        let colon = line.find(":") ?? u64.MAX
+        if colon == u64.MAX { continue }
+        if ascii_lower(line[0..colon].clone()) == name { return line[colon + 1u64..line.len()].trim().clone() }
+    }
+    ""
+}
+
+/// `Example.com:8080` without its port, in lower case. IPv6 addresses keep their brackets.
+pub fn host_name(host: str) -> str {
+    let close = host.find("]") ?? host.len()
+    let end = if host.starts_with("[") { host.find_from(":", close) ?? host.len() } else { host.find(":") ?? host.len() }
+    ascii_lower(host[0..end].clone())
+}
+
+pub fn is_loopback_name(name: str) -> bool { name == "127.0.0.1" || name == "localhost" || name == "[::1]" }
+
+/// A DNS name can be pointed at any computer by its owner; an address cannot.
+priv fn is_address(name: str) -> bool {
+    let bare = if name.starts_with("[") && name.ends_with("]") { name[1..name.len() - 1u64].clone() } else { name.clone() }
+    let parsed: Option<std.sys.IpAddr> = try std.sys.IpAddr.parse(bare)
+    parsed.is_some()
+}
+
+priv fn is_dns_name(name: str) -> bool {
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '.') { return false }
+    }
+    !name.is_empty() && name.len() <= 253u64
+}
+
+/// Read the value of `--allowed-hosts`.
+pub fn parse_allowed_hosts(value: str) -> Vec<str> fails { CliUsageError } {
+    let names: Vec<str> = Vec.new()
+    for part in value.split(",") {
+        let name = ascii_lower(part.trim().clone())
+        if name.is_empty() { continue }
+        if name == "true" || name == "all" || name == "*" { fail CliUsageError { message: "`--allowed-hosts` needs names; allowing every name would let other websites reach your files" } }
+        let suffix = name.starts_with(".")
+        let bare = if suffix { name[1..name.len()].clone() } else { name.clone() }
+        if !is_dns_name(bare) || bare.starts_with(".") || (suffix && !bare.contains(".")) {
+            fail CliUsageError { message: "invalid host name `$part` (expected edit.example.com or .example.com, without a port)" }
+        }
+        names.push(name)
+    }
+    if names.is_empty() { fail CliUsageError { message: "missing value for `--allowed-hosts`" } }
+    names
+}
+
+priv fn is_listed(names: Vec<str>, name: str, suffixes: bool) -> bool {
+    for one in names { if name == one || (suffixes && one.starts_with(".") && name.len() > one.len() && name.ends_with(one)) { return true } }
+    false
+}
+
+/// `https://name:1` as `(is https, name:1)`.
+priv fn split_origin(origin: str) -> Option<(bool, str)> {
+    if origin.starts_with("https://") { return .Some((true, ascii_lower(origin[8..origin.len()].clone()))) }
+    if origin.starts_with("http://") { return .Some((false, ascii_lower(origin[7..origin.len()].clone()))) }
+    .None
+}
+
+/// The public name a forwarder noted down, if it did.
+priv fn forwarded_host(head: str) -> str {
+    let value = header_value(head, "x-forwarded-host")
+    ascii_lower(value[0..value.find(",") ?? value.len()].trim().clone())
+}
+
+/// Whether the page that sent the request came from this server.
+priv fn is_own_origin(a: Access, head: str, origin: str) -> bool {
+    let host = ascii_lower(header_value(head, "host"))
+    let .Some((https, from)) = split_origin(origin) else { return false }
+    if from == host { return true }
+    let name = host_name(host)
+    if !is_loopback_name(name) {
+        // Behind https the browser leaves the port out while the forwarder may add its own.
+        return https && from == name
+    }
+    // The forwarder put a loopback name in `Host`. Strangers can have names below a shared suffix,
+    // so the name must be listed itself or be the one the forwarder noted down.
+    let asked = host_name(from)
+    is_listed(a.names, asked, false) || (from == forwarded_host(head) && is_listed(a.names, asked, true))
+}
+
+/// Whether something passed the request on from another computer.
+priv fn is_forwarded(head: str) -> bool {
+    for line in head.split("\n") {
+        let name = ascii_lower(line[0..line.find(":") ?? 0u64].clone())
+        if name.starts_with("x-forwarded-") || name == "forwarded" || name == "x-real-ip" || name == "x-forwarded" || name == "x-original-host" || name == "x-original-forwarded-for" || name == "x-client-ip" || name == "true-client-ip" || name == "via" || name == "cf-connecting-ip" { return true }
+    }
+    false
+}
+
+pub fn is_https(head: str) -> bool {
+    header_value(head, "x-forwarded-proto").starts_with("https") || header_value(head, "origin").starts_with("https://")
+}
+
+priv fn refused_name(a: Access, name: str) -> Verdict {
+    // The name goes into a command to copy, so only plain ones are repeated.
+    if !is_dns_name(name) { return .Refused("redpen does not answer to this host name.\n") }
+    .Refused("redpen does not answer to the name $name.\n\nIf you set up this name yourself, stop redpen and start it with:\n\n  redpen ${a.command} --allowed-hosts $name\n\nOtherwise leave it: another website may be trying to reach your files.\n")
+}
+
+/// Decide about a request from its head, before its body is read.
+pub fn check_access(a: Access, head: str) -> Verdict {
+    let name = host_name(header_value(head, "host"))
+    let local = is_loopback_name(name)
+    if !local && !is_address(name) && !is_listed(a.names, name, true) { return refused_name(a, name) }
+    if !a.guarded { return .Allowed }
+    let origin = header_value(head, "origin")
+    if !origin.is_empty() && !is_own_origin(a, head, origin) {
+        let (_, from) = split_origin(origin) ?? (false, "")
+        let asked = host_name(from)
+        if local && is_forwarded(head) && !is_listed(a.names, asked, false) { return refused_name(a, asked) }
+        return .Refused("The editor only answers its own pages.\n")
+    }
+    if (a.always || !local || is_forwarded(head)) && !has_session(a, head) { return .SignIn }
+    .Allowed
+}
+
+/// Compares hashes, so the time taken says nothing about either value or its length.
+priv fn same_secret(a: str, b: str) -> bool {
+    std.crypto.ct_eq(std.hash.blake3(std.bytes.of_str(a)), std.hash.blake3(std.bytes.of_str(b)))
+}
+
+/// Cookies are shared by all ports of a host, so each run has its own name.
+priv fn cookie_name(a: Access) -> str { "redpen-${std.text.to_hex(std.hash.blake3(std.bytes.of_str(a.session))[0..4].to_vec())}" }
+
+priv fn has_session(a: Access, head: str) -> bool {
+    if a.session.is_empty() { return false }
+    let prefix = "${cookie_name(a)}="
+    for part in header_value(head, "cookie").split(";") {
+        let one = part.trim()
+        if one.starts_with(prefix) && same_secret(one[prefix.len()..one.len()], a.session) { return true }
+    }
+    false
+}
+
+priv fn form_value(form: str, key: str) -> str { query_value(form.replace("+", " "), key) }
+
+/// A visit to `SIGN_IN_PATH`.
+pub struct SignIn {
+    pub head: str
+    pub method: str
+    pub query: str
+    pub form: str
+    /// A monotonic time in ns.
+    pub now: u64
+}
+
+/// Answer the sign-in link and the form on the sign-in page.
+pub fn sign_in(mut a: Access, r: SignIn) -> Reply {
+    let given = if r.method == "POST" { form_value(r.form, "token") } else { query_value(r.query, "token") }
+    // Pictures and frames in other websites must not use up the tries.
+    let used_as = header_value(r.head, "sec-fetch-dest")
+    if given.is_empty() || (!used_as.is_empty() && used_as != "document") { return sign_in_page(401u16, "") }
+    if r.now < a.paused_until { return sign_in_page(429u16, "Too many wrong tokens. Wait a minute and try again.") }
+    if a.token.is_empty() || !same_secret(given.trim(), a.token) {
+        // Nobody guesses a random token, and a pause would only lock its owner out.
+        if a.own_token { a.tries += 1u64 }
+        if a.tries >= SIGN_IN_TRIES {
+            a.tries = 0u64
+            a.paused_until = r.now + SIGN_IN_PAUSE_NS
+        }
+        return sign_in_page(401u16, "This token is not right. redpen makes a new one each time it starts, unless you chose one.")
+    }
+    a.tries = 0u64
+    let secure = if is_https(r.head) { "; Secure" } else { "" }
+    let headers = "Set-Cookie: ${cookie_name(a)}=${a.session}; Path=/; HttpOnly; SameSite=Strict$secure\r\nReferrer-Policy: no-referrer\r\n"
+    // After a click in another website, such as a terminal in the browser, a redirect would arrive
+    // without the new cookie. A page of our own leads on instead, and takes the link's place in the
+    // history.
+    if r.method != "POST" {
+        let page = text_reply(200u16, "text/html; charset=utf-8", "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=$EDIT_PATH\"><title>redpen</title><a href=\"$EDIT_PATH\">Open the editor</a>\n")
+        page.headers = "${headers}Content-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\n"
+        return page
+    }
+    let reply = text_reply(303u16, "text/plain; charset=utf-8", "")
+    reply.headers = "Location: $EDIT_PATH\r\n$headers"
+    reply
+}
+
+/// All that a visitor without a session gets to see.
+pub fn sign_in_page(status: u16, problem: str) -> Reply {
+    let note = if problem.is_empty() { "" } else { "<p role=\"alert\">$problem</p>" }
+    let reply = text_reply(status, "text/html; charset=utf-8", """
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to redpen</title>
+<style>
+body { margin: 0; padding: 3rem 1.25rem; font: 1rem/1.5 system-ui, sans-serif; background: Canvas; color: CanvasText; color-scheme: light dark; }
+main { max-width: 24rem; margin: auto; }
+h1 { font-size: 1.25rem; }
+input, button { box-sizing: border-box; width: 100%; padding: .75rem; font: inherit; border: 1px solid GrayText; border-radius: 6px; }
+button { margin-top: .75rem; font-weight: 600; background: CanvasText; color: Canvas; }
+</style>
+</head>
+<body>
+<main>
+<h1>Sign in to redpen</h1>
+<p>Open the sign-in link from the terminal where redpen runs, or enter its token.</p>
+$note
+<form method="post" action="$SIGN_IN_PATH">
+<label for="token">Token</label>
+<input id="token" name="token" type="password" autocomplete="current-password" autocapitalize="none" required>
+<button>Sign in</button>
+</form>
+</main>
+</body>
+</html>
+""")
+    reply.headers = "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\r\nReferrer-Policy: same-origin\r\n"
+    reply
+}

@@ -94,17 +94,19 @@ JSON result:
 Preview the site from memory with hot reload. Nothing is written to disk.
 
 ```text
-redpen serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
+redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
 ```
 
 | Option | Default | Effect |
 | --- | --- | --- |
 | `-o OUT`, `--out OUT` | none | Build into `OUT` once and serve those files, without hot reload |
 | `-p PORT`, `--port PORT` | `8080` | Port to listen on; must be `1` to `65535` |
+| `--host [ADDR]` | `127.0.0.1` | Listen on this IP address, or on all addresses without a value |
+| `--allowed-hosts NAMES` | none | Also answer to these host names, separated by commas. `.example.com` covers all names below it |
 | `--drafts` | off | Include drafts in the preview build |
 | `--json` | off | Print a JSON object before serving |
 
-- Binds `127.0.0.1` on the given port and prints the URL (`http://127.0.0.1:PORT/`).
+- Listens on `127.0.0.1` unless you pass `--host`, and prints the address. With `--host`, anyone who can reach it can read the site.
 - Renders each page when it is requested. Responses match what `redpen build` writes, plus one reload script on HTML pages. Built output never contains that script.
 - Watches content, templates, static files, and `site.yaml`. Open pages reload after an edit; CSS files from `static/` are swapped without a reload.
 - Shows build errors in the browser with the file and line, and reloads once they are fixed. If the first load fails, the command exits `1`.
@@ -118,16 +120,19 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
 Open the [visual editor](../guides/editor.md) in your browser.
 
 ```text
-redpen edit [DIR] [-p PORT] [--no-open] [--json]
+redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
 ```
 
 | Option | Default | Effect |
 | --- | --- | --- |
 | `-p PORT`, `--port PORT` | `8080` | Port to listen on |
+| `--host [ADDR]` | `127.0.0.1` | Listen on this IP address, or on all addresses without a value |
+| `--allowed-hosts NAMES` | none | Also answer to these host names, separated by commas. `.example.com` covers all names below it |
 | `--no-open` | off | Print the address without opening a browser |
-| `--json` | off | Print `{ok, url, port, error}` and do not open a browser |
+| `--json` | off | Print `{ok, url, port, sign_in, error}` and do not open a browser |
 
-- Binds `127.0.0.1` and always includes drafts.
+- Listens on `127.0.0.1` without a sign-in, and always includes drafts.
+- With `--host` or `--allowed-hosts`, in the Docker image, and in GitHub Codespaces, every request needs a sign-in. See [Who can use the editor](../guides/editor.md#who-can-use-the-editor). `--json` then needs a token in `REDPEN_TOKEN` or `REDPEN_TOKEN_FILE`.
 - Saves to the Markdown files in `DIR`. Runs until you press {{< kbd >}}Ctrl+C{{< /kbd >}}.
 
 ## check

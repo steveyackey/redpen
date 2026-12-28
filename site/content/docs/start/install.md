@@ -1,12 +1,12 @@
 ---
 title: "Install redpen"
-description: "Install redpen from a prebuilt release binary, run it from the Nix flake, or build it from source with Blood."
+description: "Install redpen from a prebuilt release binary, run it from the Nix flake or a Docker image, or build it from source with Blood."
 order: 2
 sidebar_label: "Install"
 updated: "2026-12-27"
 ---
 
-redpen is one program. On macOS, Linux and Windows, one command installs it. With Nix, install it from the flake. To work on redpen itself, build it with Blood.
+redpen is one program. On macOS, Linux and Windows, one command installs it. With Nix, install it from the flake. There is a Docker image too. To work on redpen itself, build it with Blood.
 
 ## Supported platforms
 
@@ -14,7 +14,7 @@ redpen is one program. On macOS, Linux and Windows, one command installs it. Wit
 | --- | --- | --- |
 | Linux x86_64 | Yes | `redpen-linux-x86_64.tar.gz` |
 | Linux arm64 | Yes | `redpen-linux-aarch64.tar.gz` |
-| macOS arm64 (Apple silicon) | Yes | `redpen-macos-arm64.tar.gz` |
+| macOS 15 or later, arm64 (Apple silicon) | Yes | `redpen-macos-arm64.tar.gz` |
 | macOS Intel | No | Blood requires Apple silicon |
 | Windows x86_64 (10 or 11) | Yes | `redpen-windows-x86_64.zip` |
 | Windows on ARM (11) | Yes | Runs the x86_64 program; there is no ARM build yet |
@@ -112,6 +112,54 @@ Inside WSL, use the macOS and Linux command. That installs the Linux program. We
 ### Names on Windows
 
 Windows cannot store some names, such as `con` or `a:b`. A page whose URL needs one builds on macOS and Linux, and stops the build with an explanation on Windows.
+
+## With Docker
+
+The image holds the same Linux binaries, for x86_64 and arm64. Run it in the directory of your site, or in an empty one to start a new site:
+
+```sh title="terminal"
+docker run --rm -v "${PWD}:/site" ghcr.io/steveyackey/redpen new my-site
+cd my-site
+docker run --rm -it -p 127.0.0.1:8080:8080 -v "${PWD}:/site" ghcr.io/steveyackey/redpen edit
+```
+
+`edit` prints a link. Open it to sign in and write. Press {{< kbd >}}Ctrl+C{{< /kbd >}} to stop.
+
+- **Keep `127.0.0.1:` in `-p`.** Without it, Docker offers the port to your whole network.
+- **Another port:** with `-p 127.0.0.1:3000:8080`, change 8080 to 3000 in the printed link.
+- **Files belong to you.** redpen writes as the owner of the mounted directory, so you never need `--user`.
+
+To type `redpen edit` as usual, add this to `~/.zshrc` or `~/.bashrc`:
+
+```sh title="~/.zshrc"
+redpen() {
+  case "${1-}" in serve | edit) set -- -p 127.0.0.1:8080:8080 ghcr.io/steveyackey/redpen "$@" ;;
+    *) set -- ghcr.io/steveyackey/redpen "$@" ;;
+  esac
+  docker run --rm -it -v "${PWD}:/site" "$@"
+}
+```
+
+Or keep a `compose.yaml` next to `site.yaml` and run `docker compose up`:
+
+```yaml title="compose.yaml"
+services:
+  redpen:
+    image: ghcr.io/steveyackey/redpen
+    command: edit
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - .:/site
+```
+
+| Tag | Points to |
+| --- | --- |
+| `latest` | The newest release |
+| `X.Y`, such as `0.7` | The newest patch release of that version |
+| `X.Y.Z`, such as `0.7.0` | One release. Use this in CI |
+
+Update with `docker pull ghcr.io/steveyackey/redpen`.
 
 ## Build from source with Blood
 

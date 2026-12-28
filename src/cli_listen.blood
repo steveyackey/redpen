@@ -1,0 +1,102 @@
+/// Where `redpen serve` and `redpen edit` listen, and what they print about it.
+namespace redpen
+
+pub struct Listening {
+    pub address: std.sys.SocketAddr
+    pub access: Access
+    /// The address to open on this computer, without a path.
+    pub url: str
+    /// Addresses for other devices, without a path.
+    pub others: Vec<str>
+    /// Whether the user picked the token, which is then never shown.
+    pub own_token: bool
+    /// Whether this runs in the redpen image, which publishes the port under a number we cannot see.
+    pub docker: bool
+    pub open_to_all: bool
+}
+
+/// The token from REDPEN_TOKEN or the file named by REDPEN_TOKEN_FILE. Empty when neither is set.
+priv fn chosen_token() -> str needs { std.sys.Env, std.sys.Fs } fails { CliUsageError, std.sys.IoError, std.Malformed } {
+    let token = std.sys.Env.var("REDPEN_TOKEN") ?? ""
+    if std.sys.Env.var("REDPEN_TOKEN_FILE") is .Some(path) { if token.is_empty() { token = std.sys.Fs.read_text(path)? } }
+    token = token.trim().clone()
+    if !token.is_empty() && token.len() < TOKEN_MIN { fail CliUsageError { message: "the token in REDPEN_TOKEN or REDPEN_TOKEN_FILE needs at least $TOKEN_MIN characters" } }
+    token
+}
+
+priv fn random_hex(bytes: u64) -> str needs { std.sys.Random } fails { std.sys.IoError } {
+    let raw = try { std.sys.Random.bytes(bytes)? } catch { std.os.Errno { .. } => fail std.sys.IoError { kind: std.sys.IoKind.Other { code: 0i32 }, path: "system random generator" } }
+    std.text.to_hex(raw)
+}
+
+/// The public name GitHub Codespaces gives this port. Its documentation names both variables.
+priv fn codespace_name(port: u16) -> str needs { std.sys.Env } {
+    let name = std.sys.Env.var("CODESPACE_NAME") ?? ""
+    let domain = std.sys.Env.var("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN") ?? ""
+    if name.is_empty() || domain.is_empty() { return "" }
+    let full = ascii_lower("$name-$port.$domain")
+    if is_dns_name(full) { full } else { "" }
+}
+
+/// `host` is the value of `--host`: an address, or empty for all of them.
+pub fn plan_listening(command: str, host: Option<str>, names: Vec<str>, port: u16) -> Listening needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Random } fails { CliUsageError, std.sys.IoError, std.Malformed } {
+    let access = Access.local(command)
+    access.names = names.clone()
+    let docker = std.sys.Env.var("REDPEN_DOCKER") == .Some("1")
+    let address = std.sys.SocketAddr.localhost(port)
+    if host is .Some(asked) {
+        address = if asked.is_empty() { std.sys.SocketAddr.unspecified(port) } else if asked == "localhost" { address } else {
+            try { std.sys.SocketAddr.from_ip(std.sys.IpAddr.parse(asked)?, port) } catch { std.Malformed { .. } => fail CliUsageError { message: "invalid address `$asked` for `--host` (expected an IP address, or no value for all of them)" } }
+        }
+    } else if docker { address = std.sys.SocketAddr.unspecified(port) }
+    let ip = address.ip().text()
+    let is_local = ip.starts_with("127.") || ip == "::1"
+    let every = ip == "0.0.0.0" || ip == "::"
+    let shown = if ip == "::" || every { "127.0.0.1" } else if ip.contains(":") { "[$ip]" } else { ip.clone() }
+    let others: Vec<str> = Vec.new()
+    if every && !docker {
+        let found = std.sys.Net.local_addrs() catch { std.sys.IoError { .. } => Vec.new() }
+        for one in found {
+            let text = std.sys.IpAddr.V4(one).text()
+            if !text.starts_with("127.") && !text.starts_with("169.254.") { others.push("http://$text:$port") }
+        }
+    }
+    let codespace = codespace_name(port)
+    if !codespace.is_empty() {
+        access.names.push(codespace.clone())
+        others.push("https://$codespace")
+    }
+    access.always = !is_local || !access.names.is_empty()
+    let own_token = false
+    if access.guarded {
+        access.token = chosen_token()?
+        own_token = !access.token.is_empty()
+        access.own_token = own_token
+        if !own_token { access.token = random_hex(16u64)? }
+        access.session = random_hex(32u64)?
+    }
+    Listening { address: address, access: access, url: "http://$shown:$port", others: others, own_token: own_token, docker: docker, open_to_all: !is_local && !docker }
+}
+
+/// What to open, as lines for the terminal.
+pub fn listening_lines(l: Listening) -> str {
+    let out = ""
+    let path = if !l.access.guarded { "/" } else if l.access.always && !l.own_token { "$SIGN_IN_PATH?token=${l.access.token}" } else { EDIT_PATH }
+    if l.access.guarded && l.access.always {
+        out.push(if l.own_token { "Open this address and sign in with your token:\n" } else { "Open this link to sign in. It works until redpen stops:\n" })
+        out.push("  ${l.url}$path\n")
+    }
+    if !l.others.is_empty() {
+        out.push("From another device:\n")
+        for one in l.others { out.push("  $one$path\n") }
+    }
+    for name in l.access.names {
+        if l.others.contains("https://$name") { continue }
+        out.push("Through ${if name.starts_with(".") { "a name below $name" } else { name.clone() }}, open $path\n")
+    }
+    if l.docker { out.push("Publish the port with -p 127.0.0.1:${l.address.port()}:${l.address.port()}, so only this computer can reach it. If you chose another port than ${l.address.port()}, use that one in the address.\n") }
+    if l.open_to_all {
+        out.push(if l.access.guarded { "Warning: traffic to other devices is not encrypted. Use --host only on a network you trust.\n" } else { "Anyone who can reach this address can read the site.\n" })
+    }
+    out
+}

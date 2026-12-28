@@ -212,6 +212,14 @@ priv fn save_topics(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, s
     rewrites_reply(mut p, [Rewrite { path: "site.yaml", before: before, after: text }])?
 }
 
+priv fn same_but_topics(a: str, b: str) -> bool {
+    try {
+        let one = parse_yaml_value(a)?
+        let two = parse_yaml_value(b)?
+        one is .Map(_) && two is .Map(_) && value_json(map_value_put(one, "topics", Value.Null)) == value_json(map_value_put(two, "topics", Value.Null))
+    } catch { yaml.Error { .. } => false }
+}
+
 /// Put the files of a site-wide change back, unless one was edited since.
 priv fn revert_files(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let changes: Vec<Rewrite> = Vec.new()
@@ -221,7 +229,10 @@ priv fn revert_files(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, 
             if path != "site.yaml" && edit_kind(p, path) is .None { return edit_error(403u16, "Not a content file.") }
             let now = std.sys.Fs.read_text("${p.root}/$path")?
             if source_hash(now) != value_str_or(item, "hash", "") { return edit_error(409u16, "$path changed since. Nothing was undone.") }
-            changes.push(Rewrite { path: path, before: now, after: value_str_or(item, "before", "") })
+            let before = value_str_or(item, "before", "")
+            // Only topics are ever changed here. The other settings say which directories are used.
+            if path == "site.yaml" && !same_but_topics(now, before) { return edit_error(403u16, "Only topics can be undone in site.yaml.") }
+            changes.push(Rewrite { path: path, before: now, after: before })
         }
     }
     rewrites_reply(mut p, changes)?

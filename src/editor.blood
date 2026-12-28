@@ -17,20 +17,13 @@ pub struct EditRequest {
     pub path: str
     pub query: str
     pub body: std.bytes.Bytes
-    pub host: str
-    pub origin: str
     /// Whether the app's own header is present. Browsers let no other website send it.
     pub from_app: bool
 }
 
-/// Other websites can make a browser send requests to a loopback port, directly or through a DNS
-/// name that points at it. Only pages from this server may use the editor.
-priv fn edit_allowed(r: EditRequest) -> bool {
-    let name = if r.host.starts_with("[") { r.host[0..(r.host.find("]") ?? 0u64) + 1u64].clone() } else { r.host[0..r.host.find(":") ?? r.host.len()].clone() }
-    if name != "127.0.0.1" && name != "localhost" && name != "[::1]" { return false }
-    if !r.origin.is_empty() && r.origin != "http://${r.host}" { return false }
-    r.from_app || (r.method == "GET" && !r.path.starts_with(EDIT_API))
-}
+/// Other websites can make a browser send requests to this server, but not with the app's header.
+/// `check_access` has already looked at where the request comes from.
+priv fn edit_allowed(r: EditRequest) -> bool { r.from_app || (r.method == "GET" && !r.path.starts_with(EDIT_API)) }
 
 priv fn json_reply(status: u16, body: Map<str, Value>) -> Reply {
     text_reply(status, "application/json; charset=utf-8", value_json(Value.Map(body.clone())))
@@ -431,7 +424,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if r.path == "$EDIT_PATH/page" {
         let .Some(kind) = edit_kind(p, asked) else { return edit_error(403u16, "Not a content file.") }
         let page = edit_page(mut p, kind, asked)?
-        return if page is .Some(html) { guarded(html, "script-src 'none'; object-src 'none'") } else { edit_error(404u16, p.error ?? "No page shows this document.") }
+        return if page is .Some(html) { guarded(with_own_links(html, p.cfg.base_url), "script-src 'none'; object-src 'none'") } else { edit_error(404u16, p.error ?? "No page shows this document.") }
     }
     let action = if r.path.starts_with(EDIT_API) { r.path[EDIT_API.len()..r.path.len()].clone() } else { "" }
     if r.method == "GET" {

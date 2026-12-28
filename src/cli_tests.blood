@@ -1,6 +1,6 @@
 namespace redpen
 
-priv fn cli_test_run(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+priv fn cli_test_run(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
     std.sys.Stdio.Capture.clear_stdout()
     std.sys.Stdio.Capture.clear_stderr()
     let code = run(args)
@@ -9,13 +9,13 @@ priv fn cli_test_run(args: Vec<str>) -> (u8, str, str) needs { std.sys.Fs, std.s
     (code, out, err)
 }
 
-priv fn cli_test_new_site(dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+priv fn cli_test_new_site(dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
     let r = cli_test_run(["new", dir.clone()])
     r.0
 }
 
 test "cli: help, version and unknown command exit codes" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let help = cli_test_run(["--help"])
         assert help.0 == 0u8
         assert help.1.contains("Usage: redpen")
@@ -38,7 +38,7 @@ test "cli: help, version and unknown command exit codes" {
 }
 
 test "cli: new site scaffolds and builds a working zero-JS site" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let created = cli_test_run(["new", "/site"])
         assert created.0 == 0u8
         assert created.1.contains("created site in /site")
@@ -117,7 +117,7 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
 }
 
 test "cli: new refuses a non-empty directory" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let again = cli_test_run(["new", "/site"])
         assert again.0 == 1u8
@@ -130,7 +130,7 @@ test "cli: new refuses a non-empty directory" {
 }
 
 test "cli: new post and page create deterministic markdown and respect drafts" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let post = cli_test_run(["new", "post", "Second Post", "--draft", "/site"])
         assert post.0 == 0u8
@@ -184,7 +184,7 @@ test "cli: new post and page create deterministic markdown and respect drafts" {
 }
 
 test "cli: new post handles empty slugs and quoted titles" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let first = cli_test_run(["new", "post", "!!!", "/site"])
         assert first.0 == 0u8
@@ -206,7 +206,7 @@ test "cli: new post handles empty slugs and quoted titles" {
 }
 
 test "cli: list prints a table and valid JSON including drafts" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let add = cli_test_run(["new", "post", "Draft Idea", "--draft", "/site"])
         assert add.0 == 0u8
@@ -236,7 +236,7 @@ test "cli: list prints a table and valid JSON including drafts" {
 }
 
 test "cli: inspect reports site, docs, tag graph and routes without writing output" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let human = cli_test_run(["inspect", "/site"])
         assert human.0 == 0u8
@@ -278,7 +278,7 @@ test "cli: inspect reports site, docs, tag graph and routes without writing outp
 }
 
 test "cli: check validates config, templates and content" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let ok = cli_test_run(["check", "/site"])
         assert ok.0 == 0u8
@@ -311,7 +311,7 @@ test "cli: check validates config, templates and content" {
 }
 
 test "cli: build errors are human-readable or JSON" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let human = cli_test_run(["build", "/nope"])
         assert human.0 == 1u8
         assert human.2.starts_with("error:")
@@ -339,7 +339,7 @@ test "cli: build errors are human-readable or JSON" {
 }
 
 test "cli: build -o overrides the output directory" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let built = cli_test_run(["build", "/site", "-o", "/out", "--json"])
         assert built.0 == 0u8
@@ -351,7 +351,7 @@ test "cli: build -o overrides the output directory" {
 }
 
 test "cli: remove deletes by slug, url or source within content directories" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let add = cli_test_run(["new", "post", "Second Post", "/site"])
         assert add.0 == 0u8
@@ -381,7 +381,7 @@ test "cli: remove deletes by slug, url or source within content directories" {
 }
 
 test "cli: optimize-images shrinks what is in the static directory" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("/site/content")?
         std.sys.write_text("/site/site.yaml", "title: T\n")?
         let none = cli_test_run(["optimize-images", "/site"])
@@ -399,7 +399,7 @@ test "cli: optimize-images shrinks what is in the static directory" {
 }
 
 test "cli: bench runs a synthetic build in a temporary directory" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let r = cli_test_run(["bench", "20", "--json"])
         assert r.0 == 0u8
         let c = std.json.Cursor.new(std.bytes.of_str(r.1))
@@ -425,7 +425,7 @@ test "cli: bench runs a synthetic build in a temporary directory" {
 }
 
 test "cli: new doc and section create docs content seen by list, inspect, search and check" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let doc = cli_test_run(["new", "doc", "Install Guide", "--description", "How to install", "--tags", "setup,install", "--section", "guides", "--order", "5", "/site", "--json"])
         assert doc.0 == 0u8
@@ -532,7 +532,7 @@ test "cli: new doc and section create docs content seen by list, inspect, search
 }
 
 test "cli: new post and page accept description and tags" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let post = cli_test_run(["new", "post", "Tagged Post", "--description", "A tagged post", "--tags", "alpha, beta", "/site", "--json"])
         assert post.0 == 0u8
@@ -557,7 +557,7 @@ test "cli: new post and page accept description and tags" {
 }
 
 test "cli: audit reports missing output, failures and JSON problems" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let missing = cli_test_run(["audit", "/site"])
         assert missing.0 == 1u8
@@ -598,7 +598,7 @@ test "cli: audit reports missing output, failures and JSON problems" {
 }
 
 test "cli: skill print and install copy/link modes" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let printed = cli_test_run(["skill", "print"])
         assert printed.0 == 0u8
         assert printed.1 == embedded_skill()
@@ -638,7 +638,7 @@ test "cli: skill print and install copy/link modes" {
 }
 
 test "cli: check validates docs and search templates" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         std.sys.Fs.remove("/site/templates/doc.html")?
         let no_doc = cli_test_run(["check", "/site", "--json"])
@@ -652,7 +652,7 @@ test "cli: check validates docs and search templates" {
 }
 
 test "cli: serve validates options without binding" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let zero = cli_test_run(["serve", "/site", "-p", "0"])
         assert zero.0 == 2u8
         let big = cli_test_run(["serve", "/site", "--port", "70000"])
@@ -663,7 +663,7 @@ test "cli: serve validates options without binding" {
 }
 
 test "cli: scaffold includes v3 config/CSS and inspect reports topics and list_posts pages" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let yaml = std.sys.Fs.read_text("/site/site.yaml")?
         assert yaml.contains("allow_raw_html: false")
@@ -720,7 +720,7 @@ test "cli: scaffold includes v3 config/CSS and inspect reports topics and list_p
 }
 
 test "cli regression: remove finds docs and URLs without a trailing slash" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         std.sys.write_text("/site/content/docs/zz.md", "---\ntitle: ZZ\n---\nx")?
         let doc = cli_test_run(["remove", "zz", "/site"])
@@ -732,7 +732,7 @@ test "cli regression: remove finds docs and URLs without a trailing slash" {
 }
 
 test "cli regression: inspect plans the redirects and bundles the build writes" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         std.sys.Fs.make_dir_all("/site/content/docs/secret")?
         std.sys.write_text("/site/content/docs/zz.md", "---\ntitle: ZZ\naliases: [/old-zz/]\n---\nx")?
@@ -747,7 +747,7 @@ test "cli regression: inspect plans the redirects and bundles the build writes" 
 }
 
 test "cli regression: check reports output collisions and honours drafts config" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         std.sys.write_text("/site/content/pages/x.md", "---\ntitle: X\nurl: /same/\n---\nx")?
         std.sys.write_text("/site/content/pages/y.md", "---\ntitle: Y\nurl: /same/\ndraft: true\n---\nx")?

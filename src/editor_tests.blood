@@ -141,7 +141,7 @@ priv fn ed_request(method: str, target: str, body: str) -> EditRequest {
     let q = target.find("?") ?? target.len()
     let bytes = std.bytes.Bytes.new()
     bytes.push_str(body)
-    EditRequest { method: method.clone(), path: target[0..q].clone(), query: if q < target.len() { target[q + 1u64..target.len()].clone() } else { "" }, body: bytes, host: "127.0.0.1:8080", origin: "", from_app: true }
+    EditRequest { method: method.clone(), path: target[0..q].clone(), query: if q < target.len() { target[q + 1u64..target.len()].clone() } else { "" }, body: bytes, from_app: true }
 }
 
 priv fn ed_call(mut p: Preview, method: str, target: str, body: str) -> (u16, Value) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
@@ -155,14 +155,6 @@ test "editor: only this server's own pages may use it" {
     assert edit_allowed(r)
     r.from_app = false
     assert !edit_allowed(r)
-    r = ed_request("GET", "/_redpen/api/site", "")
-    r.host = "evil.example:8080"
-    assert !edit_allowed(r)
-    r.host = "localhost:8080"
-    r.origin = "http://evil.example"
-    assert !edit_allowed(r)
-    r.origin = "http://localhost:8080"
-    assert edit_allowed(r)
     r = ed_request("GET", "/_redpen/edit", "")
     r.from_app = false
     assert edit_allowed(r)

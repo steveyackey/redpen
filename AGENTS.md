@@ -14,6 +14,7 @@ bloodtest                           # fast reachability-based test selection
 blood lint                          # finish gate
 blood test --release                # optimized test run
 scripts/bench.sh --base-ref main    # end-to-end build benchmark vs a git ref (see docs/optimization.md)
+node scripts/check-editor.mjs BIN   # the editor at window widths from 320 to 1280 px (needs Node and Chrome)
 scripts/lighthouse.sh               # Lighthouse on every page of the site, examples and a new site (needs Node and Chrome)
 scripts/hero/shoot.sh               # remake the home page picture and share image from the current editor
 blood bench                         # hot-path micro-benchmarks
@@ -27,7 +28,6 @@ blood run -- update --check       # latest GitHub Release vs CLI_VERSION
 scripts/sync-theme.sh               # regenerate styles.html + sync examples
 scripts/sync-skill.sh               # regenerate src/skill_embed.blood from the skill
 scripts/sync-editor.sh              # regenerate src/editor_embed.blood and src/client_embed.blood from editor/ and client/
-scripts/sync-editor.sh              # regenerate src/editor_embed.blood from editor/
 ```
 
 ## Rules
@@ -55,3 +55,4 @@ scripts/sync-editor.sh              # regenerate src/editor_embed.blood from edi
 | Agent instructions | `AGENTS.md`, `CLAUDE.md`, `.agents/skills/redpen/**` |
 | Theme, examples, scripts | `theme/**`, `examples/blog/**`, `examples/docs/**`, `scripts/**` |
 | Official site & deploy | `site/**` (use-redpen.dev docs), `.github/workflows/pages.yml` (Cloudflare Pages project `redpen-docs`) |
+| Docker image | `docker/**`, `scripts/docker-context.sh`, `scripts/docker-smoke.sh`, `.github/workflows/docker.yml` |

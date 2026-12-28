@@ -58,6 +58,8 @@ Windows has its own job, without Nix: it downloads the Blood release for Windows
 5. Writes `<asset>.sha256`, packages `redpen` in a `.tar.gz`, and uploads the tarball and checksum to the GitHub Release.
 6. `install.sh` (and `install.ps1` for Windows) is attached to the release and is also reachable at the stable URL `https://github.com/steveyackey/redpen/releases/latest/download/install.sh`.
 
+Once the binaries are uploaded, the `docker` workflow puts the two Linux ones into the image `ghcr.io/steveyackey/redpen`. See [Install with Docker](../start/install.md#with-docker).
+
 The Cachix cache `redpen` (`https://redpen.cachix.org`) is configured in `flake.nix` and receives builds from CI using the `CACHIX_AUTH_TOKEN` Actions secret.
 
 ## Installing and updating
@@ -74,7 +76,7 @@ On Windows, use PowerShell:
 irm https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 | iex
 ```
 
-The shell installer selects the asset for Linux x86_64, Linux arm64, or macOS arm64, verifies its SHA-256 checksum, and installs to `REDPEN_INSTALL_DIR` (default `~/.local/bin`). Set `REDPEN_VERSION=vX.Y.Z` to pin a version. See [Install](../start/install.md).
+The shell installer selects the asset for Linux x86_64, Linux arm64, or macOS arm64 (macOS 15 or later), verifies its SHA-256 checksum, and installs to `REDPEN_INSTALL_DIR` (default `~/.local/bin`). Set `REDPEN_VERSION=vX.Y.Z` to pin a version. See [Install](../start/install.md).
 
 Release-binary installations can update themselves:
 

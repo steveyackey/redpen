@@ -283,3 +283,19 @@ jobs:
           if ($LASTEXITCODE) { throw 'redpen update failed' }
           redpen --version
           Get-ChildItem (Split-Path $exe)
+
+  # The Docker image is made from the published release. It has its own workflow, so a problem there
+  # never marks a release as failed.
+  image:
+    needs: [release, publish]
+    if: always() && needs.publish.result == 'success'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Start the image workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh workflow run docker.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"

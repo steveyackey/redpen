@@ -32,7 +32,7 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
     }
 }
 
-priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Signals, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "serve")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = opts.root
     let json = opts.json
@@ -51,8 +51,10 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
             source = ServeSource.live(site)
         }
         let ready_ns = std.perf.now_ns() - start
-        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(opts.port), std.sys.ListenOptions {})?
-        let url = "http://127.0.0.1:${opts.port}/"
+        let plan = plan_listening("serve", opts.host, opts.names, opts.port)?
+        let listener = std.sys.Net.listen(plan.address, std.sys.ListenOptions {})?
+        let url = "${plan.url}/"
+        source.access = plan.access.clone()
         let (pages, posts, files) = counts
         if json {
             let m = Map.new()
@@ -70,6 +72,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
         } else {
             cli_print("serving $root at $url (ready in ${cli_format_ms(ready_ns)}, reloads on change)\n")
         }
+        if !json { cli_print(listening_lines(plan)) }
         serve_listener(move listener, move source, 0u64, !json)?
         0u8
     } catch {
@@ -77,6 +80,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
         TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
         yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+        CliUsageError { message } => cli_usage_error(message),
     }
 }
 
@@ -94,30 +98,45 @@ priv fn open_browser(url: str) needs { std.sys.Process, std.sys.Env } {
     let _ = try std.sys.Process.run_status(cmd)
 }
 
-priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Signals, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "edit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let json = opts.json
     let site = Preview.open(opts.root, true)
     if site.config_error is .Some(message) { return cli_fail(json, message) }
     let error = site.error.clone()
     try {
-        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(opts.port), std.sys.ListenOptions {})?
-        let url = "http://127.0.0.1:${opts.port}$EDIT_PATH"
+        let plan = plan_listening("edit", opts.host, opts.names, opts.port)?
+        let sign_in = plan.access.always
+        if json && sign_in && !plan.own_token { return cli_fail(json, "with --json, set the sign-in token in REDPEN_TOKEN or REDPEN_TOKEN_FILE") }
+        let listener = std.sys.Net.listen(plan.address, std.sys.ListenOptions {})?
+        let url = "${plan.url}$EDIT_PATH"
+        let source = ServeSource.editor(site)
+        source.access = plan.access.clone()
+        // A JSON reader never finds a token in the output.
+        source.told = json || plan.own_token
         if json {
             let m = Map.new()
             m.insert("ok", Value.Bool(true))
             m.insert("url", Value.Str(url.clone()))
             m.insert("port", Value.UInt(opts.port.to_u64()))
+            m.insert("sign_in", Value.Bool(sign_in))
             m.insert("error", if error is .Some(e) { Value.Str(e.clone()) } else { .Null })
             cli_print("${value_json(Value.Map(m))}\n")
         } else {
             cli_print("editing ${opts.root} at $url\n")
             if error is .Some(why) { cli_eprintln("error: $why") }
-            if !opts.no_open { open_browser(url) }
+            cli_print(listening_lines(plan))
+            // Other users of this computer can read the arguments of a started program, so a link
+            // with a token is only printed.
+            if !opts.no_open && !sign_in { open_browser(url) }
         }
-        serve_listener(move listener, ServeSource.editor(site), 0u64, false)?
+        serve_listener(move listener, move source, 0u64, false)?
         0u8
-    } catch { std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)) }
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { .. } => cli_fail(json, "the file in REDPEN_TOKEN_FILE is not text"),
+        CliUsageError { message } => cli_usage_error(message),
+    }
 }
 
 priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {

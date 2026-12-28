@@ -13,7 +13,7 @@ This section takes you from an empty directory to a built and audited site. redp
 ## What you need
 
 - A terminal and a text editor. Content is Markdown; templates are plain HTML.
-- One way to install redpen: a prebuilt binary for Linux x86_64, Linux arm64, macOS arm64, or Windows x86_64, or Nix with flakes enabled. Building from source requires Blood 0.0.25.
+- One way to install redpen: a prebuilt binary for Linux x86_64, Linux arm64, macOS arm64 (15 or later), or Windows x86_64, or Nix with flakes enabled. Building from source requires Blood 0.0.25.
 
 ## Start here
 

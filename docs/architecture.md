@@ -47,7 +47,7 @@
    - `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]`
    - `redpen check [DIR] [--json]`, `redpen audit [DIR] [-o OUT] [--strict] [--json]`, `redpen search <query> [DIR] [--json] [--kind …] [--tag …] [--limit N]`
    - `redpen new DIR` (starter site incl. docs section + `AGENTS.md`/`CLAUDE.md` + search page), `redpen new post|page|doc "Title" …`, `redpen new section "Title"`, `redpen list`, `redpen remove`, `redpen inspect [--json]`, `redpen bench [N]`, `redpen optimize-images [DIR]`, `redpen help`.
-   - `redpen edit [DIR] [-p PORT] [--no-open] [--json]`
+   - `redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]` (`src/cli_listen.blood` plans the address, token and printed links)
 8. **Visual editor:** `src/editor.blood` (HTTP API over the live `Preview`), `src/edit_blocks.blood` (maps each rendered block to its source lines), `src/editor_labels.blood` (site-wide tag and category changes), `editor/` (browser side, embedded as `src/editor_embed.blood` by `scripts/sync-editor.sh`)
    - The page being edited is the site's own page. A save replaces only the source lines of changed blocks and is refused when the file changed since it was opened.
    - The API answers loopback `Host`/`Origin` only and needs the `X-Redpen-Edit: 1` header, so other websites cannot reach it.
@@ -84,4 +84,20 @@ Module file names reflect the v2/v3 contracts (`roadmap-v2.md`, `roadmap-v3.md`)
   - `Preview.source_of(p, output)` maps a page to its Markdown file; `serve` sends it as `X-Redpen-Source`.
   - `preview_set_text(mut p, "content/posts/hello.md", text)` shows unsaved text (also for files that do not exist yet) and `preview_clear_text` goes back to disk. Neither writes. Follow with `refresh_touched`, or `refresh` when a file is added or removed.
   - `refresh` returns `Unchanged`, `Styles`, or `Pages`; `version` counts changes and `error` holds the current build error.
-- Any new route that writes must go through the editor's `Origin`/`Host`/header check: other websites can send requests to a loopback port.
+- `answer` in `src/serve.blood` calls `check_access` before it looks at a route, so a new route is covered. A route that writes must also ask for the `X-Redpen-Edit` header, as `editor_reply` does.
+
+## Who may reach the server
+
+`src/access.blood` decides about every request from its head, before the body is read. `edit` writes files, so it is the one that needs protection; `serve` only keeps the host check.
+
+| Threat | Answer |
+| --- | --- |
+| A website makes the browser send requests to the editor | `Origin` must be this server. The API also needs `X-Redpen-Edit`, which other websites cannot send. The cookie is `SameSite=Strict` |
+| A website points its own name at `127.0.0.1` (DNS rebinding) | `Host` must be a loopback name, an IP address, or a name in `--allowed-hosts`. Allowing every name is not possible |
+| Someone else in the network, or on the same forwarding service | Beyond loopback, or once a name is allowed, every route needs a session. So does a loopback request with a trace of a forwarder (`X-Forwarded-*`, `Forwarded`, `Via` and similar) |
+| A stranger's page under a shared suffix such as `.app.github.dev` | `Origin` must equal `Host`. When the forwarder writes `localhost` there, it must equal `X-Forwarded-Host` or an exact allowed name |
+| Guessing the token | 128 random bits, or at least 16 characters chosen by the user. Hashes are compared in constant time. With a chosen token, ten wrong tries pause new sign-ins for a minute; someone in the network can cause that pause on purpose, but open sessions go on |
+| The token leaks | The link trades it for a cookie and leads to an address without it. The cookie is `Secure` when the forwarder sends `X-Forwarded-Proto: https`. It is never in program arguments, JSON output or error pages. A new start makes a new token and session |
+| Slow or broken clients | One loop collects requests and sends replies as each connection is ready. A head may have 64 KiB, a body 64 MiB with a session and 64 KiB without. Of 200 connections, the oldest one without a session makes room for a new one. A stranger's request must arrive within 10 seconds. Replies waiting for their clients may take 256 MiB together |
+
+Not covered: someone who signed in can change everything the editor can, including HTML and scripts where the site allows them. redpen does not encrypt traffic. A forwarder that says `localhost` and leaves no trace cannot be told from a local browser unless `--allowed-hosts` is given.

@@ -8,7 +8,7 @@ updated: "2026-12-27"
 
 ## Install
 
-On macOS (Apple silicon) and Linux (x86_64 or arm64):
+On macOS 15 or later (Apple silicon) and Linux (x86_64 or arm64):
 
 ```sh
 curl -fsSL https://use-redpen.dev/install.sh | sh

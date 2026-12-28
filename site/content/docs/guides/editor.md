@@ -36,6 +36,45 @@ The side panel holds the title, description, date, draft status, tags, categorie
 - If a file changed on disk since you opened it, the editor asks before replacing anything.
 - Deleted pages move to `.redpen-trash/` in the site directory and can be restored. Add that directory to `.gitignore`.
 
-{{< callout type="note" title="Local only" >}}
-The editor listens on `127.0.0.1` and refuses requests from other websites. It is a local tool: the built site holds only your pages.
+## Forward a port from another machine
+
+redpen often runs in a sandbox, a container, or a development machine in the cloud, with its port forwarded to you.
+
+**Forwarded to localhost** (`ssh -L`, VS Code, `docker -p`): nothing to set up, also with another local port.
+
+```sh title="on your computer"
+ssh -L 3000:127.0.0.1:8080 my-server     # then open http://127.0.0.1:3000/_redpen/edit
+```
+
+**Forwarded to a web address:** tell redpen the name, then open the sign-in link it prints on that address. A leading dot covers every name below it.
+
+```sh title="in the sandbox"
+redpen edit --allowed-hosts my-sandbox.example.com
+redpen edit --allowed-hosts .preview.example.com
+```
+
+In GitHub Codespaces redpen knows its public name and prints the whole link. If you open an address redpen does not know, the page shows the command that allows it. Open the editor in its own browser tab: a preview pane inside another website may block the sign-in cookie.
+
+`redpen serve` takes the same options and has no sign-in, because it cannot change anything.
+
+## Write from your phone
+
+```sh
+redpen edit --host
+```
+
+This listens on all network addresses and prints a sign-in link for each. Open one on a device in the same network. The editor fits a phone screen.
+
+Traffic is not encrypted, so do this only on a network you trust. Over the internet, use `ssh -L` as above. A private network such as Tailscale works too, and so does a proxy that adds HTTPS, with `--allowed-hosts`.
+
+## Who can use the editor
+
+- On your computer only, there is no sign-in. redpen listens on `127.0.0.1` and refuses requests from other websites.
+- In every other case each request needs a session, for the site and its files as well as for the editor. There is no option to turn that off.
+- The link holds a new random token each time redpen starts. To choose your own, set `REDPEN_TOKEN`, or `REDPEN_TOKEN_FILE` with the path of a file. It needs at least 16 characters, and redpen does not print it.
+- With your own token, ten wrong tries pause signing in for a minute.
+- **Everyone who signs in has full access.** They can change, add, and remove pages, and add HTML where your site allows it. There are no separate accounts.
+
+{{< callout type="warning" title="Forwarders that hide themselves" >}}
+A forwarder that calls redpen as `localhost` and leaves no other trace looks like your own browser. If yours publishes a web address, always pass `--allowed-hosts`: signing in is then required for everyone.
 {{< /callout >}}

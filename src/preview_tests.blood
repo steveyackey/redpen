@@ -218,7 +218,7 @@ test "serve: a live site answers from memory and announces edits" {
                 let version = page[start..page.find_from("\"", start) ?? start].clone()
                 let stream = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
                 defer std.sys.Net.close_quiet(move stream)
-                std.sys.Net.send(stream, "GET /_redpen/events?v=$version HTTP/1.1\r\nHost: x\r\n\r\n")?
+                std.sys.Net.send(stream, "GET /_redpen/events?v=$version HTTP/1.1\r\nHost: localhost\r\n\r\n")?
                 let seen = std.bytes.Bytes.new()
                 while !(seen.to_str() ?? "").contains(": ready") { if std.sys.Net.recv_upto(stream, mut seen, 4096)? == 0u64 { break } }
                 pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", "Hot off the press.")?

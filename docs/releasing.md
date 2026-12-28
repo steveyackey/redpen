@@ -53,12 +53,42 @@ Commit messages are the release input: **use Conventional Commits**
      PowerShell 5.1 and PowerShell 7, then runs `redpen update --force`.
    - It can finish after the release is published. `install.ps1` takes the
      newest release that has the Windows file.
-5. Releases follow SemVer from the `v0.1.0` baseline tag; a breaking change
+5. **Docker image:** once the release is published, the `image` job starts
+   [`docker.yml`](../.github/workflows/docker.yml), a separate workflow, so a
+   problem with the image never marks a release as failed. It takes the two
+   Linux tarballs of the release, checks their SHA-256, runs
+   `scripts/docker-smoke.sh` on x86_64 and arm64, and pushes
+   `ghcr.io/steveyackey/redpen` with the tags `X.Y.Z`, `X.Y` and `latest`
+   (and `X` from 1.0 on), an SBOM and provenance. Only the newest release moves
+   `X.Y` and `latest`. To publish or repeat an existing release:
+   `gh workflow run docker.yml -f tag=vX.Y.Z` (from the first release that has
+   `docker/`).
+6. Releases follow SemVer from the `v0.1.0` baseline tag; a breaking change
    promotes to `1.0.0`.
 
 Cachix cache `redpen` (`https://redpen.cachix.org`) is configured in
 `flake.nix` and receives builds from the workflow; `CACHIX_AUTH_TOKEN` is a
 repository Actions secret.
+
+## The Docker image
+
+`docker/Dockerfile` only copies files, so both platforms build on one runner.
+The base is `gcr.io/distroless/cc-debian13:debug`, pinned by digest: it has the
+glibc the binaries need, libstdc++ for the Node.js that GitHub mounts into job
+containers, and a BusyBox shell for GitLab CI. To update it, read the new digest
+with `docker buildx imagetools inspect` and run the smoke test.
+
+`docker/entrypoint.sh` runs redpen as the owner of the working directory. With
+rootless Docker, Podman and Docker Desktop that owner shows up as root inside,
+which is the user outside.
+
+To test a local change, put `amd64/redpen`, `arm64/redpen` and
+`entrypoint.sh` in a directory `context`:
+
+```sh
+docker build -f docker/Dockerfile -t redpen-test context
+scripts/docker-smoke.sh redpen-test path/to/native/redpen
+```
 
 ## Install a prebuilt binary
 
@@ -66,7 +96,7 @@ repository Actions secret.
 curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
 ```
 
-The installer picks the asset for Linux x86_64, Linux arm64, or macOS arm64,
+The installer picks the asset for Linux x86_64, Linux arm64, or macOS arm64 (macOS 15 or later),
 verifies its SHA-256, and installs to `$REDPEN_INSTALL_DIR` (default
 `~/.local/bin`). Set `REDPEN_VERSION=vX.Y.Z` to pin a version.
 

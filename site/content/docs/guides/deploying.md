@@ -197,6 +197,48 @@ Notes for GitHub Pages:
 - Set `base_url` to the final site URL (custom domain if configured, otherwise the `github.io` URL).
 - GitHub Pages does not read `_headers` or `_redirects`. Configure redirects through your own mechanism if you rely on `aliases`, and set content types in your host/CDN settings.
 
+## With the Docker image
+
+The [Docker image](../start/install.md#with-docker) needs no setup step. In GitHub Actions, run it on the checked-out files:
+
+```yaml title=".github/workflows/build.yml"
+name: build
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker run --rm -v "${PWD}:/site" ghcr.io/steveyackey/redpen build
+      - run: docker run --rm -v "${PWD}:/site" ghcr.io/steveyackey/redpen audit
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+```
+
+It also works as a job container (`container: ghcr.io/steveyackey/redpen`) with `run: redpen build`. The image has a small shell but not Bash or Git, so actions that need those belong in another job.
+
+GitLab Pages:
+
+```yaml title=".gitlab-ci.yml"
+pages:
+  image: ghcr.io/steveyackey/redpen
+  script:
+    - redpen build
+    - redpen audit
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
+Use a version tag such as `ghcr.io/steveyackey/redpen:0.7.0` to keep builds repeatable.
+
 ## Other static hosts
 
 redpen output works on Netlify, S3/CloudFront, object storage behind a CDN, nginx, Caddy, or any static file server.

@@ -8,9 +8,10 @@ Usage: redpen <command> [options]
 
 Commands:
   build [DIR] [-o OUT] [--drafts] [--json]    Build the site
-  serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
+  serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
                                                Live preview with hot reload (default port 8080)
-  edit [DIR] [-p PORT] [--no-open] [--json]   Visual editor for posts, pages and docs
+  edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
+                                               Visual editor for posts, pages and docs
   check [DIR] [--json]                        Validate config, templates and content
   audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
@@ -37,6 +38,9 @@ Commands:
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir
   -p, --port N    Port for `serve` and `edit` (default 8080)
+  --host [ADDR]   Let other devices reach `serve` and `edit`: listen on ADDR, or on all addresses
+  --allowed-hosts NAMES
+                  Also answer to these host names (comma-separated; .example.com covers all below it)
   --drafts        Include draft documents in builds, previews and search
   --json          Print machine-readable JSON
 """
@@ -162,7 +166,7 @@ pub struct CliUsageError {
 }
 
 /// Entry point with injectable arguments (used by tests).
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } {
     if args.len() == 0u64 { return cli_usage_error("missing command") }
     let cmd = args[0].clone()
     let rest = Vec.with_capacity(if args.len() > 1u64 { args.len() - 1u64 } else { 0u64 })
@@ -205,6 +209,9 @@ priv struct SiteArgs {
     no_open: bool
     /// `audit` fails on warnings too.
     strict: bool
+    /// `--host`; empty for all addresses.
+    host: Option<str>
+    names: Vec<str>
 }
 
 priv fn cli_out_dir(args: SiteArgs, cfg: SiteConfig) -> str {
@@ -216,7 +223,7 @@ priv fn cli_out_dir(args: SiteArgs, cfg: SiteConfig) -> str {
 
 /// Parse `[DIR] [-o OUT] [-p PORT] [--drafts] [--json]`; values also accept `--flag=value`.
 priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsageError } {
-    let parsed = SiteArgs { root: ".", json: false, drafts: false, out: .None, port: 8080u16, no_open: false, strict: false }
+    let parsed = SiteArgs { root: ".", json: false, drafts: false, out: .None, port: 8080u16, no_open: false, strict: false, host: .None, names: Vec.new() }
     let have_root = false
     let i: u64 = 0u64
     while i < args.len() {
@@ -238,11 +245,21 @@ priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsa
             parsed.no_open = true
             continue
         }
+        if a == "--host" && (cmd == "serve" || cmd == "edit") {
+            // The address is optional, so only take what looks like one.
+            parsed.host = .Some("")
+            if i < args.len() && (args[i] == "localhost" || is_address(args[i])) {
+                parsed.host = .Some(args[i].clone())
+                i += 1u64
+            }
+            continue
+        }
         let eq = if a.starts_with("-") { a.find("=") ?? a.len() } else { a.len() }
         let flag = a[0..eq].clone()
         let is_out = cmd != "edit" && (flag == "-o" || flag == "--out")
         let is_port = (cmd == "serve" || cmd == "edit") && (flag == "-p" || flag == "--port")
-        if is_out || is_port {
+        let is_listen = (cmd == "serve" || cmd == "edit") && (flag == "--allowed-hosts" || flag == "--host")
+        if is_out || is_port || is_listen {
             let value = ""
             if eq < a.len() {
                 value = a[eq + 1u64..a.len()].clone()
@@ -254,6 +271,11 @@ priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsa
             if is_out {
                 if value.is_empty() { fail CliUsageError { message: "empty output directory for `$flag`" } }
                 parsed.out = .Some(value)
+            } else if flag == "--host" {
+                if value.is_empty() { fail CliUsageError { message: "missing value for `--host=`" } }
+                parsed.host = .Some(value)
+            } else if flag == "--allowed-hosts" {
+                for name in parse_allowed_hosts(value)? { parsed.names.push(name.clone()) }
             } else {
                 let n = std.num.parse_u64(value) ?? 0u64
                 if n == 0u64 || n > 65535u64 { fail CliUsageError { message: "invalid port `$value` (expected 1-65535)" } }

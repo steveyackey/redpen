@@ -65,6 +65,7 @@ const app = {
   },
 
   async open(path) {
+    if (innerWidth <= 760) document.body.classList.add('no-sidebar');
     if (this.doc && this.dirty && !await this.save()) return;
     let doc;
     try { doc = await request('doc?path=' + encodeURIComponent(path)); } catch (error) { return toast(error.message); }
@@ -636,6 +637,12 @@ function placeHandle() {
   const nested = handled.parentElement !== root;
   const lift = parseFloat(page.defaultView.getComputedStyle(handled).lineHeight) || 24;
   handle.hidden = box.bottom < area.top + 8 || box.top > area.bottom - 20;
+  // A phone has no margin beside the text, so the handle goes above the end of the line there.
+  if (innerWidth <= 760) {
+    handle.style.left = area.right - 88 + 'px';
+    handle.style.top = Math.max(area.top + 4, box.top - 40) + 'px';
+    return;
+  }
   handle.style.left = Math.max(area.left + 2, box.left - (nested ? 68 : 58)) + 'px';
   handle.style.top = Math.max(area.top + 4, box.top + Math.max(0, Math.min(lift, box.height) / 2 - 14)) + 'px';
 }
@@ -868,14 +875,19 @@ const outside = (event) => {
 };
 /** Browsers allow six connections to one host, so tabs in the background give theirs up. */
 let events = null;
+let polling = 0;
 const listenOutside = () => {
   if (events || document.hidden) return;
   // The server answers with its version, which catches up on what happened in between.
   events = new EventSource('/_redpen/events');
+  // Some proxies hold a stream back until it ends. Ask for the version instead then.
+  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); }, 2000); }, 4000);
+  polling = timer;
+  events.addEventListener('ready', () => clearTimeout(timer));
   events.addEventListener('reload', outside);
   events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
 };
-const stopListening = () => { events?.close(); events = null; };
+const stopListening = () => { clearInterval(polling); events?.close(); events = null; };
 addEventListener('pagehide', stopListening);
 addEventListener('pageshow', listenOutside);
 
@@ -883,8 +895,8 @@ try {
   await app.loadSite();
   app.version = app.site.version;
   listenOutside();
-  if (innerWidth < 1100) document.body.classList.add('no-details');
-  if (innerWidth < 760) document.body.classList.add('no-sidebar');
+  if (innerWidth <= 1100) document.body.classList.add('no-details');
+  if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = decodeURIComponent(location.hash.slice(1));
   if (app.site.error) app.notice(app.site.error);
   if (start && app.site.docs.some((doc) => doc.path === start)) await app.open(start);
