@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Remake the home page picture and the share image from the current redpen.
+# Needs Google Chrome, Node 22+ and Nix (for the image tools). Look at the result before you commit it.
+#
+#   scripts/hero/shoot.sh                 build redpen, take the screenshots, compose, write site/static/hero
+#   REDPEN=path/to/redpen scripts/hero/shoot.sh
+#   LAYOUT=layered scripts/hero/shoot.sh  use the other composition (see compose.html)
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+if [[ -z "${IMAGE_TOOLS:-}" ]]; then
+  export IMAGE_TOOLS=1
+  exec nix shell nixpkgs#libavif nixpkgs#libwebp nixpkgs#imagemagick -c "$0" "$@"
+fi
+work="${WORK:-$(mktemp -d)}"
+redpen="${REDPEN:-}"
+if [[ -z "$redpen" ]]; then nix build -o "$work/result"; redpen="$work/result/bin/redpen"; fi
+chrome="${CHROME_PATH:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+node scripts/hero/shoot.mjs "$redpen" "$chrome" "$work" "$@"
+
+out=site/static/hero
+mkdir -p "$out"
+encode() { # source, name, width
+  magick "$work/$1.png" -resize "$3x" "$work/$2-$3.png"
+  avifenc -q 62 --qalpha 80 -s 3 -y 444 "$work/$2-$3.png" "$out/$2-$3.avif" > /dev/null
+  cwebp -quiet -q 82 -sharp_yuv "$work/$2-$3.png" -o "$out/$2-$3.webp"
+}
+layout="${LAYOUT:-runaway}"
+for width in 900 1350 1800; do encode "hero-$layout" editor "$width"; done
+for width in 720 1080; do encode hero-phone editor-phone "$width"; done
+magick "$work/hero-share.png" -resize 1200x630 -quality 90 site/static/share.jpg
+ls -l "$out" site/static/share.jpg

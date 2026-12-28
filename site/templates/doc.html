@@ -24,10 +24,15 @@
     <div class="{% if page.has_toc %}doc-grid{% endif %}">
       <article class="doc">
         <header class="doc-header">
-          <p class="doc-kicker">{% if page.doc_section_title %}{{ page.doc_section_title }}{% else %}Documentation{% endif %}</p>
           <h1>{{ page.title }}</h1>
           {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
         </header>
+        {% if page.has_toc %}
+        <details class="toc-inline">
+          <summary>On this page</summary>
+          {{ page.toc_html | safe }}
+        </details>
+        {% endif %}
         <div class="prose">{{ page.content | safe }}</div>
         <footer class="doc-footer">
           <div class="doc-footer-links">

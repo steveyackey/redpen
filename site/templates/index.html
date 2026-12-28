@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body_class %}home-page{% endblock %}
 {% block main_class %}home-main{% endblock %}
+{# content/pages/index.md is the plain-text version of this page: keep the two in step. #}
 {% block content %}
 <section class="hero">
   <div class="hero-grid-bg" aria-hidden="true"></div>
@@ -11,184 +12,118 @@
       <div class="install">
         <p class="install-label">macOS and Linux</p>
         <pre><code>curl -fsSL https://use-redpen.dev/install.sh | sh</code></pre>
-        <p class="install-label">With Nix</p>
-        <pre><code>nix profile install github:steveyackey/redpen</code></pre>
-        <p class="install-label">Then make a site and open the editor</p>
-        <pre><code>redpen new my-site
-redpen edit my-site</code></pre>
-        <p class="install-note">For macOS on Apple silicon and Linux on x86_64 or arm64. <a href="https://github.com/steveyackey/redpen/blob/main/scripts/install.sh" rel="noopener">Read the install script</a>.</p>
       </div>
+    </div>
+    <picture class="hero-art">
+      <source media="(max-width: 640px)" type="image/avif" srcset="/hero/editor-phone-720.avif 720w, /hero/editor-phone-1080.avif 1080w" sizes="calc(100vw - 2rem)" width="1080" height="969">
+      <source media="(max-width: 640px)" type="image/webp" srcset="/hero/editor-phone-720.webp 720w, /hero/editor-phone-1080.webp 1080w" sizes="calc(100vw - 2rem)" width="1080" height="969">
+      <source type="image/avif" srcset="/hero/editor-900.avif 900w, /hero/editor-1350.avif 1350w, /hero/editor-1800.avif 1800w" sizes="(max-width: 960px) 100vw, 64vw">
+      <img src="/hero/editor-1350.webp" srcset="/hero/editor-900.webp 900w, /hero/editor-1350.webp 1350w, /hero/editor-1800.webp 1800w" sizes="(max-width: 960px) 100vw, 64vw" width="1800" height="1488" fetchpriority="high" alt="The redpen visual editor on a pottery blog. A menu for inserting headings, lists, images and tables is open above a photo of a green cup, and a red pen underlines the title, The green cup.">
+    </picture>
+    <div class="hero-more install">
+      <p class="install-label">With Nix</p>
+      <pre><code>nix profile install github:steveyackey/redpen</code></pre>
+      <p class="install-label">Then make a site and open the editor</p>
+      <pre><code>redpen new my-site
+redpen edit my-site</code></pre>
+      <p class="install-note">For macOS on Apple silicon and Linux on x86_64 or arm64. <a href="https://github.com/steveyackey/redpen/blob/main/scripts/install.sh" rel="noopener">Read the install script</a>.</p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="/docs/start/quickstart/">Get started <span aria-hidden="true">→</span></a>
         <a class="btn btn-ghost" href="/docs/start/install/">All install options</a>
       </div>
     </div>
-    <div class="hero-art" aria-hidden="true">
-      <div class="pen-card">
-        <div class="pen-glow"></div>
-        <img class="hero-pen" src="/pen.svg" width="580" height="232" style="height:auto" fetchpriority="high" alt="">
-        <span class="chip chip-a">feed.xml</span>
-        <span class="chip chip-b">llms.txt</span>
-        <span class="chip chip-c">search-index.json</span>
-        <span class="chip chip-d">audit ✓</span>
-        <span class="chip chip-e">.md mirrors</span>
-      </div>
-    </div>
   </div>
 </section>
 
-<section class="stats-strip" aria-label="redpen at a glance">
-  <div class="container stats-grid">
-    <div class="stat"><span class="stat-num">&lt;1s</span><span class="stat-label">typical docs build</span></div>
-    <div class="stat"><span class="stat-num">1</span><span class="stat-label">setting for instant search</span></div>
-    <div class="stat"><span class="stat-num">3</span><span class="stat-label">prebuilt binaries · linux + macos</span></div>
-    <div class="stat"><span class="stat-num">280+</span><span class="stat-label">tests · check + lint + audit</span></div>
-  </div>
-</section>
-
-{% if page.content %}
-<section class="manifesto">
-  <div class="container manifesto-inner prose">
-    {{ page.content | safe }}
-  </div>
-</section>
-{% endif %}
-
-<section class="section features">
-  <div class="container">
-    <div class="section-head">
-      <p class="eyebrow"><span class="eyebrow-mark"></span> features</p>
-      <h2>what redpen builds.</h2>
-      <p class="section-lead">One native binary reads a folder and writes a site: HTML for browsers, plus Markdown and JSON for programs.</p>
-    </div>
-    <div class="feature-grid">
-      <article class="feature-card">
-        <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-12H12l1-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span class="feature-num">01</span></div>
-        <h3>fast builds</h3>
-        <p>Each template is parsed once and each file is written once, so a typical docs site builds in under a second. The next build removes any output it no longer generates.</p>
-        <a class="card-link" href="/docs/guides/performance/">Performance notes <span aria-hidden="true">→</span></a>
-      </article>
-      <article class="feature-card">
-        <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="18" cy="15" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span class="feature-num">02</span></div>
-        <h3>readable by agents</h3>
-        <p>Every build also writes <code>llms.txt</code>, a Markdown copy of each page, and <code>search-index.json</code>, along with RSS, a sitemap, and JSON-LD.</p>
-        <a class="card-link" href="/docs/guides/seo-and-agents/">Agents &amp; SEO <span aria-hidden="true">→</span></a>
-      </article>
-      <article class="feature-card">
-        <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 4 4-4 4M12 16h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="feature-num">03</span></div>
-        <h3>JavaScript is opt-in</h3>
-        <p>Pages are plain HTML and CSS. Turn on instant search and copy buttons when you want them, with one setting. This site has them on.</p>
-        <a class="card-link" href="/docs/guides/search/">Search guide <span aria-hidden="true">→</span></a>
-      </article>
-      <article class="feature-card">
-        <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h9l5 5v11H5V4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 13h8M8 17h5M14 4v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="feature-num">04</span></div>
-        <h3>docs from folders</h3>
-        <p>Folders become sections, and frontmatter sets the order and sidebar labels. The sidebar, breadcrumbs, table of contents, and previous/next links are generated for you.</p>
-        <a class="card-link" href="/docs/guides/docs-sites/">Docs sites <span aria-hidden="true">→</span></a>
-      </article>
-      <article class="feature-card">
-        <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 9h8M8 13h8M8 17h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="feature-num">05</span></div>
-        <h3>blogs too</h3>
-        <p>The same build handles posts, with tags, topics, yearly archives, pagination, related posts, series, drafts, and RSS.</p>
-        <a class="card-link" href="/docs/guides/blogs/">Blog guide <span aria-hidden="true">→</span></a>
-      </article>
-      <article class="feature-card">
-        <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7v5c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V7l-8-4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m8.5 12 2.4 2.4 4.6-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="feature-num">06</span></div>
-        <h3>audit before you ship</h3>
-        <p><code>redpen audit</code> checks the built pages for broken links and anchors, missing assets, duplicate ids, invalid JSON-LD, and stray scripts. It exits non-zero on any problem, so CI can block the deploy.</p>
-        <a class="card-link" href="/docs/reference/audit/">Audit reference <span aria-hidden="true">→</span></a>
-      </article>
-    </div>
-    <div class="steps-actions">
-      <a class="btn btn-ghost" href="/docs/guides/">All guides</a>
-      <a class="btn btn-ghost" href="/docs/reference/">Reference</a>
-    </div>
-  </div>
-</section>
-
-<section class="section duo-section">
-  <div class="container duo">
-    <div class="duo-panel">
-      <p class="eyebrow"><span class="eyebrow-mark"></span> for readers</p>
-      <h2>plain pages you can restyle.</h2>
-      <p>The default theme uses system fonts, works from the keyboard, and is styled by one stylesheet. Templates support inheritance, includes, loops, and filters, and they escape output by default.</p>
-      <div class="terminal">
-        <div class="terminal-bar"><span></span><span></span><span></span><em>redpen build</em></div>
-        <pre class="terminal-text" tabindex="0"><code><span class="prompt">$</span> redpen build examples/blog
-built 2 pages, 4 posts, 9 tags -> examples/blog/public (45 files, 588.4 KiB, 30.5 ms)
-<span class="prompt">$</span> redpen audit examples/blog
-audit ok: 26 files, 466 links checked</code></pre>
-      </div>
-      <a class="btn btn-ghost" href="/docs/guides/templates/">Templates guide</a>
-    </div>
-    <div class="duo-panel duo-panel-dark">
-      <p class="eyebrow"><span class="eyebrow-mark"></span> for agents</p>
-      <h2>the same content as text and JSON.</h2>
-      <p>An agent can read <code>llms.txt</code>, fetch any page as Markdown, or call the CLI. JSON output keeps the same shape and order between builds, and any page can opt out.</p>
-      <div class="file-tree" aria-label="Generated outputs">
-        <div class="tree-row"><span class="tree-tag">html</span><span>docs/guides/templates/index.html</span></div>
-        <div class="tree-row"><span class="tree-tag">md</span><span>docs/guides/templates/index.md</span></div>
-        <div class="tree-row"><span class="tree-tag">llm</span><span>llms.txt · llms-full.txt · llms-small.txt</span></div>
-        <div class="tree-row"><span class="tree-tag">json</span><span>search-index.json · .redpen-manifest.json</span></div>
-        <div class="tree-row"><span class="tree-tag">feed</span><span>feed.xml · sitemap.xml · robots.txt</span></div>
-        <div class="tree-row"><span class="tree-tag">edge</span><span>_headers · _redirects</span></div>
-      </div>
-      <div class="terminal">
-        <div class="terminal-bar"><span></span><span></span><span></span><em>agent</em></div>
-        <pre class="terminal-text" tabindex="0"><code><span class="prompt">$</span> redpen search "shortcodes" --json
-{"query":"shortcodes","count":16,"results":[{"title":"Shortcodes","url":"/docs/guides/shortcodes/",…}]}</code></pre>
-      </div>
-      <a class="btn btn-ghost" href="/docs/guides/seo-and-agents/">SEO and agents guide</a>
-    </div>
-  </div>
-</section>
-
-<section class="section steps-section">
-  <div class="container">
-    <div class="section-head">
-      <p class="eyebrow"><span class="eyebrow-mark"></span> getting started</p>
-      <h2>install, build, deploy.</h2>
-    </div>
-    <div class="steps-grid">
-      <div class="step-card">
-        <span class="step-num">01</span>
-        <h3>install</h3>
-        <p>One command on macOS and Linux, or one with Nix.</p>
-        <pre class="code-mini" tabindex="0"><code>curl -fsSL https://use-redpen.dev/install.sh | sh</code></pre>
-      </div>
-      <div class="step-card">
-        <span class="step-num">02</span>
-        <h3>write &amp; build</h3>
-        <p>Make a site, write in the editor or in Markdown files, and build it.</p>
-        <pre class="code-mini" tabindex="0"><code>redpen new my-docs
-redpen edit my-docs
-redpen build my-docs</code></pre>
-      </div>
-      <div class="step-card">
-        <span class="step-num">03</span>
-        <h3>deploy</h3>
-        <p>Upload the output to Cloudflare Pages, GitHub Pages, or any static host. Each build removes files it no longer generates, so the folder is always ready to upload.</p>
-        <pre class="code-mini" tabindex="0"><code>redpen build site -o site/public
-# deploy site/public with _headers + _redirects</code></pre>
-      </div>
-    </div>
-    <div class="steps-actions">
-      <a class="btn btn-primary" href="/docs/start/quickstart/">Read the quickstart <span aria-hidden="true">→</span></a>
-      <a class="btn btn-ghost" href="/docs/guides/deploying/">Deploying guide</a>
-    </div>
-  </div>
-</section>
-
-<section class="cta-band">
-  <div class="container cta-inner">
+<section class="section">
+  <div class="container split">
     <div>
-      <p class="eyebrow"><span class="eyebrow-mark"></span> install</p>
-      <h2>try redpen.</h2>
-      <p>redpen is open source and installs as a single binary.</p>
+      <h2>write on the page itself.</h2>
+      <p><code>redpen edit</code> opens your site in the browser. Click any text and type, drop in images, and fill in components with a form.</p>
+      <p>It saves plain Markdown files, so git and your own editor still work. The file here is the page in the picture above.</p>
+      <p><a href="/docs/guides/editor/">Visual editor guide</a></p>
     </div>
-    <div class="cta-actions">
-      <a class="btn btn-primary" href="/docs/start/install/">Install redpen</a>
-      <a class="btn btn-ghost" href="https://github.com/steveyackey/redpen" rel="noopener">View on GitHub</a>
+    <pre class="source" tabindex="0"><code>---
+title: "The green cup"
+date: 2026-12-20
+description: "Eleven tries at one glaze."
+tags: [glaze, studio]
+---
+
+It took eleven tries to get this green right.
+
+![A green cup with a bare clay foot](/images/green-cup.jpg)
+
+{% raw %}{{&lt; glaze name="Celadon" heat="1,280 °C" hours="11" &gt;}}{{&lt; /glaze &gt;}}{% endraw %}
+
+The foot is left bare, so the clay shows.</code></pre>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <h2>what you can build.</h2>
+    <div class="feature-grid">
+      <article>
+        <h3><a href="/docs/guides/docs-sites/">Docs from folders</a></h3>
+        <p>Folders become sections. The sidebar, breadcrumbs, table of contents, and previous/next links are made for you, and frontmatter sets order and labels.</p>
+      </article>
+      <article>
+        <h3><a href="/docs/guides/blogs/">Blogs</a></h3>
+        <p>The same build handles posts, with tags, topics, yearly archives, pagination, related posts, series, drafts, and RSS.</p>
+      </article>
+      <article>
+        <h3><a href="/docs/guides/templates/">Your own design</a></h3>
+        <p>The default theme works from the keyboard and in light and dark. Change its one stylesheet, or write HTML templates with inheritance, loops, and filters.</p>
+      </article>
+      <article>
+        <h3><a href="/docs/guides/search/">Instant search, opt-in</a></h3>
+        <p>Pages are plain HTML and CSS. One setting adds search on every page and copy buttons on code. This site has it on.</p>
+      </article>
+      <article>
+        <h3><a href="/docs/guides/performance/">Fast builds</a></h3>
+        <p>Each template is parsed once and each file is written once, so a typical docs site builds in under a second.</p>
+      </article>
+      <article>
+        <h3><a href="/docs/reference/audit/">A check before you publish</a></h3>
+        <p><code>redpen audit</code> finds broken links and anchors, missing assets, duplicate ids, and invalid JSON-LD. It exits non-zero on a problem, so CI can block the deploy.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container split">
+    <div>
+      <h2>the same content, for agents.</h2>
+      <p>Every build also writes your site as text and JSON. An agent can read <code>llms.txt</code>, fetch any page as Markdown, or call the CLI. Any page can opt out.</p>
+      <p><a href="/docs/guides/seo-and-agents/">SEO and agents guide</a></p>
+    </div>
+    <dl class="outputs">
+      <div><dt>Pages</dt><dd>docs/guides/templates/index.html</dd></div>
+      <div><dt>Markdown</dt><dd>docs/guides/templates/index.md</dd></div>
+      <div><dt>For agents</dt><dd>llms.txt, llms-full.txt, llms-small.txt</dd></div>
+      <div><dt>Search</dt><dd>search-index.json</dd></div>
+      <div><dt>Feeds</dt><dd>feed.xml, sitemap.xml, robots.txt</dd></div>
+      <div><dt>Hosting</dt><dd>_headers, _redirects</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container split">
+    <div>
+      <h2>publish anywhere.</h2>
+      <p>The output is a folder of files. Upload it to Cloudflare Pages, GitHub Pages, or any static host.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="/docs/start/quickstart/">Get started <span aria-hidden="true">→</span></a>
+        <a class="btn btn-ghost" href="/docs/guides/deploying/">Deploying guide</a>
+      </div>
+    </div>
+    <div class="install">
+      <p class="install-label">Build the site, then check it</p>
+      <pre><code>redpen build my-site
+redpen audit my-site</code></pre>
     </div>
   </div>
 </section>

@@ -1,0 +1,5 @@
+.glaze { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 1.5rem 0; padding: 1.1rem 1.4rem; border-radius: 14px; background: #1f4a3d; color: #eef6f0; }
+.glaze h3 { margin: 0; font-size: 1.5rem; min-height: 1.2em; }
+.glaze dl { display: flex; gap: 1.6rem; margin: 0; }
+.glaze dt { font-size: .75rem; opacity: .75; } .glaze dd { margin: 0; font-size: 1.25rem; font-weight: 650; min-height: 1.3em; }
+:root { --accent: #ff5567; }

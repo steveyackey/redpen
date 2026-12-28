@@ -10,7 +10,7 @@ This post is a living test page. It renders every construct the default theme kn
 
 ## Text and inline formatting
 
-Regular text, *emphasis*, **strong emphasis**, ***both at once***, ~~strikethrough~~, and `inline code`. Links look like [this one to the about page](/about/), and bare URLs such as https://example.com autolink themselves.
+Regular text, *emphasis*, **strong emphasis**, ***both at once***, ~~strikethrough~~, and `inline code`. Links look like [this one to the about page](/about/), and a web address typed on its own becomes a link too.
 
 Unicode should survive every step of the pipeline: café, naïve, Zürich, 東京, Ελληνικά, emoji 🚀✨, math ∑ ∫ ≈ ≠, arrows → ⇒, dashes — and ellipses… All of it is UTF-8, from the Markdown source through the Markdown mirror to the HTML.
 

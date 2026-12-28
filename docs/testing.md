@@ -48,6 +48,8 @@
 
 ## Release checks
 
+- `scripts/lighthouse.sh` runs Lighthouse on every page of `site/`, both examples and a new site, on mobile and desktop, in light and dark. Accessibility, best practices and SEO must be 100; performance is the median of three runs. It needs Node, Lighthouse and Chrome, takes a long time, and is not part of `scripts/check.sh`. Run it on an idle machine.
+- `scripts/hero/shoot.sh` scaffolds a demo site with the current redpen, takes real screenshots of the editor and a finished page, and writes `site/static/hero/` and `site/static/share.jpg`. Run it when the editor changes its look, and check the result by eye.
 - `scripts/check-versions.sh` verifies `package.blood`, `flake.nix`, and `src/cli.blood` versions agree (run in `scripts/check.sh`).
 - `scripts/set-version.sh` is tested by setting a temporary version and restoring it; semantic-release config is dry-run validated.
 - Release workflow builds portable binaries on Linux x86_64/arm64 and macOS arm64 and checks they do not link `/nix/store`.

@@ -14,6 +14,8 @@ bloodtest                           # fast reachability-based test selection
 blood lint                          # finish gate
 blood test --release                # optimized test run
 scripts/bench.sh --base-ref main    # end-to-end build benchmark vs a git ref (see docs/optimization.md)
+scripts/lighthouse.sh               # Lighthouse on every page of the site, examples and a new site (needs Node and Chrome)
+scripts/hero/shoot.sh               # remake the home page picture and share image from the current editor
 blood bench                         # hot-path micro-benchmarks
 nix build                           # release binary at ./result/bin/redpen
 nix flake check -L                  # sandboxed build, tests, skill/theme sync checks

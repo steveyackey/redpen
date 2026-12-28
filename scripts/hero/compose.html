@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>hero composition</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: transparent; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  .stage { position: absolute; inset: 0; overflow: hidden; perspective: var(--depth, 2600px); perspective-origin: 50% 40%; }
+  .world { position: absolute; left: var(--x); top: var(--y); width: 1200px; height: 800px; transform-style: preserve-3d; transform: var(--tilt); }
+  .plane { position: absolute; }
+  .plane img { display: block; width: 100%; height: 100%; }
+  .editor { inset: 0; border-radius: 18px; overflow: hidden; border: 2px solid rgba(255,255,255,.5); border-bottom-color: rgba(255,255,255,.22); box-shadow: 0 0 0 1px rgba(255,46,67,.18), 0 60px 120px rgba(0,0,0,.8), 0 0 140px rgba(255,46,67,.30); filter: brightness(1.18) contrast(1.04); }
+  .editor::after { content: ""; position: absolute; inset: 0; background: var(--sheen); }
+  .phone { width: 330px; height: 677px; left: var(--px); top: var(--py); padding: 9px; border-radius: 50px; background: #17171b; border: 1.5px solid rgba(255,255,255,.5); box-shadow: inset 0 0 0 3px #000, -30px 50px 90px rgba(0,0,0,.85), 0 0 70px rgba(255,46,67,.22); transform: translateZ(var(--lift)); filter: brightness(1.15); }
+  .phone div { width: 100%; height: 100%; border-radius: 40px; overflow: hidden; }
+  .ink { left: 222px; top: 180px; width: 262px; height: 22px; overflow: visible; filter: drop-shadow(0 0 7px rgba(255,46,67,.9)); transform: translateZ(1px); }
+  .nib { left: 481px; top: 188px; width: 1px; height: 1px; transform: translateZ(1px); }
+  .pen { position: absolute; width: var(--pen); filter: drop-shadow(-16px 34px 22px rgba(0,0,0,.75)) drop-shadow(0 0 26px rgba(255,46,67,.35)); }
+  /* Glow and shadow end before the picture does. */
+  .runaway, .layered { mask: linear-gradient(to right, transparent, #000 9%, #000 96%, transparent), linear-gradient(to bottom, transparent, #000 7%, #000 90%, transparent); mask-composite: intersect; }
+  .words { display: none; }
+  .runaway { --x: 190px; --y: 165px; --tilt: rotateX(22deg) rotateY(25deg) rotateZ(-6deg) scale(1.16); --px: 672px; --py: 235px; --lift: 150px; --pen: 640px; --lean: -8deg; --sheen: linear-gradient(100deg, rgba(255,255,255,.07), transparent 38%, transparent 70%, rgba(5,5,5,.55)); }
+  .layered { --depth: 5200px; --x: 135px; --y: 215px; --tilt: rotateX(44deg) rotateZ(-28deg) scale(1.02); --px: 800px; --py: 250px; --lift: 170px; --pen: 620px; --lean: -22deg; --sheen: linear-gradient(120deg, rgba(255,255,255,.08), transparent 45%); }
+  .phone-layout { --x: -40px; --y: 30px; --tilt: rotateX(14deg) rotateY(13deg) rotateZ(-4deg) scale(1.25); --pen: 430px; --lean: -8deg; --sheen: linear-gradient(100deg, rgba(255,255,255,.06), transparent 40%); }
+  .phone-layout .phone { display: none; }
+  .share { background: radial-gradient(760px 520px at 72% 46%, rgba(255,46,67,.30), transparent 70%), #050505; }
+  .share .stage { --x: 425px; --y: 5px; --tilt: rotateX(20deg) rotateY(26deg) rotateZ(-6deg) scale(.86); --px: 640px; --py: 190px; --lift: 150px; --pen: 340px; --lean: -8deg; --sheen: linear-gradient(100deg, rgba(255,255,255,.07), transparent 38%); }
+  .share .phone { display: none; }
+  .share .words { display: block; position: absolute; left: 64px; bottom: 60px; color: #fff; }
+  .words b { display: block; font-size: 124px; line-height: 1; letter-spacing: -.06em; font-weight: 800; }
+  .words i { color: #ff2e43; font-style: normal; }
+  .words span { display: block; margin-top: 18px; font-size: 38px; line-height: 1.25; letter-spacing: -.02em; color: #e4ddd4; font-weight: 500; }
+</style>
+<body>
+<div class="stage">
+  <div class="world">
+    <div class="plane editor"><img src="editor.png" alt=""></div>
+    <svg class="plane ink" viewBox="0 0 262 22"><path d="M2 15C40 9 90 8 140 9c45 1 85 2 120-3-34 9-78 9-121 8.500C92 14 44 13 2 17Z" fill="#ff2e43"/></svg>
+    <div class="plane nib"></div>
+    <div class="plane phone"><div><img src="phone.png" alt=""></div></div>
+  </div>
+  <img class="pen" src="pen.svg" alt="">
+</div>
+<p class="words"><b>redpen<i>.</i></b><span>Make a docs site or blog<br>by editing the page.</span></p>
+<script>
+  const name = location.hash.slice(1);
+  document.body.className = name === "share" ? "share" : "";
+  const stage = document.querySelector(".stage"), pen = document.querySelector(".pen");
+  if (name !== "share") stage.classList.add(name === "phone" ? "phone-layout" : name);
+  addEventListener("load", () => {
+    // The pen is flat to the viewer; its tip (148, 52.3 of 160 x 64) sits at the end of the line.
+    const tip = document.querySelector(".nib").getBoundingClientRect();
+    const width = parseFloat(getComputedStyle(pen).width);
+    pen.style.left = tip.left - width * 148 / 160 + "px";
+    pen.style.top = tip.top - width * 52.3 / 160 + "px";
+    pen.style.transform = "rotate(" + getComputedStyle(stage).getPropertyValue("--lean") + ") scaleX(-1)";
+    pen.style.transformOrigin = 100 * 148 / 160 + "% " + 100 * 52.3 / 64 + "%";
+  });
+</script>
+</body>

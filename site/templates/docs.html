@@ -3,23 +3,19 @@
 {% block main_class %}container docs-landing{% endblock %}
 {% block content %}
 <header class="docs-landing-header">
-  <p class="eyebrow"><span class="eyebrow-mark"></span> redpen documentation</p>
   <h1>{{ page.title | default(site.docs_title) | default("Documentation") }}</h1>
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% elif site.docs_description %}<p class="lead">{{ site.docs_description }}</p>{% endif %}
   <div class="docs-landing-actions">
     <a class="btn btn-primary" href="/docs/start/install/">Install redpen</a>
     <a class="btn btn-ghost" href="/docs/start/quickstart/">Quickstart</a>
-    {% if site.search_ui %}<a class="btn btn-ghost" href="{{ site.search_url | default("/search/") }}">Search docs</a>{% endif %}
   </div>
 </header>
-{% if page.content %}<div class="docs-landing-intro prose">{{ page.content | safe }}</div>{% endif %}
 {% if docs_nav %}
 <div class="docs-cards">
   {% for section in docs_nav %}
   {% if section.pages %}
   <section class="docs-card">
     <header class="docs-card-head">
-      <span class="docs-card-num">0{{ loop.index }}</span>
       <h2><a href="{{ section.url }}">{{ section.title | default("Overview") }}</a></h2>
       {% if section.description %}<p>{{ section.description }}</p>{% endif %}
     </header>
@@ -36,9 +32,9 @@
   {% endfor %}
 </div>
 {% endif %}
+{% if page.content %}<div class="docs-landing-intro prose">{{ page.content | safe }}</div>{% endif %}
 <section class="docs-landing-help">
   <div>
-    <p class="eyebrow"><span class="eyebrow-mark"></span> for agents</p>
     <h2>These docs are also plain text.</h2>
     <p>Point an agent at <a href="/llms.txt">llms.txt</a>, <a href="/llms-full.txt">llms-full.txt</a>, or any page's Markdown mirror. For structured data, use <a href="/search-index.json">search-index.json</a>.</p>
   </div>

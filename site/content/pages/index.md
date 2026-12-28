@@ -4,15 +4,48 @@ description: "A static site generator for docs and blogs, written in Blood."
 updated: "2026-12-27"
 ---
 
-**redpen** is a static site generator. Point it at a folder of Markdown, YAML, and HTML templates and it writes a docs site or a blog as plain HTML and CSS.
+**redpen** is a static site generator written in Blood. It builds docs sites and blogs from Markdown, YAML, and HTML templates. Pages are plain HTML and CSS, JavaScript is opt-in, and each page is also published as Markdown that agents can read.
 
-Each build also writes the content as text for programs: a Markdown copy of every page, `llms.txt`, and `search-index.json`. Pages are plain HTML and CSS, JavaScript is opt-in, and the same input always produces the same output.
+## Install
 
-```sh title="terminal"
-redpen new my-site
-cd my-site
-redpen build
-redpen serve -p 8080
+On macOS (Apple silicon) and Linux (x86_64 or arm64):
+
+```sh
+curl -fsSL https://use-redpen.dev/install.sh | sh
 ```
 
-Start with the [Quickstart](../docs/start/quickstart.md), install the [CLI](../docs/start/install.md), or browse the full [documentation](../docs/index.md). The source lives on [GitHub](https://github.com/steveyackey/redpen).
+With Nix:
+
+```sh
+nix profile install github:steveyackey/redpen
+```
+
+Then make a site and open the editor:
+
+```sh
+redpen new my-site
+redpen edit my-site
+```
+
+See [Install](../docs/start/install.md) for every option and the [Quickstart](../docs/start/quickstart.md) for the next steps.
+
+## Write on the page itself
+
+`redpen edit` opens your site in the browser. Click any text and type, drop in images, and fill in components with a form. It saves plain Markdown files. See [Visual editor](../docs/guides/editor.md).
+
+## What you can build
+
+- [Docs from folders](../docs/guides/docs-sites.md): the sidebar, breadcrumbs, table of contents, and previous/next links are made for you.
+- [Blogs](../docs/guides/blogs.md): tags, topics, archives, pagination, related posts, series, drafts, and RSS.
+- [Your own design](../docs/guides/templates.md): one stylesheet, and HTML templates with inheritance, loops, and filters.
+- [Instant search, opt-in](../docs/guides/search.md): one setting adds search on every page and copy buttons on code.
+- [Fast builds](../docs/guides/performance.md): a typical docs site builds in under a second.
+- [A check before you publish](../docs/reference/audit.md): `redpen audit` finds broken links, missing assets, duplicate ids, and invalid JSON-LD.
+
+## Text and JSON for agents
+
+Every build also writes `llms.txt`, a Markdown copy of each page, and `search-index.json`, along with RSS, a sitemap, and JSON-LD. See [SEO and agents](../docs/guides/seo-and-agents.md).
+
+## Publish
+
+`redpen build my-site` writes a folder of files for Cloudflare Pages, GitHub Pages, or any static host. See [Deploying](../docs/guides/deploying.md). The source is on [GitHub](https://github.com/steveyackey/redpen).
