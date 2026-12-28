@@ -1,5 +1,5 @@
 title: "redpen"
-description: "A static site generator written in Blood. Markdown and templates in; static docs and blogs out."
+description: "redpen is a static site generator written in Blood. Markdown and templates in; static docs and blogs out."
 base_url: "https://use-redpen.dev"
 author: "redpen contributors"
 language: "en"

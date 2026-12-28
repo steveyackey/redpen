@@ -1,6 +1,6 @@
 ---
 title: "redpen"
-description: "A static site generator for docs and blogs, written in Blood."
+description: "redpen is a static site generator for docs and blogs, written in Blood."
 updated: "2026-12-27"
 ---
 

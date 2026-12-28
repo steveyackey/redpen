@@ -2,7 +2,7 @@
 
 # redpen
 
-A static site generator for docs and blogs, with a visual editor, written in [Blood](https://github.com/steveyackey/blood).
+redpen is a static site generator for docs and blogs, with a visual editor, written in [Blood](https://github.com/steveyackey/blood).
 
 ## Install
 
