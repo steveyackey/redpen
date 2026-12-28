@@ -1,7 +1,28 @@
 #!/bin/sh
 # Install the latest redpen release binary for this machine.
 # Usage: curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
+#
+# Settings, as environment variables:
+#   REDPEN_INSTALL_DIR  where redpen goes (default: ~/.local/bin)
+#   REDPEN_VERSION      a release such as v1.2.3 (default: the latest)
 set -eu
+
+if [ "$#" -gt 0 ]; then
+  case "$1" in
+    -h|--help)
+      cat <<'EOF'
+Install the latest redpen release for this machine.
+
+Usage: curl -fsSL https://use-redpen.dev/install.sh | sh
+
+Settings, as environment variables:
+  REDPEN_INSTALL_DIR  where redpen goes (default: ~/.local/bin)
+  REDPEN_VERSION      a release such as v1.2.3 (default: the latest)
+EOF
+      exit 0 ;;
+    *) printf 'install: unknown argument: %s (try --help); nothing was installed\n' "$1" >&2; exit 2 ;;
+  esac
+fi
 
 REPO="steveyackey/redpen"
 INSTALL_DIR="${REDPEN_INSTALL_DIR:-$HOME/.local/bin}"

@@ -25,7 +25,18 @@ try {
     $dir = Join-Path $env:LOCALAPPDATA 'Programs\redpen'
     $exe = Join-Path $dir 'redpen.exe'
 
-    $script | Invoke-Expression
+    $asFile = Join-Path $PSScriptRoot 'install.ps1'
+    $asBlock = [scriptblock]::Create($script)
+    foreach ($run in { & $asFile @args }, { & $asBlock @args }) {
+        Check ((& $run '--help' | Out-String) -match 'Usage: irm') '--help explains the installer'
+        $message = ''
+        try { & $run '--nonsense' } catch { $message = "$_" }
+        Check ($message -match 'unknown argument: --nonsense') 'refuses an unknown argument'
+    }
+    Check (-not (Test-Path $dir) -and $global:Asked.Count -eq 0) 'neither downloads nor installs anything'
+
+    # The arguments of a script that calls the installer are not meant for it.
+    & { $script | Invoke-Expression } 'an argument of the caller'
     Check (Test-Path $exe) 'installs under LOCALAPPDATA by default'
     Check ((& $exe --version) -match '^redpen \d') 'the installed program runs'
     Check ($global:Asked[1] -eq 'https://github.com/steveyackey/redpen/releases/download/v9.8.7/redpen-windows-x86_64.zip') 'downloads the newest release that has the Windows file'

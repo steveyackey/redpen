@@ -6,9 +6,7 @@
   <title>{% if page.url == "/" %}{{ site.title }} · {{ site.tagline }}{% elif page.title %}{{ page.title }} · {{ site.title }}{% else %}{{ site.title }}{% endif %}</title>
   <meta name="description" content="{{ page.description | default(site.description) }}">
   <meta name="robots" content="{{ page.robots | default("max-snippet:-1, max-image-preview:large, max-video-preview:-1") }}">
-  {% if page.url == "/404.html" %}
-  <meta name="robots" content="noindex">
-  {% else %}
+  {% if page.url != "/404.html" %}
   <link rel="canonical" href="{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}">
   {% endif %}
   <meta name="color-scheme" content="dark">

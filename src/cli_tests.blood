@@ -37,6 +37,57 @@ test "cli: help, version and unknown command exit codes" {
     }
 }
 
+test "cli: the 404 page of a new site has a single robots tag" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        assert cli_test_new_site("/site") == 0u8
+        assert cli_test_run(["build", "/site"]).0 == 0u8
+        let missing = std.sys.Fs.read_text("/site/public/404.html")?
+        assert missing.split("name=\"robots\"").len() == 2u64
+        assert missing.contains("<meta name=\"robots\" content=\"noindex\">")
+        assert !missing.contains("rel=\"canonical\"")
+        assert std.sys.Fs.read_text("/site/public/about/index.html")?.contains("rel=\"canonical\"")
+    }
+}
+
+test "cli: update in the Docker image points to docker pull" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        std.sys.Env.Test.set("REDPEN_DOCKER", "1")
+        for flag in ["--check", "--force", "--json"] {
+            let said = cli_test_run(["update", flag.clone()])
+            assert said.0 == 1u8
+            assert "${said.1}${said.2}".contains("docker pull ghcr.io/steveyackey/redpen")
+        }
+        let json = cli_test_run(["update", "--check", "--json"])
+        assert json.0 == 1u8
+        assert json.1.contains("\"ok\":false")
+        assert json.1.contains("docker pull")
+    }
+}
+
+test "cli: every command explains itself with --help, and does nothing else" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        for cmd in CLI_COMMANDS {
+            for flag in ["--help", "-h"] {
+                let help = cli_test_run([cmd.clone(), flag.clone()])
+                assert help.0 == 0u8
+                assert help.1.starts_with("Usage: redpen $cmd")
+                assert help.2.is_empty()
+            }
+        }
+        let build = cli_test_run(["build", "/site", "--help"])
+        assert build.0 == 0u8
+        assert build.1.contains("--out DIR")
+        assert !build.1.contains("--port")
+        assert !build.1.contains("redpen serve")
+        let made = cli_test_run(["new", "/site", "--help"])
+        assert made.0 == 0u8
+        assert !std.sys.Fs.exists("/site/site.yaml")?
+        assert cli_test_run(["serve", "--help"]).1.contains("without reload")
+        assert cli_test_run(["skill", "install", "--help"]).0 == 0u8
+        assert cli_test_run(["frobnicate", "--help"]).0 == 2u8
+    }
+}
+
 test "cli: new site scaffolds and builds a working zero-JS site" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let created = cli_test_run(["new", "/site"])

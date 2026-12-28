@@ -110,4 +110,18 @@ function Install-Redpen {
     Write-Host 'update later with: redpen update'
 }
 
-Install-Redpen
+# With `iex`, $args belongs to the caller, so only look at it when this script itself was started.
+if ($args.Count -gt 0 -and "$($MyInvocation.MyCommand.ScriptBlock)" -like '*function Install-Redpen*') {
+    if ("$($args[0])" -notin '-h', '-help', '--help', '-?', '/?') { throw "install: unknown argument: $($args[0]) (try --help); nothing was installed" }
+    @'
+Install the latest redpen release for Windows.
+
+Usage: irm https://use-redpen.dev/install.ps1 | iex
+
+Settings, as environment variables:
+  REDPEN_INSTALL_DIR  where redpen.exe goes (default: %LOCALAPPDATA%\Programs\redpen)
+  REDPEN_VERSION      a release such as v1.2.3 (default: the latest)
+'@
+} else {
+    Install-Redpen
+}

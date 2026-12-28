@@ -10,6 +10,7 @@ Commands:
   build [DIR] [-o OUT] [--drafts] [--json]    Build the site
   serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
                                                Live preview with hot reload (default port 8080)
+                                               With -o: build into OUT once and serve it, without reload
   edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
                                                Visual editor for posts, pages, and docs
   check [DIR] [--json]                        Validate config, templates, and content
@@ -44,6 +45,41 @@ Options:
   --drafts        Include draft documents in builds, previews, and search
   --json          Print machine-readable JSON
 """
+
+/// The part of the usage text about one command: its lines, and the options they name.
+pub fn cli_command_help(cmd: str) -> str {
+    let about = ""
+    let options = ""
+    let in_options = false
+    let keep = false
+    for line in CLI_USAGE.split("\n") {
+        if line == "Options:" {
+            in_options = true
+            continue
+        }
+        // An entry starts two spaces in; what is further in continues it.
+        let entry = line.starts_with("  ") && !line.starts_with("   ")
+        if entry && in_options {
+            keep = false
+            for word in line.trim().split(" ") {
+                if !word.starts_with("-") { break }
+                if about.contains("[${word.replace(",", "")}") { keep = true }
+            }
+        } else if entry {
+            keep = line.starts_with("  $cmd ")
+        } else if !line.starts_with("   ") {
+            keep = false
+        }
+        if keep && in_options { options.push("$line\n") }
+        if keep && !in_options { about.push("$line\n") }
+    }
+    "Usage: redpen $cmd [options]\n\n$about\nOptions:\n$options  -h, --help      Show this help\n"
+}
+
+/// The commands with a help text of their own.
+priv fn cli_own_help(cmd: str, rest: Vec<str>) -> bool { cmd == "update" || (cmd == "skill" && rest.len() > 0u64 && rest[0] == "install") }
+
+const CLI_COMMANDS: Vec<str> = ["build", "serve", "edit", "check", "audit", "search", "new", "list", "remove", "inspect", "skill", "bench", "optimize-images", "update", "version"]
 
 pub fn cli_print(s: str) needs { std.sys.Stdio } {
     std.sys.Stdio.write_out(s) ?? ()
@@ -173,6 +209,10 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
     for i in 1..args.len() { rest.push(args[i].clone()) }
     if cmd == "help" || cmd == "-h" || cmd == "--help" {
         cli_print("${CLI_USAGE}\n")
+        return 0u8
+    }
+    if CLI_COMMANDS.contains(cmd) && (cli_has_flag(rest, "--help") || cli_has_flag(rest, "-h")) && !cli_own_help(cmd, rest) {
+        cli_print(cli_command_help(cmd))
         return 0u8
     }
     if cmd == "version" || cmd == "--version" || cmd == "-V" {

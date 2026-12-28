@@ -95,8 +95,7 @@ const SCAFFOLD_BASE_HTML: str = """
     <meta name=\"robots\" content=\"{{ page.robots | default(\"max-snippet:-1, max-image-preview:large, max-video-preview:-1\") }}\">
     <meta name=\"author\" content=\"{{ site.author }}\">
     <meta name=\"color-scheme\" content=\"light dark\">
-    {% if page.url == \"/404.html\" %}<meta name=\"robots\" content=\"noindex\">
-    {% else %}<link rel=\"canonical\" href=\"{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}\">
+    {% if page.url != \"/404.html\" %}<link rel=\"canonical\" href=\"{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}\">
     {% endif %}<meta property=\"og:type\" content=\"{% if page.is_post %}article{% else %}website{% endif %}\">
     <meta property=\"og:title\" content=\"{{ page.title }}\">
     <meta property=\"og:description\" content=\"{{ page.description | default(site.description) }}\">

@@ -131,6 +131,8 @@ Nix-managed installs (flake/profile) cannot self-replace; update them with
 `nix profile upgrade redpen` or `nix flake update` instead.
 """
 
+const UPDATE_DOCKER: str = "this redpen comes from a Docker image; get the newest one with: docker pull ghcr.io/steveyackey/redpen"
+
 const UPDATE_NIX_MANAGED: str = "redpen is installed from Nix; update it with `nix profile upgrade redpen` or `nix flake update`"
 
 priv fn update_unix(tmp: str, asset: str, base: str, self_path: str) -> Option<str> needs { std.sys.Process } fails { std.sys.IoError } {
@@ -163,8 +165,8 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
             return cli_usage_error("unexpected argument `$a` for update")
         }
     }
-    if std.sys.Env.var("REDPEN_DOCKER") == .Some("1") && !check_only {
-        return cli_fail(json, "this redpen comes from a Docker image; update it with: docker pull ghcr.io/steveyackey/redpen")
+    if std.sys.Env.var("REDPEN_DOCKER") == .Some("1") {
+        return cli_fail(json, UPDATE_DOCKER)
     }
     try {
         let self_path = std.sys.Process.self_path() ?? ""

@@ -13,6 +13,12 @@ mine() { [ -z "$(find "$1" ! -user "$(id -un)")" ] || fail "$1 has files of anot
 
 [ "$(docker run --rm "$image" --version)" = "$("$binary" --version)" ] || fail "versions differ"
 
+for check in "" --check; do
+  status=0
+  said=$(docker run --rm "$image" update $check 2>&1) || status=$?
+  case "$status:$said" in 1:*"docker pull ghcr.io/steveyackey/redpen"*) ;; *) fail "update $check exited with $status: $said" ;; esac
+done
+
 mkdir "$tmp/empty"
 in_image "$tmp/empty" new my-site >/dev/null
 [ -f "$tmp/empty/my-site/site.yaml" ] || fail "new did not create a site"
