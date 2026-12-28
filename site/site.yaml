@@ -1,4 +1,5 @@
 title: "redpen"
+tagline: "Static site generator for docs, sites, and blogs"
 description: "redpen is a static site generator written in Blood. Markdown and templates in; static docs, sites, and blogs out."
 base_url: "https://use-redpen.dev"
 author: "redpen contributors"
