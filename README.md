@@ -939,3 +939,7 @@ Planned next:
 This repository uses **no git submodules**. Blood package dependencies (`md`, `html`, `yaml`) are declared in `package.blood` and pinned in `package.lock`; Nix inputs (`blood-nix`, `nixpkgs`, `bloodtest`) are pinned in `flake.lock`. Update Blood packages with `blood pkg update`, and Nix inputs with `nix flake update`.
 
 The dev shell links the version-matched Blood agent skill into `.claude/skills/blood` and `.agents/skills/blood` (set `BLOOD_SKILL_INSTALL=0` to skip). The project's own agent guidance lives in `AGENTS.md` and `.agents/skills/redpen/SKILL.md`.
+
+## License
+
+redpen is released under the [MIT License](LICENSE).
