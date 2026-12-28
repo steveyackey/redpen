@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.1](https://github.com/steveyackey/redpen/compare/v0.8.0...v0.8.1) (2026-12-28)
+
+### Bug Fixes
+
+* give everything in a docs page the same two edges ([8f08581](https://github.com/steveyackey/redpen/commit/8f08581072e877775ad4d7853f5bf226f87b247d))
+
 ## [0.8.0](https://github.com/steveyackey/redpen/compare/v0.7.6...v0.8.0) (2026-12-28)
 
 ### Features
