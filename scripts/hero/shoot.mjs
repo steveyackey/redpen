@@ -9,6 +9,12 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const [redpen, chrome, work] = process.argv.slice(2);
 const site = path.join(work, "site");
+// What the demo in scripts/hero/demo is about: its site.yaml values, the post to show, and the component to click.
+const DEMO = {
+  config: { title: "Cold Path", description: "Notes on databases, caching, and running servers.", author: "Cold Path" },
+  post: "the-slow-query",
+  component: ".benchmark",
+};
 const EDIT = Number(process.env.PORT ?? 8941), VIEW = EDIT + 1;
 let port = EDIT + 2;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -37,6 +43,7 @@ async function browser() {
     async open(url, width, height, scale, settle = 1500) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
       await send("Page.navigate", { url: "about:blank" });
+      await sleep(300); // Chrome drops the answer to a second navigation that starts too soon.
       await send("Page.navigate", { url });
       await sleep(settle);
     },
@@ -64,11 +71,9 @@ function demo() {
   fs.cpSync(path.join(here, "demo"), site, { recursive: true });
   fs.appendFileSync(path.join(site, "static/style.css"), fs.readFileSync(path.join(here, "demo/demo.css")));
   const config = path.join(site, "site.yaml");
-  fs.writeFileSync(config, fs.readFileSync(config, "utf8")
-    .replace(/^title: .*$/m, 'title: "Kiln Notes"')
-    .replace(/^description: .*$/m, 'description: "A small pottery studio, writing things down."')
-    .replace(/^author: .*$/m, 'author: "Kiln Notes"')
-    .replace(/^docs_title: .*$/m, 'docs_title: "Handbook"'));
+  let text = fs.readFileSync(config, "utf8");
+  for (const [key, value] of Object.entries(DEMO.config)) text = text.replace(new RegExp(`^${key}: .*$`, "m"), () => `${key}: ${JSON.stringify(value)}`);
+  fs.writeFileSync(config, text);
 }
 
 setTimeout(() => { console.error("error: took longer than two minutes"); for (const child of children) child.kill(); process.exit(1); }, 120000).unref();
@@ -79,14 +84,14 @@ try {
     const page = await browser();
     start(redpen, ["serve", site, "-o", path.join(work, "out"), "-p", String(VIEW)]);
     await sleep(1000);
-    await page.open(`http://127.0.0.1:${VIEW}/blog/the-green-cup/`, 390, 800, 3);
+    await page.open(`http://127.0.0.1:${VIEW}/blog/${DEMO.post}/`, 390, 800, 3);
     await page.shoot("phone");
     start(redpen, ["edit", site, "--no-open", "-p", String(EDIT)]);
     await sleep(1000);
-    await page.open(`http://127.0.0.1:${EDIT}/_redpen/edit#content/posts/the-green-cup.md`, 1120, 640, 3, 2500);
+    await page.open(`http://127.0.0.1:${EDIT}/_redpen/edit#content/posts/${DEMO.post}.md`, 1120, 640, 3, 2500);
     // A click on the card opens its form in the side panel.
     const at = await page.run(`(() => {
-      const frame = document.querySelector("iframe"), card = frame.contentWindow.document.querySelector(".glaze");
+      const frame = document.querySelector("iframe"), card = frame.contentWindow.document.querySelector(${JSON.stringify(DEMO.component)});
       card.scrollIntoView({ block: "center", behavior: "instant" });
       const box = card.getBoundingClientRect(), outer = frame.getBoundingClientRect();
       return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + 20 };
@@ -94,15 +99,20 @@ try {
     for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
     await sleep(1000);
     await page.shoot("component");
-    await page.open(`http://127.0.0.1:${EDIT}/_redpen/edit#content/posts/the-green-cup.md`, 1200, 800, 3, 2500);
-    // A new line after the first paragraph, then "/" to open the insert menu.
-    await page.run(`(() => {
-      const view = document.querySelector("iframe").contentWindow, doc = view.document;
-      const line = [...doc.querySelectorAll("p")].find((p) => p.textContent.startsWith("It took eleven"));
+    await page.open(`http://127.0.0.1:${EDIT}/_redpen/edit#content/posts/${DEMO.post}.md`, 1200, 800, 3, 2500);
+    // A new line after the first paragraph, then "/" to open the insert menu. Also where the title is, for the pen's line.
+    const title = await page.run(`(() => {
+      const frame = document.querySelector("iframe"), view = frame.contentWindow, doc = view.document;
+      const heading = doc.createRange(), outer = frame.getBoundingClientRect();
+      heading.selectNodeContents(doc.querySelector("h1"));
+      const box = heading.getBoundingClientRect();
+      const line = [...doc.querySelectorAll("[contenteditable] p")].find((p) => p.textContent.trim());
       line.closest("[contenteditable]").focus();
       view.getSelection().selectAllChildren(line);
       view.getSelection().collapseToEnd();
+      return { x: outer.x + box.x, y: outer.y + box.bottom, width: box.width };
     })()`);
+    fs.writeFileSync(path.join(work, "title.json"), JSON.stringify(title));
     await page.key("Enter", 13, "\r");
     await page.key("/", 191, "/");
     await sleep(1500);
@@ -110,7 +120,9 @@ try {
   }
   const pen = fs.readFileSync(path.join(here, "../../site/static/pen.svg"), "utf8");
   fs.writeFileSync(path.join(work, "pen.svg"), pen.replace(/<\/defs>[\s\S]*?<!-- pen:/, "</defs><!-- pen:").replace(/<!-- glint -->[\s\S]*?<\/svg>/, "</svg>"));
-  fs.copyFileSync(path.join(here, "compose.html"), path.join(work, "compose.html"));
+  const title = JSON.parse(fs.readFileSync(path.join(work, "title.json"), "utf8"));
+  fs.writeFileSync(path.join(work, "compose.html"), fs.readFileSync(path.join(here, "compose.html"), "utf8")
+    .replace("--title-x: 222px; --title-y: 180px; --title-width: 262px;", `--title-x: ${title.x}px; --title-y: ${title.y}px; --title-width: ${title.width}px;`));
   const page = await browser();
   const layouts = { runaway: [1500, 1240], layered: [1500, 1240], phone: [780, 700], share: [1200, 630] };
   for (const [name, [width, height]] of Object.entries(layouts)) {

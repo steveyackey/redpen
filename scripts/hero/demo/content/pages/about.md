@@ -1,6 +1,6 @@
 ---
 title: "About"
-description: "Who we are."
+description: "Who writes this."
 ---
 
-We make cups.
+Notes from a small team that runs its own servers.

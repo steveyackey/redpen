@@ -4,6 +4,8 @@
 <style>
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; overflow: hidden; background: transparent; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  /* Where the title is in editor.png; shoot.mjs measures it and fills these in. */
+  :root { --title-x: 222px; --title-y: 180px; --title-width: 262px; }
   .stage { position: absolute; inset: 0; overflow: hidden; perspective: var(--depth, 2600px); perspective-origin: 50% 40%; }
   .world { position: absolute; left: var(--x); top: var(--y); width: 1200px; height: 800px; transform-style: preserve-3d; transform: var(--tilt); }
   .plane { position: absolute; }
@@ -12,8 +14,8 @@
   .editor::after { content: ""; position: absolute; inset: 0; background: var(--sheen); }
   .phone { width: 330px; height: 677px; left: var(--px); top: var(--py); padding: 9px; border-radius: 50px; background: #17171b; border: 1.5px solid rgba(255,255,255,.5); box-shadow: inset 0 0 0 3px #000, -30px 50px 90px rgba(0,0,0,.85), 0 0 70px rgba(255,46,67,.22); transform: translateZ(var(--lift)); filter: brightness(1.15); }
   .phone div { width: 100%; height: 100%; border-radius: 40px; overflow: hidden; }
-  .ink { left: 222px; top: 180px; width: 262px; height: 22px; overflow: visible; filter: drop-shadow(0 0 7px rgba(255,46,67,.9)); transform: translateZ(1px); }
-  .nib { left: 481px; top: 188px; width: 1px; height: 1px; transform: translateZ(1px); }
+  .ink { left: var(--title-x); top: var(--title-y); width: var(--title-width); height: 22px; overflow: visible; filter: drop-shadow(0 0 7px rgba(255,46,67,.9)); transform: translateZ(1px); }
+  .nib { left: calc(var(--title-x) + var(--title-width) - 3px); top: calc(var(--title-y) + 8px); width: 1px; height: 1px; transform: translateZ(1px); }
   .pen { position: absolute; width: var(--pen); filter: drop-shadow(-16px 34px 22px rgba(0,0,0,.75)) drop-shadow(0 0 26px rgba(255,46,67,.35)); }
   /* Glow and shadow end before the picture does. */
   .runaway, .layered { mask: linear-gradient(to right, transparent, #000 9%, #000 96%, transparent), linear-gradient(to bottom, transparent, #000 7%, #000 90%, transparent); mask-composite: intersect; }
@@ -34,7 +36,7 @@
 <div class="stage">
   <div class="world">
     <div class="plane editor"><img src="editor.png" alt=""></div>
-    <svg class="plane ink" viewBox="0 0 262 22"><path d="M2 15C40 9 90 8 140 9c45 1 85 2 120-3-34 9-78 9-121 8.500C92 14 44 13 2 17Z" fill="#ff2e43"/></svg>
+    <svg class="plane ink" viewBox="0 0 262 22" preserveAspectRatio="none"><path d="M2 15C40 9 90 8 140 9c45 1 85 2 120-3-34 9-78 9-121 8.500C92 14 44 13 2 17Z" fill="#ff2e43"/></svg>
     <div class="plane nib"></div>
     <div class="plane phone"><div><img src="phone.png" alt=""></div></div>
   </div>
