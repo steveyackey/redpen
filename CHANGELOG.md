@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.1](https://github.com/steveyackey/redpen/compare/v0.6.0...v0.6.1) (2026-12-28)
+
+### Bug Fixes
+
+* publish a release only when every file is there ([28daaef](https://github.com/steveyackey/redpen/commit/28daaef3f869a11a7c161c5773c5664b9c338f5d))
+
 ## [0.6.0](https://github.com/steveyackey/redpen/compare/v0.5.0...v0.6.0) (2026-12-28)
 
 ### Features
