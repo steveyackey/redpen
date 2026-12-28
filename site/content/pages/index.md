@@ -54,4 +54,4 @@ Every build also writes `llms.txt`, a Markdown copy of each page, and `search-in
 
 ## Publish
 
-`redpen build my-site` writes a folder of files for Cloudflare Pages, GitHub Pages, or any static host. See [Deploying](../docs/guides/deploying.md). The source is on [GitHub](https://github.com/steveyackey/redpen).
+Publish your static site as a folder that can be uploaded to Cloudflare Pages, GitHub Pages, or any static host. `redpen build my-site` makes the folder. See [Deploying](../docs/guides/deploying.md). The source is on [GitHub](https://github.com/steveyackey/redpen).
