@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0](https://github.com/steveyackey/redpen/compare/v0.3.1...v0.4.0) (2026-12-28)
+
+### Features
+
+* exact sitemaps, AI crawler choices and accessibility warnings in the audit ([cd4589e](https://github.com/steveyackey/redpen/commit/cd4589e823e381e012e1f4e9261f842f89d7bed2))
+
 ## [0.3.1](https://github.com/steveyackey/redpen/compare/v0.3.0...v0.3.1) (2026-12-28)
 
 ### Bug Fixes
