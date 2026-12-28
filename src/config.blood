@@ -33,6 +33,10 @@ pub struct SiteConfig {
     pub related_count: u64
     pub search_index: bool
     pub search_ui: bool
+    /// Add the page script: instant search and copy buttons.
+    pub page_script: bool
+    /// Load static files under names that change with their content.
+    pub fingerprint: bool
     pub toc: bool
     pub allow_raw_html: bool
     pub raw: Value
@@ -70,6 +74,8 @@ pub fn default_config() -> SiteConfig {
         related_count: 3u64,
         search_index: true,
         search_ui: false,
+        page_script: false,
+        fingerprint: false,
         toc: true,
         allow_raw_html: false,
         raw: value_empty_map(),
@@ -114,6 +120,8 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.related_count = value_u64_or(raw, "related_count", 3u64)
     cfg.search_index = value_bool_or(raw, "search_index", true)
     cfg.search_ui = value_bool_or(raw, "search_ui", false)
+    cfg.page_script = value_bool_or(raw, "page_script", false)
+    cfg.fingerprint = value_bool_or(raw, "fingerprint", false)
     cfg.toc = value_bool_or(raw, "toc", true)
     cfg.allow_raw_html = value_bool_or(raw, "allow_raw_html", false)
     cfg.raw = raw
@@ -149,6 +157,8 @@ pub fn site_value_with_docs(cfg: SiteConfig, feed_url: str, has_docs: bool) -> V
     m.insert("docs_url", Value.Str(docs_url))
     m.insert("search_index", Value.Bool(cfg.search_index))
     m.insert("search_ui", Value.Bool(cfg.search_ui))
+    m.insert("page_script", Value.Bool(cfg.page_script))
+    if cfg.page_script { m.insert("page_script_tag", Value.Str(page_script_tag(preview_script_urls(cfg)))) }
     m.insert("search_url", Value.Str("/search/"))
     m.insert("search_index_url", Value.Str("/search-index.json"))
     m.insert("toc", Value.Bool(cfg.toc))

@@ -19,7 +19,7 @@ priv fn seo_config(yaml: str) -> SiteConfig fails { yaml.Error } {
     cfg
 }
 
-priv fn seo_audit() -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } { audit_site("out", true, "2030-01-01")? }
+priv fn seo_audit() -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } { audit_site("out", true, false, "2030-01-01")? }
 
 priv fn seo_warns(report: AuditReport, message: str) -> bool {
     for w in report.warnings { if w.message.starts_with(message) { return true } }
@@ -137,7 +137,7 @@ test "audit compares the sitemap with the pages" {
         assert seo_warns(report, "sitemap address that is not the canonical")
         assert seo_warns(report, "noindex page in the sitemap")
         assert seo_warns(report, "page missing from the sitemap")
-        assert !seo_warns(audit_site("out", true, "")?, "sitemap date in the future")
+        assert !seo_warns(audit_site("out", true, false, "")?, "sitemap date in the future")
     }
 }
 

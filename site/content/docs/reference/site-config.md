@@ -55,6 +55,8 @@ updated: "2026-12-27"
 | --- | --- | --- |
 | `search_index` | `true` | Write `/search-index.json` and list it in `llms.txt` tools |
 | `search_ui` | `false` | Emit `/search/` using `templates/search.html` with one small inline script. `true` in `redpen new` scaffolds and examples |
+| `page_script` | `false` | Add the page script: instant search in a panel and copy buttons. See [Search on every page](../guides/search.md#search-on-every-page) |
+| `fingerprint` | `false` | Load static files under content-hashed names in `/_assets/`. See [Caching](../guides/performance.md#caching) |
 | `sitemap` | `true` | Write `sitemap.xml` |
 | `robots` | `true` | Write `robots.txt` |
 | `llms` | `true` | Write `llms.txt`, `llms-full.txt`, `llms-small.txt`, and per-section docs bundles |
@@ -98,7 +100,8 @@ All `site.yaml` keys are available on `site`, including unknown keys. redpen als
 | `site.feed_url` | Absolute feed URL, or `""` when `feed_path` is empty |
 | `site.has_docs` | `true` when docs mode is active (`docs_dir` contains Markdown) |
 | `site.docs_url` | `/docs/` style base URL when `has_docs`, else `""` |
-| `site.search_index`, `site.search_ui` | Booleans |
+| `site.search_index`, `site.search_ui`, `site.page_script` | Booleans |
+| `site.page_script_tag` | The page script's `<script>` tag, when `page_script: true` |
 | `site.home_url` | Absolute address of the home page, with a slash at the end |
 | `site.image_url` | `image` as an absolute URL, or empty |
 | `site.search_url`, `site.search_index_url` | `"/search/"` and `"/search-index.json"` |

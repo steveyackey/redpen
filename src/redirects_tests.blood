@@ -1,0 +1,16 @@
+namespace redpen
+
+test "redirects: a site's own rules come before aliases, and audit takes links to them" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        std.sys.write_text("/s/static/_redirects", "/install.sh https://x.y/i.sh 302\n/old/* /new/:splat 301")?
+        std.sys.write_text("/s/content/pages/p.md", "---\ntitle: P\naliases: [\"/was/\"]\n---\n[a](/install.sh) [b](/was/)\n")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.read_text("/s/public/_redirects")? == "/install.sh https://x.y/i.sh 302\n/old/* /new/:splat 301\n/was/ /p/ 301\n"
+        assert !std.sys.Fs.read_text("/s/public/sitemap.xml")?.contains("install.sh")
+        assert audit_site("/s/public", true, false, "")?.problems.is_empty()
+        std.sys.write_text("/s/static/_redirects", "/other https://x.y/ 302\n")?
+        let _ = build_site("/s", .None, false)?
+        assert audit_site("/s/public", true, false, "")?.problems.len() == 1u64
+    }
+}

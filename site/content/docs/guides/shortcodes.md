@@ -35,7 +35,7 @@ Markdown **body** text goes here, including lists and code.
 | `danger` | Destructive actions |
 
 {{< callout type="tip" title="Callouts are plain HTML" >}}
-A callout renders as `<aside class="callout callout-tip" role="note">` with an optional `<p class="callout-title">`. Screen readers announce it as a note, and no script is involved.
+A callout renders as `<aside class="callout callout-tip" role="note">` with an optional `<p class="callout-title">`. Screen readers announce it as a note.
 {{< /callout >}}
 
 ## Figures
@@ -173,9 +173,9 @@ redpen audit
 
 Untitled fences render as a plain `<pre>` block. Titles are preserved in Markdown mirrors and llms bundles.
 
-## Zero-JavaScript patterns
+## Patterns for tabs and disclosures
 
-There is no tabs shortcode, because tabs need JavaScript. Use these patterns instead:
+Tabs need a script, so use these patterns, which work in plain HTML:
 
 - **Alternatives:** render them as `details` disclosures or visible headings and bold labels.
 - **Multi-step workflows:** wrap an ordered list in `steps`.

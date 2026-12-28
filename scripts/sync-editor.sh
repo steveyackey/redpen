@@ -15,10 +15,20 @@ case "${1:-}" in
 esac
 
 python3 - "$ROOT" "${1:-}" <<'PY'
+import gzip
 import pathlib
 import sys
 
 root = pathlib.Path(sys.argv[1])
+
+def compact(js):
+    """Drop comment lines, blank lines and indentation; the scripts have no multi-line strings."""
+    lines = (line.strip() for line in js.splitlines())
+    return "\n".join(line for line in lines if line and not line.startswith("//")) + "\n"
+
+# Every page with `page_script: true` loads these, so their compressed size has a limit.
+limits = {"PAGE_JS": 1024, "SEARCH_PANEL_JS": 4096}
+
 targets = [
     ("editor", "The visual editor app", [
         ("EDITOR_HTML", ["index.html"]),
@@ -26,7 +36,11 @@ targets = [
         ("EDITOR_JS", ["markdown.js", "canvas.js", "panels.js", "app.js"]),
     ]),
     ("client", "The scripts that built sites use,", [
-        ("SEARCH_PAGE_JS", ["search.js", "results.js", "page.js"]),
+        ("SEARCH_PAGE_JS", ["search.js", "results.js", "search-page.js"]),
+        ("SEARCH_PANEL_JS", ["search.js", "results.js", "panel.js"]),
+        ("PAGE_JS", ["loader.js"]),
+        ("PAGE_SCRIPT_HTML", ["../theme/templates/partials/page-script.html"]),
+        ("SEARCH_PANEL_HTML", ["../theme/templates/partials/search-panel.html"]),
     ]),
 ]
 for folder, what, constants in targets:
@@ -38,6 +52,11 @@ for folder, what, constants in targets:
     ]
     for name, files in constants:
         text = "\n".join((root / folder / f).read_text(encoding="utf-8") for f in files)
+        if name.endswith("_JS") and folder == "client":
+            text = compact(text)
+            size = len(gzip.compress(text.encode(), 9))
+            if size >= limits.get(name, size + 1):
+                sys.exit(f"{name} is {size} bytes compressed; the limit is {limits[name]}")
         hashes = "#"
         while '"' + hashes in text:
             hashes += "#"

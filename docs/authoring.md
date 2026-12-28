@@ -60,6 +60,8 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `toc` | `true` | Build TOC from `h2` through `h6` headings |
 | `search_index` | `true` | Emit `/search-index.json` |
 | `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page |
+| `page_script` | `false` | Search panel on every page and copy buttons (one deferred script) |
+| `fingerprint` | `false` | Load static files under content-hashed names in `/_assets/` |
 | `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
 | `paginate_tags` | `true` | Paginate tag pages too |
 | `related_count` | `3` | Related posts per post page |
@@ -166,7 +168,7 @@ A fenced code block info string can include a title: ```` ```toml title="config.
 
 The title is HTML-escaped, metadata is stripped before rendering so highlighting still receives the language, and untitled fences render unchanged. Titles are included in the Markdown source/mirrors.
 
-### Zero-JS content patterns
+### Patterns for tabs and disclosures
 
 There is no tabs shortcode (tabs need script or hidden content). Render alternatives as `details` disclosures or visible headings/bold labels; use `steps` around an ordered list for workflows; use `cards`/`link-card` for navigation cards. Starlight's `<Aside>` maps to `callout`, `<Steps>` to `steps`/ordered lists, and `<LinkCard>` to `link-card`.
 
@@ -209,7 +211,7 @@ There is no tabs shortcode (tabs need script or hidden content). Render alternat
 ## Search setup
 
 1. Leave `search_index: true` (default) to emit `/search-index.json`. Entries: `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, heading_ids, text}` in deterministic order (posts newest first, then pages, with the home page first when `content/pages/index.md` exists, then docs nav order); `text` is the raw Markdown body; `headings` is the TOC titles list. Drafts and hidden docs are excluded.
-2. Optionally set `search_ui: true` to emit `/search/` from `templates/search.html` (or the scaffold/theme template). It server-renders a static catalog of all indexed entries (works with JS disabled) and adds one small inline vanilla-JS script that reads `/search-index.json`, filters as you type or `?q=`, and renders results with `textContent`. It is the only page allowed executable JS; header/footer link "Search" when enabled.
+2. Optionally set `search_ui: true` to emit `/search/` from `templates/search.html` (or the scaffold/theme template). It server-renders a static catalog of all indexed entries (works with JS disabled) and adds one small inline vanilla-JS script that reads `/search-index.json`, filters as you type or `?q=`, and renders results with `textContent`. Header/footer link "Search" when enabled. Add `page_script: true` for a search panel on every page and copy buttons on code blocks.
 3. On any page, set `search: false` to omit it from the index and `/search/`; `hidden: true`/`sidebar: false` omissions also apply.
 4. Use `redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]` for agent/local queries without building. Ranking: title > headings > tags > description > body.
 
@@ -237,7 +239,7 @@ scripts/sync-skill.sh --check
 blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, docs sidebar, pager, /search/
 ```
 
-`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, no duplicate ids, plus mirror/llms/search-index sanity.
+`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script with `search_ui: true` and the page script with `page_script: true`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, no duplicate ids, plus mirror/llms/search-index sanity.
 
 ## Theme sync
 

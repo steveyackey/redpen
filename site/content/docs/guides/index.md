@@ -25,7 +25,7 @@ These guides cover the work after your first build: writing Markdown, editing te
 | [Theming](theming.md) | Theme structure, CSS tokens, inline styles, sync script |
 | [Deploying](deploying.md) | Static hosting, Cloudflare Pages workflow, Nix builds, redirects, updates |
 | [Migrating from Starlight](migrating-from-starlight.md) | Mapping Astro/Starlight concepts to redpen, checklist |
-| [Performance](performance.md) | Build model, benchmarks, zero-JS runtime, CSS, images |
+| [Performance](performance.md) | Build model, benchmarks, what pages load, caching, CSS, images |
 
 ## When you need every option
 

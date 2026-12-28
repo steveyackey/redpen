@@ -219,11 +219,9 @@ test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs
         assert redirects.contains("/old-setup/ /docs/guides/setup/ 301")
         assert redirects.contains("/old-hidden/ /docs/guides/hidden/ 301")
 
-        // Headers list docs mirrors and search-index JSON.
+        // One rule covers all mirrors.
         let headers = features_read("out/_headers")?
-        assert headers.contains("/docs/index.md\n  Content-Type: text/markdown; charset=utf-8")
-        assert headers.contains("/docs/guides/setup/index.md\n  Content-Type: text/markdown; charset=utf-8")
-        assert headers.contains("/docs/guides/hidden/index.md\n  Content-Type: text/markdown; charset=utf-8")
+        assert headers.contains("/*index.md\n  Content-Type: text/markdown; charset=utf-8")
         assert headers.contains("/search-index.json\n  Content-Type: application/json; charset=utf-8")
     }
 }

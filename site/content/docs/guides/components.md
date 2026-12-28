@@ -42,7 +42,7 @@ In [`redpen edit`](editor.md) the component is in the {{< kbd >}}/{{< /kbd >}} m
 - Attributes are variables. They are escaped like any other value.
 - `content` is the rendered Markdown between the tags. A component that does not use it needs no closing tag.
 - The usual [template syntax](../reference/template-syntax.md) works, including `include`.
-- Put the styles in your stylesheet. Component templates follow the same rule as the rest of the site: no scripts.
+- Put the styles in your stylesheet. Component templates hold HTML; `redpen audit` rejects scripts in them.
 
 ## Fields
 

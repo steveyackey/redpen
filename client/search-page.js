@@ -9,15 +9,11 @@ const limit = 50;
 let pages = null;
 let failed = false;
 
-function show({ item }, { terms, phrase }) {
+function show(hit, result) {
+  const { href, name, label, text } = describe(hit, result);
   const li = add(list, "li", names.item, "");
-  const heading = headingFor(item, terms, phrase);
-  const id = heading < 0 ? "" : (item.heading_ids || [])[heading];
-  const link = add(li, "a", names.title, item.title || item.url);
-  link.href = item.url + (id ? "#" + id : "");
-  if (heading >= 0) link.append(" › " + item.headings[heading]);
-  if (item.section || item.kind) add(li, "span", names.tag, item.section || item.kind);
-  const text = excerpt(item, terms, phrase);
+  add(li, "a", names.title, name).href = href;
+  if (label) add(li, "span", names.tag, label);
   if (text) add(li, "p", names.text, text);
 }
 
@@ -70,4 +66,4 @@ input.form.addEventListener("submit", (event) => {
 
 input.value ||= new URLSearchParams(location.search).get("q") || "";
 render();
-loadIndex().then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
+readIndex("/search-index.json").then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);

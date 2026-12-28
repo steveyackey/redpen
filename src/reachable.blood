@@ -1,0 +1,90 @@
+/// Names and keyboard access that the Markdown renderer leaves out: code and wide tables scroll
+/// sideways, so they must take the focus, and task checkboxes and table regions need a name.
+///
+/// The visual editor marks its blocks with attributes, so the plain tags looked for here are not
+/// in its pages.
+namespace redpen
+
+/// How the Markdown renderer ends the checkbox of a task.
+const TASK_BOX: str = "disabled=\"\" type=\"checkbox\">"
+
+const REACHABLE_PRE: str = "<pre tabindex=\"0\"><code"
+
+/// Text of `html` without tags, fit for a double-quoted attribute.
+priv fn attribute_text(html: str) -> str {
+    let out = ""
+    let from: u64 = 0u64
+    while find_from(html, from, "<") is .Some(open) {
+        out.push(html[from..open])
+        from = (find_from(html, open, ">") ?? html.len() - 1u64) + 1u64
+    }
+    out.push(html[from..html.len()])
+    out.trim().replace("\"", "&quot;")
+}
+
+/// The caption of a table, else the text of the heading before it.
+priv fn table_name(html: str, start: u64, end: u64) -> str {
+    let table = html[start..end]
+    if find_from(table, 0u64, "<caption>") is .Some(at) {
+        return attribute_text(table[at..find_from(table, at, "</caption>") ?? table.len()])
+    }
+    let close = html[0u64..start].rfind("</h") ?? u64.MAX
+    if close == u64.MAX { return "" }
+    let open = html[0u64..close].rfind("<h") ?? u64.MAX
+    if open == u64.MAX { "" } else { attribute_text(html[open..close]) }
+}
+
+/// Text of a task up to where the item ends or holds another block.
+priv fn task_name(html: str, start: u64) -> str {
+    let end = html.len()
+    for stop in ["</li>", "<ul", "<ol", "</p>", "<pre", "\n"] {
+        if find_from(html, start, stop) is .Some(at) && at < end { end = at }
+    }
+    attribute_text(html[start..end])
+}
+
+/// Let the keyboard reach what scrolls, and name tables and task checkboxes.
+priv fn with_reachable_content(move html: str) -> str {
+    if html.contains("<pre><code") { html = html.replace("<pre><code", REACHABLE_PRE) }
+    if html.contains(TASK_BOX) { html = with_task_names(html) }
+    if html.contains("<table>") { html = with_table_regions(html) }
+    html
+}
+
+priv fn with_task_names(html: str) -> str {
+    let out = ""
+    let done: u64 = 0u64
+    while find_from(html, done, TASK_BOX) is .Some(start) {
+        let end = start + TASK_BOX.len()
+        out.push(html[done..start])
+        out.push("aria-label=\"${task_name(html, end)}\" ")
+        out.push(TASK_BOX)
+        done = end
+    }
+    out.push(html[done..html.len()])
+    out
+}
+
+priv fn with_table_regions(html: str) -> str {
+    let out = ""
+    let done: u64 = 0u64
+    let before = ""
+    let count: u64 = 0u64
+    while find_from(html, done, "<table>") is .Some(start) {
+        let .Some(close) = find_from(html, start, "</table>") else { break }
+        let end = close + 8u64
+        let name = table_name(html, start, end)
+        // Tables under one heading are told apart by number.
+        count = if name == before { count + 1u64 } else { 1u64 }
+        before = name.clone()
+        let label = if name.is_empty() { "Table" } else { "Table: $name" }
+        if count > 1u64 { label = "$label ($count)" }
+        out.push(html[done..start])
+        out.push("<div class=\"table-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"$label\">")
+        out.push(html[start..end])
+        out.push("</div>")
+        done = end
+    }
+    out.push(html[done..html.len()])
+    out
+}

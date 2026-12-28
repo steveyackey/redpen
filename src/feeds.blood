@@ -174,12 +174,17 @@ priv fn headers_text(cfg: SiteConfig, markdown_paths: Vec<str>, bundle_paths: Ve
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
 """
-    for p in markdown_paths { out.push("/$p\n  Content-Type: text/markdown; charset=utf-8\n") }
-    for p in bundle_paths { out.push("/$p\n  Content-Type: text/plain; charset=utf-8\n") }
-    if cfg.search_index { out.push("/search-index.json\n  Content-Type: application/json; charset=utf-8\n") }
-    if cfg.llms {
-        for p in llms_files() { out.push("/$p\n  Content-Type: text/plain; charset=utf-8\n") }
+    if cfg.page_script || cfg.fingerprint { out.push("/$ASSETS_DIR/*\n  Cache-Control: public, max-age=31536000, immutable\n") }
+    // Patterns, not one rule per file: Cloudflare Pages reads only the first 100 rules.
+    if !markdown_paths.is_empty() {
+        out.push("/*index.md\n  Content-Type: text/markdown; charset=utf-8\n")
+        out.push("  Link: <${join_url(cfg.base_url, "/")}:splat>; rel=\"canonical\"\n")
     }
+    for p in markdown_paths {
+        if !p.ends_with("index.md") { out.push("/$p\n  Content-Type: text/markdown; charset=utf-8\n") }
+    }
+    if cfg.llms || !bundle_paths.is_empty() { out.push("/*.txt\n  Content-Type: text/plain; charset=utf-8\n") }
+    if cfg.search_index { out.push("/search-index.json\n  Content-Type: application/json; charset=utf-8\n") }
     out
 }
 

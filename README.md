@@ -38,25 +38,25 @@ It builds blogs and documentation sites. Docs get sections, a sidebar, a TOC, br
 
 ## Features
 
-- **JavaScript is opt-in.** Pages are plain HTML and CSS. The only `<script>` on ordinary pages is a `<script type="application/ld+json">` data block. When `search_ui: true`, the optional `/search/` page adds one small inline vanilla-JS script (server-rendered results still work with JS disabled); no other page gets executable script.
+- **JavaScript is opt-in.** Pages are plain HTML and CSS. Turn on instant search and copy buttons when you want them with `page_script: true`: one deferred script, checked by content hash in `redpen audit`. The optional `/search/` page (`search_ui: true`) has a small inline script and also works as a plain list.
 - **Fast builds.** Templates are parsed once into a cached AST, Markdown is rendered once per document, summaries and tag buckets are reused, and each output file is written exactly once.
-- **Markdown + YAML frontmatter.** GitHub-flavored Markdown with heading anchors, tables, task lists, strikethrough, autolinks, and fenced code blocks. Raw HTML in Markdown is escaped by default; trusted content can opt in with frontmatter `raw_html: true` or site config `allow_raw_html: true` (prefer shortcodes or templates). Language-tagged code blocks are syntax-highlighted at build time with `pkg/syntax` (zero JavaScript); unsupported languages stay escaped plain text. Fenced blocks can carry a `title="filename"` caption (rendered as a styled `.code-frame`/`.code-title` frame) and a table of contents is extracted from `h2` through `h6` headings.
+- **Markdown + YAML frontmatter.** GitHub-flavored Markdown with heading anchors, tables, task lists, strikethrough, autolinks, and fenced code blocks. Raw HTML in Markdown is escaped by default; trusted content can opt in with frontmatter `raw_html: true` or site config `allow_raw_html: true` (prefer shortcodes or templates). Language-tagged code blocks are syntax-highlighted at build time with `pkg/syntax`; unsupported languages stay escaped plain text. Fenced blocks can carry a `title="filename"` caption (rendered as a styled `.code-frame`/`.code-title` frame) and a table of contents is extracted from `h2` through `h6` headings.
 - **Shortcodes.** `callout` (note/tip/info/warning/danger), `figure`, `details`, and `kbd`, plus `link-card`, `card`, `cards`, and `steps` in Markdown bodies; HTML attributes are escaped and `href`/`src` URLs are limited to relative/http/https.
 - **Blog features.** Singular frontmatter `tag` merges into `tags`; arbitrary extras such as `readTime`/`tagColor` are exposed on `page.*`; pages with `list_posts: true` get `posts` and `posts_by_year`; `site.yaml` `topics` groups generate `topics` context plus optional `/topics/` and `/topics/<slug>/` pages; the theme ships an `archive.html` template.
 - **Templates.** `{{ escaped }}` output, filters, arithmetic (`+ - * / %`), text concatenation (`~`), membership (`in`), indexing (`expr[index]`), `if`/`elif`/`else`, `for` loops with `loop.*` (lists and maps), `set`, `include` (with `with key=expr` arguments and optional `only`), `extends` + `block` inheritance, raw blocks, whitespace trim markers, and comments. Filters include `date`, `slugify`, `sort`/`sort_by`, `limit`, `slice`, `where`, `unique`, `items`.
 - **Docs mode.** Point `docs_dir` at a Markdown tree and get a documentation site: sections derived from folders (including folders without an `index.md`), manual ordering via `order`/`section_order`, nav labels (`sidebar_label`, `section_title`), hidden/unlisted pages, sidebar context (`docs_nav`), breadcrumbs, previous/next doc pager, per-page TOC, docs `TechArticle` + `BreadcrumbList` JSON-LD, docs index, sitemap/llms/mirror/redirect integration. See [docs/authoring.md](docs/authoring.md).
 - **Pagination, related posts, and series.** Blog and tag indexes paginate via `posts_per_page` / `paginate_tags` with a `paginator` context; post pages get tag-based `related` posts and `series` navigation.
-- **Search.** Deterministic `search-index.json` with structured entries (headings, section, raw Markdown text), `redpen search` for local/agent queries over content without a build, and an optional zero-dependency `/search/` page (`search_ui: true`, on by default in scaffolds and examples). The home page content is indexed too.
+- **Search.** Deterministic `search-index.json` with structured entries (headings, section, raw Markdown text), `redpen search` for local/agent queries over content without a build, and an optional `/search/` page (`search_ui: true`, on by default in scaffolds and examples). The home page content is indexed too.
 - **Safe rebuild pruning.** Every build writes `.redpen-manifest.json` and removes generated files from the previous build that are no longer produced; unknown files (for example `CNAME`) are never touched.
 - **SEO and agent outputs.** Canonical URLs, meta descriptions, Open Graph, Twitter cards, `article:*` metadata, JSON-LD (`BlogPosting` / home page `WebSite` / docs `TechArticle` + `BreadcrumbList`), RSS 2.0 with full content, sitemap (including docs and paginated routes), `robots.txt` with separate choices for AI training and AI search crawlers, `llms.txt` (Posts, Docs with per-section bundles, Pages, Feeds & tools), `llms-full.txt`, `llms-small.txt`, per-section docs bundles under `/_llms-txt/`, `search-index.json`, Markdown mirrors with `<link rel="alternate" type="text/markdown">`, HTML-only `.md` link rewriting, `_headers`, and `_redirects`.
-- **Accessible default theme.** System fonts, inline CSS (no render-blocking request), light/dark via `prefers-color-scheme`, skip link, landmarks, visible focus styles, contrast-checked colors, readable measure, responsive layout, docs sidebar/TOC layout, callouts, figures, details, kbd, code frames, link cards/cards, steps, pagination, related/series cards, archive/topics pages.
+- **Accessible default theme.** System fonts, inline CSS, light/dark via `prefers-color-scheme`, skip link, landmarks, visible focus styles, contrast-checked colors, readable measure, responsive layout, docs sidebar/TOC layout, callouts, figures, details, kbd, code frames, link cards/cards, steps, pagination, related/series cards, archive/topics pages.
 - **Visual editor.** `redpen edit` opens your site in the browser and lets you write on the real page: formatting, tables, images, components, tags, categories and docs order. It saves plain Markdown. See [Visual editor](#visual-editor).
 - **Your own components.** A template in `templates/components/` becomes a shortcode and a form in the editor. See [Components](#components).
-- **Image pipeline.** `redpen optimize-images` turns, scales and recompresses PNG and JPEG files in pure Blood, with no external tools. Builds offer smaller `.avif`/`.webp` copies through `<picture>`.
+- **Image pipeline.** `redpen optimize-images` turns, scales and recompresses PNG and JPEG files in pure Blood. Builds offer smaller `.avif`/`.webp` copies through `<picture>`.
 - **Authoring and preview CLI.** `redpen new DIR` scaffolds a site with `AGENTS.md`/`CLAUDE.md` (and a starter docs section); `redpen new post|page|doc` and `redpen new section` create content; `redpen serve` previews from memory with hot reload; `redpen audit` checks built HTML for broken links/fragments, duplicate ids, missing SEO tags, JSON-LD validity, and stray executable scripts.
 - **Agent-friendly CLI.** Deterministic output, clear errors, `--json` results, `inspect`, `check`, `search`, `audit`, `serve`, `bench`.
 - **Library first.** `build_site` is a library function; the CLI, live preview and editor are thin layers over the same code.
-- **No git submodules.** All dependencies are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs. `scripts/sync-theme.sh` keeps the canonical theme and example sites in sync (`--check` fails on drift).
+- **Pinned dependencies.** All of them are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs. `scripts/sync-theme.sh` keeps the canonical theme and example sites in sync (`--check` fails on drift).
 
 ## Updating
 
@@ -105,7 +105,7 @@ Options:
 | `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Preview the site from memory: pages are rendered when requested and nothing is written to disk. Edits to content, templates, static files, and `site.yaml` appear at once, and open pages reload themselves (CSS changes apply without a reload). A source that does not build shows its error in the browser until it is fixed. With `-o OUT`, builds into `OUT` once and serves those files as a host would, without reload. Clean URLs, `404.html` with status 404, `HEAD`, and correct `Content-Type`. Prints the URL and runs until interrupted. |
 | `redpen edit [DIR] [-p/--port 8080] [--no-open] [--json]` | Open the visual editor in your browser. Drafts are included. Listens on `127.0.0.1` only. See [Visual editor](#visual-editor). |
 | `redpen check [DIR] [--json]` | Validate `site.yaml`, templates, and content (including docs) without writing output. |
-| `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
+| `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except the ones redpen writes (`/search/` with `search_ui: true`, the page script with `page_script: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search site content locally without building. Deterministic ranking: title > headings > tags > description > body; pages with every word come before pages with some, and a query equal to a title puts that page first. The `/search/` page uses the same order. `--kind` and `--tag` filter results, `--limit` caps them. Human output is a table; `--json` returns `{query, count, results:[{title, url, anchor, kind, score, snippet}]}`. Exit 0 even with zero results; errors exit 1. |
 | `redpen new DIR [--json]` | Scaffold a new starter site in `DIR`: `site.yaml` (with `search_ui: true`), posts/pages plus a starter docs section, templates (including docs/search templates), `static/style.css` (including styles for code frames, cards/link cards, and steps) + `static/favicon.svg`, and site authoring docs (`AGENTS.md`, `CLAUDE.md` importing it, and content/template notes). |
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create `content/posts/<slug>.md`, `content/pages/<slug>.md`, or `content/docs/[<section>/]<slug>.md`. `doc` writes docs frontmatter (`title`, date, `draft`, `description`, `order`, `tags`); `--section` places the doc under a docs section and `--order` sets its sidebar order. Fails if the file already exists. |
@@ -137,7 +137,7 @@ You edit posts, pages and docs on the page as visitors will see it, with your ow
 - **Organize:** set the title, description, date, tags, categories, series, address and docs position in the side panel. Rename, merge or remove a tag or category across the whole site. Changing the address of a published page adds a redirect from the old one.
 - **Safe files:** changes save as you type. Only the blocks you edit are rewritten; the rest of the file, unknown frontmatter included, stays as it was. If the file changed on disk meanwhile, the editor asks. Deleted pages go to `.redpen-trash/` in the site and can be restored.
 
-The editor runs on your machine only and is never part of the built site, which stays free of JavaScript.
+The editor runs on your machine only and is never part of the built site.
 
 ## Content and frontmatter
 
@@ -275,7 +275,7 @@ Markdown body for the card.
 - `cards`: block wrapper rendering `<div class="cards">` around recursively rendered content (nested `card`, `link-card`, or other shortcodes).
 - `steps`: block wrapper rendering `<div class="steps">` around rendered content; the theme styles the ordered list inside as numbered steps.
 - Attributes are HTML-escaped; unknown shortcodes stay literal/escaped; nested block shortcodes are depth-limited; fenced code is skipped.
-- **Zero-JS guidance:** there is no tabs shortcode (tabs need script or hidden content). Render alternatives as `details` disclosures or visible headings/bold labels; use `steps` around an ordered list for multi-step guides; use `cards`/`link-card` for navigation. Raw HTML in Markdown bodies is escaped unless you opt in with `raw_html`/`allow_raw_html` for trusted content.
+- **Tabs:** there is no tabs shortcode (tabs need script or hidden content). Render alternatives as `details` disclosures or visible headings/bold labels; use `steps` around an ordered list for multi-step guides; use `cards`/`link-card` for navigation. Raw HTML in Markdown bodies is escaped unless you opt in with `raw_html`/`allow_raw_html` for trusted content.
 
 ### Components
 
@@ -500,12 +500,12 @@ theme/
 
 ### Design notes
 
-- **Zero requests beyond the HTML page** (plus the favicon): CSS is inlined from `partials/styles.html`, so there is no render-blocking stylesheet fetch.
-- **System font stack** for body and monospace; no web fonts.
+- **One request per page** (plus the favicon): CSS is inlined from `partials/styles.html`, so there is no render-blocking stylesheet fetch.
+- **System font stack** for body and monospace.
 - **Light and dark mode** through `prefers-color-scheme` and CSS custom properties, with contrast-checked colors.
 - **Accessibility**: skip link to `#main`, `header`/`nav`/`main`/`footer` landmarks, labeled navigation, one `<h1>` per page, `:focus-visible` outlines, `aria-hidden` on decorative separators, `aria-current="page"` in docs sidebars, `rel="prev"`/`rel="next"` on pager links, `noindex` on 404.
 - **Content styles** for paragraphs, headings, lists, tables (horizontally scrollable), blockquotes, inline code, fenced code blocks, task lists, images, horizontal rules, plus callouts, figures, details, kbd, titled code frames (`.code-frame`/`.code-title`), link cards (`.link-card`), card grids (`.cards`/`.card`), steps (`.steps`), docs sidebar/TOC layout, pagination, related/series cards, archive/topics pages, and the search page.
-- **No animations.** Executable JavaScript appears only on `/search/` when `search_ui: true` (one small inline vanilla-JS script); every other page's only `<script>` is JSON-LD data.
+- **JavaScript is opt-in**: `page_script: true` adds one deferred script to pages, and `search_ui: true` adds a small inline script to `/search/`. JSON-LD data is always there.
 
 ### Using the theme in a site
 
@@ -573,6 +573,8 @@ related_count: 3                    # related posts shown on post pages
 toc: true                           # generate TOC from h2–h6 headings (frontmatter toc: false disables per page)
 search_index: true                  # emit /search-index.json
 search_ui: false                    # emit /search/ page with small inline script (true in scaffold/examples)
+page_script: false                  # instant search on every page and copy buttons
+fingerprint: false                  # content-hashed names for CSS, icons and images
 
 # v3: safe defaults + blog parity
 allow_raw_html: false               # true enables raw HTML in ALL Markdown for this build (trusted content only!)
@@ -610,6 +612,8 @@ topics:                             # optional topic groups; generates `topics` 
 | `toc` | `true` | Build TOC from rendered headings `h2` through `h6` |
 | `search_index` | `true` | Write `/search-index.json` and list it in `llms.txt` |
 | `search_ui` | `false` | Emit `/search/`; `true` in `redpen new` scaffolds and examples |
+| `page_script` | `false` | One deferred script: search panel on every page and copy buttons on code |
+| `fingerprint` | `false` | Pages load CSS, icons and images from `/_assets/` under content-hashed names, cached for a year |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
 | `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; default of the next two |
 | `allow_ai_training`, `allow_ai_search` | `allow_ai_crawlers` | Allow crawlers that collect training text, and crawlers that find pages for AI answers |
@@ -635,7 +639,7 @@ Every build produces, alongside the HTML pages:
 | `search-index.json` | Compact JSON array (see [Search](#search)); written when `search_index: true` (default) |
 | `<url>/index.md` | Markdown mirror next to every rendered page, advertised with `<link rel="alternate" type="text/markdown">` and the theme's "Read as Markdown" link (both point directly at the mirror) |
 | `/search/index.html` | Only when `search_ui: true`: server-rendered catalog of indexed entries + one small inline vanilla-JS script reading `/search-index.json` |
-| `_headers` | Security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`), `text/markdown; charset=utf-8` for mirrors, `text/plain` for `llms*.txt`, `application/json` for `search-index.json` |
+| `_headers` | Security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`), `text/markdown; charset=utf-8` and a canonical `Link` for mirrors, `text/plain` for `.txt`, `application/json` for `search-index.json`, one-year caching for `/_assets/` |
 | `_redirects` | `301` rules from frontmatter `aliases` (including docs aliases) to the document's canonical URL (written only when aliases exist) |
 | `404.html` | Not-found page with `noindex` and a link home |
 | `.redpen-manifest.json` | Deterministic JSON array of every output path written by this build; used by the next build to prune stale generated files (unknown files are never deleted) |
@@ -656,12 +660,13 @@ All outputs are deterministic: no build timestamps or random ordering.
 
 ## Search
 
-Search ships in three layers, so the default output stays zero-JS except for the opt-in `/search/` page:
+Search ships in layers; turn on the ones you want:
 
 1. **`/search-index.json`** (when `search_index: true`, default). Compact deterministic JSON array ordered posts newest first, then pages (home page first when `content/pages/index.md` exists), then docs in docs nav order. Entries:
    `{title, url, permalink, kind, section, lang, description, excerpt, tags, date, reading_time, headings, heading_ids, text}`: `kind` is `"post"`, `"page"`, or `"doc"`; `section` is the doc section slug or `""`; `headings` is the TOC titles list and `heading_ids` holds their ids; `text` is the raw Markdown body. Drafts, hidden docs (`hidden: true`/`sidebar: false`), and pages with `search: false` are omitted; the home page is included when it has a source `index.md`. Linked from `llms.txt` (`## Feeds & tools`) and served as `application/json` via `_headers`.
 2. **`redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N]`**: local search over content with no build needed. Deterministic ranking: title > headings > tags > description > body; the same order as the `/search/` page. Human output is a table; `--json` returns `{query, count, results:[{title, url, anchor, kind, score, snippet}]}`. Exit 0 with empty results, 1 on error.
-3. **Optional `/search/` page** when `search_ui: true` (default false in the library; `true` in `redpen new` scaffolds and examples). `templates/search.html` renders a static catalog of all indexed entries server-side (readable with JS disabled) plus one small inline vanilla-JS script that reads `/search-index.json`, filters as you type or from `?q=`, and renders results with `textContent` (no `innerHTML` injection). Header/footer link "Search" when enabled; `/search/` is in the sitemap and `_headers`. The home page is included in the catalog when `content/pages/index.md` exists. This is the only page allowed executable JavaScript; `redpen audit` permits it only when `search_ui: true`.
+3. **Optional `/search/` page** when `search_ui: true` (default false in the library; `true` in `redpen new` scaffolds and examples). `templates/search.html` renders a static catalog of all indexed entries server-side (readable with JS disabled) plus one small inline vanilla-JS script that reads `/search-index.json`, filters as you type or from `?q=`, and renders results with `textContent` (no `innerHTML` injection). Header/footer link "Search" when enabled; `/search/` is in the sitemap and `_headers`. The home page is included in the catalog when `content/pages/index.md` exists. `redpen audit` permits its script only when `search_ui: true`.
+4. **Search on every page** when `page_script: true` (default false): the header Search opens a panel with results as you type, also with `/` and Ctrl/Cmd+K, and code blocks get copy buttons. Pages load one deferred script under 1 KB compressed; the search code and the index load when a reader opens search. The panel uses the native `popover` attribute and a plain form, so it works without JavaScript too. See the [search guide](https://use-redpen.dev/docs/guides/search/#search-on-every-page).
 
 ## Preview server (`redpen serve`)
 
@@ -679,7 +684,7 @@ Search ships in three layers, so the default output stays zero-JS except for the
 
 - exactly one `<h1>`, a meta description, and a canonical URL (except `404.html`);
 - parseable JSON-LD;
-- no executable `<script>` other than `application/ld+json` (and the `/search/` script only for `search/index.html` when `search_ui: true`);
+- no executable `<script>` other than `application/ld+json` (and the `/search/` script for `search/index.html` when `search_ui: true`, and the page script, by exact tag and content, when `page_script: true`);
 - internal `href`/`src`/`srcset` targets exist (external/`mailto:`/`tel:`/`#` ignored);
 - `#fragment` targets exist as `id`/`name` in the target page (this catches heading-slug drift after migrating content);
 - no duplicate `id` attributes;
@@ -744,7 +749,7 @@ The blog output includes `index.html`, `blog/index.html` plus paginated pages, f
 
 - **Raw HTML:** default is escaped. Convert `<kbd>`/`<Aside>` to shortcodes (`kbd`, `callout`), or set `raw_html: true` per trusted document (or `allow_raw_html: true` site-wide) and keep the security caveat in mind.
 - **Fence titles:** Starlight ` ```toml title="file.toml" ` works directly and renders a styled code frame.
-- **Components:** `steps` wraps ordered lists, `cards`/`link-card`/`card` replace LinkCard/card grids, and tabs become `details` disclosures or visible headings/bold labels (zero JS). `Aside` maps to `callout`.
+- **Components:** `steps` wraps ordered lists, `cards`/`link-card`/`card` replace LinkCard/card grids, and tabs become `details` disclosures or visible headings/bold labels. `Aside` maps to `callout`.
 - **Frontmatter:** singular `tag` is merged into `tags`; extra keys such as `readTime` and `tagColor` are available as `page.*`. Add `list_posts: true` / `template: archive.html` for archive pages and `topics` in `site.yaml` for topic hubs.
 - **Sections without `index.md`** work: cards and breadcrumbs link the first visible doc, and `section_order` can be set on a doc; add a hidden section `index.md` when you want a custom `section_title` or `/docs/<section>/` route.
 - **Heading slugs** may differ; run `redpen audit` to find stale `#fragment` links. Rebuilds prune stale generated files via `.redpen-manifest.json`, so removed templates/content disappear automatically (unknown files like `CNAME` are kept).

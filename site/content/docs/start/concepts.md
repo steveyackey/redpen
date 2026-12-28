@@ -90,7 +90,7 @@ One source tree produces several output families:
 
 ## Invariants
 
-- **Zero JavaScript on content pages.** The only allowed `<script>` on ordinary pages is `<script type="application/ld+json">` data. When `search_ui: true`, `/search/index.html` may include one small inline script; the server-rendered catalog still works with JavaScript disabled.
+- **JavaScript is opt-in.** Pages are plain HTML and CSS plus `<script type="application/ld+json">` data. `page_script: true` adds one deferred script for instant search and copy buttons, and `search_ui: true` adds `/search/` with a small inline script and a full server-rendered list. `redpen audit` rejects any other script.
 - **Raw HTML is escaped by default.** Trusted documents can opt in with frontmatter `raw_html: true`; a whole build can opt in with `allow_raw_html: true`. Prefer shortcodes or template markup.
 - **Drafts are excluded everywhere.** A `draft: true` document does not appear in HTML, listings, feeds, sitemap, search, llms outputs, or redirects unless `--drafts` is passed or `drafts: true` is configured.
 - **Output is deterministic.** No build timestamps or random orderings are embedded. Template and tag ordering is stable.
@@ -102,7 +102,7 @@ Every build re-renders all content. There is no incremental content cache in thi
 
 ## What redpen does not do
 
-- No client framework, hydration, or client-side router.
+- Pages navigate as ordinary links; there is no client-side router.
 - No production server. `redpen serve` is for local preview.
 - No image processing during the build. Images are shrunk when you add them in `redpen edit` or run `redpen optimize-images`; the build only offers the smaller copies it finds.
 - No tabs or other script-dependent components. Use `details`, headings, cards, steps, or [your own components](../guides/components.md) instead.

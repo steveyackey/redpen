@@ -1,6 +1,6 @@
 # Site configuration for the redpen docs example.
 title: "redpen Docs"
-description: "Guides and reference for redpen, a fast, accessible, zero-JavaScript static site generator written in Blood."
+description: "Guides and reference for redpen, a fast, accessible static site generator written in Blood."
 base_url: "https://example.com"
 author: "redpen contributors"
 language: "en"

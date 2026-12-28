@@ -368,13 +368,9 @@ test "build_site fixture site on memfs emits all outputs" {
         assert headers.contains("/*\n")
         assert headers.contains("X-Content-Type-Options: nosniff")
         assert headers.contains("Referrer-Policy: strict-origin-when-cross-origin")
-        assert headers.contains("/index.md\n  Content-Type: text/markdown; charset=utf-8")
-        assert headers.contains("/blog/hello/index.md\n  Content-Type: text/markdown; charset=utf-8")
-        assert headers.contains("/blog/xss/index.md\n  Content-Type: text/markdown; charset=utf-8")
-        assert headers.contains("/about/index.md\n  Content-Type: text/markdown; charset=utf-8")
-        assert headers.contains("/llms.txt\n  Content-Type: text/plain; charset=utf-8")
-        assert headers.contains("/llms-full.txt\n  Content-Type: text/plain; charset=utf-8")
-        assert headers.contains("/llms-small.txt\n  Content-Type: text/plain; charset=utf-8")
+        assert headers.contains("/*index.md\n  Content-Type: text/markdown; charset=utf-8\n  Link: <https://example.com/:splat>; rel=\"canonical\"\n")
+        assert headers.contains("/*.txt\n  Content-Type: text/plain; charset=utf-8")
+        assert !headers.contains("_assets")
         assert headers.contains("/search-index.json\n  Content-Type: application/json; charset=utf-8")
         assert !headers.contains("/blog/draft/index.md")
 
@@ -457,7 +453,7 @@ test "build_site include drafts override emits draft everywhere" {
         assert build_test_read("out/llms-full.txt")?.contains("Draft body must not appear.")
         assert build_test_read("out/tags/blood/index.html")?.contains("Draft Post")
         assert build_test_read("out/tags/index.html")?.contains(">blood (2)</a>")
-        assert build_test_read("out/_headers")?.contains("/blog/draft/index.md")
+        assert std.sys.Fs.exists("out/blog/draft/index.md")?
         let blog_html = build_test_read("out/blog/index.html")?
         let draft_pos = std.text.find(blog_html, "/blog/draft/") ?? 0u64
         let hello_pos = std.text.find(blog_html, "/blog/hello/") ?? 0u64

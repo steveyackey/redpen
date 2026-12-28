@@ -23,6 +23,8 @@ paginate_tags: true
 related_count: 3
 search_index: true
 search_ui: true
+page_script: true
+fingerprint: true
 
 drafts: false
 sitemap: true

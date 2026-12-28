@@ -1,6 +1,6 @@
 ---
 title: "Shortcodes"
-description: "Add callouts, figures, collapsible details, link cards, cards, steps, titled code fences, and keyboard keys to Markdown with zero-JavaScript shortcodes."
+description: "Add callouts, figures, collapsible details, link cards, cards, steps, titled code fences, and keyboard keys to Markdown with shortcodes."
 order: 4
 ---
 
@@ -39,7 +39,7 @@ This note has no title. The body is normal Markdown, including `inline code` and
 {{< /callout >}}
 
 {{< callout type="tip" title="Callouts are plain HTML" >}}
-The rendered element is an `<aside class="callout callout-tip" role="note">` with an optional `<p class="callout-title">`. Screen readers announce it as a note, and no script is involved.
+The rendered element is an `<aside class="callout callout-tip" role="note">` with an optional `<p class="callout-title">`. Screen readers announce it as a note.
 {{< /callout >}}
 
 {{< callout type="info" title="Info callout" >}}

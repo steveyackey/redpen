@@ -1,19 +1,20 @@
 ---
 title: "Documentation"
-description: "Guides and reference for redpen, a static site generator written in Blood: docs, blogs, zero-JavaScript pages, and agent-readable output."
+description: "Guides and reference for redpen, a static site generator written in Blood: docs, blogs, a visual editor, search, and agent-readable output."
 order: 1
 updated: "2026-12-27"
 ---
 
-**redpen** turns Markdown, YAML frontmatter, and HTML templates into a static site: HTML pages, docs navigation, RSS, a sitemap, JSON-LD, and plain-text output for software agents. It ships as a single [Blood](https://github.com/steveyackey/blood) binary and needs no Node toolchain.
+**redpen** turns Markdown, YAML frontmatter, and HTML templates into a static site: HTML pages, docs navigation, RSS, a sitemap, JSON-LD, and plain-text output for software agents. It ships as a single binary written in [Blood](https://github.com/steveyackey/blood).
 
 ## What you get
 
-- Content pages contain no JavaScript. The default theme inlines its CSS, so a page is one request plus the favicon. The only page with a script is the optional `/search/` page, enabled by `search_ui: true`.
+- Pages are plain HTML and CSS. The default theme inlines its CSS, so a page is one request plus the favicon.
+- JavaScript is opt-in. Set `page_script: true` for instant search and copy buttons; this site has it on. See [Search](guides/search.md#search-on-every-page).
 - Folders under `content/docs/` become sections, and `index.md` files become their landing pages. The sidebar, breadcrumbs, table of contents, and previous/next links are generated from frontmatter.
 - Blog posts go through the same build and get tags, topics, pagination, archives, related posts, and series.
 - Every content page has a Markdown mirror, and every build writes `llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, and `search-index.json`.
-- The same input always produces the same output, with no build timestamps or random ordering. A rebuild deletes files it no longer generates and leaves unknown files such as `CNAME` alone.
+- The same input always produces the same output, byte for byte. A rebuild deletes files it no longer generates and leaves unknown files such as `CNAME` alone.
 
 ## How these docs are organized
 

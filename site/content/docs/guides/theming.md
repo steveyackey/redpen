@@ -65,7 +65,7 @@ If you prefer a cacheable external stylesheet, replace the include with a link a
 <link rel="stylesheet" href="/style.css">
 ```
 
-The starter scaffold and this docs site take the external stylesheet approach. Both options are zero-JavaScript.
+The starter scaffold and this docs site take the external stylesheet approach.
 
 ## CSS tokens
 
@@ -79,7 +79,7 @@ The default theme's `theme/static/style.css` uses CSS custom properties with lig
 | `--accent`, `--accent-hover` | Links, buttons, and focus outlines |
 | `--code-bg` | Inline code and code block background |
 | `--radius`, `--wrap` | Corner radius and content width |
-| `--sans`, `--mono` | System font stacks; no web fonts |
+| `--sans`, `--mono` | System font stacks |
 | `--tk`, `--ts`, `--tc`, `--tn`, `--ty`, `--tf`, `--tp`, `--to`, `--td`, `--tx` | Syntax highlighting token colors |
 
 Re-theme by overriding tokens in your own stylesheet:
@@ -127,7 +127,7 @@ scripts/sync-theme.sh --check  # exit 1 on drift
 - Visible `:focus-visible` styles and contrast-checked colors in both light and dark schemes.
 - `aria-current="page"` in docs navigation and pagination; `rel="prev"`/`rel="next"` on pager and post navigation.
 - `aria-hidden="true"` on decorative separators and icons; meaningful `alt` text on figures.
-- No animations or third-party requests; no executable script on content pages.
+- Templates load files from the same site; scripts are limited to the ones redpen writes, which `redpen audit` checks.
 
 ## Next
 

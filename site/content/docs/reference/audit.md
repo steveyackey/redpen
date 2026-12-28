@@ -11,7 +11,7 @@ updated: "2026-12-27"
 redpen audit [DIR] [-o OUT] [--strict] [--json]
 ```
 
-- `DIR` defaults to `.`; configuration is read from `<DIR>/site.yaml` (in particular `output_dir` and `search_ui`).
+- `DIR` defaults to `.`; configuration is read from `<DIR>/site.yaml` (in particular `output_dir`, `search_ui`, and `page_script`).
 - `-o OUT` / `--out OUT` audits `OUT` instead of the configured output directory.
 - If the output directory does not exist, the command fails with `output directory not found: … (run \`redpen build\` first)`.
 - `--strict` fails on warnings too.
@@ -36,11 +36,12 @@ Every `.html` file under the output directory is scanned. Checks are independent
 | --- | --- | --- |
 | Script policy | Any `<script>` whose `type` is not `application/ld+json` | `<file>: executable <script> is not allowed` |
 | Search exception | Same, unless `<file>` is exactly `search/index.html` and the site config has `search_ui: true` | none |
+| Page script | With `page_script: true`: a tag that differs from the one redpen writes, or a script in `_assets/` whose content differs | `<file>: executable <script> is not allowed`, `<file>: the script is not the one redpen writes` |
 | Inline event handlers | Any attribute whose name starts with `on` followed only by letters (for example `onclick`, `onload`, `onerror`) | `<file>: inline event handler attribute "onclick"` |
 | `javascript:` URLs | An `href` or `src` value starting with `javascript:` (case-insensitive) | `<file>: javascript: URL in "href"` |
 | `javascript:` in `srcset` | Any `srcset` candidate URL starting with `javascript:` | `<file>: javascript: URL in srcset` |
 
-JSON-LD blocks are data, not executable script, and are always allowed. The `/search/` page's inline script is allowed only when `search_ui: true` is present in the site config that `redpen audit` reads. Auditing an alternate output directory with `-o` still uses `site.yaml` for this decision.
+JSON-LD blocks are data, not executable script, and are always allowed. The `/search/` page's inline script is allowed only when `search_ui: true` is present in the site config that `redpen audit` reads. The page script is accepted only with `page_script: true`, and only when its tag and content are exactly those of the redpen version that runs the audit. Auditing an alternate output directory with `-o` still uses `site.yaml` for this decision.
 
 ### Ids and fragments
 

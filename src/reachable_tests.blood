@@ -1,0 +1,26 @@
+namespace redpen
+
+test "reachable: code takes the focus" {
+    assert with_reachable_content("<pre><code class=\"language-sh\">ls</code></pre>") == "<pre tabindex=\"0\"><code class=\"language-sh\">ls</code></pre>"
+}
+
+test "reachable: a task checkbox is named by its text" {
+    let html = with_reachable_content(render_markdown("- [x] Buy **oat** \"milk\"\n- [ ] Bake\n  - [ ] Sift\n"))
+    assert html.contains("aria-label=\"Buy oat &quot;milk&quot;\"")
+    assert html.contains("aria-label=\"Bake\"")
+    assert html.contains("aria-label=\"Sift\"")
+}
+
+test "reachable: tables scroll in a region named by caption or heading" {
+    let t = "<table><tr><td>1</td></tr></table>"
+    let html = with_reachable_content("<h2 id=\"o\">Options &amp; <code>flags</code></h2>$t$t<h2>Two</h2><table><caption>Prices</caption></table>")
+    assert html.contains("<div class=\"table-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Table: Options &amp; flags\">$t</div>")
+    assert html.contains("aria-label=\"Table: Options &amp; flags (2)\"")
+    assert html.contains("aria-label=\"Table: Prices\"")
+    assert with_reachable_content(t).contains("aria-label=\"Table\"")
+}
+
+test "reachable: marked blocks of the editor are left alone" {
+    let html = "<pre data-rp=\"1\"><code>x</code></pre><table data-rp=\"2\"></table>"
+    assert with_reachable_content(html.clone()) == html
+}

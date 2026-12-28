@@ -115,8 +115,8 @@ Attach the custom domain `use-redpen.dev` to the `redpen-docs` project in the Cl
 
 Cloudflare Pages reads `_headers` and `_redirects` automatically when they exist at the root of the deployed output; redpen writes both into `public/`.
 
-- `_headers` sets security headers and the correct `Content-Type` for Markdown mirrors (`text/markdown; charset=utf-8`), `llms*.txt` and docs bundles (`text/plain; charset=utf-8`), and `search-index.json` (`application/json; charset=utf-8`). Disable it with `headers_file: false` if you manage headers another way.
-- `_redirects` contains `301` rules for frontmatter `aliases` and is written only when aliases exist.
+- `_headers` sets security headers and the correct `Content-Type` for Markdown mirrors (`text/markdown; charset=utf-8`), `llms*.txt` and docs bundles (`text/plain; charset=utf-8`), and `search-index.json` (`application/json; charset=utf-8`). With `fingerprint: true` it also lets browsers keep `/_assets/` for a year. Disable it with `headers_file: false` if you manage headers another way.
+- `_redirects` contains `301` rules for frontmatter `aliases` and any rules of your own from `static/_redirects`.
 
 Deploy the whole output directory, including these two files. If you use a different host, replicate their behavior.
 
@@ -204,8 +204,8 @@ redpen output works on Netlify, S3/CloudFront, object storage behind a CDN, ngin
 - **Clean URLs:** pages are written as `<path>/index.html`. Configure the host to serve directory indexes (`try_files $uri $uri/ =404` in nginx, or equivalent).
 - **404 page:** upload `404.html` and configure it as the not-found document. Do not add a SPA fallback that serves `index.html` for unknown paths; the site is static.
 - **Headers and redirects:** Netlify reads `_headers` and `_redirects` directly. For other hosts, configure equivalent `Content-Type` rules for `.md`, `.json`, and `.txt` files and map `aliases` to 301 redirects.
-- **No server-side features:** there are no functions, image resizing endpoints, or rewrites. Shrink images before building with `redpen optimize-images`.
-- **Static assets:** everything in `static/` is copied to the output root on every build. Prefer long-lived cache headers for hashed or versioned asset filenames; HTML references `/style.css` and `/favicon.svg` directly.
+- **Everything is a file:** functions, image resizing, and rewrites are up to your host. Shrink images before building with `redpen optimize-images`.
+- **Static assets:** everything in `static/` is copied to the output root on every build. Set `fingerprint: true` to load them under names that change with their content, which are safe to cache for a year. See [caching](performance.md#caching).
 
 ## Updating
 

@@ -1,9 +1,9 @@
 ---
 title: "redpen Docs"
-description: "Documentation for redpen, a fast, accessible, zero-JavaScript static site generator written in Blood."
+description: "Documentation for redpen, a fast, accessible static site generator written in Blood."
 ---
 
-**redpen** turns Markdown, YAML frontmatter, and HTML templates into a fast static site with a docs mode, RSS, sitemap, JSON-LD, `llms.txt`, Markdown mirrors, a search index, and no executable JavaScript on content pages.
+**redpen** turns Markdown, YAML frontmatter, and HTML templates into a fast static site with a docs mode, RSS, sitemap, JSON-LD, `llms.txt`, Markdown mirrors, and a search index. Pages are plain HTML and CSS; JavaScript is opt-in.
 
 This example site is the documentation you are reading. It is built from the same `theme/` templates and `scripts/sync-theme.sh` workflow that ship with the repository.
 

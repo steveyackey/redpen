@@ -37,5 +37,5 @@ The side panel holds the title, description, date, draft status, tags, categorie
 - Deleted pages move to `.redpen-trash/` in the site directory and can be restored. Add that directory to `.gitignore`.
 
 {{< callout type="note" title="Local only" >}}
-The editor listens on `127.0.0.1` and refuses requests from other websites. Nothing of it is written to the built site, which stays free of JavaScript.
+The editor listens on `127.0.0.1` and refuses requests from other websites. It is a local tool: the built site holds only your pages.
 {{< /callout >}}

@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-header">
   <h1>Search</h1>
-  <p class="lead">Find posts, pages, and documentation. Results appear as you type. Without JavaScript, the list below still links to every page.</p>
+  <p class="lead">Find posts, pages, and documentation. Type a word or two, or pick from the list below.</p>
 </header>
 <form class="search-form" action="/search/" method="get" role="search">
   <label for="search-input">Search this site</label>
@@ -25,6 +25,6 @@
   <li class="empty">Nothing indexed yet.</li>
   {% endfor %}
 </ul>
-<noscript><p class="search-noscript">JavaScript is off, so the full build-time catalog is shown above. You can also read the raw <a href="/search-index.json">search-index.json</a>.</p></noscript>
+<noscript><p class="search-noscript">The list above has every page. The same data is in <a href="/search-index.json">search-index.json</a>.</p></noscript>
 <script>{{ search_script | safe }}</script>
 {% endblock %}

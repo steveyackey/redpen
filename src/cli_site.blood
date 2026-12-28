@@ -243,7 +243,7 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
             return cli_fail(json, "output directory not found: $out_path (run `redpen build` first)")
         }
         let allow_search = cfg.search_ui
-        let report = audit_site(out_path, allow_search, scaffold_today())?
+        let report = audit_site(out_path, allow_search, cfg.page_script, scaffold_today())?
         let passed = report.ok && !(opts.strict && report.warnings.len() > 0u64)
         if json {
             let problems = Vec.with_capacity(report.problems.len())

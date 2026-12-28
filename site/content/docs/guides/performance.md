@@ -1,6 +1,6 @@
 ---
 title: "Performance"
-description: "Build-speed design, synthetic benchmarks, zero-JavaScript runtime performance, CSS and image tradeoffs, and the image pipeline."
+description: "Build-speed design, synthetic benchmarks, what pages load, caching, CSS and image tradeoffs, and the image pipeline."
 order: 12
 updated: "2026-12-27"
 ---
@@ -19,7 +19,7 @@ This page covers what keeps builds fast, how to measure them, and what keeps the
 | Borrow template data | Loops and conditions read page data in place instead of copying it |
 | Write only what changed | A rebuild compares each page with the file on disk and skips identical ones |
 | Manifest pruning | Reads the previous manifest and deletes only stale files; cost is proportional to prior outputs |
-| No client assets to bundle | No JavaScript bundling, minification pipeline, or asset graph |
+| Few client assets | The stylesheet and the optional page script are copied as they are, with nothing to bundle |
 
 There is no incremental cache in the current release. Every build renders every page. A rebuild then skips writing files that have not changed and removes files listed in the prior manifest that are no longer generated.
 
@@ -53,12 +53,36 @@ What to expect:
 ## Runtime performance
 
 - **Plain HTML and CSS by default.** The only script on ordinary pages is JSON-LD data.
-- **One optional script.** When `search_ui: true`, `/search/` adds one small inline vanilla-JS script that fetches `/search-index.json`; the page still works as a static catalog with JavaScript disabled.
+- **Optional scripts.** `search_ui: true` adds `/search/` with a small inline script and a full list of pages in the HTML. `page_script: true` adds one deferred script to every page; see [the page script](#the-page-script).
 - **Inline or external CSS choice.** The default theme inlines its minified CSS (about 14 KB in the repository theme) in a `<style>` block, avoiding a render-blocking request. The tradeoff is repeated CSS in every HTML response and no shared cache. Linking `/style.css` (as the starter scaffold does) adds one cacheable request. Both are reasonable; test with your traffic.
-- **System fonts only.** The default theme uses system sans-serif and monospace stacks; no web font request or layout shift from font loading.
+- **System fonts.** The default theme uses system sans-serif and monospace stacks, so text shows at once and does not move.
 - **Self-contained output.** The pages redpen generates refer only to files in the same site.
 - **Accessibility:** skip link, landmarks, one `<h1>`, visible focus styles, `aria-current` docs sidebar, native `<details>` for disclosures, and light/dark colors via `prefers-color-scheme`.
-- **Clean URLs and static delivery:** directory-style URLs serve `index.html` directly; `_headers` sets content types for Markdown mirrors, llms files, and JSON. The default theme does not emit asset-hash filenames, so configure caching according to how often you change static assets.
+- **Clean URLs and static delivery:** directory-style URLs serve `index.html` directly; `_headers` sets content types for Markdown mirrors, llms files, and JSON. See [caching](#caching).
+
+## The page script
+
+`page_script: true` is off by default. With it on, a page loads one deferred script of less than 1 KB compressed, which listens for clicks and shortcuts and adds copy buttons. The search code and the index load on the first sign that a reader will search: pointing at, focusing, or opening Search. A test in the repository fails when the page script reaches 1 KB or the search code 4 KB, compressed.
+
+## Caching
+
+```yaml title="site.yaml"
+fingerprint: true
+```
+
+With `fingerprint: true`, pages load stylesheets, icons, and images from `/_assets/` under names that contain a hash of the content, such as `/_assets/style.726a6ec954.css`. When a file changes, so does its name. `_headers` lets browsers keep that folder for a year without asking again:
+
+```text title="_headers"
+/_assets/*
+  Cache-Control: public, max-age=31536000, immutable
+```
+
+- The page script and the search index that the search box reads always get such names.
+- The original files stay where they were, so `/style.css`, `/search-index.json`, and links from other sites keep working. Only files that pages load are written twice.
+- HTML keeps the host's default, which on Cloudflare Pages is to check for a new version on every visit.
+- Markdown mirrors, llms files, feeds, `og:image`, and canonical links use the plain addresses.
+- A stylesheet that refers to other files by a relative `url()` or `@import` keeps its own name, because it would not work from another folder. Use root-relative URLs (`url("/img/a.png")`).
+- `redpen serve` and `redpen edit` use plain names, since they cache nothing.
 
 ## Images
 

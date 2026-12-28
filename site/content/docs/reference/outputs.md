@@ -80,6 +80,8 @@ Mirror contents:
 | `_llms-txt/docs-<slug>.txt` | `llms: true` | Per-section bundle; nested `guides/advanced` becomes `docs-guides-advanced.txt`; sections with no included docs get no bundle |
 | `search-index.json` | `search_index: true` | Compact deterministic JSON array of indexed entries |
 | `search/index.html` | `search_ui: true` + `search.html` | Static catalog plus one inline script |
+| `_assets/page.HASH.js`, `_assets/search.HASH.js`, `_assets/search-index.HASH.json` | `page_script: true` | The page script, the search code, and the index it reads |
+| `_assets/NAME.HASH.EXT` | `fingerprint: true` | Copies of the stylesheets, icons, and images that pages load |
 
 Exclusions and ordering:
 
@@ -103,25 +105,35 @@ Written when `headers_file: true` (default), in Cloudflare Pages / Netlify synta
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
-/<mirror path>
+/*index.md                  (when Markdown mirrors are on)
   Content-Type: text/markdown; charset=utf-8
+  Link: <https://example.com/:splat>; rel="canonical"
 
-/<bundle path>
+/*.txt                      (llms files and docs bundles)
   Content-Type: text/plain; charset=utf-8
 
 /search-index.json          (when search_index is true)
   Content-Type: application/json; charset=utf-8
 
-/llms.txt
-/llms-full.txt
-/llms-small.txt             (each with text/plain; charset=utf-8)
+/_assets/*                  (with page_script or fingerprint)
+  Cache-Control: public, max-age=31536000, immutable
 ```
 
-The security headers apply to all paths. Each Markdown mirror gets its own `text/markdown; charset=utf-8` block; each docs bundle and the three llms files get `text/plain; charset=utf-8`. No `Cache-Control` rules are emitted in the current release.
+The security headers apply to all paths. The other rules are patterns, so the file stays far below the 100 rules that Cloudflare Pages reads, however large the site is. The `Link` header names the HTML page as the original of its Markdown mirror; Cloudflare fills in `:splat` with the matched path.
+
+Netlify reads the same file and documents wildcards in paths, but not `:splat` in header values. On Netlify, check the `Link` header of a mirror, or set `headers_file: false` and add your own `static/_headers`.
 
 ### `_redirects`
 
-Written only when at least one published document has non-empty `aliases`. Each alias becomes a line:
+For other redirects, such as a short address for a file elsewhere, add your own `static/_redirects`:
+
+```text title="static/_redirects"
+/install.sh https://example.com/releases/latest/install.sh 302
+```
+
+The build puts these rules first and adds the ones for aliases after them. `redpen audit` accepts links to addresses that are redirected.
+
+Rules for aliases are written when a published document has non-empty `aliases`. Each alias becomes a line:
 
 ```text
 <normalized alias> <document url> 301

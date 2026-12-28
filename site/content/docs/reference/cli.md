@@ -224,7 +224,7 @@ Human output prints a count and a `SCORE  KIND  TITLE  URL` table with snippets.
 redpen new DIR [--json]
 ```
 
-Creates a 24-file starter site: `site.yaml` (`search_ui: true`), `content/posts/hello-world.md`, `content/pages/about.md`, a two-page docs section (`content/docs/index.md`, `content/docs/guides/index.md`, `content/docs/guides/getting-started.md`), templates (`base`, `index`, `post`, `page`, `blog`, `tag`, `tags`, `404`, `docs`, `doc`, `search`, and partials `docs-sidebar`, `toc`, `pagination`), `static/style.css`, `static/favicon.svg`, `AGENTS.md`, and `CLAUDE.md` (which contains `@AGENTS.md`).
+Creates a 26-file starter site: `site.yaml` (`search_ui: true`), `content/posts/hello-world.md`, `content/pages/about.md`, a two-page docs section (`content/docs/index.md`, `content/docs/guides/index.md`, `content/docs/guides/getting-started.md`), templates (`base`, `index`, `post`, `page`, `blog`, `tag`, `tags`, `404`, `docs`, `doc`, `search`, and partials `docs-sidebar`, `toc`, `pagination`, `page-script`, `search-panel`), `static/style.css`, `static/favicon.svg`, `AGENTS.md`, and `CLAUDE.md` (which contains `@AGENTS.md`).
 
 Refuses to scaffold into a non-empty directory. `--json` prints `{ok, dir, files}`; human output prints the file count, `next: redpen build DIR`, and an agent-skill hint.
 

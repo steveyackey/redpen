@@ -1,0 +1,74 @@
+/// Text colours of the default theme and of new sites against their backgrounds (WCAG AA, 4.5:1).
+namespace redpen
+
+/// Relative luminance of `#rrggbb`.
+priv fn luminance(color: str) -> f64 {
+    let sum = 0.0f64
+    let weights = [0.2126f64, 0.7152f64, 0.0722f64]
+    for i in 0u64..3u64 {
+        let c = (hex_value(color.byte(1u64 + 2u64 * i)) * 16u64 + hex_value(color.byte(2u64 + 2u64 * i))).to_f64() / 255.0f64
+        sum += weights[i] * if c <= 0.04045f64 { c / 12.92f64 } else { power_2_4((c + 0.055f64) / 1.055f64) }
+    }
+    sum
+}
+
+priv fn hex_value(b: u8) -> u64 {
+    if b >= 'a' { (b - 'a').to_u64() + 10u64 } else { (b - '0').to_u64() }
+}
+
+/// `x` to the power 2.4: its square times the fifth root of its square, by Newton's method.
+priv fn power_2_4(x: f64) -> f64 {
+    let square = x * x
+    let root = 1.0f64
+    for _ in 0u64..60u64 { root = (4.0f64 * root + square / (root * root * root * root)) / 5.0f64 }
+    square * root
+}
+
+priv fn contrast(a: str, b: str) -> f64 {
+    let x = luminance(a)
+    let y = luminance(b)
+    if x > y { (x + 0.05f64) / (y + 0.05f64) } else { (y + 0.05f64) / (x + 0.05f64) }
+}
+
+/// Value of `--name` in the light part of a stylesheet, or in its first dark block.
+priv fn css_color(css: str, name: str, dark: bool) -> str {
+    let split = css.find("@media (prefers-color-scheme: dark)") ?? css.len()
+    let part = if dark { css[split..css.len()] } else { css[0u64..split] }
+    let at = (part.find("--$name: #") ?? u64.MAX)
+    assert at != u64.MAX
+    let start = at + name.len() + 4u64
+    part[start..start + 7u64].clone()
+}
+
+priv fn low_contrast(css: str, texts: [str], backgrounds: [str]) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for dark in [false, true] {
+        for text in texts {
+            for background in backgrounds {
+                let ratio = contrast(css_color(css, text, dark), css_color(css, background, dark))
+                if ratio < 4.5f64 { out.push("$text on $background, dark: $dark") }
+            }
+        }
+    }
+    out
+}
+
+test "contrast: the calculation knows black, white and a known pair" {
+    assert contrast("#000000", "#ffffff") > 20.99f64 && contrast("#000000", "#ffffff") < 21.01f64
+    assert contrast("#767676", "#ffffff") > 4.5f64 && contrast("#777777", "#ffffff") < 4.5f64
+}
+
+test "contrast: new sites are readable in light and dark" {
+    let texts = ["fg", "muted", "accent", "tok-keyword", "tok-string", "tok-comment", "tok-number", "tok-type", "tok-function", "tok-property", "tok-parameter", "tok-variable", "tok-constant", "tok-operator", "tok-punctuation", "tok-addition", "tok-deletion", "tok-info"]
+    assert low_contrast(SCAFFOLD_STYLE_CSS, texts, ["bg", "card"]) == []
+    // Buttons, badges and the current page number use the background colour on the accent.
+    assert !SCAFFOLD_STYLE_CSS.contains("color: #fff")
+}
+
+test "contrast: the default theme is readable in light and dark" {
+    provide { std.sys.Host } {
+        let css = std.sys.Fs.read_text("theme/static/style.css")?
+        assert low_contrast(css, ["text", "muted", "accent", "accent-hover"], ["bg", "surface", "code-bg"]) == []
+        assert low_contrast(css, ["tk", "ts", "tc", "tn", "ty", "tf", "tp", "to", "td", "tx"], ["code-bg"]) == []
+    }
+}

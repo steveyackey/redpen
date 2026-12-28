@@ -20,7 +20,7 @@ redpen new my-site
 cd my-site
 ```
 
-`redpen new` refuses to scaffold into a non-empty directory. The starter contains 24 files:
+`redpen new` refuses to scaffold into a non-empty directory. The starter contains 26 files:
 
 ```text
 my-site/
@@ -36,7 +36,7 @@ my-site/
 │           ├── index.md
 │           └── getting-started.md
 ├── templates/          # base, index, post, page, blog, tag, tags, 404,
-│                       # docs, doc, search, and three partials
+│                       # docs, doc, search, and five partials
 └── static/
     ├── style.css
     └── favicon.svg

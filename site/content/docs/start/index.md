@@ -8,7 +8,7 @@ sidebar_label: "Overview"
 updated: "2026-12-27"
 ---
 
-This section takes you from an empty directory to a built and audited site. redpen is a single binary, so there is no Node.js or bundler to set up.
+This section takes you from an empty directory to a built and audited site. redpen is a single binary, so installing it is one download.
 
 ## What you need
 

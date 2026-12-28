@@ -1,15 +1,16 @@
 ---
 title: "Search"
-description: "The deterministic search index, the optional /search/ page with no dependencies, and search from the CLI."
+description: "The deterministic search index, instant search on every page, the /search/ page, and search from the CLI."
 order: 7
 updated: "2026-12-27"
 ---
 
-Search has three parts, and none of them adds JavaScript to content pages:
+Search comes in layers. The first two are always there; turn on the others when you want them:
 
 1. A deterministic `search-index.json` written by the build.
-2. `redpen search`, which queries site content from the command line with no build step.
-3. An optional `/search/` page (`search_ui: true`) that renders a static catalog and adds one small inline script.
+2. `redpen search`, which queries site content from the command line without a build.
+3. A `/search/` page (`search_ui: true`) that lists every page and finds them as you type.
+4. A search box on every page (`page_script: true`).
 
 ## The search index
 
@@ -73,9 +74,35 @@ How the page behaves:
 
 The script comes with redpen: `search.html` prints it with `<script>{{ search_script | safe }}</script>`. The class names of a result are the `data-item`, `data-title`, `data-tag` and `data-text` attributes of the results list. A site made with an older version keeps its own script until you copy the new `search.html` from the theme.
 
-{{< callout type="warning" title="Search is the only script exception" >}}
-Every ordinary content page's only `<script>` is JSON-LD data. `redpen audit` allows an executable script only in `search/index.html`, and only when `search_ui: true` is set in the site config it reads. Do not add scripts elsewhere.
-{{< /callout >}}
+## Search on every page
+
+JavaScript is opt-in. Set `page_script: true` to open search from any page, and to put a copy button on code blocks:
+
+```yaml title="site.yaml"
+search_index: true
+search_ui: true
+page_script: true
+```
+
+- **Search** in the header opens a panel. So do {{< kbd >}}/{{< /kbd >}} and {{< kbd >}}Ctrl K{{< /kbd >}} ({{< kbd >}}⌘ K{{< /kbd >}} on a Mac). Results appear as you type, in the same order as on `/search/`.
+- The arrow keys choose a result, {{< kbd >}}Enter{{< /kbd >}} opens it, and {{< kbd >}}Esc{{< /kbd >}} closes the panel. On a phone the panel fills the screen.
+- The browser opens and closes the panel itself, and the field is a normal form. With JavaScript off, {{< kbd >}}Enter{{< /kbd >}} opens `/search/`. In a browser without [popover](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API) support, Search stays a link.
+- Pages load one deferred script of less than 1 KB compressed. The search code (less than 4 KB) and the index load when a reader is about to search.
+
+The default theme and new sites include it. In a theme of your own, add two includes to `base.html`, and the button to the header:
+
+```html title="templates/base.html"
+{% if site.page_script %}{% include "partials/page-script.html" %}{% endif %}   <!-- at the end of <head> -->
+{% if site.page_script %}{% include "partials/search-panel.html" %}{% endif %}  <!-- at the end of <body> -->
+```
+
+```html title="templates/partials/header.html"
+<button type="button" class="search-open" popovertarget="search-panel">Search</button><a href="/search/">Search</a>
+```
+
+Copy both partials from the [default theme](https://github.com/steveyackey/redpen/tree/main/theme/templates/partials). The styles hide the link where the button works.
+
+`redpen audit` accepts exactly these scripts, by content, and reports any other. See [script policy](../reference/audit.md#script-policy-and-unsafe-attributes).
 
 ## CLI search
 

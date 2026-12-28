@@ -64,7 +64,7 @@ nix run github:steveyackey/redpen -- new my-site
 nix shell github:steveyackey/redpen
 ```
 
-To update a Nix-managed install, use `nix profile upgrade` or `nix flake update` rather than `redpen update`. Nix builds are cached on the [redpen Cachix cache](https://redpen.cachix.org), which `flake.nix` configures automatically.
+To update a Nix-managed install, use `nix profile upgrade` or `nix flake update` rather than `redpen update`. Nix builds are cached in the [redpen Cachix cache](https://redpen.cachix.org), which `flake.nix` configures automatically.
 
 ### Work on redpen from a clone
 

@@ -10,12 +10,12 @@
       <h1>markdown in.<br><span class="hero-red">plain html out.</span></h1>
       <p class="hero-lead">redpen builds docs sites and blogs from Markdown, YAML, and HTML templates. Pages are plain HTML and CSS, <strong>JavaScript is opt-in</strong>, and each page is also published as Markdown that agents can read.</p>
       <div class="install">
-        <p class="install-label" id="install-sh">macOS and Linux</p>
-        <pre aria-labelledby="install-sh"><code>curl -fsSL https://use-redpen.dev/install.sh | sh</code></pre>
-        <p class="install-label" id="install-nix">With Nix</p>
-        <pre aria-labelledby="install-nix"><code>nix profile install github:steveyackey/redpen</code></pre>
-        <p class="install-label" id="install-next">Then make a site and open the editor</p>
-        <pre aria-labelledby="install-next"><code>redpen new my-site
+        <p class="install-label">macOS and Linux</p>
+        <pre><code>curl -fsSL https://use-redpen.dev/install.sh | sh</code></pre>
+        <p class="install-label">With Nix</p>
+        <pre><code>nix profile install github:steveyackey/redpen</code></pre>
+        <p class="install-label">Then make a site and open the editor</p>
+        <pre><code>redpen new my-site
 redpen edit my-site</code></pre>
         <p class="install-note">For macOS on Apple silicon and Linux on x86_64 or arm64. <a href="https://github.com/steveyackey/redpen/blob/main/scripts/install.sh" rel="noopener">Read the install script</a>.</p>
       </div>
@@ -27,7 +27,7 @@ redpen edit my-site</code></pre>
     <div class="hero-art" aria-hidden="true">
       <div class="pen-card">
         <div class="pen-glow"></div>
-        <img class="hero-pen" src="/pen.svg" width="580" height="232" style="height:auto" alt="">
+        <img class="hero-pen" src="/pen.svg" width="580" height="232" style="height:auto" fetchpriority="high" alt="">
         <span class="chip chip-a">feed.xml</span>
         <span class="chip chip-b">llms.txt</span>
         <span class="chip chip-c">search-index.json</span>
@@ -41,7 +41,7 @@ redpen edit my-site</code></pre>
 <section class="stats-strip" aria-label="redpen at a glance">
   <div class="container stats-grid">
     <div class="stat"><span class="stat-num">&lt;1s</span><span class="stat-label">typical docs build</span></div>
-    <div class="stat"><span class="stat-num">1</span><span class="stat-label">binary to install</span></div>
+    <div class="stat"><span class="stat-num">1</span><span class="stat-label">setting for instant search</span></div>
     <div class="stat"><span class="stat-num">3</span><span class="stat-label">prebuilt binaries · linux + macos</span></div>
     <div class="stat"><span class="stat-num">280+</span><span class="stat-label">tests · check + lint + audit</span></div>
   </div>
@@ -78,7 +78,7 @@ redpen edit my-site</code></pre>
       <article class="feature-card">
         <div class="feature-top"><span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 4 4-4 4M12 16h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="feature-num">03</span></div>
         <h3>JavaScript is opt-in</h3>
-        <p>Pages are plain HTML and CSS. Turn on the <code>/search/</code> page when you want results as you type.</p>
+        <p>Pages are plain HTML and CSS. Turn on instant search and copy buttons when you want them, with one setting. This site has them on.</p>
         <a class="card-link" href="/docs/guides/search/">Search guide <span aria-hidden="true">→</span></a>
       </article>
       <article class="feature-card">
@@ -115,7 +115,7 @@ redpen edit my-site</code></pre>
       <p>The default theme uses system fonts, works from the keyboard, and is styled by one stylesheet. Templates support inheritance, includes, loops, and filters, and they escape output by default.</p>
       <div class="terminal">
         <div class="terminal-bar"><span></span><span></span><span></span><em>redpen build</em></div>
-        <pre><code><span class="prompt">$</span> redpen build examples/blog
+        <pre class="terminal-text" tabindex="0"><code><span class="prompt">$</span> redpen build examples/blog
 built 2 pages, 4 posts, 9 tags -> examples/blog/public (45 files, 588.4 KiB, 30.5 ms)
 <span class="prompt">$</span> redpen audit examples/blog
 audit ok: 26 files, 466 links checked</code></pre>
@@ -136,8 +136,8 @@ audit ok: 26 files, 466 links checked</code></pre>
       </div>
       <div class="terminal">
         <div class="terminal-bar"><span></span><span></span><span></span><em>agent</em></div>
-        <pre><code><span class="prompt">$</span> redpen search "shortcodes" --json
-{"count":3,"results":[{"title":"Shortcodes…","url":"/docs/guides/shortcodes/",…}]}</code></pre>
+        <pre class="terminal-text" tabindex="0"><code><span class="prompt">$</span> redpen search "shortcodes" --json
+{"query":"shortcodes","count":16,"results":[{"title":"Shortcodes","url":"/docs/guides/shortcodes/",…}]}</code></pre>
       </div>
       <a class="btn btn-ghost" href="/docs/guides/seo-and-agents/">SEO and agents guide</a>
     </div>
@@ -155,21 +155,21 @@ audit ok: 26 files, 466 links checked</code></pre>
         <span class="step-num">01</span>
         <h3>install</h3>
         <p>One command on macOS and Linux, or one with Nix.</p>
-        <pre class="code-mini"><code>curl -fsSL https://use-redpen.dev/install.sh | sh</code></pre>
+        <pre class="code-mini" tabindex="0"><code>curl -fsSL https://use-redpen.dev/install.sh | sh</code></pre>
       </div>
       <div class="step-card">
         <span class="step-num">02</span>
         <h3>write &amp; build</h3>
         <p>Make a site, write in the editor or in Markdown files, and build it.</p>
-        <pre class="code-mini"><code>redpen new my-docs
+        <pre class="code-mini" tabindex="0"><code>redpen new my-docs
 redpen edit my-docs
 redpen build my-docs</code></pre>
       </div>
       <div class="step-card">
         <span class="step-num">03</span>
         <h3>deploy</h3>
-        <p>Upload the output to Cloudflare Pages, GitHub Pages, or any static host. Each build removes files it no longer generates, so there is no <code>--clean</code> step.</p>
-        <pre class="code-mini"><code>redpen build site -o site/public
+        <p>Upload the output to Cloudflare Pages, GitHub Pages, or any static host. Each build removes files it no longer generates, so the folder is always ready to upload.</p>
+        <pre class="code-mini" tabindex="0"><code>redpen build site -o site/public
 # deploy site/public with _headers + _redirects</code></pre>
       </div>
     </div>

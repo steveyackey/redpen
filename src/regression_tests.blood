@@ -192,9 +192,9 @@ test "regression: audit decodes URLs and sees disguised scripts" {
         reg_write("/o/café/index.html", head)?
         reg_write("/o/a&b/index.html", head)?
         reg_write("/o/index.html", "$head<a href=\"/caf%C3%A9/#caf%C3%A9\">c</a><a href=\"/a&amp;b/\">d</a><img srcset=\"data:image/png;base64,AA== 1x, /café/ 2x\">")?
-        assert audit_site("/o", false, "")?.problems.is_empty()
+        assert audit_site("/o", false, false, "")?.problems.is_empty()
         reg_write("/o/index.html", "$head<a href=\"java&#115;cript:x\">c</a><form action=\"javascript:x\"></form><a href=\"java\nscript:x\">d</a>")?
-        assert audit_site("/o", false, "")?.problems.len() == 3
+        assert audit_site("/o", false, false, "")?.problems.len() == 3
     }
 }
 

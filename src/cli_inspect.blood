@@ -164,6 +164,8 @@ priv fn inspect_site_value(cfg: SiteConfig, topics: u64) -> Value {
     m.insert("related_count", Value.UInt(cfg.related_count))
     m.insert("search_index", Value.Bool(cfg.search_index))
     m.insert("search_ui", Value.Bool(cfg.search_ui))
+    m.insert("page_script", Value.Bool(cfg.page_script))
+    m.insert("fingerprint", Value.Bool(cfg.fingerprint))
     m.insert("toc", Value.Bool(cfg.toc))
     m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
     m.insert("topics", Value.UInt(topics))

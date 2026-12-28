@@ -7,7 +7,7 @@ Field Notes is written by **Avery Quinn**, a software engineer who likes small b
 
 The blog is a test bed for ideas that show up in the posts:
 
-- **Performance as a default.** Every page is static HTML with an inlined stylesheet and zero client-side JavaScript on content pages; only the optional [search page](/search/) adds a small progressive enhancement.
+- **Performance as a default.** Every page is static HTML with an inlined stylesheet, and the [search page](/search/) finds posts as you type.
 - **Accessibility by construction.** Semantic landmarks, one `<h1>` per page, visible focus styles, and contrast-checked colors in both light and dark modes.
 - **Agent-friendly publishing.** Every post has a Markdown mirror, the site ships `llms.txt` and `llms-full.txt`, and the RSS feed carries full content.
 

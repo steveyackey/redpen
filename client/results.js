@@ -1,7 +1,7 @@
 // Loading the index and showing results, for the search page and the search box.
-const loadIndex = async () => {
-  const response = await fetch("/search-index.json");
-  if (!response.ok) throw new Error("search index unavailable");
+const readIndex = async (url) => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(url + ": " + response.status);
   return (await response.json()).map(prepare);
 };
 
@@ -29,4 +29,16 @@ function add(parent, tag, cls, text) {
   el.textContent = text;
   parent.append(el);
   return el;
+}
+
+// What to show for a hit: the page or the heading in it, and the matching text.
+function describe({ item }, { terms, phrase }) {
+  const at = headingFor(item, terms, phrase);
+  const id = at < 0 ? "" : (item.heading_ids || [])[at];
+  return {
+    href: item.url + (id ? "#" + id : ""),
+    name: (item.title || item.url) + (at < 0 ? "" : " › " + item.headings[at]),
+    label: item.section || item.kind,
+    text: excerpt(item, terms, phrase),
+  };
 }

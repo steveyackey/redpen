@@ -1,4 +1,4 @@
-/* redpen default theme: zero JavaScript, system fonts, light/dark aware. */
+/* redpen default theme: system fonts, light and dark. */
 :root {
   color-scheme: light dark;
   --bg: #fdfdfc; --surface: #f4f4f0; --text: #1b1b18; --muted: #5a5a54;
@@ -37,11 +37,11 @@ img { max-width: 100%; height: auto; }
 
 /* Header and navigation */
 .site-header { border-bottom: var(--line); }
-.header-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1.5rem; padding-block: .95rem; }
-.brand { color: var(--text); font-size: 1.125rem; font-weight: 700; letter-spacing: -.015em; text-decoration: none; }
+.header-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .2rem 1.5rem; padding-block: .4rem; }
+.brand { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); font-size: 1.125rem; font-weight: 700; letter-spacing: -.015em; text-decoration: none; }
 .brand:hover { color: var(--accent); }
-.site-nav ul { display: flex; flex-wrap: wrap; gap: .15rem 1.25rem; margin: 0; padding: 0; list-style: none; }
-.site-nav a { color: var(--muted); font-size: .95rem; text-decoration: none; }
+.site-nav ul { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0; padding: 0; list-style: none; }
+.site-nav a, .site-nav button { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; color: var(--muted); font-size: .95rem; text-decoration: none; }
 .site-nav a:hover { color: var(--text); text-decoration: underline; }
 
 /* Page body */
@@ -104,7 +104,9 @@ main { flex: 1 0 auto; padding-block: 2.25rem 3.5rem; }
 .tok-constant { color: var(--to); }
 .tok-addition { color: var(--td); }
 .tok-deletion { color: var(--tx); }
-.prose table { display: block; max-width: 100%; border-collapse: collapse; font-size: .95rem; overflow-x: auto; }
+.table-scroll { margin: 0 0 1.25rem; overflow-x: auto; }
+.prose table { max-width: 100%; border-collapse: collapse; font-size: .95rem; }
+.prose .table-scroll table { margin: 0; }
 .prose th, .prose td { padding: .5rem .75rem; border: var(--line); text-align: left; }
 .prose th { background: var(--surface); font-weight: 600; }
 .prose input[type="checkbox"] { margin-right: .4rem; accent-color: var(--accent); }
@@ -179,8 +181,8 @@ main { flex: 1 0 auto; padding-block: 2.25rem 3.5rem; }
 .toc-title { margin: 0 0 .3rem; font-size: .78rem; font-weight: 700; text-transform: uppercase; }
 .toc ol, .toc ul { margin: 0; padding: 0; list-style: none; }
 .toc ol ol, .toc ol ul, .toc ul ol, .toc ul ul { padding-left: .95rem; }
-.toc li { margin: .2rem 0; }
-.toc a { color: var(--muted); text-decoration: none; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding-block: .15rem; color: var(--muted); text-decoration: none; }
 .toc a:hover { color: var(--accent); text-decoration: underline; }
 .series-title { margin: 0 0 .4rem; font-weight: 700; }
 .series ol { margin: 0; padding-left: 1.25rem; }

@@ -2,10 +2,10 @@
 
 ## Goals
 
-- **Fast:** fast cold builds, zero-JS content output, tiny inline CSS, no runtime dependencies.
+- **Fast:** fast cold builds, plain HTML output, tiny inline CSS, one self-contained binary.
 - **Flexible:** YAML config and frontmatter, custom templates/layouts/partials, arbitrary frontmatter fields exposed to templates, configurable content/template/static/output directories, optional features, docs mode with editorial navigation and virtual sections, blog parity (tags/topics/archive/`list_posts`), safe manifest-based pruning, opt-in raw HTML for trusted content.
 - **Agent-friendly:** deterministic output, clear errors, `--json` CLI results, inspectable build plan, `llms.txt` (including home page), `llms-full.txt`, `llms-small.txt`, per-section docs bundles, `search-index.json`, `redpen search`, Markdown mirrors, RSS, sitemap, robots.txt, explicit AI crawler allowances, HTML-only `.md` link rewriting, `.redpen-manifest.json`.
-- **Good default theme:** accessible, responsive, dark-mode-aware, and with no executable JavaScript on content pages (single opt-in exception: the `/search/` script when `search_ui: true`).
+- **Good default theme:** accessible, responsive, dark-mode-aware, and plain HTML and CSS; JavaScript is opt-in (`search_ui: true` for `/search/`, `page_script: true` for the page script).
 - **Fast iteration:** `bloodtest` for reachability-based test selection, `blood test`, `blood check`, seeded tests, reproducible benchmark, built-site `redpen audit`, in-process `redpen serve` preview.
 - **Editor-ready:** the site builder is a library; the CLI is a thin wrapper. A local visual editor can consume the same content model and build plan later.
 - **No git submodules:** all dependencies are Blood packages via `package.blood` / `package.lock` or Nix flake inputs.
