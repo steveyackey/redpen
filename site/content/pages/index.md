@@ -20,6 +20,12 @@ With Nix:
 nix profile install github:steveyackey/redpen
 ```
 
+On 64-bit Windows, in PowerShell:
+
+```powershell
+irm https://use-redpen.dev/install.ps1 | iex
+```
+
 Then make a site and open the editor:
 
 ```sh

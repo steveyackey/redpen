@@ -11,7 +11,7 @@ Build a small site from scratch. First install redpen on macOS or Linux:
 curl -fsSL https://use-redpen.dev/install.sh | sh
 ```
 
-With Nix, run `nix profile install github:steveyackey/redpen` instead. [Install redpen](install.md) has the details, and what to do if your shell cannot find `redpen`.
+With Nix, run `nix profile install github:steveyackey/redpen` instead. On Windows, run `irm https://use-redpen.dev/install.ps1 | iex` in PowerShell. [Install redpen](install.md) has the details, and what to do if your shell cannot find `redpen`.
 
 ## 1. Scaffold a site
 

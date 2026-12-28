@@ -6,7 +6,7 @@ sidebar_label: "Install"
 updated: "2026-12-27"
 ---
 
-redpen is one program. On macOS and Linux, one command installs it. With Nix, install it from the flake. To work on redpen itself, build it with Blood.
+redpen is one program. On macOS, Linux and Windows, one command installs it. With Nix, install it from the flake. To work on redpen itself, build it with Blood.
 
 ## Supported platforms
 
@@ -16,7 +16,8 @@ redpen is one program. On macOS and Linux, one command installs it. With Nix, in
 | Linux arm64 | Yes | `redpen-linux-aarch64.tar.gz` |
 | macOS arm64 (Apple silicon) | Yes | `redpen-macos-arm64.tar.gz` |
 | macOS Intel | No | Blood requires Apple silicon |
-| Windows | No | Build from source only, unsupported by the installer and updater |
+| Windows x86_64 (10 or 11) | Yes | `redpen-windows-x86_64.zip` |
+| Windows on ARM (11) | Yes | Runs the x86_64 program; there is no ARM build yet |
 
 ## macOS and Linux
 
@@ -78,6 +79,40 @@ nix build            # release binary at ./result/bin/redpen
 
 Inside `nix develop`, run the CLI without building a binary with `blood run -- <args>`, or invoke the built binary as `./result/bin/redpen`. The dev shell also provides `scripts/check.sh` and the optional image tools used by the image pipeline.
 
+## Windows
+
+In PowerShell:
+
+```powershell title="PowerShell"
+irm https://use-redpen.dev/install.ps1 | iex
+redpen --version
+```
+
+The short address leads to the installer of the latest release on GitHub. You can [read the script](https://github.com/steveyackey/redpen/blob/main/scripts/install.ps1) first, or use the full address, `https://github.com/steveyackey/redpen/releases/latest/download/install.ps1`. It works in Windows PowerShell 5.1 and PowerShell 7.
+
+The installer downloads the release zip, verifies its SHA-256 checksum, and puts `redpen.exe` in `%LOCALAPPDATA%\Programs\redpen`. It adds that directory to your user `PATH` and says so; terminals that are already open need a restart. It needs no administrator rights and leaves the execution policy as it is. `REDPEN_INSTALL_DIR` and `REDPEN_VERSION` work as they do on macOS and Linux:
+
+```powershell title="PowerShell"
+$env:REDPEN_INSTALL_DIR = "D:\tools"
+irm https://use-redpen.dev/install.ps1 | iex
+```
+
+### Windows warnings
+
+`redpen.exe` is not signed, so what Windows says depends on how it arrived:
+
+- **With the command above**, the file does not carry the mark that browsers put on downloads, so SmartScreen does not ask about it.
+- **With the zip downloaded in a browser**, Windows can show "Windows protected your PC" when you open the program. Compare its checksum with the `.sha256` file in the release, then choose **More info** and **Run anyway**.
+- **With Smart App Control turned on**, Windows 11 can block unsigned programs that Microsoft does not know yet, however they were installed. It has no exception for a single program.
+
+### Windows Subsystem for Linux
+
+Inside WSL, use the macOS and Linux command. That installs the Linux program. We have not tested it there.
+
+### Names on Windows
+
+Windows cannot store some names, such as `con` or `a:b`. A page whose URL needs one builds on macOS and Linux, and stops the build with an explanation on Windows.
+
 ## Build from source with Blood
 
 redpen targets **Blood 0.0.25** and pins its dependencies (`md`, `html`, `yaml`, `syntax`) in `package.blood` and `package.lock`. With a matching Blood compiler on your `PATH`:
@@ -114,6 +149,8 @@ redpen update --check      # compare current and latest versions
 redpen update              # download, verify SHA-256, replace this binary
 redpen update --force      # reinstall the latest release
 ```
+
+On Windows, the replaced program stays next to the new one as `redpen.exe.old` until the next update.
 
 `redpen update` refuses to overwrite Nix-managed installs under `/nix/store`, `~/.nix-profile`, `/etc/profiles`, or `/run/current-system`; update those with Nix instead. See the [CLI reference](../reference/cli.md#update) and [Releases](../reference/releases.md).
 

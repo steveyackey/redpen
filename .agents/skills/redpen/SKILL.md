@@ -34,9 +34,9 @@ description: Manage, write content for, theme, build, preview, and troubleshoot 
 ## Releases & updates
 
 - Pushing Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`; `!`/`BREAKING CHANGE:` for major) to `main` runs `.github/workflows/release.yml`:
-  semantic-release bumps SemVer, runs `scripts/set-version.sh` (`package.blood`, `flake.nix`, `src/cli.blood`), updates `CHANGELOG.md`, commits `chore(release): X.Y.Z`, tags `vX.Y.Z`, creates the GitHub Release, and the binary matrix builds Linux x86_64 / Linux arm64 / macOS arm64 tarballs + `.sha256` (portable system-Clang builds, Cachix `redpen`) and uploads them with `install.sh`.
+  semantic-release bumps SemVer, runs `scripts/set-version.sh` (`package.blood`, `flake.nix`, `src/cli.blood`), updates `CHANGELOG.md`, commits `chore(release): X.Y.Z`, tags `vX.Y.Z`, creates the GitHub Release, and the binary matrix builds Linux x86_64 / Linux arm64 / macOS arm64 tarballs + `.sha256` (portable system-Clang builds, Cachix `redpen`) and uploads them with `install.sh` and `install.ps1`. A separate job adds `redpen-windows-x86_64.zip`.
 - **Do not hand-edit** `CHANGELOG.md` or version fields; `scripts/check-versions.sh` (in `scripts/check.sh`) enforces version consistency. Use `scripts/set-version.sh X.Y.Z` only for local tests.
-- Prebuilt install: `curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh` (installs to `~/.local/bin` or `$REDPEN_INSTALL_DIR`; supports Linux x86_64, Linux arm64, macOS arm64).
+- Prebuilt install: `curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh` (installs to `~/.local/bin` or `$REDPEN_INSTALL_DIR`; supports Linux x86_64, Linux arm64, macOS arm64). Windows x86_64, in PowerShell: `irm https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 | iex` (installs to `%LOCALAPPDATA%\Programs\redpen`).
 - Update binaries: `redpen update --check`, `redpen update`, `redpen update --force`, `redpen update --json`. It verifies SHA-256 and replaces the executable; Nix-managed installs are refused — use `nix profile upgrade` / `nix flake update`.
 - Details: `docs/releasing.md`.
 

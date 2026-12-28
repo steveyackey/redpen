@@ -349,7 +349,7 @@ redpen update [--check] [--force] [--json]
 redpen update --help
 ```
 
-Updates a release-binary install from the latest GitHub Release (identified via the GitHub API). Requires network access plus `curl`, `sh`, and `tar`.
+Updates a release-binary install from the latest GitHub Release (identified via the GitHub API). Requires network access plus `curl`, `sh`, and `tar`; on Windows, the `curl` and `tar` that come with it.
 
 | Flag | Effect |
 | --- | --- |

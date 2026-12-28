@@ -31,7 +31,7 @@ On a push:
    - `package.blood`
    - `flake.nix`
    - `src/cli.blood` (`CLI_VERSION`)
-3. It commits `chore(release): <version>`, creates and pushes tag `v<version>`, and creates the GitHub Release with generated notes and attaches `scripts/install.sh`.
+3. It commits `chore(release): <version>`, creates and pushes tag `v<version>`, and creates the GitHub Release as a draft with generated notes, `scripts/install.sh` and `scripts/install.ps1`. The draft becomes the latest release once the macOS and Linux files are uploaded and their checksums verified; the Windows zip can follow a little later.
 4. If there are no releasable commits, nothing is released and no binaries are built.
 
 ### Version consistency
@@ -47,15 +47,16 @@ A second job in the release workflow builds and uploads release assets for each 
 | Linux x86_64 | `ubuntu-24.04` | `redpen-linux-x86_64.tar.gz` |
 | Linux arm64 | `ubuntu-24.04-arm` | `redpen-linux-aarch64.tar.gz` |
 | macOS arm64 | `macos-15` | `redpen-macos-arm64.tar.gz` |
+| Windows x86_64 | `windows-2025` | `redpen-windows-x86_64.zip` |
 
-For each platform the job:
+Windows has its own job, without Nix: it downloads the Blood release for Windows, checks that the program needs only libraries that Windows ships, and uploads a zip and its checksum. For each other platform the job:
 
 1. Checks out the release tag, installs Nix, and configures the Cachix cache.
 2. Builds the Nix package (`nix build .#packages.<system>.default`).
 3. Builds a portable release binary with system Clang (`blood build redpen.main --release`).
 4. Verifies the binary does not link `/nix/store` libraries (`ldd` on Linux, `otool -L` on macOS).
 5. Writes `<asset>.sha256`, packages `redpen` in a `.tar.gz`, and uploads the tarball and checksum to the GitHub Release.
-6. `install.sh` is attached to the release and is also reachable at the stable URL `https://github.com/steveyackey/redpen/releases/latest/download/install.sh`.
+6. `install.sh` (and `install.ps1` for Windows) is attached to the release and is also reachable at the stable URL `https://github.com/steveyackey/redpen/releases/latest/download/install.sh`.
 
 The Cachix cache `redpen` (`https://redpen.cachix.org`) is configured in `flake.nix` and receives builds from CI using the `CACHIX_AUTH_TOKEN` Actions secret.
 
@@ -67,7 +68,13 @@ Prebuilt binaries are installed with the release script:
 curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
 ```
 
-The installer selects the asset for Linux x86_64, Linux arm64, or macOS arm64, verifies its SHA-256 checksum, and installs to `REDPEN_INSTALL_DIR` (default `~/.local/bin`). Set `REDPEN_VERSION=vX.Y.Z` to pin a version. See [Install](../start/install.md).
+On Windows, use PowerShell:
+
+```powershell title="PowerShell"
+irm https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 | iex
+```
+
+The shell installer selects the asset for Linux x86_64, Linux arm64, or macOS arm64, verifies its SHA-256 checksum, and installs to `REDPEN_INSTALL_DIR` (default `~/.local/bin`). Set `REDPEN_VERSION=vX.Y.Z` to pin a version. See [Install](../start/install.md).
 
 Release-binary installations can update themselves:
 
@@ -81,7 +88,7 @@ redpen update [--check] [--force] [--json]
 | `--force` | Reinstall the latest release even when already up to date |
 | `--json` | Print a machine-readable result |
 
-`redpen update` downloads the matching asset and its `.sha256` from the latest GitHub Release, verifies the checksum, and replaces the running executable. It refuses to overwrite Nix-managed installs (paths under `/nix/store`, `/.nix-profile/`, `/etc/profiles/`, or `/run/current-system/`); update those with `nix profile upgrade` or `nix flake update`. The command requires `curl`, `sh`, and `tar` at runtime.
+`redpen update` downloads the matching asset and its `.sha256` from the latest GitHub Release, verifies the checksum, and replaces the running executable. It refuses to overwrite Nix-managed installs (paths under `/nix/store`, `/.nix-profile/`, `/etc/profiles/`, or `/run/current-system/`); update those with `nix profile upgrade` or `nix flake update`. The command requires `curl`, `sh`, and `tar` at runtime; on Windows, the `curl` and `tar` that come with it.
 
 Illustrative JSON results:
 
@@ -100,7 +107,7 @@ Illustrative JSON results:
 1. Use Conventional Commit messages and keep version files untouched.
 2. Run the local gate before merging: `scripts/check.sh` (sync checks, version check, `blood check`, `blood test`, `blood lint`, example builds, and audits).
 3. Merge to `main`; wait for the release workflow to finish.
-4. Confirm the GitHub Release has the tag, `CHANGELOG.md` entry, `install.sh`, three tarballs, and three `.sha256` files.
+4. Confirm the GitHub Release has the tag, `CHANGELOG.md` entry, `install.sh`, `install.ps1`, three tarballs, one zip, and four `.sha256` files.
 5. Smoke-test installation and `redpen update --check` from a release binary if needed.
 
 The repository's detailed release documentation is in [`docs/releasing.md`](https://github.com/steveyackey/redpen/blob/main/docs/releasing.md).

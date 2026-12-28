@@ -18,6 +18,12 @@ With Nix:
 nix profile install github:steveyackey/redpen
 ```
 
+On 64-bit Windows, in PowerShell:
+
+```powershell
+irm https://use-redpen.dev/install.ps1 | iex
+```
+
 Then make a site, write in it, and build it:
 
 ```sh
@@ -26,7 +32,7 @@ redpen edit my-site     # write in your browser
 redpen build my-site    # HTML in my-site/public, ready to upload
 ```
 
-The installer puts `redpen` in `~/.local/bin`. If your shell cannot find it, run `export PATH="$HOME/.local/bin:$PATH"` and add that line to `~/.zshrc` or `~/.bashrc`. You can [read the script](scripts/install.sh) first. More ways to install, and how to update, are in the [install guide](https://use-redpen.dev/docs/start/install/).
+On macOS and Linux the installer puts `redpen` in `~/.local/bin`. If your shell cannot find it, run `export PATH="$HOME/.local/bin:$PATH"` and add that line to `~/.zshrc` or `~/.bashrc`. You can [read the script](scripts/install.sh) first. More ways to install, and how to update, are in the [install guide](https://use-redpen.dev/docs/start/install/).
 
 ![The editor: page list on the left, the page itself in the middle, its settings on the right](docs/screenshots/editor-light.png)
 
@@ -845,6 +851,7 @@ redpen/
 ├── scripts/set-version.sh   # bump package.blood + flake.nix + src/cli.blood (release)
 ├── scripts/check-versions.sh# fail when version files disagree
 ├── scripts/install.sh       # binary installer attached to releases
+├── scripts/install.ps1      # the same for Windows
 ├── .github/workflows/release.yml # semantic-release + multi-arch binaries
 ├── package.json             # release tooling only (semantic-release plugins)
 ├── docs/                    # architecture.md, optimization.md, testing.md, authoring.md, agent-guide.md, roadmap-v2.md, roadmap-v3.md
