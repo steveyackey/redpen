@@ -126,9 +126,9 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 
 /* Hero */
 .home-main { overflow: hidden; }
-.hero { position: relative; padding: clamp(3.4rem, 7vw, 6.5rem) 0 clamp(3rem, 6vw, 5rem); border-bottom: 1px solid var(--border); background: radial-gradient(1000px 520px at 78% 18%, rgba(255,46,67,.17), transparent 62%), radial-gradient(700px 420px at 8% 100%, rgba(255,46,67,.06), transparent 70%), var(--bg); }
+.hero { position: relative; padding: clamp(2rem, 5vw, 4.25rem) 0 clamp(3rem, 6vw, 5rem); border-bottom: 1px solid var(--border); background: radial-gradient(1000px 520px at 78% 18%, rgba(255,46,67,.17), transparent 62%), radial-gradient(700px 420px at 8% 100%, rgba(255,46,67,.06), transparent 70%), var(--bg); }
 .hero-grid-bg { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px); background-size: 46px 46px; mask-image: radial-gradient(ellipse 80% 70% at 70% 35%, #000 20%, transparent 75%); -webkit-mask-image: radial-gradient(ellipse 80% 70% at 70% 35%, #000 20%, transparent 75%); }
-.hero-inner { position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: center; gap: clamp(2rem, 5vw, 4.5rem); }
+.hero-inner { position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: start; gap: clamp(2rem, 5vw, 4.5rem); }
 .hero-copy h1 { margin: 0 0 1.35rem; font-size: clamp(2.9rem, 6.3vw, 5.3rem); line-height: .96; letter-spacing: -.055em; font-weight: 850; color: #fff; }
 .hero-red { color: var(--red); text-shadow: 0 0 48px rgba(255,46,67,.32); }
 .hero-lead { max-width: 54ch; margin: 0 0 1.7rem; color: #c8c1b7; font-size: clamp(1.04rem, 1.6vw, 1.2rem); line-height: 1.6; }
@@ -136,7 +136,7 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-bottom: 1.35rem; }
 .install { margin: 0 0 1.6rem; max-width: 36rem; }
 .install-label { margin: .8rem 0 .3rem; color: var(--text-soft); font-size: .88rem; font-weight: 600; }
-.install pre { margin: 0; padding: .7rem .9rem; border: 1px solid var(--border-strong); border-radius: 10px; background: #08080a; color: #e4ddd4; font-size: .84rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.install pre { margin: 0; padding: .7rem .9rem; border: 1px solid var(--border-strong); border-radius: 10px; background: #08080a; color: #e4ddd4; font-size: .84rem; line-height: 1.6; white-space: pre; overflow-x: auto; }
 .install .code-box pre { padding-right: 4.8rem; }
 .install-note { margin: .8rem 0 0; color: var(--muted); font-size: .85rem; }
 .install-note a { color: var(--text-soft); }
@@ -144,7 +144,7 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .install-pill .prompt { color: var(--red); font-weight: 700; }
 .install-pill code { white-space: nowrap; }
 .hero-art { display: flex; justify-content: center; }
-.pen-card { position: relative; width: min(100%, 540px); aspect-ratio: 1.03; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 26px; background: radial-gradient(circle at 50% 45%, rgba(255,46,67,.15), transparent 58%), linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0)), repeating-linear-gradient(0deg, transparent 0 45px, rgba(255,255,255,.028) 45px 46px), repeating-linear-gradient(90deg, transparent 0 45px, rgba(255,255,255,.028) 45px 46px), #08080a; box-shadow: 0 30px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05); overflow: hidden; }
+.pen-card { position: relative; width: min(100%, 540px); aspect-ratio: 1.15; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 26px; background: radial-gradient(circle at 50% 45%, rgba(255,46,67,.15), transparent 58%), linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0)), repeating-linear-gradient(0deg, transparent 0 45px, rgba(255,255,255,.028) 45px 46px), repeating-linear-gradient(90deg, transparent 0 45px, rgba(255,255,255,.028) 45px 46px), #08080a; box-shadow: 0 30px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05); overflow: hidden; }
 .pen-glow { position: absolute; width: 70%; height: 45%; border-radius: 50%; background: var(--red); filter: blur(75px); opacity: .22; }
 .hero-pen { position: relative; width: 82%; filter: drop-shadow(0 18px 34px rgba(255,46,67,.34)); animation: pen-float 7s ease-in-out infinite; }
 .chip { position: absolute; padding: .32rem .55rem; border: 1px solid var(--border-strong); border-radius: 8px; background: rgba(8,8,10,.9); color: var(--text-soft); font-family: var(--mono); font-size: .7rem; letter-spacing: .01em; white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
@@ -447,7 +447,11 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 @media (max-width: 900px) {
   .hero-inner { grid-template-columns: minmax(0, 1fr); }
   .hero-art { }
-  .pen-card { max-width: 460px; aspect-ratio: 1.5; }
+  .hero-inner { gap: 1rem; }
+  .hero-art { order: -1; justify-content: flex-start; }
+  .pen-card { width: 260px; aspect-ratio: auto; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+  .hero-pen { width: 100%; }
+  .hero .chip { display: none; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat:nth-child(3) { border-left: 0; padding-left: 0; }
   .stat:nth-child(n+3) { border-top: 1px solid var(--border); }
@@ -496,8 +500,10 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 @media (max-width: 520px) {
   .hero h1 { font-size: 2.65rem; }
   .hero-actions { gap: .5rem; }
+  .install pre { padding: .7rem .6rem; font-size: clamp(.68rem, 2.95vw, .84rem); }
+  .install .code-box pre { padding-right: .6rem; }
+  .install .copy { top: -2.05rem; right: 0; }
   .btn { padding: .65rem .95rem; font-size: .9rem; }
-  .chip-e { display: none; }
   .stat-num { font-size: 1.5rem; }
   .footer-nav { grid-template-columns: minmax(0, 1fr); }
 }
