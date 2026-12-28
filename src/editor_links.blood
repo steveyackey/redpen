@@ -233,20 +233,20 @@ priv fn md_path(url: str, index: bool) -> str {
     if !index { "$path.md" } else if path.is_empty() { "index.md" } else { "$path/index.md" }
 }
 
-/// `body` of the page that was at `was` and is now at `now`, with its links leading where they did, and
+/// `body` of the page that was at `was` and is now at `now`, each with whether it is an `index.md`, with its links leading where they did, and
 /// how many of them had to change. `None` when none did.
-priv fn follow_links(body: str, was: str, now: str, index: bool, moves: LinkMoves) -> Option<(str, u64)> {
+priv fn follow_links(body: str, was: (str, bool), now: (str, bool), moves: LinkMoves) -> Option<(str, u64)> {
     let out = ""
     let last: u64 = 0u64
     let count: u64 = 0u64
     for (start, end) in link_spots(body) {
         let value = body[start..end]
-        let .Some(t) = link_target(value, was, index) else { continue }
+        let .Some(t) = link_target(value, was.0, was.1) else { continue }
         let hit = moves.moved.get_view(t.url)
         if hit is .None {
-            if was == now || value.starts_with("/") || !(t.md || moves.known.contains(t.url)) { continue }
+            if was.0 == now.0 || value.starts_with("/") || !(t.md || moves.known.contains(t.url)) { continue }
             // The same words may still lead there.
-            if link_target(value, now, index) is .Some(after) && after.url == t.url { continue }
+            if link_target(value, now.0, now.1) is .Some(after) && after.url == t.url { continue }
         }
         let (url, md) = match hit {
             .Some(m) => (m.url.clone(), if t.md { m.md.clone() } else { "" }),
@@ -258,7 +258,7 @@ priv fn follow_links(body: str, was: str, now: str, index: bool, moves: LinkMove
         } else if value.starts_with("/") {
             "/$md"
         } else {
-            relative_path(trim_slashes(parent_rel(trim_slashes(link_rewrite_base(now, index)))), md)
+            relative_path(trim_slashes(parent_rel(trim_slashes(link_rewrite_base(now.0, now.1)))), md)
         }
         let text = "${link_text(next)}${t.frag}"
         if text == value { continue }

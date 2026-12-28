@@ -128,10 +128,11 @@ button.wide { width: 100%; justify-content: flex-start; }
 button.danger:not(.primary) { color: var(--red); }
 :focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
 
-input:not([type="checkbox"], [type="color"]), textarea, select { width: 100%; min-height: var(--control); padding: .25rem .5rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+input:not([type="checkbox"], [type="radio"], [type="color"]), textarea, select { width: 100%; min-height: var(--control); padding: .25rem .5rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
 textarea { resize: vertical; padding: .5rem .5rem; display: block; }
+input[type="radio"] { border-radius: 50%; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: -1px; }
-input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--red-fill); }
+input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin: 0; accent-color: var(--red-fill); }
 ::placeholder { color: var(--muted); opacity: .8; }
 .mono { font: var(--t-s)/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 
@@ -146,7 +147,22 @@ input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; accent-color: var
 #tree section { margin-top: .5rem; }
 #tree .muted { padding: .5rem; }
 /* Closed groups in a row read as one list. */
-#tree section:has(> [aria-expanded="false"]) + section:has(> [aria-expanded="false"]) { margin-top: 0; }
+#tree .closed + .closed { margin-top: 0; }
+/* The name of a long group stays in sight. */
+#tree .head { position: sticky; z-index: 1; top: 0; display: flex; background: var(--chrome); }
+#tree .page { scroll-margin: 2.5rem 0 .5rem; }
+.group span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+#tree .options { flex: none; width: 1.5rem; margin-right: .25rem; }
+@media (hover: hover) and (min-width: 761px) {
+  /* It takes the place of the number while the mouse or the keyboard is there. */
+  #tree .options { position: absolute; right: 0; opacity: 0; }
+  #tree .head:is(:hover, :focus-within) .options, #tree .options[aria-expanded="true"] { opacity: 1; }
+  #tree .head:is(:hover, :focus-within) .group small:last-child, #tree .head:has(.options[aria-expanded="true"]) .group small:last-child { visibility: hidden; }
+}
+/* While a page or a section is dragged. */
+.arranging, .arranging * { cursor: grabbing !important; user-select: none; }
+.dragged { opacity: .4; }
+.into { outline: 2px solid var(--red); outline-offset: -2px; border-radius: var(--radius); }
 button.group { width: 100%; justify-content: space-between; min-height: var(--control); padding: 0 .5rem; border: 0; background: none; color: var(--muted); font-weight: 600; }
 button.group:hover { background: none; color: var(--text); }
 button.group[aria-expanded="false"] small::after { content: ' +'; }
@@ -256,6 +272,10 @@ dialog h2 { font-size: var(--t-l); }
 .labels section { display: grid; gap: .5rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
 .actions { display: flex; justify-content: flex-end; gap: .5rem; }
 .problem { color: var(--red); }
+.choices { display: grid; gap: .5rem; }
+.choices label { display: flex; align-items: center; gap: .5rem; min-height: var(--control); }
+.choices > :is(select, p) { width: calc(100% - 1.5rem); margin-left: 1.5rem; }
+.moves { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: .25rem; }
 .tabs button { border-color: transparent; background: none; color: var(--muted); }
 .tabs button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
@@ -305,7 +325,7 @@ dialog h2 { font-size: var(--t-l); }
   .segments button { min-height: 2.25rem; }
   button.icon, #tools button { min-width: var(--control); }
   /* Safari zooms in on smaller text fields. */
-  input:not([type="checkbox"], [type="color"]), textarea, select, #source { font-size: var(--t-l); }
+  input:not([type="checkbox"], [type="radio"], [type="color"]), textarea, select, #source { font-size: var(--t-l); }
 }
 /* Forced colors drop backgrounds, so what is chosen needs another mark. */
 @media (forced-colors: active) {
@@ -2162,6 +2182,7 @@ function h(tag, props = {}, ...children) {
 
 const ICONS = {
   plus: 'M8 3v10M3 8h10',
+  more: 'M3.5 8v.01M8 8v.01M12.5 8v.01',
   grip: 'M6 4v.01M10 4v.01M6 8v.01M10 8v.01M6 12v.01M10 12v.01',
   sidebar: 'M2.5 3.5h11v9h-11zM6 3.5v9',
   details: 'M2.5 3.5h11v9h-11zM10 3.5v9',
@@ -2179,7 +2200,7 @@ function icon(name) {
   svg.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('d', ICONS[name]);
-  if (name === 'grip') path.setAttribute('stroke-width', '2.2');
+  if (name === 'grip' || name === 'more') path.setAttribute('stroke-width', '2.2');
   svg.append(path);
   return svg;
 }
@@ -2412,12 +2433,16 @@ function drawDetails() {
     const folders = [...new Set(['', here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])].sort();
     const name = (folder) => folder ? app.site.sections.find((section) => section.slug === folder)?.title || words(folder.split('/').at(-1)) : 'Top level';
     if (!/(^|\/)index\.md$/.test(doc.path)) {
-      main.push(labelled('Section', h('select', { onchange: (event) => app.move((event.target.value ? event.target.value + '/' : '') + doc.path.split('/').at(-1)) },
+      main.push(labelled('Section', h('select', { onchange: (event) => placePage(doc.path, event.target.value, null).then((moved) => { if (!moved) drawDetails(); }) },
         folders.map((folder) => h('option', { value: folder, selected: folder === here }, name(folder))))));
     }
     main.push(h('div', { className: 'pair' },
       labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) })),
       number('order', 'Order')));
+    const there = movableIn(here);
+    const at = there.indexOf(doc.path);
+    if (at >= 0 && there.length > 1) main.push(h('div', { className: 'moves', role: 'group', 'aria-label': 'Place in the section' },
+      h('button', { disabled: at === 0, onclick: () => stepPage(doc.path, -1) }, 'Move up'), h('button', { disabled: at === there.length - 1, onclick: () => stepPage(doc.path, 1) }, 'Move down')));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
     main.push(labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url)));
@@ -2739,9 +2764,11 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
     kind = value;
     for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
     sections.hidden = kind !== 'doc';
+    about.hidden = kind !== 'section';
   } }, label)));
   sections.hidden = kind !== 'doc';
-  ask('New page', [kinds, labelled('Title', title), sections], 'Create', async () => {
+  const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Publish that page to publish the name and the place of the section.');
+  ask('New page', [kinds, labelled('Title', title), sections, about], 'Create', async () => {
     try {
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
       await app.loadSite();
@@ -2932,6 +2959,7 @@ function pageRow(doc, similar) {
   return h('a', {
     href: linkOf(doc.path), className: 'page' + (doc.draft ? ' draft' : '') + (similar ? ' full' : ''),
     'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path,
+    'data-page': doc.kind === 'doc' ? doc.path : undefined, 'aria-keyshortcuts': doc.kind === 'doc' && !isIndex(doc.path) ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined,
   }, h('span', {}, doc.title || 'Untitled', similar && doc.date ? h('small', {}, dayOf(doc.date)) : null), doc.draft ? h('small', {}, 'Draft') : null);
 }
 
@@ -2960,13 +2988,17 @@ function firstOf(key, entries, draw) {
 
 function pageGroup(key, label, entries, open, draw) {
   const shown = visited.has(key) || (chosenGroups[key] ?? open);
-  return h('section', {}, h('button', { className: 'group', 'aria-expanded': String(shown), onclick: () => {
+  const slug = key.startsWith('doc/') ? key.slice(4) : null;
+  const more = slug === null ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section', 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
+  // The first page speaks for the section: without it only the pages are published.
+  const draft = slug && entries.some((doc) => isIndex(doc.path) && doc.draft);
+  return h('section', { className: shown ? '' : 'closed' }, h('div', { className: 'head' }, h('button', { className: 'group', 'aria-expanded': String(shown), onclick: () => {
     visited.delete(key);
     chosenGroups[key] = !shown;
     localStorage.setItem('redpen.groups', JSON.stringify(chosenGroups));
     drawTree();
     [...$('tree').querySelectorAll('.group')].find((button) => button.dataset.key === key)?.focus();
-  }, 'data-key': key }, h('span', {}, label), h('small', {}, String(entries.length))), ...(shown ? draw(entries) : []));
+  }, 'data-key': key, 'aria-keyshortcuts': slug ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined }, h('span', {}, label), draft ? h('small', {}, 'Draft') : null, h('small', {}, String(entries.length))), more), ...(shown ? draw(entries) : []));
 }
 
 /** Posts under their years, or under months when they are all from one year. */
@@ -3086,6 +3118,287 @@ async function trashDialog() {
   (dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
 }
 
+// Arranging docs: the order of pages and sections, by mouse, keys, or menu, and changes to a section.
+
+const docsIn = (slug) => app.site.docs.filter((doc) => doc.kind === 'doc' && doc.section === slug);
+const isIndex = (path) => /(^|\/)index\.md$/.test(path);
+/** The pages of a section that can change places. Its first page always stays first. */
+const movableIn = (slug) => docsIn(slug).filter((doc) => !isIndex(doc.path)).map((doc) => doc.path);
+/** Sections that can change places. The pages at the top level always come first. */
+const movableSections = () => app.site.sections.map((section) => section.slug).filter(Boolean);
+const titleOf = (path) => app.site.docs.find((doc) => doc.path === path)?.title || 'Untitled';
+
+/** Send a change to several files, show the result, and offer to undo it. */
+async function arrange(action, body, message) {
+  if (app.dirty && !await app.save()) return null;
+  const open = app.doc?.path;
+  let done;
+  try { done = await api(action, body); } catch (error) {
+    if (error.status === 409) await app.loadSite();
+    toast(error.message);
+    return null;
+  }
+  await app.loadSite();
+  const own = open && done.files.find((file) => (file.was ?? file.path) === open);
+  if (own?.path.startsWith('.redpen-trash/')) {
+    app.forget();
+    app.address();
+    drawTree();
+    drawDetails();
+    welcome();
+  } else if (own) await app.open(own.path, true);
+  else app.refreshPage();
+  toast(message(done), { label: 'Undo', run: () => app.undoChange(done.files, own ? open : null) });
+  return done;
+}
+
+const linksNote = (done) => done.links ? ' ' + plural(done.links, 'link') + ' updated.' : '';
+
+/** Put a page before another one, or at the end of a section. */
+async function placePage(path, slug, before) {
+  const pages = movableIn(slug).filter((other) => other !== path);
+  const at = before ? pages.indexOf(before) : pages.length;
+  pages.splice(at < 0 ? pages.length : at, 0, path);
+  const from = app.site.docs.find((doc) => doc.path === path)?.section;
+  if (from === slug && pages.join('\n') === movableIn(slug).join('\n')) return path;
+  const title = titleOf(path);
+  const done = await arrange('place', { path, section: slug, pages }, (result) => from === slug
+    ? '“' + title + '” is now ' + (pages.indexOf(path) + 1) + ' of ' + pages.length + '.'
+    : 'Moved “' + title + '” to ' + sectionName(slug) + '.' + (result.renamed ? ' Its address is new, because the name was taken.' : '') + linksNote(result));
+  return done?.path ?? null;
+}
+
+async function placeSection(slug, before) {
+  const sections = movableSections().filter((other) => other !== slug);
+  const at = before ? sections.indexOf(before) : sections.length;
+  sections.splice(at < 0 ? sections.length : at, 0, slug);
+  if (sections.join('\n') === movableSections().join('\n')) return slug;
+  return arrange('section', { action: 'order', section: slug, sections }, () => '“' + sectionName(slug) + '” is now section ' + (sections.indexOf(slug) + 1) + ' of ' + sections.length + '.');
+}
+
+/** Move an entry of a list one place up or down. */
+function step(list, item, by, place) {
+  const at = list.indexOf(item);
+  const to = at + by;
+  if (at < 0 || to < 0 || to >= list.length) { say(at < 0 ? 'This one always comes first.' : by < 0 ? 'Already the first.' : 'Already the last.'); return null; }
+  return place(by < 0 ? list[to] : list[to + 1]);
+}
+const stepPage = (path, by) => { const { section } = app.site.docs.find((doc) => doc.path === path); return step(movableIn(section), path, by, (before) => placePage(path, section, before)); };
+const stepSection = (slug, by) => step(movableSections(), slug, by, (before) => placeSection(slug, before));
+
+/** Alt+Shift+arrows on an entry of the page list. */
+async function arrangeKey(event) {
+  if (!event.altKey || !event.shiftKey || !/^Arrow(Up|Down)$/.test(event.key)) return false;
+  const row = document.activeElement.closest('[data-page], [data-key^="doc/"]');
+  if (!row) return false;
+  event.preventDefault();
+  const by = event.key === 'ArrowUp' ? -1 : 1;
+  const { page: path, key: group } = row.dataset;
+  if (path) await stepPage(path, by); else await stepSection(group.slice(4), by);
+  focusRow(path ? (one) => one.dataset.page === path : (one) => one.dataset.key === group);
+  return true;
+}
+
+function focusRow(wanted) {
+  const row = [...$('tree').querySelectorAll('[data-page], [data-key]')].find(wanted);
+  row?.focus();
+  row?.scrollIntoView({ block: 'nearest' });
+}
+
+// ---- Dragging ------------------------------------------------------------
+
+/** Start to drag a page or a section when the mouse moves. Fingers scroll; they use the menu. */
+function dragRow(event) {
+  const row = event.target.closest('[data-page], [data-key^="doc/"]');
+  if (!row || event.button !== 0 || event.pointerType === 'touch' || $('filter').value.trim()) return;
+  const path = row.dataset.page;
+  const slug = row.dataset.key?.slice(4);
+  if (path ? isIndex(path) : !slug) return;
+  const tree = $('tree');
+  const line = $('drop-line');
+  const from = { x: event.clientX, y: event.clientY };
+  let active = false;
+  let target = null;
+  let waiting = null;
+  let last = from;
+  let scroller = 0;
+  const mark = (box, y) => { line.hidden = false; line.style.cssText = 'left:' + (box.left + 4) + 'px;width:' + (box.width - 8) + 'px;top:' + (y - 1) + 'px'; };
+  const into = (key) => { for (const one of tree.querySelectorAll('.into')) one.classList.remove('into'); if (key) key.classList.add('into'); };
+  const aim = () => {
+    target = null;
+    line.hidden = true;
+    into(null);
+    const inside = tree.getBoundingClientRect();
+    if (last.x < inside.left - 40 || last.x > inside.right + 40) return;
+    const y = Math.max(inside.top + 2, Math.min(last.y, inside.bottom - 2));
+    if (slug) {
+      const heads = [...tree.querySelectorAll('[data-key^="doc/"]')].filter((head) => head.dataset.key !== 'doc/');
+      const next = heads.find((head) => { const box = head.closest('section').getBoundingClientRect(); return y < box.top + box.height / 2; });
+      const box = (next ?? heads.at(-1)).closest('section').getBoundingClientRect();
+      target = { before: next?.dataset.key.slice(4) ?? null };
+      mark(box, next ? box.top - 2 : box.bottom + 2);
+      return;
+    }
+    const group = [...tree.querySelectorAll('section')].filter((one) => one.querySelector('[data-key^="doc/"]')).find((one) => { const box = one.getBoundingClientRect(); return y < box.bottom + 4; });
+    if (!group || y < group.getBoundingClientRect().top - 8) return;
+    const head = group.querySelector('[data-key]');
+    const section = head.dataset.key.slice(4);
+    const rows = [...group.querySelectorAll('[data-page]')].filter((one) => !isIndex(one.dataset.page));
+    if (head.getAttribute('aria-expanded') !== 'true') {
+      target = { section, before: null };
+      into(head);
+      // Resting on a closed section opens it.
+      if (waiting?.section !== section) { clearTimeout(waiting?.timer); waiting = { section, timer: setTimeout(() => { if (active && target?.section === section) { visited.add('doc/' + section); drawTree(); aim(); } }, 700) }; }
+      return;
+    }
+    const next = rows.find((one) => { const box = one.getBoundingClientRect(); return y < box.top + box.height / 2; });
+    if (next) {
+      target = { section, before: next.dataset.page };
+      mark(next.getBoundingClientRect(), next.getBoundingClientRect().top);
+    } else {
+      // Behind the last page that is shown, which is not always the last one there is.
+      const all = movableIn(section);
+      const end = rows.at(-1);
+      target = { section, before: end ? all[all.indexOf(end.dataset.page) + 1] ?? null : null };
+      const box = (end ?? [...group.querySelectorAll('[data-page]')].at(-1) ?? head).getBoundingClientRect();
+      mark(box, box.bottom);
+    }
+  };
+  const move = (now) => {
+    last = { x: now.clientX, y: now.clientY };
+    if (!active) {
+      if (Math.hypot(last.x - from.x, last.y - from.y) < 5) return;
+      active = true;
+      document.body.classList.add('arranging');
+      row.classList.add('dragged');
+      const roll = () => {
+        const box = tree.getBoundingClientRect();
+        const by = last.y < box.top + 36 ? -8 : last.y > box.bottom - 36 ? 8 : 0;
+        if (by) { tree.scrollTop += by; aim(); }
+        scroller = requestAnimationFrame(roll);
+      };
+      scroller = requestAnimationFrame(roll);
+    }
+    aim();
+  };
+  const stop = (now) => {
+    for (const [type, run] of [['pointermove', move], ['pointerup', stop], ['pointercancel', stop]]) removeEventListener(type, run);
+    removeEventListener('keydown', cancel, true);
+    cancelAnimationFrame(scroller);
+    clearTimeout(waiting?.timer);
+    document.body.classList.remove('arranging');
+    line.hidden = true;
+    into(null);
+    row.classList.remove('dragged');
+    if (!active) return;
+    // The link under the mouse must not open.
+    addEventListener('click', quiet, { capture: true, once: true });
+    setTimeout(() => removeEventListener('click', quiet, true), 0);
+    if (now?.type !== 'pointerup' || !target) return;
+    if (slug) placeSection(slug, target.before);
+    else if (target.before !== path) placePage(path, target.section, target.before);
+  };
+  const quiet = (click) => { click.preventDefault(); click.stopPropagation(); };
+  const cancel = (key) => { if (key.key === 'Escape' && active) { key.preventDefault(); key.stopPropagation(); target = null; stop(); } };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', stop);
+  addEventListener('pointercancel', stop);
+  addEventListener('keydown', cancel, true);
+}
+
+// ---- Section menu --------------------------------------------------------
+
+function sectionMenu(slug, button) {
+  const at = movableSections().indexOf(slug);
+  const others = app.site.sections.filter((section) => section.slug !== slug);
+  openMenu([
+    { label: 'New page here', run: () => newDialog('doc', slug) },
+    { label: 'Rename…', run: () => renameSection(slug) },
+    ...(slug ? [
+      at > 0 ? { label: 'Move up', hint: '⌥⇧↑', run: () => stepSection(slug, -1) } : null,
+      at < movableSections().length - 1 ? { label: 'Move down', hint: '⌥⇧↓', run: () => stepSection(slug, 1) } : null,
+      { label: 'Change address…', run: () => moveSection(slug) },
+      others.length ? { label: 'Merge into…', run: () => mergeSection(slug) } : null,
+      { label: 'Delete section…', danger: true, run: () => deleteSection(slug) },
+    ].filter(Boolean) : []),
+  ], button.getBoundingClientRect());
+}
+
+function renameSection(slug) {
+  const old = sectionName(slug);
+  const name = h('input', { type: 'text', required: true, value: old });
+  ask('Rename section', [labelled('Name', name), h('p', { className: 'muted' }, 'The name in the sidebar. The address stays the same.')], 'Rename', () => {
+    const title = name.value.trim();
+    if (title && title !== old) arrange('section', { action: 'rename', section: slug, title }, () => 'Renamed “' + old + '” to “' + title + '”.');
+  });
+  name.select();
+}
+
+function moveSection(slug) {
+  const pages = app.site.docs.filter((doc) => doc.kind === 'doc' && doc.path.startsWith(app.collection('doc') + '/' + slug + '/')).map((doc) => doc.path);
+  const address = h('input', { type: 'text', required: true, spellcheck: false, value: slug });
+  ask('Change address', [labelled('Address', address, h('small', {}, 'A slash puts it inside another section.')),
+    h('p', { className: 'muted' }, 'The section and its ' + plural(pages.length, 'page') + ' move. Links between your pages are updated, and the old addresses lead to the new ones.')], 'Change', () => {
+    const to = address.value.trim().toLowerCase().replace(/[^\p{L}\p{N}/]+/gu, '-').split('/').map((part) => part.replace(/^-+|-+$/g, '')).filter(Boolean).join('/');
+    if (!to || to === slug) return undefined;
+    if (docsIn(to).length) return 'There is already a section with this address. To join the two, use Merge.';
+    arrange('section', { action: 'address', section: slug, to, pages }, (done) => 'Moved “' + sectionName(slug) + '” to ' + to + '.' + linksNote(done));
+    return undefined;
+  });
+  address.select();
+}
+
+/** Sections that can take the pages of another one, and what happens to names that both have. */
+function targetChoice(slug) {
+  const others = [...new Set(['', ...app.site.sections.map((section) => section.slug)])].filter((other) => other !== slug);
+  const parent = slug.split('/').slice(0, -1).join('/');
+  const select = h('select', { 'aria-label': 'Section' }, others.map((other) => h('option', { value: other, selected: other === parent }, other ? sectionName(other) : sectionName('') + ' (top level)')));
+  const note = h('p', { className: 'muted', role: 'status' });
+  const name = (path) => isIndex(path) ? slug.split('/').at(-1) + '.md' : path.split('/').at(-1);
+  const describe = () => {
+    const taken = new Set(movableIn(select.value).map(name));
+    const clashes = docsIn(slug).filter((doc) => taken.has(name(doc.path))).length;
+    const inside = app.site.sections.filter((section) => section.slug.startsWith(slug + '/')).map((section) => '“' + section.title + '”');
+    note.textContent = 'They go to the end of the section. Links are updated, and the old addresses lead to the new ones.'
+      + (clashes ? ' ' + (clashes === 1 ? '1 page has a name that is taken there and gets' : clashes + ' pages have names that are taken there and get') + ' a number behind it.' : '')
+      + (inside.length ? ' ' + inside.join(', ') + (inside.length === 1 ? ' stays' : ' stay') + ' where ' + (inside.length === 1 ? 'it is.' : 'they are.') : '');
+  };
+  select.addEventListener('change', describe);
+  describe();
+  return { select, note };
+}
+
+const mergeInto = (slug, to, verb) => {
+  const pages = docsIn(slug).map((doc) => doc.path);
+  const old = sectionName(slug);
+  const name = sectionName(to);
+  return arrange('section', { action: 'merge', section: slug, to, pages }, (done) => verb + ' “' + old + '”. Its pages are in ' + name + ' now.' + linksNote(done));
+};
+
+function mergeSection(slug) {
+  const { select, note } = targetChoice(slug);
+  ask('Merge “' + sectionName(slug) + '”', [labelled('Into', select), note], 'Merge', () => { mergeInto(slug, select.value, 'Merged'); });
+}
+
+function deleteSection(slug) {
+  const pages = docsIn(slug).map((doc) => doc.path);
+  const old = sectionName(slug);
+  const { select, note } = targetChoice(slug);
+  const keep = h('input', { type: 'radio', name: 'pages', checked: true });
+  const drop = h('input', { type: 'radio', name: 'pages' });
+  const show = () => { select.disabled = drop.checked; note.hidden = drop.checked; };
+  keep.addEventListener('change', show);
+  drop.addEventListener('change', show);
+  ask('Delete “' + old + '”', [
+    h('div', { className: 'choices', role: 'radiogroup', 'aria-label': 'Its pages' },
+      h('label', {}, keep, h('span', {}, 'Move its ' + plural(pages.length, 'page') + ' to')), select, note,
+      h('label', {}, drop, h('span', {}, 'Move ' + (pages.length === 1 ? 'its page' : 'all ' + pages.length + ' pages') + ' to the trash'))),
+  ], 'Delete section', () => {
+    if (keep.checked) mergeInto(slug, select.value, 'Deleted');
+    else arrange('section', { action: 'trash', section: slug, pages }, () => 'Deleted “' + old + '”. Its pages are in the trash.');
+  }, { danger: true });
+}
+
 // The app: which document is open, saving it, the page list, toolbars and shortcuts.
 
 const BUILTIN_BODY = {
@@ -3160,10 +3473,10 @@ const app = {
   turn: 0,
   opening: false,
 
-  async open(path) {
+  async open(path, stay = false) {
     const turn = ++this.turn;
     this.opening = true;
-    if (innerWidth <= 760) document.body.classList.add('no-sidebar');
+    if (innerWidth <= 760 && !stay) document.body.classList.add('no-sidebar');
     let doc;
     try {
       if (this.doc && this.dirty && !await this.save()) throw null;
@@ -3298,7 +3611,8 @@ const app = {
     else {
       this.set('draft', this.doc.fields.draft === undefined ? null : false);
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
-      toast('Published. It is part of the next build.', { label: 'Undo', run: () => { this.setDraft(true); drawDetails(); } });
+      const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
+      toast('Published. It is part of the next build.' + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: () => { this.setDraft(true); drawDetails(); } });
     }
     drawBar();
   },
@@ -3307,32 +3621,18 @@ const app = {
     const slug = text.trim().toLowerCase().replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '');
     const { doc } = this;
     if (!slug || slug === doc.url.split('/').filter(Boolean).at(-1)) return drawDetails();
-    return this.relocate('address', { slug }, 'The address is now ');
+    // The server keeps the links between pages working.
+    return arrange('address', { path: doc.path, slug }, (done) => 'The address is now ' + done.url + '.' + linksNote(done) + (doc.fields.draft ? '' : ' The old one leads there too.')).then((done) => { if (!done) drawDetails(); });
   },
 
-  move(name) { return this.relocate('move', { to: this.collection(this.doc.kind) + '/' + name }, 'Moved to '); },
-
-  /** Give the page another file or address. The server keeps the links between pages working. */
-  async relocate(action, change, message) {
-    if (this.dirty && !await this.save()) return;
-    const { path, fields } = this.doc;
-    try {
-      const done = await api(action, { path, ...change });
-      await this.loadSite();
-      await this.open(done.path);
-      const old = !fields.draft && done.files.some((one) => one.path === done.path) ? ' The old address leads there too.' : '';
-      toast(message + done.url + '.' + (done.links ? ' ' + plural(done.links, 'link') + ' updated.' : '') + old, { label: 'Undo', run: () => this.undoChange(done.files, path) });
-    } catch (error) { toast(error.message); drawDetails(); }
-  },
 
   /** Put back what a change to several files did, and open a page. */
   async undoChange(files, path) {
     if (this.dirty && !await this.save()) return;
     try { await api('revert', { files }); } catch (error) { return toast(error.message); }
     await this.loadSite();
+    await (path ? this.open(path, true) : this.refresh());
     say('Undone');
-    if (path) return this.open(path);
-    return this.refresh();
   },
 
   async trash() {
@@ -3979,7 +4279,11 @@ $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); $('tree').querySelector('a')?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }
 };
+$('tree').onpointerdown = dragRow;
+// The browser would drag the address of a link instead.
+$('tree').ondragstart = (event) => event.preventDefault();
 $('tree').onkeydown = (event) => {
+  if (event.altKey) { arrangeKey(event); return; }
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (!step) return;
   event.preventDefault();

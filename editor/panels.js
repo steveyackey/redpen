@@ -17,6 +17,7 @@ function h(tag, props = {}, ...children) {
 
 const ICONS = {
   plus: 'M8 3v10M3 8h10',
+  more: 'M3.5 8v.01M8 8v.01M12.5 8v.01',
   grip: 'M6 4v.01M10 4v.01M6 8v.01M10 8v.01M6 12v.01M10 12v.01',
   sidebar: 'M2.5 3.5h11v9h-11zM6 3.5v9',
   details: 'M2.5 3.5h11v9h-11zM10 3.5v9',
@@ -34,7 +35,7 @@ function icon(name) {
   svg.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('d', ICONS[name]);
-  if (name === 'grip') path.setAttribute('stroke-width', '2.2');
+  if (name === 'grip' || name === 'more') path.setAttribute('stroke-width', '2.2');
   svg.append(path);
   return svg;
 }
@@ -267,12 +268,16 @@ function drawDetails() {
     const folders = [...new Set(['', here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])].sort();
     const name = (folder) => folder ? app.site.sections.find((section) => section.slug === folder)?.title || words(folder.split('/').at(-1)) : 'Top level';
     if (!/(^|\/)index\.md$/.test(doc.path)) {
-      main.push(labelled('Section', h('select', { onchange: (event) => app.move((event.target.value ? event.target.value + '/' : '') + doc.path.split('/').at(-1)) },
+      main.push(labelled('Section', h('select', { onchange: (event) => placePage(doc.path, event.target.value, null).then((moved) => { if (!moved) drawDetails(); }) },
         folders.map((folder) => h('option', { value: folder, selected: folder === here }, name(folder))))));
     }
     main.push(h('div', { className: 'pair' },
       labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) })),
       number('order', 'Order')));
+    const there = movableIn(here);
+    const at = there.indexOf(doc.path);
+    if (at >= 0 && there.length > 1) main.push(h('div', { className: 'moves', role: 'group', 'aria-label': 'Place in the section' },
+      h('button', { disabled: at === 0, onclick: () => stepPage(doc.path, -1) }, 'Move up'), h('button', { disabled: at === there.length - 1, onclick: () => stepPage(doc.path, 1) }, 'Move down')));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
     main.push(labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url)));
@@ -594,9 +599,11 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
     kind = value;
     for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
     sections.hidden = kind !== 'doc';
+    about.hidden = kind !== 'section';
   } }, label)));
   sections.hidden = kind !== 'doc';
-  ask('New page', [kinds, labelled('Title', title), sections], 'Create', async () => {
+  const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Publish that page to publish the name and the place of the section.');
+  ask('New page', [kinds, labelled('Title', title), sections, about], 'Create', async () => {
     try {
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
       await app.loadSite();

@@ -45,7 +45,7 @@ On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}
 | {{< kbd >}}Ctrl+B{{< /kbd >}}, {{< kbd >}}Ctrl+I{{< /kbd >}}, {{< kbd >}}Ctrl+E{{< /kbd >}} | Bold, italic, and code |
 | {{< kbd >}}Ctrl+K{{< /kbd >}} | Add or change a link; type to find a page of your site |
 | {{< kbd >}}Ctrl+Z{{< /kbd >}}, {{< kbd >}}Ctrl+Shift+Z{{< /kbd >}} | Undo and redo |
-| {{< kbd >}}Alt+Shift+↑{{< /kbd >}}, {{< kbd >}}Alt+Shift+↓{{< /kbd >}} | Move the block up or down |
+| {{< kbd >}}Alt+Shift+↑{{< /kbd >}}, {{< kbd >}}Alt+Shift+↓{{< /kbd >}} | Move the block up or down; in the page list, the page or section |
 | {{< kbd >}}Ctrl+D{{< /kbd >}} | Duplicate the block |
 | {{< kbd >}}Ctrl+P{{< /kbd >}} | Find a page to open |
 | {{< kbd >}}Ctrl+S{{< /kbd >}} | Save now |
@@ -55,6 +55,16 @@ On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}
 The side panel holds the title, description, date, draft status, tags, categories, series, address, and, for docs, the section and order.
 
 **Tags and categories** at the bottom left lists every label with its pages. Renaming, merging, or removing one updates all of them.
+
+## Arrange docs
+
+Drag a page or a section in the page list to its new place, or select it with the keyboard and press {{< kbd >}}Alt+Shift+↑{{< /kbd >}} or {{< kbd >}}Alt+Shift+↓{{< /kbd >}}. Drop a page in another section to move it there. On a touch screen, use **Section**, **Move up**, and **Move down** in the side panel.
+
+The **⋯** button next to a section's name has the rest: a new page in it, another name, another address, merging it into another section, and deleting it. When you delete a section, its pages move to a section of your choice, unless you choose the trash. Sections inside it stay.
+
+- The order is saved as `order` in the pages and `section_order` in the section's `index.md`. redpen changes as few files as it can. A section without an `index.md` gets a [hidden one](docs-sites.md#sections-ordering-and-labels) for its name or its order.
+- A new section starts as a draft with a first page. Until you publish that page, the published site uses the folder's name for the section and puts it last.
+- If a page has the same name as one in its new section, it gets a number: `setup-2`.
 
 When you move a page to another section or change its address, redpen updates the links in it and the links to it from your other pages. A published page also gets a redirect from its old address. **Undo** puts every file back. If one of the files changes on disk in the meantime, nothing is written.
 

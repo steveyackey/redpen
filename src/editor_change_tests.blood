@@ -180,6 +180,8 @@ test "editor: writing needs a path inside the site and the text that was opened"
         }
         let two = source_hash(std.sys.Fs.read_text("$root/content/docs/guide/two.md")?)
         assert ed_call(mut p, "POST", "/_redpen/api/revert", "{\"files\":[{\"path\":\"content/docs/guide/two.md\",\"was\":\"templates/two.md\",\"hash\":\"$two\"}]}").0 == 403u16
+        let config = source_hash(std.sys.Fs.read_text("$root/site.yaml")?)
+        assert ed_call(mut p, "POST", "/_redpen/api/revert", "{\"files\":[{\"path\":\"site.yaml\",\"was\":\"content/docs/config.md\",\"hash\":\"$config\"}]}").0 == 403u16
         assert ed_call(mut p, "POST", "/_redpen/api/revert", "{\"files\":[{\"path\":\"content/docs/guide/two.md\",\"before\":\"x\",\"hash\":\"stale\"}]}").0 == 409u16
         assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"content/docs/guide/two.md\",\"base\":\"stale\",\"source\":\"x\"}").0 == 409u16
         assert std.sys.Fs.read_text("$root/outside/secret.md")? == "---\ntitle: S\n---\n\nx\n"

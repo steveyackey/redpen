@@ -382,7 +382,9 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
     // The writer's own calendar day: the browser can be in another time zone than this computer.
     let today = value_str_or(input, "today", "")
     let date = try { std.time.format_date(std.time.parse_date(today)?) } catch { std.Malformed { .. } => local_today() }
-    let opts = NewDocOptions { draft: true, description: "", tags: Vec.new(), section: value_str_or(input, "section", ""), order: .None, date: date }
+    let section = value_str_or(input, "section", "")
+    if kind == "doc" && !section_ok(p, section) { return edit_error(403u16, "Not a section of the docs.") }
+    let opts = NewDocOptions { draft: true, description: "", tags: Vec.new(), section: section, order: .None, date: date }
     let made = if kind == "section" { create_section(p.root, title, opts) } else { create_document_with(p.root, kind, title, opts) }
     let doc = match move made {
         .Ok(d) => d,
@@ -475,6 +477,8 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if action == "relabel" { return relabel(mut p, input)? }
     if action == "topics" { return save_topics(mut p, input)? }
     if action == "revert" { return revert_files(mut p, input)? }
+    if action == "place" { return place_page(mut p, input)? }
+    if action == "section" { return change_section(mut p, input)? }
     let path = value_str_or(input, "path", "")
     if !in_reach(p, path) || trash_kind(p, path) is .Some(_) { return edit_error(403u16, "Not a content file.") }
     if action == "save" { return save_doc(mut p, path, input)? }

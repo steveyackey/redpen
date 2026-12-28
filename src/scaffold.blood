@@ -277,7 +277,7 @@ pub fn create_section(root: str, title: str, opts: NewDocOptions) -> Result<Crea
         .Some(n) => n,
         .None => 1000u64,
     }
-    let content = "---\ntitle: $q\ndate: $date\ndraft: false\ndescription: $desc_q\nsection_title: $q\nsection_order: $section_order\norder: 1\n---\n\nWrite the overview for this section here. Add pages under `$docs_dir/$sec_slug/` and link them from this landing page.\n"
+    let content = "---\ntitle: $q\ndate: $date\ndraft: ${opts.draft}\ndescription: $desc_q\nsection_title: $q\nsection_order: $section_order\norder: 1\n---\n\nWrite the overview for this section here. Add pages under `$docs_dir/$sec_slug/` and link them from this landing page.\n"
     let parent = parent_rel(rel).clone()
     let write_res: Result<bool, str> = try {
         if !parent.is_empty() { std.sys.Fs.make_dir_all(join_path(root, parent))? }
@@ -293,7 +293,7 @@ pub fn create_section(root: str, title: str, opts: NewDocOptions) -> Result<Crea
             title: title.clone(),
             slug: sec_slug,
             kind: "section",
-            draft: false,
+            draft: opts.draft,
             date: date,
             url: "/$docs_path/$sec_slug/",
         }),

@@ -115,6 +115,7 @@ function pageRow(doc, similar) {
   return h('a', {
     href: linkOf(doc.path), className: 'page' + (doc.draft ? ' draft' : '') + (similar ? ' full' : ''),
     'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path,
+    'data-page': doc.kind === 'doc' ? doc.path : undefined, 'aria-keyshortcuts': doc.kind === 'doc' && !isIndex(doc.path) ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined,
   }, h('span', {}, doc.title || 'Untitled', similar && doc.date ? h('small', {}, dayOf(doc.date)) : null), doc.draft ? h('small', {}, 'Draft') : null);
 }
 
@@ -143,13 +144,17 @@ function firstOf(key, entries, draw) {
 
 function pageGroup(key, label, entries, open, draw) {
   const shown = visited.has(key) || (chosenGroups[key] ?? open);
-  return h('section', {}, h('button', { className: 'group', 'aria-expanded': String(shown), onclick: () => {
+  const slug = key.startsWith('doc/') ? key.slice(4) : null;
+  const more = slug === null ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section', 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
+  // The first page speaks for the section: without it only the pages are published.
+  const draft = slug && entries.some((doc) => isIndex(doc.path) && doc.draft);
+  return h('section', { className: shown ? '' : 'closed' }, h('div', { className: 'head' }, h('button', { className: 'group', 'aria-expanded': String(shown), onclick: () => {
     visited.delete(key);
     chosenGroups[key] = !shown;
     localStorage.setItem('redpen.groups', JSON.stringify(chosenGroups));
     drawTree();
     [...$('tree').querySelectorAll('.group')].find((button) => button.dataset.key === key)?.focus();
-  }, 'data-key': key }, h('span', {}, label), h('small', {}, String(entries.length))), ...(shown ? draw(entries) : []));
+  }, 'data-key': key, 'aria-keyshortcuts': slug ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined }, h('span', {}, label), draft ? h('small', {}, 'Draft') : null, h('small', {}, String(entries.length))), more), ...(shown ? draw(entries) : []));
 }
 
 /** Posts under their years, or under months when they are all from one year. */

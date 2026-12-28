@@ -95,9 +95,11 @@ try {
   await settled("content/docs/part-1/page-1.md");
   const original = fs.readFileSync(path.join(site, "content/docs/part-1/page-1.md"), "utf8");
   await run('const s = document.querySelector("#details select"); s.value = "part-2"; s.dispatchEvent(new Event("change"))');
-  // Part 2 has a page of that name, so nothing moves and the page says so.
-  await until("a message about the name", 'return /already a file/.test(document.querySelector("#toasts").textContent)');
-  expect("the page after a refused move", fs.readFileSync(path.join(site, "content/docs/part-1/page-1.md"), "utf8"), original);
+  // Part 2 has a page of that name, so this one gets another.
+  await settled("content/docs/part-2/page-1-2.md");
+  await click(button("Undo", "#toasts"));
+  await settled("content/docs/part-1/page-1.md");
+  expect("the page after undoing a move with a new name", fs.readFileSync(path.join(site, "content/docs/part-1/page-1.md"), "utf8"), original);
   await run('const s = document.querySelector("#details select"); s.value = ""; s.dispatchEvent(new Event("change"))');
   await settled("content/docs/page-1.md");
   expect("the link in the moved page", /\]\((.*?)\)/.exec(fs.readFileSync(path.join(site, "content/docs/page-1.md"), "utf8"))[1], "part-1/page-2.md");
@@ -111,6 +113,61 @@ try {
   await click('document.querySelector("#new")');
   expect("the section of a new page", await until("the dialog", 'return document.querySelector("#dialog select")?.value'), "part-1");
   await press("Escape", "Escape", 27);
+  // ---- Arranging docs ------------------------------------------------------
+  const drag = async (from, to, below = true) => {
+    const box = async (find) => until(find, `const e = ${find}; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + 40, y: r.y, h: r.height };`);
+    await run(`${from}.scrollIntoView({ block: "nearest" })`);
+    const a = await box(from), b = await box(to);
+    const mouse = (type, x, y) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await mouse("mousePressed", a.x, a.y + a.h / 2);
+    const y = b.y + (below ? b.h - 3 : 3);
+    for (let i = 1; i <= 8; i++) { await mouse("mouseMoved", a.x + 4, a.y + a.h / 2 + (y - a.y - a.h / 2) * i / 8); await sleep(15); }
+    await mouse("mouseReleased", a.x + 4, y);
+  };
+  const group = (slug) => `document.querySelector('[data-key="doc/${slug}"]')`;
+  const order = (slug) => run(`return [...${group(slug)}.closest("section").querySelectorAll("a span")].map((s) => s.firstChild.data.replace("Chapter ", ""))`);
+  const becomes = (what, body, wanted) => until(what + " becomes " + JSON.stringify(wanted), `const seen = await (async () => { ${body} })(); return JSON.stringify(seen) === ${JSON.stringify(JSON.stringify(wanted))}`);
+  const orderBody = (slug) => `return [...${group(slug)}.closest("section").querySelectorAll("a span")].map((s) => s.firstChild.data.replace("Chapter ", ""))`;
+  const snapshot = () => Object.fromEntries(fs.readdirSync(path.join(site, "content"), { recursive: true }).filter((f) => f.endsWith(".md")).sort().map((f) => [f, fs.readFileSync(path.join(site, "content", f), "utf8")]));
+  const start0 = snapshot();
+  const undone = async (what) => { await click(button("Undo", "#toasts")); await until("undo of " + what, 'return document.querySelector("#said").textContent === "Undone"'); await sleep(150); expect("files after undoing " + what, snapshot(), start0); };
+
+  await drag(row("Chapter 1.5"), row("Chapter 1.2"));
+  await becomes("part 1", orderBody("part-1"), ["Part 1", "1.1", "1.2", "1.5", "1.3", "1.4", "1.6"]);
+  expect("files changed by one drag", Object.entries(snapshot()).filter(([f, text]) => start0[f] !== text).map(([f]) => f), ["docs/part-1/page-5.md"]);
+  expect("the open page after a drag", (await shown()).address, "content/docs/part-1/page-1.md");
+  await undone("a drag");
+  await becomes("part 1", orderBody("part-1"), ["Part 1", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]);
+
+  await drag(row("Chapter 1.4"), row("Chapter 2.1"), false);
+  await becomes("part 2", orderBody("part-2"), ["Part 2", "1.4", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6"]);
+  await undone("a drag to another section");
+
+  await run(`${row("Chapter 1.2")}.focus()`);
+  await press("ArrowDown", "ArrowDown", 40, 1 + 8);
+  await becomes("part 1 by keys", orderBody("part-1"), ["Part 1", "1.1", "1.3", "1.2", "1.4", "1.5", "1.6"]);
+  await until("the row keeps the focus", 'return document.activeElement.textContent.includes("Chapter 1.2")');
+  await undone("a move by keys");
+
+  await drag(group("part-2"), group("part-1"), false);
+  await becomes("the sections", 'return [...document.querySelectorAll("[data-key^=doc] span")].map((s) => s.textContent).filter((s) => /^Part/.test(s))', ["Part 2", "Part 1"]);
+  await undone("a drag of a section");
+
+  const option = async (slug, label) => { await run(`${group(slug)}.focus()`); await click(`${group(slug)}.parentElement.querySelector(".options")`); await click(button(label, "#menu")); };
+  await option("part-1", "Rename");
+  await until("the dialog", 'return document.querySelector("#dialog").open');
+  await send("Input.insertText", { text: "First steps" });
+  await click(button("Rename", "#dialog"));
+  await until("the new name", `return ${group("part-1")}.textContent.startsWith("First steps")`);
+  await undone("a new name");
+
+  await option("part-1", "Delete section");
+  await click(button("Delete section", "#dialog"));
+  await until("the section is gone", `return !${group("part-1")}`);
+  expect("pages are kept when a section is deleted", Object.keys(snapshot()).length, Object.keys(start0).length);
+  await undone("deleting a section");
+  await settled("content/docs/part-1/page-1.md");
+
   expect("filters on a small site", await run('return document.querySelector("#show").hidden'), true);
 
   // ---- A larger site -------------------------------------------------------

@@ -72,10 +72,10 @@ const app = {
   turn: 0,
   opening: false,
 
-  async open(path) {
+  async open(path, stay = false) {
     const turn = ++this.turn;
     this.opening = true;
-    if (innerWidth <= 760) document.body.classList.add('no-sidebar');
+    if (innerWidth <= 760 && !stay) document.body.classList.add('no-sidebar');
     let doc;
     try {
       if (this.doc && this.dirty && !await this.save()) throw null;
@@ -210,7 +210,8 @@ const app = {
     else {
       this.set('draft', this.doc.fields.draft === undefined ? null : false);
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
-      toast('Published. It is part of the next build.', { label: 'Undo', run: () => { this.setDraft(true); drawDetails(); } });
+      const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
+      toast('Published. It is part of the next build.' + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: () => { this.setDraft(true); drawDetails(); } });
     }
     drawBar();
   },
@@ -219,32 +220,18 @@ const app = {
     const slug = text.trim().toLowerCase().replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '');
     const { doc } = this;
     if (!slug || slug === doc.url.split('/').filter(Boolean).at(-1)) return drawDetails();
-    return this.relocate('address', { slug }, 'The address is now ');
+    // The server keeps the links between pages working.
+    return arrange('address', { path: doc.path, slug }, (done) => 'The address is now ' + done.url + '.' + linksNote(done) + (doc.fields.draft ? '' : ' The old one leads there too.')).then((done) => { if (!done) drawDetails(); });
   },
 
-  move(name) { return this.relocate('move', { to: this.collection(this.doc.kind) + '/' + name }, 'Moved to '); },
-
-  /** Give the page another file or address. The server keeps the links between pages working. */
-  async relocate(action, change, message) {
-    if (this.dirty && !await this.save()) return;
-    const { path, fields } = this.doc;
-    try {
-      const done = await api(action, { path, ...change });
-      await this.loadSite();
-      await this.open(done.path);
-      const old = !fields.draft && done.files.some((one) => one.path === done.path) ? ' The old address leads there too.' : '';
-      toast(message + done.url + '.' + (done.links ? ' ' + plural(done.links, 'link') + ' updated.' : '') + old, { label: 'Undo', run: () => this.undoChange(done.files, path) });
-    } catch (error) { toast(error.message); drawDetails(); }
-  },
 
   /** Put back what a change to several files did, and open a page. */
   async undoChange(files, path) {
     if (this.dirty && !await this.save()) return;
     try { await api('revert', { files }); } catch (error) { return toast(error.message); }
     await this.loadSite();
+    await (path ? this.open(path, true) : this.refresh());
     say('Undone');
-    if (path) return this.open(path);
-    return this.refresh();
   },
 
   async trash() {
@@ -891,7 +878,11 @@ $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); $('tree').querySelector('a')?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }
 };
+$('tree').onpointerdown = dragRow;
+// The browser would drag the address of a link instead.
+$('tree').ondragstart = (event) => event.preventDefault();
 $('tree').onkeydown = (event) => {
+  if (event.altKey) { arrangeKey(event); return; }
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (!step) return;
   event.preventDefault();

@@ -1,0 +1,210 @@
+/// Docs sections in the editor: order, names, addresses, merging and deleting.
+namespace redpen
+
+priv fn sec_page(root: str, rel: str, fields: str, body: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text("$root/content/docs/$rel", "---\n$fields\n---\n\n$body\n")?
+}
+
+/// Sections `alpha` (with an index), `beta` (without one), `alpha/deep`, and a post that links there.
+priv fn sec_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    pv_site(root)?
+    for dir in ["alpha/deep", "beta"] { std.sys.Fs.make_dir_all("$root/content/docs/$dir")? }
+    sec_page(root, "alpha/index.md", "title: Alpha\nsection_title: Alpha\nsection_order: 10", "About alpha. [B](../beta/b1.md)")?
+    sec_page(root, "alpha/a1.md", "title: A1\norder: 10 # keep", "See [two](a2.md) and [deep](deep/d1.md).")?
+    sec_page(root, "alpha/a2.md", "title: A2\norder: 20\nx_custom: \"yes\"", "x")?
+    sec_page(root, "alpha/a3.md", "title: A3\norder: 30", "x")?
+    sec_page(root, "alpha/deep/d1.md", "title: D1", "Up: [A1](../a1.md)")?
+    sec_page(root, "beta/b1.md", "title: B1", "x")?
+    sec_page(root, "beta/b2.md", "title: B2", "x")?
+    sec_page(root, "beta/a1.md", "title: Other A1", "x")?
+    pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", "Read [alpha](/docs/alpha/) and [a1](/docs/alpha/a1/).")?
+}
+
+priv fn sec_files(root: str) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let names: Vec<str> = Vec.new()
+    list_tree("$root/content", "", mut names)
+    let out: Map<str, str> = Map.new()
+    for name in names { out.insert(name.clone(), std.sys.Fs.read_text("$root/content/$name")?) }
+    out
+}
+
+priv fn same_files(a: Map<str, str>, b: Map<str, str>) -> bool {
+    if a.len() != b.len() { return false }
+    for key in a.keys_view() { if a.lookup(key) != b.lookup(key) { return false } }
+    true
+}
+
+priv fn json_paths(paths: Vec<str>) -> str { value_json(Value.List(strings_to_values(paths))) }
+
+/// The sidebar as text: `alpha: index a1 a2; beta: b1`.
+priv fn sidebar(p: Preview) -> str {
+    let out: Vec<str> = Vec.new()
+    for s in p.site.sections {
+        if s.slug.is_empty() || s.slug == "guide" { continue }
+        let pages: Vec<str> = Vec.new()
+        for d in s.pages { if !doc_is_hidden(d) { pages.push(file_stem(d.source).clone()) } }
+        out.push("${s.slug}: ${std.text.join(pages, " ")}")
+    }
+    std.text.join(out, "; ")
+}
+
+priv fn undo_all(mut p: Preview, done: Value) -> u16 needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let undo: Map<str, Value> = Map.new()
+    undo.insert("files", value_get(done, "files"))
+    ed_call(mut p, "POST", "/_redpen/api/revert", value_json(Value.Map(undo))).0
+}
+
+priv fn places(orders: Vec<u64>) -> Vec<Place> {
+    let out: Vec<Place> = Vec.new()
+    for i in 0..orders.len() { out.push(Place { path: "", order: orders[i], title: "t${10u64 + i}", source: "" }) }
+    out
+}
+
+test "editor: a new order changes as few pages as possible" {
+    // Between two others, before the first, after the last.
+    assert settle_orders(places([10, 30, 20]), 1u64, 1u64) == [10u64, 15u64, 20u64]
+    assert settle_orders(places([30, 10, 20]), 0u64, 1u64) == [5u64, 10u64, 20u64]
+    assert settle_orders(places([20, 30, 10]), 2u64, 1u64) == [20u64, 30u64, 40u64]
+    // Nothing to do when equal orders already sort by title.
+    assert settle_orders(places([1000, 1000, 1000]), 1u64, 1u64) == [1000u64, 1000u64, 1000u64]
+    // No room between 1 and 2: the shorter side is numbered again.
+    let tight = places([1, 9, 2, 3, 4])
+    let orders = settle_orders(tight, 1u64, 1u64)
+    assert orders_cost(tight, orders) is .Some(_)
+}
+
+test "editor: every possible move gives the order that was asked for" {
+    let sets: Vec<Vec<u64>> = [[1000, 1000, 1000, 1000], [0, 0, 0, 0], [1, 2, 3, 4], [10, 10, 20, 1000], [5, 5, 5, 6], [0, 1, 1000, 1000]]
+    for orders in sets {
+        let sorted = places(orders)
+        for from in 0..4u64 {
+            for to in 0..4u64 {
+                let list = sorted.clone()
+                let one = list.remove(from) ?? Place { path: "", order: 0, title: "", source: "" }
+                let next: Vec<Place> = Vec.new()
+                for i in 0..4u64 { if i == to { next.push(one.clone()) } else { next.push(list[if i > to { i - 1u64 } else { i }].clone()) } }
+                assert orders_cost(next, settle_orders(next, to, 1u64)) is .Some(_)
+            }
+        }
+    }
+}
+
+test "editor: pages are placed in their section and in another one, with undo" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-section-place")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        sec_site(root)?
+        let p = Preview.open(root, true)
+        assert sidebar(p) == "alpha: index a1 a2 a3; alpha/deep: d1; beta: b1 b2 a1"
+        let before = sec_files(root)?
+        let at = "/_redpen/api/place"
+        let a = "content/docs/alpha"
+        let (status, done) = ed_call(mut p, "POST", at, "{\"path\":\"$a/a3.md\",\"section\":\"alpha\",\"pages\":${json_paths(["$a/a3.md", "$a/a1.md", "$a/a2.md"])}}")
+        assert status == 200u16
+        assert sidebar(p) == "alpha: index a3 a1 a2; alpha/deep: d1; beta: b1 b2 a1"
+        // One file changed, and only its order.
+        assert value_len(value_get(done, "files")) == 1u64
+        assert std.sys.Fs.read_text("$root/$a/a3.md")? == "---\ntitle: A3\norder: 5\n---\n\nx\n"
+        assert undo_all(mut p, done) == 200u16
+        assert same_files(sec_files(root)?, before)
+
+        // Into another section that has a page of that name.
+        let b = "content/docs/beta"
+        let (moved, there) = ed_call(mut p, "POST", at, "{\"path\":\"$a/a1.md\",\"section\":\"beta\",\"pages\":${json_paths(["$b/b1.md", "$a/a1.md", "$b/b2.md", "$b/a1.md"])}}")
+        assert moved == 200u16
+        assert value_str_or(there, "path", "") == "$b/a1-2.md"
+        assert sidebar(p) == "alpha: index a2 a3; alpha/deep: d1; beta: b1 a1-2 b2 a1"
+        assert std.sys.Fs.read_text("$root/$b/a1-2.md")?.contains("[two](../alpha/a2.md) and [deep](../alpha/deep/d1.md)")
+        assert std.sys.Fs.read_text("$root/$a/deep/d1.md")?.contains("[A1](../../beta/a1-2.md)")
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")?.contains("[a1](/docs/beta/a1-2/)")
+        assert undo_all(mut p, there) == 200u16
+        assert same_files(sec_files(root)?, before)
+
+        // A list that misses a page, or a page that cannot move, changes nothing.
+        assert ed_call(mut p, "POST", at, "{\"path\":\"$a/a3.md\",\"section\":\"alpha\",\"pages\":${json_paths(["$a/a3.md", "$a/a1.md"])}}").0 == 409u16
+        assert ed_call(mut p, "POST", at, "{\"path\":\"$a/index.md\",\"section\":\"beta\",\"pages\":[]}").0 == 403u16
+        assert ed_call(mut p, "POST", at, "{\"path\":\"$a/a3.md\",\"section\":\"../../posts\",\"pages\":${json_paths(["$a/a3.md"])}}").0 == 403u16
+        assert same_files(sec_files(root)?, before)
+    }
+}
+
+test "editor: sections are placed, named and given another address, with undo" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-section-change")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        sec_site(root)?
+        let p = Preview.open(root, true)
+        let before = sec_files(root)?
+        let at = "/_redpen/api/section"
+        // `beta` has no index.md; a hidden one holds its order.
+        let (status, done) = ed_call(mut p, "POST", at, "{\"action\":\"order\",\"section\":\"beta\",\"sections\":[\"beta\",\"alpha\",\"alpha/deep\",\"guide\"]}")
+        assert status == 200u16
+        assert sidebar(p) == "beta: b1 b2 a1; alpha: index a1 a2 a3; alpha/deep: d1"
+        assert std.sys.Fs.read_text("$root/content/docs/beta/index.md")?.contains("hidden: true")
+        assert undo_all(mut p, done) == 200u16
+        assert same_files(sec_files(root)?, before)
+
+        let (named, renamed) = ed_call(mut p, "POST", at, "{\"action\":\"rename\",\"section\":\"alpha\",\"title\":\"First: steps\"}")
+        assert named == 200u16
+        assert docs_section_title(p.site.sections, "alpha") == "First: steps"
+        assert undo_all(mut p, renamed) == 200u16
+        assert same_files(sec_files(root)?, before)
+
+        let below = json_paths(["content/docs/alpha/index.md", "content/docs/alpha/a1.md", "content/docs/alpha/a2.md", "content/docs/alpha/a3.md", "content/docs/alpha/deep/d1.md"])
+        let (gone, moved) = ed_call(mut p, "POST", at, "{\"action\":\"address\",\"section\":\"alpha\",\"to\":\"start\",\"pages\":$below}")
+        assert gone == 200u16
+        assert sidebar(p) == "start: index a1 a2 a3; beta: b1 b2 a1; start/deep: d1"
+        assert !std.sys.Fs.exists("$root/content/docs/alpha")?
+        // Links between pages that moved together stay as they are.
+        assert std.sys.Fs.read_text("$root/content/docs/start/a1.md")?.contains("See [two](a2.md) and [deep](deep/d1.md).")
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")?.contains("[alpha](/docs/start/) and [a1](/docs/start/a1/)")
+        assert std.sys.Fs.read_text("$root/content/docs/start/a1.md")?.contains("order: 10 # keep")
+        assert undo_all(mut p, moved) == 200u16
+        assert same_files(sec_files(root)?, before)
+
+        for bad in ["beta", "alpha/inner", "../posts", "", "A b"] {
+            assert ed_call(mut p, "POST", at, "{\"action\":\"address\",\"section\":\"alpha\",\"to\":\"$bad\",\"pages\":$below}").0 >= 400u16
+        }
+        assert ed_call(mut p, "POST", at, "{\"action\":\"order\",\"section\":\"beta\",\"sections\":[\"beta\",\"alpha\"]}").0 == 409u16
+        assert same_files(sec_files(root)?, before)
+    }
+}
+
+test "editor: a section is merged or thrown away, and its pages are never lost" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-section-remove")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        sec_site(root)?
+        let p = Preview.open(root, true)
+        let before = sec_files(root)?
+        let at = "/_redpen/api/section"
+        let own = json_paths(["content/docs/alpha/index.md", "content/docs/alpha/a1.md", "content/docs/alpha/a2.md", "content/docs/alpha/a3.md"])
+        let (status, merged) = ed_call(mut p, "POST", at, "{\"action\":\"merge\",\"section\":\"alpha\",\"to\":\"beta\",\"pages\":$own}")
+        assert status == 200u16
+        assert value_u64_or(merged, "renamed", 0u64) == 1u64
+        // The section in it stays, the first page becomes a page like the others.
+        assert sidebar(p) == "alpha/deep: d1; beta: b1 b2 a1 alpha a1-2 a2 a3"
+        let first = std.sys.Fs.read_text("$root/content/docs/beta/alpha.md")?
+        assert first.contains("title: Alpha") && !first.contains("section_") && first.contains("/docs/alpha/") && first.contains("[B](../beta/b1.md)")
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")?.contains("[alpha](/docs/beta/alpha/) and [a1](/docs/beta/a1-2/)")
+        assert undo_all(mut p, merged) == 200u16
+        assert same_files(sec_files(root)?, before)
+
+        let (gone, trashed) = ed_call(mut p, "POST", at, "{\"action\":\"trash\",\"section\":\"alpha\",\"pages\":$own}")
+        assert gone == 200u16
+        assert sidebar(p) == "alpha/deep: d1; beta: b1 b2 a1"
+        for name in ["index", "a1", "a2", "a3"] { assert std.sys.Fs.exists("$root/.redpen-trash/content/docs/alpha/$name.md")? }
+        assert undo_all(mut p, trashed) == 200u16
+        assert same_files(sec_files(root)?, before)
+
+        // A page the app has not shown stops it.
+        sec_page(root, "alpha/late.md", "title: Late", "x")?
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", at, "{\"action\":\"trash\",\"section\":\"alpha\",\"pages\":$own}").0 == 409u16
+        assert ed_call(mut p, "POST", at, "{\"action\":\"merge\",\"section\":\"alpha\",\"to\":\"nowhere\",\"pages\":$own}").0 == 409u16
+        assert std.sys.Fs.exists("$root/content/docs/alpha/a1.md")?
+    }
+}

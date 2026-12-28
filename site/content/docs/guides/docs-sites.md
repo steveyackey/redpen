@@ -60,6 +60,8 @@ sidebar_label: "Install"
 Use `section_order` and `section_title` on each section's `index.md`, and `order` and `sidebar_label` on pages. Add a hidden section `index.md` when you want a custom `section_title` or `section_order` without publishing a visible section landing page.
 {{< /callout >}}
 
+In the [visual editor](editor.md#arrange-docs) you can drag pages and sections into order, and rename, merge, or delete sections. It writes these same fields.
+
 ## Navigation fields
 
 | Field | Default | Effect |

@@ -1,0 +1,352 @@
+/// Docs sections in the editor: the order of pages and sections, and renaming, moving, merging, and
+/// deleting a section. A section is a folder of the docs directory.
+namespace redpen
+
+/// What decides where a page, or a section, stands in the sidebar.
+priv struct Place {
+    path: str
+    order: u64
+    /// Decide between equal orders, one after the other.
+    title: str
+    source: str
+}
+
+priv fn places_precede(a: Place, b: Place) -> bool {
+    if a.order != b.order { return a.order < b.order }
+    if a.title != b.title { return a.title < b.title }
+    a.source < b.source
+}
+
+/// How many orders have to change so that `list` is sorted as it stands, or `None` when `orders`
+/// does not sort it.
+priv fn orders_cost(list: Vec<Place>, orders: Vec<u64>) -> Option<u64> {
+    let cost: u64 = 0u64
+    for i in 0..list.len() {
+        if orders[i] != list[i].order { cost += 1u64 }
+        if i > 0u64 {
+            let a = Place { path: "", order: orders[i - 1u64], title: list[i - 1u64].title.clone(), source: list[i - 1u64].source.clone() }
+            let b = Place { path: "", order: orders[i], title: list[i].title.clone(), source: list[i].source.clone() }
+            if !places_precede(a, b) { return .None }
+        }
+    }
+    .Some(cost)
+}
+
+/// New orders for `list` as it stands, changing as few as possible. The `count` entries from `at`
+/// were just put there.
+priv fn settle_orders(list: Vec<Place>, at: u64, count: u64) -> Vec<u64> {
+    let now: Vec<u64> = Vec.new()
+    for p in list { now.push(p.order) }
+    if orders_cost(list, now) is .Some(_) { return now }
+    let n = list.len()
+    let end = at + count
+    let tries: Vec<Vec<u64>> = Vec.new()
+    // A free order between the neighbors.
+    if count == 1u64 {
+        let low: Option<u64> = if at > 0u64 { .Some(now[at - 1u64]) } else { .None }
+        let high: Option<u64> = if end < n { .Some(now[end]) } else { .None }
+        let values: Vec<u64> = match (low, high) {
+            (.Some(a), .Some(b)) => if b > a + 1u64 { [a + (b - a) / 2u64, a, b] } else { [a, b] },
+            (.Some(a), .None) => [a + 10u64],
+            (.None, .Some(b)) => [if b > 10u64 { b - 10u64 } else { b / 2u64 }, b],
+            (.None, .None) => [now[at]],
+        }
+        for v in values {
+            let one = now.clone()
+            one[at] = v
+            tries.push(one)
+        }
+    }
+    // Number everything up to the new entries, or everything from them on.
+    let next = if end < n { now[end] } else { 10u64 * (n + 1u64) }
+    let step = std.num.min(10u64, next / (end + 1u64))
+    if step > 0u64 {
+        let front = now.clone()
+        for i in 0..end { front[i] = step * (i + 1u64) }
+        tries.push(front)
+    }
+    let last = if at > 0u64 { now[at - 1u64] } else { 0u64 }
+    let back = now.clone()
+    for i in at..n { back[i] = last + 10u64 * (i - at + 1u64) }
+    tries.push(back)
+    let all: Vec<u64> = Vec.new()
+    for i in 0..n { all.push(10u64 * (i + 1u64)) }
+    let best = all.clone()
+    let least = orders_cost(list, all) ?? n
+    for one in tries {
+        if orders_cost(list, one) is .Some(cost) && cost < least {
+            least = cost
+            best = one.clone()
+        }
+    }
+    best
+}
+
+priv fn docs_prefix(p: Preview) -> str { docs_dir_of(p.cfg, DocKind.Doc).clone() }
+
+/// Paths of the docs in a section, its `index.md` too, in the order of the sidebar.
+priv fn section_places(p: Preview, slug: str) -> Vec<Place> {
+    let out: Vec<Place> = Vec.new()
+    let index: Vec<Place> = Vec.new()
+    let dir = docs_prefix(p)
+    for d in p.site.docs {
+        if parent_rel(d.source) != slug || docs_is_root_index(d) { continue }
+        let place = Place { path: "$dir/${d.source}", order: doc_page_order(d), title: d.title.clone(), source: d.source.clone() }
+        if docs_is_section_index(d) { index.push(place) } else { out.push(place) }
+    }
+    out.sort_by { a, b => if places_precede(a, b) { .Less } else if places_precede(b, a) { .Greater } else { .Equal } }
+    for i in out { index.push(i.clone()) }
+    index
+}
+
+priv fn is_index_path(path: str) -> bool { base_name(path) == "index.md" }
+
+/// The parsed document behind a path.
+priv fn doc_at(p: Preview, path: str) -> Option<Doc> {
+    let dir = docs_prefix(p)
+    for d in p.site.docs { if path.len() == dir.len() + 1u64 + d.source.len() && path.ends_with(d.source) { return .Some(d.clone()) } }
+    .None
+}
+
+priv fn plan_order(mut plan: Plan, root: str, path: str, field: str, order: u64) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let set: Map<str, Value> = Map.new()
+    set.insert(field.clone(), Value.UInt(order))
+    let i = plan_file(mut plan, root, path)?
+    plan_fields(mut plan, i, set)
+}
+
+/// Whether `seen`, what the app showed, is still what is there. The order does not matter.
+priv fn same_paths(seen: Vec<str>, there: Vec<str>) -> bool {
+    let a = seen.clone()
+    let b = there.clone()
+    a.sort()
+    b.sort()
+    a == b
+}
+
+const SECTION_CHANGED: str = "The section changed in the meantime. Nothing was changed; try again."
+
+/// Put a page at a place in a section, its own or another one. `pages` is the whole section as it
+/// should be, without its `index.md`, and names the page by the path it has now.
+priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let path = value_str_or(input, "path", "")
+    let slug = value_str_or(input, "section", "")
+    let wanted = value_string_list(input, "pages")
+    let dir = docs_prefix(p)
+    let is_doc = if edit_kind(p, path) is .Some(k) { k is .Doc } else { false }
+    if !is_doc || !in_reach(p, path) || is_index_path(path) || !section_ok(p, slug) { return edit_error(403u16, "This page cannot be placed there.") }
+    if doc_at(p, path) is .None { return edit_error(404u16, "This page is no longer there.") }
+    let there: Map<str, Place> = Map.new()
+    let expected: Vec<str> = Vec.new()
+    for one in section_places(p, slug) {
+        if is_index_path(one.path) { continue }
+        expected.push(one.path.clone())
+        there.insert(one.path.clone(), one.clone())
+    }
+    let stays = there.contains(path)
+    if !stays { expected.push(path.clone()) }
+    if !same_paths(wanted, expected) { return edit_error(409u16, SECTION_CHANGED) }
+    let plan = new_plan()
+    let to = path.clone()
+    if !stays {
+        to = free_name(p.root, if slug.is_empty() { dir.clone() } else { "$dir/$slug" }, file_stem(path), ".md")?
+        if plan_moves(p, mut plan, [(path.clone(), to.clone(), .None)])? is .Some(problem) { return edit_error(422u16, problem) }
+        if doc_at(p, path) is .Some(d) { there.insert(path.clone(), Place { path: path.clone(), order: doc_page_order(d), title: d.title.clone(), source: to[dir.len() + 1u64..to.len()].clone() }) }
+    }
+    let list: Vec<Place> = Vec.new()
+    let at: u64 = 0u64
+    for one in wanted {
+        if one == path { at = list.len() }
+        if there.lookup(one) is .Some(place) { list.push(place) }
+    }
+    let orders = settle_orders(list, at, 1u64)
+    for i in 0..list.len() {
+        if orders[i] != list[i].order && plan_order(mut plan, p.root, list[i].path, "order", orders[i])? is .Some(problem) { return edit_error(422u16, problem) }
+    }
+    let m: Map<str, Value> = Map.new()
+    m.insert("path", Value.Str(to.clone()))
+    m.insert("renamed", Value.Bool(base_name(to) != base_name(path)))
+    carry_out(mut p, plan, m)?
+}
+
+/// A folder of the docs directory, by its path in there. `""` is the docs directory itself.
+priv fn section_ok(p: Preview, slug: str) -> bool needs { std.sys.Fs } { slug.is_empty() || in_reach(p, "${docs_prefix(p)}/$slug/index.md") }
+
+/// The plan's place of a section's `index.md`. A section without one gets a hidden one, which only
+/// holds the name and the order of the section.
+priv fn plan_index(p: Preview, mut plan: Plan, slug: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "${docs_prefix(p)}/${if slug.is_empty() { "" } else { "$slug/" }}index.md"
+    if plan.at.lookup(path) is .Some(i) { return i }
+    if std.sys.Fs.exists("${p.root}/$path")? { return plan_file(mut plan, p.root, path)? }
+    let title = scaffold_yaml_quote(docs_section_title(p.site.sections, slug))
+    let i = plan.changes.len()
+    plan.changes.push(Change { from: "", to: path.clone(), before: "", after: "---\ntitle: $title\ndescription: $title\nhidden: true\nsection_title: $title\n---\n\nThe pages of this section are in the sidebar.\n" })
+    plan.at.insert(path, i)
+    i
+}
+
+/// Put the sections in the order of `sections`, every slug but the docs directory's own.
+priv fn place_sections(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let moved = value_str_or(input, "section", "")
+    let wanted = value_string_list(input, "sections")
+    let there: Map<str, u64> = Map.new()
+    let expected: Vec<str> = Vec.new()
+    for s in p.site.sections {
+        if s.slug.is_empty() { continue }
+        there.insert(s.slug.clone(), s.order)
+        expected.push(s.slug.clone())
+    }
+    if !there.contains(moved) || !same_paths(wanted, expected) { return edit_error(409u16, "The sections changed in the meantime. Nothing was changed; try again.") }
+    let list: Vec<Place> = Vec.new()
+    let at: u64 = 0u64
+    for slug in wanted {
+        if slug == moved { at = list.len() }
+        list.push(Place { path: slug.clone(), order: there.lookup(slug) ?? 1000u64, title: "", source: slug.clone() })
+    }
+    let orders = settle_orders(list, at, 1u64)
+    let plan = new_plan()
+    for i in 0..list.len() {
+        if orders[i] == list[i].order { continue }
+        if !section_ok(p, list[i].path) { return edit_error(403u16, "This section cannot be changed.") }
+        let set: Map<str, Value> = Map.new()
+        set.insert("section_order", Value.UInt(orders[i]))
+        let at_plan = plan_index(p, mut plan, list[i].path)?
+        if plan_fields(mut plan, at_plan, set) is .Some(problem) { return edit_error(422u16, problem) }
+    }
+    carry_out(mut p, plan, Map.new())?
+}
+
+/// Change the name of a section, as the sidebar shows it.
+priv fn rename_section(mut p: Preview, slug: str, title: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    if title.is_empty() { return edit_error(422u16, "Give the section a name.") }
+    let old = docs_section_title(p.site.sections, slug)
+    let plan = new_plan()
+    let i = plan_index(p, mut plan, slug)?
+    let set: Map<str, Value> = Map.new()
+    set.insert("section_title", Value.Str(title.clone()))
+    // The first page often has the name of its section.
+    let data = try { split_frontmatter(plan.changes[i].after)?.data } catch { yaml.Error { .. } => value_empty_map() }
+    if value_str_or(data, "title", "") == old && !slug.is_empty() { set.insert("title", Value.Str(title.clone())) }
+    if plan_fields(mut plan, i, set) is .Some(problem) { return edit_error(422u16, problem) }
+    carry_out(mut p, plan, Map.new())?
+}
+
+/// Every document in the folder of a section and the folders in it.
+priv fn docs_below(p: Preview, slug: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let dir = docs_prefix(p)
+    for d in p.site.docs { if d.source.starts_with("$slug/") { out.push("$dir/${d.source}") } }
+    out
+}
+
+/// Give a section, with the sections in it, another folder and address.
+priv fn move_section(mut p: Preview, slug: str, to: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let dir = docs_prefix(p)
+    if to.is_empty() || sanitize_doc_section(to) != to || !section_ok(p, to) { return edit_error(422u16, "An address has letters, numbers, and hyphens.") }
+    if to == slug { return edit_error(422u16, "The section has this address already.") }
+    if to.starts_with("$slug/") { return edit_error(422u16, "A section cannot move into itself.") }
+    if std.sys.Fs.exists("${p.root}/$dir/$to")? { return edit_error(409u16, "There is already a folder named $to. To join two sections, use Merge.") }
+    let title = docs_section_title(p.site.sections, slug)
+    let named = title != title_from_stem(base_name(slug))
+    let moves: Vec<(str, str, Option<str>)> = Vec.new()
+    for path in docs_below(p, slug) { moves.push((path.clone(), "$dir/$to${path[dir.len() + 1u64 + slug.len()..path.len()]}", .None)) }
+    let plan = new_plan()
+    if plan_moves(p, mut plan, moves)? is .Some(problem) { return edit_error(422u16, problem) }
+    // The name would follow the folder's.
+    if !named && plan.at.lookup("$dir/$slug/index.md") is .Some(i) {
+        let set: Map<str, Value> = Map.new()
+        set.insert("section_title", Value.Str(title))
+        if plan_fields(mut plan, i, set) is .Some(problem) { return edit_error(422u16, problem) }
+    }
+    let m: Map<str, Value> = Map.new()
+    m.insert("section", Value.Str(to.clone()))
+    carry_out(mut p, plan, m)?
+}
+
+/// Take a section away. Its own pages go to the end of the section `to`, or to the trash. Sections
+/// in it stay.
+priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let dir = docs_prefix(p)
+    let plan = new_plan()
+    let m: Map<str, Value> = Map.new()
+    let own = section_places(p, slug)
+    if trashed {
+        for one in own {
+            let gone = trash_name(p, one.path)?
+            let i = plan_file(mut plan, p.root, one.path)?
+            plan.changes[i].to = gone
+        }
+        return carry_out(mut p, plan, m)?
+    }
+    if to == slug || !section_ok(p, to) { return edit_error(422u16, "Choose another section for the pages.") }
+    let known = to.is_empty() || for s in p.site.sections { if s.slug == to { break true } } else { false }
+    if !known { return edit_error(409u16, "The section $to is no longer there. Nothing was changed.") }
+    let list: Vec<Place> = Vec.new()
+    let taken: Set<str> = Set.new()
+    for one in section_places(p, to) { if !is_index_path(one.path) { list.push(one.clone()) } }
+    let at = list.len()
+    let moves: Vec<(str, str, Option<str>)> = Vec.new()
+    let renamed: u64 = 0u64
+    let target = if to.is_empty() { dir.clone() } else { "$dir/$to" }
+    for one in own {
+        let stem = file_stem(one.path).clone()
+        if is_index_path(one.path) {
+            // One that only holds the section's name and order has done its work. Any other is a page.
+            if doc_at(p, one.path) is .Some(d) && value_bool_or(d.extra, "hidden", false) {
+                let gone = trash_name(p, one.path)?
+                let i = plan_file(mut plan, p.root, one.path)?
+                plan.changes[i].to = gone
+                continue
+            }
+            stem = base_name(slug).clone()
+        }
+        let n: u64 = 1u64
+        let name = "$target/$stem.md"
+        while std.sys.Fs.exists("${p.root}/$name")? || taken.contains(name) {
+            n += 1u64
+            name = "$target/$stem-$n.md"
+        }
+        if n > 1u64 { renamed += 1u64 }
+        taken.insert(name.clone())
+        moves.push((one.path.clone(), name.clone(), .None))
+        list.push(Place { path: one.path.clone(), order: one.order, title: one.title.clone(), source: name[dir.len() + 1u64..name.len()].clone() })
+    }
+    if plan_moves(p, mut plan, moves)? is .Some(problem) { return edit_error(422u16, problem) }
+    if plan.at.lookup("$dir/$slug/index.md") is .Some(i) && !plan.changes[i].to.starts_with("$EDIT_TRASH/") {
+        // It is a page like the others now, and must not decide about the section it is in.
+        let set: Map<str, Value> = Map.new()
+        set.insert("section_title", .Null)
+        set.insert("section_order", .Null)
+        if plan_fields(mut plan, i, set) is .Some(problem) { return edit_error(422u16, problem) }
+    }
+    if at < list.len() {
+        let orders = settle_orders(list, at, list.len() - at)
+        for i in 0..list.len() {
+            if orders[i] != list[i].order && plan_order(mut plan, p.root, list[i].path, "order", orders[i])? is .Some(problem) { return edit_error(422u16, problem) }
+        }
+    }
+    m.insert("renamed", Value.UInt(renamed))
+    carry_out(mut p, plan, m)?
+}
+
+/// Requests about sections: `{action, section, pages, ...}`. `pages` are the paths the app showed, so
+/// that nobody deletes or moves a page they have not seen.
+priv fn change_section(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let action = value_str_or(input, "action", "")
+    if action == "order" { return place_sections(mut p, input)? }
+    let slug = value_str_or(input, "section", "")
+    if !section_ok(p, slug) { return edit_error(403u16, "Not a section of the docs.") }
+    if action == "rename" { return rename_section(mut p, slug, value_str_or(input, "title", "").trim().clone())? }
+    if slug.is_empty() { return edit_error(422u16, "The pages at the top level always stay there.") }
+    let there: Vec<str> = if action == "address" { docs_below(p, slug) } else {
+        let own: Vec<str> = Vec.new()
+        for one in section_places(p, slug) { own.push(one.path.clone()) }
+        own
+    }
+    if there.is_empty() { return edit_error(404u16, "This section is no longer there.") }
+    if !same_paths(value_string_list(input, "pages"), there) { return edit_error(409u16, SECTION_CHANGED) }
+    if action == "address" { return move_section(mut p, slug, value_str_or(input, "to", ""))? }
+    if action == "merge" { return remove_section(mut p, slug, value_str_or(input, "to", ""), false)? }
+    if action == "trash" { return remove_section(mut p, slug, "", true)? }
+    edit_error(404u16, "Not found.")
+}
