@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remake the home page picture and the share image from the current redpen.
+# Remake the home page picture, the share image, and the README picture from the current redpen.
 # Needs Google Chrome, Node 22+ and Nix (for the image tools). Look at the result before you commit it.
 #
 #   scripts/hero/shoot.sh                 build redpen, take the screenshots, compose, write site/static/hero
@@ -34,4 +34,7 @@ magick "$work/component.png" -crop 1290x1230+2070+0 +repage "$work/component-clo
 for width in 900 1350; do encode component-wide form "$width"; done
 for width in 720 1080; do encode component-close form-phone "$width"; done
 magick "$work/hero-share.png" -resize 1200x630 -quality 90 site/static/redpen-share-2.jpg
-ls -l "$out" site/static/redpen-share-2.jpg
+# The editor without the tilt, for the README.
+magick "$work/editor.png" -resize 1800x "$work/editor-dark.png"
+cwebp -quiet -q 86 -sharp_yuv "$work/editor-dark.png" -o docs/screenshots/editor-dark.webp
+ls -l "$out" site/static/redpen-share-2.jpg docs/screenshots/editor-dark.webp

@@ -11,7 +11,7 @@ description: Manage, write content for, theme, build, preview, and troubleshoot 
 
 `redpen` turns Markdown + YAML frontmatter + HTML templates into a fast static site of plain HTML and CSS (JavaScript is opt-in) with strong SEO and agent-friendly outputs (RSS, sitemap, `llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, `search-index.json`, Markdown mirrors, JSON-LD, `_headers`, `_redirects`).
 
-- **Generator source:** `src/*.blood` (namespace `redpen`), docs in `docs/architecture.md`, `docs/optimization.md`, `docs/testing.md`, `docs/authoring.md`, `docs/agent-guide.md`, current contract in `docs/roadmap-v3.md` (`docs/roadmap-v2.md` is historical).
+- **Generator source:** `src/*.blood` (namespace `redpen`), docs in `docs/architecture.md`, `docs/optimization.md`, `docs/testing.md`, `docs/authoring.md`, `docs/agent-guide.md`, `docs/contributing.md`. User docs are in `site/content/docs/`; `README.md` is a short introduction.
 - **Default theme:** `theme/templates/` + `theme/static/` (inline CSS in `partials/styles.html`, canonical readable CSS in `static/style.css`).
 - **Example sites:** `examples/blog/` (blog) and `examples/docs/` (docs site) — build and audit both to verify theme/content changes.
 - **Image pipeline:** `redpen optimize-images` (`src/optimize.blood`, pure Blood; no external tools).
@@ -41,7 +41,7 @@ description: Manage, write content for, theme, build, preview, and troubleshoot 
   semantic-release bumps SemVer, runs `scripts/set-version.sh` (`package.blood`, `flake.nix`, `src/cli.blood`), updates `CHANGELOG.md`, commits `chore(release): X.Y.Z`, tags `vX.Y.Z`, creates the GitHub Release, and the binary matrix builds Linux x86_64 / Linux arm64 / macOS arm64 tarballs + `.sha256` (portable system-Clang builds, Cachix `redpen`) and uploads them with `install.sh` and `install.ps1`. A separate job adds `redpen-windows-x86_64.zip`.
 - **Do not hand-edit** `CHANGELOG.md` or version fields; `scripts/check-versions.sh` (in `scripts/check.sh`) enforces version consistency. Use `scripts/set-version.sh X.Y.Z` only for local tests.
 - Prebuilt install: `curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh` (installs to `~/.local/bin` or `$REDPEN_INSTALL_DIR`; supports Linux x86_64, Linux arm64, macOS arm64 from macOS 15). Windows x86_64, in PowerShell: `irm https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 | iex` (installs to `%LOCALAPPDATA%\Programs\redpen`).
-- Update binaries: `redpen update --check`, `redpen update`, `redpen update --force`, `redpen update --json`. It verifies SHA-256 and replaces the executable; Nix-managed installs are refused — use `nix profile upgrade` / `nix flake update`.
+- Update binaries: `redpen update --check`, `redpen update`, `redpen update --force`, `redpen update --json`. It verifies SHA-256 and replaces the executable; Nix-managed installs are refused — use `nix profile upgrade redpen` / `nix flake update`.
 - Details: `docs/releasing.md`.
 
 ## Running the CLI
@@ -68,7 +68,7 @@ nix develop -c blood run -- bench 100 --json
 | `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Live preview from memory with hot reload; writes nothing. Edits show on save, build errors show in the browser, `X-Redpen-Source` names the Markdown file. `-o OUT` builds once and serves those exact files instead |
 | `redpen edit [DIR] [-p/--port 8080] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]` | Visual editor for people, on `127.0.0.1`; saves plain Markdown. In a sandbox whose port is forwarded to a web address, pass `--allowed-hosts <name>` (or `.suffix`) and give the user the printed sign-in link. Agents should edit the files directly: an open editor picks the change up |
 | `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output |
-| `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML output (`--strict` fails on warnings too): one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids, mirror/llms/search-index sanity; `{ok, files, links_checked, problems}`; non-zero exit on problems |
+| `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML output (`--strict` fails on warnings too): one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids; `{ok, files, links_checked, problems, warnings}`; non-zero exit on problems |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content locally without building; ranking title > headings > tags > description > body; `--json` → `{query, count, results}`; exits 0 on empty |
 | `redpen new DIR [--json]` | Scaffold a starter site (`search_ui: true`, starter docs section, `AGENTS.md`, `CLAUDE.md`, authoring notes) |
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create a post/page/doc; `doc` writes docs frontmatter and honors `--section`/`--order` |
@@ -376,7 +376,7 @@ nix develop -c redpen audit examples/docs
 
 ### Serve / audit e2e loop
 
-1. Build both examples; run `redpen audit` on each — it must report `ok` with zero problems (one `<h1>`, meta description, canonical except 404, JSON-LD parses, zero executable scripts except `/search/` when `search_ui: true`, internal links/assets/fragments resolve, no duplicate ids, mirrors/llms/search-index sanity).
+1. Build both examples; run `redpen audit` on each — it must report `ok` with zero problems (one `<h1>`, meta description, canonical except 404, JSON-LD parses, zero executable scripts except `/search/` when `search_ui: true`, internal links/assets/fragments resolve, no duplicate ids). It does not read mirrors, `llms*.txt`, or `search-index.json`; step 2 looks at those.
 2. Start `redpen serve examples/docs -p 8080` in the background; fetch pages over HTTP to verify `/path/` clean URLs, `.md` mirrors served as `text/markdown; charset=utf-8`, `/search-index.json`, `/llms*.txt`, `404` behavior, and `/search/` (works with JS disabled; enhancement filters with JS).
 3. For browser-level checks (agent-browser), verify docs sidebar links, `aria-current`, TOC anchor targets, prev/next pager, breadcrumbs, pagination, shortcode rendering, search page, light/dark, focus styles, no console errors; refresh screenshots under `docs/screenshots/`.
 4. Stop the server when done.

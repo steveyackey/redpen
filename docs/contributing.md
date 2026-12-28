@@ -1,0 +1,105 @@
+# Contributing to redpen
+
+You need Nix with flakes enabled. The dev shell has Blood, bloodtest, and the other tools.
+
+## Start
+
+```sh
+nix develop                          # enter the dev shell
+blood run -- new /tmp/my-site        # run redpen from the source
+blood run -- edit /tmp/my-site
+scripts/check.sh                     # run every check; do this before you push
+```
+
+`scripts/check.sh` runs the sync checks, `blood check`, `blood test`, and `blood lint`. Then, it builds and audits both example sites and the docs site in temporary directories. `--quick` skips the sites. For the layers of tests, see [`testing.md`](testing.md).
+
+While you work, these are faster:
+
+```sh
+bloodtest                            # only the tests that your change can reach
+blood test                           # all tests
+blood bench                          # micro-benchmarks of the hot paths
+scripts/bench.sh --base-ref main     # compare full builds with another git ref
+nix flake check -L                   # build, tests, and sync checks in the Nix sandbox
+```
+
+## Ways to run redpen
+
+The docs write commands as `redpen …`. In this repository, use any of these:
+
+```sh
+blood run -- build examples/blog                       # from the source, without a build step
+nix run . -- build examples/blog                       # through the flake
+nix build && ./result/bin/redpen build examples/blog   # the release binary
+```
+
+## Project layout
+
+| Path | What it holds |
+| --- | --- |
+| `src/` | The program. `main.blood` starts it, and `cli*.blood` hold the commands. Tests are in `*_tests.blood` next to each file |
+| `editor/` | The browser side of `redpen edit` |
+| `client/` | The search and copy-button scripts that built sites can use |
+| `theme/` | The default theme. The examples hold copies of it |
+| `examples/blog/`, `examples/docs/` | Two complete sites, see below |
+| `site/` | The site at use-redpen.dev |
+| `docs/` | Docs about the program itself, and guides for agents |
+| `scripts/` | Checks, benchmarks, installers, and release helpers |
+| `docker/` | The Docker image |
+| `.agents/skills/redpen/` | The agent skill. `.claude/skills/redpen` links to it |
+| `research_notes/`, `reports/` | Background reading; not kept up to date |
+| `package.json` | Release tooling only |
+
+[`architecture.md`](architecture.md) describes the files in `src/` and how a build works.
+
+## Generated files
+
+Some files are made from others. Edit the source, then run its script. `scripts/check.sh` fails when they differ.
+
+| You edit | Run | It writes |
+| --- | --- | --- |
+| `theme/` | `scripts/sync-theme.sh` | `theme/templates/partials/styles.html` and the copies in `examples/` |
+| `editor/`, `client/` | `scripts/sync-editor.sh` | `src/editor_embed.blood`, `src/client_embed.blood` |
+| `.agents/skills/redpen/SKILL.md` | `scripts/sync-skill.sh` | `src/skill_embed.blood` |
+
+`scripts/hero/shoot.sh` remakes the pictures of the editor in the README, on the home page, and in the share image.
+
+## Example sites
+
+- [`examples/blog/`](../examples/blog/) is a blog named Field Notes, with four posts, a home page, an about page, an archive, topics, and a search page.
+- [`examples/docs/`](../examples/docs/) is a docs site with several sections, a hidden page, every shortcode, a page with trusted raw HTML, and a page for agents.
+
+```sh
+blood run -- serve examples/docs -p 8080
+blood run -- build examples/docs
+blood run -- audit examples/docs
+```
+
+## The docs site
+
+redpen builds its own site from [`site/`](../site/):
+
+```sh
+blood run -- serve site
+blood run -- build site
+blood run -- audit site
+```
+
+A push to `main` that changes `site/` starts [`pages.yml`](../.github/workflows/pages.yml). It builds and audits the site, and then deploys it to the Cloudflare Pages project `redpen-docs`. The workflow needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Without them, it skips the deploy and says so.
+
+## Dependencies
+
+redpen uses the Blood packages in `package.blood` (`md`, `html`, `yaml`, `syntax`, and `image`), pinned in `package.lock`. The Nix inputs are pinned in `flake.lock`. The repository has no git submodules.
+
+```sh
+blood pkg update      # Blood packages
+nix flake update      # Nix inputs
+```
+
+The dev shell links the agent skill of its Blood version into `.claude/skills/blood` and `.agents/skills/blood`. Set `BLOOD_SKILL_INSTALL=0` to skip that.
+
+## Commits and releases
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/). On `main`, `fix:` and `feat:` make a release; `docs:`, `test:`, and `chore:` do not. See [`releasing.md`](releasing.md).
+
+When you change a command, a setting, a template value, or an output file, update its page in `site/content/docs/` in the same commit. The README only needs a change when its short summary is no longer true.
