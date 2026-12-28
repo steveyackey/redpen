@@ -44,6 +44,8 @@ const plural = (count, one, many = one + 's') => count + ' ' + (count === 1 ? on
 
 function toast(message, action) {
   const note = h('div', { className: 'toast' }, h('span', {}, message));
+  // Only the last change offers to be undone; an older one may rest on what it changed.
+  if (action) for (const other of [...$('toasts').children]) if (other.querySelector('button')) other.remove();
   if (action) note.append(h('button', { onclick: () => { note.remove(); action.run(); } }, action.label));
   $('toasts').append(note);
   // It stays while someone reads it or is about to press the button.
@@ -74,6 +76,7 @@ function openMenu(items, box, options = {}) {
     from.setAttribute('aria-controls', 'menu');
   }
   menu.takesFocus = !!from?.matches('button');
+  $('menu').className = options.full ? 'full' : '';
   $('menu').setAttribute('role', menu.takesFocus ? 'menu' : 'listbox');
   $('menu').hidden = false;
   drawMenu();
@@ -579,12 +582,13 @@ function ask(title, content, action, submit, options = {}) {
   form.querySelector('input, textarea, select')?.focus();
 }
 
-function newDialog(kind = 'post') {
+/** Starts out with the kind and the section of the open page. */
+function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path === app.doc?.path)?.section ?? '') {
   const hasDocs = app.site.docs.some((doc) => doc.kind === 'doc');
   const hasPosts = app.site.docs.some((doc) => doc.kind === 'post');
   if (kind === 'post' && !hasPosts && hasDocs) kind = 'doc';
   const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
-  const section = h('select', {}, h('option', { value: '' }, 'Top level'), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug }, one.title)));
+  const section = h('select', {}, h('option', { value: '' }, 'Top level'), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
   const sections = labelled('Section', section);
   const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
     kind = value;

@@ -1,0 +1,207 @@
+/// Changes that touch several files: moving pages, links that follow them, undo, and the trash.
+namespace redpen
+
+priv fn mv_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    pv_site(root)?
+    pv_write(root, "docs/guide/one.md", "title: One\norder: 1 # first", "See [two](two.md), [ref](../ref/a.md#top), [home](../index.md), [out](https://e.example/two.md).\n\n`[code](two.md)`\n\n```md\n[fenced](two.md)\n```\n\n[by name]: ./two.md \"Two\"")?
+    pv_write(root, "docs/guide/two.md", "title: Two\norder: 2", "Back to [one](one.md).")?
+    pv_write(root, "docs/ref/a.md", "title: A", "[One](../guide/one.md#x) and [two](two.md).")?
+    pv_write(root, "docs/ref/two.md", "title: Another two", "[One](/docs/guide/one/)")?
+    pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", "Read [one](/docs/guide/one/#x).")?
+}
+
+test "editor: a moved doc keeps its own links and the links to it, and moving can be undone" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-move-links")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        let before: Map<str, str> = Map.new()
+        let files: Vec<str> = ["docs/guide/one.md", "docs/guide/two.md", "docs/ref/a.md", "docs/ref/two.md", "posts/p2.md"]
+        for f in files { before.insert(f.clone(), std.sys.Fs.read_text("$root/content/$f")?) }
+        let p = Preview.open(root, true)
+        let (status, moved) = ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/ref/one.md\"}")
+        assert status == 200u16
+        assert value_str_or(moved, "url", "") == "/docs/ref/one/"
+        // `../ref/a.md` still leads there and stays as written; `two.md` is another page in the new section: the link must not go there.
+        assert std.sys.Fs.read_text("$root/content/docs/ref/one.md")? == "---\ntitle: One\norder: 1 # first\naliases: [\"/docs/guide/one/\"]\n---\n\nSee [two](../guide/two.md), [ref](../ref/a.md#top), [home](../index.md), [out](https://e.example/two.md).\n\n`[code](two.md)`\n\n```md\n[fenced](two.md)\n```\n\n[by name]: ../guide/two.md \"Two\"\n"
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("[one](../ref/one.md)")
+        assert std.sys.Fs.read_text("$root/content/docs/ref/a.md")?.contains("[One](one.md#x) and [two](two.md)")
+        assert std.sys.Fs.read_text("$root/content/docs/ref/two.md")?.contains("[One](/docs/ref/one/)")
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")?.contains("[one](/docs/ref/one/#x)")
+
+        let undo: Map<str, Value> = Map.new()
+        undo.insert("files", value_get(moved, "files"))
+        let text = value_json(Value.Map(undo))
+        assert ed_call(mut p, "POST", "/_redpen/api/revert", text).0 == 200u16
+        for f in files { assert std.sys.Fs.read_text("$root/content/$f")? == (before.lookup(f) ?? "") }
+        assert !std.sys.Fs.exists("$root/content/docs/ref/one.md")?
+        // A second undo finds other files than it expects and changes nothing.
+        assert ed_call(mut p, "POST", "/_redpen/api/revert", text).0 >= 400u16
+    }
+}
+
+/// The link destinations `link_spots` finds, joined with spaces.
+priv fn spots(body: str) -> str {
+    let out: Vec<str> = Vec.new()
+    for (a, b) in link_spots(body) { out.push(body[a..b].clone()) }
+    std.text.join(out, " ")
+}
+
+test "editor: links are found in text and not in code" {
+    assert spots("[a](x.md) ![i](/pic.png \"t\") [b](<y z.md>)") == "x.md /pic.png y z.md"
+    assert spots("`[a](x.md)` ``[b](y.md) ` `` [c](z.md)") == "z.md"
+    assert spots("~~~\n[a](x.md)\n~~~\n[b](y.md)") == "y.md"
+    assert spots("- item\n\n    [a](x.md)\n\ntext\n\n    [code](y.md)\n") == "x.md"
+    assert spots("> ```\n> [a](x.md)\n> ```\n> [b](y.md)") == "y.md"
+    assert spots("[a](x_(1).md) \\[b](z.md)") == "x_(1).md z.md"
+    assert spots("[n]: one.md\n[^1]: note [q](two.md)") == "one.md two.md"
+    assert spots("{{< link-card href=\"/docs/a/\" title=\"b\" >}}") == "/docs/a/"
+    assert spots("[broken](") == ""
+    assert spots("```") == ""
+}
+
+test "editor: a new address for a page is followed by the links to it" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-move-address")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        let p = Preview.open(root, true)
+        let (status, moved) = ed_call(mut p, "POST", "/_redpen/api/address", "{\"path\":\"content/docs/guide/two.md\",\"slug\":\"second-part\"}")
+        assert status == 200u16
+        assert value_str_or(moved, "url", "") == "/docs/guide/second-part/"
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("slug: ")
+        // The built address keeps every link that used the old one alive.
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")?.contains("/docs/guide/second-part/")
+        assert std.sys.Fs.read_text("$root/content/docs/ref/a.md")?.contains("and [two](two.md)")
+    }
+}
+
+test "editor: a move that cannot happen changes nothing" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-move-refused")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        let one = std.sys.Fs.read_text("$root/content/docs/guide/one.md")?
+        let p = Preview.open(root, true)
+        let at = "/_redpen/api/move"
+        // A file is there already, it leaves the site, or it changes collection.
+        assert ed_call(mut p, "POST", at, "{\"path\":\"content/docs/guide/two.md\",\"to\":\"content/docs/ref/two.md\"}").0 == 409u16
+        assert ed_call(mut p, "POST", at, "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/../../x.md\"}").0 == 403u16
+        assert ed_call(mut p, "POST", at, "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/posts/one.md\"}").0 == 403u16
+        assert ed_call(mut p, "POST", at, "{\"path\":\"content/docs/guide/one.md\",\"to\":\".redpen-trash/content/docs/one.md\"}").0 == 403u16
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == one
+        // A folder that leads out of the site is not followed.
+        std.sys.Fs.make_dir_all("$root/outside")?
+        std.sys.Fs.symlink("$root/outside", "$root/content/docs/out")?
+        assert ed_call(mut p, "POST", at, "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/out/one.md\"}").0 == 403u16
+        assert !std.sys.Fs.exists("$root/outside/one.md")?
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == one
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("[one](one.md)")
+    }
+}
+
+test "editor: changes that fail half way are put back" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-change-rollback")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        std.sys.write_text("$root/a.md", "a")?
+        std.sys.write_text("$root/b.md", "b")?
+        std.sys.write_text("$root/blocked", "a file, not a folder")?
+        let changes: Vec<Change> = [
+            Change { from: "a.md", to: "moved/a.md", before: "a", after: "a2" },
+            Change { from: "", to: "new.md", before: "", after: "new" },
+            Change { from: "b.md", to: "blocked/b.md", before: "b", after: "b2" },
+        ]
+        let failed = try { write_changes(root, changes)?; false } catch { std.sys.IoError { .. } => true }
+        assert failed
+        assert std.sys.Fs.read_text("$root/a.md")? == "a"
+        assert std.sys.Fs.read_text("$root/b.md")? == "b"
+        assert !std.sys.Fs.exists("$root/moved/a.md")?
+        assert !std.sys.Fs.exists("$root/new.md")?
+    }
+}
+
+test "editor: the trash lists what was thrown away and gives it back" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-trash-list")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        let p = Preview.open(root, true)
+        let path = "content/docs/ref/two.md"
+        let first = std.sys.Fs.read_text("$root/$path")?
+        assert ed_call(mut p, "POST", "/_redpen/api/trash", "{\"path\":\"$path\"}").0 == 200u16
+        std.sys.write_text("$root/$path", "---\ntitle: Later\n---\n\nNew text.\n")?
+        // A second file of that name does not replace the first one in the trash.
+        assert ed_call(mut p, "POST", "/_redpen/api/trash", "{\"path\":\"$path\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/.redpen-trash/$path")? == first
+        let (status, listed) = ed_call(mut p, "GET", "/_redpen/api/trash", "")
+        assert status == 200u16
+        assert value_len(value_get(listed, "items")) == 2u64
+        for i in 0..2u64 { assert value_str_or(value_index(value_get(listed, "items"), i), "from", "") == path }
+        let (back, restored) = ed_call(mut p, "POST", "/_redpen/api/restore", "{\"path\":\"$path\",\"from\":\".redpen-trash/$path\"}")
+        assert back == 200u16
+        assert value_str_or(restored, "path", "") == path
+        assert std.sys.Fs.read_text("$root/$path")? == first
+        // Its place is taken now, so the second one comes back beside it.
+        let (beside, second) = ed_call(mut p, "POST", "/_redpen/api/restore", "{\"path\":\"$path\",\"from\":\".redpen-trash/content/docs/ref/two~2.md\"}")
+        assert beside == 200u16
+        assert value_str_or(second, "path", "") == "content/docs/ref/two-2.md"
+        assert ed_call(mut p, "POST", "/_redpen/api/restore", "{\"path\":\"$path\",\"from\":\".redpen-trash/../site.yaml\"}").0 >= 400u16
+        assert ed_call(mut p, "POST", "/_redpen/api/restore", "{\"path\":\"$path\",\"from\":\"content/docs/ref/a.md\"}").0 == 403u16
+    }
+}
+
+test "editor: writing needs a path inside the site and the text that was opened" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-write-guards")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        std.sys.Fs.make_dir_all("$root/outside")?
+        std.sys.write_text("$root/outside/secret.md", "---\ntitle: S\n---\n\nx\n")?
+        std.sys.Fs.symlink("$root/outside", "$root/content/docs/out")?
+        std.sys.Fs.symlink("$root/outside/secret.md", "$root/content/docs/link.md")?
+        let p = Preview.open(root, true)
+        let base = source_hash(std.sys.Fs.read_text("$root/outside/secret.md")?)
+        for path in ["content/docs/out/secret.md", "content/docs/link.md", "content/docs/../../site.yaml", "/etc/hosts", ".redpen-trash/content/docs/x.md", "site.yaml"] {
+            for action in ["save", "trash", "move", "address", "stash"] {
+                let (status, _) = ed_call(mut p, "POST", "/_redpen/api/$action", "{\"path\":\"$path\",\"base\":\"$base\",\"source\":\"changed\",\"to\":\"content/docs/new.md\",\"slug\":\"new\"}")
+                assert status == 403u16
+            }
+        }
+        // Undo only writes files of the site, and only over the text it left there.
+        for path in ["content/docs/link.md", "../x.md", "templates/base.html"] {
+            assert ed_call(mut p, "POST", "/_redpen/api/revert", "{\"files\":[{\"path\":\"$path\",\"before\":\"x\",\"hash\":\"$base\"}]}").0 == 403u16
+        }
+        let two = source_hash(std.sys.Fs.read_text("$root/content/docs/guide/two.md")?)
+        assert ed_call(mut p, "POST", "/_redpen/api/revert", "{\"files\":[{\"path\":\"content/docs/guide/two.md\",\"was\":\"templates/two.md\",\"hash\":\"$two\"}]}").0 == 403u16
+        assert ed_call(mut p, "POST", "/_redpen/api/revert", "{\"files\":[{\"path\":\"content/docs/guide/two.md\",\"before\":\"x\",\"hash\":\"stale\"}]}").0 == 409u16
+        assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"content/docs/guide/two.md\",\"base\":\"stale\",\"source\":\"x\"}").0 == 409u16
+        assert std.sys.Fs.read_text("$root/outside/secret.md")? == "---\ntitle: S\n---\n\nx\n"
+        assert source_hash(std.sys.Fs.read_text("$root/content/docs/guide/two.md")?) == two
+    }
+}
+
+test "editor: a page cannot take the address of another page" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-address-taken")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        let p = Preview.open(root, true)
+        let before = std.sys.Fs.read_text("$root/content/docs/guide/two.md")?
+        assert ed_call(mut p, "POST", "/_redpen/api/address", "{\"path\":\"content/docs/guide/two.md\",\"slug\":\"one\"}").0 == 422u16
+        assert ed_call(mut p, "POST", "/_redpen/api/address", "{\"path\":\"content/docs/guide/two.md\",\"slug\":\"a/../b\"}").0 == 422u16
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == before
+    }
+}
+
+test "a new site shortens the page numbers of a long blog" {
+    assert SCAFFOLD_PAGINATION_HTML.contains("paginator.window")
+    assert SCAFFOLD_PAGINATION_HTML.contains("p.gap")
+}

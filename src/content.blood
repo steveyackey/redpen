@@ -376,6 +376,32 @@ priv fn doc_url_for(rel_no_ext: str, base: str, explicit_slug: str) -> str {
     if base.is_empty() { derived_url(rel_no_ext) } else { derived_url("$base/$rel_no_ext") }
 }
 
+/// The address of a document from its place in the collection and its frontmatter. For `.Doc`,
+/// `prefix` is the docs URL prefix, otherwise the blog's.
+pub fn doc_url(kind: DocKind, rel: str, data: Value, prefix: str) -> str {
+    let raw_url = fm_str(data, ["url", "permalink"], "")
+    if !raw_url.is_empty() { return normalize_url(raw_url) }
+    let explicit_slug = fm_str(data, ["slug"], "")
+    let base = trim_slashes(prefix)
+    let rel_no_ext = doc_rel_without_ext(rel)
+    match kind {
+        .Post => {
+            let slug = if explicit_slug.is_empty() { file_stem(rel) } else { explicit_slug }
+            if base.is_empty() { derived_url(slug) } else { derived_url("$base/$slug") }
+        },
+        .Doc => doc_url_for(rel_no_ext, base, explicit_slug),
+        .Page => if !explicit_slug.is_empty() {
+            derived_url(explicit_slug)
+        } else if rel_no_ext == "index" {
+            "/"
+        } else if base_name(rel_no_ext) == "index" {
+            derived_url(parent_rel(rel_no_ext))
+        } else {
+            derived_url(rel_no_ext)
+        },
+    }
+}
+
 /// Build a `Doc` from a markdown source file. For `.Doc`, `blog_path` carries
 /// the docs URL prefix (e.g. `docs`). Raw HTML stays escaped unless the
 /// frontmatter has `raw_html: true`.
@@ -411,29 +437,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
     let di = date_info(date_raw)
     let updated_raw = fm_str(data, ["updated"], "")
     let updated_iso = if updated_raw.is_empty() { "" } else { date_info(updated_raw).iso }
-    let raw_url = fm_str(data, ["url", "permalink"], "")
-    let url = ""
-    if !raw_url.is_empty() {
-        url = normalize_url(raw_url)
-    } else if is_post {
-        let prefix = trim_slashes(blog_path)
-        if prefix.is_empty() { url = derived_url(slug_val) } else { url = derived_url("$prefix/$slug_val") }
-    } else if is_doc {
-        let base = trim_slashes(blog_path)
-        let rel_no_ext = doc_rel_without_ext(rel)
-        url = doc_url_for(rel_no_ext, base, explicit_slug)
-    } else {
-        let rel_no_ext = doc_rel_without_ext(rel)
-        if !explicit_slug.is_empty() {
-            url = derived_url(explicit_slug)
-        } else if rel_no_ext == "index" {
-            url = "/"
-        } else if base_name(rel_no_ext) == "index" {
-            url = derived_url(parent_rel(rel_no_ext))
-        } else {
-            url = derived_url(rel_no_ext)
-        }
-    }
+    let url = doc_url(kind, rel, data, blog_path)
     let output_path = url_to_output_path(url, "index.html")
     let markdown_path = url_to_markdown_path(url)
     let body = fm.body

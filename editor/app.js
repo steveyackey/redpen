@@ -45,6 +45,10 @@ const app = {
   async loadSite() {
     this.site = await request('site');
     $('site-title').textContent = this.site.title;
+    $('trash').hidden = !this.site.trash;
+    $('trash').lastElementChild.textContent = String(this.site.trash);
+    $('labels').hidden = !this.site.docs.some((doc) => doc.kind === 'post' || doc.tags.length || doc.categories.length);
+    $('labels').parentElement.hidden = $('trash').hidden && $('labels').hidden;
     drawTree();
   },
 
@@ -64,12 +68,66 @@ const app = {
     await this.show(there, true);
   },
 
+  /** Counts what was asked to open, so that only the last one does. */
+  turn: 0,
+  opening: false,
+
   async open(path) {
+    const turn = ++this.turn;
+    this.opening = true;
     if (innerWidth <= 760) document.body.classList.add('no-sidebar');
-    if (this.doc && this.dirty && !await this.save()) return;
     let doc;
-    try { doc = await request('doc?path=' + encodeURIComponent(path)); } catch (error) { return toast(error.message); }
+    try {
+      if (this.doc && this.dirty && !await this.save()) throw null;
+      doc = await request('doc?path=' + encodeURIComponent(path));
+    } catch (error) {
+      if (turn !== this.turn) return;
+      this.opening = false;
+      if (error) toast(error.message);
+      // The address keeps naming the page on the screen.
+      this.address();
+      if (!this.doc) welcome();
+      return;
+    }
+    if (turn !== this.turn) return;
     await this.show(doc);
+    if (turn === this.turn) this.opening = false;
+  },
+
+  /** Go to the start page. */
+  async close() {
+    const turn = ++this.turn;
+    this.opening = false;
+    if (this.doc && this.dirty && !await this.save()) return this.address();
+    if (turn !== this.turn) return;
+    this.forget();
+    drawTree();
+    drawDetails();
+    welcome();
+  },
+
+  /** Let go of the page. Nothing can be written to it from here on. */
+  forget() {
+    pick(null);
+    hideTools();
+    $('handle').hidden = true;
+    $('notice').hidden = true;
+    clearTimeout(saveTimer);
+    this.doc = null;
+    this.dirty = this.conflict = false;
+    root = null;
+  },
+
+  /** Name the open page in the address bar. A page that was not there yet becomes a step for the Back button. */
+  address(step = false) {
+    const wanted = this.doc ? linkOf(this.doc.path) : '';
+    if (addressed() === (this.doc?.path ?? '')) return;
+    history[step ? 'pushState' : 'replaceState'](null, '', wanted || location.pathname);
+  },
+
+  /** Whether the page in the frame is the open one. */
+  onScreen() {
+    return this.mode !== 'visual' || new URLSearchParams(frame.contentWindow.location.search).get('path') === this.doc?.path;
   },
 
   /** Put a document on the screen. */
@@ -84,10 +142,12 @@ const app = {
     this.conflict = false;
     $('notice').hidden = true;
     $('welcome').hidden = true;
-    history.replaceState(null, '', '#' + doc.path.split('/').map(encodeURIComponent).join('/'));
+    this.address(true);
     if (doc.problem) this.mode = 'markdown';
     if (this.mode === 'visual') {
-      await openPage(doc.path, doc.body, this.titles());
+      // Until the new page is there, nothing on the screen belongs to this document.
+      root = null;
+      if (!await openPage(doc.path, doc.body, this.titles())) return;
       page.defaultView.scrollTo(0, place);
       savedBody = regionMarkdown(root, region.first, region.tail);
       resetHistory();
@@ -159,31 +219,45 @@ const app = {
     const slug = text.trim().toLowerCase().replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '');
     const { doc } = this;
     if (!slug || slug === doc.url.split('/').filter(Boolean).at(-1)) return drawDetails();
-    // The old address keeps working once the page has been public.
-    if (!doc.fields.draft && doc.url) this.set('aliases', [...new Set([...(Array.isArray(doc.fields.aliases) ? doc.fields.aliases : []), doc.url])]);
-    this.set('slug', slug);
-    this.save();
+    return this.relocate('address', { slug }, 'The address is now ');
   },
 
-  async move(name) {
+  move(name) { return this.relocate('move', { to: this.collection(this.doc.kind) + '/' + name }, 'Moved to '); },
+
+  /** Give the page another file or address. The server keeps the links between pages working. */
+  async relocate(action, change, message) {
     if (this.dirty && !await this.save()) return;
+    const { path, fields } = this.doc;
     try {
-      const moved = await api('move', { path: this.doc.path, to: this.collection(this.doc.kind) + '/' + name });
+      const done = await api(action, { path, ...change });
       await this.loadSite();
-      this.dirty = false;
-      await this.open(moved.path);
-      toast('Moved. Links to the old address still work.');
+      await this.open(done.path);
+      const old = !fields.draft && done.files.some((one) => one.path === done.path) ? ' The old address leads there too.' : '';
+      toast(message + done.url + '.' + (done.links ? ' ' + plural(done.links, 'link') + ' updated.' : '') + old, { label: 'Undo', run: () => this.undoChange(done.files, path) });
     } catch (error) { toast(error.message); drawDetails(); }
+  },
+
+  /** Put back what a change to several files did, and open a page. */
+  async undoChange(files, path) {
+    if (this.dirty && !await this.save()) return;
+    try { await api('revert', { files }); } catch (error) { return toast(error.message); }
+    await this.loadSite();
+    say('Undone');
+    if (path) return this.open(path);
+    return this.refresh();
   },
 
   async trash() {
     const { path } = this.doc;
+    if (!this.onScreen()) {
+      await this.open(path);
+      return toast('Another page was on the screen. This is the page to move to the trash; try again.');
+    }
     if (this.dirty && !await this.save()) return;
     try {
       const gone = await api('trash', { path });
-      this.doc = null;
-      root = null;
-      history.replaceState(null, '', location.pathname);
+      this.forget();
+      this.address();
       await this.loadSite();
       drawDetails();
       welcome();
@@ -217,7 +291,8 @@ const app = {
   pending() {
     const { doc } = this;
     if (this.mode === 'markdown') return $('source').value === doc.source ? null : { source: $('source').value };
-    const body = regionMarkdown(root, region.first, region.tail);
+    // While another page is loading there are only details to save.
+    const body = root && this.onScreen() ? regionMarkdown(root, region.first, region.tail) : savedBody;
     const set = { ...doc.set };
     // A page that shows when it was updated keeps that true. New tags or a new address are no update.
     const edited = body !== savedBody || 'title' in set || 'description' in set;
@@ -354,45 +429,9 @@ let saveTimer = 0;
 let savedBody = '';
 
 const emptyHash = async () => (await request('hash')).hash;
+/** The page that the address bar names. */
+const addressed = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
 const today = () => { const now = new Date(); return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
-
-// ---- Page list -----------------------------------------------------------
-
-const LIST_STEP = 100;
-const listed = {};
-const closed = new Set(JSON.parse(localStorage.getItem('redpen.closed') ?? '[]'));
-
-function drawTree() {
-  const { docs, sections } = app.site;
-  const query = $('filter').value.trim().toLowerCase();
-  const matches = (doc) => !query || (doc.title + ' ' + doc.path + ' ' + doc.tags.join(' ') + ' ' + doc.categories.join(' ')).toLowerCase().includes(query);
-  const row = (doc, depth = 0) => h('a', {
-    href: '#' + doc.path.split('/').map(encodeURIComponent).join('/'), className: 'page' + (doc.draft ? ' draft' : ''), style: depth ? '--depth:' + depth : undefined,
-    'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path,
-  }, h('span', {}, doc.title || 'Untitled'), doc.draft ? h('small', {}, 'Draft') : null);
-  const group = (key, label, entries, draw) => {
-    if (!entries.length) return null;
-    const open = query || !closed.has(key);
-    const shown = open ? entries.slice(0, listed[key] ?? LIST_STEP) : [];
-    return h('section', {}, h('button', { className: 'group', 'aria-expanded': String(!!open), onclick: () => {
-      if (closed.has(key)) closed.delete(key); else closed.add(key);
-      localStorage.setItem('redpen.closed', JSON.stringify([...closed]));
-      drawTree();
-    } }, h('span', {}, label), h('small', {}, String(entries.length))), ...shown.map(draw),
-    open && shown.length < entries.length ? h('button', { className: 'quiet', onclick: () => { listed[key] = (listed[key] ?? LIST_STEP) + LIST_STEP * 5; drawTree(); } }, 'Show more') : null);
-  };
-  const found = docs.filter(matches);
-  const manuals = found.filter((doc) => doc.kind === 'doc');
-  const folders = [...new Set(manuals.map((doc) => doc.section))];
-  const parts = [
-    group('post', 'Posts', found.filter((doc) => doc.kind === 'post'), (doc) => row(doc)),
-    group('page', 'Pages', found.filter((doc) => doc.kind === 'page'), (doc) => row(doc)),
-    ...folders.map((folder) => group('doc/' + folder, folder ? sections.find((section) => section.slug === folder)?.title ?? words(folder) : 'Docs', manuals.filter((doc) => doc.section === folder), (doc) => row(doc))),
-  ].filter(Boolean);
-  const scroll = $('tree').scrollTop;
-  $('tree').replaceChildren(...(parts.length ? parts : [h('p', { className: 'muted' }, query ? 'No page matches “' + $('filter').value.trim() + '”.' : 'No pages yet.')]));
-  $('tree').scrollTop = scroll;
-}
 
 function drawBar() {
   const { doc } = app;
@@ -410,19 +449,6 @@ function drawCount() {
   const count = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
   $('where').title = app.doc.path;
   $('where').textContent = plural(count, 'word') + ' · ' + Math.max(1, Math.round(count / 200)) + ' min';
-}
-
-function welcome() {
-  const box = $('welcome');
-  frame.hidden = $('source').hidden = true;
-  box.hidden = false;
-  drawBar();
-  app.status();
-  $('undo').hidden = $('redo').hidden = true;
-  const drafts = app.site.docs.filter((doc) => doc.draft).slice(0, 6);
-  const posts = app.site.docs.filter((doc) => !doc.draft).slice(0, 6);
-  const list = (label, docs) => docs.length ? h('div', {}, h('h2', {}, label), ...docs.map((doc) => h('a', { href: '#' + doc.path }, doc.title))) : null;
-  box.replaceChildren(h('div', {}, h('h1', {}, app.site.title), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, 'Write something new'))), ...[list('Drafts', drafts), list('Pages', posts)].filter(Boolean));
 }
 
 // ---- Floating tools ------------------------------------------------------
@@ -492,7 +518,9 @@ function drawTools() {
 
 /** Path from one docs file to another, the form that also works on GitHub. */
 function linkTo(doc) {
-  if (app.doc.kind !== 'doc' || doc.kind !== 'doc') return doc.url;
+  // A page with an address of its own is not found by its file name.
+  const named = doc.path.slice(app.collection('doc').length + 1, -3).replace(/(^|\/)index$/, '');
+  if (app.doc.kind !== 'doc' || doc.kind !== 'doc' || (named && !doc.url.endsWith('/' + named + '/'))) return doc.url;
   const from = app.doc.path.split('/').slice(0, -1);
   const to = doc.path.split('/');
   while (from.length && to.length > 1 && from[0] === to[0]) { from.shift(); to.shift(); }
@@ -527,12 +555,10 @@ function editLink() {
     drawTools();
   };
   const suggest = () => {
-    const items = app.site.docs.filter((doc) => doc.url && doc.path !== app.doc.path).map((doc) => ({ label: doc.title, hint: doc.url, run: () => finish(linkTo(doc)) }));
-    openMenu(items.slice(0, 2000), $('tools').getBoundingClientRect(), { empty: 'Press Enter to use this address' });
-    filterMenu(input.value);
-    menu.shown = menu.shown.slice(0, 7);
-    if (/^([a-z]+:|\/|#|\.)/i.test(input.value)) menu.shown = [];
-    if (input.value) drawMenu(); else closeMenu(true);
+    if (!input.value.trim()) return closeMenu(true);
+    const address = /^([a-z]+:|\/|#|\.)/i.test(input.value);
+    const found = address ? [] : findPages(input.value, (doc) => doc.url && doc.path !== app.doc.path).slice(0, 7);
+    return openMenu(found.map((doc) => ({ label: doc.title, hint: placeOf(doc) + (doc.draft ? ' · Draft' : ''), run: () => finish(linkTo(doc)) })), $('tools').getBoundingClientRect(), { empty: 'Press Enter to use this address', full: true });
   };
   input.addEventListener('input', suggest);
   input.addEventListener('keydown', (event) => {
@@ -858,10 +884,12 @@ $('markdown').onclick = () => app.setMode('markdown');
 $('publish').onclick = () => { app.setDraft(false); drawDetails(); };
 $('new').onclick = () => newDialog(app.doc?.kind);
 $('labels').onclick = () => labelsDialog();
+$('trash').onclick = trashDialog;
+$('show').onclick = () => openMenu(filterMenuItems(), $('show').getBoundingClientRect());
 $('filter').oninput = drawTree;
 $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); $('tree').querySelector('a')?.[event.key === 'Enter' ? 'click' : 'focus'](); }
-  if (event.key === 'Escape') { event.target.value = ''; drawTree(); }
+  if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }
 };
 $('tree').onkeydown = (event) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -895,8 +923,8 @@ $('status').onclick = () => openMenu([
   } },
 ], $('status').getBoundingClientRect());
 addEventListener('hashchange', () => {
-  const path = decodeURIComponent(location.hash.slice(1));
-  if (path && path !== app.doc?.path) app.open(path);
+  const path = addressed();
+  if (!path) { if (app.doc || app.opening) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
@@ -936,10 +964,10 @@ try {
   listenOutside();
   if (innerWidth <= 1100) document.body.classList.add('no-details');
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
-  const start = decodeURIComponent(location.hash.slice(1));
+  const start = addressed();
   if (app.site.error) app.notice(app.site.error);
   if (start && app.site.docs.some((doc) => doc.path === start)) await app.open(start);
-  else welcome();
+  else { app.address(); welcome(); }
 } catch (error) {
   app.notice(error.message);
 }

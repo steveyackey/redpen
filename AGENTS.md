@@ -15,6 +15,7 @@ blood lint                          # finish gate
 blood test --release                # optimized test run
 scripts/bench.sh --base-ref main    # end-to-end build benchmark vs a git ref (see docs/optimization.md)
 node scripts/check-editor.mjs BIN   # the editor at window widths from 320 to 1280 px (needs Node and Chrome)
+node scripts/check-editing.mjs BIN  # work in the editor with real clicks and keys (needs Node and Chrome)
 node scripts/check-design.mjs BIN   # contrast, target size, focus, overflow, and token use in sites and editor (Node and Chrome)
 scripts/lighthouse.sh               # Lighthouse on every page of the site, examples and a new site (needs Node and Chrome)
 scripts/hero/shoot.sh               # remake the home page picture and share image from the current editor

@@ -10,6 +10,8 @@ const EDIT_API: str = "/_redpen/api/"
 const EDIT_MARK: str = "<!--redpen:content-->"
 /// Removed documents go here instead of being deleted.
 const EDIT_TRASH: str = ".redpen-trash"
+/// How many of the last edited documents the start page is told about.
+const EDIT_RECENT: u64 = 12
 
 pub struct EditRequest {
     pub method: str
@@ -83,8 +85,29 @@ priv fn doc_entry(cfg: SiteConfig, d: Doc) -> Value {
     Value.Map(m)
 }
 
+/// The documents whose files changed last, newest first.
+priv fn last_edited(p: Preview) -> Vec<str> {
+    let found: Vec<(i64, str)> = Vec.new()
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
+        for m in doc_marks(p.seen, kind) {
+            if m.stat is .Some(s) && (found.len() < EDIT_RECENT || s.modified.ns > found[found.len() - 1u64].0) {
+                let at = found.len()
+                found.push((s.modified.ns, "${docs_dir_of(p.cfg, kind)}/${m.rel}"))
+                while at > 0u64 && found[at - 1u64].0 < found[at].0 {
+                    found.swap(at - 1u64, at)
+                    at -= 1u64
+                }
+                found.truncate(EDIT_RECENT)
+            }
+        }
+    }
+    let out: Vec<str> = Vec.new()
+    for (_, path) in found { out.push(path.clone()) }
+    out
+}
+
 /// Everything the sidebar and the pickers show.
-priv fn edit_site(p: Preview) -> Reply {
+priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     let docs: Vec<Value> = Vec.new()
     for d in p.site.posts { docs.push(doc_entry(p.cfg, d)) }
     for d in p.site.pages { docs.push(doc_entry(p.cfg, d)) }
@@ -111,6 +134,8 @@ priv fn edit_site(p: Preview) -> Reply {
     m.insert("dirs", Value.Map(dirs))
     m.insert("sections", Value.List(sections))
     m.insert("fields", field_catalog(p))
+    m.insert("trash", Value.UInt(trash_files(p).len()))
+    m.insert("recent", Value.List(strings_to_values(last_edited(p))))
     m.insert("topics", value_get(p.cfg.raw, "topics"))
     m.insert("components", components_value(p.site.ts))
     m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })
@@ -377,26 +402,6 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
     json_reply(200u16, m)
 }
 
-/// Move a document to the trash directory, or back with `restore`.
-priv fn move_doc(mut p: Preview, path: str, trashed: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
-    let m: Map<str, Value> = Map.new()
-    let to = ""
-    if trashed.is_empty() {
-        let dir = "$EDIT_TRASH/${parent_rel(path)}"
-        to = free_name(p.root, dir, file_stem(path), ".md")?
-        std.sys.Fs.make_dir_all("${p.root}/$dir")?
-        std.sys.Fs.rename("${p.root}/$path", "${p.root}/$to")?
-    } else {
-        if !trashed.starts_with("$EDIT_TRASH/") || safe_rel_path(trashed) is .None { return edit_error(403u16, "Not in the trash.") }
-        if std.sys.Fs.exists("${p.root}/$path")? { return edit_error(409u16, "There is a new file with that name.") }
-        std.sys.Fs.rename("${p.root}/$trashed", "${p.root}/$path")?
-        to = path.clone()
-    }
-    let _ = Preview.refresh(mut p)
-    m.insert("path", Value.Str(to))
-    json_reply(200u16, m)
-}
-
 /// Answer a request under `/_redpen/edit` or `/_redpen/api/`.
 pub fn editor_reply(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     if !edit_allowed(r) { return edit_error(403u16, "The editor only answers its own pages.") }
@@ -433,6 +438,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
             if !std.sys.Fs.exists("${p.root}/$asked")? { return edit_error(404u16, "This file is gone.") }
             return edit_doc(mut p, kind, asked)?
         }
+        if action == "trash" { return trash_list(p) }
         if action == "image" { return image_info(p, query_value(r.query, "url")) }
         if action == "hash" {
             // Of an empty file: the base for a file that does not exist.
@@ -470,11 +476,12 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if action == "topics" { return save_topics(mut p, input)? }
     if action == "revert" { return revert_files(mut p, input)? }
     let path = value_str_or(input, "path", "")
-    if edit_kind(p, path) is .None { return edit_error(403u16, "Not a content file.") }
+    if !in_reach(p, path) || trash_kind(p, path) is .Some(_) { return edit_error(403u16, "Not a content file.") }
     if action == "save" { return save_doc(mut p, path, input)? }
-    if action == "move" { return relocate(mut p, path, value_str_or(input, "to", ""))? }
-    if action == "trash" { return move_doc(mut p, path, "")? }
-    if action == "restore" { return move_doc(mut p, path, value_str_or(input, "from", "?"))? }
+    if action == "move" { return relocate(mut p, path, value_str_or(input, "to", ""), .None)? }
+    if action == "address" { return relocate(mut p, path, path, .Some(value_str_or(input, "slug", "")))? }
+    if action == "trash" { return trash_docs(mut p, [path])? }
+    if action == "restore" { return restore_doc(mut p, path, value_str_or(input, "from", ""))? }
     if action == "stash" {
         // Unsaved text, shown on the site's own pages until it is saved or dropped.
         if value_get(input, "source") is .Str(s) { preview_set_text(mut p, path, s) } else { preview_clear_text(mut p, path) }

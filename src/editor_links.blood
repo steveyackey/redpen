@@ -1,0 +1,273 @@
+/// Links inside Markdown source, so that they still lead to the same page after files have moved.
+namespace redpen
+
+/// Where a page that moves can be found from now on. `md` is the path that `.md` links use, empty
+/// when its address does not follow from its file name.
+priv struct MovedPage {
+    url: str
+    md: str
+}
+
+/// Everything `follow_links` has to know about one document and the pages that move.
+priv struct LinkMoves {
+    moved: Map<str, MovedPage>
+    /// Addresses of all pages and files of the site, as they were.
+    known: Set<str>
+}
+
+priv struct LinkTarget {
+    url: str
+    frag: str
+    md: bool
+    index: bool
+}
+
+/// The end of the code span that opens at `at`, or the end of the run of backticks when nothing closes it.
+priv fn code_span_end(s: str, at: u64, end: u64) -> u64 {
+    let open = at
+    while open < end && s.byte(open) == '`' { open += 1u64 }
+    let i = open
+    while i < end {
+        if s.byte(i) != '`' {
+            i += 1u64
+            continue
+        }
+        let run = i
+        while i < end && s.byte(i) == '`' { i += 1u64 }
+        if i - run == open - at { return i }
+    }
+    open
+}
+
+/// The end of a link destination that starts at `at`.
+priv fn destination_end(s: str, at: u64, end: u64) -> u64 {
+    let i = at
+    let deep: u64 = 0u64
+    while i < end {
+        let b = s.byte(i)
+        if b == '\\' && i + 1u64 < end {
+            i += 2u64
+            continue
+        }
+        if is_ws(b) || (b == ')' && deep == 0u64) { return i }
+        if b == '(' { deep += 1u64 }
+        if b == ')' { deep -= 1u64 }
+        i += 1u64
+    }
+    if i > end { end } else { i }
+}
+
+priv fn push_destination(s: str, from: u64, end: u64, mut out: Vec<(u64, u64)>) -> u64 {
+    let i = from
+    while i < end && is_ws(s.byte(i)) { i += 1u64 }
+    if i < end && s.byte(i) == '<' {
+        let close = i + 1u64
+        while close < end && s.byte(close) != '>' && s.byte(close) != '\n' { close += 1u64 }
+        if close < end && s.byte(close) == '>' { out.push((i + 1u64, close)) }
+        return close
+    }
+    let stop = destination_end(s, i, end)
+    if stop > i { out.push((i, stop)) }
+    stop
+}
+
+/// `name="value"` in a shortcode or in HTML, where the value may be a link.
+priv fn push_attribute(s: str, at: u64, end: u64, mut out: Vec<(u64, u64)>) -> u64 {
+    if at + 1u64 >= end { return at + 1u64 }
+    let quote = s.byte(at + 1u64)
+    if quote != '"' && quote != '\'' { return at + 1u64 }
+    let close = at + 2u64
+    while close < end && s.byte(close) != quote { close += 1u64 }
+    if close >= end { return at + 1u64 }
+    let value = s[at + 2u64..close]
+    let named = s[0..at].ends_with(" href") || s[0..at].ends_with(" src")
+    let path = value[0..value.find("#") ?? value.len()]
+    if !value.contains(" ") && (named || path.ends_with(".md") || value.starts_with("/")) { out.push((at + 2u64, close)) }
+    close + 1u64
+}
+
+/// Links in one run of lines without code blocks.
+priv fn push_inline_links(s: str, from: u64, end: u64, mut out: Vec<(u64, u64)>) {
+    let i = from
+    let line_start = true
+    while i < end {
+        let b = s.byte(i)
+        if line_start && b == '[' && !(i + 1u64 < end && s.byte(i + 1u64) == '^') {
+            // [name]: destination
+            let close = i + 1u64
+            while close < end && s.byte(close) != ']' && s.byte(close) != '\n' { close += 1u64 }
+            if close + 1u64 < end && s.byte(close) == ']' && s.byte(close + 1u64) == ':' {
+                i = push_destination(s, close + 2u64, end, mut out)
+                line_start = false
+                continue
+            }
+        }
+        if b == '\n' {
+            line_start = true
+            i += 1u64
+            continue
+        }
+        if b != ' ' { line_start = false }
+        if b == '\\' {
+            i += 2u64
+        } else if b == '`' {
+            i = code_span_end(s, i, end)
+        } else if b == ']' && i + 1u64 < end && s.byte(i + 1u64) == '(' {
+            i = push_destination(s, i + 2u64, end, mut out)
+        } else if b == '=' {
+            i = push_attribute(s, i, end, mut out)
+        } else {
+            i += 1u64
+        }
+    }
+}
+
+/// `line` without its indentation, quote marks and list marker.
+priv fn inside_containers(line: str) -> str {
+    let at: u64 = 0u64
+    let n = line.len()
+    loop {
+        while at < n && is_ws(line.byte(at)) { at += 1u64 }
+        if at >= n { return "" }
+        let b = line.byte(at)
+        let gap = at + 1u64 < n && line.byte(at + 1u64) == ' '
+        if b == '>' || (gap && (b == '-' || b == '*' || b == '+')) {
+            at += 1u64
+            continue
+        }
+        let digits = at
+        while digits < n && is_ascii_digit(line.byte(digits)) { digits += 1u64 }
+        if digits > at && digits + 1u64 < n && (line.byte(digits) == '.' || line.byte(digits) == ')') && line.byte(digits + 1u64) == ' ' {
+            at = digits + 1u64
+            continue
+        }
+        return line[at..n].clone()
+    }
+}
+
+priv fn fence_run(line: str) -> u64 {
+    if line.is_empty() || (line.byte(0) != '`' && line.byte(0) != '~') { return 0u64 }
+    let n: u64 = 0u64
+    while n < line.len() && line.byte(n) == line.byte(0) { n += 1u64 }
+    if n < 3u64 || (line.byte(0) == '`' && line[n..line.len()].contains("`")) { 0u64 } else { n }
+}
+
+/// Byte ranges of the link destinations in Markdown text, not of those in code.
+priv fn link_spots(body: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = Vec.new()
+    let run = u64.MAX
+    let fence = ""
+    let listed = false
+    let blank = true
+    let pos: u64 = 0u64
+    while pos < body.len() {
+        let next = (find_from(body, pos, "\n") ?? (body.len() - 1u64)) + 1u64
+        let line = body[pos..next]
+        let text = inside_containers(line).trim_end().clone()
+        let code = false
+        if !fence.is_empty() {
+            code = true
+            if fence_run(text) >= fence.len() && text.byte(0) == fence.byte(0) && fence_run(text) == text.len() { fence = "" }
+        } else if fence_run(text) > 0u64 {
+            code = true
+            fence = text[0..fence_run(text)].clone()
+        } else if !text.is_empty() {
+            let indented = line.starts_with("    ") || line.starts_with("\t")
+            if !indented { listed = line.trim_start() != inside_containers(line) }
+            code = blank && indented && !listed
+        }
+        // Text never runs on over an empty line.
+        if (code || text.is_empty()) && run != u64.MAX {
+            push_inline_links(body, run, pos, mut out)
+            run = u64.MAX
+        }
+        if !code && !text.is_empty() && run == u64.MAX { run = pos }
+        // The lines of one block of indented code stay code.
+        blank = text.is_empty() || (code && fence.is_empty())
+        pos = next
+    }
+    if run != u64.MAX { push_inline_links(body, run, body.len(), mut out) }
+    out
+}
+
+/// One form for an address, however it was written.
+priv fn address_key(url: str) -> str { normalize_url(percent_decode(url)) }
+
+/// What a link on the page at `url` leads to, or `None` for other websites and anything unclear.
+priv fn link_target(value: str, url: str, index: bool) -> Option<LinkTarget> {
+    if value.is_empty() || value.starts_with("#") || value.starts_with("//") || has_url_scheme(value) || value.contains("?") || value.contains("{") { return .None }
+    let cut = value.find("#") ?? value.len()
+    let path = value[0..cut].clone()
+    let frag = value[cut..value.len()].clone()
+    if path.ends_with(".md") {
+        let .Some(there) = links_rewrite_href(path, link_rewrite_base(url, index)) else { return .None }
+        return .Some(LinkTarget { url: address_key(there), frag: frag, md: true, index: base_name(path) == "index.md" })
+    }
+    if path.starts_with("/") { return .Some(LinkTarget { url: address_key(path), frag: frag, md: false, index: false }) }
+    // Relative to the page's own directory, as browsers read it.
+    let parts: Vec<str> = Vec.new()
+    for part in url.split("/") { if !part.is_empty() { parts.push(part.clone()) } }
+    for part in path.split("/") {
+        if part == ".." {
+            if parts.is_empty() { return .None }
+            parts.truncate(parts.len() - 1u64)
+        } else if !part.is_empty() && part != "." { parts.push(part.clone()) }
+    }
+    .Some(LinkTarget { url: address_key("/${std.text.join(parts, "/")}"), frag: frag, md: false, index: false })
+}
+
+/// The path of `to` from the directory `dir`, both from the top.
+priv fn relative_path(dir: str, to: str) -> str {
+    let from: Vec<str> = if dir.is_empty() { Vec.new() } else { dir.split("/") }
+    let parts = to.split("/")
+    let same: u64 = 0u64
+    while same < from.len() && same + 1u64 < parts.len() && from[same] == parts[same] { same += 1u64 }
+    "${"../".repeat(from.len() - same)}${std.text.join(parts.slice(same, parts.len()), "/")}"
+}
+
+priv fn link_text(path: str) -> str { path.replace(" ", "%20").replace("(", "%28").replace(")", "%29") }
+
+/// The path a `.md` link uses for the page at `url`.
+priv fn md_path(url: str, index: bool) -> str {
+    let path = trim_slashes(url)
+    if !index { "$path.md" } else if path.is_empty() { "index.md" } else { "$path/index.md" }
+}
+
+/// `body` of the page that was at `was` and is now at `now`, with its links leading where they did, and
+/// how many of them had to change. `None` when none did.
+priv fn follow_links(body: str, was: str, now: str, index: bool, moves: LinkMoves) -> Option<(str, u64)> {
+    let out = ""
+    let last: u64 = 0u64
+    let count: u64 = 0u64
+    for (start, end) in link_spots(body) {
+        let value = body[start..end]
+        let .Some(t) = link_target(value, was, index) else { continue }
+        let hit = moves.moved.get_view(t.url)
+        if hit is .None {
+            if was == now || value.starts_with("/") || !(t.md || moves.known.contains(t.url)) { continue }
+            // The same words may still lead there.
+            if link_target(value, now, index) is .Some(after) && after.url == t.url { continue }
+        }
+        let (url, md) = match hit {
+            .Some(m) => (m.url.clone(), if t.md { m.md.clone() } else { "" }),
+            .None => (t.url.clone(), if t.md { md_path(t.url, t.index) } else { "" }),
+        }
+        let next = if md.is_empty() {
+            let path = value[0..value.len() - t.frag.len()]
+            if t.md || path.ends_with("/") || url == "/" || !url.ends_with("/") || !path.starts_with("/") { url } else { url[0..url.len() - 1u64].clone() }
+        } else if value.starts_with("/") {
+            "/$md"
+        } else {
+            relative_path(trim_slashes(parent_rel(trim_slashes(link_rewrite_base(now, index)))), md)
+        }
+        let text = "${link_text(next)}${t.frag}"
+        if text == value { continue }
+        out.push(body[last..start])
+        out.push(text)
+        last = end
+        count += 1u64
+    }
+    if count == 0u64 { return .None }
+    out.push(body[last..body.len()])
+    .Some((out, count))
+}

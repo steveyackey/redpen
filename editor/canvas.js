@@ -39,13 +39,20 @@ const PAGE_STYLE = `
 
 // ---- Loading -------------------------------------------------------------
 
-/** Show the page of a document. Resolves when its content is in place. */
+/** Gives up on the page that is being loaded. */
+let stopLoading = null;
+
+/** Show the page of a document. Resolves to true when its content is in place, false when another page took its turn. */
 async function openPage(path, body, titles) {
-  await new Promise((done) => {
-    frame.onload = done;
-    frame.src = '/_redpen/edit/page?path=' + encodeURIComponent(path);
+  stopLoading?.(false);
+  const loaded = await new Promise((done) => {
+    stopLoading = done;
+    frame.onload = () => { if (new URLSearchParams(frame.contentWindow.location.search).get('path') === path) done(true); };
+    // Setting `src` would add a step to the browser's history, and Back would then change only the frame.
+    frame.contentWindow.location.replace(location.origin + '/_redpen/edit/page?path=' + encodeURIComponent(path));
   });
-  frame.onload = null;
+  if (!loaded) return false;
+  frame.onload = stopLoading = null;
   page = frame.contentDocument;
   let mark = findMark(page);
   if (!mark) {
@@ -75,6 +82,7 @@ async function openPage(path, body, titles) {
   fillPage(body);
   bindTitles(titles);
   listen();
+  return true;
 }
 
 function findMark(doc) {

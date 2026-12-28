@@ -114,37 +114,6 @@ priv fn config_with(text: str, key: str, value: Value) -> Option<str> fails { ya
     .Some(out[3u64 + eol.len()..out.len() - 3u64 - eol.len()].clone())
 }
 
-/// One file to rewrite. Nothing is written until every file is known to work.
-priv struct Rewrite {
-    path: str
-    before: str
-    after: str
-}
-
-priv fn rewrites_reply(mut p: Preview, changes: Vec<Rewrite>) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
-    // Every file is whole after a crash, old or new, without waiting for the drive's cache each time.
-    let root = p.root.clone()
-    let written = std.tasks.par_map_dynamic(changes, 4u64, { c =>
-        let r: Result<(), std.sys.IoError> = try std.sys.Fs.write_durable("$root/${c.path}", std.bytes.of_str(c.after), .Ordered)
-        r
-    })
-    for r in move written { r? }
-    for c in changes { preview_clear_text(mut p, c.path) }
-    let _ = Preview.refresh(mut p)
-    let files: Vec<Value> = Vec.new()
-    for c in changes {
-        let m: Map<str, Value> = Map.new()
-        m.insert("path", Value.Str(c.path.clone()))
-        m.insert("before", Value.Str(c.before.clone()))
-        m.insert("hash", Value.Str(source_hash(c.after)))
-        files.push(Value.Map(m))
-    }
-    let m: Map<str, Value> = Map.new()
-    m.insert("files", Value.List(files))
-    m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })
-    json_reply(200u16, m)
-}
-
 /// Rename, merge or remove one value of a field in every document. The reply holds what each file
 /// was before, so the app can undo it.
 priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
@@ -153,7 +122,7 @@ priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.t
     let to = value_str_or(input, "to", "").trim().clone()
     if from.is_empty() || field.is_empty() { return edit_error(422u16, "Nothing to rename.") }
     let keys: Vec<str> = if field == "tags" { ["tags", "tag"] } else { [field.clone()] }
-    let changes: Vec<Rewrite> = Vec.new()
+    let plan = new_plan()
     for (kind, source, extra) in edit_docs(p) {
         let path = "${docs_dir_of(p.cfg, kind)}/$source"
         let set: Map<str, Value> = Map.new()
@@ -165,7 +134,7 @@ priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.t
             if set_fields(head, set)? is .Some(h) { .Some("$h$body") } else { .None }
         } catch { yaml.Error { .. } => .None }
         let .Some(text) = after else { return edit_error(422u16, "$path has frontmatter that cannot be changed safely. Nothing was changed.") }
-        changes.push(Rewrite { path: path, before: before, after: text })
+        plan.changes.push(Change { from: path.clone(), to: path, before: before, after: text })
     }
     if field == "tags" && std.sys.Fs.exists("${p.root}/site.yaml")? {
         // Topics pick posts by tag.
@@ -185,9 +154,9 @@ priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.t
             if touched { config_with(before, "topics", Value.List(topics))? } else { .Some(before.clone()) }
         } catch { yaml.Error { .. } => .None }
         let .Some(text) = after else { return edit_error(422u16, "The topics in site.yaml cannot be changed safely. Nothing was changed.") }
-        if text != before { changes.push(Rewrite { path: "site.yaml", before: before, after: text }) }
+        plan.changes.push(Change { from: "site.yaml", to: "site.yaml", before: before, after: text })
     }
-    rewrites_reply(mut p, changes)?
+    carry_out(mut p, plan, Map.new())?
 }
 
 /// Replace the topic list in `site.yaml`.
@@ -209,7 +178,9 @@ priv fn save_topics(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, s
     let before = if std.sys.Fs.exists(full)? { std.sys.Fs.read_text(full)? } else { "" }
     let after: Option<str> = try { config_with(before, "topics", if topics.is_empty() { Value.Null } else { Value.List(topics) })? } catch { yaml.Error { .. } => .None }
     let .Some(text) = after else { return edit_error(422u16, "site.yaml cannot be changed safely. Edit the topics there by hand.") }
-    rewrites_reply(mut p, [Rewrite { path: "site.yaml", before: before, after: text }])?
+    let plan = new_plan()
+    plan.changes.push(Change { from: if std.sys.Fs.exists(full)? { "site.yaml" } else { "" }, to: "site.yaml", before: before, after: text })
+    carry_out(mut p, plan, Map.new())?
 }
 
 priv fn same_but_topics(a: str, b: str) -> bool {
@@ -220,56 +191,3 @@ priv fn same_but_topics(a: str, b: str) -> bool {
     } catch { yaml.Error { .. } => false }
 }
 
-/// Put the files of a site-wide change back, unless one was edited since.
-priv fn revert_files(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
-    let changes: Vec<Rewrite> = Vec.new()
-    if value_get(input, "files") is .List(items) {
-        for item in items {
-            let path = value_str_or(item, "path", "")
-            if path != "site.yaml" && edit_kind(p, path) is .None { return edit_error(403u16, "Not a content file.") }
-            let now = std.sys.Fs.read_text("${p.root}/$path")?
-            if source_hash(now) != value_str_or(item, "hash", "") { return edit_error(409u16, "$path changed since. Nothing was undone.") }
-            let before = value_str_or(item, "before", "")
-            // Only topics are ever changed here. The other settings say which directories are used.
-            if path == "site.yaml" && !same_but_topics(now, before) { return edit_error(403u16, "Only topics can be undone in site.yaml.") }
-            changes.push(Rewrite { path: path, before: now, after: before })
-        }
-    }
-    rewrites_reply(mut p, changes)?
-}
-
-/// Move a document to another file of the same collection. A published page keeps its old address as
-/// an alias, so links to it still work.
-priv fn relocate(mut p: Preview, path: str, to: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
-    let .Some(kind) = edit_kind(p, path) else { return edit_error(403u16, "Not a content file.") }
-    let same = if edit_kind(p, to) is .Some(k) { kind_label(k) == kind_label(kind) } else { false }
-    if !same { return edit_error(403u16, "It cannot move there.") }
-    if std.sys.Fs.exists("${p.root}/$to")? { return edit_error(409u16, "There is already a file named $to.") }
-    let old = site_doc_url(p, kind, path)
-    std.sys.Fs.make_dir_all("${p.root}/${parent_rel(to)}")?
-    std.sys.Fs.rename("${p.root}/$path", "${p.root}/$to")?
-    preview_clear_text(mut p, path)
-    let _ = Preview.refresh(mut p)
-    let now = site_doc_url(p, kind, to)
-    if !old.is_empty() && !now.is_empty() && old != now && !site_doc_draft(p, kind, to) {
-        let text = std.sys.Fs.read_text("${p.root}/$to")?
-        let next: Option<str> = try {
-            let (head, body) = split_source(text)?
-            let aliases = value_string_list(split_frontmatter(text)?.data, "aliases")
-            let kept: Vec<Value> = Vec.new()
-            for a in aliases { if a != now && a != old { kept.push(Value.Str(a.clone())) } }
-            kept.push(Value.Str(old.clone()))
-            let set: Map<str, Value> = Map.new()
-            set.insert("aliases", Value.List(kept))
-            if set_fields(head, set)? is .Some(h) { .Some("$h$body") } else { .None }
-        } catch { yaml.Error { .. } => .None }
-        if next is .Some(t) {
-            std.sys.write_text("${p.root}/$to", t)?
-            let _ = Preview.refresh(mut p)
-        }
-    }
-    let m: Map<str, Value> = Map.new()
-    m.insert("path", Value.Str(to.clone()))
-    m.insert("url", Value.Str(now))
-    json_reply(200u16, m)
-}

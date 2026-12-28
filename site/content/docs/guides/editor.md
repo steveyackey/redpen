@@ -2,7 +2,7 @@
 title: "Visual editor"
 description: "Write posts, pages, and docs on the real page with redpen edit: blocks, images, components, tags, categories, and drafts, saved as plain Markdown."
 order: 2
-updated: "2026-12-27"
+updated: "2026-12-28"
 ---
 
 `redpen edit` opens your site in the browser and lets you write on the page itself, in your own theme. It saves ordinary Markdown files, so you can switch between the editor, a text editor, and an agent whenever you like.
@@ -25,6 +25,16 @@ redpen edit my-site -p 9000 --no-open
 
 Drop, paste, or choose a file. Images are saved in `static/images/`. Large photos are turned upright, scaled to 1600 pixels, and stripped of location data first; the editor tells you how much smaller the file became. Describe each image for people who cannot see it, or mark it as only decoration. Select an image to change its description or caption. **Optimize** shrinks an image that was already in the site and keeps the original in `.redpen-trash/`.
 
+## Find a page
+
+Type in **Find a page**, or press {{< kbd >}}Ctrl+P{{< /kbd >}}. Give the words in any order and leave out accents if you like: `brulee creme` finds “Crème brûlée”. Tags, categories, section names, a year or month, and `draft` work as well. The link picker searches the same way.
+
+The list always shows the page that is open. On a site with 30 pages or more, it also:
+
+- shows the newest posts, with **All posts** for the rest by year;
+- offers drafts, posts, pages, docs, untagged posts, and single years in the menu under the search field;
+- keeps docs sections closed until you open them or a page in them, once there are more than 60 docs.
+
 ## Keyboard shortcuts
 
 On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}}.
@@ -44,13 +54,18 @@ On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}
 
 The side panel holds the title, description, date, draft status, tags, categories, series, address, and, for docs, the section and order.
 
-**Tags and categories** at the bottom left lists every label with its pages. Renaming, merging, or removing one updates all of them. When you change the address of a published page, redpen adds a redirect from the old one.
+**Tags and categories** at the bottom left lists every label with its pages. Renaming, merging, or removing one updates all of them.
+
+When you move a page to another section or change its address, redpen updates the links in it and the links to it from your other pages. A published page also gets a redirect from its old address. **Undo** puts every file back. If one of the files changes on disk in the meantime, nothing is written.
+
+A new page starts in the section of the page that is open.
 
 ## What happens to your files
 
 - Only the blocks you change are rewritten. Everything else in the file stays exactly as it was, including frontmatter fields redpen does not know.
 - If a file changed on disk since you opened it, the editor asks which version to keep. **Undo** brings back the other one.
-- Deleted pages move to `.redpen-trash/` in the site directory and can be restored. Add that directory to `.gitignore`.
+- Deleted pages move to `.redpen-trash/` in the site directory. **Trash** at the bottom left lists them and puts them back. The editor never empties it; delete the folder yourself when you no longer need it. Add it to `.gitignore`.
+- The editor does not follow symbolic links inside the content directories.
 
 ## Forward a port from another machine
 
