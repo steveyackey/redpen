@@ -289,7 +289,7 @@ test "build pagination, related, series, shortcodes, toc, search ui, link rewrit
         assert sitemap.contains("<loc>https://example.com/blog/page/3/</loc>")
         assert sitemap.contains("<loc>https://example.com/tags/rust/page/2/</loc>")
         assert sitemap.contains("<loc>https://example.com/tags/blood/page/2/</loc>")
-        assert sitemap.contains("<loc>https://example.com/search/</loc>")
+        assert !sitemap.contains("/search/")
 
         // Related posts and series.
         let p1 = features_read("out/blog/post-one/index.html")?
@@ -645,7 +645,7 @@ test "blog parity contexts, topics routes and link rewriting" {
 
         let rust = features_read("out/topics/rust/index.html")?
         assert rust.contains("<h1>Rust</h1>")
-        assert rust.contains("<p id=\"desc\"></p>")
+        assert rust.contains("<p id=\"desc\">Posts tagged rust, cargo</p>")
         assert rust.contains("data-slug=\"rust\" data-url=\"/topics/rust/\" data-count=\"3\" data-tags=\"rust,cargo\"")
         assert rust.contains("href=\"/blog/p1/\">P1</a>")
         assert rust.contains("href=\"/blog/p3/\">P3</a>")

@@ -84,7 +84,9 @@ if [ "$QUICK" -eq 0 ]; then
     out="$TMP/$name"
     step "build + audit $example"
     blood run -- build "$example" -o "$out" >/dev/null
-    blood run -- audit "$example" -o "$out"
+    # The blog shows every Markdown feature, bare links included, so warnings may stay there.
+    if [ "$name" = blog ]; then strict=""; else strict="--strict"; fi
+    blood run -- audit "$example" -o "$out" $strict
   done
   if command -v node >/dev/null 2>&1; then
     step "search order: browser vs redpen search"

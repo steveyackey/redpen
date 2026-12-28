@@ -89,6 +89,7 @@ const SCAFFOLD_BASE_HTML: str = """
     <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
     <title>{% block title %}{{ page.title }} · {{ site.title }}{% endblock %}</title>
     <meta name=\"description\" content=\"{{ page.description | default(site.description) }}\">
+    <meta name=\"robots\" content=\"{{ page.robots | default(\"max-snippet:-1, max-image-preview:large, max-video-preview:-1\") }}\">
     <meta name=\"author\" content=\"{{ site.author }}\">
     <meta name=\"color-scheme\" content=\"light dark\">
     {% if page.url == \"/404.html\" %}<meta name=\"robots\" content=\"noindex\">
@@ -98,7 +99,11 @@ const SCAFFOLD_BASE_HTML: str = """
     <meta property=\"og:description\" content=\"{{ page.description | default(site.description) }}\">
     <meta property=\"og:url\" content=\"{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}\">
     <meta property=\"og:site_name\" content=\"{{ site.title }}\">
-    <meta name=\"twitter:card\" content=\"summary\">
+    {% set social_image = page.image_url | default(site.image_url) %}{% if social_image %}<meta property=\"og:image\" content=\"{{ social_image }}\">
+    {% if page.image_url and page.image_alt %}<meta property=\"og:image:alt\" content=\"{{ page.image_alt }}\">
+    {% elif not page.image_url and site.image_alt %}<meta property=\"og:image:alt\" content=\"{{ site.image_alt }}\">
+    {% endif %}<meta name=\"twitter:image\" content=\"{{ social_image }}\">
+    {% endif %}<meta name=\"twitter:card\" content=\"{% if social_image %}summary_large_image{% else %}summary{% endif %}\">
     <meta name=\"twitter:title\" content=\"{{ page.title }}\">
     <meta name=\"twitter:description\" content=\"{{ page.description | default(site.description) }}\">
     {% if page.is_post %}
@@ -111,7 +116,7 @@ const SCAFFOLD_BASE_HTML: str = """
     {% elif page.url == \"/\" %}<link rel=\"alternate\" type=\"text/markdown\" href=\"/index.md\">
     {% endif %}<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">
     <link rel=\"stylesheet\" href=\"/style.css\">
-    <script type=\"application/ld+json\">{% if page.is_post %}{\"@context\":\"https://schema.org\",\"@type\":\"BlogPosting\",\"headline\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"datePublished\":{{ page.date_iso | json | replace(\"<\", \"\\\\u003c\") | safe }},\"dateModified\":{{ page.updated | default(page.date_iso) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"author\":{\"@type\":\"Person\",\"name\":{{ site.author | default(site.title) | json | replace(\"<\", \"\\\\u003c\") | safe }}},\"publisher\":{\"@type\":\"Organization\",\"name\":{{ site.title | json | replace(\"<\", \"\\\\u003c\") | safe }}},\"mainEntityOfPage\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% elif page.is_doc %}{\"@context\":\"https://schema.org\",\"@type\":\"TechArticle\",\"headline\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"author\":{\"@type\":\"Person\",\"name\":{{ site.author | default(site.title) | json | replace(\"<\", \"\\\\u003c\") | safe }}}}{% elif page.url == \"/\" %}{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":{{ site.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ site.description | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ site.base_url | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% else %}{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% endif %}</script>
+    <script type=\"application/ld+json\">{% if page.is_post %}{\"@context\":\"https://schema.org\",\"@type\":\"BlogPosting\",\"headline\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"datePublished\":{{ page.date_iso | json | replace(\"<\", \"\\\\u003c\") | safe }},\"dateModified\":{{ page.updated | default(page.date_iso) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"author\":{\"@type\":\"Person\",\"name\":{{ page.author | default(site.author) | default(site.title) | json | replace(\"<\", \"\\\\u003c\") | safe }}},\"publisher\":{\"@type\":\"Organization\",\"name\":{{ site.title | json | replace(\"<\", \"\\\\u003c\") | safe }}},\"mainEntityOfPage\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }}{% if social_image %},\"image\":{{ social_image | json | replace(\"<\", \"\\\\u003c\") | safe }}{% endif %}}{% elif page.is_doc %}{\"@context\":\"https://schema.org\",\"@type\":\"TechArticle\",\"headline\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"author\":{\"@type\":\"Person\",\"name\":{{ site.author | default(site.title) | json | replace(\"<\", \"\\\\u003c\") | safe }}}}{% elif page.url == \"/\" %}{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":{{ site.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ site.description | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ site.home_url | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% else %}{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":{{ page.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"description\":{{ page.description | default(site.description) | json | replace(\"<\", \"\\\\u003c\") | safe }},\"url\":{{ page.permalink | default(page.url) | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% endif %}</script>
     {% block head %}{% endblock %}
     </head>
     <body>
@@ -186,7 +191,7 @@ const SCAFFOLD_POST_HTML: str = """
 <article class="post prose">
 <header class="post-header">
 <h1>{{ page.title }}</h1>
-<p class="meta"><time datetime="{{ page.date }}">{{ page.date_human }}</time> · {{ page.reading_time }} min read{% if page.draft %} · <span class="badge">Draft</span>{% endif %}</p>
+<p class="meta">{% if page.author or site.author %}By {{ page.author | default(site.author) }} · {% endif %}<time datetime="{{ page.date }}">{{ page.date_human }}</time>{% if page.updated %} · Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time>{% endif %} · {{ page.reading_time }} min read{% if page.draft %} · <span class="badge">Draft</span>{% endif %}</p>
 {% if page.tag_links %}<ul class="tags" aria-label="Tags">{% for tag in page.tag_links %}<li><a href="{{ tag.url }}">{{ tag.name }}</a></li>{% endfor %}</ul>{% endif %}
 </header>
 {{ page.content }}
@@ -246,7 +251,7 @@ const SCAFFOLD_BLOG_HTML: str = """
 {% for post in posts %}
 <li class="post-card">
 <article>
-<h3><a href="{{ post.url }}">{{ post.title }}</a></h3>
+<h2><a href="{{ post.url }}">{{ post.title }}</a></h2>
 <p class="meta"><time datetime="{{ post.date }}">{{ post.date_human }}</time> · {{ post.reading_time }} min read</p>
 <p>{{ post.excerpt }}</p>
 {% if post.tag_links %}<ul class="tags" aria-label="Tags">{% for tag in post.tag_links %}<li><a href="{{ tag.url }}">{{ tag.name }}</a></li>{% endfor %}</ul>{% endif %}
@@ -276,7 +281,7 @@ const SCAFFOLD_TAG_HTML: str = """
 {% for post in posts %}
 <li class="post-card">
 <article>
-<h3><a href="{{ post.url }}">{{ post.title }}</a></h3>
+<h2><a href="{{ post.url }}">{{ post.title }}</a></h2>
 <p class="meta"><time datetime="{{ post.date }}">{{ post.date_human }}</time> · {{ post.reading_time }} min read</p>
 <p>{{ post.excerpt }}</p>
 </article>
@@ -362,9 +367,9 @@ const SCAFFOLD_DOC_HTML: str = """
 {% extends "base.html" %}
 {% block main_class %}wrap wrap-wide{% endblock %}
 {% block head %}
-<script type=\"application/ld+json\">
-{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{% for b in page.breadcrumbs %}{\"@type\":\"ListItem\",\"position\":{{ loop.index }},\"name\":{{ b.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"item\":{{ b.url | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
-</script>
+{% if (page.breadcrumbs | length) > 1 %}<script type=\"application/ld+json\">
+{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{% for b in page.breadcrumbs %}{\"@type\":\"ListItem\",\"position\":{{ loop.index }},\"name\":{{ b.title | json | replace(\"<\", \"\\\\u003c\") | safe }},\"item\":{{ b.permalink | default(b.url) | json | replace(\"<\", \"\\\\u003c\") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+</script>{% endif %}
 {% endblock %}
 {% block content %}
 <div class="docs-layout">
@@ -735,9 +740,9 @@ main { padding-bottom: 3rem; }
 h1, h2, h3 { line-height: 1.2; letter-spacing: -0.015em; margin: 0 0 0.75rem; }
 h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
 h2 { font-size: 1.5rem; margin-top: 2rem; }
-h3 { font-size: 1.2rem; margin-bottom: 0.35rem; }
-h3 a { color: var(--fg); text-decoration: none; }
-h3 a:hover { color: var(--accent); text-decoration: underline; }
+h3, .post-card h2 { font-size: 1.2rem; margin: 0 0 0.35rem; }
+h3 a, .post-card h2 a { color: var(--fg); text-decoration: none; }
+h3 a:hover, .post-card h2 a:hover { color: var(--accent); text-decoration: underline; }
 p { margin: 0 0 1rem; }
 .hero { padding: 1rem 0 2.5rem; }
 .lead { font-size: 1.2rem; color: var(--muted); max-width: 38rem; }

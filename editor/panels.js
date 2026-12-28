@@ -211,7 +211,7 @@ function drawDetails() {
 
   const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
   const left = h('small');
-  const count = () => { left.textContent = description.value.length ? description.value.length + ' of about 160 characters' : 'Shown in search results and lists'; };
+  const count = () => { left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160' : 'Missing. Search results and lists show it; without it they pick a sentence from the page'; };
   count();
 
   const status = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Status' },
@@ -368,12 +368,24 @@ function drawBlock() {
   return null;
 }
 
+/** Images someone marked as decoration since the editor opened. */
+const decoration = new Set();
+
 function imageSettings(image) {
   const set = (name, value) => { if (value) image.setAttribute(name, value); else if (name === 'alt') image.setAttribute('alt', ''); else image.removeAttribute(name); changed(); };
+  // Markdown has no other mark for decoration than an empty description, so the choice only hides the reminder.
+  const decorative = toggle('Only decoration', decoration.has(image.getAttribute('src')), (on) => { decoration[on ? 'add' : 'delete'](image.getAttribute('src')); hint(); });
+  const note = h('small');
+  const hint = () => {
+    decorative.hidden = !!image.alt;
+    note.textContent = image.alt ? 'Read aloud to people who cannot see it' : decoration.has(image.getAttribute('src')) ? 'Screen readers skip this image' : 'Missing. People who cannot see the image will not know it is here';
+  };
+  hint();
   const alone = image.parentElement.tagName === 'P' && image.parentElement.childNodes.length === 1;
   return [
     grouped('File', ...imageInput(image.getAttribute('src') ?? '', (url) => set('src', url))),
-    labelled('Describe the image', h('textarea', { rows: 2, value: image.alt, oninput: (event) => set('alt', event.target.value) }), h('small', {}, 'Read aloud to people who cannot see it')),
+    labelled('Describe the image', h('textarea', { rows: 2, value: image.alt, oninput: (event) => { set('alt', event.target.value); hint(); } }), note),
+    decorative,
     alone ? h('button', { className: 'quiet', onclick: async () => {
       const made = await replaceBlock(image.parentElement, openTag('figure', { src: image.getAttribute('src'), alt: image.alt, caption: 'Caption' }));
       pick(made[0]);
@@ -531,7 +543,7 @@ function ask(title, content, action, submit, options = {}) {
       problem.textContent = message;
       problem.hidden = false;
     } else dialog.close();
-  } }, h('h2', {}, title), ...content, problem, h('div', { className: 'actions' },
+  } }, h('h2', { id: 'dialog-title' }, title), ...content, problem, h('div', { className: 'actions' },
     h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'), h('button', { className: options.danger ? 'primary danger' : 'primary' }, action)));
   dialog.className = '';
   dialog.replaceChildren(form);
@@ -612,7 +624,7 @@ function labelsDialog(field = 'tags') {
     h('button', { className: 'quiet danger', onclick: async () => { topics.splice(i, 1); await saveTopics(); labelsDialog(field); } }, 'Remove')));
   dialog.className = 'wide';
   dialog.replaceChildren(h('div', { className: 'labels' },
-    h('header', {}, h('h2', {}, 'Tags and categories'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
+    h('header', {}, h('h2', { id: 'dialog-title' }, 'Tags and categories'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
     h('div', { className: 'tabs', role: 'group', 'aria-label': 'Kind of label' }, names.map((name) => h('button', { 'aria-pressed': String(name === field), onclick: () => labelsDialog(name) }, words(name)))),
     rows.length ? h('ul', { className: 'rows' }, rows) : h('p', { className: 'muted' }, 'No page has any yet. Add them in the details of a page.'),
     field === 'tags' ? h('section', {}, h('h3', {}, 'Topics'), h('p', { className: 'muted' }, 'A topic is a page that collects every post with any of its tags.'),

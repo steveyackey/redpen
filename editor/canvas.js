@@ -238,6 +238,8 @@ function bindTitles(titles) {
     node.dataset.rpTitle = label;
     node.dataset.rpField = field;
     node.setAttribute('contenteditable', 'plaintext-only');
+    node.setAttribute('role', 'textbox');
+    node.setAttribute('aria-label', field === 'title' ? 'Title' : 'Description');
   }
 }
 

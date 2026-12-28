@@ -2,6 +2,7 @@
 title: "Search"
 description: "The deterministic search index, the optional /search/ page with no dependencies, and search from the CLI."
 order: 7
+updated: "2026-12-27"
 ---
 
 Search has three parts, and none of them adds JavaScript to content pages:
@@ -62,7 +63,7 @@ search_ui: true
 What the build writes:
 
 - `search/index.html` when `search_ui: true` and `search.html` exists (otherwise `redpen check` reports the missing template).
-- `/search/` is added to the sitemap.
+- `/search/` stays out of the sitemap: it has nothing of its own to find.
 - Header/footer navigation in the default theme links to Search when `site.search_ui` is true.
 
 How the page behaves:

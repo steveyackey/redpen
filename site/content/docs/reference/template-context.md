@@ -2,6 +2,7 @@
 title: "Template context"
 description: "Every variable redpen makes available to templates: site, page, docs navigation, posts, tags, topics, paginator, related posts, series, and search entries."
 order: 5
+updated: "2026-12-27"
 ---
 
 Every template render starts with `site` and `page`. Depending on the template, redpen adds lists and maps such as `posts`, `docs_nav`, `tags`, `topics`, `paginator`, `related`, and `search_entries`. Missing variables resolve to `Null` and print empty.
@@ -33,6 +34,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | --- | --- | --- |
 | `title`, `description`, `excerpt` | string | Plain-text metadata |
 | `slug` | string | Final slug segment |
+| `image_url` | string | `image` from the frontmatter as an absolute URL, or `""` |
 | `url` | string | Root-relative URL with trailing slash (or exact file URL) |
 | `permalink` | string | Absolute URL built from `site.base_url` + `page.url`. Absent on synthetic pages |
 | `content` | Raw string | Trusted rendered HTML (shortcodes expanded, `.md` links rewritten) |
@@ -119,9 +121,9 @@ Synthetic pages have no `permalink`, `markdown_url`, `date_*`, `tags`, or TOC fi
 | `/` when no `content/pages/index.md` | `title` = `site.title`, `description` = `site.description`, `url` = `/` |
 | `/blog/` and `/blog/page/N/` | `title` = `blog_title`, `description` = "Latest posts", `url` = slice URL |
 | `/tags/` | `title` = "Tags", `description` = "Browse posts by tag", `url` = `/tags/` |
-| `/tags/<slug>/` and page N | `title` = `Tag: <name>`, `description` = "", `url` = slice URL |
+| `/tags/<slug>/` and page N | `title` = `Tag: <name>`, `description` = `<N> posts tagged <name>`, with ", page N" after the first page, `url` = slice URL |
 | `/topics/` | `title` = "Topics", `description` = "Browse posts by topic", `url` = `/topics/` |
-| `/topics/<slug>/` | `title` = topic name, `description` = "", `url` = `/topics/<slug>/` |
+| `/topics/<slug>/` | `title` = topic name, `description` = `Posts tagged <tags>`, `url` = `/topics/<slug>/` |
 | `/search/` | `title` = "Search", `description` = "Search this site", `url` = `/search/` |
 | `/404.html` | `title` = "Page not found", `description` = "The page you requested does not exist.", `url` = `/404.html` |
 

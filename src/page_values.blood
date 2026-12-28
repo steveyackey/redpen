@@ -15,6 +15,15 @@ pub fn tag_links_value(tags: Vec<str>) -> Value {
     Value.List(items)
 }
 
+/// `image` as an absolute URL for social cards and JSON-LD. Paths without a leading slash start at the
+/// site root, where static files are.
+pub fn image_link(base_url: str, image: str) -> str {
+    if image.is_empty() || has_url_scheme(image) { return image.clone() }
+    if image.starts_with("//") { return "https:$image" }
+    let path = if image.starts_with("./") { image[2..image.len()].clone() } else { image.clone() }
+    join_url(base_url, if path.starts_with("/") { path } else { "/$path" })
+}
+
 pub fn doc_page_value(d: Doc, base_url: str, markdown_mirrors: bool) -> Value {
     doc_page_value_with_toc(d, base_url, markdown_mirrors, true)
 }
@@ -30,6 +39,7 @@ pub fn doc_page_value_with_toc(d: Doc, base_url: str, markdown_mirrors: bool, to
     let toc_value = if toc_entries.len() > 0u64 { toc_to_value(toc_entries, d.url) } else { Value.List(Vec.new()) }
     let toc_h = if toc_entries.len() > 0u64 { toc_html(toc_entries) } else { "" }
     let has_toc = toc_entries.len() > 0u64
+    m.insert("image_url", Value.Str(image_link(base_url, value_str_or(d.extra, "image", ""))))
     m.insert("title", Value.Str(d.title.clone()))
     m.insert("description", Value.Str(d.description.clone()))
     m.insert("slug", Value.Str(d.slug.clone()))
@@ -134,8 +144,10 @@ pub fn map_value_put(move v: Value, key: str, move val: Value) -> Value {
     Value.Map(m)
 }
 
-pub fn synthetic_page(title: str, description: str, url: str) -> Value {
+pub fn synthetic_page(base_url: str, title: str, description: str, url: str) -> Value {
     let m = Map.new()
+    m.insert("permalink", Value.Str(join_url(base_url, url)))
+    if url == "/404.html" { m.insert("robots", Value.Str("noindex")) }
     m.insert("title", Value.Str(title.clone()))
     m.insert("description", Value.Str(description.clone()))
     m.insert("url", Value.Str(url.clone()))
@@ -146,7 +158,7 @@ pub fn synthetic_page(title: str, description: str, url: str) -> Value {
 
 pub fn home_page_value(cfg: SiteConfig, home: Option<Doc>) -> Value {
     if home is .Some(d) { return doc_page_value_with_toc(d, cfg.base_url, cfg.markdown_mirrors, cfg.toc) }
-    synthetic_page(cfg.title, cfg.description, "/")
+    synthetic_page(cfg.base_url, cfg.title, cfg.description, "/")
 }
 
 /// Synthetic `/docs/` page used when no `content/docs/index.md` exists.

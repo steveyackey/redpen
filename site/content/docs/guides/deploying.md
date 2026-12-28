@@ -2,6 +2,7 @@
 title: "Deploying"
 description: "Publish redpen output to Cloudflare Pages, GitHub Pages, or any static host, using Nix or prebuilt binaries, and keep it updated."
 order: 10
+updated: "2026-12-27"
 ---
 
 A build produces a directory of static files, so any host that serves files will work. There is no server runtime or database to run.

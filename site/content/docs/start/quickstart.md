@@ -2,6 +2,7 @@
 title: "Quickstart"
 description: "Scaffold a redpen site, build and preview it, create Markdown pages, and run the audit from the terminal."
 order: 3
+updated: "2026-12-27"
 ---
 
 Build a small site from scratch. First install redpen on macOS or Linux:

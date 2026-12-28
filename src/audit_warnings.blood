@@ -1,0 +1,275 @@
+/// Audit findings that do not fail a site: accessibility and search advice, grouped by message.
+namespace redpen
+
+pub struct AuditWarning {
+    pub message: str
+    /// Output files it applies to, in order.
+    pub pages: Vec<str>
+}
+
+priv struct PageFacts {
+    title: str
+    description: str
+    has_website: bool
+    canonical: str
+    robots: str
+}
+
+priv struct AuditField {
+    id: str
+    named: bool
+}
+
+/// Link texts that say nothing without the sentence around them (Lighthouse's English list).
+const VAGUE_LINKS: str = "click here|click this|go|here|information|learn more|more|more info|more information|right here|read more|see more|start|this"
+/// Cloudflare Pages reads this many rules of a `_headers` file.
+const HEADER_RULES: u64 = 100
+
+/// Warnings by message, in the order found.
+priv struct Findings {
+    at: Map<str, u64>
+    list: Vec<AuditWarning>
+}
+
+priv fn no_findings() -> Findings { Findings { at: Map.new(), list: Vec.new() } }
+
+/// Note `message` for `page`. Pages come one after another, so a repeat is always the last one.
+priv fn warn(mut found: Findings, message: str, page: str) {
+    if found.at.lookup(message) is .Some(i) {
+        let n = found.list[i].pages.len()
+        if found.list[i].pages[n - 1u64] != page { found.list[i].pages.push(page.clone()) }
+        return
+    }
+    found.at.insert(message.clone(), found.list.len())
+    found.list.push(AuditWarning { message: message.clone(), pages: [page.clone()] })
+}
+
+priv fn attr_text(tag: AuditTag, name: str) -> str {
+    if audit_find_attr_value(tag.attrs, name) is .Some(v) { decode_entities(v).trim().clone() } else { "" }
+}
+
+/// Text with entities decoded and runs of whitespace as one space.
+priv fn plain_text(s: str) -> str {
+    let out = ""
+    for part in decode_entities(s).replace("\n", " ").replace("\t", " ").split(" ") {
+        if part.is_empty() { continue }
+        if !out.is_empty() { out.push(" ") }
+        out.push(part)
+    }
+    out
+}
+
+priv fn is_absolute(url: str) -> bool { url.starts_with("https://") || url.starts_with("http://") }
+
+priv fn breadcrumb_warnings(mut found: Findings, rel: str, body: str) {
+    let data = parse_yaml_value(body) catch { yaml.Error { .. } => return }
+    if value_str_or(data, "@type", "") != "BreadcrumbList" { return }
+    let items = value_get(data, "itemListElement")
+    if value_len(items) < 2u64 { warn(mut found, "breadcrumb data with fewer than two steps", rel) }
+    for i in 0..value_len(items) {
+        let item = value_str_or(value_index(items, i), "item", "")
+        if !item.is_empty() && !is_absolute(item) {
+            warn(mut found, "breadcrumb data with a relative address", rel)
+            return
+        }
+    }
+}
+
+/// Collect the warnings of one page.
+priv fn page_warnings(mut found: Findings, rel: str, html: str) -> PageFacts {
+    let facts = PageFacts { title: "", description: "", has_website: false, canonical: "", robots: "" }
+    let has_viewport = false
+    let has_lang = false
+    let level: u64 = 0
+    let fields: Vec<AuditField> = Vec.new()
+    let labelled: Set<str> = Set.new()
+    let labels: u64 = 0
+    // The link or button being read: its tag, the text so far and where it leads.
+    let open = ""
+    let text = ""
+    let href = ""
+    let i: u64 = 0
+    while i < html.len() {
+        let lt = find_from(html, i, "<") ?? html.len()
+        if !open.is_empty() { text.push(html[i..lt]) }
+        if lt + 1u64 >= html.len() { break }
+        let first = html.byte(lt + 1u64)
+        if html.matches_at(lt, "<!--") {
+            i = std.num.min(html.len(), (find_from(html, lt + 4u64, "-->") ?? html.len()) + 3u64)
+            continue
+        }
+        if first == '/' {
+            let end = find_from(html, lt, ">") ?? html.len() - 1u64
+            let name = ascii_lower(html[lt + 2u64..std.num.max(lt + 2u64, end)].trim())
+            if name == "label" && labels > 0u64 { labels -= 1u64 }
+            if !open.is_empty() && name == open {
+                let says = plain_text(text)
+                if says.is_empty() { warn(mut found, if open == "a" { "link without text" } else { "button without a name" }, rel) } else if open == "a" && !href.starts_with("#") {
+                    let low = ascii_lower(says)
+                    for vague in VAGUE_LINKS.split("|") { if low == vague { warn(mut found, "link that only says \"$says\"", rel) } }
+                    if is_absolute(low) { warn(mut found, "web address as link text", rel) }
+                }
+                open = ""
+            }
+            i = end + 1u64
+            continue
+        }
+        if !is_ascii_alpha(first) {
+            if !open.is_empty() && first != '!' { text.push("<") }
+            i = if first == '!' { (find_from(html, lt, ">") ?? html.len() - 1u64) + 1u64 } else { lt + 1u64 }
+            continue
+        }
+        let tag = audit_parse_tag(html, lt)
+        let name = ascii_lower(tag.name)
+        i = tag.next
+        if name == "script" || name == "style" {
+            let end = audit_find_ci(html, i, "</$name")
+            let body = html[i..if end == u64.MAX { html.len() } else { end }].clone()
+            if name == "script" && attr_text(tag, "type") == "application/ld+json" {
+                if body.contains("\"WebSite\"") { facts.has_website = true }
+                if body.contains("\"BreadcrumbList\"") { breadcrumb_warnings(mut found, rel, body) }
+            }
+            if end == u64.MAX { break }
+            i = end
+            continue
+        }
+        let label = attr_text(tag, "aria-label")
+        let named = !label.is_empty() || !attr_text(tag, "aria-labelledby").is_empty() || !attr_text(tag, "title").is_empty()
+        if name == "html" { has_lang = !attr_text(tag, "lang").is_empty() } else if name == "title" {
+            if facts.title.is_empty() { facts.title = plain_text(html[i..find_from(html, i, "<") ?? html.len()]) }
+        } else if name == "meta" {
+            let key = ascii_lower(attr_text(tag, "name"))
+            let property = attr_text(tag, "property")
+            if key == "viewport" { has_viewport = true }
+            if key == "robots" { facts.robots = ascii_lower(attr_text(tag, "content")) }
+            if key == "description" { facts.description = attr_text(tag, "content") }
+            if property == "og:image" || property == "og:url" || key == "twitter:image" {
+                if !is_absolute(attr_text(tag, "content")) { warn(mut found, "relative address in ${if property.is_empty() { key } else { property }}", rel) }
+            }
+        } else if name == "link" {
+            if audit_link_is_canonical(tag.attrs) {
+                facts.canonical = attr_text(tag, "href")
+                if !is_absolute(facts.canonical) { warn(mut found, "relative canonical address", rel) }
+            }
+        } else if name.len() == 2u64 && name.byte(0u64) == 'h' && name.byte(1u64) >= '1' && name.byte(1u64) <= '6' {
+            let next = (name.byte(1u64) - '0').to_u64()
+            if level > 0u64 && next > level + 1u64 { warn(mut found, "heading level skipped: h$level to h$next", rel) }
+            level = next
+        } else if name == "img" {
+            if audit_find_attr_value(tag.attrs, "alt") is .None { warn(mut found, "image without an alt attribute (leave it empty for decoration)", rel) }
+            if attr_text(tag, "width").is_empty() || attr_text(tag, "height").is_empty() { warn(mut found, "image without width and height, so text moves while it loads", rel) }
+            if !open.is_empty() { text.push(attr_text(tag, "alt")) }
+        } else if name == "label" {
+            labels += 1u64
+            let target = attr_text(tag, "for")
+            if !target.is_empty() { labelled.insert(target) }
+        } else if name == "input" || name == "select" || name == "textarea" {
+            let kind = ascii_lower(attr_text(tag, "type"))
+            if !"|hidden|submit|button|reset|image|".contains("|$kind|") { fields.push(AuditField { id: attr_text(tag, "id"), named: named || labels > 0u64 }) }
+        } else if name == "button" || (name == "a" && audit_find_attr_value(tag.attrs, "href") is .Some(_)) {
+            if attr_text(tag, "aria-hidden") != "true" {
+                href = attr_text(tag, "href")
+                // A label replaces the text; other names only stand in for missing text.
+                text = if !label.is_empty() { "$label<" } else if named { "titled" } else { "" }
+                open = name.clone()
+            }
+            continue
+        }
+        if !open.is_empty() { text.push(label) }
+    }
+    for f in fields { if !f.named && !labelled.contains(f.id) { warn(mut found, "form field without a label", rel) } }
+    if !has_lang { warn(mut found, "<html> without a lang attribute", rel) }
+    if !has_viewport { warn(mut found, "missing viewport", rel) }
+    if facts.title.is_empty() { warn(mut found, "missing <title>", rel) }
+    facts
+}
+
+/// Addresses and dates of the sitemap at `path`, following an index one level down.
+priv fn read_sitemap(out_root: str, path: str, base: str, nested: bool) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries: Vec<(str, str)> = Vec.new()
+    let file = join_path(out_root, path)
+    if !std.sys.Fs.exists(file)? { return entries }
+    let xml = audit_read_text(file)?
+    let is_index = xml.contains("<sitemapindex")
+    let i: u64 = 0
+    while find_from(xml, i, "<loc>") is .Some(at) {
+        let end = find_from(xml, at, "</loc>") ?? xml.len()
+        let loc = decode_entities(xml[at + 5u64..end].clone()).trim().clone()
+        let next = find_from(xml, end, "<loc>") ?? xml.len()
+        if is_index && !nested && loc.starts_with(base) {
+            for e in move read_sitemap(out_root, loc[base.len()..loc.len()].clone(), base, true)? { entries.push(e) }
+        } else {
+            let lastmod = ""
+            if find_from(xml[0..next], end, "<lastmod>") is .Some(from) { lastmod = xml[from + 9u64..find_from(xml, from, "</lastmod>") ?? next].trim().clone() }
+            entries.push((loc, lastmod))
+        }
+        i = next
+    }
+    entries
+}
+
+/// The sitemap lists exactly the pages a search engine may show, at their canonical addresses.
+priv fn sitemap_warnings(mut found: Findings, out_root: str, canonicals: Vec<(str, str)>, noindex: Set<str>, today: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(join_path(out_root, "sitemap.xml"))? { return }
+    let base = ""
+    let by_page: Map<str, str> = Map.new()
+    for c in canonicals {
+        if c.0 == "index.html" { base = c.1.clone() }
+        by_page.insert(c.0.clone(), c.1.clone())
+    }
+    if !is_absolute(base) || !base.ends_with("/") { return }
+    let listed: Set<str> = Set.new()
+    for e in read_sitemap(out_root, "sitemap.xml", base, false)? {
+        if !e.1.is_empty() {
+            if parse_timestamp(e.1) is .None { warn(mut found, "sitemap date that is not a date", e.0) } else if !today.is_empty() && e.1[0..std.num.min(10u64, e.1.len())] > today { warn(mut found, "sitemap date in the future", e.0) }
+        }
+        if !e.0.starts_with(base) {
+            warn(mut found, "sitemap address outside the site", e.0)
+            continue
+        }
+        let path = percent_decode(e.0[base.len()..e.0.len()].clone())
+        let rel = if path.is_empty() || path.ends_with("/") { "${path}index.html" } else { path }
+        if listed.contains(rel) { warn(mut found, "address twice in the sitemap", e.0) }
+        listed.insert(rel.clone())
+        match by_page.get_view(rel) {
+            .None => warn(mut found, "sitemap address without a page", e.0),
+            .Some(canonical) => if canonical != e.0 { warn(mut found, "sitemap address that is not the canonical address of its page", e.0) },
+        }
+        if noindex.contains(rel) { warn(mut found, "noindex page in the sitemap", e.0) }
+    }
+    for c in canonicals {
+        // The search page has nothing to find, so the sitemap leaves it out.
+        if c.0 != "search/index.html" && !listed.contains(c.0) && !noindex.contains(c.0) { warn(mut found, "page missing from the sitemap (robots: noindex keeps it out of search)", c.0) }
+    }
+}
+
+/// Warnings for the HTML files `pages` of the built site in `out_root`.
+priv fn audit_warnings(out_root: str, pages: Vec<str>, today: str) -> Vec<AuditWarning> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Findings = no_findings()
+    let titles: Findings = no_findings()
+    let descriptions: Findings = no_findings()
+    let canonicals: Vec<(str, str)> = Vec.new()
+    let noindex: Set<str> = Set.new()
+    for rel in pages {
+        let facts = page_warnings(mut found, rel, audit_read_text(join_path(out_root, rel))?)
+        if rel == "index.html" && !facts.has_website { warn(mut found, "home page without WebSite data (JSON-LD), which tells search engines the site name", rel) }
+        if rel == "404.html" { continue }
+        if facts.robots.contains("noindex") || facts.robots.contains("none") { noindex.insert(rel.clone()) }
+        canonicals.push((rel.clone(), facts.canonical.clone()))
+        // The sitemap leaves the search page out, so its title competes with no other.
+        if rel == "search/index.html" { continue }
+        if !facts.title.is_empty() { warn(mut titles, facts.title, rel) }
+        if !facts.description.is_empty() { warn(mut descriptions, facts.description, rel) }
+    }
+    sitemap_warnings(mut found, out_root, canonicals, noindex, today)?
+    let out = found.list
+    for t in titles.list { if t.pages.len() > 1u64 { out.push(AuditWarning { message: "same title \"${t.message}\"", pages: t.pages.clone() }) } }
+    for d in descriptions.list { if d.pages.len() > 1u64 { out.push(AuditWarning { message: "same description \"${d.message}\"", pages: d.pages.clone() }) } }
+    let headers = join_path(out_root, "_headers")
+    if std.sys.Fs.exists(headers)? {
+        let rules: u64 = 0
+        for line in audit_read_text(headers)?.split("\n") { if line.starts_with("/") || line.starts_with("https://") { rules += 1u64 } }
+        if rules > HEADER_RULES { out.push(AuditWarning { message: "$rules rules, more than the $HEADER_RULES Cloudflare Pages reads", pages: ["_headers"] }) }
+    }
+    out
+}

@@ -205,7 +205,34 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
     }
 }
 
-priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+/// Pages named after a warning before the rest become a number.
+const AUDIT_PAGES_SHOWN: u64 = 3
+
+priv fn audit_warnings_text(warnings: Vec<AuditWarning>) -> str {
+    if warnings.is_empty() { return "" }
+    let out = "${warnings.len()} warning(s):\n"
+    for w in warnings {
+        let shown = std.num.min(w.pages.len(), AUDIT_PAGES_SHOWN)
+        out.push("  - ${w.message}: ${std.text.join(w.pages.slice(0u64, shown), ", ")}")
+        if w.pages.len() > shown { out.push(" and ${w.pages.len() - shown} more") }
+        out.push("\n")
+    }
+    out
+}
+
+priv fn audit_warnings_value(warnings: Vec<AuditWarning>) -> Value {
+    let list = Vec.with_capacity(warnings.len())
+    for w in warnings {
+        let m = Map.new()
+        m.insert("message", Value.Str(w.message.clone()))
+        m.insert("count", Value.UInt(w.pages.len()))
+        m.insert("pages", Value.List(strings_to_values(w.pages)))
+        list.push(Value.Map(m))
+    }
+    Value.List(list)
+}
+
+priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     let opts = try { cli_parse_site_args(args, "audit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = opts.root
     let json = opts.json
@@ -216,24 +243,27 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             return cli_fail(json, "output directory not found: $out_path (run `redpen build` first)")
         }
         let allow_search = cfg.search_ui
-        let report = audit_site(out_path, allow_search)?
+        let report = audit_site(out_path, allow_search, scaffold_today())?
+        let passed = report.ok && !(opts.strict && report.warnings.len() > 0u64)
         if json {
             let problems = Vec.with_capacity(report.problems.len())
             for p in report.problems.clone() { problems.push(Value.Str(p.clone())) }
             let m = Map.new()
-            m.insert("ok", Value.Bool(report.ok))
+            m.insert("ok", Value.Bool(passed))
             m.insert("files", Value.UInt(report.files))
             m.insert("links_checked", Value.UInt(report.links_checked))
             m.insert("problems", Value.List(problems))
+            m.insert("warnings", audit_warnings_value(report.warnings))
             cli_print("${value_json(Value.Map(m))}\n")
         } else if report.ok {
-            cli_print("audit ok: ${report.files} files, ${report.links_checked} links checked\n")
+            cli_print("audit ok: ${report.files} files, ${report.links_checked} links checked\n${audit_warnings_text(report.warnings)}")
         } else {
             let out = "audit failed: ${report.problems.len()} problem(s) in $out_path\n"
             for p in report.problems.clone() { out.push("  - $p\n") }
+            out.push(audit_warnings_text(report.warnings))
             cli_print(out)
         }
-        if report.ok { 0u8 } else { 1u8 }
+        if passed { 0u8 } else { 1u8 }
     } catch {
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),

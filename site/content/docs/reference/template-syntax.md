@@ -2,6 +2,7 @@
 title: "Template syntax"
 description: "Reference for redpen templates: output, autoescaping, statements, operators, filters, loops, includes, inheritance, and errors."
 order: 4
+updated: "2026-12-27"
 ---
 
 Templates are `.html` files under the `templates_dir` (default `templates/`). redpen loads every `.html` file recursively; a template's name is its path relative to that directory (`base.html`, `partials/toc.html`). Each template is parsed once into an AST and reused for every page.

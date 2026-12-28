@@ -2,6 +2,7 @@
 title: "Frontmatter reference"
 description: "Every YAML frontmatter field for posts, pages, and docs in redpen, including defaults, aliases, scope, and template exposure."
 order: 2
+updated: "2026-12-27"
 ---
 
 Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a map; recognized fields drive URLs, sorting, listings, docs navigation, and output behavior, while every unknown key is preserved and exposed to templates as `page.<key>`.
@@ -33,7 +34,9 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `template`, `layout` | string | `post.html`, `page.html`, `doc.html` | all | Template name; `home index.md` uses `index.html` unless a non-`page.html` template is set; docs landing uses `docs.html` when present |
 | `draft` | bool | `false` | all | Excluded from every output unless `--drafts` or config `drafts: true` |
 | `aliases` | list of strings | `[]` | all | Emits `301` rules in `_redirects` from each alias to the document URL |
-| `image` | string | `""` | all | Absolute image URL for `og:image`, `twitter:image`, and JSON-LD image |
+| `image` | string | `""` | all | Social card for `og:image`, `twitter:image`, and JSON-LD: a path from the site root (`/images/card.png`) or a URL. Templates get the absolute form as `page.image_url`; pages without one use `image` from `site.yaml` |
+| `image_alt` | string | `""` | all | Description of `image` for `og:image:alt` |
+| `robots` | string | `""` | all | Content of the robots meta tag, such as `noindex` or `nosnippet`. `noindex` also removes the page from the sitemap. See [Keep a page out](../guides/seo-and-agents.md#keep-a-page-out) |
 | `author` | string | `site.author` | all | Per-page author; the default theme's `BlogPosting` uses `page.author` when set |
 | `raw_html` | bool | `false` | all | Trusted-document opt-in for raw HTML in Markdown; never enable for untrusted content |
 | `toc` | bool | config `toc` (`true`) | all | Set `false` to disable TOC extraction for this page. Global `toc: false` disables TOCs everywhere |
@@ -99,7 +102,8 @@ categories: [Engineering]
 tag: "Web"
 series: "Publishing on the open web"
 series_order: 1
-image: "https://example.com/card.png"
+image: "/images/card.png"
+image_alt: "What the card shows"
 readTime: 4
 tagColor: "#6b5bd2"
 ---

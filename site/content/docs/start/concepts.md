@@ -3,6 +3,7 @@ title: "How redpen works"
 description: "The build pipeline from Markdown, templates, and site.yaml to HTML, Markdown mirrors, feeds, and agent-readable indexes."
 order: 4
 sidebar_label: "Concepts"
+updated: "2026-12-27"
 ---
 
 redpen is a file-to-file site generator. It reads a site directory, parses every source document once, renders each page through a template, writes derived outputs, and exits. Knowing the pipeline helps when you debug a URL, a template variable, or a stale file.

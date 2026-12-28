@@ -213,16 +213,19 @@ pub fn docs_breadcrumbs(cfg: SiteConfig, docs_base: str, section_slug: str, sect
     let root = Map.new()
     root.insert("title", Value.Str(cfg.docs_title.clone()))
     root.insert("url", Value.Str(docs_base.clone()))
+    root.insert("permalink", Value.Str(join_url(cfg.base_url, docs_base)))
     items.push(Value.Map(root))
     if !section_slug.is_empty() && d.url != section_url {
         let sec = Map.new()
         sec.insert("title", Value.Str(section_title.clone()))
         sec.insert("url", Value.Str(section_url.clone()))
+        sec.insert("permalink", Value.Str(join_url(cfg.base_url, section_url)))
         items.push(Value.Map(sec))
     }
     let cur = Map.new()
     cur.insert("title", Value.Str(d.title.clone()))
     cur.insert("url", Value.Str(d.url.clone()))
+    cur.insert("permalink", Value.Str(join_url(cfg.base_url, d.url)))
     items.push(Value.Map(cur))
     Value.List(items)
 }

@@ -2,6 +2,7 @@
 title: "Templates"
 description: "Template syntax, autoescaping, includes, inheritance, filters, the default theme layout, and safe JSON-LD output."
 order: 4
+updated: "2026-12-27"
 ---
 
 Templates are `.html` files under `templates/`, loaded recursively. A template's name is its path relative to that folder: `base.html`, `partials/header.html`, `post.html`. redpen parses every template once into a cached AST and reuses it for every page.

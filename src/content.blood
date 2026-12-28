@@ -254,13 +254,19 @@ pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> st
     render_markdown_depth(body, 0u64, unsafe_html, ts)
 }
 
+/// Give the boxes of a task list a name for screen readers.
+priv fn named_checkboxes(html: str) -> str {
+    if !html.contains(" disabled=\"\" type=\"checkbox\"") { return html.clone() }
+    html.replace("<input checked=\"\" disabled=\"\" type=\"checkbox\"", "<input aria-label=\"Done\" checked=\"\" disabled=\"\" type=\"checkbox\"").replace("<input disabled=\"\" type=\"checkbox\"", "<input aria-label=\"To do\" disabled=\"\" type=\"checkbox\"")
+}
+
 priv fn render_markdown_depth(body: str, depth: u64, unsafe_html: bool, ts: TemplateSet) -> str {
     let prepared = shortcodes_prepare(body, depth, ts)
     let code_prep = prepare_code_fences(prepared.source)
     let opts = md.Options.gfm()
     opts.heading_ids = true
     opts.unsafe_html = unsafe_html
-    let rendered = md.to_html_with(code_prep.source, opts)
+    let rendered = named_checkboxes(md.to_html_with(code_prep.source, opts))
     let titled = apply_code_titles(rendered, code_prep.titles)
     shortcodes_postprocess_flags(highlight_code_blocks(titled), prepared, depth, unsafe_html, ts)
 }

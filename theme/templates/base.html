@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% if page.title and page.title != site.title %}{{ page.title }} · {{ site.title }}{% else %}{{ site.title }}{% endif %}</title>
   <meta name="description" content="{{ page.description | default(site.description) }}">
+  <meta name="robots" content="{{ page.robots | default("max-snippet:-1, max-image-preview:large, max-video-preview:-1") }}">
   {% if page.url == "/404.html" %}
   <meta name="robots" content="noindex">
   {% else %}
@@ -21,10 +22,12 @@
   <meta property="og:description" content="{{ page.description | default(site.description) }}">
   <meta property="og:type" content="{% if page.is_post %}article{% else %}website{% endif %}">
   <meta property="og:url" content="{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}">
-  {% if page.image %}
-  <meta property="og:image" content="{{ page.image }}">
+  {% set social_image = page.image_url | default(site.image_url) %}
+  {% if social_image %}
+  <meta property="og:image" content="{{ social_image }}">
+  {% if page.image_url and page.image_alt %}<meta property="og:image:alt" content="{{ page.image_alt }}">{% elif not page.image_url and site.image_alt %}<meta property="og:image:alt" content="{{ site.image_alt }}">{% endif %}
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="{{ page.image }}">
+  <meta name="twitter:image" content="{{ social_image }}">
   {% else %}
   <meta name="twitter:card" content="summary">
   {% endif %}
@@ -39,11 +42,11 @@
   {% include "partials/styles.html" %}
   {% if page.is_post %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"BlogPosting","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(page.excerpt) | json | replace("<", "\\u003c") | safe }},"datePublished":{{ page.date_rfc3339 | json | replace("<", "\\u003c") | safe }},"dateModified":{{ page.updated | default(page.date_rfc3339) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | json | replace("<", "\\u003c") | safe }}},"publisher":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }},"wordCount":{{ page.word_count }},"timeRequired":"PT{{ page.reading_time }}M"{% if page.author or site.author %},"author":{"@type":"Person","name":{{ page.author | default(site.author) | json | replace("<", "\\u003c") | safe }}}{% endif %}{% if page.tags %},"keywords":{{ page.tags | join(", ") | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.image %},"image":{{ page.image | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  {"@context":"https://schema.org","@type":"BlogPosting","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(page.excerpt) | json | replace("<", "\\u003c") | safe }},"datePublished":{{ page.date_rfc3339 | json | replace("<", "\\u003c") | safe }},"dateModified":{{ page.updated | default(page.date_rfc3339) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | json | replace("<", "\\u003c") | safe }}},"publisher":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }},"wordCount":{{ page.word_count }},"timeRequired":"PT{{ page.reading_time }}M"{% if page.author or site.author %},"author":{"@type":"Person","name":{{ page.author | default(site.author) | json | replace("<", "\\u003c") | safe }}}{% endif %}{% if page.tags %},"keywords":{{ page.tags | join(", ") | json | replace("<", "\\u003c") | safe }}{% endif %}{% if social_image %},"image":{{ social_image | json | replace("<", "\\u003c") | safe }}{% endif %}}
   </script>
-  {% else %}
+  {% elif page.url == "/" %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.base_url | json | replace("<", "\\u003c") | safe }},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }}{% if site.author %},"author":{"@type":"Person","name":{{ site.author | json | replace("<", "\\u003c") | safe }}}{% endif %}{% if page.permalink %},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | json | replace("<", "\\u003c") | safe }}}{% endif %}}
+  {"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.home_url | json | replace("<", "\\u003c") | safe }},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }}{% if site.author %},"author":{"@type":"Person","name":{{ site.author | json | replace("<", "\\u003c") | safe }}}{% endif %}}
   </script>
   {% endif %}
   {% block head %}{% endblock %}

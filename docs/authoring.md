@@ -247,5 +247,7 @@ blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, d
 
 - Lead with the task; put options in tables (type, default, behavior, example).
 - Use callouts for warnings/tips; use `<details>` for optional deep dives; use `kbd` shortcode for key combos.
-- Describe images with meaningful `alt` text; include `width`/`height` on figures.
+- Set `updated:` when the content of a page really changes; it is the sitemap date. Never invent one.
+- `robots: "noindex"` keeps a page out of search results and the sitemap.
+- Describe images with meaningful `alt` text (empty for decoration); include `width`/`height` on figures.
 - Raw HTML in Markdown is escaped by default; use shortcodes or template markup instead, reserve `raw_html`/`allow_raw_html` for trusted content, keep mirrors/llms bundles plain Markdown, and add `title="file"` to code fences that benefit from a caption.

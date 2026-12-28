@@ -68,7 +68,7 @@ nix develop -c blood run -- bench 100 --json
 | `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Live preview from memory with hot reload; writes nothing. Edits show on save, build errors show in the browser, `X-Redpen-Source` names the Markdown file. `-o OUT` builds once and serves those exact files instead |
 | `redpen edit [DIR] [-p/--port 8080] [--no-open] [--json]` | Visual editor for people, on `127.0.0.1`; saves plain Markdown. Agents should edit the files directly: an open editor picks the change up |
 | `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output |
-| `redpen audit [DIR] [-o OUT] [--json]` | Audit existing built HTML output: one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids, mirror/llms/search-index sanity; `{ok, files, links_checked, problems}`; non-zero exit on problems |
+| `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML output (`--strict` fails on warnings too): one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids, mirror/llms/search-index sanity; `{ok, files, links_checked, problems}`; non-zero exit on problems |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content locally without building; ranking title > headings > tags > description > body; `--json` → `{query, count, results}`; exits 0 on empty |
 | `redpen new DIR [--json]` | Scaffold a starter site (`search_ui: true`, starter docs section, `AGENTS.md`, `CLAUDE.md`, authoring notes) |
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create a post/page/doc; `doc` writes docs frontmatter and honors `--section`/`--order` |
@@ -111,7 +111,9 @@ url: "/custom/path/"                # or permalink: overrides the computed URL
 template: "post.html"               # or layout:; default post.html / page.html / doc.html
 draft: false
 aliases: ["/old-path/"]             # 301 redirects emitted to _redirects
-image: "https://example.com/card.png" # absolute URL; adds og:image / twitter:image / JSON-LD image
+image: "/images/card.png"           # path from the site root or URL; og:image / twitter:image / JSON-LD image
+image_alt: "What the card shows"    # og:image:alt
+robots: "noindex"                   # robots meta tag; noindex also leaves the sitemap
 series: "zero-js"                   # optional post series name
 series_order: 2                     # optional u64; series ordering (default 1000000)
 tag: "AI"                           # optional singular tag; appended to tags if non-empty and not already present
@@ -250,7 +252,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 {{ page.title | json | replace("<", "\\u003c") | safe }}
 ```
 
-`| json` produces a quoted, JSON-escaped Raw string; `replace` turns `<` into `\u003c` so `</script>` can never break out; `| safe` prints it unescaped. Never write `{{ value }}` (HTML-escaped) or `{{ value | json }}` without the `<` replacement inside JSON-LD. `base.html` emits `BlogPosting` for `page.is_post`, `TechArticle` + `BreadcrumbList` for docs, and `WebSite` otherwise.
+`| json` produces a quoted, JSON-escaped Raw string; `replace` turns `<` into `\u003c` so `</script>` can never break out; `| safe` prints it unescaped. Never write `{{ value }}` (HTML-escaped) or `{{ value | json }}` without the `<` replacement inside JSON-LD. `base.html` emits `BlogPosting` for `page.is_post`, `TechArticle` + `BreadcrumbList` for docs, and `WebSite` on the home page.
 
 ## Theming
 
@@ -267,7 +269,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 The builder emits these automatically (toggle in `site.yaml`):
 
 - `feed.xml` — RSS 2.0 with `content:encoded`, categories, absolute URLs, RFC 822 dates; drafts excluded.
-- `sitemap.xml`, `robots.txt` (allows `*` and, when `allow_ai_crawlers: true`, GPTBot, ClaudeBot, PerplexityBot, Google-Extended, etc.). Sitemap `lastmod` is `updated`, else `date`. It includes docs routes, topic routes, and paginated pages; excludes hidden docs/drafts.
+- `sitemap.xml`, `robots.txt` (allows `*`; AI crawlers per `allow_ai_training` and `allow_ai_search`). Sitemap `lastmod` is `updated`, else `date`. It includes docs routes, topic routes, and paginated pages; excludes hidden docs, drafts, `/search/` and `robots: "noindex"` pages. Set `updated:` when content really changes; never invent a date.
 - `llms.txt` — index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `content/pages/index.md` exists), `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`).
 - `llms-full.txt` — full Markdown bodies of posts/pages (including home)/docs; `llms-small.txt` — abridged digest (H1, blockquote summary, heading + canonical URL + description/excerpt; no full body); `_llms-txt/docs*.txt` — per-section docs bundles (nested `guides/advanced` → `docs-guides-advanced.txt`; root → `docs.txt`). Drafts and hidden docs excluded.
 - `search-index.json` — structured search entries (when `search_index: true`; home page first among pages when it has source `index.md`); `/search/` when `search_ui: true`.
@@ -331,7 +333,8 @@ Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a
 | `search_index` | `true` | Write `/search-index.json` |
 | `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page with one small inline enhancement |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
-| `allow_ai_crawlers` | `true` | Explicit AI crawler allows in `robots.txt` |
+| `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; `allow_ai_training` and `allow_ai_search` override it for one kind |
+| `image`, `image_alt` | `""` | Social card for pages without their own |
 | `allow_raw_html` | `false` | Raw HTML in all Markdown for this build (security: trusted content only; prefer per-page `raw_html: true`/shortcodes) |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
 

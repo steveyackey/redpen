@@ -558,7 +558,9 @@ test "load_config and robots allow_ai_crawlers option" {
         assert cfg.allow_raw_html == true
         let robots = robots_txt(cfg)
         assert robots.contains("User-agent: *\nAllow: /\n")
-        assert !robots.contains("GPTBot")
+        assert robots.contains("User-agent: GPTBot\nDisallow: /\n")
+        assert robots.contains("User-agent: OAI-SearchBot\nDisallow: /\n")
+        assert !robots.contains("AdsBot")
         assert !robots.contains("Sitemap:")
         let defaults = load_config("empty-site")?
         assert defaults.title == "My Site"

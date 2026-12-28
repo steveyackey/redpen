@@ -2,6 +2,7 @@
 title: "Theming"
 description: "The default theme: template and CSS layout, design tokens, inline styles, and the sync script."
 order: 9
+updated: "2026-12-27"
 ---
 
 A redpen theme is a `templates/` directory plus static assets in `static/`. There is no plugin system or theme registry. To use a theme, copy it into your site, edit it, and rebuild. The redpen repository ships a complete default theme in `theme/`; this documentation site uses a custom theme built on the same template and shortcode contract.

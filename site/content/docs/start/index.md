@@ -1,10 +1,11 @@
 ---
-title: "Start"
+title: "Get started"
 description: "Install redpen, create a site, build it, and learn how content and templates become output."
-section_title: "Start"
+section_title: "Get started"
 section_order: 1
 order: 1
 sidebar_label: "Overview"
+updated: "2026-12-27"
 ---
 
 This section takes you from an empty directory to a built and audited site. redpen is a single binary, so there is no Node.js or bundler to set up.

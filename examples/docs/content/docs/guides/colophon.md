@@ -4,6 +4,7 @@ description: "How this documentation site is built and why a few pages stay out 
 order: 99
 sidebar: false
 hidden: true
+robots: "noindex"
 ---
 
 This page is intentionally hidden from the sidebar, previous/next pager, `llms.txt`, the search index, and the sitemap. It still builds at `/docs/guides/colophon/` so you can see the difference between a page that exists and a page that is promoted.

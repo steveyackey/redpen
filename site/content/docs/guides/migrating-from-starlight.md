@@ -3,6 +3,7 @@ title: "Migrating from Starlight"
 description: "Map an Astro Starlight documentation site to redpen: content folders, frontmatter, components, search, links, and a migration checklist."
 order: 11
 sidebar_label: "From Starlight"
+updated: "2026-12-27"
 ---
 
 Starlight is an Astro integration; redpen is a standalone generator with its own template language. There is no Astro compatibility layer, but the content model maps closely: Markdown files become docs pages, folders become sections, and Starlight components become shortcodes or template markup. The migrated site ships no JavaScript on content pages.
@@ -83,8 +84,8 @@ If your Starlight site relied on Pagefind's result UI or fuzzy ranking, expect s
 
 redpen generates from the same content:
 
-- RSS, sitemap, `robots.txt` with optional explicit AI crawler allowances.
-- Canonical URLs, meta descriptions, Open Graph, Twitter cards, article metadata, and JSON-LD (`BlogPosting`, `TechArticle` + `BreadcrumbList`, `WebSite` in the default theme).
+- RSS, sitemap, `robots.txt` with separate choices for AI training and AI search crawlers.
+- Canonical URLs, meta descriptions, Open Graph, Twitter cards, article metadata, and JSON-LD (`BlogPosting`, `TechArticle` + `BreadcrumbList`, `WebSite` on the home page, in the default theme).
 - `llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section `_llms-txt/docs*.txt` bundles, Markdown mirrors next to every page, and `search-index.json`.
 - `_headers` and `_redirects` for Cloudflare Pages and Netlify, including 301s from frontmatter `aliases`.
 

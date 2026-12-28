@@ -317,7 +317,7 @@ priv fn build_jobs(b: SiteBuild) -> Vec<Job> {
 priv fn run_job(b: SiteBuild, job: Job, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     match job {
         .Feed => emit(b, mut out, b.cfg.feed_path, rss_xml(b.cfg, b.shared.lookup("site") ?? .Null, b.posts))?,
-        .Sitemap => emit(b, mut out, "sitemap.xml", sitemap_xml(sitemap_entries(b)))?,
+        .Sitemap => for (rel, text) in sitemap_files(b.cfg.base_url, sitemap_entries(b)) { emit(b, mut out, rel, text)? },
         .Headers => emit(b, mut out, "_headers", headers_text(b.cfg, mirror_paths(b), bundle_paths(b)))?,
         .Redirects => emit(b, mut out, "_redirects", site_redirects(b))?,
         .SearchIndex => emit(b, mut out, "search-index.json", search_index_json(b.posts, b.pages, docs_search_order(b.landing, b.sections, b.docs), b.cfg.base_url))?,
@@ -362,7 +362,7 @@ priv fn skips(out: SiteOutput, rel: str) -> bool {
 priv fn job_paths(b: SiteBuild, job: Job) -> Vec<str> {
     match job {
         .Feed => [b.cfg.feed_path.clone()],
-        .Sitemap => ["sitemap.xml"],
+        .Sitemap => sitemap_paths(sitemap_entries(b)),
         .Headers => ["_headers"],
         .Redirects => ["_redirects"],
         .SearchIndex => ["search-index.json"],
@@ -551,6 +551,7 @@ priv fn render_docs_landing(b: SiteBuild, mut out: SiteOutput) needs { std.sys.F
         let crumb = Map.new()
         crumb.insert("title", Value.Str(b.cfg.docs_title.clone()))
         crumb.insert("url", Value.Str(b.docs_base.clone()))
+        crumb.insert("permalink", Value.Str(join_url(b.cfg.base_url, b.docs_base)))
         page = docs_page(b, d, "", docs_section_title(b.sections, ""), Value.List([Value.Map(crumb)]))
     }
     let nav = docs_nav_value(b.sections, "", .None)
@@ -593,8 +594,13 @@ priv fn render_doc(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs
     emit_markdown(b, mut out, d.markdown_path, d.body)?
 }
 
+/// `text`, naming the page of a listing after the first, so no two pages share a title or description.
+priv fn with_page(text: str, slice: PageSlice) -> str {
+    if slice.page > 1u64 { "$text, page ${slice.page}" } else { text.clone() }
+}
+
 priv fn render_blog_page(b: SiteBuild, slice: PageSlice, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
-    let ctx = page_ctx(synthetic_page(b.cfg.blog_title, "Latest posts", slice.url))
+    let ctx = page_ctx(synthetic_page(b.cfg.base_url, with_page(b.cfg.blog_title, slice), with_page("Latest posts", slice), slice.url))
     ctx.insert("posts", summaries_slice_value(b.summaries, slice.start, slice.count))
     ctx.insert("paginator", paginator_value(slice, b.ts.mentions("paginator.pages") || !b.ts.mentions("paginator.window")))
     emit_page(b, mut out, "blog.html", url_to_output_path(slice.url, "index.html"), ctx)?
@@ -613,10 +619,19 @@ priv fn tag_value(t: TagBucket) -> Value {
     Value.Map(m)
 }
 
+/// Tell search engines how to treat a generated page.
+priv fn page_robots(mut ctx: Map<str, Value>, rules: str) {
+    if ctx.remove("page") is .Some(.Map(page)) {
+        page.insert("robots", Value.Str(rules.clone()))
+        ctx.insert("page", Value.Map(page))
+    }
+}
+
 priv fn render_tag_index(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let values = Vec.with_capacity(b.tags.len())
     for t in b.tags { values.push(tag_value(t)) }
-    let ctx = page_ctx(synthetic_page("Tags", "Browse posts by tag", "/tags/"))
+    let ctx = page_ctx(synthetic_page(b.cfg.base_url, "Tags", "Browse posts by tag", "/tags/"))
+    if b.tags.is_empty() { page_robots(mut ctx, "noindex") }
     ctx.insert("tags", Value.List(values))
     emit_page(b, mut out, "tags.html", "tags/index.html", ctx)?
 }
@@ -629,7 +644,7 @@ priv fn render_tag(b: SiteBuild, t: TagBucket, mut out: SiteOutput) needs { std.
     for slice in tag_pages(b, t) {
         let rel = url_to_output_path(slice.url, "index.html")
         if skips(out, rel) { continue }
-        let ctx = page_ctx(synthetic_page("Tag: ${t.name}", "", slice.url))
+        let ctx = page_ctx(synthetic_page(b.cfg.base_url, with_page("Tag: ${t.name}", slice), with_page("${t.indices.len()} ${if t.indices.len() == 1u64 { "post" } else { "posts" }} tagged ${t.name}", slice), slice.url))
         ctx.insert("tag", tag_value(t))
         ctx.insert("posts", list_from_summaries(b.summaries, t.indices.slice(slice.start, slice.start + slice.count)))
         ctx.insert("paginator", paginator_value(slice, b.ts.mentions("paginator.pages") || !b.ts.mentions("paginator.window")))
@@ -638,14 +653,14 @@ priv fn render_tag(b: SiteBuild, t: TagBucket, mut out: SiteOutput) needs { std.
 }
 
 priv fn render_topic_index(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
-    let ctx = page_ctx(synthetic_page("Topics", "Browse posts by topic", "/topics/"))
+    let ctx = page_ctx(synthetic_page(b.cfg.base_url, "Topics", "Browse posts by topic", "/topics/"))
     ctx.insert("topics", topics_value(b.topics))
     emit_page(b, mut out, "topics.html", "topics/index.html", ctx)?
 }
 
 priv fn render_topic(b: SiteBuild, t: TopicBucket, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let url = "/topics/${t.slug}/"
-    let ctx = page_ctx(synthetic_page(t.name, "", url))
+    let ctx = page_ctx(synthetic_page(b.cfg.base_url, t.name, "Posts tagged ${std.text.join(t.tags, ", ")}", url))
     ctx.insert("topic", topic_value(t))
     ctx.insert("topics", topics_value(b.topics))
     ctx.insert("posts", list_from_summaries(b.summaries, t.indices))
@@ -657,56 +672,83 @@ priv fn has_search_page(b: SiteBuild) -> bool {
 }
 
 priv fn render_not_found(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
-    let page = synthetic_page("Page not found", "The page you requested does not exist.", "/404.html")
+    let page = synthetic_page(b.cfg.base_url, "Page not found", "The page you requested does not exist.", "/404.html")
     emit_page(b, mut out, "404.html", "404.html", page_ctx(page))?
 }
 
 priv fn render_search(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
-    let ctx = page_ctx(synthetic_page("Search", "Search this site", "/search/"))
+    let ctx = page_ctx(synthetic_page(b.cfg.base_url, "Search", "Search this site", "/search/"))
     ctx.insert("search_entries", search_entries_value(b.posts, b.pages, docs_search_order(b.landing, b.sections, b.docs)))
     // A function scope keeps the names of the script off the page.
     ctx.insert("search_script", Value.Str("(() => {\n${SEARCH_PAGE_JS}})();"))
     emit_page(b, mut out, "search.html", "search/index.html", ctx)?
 }
 
+/// The page asks search engines to leave it out (`robots: "noindex"`), so the sitemap does too.
+priv fn is_noindex(d: Doc) -> bool {
+    let rules = ascii_lower(value_str_or(d.extra, "robots", ""))
+    for rule in rules.split(",") { if rule.trim() == "noindex" || rule.trim() == "none" { return true } }
+    false
+}
+
 /// Sitemap entries `(url, lastmod)` in output order.
 priv fn sitemap_entries(b: SiteBuild) -> Vec<(str, str)> {
-    let entries: Vec<(str, str)> = [("/", "")]
-    if has_blog_index(b) { entries.push((normalize_url(b.cfg.blog_path), "")) }
-    for d in b.posts { entries.push((d.url.clone(), doc_lastmod(d))) }
-    for i in first_page(b)..b.pages.len() { entries.push((b.pages[i].url.clone(), doc_lastmod(b.pages[i]))) }
-    if b.ts.templates.contains("tag.html") {
-        for t in b.tags { entries.push(("/tags/${t.slug}/", "")) }
+    let entries: Vec<(str, str)> = Vec.new()
+    let home = first_page(b) == 1u64
+    if !home { entries.push(("/", "")) } else if !is_noindex(b.pages[0]) { entries.push(("/", doc_lastmod(b.pages[0]))) }
+    if has_blog_index(b) { entries.push((normalize_url(b.cfg.blog_path), newest_post(b, 0u64, b.posts.len()))) }
+    for d in b.posts { push_entry(mut entries, d) }
+    for i in first_page(b)..b.pages.len() { push_entry(mut entries, b.pages[i]) }
+    let has_tags = b.ts.templates.contains("tag.html")
+    if !b.tags.is_empty() && b.ts.templates.contains("tags.html") { entries.push(("/tags/", "")) }
+    if has_tags {
+        for t in b.tags { entries.push(("/tags/${t.slug}/", newest_of(b, t.indices))) }
     }
     if b.topics.len() > 0u64 {
         if b.ts.templates.contains("topics.html") { entries.push(("/topics/", "")) }
         if b.ts.templates.contains("topic.html") {
-            for t in b.topics { entries.push(("/topics/${t.slug}/", "")) }
+            for t in b.topics { entries.push(("/topics/${t.slug}/", newest_of(b, t.indices))) }
         }
     }
     if has_blog_index(b) {
         for slice in b.blog_pages {
-            if slice.page > 1u64 { entries.push((slice.url.clone(), "")) }
+            if slice.page > 1u64 { entries.push((slice.url.clone(), newest_post(b, slice.start, slice.start + slice.count))) }
         }
     }
-    if b.ts.templates.contains("tag.html") {
+    if has_tags {
         for t in b.tags {
             for slice in tag_pages(b, t) {
-                if slice.page > 1u64 { entries.push((slice.url.clone(), "")) }
+                if slice.page > 1u64 { entries.push((slice.url.clone(), newest_of(b, t.indices.slice(slice.start, slice.start + slice.count)))) }
             }
         }
     }
     if !docs_landing_template(b).is_empty() {
         match b.landing {
-            .Some(d) => if !doc_is_hidden(d) { entries.push((b.docs_base.clone(), doc_lastmod(d))) },
+            .Some(d) => if !doc_is_hidden(d) && !is_noindex(d) { entries.push((b.docs_base.clone(), doc_lastmod(d))) },
             .None => entries.push((b.docs_base.clone(), "")),
         }
     }
-    for d in b.visible_docs { entries.push((d.url.clone(), doc_lastmod(d))) }
-    if has_search_page(b) { entries.push(("/search/", "")) }
+    for d in b.visible_docs { push_entry(mut entries, d) }
     let absolute = Vec.with_capacity(entries.len())
     for (url, lastmod) in move entries { absolute.push((join_url(b.cfg.base_url, url), lastmod)) }
     absolute
+}
+
+priv fn push_entry(mut entries: Vec<(str, str)>, d: Doc) {
+    if !is_noindex(d) { entries.push((d.url.clone(), doc_lastmod(d))) }
+}
+
+/// The date of the newest of the posts at `indices`: a listing changes when a post joins it.
+priv fn newest_of(b: SiteBuild, indices: Vec<u64>) -> str {
+    let newest = ""
+    for i in indices { if b.posts[i].date_iso > newest { newest = b.posts[i].date_iso.clone() } }
+    newest
+}
+
+priv fn newest_post(b: SiteBuild, start: u64, end: u64) -> str {
+    let newest = ""
+    for i in start..end { if b.posts[i].date_iso > newest { newest = b.posts[i].date_iso.clone() } }
+    newest
 }
 
 priv fn write_bundles(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {

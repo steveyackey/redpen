@@ -69,17 +69,67 @@ pub fn rss_xml(cfg: SiteConfig, site: Value, posts: Vec<Doc>) -> str {
     out
 }
 
-pub fn sitemap_xml(entries: Vec<(str, str)>) -> str {
+/// What one sitemap file may hold: https://www.sitemaps.org/protocol.html
+const SITEMAP_URLS: u64 = 50000
+const SITEMAP_BYTES: u64 = 50000000
+
+/// Where each file of a sitemap starts in `entries`, and the end.
+priv fn sitemap_bounds(entries: Vec<(str, str)>, max_urls: u64, max_bytes: u64) -> Vec<u64> {
+    let bounds: Vec<u64> = [0u64]
+    let start: u64 = 0
+    let bytes: u64 = 200
+    for i in 0..entries.len() {
+        // Escaping makes one byte at most six; the tags of an entry take 90.
+        let size = entries[i].0.len() * (if entries[i].0.contains("&") || entries[i].0.contains("'") { 6u64 } else { 1u64 }) + entries[i].1.len() + 90u64
+        if i - start == max_urls || (i > start && bytes + size > max_bytes) {
+            bounds.push(i)
+            start = i
+            bytes = 200u64
+        }
+        bytes += size
+    }
+    bounds.push(entries.len())
+    bounds
+}
+
+/// The files of the sitemap. Past the limits of one file, `sitemap.xml` lists the others.
+priv fn sitemap_split(base_url: str, entries: Vec<(str, str)>, max_urls: u64, max_bytes: u64) -> Vec<(str, str)> {
+    let bounds = sitemap_bounds(entries, max_urls, max_bytes)
+    if bounds.len() == 2u64 { return [("sitemap.xml", sitemap_xml(entries, 0u64, entries.len()))] }
+    let files: Vec<(str, str)> = Vec.new()
+    let index = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
+    for i in 1..bounds.len() {
+        let rel = "sitemap-$i.xml"
+        index.push("  <sitemap>\n    <loc>")
+        push_xml_escaped(mut index, join_url(base_url, "/$rel"))
+        index.push("</loc>\n  </sitemap>\n")
+        files.push((rel, sitemap_xml(entries, bounds[i - 1u64], bounds[i])))
+    }
+    index.push("</sitemapindex>\n")
+    files.push(("sitemap.xml", index))
+    files
+}
+
+priv fn sitemap_files(base_url: str, entries: Vec<(str, str)>) -> Vec<(str, str)> { sitemap_split(base_url, entries, SITEMAP_URLS, SITEMAP_BYTES) }
+
+priv fn sitemap_paths(entries: Vec<(str, str)>) -> Vec<str> {
+    let paths: Vec<str> = ["sitemap.xml"]
+    let files = sitemap_bounds(entries, SITEMAP_URLS, SITEMAP_BYTES).len() - 1u64
+    if files > 1u64 { for i in 1..files + 1u64 { paths.push("sitemap-$i.xml") } }
+    paths
+}
+
+priv fn sitemap_xml(entries: Vec<(str, str)>, start: u64, end: u64) -> str {
     let out = ""
     out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
     out.push("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
-    for e in entries {
+    for i in start..end {
         out.push("  <url>\n    <loc>")
-        push_xml_escaped(mut out, e.0)
+        push_xml_escaped(mut out, entries[i].0)
         out.push("</loc>\n")
-        if !e.1.is_empty() {
+        if !entries[i].1.is_empty() {
             out.push("    <lastmod>")
-            push_xml_escaped(mut out, e.1)
+            push_xml_escaped(mut out, entries[i].1)
             out.push("</lastmod>\n")
         }
         out.push("  </url>\n")
@@ -88,15 +138,23 @@ pub fn sitemap_xml(entries: Vec<(str, str)>) -> str {
     out
 }
 
+/// Collect text to train models. `Google-Extended` and `Applebot-Extended` are names for this choice
+/// only: Google Search and Siri use other crawlers.
+const AI_TRAINING_BOTS: str = "GPTBot ClaudeBot Google-Extended Applebot-Extended CCBot"
+/// Find and open pages to answer someone's question.
+const AI_SEARCH_BOTS: str = "OAI-SearchBot ChatGPT-User Claude-SearchBot Claude-User PerplexityBot Perplexity-User"
+
+priv fn push_bots(mut out: str, bots: str, allowed: bool) {
+    let rule = if allowed { "Allow" } else { "Disallow" }
+    for b in bots.split(" ") { out.push("User-agent: $b\n$rule: /\n\n") }
+}
+
 pub fn robots_txt(cfg: SiteConfig) -> str {
     let out = ""
     out.push("User-agent: *\nAllow: /\n\n")
-    if value_bool_or(cfg.raw, "allow_ai_crawlers", true) {
-        let bots = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "PerplexityBot", "Google-Extended", "Applebot-Extended", "CCBot"]
-        for b in bots {
-            out.push("User-agent: $b\nAllow: /\n\n")
-        }
-    }
+    let all = value_bool_or(cfg.raw, "allow_ai_crawlers", true)
+    push_bots(mut out, AI_TRAINING_BOTS, value_bool_or(cfg.raw, "allow_ai_training", all))
+    push_bots(mut out, AI_SEARCH_BOTS, value_bool_or(cfg.raw, "allow_ai_search", all))
     if cfg.sitemap { out.push("Sitemap: ${join_url(cfg.base_url, "/sitemap.xml")}\n") }
     out
 }

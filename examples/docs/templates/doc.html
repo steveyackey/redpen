@@ -4,9 +4,11 @@
   <script type="application/ld+json">
   {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
   </script>
+  {% if (page.breadcrumbs | length) > 1 %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.url | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.permalink | default(b.url) | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
   </script>
+  {% endif %}
 {% endblock %}
 {% block content %}
 <div class="docs-layout">

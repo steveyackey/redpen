@@ -2,6 +2,7 @@
 title: "Blogs"
 description: "Posts, pagination, tags, topics, archive pages, related posts, and series in redpen."
 order: 6
+updated: "2026-12-27"
 ---
 
 Blogs use the same pipeline as docs: Markdown with frontmatter, HTML templates, deterministic ordering, and the same derived outputs. Posts are optional; a docs-only site can set `blog_path: ""` and `feed_path: ""`.

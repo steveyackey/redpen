@@ -1,0 +1,197 @@
+/// Search engine and AI output: robots.txt, sitemap, social images, structured data and audit warnings.
+namespace redpen
+
+priv fn seo_write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(parent_rel(path).clone())?
+    std.sys.write_text(path, text)?
+}
+
+/// A site made with the starter templates, plus `config` lines and pages.
+priv fn seo_site(config: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    scaffold_site("site")?
+    let yaml = std.sys.Fs.read_text("site/site.yaml")?
+    std.sys.write_text("site/site.yaml", "$yaml\n$config\n")?
+}
+
+priv fn seo_config(yaml: str) -> SiteConfig fails { yaml.Error } {
+    let cfg = default_config()
+    cfg.raw = parse_yaml_value(yaml)?
+    cfg
+}
+
+priv fn seo_audit() -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } { audit_site("out", true, "2030-01-01")? }
+
+priv fn seo_warns(report: AuditReport, message: str) -> bool {
+    for w in report.warnings { if w.message.starts_with(message) { return true } }
+    false
+}
+
+priv fn seo_page(head: str, body: str) -> str {
+    "<!doctype html><html lang=\"en\"><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\">$head</head><body><h1>T</h1>$body</body></html>"
+}
+
+priv fn seo_page_warnings(html: str) -> Vec<str> {
+    let found: Findings = no_findings()
+    let _ = page_warnings(mut found, "p.html", html)
+    let out: Vec<str> = Vec.new()
+    for w in found.list { out.push(w.message.clone()) }
+    out
+}
+
+test "robots.txt separates training from search, and never blocks ad review" {
+    let open = robots_txt(default_config())
+    assert open.contains("User-agent: Claude-User\nAllow: /\n")
+    assert open.contains("User-agent: Perplexity-User\nAllow: /\n")
+    assert !open.contains("Disallow")
+    let search_only = robots_txt(seo_config("allow_ai_training: false")?)
+    assert search_only.contains("User-agent: Google-Extended\nDisallow: /\n")
+    assert search_only.contains("User-agent: ClaudeBot\nDisallow: /\n")
+    assert search_only.contains("User-agent: OAI-SearchBot\nAllow: /\n")
+    assert robots_txt(seo_config("allow_ai_crawlers: false\nallow_ai_search: true")?) == search_only
+    let closed = robots_txt(seo_config("allow_ai_crawlers: false")?)
+    assert closed.contains("User-agent: PerplexityBot\nDisallow: /\n")
+    assert closed.starts_with("User-agent: *\nAllow: /\n")
+    assert !closed.contains("AdsBot")
+    assert !closed.contains("Googlebot")
+}
+
+test "addresses are percent-encoded once and joined with one slash" {
+    assert join_url("https://e.com/", "/café/") == "https://e.com/caf%C3%A9/"
+    assert join_url("https://e.com/sub", "/a b/") == "https://e.com/sub/a%20b/"
+    assert encode_path("/caf%C3%A9/?q=1#x") == "/caf%C3%A9/?q=1#x"
+    assert image_link("https://e.com/", "card.png") == "https://e.com/card.png"
+    assert image_link("https://e.com", "./card.png") == "https://e.com/card.png"
+    assert image_link("https://e.com", "/a/card.png") == "https://e.com/a/card.png"
+    assert image_link("https://e.com", "https://cdn.com/c.png") == "https://cdn.com/c.png"
+    assert image_link("https://e.com", "//cdn.com/c.png") == "https://cdn.com/c.png"
+    assert image_link("https://e.com", "") == ""
+}
+
+test "a sitemap splits exactly past the limit" {
+    let entries: Vec<(str, str)> = Vec.new()
+    for i in 0u64..50000u64 { entries.push(("https://e.com/$i/", "")) }
+    assert sitemap_paths(entries) == ["sitemap.xml"]
+    let one = sitemap_files("https://e.com", entries)
+    assert one.len() == 1u64
+    assert one[0].1.contains("<loc>https://e.com/49999/</loc>")
+    entries.push(("https://e.com/a&b/", "2026-01-02"))
+    assert sitemap_paths(entries) == ["sitemap.xml", "sitemap-1.xml", "sitemap-2.xml"]
+    let files = sitemap_files("https://e.com/", entries)
+    assert files.len() == 3u64
+    assert files[1].0 == "sitemap-2.xml"
+    assert files[1].1.contains("<loc>https://e.com/a&amp;b/</loc>\n    <lastmod>2026-01-02</lastmod>")
+    assert !files[1].1.contains("/49999/")
+    assert files[2].0 == "sitemap.xml"
+    assert files[2].1.contains("<sitemapindex")
+    assert files[2].1.contains("<loc>https://e.com/sitemap-2.xml</loc>")
+}
+
+test "a sitemap splits by size" {
+    let entries: Vec<(str, str)> = [("https://e.com/1/", ""), ("https://e.com/2/", ""), ("https://e.com/3/", "")]
+    let files = sitemap_split("https://e.com", entries, 50000u64, 420u64)
+    assert files.len() == 3u64
+    for (_, text) in files { assert text.len() <= 420u64 }
+}
+
+test "the sitemap lists indexable pages at their canonical address, with true dates" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        seo_site("base_url: https://e.com/sub/\nposts_per_page: 1")?
+        seo_write("site/content/posts/a.md", "---\ntitle: A\ndescription: About a\ndate: 2026-01-02\nupdated: 2026-03-04\ntags: [x]\n---\nA.\n")?
+        seo_write("site/content/posts/b.md", "---\ntitle: B\ndescription: About b\ndate: 2026-02-02\nslug: café\ntags: [x]\n---\nB.\n")?
+        seo_write("site/content/pages/quiet.md", "---\ntitle: Quiet\ndescription: Left out\nrobots: \"NoIndex, nofollow\"\n---\nQuiet.\n")?
+        seo_write("site/content/pages/undated.md", "---\ntitle: Undated\ndescription: No date\n---\nText.\n")?
+        let _ = build_site("site", .Some("out"), false)?
+        let map = std.sys.Fs.read_text("out/sitemap.xml")?
+        assert map.contains("/a/</loc>\n    <lastmod>2026-03-04</lastmod>")
+        assert map.contains("caf%C3%A9/</loc>\n    <lastmod>2026-02-02</lastmod>")
+        assert map.contains("<loc>https://e.com/sub/undated/</loc>\n  </url>")
+        assert map.contains("<loc>https://e.com/sub/tags/</loc>")
+        assert !map.contains("quiet")
+        assert !map.contains("/search/")
+        assert !map.contains("404")
+        assert !map.contains(".md")
+        assert !map.contains("sub//")
+        assert std.sys.Fs.read_text("out/quiet/index.html")?.contains("<meta name=\"robots\" content=\"NoIndex, nofollow\">")
+        assert std.sys.Fs.read_text("out/undated/index.html")?.contains("content=\"max-snippet:-1, max-image-preview:large, max-video-preview:-1\"")
+        let report = seo_audit()?
+        assert report.ok
+        assert !seo_warns(report, "sitemap")
+        assert !seo_warns(report, "page missing")
+        assert !seo_warns(report, "noindex")
+        assert !seo_warns(report, "same title")
+        assert !seo_warns(report, "same description")
+    }
+}
+
+test "audit compares the sitemap with the pages" {
+    provide { std.sys.MemFs } {
+        seo_write("out/index.html", seo_page("<link rel=\"canonical\" href=\"https://e.com/\">", ""))?
+        seo_write("out/a/index.html", seo_page("<link rel=\"canonical\" href=\"https://e.com/other/\"><meta name=\"robots\" content=\"noindex\">", ""))?
+        seo_write("out/b/index.html", seo_page("<link rel=\"canonical\" href=\"https://e.com/b/\">", ""))?
+        seo_write("out/sitemap.xml", "<sitemapindex><sitemap><loc>https://e.com/sitemap-1.xml</loc></sitemap></sitemapindex>")?
+        seo_write("out/sitemap-1.xml", "<urlset><url><loc>https://e.com/</loc><lastmod>2031-01-01</lastmod></url><url><loc>https://e.com/a/</loc><lastmod>soon</lastmod></url><url><loc>https://e.com/gone/</loc></url></urlset>")?
+        let report = seo_audit()?
+        assert seo_warns(report, "sitemap date in the future")
+        assert seo_warns(report, "sitemap date that is not a date")
+        assert seo_warns(report, "sitemap address without a page")
+        assert seo_warns(report, "sitemap address that is not the canonical")
+        assert seo_warns(report, "noindex page in the sitemap")
+        assert seo_warns(report, "page missing from the sitemap")
+        assert !seo_warns(audit_site("out", true, "")?, "sitemap date in the future")
+    }
+}
+
+test "starter pages carry absolute images, one WebSite and absolute breadcrumbs" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        seo_site("base_url: https://e.com\nimage: /card.png\nimage_alt: The card")?
+        seo_write("site/content/posts/a.md", "---\ntitle: A\ndescription: About a\ndate: 2026-01-02\nimage: pics/a.png\nimage_alt: A pic\n---\nA.\n")?
+        let _ = build_site("site", .Some("out"), false)?
+        let home = std.sys.Fs.read_text("out/index.html")?
+        assert home.contains("<meta property=\"og:image\" content=\"https://e.com/card.png\">")
+        assert home.contains("<meta property=\"og:image:alt\" content=\"The card\">")
+        assert home.contains("\"@type\":\"WebSite\"")
+        assert home.contains("\"url\":\"https://e.com/\"")
+        let post = std.sys.Fs.read_text("out/blog/a/index.html")?
+        assert post.contains("content=\"https://e.com/pics/a.png\"")
+        assert post.contains("<meta property=\"og:image:alt\" content=\"A pic\">")
+        assert post.contains("\"image\":\"https://e.com/pics/a.png\"")
+        assert !post.contains("\"WebSite\"")
+        let doc = std.sys.Fs.read_text("out/docs/guides/getting-started/index.html")?
+        assert doc.contains("\"item\":\"https://e.com/docs/\"")
+        assert !std.sys.Fs.read_text("out/docs/index.html")?.contains("BreadcrumbList")
+        let report = seo_audit()?
+        assert report.ok
+        assert report.warnings.is_empty()
+    }
+}
+
+test "audit warns about pages that are hard to use or find" {
+    assert seo_page_warnings(seo_page("", "<a href=\"/x/\">Install guide</a><a href=\"#main\">here</a><img src=\"a.png\" alt=\"\" width=\"1\" height=\"1\">")).is_empty()
+    assert seo_page_warnings(seo_page("", "<a href=\"/x/\"><img src=\"a.png\" alt=\"Logo\" width=\"1\" height=\"1\"></a><a href=\"/x/\" aria-label=\"Home\"><svg></svg></a><a href=\"/x/\"><svg><title>Home</title></svg></a>")).is_empty()
+    assert seo_page_warnings(seo_page("", "<label>Name <input></label><label for=\"q\">Find</label><input id=\"q\"><input type=\"hidden\"><button>Go</button>")).is_empty()
+    assert seo_page_warnings(seo_page("", "<a href=\"/x/\">Read\n more</a>")) == ["link that only says \"Read more\""]
+    assert seo_page_warnings(seo_page("", "<a href=\"/x/\">https://e.com/x/</a>")) == ["web address as link text"]
+    assert seo_page_warnings(seo_page("", "<a href=\"/x/\"><svg></svg></a>")) == ["link without text"]
+    assert seo_page_warnings(seo_page("", "<button><svg></svg></button>")) == ["button without a name"]
+    assert seo_page_warnings(seo_page("", "<input type=\"search\">")) == ["form field without a label"]
+    assert seo_page_warnings(seo_page("", "<h3>Deep</h3>")) == ["heading level skipped: h1 to h3"]
+    assert seo_page_warnings(seo_page("", "<img src=\"a.png\">")).len() == 2u64
+    assert seo_page_warnings(seo_page("<meta property=\"og:image\" content=\"/a.png\">", "")) == ["relative address in og:image"]
+    assert seo_page_warnings(seo_page("<script type=\"application/ld+json\">{\"@type\":\"BreadcrumbList\",\"itemListElement\":[{\"item\":\"/a/\"}]}</script>", "")).len() == 2u64
+    assert seo_page_warnings("<!doctype html><html><body><h1>T</h1></body></html>") == ["<html> without a lang attribute", "missing viewport", "missing <title>"]
+}
+
+test "audit warns about repeated titles and too many header rules" {
+    provide { std.sys.MemFs } {
+        for p in ["index.html", "a/index.html", "404.html"] { seo_write("out/$p", seo_page("<meta name=\"description\" content=\"D\">", ""))? }
+        let rules = ""
+        for i in 0u64..101u64 { rules.push("/$i\n  X-A: b\n") }
+        seo_write("out/_headers", rules)?
+        let report = seo_audit()?
+        assert seo_warns(report, "same title \"T\"")
+        assert seo_warns(report, "same description \"D\"")
+        assert seo_warns(report, "101 rules")
+        assert seo_warns(report, "home page without WebSite")
+        for w in report.warnings { if w.message.starts_with("same title") { assert w.pages == ["a/index.html", "index.html"] } }
+    }
+}

@@ -2,6 +2,7 @@
 title: "Documentation"
 description: "Guides and reference for redpen, a static site generator written in Blood: docs, blogs, zero-JavaScript pages, and agent-readable output."
 order: 1
+updated: "2026-12-27"
 ---
 
 **redpen** turns Markdown, YAML frontmatter, and HTML templates into a static site: HTML pages, docs navigation, RSS, a sitemap, JSON-LD, and plain-text output for software agents. It ships as a single [Blood](https://github.com/steveyackey/blood) binary and needs no Node toolchain.
@@ -18,7 +19,7 @@ order: 1
 
 | Section | What it covers |
 | --- | --- |
-| [Start](start/index.md) | Installing redpen, building your first site, and how a build works |
+| [Get started](start/index.md) | Installing redpen, building your first site, and how a build works |
 | [Guides](guides/index.md) | Writing, shortcodes, templates, docs sites, blogs, search, generated outputs, theming, deployment, migration, and performance |
 | [Reference](reference/index.md) | Every CLI command, frontmatter field, `site.yaml` key, template construct, context value, output path, and audit check |
 

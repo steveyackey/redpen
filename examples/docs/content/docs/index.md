@@ -19,7 +19,7 @@ The docs are split into three sections. Start with the quickstart if you want a 
 
 | Section | What it covers |
 | --- | --- |
-| [Start](start/index.md) | Installing redpen, creating a site, and building it |
+| [Get started](start/index.md) | Installing redpen, creating a site, and building it |
 | [Guides](guides/index.md) | Writing content, templates, shortcodes, and agent-facing outputs |
 | [Reference](reference/index.md) | CLI commands and frontmatter fields |
 

@@ -65,7 +65,7 @@ priv fn audit_test_page(title: str, body: str) -> str {
 test "audit_site passes a valid site" {
     provide { std.sys.MemFs } {
         audit_test_valid_site()?
-        let report = audit_site("/out", false)?
+        let report = audit_site("/out", false, "")?
         assert report.ok
         assert report.files == 3
         assert report.links_checked == 9
@@ -77,7 +77,7 @@ test "audit_site reports broken internal links and assets" {
     provide { std.sys.MemFs } {
         audit_test_valid_site()?
         audit_test_write("/out/extra/index.html", audit_test_page("Extra", "<h1>Extra</h1>\n<a href=\"/nope/\">Broken</a>"))?
-        let report = audit_site("/out", false)?
+        let report = audit_site("/out", false, "")?
         assert !report.ok
         assert report.problems.len() == 1
         assert report.problems[0].contains("broken link")
@@ -90,7 +90,7 @@ test "audit_site resolves relative links and checks fragments" {
         audit_test_valid_site()?
         audit_test_write("/out/docs/guides/writing/index.html", audit_test_page("Writing", "<h1 id=\"setup\">Writing</h1>\n<a href=\"../install/\">Install</a>"))?
         audit_test_write("/out/docs/guides/install/index.html", audit_test_page("Install", "<h1>Install</h1>\n<a href=\"../writing/\">Writing</a>\n<a href=\"../writing/index.html#setup\">Setup</a>\n<a href=\"/style.css?v=2#ignored\">CSS</a>"))?
-        let report = audit_site("/out", false)?
+        let report = audit_site("/out", false, "")?
         assert report.ok
         assert report.problems.len() == 0
     }
@@ -100,7 +100,7 @@ test "audit_site reports missing fragments" {
     provide { std.sys.MemFs } {
         audit_test_valid_site()?
         audit_test_write("/out/bad/index.html", audit_test_page("Bad", "<h1>Bad</h1>\n<a href=\"/about/#missing\">Bad</a>"))?
-        let report = audit_site("/out", false)?
+        let report = audit_site("/out", false, "")?
         assert !report.ok
         assert report.problems.len() == 1
         assert report.problems[0].contains("missing fragment")
@@ -112,7 +112,7 @@ test "audit_site reports duplicate ids" {
     provide { std.sys.MemFs } {
         audit_test_valid_site()?
         audit_test_write("/out/bad/index.html", audit_test_page("Bad", "<h1 id=\"dup\">A</h1>\n<p id=\"dup\">B</p>"))?
-        let report = audit_site("/out", false)?
+        let report = audit_site("/out", false, "")?
         assert !report.ok
         assert report.problems.len() == 1
         assert report.problems[0].contains("duplicate id")
@@ -128,7 +128,7 @@ test "audit_site enforces one h1, description and canonical" {
             <html><head><meta name="description" content="x"><link rel="canonical" href="https://example.com/x/"></head>
             <body><p>No heading</p></body></html>
             """)?
-        let no_h1 = audit_site("/out", false)?
+        let no_h1 = audit_site("/out", false, "")?
         assert !no_h1.ok
         assert no_h1.problems.len() == 1
         assert no_h1.problems[0].contains("h1")
@@ -138,7 +138,7 @@ test "audit_site enforces one h1, description and canonical" {
             <html><head><link rel="canonical" href="https://example.com/x/"></head>
             <body><h1>Title</h1></body></html>
             """)?
-        let no_desc = audit_site("/out", false)?
+        let no_desc = audit_site("/out", false, "")?
         assert !no_desc.ok
         assert no_desc.problems.len() == 2
         assert no_desc.problems[0].contains("description")
@@ -148,7 +148,7 @@ test "audit_site enforces one h1, description and canonical" {
             <html><head><meta name="description" content="x"></head>
             <body><h1>Title</h1></body></html>
             """)?
-        let no_canon = audit_site("/out", false)?
+        let no_canon = audit_site("/out", false, "")?
         assert !no_canon.ok
         assert no_canon.problems.len() == 3
         assert no_canon.problems[0].contains("canonical")
@@ -164,7 +164,7 @@ test "audit_site rejects malformed JSON-LD" {
             <script type="application/ld+json">{"@type":}</script></head>
             <body><h1>Bad</h1></body></html>
             """)?
-        let report = audit_site("/out", false)?
+        let report = audit_site("/out", false, "")?
         assert !report.ok
         assert report.problems.len() == 1
         assert report.problems[0].contains("JSON-LD")
@@ -176,16 +176,16 @@ test "audit_site allows executable script only on search page when enabled" {
         audit_test_valid_site()?
         audit_test_write("/out/search/index.html", audit_test_page("Search", "<h1>Search</h1>\n<script>document.title = 'search'</script>"))?
         audit_test_write("/out/other.md", "mirror\n")?
-        let blocked = audit_site("/out", false)?
+        let blocked = audit_site("/out", false, "")?
         assert !blocked.ok
         assert blocked.problems.len() == 1
         assert blocked.problems[0].contains("script")
-        let allowed = audit_site("/out", true)?
+        let allowed = audit_site("/out", true, "")?
         assert allowed.ok
         assert allowed.problems.len() == 0
 
         audit_test_write("/out/extra/index.html", audit_test_page("Extra", "<h1>Extra</h1>\n<script>alert(1)</script>"))?
-        let still_bad = audit_site("/out", true)?
+        let still_bad = audit_site("/out", true, "")?
         assert !still_bad.ok
         assert still_bad.problems.len() == 1
         assert still_bad.problems[0].contains("extra/index.html")
@@ -197,7 +197,7 @@ test "audit_site rejects event handlers and javascript URLs" {
     provide { std.sys.MemFs } {
         audit_test_valid_site()?
         audit_test_write("/out/bad/index.html", audit_test_page("Bad", "<h1>Bad</h1>\n<button onclick=\"go()\">Go</button>\n<a href=\"javascript:alert(1)\">JS</a>\n<img src=\"javascript:alert(2)\" alt=\"x\">"))?
-        let report = audit_site("/out", false)?
+        let report = audit_site("/out", false, "")?
         assert !report.ok
         assert report.problems.len() == 3
         assert report.problems[0].contains("event handler")
@@ -211,7 +211,7 @@ test "audit_site checks srcset candidates" {
     provide { std.sys.MemFs } {
         audit_test_valid_site()?
         audit_test_write("/out/gallery/index.html", audit_test_page("Gallery", "<h1>Gallery</h1>\n<img src=\"/logo.svg\" srcset=\"/logo.svg 1x, /missing.png 2x\" alt=\"x\">"))?
-        let report = audit_site("/out", false)?
+        let report = audit_site("/out", false, "")?
         assert !report.ok
         assert report.problems.len() == 1
         assert report.problems[0].contains("/missing.png")

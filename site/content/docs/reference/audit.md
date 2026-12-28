@@ -2,17 +2,19 @@
 title: "Audit reference"
 description: "What redpen audit checks in built HTML, its JSON report shape, exit codes, examples, and what it does not check."
 order: 8
+updated: "2026-12-27"
 ---
 
 `redpen audit` is a post-build gate over the generated output. It does not rebuild or modify files. It walks every `.html` file in the output directory, collects metadata, ids, and internal links, and reports every problem it finds.
 
 ```text
-redpen audit [DIR] [-o OUT] [--json]
+redpen audit [DIR] [-o OUT] [--strict] [--json]
 ```
 
 - `DIR` defaults to `.`; configuration is read from `<DIR>/site.yaml` (in particular `output_dir` and `search_ui`).
 - `-o OUT` / `--out OUT` audits `OUT` instead of the configured output directory.
 - If the output directory does not exist, the command fails with `output directory not found: … (run \`redpen build\` first)`.
+- `--strict` fails on warnings too.
 - Exit code is `0` when there are no problems, `1` when problems are found or the command fails, and `2` for usage errors.
 
 ## What is checked
@@ -67,14 +69,29 @@ Everything else is treated as an internal output path:
 
 Failure message: `<file>: broken link "raw value"`.
 
+## Warnings
+
+Warnings do not change the exit code unless you pass `--strict`. Each names the pages it applies to.
+
+| Area | Warns about |
+| --- | --- |
+| Accessibility | `<html>` without `lang`, images without an `alt` attribute (`alt=""` is fine for decoration), links and buttons without a name, form fields without a label, skipped heading levels |
+| Links | Text such as "here" or "read more" that says nothing on its own (Lighthouse's English list), and a web address as text |
+| Metadata | Missing `<title>` or viewport, the same title or description on several pages, relative addresses in `og:image`, `og:url`, `twitter:image`, or the canonical link |
+| Structured data | No `WebSite` on the home page, `BreadcrumbList` with relative addresses or fewer than two steps |
+| Sitemap | An address without a page, twice, outside the site, or different from the page's canonical link; a `noindex` page in it; an indexable page missing from it; a date that is invalid or in the future |
+| Loading | Images without `width` and `height`, more than 100 rules in `_headers` (the Cloudflare Pages limit) |
+
+The sitemap checks need an absolute `base_url`. A hidden page that should also stay out of search needs `robots: "noindex"`; until then it is reported as missing from the sitemap.
+
 ## What is not checked
 
 - External URLs are never fetched, so dead external links pass.
 - Non-HTML fragment targets (for example `feed.xml#x`) are not fragment-checked, though the file itself must exist.
-- `sitemap.xml`, `robots.txt`, `llms*.txt`, Markdown mirrors, `search-index.json`, `_headers`, `_redirects`, and `.redpen-manifest.json` contents are not validated by `redpen audit`. Only links to existing files are checked.
+- `robots.txt`, `llms*.txt`, Markdown mirrors, `search-index.json`, `_redirects`, and `.redpen-manifest.json` contents are not validated by `redpen audit`. Only links to existing files are checked.
 - JSON-LD is parsed as JSON but not validated against Schema.org vocabularies or required properties.
 - Open Graph, Twitter card, and other meta tags beyond description/canonical are not required.
-- HTML validity, CSS, asset sizes, image dimensions, duplicate ids across different pages, and accessibility are not checked.
+- HTML validity, CSS, color contrast, keyboard use, and asset sizes are not checked. No automatic check proves that a page is accessible.
 - It does not rebuild; always build first (or run `redpen build` before `redpen audit`).
 
 ## JSON report
@@ -84,16 +101,20 @@ Failure message: `<file>: broken link "raw value"`.
   "ok": true,
   "files": 24,
   "links_checked": 812,
-  "problems": []
+  "problems": [],
+  "warnings": [
+    { "message": "link without text", "count": 1, "pages": ["about/index.html"] }
+  ]
 }
 ```
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `ok` | bool | `true` only when `problems` is empty |
+| `ok` | bool | `true` when `problems` is empty, and with `--strict` also `warnings` |
 | `files` | number | Number of HTML files scanned |
 | `links_checked` | number | Internal links checked (one increment per link candidate after skips) |
 | `problems` | list of strings | Each entry starts with the output-relative HTML path and a description |
+| `warnings` | list of objects | `message`, `count` of pages, and `pages` |
 
 When problems are found, `ok` is `false` and the command exits `1`:
 

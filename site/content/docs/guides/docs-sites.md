@@ -2,6 +2,7 @@
 title: "Docs sites"
 description: "Build a documentation site with redpen: folder sections, ordering, sidebar navigation, breadcrumbs, table of contents, and previous/next pager."
 order: 5
+updated: "2026-12-27"
 ---
 
 Docs mode turns a folder tree into a documentation site with navigation. It turns on when `docs_dir` (default `content/docs`) exists and contains Markdown. Pages are served under `/<docs_path>/` (default `/docs/`). The same pages also go into the sitemap, llms bundles, Markdown mirrors, search index, and redirects.
@@ -155,13 +156,13 @@ A docs page template uses the page fields directly:
 
 ### Structured data
 
-The default theme's `doc.html` emits `TechArticle` JSON-LD with title, description, URL, language, author, and dates, plus a `BreadcrumbList` built from `page.breadcrumbs`. All values are JSON-escaped with `<` replaced by `\u003c`. The docs landing page uses `docs.html` and inherits the base page's `WebSite` data.
+The default theme's `doc.html` emits `TechArticle` JSON-LD with title, description, URL, language, author, and dates, plus a `BreadcrumbList` built from `page.breadcrumbs`. All values are JSON-escaped with `<` replaced by `\u003c`. The docs landing page uses `docs.html` and has none of its own.
 
 ## Discovery and outputs
 
 Docs routes are included in:
 
-- `sitemap.xml` (landing page and visible docs; hidden docs and drafts excluded)
+- `sitemap.xml` (landing page and visible docs; hidden docs, `noindex` pages, and drafts excluded)
 - `_redirects` (aliases; drafts excluded)
 - `search-index.json` and `/search/` (hidden, `search: false`, and drafts excluded; docs ordered with the landing page first)
 - `llms.txt` (`## Docs` with sections and bundles), `llms-full.txt`, `llms-small.txt`, and per-section bundles under `/_llms-txt/` (`docs.txt` for the root section, `docs-<slug>.txt` with `/` replaced by `-` for nested sections)

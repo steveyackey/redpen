@@ -48,7 +48,7 @@ It builds blogs and documentation sites. Docs get sections, a sidebar, a TOC, br
 - **Pagination, related posts, and series.** Blog and tag indexes paginate via `posts_per_page` / `paginate_tags` with a `paginator` context; post pages get tag-based `related` posts and `series` navigation.
 - **Search.** Deterministic `search-index.json` with structured entries (headings, section, raw Markdown text), `redpen search` for local/agent queries over content without a build, and an optional zero-dependency `/search/` page (`search_ui: true`, on by default in scaffolds and examples). The home page content is indexed too.
 - **Safe rebuild pruning.** Every build writes `.redpen-manifest.json` and removes generated files from the previous build that are no longer produced; unknown files (for example `CNAME`) are never touched.
-- **SEO and agent outputs.** Canonical URLs, meta descriptions, Open Graph, Twitter cards, `article:*` metadata, JSON-LD (`BlogPosting` / `WebSite` / docs `TechArticle` + `BreadcrumbList`), RSS 2.0 with full content, sitemap (including docs and paginated routes), `robots.txt` with explicit AI crawler allowances, `llms.txt` (Posts, Docs with per-section bundles, Pages, Feeds & tools), `llms-full.txt`, `llms-small.txt`, per-section docs bundles under `/_llms-txt/`, `search-index.json`, Markdown mirrors with `<link rel="alternate" type="text/markdown">`, HTML-only `.md` link rewriting, `_headers`, and `_redirects`.
+- **SEO and agent outputs.** Canonical URLs, meta descriptions, Open Graph, Twitter cards, `article:*` metadata, JSON-LD (`BlogPosting` / home page `WebSite` / docs `TechArticle` + `BreadcrumbList`), RSS 2.0 with full content, sitemap (including docs and paginated routes), `robots.txt` with separate choices for AI training and AI search crawlers, `llms.txt` (Posts, Docs with per-section bundles, Pages, Feeds & tools), `llms-full.txt`, `llms-small.txt`, per-section docs bundles under `/_llms-txt/`, `search-index.json`, Markdown mirrors with `<link rel="alternate" type="text/markdown">`, HTML-only `.md` link rewriting, `_headers`, and `_redirects`.
 - **Accessible default theme.** System fonts, inline CSS (no render-blocking request), light/dark via `prefers-color-scheme`, skip link, landmarks, visible focus styles, contrast-checked colors, readable measure, responsive layout, docs sidebar/TOC layout, callouts, figures, details, kbd, code frames, link cards/cards, steps, pagination, related/series cards, archive/topics pages.
 - **Visual editor.** `redpen edit` opens your site in the browser and lets you write on the real page: formatting, tables, images, components, tags, categories and docs order. It saves plain Markdown. See [Visual editor](#visual-editor).
 - **Your own components.** A template in `templates/components/` becomes a shortcode and a form in the editor. See [Components](#components).
@@ -75,7 +75,7 @@ Commands:
                                                 Live preview with hot reload (default port 8080)
   edit [DIR] [-p PORT] [--no-open] [--json]     Visual editor for posts, pages and docs
   check [DIR] [--json]                          Validate config, templates and content
-  audit [DIR] [-o OUT] [--json]                 Audit built HTML output (links, SEO, scripts)
+  audit [DIR] [-o OUT] [--strict] [--json]      Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
                                                 Search content locally (no build needed)
   new DIR [--json]                              Create a new starter site
@@ -105,7 +105,7 @@ Options:
 | `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Preview the site from memory: pages are rendered when requested and nothing is written to disk. Edits to content, templates, static files, and `site.yaml` appear at once, and open pages reload themselves (CSS changes apply without a reload). A source that does not build shows its error in the browser until it is fixed. With `-o OUT`, builds into `OUT` once and serves those files as a host would, without reload. Clean URLs, `404.html` with status 404, `HEAD`, and correct `Content-Type`. Prints the URL and runs until interrupted. |
 | `redpen edit [DIR] [-p/--port 8080] [--no-open] [--json]` | Open the visual editor in your browser. Drafts are included. Listens on `127.0.0.1` only. See [Visual editor](#visual-editor). |
 | `redpen check [DIR] [--json]` | Validate `site.yaml`, templates, and content (including docs) without writing output. |
-| `redpen audit [DIR] [-o OUT] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
+| `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search site content locally without building. Deterministic ranking: title > headings > tags > description > body; pages with every word come before pages with some, and a query equal to a title puts that page first. The `/search/` page uses the same order. `--kind` and `--tag` filter results, `--limit` caps them. Human output is a table; `--json` returns `{query, count, results:[{title, url, anchor, kind, score, snippet}]}`. Exit 0 even with zero results; errors exit 1. |
 | `redpen new DIR [--json]` | Scaffold a new starter site in `DIR`: `site.yaml` (with `search_ui: true`), posts/pages plus a starter docs section, templates (including docs/search templates), `static/style.css` (including styles for code frames, cards/link cards, and steps) + `static/favicon.svg`, and site authoring docs (`AGENTS.md`, `CLAUDE.md` importing it, and content/template notes). |
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create `content/posts/<slug>.md`, `content/pages/<slug>.md`, or `content/docs/[<section>/]<slug>.md`. `doc` writes docs frontmatter (`title`, date, `draft`, `description`, `order`, `tags`); `--section` places the doc under a docs section and `--order` sets its sidebar order. Fails if the file already exists. |
@@ -174,13 +174,14 @@ updated: "2026-12-18"               # optional; drives article:modified_time and
 description: "One-sentence summary for meta tags, cards, feeds, and llms.txt"
 excerpt: "Optional custom teaser"   # otherwise derived from description or the first paragraph
 tags: [Performance, Design, Web]    # each tag gets a page at /tags/<slug>/
+# robots: "noindex"                 # keep this page out of search results and the sitemap
 categories: [Engineering]
 slug: "zero-js-blog"                # default: filename stem
 url: "/custom/path/"                # or permalink: overrides the computed URL
 template: "post.html"               # or layout:; defaults to post.html / page.html
 draft: false
 aliases: ["/old-zero-js/"]          # 301 redirects written to _redirects
-image: "https://example.com/card.png" # absolute URL; used for og:image, twitter:image, JSON-LD image
+image: "/images/card.png"            # path from the site root or a URL; used for og:image, twitter:image, JSON-LD image
 series: "zero-js"                   # optional; groups posts into a series
 series_order: 2                     # optional u64; ordering within the series (default 1000000)
 tag: "AI"                           # optional singular tag; merged after tags if non-empty and not already present
@@ -418,7 +419,7 @@ Templates are `.html` files under `templates/`, loaded recursively. Names are re
 | Field | Description |
 | --- | --- |
 | `title`, `description`, `excerpt` | Plain-text metadata |
-| `slug`, `url`, `permalink` | Slug, root-relative URL (`/blog/hello/`), absolute URL (absent on synthetic pages) |
+| `slug`, `url`, `permalink` | Slug, root-relative URL (`/blog/hello/`), absolute URL |
 | `content` | Trusted rendered HTML (`Raw`) |
 | `date_iso`, `date_rfc3339`, `date_rfc822`, `date_human`, `updated` | Normalized dates (`updated` is ISO or empty) |
 | `reading_time`, `word_count` | Numbers |
@@ -427,7 +428,7 @@ Templates are `.html` files under `templates/`, loaded recursively. Names are re
 | `markdown_url` | Markdown mirror path, for example `/blog/hello/index.md` or `/docs/guides/install/index.md` (empty when mirrors are off) |
 | `source` | Source path relative to the collection directory |
 | `toc`, `toc_html`, `has_toc` | On docs, posts, and pages: `toc` is a list of `{level, id, title, url}` (`url` is `<page_url>#<id>`), `toc_html` is trusted `<nav class="toc" aria-label="On this page">` HTML (empty without headings), `has_toc` is a bool. Controlled by config `toc` (default true) and frontmatter `toc: false` |
-| `is_doc`, `doc_section`, `doc_section_title`, `order`, `breadcrumbs` | Docs pages only: bool, section slug, section title, frontmatter order, `[{title, url}]` trail (Docs, then the section if any, then the page) |
+| `is_doc`, `doc_section`, `doc_section_title`, `order`, `breadcrumbs` | Docs pages only: bool, section slug, section title, frontmatter order, `[{title, url, permalink}]` trail (Docs, then the section if any, then the page) |
 
 `posts`: post summaries on `index.html`, `blog.html`, `tag.html`, and any page with `list_posts: true` (the paginated subset when pagination applies on blog/tag pages; all published posts on `list_posts` pages): `title`, `description`, `slug`, `url`, `permalink`, `excerpt`, `date_*`, `reading_time`, `word_count`, `draft`, `tags`, `tag_links`, `categories`, `kind`.
 
@@ -461,7 +462,7 @@ The optional `search.html` template is server-rendered with a static catalog of 
 {{ page.title | json | replace("<", "\\u003c") | safe }}
 ```
 
-The default theme's `base.html` does this for every field and emits `BlogPosting` on posts, `TechArticle` + `BreadcrumbList` on docs, and `WebSite` on other pages.
+The default theme's `base.html` does this for every field and emits `BlogPosting` on posts, `TechArticle` + `BreadcrumbList` on docs, and `WebSite` on the home page.
 
 ## Theming
 
@@ -555,7 +556,9 @@ robots: true
 llms: true
 markdown_mirrors: true
 headers_file: true
-allow_ai_crawlers: true             # explicit Allow: / blocks for major AI crawlers in robots.txt
+allow_ai_crawlers: true             # false disallows AI crawlers in robots.txt
+# allow_ai_training: false          # only the ones that collect training text
+# allow_ai_search: false            # only the ones that find pages for AI answers
 
 # v2: docs, pagination, related/series, search, TOC
 docs_dir: "content/docs"            # docs collection root; docs mode activates when it has Markdown
@@ -608,7 +611,9 @@ topics:                             # optional topic groups; generates `topics` 
 | `search_index` | `true` | Write `/search-index.json` and list it in `llms.txt` |
 | `search_ui` | `false` | Emit `/search/`; `true` in `redpen new` scaffolds and examples |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
-| `allow_ai_crawlers` | `true` | Explicit AI crawler allowances in `robots.txt` |
+| `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; default of the next two |
+| `allow_ai_training`, `allow_ai_search` | `allow_ai_crawlers` | Allow crawlers that collect training text, and crawlers that find pages for AI answers |
+| `image`, `image_alt` | `""` | Social card for pages without their own `image`, and its description |
 | `allow_raw_html` | `false` | Allow raw HTML in Markdown for every document in this build (security: trusted content only; prefer per-page `raw_html: true` or shortcodes) |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
 
@@ -621,8 +626,8 @@ Every build produces, alongside the HTML pages:
 | Output | What it contains |
 | --- | --- |
 | `feed.xml` | RSS 2.0: title, link, description, language, managing editor, `atom:link`, `lastBuildDate`, items with `guid`, `pubDate`, `description`, full `content:encoded`, and categories |
-| `sitemap.xml` | Home, blog index, posts, pages and docs (with `lastmod` from `updated`, else `date`), tag pages, topic routes, paginated pages (`page > 1`), and `/search/` when enabled; hidden docs and drafts excluded |
-| `robots.txt` | `User-agent: *` + `Allow: /`, explicit allows for GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, Applebot-Extended, CCBot (when `allow_ai_crawlers`), and the sitemap URL (when `sitemap: true`) |
+| `sitemap.xml` | Home, blog index, posts, pages and docs (with `lastmod` from `updated`, else `date`), tag pages, topic routes, and paginated pages, at their canonical addresses; hidden docs, drafts, `robots: "noindex"` pages, and `/search/` excluded. Split into `sitemap-N.xml` past 50,000 addresses or 50 MB |
+| `robots.txt` | `User-agent: *` + `Allow: /`, `Allow` or `Disallow` for the AI crawlers of `allow_ai_training` and `allow_ai_search`, and the sitemap URL (when `sitemap: true`) |
 | `llms.txt` | [llmstxt.org](https://llmstxt.org/)-style index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `content/pages/index.md` exists), and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`) |
 | `llms-full.txt` | Site header followed by the full Markdown body of every post, page (including the home page), and doc |
 | `llms-small.txt` | Abridged digest: H1, blockquote summary, then heading + canonical URL + description/excerpt for each post/page (including home)/doc (no full bodies); respects drafts/hidden docs |
@@ -643,9 +648,9 @@ In HTML, the default theme adds:
 
 - `<title>` as `Page · Site` (or only `Site` on the home page when titles match), meta description with a site fallback, canonical URL, theme-color for light and dark, and a favicon link.
 - RSS autodiscovery and Markdown alternate links.
-- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`, optional `og:image`) and Twitter card tags.
+- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`, `og:image` and `og:image:alt` from `image`/`image_alt` of the page or site) and Twitter card tags.
 - For posts: `article:published_time`, `article:modified_time` (when `updated` is set), and `article:tag` per tag.
-- JSON-LD: `BlogPosting` on posts (headline, description, dates, URL, `mainEntityOfPage`, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` + `BreadcrumbList` on docs pages, and `WebSite` on other pages (name, description, URL, language, optional author and `mainEntityOfPage`).
+- JSON-LD: `BlogPosting` on posts (headline, description, dates, URL, `mainEntityOfPage`, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` + `BreadcrumbList` on docs pages, and `WebSite` on the home page (name, description, URL, language, optional author and `mainEntityOfPage`).
 
 All outputs are deterministic: no build timestamps or random ordering.
 
@@ -670,7 +675,7 @@ Search ships in three layers, so the default output stays zero-JS except for the
 
 ## Built-site audit (`redpen audit`)
 
-`redpen audit [DIR] [-o OUT] [--json]` audits an existing build (it does not rebuild; output defaults to `output_dir` or `OUT`) and reports `{ok, files, links_checked, problems}` with exit status non-zero when problems exist. It checks every `.html` file for:
+`redpen audit [DIR] [-o OUT] [--strict] [--json]` audits an existing build (it does not rebuild; output defaults to `output_dir` or `OUT`) and reports `{ok, files, links_checked, problems, warnings}` with exit status non-zero when problems exist (`--strict`: or warnings). It checks every `.html` file for:
 
 - exactly one `<h1>`, a meta description, and a canonical URL (except `404.html`);
 - parseable JSON-LD;
@@ -679,6 +684,8 @@ Search ships in three layers, so the default output stays zero-JS except for the
 - `#fragment` targets exist as `id`/`name` in the target page (this catches heading-slug drift after migrating content);
 - no duplicate `id` attributes;
 - Markdown mirrors and `llms*`/`search-index.json` sanity/coverage basics.
+
+It also warns about accessibility and search issues: missing alt attributes, labels, `lang` or titles, vague link text, repeated titles, relative social image and breadcrumb addresses, and a sitemap that does not match the pages.
 
 Use it as the final gate after building `examples/blog` or `examples/docs`, and after editing theme or templates.
 

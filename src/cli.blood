@@ -12,7 +12,7 @@ Commands:
                                                Live preview with hot reload (default port 8080)
   edit [DIR] [-p PORT] [--no-open] [--json]   Visual editor for posts, pages and docs
   check [DIR] [--json]                        Validate config, templates and content
-  audit [DIR] [-o OUT] [--json]               Audit built HTML output (links, SEO, scripts)
+  audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
                                                Search content locally (no build needed)
   new DIR [--json]                            Create a new starter site
@@ -200,6 +200,8 @@ priv struct SiteArgs {
     out: Option<str>
     port: u16
     no_open: bool
+    /// `audit` fails on warnings too.
+    strict: bool
 }
 
 priv fn cli_out_dir(args: SiteArgs, cfg: SiteConfig) -> str {
@@ -211,7 +213,7 @@ priv fn cli_out_dir(args: SiteArgs, cfg: SiteConfig) -> str {
 
 /// Parse `[DIR] [-o OUT] [-p PORT] [--drafts] [--json]`; values also accept `--flag=value`.
 priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsageError } {
-    let parsed = SiteArgs { root: ".", json: false, drafts: false, out: .None, port: 8080u16, no_open: false }
+    let parsed = SiteArgs { root: ".", json: false, drafts: false, out: .None, port: 8080u16, no_open: false, strict: false }
     let have_root = false
     let i: u64 = 0u64
     while i < args.len() {
@@ -223,6 +225,10 @@ priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsa
         }
         if a == "--drafts" && cmd != "audit" && cmd != "edit" {
             parsed.drafts = true
+            continue
+        }
+        if a == "--strict" && cmd == "audit" {
+            parsed.strict = true
             continue
         }
         if a == "--no-open" && cmd == "edit" {

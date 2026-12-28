@@ -2,6 +2,7 @@
 title: "Shortcodes"
 description: "Add callouts, figures, collapsible details, keyboard keys, link cards, cards, steps, and titled code frames to Markdown without raw HTML."
 order: 3
+updated: "2026-12-27"
 ---
 
 Shortcodes are small markers written in Markdown. At render time redpen expands them into accessible HTML. Markdown mirrors, `llms*.txt`, and the `text` field of `search-index.json` keep the original Markdown exactly as written.

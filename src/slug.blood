@@ -43,8 +43,33 @@ pub fn slugify(s: str) -> str {
     out
 }
 
+/// Percent-encode what may not appear in a URL: controls, spaces, quotes and non-ASCII bytes.
+/// Existing escapes and separators stay, so encoding twice changes nothing.
+pub fn encode_path(path: str) -> str {
+    let clean = true
+    for i in 0..path.len() { if !is_url_byte(path.byte(i)) { clean = false } }
+    if clean { return path.clone() }
+    let out = ""
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if is_url_byte(b) { out.push(path[i..i + 1]) } else {
+            out.push("%")
+            let high = (b / 16u8).to_u64()
+            let low = (b % 16u8).to_u64()
+            out.push("0123456789ABCDEF"[high..high + 1u64])
+            out.push("0123456789ABCDEF"[low..low + 1u64])
+        }
+    }
+    out
+}
+
+priv fn is_url_byte(b: u8) -> bool {
+    b > 0x20u8 && b < 0x7fu8 && b != '"' && b != '<' && b != '>' && b != '\\' && b != '^' && b != '`' && b != '{' && b != '|' && b != '}'
+}
+
 /// Join a base URL (trailing slash optional) and a root-relative path.
-pub fn join_url(base: str, path: str) -> str {
+pub fn join_url(base: str, raw_path: str) -> str {
+    let path = encode_path(raw_path)
     if path.starts_with("http://") || path.starts_with("https://") { return path.clone() }
     let end = base.len()
     while end > 0 && base.byte(end - 1) == '/' { end -= 1 }

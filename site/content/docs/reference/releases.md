@@ -2,6 +2,7 @@
 title: "Releases"
 description: "How redpen versions, tags, builds, and distributes releases: Conventional Commits, semantic-release, binary assets, Cachix, and redpen update."
 order: 9
+updated: "2026-12-27"
 ---
 
 redpen uses SemVer and automates releases on every push to `main`. Commit messages are the release input; maintainers do not hand-edit versions or `CHANGELOG.md`. Release tags follow SemVer from the `v0.1.0` baseline; a breaking change promotes to `1.0.0`.

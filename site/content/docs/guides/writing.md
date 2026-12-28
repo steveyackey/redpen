@@ -2,6 +2,7 @@
 title: "Writing content"
 description: "Frontmatter, Markdown, headings, excerpts, drafts, raw-HTML escaping, links, tags, and series in redpen."
 order: 2
+updated: "2026-12-27"
 ---
 
 Content is plain Markdown with a YAML frontmatter block. Posts, pages, and docs share the same format; docs add a few navigation fields covered in [Docs sites](docs-sites.md). The complete field list lives in the [frontmatter reference](../reference/frontmatter.md).

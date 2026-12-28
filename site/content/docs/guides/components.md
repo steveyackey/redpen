@@ -2,6 +2,7 @@
 title: "Your own components"
 description: "Turn an HTML template into a shortcode with typed fields that also shows up as a form in the visual editor."
 order: 3
+updated: "2026-12-27"
 ---
 
 A file in `templates/components/` is a component. Its name is the shortcode, its variables are the attributes, and there is nothing to register.

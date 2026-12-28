@@ -31,7 +31,7 @@
 - **Zero JavaScript on content pages**; no client framework, no hydration. Only opt-in `/search/` (`search_ui: true`) adds one small inline script, and it still renders a static catalog without JS.
 - **Inline tiny critical CSS** in `<head>` (`theme/static/style.css` embedded or linked); system font stack; no web fonts.
 - **Semantic accessible HTML5:** `lang`, viewport, single `<h1>`, landmarks (`header`/`main`/`footer`), skip link, visible focus styles, color contrast, `prefers-color-scheme` dark mode, reduced motion respected (no animation needed), `aria-current` docs sidebar, `rel="prev"`/`rel="next"` pager, CSS-only `<details>` for mobile sidebar/TOC.
-- **SEO/agent metadata:** charset, viewport, title, meta description, canonical, Open Graph, Twitter card, article published/modified time, tags, RSS autodiscovery, `<link rel="alternate" type="text/markdown">`, JSON-LD (`BlogPosting`, `WebSite`, docs `TechArticle` + `BreadcrumbList`).
+- **SEO/agent metadata:** charset, viewport, title, meta description, canonical, Open Graph, Twitter card, article published/modified time, tags, RSS autodiscovery, `<link rel="alternate" type="text/markdown">`, JSON-LD (`BlogPosting`, `WebSite` on the home page, docs `TechArticle` + `BreadcrumbList`).
 - **Fast delivery:** stable URLs with trailing slash, `Cache-Control` guidance in `_headers`, `application/json` for `search-index.json`, `text/markdown; charset=utf-8` for mirrors, precompressed assets optional (deferred until deploy tooling), no third-party requests.
 - **Images:** `redpen optimize-images` and editor uploads turn, scale and recompress PNG/JPEG files (`src/optimize.blood` over `pkg/image`). Builds wrap images that have smaller `.avif`/`.webp` files next to them in `<picture>` (`src/images.blood`). Use explicit `width`/`height` and `loading="lazy"` for non-LCP images (the `figure` shortcode defaults to lazy/async).
 
@@ -65,7 +65,7 @@
 - Markdown mirrors next to HTML (`.../index.md`) and `<link rel="alternate" type="text/markdown">`; HTML-only `.md` link rewriting keeps mirrors/llms/search links valid for agents. Home page `index.md` is included in search and llms outputs.
 - `.redpen-manifest.json` gives hosts/agents the exact output path list; rebuilds prune stale generated files without touching unknown files.
 - `_headers` sets markdown content type explicitly per mirror for Cloudflare Pages/Netlify and lists `search-index.json` as JSON; `_redirects` emits 301s for frontmatter `aliases` (including docs).
-- `robots.txt` allows `*` plus explicit AI crawler user agents (configurable `allow_ai_crawlers`).
+- `robots.txt` allows `*` plus AI crawler user agents (`allow_ai_training`, `allow_ai_search`, `allow_ai_crawlers`).
 - JSON-LD, RSS 2.0 with `content:encoded`, categories, absolute URLs, RFC 822 dates.
 - `redpen audit` validates the built agent outputs (mirror/llms/search-index sanity, links/fragments, scripts) as a repeatable gate.
 

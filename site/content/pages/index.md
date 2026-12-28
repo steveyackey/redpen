@@ -1,6 +1,7 @@
 ---
 title: "redpen"
 description: "A static site generator for docs and blogs, written in Blood."
+updated: "2026-12-27"
 ---
 
 **redpen** is a static site generator. Point it at a folder of Markdown, YAML, and HTML templates and it writes a docs site or a blog as plain HTML and CSS.

@@ -4,6 +4,7 @@ description: "Task guides for writing content, building docs and blogs, styling 
 section_title: "Guides"
 section_order: 2
 order: 1
+updated: "2026-12-27"
 ---
 
 These guides cover the work after your first build: writing Markdown, editing templates, setting up docs and blogs, and publishing the output.

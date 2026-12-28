@@ -4,6 +4,7 @@ description: "Exact reference for redpen: CLI commands, frontmatter, site.yaml, 
 section_title: "Reference"
 section_order: 3
 order: 1
+updated: "2026-12-27"
 ---
 
 These pages list exactly what redpen accepts and what it writes. Use them when you need a specific flag, field, or output format.

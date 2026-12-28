@@ -3,11 +3,13 @@
 {% block main_class %}docs-shell{% endblock %}
 {% block head %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Organization","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}},"publisher":{"@type":"Organization","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}}
+  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Organization","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}},{% if page.updated %}"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }},{% endif %}"publisher":{"@type":"Organization","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}}
   </script>
+  {% if (page.breadcrumbs | length) > 1 %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.url | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.permalink | default(b.url) | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
   </script>
+  {% endif %}
 {% endblock %}
 {% block content %}
   {% include "partials/docs-sidebar.html" %}
@@ -29,6 +31,7 @@
         <div class="prose">{{ page.content | safe }}</div>
         <footer class="doc-footer">
           <div class="doc-footer-links">
+            {% if page.updated %}<span>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></span>{% endif %}
             {% if page.markdown_url %}<a href="{{ page.markdown_url }}">Read as Markdown</a>{% endif %}
             <a href="https://github.com/steveyackey/redpen/edit/main/site/content/docs/{{ page.source }}" rel="noopener">Edit on GitHub</a>
           </div>

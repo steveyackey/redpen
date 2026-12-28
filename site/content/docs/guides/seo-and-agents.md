@@ -1,18 +1,56 @@
 ---
 title: "SEO and agents"
-description: "How redpen publishes for search engines and AI agents: RSS, sitemap, robots, JSON-LD, llms.txt files, Markdown mirrors, _headers, and _redirects."
+description: "Help people find your site in search engines and AI assistants: what each company documents, which redpen setting it maps to, and the files redpen writes."
 order: 8
 sidebar_label: "SEO & agents"
+updated: "2026-12-27"
 ---
 
-A static site is already easy for machines to read, because every page is HTML at a stable URL. redpen adds structured formats so that search engines, feed readers, language models, and command-line agents do not have to scrape or guess.
+Search engines and AI assistants find a page the same way: a crawler fetches it, an index stores it, and an answer may quote it. redpen takes care of the technical part by default. This page says what each company documents, what is not confirmed, and what is left for you to do. Nobody can promise a ranking or a citation.
+
+## Search engines and AI assistants
+
+| Product | How it finds pages | redpen setting | What you can do |
+| --- | --- | --- | --- |
+| Google Search, AI Overviews, AI Mode | [Googlebot and the Search index](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide). A page must be indexed and allowed to show a snippet | `robots` on a page | Verify the site in Search Console, submit the sitemap, and check that it is included under generative AI features |
+| Gemini app | [Google's index; `Google-Extended` decides](https://developers.google.com/crawling/docs/google-extended) whether Gemini may train on your text and use it in answers outside Search. It has no effect on Google Search | `allow_ai_training` | Leave it on to be used in Gemini |
+| Microsoft Copilot, Bing | [The Bing search service](https://learn.microsoft.com/en-us/microsoft-365-copilot/manage-public-web-access), so Bingbot | `robots` on a page | Add the site to Bing Webmaster Tools, submit the sitemap, and read the [AI Performance report](https://blogs.bing.com/webmaster/February-2026/Introducing-AI-Performance-in-Bing-Webmaster-Tools-Public-Preview) |
+| ChatGPT search | [`OAI-SearchBot`](https://developers.openai.com/api/docs/bots); `ChatGPT-User` opens pages people ask about | `allow_ai_search` | Check that your host or firewall lets the bot in |
+| Claude | [`Claude-SearchBot` and `Claude-User`](https://support.claude.com/en/articles/8896518) | `allow_ai_search` | Same |
+| Perplexity | [`PerplexityBot` and `Perplexity-User`](https://docs.perplexity.ai/docs/resources/perplexity-crawlers) | `allow_ai_search` | Same |
+
+### What is confirmed, and what is not
+
+- Google says there is [no special markup, file, or way of writing](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) for its AI features. It ignores `llms.txt` and Markdown copies, and content does not need to be cut into small pieces.
+- We found no statement from an AI company that its search or assistant reads `llms.txt`. In [a study by Ahrefs](https://ahrefs.com/blog/llmstxt-study/), 97% of such files got no request in a month. redpen writes them because they are handy for coding agents and people who paste docs into a chat.
+- Structured data makes [rich results](https://developers.google.com/search/docs/appearance/structured-data/intro-structured-data) possible in Google Search. [Another study](https://ahrefs.com/blog/schema-ai-citations/) found no major effect on AI citations.
+- Bing and Google both use the sitemap's `lastmod` when it is accurate.
+
+### Write pages that are easy to quote
+
+- **Write what only you can.** Google names first-hand experience and content that is not already everywhere as what matters most.
+- **Answer the question early,** then explain. This helps readers first; no company promises more for it.
+- **Use descriptive headings.** Bing's [advice](https://blogs.bing.com/webmaster/February-2026/Introducing-AI-Performance-in-Bing-Webmaster-Tools-Public-Preview) is clear headings, tables, and evidence such as data and cited sources.
+- **Keep facts current,** and set `updated:` when you change them. See [dates](#dates).
+
+### Keep a page out
+
+`robots` in a page's frontmatter becomes its robots meta tag:
+
+```yaml
+robots: "noindex"      # not in search results, and not in sitemap.xml
+robots: "nosnippet"    # listed, but not quoted, also not in AI Overviews and AI Mode
+robots: "noarchive"    # not used in Copilot answers (Bing)
+```
+
+Without it, redpen writes `max-snippet:-1, max-image-preview:large, max-video-preview:-1`, which [lets search engines choose](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) the length of a quote and show large images. A crawler has to be able to fetch the page to see the tag, so do not also block it in `robots.txt`.
 
 ## Outputs at a glance
 
 | Output | Toggle (default) | Purpose |
 | --- | --- | --- |
 | `feed.xml` | `feed_path: "feed.xml"` | RSS 2.0 feed with full post content |
-| `sitemap.xml` | `sitemap: true` | All published routes with `lastmod` where known |
+| `sitemap.xml` | `sitemap: true` | Every indexable page, with `lastmod` where known |
 | `robots.txt` | `robots: true` | Crawler rules, AI crawler allowances, sitemap URL |
 | `llms.txt` | `llms: true` | Index of posts, docs, pages, and tools |
 | `llms-full.txt` | `llms: true` | Full Markdown bodies of every published item |
@@ -33,26 +71,45 @@ Exact paths and content details are in the [outputs reference](../reference/outp
 
 ### Sitemap
 
-`sitemap.xml` lists the home page, blog index, posts, standalone pages, docs landing and visible docs (all with `lastmod` from `updated`, else `date`), tag pages, topic routes, paginated pages, and `/search/` when rendered. Drafts and hidden docs are excluded.
+`sitemap.xml` lists every page a search engine may show, at exactly its canonical address: home, blog index, posts, standalone pages, docs, tags, topics, and [each page of a long listing](https://developers.google.com/search/docs/specialty/ecommerce/pagination-and-incremental-page-loading). It leaves out drafts, hidden docs, pages with `robots: "noindex"`, `/search/`, `404.html`, redirects, and Markdown mirrors.
+
+A file may hold [50,000 addresses or 50 MB](https://www.sitemaps.org/protocol.html). A larger site gets `sitemap-1.xml`, `sitemap-2.xml`, and so on, and `sitemap.xml` becomes a list of them, so the address you submit stays the same.
+
+#### Dates
+
+`lastmod` is the page's `updated`, else its `date`. Tag, topic, and blog pages use the date of the newest post they list. A page without a date has no `lastmod`: redpen never makes one up, because [Google uses the date only if it is consistently accurate](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap), and Bing uses it to [decide what to crawl again](https://blogs.bing.com/webmaster/July-2025/Keeping-Content-Discoverable-with-Sitemaps-in-AI-Powered-Search).
+
+Set `updated:` when the content really changes, not for a typo or a new tag. On a published page that already has `updated:`, the [visual editor](editor.md) sets it to today when you change the text, title, or description.
 
 ### robots.txt
 
-`robots.txt` allows all crawlers and includes the absolute sitemap URL. With `allow_ai_crawlers: true` (default) it adds explicit `Allow: /` blocks for:
+`robots.txt` allows all crawlers and names the sitemap. Two settings decide about AI crawlers, and both are on by default:
 
-`GPTBot`, `OAI-SearchBot`, `ChatGPT-User`, `ClaudeBot`, `Claude-SearchBot`, `PerplexityBot`, `Google-Extended`, `Applebot-Extended`, and `CCBot`.
+| Setting | Crawlers | `false` means |
+| --- | --- | --- |
+| `allow_ai_training` | `GPTBot`, `ClaudeBot`, `Google-Extended`, `Applebot-Extended`, `CCBot` | Do not train models on this site. Also keeps it out of Gemini answers outside Google Search |
+| `allow_ai_search` | `OAI-SearchBot`, `ChatGPT-User`, `Claude-SearchBot`, `Claude-User`, `PerplexityBot`, `Perplexity-User` | Do not find or open this site to answer questions |
 
-Set `allow_ai_crawlers: false` to emit only the wildcard rule and sitemap line.
+`allow_ai_crawlers: false` turns both off; either setting can turn its half on again. For example, to appear in AI search but stay out of training:
+
+```yaml title="site.yaml"
+allow_ai_training: false
+```
+
+- Googlebot and Bingbot are never blocked, so these settings do not affect Google's AI Overviews or Copilot. Use `robots` on a page for those.
+- `robots.txt` is a request. OpenAI and Perplexity say that `ChatGPT-User` and `Perplexity-User` may ignore it, because a person asked for the page.
+- Ad review is separate, and redpen never blocks it. If you advertise in ChatGPT, OpenAI [requires that `OAI-AdsBot` can visit](https://help.openai.com/en/articles/20001243) your landing page; `AdsBot-Google` [ignores rules for `*`](https://developers.google.com/crawling/docs/crawlers-fetchers/google-special-case-crawlers) and has to be named to be blocked.
 
 ## Metadata and JSON-LD
 
 The default theme's `base.html` emits:
 
 - `<title>` as `Page · Site`, or only `Site` on the home page when titles match.
-- Meta description with a site fallback, canonical URL (except `404.html`), theme color, favicon, and RSS autodiscovery.
+- Meta description with a site fallback, a robots tag, canonical URL (except `404.html`), theme color, favicon, and RSS autodiscovery.
 - A `<link rel="alternate" type="text/markdown">` pointing at the page's Markdown mirror when mirrors are enabled.
-- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`, optional `og:image`) and Twitter card tags.
+- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`) and Twitter card tags. With `image` in the page's frontmatter or in `site.yaml`, also `og:image` as an absolute URL, and `og:image:alt` from `image_alt`.
 - For posts: `article:published_time`, `article:modified_time` when `updated` is set, and one `article:tag` per tag.
-- JSON-LD: `BlogPosting` on posts (with dates, URL, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` + `BreadcrumbList` on docs pages, and `WebSite` on other pages.
+- JSON-LD: `BlogPosting` on posts (with dates, URL, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` on docs pages, `BreadcrumbList` on docs pages below the landing page, and `WebSite` on the home page only, where [Google reads the site name](https://developers.google.com/search/docs/appearance/site-names).
 
 Custom themes own their JSON-LD. Whatever template emits it must escape values correctly:
 
@@ -65,6 +122,8 @@ HTML entities are not decoded inside `<script type="application/ld+json">`. Emit
 {{< /callout >}}
 
 ## Files for language models
+
+These are a convenience for coding agents and for people who paste docs into a chat. They are not known to help a site appear in search or AI answers.
 
 ### llms.txt
 
@@ -81,7 +140,7 @@ HTML entities are not decoded inside `<script type="application/ld+json">`. Emit
 
 ## Docs
 
-- [Start docs bundle](https://use-redpen.dev/_llms-txt/docs-start.txt)
+- [Get started docs bundle](https://use-redpen.dev/_llms-txt/docs-start.txt)
   - [Install redpen](https://use-redpen.dev/docs/start/install/): Install from a release binary, Nix, or source.
 
 ## Pages
@@ -185,13 +244,14 @@ redpen build
 redpen audit
 ```
 
-`redpen audit` checks every HTML file for one `<h1>`, meta description, canonical URL, parseable JSON-LD, script policy, internal links and `#fragment` targets, duplicate ids, inline event handlers, and `javascript:` URLs. See the [audit reference](../reference/audit.md).
+`redpen audit` also compares the sitemap with the pages and warns about missing labels, alt text, and unclear links. It checks every HTML file for one `<h1>`, meta description, canonical URL, parseable JSON-LD, script policy, internal links and `#fragment` targets, duplicate ids, inline event handlers, and `javascript:` URLs. See the [audit reference](../reference/audit.md).
 
 ## Checklist
 
-1. Set `base_url` to your absolute origin (no trailing slash).
+1. Set `base_url` to your absolute origin.
 2. Give every page a real `description`.
 3. Link internally with relative `.md` paths.
 4. Run `redpen build`, `redpen audit`, and optionally `redpen search` before publishing.
-5. Check `/llms.txt`, `/search-index.json`, and a `.md` mirror after deploying.
-6. Keep hidden pages out of navigation and discovery with `hidden: true` or `search: false` / `llms: false`.
+5. Submit `sitemap.xml` in [Google Search Console](https://search.google.com/search-console) and [Bing Webmaster Tools](https://www.bing.com/webmasters).
+6. Check `/llms.txt`, `/search-index.json`, and a `.md` mirror after deploying.
+7. Keep hidden pages out of navigation and discovery with `hidden: true` or `search: false` / `llms: false`.

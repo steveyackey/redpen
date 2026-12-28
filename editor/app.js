@@ -218,6 +218,9 @@ const app = {
     if (this.mode === 'markdown') return $('source').value === doc.source ? null : { source: $('source').value };
     const body = regionMarkdown(root, region.first, region.tail);
     const set = { ...doc.set };
+    // A page that shows when it was updated keeps that true. New tags or a new address are no update.
+    const edited = body !== savedBody || 'title' in set || 'description' in set;
+    if (edited && doc.fields.updated && !doc.fields.draft && !('updated' in set) && !String(doc.fields.updated).startsWith(today())) set.updated = today();
     if (body === savedBody && !Object.keys(set).length) return null;
     return body === savedBody ? { set } : { set, body };
   },
@@ -240,6 +243,7 @@ const app = {
       doc.source = saved.source;
       if (change.body !== undefined) savedBody = change.body;
       const fields = Object.keys(change.set ?? {});
+      if (change.set?.updated) doc.fields.updated = change.set.updated;
       for (const name of fields) if (doc.set[name] === change.set[name]) delete doc.set[name];
       const moved = saved.url !== doc.url;
       doc.url = saved.url;
@@ -465,6 +469,9 @@ function linkTo(doc) {
   return '../'.repeat(from.length) + to.join('/');
 }
 
+/** Link text that says nothing on its own, as screen readers list links and search engines read them. */
+const isVague = (text) => /^(click here|click this|go|here|information|learn more|more|more info|more information|right here|read more|see more|start|this|link)$/i.test((text ?? '').trim());
+
 function editLink() {
   const range = caretRange();
   if (!range) return;
@@ -503,8 +510,9 @@ function editLink() {
     if (event.key === 'Enter') { event.preventDefault(); finish(/^[\w-]+(\.[\w-]+)+(\/|$)/.test(input.value) && !/\.md$/.test(input.value) ? 'https://' + input.value : input.value.trim()); }
     if (event.key === 'Escape') { event.preventDefault(); finish(existing?.getAttribute('href') ?? ''); }
   });
+  const vague = h('small', { className: 'hint', hidden: !isVague(caretRange()?.toString()) }, 'Say where the link goes, not just “' + (caretRange()?.toString().trim() ?? '') + '”');
   input.addEventListener('blur', () => setTimeout(() => { if (linking && document.activeElement !== input) { linking = false; closeMenu(true); hideTools(); } }, 150));
-  placeTools(box, [input]);
+  placeTools(box, [input, vague]);
   input.focus();
   input.select();
 }

@@ -2,6 +2,7 @@
 title: "Performance"
 description: "Build-speed design, synthetic benchmarks, zero-JavaScript runtime performance, CSS and image tradeoffs, and the image pipeline."
 order: 12
+updated: "2026-12-27"
 ---
 
 This page covers what keeps builds fast, how to measure them, and what keeps the generated pages light.

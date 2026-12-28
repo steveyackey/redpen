@@ -1,7 +1,7 @@
 ---
 title: "Getting started"
 description: "Install redpen, scaffold or create a site, and build your first docs page."
-section_title: "Start"
+section_title: "Get started"
 section_order: 1
 order: 1
 sidebar_label: "Start overview"

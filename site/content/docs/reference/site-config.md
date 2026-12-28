@@ -2,6 +2,7 @@
 title: "Site configuration"
 description: "Every site.yaml key in redpen with its default value, scope, and behavior."
 order: 3
+updated: "2026-12-27"
 ---
 
 `site.yaml` lives at the root of the site directory. It is optional (missing keys use defaults), and any unknown keys are preserved and exposed to templates as `site.<key>`. Missing keys never fail the build; malformed YAML does.
@@ -59,7 +60,11 @@ order: 3
 | `llms` | `true` | Write `llms.txt`, `llms-full.txt`, `llms-small.txt`, and per-section docs bundles |
 | `markdown_mirrors` | `true` | Write a Markdown mirror next to every content page and set `page.markdown_url` |
 | `headers_file` | `true` | Write `_headers` with security headers and content types |
-| `allow_ai_crawlers` | `true` | Add explicit `Allow: /` blocks for major AI crawlers in `robots.txt` |
+| `allow_ai_crawlers` | `true` | `false` disallows every known AI crawler in `robots.txt`. Sets the default of the next two |
+| `allow_ai_training` | `allow_ai_crawlers` | Whether crawlers that collect training text are allowed |
+| `allow_ai_search` | `allow_ai_crawlers` | Whether crawlers that find pages for AI answers are allowed. See [robots.txt](../guides/seo-and-agents.md#robotstxt) |
+| `image` | none | Social card for pages without their own `image`; a path from the site root or a URL |
+| `image_alt` | none | Description of that image |
 
 ## Topics
 
@@ -94,6 +99,8 @@ All `site.yaml` keys are available on `site`, including unknown keys. redpen als
 | `site.has_docs` | `true` when docs mode is active (`docs_dir` contains Markdown) |
 | `site.docs_url` | `/docs/` style base URL when `has_docs`, else `""` |
 | `site.search_index`, `site.search_ui` | Booleans |
+| `site.home_url` | Absolute address of the home page, with a slash at the end |
+| `site.image_url` | `image` as an absolute URL, or empty |
 | `site.search_url`, `site.search_index_url` | `"/search/"` and `"/search-index.json"` |
 | `site.toc`, `site.allow_raw_html` | Booleans |
 | `site.posts_per_page`, `site.paginate_tags`, `site.related_count` | Numbers/boolean |

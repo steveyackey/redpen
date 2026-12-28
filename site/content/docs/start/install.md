@@ -3,6 +3,7 @@ title: "Install redpen"
 description: "Install redpen from a prebuilt release binary, run it from the Nix flake, or build it from source with Blood."
 order: 2
 sidebar_label: "Install"
+updated: "2026-12-27"
 ---
 
 redpen is one program. On macOS and Linux, one command installs it. With Nix, install it from the flake. To work on redpen itself, build it with Blood.
@@ -63,7 +64,7 @@ nix run github:steveyackey/redpen -- new my-site
 nix shell github:steveyackey/redpen
 ```
 
-To update a Nix-managed install, use `nix profile upgrade` or `nix flake update` rather than `redpen update`. Nix builds are cached on Cachix at https://redpen.cachix.org, which `flake.nix` configures automatically.
+To update a Nix-managed install, use `nix profile upgrade` or `nix flake update` rather than `redpen update`. Nix builds are cached on the [redpen Cachix cache](https://redpen.cachix.org), which `flake.nix` configures automatically.
 
 ### Work on redpen from a clone
 

@@ -6,6 +6,8 @@ pub struct AuditReport {
     pub files: u64
     pub links_checked: u64
     pub problems: Vec<str>
+    /// Advice that does not fail the audit.
+    pub warnings: Vec<AuditWarning>
 }
 
 priv struct AuditTag {
@@ -396,7 +398,8 @@ priv fn audit_walk(dir: str, prefix: str, mut files: Vec<str>, mut html_files: V
     }
 }
 
-pub fn audit_site(out_root: str, allow_search_script: bool) -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } {
+/// `today` is an ISO date to compare sitemap dates with, or empty.
+pub fn audit_site(out_root: str, allow_search_script: bool, today: str) -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } {
     let files: Vec<str> = Vec.new()
     let html_files: Vec<str> = Vec.new()
     audit_walk(out_root, "", mut files, mut html_files)?
@@ -475,5 +478,5 @@ pub fn audit_site(out_root: str, allow_search_script: bool) -> AuditReport needs
     }
 
     let ok = problems.is_empty()
-    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems }
+    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems, warnings: audit_warnings(out_root, html_files, today)? }
 }

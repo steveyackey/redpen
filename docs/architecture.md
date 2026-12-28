@@ -45,7 +45,7 @@
 7. **CLI:** `src/main.blood` + `src/cli.blood` (dispatch, shared helpers) + `src/cli_site.blood` (build/serve/edit/check/audit) + `src/cli_images.blood` (optimize-images) + `src/cli_content.blood` (new/list/remove/search) + `src/cli_inspect.blood` + `src/scaffold.blood` (text in `src/scaffold_assets.blood`) + `src/skill.blood` + `src/bench.blood` + `src/update.blood`
    - `redpen build [DIR] [-o OUT] [--drafts] [--json]`
    - `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]`
-   - `redpen check [DIR] [--json]`, `redpen audit [DIR] [-o OUT] [--json]`, `redpen search <query> [DIR] [--json] [--kind …] [--tag …] [--limit N]`
+   - `redpen check [DIR] [--json]`, `redpen audit [DIR] [-o OUT] [--strict] [--json]`, `redpen search <query> [DIR] [--json] [--kind …] [--tag …] [--limit N]`
    - `redpen new DIR` (starter site incl. docs section + `AGENTS.md`/`CLAUDE.md` + search page), `redpen new post|page|doc "Title" …`, `redpen new section "Title"`, `redpen list`, `redpen remove`, `redpen inspect [--json]`, `redpen bench [N]`, `redpen optimize-images [DIR]`, `redpen help`.
    - `redpen edit [DIR] [-p PORT] [--no-open] [--json]`
 8. **Visual editor:** `src/editor.blood` (HTTP API over the live `Preview`), `src/edit_blocks.blood` (maps each rendered block to its source lines), `src/editor_labels.blood` (site-wide tag and category changes), `editor/` (browser side, embedded as `src/editor_embed.blood` by `scripts/sync-editor.sh`)

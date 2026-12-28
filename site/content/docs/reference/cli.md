@@ -2,6 +2,7 @@
 title: "CLI reference"
 description: "Every redpen command, option, JSON result shape, and exit code."
 order: 2
+updated: "2026-12-27"
 ---
 
 The `redpen` binary is a thin wrapper around the build library. Commands take an optional site directory argument (default `.`), print human-readable output, and accept `--json` for machine-readable results.
@@ -15,7 +16,7 @@ Commands:
                                                Live preview with hot reload (default port 8080)
   edit [DIR] [-p PORT] [--no-open] [--json]   Visual editor for posts, pages and docs
   check [DIR] [--json]                        Validate config, templates and content
-  audit [DIR] [-o OUT] [--json]               Audit built HTML output (links, SEO, scripts)
+  audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
                                                Search content locally (no build needed)
   new DIR [--json]                            Create a new starter site
@@ -167,7 +168,7 @@ Human output: `check ok: N pages, N posts, N docs (N drafts), N tags, N template
 Audit existing built output without rebuilding.
 
 ```text
-redpen audit [DIR] [-o OUT] [--json]
+redpen audit [DIR] [-o OUT] [--strict] [--json]
 ```
 
 - Output directory defaults to the configured `output_dir`; `-o OUT` audits another directory.

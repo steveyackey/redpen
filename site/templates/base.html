@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% if page.url == "/" %}{{ site.title }} · {{ site.description }}{% elif page.title %}{{ page.title }} · {{ site.title }}{% else %}{{ site.title }}{% endif %}</title>
   <meta name="description" content="{{ page.description | default(site.description) }}">
+  <meta name="robots" content="{{ page.robots | default("max-snippet:-1, max-image-preview:large, max-video-preview:-1") }}">
   {% if page.url == "/404.html" %}
   <meta name="robots" content="noindex">
   {% else %}
@@ -25,6 +26,7 @@
   <meta property="og:image" content="{{ site.base_url }}/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A red pen above the words: redpen, a static site generator written in Blood.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{% if page.url == "/" %}{{ site.title }} · {{ site.description }}{% else %}{{ page.title | default(site.title) }}{% endif %}">
   <meta name="twitter:description" content="{{ page.description | default(site.description) }}">
@@ -32,11 +34,10 @@
   <link rel="stylesheet" href="/style.css?v=3">
   {% if page.url == "/" %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"SoftwareApplication","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.base_url | json | replace("<", "\\u003c") | safe }},"applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}{% if site.author %},"author":{"@type":"Organization","name":{{ site.author | json | replace("<", "\\u003c") | safe }}}{% endif %}}
+  {"@context":"https://schema.org","@type":"SoftwareApplication","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.home_url | json | replace("<", "\\u003c") | safe }},"applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}{% if site.author %},"author":{"@type":"Organization","name":{{ site.author | json | replace("<", "\\u003c") | safe }}}{% endif %}}
   </script>
-  {% else %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.base_url | json | replace("<", "\\u003c") | safe }},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }}{% if site.author %},"publisher":{"@type":"Organization","name":{{ site.author | json | replace("<", "\\u003c") | safe }}}{% endif %}}
+  {"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.home_url | json | replace("<", "\\u003c") | safe }},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }}{% if site.author %},"publisher":{"@type":"Organization","name":{{ site.author | json | replace("<", "\\u003c") | safe }}}{% endif %}}
   </script>
   {% endif %}
   {% block head %}{% endblock %}
