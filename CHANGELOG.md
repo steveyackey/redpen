@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.5](https://github.com/steveyackey/redpen/compare/v0.7.4...v0.7.5) (2026-12-28)
+
+### Bug Fixes
+
+* show a dated time on the day its author wrote ([eb24f2c](https://github.com/steveyackey/redpen/commit/eb24f2c13432259ba913bf3aea5686b3f7bd9fbb))
+
 ## [0.7.4](https://github.com/steveyackey/redpen/compare/v0.7.3...v0.7.4) (2026-12-28)
 
 ### Bug Fixes
