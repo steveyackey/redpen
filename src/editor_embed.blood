@@ -16,7 +16,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
 <nav id="sidebar" aria-label="Site">
   <header>
     <a id="site-title" href="/" target="_blank" title="Open the site"></a>
-    <button id="new" class="primary small">New</button>
+    <button id="new" class="primary">New</button>
   </header>
   <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"></div>
   <div id="tree"></div>
@@ -72,15 +72,20 @@ const EDITOR_CSS: str = r#":root {
   --red-soft: light-dark(#fbe9ea, #42222a);
   --shadow: 0 1px 2px light-dark(#0000000f, #0006), 0 8px 28px light-dark(#0000001f, #0009);
   --radius: 6px;
-  font: 400 .8125rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  --list: 13.5rem;
+  --panel: 16.5rem;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
-body { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr) 18.5rem; background: var(--chrome); color: var(--text); overflow: hidden; }
-body.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) 18.5rem; }
-body.no-details { grid-template-columns: 15.5rem minmax(0, 1fr) 0; }
+/* The text size is set here and not on :root, so that 1rem stays the 16 px that the sizes below assume. */
+body { display: grid; grid-template-columns: var(--list) minmax(0, 1fr) var(--panel); font: 400 .8125rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--chrome); color: var(--text); overflow: hidden; }
+body.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) var(--panel); }
+body.no-details { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
 body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
+/* The start page has no details to show. */
+body:has(#welcome:not([hidden])) { --panel: 0rem; }
+body:has(#welcome:not([hidden])) :is(#details, #toggle-details) { display: none; }
 .no-sidebar #sidebar, .no-details #details { visibility: hidden; padding: 0; border: 0; }
 h1, h2, h3, p, ul { margin: 0; }
 h2 { font-size: .8125rem; font-weight: 650; }
@@ -127,6 +132,7 @@ button.group[aria-expanded="false"] small::after { content: ' +'; }
 .page:hover { background: var(--hover); }
 .page[aria-current] { background: var(--red-soft); color: var(--red); font-weight: 550; }
 #sidebar > footer { padding: .5rem; border-top: 1px solid var(--line); }
+#sidebar > footer button { padding: 0 .5rem; }
 
 #stage { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border-inline: 1px solid var(--line); }
 #bar { display: flex; align-items: center; gap: .375rem; height: 3rem; padding: 0 .5rem; border-bottom: 1px solid var(--line); }
@@ -141,7 +147,7 @@ button.group[aria-expanded="false"] small::after { content: ' +'; }
 #status[data-state="dirty"]::before { background: light-dark(#d98a00, #f2b544); }
 .segments { display: inline-flex; padding: 2px; border-radius: var(--radius); background: var(--hover); }
 .segments button { min-height: 1.625rem; padding: 0 .625rem; border: 0; border-radius: 4px; background: none; color: var(--muted); }
-.segments button[aria-pressed="true"] { background: var(--raised); color: var(--text); box-shadow: 0 1px 2px #0002; }
+.segments button[aria-pressed="true"] { background: light-dark(#ffffff, #494d56); color: var(--text); box-shadow: 0 1px 2px #0002; }
 .segments.wide { display: flex; }
 .segments.wide button { flex: 1; }
 #notice { display: flex; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--red-soft); }
@@ -184,7 +190,9 @@ button.group[aria-expanded="false"] small::after { content: ' +'; }
 .chip svg { width: .75rem; height: .75rem; }
 
 #handle { position: fixed; z-index: 10; display: flex; }
-#handle button { width: 1.5rem; min-height: 1.75rem; }
+#handle button { width: 1.375rem; min-height: 1.75rem; }
+#handle.narrow { flex-direction: column; }
+#handle.narrow button { width: 1.125rem; min-height: 1.375rem; }
 #grip { cursor: grab; touch-action: none; }
 #grip:active { cursor: grabbing; }
 #drop-line { position: fixed; z-index: 11; height: 3px; border-radius: 2px; background: var(--red-fill); pointer-events: none; }
@@ -231,25 +239,26 @@ dialog h2 { font-size: 1rem; }
 
 @media (max-width: 1100px) {
   /* The details lie over the page. */
-  body, body.no-details { grid-template-columns: 15.5rem minmax(0, 1fr) 0; }
+  body, body.no-details { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
   body.no-sidebar, body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
-  #details { position: fixed; z-index: 15; inset: 3rem 0 0 auto; width: 18.5rem; background: var(--chrome); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
+  #details { position: fixed; z-index: 15; inset: 3rem 0 0 auto; width: var(--panel); background: var(--chrome); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
 }
 @media (max-width: 760px) {
   /* The panels lie over the page, so it is the only column. */
   body, body.no-sidebar, body.no-details, body.no-sidebar.no-details { grid-template-columns: minmax(0, 1fr); }
-  #details { width: min(18.5rem, 100vw); }
+  #details { width: min(var(--panel), 100vw); }
   button, .button, .page, button.small, button.group, #tools button { min-height: 2.5rem; }
   .segments button { min-height: 2.25rem; }
   button.icon, #tools button { min-width: 2.5rem; }
   /* Safari zooms in on smaller text fields. */
   input:not([type="checkbox"], [type="color"]), textarea, select, #source { font-size: 1rem; }
+  input:not([type="checkbox"], [type="color"]), select { min-height: 2.5rem; }
   #source { padding: 1rem; }
   #welcome { padding: 2rem 1.25rem; }
   #sidebar { position: fixed; z-index: 15; inset: 3rem auto 0 0; width: 17rem; background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
   #where, #undo, #redo, #bar:has(#publish:not([hidden])) #view { display: none; }
 }
-@media (max-width: 400px) {
+@media (max-width: 440px) {
   #bar { gap: .125rem; padding-inline: .125rem; }
   #bar button, #bar .button { padding-inline: .4375rem; }
   #bar button.icon { min-width: 2.25rem; padding: 0; }
@@ -3116,7 +3125,7 @@ function welcome() {
   const drafts = app.site.docs.filter((doc) => doc.draft).slice(0, 6);
   const posts = app.site.docs.filter((doc) => !doc.draft).slice(0, 6);
   const list = (label, docs) => docs.length ? h('div', {}, h('h2', {}, label), ...docs.map((doc) => h('a', { href: '#' + doc.path }, doc.title))) : null;
-  box.replaceChildren(h('div', {}, h('h1', {}, app.site.title), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, 'Write something new')), ...[list('Drafts', drafts), list('Pages', posts)].filter(Boolean)));
+  box.replaceChildren(h('div', {}, h('h1', {}, app.site.title), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, 'Write something new'))), ...[list('Drafts', drafts), list('Pages', posts)].filter(Boolean));
 }
 
 // ---- Floating tools ------------------------------------------------------
@@ -3366,7 +3375,9 @@ function placeHandle() {
     handle.style.top = Math.max(area.top + 4, box.top - 40) + 'px';
     return;
   }
-  handle.style.left = Math.max(area.left + 2, box.left - (nested ? 68 : 58)) + 'px';
+  // Beside a page with little margin the two buttons stand on top of each other, so they stay off the text.
+  handle.classList.toggle('narrow', box.left - area.left < 46);
+  handle.style.left = Math.max(area.left + 2, box.left - handle.offsetWidth - (nested ? 20 : 10)) + 'px';
   handle.style.top = Math.max(area.top + 4, box.top + Math.max(0, Math.min(lift, box.height) / 2 - 14)) + 'px';
 }
 

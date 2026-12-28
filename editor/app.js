@@ -393,7 +393,7 @@ function welcome() {
   const drafts = app.site.docs.filter((doc) => doc.draft).slice(0, 6);
   const posts = app.site.docs.filter((doc) => !doc.draft).slice(0, 6);
   const list = (label, docs) => docs.length ? h('div', {}, h('h2', {}, label), ...docs.map((doc) => h('a', { href: '#' + doc.path }, doc.title))) : null;
-  box.replaceChildren(h('div', {}, h('h1', {}, app.site.title), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, 'Write something new')), ...[list('Drafts', drafts), list('Pages', posts)].filter(Boolean)));
+  box.replaceChildren(h('div', {}, h('h1', {}, app.site.title), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, 'Write something new'))), ...[list('Drafts', drafts), list('Pages', posts)].filter(Boolean));
 }
 
 // ---- Floating tools ------------------------------------------------------
@@ -643,7 +643,9 @@ function placeHandle() {
     handle.style.top = Math.max(area.top + 4, box.top - 40) + 'px';
     return;
   }
-  handle.style.left = Math.max(area.left + 2, box.left - (nested ? 68 : 58)) + 'px';
+  // Beside a page with little margin the two buttons stand on top of each other, so they stay off the text.
+  handle.classList.toggle('narrow', box.left - area.left < 46);
+  handle.style.left = Math.max(area.left + 2, box.left - handle.offsetWidth - (nested ? 20 : 10)) + 'px';
   handle.style.top = Math.max(area.top + 4, box.top + Math.max(0, Math.min(lift, box.height) / 2 - 14)) + 'px';
 }
 
