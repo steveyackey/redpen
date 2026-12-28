@@ -159,3 +159,58 @@ jobs:
         run: |
           gh release upload "${{ needs.release.outputs.tag }}" \
             "${{ matrix.asset }}" "${{ matrix.asset }}.sha256" --clobber
+
+  # Separate from the matrix: it has no Nix, and the other platforms do not wait for it.
+  windows:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - uses: ./.github/actions/blood-windows
+      - name: Build
+        run: scripts/build-windows.sh
+      - name: Check
+        run: |
+          set -euo pipefail
+          dist/redpen.exe build examples/docs -o out/docs
+          dist/redpen.exe audit examples/docs -o out/docs
+          scripts/smoke.sh dist/redpen.exe
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ needs.release.outputs.tag }}" redpen-windows-x86_64.zip redpen-windows-x86_64.zip.sha256 --clobber
+
+  # Install what was just published, the way a user does.
+  windows-install:
+    needs: [release, windows]
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - name: Install, run and update
+        shell: ${{ matrix.shell }}
+        env:
+          REDPEN_VERSION: ${{ needs.release.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          irm "https://github.com/${{ github.repository }}/releases/download/$env:REDPEN_VERSION/install.ps1" | iex
+          $exe = "$env:LOCALAPPDATA\Programs\redpen\redpen.exe"
+          if ((redpen --version) -ne "redpen $($env:REDPEN_VERSION.TrimStart('v'))") { throw 'wrong version' }
+          # Without this mark, SmartScreen has no reason to stop the program.
+          if (Get-Item $exe -Stream Zone.Identifier -ErrorAction SilentlyContinue) { throw 'the program is marked as downloaded' }
+          redpen update --force
+          if ($LASTEXITCODE) { throw 'redpen update failed' }
+          redpen --version
+          Get-ChildItem (Split-Path $exe)

@@ -97,7 +97,7 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
                 tags = cli_tags_from_csv(v)
                 have_tags = true
             } else if a == "--section" {
-                section = v
+                section = cli_slashes(std.os.windows(), v)
                 have_section = true
             } else {
                 match cli_parse_order(v) {
@@ -118,7 +118,7 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
             have_tags = true
             i += 1u64
         } else if a.starts_with("--section=") {
-            section = a[10..a.len()].clone()
+            section = cli_slashes(std.os.windows(), a[10..a.len()].clone())
             have_section = true
             i += 1u64
         } else if a.starts_with("--order=") {
@@ -283,7 +283,7 @@ priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     if rest.len() > 2u64 {
         return cli_usage_error("unexpected extra arguments for remove")
     }
-    let target = rest[0].clone()
+    let target = cli_slashes(std.os.windows(), rest[0])
     let root_path = if rest.len() == 2u64 { rest[1].clone() } else { "." }
     try {
         let cfg = load_config(root_path)?

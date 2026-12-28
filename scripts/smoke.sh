@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Exercise a built redpen over HTTP: serve a built site, then edit one and save a page.
+# Usage: scripts/smoke.sh path/to/redpen   (needs curl; runs on Linux, macOS and Git Bash)
+set -euo pipefail
+
+BIN=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/redpen-smoke.XXXXXX")
+PORT=${REDPEN_SMOKE_PORT:-48731}
+SERVER=""
+stop() { if [ -n "$SERVER" ]; then kill "$SERVER" 2>/dev/null || true; wait "$SERVER" 2>/dev/null || true; SERVER=""; fi; }
+trap 'stop; rm -rf "$WORK"' EXIT
+cd "$WORK"
+
+fail() { printf 'smoke: %s\n' "$1" >&2; exit 1; }
+start() {
+  "$BIN" "$@" -p "$PORT" > server.log 2>&1 &
+  SERVER=$!
+  for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && return; sleep 0.2; done
+  cat server.log >&2; fail "the server did not start: $*"
+}
+status() { curl -s -o body.txt -w '%{http_code}' --path-as-is "$@"; }
+expect() { local want=$1; shift; local got; got=$(status "$@"); [ "$got" = "$want" ] || { head -c 400 body.txt >&2; fail "expected $want, got $got: $*"; }; }
+
+SITE="café site"
+"$BIN" new "$SITE" > /dev/null
+"$BIN" build "$SITE" > /dev/null
+"$BIN" audit "$SITE"
+echo secret > secret.txt
+
+echo "== serve"
+start serve "$SITE"
+URL="http://127.0.0.1:$PORT"
+expect 200 "$URL/"
+expect 200 "$URL/about/"
+for path in /../secret.txt /..%2f..%2fsecret.txt /..%5c..%5csecret.txt /%5c%5chost%5cshare; do
+  code=$(status "$URL$path")
+  case "$code" in 400|403|404) ;; *) fail "$path answered $code" ;; esac
+done
+case "$(uname -s)" in MINGW*|MSYS*)
+  for path in /C:/Windows/win.ini /C%3a%5cWindows%5cwin.ini /con /nul /index.html::%24DATA /index.html. /index.html%20; do
+    code=$(status "$URL$path")
+    case "$code" in 400|403|404) ;; *) fail "$path answered $code" ;; esac
+  done ;;
+esac
+stop
+
+echo "== edit"
+start edit "$SITE" --no-open
+API="$URL/_redpen/api"
+APP=(-H "X-Redpen-Edit: 1" -H "Origin: $URL")
+PAGE=content/pages/about.md
+expect 200 "$URL/_redpen/edit"
+expect 200 "${APP[@]}" "$API/doc?path=$PAGE"
+hash=$(sed -E 's/.*"hash": *"([0-9a-f]+)".*/\1/' body.txt)
+save() { printf '{"path":"%s","base":"%s","source":"---\\ntitle: About\\n---\\n\\nSaved over HTTP: café.\\n"}' "$1" "$2"; }
+save "$PAGE" "$hash" > save.json
+expect 403 -X POST --data-binary @save.json "$API/save"
+expect 403 -X POST -H "X-Redpen-Edit: 1" -H "Origin: http://evil.test" --data-binary @save.json "$API/save"
+expect 200 -X POST "${APP[@]}" --data-binary @save.json "$API/save"
+grep -q "Saved over HTTP: café." "$SITE/$PAGE" || fail "the page was not saved"
+expect 409 -X POST "${APP[@]}" --data-binary @save.json "$API/save"
+expect 200 "$URL/about/"
+grep -q "Saved over HTTP: café." body.txt || fail "the preview does not show the saved page"
+for bad in 'content/pages/../../../x.md' 'content/pages/..\\..\\x.md' 'C:/x.md'; do
+  save "$bad" "$hash" > save.json
+  expect 403 -X POST "${APP[@]}" --data-binary @save.json "$API/save"
+done
+
+# A change on disk reaches the page without a request to the editor.
+printf -- '---\r\ntitle: About\r\n---\r\n\r\nChanged on disk.\r\n' > "$SITE/$PAGE"
+for _ in $(seq 1 25); do status "$URL/about/" > /dev/null; grep -q "Changed on disk" body.txt && break; sleep 0.2; done
+grep -q "Changed on disk" body.txt || fail "a change on disk was not noticed"
+
+printf '\x89PNG' > dot.png
+expect 200 -X POST "${APP[@]}" --data-binary @dot.png "$API/upload?name=con.png"
+printf '{"path":"%s"}' "$PAGE" > trash.json
+expect 200 -X POST "${APP[@]}" --data-binary @trash.json "$API/trash"
+[ ! -e "$SITE/$PAGE" ] || fail "the page was not moved to the trash"
+from=$(sed -E 's/.*"path": *"([^"]+)".*/\1/' body.txt)
+printf '{"path":"%s","from":"%s"}' "$PAGE" "$from" > restore.json
+expect 200 -X POST "${APP[@]}" --data-binary @restore.json "$API/restore"
+[ -e "$SITE/$PAGE" ] || fail "the page was not restored"
+stop
+echo "smoke ok"

@@ -456,7 +456,7 @@ priv fn parse_changed(p: Preview, kind: DocKind, ts: TemplateSet, loaded: [FileM
                 .Some(u) => u.text.clone(),
                 .None => std.sys.Fs.read_text("${p.root}/$path")?,
             }
-            .Ok(doc_from_source_with(kind, rel, src, prefix, excerpt_len, raw_html, ts)?)
+            .Ok(doc_from_source_with(kind, rel, source_text(src), prefix, excerpt_len, raw_html, ts)?)
         } catch {
             std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
             std.Malformed { at } => .Err("$path: malformed input at byte $at"),

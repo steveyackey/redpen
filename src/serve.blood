@@ -6,7 +6,9 @@ namespace redpen
 /// Strips `?query`/`#fragment`, percent-decodes, requires a leading `/`,
 /// rejects NUL, backslashes and `..` segments. Returns the decoded path with
 /// its trailing slash preserved, or `None` for an unsafe target.
-pub fn sanitize_request_path(raw: str) -> Option<str> {
+pub fn sanitize_request_path(raw: str) -> Option<str> { sanitize_request_path_on(std.os.windows(), raw) }
+
+pub fn sanitize_request_path_on(windows: bool, raw: str) -> Option<str> {
     let target = raw.trim().clone()
     if target.is_empty() { return .None }
     let k: u64 = 0u64
@@ -24,7 +26,7 @@ pub fn sanitize_request_path(raw: str) -> Option<str> {
     for seg in path.split("/") {
         if seg.is_empty() || seg == "." { continue }
         if seg == ".." { return .None }
-        let bad = false
+        let bad = windows && !windows_name_ok(seg)
         for j in 0..seg.len() {
             let b = seg.byte(j)
             if b == 0u8 || b == '\\' { bad = true }

@@ -5,7 +5,7 @@ test "update asset names cover supported platforms" {
     assert (update_asset_name(.Linux, .Aarch64) ?? "") == "redpen-linux-aarch64.tar.gz"
     assert (update_asset_name(.MacOs, .Aarch64) ?? "") == "redpen-macos-arm64.tar.gz"
     assert update_asset_name(.MacOs, .X86_64) is .None
-    assert update_asset_name(.Windows, .X86_64) is .None
+    assert (update_asset_name(.Windows, .X86_64) ?? "") == "redpen-windows-x86_64.zip"
 }
 
 test "update parses semver tags" {

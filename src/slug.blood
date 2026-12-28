@@ -94,12 +94,33 @@ pub fn url_encode(s: str) -> str {
     out
 }
 
-/// Normalize a relative path, rejecting `..` escapes and empty paths.
-pub fn safe_rel_path(p: str) -> Option<str> {
+/// Whether `name` means one ordinary file on Windows, which reads `a\b` and `C:a` as paths,
+/// `a:b` as a stream of `a`, `a.` as `a`, and `con.txt` as a device.
+pub fn windows_name_ok(name: str) -> bool {
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b < 32u8 || b == '<' || b == '>' || b == ':' || b == '"' || b == '|' || b == '?' || b == '*' || b == '/' || b == '\\' { return false }
+    }
+    if name.is_empty() || name.ends_with(".") || name.ends_with(" ") { return false }
+    let stem = ascii_lower(name.split(".")[0].trim())
+    for device in ["con", "prn", "aux", "nul", "conin$$", "conout$$"] { if stem == device { return false } }
+    for port in ["com", "lpt"] {
+        if stem.starts_with(port) {
+            for n in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"] { if stem == "$port$n" { return false } }
+        }
+    }
+    true
+}
+
+/// Normalize a relative path, rejecting `..` escapes, empty paths, and names this system cannot
+/// store as written.
+pub fn safe_rel_path(p: str) -> Option<str> { safe_rel_path_on(std.os.windows(), p) }
+
+pub fn safe_rel_path_on(windows: bool, p: str) -> Option<str> {
     let out = ""
     for part in p.split("/") {
         if part.is_empty() || part == "." { continue }
-        if part == ".." { return .None }
+        if part == ".." || (windows && !windows_name_ok(part)) { return .None }
         if !out.is_empty() { out.push("/") }
         out.push(part)
     }

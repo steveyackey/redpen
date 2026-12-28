@@ -335,7 +335,7 @@ priv fn upload_image(mut p: Preview, name: str, body: std.bytes.Bytes) -> Reply 
     for known in [".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg"] {
         if ext == known {
             let stem = slugify(name[0..dot].clone())
-            if stem.is_empty() { stem = "image" }
+            if safe_rel_path("$stem$ext") is .None { stem = "image" }
             let smaller = shrink_image(body.view_of(), ShrinkOptions {})
             let (data, kind) = if smaller is .Some(s) { (s.0.clone(), s.1.clone()) } else { (body.view_of().to_vec(), ext) }
             // The same picture dropped in again keeps its file.

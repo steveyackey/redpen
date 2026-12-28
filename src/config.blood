@@ -86,7 +86,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     let cfg = default_config()
     let path = "$root/site.yaml"
     if !std.sys.Fs.exists(path)? { return cfg }
-    let text = std.sys.Fs.read_text(path)?
+    let text = source_text(std.sys.Fs.read_text(path)?)
     let raw = parse_yaml_value(text)?
     if !(raw.clone() is .Map(_)) { return cfg }
     cfg.title = value_str_or(raw, "title", "My Site")

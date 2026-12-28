@@ -21,6 +21,11 @@
             "path": "scripts/install.sh",
             "name": "install.sh",
             "label": "Install script"
+          },
+          {
+            "path": "scripts/install.ps1",
+            "name": "install.ps1",
+            "label": "Install script for Windows"
           }
         ]
       }

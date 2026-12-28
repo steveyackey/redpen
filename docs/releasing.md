@@ -15,7 +15,7 @@ Commit messages are the release input: **use Conventional Commits**
      update `package.blood`, `flake.nix`, and `src/cli.blood`.
    - Commits `chore(release): <version>` and pushes the tag `v<version>`.
    - Creates the GitHub Release with generated notes and attaches
-     `scripts/install.sh`.
+     `scripts/install.sh` and `scripts/install.ps1`.
    - If there are no releasable commits, nothing is released.
    - `package.json` replaces `@semantic-release/npm` with a tiny package that is
      already installed. redpen is not published to npm, and that plugin brings
@@ -32,7 +32,19 @@ Commit messages are the release input: **use Conventional Commits**
    portable release binary with system Clang, verifies it does not link
    `/nix/store`, writes a `.sha256` checksum, and uploads the tarball +
    checksum to the GitHub Release.
-3. Releases follow SemVer from the `v0.1.0` baseline tag; a breaking change
+3. **Windows** builds `redpen-windows-x86_64.zip` in its own job on
+   `windows-2025`, so a problem there does not hold back the other platforms.
+   - Nix does not run there. `.github/actions/blood-windows` downloads the
+     Blood release for Windows and checks its SHA-256. Change the version and
+     checksum there when `flake.lock` moves to another Blood.
+   - Blood links against `VCRUNTIME140.dll`, which Windows does not ship
+     ([blood#1470](https://github.com/anomalyco/blood/issues/1470)). The action
+     puts the static editions of the two runtime libraries first in the linker's
+     search path, and `scripts/build-windows.sh` fails if the program still
+     needs that file. Drop this once Blood does it.
+   - A last job installs the published release with `install.ps1` in Windows
+     PowerShell 5.1 and PowerShell 7, then runs `redpen update --force`.
+4. Releases follow SemVer from the `v0.1.0` baseline tag; a breaking change
    promotes to `1.0.0`.
 
 Cachix cache `redpen` (`https://redpen.cachix.org`) is configured in
@@ -49,6 +61,23 @@ The installer picks the asset for Linux x86_64, Linux arm64, or macOS arm64,
 verifies its SHA-256, and installs to `$REDPEN_INSTALL_DIR` (default
 `~/.local/bin`). Set `REDPEN_VERSION=vX.Y.Z` to pin a version.
 
+On 64-bit Windows, in PowerShell:
+
+```powershell
+irm https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 | iex
+```
+
+It takes the same two variables, installs to `%LOCALAPPDATA%\Programs\redpen`,
+and adds that directory to the user `PATH`. It needs no administrator rights and
+does not change the execution policy.
+
+The Windows program is not signed. The installer's downloads carry no
+"from the internet" mark, so SmartScreen does not ask about them. A zip downloaded
+with a browser does carry it, and Windows may then show "Windows protected your PC".
+Smart App Control, which is on for some Windows 11 PCs, can block unsigned programs
+that Microsoft does not know, however they were installed, and has no exception for
+a single program.
+
 ## Updating
 
 ```sh
@@ -59,7 +88,8 @@ redpen update --json       # machine-readable result
 ```
 
 `redpen update` verifies the release asset's SHA-256 before replacing the
-running executable. Nix-managed installs (`/nix/store`, profile links) are
+running executable. On Windows the old program is renamed to
+`redpen.exe.old` first, and the next update removes it. Nix-managed installs (`/nix/store`, profile links) are
 never overwritten: update them with `nix profile upgrade` or
 `nix flake update`.
 

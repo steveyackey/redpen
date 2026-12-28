@@ -120,6 +120,9 @@ priv fn scaffold_tags_yaml(tags: Vec<str>) -> str {
     out.trim_end().clone()
 }
 
+/// `con`, `aux` and a few more name devices on Windows.
+priv fn scaffold_name_error(name: str) -> str { "Windows reserves the name $name; choose another title" }
+
 priv fn scaffold_today() -> str needs { std.sys.Clock } {
     let ts = std.sys.Clock.wall()
     let rfc = std.time.format_rfc3339(ts)
@@ -175,6 +178,7 @@ pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOption
     while !found {
         let candidate_rel = "$rel_dir/$stem.md"
         let candidate_full = join_path(root_owned, candidate_rel)
+        if safe_rel_path("$stem.md") is .None { return .Err(scaffold_name_error("$stem.md")) }
         let e_res = scaffold_doc_exists(candidate_full)
         let e = match e_res {
             .Ok(b) => b,
@@ -260,6 +264,7 @@ pub fn create_section(root: str, title: str, opts: NewDocOptions) -> Result<Crea
     let docs_path = trim_slashes(value_str_or(cfg.raw, "docs_path", "docs"))
     let slug = slugify(title)
     let sec_slug = if slug.is_empty() { "section" } else { slug.clone() }
+    if safe_rel_path(sec_slug) is .None { return .Err(scaffold_name_error(sec_slug)) }
     let rel = "$docs_dir/$sec_slug/index.md"
     let full = join_path(root, rel)
     let e_res = scaffold_doc_exists(full)

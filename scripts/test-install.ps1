@@ -1,0 +1,68 @@
+# Test install.ps1 on this machine without the network: stand-ins for the two download commands
+# answer from a directory that holds a built redpen-windows-x86_64.zip and its checksum.
+# Usage: scripts\test-install.ps1 -Assets DIR     (changes the user PATH, then puts it back)
+param([Parameter(Mandatory = $true)][string]$Assets)
+
+$ErrorActionPreference = 'Stop'
+$Assets = (Resolve-Path $Assets).Path
+$script = Get-Content -Raw (Join-Path $PSScriptRoot 'install.ps1')
+$work = Join-Path ([IO.Path]::GetTempPath()) ('redpen test ' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $work | Out-Null
+$global:Asked = @()
+$global:From = $Assets
+function global:Invoke-RestMethod { param($Uri, $UserAgent, [switch]$UseBasicParsing) $global:Asked += $Uri; [pscustomobject]@{ tag_name = 'v9.8.7' } }
+function global:Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) $global:Asked += $Uri; Copy-Item (Join-Path $global:From (Split-Path $Uri -Leaf)) $OutFile }
+function Check($ok, $what) { if (-not $ok) { throw "test-install: $what" }; Write-Host "ok: $what" }
+function StoredPath { (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+
+$before = StoredPath
+$session = $env:Path
+$policy = Get-ExecutionPolicy -Scope CurrentUser
+try {
+    Set-ItemProperty HKCU:\Environment Path '%USERPROFILE%\some bin;C:\Other' -Type ExpandString
+    $env:REDPEN_INSTALL_DIR = $null; $env:REDPEN_VERSION = $null
+    $env:LOCALAPPDATA = Join-Path $work 'local app data'
+    $dir = Join-Path $env:LOCALAPPDATA 'Programs\redpen'
+    $exe = Join-Path $dir 'redpen.exe'
+
+    $script | Invoke-Expression
+    Check (Test-Path $exe) 'installs under LOCALAPPDATA by default'
+    Check ((& $exe --version) -match '^redpen \d') 'the installed program runs'
+    Check ($global:Asked[1] -eq 'https://github.com/steveyackey/redpen/releases/download/v9.8.7/redpen-windows-x86_64.zip') 'downloads the latest release'
+    Check ((StoredPath) -eq "%USERPROFILE%\some bin;C:\Other;$dir") 'adds the user PATH and keeps what was there'
+    Check ((Get-Command redpen).Source -eq $exe) 'redpen is found in this session'
+
+    $running = Start-Process $exe -ArgumentList 'edit', "`"$work`"", '--no-open', '-p', '48732' -PassThru -WindowStyle Hidden
+    Start-Sleep 1
+    Check (-not $running.HasExited) 'a redpen is running'
+    $script | Invoke-Expression
+    Check (Test-Path "$exe.old") 'reinstalls over a running program'
+    Check ((StoredPath) -eq "%USERPROFILE%\some bin;C:\Other;$dir") 'does not add the PATH twice'
+    Stop-Process -Id $running.Id; $running.WaitForExit()
+    $script | Invoke-Expression
+    Check (-not (Test-Path "$exe.old")) 'removes the old program once it has ended'
+
+    $env:REDPEN_INSTALL_DIR = Join-Path $work 'own dir'
+    $env:REDPEN_VERSION = '1.2.3'
+    $script | Invoke-Expression
+    Check (Test-Path (Join-Path $work 'own dir\redpen.exe')) 'REDPEN_INSTALL_DIR is used'
+    Check ($global:Asked[-2] -match '/v1\.2\.3/') 'REDPEN_VERSION is used'
+
+    $bad = Join-Path $work 'bad'
+    Copy-Item $Assets $bad -Recurse
+    Set-Content (Join-Path $bad 'redpen-windows-x86_64.zip.sha256') (('0' * 64) + '  redpen-windows-x86_64.zip')
+    $global:From = $bad
+    $env:REDPEN_INSTALL_DIR = Join-Path $work 'never'
+    $message = ''
+    try { $script | Invoke-Expression } catch { $message = "$_" }
+    Check ($message -match 'checksum mismatch') 'refuses a file with the wrong checksum'
+    Check (-not (Test-Path $env:REDPEN_INSTALL_DIR)) 'installs nothing then'
+    Check ((Get-ExecutionPolicy -Scope CurrentUser) -eq $policy) 'leaves the execution policy alone'
+    Check (-not (Get-Item HKCU:\Environment).GetValue('REDPEN_INSTALL_NOTIFY')) 'leaves no variable behind'
+} finally {
+    Set-ItemProperty HKCU:\Environment Path $before -Type ExpandString
+    $env:Path = $session
+    Remove-Item function:global:Invoke-RestMethod, function:global:Invoke-WebRequest
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+Write-Host 'install.ps1 ok'

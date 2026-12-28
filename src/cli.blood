@@ -49,6 +49,9 @@ pub fn cli_eprintln(s: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(s)
 }
 
+/// A path typed on Windows, as the forward-slash form that content sources use.
+pub fn cli_slashes(windows: bool, path: str) -> str { if windows { path.replace("\\", "/") } else { path.clone() } }
+
 pub fn cli_io_message(kind: std.sys.IoKind, path: str) -> str {
     let m = kind.message()
     if path.is_empty() { m } else { "$m: $path" }

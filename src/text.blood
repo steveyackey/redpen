@@ -1,6 +1,15 @@
 /// ASCII, search and escaping helpers shared by every module.
 namespace redpen
 
+/// A site file's text with `\n` line ends and no byte order mark, so a Windows checkout or editor
+/// does not change the generated site.
+pub fn source_text(move s: str) -> str {
+    let marked = s.starts_with("\u{feff}")
+    let bytes: [u8] = s
+    if !marked && std.bytes.find_byte_opt(bytes, 13u8) is .None { return s }
+    (if marked { s[3..s.len()].clone() } else { s }).replace("\r\n", "\n")
+}
+
 pub fn byte_to_str(c: u8) -> str {
     std.text.from_utf8_slice([c]) ?? ""
 }

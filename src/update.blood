@@ -14,6 +14,8 @@ pub fn update_asset_name(os: std.os.Os, arch: std.os.CpuArch) -> Option<str> {
             .Aarch64 => .Some("redpen-macos-arm64.tar.gz"),
             _ => .None,
         },
+        // Windows on ARM runs x86-64 programs.
+        .Windows => .Some("redpen-windows-x86_64.zip"),
         _ => .None,
     }
 }
@@ -117,6 +119,15 @@ Nix-managed installs (flake/profile) cannot self-replace; update them with
 `nix profile upgrade` or `nix flake update` instead.
 """
 
+priv fn update_unix(tmp: str, asset: str, base: str, self_path: str) -> Option<str> needs { std.sys.Process } fails { std.sys.IoError } {
+    let sh = std.sys.command("sh")
+    for a in ["-c", UPDATE_SCRIPT.clone(), "redpen-update", tmp.clone(), asset.clone(), base.clone(), self_path.clone()] { std.sys.arg(mut sh, a) }
+    let res = std.sys.Process.run_status(sh)?
+    if res.status is std.sys.Exit.Code { code: 0 } { return .None }
+    let detail = if !res.stderr.trim().is_empty() { res.stderr.trim() } else { res.stdout.trim() }
+    .Some(if detail.is_empty() { "update failed" } else { detail.clone() })
+}
+
 pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs } {
     let json = false
     let check_only = false
@@ -141,7 +152,7 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
     try {
         let self_path = std.sys.Process.self_path() ?? ""
         let nix_managed = update_nix_managed(self_path)
-        let cmd = std.sys.command("curl")
+        let cmd = std.sys.command(if std.os.windows() { windows_program("curl.exe") } else { "curl" })
         std.sys.arg(mut cmd, "-fsSL")
         std.sys.arg(mut cmd, "-H")
         std.sys.arg(mut cmd, "User-Agent: redpen")
@@ -205,20 +216,8 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
         defer std.r#test.TempDir.close_quiet(move tmp)
         let tmp_dir = tmp.path()
         let base = "${UPDATE_DOWNLOAD_BASE}$tag"
-        let sh = std.sys.command("sh")
-        std.sys.arg(mut sh, "-c")
-        std.sys.arg(mut sh, UPDATE_SCRIPT)
-        std.sys.arg(mut sh, "redpen-update")
-        std.sys.arg(mut sh, tmp_dir)
-        std.sys.arg(mut sh, asset)
-        std.sys.arg(mut sh, base)
-        std.sys.arg(mut sh, self_path)
-        let res = std.sys.Process.run_status(sh)?
-        let res_ok = res.status is std.sys.Exit.Code { code: 0 }
-        if !res_ok {
-            let detail = if !res.stderr.trim().is_empty() { res.stderr.trim().clone() } else if !res.stdout.trim().is_empty() { res.stdout.trim().clone() } else { "update failed" }
-            return cli_fail(json, detail)
-        }
+        let trouble: Option<str> = if std.os.windows() { update_windows(tmp_dir, asset, base, self_path)? } else { update_unix(tmp_dir, asset, base, self_path)? }
+        if trouble is .Some(detail) { return cli_fail(json, detail) }
         if json {
             let m = Map.new()
             m.insert("ok", Value.Bool(true))

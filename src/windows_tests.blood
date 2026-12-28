@@ -1,0 +1,99 @@
+/// Windows rules, checked on every system: the `_on` functions take the system as an argument.
+namespace redpen
+
+test "windows: names that mean another file or a device are refused" {
+    for name in ["index.html", "a b.md", ".git", "con-air.md", "console.md", "com10", "com", "café.md", "a.b.c", "~x"] {
+        assert windows_name_ok(name)
+    }
+    for name in ["", "con", "CON.txt", "aux.md", "Nul .txt", "com1", "COM¹.png", "lpt0", "conin$$", "a.", "a ", "...", "C:", "a:b", "x::$$DATA", "a\\b", "a?b", "a*b", "a|b", "a<b", "a>b", "a\"b", "a\tb"] {
+        assert !windows_name_ok(name)
+    }
+}
+
+test "windows: relative paths cannot leave their directory" {
+    assert safe_rel_path_on(true, "docs//./intro/index.html") == .Some("docs/intro/index.html")
+    for path in ["..\\secret", "docs/..\\..\\secret", "C:/Windows", "C:secret", "\\\\host\\share", "a/con/index.html", "a/b.html::$$DATA", "docs./index.html", "../x"] {
+        assert safe_rel_path_on(true, path) is .None
+    }
+    // All but the last are ordinary names elsewhere.
+    assert safe_rel_path_on(false, "notes: a.md") == .Some("notes: a.md")
+    assert safe_rel_path_on(false, "aux.md").is_some()
+    assert safe_rel_path_on(false, "../x") is .None
+}
+
+test "windows: backslashes in arguments name content sources" {
+    assert cli_slashes(true, "guides\\intro.md") == "guides/intro.md"
+    assert cli_slashes(false, "a\\b") == "a\\b"
+}
+
+test "windows: requests cannot reach drives, streams or devices" {
+    assert sanitize_request_path_on(true, "/docs/intro/?q=a:b") == .Some("/docs/intro/")
+    for target in ["/C:/Windows/win.ini", "/C%3A/Windows", "/%5C%5Chost%5Cshare", "/..%5Csecret", "/con", "/a/NUL.txt", "/index.html::$$DATA", "/index.html%3A%3A$$DATA", "/index.html.", "/index.html%20/", "/../x"] {
+        assert sanitize_request_path_on(true, target) is .None
+    }
+    assert sanitize_request_path_on(false, "/a:b") == .Some("/a:b")
+}
+
+priv fn page_at(url: str) -> Doc fails { yaml.Error } {
+    doc_from_source_with(DocKind.Page, "p.md", "---\ntitle: T\nurl: $url\n---\nx", "", 160u64, false, TemplateSet.new())?
+}
+
+test "windows: a build names the pages it cannot store" {
+    let cfg = default_config()
+    let check = OutputCheck.new_on(true, cfg)
+    OutputCheck.add(mut check, [page_at("/aux/")?, page_at("/About/")?, page_at("/about/")?])
+    assert check.problems.len() == 2u64
+    assert check.problems[0].contains("Windows cannot store")
+    assert check.problems[1].contains("both build to")
+}
+
+test "windows: line ends and byte order marks do not change a site" {
+    assert source_text("\u{feff}a\r\nb\n\rc") == "a\nb\n\rc"
+    assert source_text("a\nb") == "a\nb"
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/unix")?
+        let _ = scaffold_site("/windows")?
+        for name in ["site.yaml", "content/posts/hello-world.md", "content/pages/about.md", "content/docs/guides/index.md", "templates/base.html", "templates/post.html", "templates/partials/toc.html"] {
+            let path = "/windows/$name"
+            let text = std.sys.Fs.read_text(path)?
+            std.sys.write_text(path, "\u{feff}${text.replace("\n", "\r\n")}")?
+        }
+        let _ = build_site("/unix", .None, false)?
+        let _ = build_site("/windows", .None, false)?
+        for out in ["index.html", "blog/hello-world/index.html", "blog/hello-world/index.md", "about/index.html", "docs/guides/index.html", "llms-full.txt", "search-index.json"] {
+            assert std.sys.Fs.read_text("/unix/public/$out")? == std.sys.Fs.read_text("/windows/public/$out")?
+        }
+    }
+}
+
+test "windows: an update swaps the program and keeps the old one when it is in use" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-swap")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let exe = "${tmp.path()}/redpen.exe"
+        std.sys.write_text(exe, "one")?
+        update_swap_program(exe, std.bytes.of_str("two"))?
+        assert std.sys.Fs.read_text(exe)? == "two"
+        assert !std.sys.Fs.exists("$exe.old")? && !std.sys.Fs.exists("$exe.new")?
+        // A directory stands in for an old program that cannot be removed.
+        std.sys.Fs.make_dir_all("$exe.old/busy")?
+        update_swap_program(exe, std.bytes.of_str("three"))?
+        assert std.sys.Fs.read_text(exe)? == "three"
+        assert std.sys.Fs.exists("$exe.old")?
+    }
+}
+
+test "windows: update checks the published checksum" {
+    let sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    let data = std.bytes.of_str("abc")
+    assert update_checksum_ok("$sum  redpen-windows-x86_64.zip\r\n", data)
+    assert update_checksum_ok(ascii_upper_hex(sum), data)
+    assert !update_checksum_ok("$sum  x", std.bytes.of_str("abd"))
+    assert !update_checksum_ok("", data)
+}
+
+priv fn ascii_upper_hex(s: str) -> str {
+    let out = s.clone()
+    for (low, high) in [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D"), ("e", "E"), ("f", "F")] { out = out.replace(low, high) }
+    out
+}

@@ -97,7 +97,15 @@ pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall,
                 }
             }
             std.sys.Fs.make_dir_all(join_path(root, ".claude/skills"))?
-            std.sys.Fs.symlink(SKILL_LINK_TARGET.clone(), claude_entry)?
+            let linked: bool = try { std.sys.Fs.symlink(SKILL_LINK_TARGET.clone(), claude_entry)?; true } catch {
+                // Windows only lets administrators and developer mode create links: write a copy there.
+                std.sys.IoError { kind, path } => if std.os.windows() { false } else { fail std.sys.IoError { kind: kind, path: path } },
+            }
+            if !linked {
+                mode = "copy"
+                std.sys.Fs.make_dir_all(claude_entry)?
+                std.sys.write_text(claude_file, embedded_skill())?
+            }
             .Ok(true)
         } else {
             if claude_exists && force {

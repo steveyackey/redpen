@@ -81,13 +81,20 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
 }
 
 /// Open `url` in the default browser without waiting for it.
-priv fn open_browser(url: str) needs { std.sys.Process } {
+priv fn open_browser(url: str) needs { std.sys.Process, std.sys.Env } {
+    if std.os.windows() {
+        let cmd = std.sys.command(windows_program("rundll32.exe"))
+        std.sys.arg(mut cmd, "url.dll,FileProtocolHandler")
+        std.sys.arg(mut cmd, url)
+        let _ = try std.sys.Process.run_status(cmd)
+        return
+    }
     let cmd = std.sys.command("sh")
     for part in ["-c", "(if command -v open; then open \"$1\"; else xdg-open \"$1\"; fi) >/dev/null 2>&1 &", "sh", url.clone()] { std.sys.arg(mut cmd, part) }
     let _ = try std.sys.Process.run_status(cmd)
 }
 
-priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "edit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let json = opts.json
     let site = Preview.open(opts.root, true)

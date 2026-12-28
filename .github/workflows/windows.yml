@@ -1,0 +1,121 @@
+name: windows
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "site/**", "*.md"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # What Linux builds from the same sources, to compare with.
+  reference:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Build redpen and the sites
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          nix build --accept-flake-config
+          bin=$PWD/result/bin/redpen
+          mkdir -p reference
+          "$bin" new reference/new-site
+          for s in examples/blog examples/docs site reference/new-site; do
+            "$bin" build "$s" -o "reference/out/$(basename "$s")"
+          done
+          scripts/smoke.sh "$bin"
+          tar -cf reference.tar -C reference .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference
+          path: reference.tar
+          retention-days: 1
+
+  windows:
+    needs: reference
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/blood-windows
+      - name: Build
+        run: scripts/build-windows.sh
+      - name: Test
+        run: |
+          blood check
+          blood test --release
+      - uses: actions/download-artifact@v4
+        with:
+          name: reference
+      - name: Compare the generated sites with Linux
+        run: |
+          set -euo pipefail
+          mkdir -p reference && tar -xf reference.tar -C reference
+          bin=$PWD/dist/redpen.exe
+          for s in examples/blog examples/docs site reference/new-site; do
+            name=$(basename "$s")
+            "$bin" build "$s" -o "out/$name"
+            "$bin" audit "$s" -o "out/$name"
+            diff -r "out/$name" "reference/out/$name"
+          done
+          # Backslashes and a full path name the same directories.
+          "$bin" build 'examples\docs' -o "$(cygpath -w "$PWD/out/back")"
+          diff -r out/back reference/out/docs
+          "$bin" new made-here
+          diff -r -I '^date: ' made-here reference/new-site
+      - name: Serve and edit over HTTP
+        run: scripts/smoke.sh dist/redpen.exe
+      - name: Skill install and image optimization
+        run: |
+          set -euo pipefail
+          dist/redpen.exe skill install --link linked
+          diff linked/.claude/skills/redpen/SKILL.md .agents/skills/redpen/SKILL.md
+          dist/redpen.exe optimize-images made-here
+          dist/redpen.exe new doc Nested --section 'guides\deep' made-here
+          dist/redpen.exe remove 'guides\deep\nested.md' made-here
+          [ ! -e made-here/content/docs/guides/deep/nested.md ]
+      - name: Installer in PowerShell 7
+        shell: pwsh
+        run: scripts/test-install.ps1 -Assets .
+      - name: Installer in Windows PowerShell 5.1
+        shell: powershell
+        run: scripts/test-install.ps1 -Assets .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redpen-windows-x86_64
+          path: redpen-windows-x86_64.zip*
+          retention-days: 3
+
+  # The same program on Windows on ARM, which runs x86-64 code.
+  arm:
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: redpen-windows-x86_64
+      - shell: bash
+        run: |
+          7z x -y redpen-windows-x86_64.zip > /dev/null
+          ./redpen.exe build examples/docs -o out/docs
+          ./redpen.exe audit examples/docs -o out/docs
+          scripts/smoke.sh ./redpen.exe
+      - shell: powershell
+        run: scripts/test-install.ps1 -Assets .
