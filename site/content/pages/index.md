@@ -1,10 +1,10 @@
 ---
 title: "redpen"
-description: "redpen is a static site generator for docs and blogs, written in Blood."
+description: "redpen is a static site generator for docs, sites, and blogs, written in Blood."
 updated: "2026-12-27"
 ---
 
-**redpen** is a static site generator written in Blood. It builds docs sites and blogs from Markdown, YAML, and HTML templates. Pages are plain HTML and CSS, JavaScript is opt-in, and each page is also published as Markdown that agents can read.
+**redpen** is a static site generator written in Blood. It can build docs, sites, and blogs from Markdown, YAML, and HTML templates. Pages are plain HTML and CSS, JavaScript is opt-in, and each page is also published as Markdown that agents can read.
 
 ## Install
 

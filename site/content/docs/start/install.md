@@ -6,7 +6,7 @@ sidebar_label: "Install"
 updated: "2026-12-27"
 ---
 
-redpen is one program. On macOS, Linux and Windows, a single command installs it. With Nix, install it from the flake. There is a Docker image too. To work on redpen itself, build it with Blood.
+redpen is one program. On macOS, Linux, and Windows, a single command installs it. With Nix, install it from the flake. There is a Docker image too. To work on redpen itself, build it with Blood.
 
 ## Supported platforms
 

@@ -23,7 +23,7 @@
 - **Static assets:** recursive copy with directory setup only once per directory; consider `Fs.copy_file` for large binaries.
 - **Optional minification / CSS inlining:** default theme embeds a small critical CSS; inline CSS avoids an extra render-blocking request and benefits Lighthouse.
 - **Parallelism:** `load_collection_with` parses files and `run_jobs` renders outputs with `std.tasks.par_map_dynamic`. Each job fills its own `SiteOutput`; merging in job order keeps output deterministic. Concurrent writers are capped at 4 on macOS (`MAX_WRITERS`), where the file system slows down with more.
-- **Borrowed template data:** `Env` holds views of page and site values and `Frame` holds views of loop items, so `{% for %}`, `{% if %}` and `{{ }}` over plain paths copy nothing. Only `set`, filters and include arguments own values. Listings that no template mentions (`TemplateSet.mentions`) are not built.
+- **Borrowed template data:** `Env` holds views of page and site values and `Frame` holds views of loop items, so `{% for %}`, `{% if %}` and `{{ }}` over plain paths copy nothing. Only `set`, filters, and include arguments own values. Listings that no template mentions (`TemplateSet.mentions`) are not built.
 - **Incremental builds (later):** content-hash cache keyed by template + site + document fingerprints; skip unchanged outputs. Not required yet; design output writer as the seam.
 
 ## Runtime / Lighthouse performance
@@ -33,16 +33,16 @@
 - **Semantic accessible HTML5:** `lang`, viewport, single `<h1>`, landmarks (`header`/`main`/`footer`), skip link, visible focus styles, color contrast, `prefers-color-scheme` dark mode, reduced motion respected (no animation needed), `aria-current` docs sidebar, `rel="prev"`/`rel="next"` pager, CSS-only `<details>` for mobile sidebar/TOC.
 - **SEO/agent metadata:** charset, viewport, title, meta description, canonical, Open Graph, Twitter card, article published/modified time, tags, RSS autodiscovery, `<link rel="alternate" type="text/markdown">`, JSON-LD (`BlogPosting`, `WebSite` on the home page, docs `TechArticle` + `BreadcrumbList`).
 - **Fast delivery:** stable URLs with trailing slash, `Cache-Control` guidance in `_headers`, `application/json` for `search-index.json`, `text/markdown; charset=utf-8` for mirrors, precompressed assets optional (deferred until deploy tooling), no third-party requests.
-- **Images:** `redpen optimize-images` and editor uploads turn, scale and recompress PNG/JPEG files (`src/optimize.blood` over `pkg/image`). Builds wrap images that have smaller `.avif`/`.webp` files next to them in `<picture>` (`src/images.blood`). Use explicit `width`/`height` and `loading="lazy"` for non-LCP images (the `figure` shortcode defaults to lazy/async).
+- **Images:** `redpen optimize-images` and editor uploads turn, scale, and recompress PNG/JPEG files (`src/optimize.blood` over `pkg/image`). Builds wrap images that have smaller `.avif`/`.webp` files next to them in `<picture>` (`src/images.blood`). Use explicit `width`/`height` and `loading="lazy"` for non-LCP images (the `figure` shortcode defaults to lazy/async).
 
 ## Images: pure Blood
 
-- Decoding, scaling and encoding use `pkg/image`; no external programs. A 4032×4032 JPEG takes about 75 ms on Apple arm64.
+- Decoding, scaling, and encoding use `pkg/image`; no external programs. A 4032×4032 JPEG takes about 75 ms on Apple arm64.
 - `pkg/image` writes JPEG and lossless WebP. Lossy WebP and AVIF would be smaller still (56 KB and 44 KB against 145 KB for one smooth test photo) but need encoders that do not exist in Blood yet.
 
 ## Benchmarks and targets
 
-- `scripts/bench.sh` is the end-to-end harness. It generates deterministic `blog`, `docs` and `cards` (shortcode) sites with the real theme, times clean builds, and prints the median and range.
+- `scripts/bench.sh` is the end-to-end harness. It generates deterministic `blog`, `docs`, and `cards` (shortcode) sites with the real theme, times clean builds, and prints the median and range.
   - Compare with a git ref: `scripts/bench.sh --base-ref main`. Compare two binaries: `--base OLD --bin NEW`. Samples are interleaved, and the output trees are compared, so a speedup that changes the site shows as `differs`.
   - `--sizes "100 400 1600"`, `--profiles "blog docs"`, `--samples 7`, `--json`.
 - `blood bench` runs the micro-benchmarks in `src/micro_bench.blood`; `blood bench --compare REF` compares them.

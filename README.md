@@ -2,7 +2,7 @@
 
 # redpen
 
-redpen is a static site generator for docs and blogs, with a visual editor, written in [Blood](https://github.com/steveyackey/blood).
+redpen is a static site generator for docs, sites, and blogs, with a visual editor, written in [Blood](https://github.com/steveyackey/blood).
 
 ## Install
 
@@ -30,7 +30,7 @@ With Docker, in the directory of your site:
 docker run --rm -it -p 127.0.0.1:8080:8080 -v "${PWD}:/site" ghcr.io/steveyackey/redpen edit
 ```
 
-Open the link it prints. `new my-site`, `build` and every other command work the same way.
+Open the link it prints. `new my-site`, `build`, and every other command work the same way.
 
 Then make a site, write in it, and build it:
 
@@ -64,12 +64,12 @@ It builds blogs and documentation sites. Docs get sections, a sidebar, a TOC, br
 - **Safe rebuild pruning.** Every build writes `.redpen-manifest.json` and removes generated files from the previous build that are no longer produced; unknown files (for example `CNAME`) are never touched.
 - **SEO and agent outputs.** Canonical URLs, meta descriptions, Open Graph, Twitter cards, `article:*` metadata, JSON-LD (`BlogPosting` / home page `WebSite` / docs `TechArticle` + `BreadcrumbList`), RSS 2.0 with full content, sitemap (including docs and paginated routes), `robots.txt` with separate choices for AI training and AI search crawlers, `llms.txt` (Posts, Docs with per-section bundles, Pages, Feeds & tools), `llms-full.txt`, `llms-small.txt`, per-section docs bundles under `/_llms-txt/`, `search-index.json`, Markdown mirrors with `<link rel="alternate" type="text/markdown">`, HTML-only `.md` link rewriting, `_headers`, and `_redirects`.
 - **Accessible default theme.** System fonts, inline CSS, light/dark via `prefers-color-scheme`, skip link, landmarks, visible focus styles, contrast-checked colors, readable measure, responsive layout, docs sidebar/TOC layout, callouts, figures, details, kbd, code frames, link cards/cards, steps, pagination, related/series cards, archive/topics pages.
-- **Visual editor.** `redpen edit` opens your site in the browser and lets you write on the real page: formatting, tables, images, components, tags, categories and docs order. It saves plain Markdown. See [Visual editor](#visual-editor).
+- **Visual editor.** `redpen edit` opens your site in the browser and lets you write on the real page: formatting, tables, images, components, tags, categories, and docs order. It saves plain Markdown. See [Visual editor](#visual-editor).
 - **Your own components.** A template in `templates/components/` becomes a shortcode and a form in the editor. See [Components](#components).
-- **Image pipeline.** `redpen optimize-images` turns, scales and recompresses PNG and JPEG files in pure Blood. Builds offer smaller `.avif`/`.webp` copies through `<picture>`.
+- **Image pipeline.** `redpen optimize-images` turns, scales, and recompresses PNG and JPEG files in pure Blood. Builds offer smaller `.avif`/`.webp` copies through `<picture>`.
 - **Authoring and preview CLI.** `redpen new DIR` scaffolds a site with `AGENTS.md`/`CLAUDE.md` (and a starter docs section); `redpen new post|page|doc` and `redpen new section` create content; `redpen serve` previews from memory with hot reload; `redpen audit` checks built HTML for broken links/fragments, duplicate ids, missing SEO tags, JSON-LD validity, and stray executable scripts.
 - **Agent-friendly CLI.** Deterministic output, clear errors, `--json` results, `inspect`, `check`, `search`, `audit`, `serve`, `bench`.
-- **Library first.** `build_site` is a library function; the CLI, live preview and editor are thin layers over the same code.
+- **Library first.** `build_site` is a library function; the CLI, live preview, and editor are thin layers over the same code.
 - **Pinned dependencies.** All of them are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs. `scripts/sync-theme.sh` keeps the canonical theme and example sites in sync (`--check` fails on drift).
 
 ## Updating
@@ -88,8 +88,8 @@ Commands:
   serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
                                                 Live preview with hot reload (default port 8080)
   edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
-                                                Visual editor for posts, pages and docs
-  check [DIR] [--json]                          Validate config, templates and content
+                                                Visual editor for posts, pages, and docs
+  check [DIR] [--json]                          Validate config, templates, and content
   audit [DIR] [-o OUT] [--strict] [--json]      Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
                                                 Search content locally (no build needed)
@@ -97,9 +97,9 @@ Commands:
   new post|page|doc "Title" [--draft] [--description TEXT] [--tags a,b]
       [--section SEC] [--order N] [--json] [DIR]  Create a Markdown document
   new section "Title" [--order N] [DIR]         Create content/docs/<slug>/index.md
-  list [DIR] [--json]                           List posts, pages and docs
+  list [DIR] [--json]                           List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]       Remove a content file
-  inspect [DIR] [--json]                        Show site, content and route plan
+  inspect [DIR] [--json]                        Show site, content, and route plan
   bench [N] [--json]                            Benchmark a synthetic build (default 200)
   optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
                                                 Shrink PNG and JPEG files in the static directory
@@ -129,7 +129,7 @@ Options:
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create `content/posts/<slug>.md`, `content/pages/<slug>.md`, or `content/docs/[<section>/]<slug>.md`. `doc` writes docs frontmatter (`title`, date, `draft`, `description`, `order`, `tags`); `--section` places the doc under a docs section and `--order` sets its sidebar order. Fails if the file already exists. |
 | `redpen new section "Title" [--order N] [DIR]` | Create a docs section landing page at `content/docs/<slug>/index.md` (with title/order frontmatter and a placeholder body). |
 | `redpen list [DIR] [--json]` | List posts, pages, and docs (kind `doc`) with their URLs and metadata. |
-| `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page or doc identified by slug, URL (slashes optional), or source path. |
+| `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page, or doc identified by slug, URL (slashes optional), or source path. |
 | `redpen inspect [DIR] [--json]` | Print the site, content metadata, config (including docs keys, `allow_raw_html`, and `topics`), tag graph, and route plan (including docs, topics, `list_posts` pages, and paginated routes, kinds/sections/sidebar info) without writing output. |
 | `redpen bench [N] [--json]` | Generate `N` synthetic posts in a temporary directory and build them; reports duration, posts/sec, files, and bytes. |
 | `redpen optimize-images [DIR] [--max-width N] [--quality N] [-n\|--dry-run] [--json]` | Shrink the PNG and JPEG files in `<DIR>/static/images`, or `<DIR>/static` when there is no `images/` folder. See [Image optimization](#image-optimization). |
@@ -148,11 +148,11 @@ redpen edit            # opens http://127.0.0.1:8080/_redpen/edit
 redpen edit my-site -p 9000 --no-open
 ```
 
-You edit posts, pages and docs on the page as visitors will see it, with your own theme.
+You edit posts, pages, and docs on the page as visitors will see it, with your own theme.
 
-- **Write:** type Markdown shortcuts (`#` for a heading, `-` for a list, `>` for a quote, three backticks for code) or press `/` for blocks: headings, lists, tables, code, images, callouts and your components. Drag blocks to move them. Switch to Markdown at any time.
-- **Images:** drop, paste or choose a file. Large photos are turned upright, scaled and stripped of location data before they are saved to `static/images/`.
-- **Organize:** set the title, description, date, tags, categories, series, address and docs position in the side panel. Rename, merge or remove a tag or category across the whole site. Changing the address of a published page adds a redirect from the old one.
+- **Write:** type Markdown shortcuts (`#` for a heading, `-` for a list, `>` for a quote, three backticks for code) or press `/` for blocks: headings, lists, tables, code, images, callouts, and your components. Drag blocks to move them. Switch to Markdown at any time.
+- **Images:** drop, paste, or choose a file. Large photos are turned upright, scaled, and stripped of location data before they are saved to `static/images/`.
+- **Organize:** set the title, description, date, tags, categories, series, address, and docs position in the side panel. Rename, merge, or remove a tag or category across the whole site. Changing the address of a published page adds a redirect from the old one.
 - **Safe files:** changes save as you type. Only the blocks you edit are rewritten; the rest of the file, unknown frontmatter included, stays as it was. If the file changed on disk meanwhile, the editor asks. Deleted pages go to `.redpen-trash/` in the site and can be restored.
 
 The editor is never part of the built site. It listens on `127.0.0.1` only. `redpen edit --host` opens it to your phone or another computer in your network, and `--allowed-hosts` to the web address of a forwarded port; both need the sign-in link that redpen prints. See the [editor guide](https://use-redpen.dev/docs/guides/editor/#forward-a-port-from-another-machine).
@@ -582,7 +582,7 @@ allow_ai_crawlers: true             # false disallows AI crawlers in robots.txt
 docs_dir: "content/docs"            # docs collection root; docs mode activates when it has Markdown
 docs_path: "docs"                   # URL prefix for docs pages (/docs/...)
 docs_title: "Docs"                  # docs index/section title
-docs_sidebar: "auto"                # auto, full or section
+docs_sidebar: "auto"                # auto, full, or section
 docs_description: "Documentation"   # docs index fallback description
 blog_title: "Blog"                  # synthetic blog index title
 posts_per_page: 10                  # blog/tag page size (0 or missing items → one page)
@@ -592,7 +592,7 @@ toc: true                           # generate TOC from h2–h6 headings (frontm
 search_index: true                  # emit /search-index.json
 search_ui: false                    # emit /search/ page with small inline script (true in scaffold/examples)
 page_script: false                  # instant search on every page and copy buttons
-fingerprint: false                  # content-hashed names for CSS, icons and images
+fingerprint: false                  # content-hashed names for CSS, icons, and images
 
 # v3: safe defaults + blog parity
 allow_raw_html: false               # true enables raw HTML in ALL Markdown for this build (trusted content only!)
@@ -631,7 +631,7 @@ topics:                             # optional topic groups; generates `topics` 
 | `search_index` | `true` | Write `/search-index.json` and list it in `llms.txt` |
 | `search_ui` | `false` | Emit `/search/`; `true` in `redpen new` scaffolds and examples |
 | `page_script` | `false` | One deferred script: search panel on every page and copy buttons on code |
-| `fingerprint` | `false` | Pages load CSS, icons and images from `/_assets/` under content-hashed names, cached for a year |
+| `fingerprint` | `false` | Pages load CSS, icons, and images from `/_assets/` under content-hashed names, cached for a year |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
 | `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; default of the next two |
 | `allow_ai_training`, `allow_ai_search` | `allow_ai_crawlers` | Allow crawlers that collect training text, and crawlers that find pages for AI answers |
@@ -648,7 +648,7 @@ Every build produces, alongside the HTML pages:
 | Output | What it contains |
 | --- | --- |
 | `feed.xml` | RSS 2.0: title, link, description, language, managing editor, `atom:link`, `lastBuildDate`, items with `guid`, `pubDate`, `description`, full `content:encoded`, and categories |
-| `sitemap.xml` | Home, blog index, posts, pages and docs (with `lastmod` from `updated`, else `date`), tag pages, topic routes, and paginated pages, at their canonical addresses; hidden docs, drafts, `robots: "noindex"` pages, and `/search/` excluded. Split into `sitemap-N.xml` past 50,000 addresses or 50 MB |
+| `sitemap.xml` | Home, blog index, posts, pages, and docs (with `lastmod` from `updated`, else `date`), tag pages, topic routes, and paginated pages, at their canonical addresses; hidden docs, drafts, `robots: "noindex"` pages, and `/search/` excluded. Split into `sitemap-N.xml` past 50,000 addresses or 50 MB |
 | `robots.txt` | `User-agent: *` + `Allow: /`, `Allow` or `Disallow` for the AI crawlers of `allow_ai_training` and `allow_ai_search`, and the sitemap URL (when `sitemap: true`) |
 | `llms.txt` | [llmstxt.org](https://llmstxt.org/)-style index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `content/pages/index.md` exists), and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`) |
 | `llms-full.txt` | Site header followed by the full Markdown body of every post, page (including the home page), and doc |
@@ -670,9 +670,9 @@ In HTML, the default theme adds:
 
 - `<title>` as `Page · Site` (or only `Site` on the home page when titles match), meta description with a site fallback, canonical URL, theme-color for light and dark, and a favicon link.
 - RSS autodiscovery and Markdown alternate links.
-- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`, `og:image` and `og:image:alt` from `image`/`image_alt` of the page or site) and Twitter card tags.
+- Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`, `og:image`, and `og:image:alt` from `image`/`image_alt` of the page or site) and Twitter card tags.
 - For posts: `article:published_time`, `article:modified_time` (when `updated` is set), and `article:tag` per tag.
-- JSON-LD: `BlogPosting` on posts (headline, description, dates, URL, `mainEntityOfPage`, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` + `BreadcrumbList` on docs pages, and `WebSite` on the home page (name, description, URL, language, optional author and `mainEntityOfPage`).
+- JSON-LD: `BlogPosting` on posts (headline, description, dates, URL, `mainEntityOfPage`, author, publisher, language, word count, reading time, keywords, optional image), `TechArticle` + `BreadcrumbList` on docs pages, and `WebSite` on the home page (name, description, URL, language, optional author, and `mainEntityOfPage`).
 
 All outputs are deterministic: no build timestamps or random ordering.
 
@@ -708,7 +708,7 @@ Search ships in layers; turn on the ones you want:
 - no duplicate `id` attributes;
 - Markdown mirrors and `llms*`/`search-index.json` sanity/coverage basics.
 
-It also warns about accessibility and search issues: missing alt attributes, labels, `lang` or titles, vague link text, repeated titles, relative social image and breadcrumb addresses, and a sitemap that does not match the pages.
+It also warns about accessibility and search issues: missing alt attributes, labels, `lang`, or titles, vague link text, repeated titles, relative social image and breadcrumb addresses, and a sitemap that does not match the pages.
 
 Use it as the final gate after building `examples/blog` or `examples/docs`, and after editing theme or templates.
 
@@ -722,9 +722,9 @@ redpen optimize-images --max-width 1200 --quality 75
 
 It is written in Blood and needs no other programs. It changes files in place, so commit your originals first if you want to keep them.
 
-- **Phone photos** are turned upright, scaled to the width limit and saved as JPEG. Location and camera details are removed; the colour profile is kept.
+- **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the colour profile is kept.
 - **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
-- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP and AVIF files are left alone.
+- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP, and AVIF files are left alone.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -735,7 +735,7 @@ It is written in Blood and needs no other programs. It changes files in place, s
 
 Images added in `redpen edit` go through the same steps, and drawings and screenshots are stored as lossless WebP.
 
-`redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.
+`redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG, and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.
 
 ## Example sites
 
@@ -846,7 +846,7 @@ redpen/
 │   ├── template.blood       # template lexer/parser/renderer, inheritance, includes
 │   ├── expr.blood           # expression parser and evaluator; filters.blood for filters
 │   ├── value.blood          # dynamic Value tree, YAML→Value, JSON
-│   ├── text.blood           # ASCII, search and escaping helpers
+│   ├── text.blood           # ASCII, search, and escaping helpers
 │   ├── slug.blood           # slugs, URLs, paths
 │   ├── highlight.blood      # pure-Blood syntax highlighting
 │   └── *_tests.blood        # unit and integration tests

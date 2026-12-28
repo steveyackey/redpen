@@ -14,8 +14,8 @@ Commands:
   build [DIR] [-o OUT] [--drafts] [--json]    Build the site
   serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
                                                Live preview with hot reload (default port 8080)
-  edit [DIR] [-p PORT] [--no-open] [--json]   Visual editor for posts, pages and docs
-  check [DIR] [--json]                        Validate config, templates and content
+  edit [DIR] [-p PORT] [--no-open] [--json]   Visual editor for posts, pages, and docs
+  check [DIR] [--json]                        Validate config, templates, and content
   audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
                                                Search content locally (no build needed)
@@ -25,9 +25,9 @@ Commands:
                                                Create a Markdown document
   new section "Title" [--order N] [--description TEXT] [--json] [DIR]
                                                Create content/docs/<slug>/index.md
-  list [DIR] [--json]                         List posts, pages and docs
+  list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
-  inspect [DIR] [--json]                      Show site, content and route plan
+  inspect [DIR] [--json]                      Show site, content, and route plan
   skill print                                  Print the embedded redpen agent skill
   skill install [--copy|--link] [--force] [--json] [DIR]
                                                Install .agents/skills/redpen and .claude/skills/redpen
@@ -41,7 +41,7 @@ Commands:
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir
   -p, --port N    Port for `serve` and `edit` (default 8080)
-  --drafts        Include draft documents in builds, previews and search
+  --drafts        Include draft documents in builds, previews, and search
   --json          Print machine-readable JSON
 ```
 
@@ -343,9 +343,9 @@ redpen optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--jso
 
 Works on `<static_dir>/images` if it exists, otherwise `<static_dir>`. A missing static directory fails with exit `1`; a bad option exits `2`.
 
-- **Phone photos** are turned upright, scaled to the width limit and saved as JPEG. Location and camera details are removed; the colour profile is kept.
+- **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the colour profile is kept.
 - **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
-- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP and AVIF files are left alone.
+- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP, and AVIF files are left alone.
 
 ## update
 

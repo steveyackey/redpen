@@ -11,7 +11,7 @@ series_order: 1
 
 A blog has one job: deliver words quickly, then get out of the way. Every kilobyte of script shipped to a reader is a tax on that job, and most blogs collect far more tax than they need.
 
-This site ships **zero bytes of JavaScript on its content pages**. Not because scripts are bad, but because nothing here needs one: the text, the links and the styles all work as plain HTML and CSS. The optional search page is the one place a small script earns its keep; the article you are reading stays plain HTML with its stylesheet inlined in the head.
+This site ships **zero bytes of JavaScript on its content pages**. Not because scripts are bad, but because nothing here needs one: the text, the links, and the styles all work as plain HTML and CSS. The optional search page is the one place a small script earns its keep; the article you are reading stays plain HTML with its stylesheet inlined in the head.
 
 ## The page is the application
 

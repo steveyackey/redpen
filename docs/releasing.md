@@ -34,7 +34,7 @@ Commit messages are the release input: **use Conventional Commits**
    checksum to the GitHub Release.
    When GitHub finds no Mac within 15 minutes it drops the job, so the Mac build
    is tried once more on `macos-26`.
-3. **Publish** downloads the draft's files, verifies the checksums and runs the
+3. **Publish** downloads the draft's files, verifies the checksums, and runs the
    program, then publishes the release as the latest. Until then the previous
    release stays the latest one. It then downloads everything again through the
    `/releases/latest/` addresses and runs `install.sh`. If a build failed, the
@@ -58,9 +58,9 @@ Commit messages are the release input: **use Conventional Commits**
    problem with the image never marks a release as failed. It takes the two
    Linux tarballs of the release, checks their SHA-256, runs
    `scripts/docker-smoke.sh` on x86_64 and arm64, and pushes
-   `ghcr.io/steveyackey/redpen` with the tags `X.Y.Z`, `X.Y` and `latest`
-   (and `X` from 1.0 on), an SBOM and provenance. Only the newest release moves
-   `X.Y` and `latest`. To publish or repeat an existing release:
+   `ghcr.io/steveyackey/redpen` with the tags `X.Y.Z`, `X.Y`, and `latest`
+   (and `X` from 1.0 on), an SBOM, and provenance. Only the newest release moves
+   `X.Y`, and `latest`. To publish or repeat an existing release:
    `gh workflow run docker.yml -f tag=vX.Y.Z` (from the first release that has
    `docker/`).
 6. Releases follow SemVer from the `v0.1.0` baseline tag; a breaking change
@@ -79,10 +79,10 @@ containers, and a BusyBox shell for GitLab CI. To update it, read the new digest
 with `docker buildx imagetools inspect` and run the smoke test.
 
 `docker/entrypoint.sh` runs redpen as the owner of the working directory. With
-rootless Docker, Podman and Docker Desktop that owner shows up as root inside,
+rootless Docker, Podman, and Docker Desktop that owner shows up as root inside,
 which is the user outside.
 
-To test a local change, put `amd64/redpen`, `arm64/redpen` and
+To test a local change, put `amd64/redpen`, `arm64/redpen`, and
 `entrypoint.sh` in a directory `context`:
 
 ```sh

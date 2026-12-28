@@ -29,7 +29,7 @@ A site is a folder with four things:
 
 ```text
 my-site/
-├── site.yaml        # site title, URLs, docs and search settings
+├── site.yaml        # site title, URLs, docs, and search settings
 ├── content/
 │   ├── posts/       # blog posts → /blog/<slug>/
 │   ├── pages/       # standalone pages → /<path>/

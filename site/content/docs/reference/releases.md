@@ -31,7 +31,7 @@ On a push:
    - `package.blood`
    - `flake.nix`
    - `src/cli.blood` (`CLI_VERSION`)
-3. It commits `chore(release): <version>`, creates and pushes tag `v<version>`, and creates the GitHub Release as a draft with generated notes, `scripts/install.sh` and `scripts/install.ps1`. The draft becomes the latest release once the macOS and Linux files are uploaded and their checksums verified; the Windows zip can follow a little later.
+3. It commits `chore(release): <version>`, creates and pushes tag `v<version>`, and creates the GitHub Release as a draft with generated notes, `scripts/install.sh`, and `scripts/install.ps1`. The draft becomes the latest release once the macOS and Linux files are uploaded and their checksums verified; the Windows zip can follow a little later.
 4. If there are no releasable commits, nothing is released and no binaries are built.
 
 ### Version consistency
