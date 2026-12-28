@@ -68,6 +68,31 @@ test "docs_sidebar section lists only the current section's pages" {
     }
 }
 
+test "a new site closes other sections and shortens the search list once it is large" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-large")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = "${tmp.path()}/site"
+        let _ = scaffold_site(root)?
+        let out = "${tmp.path()}/out"
+        for s in ["one", "two"] {
+            std.sys.Fs.make_dir_all("$root/content/docs/$s")?
+            for i in 1u64..=20u64 { std.sys.write_text("$root/content/docs/$s/p$i.md", "---\ntitle: $s $i\ndescription: About $s $i\n---\nText\n")? }
+        }
+        let _ = build_site(root, .Some(out.clone()), false)?
+        let page = std.sys.Fs.read_text("$out/docs/one/p1/index.html")?
+        assert page.contains("href=\"/docs/two/p9/\"") && !page.contains("docs-nav-closed")
+        assert std.sys.Fs.read_text("$out/search/index.html")?.contains("About two 9")
+
+        for i in 21u64..=200u64 { std.sys.write_text("$root/content/docs/two/p$i.md", "---\ntitle: two $i\ndescription: About two $i\n---\nText\n")? }
+        let _ = build_site(root, .Some(out.clone()), false)?
+        page = std.sys.Fs.read_text("$out/docs/one/p1/index.html")?
+        assert page.contains("href=\"/docs/one/p9/\"") && !page.contains("href=\"/docs/two/p9/\"") && page.contains("docs-nav-closed")
+        let search = std.sys.Fs.read_text("$out/search/index.html")?
+        assert search.contains("<li><a href=\"/docs/two/p200/\">two 200</a></li>") && !search.contains("About two 9")
+    }
+}
+
 test "rebuilding writes the same site and leaves unchanged files alone" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-rebuild")?

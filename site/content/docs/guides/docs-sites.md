@@ -99,7 +99,7 @@ Docs pages receive these values in addition to the normal `page` fields:
 | `prev_doc`, `next_doc` | map or `Null` | Adjacent visible page in flattened sidebar order |
 | `page.toc`, `page.toc_html`, `page.has_toc` | list / raw HTML / bool | Table of contents for the page |
 
-- Past 400 visible docs, sections other than the current one are `collapsed`: they keep `title` and `url` but have no `pages`. Set `docs_sidebar: full` to list everything.
+- Past 60 visible docs, sections other than the current one are `collapsed`: they keep `title` and `url` but have no `pages`. Set `docs_sidebar: full` to list everything.
 - Hidden pages are omitted from `docs_nav`; `current` is `true` on the item matching the page being rendered.
 - `prev_doc` and `next_doc` follow flattened sidebar order and skip hidden pages; they are post-style summaries (`title`, `url`, `permalink`, `description`, `excerpt`, dates, reading time, tags, kind).
 - The docs landing page (`/docs/`) gets `docs_nav`, `docs_sections` (the same list), and the visible docs count as `docs` (and `docs_count`). It has no `prev_doc`/`next_doc`.

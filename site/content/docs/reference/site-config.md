@@ -32,7 +32,7 @@ updated: "2026-12-27"
 | `blog_title` | `Blog` | Title of the synthetic blog index page |
 | `docs_path` | `docs` | URL prefix for docs pages (`/docs/...`) |
 | `docs_title` | `Docs` | Docs index title and site docs label |
-| `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 400 visible docs, then `section` if the templates use `section.collapsed` |
+| `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_description` | `Documentation` | Fallback description for a synthetic docs landing page |
 | `feed_path` | `feed.xml` | RSS output path relative to the output root; `""` disables the feed and empties `site.feed_url` |
 | `excerpt_length` | `240` | Auto-excerpt maximum length in bytes; truncation happens on a word boundary |

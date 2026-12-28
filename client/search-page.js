@@ -27,7 +27,7 @@ function show(hit, result) {
 
 function render() {
   const query = input.value.trim();
-  const note = failed ? "The full index did not load, so this searches titles and descriptions only. " : "";
+  const note = failed ? "The full index did not load, so this searches the list of pages only. " : "";
   if (!query) {
     list.replaceChildren(...catalog);
     status.textContent = note + "All " + catalog.length + " pages.";

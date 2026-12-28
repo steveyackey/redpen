@@ -657,7 +657,7 @@ priv fn render_docs_landing(b: SiteBuild, mut out: SiteOutput) needs { std.sys.F
 
 /// Listing every page on every page makes large docs sites grow quadratically, so `auto` stops
 /// doing it past this many pages when the templates can show a collapsed section.
-const FULL_SIDEBAR_PAGES: u64 = 400
+const FULL_SIDEBAR_PAGES: u64 = 60
 
 priv fn collapses_sidebar(b: SiteBuild) -> bool {
     if b.cfg.docs_sidebar == "section" { return true }

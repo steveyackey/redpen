@@ -47,7 +47,7 @@
   - `--sizes "100 400 1600"`, `--profiles "blog docs"`, `--samples 7`, `--json`.
 - `blood bench` runs the micro-benchmarks in `src/micro_bench.blood`; `blood bench --compare REF` compares them.
 - Review results (Apple arm64, medians of 3 samples, output identical), before → after the clone and quadratic-scan removal: blog 1600 posts 27.4 s → 0.68 s; docs 1600 pages 31.8 s → 6.8 s; 1600 cards on one page 114 ms → 6.7 ms.
-- A full docs sidebar on every page makes output quadratic in page count, so `docs_sidebar: auto` collapses other sections past 400 docs. `paginator.window` does the same for long listings.
+- A full docs sidebar on every page makes output quadratic in page count, so `docs_sidebar: auto` collapses other sections past 60 docs. `paginator.window` does the same for long listings.
 - `blood build --release --lto full` cut CPU time by about 18% and build time by about 4% at 40,000 pages. The release workflow does not use it: on Linux it needs `ld.lld`.
 - `redpen bench [N]` generates N synthetic posts in memory / temp dir and reports: posts/sec, ms/page, total bytes, output files, cold build time.
 - Targets to assert in tests (hardware-dependent, generous ceilings for CI):
