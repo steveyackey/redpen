@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.1](https://github.com/steveyackey/redpen/compare/v0.3.0...v0.3.1) (2026-12-28)
+
+### Bug Fixes
+
+* rank search results on the page like the command line does ([3f13990](https://github.com/steveyackey/redpen/commit/3f139906ca15efed57f22abf0a0b33876784eac7))
+
 ## [0.3.0](https://github.com/steveyackey/redpen/compare/v0.2.0...v0.3.0) (2026-12-28)
 
 ### Features
