@@ -296,6 +296,7 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
         m.insert("source", Value.Str(text))
         return json_reply(200u16, m)
     }
+    if text != current && read_only(full) { return edit_error(403u16, "This file is read-only.") }
     if text != current { std.sys.write_text(full, text)? }
     preview_clear_text(mut p, path)
     let _ = Preview.refresh(mut p)

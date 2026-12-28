@@ -254,17 +254,121 @@ priv fn yaml_scalar(v: Value, quoted: bool) -> str {
     }
 }
 
-/// `key: value` in the style of `old`, the lines it replaces.
+/// The comment at the end of a line of YAML, from its `#`, or `""`.
+priv fn yaml_comment(line: str) -> str {
+    let quote = 0u8
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        let before = if i == 0u64 { ' ' } else { line.byte(i - 1u64) }
+        if quote != 0u8 {
+            if b == quote && before != '\\' { quote = 0u8 }
+        } else if (b == '"' || b == '\'') && (is_ws(before) || before == '[' || before == ',' || before == '{' || before == ':') {
+            quote = b
+        } else if b == '#' && is_ws(before) { return line[i..line.len()].trim_end().clone() }
+    }
+    ""
+}
+
+/// The name a line of frontmatter gives a value to, as it is written there, or `""`.
+priv fn yaml_key(line: str, key: str) -> str {
+    for name in [key.clone(), "\"$key\"", "'$key'"] {
+        if !line.starts_with(name) { continue }
+        let rest = line[name.len()..line.len()].trim_start()
+        if rest.starts_with(":") { return name.clone() }
+    }
+    ""
+}
+
+/// The value of a list item as JSON, or `None` when it cannot be read on its own.
+priv fn yaml_item_value(chunk: str) -> Option<str> {
+    try { .Some(value_json(value_index(parse_yaml_value(chunk)?, 0))) } catch { yaml.Error { .. } => .None }
+}
+
+/// The lines of a list item each, with the comments above it, by the value it has. The last entry
+/// has what follows the last item.
+priv fn yaml_items(lines: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new()
+    let dash: Option<u64> = .None
+    let start: u64 = 0u64
+    let item = u64.MAX
+    let pos: u64 = 0u64
+    // A comment under an item belongs to the next one.
+    let loose = u64.MAX
+    while pos < lines.len() {
+        let next = (find_from(lines, pos, "\n") ?? (lines.len() - 1u64)) + 1u64
+        let line = lines[pos..next]
+        let indent = line.len() - line.trim_start().len()
+        let text = line.trim()
+        if text.starts_with("-") && indent == (dash ?? indent) {
+            dash = .Some(indent)
+            if item != u64.MAX {
+                let end = if loose == u64.MAX { pos } else { loose }
+                out.push((yaml_item_value(lines[item..end].clone()) ?? "", lines[start..end].clone()))
+                start = end
+            }
+            item = pos
+            loose = u64.MAX
+        } else if text.is_empty() || text.starts_with("#") {
+            if loose == u64.MAX { loose = pos }
+        } else { loose = u64.MAX }
+        pos = next
+    }
+    if item != u64.MAX {
+        let end = if loose == u64.MAX { lines.len() } else { loose }
+        out.push((yaml_item_value(lines[item..end].clone()) ?? "", lines[start..end].clone()))
+        start = end
+    }
+    out.push(("", lines[start..lines.len()].clone()))
+    out
+}
+
+/// `key: value` in the style of `old`, the lines it replaces, with the comments in them.
 priv fn yaml_entry(key: str, value: Value, old: str, eol: str) -> str {
+    let first = old[0..old.find("\n") ?? old.len()]
+    let name = if yaml_key(first, key).is_empty() { key.clone() } else { yaml_key(first, key) }
+    let after = if old.is_empty() { "" } else { first[(first.find(":") ?? 0u64) + 1u64..first.len()].trim() }
+    // In a block of text `#` is a character like any other.
+    let block_text = after.starts_with("|") || after.starts_with(">")
+    let comment = yaml_comment(first)
+    let above = ""
+    let rest = if first.len() + 1u64 < old.len() && !block_text { old[first.len() + 1u64..old.len()].clone() } else { "" }
+    let items_below = rest.trim_start().starts_with("-") || (rest.trim_start().starts_with("#") && yaml_items(rest).len() > 1u64)
+    let keeps_items = if value is .List(items) { items_below && !items.is_empty() } else { false }
+    if !keeps_items && !rest.is_empty() {
+        for line in rest.split("\n") {
+            let note = yaml_comment(line)
+            if note.is_empty() { continue }
+            if above.is_empty() && !comment.is_empty() { above.push("$comment$eol") }
+            above.push("$note$eol")
+        }
+    }
+    if !above.is_empty() { comment = "" }
+    let entry = yaml_lines(name, value, old, rest, keeps_items, eol)
+    if comment.is_empty() { return "$above$entry" }
+    let end = entry.find(eol) ?? entry.len()
+    "${entry[0..end]} $comment${entry[end..entry.len()]}"
+}
+
+priv fn yaml_lines(key: str, value: Value, old: str, rest: str, keeps_items: bool, eol: str) -> str {
     if value is .List(items) {
-        let dash = old.find("\n") ?? u64.MAX
-        let block = dash != u64.MAX && old[dash..old.len()].trim_start().starts_with("-")
-        if block && !items.is_empty() {
-            let rest = old[dash + 1u64..old.len()]
-            let indent = rest[0..rest.len() - rest.trim_start().len()]
+        if keeps_items {
+            let there = yaml_items(rest)
+            let dash = rest.find("-") ?? 0u64
+            let indent = rest[edit_line_start(rest, dash)..dash]
+            if !text_is_blank(indent) { indent = "" }
             let quoted = rest.contains("- \"")
+            let used: Set<u64> = Set.new()
             let out = "$key:$eol"
-            for item in items { out.push("$indent- ${yaml_scalar(item, quoted)}$eol") }
+            for item in items {
+                let same = value_json(item)
+                let at = for i in 0..there.len() { if there[i].0 == same && !used.contains(i) { break i } } else { u64.MAX }
+                if at == u64.MAX { out.push("$indent- ${yaml_scalar(item, quoted)}$eol") } else {
+                    used.insert(at)
+                    out.push(there[at].1)
+                }
+            }
+            let last = there[there.len() - 1u64].1
+            if !text_is_blank(last) { out.push(last) }
             return out
         }
         if !items.is_empty() && items[0] is .Map(_) {
@@ -282,6 +386,18 @@ priv fn yaml_entry(key: str, value: Value, old: str, eol: str) -> str {
 
 priv fn yaml_continues(line: str) -> bool {
     line.starts_with(" ") || line.starts_with("\t") || line.starts_with("-") || line.starts_with("]") || line.starts_with("}")
+}
+
+/// Whether list items follow after comments and empty lines.
+priv fn yaml_list_goes_on(head: str, from: u64) -> bool {
+    let pos = from
+    while pos < head.len() {
+        let next = (find_from(head, pos, "\n") ?? (head.len() - 1u64)) + 1u64
+        let line = head[pos..next]
+        if !text_is_blank(line) && !line.starts_with("#") { return line.starts_with("- ") || line.starts_with(" ") }
+        pos = next
+    }
+    false
 }
 
 /// Set one top-level frontmatter field in `head`, or remove it when `value` is `Null`. Every other
@@ -305,12 +421,12 @@ pub fn set_field(head: str, key: str, value: Value) -> str {
             break
         }
         if start == u64.MAX {
-            if line.starts_with("$key:") {
+            if !yaml_key(line, key).is_empty() {
                 start = pos
                 end = next
             }
         } else if end == pos || text_is_blank(head[end..pos]) {
-            if yaml_continues(line) { end = next }
+            if yaml_continues(line) || (line.starts_with("#") && yaml_list_goes_on(head, next)) { end = next }
         }
         pos = next
     }

@@ -250,7 +250,7 @@ Frontmatter `aliases` generates 301 rules, written only when at least one alias 
 /old-install/ /docs/guides/install/ 301
 ```
 
-Aliases work on posts, pages, and docs. Drafts are excluded. Hosts that support `_redirects` (Cloudflare Pages, Netlify) apply it automatically; configure equivalent redirects elsewhere.
+Aliases work on posts, pages, and docs. Drafts are excluded, and so are aliases that a page has as its own address. Hosts that support `_redirects` (Cloudflare Pages, Netlify) apply it automatically; configure equivalent redirects elsewhere.
 
 ## The audit gate
 

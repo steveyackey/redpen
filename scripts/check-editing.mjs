@@ -168,6 +168,45 @@ try {
   await undone("deleting a section");
   await settled("content/docs/part-1/page-1.md");
 
+  // ---- Writing while a change is on its way ----------------------------------
+  const slow = (action) => run(`window.realFetch ??= window.fetch; window.fetch = async (...a) => { const r = await realFetch(...a); if (a[0].endsWith("/api/${action}")) await new Promise((done) => setTimeout(done, 900)); return r; }`);
+  const write = async (text) => { await run(`const f = document.querySelector("#page"), d = f.contentDocument, p = [...d.querySelectorAll("[data-rp-root] p")].at(-1); f.contentWindow.focus(); d.querySelector("[data-rp-root]").focus(); d.getSelection().selectAllChildren(p); d.getSelection().collapseToEnd()`); await send("Input.insertText", { text }); };
+  const notice = () => run('const n = document.querySelector("#notice"); return n.hidden ? "" : n.textContent');
+  const placed = path.join(site, "content/docs/part-2/page-1-2.md");
+  // A save that is still on its way must not be left behind.
+  await slow("save");
+  await write(" SAVED-LATE");
+  await sleep(1000);
+  await drag(row("Chapter 1.1"), row("Chapter 2.3"), false);
+  await settled("content/docs/part-2/page-1-2.md");
+  expect("words typed before a move", fs.readFileSync(placed, "utf8").includes("SAVED-LATE"), true);
+  expect("no message after a move", await notice(), "");
+  await slow("revert");
+  await click(button("Undo", "#toasts"));
+  await sleep(600);
+  await send("Input.insertText", { text: "LOST" });
+  await settled("content/docs/part-1/page-1.md");
+  expect("no message after a slow undo", await notice(), "");
+  await slow("place");
+  await write(" BEFORE");
+  await drag(row("Chapter 1.1"), row("Chapter 2.3"), false);
+  await sleep(500);
+  await send("Input.insertText", { text: " DURING" });
+  await settled("content/docs/part-2/page-1-2.md");
+  await sleep(1200);
+  expect("no message after a slow move", await notice(), "");
+  expect("the file at the old place after a slow move", fs.existsSync(path.join(site, "content/docs/part-1/page-1.md")), false);
+  expect("words typed right before a slow move", fs.readFileSync(placed, "utf8").includes("BEFORE"), true);
+  const inPage = () => run('return document.querySelector("#page").contentDocument.querySelector("[data-rp-root]").textContent');
+  expect("the page shows what its file has", (await inPage()).includes("DURING"), fs.readFileSync(placed, "utf8").includes("DURING"));
+  await slow("save");
+  await write(" LAST-WORDS");
+  await sleep(1000);
+  await click(button("Move to trash", "#details"));
+  await until("the page is in the trash", `return document.querySelector("#where").textContent === "" || !document.querySelector("#welcome").hidden`);
+  expect("words typed right before the trash", fs.readFileSync(path.join(site, ".redpen-trash/content/docs/part-2/page-1-2.md"), "utf8").includes("LAST-WORDS"), true);
+  expect("no message after the trash", await notice(), "");
+
   expect("filters on a small site", await run('return document.querySelector("#show").hidden'), true);
 
   // ---- A larger site -------------------------------------------------------

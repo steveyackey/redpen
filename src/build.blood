@@ -339,6 +339,13 @@ priv enum Job {
 
 /// Large one-off files come first so they overlap with the pages instead of trailing them.
 priv fn build_jobs(b: SiteBuild) -> Vec<Job> {
+    let jobs = output_jobs(b)
+    if !site_redirects(b).is_empty() { jobs.push(.Redirects) }
+    jobs
+}
+
+/// Every job but the redirects, which depend on what the others write.
+priv fn output_jobs(b: SiteBuild) -> Vec<Job> {
     let jobs: Vec<Job> = [.Home]
     if b.cfg.page_script { jobs.push(.Scripts) }
     if has_search_page(b) { jobs.push(.Search) }
@@ -371,7 +378,6 @@ priv fn build_jobs(b: SiteBuild) -> Vec<Job> {
     for i in 0..b.docs.len() { jobs.push(.Doc(i)) }
     if b.cfg.sitemap { jobs.push(.Sitemap) }
     if b.cfg.headers_file { jobs.push(.Headers) }
-    if !site_redirects(b).is_empty() { jobs.push(.Redirects) }
     jobs
 }
 
@@ -484,11 +490,17 @@ priv fn bundle_paths(b: SiteBuild) -> Vec<str> {
     paths
 }
 
+priv fn has_aliases(docs: [Doc]) -> bool { for d in docs { if !d.aliases.is_empty() { break true } } else { false } }
+
 priv fn site_redirects(b: SiteBuild) -> str {
-    let out = redirects_text(b.posts)
-    out.push(redirects_text(b.pages))
-    if b.landing is .Some(d) { out.push(redirects_text([d.clone()])) }
-    out.push(redirects_text(b.docs))
+    let landing: Vec<Doc> = if b.landing is .Some(d) { [d.clone()] } else { Vec.new() }
+    let groups = [b.posts.view_of(), b.pages.view_of(), landing.view_of(), b.docs.view_of()]
+    let any = for docs in groups { if has_aliases(docs) { break true } } else { false }
+    if !any { return "" }
+    let live: Set<str> = Set.new()
+    for job in output_jobs(b) { for path in job_paths(b, job) { live.insert(path.clone()) } }
+    let out = ""
+    for docs in groups { out.push(redirects_text(docs, live)) }
     out
 }
 

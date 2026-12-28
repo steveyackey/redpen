@@ -54,6 +54,7 @@ const app = {
 
   /** Load the site list again, and the open document if its file changed. */
   async refresh() {
+    while (changing) await changing;
     await this.loadSite();
     if (!this.doc) return;
     const { path } = this.doc;
@@ -78,6 +79,7 @@ const app = {
     if (innerWidth <= 760 && !stay) document.body.classList.add('no-sidebar');
     let doc;
     try {
+      while (changing) await changing;
       if (this.doc && this.dirty && !await this.save()) throw null;
       doc = await request('doc?path=' + encodeURIComponent(path));
     } catch (error) {
@@ -225,13 +227,53 @@ const app = {
   },
 
 
+  /**
+   * Change files on the server while nobody can write in the page. Everything typed before is saved
+   * first. `run` gets a function to call once the files are written and `doc` names the right one.
+   */
+  async alone(run) {
+    do {
+      while (changing) await changing;
+      while (saving || this.dirty) {
+        if (saving) await saving; else if (!await this.save()) return null;
+      }
+    } while (changing);
+    let release;
+    changing = new Promise((done) => { release = done; });
+    const mine = changing;
+    const written = () => { if (changing === mine) changing = null; release(); };
+    const parts = [$('stage'), $('details')];
+    const focused = document.activeElement;
+    for (const part of parts) part.inert = true;
+    try { return await run(written); } finally {
+      written();
+      for (const part of parts) part.inert = false;
+      if (focused?.isConnected && document.activeElement === document.body) focused.focus();
+    }
+  },
+
+  /** Keep to the open page when its file moved or got new text. Returns its entry in `files`. */
+  follow(files) {
+    const own = this.doc && files.find((file) => (file.was ?? file.path) === this.doc.path);
+    if (own?.path.startsWith('.redpen-trash/')) {
+      this.forget();
+      this.address();
+    } else if (own) Object.assign(this.doc, { path: own.path, hash: own.hash });
+    return own;
+  },
+
   /** Put back what a change to several files did, and open a page. */
-  async undoChange(files, path) {
-    if (this.dirty && !await this.save()) return;
-    try { await api('revert', { files }); } catch (error) { return toast(error.message); }
-    await this.loadSite();
-    await (path ? this.open(path, true) : this.refresh());
-    say('Undone');
+  undoChange(files, path) {
+    return this.alone(async (written) => {
+      let done;
+      try { done = await api('revert', { files }); } catch (error) { return toast(error.message); }
+      this.follow(done.files);
+      written();
+      await this.loadSite();
+      await (path ? this.open(path, true) : this.refresh());
+      if (done.error) this.notice(done.error);
+      return say('Undone');
+    });
   },
 
   async trash() {
@@ -240,20 +282,20 @@ const app = {
       await this.open(path);
       return toast('Another page was on the screen. This is the page to move to the trash; try again.');
     }
-    if (this.dirty && !await this.save()) return;
-    try {
-      const gone = await api('trash', { path });
-      this.forget();
-      this.address();
+    return this.alone(async (written) => {
+      let gone;
+      try { gone = await api('trash', { path }); } catch (error) { return toast(error.message); }
+      this.follow(gone.files);
+      written();
       await this.loadSite();
       drawDetails();
       welcome();
-      toast('Moved to the trash', { label: 'Undo', run: async () => {
+      return toast('Moved to the trash', { label: 'Undo', run: async () => {
         try { await api('restore', { path, from: gone.path }); } catch (error) { return toast(error.message); }
         await this.loadSite();
         return this.open(path);
       } });
-    } catch (error) { toast(error.message); }
+    });
   },
 
   async upload(file) {
@@ -291,6 +333,7 @@ const app = {
   /** Save now. Returns whether the file on disk has everything. */
   async save() {
     clearTimeout(saveTimer);
+    while (changing) await changing;
     if (saving) { await saving; return this.dirty ? this.save() : true; }
     const { doc } = this;
     if (!doc || this.conflict) return !this.dirty;
@@ -355,7 +398,7 @@ const app = {
   },
 
   notice(message, ...actions) {
-    $('notice').replaceChildren(h('span', {}, message), ...actions);
+    $('notice').replaceChildren(h('span', {}, message), ...actions.filter(Boolean));
     $('notice').hidden = false;
   },
 
@@ -412,6 +455,8 @@ const app = {
 };
 
 let saving = null;
+/** Settled once a change to several files is written. */
+let changing = null;
 let saveTimer = 0;
 let savedBody = '';
 

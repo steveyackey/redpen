@@ -208,3 +208,84 @@ test "editor: a section is merged or thrown away, and its pages are never lost" 
         assert std.sys.Fs.exists("$root/content/docs/alpha/a1.md")?
     }
 }
+
+test "editor: names that are the same on this disk never replace each other" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-section-names")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let at = "/_redpen/api/section"
+        // The second pair is one name, written with one and with two characters for the last letter.
+        for (dir, page) in [("manual", "Manual"), ("caf\u{e9}", "cafe\u{301}")] {
+            for d in [dir.clone(), "other"] { std.sys.Fs.make_dir_all("$root/content/docs/$d")? }
+            sec_page(root, "$dir/index.md", "title: First", "FIRST TEXT")?
+            sec_page(root, "$dir/$page.md", "title: Second", "SECOND TEXT")?
+            sec_page(root, "other/x.md", "title: X", "x")?
+            let before = sec_files(root)?
+            let p = Preview.open(root, true)
+            let (status, merged) = ed_call(mut p, "POST", at, "{\"action\":\"merge\",\"section\":\"$dir\",\"to\":\"other\",\"pages\":[\"content/docs/$dir/index.md\",\"content/docs/$dir/$page.md\"]}")
+            assert status == 200u16
+            let now = sec_files(root)?
+            assert now.len() == before.len()
+            let all = ""
+            for text in now.values_view() { all.push(text) }
+            assert all.contains("FIRST TEXT") && all.contains("SECOND TEXT")
+            assert undo_all(mut p, merged) == 200u16
+            assert same_files(sec_files(root)?, before)
+            std.sys.Fs.remove_tree("$root/content/docs/$dir")?
+        }
+    }
+}
+
+test "editor: a section merged into the one above keeps the links of its first page" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-section-up")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        std.sys.Fs.make_dir_all("$root/content/docs/a/sub")?
+        sec_page(root, "intro.md", "title: Intro", "See [A](a/index.md).")?
+        sec_page(root, "a/index.md", "title: A", "[Intro](../intro.md) and [deep](sub/deep.md).")?
+        sec_page(root, "a/sub/deep.md", "title: Deep", "[A](../index.md)")?
+        let before = sec_files(root)?
+        let p = Preview.open(root, true)
+        let (status, merged) = ed_call(mut p, "POST", "/_redpen/api/section", "{\"action\":\"merge\",\"section\":\"a\",\"to\":\"\",\"pages\":[\"content/docs/a/index.md\"]}")
+        assert status == 200u16
+        let now = std.sys.Fs.read_text("$root/content/docs/a.md")?
+        assert now.contains("[Intro](intro.md) and [deep](a/sub/deep.md)") && !now.contains("aliases")
+        assert std.sys.Fs.read_text("$root/content/docs/intro.md")?.contains("[A](a.md)")
+        assert std.sys.Fs.read_text("$root/content/docs/a/sub/deep.md")?.contains("[A](../../a.md)")
+        assert undo_all(mut p, merged) == 200u16
+        assert same_files(sec_files(root)?, before)
+    }
+}
+
+test "editor: a hidden first page with text of its own is kept when sections merge" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-section-hidden")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        sec_site(root)?
+        sec_page(root, "alpha/index.md", "title: Alpha\nhidden: true", "Notes that someone wrote.")?
+        let p = Preview.open(root, true)
+        let own = "[\"content/docs/alpha/index.md\",\"content/docs/alpha/a1.md\",\"content/docs/alpha/a2.md\",\"content/docs/alpha/a3.md\"]"
+        assert ed_call(mut p, "POST", "/_redpen/api/section", "{\"action\":\"merge\",\"section\":\"alpha\",\"to\":\"beta\",\"pages\":$own}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/docs/beta/alpha.md")?.contains("Notes that someone wrote.")
+    }
+}
+
+test "editor: pages that would share an address do not move" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-section-address")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        sec_site(root)?
+        sec_page(root, "alpha/a1.md", "title: A1\nslug: alpha", "x")?
+        let before = sec_files(root)?
+        let p = Preview.open(root, true)
+        let own = "[\"content/docs/alpha/index.md\",\"content/docs/alpha/a1.md\",\"content/docs/alpha/a2.md\",\"content/docs/alpha/a3.md\"]"
+        assert ed_call(mut p, "POST", "/_redpen/api/section", "{\"action\":\"merge\",\"section\":\"alpha\",\"to\":\"beta\",\"pages\":$own}").0 == 422u16
+        assert same_files(sec_files(root)?, before)
+    }
+}

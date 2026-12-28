@@ -9,28 +9,27 @@ const movableSections = () => app.site.sections.map((section) => section.slug).f
 const titleOf = (path) => app.site.docs.find((doc) => doc.path === path)?.title || 'Untitled';
 
 /** Send a change to several files, show the result, and offer to undo it. */
-async function arrange(action, body, message) {
-  if (app.dirty && !await app.save()) return null;
+const arrange = (action, body, message) => app.alone(async (written) => {
   const open = app.doc?.path;
   let done;
   try { done = await api(action, body); } catch (error) {
+    written();
     if (error.status === 409) await app.loadSite();
     toast(error.message);
     return null;
   }
+  const own = app.follow(done.files);
+  written();
   await app.loadSite();
-  const own = open && done.files.find((file) => (file.was ?? file.path) === open);
-  if (own?.path.startsWith('.redpen-trash/')) {
-    app.forget();
-    app.address();
-    drawTree();
+  if (own && !app.doc) {
     drawDetails();
     welcome();
   } else if (own) await app.open(own.path, true);
   else app.refreshPage();
+  if (done.error) app.notice(done.error);
   toast(message(done), { label: 'Undo', run: () => app.undoChange(done.files, own ? open : null) });
   return done;
-}
+});
 
 const linksNote = (done) => done.links ? ' ' + plural(done.links, 'link') + ' updated.' : '';
 

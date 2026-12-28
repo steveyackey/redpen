@@ -82,6 +82,8 @@ priv fn settle_orders(list: Vec<Place>, at: u64, count: u64) -> Vec<u64> {
     best
 }
 
+const INDEX_TEXT: str = "The pages of this section are in the sidebar."
+
 priv fn docs_prefix(p: Preview) -> str { docs_dir_of(p.cfg, DocKind.Doc).clone() }
 
 /// Paths of the docs in a section, its `index.md` too, in the order of the sidebar.
@@ -180,7 +182,7 @@ priv fn plan_index(p: Preview, mut plan: Plan, slug: str) -> u64 needs { std.sys
     if std.sys.Fs.exists("${p.root}/$path")? { return plan_file(mut plan, p.root, path)? }
     let title = scaffold_yaml_quote(docs_section_title(p.site.sections, slug))
     let i = plan.changes.len()
-    plan.changes.push(Change { from: "", to: path.clone(), before: "", after: "---\ntitle: $title\ndescription: $title\nhidden: true\nsection_title: $title\n---\n\nThe pages of this section are in the sidebar.\n" })
+    plan.changes.push(Change { from: "", to: path.clone(), before: "", after: "---\ntitle: $title\ndescription: $title\nhidden: true\nsection_title: $title\n---\n\n$INDEX_TEXT\n" })
     plan.at.insert(path, i)
     i
 }
@@ -263,6 +265,23 @@ priv fn move_section(mut p: Preview, slug: str, to: str) -> Reply needs { std.sy
     carry_out(mut p, plan, m)?
 }
 
+/// Whether a hidden `index.md` holds nothing but the section's name and order.
+priv fn only_names(d: Doc) -> bool {
+    let text = d.body.trim()
+    if !value_bool_or(d.extra, "hidden", false) || !(text.is_empty() || text == INDEX_TEXT) { return false }
+    let .Map(fields) = d.extra else { return false }
+    for key in fields.keys_view() { if !" title description hidden section_title section_order order date draft ".contains(" $key ") { return false } }
+    true
+}
+
+/// Whether the file `path` could also be called `name` on this disk. Many disks ignore case, and
+/// how an accent is written.
+priv fn also_named(root: str, path: str, name: str) -> bool needs { std.sys.Fs } {
+    let .Some(one) = stat_or_none("$root/$path") else { return false }
+    let .Some(other) = stat_or_none("$root/${parent_rel(path)}/$name") else { return false }
+    one.inode != 0u64 && one.inode == other.inode && one.dev == other.dev
+}
+
 /// Take a section away. Its own pages go to the end of the section `to`, or to the trash. Sections
 /// in it stay.
 priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
@@ -292,7 +311,7 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Rep
         let stem = file_stem(one.path).clone()
         if is_index_path(one.path) {
             // One that only holds the section's name and order has done its work. Any other is a page.
-            if doc_at(p, one.path) is .Some(d) && value_bool_or(d.extra, "hidden", false) {
+            if doc_at(p, one.path) is .Some(d) && only_names(d) {
                 let gone = trash_name(p, one.path)?
                 let i = plan_file(mut plan, p.root, one.path)?
                 plan.changes[i].to = gone
@@ -302,12 +321,17 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Rep
         }
         let n: u64 = 1u64
         let name = "$target/$stem.md"
-        while std.sys.Fs.exists("${p.root}/$name")? || taken.contains(name) {
+        loop {
+            let clash = std.sys.Fs.exists("${p.root}/$name")? || taken.contains(std.text.lower(name))
+            for (other, planned, _) in moves {
+                clash = clash || (base_name(planned) == base_name(other) && also_named(p.root, other, base_name(name))) || (base_name(name) == base_name(one.path) && also_named(p.root, one.path, base_name(planned)))
+            }
+            if !clash { break }
             n += 1u64
             name = "$target/$stem-$n.md"
         }
         if n > 1u64 { renamed += 1u64 }
-        taken.insert(name.clone())
+        taken.insert(std.text.lower(name))
         moves.push((one.path.clone(), name.clone(), .None))
         list.push(Place { path: one.path.clone(), order: one.order, title: one.title.clone(), source: name[dir.len() + 1u64..name.len()].clone() })
     }

@@ -130,7 +130,9 @@ priv fn site_routes(cfg: SiteConfig, ts: TemplateSet, content: SiteContent, tags
     }
     if cfg.search_index { route_file(mut routes, "search-index.json", "search-index") }
     if cfg.headers_file { route_file(mut routes, "_headers", "headers") }
-    if !redirects_text(content.all()).is_empty() { route_file(mut routes, "_redirects", "redirects") }
+    let live: Set<str> = Set.new()
+    for r in routes { live.insert(r.path.clone()) }
+    if !redirects_text(content.all(), live).is_empty() { route_file(mut routes, "_redirects", "redirects") }
     routes
 }
 

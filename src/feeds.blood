@@ -188,10 +188,15 @@ priv fn headers_text(cfg: SiteConfig, markdown_paths: Vec<str>, bundle_paths: Ve
     out
 }
 
-pub fn redirects_text(docs: [Doc]) -> str {
+/// Rules for `aliases`. Some hosts follow a rule even where a page exists, so old addresses that
+/// are in `live`, the paths of the site's own output, have none.
+pub fn redirects_text(docs: [Doc], live: Set<str>) -> str {
     let out = ""
     for d in docs {
-        for a in d.aliases { out.push("${normalize_url(a)} ${d.url} 301\n") }
+        for a in d.aliases {
+            let from = normalize_url(a)
+            if !live.contains(url_to_output_path(from, "index.html")) { out.push("$from ${d.url} 301\n") }
+        }
     }
     out
 }

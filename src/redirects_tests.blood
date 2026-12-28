@@ -14,3 +14,17 @@ test "redirects: a site's own rules come before aliases, and audit takes links t
         assert audit_site("/s/public", true, false, "")?.problems.len() == 1u64
     }
 }
+
+test "redirects: a page that exists is never redirected away" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        std.sys.write_text("/s/content/pages/new.md", "---\ntitle: New\naliases: [\"/old/\", \"/gone/\", \"/blog/\"]\n---\nx\n")?
+        std.sys.write_text("/s/content/pages/old.md", "---\ntitle: Old\n---\nAnother page at the old address.\n")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.read_text("/s/public/_redirects")? == "/gone/ /new/ 301\n"
+        assert std.sys.Fs.read_text("/s/public/old/index.html")?.contains("Another page")
+        std.sys.write_text("/s/content/pages/new.md", "---\ntitle: New\naliases: [\"/old/\"]\n---\nx\n")?
+        let _ = build_site("/s", .None, false)?
+        assert !std.sys.Fs.exists("/s/public/_redirects")?
+    }
+}

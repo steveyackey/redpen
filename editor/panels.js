@@ -623,16 +623,18 @@ function labelsDialog(field = 'tags') {
     for (const control of dialog.querySelectorAll('button, input')) control.disabled = true;
     dialog.querySelector('h2').textContent = to ? 'Renaming…' : 'Removing…';
     try {
-      const done = await api('relabel', { field, from, to });
+      const done = await app.alone(() => api('relabel', { field, from, to }));
+      if (!done) return labelsDialog(field);
       await app.refresh();
+      if (done.error) app.notice(done.error);
       const count = plural(done.files.filter((file) => file.path !== 'site.yaml').length, 'page');
       toast(to ? 'Renamed “' + from + '” to “' + to + '” on ' + count : 'Removed “' + from + '” from ' + count, { label: 'Undo', run: async () => {
-        try { await api('revert', { files: done.files }); } catch (error) { toast(error.message); }
+        try { await app.alone(() => api('revert', { files: done.files })); } catch (error) { toast(error.message); }
         await app.refresh();
         if (dialog.open) labelsDialog(field);
       } });
     } catch (error) { toast(error.message); }
-    labelsDialog(field);
+    return labelsDialog(field);
   };
   const values = app.site.fields[field]?.values ?? [];
   const rows = values.map(({ name, count }) => {

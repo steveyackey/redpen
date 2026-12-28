@@ -17,6 +17,7 @@ priv struct LinkMoves {
 
 priv struct LinkTarget {
     url: str
+    /// The query and the heading.
     frag: str
     md: bool
     index: bool
@@ -81,15 +82,23 @@ priv fn push_attribute(s: str, at: u64, end: u64, mut out: Vec<(u64, u64)>) -> u
     if close >= end { return at + 1u64 }
     let value = s[at + 2u64..close]
     let named = s[0..at].ends_with(" href") || s[0..at].ends_with(" src")
-    let path = value[0..value.find("#") ?? value.len()]
+    let path = value[0..path_end(value)]
     if !value.contains(" ") && (named || path.ends_with(".md") || value.starts_with("/")) { out.push((at + 2u64, close)) }
     close + 1u64
+}
+
+/// Where the path of a link ends and its query or heading starts.
+priv fn path_end(value: str) -> u64 {
+    for i in 0..value.len() { if value.byte(i) == '?' || value.byte(i) == '#' { return i } }
+    value.len()
 }
 
 /// Links in one run of lines without code blocks.
 priv fn push_inline_links(s: str, from: u64, end: u64, mut out: Vec<(u64, u64)>) {
     let i = from
     let line_start = true
+    // Inside a shortcode or an HTML tag, the only places where `name="value"` can be a link.
+    let tag = false
     while i < end {
         let b = s.byte(i)
         if line_start && b == '[' && !(i + 1u64 < end && s.byte(i + 1u64) == '^') {
@@ -107,14 +116,19 @@ priv fn push_inline_links(s: str, from: u64, end: u64, mut out: Vec<(u64, u64)>)
             i += 1u64
             continue
         }
-        if b != ' ' { line_start = false }
+        // Quote and list marks may stand before a definition.
+        let mark = b == '>' || ((b == '-' || b == '*' || b == '+') && i + 1u64 < end && s.byte(i + 1u64) == ' ')
+        if b != ' ' && !(line_start && mark) { line_start = false }
+        if (b == '<' || b == '%') && s[from..i].ends_with("{{") { tag = true }
+        if b == '<' && i + 1u64 < end && is_ascii_alpha(s.byte(i + 1u64)) { tag = true }
+        if (b == '>' && !line_start) || (b == '%' && s[i..end].starts_with("%}}")) { tag = false }
         if b == '\\' {
             i += 2u64
         } else if b == '`' {
             i = code_span_end(s, i, end)
         } else if b == ']' && i + 1u64 < end && s.byte(i + 1u64) == '(' {
             i = push_destination(s, i + 2u64, end, mut out)
-        } else if b == '=' {
+        } else if b == '=' && tag {
             i = push_attribute(s, i, end, mut out)
         } else {
             i += 1u64
@@ -145,6 +159,19 @@ priv fn inside_containers(line: str) -> str {
     }
 }
 
+/// `line` without its first `count` quote marks, or `None` when it has fewer.
+priv fn inside_quotes(line: str, count: u64) -> Option<str> {
+    let at: u64 = 0u64
+    for _ in 0..count {
+        while at < line.len() && is_ws(line.byte(at)) { at += 1u64 }
+        if at >= line.len() || line.byte(at) != '>' { return .None }
+        at += 1u64
+    }
+    .Some(line[at..line.len()].clone())
+}
+
+priv fn indent_of(line: str) -> u64 { line.len() - line.trim_start().len() }
+
 priv fn fence_run(line: str) -> u64 {
     if line.is_empty() || (line.byte(0) != '`' && line.byte(0) != '~') { return 0u64 }
     let n: u64 = 0u64
@@ -157,6 +184,9 @@ priv fn link_spots(body: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = Vec.new()
     let run = u64.MAX
     let fence = ""
+    // How many quotes the open fence stands in, and how far from their edge.
+    let quotes: u64 = 0u64
+    let column: u64 = 0u64
     let listed = false
     let blank = true
     let pos: u64 = 0u64
@@ -165,12 +195,20 @@ priv fn link_spots(body: str) -> Vec<(u64, u64)> {
         let line = body[pos..next]
         let text = inside_containers(line).trim_end().clone()
         let code = false
+        // The end of a quote ends the code in it.
+        if !fence.is_empty() && quotes > 0u64 && inside_quotes(line, quotes) is .None { fence = "" }
         if !fence.is_empty() {
             code = true
-            if fence_run(text) >= fence.len() && text.byte(0) == fence.byte(0) && fence_run(text) == text.len() { fence = "" }
+            // Marks of lists and quotes in code are part of the code.
+            let own = inside_quotes(line, quotes) ?? ""
+            let end = own.trim()
+            if indent_of(own) <= column + 3u64 && fence_run(end) >= fence.len() && end.byte(0) == fence.byte(0) && fence_run(end) == end.len() { fence = "" }
         } else if fence_run(text) > 0u64 {
             code = true
             fence = text[0..fence_run(text)].clone()
+            let marks = line[0..line.find(fence) ?? 0u64].clone()
+            quotes = marks.split(">").len() - 1u64
+            column = marks.len() - (if quotes == 0u64 { 0u64 } else { (marks.rfind(">") ?? 0u64) + 1u64 })
         } else if !text.is_empty() {
             let indented = line.starts_with("    ") || line.starts_with("\t")
             if !indented { listed = line.trim_start() != inside_containers(line) }
@@ -195,8 +233,9 @@ priv fn address_key(url: str) -> str { normalize_url(percent_decode(url)) }
 
 /// What a link on the page at `url` leads to, or `None` for other websites and anything unclear.
 priv fn link_target(value: str, url: str, index: bool) -> Option<LinkTarget> {
-    if value.is_empty() || value.starts_with("#") || value.starts_with("//") || has_url_scheme(value) || value.contains("?") || value.contains("{") { return .None }
-    let cut = value.find("#") ?? value.len()
+    if value.is_empty() || value.starts_with("#") || value.starts_with("//") || has_url_scheme(value) || value.contains("{") { return .None }
+    let cut = path_end(value)
+    if cut == 0u64 { return .None }
     let path = value[0..cut].clone()
     let frag = value[cut..value.len()].clone()
     if path.ends_with(".md") {
@@ -244,7 +283,7 @@ priv fn follow_links(body: str, was: (str, bool), now: (str, bool), moves: LinkM
         let .Some(t) = link_target(value, was.0, was.1) else { continue }
         let hit = moves.moved.get_view(t.url)
         if hit is .None {
-            if was.0 == now.0 || value.starts_with("/") || !(t.md || moves.known.contains(t.url)) { continue }
+            if (was.0 == now.0 && was.1 == now.1) || value.starts_with("/") || !(t.md || moves.known.contains(t.url)) { continue }
             // The same words may still lead there.
             if link_target(value, now.0, now.1) is .Some(after) && after.url == t.url { continue }
         }
