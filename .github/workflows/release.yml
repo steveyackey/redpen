@@ -255,6 +255,8 @@ jobs:
   # Install what was just published, the way a user does.
   windows-install:
     needs: [release, publish, windows]
+    # Without always(), a Mac job that had to be tried twice would skip this.
+    if: always() && needs.publish.result == 'success' && needs.windows.result == 'success'
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
