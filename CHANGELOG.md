@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.4](https://github.com/steveyackey/redpen/compare/v0.7.3...v0.7.4) (2026-12-28)
+
+### Bug Fixes
+
+* date new posts by the writer's calendar instead of UTC ([7058589](https://github.com/steveyackey/redpen/commit/705858907354f4a4a8816c236321eb14fe4ed00c))
+
 ## [0.7.3](https://github.com/steveyackey/redpen/compare/v0.7.2...v0.7.3) (2026-12-28)
 
 ### Bug Fixes
