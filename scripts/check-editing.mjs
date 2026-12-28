@@ -75,7 +75,16 @@ try {
     await run(`history.${move}()`);
     await sleep(500);
     expect(`after going ${move}`, await shown(), chapter(n));
+    expect(`the text after going ${move}`, await run('return document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.textContent.trim()'), "See the next one.");
   }
+  // A browser may load the frame again on its own. The page comes back, with what was just typed.
+  await until("a place to write", 'const f = document.querySelector("#page"), r = f.contentDocument.querySelector("[data-rp-root]"); if (!r) return false; f.contentWindow.focus(); r.focus(); f.contentDocument.getSelection().selectAllChildren(r); f.contentDocument.getSelection().collapseToEnd(); return true');
+  await send("Input.insertText", { text: " KEPT" });
+  await run('document.querySelector("#page").contentWindow.location.reload()');
+  await sleep(700);
+  await until("the text is back after the frame loads again", 'return document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]")?.textContent.includes("KEPT")');
+  expect("the file has what was typed before the frame loaded again", fs.readFileSync(path.join(site, "content/docs/part-1/page-2.md"), "utf8").includes("KEPT"), true);
+
   // What is thrown away is the page on the screen.
   const before = await shown();
   await click(button("Move to trash", "#details"));
@@ -270,6 +279,50 @@ try {
   await closed("the trash");
   await until("the start page after the trash", 'return !document.querySelector("#welcome").hidden && document.querySelector("#notice").hidden');
   await run("window.fetch = realFetch");
+
+  // ---- New, and the one Undo ---------------------------------------------------
+  await click(button("New", "#sidebar"));
+  await click(button("Doc", "#dialog"));
+  await send("Input.insertText", { text: "Fresh page" });
+  await click(button("Create", "#dialog"));
+  await until("the new page", 'return /fresh-page/.test(document.querySelector("#where").title) && !document.querySelector("#dialog").open');
+  await sleep(300);
+  await send("Input.insertText", { text: "First words" });
+  await sleep(1300);
+  const fresh = fs.readdirSync(path.join(site, "content"), { recursive: true }).find((f) => f.endsWith("fresh-page.md"));
+  expect("words typed right after New", fs.readFileSync(path.join(site, "content", fresh), "utf8").includes("First words"), true);
+
+  const undoLabel = () => run('const u = document.querySelector("#undo"); return u.hidden || u.disabled ? null : u.title');
+  await click(row("Chapter 2.4"));
+  await settled("content/docs/part-2/page-4.md");
+  const order4 = () => /order: (\d+)/.exec(fs.readFileSync(path.join(site, "content/docs/part-2/page-4.md"), "utf8"))[1];
+  const was = order4();
+  await drag(row("Chapter 2.2"), row("Chapter 2.5"));
+  await until("the message of the move", 'return /is now/.test(document.querySelector("#toasts").textContent)');
+  await run('document.querySelector("#toasts").replaceChildren()');
+  expect("Undo says what it undoes", /^Undo: “Chapter 2.2” is now/.test(await undoLabel()), true);
+  await click('document.querySelector("#undo")');
+  await until("the move is undone", 'return document.querySelector("#said").textContent === "Undone"');
+  expect("nothing is left to undo", await undoLabel(), null);
+
+  // The page is opened after the change, in Markdown. Undo has to bring its old text to the screen.
+  await click(row("Chapter 2.1"));
+  await settled("content/docs/part-2/page-1.md");
+  await drag(row("Chapter 2.4"), row("Chapter 2.2"), false);
+  await until("another order", 'return /is now/.test(document.querySelector("#toasts").textContent)');
+  expect("the order is in the file", order4() === was, false);
+  await click(row("Chapter 2.4"));
+  await settled("content/docs/part-2/page-4.md");
+  await click(button("Markdown", "#bar"));
+  await until("the source", 'return !document.querySelector("#source").hidden');
+  await click('document.querySelector("#undo")');
+  await until("undone from another page", 'return document.querySelector("#said").textContent === "Undone"');
+  await click('document.querySelector("#source")');
+  await send("Input.insertText", { text: " " });
+  await sleep(1300);
+  expect("typing after Undo does not bring the change back", order4(), was);
+  await click(button("Visual", "#bar"));
+  await settled("content/docs/part-2/page-4.md");
 
   expect("filters on a small site", await run('return document.querySelector("#show").hidden'), true);
 

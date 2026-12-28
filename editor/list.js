@@ -239,7 +239,7 @@ function welcome() {
   box.hidden = false;
   drawBar();
   app.status();
-  $('undo').hidden = $('redo').hidden = true;
+  drawUndo();
   const { docs, recent } = app.site;
   const drafts = docs.filter((doc) => doc.draft);
   const edited = recent.map((path) => docs.find((doc) => doc.path === path)).filter((doc) => doc && !doc.draft).slice(0, 6);

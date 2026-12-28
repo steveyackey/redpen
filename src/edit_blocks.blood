@@ -404,9 +404,10 @@ priv fn yaml_list_goes_on(head: str, from: u64) -> bool {
 /// line stays as it is, comments included.
 pub fn set_field(head: str, key: str, value: Value) -> str {
     let eol = if head.contains("\r\n") { "\r\n" } else { "\n" }
-    if head.is_empty() {
-        if value is .Null { return "" }
-        return "---$eol${yaml_entry(key, value, "", eol)}---$eol$eol"
+    // Some programs start a file with a byte order mark. It stays the first thing in it.
+    if head.is_empty() || head == "\u{feff}" {
+        if value is .Null { return head.clone() }
+        return "$head---$eol${yaml_entry(key, value, "", eol)}---$eol$eol"
     }
     let first = (head.find("\n") ?? 0u64) + 1u64
     let pos = first
@@ -453,7 +454,7 @@ pub fn set_fields(head: str, fields: Map<str, Value>) -> Option<str> fails { yam
             if !fields.contains(key) && !old.contains(key) { return .None }
         }
         for key in fields.keys_view() {
-            if (fields.lookup(key) ?? .Null) is .Null && new.contains(key) { return .None }
+            if value_json(fields.lookup(key) ?? .Null) != value_json(new.lookup(key) ?? .Null) { return .None }
         }
     }
     .Some(out)

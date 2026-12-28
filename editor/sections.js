@@ -23,7 +23,7 @@ async function arrange(action, body, message) {
     welcome();
   }
   if (done.error) app.notice(done.error);
-  toast(message(done), { label: 'Undo', run: () => app.undoChange(done.files, own ? open : null) });
+  toast(message(done), done.files.length ? { label: 'Undo', keep: true, run: () => app.undoChange(done.files, own ? open : null) } : null);
   return done;
 }
 

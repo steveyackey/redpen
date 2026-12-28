@@ -312,3 +312,13 @@ priv fn ed_send(port: u16, request: str) -> str needs { std.sys.Net } fails { st
     while std.sys.Net.recv_upto(fd, mut seen, 65536)? != 0u64 {}
     seen.to_str() ?? ""
 }
+
+
+test "editor: a byte order mark stays the first thing in a file" {
+    let set: Map<str, Value> = Map.new()
+    set.insert("draft", Value.Bool(true))
+    assert set_fields("\u{feff}", set)? == .Some("\u{feff}---\ndraft: true\n---\n\n")
+    assert set_fields("\u{feff}---\ntitle: A\n---\n", set)? == .Some("\u{feff}---\ntitle: A\ndraft: true\n---\n")
+    set.insert("draft", .Null)
+    assert set_fields("\u{feff}", set)? == .Some("\u{feff}")
+}

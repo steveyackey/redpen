@@ -304,3 +304,14 @@ test "search_content limits and deterministic tie order" {
     let huge = search_content("needle", posts, Vec.new(), Vec.new(), "", "", 100u64)
     assert huge.len() == 25u64
 }
+
+
+test "search snippets of letters that change size in lowercase" {
+    // Together these letters keep the length of the text, and move everything between them.
+    let words = "中".repeat(40u64)
+    for (first, last) in [("ẞ", "Ⱥ"), ("Ⱥ", "ẞ")] {
+        let body = "$first $words $last ${"tail ".repeat(100u64)}"
+        assert search_make_snippet([words.clone()], body, "", "").contains(words)
+    }
+    assert search_lower_in_place("ÉTÉ ẞ Ⱥ End") == "été ẞ Ⱥ end"
+}

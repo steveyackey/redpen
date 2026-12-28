@@ -56,7 +56,9 @@ async function openPage(path, body, titles) {
   clearTimeout(limit);
   if (loaded === null) throw new Error('The page did not load.');
   if (!loaded) return false;
-  frame.onload = stopLoading = null;
+  stopLoading = null;
+  // Going back, a browser may load the frame once more on its own, which leaves a page without its text.
+  frame.onload = () => { if (page !== frame.contentDocument) app.revive(); };
   page = frame.contentDocument;
   let mark = findMark(page);
   if (!mark) {
@@ -402,6 +404,7 @@ const nodeAt = (path) => path.reduce((node, index) => node?.childNodes[index], r
 function snapshot() {
   const range = caretRange();
   return {
+    at: Date.now(),
     html: root.innerHTML,
     extra: memory.read(),
     caret: range && { start: pathTo(range.startContainer), startAt: range.startOffset, end: pathTo(range.endContainer), endAt: range.endOffset },
@@ -1363,7 +1366,7 @@ function listen() {
   page.addEventListener('cut', onCopy);
   page.addEventListener('paste', onPaste);
   page.addEventListener('beforeinput', (event) => {
-    if (event.inputType === 'historyUndo') { event.preventDefault(); undo(); }
+    if (event.inputType === 'historyUndo') { event.preventDefault(); undoLatest(); }
     if (event.inputType === 'historyRedo') { event.preventDefault(); redo(); }
   });
   page.addEventListener('selectionchange', () => {

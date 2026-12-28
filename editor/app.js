@@ -53,6 +53,7 @@ const app = {
     $('labels').hidden = !this.site.docs.some((doc) => doc.kind === 'post' || doc.tags.length || doc.categories.length);
     $('labels').parentElement.hidden = $('trash').hidden && $('labels').hidden;
     drawTree();
+    if (!this.doc && !$('welcome').hidden) welcome();
   },
 
   /** Load the site list again, and the open document if its file changed. */
@@ -69,7 +70,10 @@ const app = {
       return;
     }
     if (this.doc?.path !== path || saving) return;
-    if (there.hash === this.doc.hash) return this.refreshPage();
+    if (there.hash === this.doc.hash) {
+      if (!$('details').contains(document.activeElement)) drawDetails();
+      return this.refreshPage();
+    }
     if (this.dirty) return this.showConflict('This page also changed outside the editor.');
     await this.show(there, true);
   },
@@ -185,7 +189,7 @@ const app = {
     $('visual').setAttribute('aria-pressed', String(visual));
     $('markdown').setAttribute('aria-pressed', String(!visual));
     $('visual').disabled = !!this.doc?.problem && !this.dirty;
-    $('undo').hidden = $('redo').hidden = !visual;
+    drawUndo();
   },
 
   async setMode(mode) {
@@ -220,7 +224,13 @@ const app = {
       this.set('draft', this.doc.fields.draft === undefined ? null : false);
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
       const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
-      toast('Published. It is part of the next build.' + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: () => { this.setDraft(true); drawDetails(); } });
+      const { path } = this.doc;
+      toast('Published. It is part of the next build.' + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: async () => {
+        if (this.doc?.path !== path) await this.open(path);
+        if (this.doc?.path !== path) return;
+        this.setDraft(true);
+        drawDetails();
+      } });
     }
     drawBar();
   },
@@ -272,7 +282,9 @@ const app = {
    * back from the server: before that, the text on the screen is not the text of its file.
    * Returns null when there was unsaved text that could not be saved. Throws when the change was not made.
    */
-  send(action, body) {
+  async send(action, body) {
+    // A second click while the first one is at work.
+    if (this.blocked) return null;
     return this.alone(async (written) => {
       let done;
       try { done = await api(action, body); } catch (error) {
@@ -322,7 +334,9 @@ const app = {
       return;
     }
     if (this.doc !== doc) return;
-    if (changed || there.hash !== doc.hash || !this.onScreen()) await this.show(there, true); else this.refreshPage();
+    if (changed || there.hash !== doc.hash || !this.onScreen()) return this.show(there, true);
+    drawDetails();
+    this.refreshPage();
   },
 
   /** Keep to the open page when its file moved or got new text. Returns its entry in `files`. */
@@ -338,8 +352,11 @@ const app = {
   /** Put back what a change to several files did, and open a page. */
   async undoChange(files, path) {
     let done;
-    try { done = await this.send('revert', { files }); } catch (error) { return toast(error.message); }
-    if (!done) return null;
+    try { done = await this.send('revert', { files }); } catch (error) {
+      toast(error.message);
+      return error.status === 409;
+    }
+    if (!done) return false;
     if (path && this.doc?.path !== path) await this.open(path, true);
     if (done.error) this.notice(done.error);
     return say('Undone');
@@ -351,6 +368,7 @@ const app = {
       await this.open(path);
       return toast('Another page was on the screen. This is the page to move to the trash; try again.');
     }
+    const title = titleOf(path);
     let gone;
     try { gone = await this.send('trash', { path }); } catch (error) { return toast(error.message); }
     if (!gone) return null;
@@ -358,8 +376,11 @@ const app = {
       drawDetails();
       welcome();
     }
-    return toast('Moved to the trash', { label: 'Undo', run: async () => {
-      try { await api('restore', { path, from: gone.path }); } catch (error) { return toast(error.message); }
+    return toast('Moved “' + title + '” to the trash', { label: 'Undo', keep: true, run: async () => {
+      try { await api('restore', { path, from: gone.path }); } catch (error) {
+        toast(error.message);
+        return error.status === 409;
+      }
       await this.loadSite().catch((error) => toast(error.message));
       return this.open(path);
     } });
@@ -383,12 +404,32 @@ const app = {
     saveTimer = setTimeout(() => this.autosave ? this.save() : this.stash(), 800);
   },
 
+  /** Put the open page back into a frame that the browser loaded again. */
+  async revive() {
+    const { doc } = this;
+    if (!doc || this.mode !== 'visual' || this.blocked || (this.dirty && !await this.save())) return;
+    if (this.doc === doc && page !== frame.contentDocument) await this.open(doc.path, true);
+  },
+
+  /** The latest change to several files, for as long as the editor is open: `{ message, run, at }`. */
+  latest: null,
+
+  async undoChanges() {
+    const { latest } = this;
+    this.latest = null;
+    latest.note.remove();
+    drawUndo();
+    // Kept when it could not be undone for now.
+    if (await latest.run() === false) this.latest ??= latest;
+    drawUndo();
+  },
+
   /** What to send for the current text, or null when nothing changed. */
   pending() {
     const { doc } = this;
     if (this.mode === 'markdown') return $('source').value === doc.source ? null : { source: $('source').value };
     // While another page is loading there are only details to save.
-    const body = root && this.onScreen() ? regionMarkdown(root, region.first, region.tail) : savedBody;
+    const body = root ? regionMarkdown(root, region.first, region.tail) : savedBody;
     const set = { ...doc.set };
     // A page that shows when it was updated keeps that true. New tags or a new address are no update.
     const edited = body !== savedBody || 'title' in set || 'description' in set;
@@ -405,7 +446,7 @@ const app = {
     const { doc } = this;
     if (!doc || this.conflict) return !this.dirty;
     // The text on the screen is of the file as it was before a change. It must be loaded again first.
-    if (this.dirty && root && !this.onScreen()) { this.status('Not saved'); return false; }
+    if (this.dirty && this.blocked) { this.status('Not saved'); return false; }
     const change = this.pending();
     if (!change) { this.dirty = false; this.status(); return true; }
     this.dirty = false;
@@ -542,6 +583,25 @@ function drawBar() {
   if (doc?.url) $('view').href = doc.url;
   $('publish').hidden = !doc?.fields.draft;
   $('visual').parentElement.hidden = !doc;
+}
+
+/** Whether Undo is about the text of the page, and not about an earlier change to several files. */
+const undoesText = () => app.doc && app.mode === 'visual' && root && past.length > 1 && !(app.latest?.at > past.at(-1).at);
+
+/** The one Undo: whichever came last, a change to the text or one to several files. */
+function undoLatest() {
+  if (undoesText()) undo(); else if (app.latest) app.undoChanges();
+}
+
+function drawUndo() {
+  const visual = !!app.doc && app.mode === 'visual';
+  const what = app.latest && !undoesText() ? 'Undo: ' + app.latest.message : 'Undo';
+  $('undo').title = what;
+  $('undo').setAttribute('aria-label', what);
+  $('undo').hidden = !visual && !app.latest;
+  $('undo').disabled = !undoesText() && !app.latest;
+  $('redo').hidden = !visual;
+  $('redo').disabled = !future.length;
 }
 
 function drawCount() {
@@ -904,8 +964,7 @@ canvas.onChange = () => {
     if (query === null || / {2}|^ /.test(query)) closeMenu(); else filterMenu(query);
     if (menu && !menu.shown.length && query.length > 12) closeMenu();
   }
-  $('undo').disabled = past.length < 2;
-  $('redo').disabled = !future.length;
+  drawUndo();
   requestAnimationFrame(placeHandle);
 };
 canvas.onSelect = () => { drawDetails(); hideTools(); };
@@ -946,8 +1005,10 @@ function shortcut(event) {
   if (!mod || event.altKey) return false;
   if (pressed === 's') return run(() => app.save().then((done) => { if (done) toast('Saved'); }));
   if (pressed === 'p' && !event.shiftKey) return run(() => { document.body.classList.remove('no-sidebar'); $('filter').focus(); $('filter').select(); });
+  // Text fields have an Undo of their own.
+  if (pressed === 'z' && !event.shiftKey && !inPage && !event.target.closest?.('input, textarea, dialog') && !$('undo').hidden) return run(undoLatest);
   if (!inPage || app.mode !== 'visual') return false;
-  if (pressed === 'z') return run(event.shiftKey ? redo : undo);
+  if (pressed === 'z') return run(event.shiftKey ? redo : undoLatest);
   if (pressed === 'y') return run(redo);
   const field = event.target.closest?.('[data-rp-field]');
   if (field || elementAt(caretRange()?.startContainer)?.closest('pre')) return false;
@@ -978,7 +1039,7 @@ new MutationObserver(panels).observe(document.body, { attributes: true, attribut
 panels();
 $('toggle-sidebar').onclick = () => document.body.classList.toggle('no-sidebar');
 $('toggle-details').onclick = () => document.body.classList.toggle('no-details');
-$('undo').onclick = undo;
+$('undo').onclick = undoLatest;
 $('redo').onclick = redo;
 $('visual').onclick = () => app.setMode('visual');
 $('markdown').onclick = () => app.setMode('markdown');

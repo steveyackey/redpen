@@ -44,7 +44,7 @@ On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}
 | {{< kbd >}}/{{< /kbd >}} | Insert a block or component |
 | {{< kbd >}}Ctrl+B{{< /kbd >}}, {{< kbd >}}Ctrl+I{{< /kbd >}}, {{< kbd >}}Ctrl+E{{< /kbd >}} | Bold, italic, and code |
 | {{< kbd >}}Ctrl+K{{< /kbd >}} | Add or change a link; type to find a page of your site |
-| {{< kbd >}}Ctrl+Z{{< /kbd >}}, {{< kbd >}}Ctrl+Shift+Z{{< /kbd >}} | Undo and redo |
+| {{< kbd >}}Ctrl+Z{{< /kbd >}}, {{< kbd >}}Ctrl+Shift+Z{{< /kbd >}} | Undo and redo. After a change to several pages, such as a move, Undo puts that back first |
 | {{< kbd >}}Alt+Shift+↑{{< /kbd >}}, {{< kbd >}}Alt+Shift+↓{{< /kbd >}} | Move the block up or down; in the page list, the page or section |
 | {{< kbd >}}Ctrl+D{{< /kbd >}} | Duplicate the block |
 | {{< kbd >}}Ctrl+P{{< /kbd >}} | Find a page to open |

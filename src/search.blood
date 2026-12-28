@@ -282,8 +282,18 @@ priv fn search_query_terms(phrase: str) -> Vec<SearchTerm> {
 
 /// Lowercase without moving any byte, so an offset also fits the original.
 priv fn search_lower_in_place(text: str) -> str {
-    let lower = std.text.lower(text)
-    if lower.len() == text.len() { lower } else { ascii_lower(text) }
+    let is_plain = for i in 0..text.len() { if text.byte(i) >= 0x80u8 { break false } } else { true }
+    if is_plain { return ascii_lower(text) }
+    // Some letters take more or fewer bytes in lowercase. They stay, so that every place is the same in both.
+    let out = ""
+    let i: u64 = 0u64
+    while i < text.len() {
+        let next = i + std.text.decode_char(text, i).len
+        let small = std.text.lower(text[i..next])
+        out.push(if small.len() == next - i { small } else { text[i..next].clone() })
+        i = next
+    }
+    out
 }
 
 priv fn search_first_match(hay: str, terms: Vec<str>) -> Option<(u64, u64)> {

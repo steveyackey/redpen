@@ -47,7 +47,17 @@ function toast(message, action) {
   const note = h('div', { className: 'toast' }, h('span', {}, message));
   // Only the last change offers to be undone; an older one may rest on what it changed.
   if (action) for (const other of [...$('toasts').children]) if (other.querySelector('button')) other.remove();
-  if (action) note.append(h('button', { onclick: () => { note.remove(); action.run(); } }, action.label));
+  let latest = null;
+  if (action?.keep) {
+    // The Undo above the page keeps it after the message is gone.
+    app.latest = latest = { message, run: action.run, at: Date.now() };
+    drawUndo();
+  }
+  if (action) note.append(h('button', { onclick: () => {
+    note.remove();
+    if (latest && app.latest === latest) app.undoChanges(); else action.run();
+  } }, action.label));
+  if (latest) latest.note = note;
   $('toasts').append(note);
   // It stays while someone reads it or is about to press the button.
   let timer;
@@ -578,7 +588,11 @@ function ask(title, content, action, submit, options = {}) {
     if (typeof message === 'string') {
       problem.textContent = message;
       problem.hidden = false;
-    } else dialog.close();
+    } else {
+      dialog.close();
+      // Closing gives the focus back to the button that opened the window. Only then can it go elsewhere.
+      if (typeof message === 'function') message();
+    }
   } }, h('h2', { id: 'dialog-title' }, title), ...content, problem, h('div', { className: 'actions' },
     h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'), h('button', { className: options.danger ? 'primary danger' : 'primary' }, action)));
   dialog.className = '';
@@ -600,6 +614,7 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
     for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
     sections.hidden = kind !== 'doc';
     about.hidden = kind !== 'section';
+    title.focus();
   } }, label)));
   sections.hidden = kind !== 'doc';
   const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Publish that page to publish the name and the place of the section.');
@@ -608,9 +623,12 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
       await app.loadSite();
       await app.open(made.path);
-      if (root) enterBlock(blocksIn(root)[0]);
     } catch (error) { return error.message; }
-    return undefined;
+    return () => {
+      if (!root) return;
+      frame.contentWindow.focus();
+      enterBlock(blocksIn(root)[0]);
+    };
   });
   title.focus();
 }
@@ -627,10 +645,11 @@ function labelsDialog(field = 'tags') {
       if (!done) return labelsDialog(field);
       if (done.error) app.notice(done.error);
       const count = plural(done.files.filter((file) => file.path !== 'site.yaml').length, 'page');
-      toast(to ? 'Renamed “' + from + '” to “' + to + '” on ' + count : 'Removed “' + from + '” from ' + count, { label: 'Undo', run: async () => {
-        await app.undoChange(done.files);
+      toast(to ? 'Renamed “' + from + '” to “' + to + '” on ' + count : 'Removed “' + from + '” from ' + count, done.files.length ? { label: 'Undo', keep: true, run: async () => {
+        const undone = await app.undoChange(done.files);
         if (dialog.open) labelsDialog(field);
-      } });
+        return undone;
+      } } : null);
     } catch (error) { toast(error.message); }
     return labelsDialog(field);
   };
