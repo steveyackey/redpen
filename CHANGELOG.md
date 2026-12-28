@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0](https://github.com/steveyackey/redpen/compare/v0.4.0...v0.5.0) (2026-12-28)
+
+### Features
+
+* opt-in search on every page, copy buttons and long-lived caching ([a3fdd29](https://github.com/steveyackey/redpen/commit/a3fdd291d41ac744f167da40618d627a83aa513a))
+
 ## [0.4.0](https://github.com/steveyackey/redpen/compare/v0.3.1...v0.4.0) (2026-12-28)
 
 ### Features
