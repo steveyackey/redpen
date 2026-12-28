@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.3](https://github.com/steveyackey/redpen/compare/v0.7.2...v0.7.3) (2026-12-28)
+
+### Bug Fixes
+
+* answer --help everywhere, and never install by surprise ([a4a8e5c](https://github.com/steveyackey/redpen/commit/a4a8e5c1128481f88e78dffccfa0a5129d5c25cf))
+
 ## [0.7.2](https://github.com/steveyackey/redpen/compare/v0.7.1...v0.7.2) (2026-12-28)
 
 ### Bug Fixes
