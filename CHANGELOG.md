@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0](https://github.com/steveyackey/redpen/compare/v0.6.1...v0.7.0) (2026-12-28)
+
+### Features
+
+* Docker image, and editing through forwarded ports and from other devices ([1537c35](https://github.com/steveyackey/redpen/commit/1537c35268ff8fd6f4cb8332653a7e368063b877))
+
 ## [0.6.1](https://github.com/steveyackey/redpen/compare/v0.6.0...v0.6.1) (2026-12-28)
 
 ### Bug Fixes
