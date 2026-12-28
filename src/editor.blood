@@ -347,7 +347,7 @@ priv fn upload_image(mut p: Preview, name: str, body: std.bytes.Bytes) -> Reply 
             return json_reply(200u16, m)
         }
     }
-    edit_error(415u16, "Images can be PNG, JPEG, GIF, WebP, AVIF or SVG.")
+    edit_error(415u16, "Images can be PNG, JPEG, GIF, WebP, AVIF, or SVG.")
 }
 
 priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {

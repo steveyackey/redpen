@@ -277,7 +277,7 @@ test "cli: inspect reports site, docs, tag graph and routes without writing outp
     }
 }
 
-test "cli: check validates config, templates and content" {
+test "cli: check validates config, templates, and content" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8
         let ok = cli_test_run(["check", "/site"])

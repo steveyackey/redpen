@@ -70,7 +70,7 @@ nix develop -c blood run -- bench 100 --json
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create a post/page/doc; `doc` writes docs frontmatter and honors `--section`/`--order` |
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md` |
 | `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) |
-| `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page or doc (confirm before destructive use) |
+| `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page, or doc (confirm before destructive use) |
 | `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |
 | `redpen bench [N] [--json]` | Synthetic build benchmark (default 200 posts) |
 | `redpen optimize-images [DIR] [--max-width N] [--quality N] [-n\|--dry-run] [--json]` | Shrink PNG/JPEG files in `<DIR>/static/images` (or `<DIR>/static`) in place |
@@ -266,7 +266,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 The builder emits these automatically (toggle in `site.yaml`):
 
 - `feed.xml` — RSS 2.0 with `content:encoded`, categories, absolute URLs, RFC 822 dates; drafts excluded.
-- `sitemap.xml`, `robots.txt` (allows `*`; AI crawlers per `allow_ai_training` and `allow_ai_search`). Sitemap `lastmod` is `updated`, else `date`. It includes docs routes, topic routes, and paginated pages; excludes hidden docs, drafts, `/search/` and `robots: "noindex"` pages. Set `updated:` when content really changes; never invent a date.
+- `sitemap.xml`, `robots.txt` (allows `*`; AI crawlers per `allow_ai_training` and `allow_ai_search`). Sitemap `lastmod` is `updated`, else `date`. It includes docs routes, topic routes, and paginated pages; excludes hidden docs, drafts, `/search/`, and `robots: "noindex"` pages. Set `updated:` when content really changes; never invent a date.
 - `llms.txt` — index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `content/pages/index.md` exists), `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`).
 - `llms-full.txt` — full Markdown bodies of posts/pages (including home)/docs; `llms-small.txt` — abridged digest (H1, blockquote summary, heading + canonical URL + description/excerpt; no full body); `_llms-txt/docs*.txt` — per-section docs bundles (nested `guides/advanced` → `docs-guides-advanced.txt`; root → `docs.txt`). Drafts and hidden docs excluded.
 - `search-index.json` — structured search entries (when `search_index: true`; home page first among pages when it has source `index.md`); `/search/` when `search_ui: true`.
@@ -282,11 +282,11 @@ When adding content, write a real `description` (used in meta, cards, feeds, `ll
 2. Run `redpen optimize-images [SITE_DIR]` (`--dry-run` first; `--max-width 1600`, `--quality 82` by default). It changes files in place, so make sure the originals are committed or the user agrees.
 3. Reference images normally: `![Alt](/images/hero.png)` or the `figure` shortcode, with dimensions and lazy loading for images below the fold. Do not write `<picture>` by hand.
 
-- **Phone photos** are turned upright, scaled to the width limit and saved as JPEG. Location and camera details are removed; the colour profile is kept.
+- **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the colour profile is kept.
 - **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
-- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP and AVIF files are left alone.
+- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP, and AVIF files are left alone.
 
-`redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.
+`redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG, and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.
 
 ## Custom components
 
@@ -330,7 +330,7 @@ Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a
 | `search_index` | `true` | Write `/search-index.json` |
 | `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page with one small inline enhancement |
 | `page_script` | `false` | One deferred script: search panel on every page and copy buttons |
-| `fingerprint` | `false` | Pages load CSS, icons and images from `/_assets/` under content-hashed names, cached for a year via `_headers` |
+| `fingerprint` | `false` | Pages load CSS, icons, and images from `/_assets/` under content-hashed names, cached for a year via `_headers` |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
 | `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; `allow_ai_training` and `allow_ai_search` override it for one kind |
 | `image`, `image_alt` | `""` | Social card for pages without their own |

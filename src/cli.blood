@@ -11,8 +11,8 @@ Commands:
   serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
                                                Live preview with hot reload (default port 8080)
   edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
-                                               Visual editor for posts, pages and docs
-  check [DIR] [--json]                        Validate config, templates and content
+                                               Visual editor for posts, pages, and docs
+  check [DIR] [--json]                        Validate config, templates, and content
   audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
                                                Search content locally (no build needed)
@@ -22,9 +22,9 @@ Commands:
                                                Create a Markdown document
   new section "Title" [--order N] [--description TEXT] [--json] [DIR]
                                                Create content/docs/<slug>/index.md
-  list [DIR] [--json]                         List posts, pages and docs
+  list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
-  inspect [DIR] [--json]                      Show site, content and route plan
+  inspect [DIR] [--json]                      Show site, content, and route plan
   skill print                                  Print the embedded redpen agent skill
   skill install [--copy|--link] [--force] [--json] [DIR]
                                                Install .agents/skills/redpen and .claude/skills/redpen
@@ -41,7 +41,7 @@ Options:
   --host [ADDR]   Let other devices reach `serve` and `edit`: listen on ADDR, or on all addresses
   --allowed-hosts NAMES
                   Also answer to these host names (comma-separated; .example.com covers all below it)
-  --drafts        Include draft documents in builds, previews and search
+  --drafts        Include draft documents in builds, previews, and search
   --json          Print machine-readable JSON
 """
 

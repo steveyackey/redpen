@@ -341,7 +341,7 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
             let v = args[i + 1u64].clone()
             if a == "--kind" {
                 if v != "post" && v != "page" && v != "doc" {
-                    return cli_usage_error("invalid --kind `$v` (expected post, page or doc)")
+                    return cli_usage_error("invalid --kind `$v` (expected post, page, or doc)")
                 }
                 kind = v
             } else if a == "--tag" {
@@ -355,7 +355,7 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         } else if a.starts_with("--kind=") {
             let v = a[7..a.len()].clone()
             if v != "post" && v != "page" && v != "doc" {
-                return cli_usage_error("invalid --kind `$v` (expected post, page or doc)")
+                return cli_usage_error("invalid --kind `$v` (expected post, page, or doc)")
             }
             kind = v
             i += 1u64
