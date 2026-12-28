@@ -10,7 +10,7 @@ updated: "2026-12-27"
 ## What you get
 
 - Pages are plain HTML and CSS. The default theme inlines its CSS, so a page is one request plus the favicon.
-- JavaScript is opt-in. Set `page_script: true` for instant search and copy buttons; this site has it on. See [Search](guides/search.md#search-on-every-page).
+- JavaScript is opt-in. Set `page_script: true` for instant search and copy buttons; this site has it enabled. See [Search](guides/search.md#search-on-every-page).
 - Folders under `content/docs/` become sections, and `index.md` files become their landing pages. The sidebar, breadcrumbs, table of contents, and previous/next links are generated from frontmatter.
 - Blog posts go through the same build and get tags, topics, pagination, archives, related posts, and series.
 - Every content page has a Markdown mirror, and every build writes `llms.txt`, `llms-full.txt`, `llms-small.txt`, per-section docs bundles, and `search-index.json`.

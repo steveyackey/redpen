@@ -62,7 +62,7 @@ What to expect:
 
 ## The page script
 
-`page_script: true` is off by default. With it on, a page loads one deferred script of less than 1 KB compressed, which listens for clicks and shortcuts and adds copy buttons. The search code and the index load on the first sign that a reader will search: pointing at, focusing, or opening Search. A test in the repository fails when the page script reaches 1 KB or the search code 4 KB, compressed.
+`page_script: true` is off by default. When it is enabled, a page loads one deferred script of less than 1 KB compressed, which listens for clicks and shortcuts and adds copy buttons. The search code and the index load on the first sign that a reader will search: pointing at, focusing, or opening Search. A test in the repository fails when the page script reaches 1 KB or the search code 4 KB, compressed.
 
 ## Caching
 

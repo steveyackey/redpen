@@ -222,7 +222,7 @@ In built HTML only, redpen rewrites relative and root-relative `.md` `href` valu
 - Markdown mirrors with `Content-Type: text/markdown; charset=utf-8` and a `Link` header that names the HTML page as canonical.
 - Text files (`llms*.txt` and docs bundles) with `Content-Type: text/plain; charset=utf-8`.
 - `/search-index.json` with `Content-Type: application/json; charset=utf-8` when `search_index: true`.
-- `/_assets/*` with a one-year `Cache-Control` when `page_script` or `fingerprint` is on. See [caching](performance.md#caching).
+- `/_assets/*` with a one-year `Cache-Control` when `page_script` or `fingerprint` is enabled. See [caching](performance.md#caching).
 
 See the [outputs reference](../reference/outputs.md#_headers) for the exact rules and a note on Netlify.
 

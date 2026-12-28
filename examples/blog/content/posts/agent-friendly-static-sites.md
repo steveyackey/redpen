@@ -59,6 +59,6 @@ For self-hosted or CDN deployments, a `_headers` file tells the host to serve Ma
 
 ## Robots, deliberately
 
-`robots.txt` allows everyone by default and adds explicit `Allow: /` blocks for the major AI crawlers. That is a policy decision, not a technical accident: if you want your writing cited by assistants, say so clearly, and if you do not, flip one setting in `site.yaml` instead of playing whack-a-mole with user-agent strings.
+`robots.txt` allows everyone by default and adds explicit `Allow: /` blocks for the major AI crawlers. That is a policy decision, not a technical accident: if you want your writing cited by assistants, say so clearly, and if you do not, change a single setting in `site.yaml` instead of playing whack-a-mole with user-agent strings.
 
 The result is a site that reads well in a browser, a feed reader, a terminal with `curl`, or an agent's context window — with no extra work at publish time.
