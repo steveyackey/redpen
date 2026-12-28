@@ -1,6 +1,6 @@
 ---
 title: "Documentation"
-description: "Guides and reference for redpen, a static site generator written in Blood: docs, blogs, a visual editor, search, and agent-readable output."
+description: "Guides and reference for redpen, a static site generator written in Blood: docs, blogs, a visual editor, search, and agent-friendly output."
 order: 1
 updated: "2026-12-27"
 ---
