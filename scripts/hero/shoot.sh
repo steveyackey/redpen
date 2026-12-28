@@ -33,5 +33,5 @@ magick "$work/component.png" -crop 2742x1230+618+0 +repage "$work/component-wide
 magick "$work/component.png" -crop 1290x1230+2070+0 +repage "$work/component-close.png"
 for width in 900 1350; do encode component-wide form "$width"; done
 for width in 720 1080; do encode component-close form-phone "$width"; done
-magick "$work/hero-share.png" -resize 1200x630 -quality 90 site/static/redpen-share.jpg
-ls -l "$out" site/static/redpen-share.jpg
+magick "$work/hero-share.png" -resize 1200x630 -quality 90 site/static/redpen-share-2.jpg
+ls -l "$out" site/static/redpen-share-2.jpg

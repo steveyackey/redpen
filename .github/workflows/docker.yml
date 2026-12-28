@@ -79,7 +79,7 @@ jobs:
           fi
           labels=(
             "org.opencontainers.image.title=redpen"
-            "org.opencontainers.image.description=Static site generator for docs and blogs, with a visual editor"
+            "org.opencontainers.image.description=redpen is a static site generator for docs, sites, and blogs"
             "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
             "org.opencontainers.image.url=https://use-redpen.dev"
             "org.opencontainers.image.version=$version"

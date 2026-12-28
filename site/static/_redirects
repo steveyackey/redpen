@@ -1,4 +1,5 @@
 /install.sh https://github.com/steveyackey/redpen/releases/latest/download/install.sh 302
 /install.ps1 https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 302
-/og.png /redpen-share.jpg 302
-/share.jpg /redpen-share.jpg 302
+/og.png /redpen-share-2.jpg 302
+/share.jpg /redpen-share-2.jpg 302
+/redpen-share.jpg /redpen-share-2.jpg 302
