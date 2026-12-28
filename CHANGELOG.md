@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.6](https://github.com/steveyackey/redpen/compare/v0.7.5...v0.7.6) (2026-12-28)
+
+### Bug Fixes
+
+* give the editor its intended sizes, starting with the New button ([d5007dd](https://github.com/steveyackey/redpen/commit/d5007dd31cc6a160ad7cdc4de5af3d625d51341e))
+* lay out the docs home, search, and tag pages like the pages around them ([b2d8192](https://github.com/steveyackey/redpen/commit/b2d8192c0fde76818ed14131a0bfdbe090be185b))
+
 ## [0.7.5](https://github.com/steveyackey/redpen/compare/v0.7.4...v0.7.5) (2026-12-28)
 
 ### Bug Fixes
