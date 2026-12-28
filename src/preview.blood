@@ -157,12 +157,25 @@ priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.s
             return .Pages
         }
         for rel in changed_files(before.assets, p.seen.assets) {
-            if !rel.ends_with(".css") { return .Pages }
+            if !rel.ends_with(".css") {
+                // An image may have got or lost a smaller copy.
+                show_pictures(mut p)
+                p.cache.clear()
+                p.cache_bytes = 0u64
+                return .Pages
+            }
         }
         return .Styles
     }
     p.error = reload_site(mut p)
+    show_pictures(mut p)
     .Pages
+}
+
+priv fn show_pictures(mut p: Preview) {
+    let files: Vec<(str, u64)> = Vec.new()
+    for m in p.seen.assets { files.push((m.rel.clone(), if m.stat is .Some(s) { s.len } else { 0u64 })) }
+    p.site.pictures = picture_sources(files)
 }
 
 /// Whether a file someone is likely working on changed: configuration, templates, stylesheets, and
@@ -425,7 +438,8 @@ priv fn pool_key(kind: DocKind, rel: str) -> str { "${kind_label(kind)}:$rel" }
 
 /// Parse the documents of one directory that are new or modified since `loaded`. Fails with a
 /// message naming the file.
-priv fn parse_changed(p: Preview, kind: DocKind, rel_dir: str, loaded: Vec<FileMark>, now: Vec<FileMark>, mut out: Vec<Doc>) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn parse_changed(p: Preview, kind: DocKind, ts: TemplateSet, loaded: [FileMark], now: [FileMark], mut out: Vec<Doc>) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
+    let rel_dir = docs_dir_of(p.cfg, kind)
     let present: Set<str> = Set.new()
     for m in now { present.insert(m.rel.clone()) }
     let names: Vec<str> = Vec.new()
@@ -442,7 +456,7 @@ priv fn parse_changed(p: Preview, kind: DocKind, rel_dir: str, loaded: Vec<FileM
                 .Some(u) => u.text.clone(),
                 .None => std.sys.Fs.read_text("${p.root}/$path")?,
             }
-            .Ok(doc_from_source_flags(kind, rel, src, prefix, excerpt_len, raw_html)?)
+            .Ok(doc_from_source_with(kind, rel, src, prefix, excerpt_len, raw_html, ts)?)
         } catch {
             std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
             std.Malformed { at } => .Err("$path: malformed input at byte $at"),
@@ -463,28 +477,37 @@ priv fn parse_changed(p: Preview, kind: DocKind, rel_dir: str, loaded: Vec<FileM
 priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
     let keep = p.has_site && p.seen.config == p.loaded.config
     let base = if keep { std.mem.replace(mut p.loaded, no_files()) } else { no_files() }
-    let parsed: Vec<Doc> = Vec.new()
-    let problem = parse_changed(p, .Post, p.cfg.posts_dir, base.posts, p.seen.posts, mut parsed)
-    if problem is .None { problem = parse_changed(p, .Page, p.cfg.pages_dir, base.pages, p.seen.pages, mut parsed) }
-    if problem is .None { problem = parse_changed(p, .Doc, p.cfg.docs_dir, base.docs, p.seen.docs, mut parsed) }
-    let templates: Option<TemplateSet> = .None
-    if problem is .None && !(keep && base.templates == p.seen.templates) {
+    let reuse_templates = keep && base.templates == p.seen.templates
+    let problem: Option<str> = .None
+    let ts = TemplateSet.new()
+    if reuse_templates {
+        ts = std.mem.replace(mut p.site.ts, TemplateSet.new())
+    } else {
         let read: Result<TemplateSet, str> = try { .Ok(load_templates("${p.root}/${p.cfg.templates_dir}")?) } catch {
             std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
             std.Malformed { at } => .Err("templates: malformed input at byte $at"),
             TemplateError { message, line } => .Err(cli_template_message(message, line)),
         }
         match move read {
-            .Ok(ts) => { templates = .Some(ts) },
+            .Ok(loaded) => { ts = loaded },
             .Err(message) => { problem = .Some(message) },
         }
     }
+    // Component output is part of the parsed documents.
+    let old = base.clone()
+    for rel in changed_files(base.templates, p.seen.templates) { if rel.starts_with(COMPONENT_DIR) { old = no_files() } }
+    let parsed: Vec<Doc> = Vec.new()
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
+        if problem is .None { problem = parse_changed(p, kind, ts, doc_marks(old, kind), doc_marks(p.seen, kind), mut parsed) }
+    }
     if problem is .Some(message) {
+        if reuse_templates { p.site.ts = ts }
         if keep { p.loaded = base }
         return .Some(message.clone())
     }
 
-    if keep && templates is .None && same_names(base, p.seen) && swap_bodies(mut p, parsed) {
+    if reuse_templates && same_names(base, p.seen) && swap_bodies(mut p, parsed) {
+        p.site.ts = ts
         p.loaded = p.seen.clone()
         p.listing_stale = true
         p.cache.clear()
@@ -495,7 +518,6 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     let pool: Map<str, Doc> = Map.new()
     let drafts = std.mem.take(mut p.drafts)
     if keep {
-        if templates is .None { templates = .Some(std.mem.replace(mut p.site.ts, TemplateSet.new())) }
         for d in move std.mem.take(mut p.site.posts) { pool.insert(pool_key(.Post, d.source), d) }
         for d in move std.mem.take(mut p.site.pages) { pool.insert(pool_key(.Page, d.source), d) }
         for d in move std.mem.take(mut p.site.docs) { pool.insert(pool_key(.Doc, d.source), d) }
@@ -506,7 +528,6 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     let posts = published_from(mut p, mut pool, .Post, p.seen.posts.clone())
     let pages = published_from(mut p, mut pool, .Page, p.seen.pages.clone())
     let docs = published_from(mut p, mut pool, .Doc, p.seen.docs.clone())
-    let ts = move templates ?? TemplateSet.new()
     p.site = derive_site(p.cfg.clone(), ts, posts, pages, docs)
     p.has_site = true
     p.listing_stale = false
@@ -518,7 +539,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
 
 priv fn swap_bodies(mut p: Preview, docs: Vec<Doc>) -> bool {
     for d in docs {
-        if !swap_body(mut p.site, d) { return false }
+        if component_problem(d.html) is .Some(_) || !swap_body(mut p.site, d) { return false }
     }
     true
 }

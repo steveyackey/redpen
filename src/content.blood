@@ -244,25 +244,25 @@ pub fn excerpt_from_markdown(body: str, max_len: u64) -> str {
 
 /// Render markdown to HTML with a GFM flavor, heading anchors, highlight spans
 /// in code blocks, and shortcode preprocessing/postprocessing.
-/// Raw HTML stays escaped; use `render_markdown_flags` with `unsafe_html = true`
-/// for trusted content.
+/// Raw HTML stays escaped.
 priv fn render_markdown(body: str) -> str {
-    render_markdown_flags(body, false)
+    render_markdown_with(body, false, TemplateSet.new())
 }
 
-pub fn render_markdown_flags(body: str, unsafe_html: bool) -> str {
-    render_markdown_depth(body, 0u64, unsafe_html)
+/// Render Markdown with the custom components of `ts`.
+pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> str {
+    render_markdown_depth(body, 0u64, unsafe_html, ts)
 }
 
-priv fn render_markdown_depth(body: str, depth: u64, unsafe_html: bool) -> str {
-    let prepared = shortcodes_preprocess(body, depth)
+priv fn render_markdown_depth(body: str, depth: u64, unsafe_html: bool, ts: TemplateSet) -> str {
+    let prepared = shortcodes_prepare(body, depth, ts)
     let code_prep = prepare_code_fences(prepared.source)
     let opts = md.Options.gfm()
     opts.heading_ids = true
     opts.unsafe_html = unsafe_html
     let rendered = md.to_html_with(code_prep.source, opts)
     let titled = apply_code_titles(rendered, code_prep.titles)
-    shortcodes_postprocess_flags(highlight_code_blocks(titled), prepared, depth, unsafe_html)
+    shortcodes_postprocess_flags(highlight_code_blocks(titled), prepared, depth, unsafe_html, ts)
 }
 
 pub fn file_stem(path: str) -> str {
@@ -374,10 +374,10 @@ priv fn doc_url_for(rel_no_ext: str, base: str, explicit_slug: str) -> str {
 /// the docs URL prefix (e.g. `docs`). Raw HTML stays escaped unless the
 /// frontmatter has `raw_html: true`.
 priv fn doc_from_source(kind: DocKind, rel: str, src: str, blog_path: str, excerpt_len: u64) -> Doc fails { yaml.Error } {
-    doc_from_source_flags(kind, rel, src, blog_path, excerpt_len, false)?
+    doc_from_source_with(kind, rel, src, blog_path, excerpt_len, false, TemplateSet.new())?
 }
 
-pub fn doc_from_source_flags(kind: DocKind, rel: str, src: str, blog_path: str, excerpt_len: u64, allow_raw_html: bool) -> Doc fails { yaml.Error } {
+pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet) -> Doc fails { yaml.Error } {
     let fm = split_frontmatter(src)?
     let data = fm.data
     let stem = file_stem(rel)
@@ -432,7 +432,7 @@ pub fn doc_from_source_flags(kind: DocKind, rel: str, src: str, blog_path: str, 
     let markdown_path = url_to_markdown_path(url)
     let body = fm.body
     let unsafe_html = allow_raw_html || value_bool_or(data, "raw_html", false)
-    let html = render_markdown_flags(body, unsafe_html)
+    let html = render_markdown_with(body, unsafe_html, ts)
     let toc_enabled = value_bool_or(data, "toc", true)
     let toc: Vec<TocEntry> = if toc_enabled { toc_from_html(html) } else { Vec.new() }
     let explicit_excerpt = fm_str(data, ["excerpt"], "")
@@ -495,16 +495,16 @@ pub fn list_markdown(root: str, rel_dir: str, mut out: Vec<str>) -> () needs { s
 }
 
 pub fn load_collection(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
-    load_collection_with(root, rel_dir, kind, blog_path, excerpt_len, false)?
+    load_collection_with(root, rel_dir, kind, blog_path, excerpt_len, false, TemplateSet.new())?
 }
 
-pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64, allow_raw_html: bool) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     let files = Vec.new()
     list_markdown(root, rel_dir, mut files)?
     let loaded = std.tasks.par_map_dynamic(files, PAR_TILE, { f =>
         let r: Result<Doc, SiteError> = try {
             let src = std.sys.Fs.read_text("$root/$rel_dir/$f")?
-            .Ok(doc_from_source_flags(kind, f, src, blog_path, excerpt_len, allow_raw_html)?)
+            .Ok(doc_from_source_with(kind, f, src, blog_path, excerpt_len, allow_raw_html, ts)?)
         } catch {
             std.sys.IoError { kind: why, path } => .Err(.Io(std.sys.IoError { kind: why, path: path })),
             std.Malformed { at } => .Err(.Text(std.Malformed { at: at })),
@@ -530,11 +530,11 @@ pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: s
 /// `index.md` -> `/<docs_path>/` and nested `index.md` -> its directory URL.
 /// Documents default to the `doc.html` template and `.Doc` kind.
 pub fn load_docs(root: str, docs_dir: str, docs_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
-    load_docs_with(root, docs_dir, docs_path, excerpt_len, false)?
+    load_docs_with(root, docs_dir, docs_path, excerpt_len, false, TemplateSet.new())?
 }
 
-pub fn load_docs_with(root: str, docs_dir: str, docs_path: str, excerpt_len: u64, allow_raw_html: bool) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
-    load_collection_with(root, docs_dir, .Doc, docs_path, excerpt_len, allow_raw_html)?
+pub fn load_docs_with(root: str, docs_dir: str, docs_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    load_collection_with(root, docs_dir, .Doc, docs_path, excerpt_len, allow_raw_html, ts)?
 }
 
 /// Post order: newest first by full timestamp, then by slug.

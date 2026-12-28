@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Editor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23d3202f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/_redpen/edit/app.css">
+</head>
+<body>
+<nav id="sidebar" aria-label="Site">
+  <header>
+    <a id="site-title" href="/" target="_blank" title="Open the site"></a>
+    <button id="new" class="primary small">New</button>
+  </header>
+  <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"></div>
+  <div id="tree"></div>
+  <footer><button id="labels" class="quiet wide">Tags and categories</button></footer>
+</nav>
+<main id="stage">
+  <header id="bar">
+    <button id="toggle-sidebar" class="icon" aria-label="Show or hide the page list" title="Page list"></button>
+    <div id="where"></div>
+    <span id="status" role="status"></span>
+    <span class="spacer"></span>
+    <button id="undo" class="icon" aria-label="Undo" title="Undo"></button>
+    <button id="redo" class="icon" aria-label="Redo" title="Redo"></button>
+    <div class="segments" role="group" aria-label="Editing mode">
+      <button id="visual" aria-pressed="true">Visual</button><button id="markdown" aria-pressed="false">Markdown</button>
+    </div>
+    <a id="view" class="button" target="_blank">View</a>
+    <button id="publish" class="primary" hidden>Publish</button>
+    <button id="toggle-details" class="icon" aria-label="Show or hide the details" title="Details"></button>
+  </header>
+  <div id="notice" role="alert" hidden></div>
+  <div id="canvas">
+    <iframe id="page" title="Page"></iframe>
+    <textarea id="source" aria-label="Markdown source" spellcheck="true" hidden></textarea>
+    <section id="welcome" hidden></section>
+  </div>
+</main>
+<aside id="details" aria-label="Details"></aside>
+<div id="handle" hidden>
+  <button id="add-block" class="icon" aria-label="Add a block below" title="Add a block"></button><button id="grip" class="icon" aria-label="Block actions; drag to move" title="Drag to move, click for actions"></button>
+</div>
+<div id="drop-line" hidden></div>
+<div id="tools" role="toolbar" aria-label="Formatting" hidden></div>
+<div id="menu" role="listbox" hidden></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<dialog id="dialog"></dialog>
+<script type="module" src="/_redpen/edit/app.js"></script>
+</body>
+</html>

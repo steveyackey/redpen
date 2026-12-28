@@ -160,7 +160,7 @@ main { flex: 1 0 auto; padding-block: 2.25rem 3.5rem; }
 
 /* On this page and series */
 .toc, .series { margin: 0 0 1.5rem; padding: .85rem 1rem; border: var(--line); border-radius: var(--radius); background: var(--surface); font-size: .92rem; }
-.toc::before { content: "On this page"; display: block; margin-bottom: .3rem; font-size: .78rem; font-weight: 700; text-transform: uppercase; }
+.toc-title { margin: 0 0 .3rem; font-size: .78rem; font-weight: 700; text-transform: uppercase; }
 .toc ol, .toc ul { margin: 0; padding: 0; list-style: none; }
 .toc ol ol, .toc ol ul, .toc ul ol, .toc ul ul { padding-left: .95rem; }
 .toc li { margin: .2rem 0; }

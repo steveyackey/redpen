@@ -1,0 +1,264 @@
+/// Organizing a site from the editor: tags, categories, series, topics and any field the site made up.
+namespace redpen
+
+/// Fields the app has its own controls for.
+const EDIT_KNOWN_FIELDS: str = " title description summary date updated draft tags tag categories series series_order slug order aliases toc template layout url permalink raw_html search hidden section_title section_order sidebar sidebar_label nav_title excerpt image author "
+/// Suggestions kept per field; past that it is free text.
+const EDIT_MAX_VALUES: u64 = 200
+
+priv fn label_values(v: Value) -> Vec<str> {
+    match v {
+        .List(items) => {
+            let out: Vec<str> = Vec.new()
+            for item in items { out.push(value_text(item)) }
+            out
+        },
+        .Str(s) => if s.is_empty() { Vec.new() } else { [s.clone()] },
+        _ => Vec.new(),
+    }
+}
+
+/// Every document the editor lists.
+priv fn edit_docs(p: Preview) -> Vec<(DocKind, str, Value)> {
+    let out: Vec<(DocKind, str, Value)> = Vec.new()
+    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] {
+        for d in docs { out.push((d.kind, d.source.clone(), d.extra.clone())) }
+    }
+    if p.site.landing is .Some(d) {
+        let listed = for (kind, source, _) in out { if kind is .Doc && source == d.source { break true } } else { false }
+        if !listed { out.push((d.kind, d.source.clone(), d.extra.clone())) }
+    }
+    out
+}
+
+/// What the site uses in its frontmatter: `{field: {kind, custom, values: [{name, count}]}}`. It lets
+/// the app offer a site's own categories, series, authors and so on without any configuration.
+priv fn field_catalog(p: Preview) -> Value {
+    let kinds: Map<str, str> = Map.new()
+    let counts: Map<str, Map<str, u64>> = Map.new()
+    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] {
+        for d in docs {
+            let .Map(fields) = d.extra else { continue }
+            for key in fields.keys_view() {
+                let v = fields.lookup(key) ?? .Null
+                let kind = match v {
+                    .List(_) => "list",
+                    .Bool(_) => "toggle",
+                    .Int(_) | .UInt(_) | .Float(_) => "number",
+                    .Map(_) => "map",
+                    _ => "text",
+                }
+                if kind == "list" || !kinds.contains(key) { kinds.insert(key.clone(), kind.clone()) }
+                if key == "title" || key == "description" || key == "summary" || key == "excerpt" || key == "date" || key == "aliases" || key == "slug" { continue }
+                let seen = counts.remove(key) ?? Map.new()
+                for name in label_values(v) {
+                    if name.len() <= 80u64 && (seen.contains(name) || seen.len() < EDIT_MAX_VALUES) { seen.insert(name.clone(), (seen.lookup(name) ?? 0u64) + 1u64) }
+                }
+                counts.insert(key.clone(), seen)
+            }
+        }
+    }
+    let out: Map<str, Value> = Map.new()
+    for key in kinds.keys_view() {
+        let values: Vec<Value> = Vec.new()
+        let seen = counts.lookup(key) ?? Map.new()
+        let names: Vec<str> = seen.keys_view().to_vec()
+        names.sort()
+        for name in names {
+            let v: Map<str, Value> = Map.new()
+            v.insert("name", Value.Str(name.clone()))
+            v.insert("count", Value.UInt(seen.lookup(name) ?? 0u64))
+            values.push(Value.Map(v))
+        }
+        let m: Map<str, Value> = Map.new()
+        m.insert("kind", Value.Str(kinds.lookup(key) ?? "text"))
+        m.insert("custom", Value.Bool(!EDIT_KNOWN_FIELDS.contains(" $key ")))
+        m.insert("values", Value.List(values))
+        out.insert(key.clone(), Value.Map(m))
+    }
+    Value.Map(out)
+}
+
+/// `v` with `from` renamed to `to`, or removed when `to` is empty. `None` when it does not occur.
+priv fn relabeled(v: Value, from: str, to: str) -> Option<Value> {
+    match v {
+        .List(items) => {
+            let out: Vec<Value> = Vec.new()
+            let names: Set<str> = Set.new()
+            let found = false
+            for item in items {
+                let name = value_text(item)
+                if name == from {
+                    found = true
+                    name = to.clone()
+                }
+                if !name.is_empty() && names.insert(name.clone()) { out.push(if value_text(item) == name { item.clone() } else { Value.Str(name) }) }
+            }
+            if found { .Some(Value.List(out)) } else { .None }
+        },
+        .Str(s) => if s.trim() == from { .Some(if to.is_empty() { Value.Null } else { Value.Str(to.clone()) }) } else { .None },
+        _ => .None,
+    }
+}
+
+/// `site.yaml` with `key` set to `value`, everything else untouched.
+priv fn config_with(text: str, key: str, value: Value) -> Option<str> fails { yaml.Error } {
+    let comments = text.split("#").len()
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" }
+    let gap = if text.is_empty() || text.ends_with("\n") { "" } else { eol }
+    let fields: Map<str, Value> = Map.new()
+    fields.insert(key.clone(), value.clone())
+    let .Some(out) = set_fields("---$eol$text$gap---$eol", fields)? else { return .None }
+    // A comment inside the replaced lines would be lost.
+    if out.split("#").len() < comments { return .None }
+    .Some(out[3u64 + eol.len()..out.len() - 3u64 - eol.len()].clone())
+}
+
+/// One file to rewrite. Nothing is written until every file is known to work.
+priv struct Rewrite {
+    path: str
+    before: str
+    after: str
+}
+
+priv fn rewrites_reply(mut p: Preview, changes: Vec<Rewrite>) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    // Every file is whole after a crash, old or new, without waiting for the drive's cache each time.
+    let root = p.root.clone()
+    let written = std.tasks.par_map_dynamic(changes, 4u64, { c =>
+        let r: Result<(), std.sys.IoError> = try std.sys.Fs.write_durable("$root/${c.path}", std.bytes.of_str(c.after), .Ordered)
+        r
+    })
+    for r in move written { r? }
+    for c in changes { preview_clear_text(mut p, c.path) }
+    let _ = Preview.refresh(mut p)
+    let files: Vec<Value> = Vec.new()
+    for c in changes {
+        let m: Map<str, Value> = Map.new()
+        m.insert("path", Value.Str(c.path.clone()))
+        m.insert("before", Value.Str(c.before.clone()))
+        m.insert("hash", Value.Str(source_hash(c.after)))
+        files.push(Value.Map(m))
+    }
+    let m: Map<str, Value> = Map.new()
+    m.insert("files", Value.List(files))
+    m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })
+    json_reply(200u16, m)
+}
+
+/// Rename, merge or remove one value of a field in every document. The reply holds what each file
+/// was before, so the app can undo it.
+priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let field = value_str_or(input, "field", "tags")
+    let from = value_str_or(input, "from", "")
+    let to = value_str_or(input, "to", "").trim().clone()
+    if from.is_empty() || field.is_empty() { return edit_error(422u16, "Nothing to rename.") }
+    let keys: Vec<str> = if field == "tags" { ["tags", "tag"] } else { [field.clone()] }
+    let changes: Vec<Rewrite> = Vec.new()
+    for (kind, source, extra) in edit_docs(p) {
+        let path = "${docs_dir_of(p.cfg, kind)}/$source"
+        let set: Map<str, Value> = Map.new()
+        for key in keys { if relabeled(value_get(extra, key), from, to) is .Some(v) { set.insert(key.clone(), v) } }
+        if set.len() == 0u64 { continue }
+        let before = std.sys.Fs.read_text("${p.root}/$path")?
+        let after: Option<str> = try {
+            let (head, body) = split_source(before)?
+            if set_fields(head, set)? is .Some(h) { .Some("$h$body") } else { .None }
+        } catch { yaml.Error { .. } => .None }
+        let .Some(text) = after else { return edit_error(422u16, "$path has frontmatter that cannot be changed safely. Nothing was changed.") }
+        changes.push(Rewrite { path: path, before: before, after: text })
+    }
+    if field == "tags" && std.sys.Fs.exists("${p.root}/site.yaml")? {
+        // Topics pick posts by tag.
+        let before = std.sys.Fs.read_text("${p.root}/site.yaml")?
+        let after: Option<str> = try {
+            let raw = parse_yaml_value(before)?
+            let touched = false
+            let topics: Vec<Value> = Vec.new()
+            if value_get(raw, "topics") is .List(items) {
+                for item in items {
+                    if relabeled(value_get(item, "tags"), from, to) is .Some(tags) {
+                        touched = true
+                        topics.push(map_value_put(item.clone(), "tags", tags))
+                    } else { topics.push(item.clone()) }
+                }
+            }
+            if touched { config_with(before, "topics", Value.List(topics))? } else { .Some(before.clone()) }
+        } catch { yaml.Error { .. } => .None }
+        let .Some(text) = after else { return edit_error(422u16, "The topics in site.yaml cannot be changed safely. Nothing was changed.") }
+        if text != before { changes.push(Rewrite { path: "site.yaml", before: before, after: text }) }
+    }
+    rewrites_reply(mut p, changes)?
+}
+
+/// Replace the topic list in `site.yaml`.
+priv fn save_topics(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let topics: Vec<Value> = Vec.new()
+    let slugs: Set<str> = Set.new()
+    if value_get(input, "topics") is .List(items) {
+        for item in items {
+            let name = value_str_or(item, "name", "").trim().clone()
+            let slug = value_str_or(item, "slug", "")
+            if slug.is_empty() { slug = slugify(name) }
+            if name.is_empty() || !topic_slug_ok(slug) { return edit_error(422u16, "Every topic needs a name.") }
+            if !slugs.insert(slug.clone()) { return edit_error(422u16, "Two topics would have the address /topics/$slug/.") }
+            // Keep whatever else the entry holds.
+            topics.push(map_value_put(map_value_put(item.clone(), "slug", Value.Str(slug)), "name", Value.Str(name)))
+        }
+    }
+    let full = "${p.root}/site.yaml"
+    let before = if std.sys.Fs.exists(full)? { std.sys.Fs.read_text(full)? } else { "" }
+    let after: Option<str> = try { config_with(before, "topics", if topics.is_empty() { Value.Null } else { Value.List(topics) })? } catch { yaml.Error { .. } => .None }
+    let .Some(text) = after else { return edit_error(422u16, "site.yaml cannot be changed safely. Edit the topics there by hand.") }
+    rewrites_reply(mut p, [Rewrite { path: "site.yaml", before: before, after: text }])?
+}
+
+/// Put the files of a site-wide change back, unless one was edited since.
+priv fn revert_files(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let changes: Vec<Rewrite> = Vec.new()
+    if value_get(input, "files") is .List(items) {
+        for item in items {
+            let path = value_str_or(item, "path", "")
+            if path != "site.yaml" && edit_kind(p, path) is .None { return edit_error(403u16, "Not a content file.") }
+            let now = std.sys.Fs.read_text("${p.root}/$path")?
+            if source_hash(now) != value_str_or(item, "hash", "") { return edit_error(409u16, "$path changed since. Nothing was undone.") }
+            changes.push(Rewrite { path: path, before: now, after: value_str_or(item, "before", "") })
+        }
+    }
+    rewrites_reply(mut p, changes)?
+}
+
+/// Move a document to another file of the same collection. A published page keeps its old address as
+/// an alias, so links to it still work.
+priv fn relocate(mut p: Preview, path: str, to: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let .Some(kind) = edit_kind(p, path) else { return edit_error(403u16, "Not a content file.") }
+    let same = if edit_kind(p, to) is .Some(k) { kind_label(k) == kind_label(kind) } else { false }
+    if !same { return edit_error(403u16, "It cannot move there.") }
+    if std.sys.Fs.exists("${p.root}/$to")? { return edit_error(409u16, "There is already a file named $to.") }
+    let old = site_doc_url(p, kind, path)
+    std.sys.Fs.make_dir_all("${p.root}/${parent_rel(to)}")?
+    std.sys.Fs.rename("${p.root}/$path", "${p.root}/$to")?
+    preview_clear_text(mut p, path)
+    let _ = Preview.refresh(mut p)
+    let now = site_doc_url(p, kind, to)
+    if !old.is_empty() && !now.is_empty() && old != now && !site_doc_draft(p, kind, to) {
+        let text = std.sys.Fs.read_text("${p.root}/$to")?
+        let next: Option<str> = try {
+            let (head, body) = split_source(text)?
+            let aliases = value_string_list(split_frontmatter(text)?.data, "aliases")
+            let kept: Vec<Value> = Vec.new()
+            for a in aliases { if a != now && a != old { kept.push(Value.Str(a.clone())) } }
+            kept.push(Value.Str(old.clone()))
+            let set: Map<str, Value> = Map.new()
+            set.insert("aliases", Value.List(kept))
+            if set_fields(head, set)? is .Some(h) { .Some("$h$body") } else { .None }
+        } catch { yaml.Error { .. } => .None }
+        if next is .Some(t) {
+            std.sys.write_text("${p.root}/$to", t)?
+            let _ = Preview.refresh(mut p)
+        }
+    }
+    let m: Map<str, Value> = Map.new()
+    m.insert("path", Value.Str(to.clone()))
+    m.insert("url", Value.Str(now))
+    json_reply(200u16, m)
+}

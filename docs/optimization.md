@@ -33,12 +33,12 @@
 - **Semantic accessible HTML5:** `lang`, viewport, single `<h1>`, landmarks (`header`/`main`/`footer`), skip link, visible focus styles, color contrast, `prefers-color-scheme` dark mode, reduced motion respected (no animation needed), `aria-current` docs sidebar, `rel="prev"`/`rel="next"` pager, CSS-only `<details>` for mobile sidebar/TOC.
 - **SEO/agent metadata:** charset, viewport, title, meta description, canonical, Open Graph, Twitter card, article published/modified time, tags, RSS autodiscovery, `<link rel="alternate" type="text/markdown">`, JSON-LD (`BlogPosting`, `WebSite`, docs `TechArticle` + `BreadcrumbList`).
 - **Fast delivery:** stable URLs with trailing slash, `Cache-Control` guidance in `_headers`, `application/json` for `search-index.json`, `text/markdown; charset=utf-8` for mirrors, precompressed assets optional (deferred until deploy tooling), no third-party requests.
-- **Images:** optional optimization pipeline (`scripts/optimize-images.sh` + `redpen optimize-images`) using ImageMagick/libwebp/libavif/oxipng/pngquant to produce AVIF/WebP/fallback; templates expose image fields; use explicit `width`/`height` and `loading="lazy"` for non-LCP images (the `figure` shortcode defaults to lazy/async).
+- **Images:** `redpen optimize-images` and editor uploads turn, scale and recompress PNG/JPEG files (`src/optimize.blood` over `pkg/image`). Builds wrap images that have smaller `.avif`/`.webp` files next to them in `<picture>` (`src/images.blood`). Use explicit `width`/`height` and `loading="lazy"` for non-LCP images (the `figure` shortcode defaults to lazy/async).
 
-## Images: external tools now, pure Blood later
+## Images: pure Blood
 
-- **Now (bootstrap):** dev shell ships ImageMagick, libwebp (`cwebp`), libavif (`avifenc`), `oxipng`, `pngquant`, `jpegoptim`; `scripts/optimize-images.sh` and `redpen optimize-images` generate AVIF/WebP/optimized fallbacks.
-- **Later iteration (decided):** move image optimization **into pure Blood**: use `pkg/image` (decode/resize/encode PNG/JPEG/WebP/GIF/BMP/QOI in Blood), add pure-Blood encoders for AVIF (and WebP if needed), implement responsive variant generation and hashing in the build/CLI so image optimization needs no external binaries and works identically in tests, sandboxed Nix builds, and the future local editor. Keep external tools only as an optional fast path if benchmarks justify it. No C/native image dependencies or git submodules.
+- Decoding, scaling and encoding use `pkg/image`; no external programs. A 4032×4032 JPEG takes about 75 ms on Apple arm64.
+- `pkg/image` writes JPEG and lossless WebP. Lossy WebP and AVIF would be smaller still (56 KB and 44 KB against 145 KB for one smooth test photo) but need encoders that do not exist in Blood yet.
 
 ## Benchmarks and targets
 

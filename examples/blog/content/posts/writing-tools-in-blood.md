@@ -52,6 +52,6 @@ There is no incremental cache yet because a cold build is already fast enough to
 | `redpen inspect --json` | Print the route and content plan |
 | `redpen check` | Validate configuration and content |
 | `redpen bench [N]` | Measure a synthetic build |
-| `redpen optimize-images` | Resize and convert static images |
+| `redpen optimize-images` | Shrink static images |
 
 The best part of writing a tool in a language you enjoy is that the tool stays small enough to read in an afternoon. The second best part is that it stays fast.

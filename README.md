@@ -27,10 +27,12 @@ redpen build            # write public/
 - **Safe rebuild pruning.** Every build writes `.redpen-manifest.json` and removes generated files from the previous build that are no longer produced; unknown files (for example `CNAME`) are never touched.
 - **SEO and agent outputs.** Canonical URLs, meta descriptions, Open Graph, Twitter cards, `article:*` metadata, JSON-LD (`BlogPosting` / `WebSite` / docs `TechArticle` + `BreadcrumbList`), RSS 2.0 with full content, sitemap (including docs and paginated routes), `robots.txt` with explicit AI crawler allowances, `llms.txt` (Posts, Docs with per-section bundles, Pages, Feeds & tools), `llms-full.txt`, `llms-small.txt`, per-section docs bundles under `/_llms-txt/`, `search-index.json`, Markdown mirrors with `<link rel="alternate" type="text/markdown">`, HTML-only `.md` link rewriting, `_headers`, and `_redirects`.
 - **Accessible default theme.** System fonts, inline CSS (no render-blocking request), light/dark via `prefers-color-scheme`, skip link, landmarks, visible focus styles, contrast-checked colors, readable measure, responsive layout, docs sidebar/TOC layout, callouts, figures, details, kbd, code frames, link cards/cards, steps, pagination, related/series cards, archive/topics pages.
-- **Image pipeline.** `scripts/optimize-images.sh` (and `redpen optimize-images`) resizes originals, optimizes them losslessly, and emits WebP + AVIF derivatives using ImageMagick, libwebp, libavif, oxipng/pngquant, and jpegoptim.
+- **Visual editor.** `redpen edit` opens your site in the browser and lets you write on the real page: formatting, tables, images, components, tags, categories and docs order. It saves plain Markdown. See [Visual editor](#visual-editor).
+- **Your own components.** A template in `templates/components/` becomes a shortcode and a form in the editor. See [Components](#components).
+- **Image pipeline.** `redpen optimize-images` turns, scales and recompresses PNG and JPEG files in pure Blood, with no external tools. Builds offer smaller `.avif`/`.webp` copies through `<picture>`.
 - **Authoring and preview CLI.** `redpen new DIR` scaffolds a site with `AGENTS.md`/`CLAUDE.md` (and a starter docs section); `redpen new post|page|doc` and `redpen new section` create content; `redpen serve` previews from memory with hot reload; `redpen audit` checks built HTML for broken links/fragments, duplicate ids, missing SEO tags, JSON-LD validity, and stray executable scripts.
 - **Agent-friendly CLI.** Deterministic output, clear errors, `--json` results, `inspect`, `check`, `search`, `audit`, `serve`, `bench`.
-- **Library first.** `build_site` is a library function and the CLI is a thin wrapper around it, so a local visual editor can call the same function later.
+- **Library first.** `build_site` is a library function; the CLI, live preview and editor are thin layers over the same code.
 - **No git submodules.** All dependencies are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs. `scripts/sync-theme.sh` keeps the canonical theme and example sites in sync (`--check` fails on drift).
 
 ## Quick start
@@ -112,6 +114,7 @@ Commands:
   build [DIR] [-o OUT] [--drafts] [--json]      Build the site
   serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
                                                 Live preview with hot reload (default port 8080)
+  edit [DIR] [-p PORT] [--no-open] [--json]     Visual editor for posts, pages and docs
   check [DIR] [--json]                          Validate config, templates and content
   audit [DIR] [-o OUT] [--json]                 Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
@@ -124,14 +127,15 @@ Commands:
   remove <slug|url|source> [DIR] [--json]       Remove a content file
   inspect [DIR] [--json]                        Show site, content and route plan
   bench [N] [--json]                            Benchmark a synthetic build (default 200)
-  optimize-images [DIR] [--json]                Run scripts/optimize-images.sh
+  optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
+                                                Shrink PNG and JPEG files in the static directory
   update [--check] [--force] [--json]           Update redpen from the latest GitHub release
   version | --version                           Print version
   help | -h | --help                            Show this help
 
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir; `serve` writes only with it
-  -p, --port N    Port for `serve` (default 8080)
+  -p, --port N    Port for `serve` and `edit` (default 8080)
   --drafts        Include draft documents in builds / previews
   --json          Print machine-readable JSON
 ```
@@ -140,6 +144,7 @@ Options:
 | --- | --- |
 | `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build the site rooted at `DIR` (default `.`) into `<DIR>/public` or `OUT`. `--drafts` includes documents with `draft: true` (for local preview; production builds omit drafts from every output); `--json` prints machine-readable stats (`ok`, `pages`, `posts`, `tags`, `files`, `bytes`, `duration_ns`, `output`). Each build records written output paths in `.redpen-manifest.json` and deletes stale generated files from the previous build that were not written this time (files only; unknown files such as `CNAME` are preserved; missing files are ignored). |
 | `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Preview the site from memory: pages are rendered when requested and nothing is written to disk. Edits to content, templates, static files, and `site.yaml` appear at once, and open pages reload themselves (CSS changes apply without a reload). A source that does not build shows its error in the browser until it is fixed. With `-o OUT`, builds into `OUT` once and serves those files as a host would, without reload. Clean URLs, `404.html` with status 404, `HEAD`, and correct `Content-Type`. Prints the URL and runs until interrupted. |
+| `redpen edit [DIR] [-p/--port 8080] [--no-open] [--json]` | Open the visual editor in your browser. Drafts are included. Listens on `127.0.0.1` only. See [Visual editor](#visual-editor). |
 | `redpen check [DIR] [--json]` | Validate `site.yaml`, templates, and content (including docs) without writing output. |
 | `redpen audit [DIR] [-o OUT] [--json]` | Audit existing built output (in `output_dir` or `OUT`, does not rebuild): every HTML file has one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script only when `search_ui: true`), existing internal `href`/`src`/`srcset` targets and `#fragment` ids, no duplicate `id`s, plus Markdown mirrors and `llms*`/`search-index.json` sanity. Prints `{ok, files, links_checked, problems}` JSON and exits non-zero when problems are found. |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search site content locally without building. Deterministic ranking: title match > tags > headings > description > body; multiple terms combine their scores. `--kind` and `--tag` filter results, `--limit` caps them. Human output is a table; `--json` returns `{query, count, results:[{title, url, kind, score, excerpt/snippet}]}`. Exit 0 even with zero results; errors exit 1. |
@@ -150,7 +155,7 @@ Options:
 | `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page or doc identified by slug, URL (slashes optional), or source path. |
 | `redpen inspect [DIR] [--json]` | Print the site, content metadata, config (including docs keys, `allow_raw_html`, and `topics`), tag graph, and route plan (including docs, topics, `list_posts` pages, and paginated routes, kinds/sections/sidebar info) without writing output. |
 | `redpen bench [N] [--json]` | Generate `N` synthetic posts in a temporary directory and build them; reports duration, posts/sec, files, and bytes. |
-| `redpen optimize-images [DIR] [--json]` | Run `scripts/optimize-images.sh` (found in the site, else the repository root) on `<DIR>/static/images`, or `<DIR>/static` when there is no `images/` folder. |
+| `redpen optimize-images [DIR] [--max-width N] [--quality N] [-n\|--dry-run] [--json]` | Shrink the PNG and JPEG files in `<DIR>/static/images`, or `<DIR>/static` when there is no `images/` folder. See [Image optimization](#image-optimization). |
 | `redpen update [--check] [--force] [--json]` | Update a release-binary install from GitHub Releases (verifies SHA-256; refuses Nix-managed installs). |
 | `redpen version`, `redpen --version` | Print the CLI version. |
 | `redpen help`, `redpen -h`, `redpen --help` | Show usage. |
@@ -158,6 +163,24 @@ Options:
 Exit codes: `0` success, `1` build/runtime failure, `2` usage error. Errors are written to stderr; with `--json`, failures are emitted as `{"ok":false,"error":"…"}` on stdout.
 
 `redpen context` / `redpen docs <topic>` are optional ideas on the roadmap, not required commands; rely on this README, the skill, and `--help`.
+
+## Visual editor
+
+```sh
+redpen edit            # opens http://127.0.0.1:8080/_redpen/edit
+redpen edit my-site -p 9000 --no-open
+```
+
+You edit posts, pages and docs on the page as visitors will see it, with your own theme.
+
+![The editor: page list on the left, the page itself in the middle, its settings on the right](docs/screenshots/editor-light.png)
+
+- **Write:** type Markdown shortcuts (`#` for a heading, `-` for a list, `>` for a quote, three backticks for code) or press `/` for blocks: headings, lists, tables, code, images, callouts and your components. Drag blocks to move them. Switch to Markdown at any time.
+- **Images:** drop, paste or choose a file. Large photos are turned upright, scaled and stripped of location data before they are saved to `static/images/`.
+- **Organize:** set the title, description, date, tags, categories, series, address and docs position in the side panel. Rename, merge or remove a tag or category across the whole site. Changing the address of a published page adds a redirect from the old one.
+- **Safe files:** changes save as you type. Only the blocks you edit are rewritten; the rest of the file, unknown frontmatter included, stays as it was. If the file changed on disk meanwhile, the editor asks. Deleted pages go to `.redpen-trash/` in the site and can be restored.
+
+The editor runs on your machine only and is never part of the built site, which stays free of JavaScript.
 
 ## Content and frontmatter
 
@@ -295,6 +318,38 @@ Markdown body for the card.
 - `steps`: block wrapper rendering `<div class="steps">` around rendered content; the theme styles the ordered list inside as numbered steps.
 - Attributes are HTML-escaped; unknown shortcodes stay literal/escaped; nested block shortcodes are depth-limited; fenced code is skipped.
 - **Zero-JS guidance:** there is no tabs shortcode (tabs need script or hidden content). Render alternatives as `details` disclosures or visible headings/bold labels; use `steps` around an ordered list for multi-step guides; use `cards`/`link-card` for navigation. Raw HTML in Markdown bodies is escaped unless you opt in with `raw_html`/`allow_raw_html` for trusted content.
+
+### Components
+
+Put a template in `templates/components/` and use it as a shortcode. `templates/components/pricing.html`:
+
+```html
+{#
+label: Pricing card
+description: A plan with a price
+fields:
+  plan: text
+  price: text
+  featured: {type: toggle, label: Highlight it}
+  period: [month, year]
+#}
+<section class="card{% if featured %} is-featured{% endif %}">
+  <h3>{{ plan }}</h3>
+  <p>{{ price }} per {{ period }}</p>
+  {{ content }}
+</section>
+```
+
+```markdown
+{{< pricing plan="Team" price="$20" period="month" featured="true" >}}
+Everything in **Free**, plus shared drafts.
+{{< /pricing >}}
+```
+
+- Attributes are variables, and the Markdown between the tags is `content`. Leave `content` out for a component without a body.
+- The comment at the top is optional. Without it, the editor reads the fields from the template. Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a list of choices.
+- Components can be used inside a sentence and inside each other. One named like a built-in shortcode replaces it.
+- `redpen check` and the build stop on a template error in a component and name the template or the page that uses it.
 
 ### Pagination, related posts, and series
 
@@ -672,49 +727,28 @@ Use it as the final gate after building `examples/blog` or `examples/docs`, and 
 
 ## Image optimization
 
-Original PNG and JPEG files live in `static/` (for example `static/images/`). Run the pipeline from the dev shell, where all tools are available:
-
 ```sh
-scripts/optimize-images.sh                       # scans static/images, else static
-scripts/optimize-images.sh static/images         # explicit directory
-scripts/optimize-images.sh -w 1200 -q 80 static/images
-scripts/optimize-images.sh --no-avif --dry-run static/images
-scripts/optimize-images.sh --force static/images # regenerate derivatives
-redpen optimize-images [SITE_DIR]                   # CLI wrapper: runs the script on <SITE_DIR>/static/images
+redpen optimize-images                      # the site in this directory
+redpen optimize-images my-site --dry-run    # only report
+redpen optimize-images --max-width 1200 --quality 75
 ```
 
-`redpen optimize-images` accepts the site root (not the image directory) and invokes `scripts/optimize-images.sh` with the resolved image directory; use the script directly when you need flags such as `--max-width`, `--quality`, or `--dry-run`.
+It is written in Blood and needs no other programs. It changes files in place, so commit your originals first if you want to keep them.
 
-What it does for each `.png`, `.jpg`, `.jpeg`:
-
-1. **Resize** in place with ImageMagick (`magick`, falling back to `convert`) when the width exceeds `--max-width` (default 1600 px; `0` disables).
-2. **Optimize the original** in place: `oxipng` for PNG (falls back to `pngquant --skip-if-larger`), `jpegoptim --strip-all --all-progressive` for JPEG.
-3. **Emit derivatives** next to the source: `<name>.webp` with `cwebp` and `<name>.avif` with `avifenc`.
-
-Existing derivatives newer than their source are skipped, so repeated runs are cheap and idempotent. Missing tools are reported and skipped; whatever is available still runs. SVGs are left untouched.
+- **Phone photos** are turned upright, scaled to the width limit and saved as JPEG. Location and camera details are removed; the colour profile is kept.
+- **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
+- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP and AVIF files are left alone.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `-w, --max-width N` | `1600` | Maximum width in pixels |
-| `-q, --quality N` | `82` | WebP and resized-JPEG quality |
-| `--avif-quality N` | `60` | AVIF quality |
-| `--avif-speed N` | `6` | AVIF encoder speed (0 slowest to 10 fastest) |
-| `--no-webp`, `--no-avif`, `--no-resize`, `--no-optimize` | off | Skip individual stages |
-| `--force` | off | Regenerate derivatives even when current |
-| `-n, --dry-run` | off | Print actions without changing files |
-| `-h, --help` | | Usage |
+| `--max-width N` | `1600` | Scale wider images down to `N` pixels; `0` keeps the size |
+| `--quality N` | `82` | JPEG quality, 1 to 100 |
+| `-n`, `--dry-run` | off | Report what would change and write nothing |
+| `--json` | off | Print `{ok, dir, dry_run, before, after, images}` |
 
-Reference the results responsively in Markdown/HTML:
+Images added in `redpen edit` go through the same steps, and drawings and screenshots are stored as lossless WebP.
 
-```html
-<picture>
-  <source srcset="/images/hero.avif" type="image/avif">
-  <source srcset="/images/hero.webp" type="image/webp">
-  <img src="/images/hero.jpg" alt="Describe the image" width="1600" height="900" loading="lazy" decoding="async">
-</picture>
-```
-
-Keep originals in `static/`; derivatives are regenerable. Use explicit `width`/`height` and `loading="lazy"` for images below the fold to avoid layout shift.
+`redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.
 
 ## Example sites
 
@@ -799,7 +833,8 @@ redpen/
 ├── examples/blog/           # blog showcase using the theme
 ├── site/                    # official docs site (use-redpen.dev)
 ├── examples/docs/           # docs showcase exercising docs mode
-├── scripts/optimize-images.sh
+├── editor/                  # browser side of `redpen edit` (embedded by scripts/sync-editor.sh)
+├── scripts/sync-editor.sh   # embed/check editor/ -> src/editor_embed.blood
 ├── scripts/sync-theme.sh    # sync/check theme -> examples
 ├── scripts/sync-skill.sh    # embed/check skill -> src/skill_embed.blood
 ├── scripts/bench.sh         # end-to-end build benchmark, A/B against a git ref or binary

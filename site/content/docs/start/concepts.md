@@ -103,8 +103,8 @@ Every build re-renders all content. There is no incremental content cache in thi
 
 - No client framework, hydration, or client-side router.
 - No production server. `redpen serve` is for local preview.
-- No image optimization during the build. Use `scripts/optimize-images.sh` or `redpen optimize-images` as a separate step.
-- No tabs or other script-dependent Markdown components. Use `details`, headings, cards, or steps instead.
+- No image processing during the build. Images are shrunk when you add them in `redpen edit` or run `redpen optimize-images`; the build only offers the smaller copies it finds.
+- No tabs or other script-dependent components. Use `details`, headings, cards, steps, or [your own components](../guides/components.md) instead.
 
 ## Next
 

@@ -436,9 +436,9 @@ test "render_markdown keeps raw html escaped by default" {
     assert html.contains("&lt;div class=&quot;raw&quot;&gt;")
 }
 
-test "render_markdown_flags unsafe_html passes raw html and keeps pipeline" {
+test "render_markdown_with unsafe_html passes raw html and keeps pipeline" {
     let src = "<kbd>Ctrl</kbd>\n\n## Raw Heading\n\n```blood\npub fn flagged() {}\n```\n\n{{< callout type=\"tip\" >}}\n**shortcode body**\n{{< /callout >}}\n"
-    let html = render_markdown_flags(src, true)
+    let html = render_markdown_with(src, true, TemplateSet.new())
     assert html.contains("<kbd>Ctrl</kbd>")
     assert html.contains("<h2 id=\"raw-heading\">Raw Heading</h2>")
     assert html.contains("<pre><code class=\"language-blood\">")
@@ -446,7 +446,7 @@ test "render_markdown_flags unsafe_html passes raw html and keeps pipeline" {
     assert html.contains("<aside class=\"callout callout-tip\" role=\"note\">")
     assert html.contains("<strong>shortcode body</strong>")
     assert !html.contains("{{&lt; callout")
-    let still_safe = render_markdown_flags(src, false)
+    let still_safe = render_markdown_with(src, false, TemplateSet.new())
     assert !still_safe.contains("<kbd>Ctrl</kbd>")
     assert still_safe.contains("&lt;kbd&gt;Ctrl&lt;/kbd&gt;")
     assert still_safe.contains("<h2 id=\"raw-heading\">Raw Heading</h2>")
@@ -473,7 +473,7 @@ test "load_collection_with and load_docs_with allow_raw_html policy" {
         assert default_docs.len() == 2
         assert default_docs[0].html.contains("<div class=\"fm\">")
         assert !default_docs[1].html.contains("<div class=\"raw\">")
-        let opted = load_collection_with("site", "content/pages", .Page, "blog", 240u64, true)?
+        let opted = load_collection_with("site", "content/pages", .Page, "blog", 240u64, true, TemplateSet.new())?
         assert opted[0].html.contains("<div class=\"fm\">ok</div>")
         assert opted[1].html.contains("<div class=\"raw\">ok</div>")
         let perm = load_collection("site", "content/pages", .Page, "blog", 240u64)?
@@ -486,7 +486,7 @@ test "load_collection_with and load_docs_with allow_raw_html policy" {
         assert docs_default.len() == 2
         assert docs_default[0].html.contains("<kbd>F</kbd>")
         assert !docs_default[1].html.contains("<kbd>K</kbd>")
-        let docs_opted = load_docs_with("site", "content/docs", "docs", 240u64, true)?
+        let docs_opted = load_docs_with("site", "content/docs", "docs", 240u64, true, TemplateSet.new())?
         assert docs_opted[0].html.contains("<kbd>F</kbd>")
         assert docs_opted[1].html.contains("<kbd>K</kbd>")
     }

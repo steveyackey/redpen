@@ -1,0 +1,99 @@
+/// `redpen optimize-images`.
+namespace redpen
+
+priv struct ImageArgs {
+    root: str
+    json: bool
+    dry: bool
+    options: ShrinkOptions
+}
+
+priv fn cli_parse_image_args(args: Vec<str>) -> ImageArgs fails { CliUsageError } {
+    let out = ImageArgs { root: "", json: false, dry: false, options: ShrinkOptions {} }
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" { out.json = true } else if a == "-n" || a == "--dry-run" { out.dry = true } else if a == "--max-width" || a == "--quality" {
+            let n: Option<u64> = if i + 1u64 < args.len() { try { .Some(std.num.parse_u64(args[i + 1u64])?) } catch {
+                std.Malformed { .. } => .None,
+                std.Overflow => .None,
+            } } else { .None }
+            let .Some(value) = n else { fail CliUsageError { message: "$a needs a number" } }
+            if a == "--quality" {
+                if value < 1u64 || value > 100u64 { fail CliUsageError { message: "--quality must be from 1 to 100" } }
+                out.options.quality = value.to_u32()
+            } else {
+                if value > 65_535u64 { fail CliUsageError { message: "--max-width must be at most 65535" } }
+                out.options.max_width = value.to_u32()
+            }
+            i += 1u64
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            fail CliUsageError { message: "unknown option `$a` for optimize-images" }
+        } else if out.root.is_empty() { out.root = a } else { fail CliUsageError { message: "unexpected argument `$a` for optimize-images" } }
+        i += 1u64
+    }
+    if out.root.is_empty() { out.root = "." }
+    out
+}
+
+priv fn size_text(n: u64) -> str {
+    if n < 1_000_000u64 { return "${(n + 999u64) / 1000u64} KB" }
+    "${n / 1_000_000u64}.${n / 100_000u64 % 10u64} MB"
+}
+
+priv fn cmd_optimize_images(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let opts = try { cli_parse_image_args(args)? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    let json = opts.json
+    try {
+        let cfg = load_config(opts.root)?
+        let dir = join_path(opts.root, cfg.static_dir)
+        if std.sys.Fs.exists("$dir/images")? { dir = "$dir/images" }
+        if !std.sys.Fs.exists(dir)? { return cli_fail(json, "no ${cfg.static_dir} directory in ${opts.root}") }
+        let files = optimize_dir(dir, opts.options, opts.dry)?
+        let before: u64 = 0u64
+        let after: u64 = 0u64
+        let changed: u64 = 0u64
+        let rows: Vec<Value> = Vec.new()
+        for f in files {
+            // What a browser that knows WebP loads.
+            let sent = std.num.min(f.after, f.webp ?? f.after)
+            before += f.before
+            after += sent
+            if f.changed { changed += 1u64 }
+            if json {
+                let m: Map<str, Value> = Map.new()
+                m.insert("path", Value.Str(f.name.clone()))
+                m.insert("before", Value.UInt(f.before))
+                m.insert("after", Value.UInt(f.after))
+                m.insert("webp", if f.webp is .Some(n) { Value.UInt(n) } else { .Null })
+                m.insert("changed", Value.Bool(f.changed))
+                rows.push(Value.Map(m))
+            } else if f.changed {
+                let copy = if f.webp is .Some(n) { ", WebP ${size_text(n)}" } else { "" }
+                cli_print("${f.name}  ${size_text(f.before)} -> ${size_text(f.after)}$copy\n")
+            }
+        }
+        if json {
+            let m: Map<str, Value> = Map.new()
+            m.insert("ok", Value.Bool(true))
+            m.insert("dir", Value.Str(dir.clone()))
+            m.insert("dry_run", Value.Bool(opts.dry))
+            m.insert("before", Value.UInt(before))
+            m.insert("after", Value.UInt(after))
+            m.insert("images", Value.List(rows))
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else {
+            if changed == 0u64 {
+                cli_print("nothing to do: ${files.len()} images checked\n")
+                return 0u8
+            }
+            let verb = if opts.dry { "would change" } else { "changed" }
+            cli_print("$verb $changed of ${files.len()} images; visitors load ${size_text(after)} instead of ${size_text(before)}\n")
+        }
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}

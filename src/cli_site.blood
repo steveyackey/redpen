@@ -32,7 +32,7 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
     }
 }
 
-priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "serve")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = opts.root
     let json = opts.json
@@ -80,6 +80,39 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     }
 }
 
+/// Open `url` in the default browser without waiting for it.
+priv fn open_browser(url: str) needs { std.sys.Process } {
+    let cmd = std.sys.command("sh")
+    for part in ["-c", "(if command -v open; then open \"$1\"; else xdg-open \"$1\"; fi) >/dev/null 2>&1 &", "sh", url.clone()] { std.sys.arg(mut cmd, part) }
+    let _ = try std.sys.Process.run_status(cmd)
+}
+
+priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+    let opts = try { cli_parse_site_args(args, "edit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    let json = opts.json
+    let site = Preview.open(opts.root, true)
+    if site.config_error is .Some(message) { return cli_fail(json, message) }
+    let error = site.error.clone()
+    try {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(opts.port), std.sys.ListenOptions {})?
+        let url = "http://127.0.0.1:${opts.port}$EDIT_PATH"
+        if json {
+            let m = Map.new()
+            m.insert("ok", Value.Bool(true))
+            m.insert("url", Value.Str(url.clone()))
+            m.insert("port", Value.UInt(opts.port.to_u64()))
+            m.insert("error", if error is .Some(e) { Value.Str(e.clone()) } else { .Null })
+            cli_print("${value_json(Value.Map(m))}\n")
+        } else {
+            cli_print("editing ${opts.root} at $url\n")
+            if error is .Some(why) { cli_eprintln("error: $why") }
+            if !opts.no_open { open_browser(url) }
+        }
+        serve_listener(move listener, ServeSource.editor(site), 0u64, false)?
+        0u8
+    } catch { std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)) }
+}
+
 priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     let parsed = try { cli_parse_simple(args, "check", false)? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = parsed.0
@@ -97,6 +130,11 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         let check = OutputCheck.new(cfg)
         check.add(published)
         let errors = check.problems
+        if ts.components.len() > 0u64 {
+            for d in content.all() {
+                if component_problem(render_markdown_with(d.body, false, ts)) is .Some(why) { errors.push("${kind_label(d.kind)} `${d.source}`: $why") }
+            }
+        }
         let home_tpl = "index.html"
         let has_home = false
         let page_count: u64 = 0u64
@@ -196,61 +234,6 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             cli_print(out)
         }
         if report.ok { 0u8 } else { 1u8 }
-    } catch {
-        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
-        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
-    }
-}
-
-priv fn cmd_optimize_images(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } {
-    let json = cli_has_flag(args, "--json")
-    let pos = Vec.new()
-    for i in 0..args.len() {
-        let a = args[i].clone()
-        if a == "--json" { } else if a.starts_with("-") && a.len() > 1u64 { return cli_usage_error("unknown option `$a` for optimize-images") } else { pos.push(a) }
-    }
-    if pos.len() > 1u64 {
-        return cli_usage_error("unexpected argument `${pos[1]}` for optimize-images")
-    }
-    let root = if pos.len() == 1u64 { pos[0].clone() } else { "." }
-    try {
-        let script = join_path(root, "scripts/optimize-images.sh")
-        let script_exists = std.sys.Fs.exists(script)?
-        let chosen_script = if script_exists {
-            script
-        } else if root != "." && std.sys.Fs.exists("scripts/optimize-images.sh")? {
-            "scripts/optimize-images.sh"
-        } else {
-            return cli_fail(json, "scripts/optimize-images.sh not found in ${root}; add the script to this site or run from the repository root")
-        }
-        let cfg = load_config(root)?
-        let images_dir = join_path(root, "${cfg.static_dir}/images")
-        let static_dir = join_path(root, cfg.static_dir)
-        let target_dir = if std.sys.Fs.exists(images_dir)? { images_dir } else if std.sys.Fs.exists(static_dir)? { static_dir } else { return cli_fail(json, "no static directory found in ${root} (looked for ${cfg.static_dir}/images and ${cfg.static_dir})") }
-        let cmd = std.sys.command("bash")
-        std.sys.arg(mut cmd, chosen_script)
-        std.sys.arg(mut cmd, target_dir)
-        let out = std.sys.Process.run_status(cmd)?
-        let ok = out.status is std.sys.Exit.Code { code: 0 }
-        if !ok {
-            let detail = if !out.stderr.trim().is_empty() { out.stderr.trim().clone() } else { "optimize-images.sh failed" }
-            return cli_fail(json, detail)
-        }
-        if !out.stderr.trim().is_empty() { cli_eprintln(out.stderr.trim().clone()) }
-        if json {
-            let m = Map.new()
-            m.insert("ok", Value.Bool(true))
-            m.insert("script", Value.Str(chosen_script.clone()))
-            m.insert("dir", Value.Str(target_dir.clone()))
-            m.insert("output", Value.Str(out.stdout.clone()))
-            cli_print("${value_json(Value.Map(m))}\n")
-        } else if out.stdout.is_empty() {
-            cli_print("optimized images in $target_dir\n")
-        } else {
-            cli_print(out.stdout)
-        }
-        0u8
     } catch {
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),

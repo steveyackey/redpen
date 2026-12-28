@@ -1,0 +1,344 @@
+/// Markdown as the editor sees it: a list of blocks, each with its exact source and its HTML.
+///
+/// Source text is never thrown away. Joining every `gap` and `src` and the `tail` gives the input
+/// back, so a block nobody edits is saved byte for byte.
+namespace redpen
+
+/// Where the editor puts a container's children.
+const EDIT_SLOT: str = "<rp-slot></rp-slot>"
+
+priv struct BlockRange {
+    start: u64
+    end: u64
+    kind: str
+}
+
+/// `{blocks, tail}` for a Markdown body.
+pub fn edit_blocks(src: str, unsafe_html: bool, ts: TemplateSet) -> Value { edit_region(src, "", 0u64, unsafe_html, ts) }
+
+priv fn text_is_blank(s: str) -> bool { s.trim().is_empty() }
+
+priv fn edit_line_start(src: str, at: u64) -> u64 {
+    let i = at
+    while i > 0u64 && src.byte(i - 1u64) != '\n' { i -= 1u64 }
+    i
+}
+
+/// Whether `start..end` starts a line and has the rest of its last line to itself. Indented, it may
+/// belong to a list item.
+priv fn fills_lines(src: str, start: u64, end: u64) -> bool {
+    edit_line_start(src, start) == start && text_is_blank(src[end..find_from(src, end, "\n") ?? src.len()])
+}
+
+/// Whether the lines around `start..end` are blank, so cutting there cannot change how the text
+/// around it reads.
+priv fn stands_alone(src: str, start: u64, end: u64) -> bool {
+    if start > 0u64 && !text_is_blank(src[edit_line_start(src, start - 1u64)..start]) { return false }
+    let line_end = find_from(src, end, "\n") ?? src.len()
+    if line_end >= src.len() { return true }
+    text_is_blank(src[line_end + 1u64..find_from(src, line_end + 1u64, "\n") ?? src.len()])
+}
+
+/// Top-level Markdown blocks of `src` in order.
+priv fn markdown_ranges(src: str) -> Vec<BlockRange> {
+    let out: Vec<BlockRange> = Vec.new()
+    let depth: u64 = 0u64
+    md.parse_events(src, .Gfm, { batch, _ =>
+        for i in 0..batch.events.len() {
+            let span = batch.sources[i]
+            let top = depth == 0u64
+            let kind = ""
+            match batch.events[i] {
+                .Quote { count } => {
+                    kind = "quote"
+                    depth += count
+                },
+                .EndQuote { count } => { depth -= count },
+                .Item { position, .. } => {
+                    if position is .First { .. } {
+                        kind = "list"
+                        depth += 1u64
+                    }
+                },
+                .EndList { count, .. } => { depth -= count },
+                .EndItem => {},
+                .Heading { .. } => { kind = "heading" },
+                .Para { .. } => { kind = "para" },
+                .Rule => { kind = "rule" },
+                .Code { .. } => { kind = "code" },
+                .Raw { .. } => { kind = "raw" },
+                .Table { .. } => { kind = "table" },
+            }
+            if top && !kind.is_empty() {
+                let line = edit_line_start(src, span.start)
+                out.push(BlockRange { start: if text_is_blank(src[line..span.start]) { line } else { span.start }, end: span.end, kind: kind.clone() })
+            } else if !out.is_empty() {
+                let last = out.len() - 1u64
+                out[last].end = std.num.max(out[last].end, span.end)
+            }
+        }
+    })
+    out
+}
+
+priv fn block_value(kind: str, src: str, gap: str, html: str) -> Map<str, Value> {
+    let m: Map<str, Value> = Map.new()
+    m.insert("kind", Value.Str(kind.clone()))
+    m.insert("src", Value.Str(src.clone()))
+    m.insert("gap", Value.Str(gap.clone()))
+    m.insert("html", Value.Str(html.clone()))
+    m
+}
+
+/// Blocks of `src[from..to]`, a stretch without shortcodes that stand alone. `joined` are ranges
+/// of other shortcodes; blocks they run through become one that is edited as source.
+priv fn push_markdown(src: str, from: u64, to: u64, joined: Vec<(u64, u64)>, defs: str, unsafe_html: bool, ts: TemplateSet, mut gap_from: u64, mut out: Vec<Value>) {
+    let ranges: Vec<BlockRange> = Vec.new()
+    for r in markdown_ranges(src[from..to].clone()) {
+        let range = BlockRange { start: from + r.start, end: from + r.end, kind: r.kind.clone() }
+        for (a, b) in joined {
+            if range.start < b && a < range.end {
+                range.kind = "source"
+                range.end = std.num.max(range.end, b)
+            }
+        }
+        if !ranges.is_empty() && range.start < ranges[ranges.len() - 1u64].end {
+            let last = ranges.len() - 1u64
+            ranges[last].end = std.num.max(ranges[last].end, range.end)
+            continue
+        }
+        ranges.push(range)
+    }
+    ranges.push(BlockRange { start: to, end: to, kind: "" })
+    for r in ranges {
+        let gap = src[gap_from..r.start]
+        if !text_is_blank(gap) {
+            // Link reference definitions render nothing, and must survive.
+            let lead = gap.len() - gap.trim_start().len()
+            let text = gap.trim()
+            out.push(Value.Map(block_value("hidden", text.clone(), gap[0..lead].clone(), "")))
+            gap_from += lead + text.len()
+        }
+        if r.kind.is_empty() { continue }
+        let text = src[r.start..r.end]
+        let html = render_markdown_with(if defs.is_empty() { text.clone() } else { "$text\n\n$defs" }, unsafe_html, ts)
+        out.push(Value.Map(block_value(r.kind, text.clone(), src[gap_from..r.start].clone(), html)))
+        gap_from = r.end
+    }
+}
+
+/// Text between blocks that is not blank: link reference definitions.
+priv fn link_definitions(src: str) -> str {
+    let out = ""
+    let from: u64 = 0u64
+    for r in markdown_ranges(src) {
+        if r.start > from && !text_is_blank(src[from..r.start]) { out.push("${src[from..r.start].trim()}\n") }
+        from = std.num.max(from, r.end)
+    }
+    if from < src.len() && !text_is_blank(src[from..src.len()]) { out.push("${src[from..src.len()].trim()}\n") }
+    out
+}
+
+priv fn close_run(src: str, tags: Vec<ScTag>, mut run: Vec<(u64, u64)>, mut cuts: Vec<u64>, mut joined: Vec<(u64, u64)>) {
+    if run.is_empty() { return }
+    let (first, _) = run[0]
+    let (_, end) = run[run.len() - 1u64]
+    let alone = stands_alone(src, tags[first].start, end)
+    for (i, stop) in run { if alone { cuts.push(i) } else { joined.push((tags[i].start, stop)) } }
+    run.clear()
+}
+
+priv fn edit_region(src: str, outer_defs: str, depth: u64, unsafe_html: bool, ts: TemplateSet) -> Value {
+    let defs = "$outer_defs${link_definitions(src)}"
+    let tags = sc_scan_tags(src)
+    let closes = sc_match_tags(tags, ts)
+    let cuts: Vec<u64> = Vec.new()
+    let joined: Vec<(u64, u64)> = Vec.new()
+    let pos: u64 = 0u64
+    // Shortcodes on lines right after each other, as in a card grid, are cut apart together.
+    let run: Vec<(u64, u64)> = Vec.new()
+    for i in 0..tags.len() {
+        let block = sc_is_block_name(tags[i].name, ts) || tags[i].name == "figure" || tags[i].name == "link-card"
+        if tags[i].closing || !block || tags[i].start < pos { continue }
+        let end = if closes[i] == u64.MAX { tags[i].end } else { tags[closes[i]].end }
+        pos = end
+        // In running text a component is one piece of its paragraph.
+        if ts.components.contains(tags[i].name) && !on_own_lines(src, tags[i].start, end) && !src[tags[i].start..end].contains("\n\n") { continue }
+        if !run.is_empty() {
+            let (_, last_end) = run[run.len() - 1u64]
+            let next_line = (find_from(src, last_end, "\n") ?? src.len()) + 1u64
+            if next_line != tags[i].start { close_run(src, tags, mut run, mut cuts, mut joined) }
+        }
+        if depth < SC_MAX_DEPTH && fills_lines(src, tags[i].start, end) && sc_expand(tags[i], if closes[i] == u64.MAX { .None } else { .Some("") }, "", ts) is .Some(_) {
+            run.push((i, end))
+        } else {
+            close_run(src, tags, mut run, mut cuts, mut joined)
+            joined.push((tags[i].start, end))
+        }
+    }
+    close_run(src, tags, mut run, mut cuts, mut joined)
+
+    let blocks: Vec<Value> = Vec.new()
+    let gap_from: u64 = 0u64
+    let from: u64 = 0u64
+    for i in cuts {
+        let tag = tags[i]
+        push_markdown(src, from, tag.start, joined, defs, unsafe_html, ts, mut gap_from, mut blocks)
+        let close = closes[i]
+        let end = if close == u64.MAX { tag.end } else { tags[close].end }
+        let .Some(parts) = sc_expand(tag, if close == u64.MAX { .None } else { .Some("") }, "", ts) else { continue }
+        let html = if close == u64.MAX { "${parts.before}${parts.after}" } else { "${parts.before}$EDIT_SLOT${parts.after}" }
+        let m = block_value("shortcode", src[tag.start..end].clone(), src[gap_from..tag.start].clone(), html)
+        m.insert("name", Value.Str(tag.name.clone()))
+        let attrs: Map<str, Value> = Map.new()
+        for (key, value) in tag.attrs { attrs.insert(key.clone(), Value.Str(value.clone())) }
+        m.insert("attrs", Value.Map(attrs))
+        if close != u64.MAX {
+            m.insert("open", Value.Str(src[tag.start..tag.end].clone()))
+            m.insert("close", Value.Str(src[tags[close].start..end].clone()))
+            m.insert("inner", edit_region(src[tag.end..tags[close].start].clone(), defs, depth + 1u64, unsafe_html, ts))
+        }
+        blocks.push(Value.Map(m))
+        gap_from = end
+        from = end
+    }
+    push_markdown(src, from, src.len(), joined, defs, unsafe_html, ts, mut gap_from, mut blocks)
+    let out: Map<str, Value> = Map.new()
+    out.insert("blocks", Value.List(blocks))
+    out.insert("tail", Value.Str(src[gap_from..src.len()].clone()))
+    Value.Map(out)
+}
+
+/// Split a file into its frontmatter block, delimiters included, and its body.
+pub fn split_source(src: str) -> (str, str) fails { yaml.Error } {
+    let body = split_frontmatter(src)?.body
+    (src[0..src.len() - body.len()].clone(), body)
+}
+
+/// Plain YAML scalars only where no reader could take them for anything but this text.
+priv fn yaml_plain(s: str) -> bool {
+    if s.is_empty() || s.trim().len() != s.len() || !is_ascii_alpha(s.byte(0)) { return false }
+    let lower = ascii_lower(s)
+    for word in ["true", "false", "null", "yes", "no", "on", "off", "y", "n"] { if lower == word { return false } }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ok = is_ascii_alpha(b) || (b >= '0' && b <= '9') || b == ' ' || b == '-' || b == '_' || b == '.' || b == '/' || b >= 0x80u8
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn yaml_date(s: str) -> bool {
+    if s.len() < 10u64 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !((b >= '0' && b <= '9') || (i > 3u64 && (b == '-' || b == ':' || b == 'T' || b == 'Z' || b == '+' || b == '.'))) { return false }
+    }
+    s.byte(4) == '-' && s.byte(7) == '-'
+}
+
+priv fn yaml_scalar(v: Value, quoted: bool) -> str {
+    match v {
+        .Str(s) => if yaml_date(s) || (!quoted && yaml_plain(s)) { s.clone() } else { scaffold_yaml_quote(s) },
+        .List(items) => {
+            let parts: Vec<str> = Vec.new()
+            for item in items { parts.push(yaml_scalar(item, quoted)) }
+            "[${std.text.join(parts, ", ")}]"
+        },
+        .Map(m) => {
+            let parts: Vec<str> = Vec.new()
+            for key in m.keys_view() { parts.push("${if yaml_plain(key) { key.clone() } else { scaffold_yaml_quote(key) }}: ${yaml_scalar(m.lookup(key) ?? .Null, quoted)}") }
+            "{${std.text.join(parts, ", ")}}"
+        },
+        _ => value_text(v),
+    }
+}
+
+/// `key: value` in the style of `old`, the lines it replaces.
+priv fn yaml_entry(key: str, value: Value, old: str, eol: str) -> str {
+    if value is .List(items) {
+        let dash = old.find("\n") ?? u64.MAX
+        let block = dash != u64.MAX && old[dash..old.len()].trim_start().starts_with("-")
+        if block && !items.is_empty() {
+            let rest = old[dash + 1u64..old.len()]
+            let indent = rest[0..rest.len() - rest.trim_start().len()]
+            let quoted = rest.contains("- \"")
+            let out = "$key:$eol"
+            for item in items { out.push("$indent- ${yaml_scalar(item, quoted)}$eol") }
+            return out
+        }
+        if !items.is_empty() && items[0] is .Map(_) {
+            let out = "$key:$eol"
+            for item in items { out.push("  - ${yaml_scalar(item, false)}$eol") }
+            return out
+        }
+        let parts: Vec<str> = Vec.new()
+        for item in items { parts.push(yaml_scalar(item, old.contains("\""))) }
+        return "$key: [${std.text.join(parts, ", ")}]$eol"
+    }
+    let was_plain = !old.is_empty() && !old.contains("\"") && !old.contains("'")
+    "$key: ${yaml_scalar(value, !was_plain)}$eol"
+}
+
+priv fn yaml_continues(line: str) -> bool {
+    line.starts_with(" ") || line.starts_with("\t") || line.starts_with("-") || line.starts_with("]") || line.starts_with("}")
+}
+
+/// Set one top-level frontmatter field in `head`, or remove it when `value` is `Null`. Every other
+/// line stays as it is, comments included.
+pub fn set_field(head: str, key: str, value: Value) -> str {
+    let eol = if head.contains("\r\n") { "\r\n" } else { "\n" }
+    if head.is_empty() {
+        if value is .Null { return "" }
+        return "---$eol${yaml_entry(key, value, "", eol)}---$eol$eol"
+    }
+    let first = (head.find("\n") ?? 0u64) + 1u64
+    let pos = first
+    let start = u64.MAX
+    let end = u64.MAX
+    let close = head.len()
+    while pos < head.len() {
+        let next = (find_from(head, pos, "\n") ?? (head.len() - 1u64)) + 1u64
+        let line = head[pos..next]
+        if line.trim() == "---" || line.trim() == "..." {
+            close = pos
+            break
+        }
+        if start == u64.MAX {
+            if line.starts_with("$key:") {
+                start = pos
+                end = next
+            }
+        } else if end == pos || text_is_blank(head[end..pos]) {
+            if yaml_continues(line) { end = next }
+        }
+        pos = next
+    }
+    if start == u64.MAX {
+        if value is .Null { return head.clone() }
+        return "${head[0..close]}${yaml_entry(key, value, "", eol)}${head[close..head.len()]}"
+    }
+    let entry = if value is .Null { "" } else { yaml_entry(key, value, head[start..end], eol) }
+    "${head[0..start]}$entry${head[end..head.len()]}"
+}
+
+/// Set several fields and make sure nothing else in the frontmatter changed meaning. `None` when
+/// that cannot be done, for example because of an unusual YAML layout.
+pub fn set_fields(head: str, fields: Map<str, Value>) -> Option<str> fails { yaml.Error } {
+    let out = head.clone()
+    for key in fields.keys_view() { out = set_field(out, key, fields.lookup(key) ?? .Null) }
+    let before = split_frontmatter(head)?.data
+    let after = try { split_frontmatter(out)?.data } catch { yaml.Error { .. } => return .None }
+    if before is .Map(old) && after is .Map(new) {
+        for key in old.keys_view() {
+            if !fields.contains(key) && value_json(old.lookup(key) ?? .Null) != value_json(new.lookup(key) ?? .Null) { return .None }
+        }
+        for key in new.keys_view() {
+            if !fields.contains(key) && !old.contains(key) { return .None }
+        }
+        for key in fields.keys_view() {
+            if (fields.lookup(key) ?? .Null) is .Null && new.contains(key) { return .None }
+        }
+    }
+    .Some(out)
+}

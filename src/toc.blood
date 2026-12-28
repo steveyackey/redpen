@@ -73,9 +73,8 @@ priv fn toc_strip_tags(s: str) -> str {
 
 /// Extract `<h2>`..`<h6>` headings from rendered HTML into TOC entries.
 ///
-/// Headings without an `id` attribute fall back to a slug of the title.
-/// Inline tags are stripped and HTML entities decoded in titles. Entries
-/// with an empty title or empty computed id are skipped.
+/// Headings without an `id`, such as those in raw HTML or components, are skipped: nothing can link
+/// to them. Inline tags are stripped and HTML entities decoded in titles.
 pub fn toc_from_html(html_text: str) -> Vec<TocEntry> {
     let entries: Vec<TocEntry> = Vec.new()
     let pos: u64 = 0u64
@@ -102,7 +101,7 @@ pub fn toc_from_html(html_text: str) -> Vec<TocEntry> {
                                 .Some(v) => html.decode_entities(v).trim().clone(),
                                 .None => "",
                             }
-                            let id = if id_raw.is_empty() { slugify(title) } else { id_raw }
+                            let id = id_raw
                             if !title.is_empty() && !id.is_empty() {
                                 entries.push(TocEntry { level: (b - 48u8).to_u64(), id: id, title: title })
                             }

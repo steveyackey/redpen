@@ -10,6 +10,7 @@ Commands:
   build [DIR] [-o OUT] [--drafts] [--json]    Build the site
   serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
                                                Live preview with hot reload (default port 8080)
+  edit [DIR] [-p PORT] [--no-open] [--json]   Visual editor for posts, pages and docs
   check [DIR] [--json]                        Validate config, templates and content
   audit [DIR] [-o OUT] [--json]               Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
@@ -27,14 +28,15 @@ Commands:
   skill install [--copy|--link] [--force] [--json] [DIR]
                                                Install .agents/skills/redpen and .claude/skills/redpen
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
-  optimize-images [DIR] [--json]              Run scripts/optimize-images.sh
+  optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
+                                              Shrink PNG and JPEG files in the static directory
   update [--check] [--force] [--json]         Update redpen from the latest GitHub release
   version | --version                         Print version
   help | -h | --help                          Show this help
 
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir
-  -p, --port N    Port for `serve` (default 8080)
+  -p, --port N    Port for `serve` and `edit` (default 8080)
   --drafts        Include draft documents in builds, previews and search
   --json          Print machine-readable JSON
 """
@@ -172,6 +174,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
     }
     if cmd == "build" { return cmd_build(rest) }
     if cmd == "serve" { return cmd_serve(rest) }
+    if cmd == "edit" { return cmd_edit(rest) }
     if cmd == "check" { return cmd_check(rest) }
     if cmd == "audit" { return cmd_audit(rest) }
     if cmd == "search" { return cmd_search(rest) }
@@ -196,6 +199,7 @@ priv struct SiteArgs {
     drafts: bool
     out: Option<str>
     port: u16
+    no_open: bool
 }
 
 priv fn cli_out_dir(args: SiteArgs, cfg: SiteConfig) -> str {
@@ -207,7 +211,7 @@ priv fn cli_out_dir(args: SiteArgs, cfg: SiteConfig) -> str {
 
 /// Parse `[DIR] [-o OUT] [-p PORT] [--drafts] [--json]`; values also accept `--flag=value`.
 priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsageError } {
-    let parsed = SiteArgs { root: ".", json: false, drafts: false, out: .None, port: 8080u16 }
+    let parsed = SiteArgs { root: ".", json: false, drafts: false, out: .None, port: 8080u16, no_open: false }
     let have_root = false
     let i: u64 = 0u64
     while i < args.len() {
@@ -217,14 +221,18 @@ priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsa
             parsed.json = true
             continue
         }
-        if a == "--drafts" && cmd != "audit" {
+        if a == "--drafts" && cmd != "audit" && cmd != "edit" {
             parsed.drafts = true
+            continue
+        }
+        if a == "--no-open" && cmd == "edit" {
+            parsed.no_open = true
             continue
         }
         let eq = if a.starts_with("-") { a.find("=") ?? a.len() } else { a.len() }
         let flag = a[0..eq].clone()
-        let is_out = flag == "-o" || flag == "--out"
-        let is_port = cmd == "serve" && (flag == "-p" || flag == "--port")
+        let is_out = cmd != "edit" && (flag == "-o" || flag == "--out")
+        let is_port = (cmd == "serve" || cmd == "edit") && (flag == "-p" || flag == "--port")
         if is_out || is_port {
             let value = ""
             if eq < a.len() {

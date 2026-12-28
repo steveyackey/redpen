@@ -1,0 +1,31 @@
+namespace redpen
+
+test "images: smaller copies are offered, best first" {
+    let files: Vec<(str, u64)> = [("images/a.png", 900u64), ("images/a.webp", 300u64), ("images/a.avif", 200u64), ("images/b.jpg", 100u64), ("images/b.webp", 150u64), ("images/c.jpg", 90u64), ("images/c.png", 90u64), ("images/c.webp", 10u64), ("d.webp", 5u64)]
+    let sources = picture_sources(files)
+    assert sources.len() == 1u64
+    let tags = "<source srcset=\"/images/a.avif\" type=\"image/avif\"><source srcset=\"/images/a.webp\" type=\"image/webp\">"
+    assert with_pictures("<p><img src=\"/images/a.png\" alt=\"x > y\" loading=\"lazy\"> <img src=\"/images/b.jpg\" alt=\"\"></p>", sources) == "<p><picture>$tags<img src=\"/images/a.png\" alt=\"x > y\" loading=\"lazy\"></picture> <img src=\"/images/b.jpg\" alt=\"\"></p>"
+}
+
+test "images: a template's own picture or srcset stays as it is" {
+    let sources = picture_sources([("a.png", 9u64), ("a.webp", 3u64)])
+    for html in ["<picture><source srcset=\"/z.avif\"><img src=\"/a.png\"></picture>", "<img src=\"/a.png\" srcset=\"/a.png 1x\">", "<img src=\"https://x.y/a.png\">", "<p>none</p>", "<img src=\"/a.png"] {
+        let same = with_pictures(html.clone(), sources) == html
+        assert same || html == "<img src=\"/a.png"
+    }
+    assert with_pictures("<picture><img src=\"/a.png\"></picture><img src=\"/a.png\">", sources).contains("</picture><picture><source")
+}
+
+test "images: a build offers copies that sit next to the original" {
+    provide { std.sys.MemFs } {
+        let _ = scaffold_site("/s")?
+        std.sys.write_text("/s/content/pages/pic.md", "---\ntitle: Pic\n---\n![A cat](/images/cat.jpg)\n")?
+        std.sys.Fs.make_dir_all("/s/static/images")?
+        std.sys.write_text("/s/static/images/cat.jpg", "a large picture")?
+        std.sys.write_text("/s/static/images/cat.webp", "small")?
+        let _ = provide { std.tasks.PoolTasks } { build_site("/s", .None, false)? }
+        assert std.sys.Fs.read_text("/s/public/pic/index.html")?.contains("<picture><source srcset=\"/images/cat.webp\" type=\"image/webp\"><img src=\"/images/cat.jpg\" alt=\"A cat\"")
+        assert std.sys.Fs.read_text("/s/public/pic/index.md")?.contains("![A cat](/images/cat.jpg)")
+    }
+}

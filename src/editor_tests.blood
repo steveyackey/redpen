@@ -1,0 +1,322 @@
+namespace redpen
+
+/// Put a block list back together the way the app does for untouched blocks.
+priv fn ed_join(body: Value) -> str {
+    let out = ""
+    if value_get(body, "blocks") is .List(blocks) {
+        for b in blocks {
+            out.push(value_str_or(b, "gap", ""))
+            let inner = value_get(b, "inner")
+            if inner is .Null {
+                out.push(value_str_or(b, "src", ""))
+            } else {
+                out.push("${value_str_or(b, "open", "")}${ed_join(inner)}${value_str_or(b, "close", "")}")
+            }
+        }
+    }
+    out.push(value_str_or(body, "tail", ""))
+    out
+}
+
+priv fn ed_kinds(body: Value) -> str {
+    let kinds: Vec<str> = Vec.new()
+    if value_get(body, "blocks") is .List(blocks) { for b in blocks { kinds.push(value_str_or(b, "kind", "?")) } }
+    std.text.join(kinds, " ")
+}
+
+test "editor: joining blocks gives the exact source back" {
+    let none = TemplateSet.new()
+    let cases: Vec<(str, str)> = [
+        ("text\n{{< card title=\"A\" >}}\n{{< card title=\"B\" >}}\n", "source"),
+        ("", ""),
+        ("\n\nOne\nstill one\n\n\n## Two ##\nThree\n", "para heading para"),
+        ("- a\n- b\n\n  more\n\n    - deep\n\n1. x\n2. y\n", "list list"),
+        ("> q\n> r\nlazy\n\n---\n\n***\n", "quote rule rule"),
+        ("~~~~js title=\"a\"\n~~~\n\nx\n~~~~\n\n    indented\n", "code code"),
+        ("| a | b |\n|---|:-:|\n| 1 | 2 |\n\nend", "table para"),
+        ("See [x][ref].\n\n[ref]: /there \"T\"\n[other]: /b\n\nAfter\n", "para hidden para"),
+        ("Title\n=====\n\ntext  \nbreak\r\n\r\ncrlf\r\n", "heading para para"),
+        ("{{< callout type=\"tip\" >}}\n\nHi **you**\n\n- a\n\n{{< /callout >}}\n\n{{< figure src=\"/a.png\" >}}\n\nTail\n", "shortcode shortcode para"),
+        ("{{< cards >}}\n{{< card title=\"A\" >}}\nx\n{{< /card >}}\n\n{{< link-card title=\"B\" href=\"/b\" >}}\n{{< /cards >}}", "shortcode"),
+        ("before\n{{< callout >}}\na\n\nb\n{{< /callout >}}\nafter\n\nnext\n", "source para"),
+        ("- item\n\n  {{< callout >}}\n  in list\n  {{< /callout >}}\n", "source"),
+        ("Press {{< kbd >}}K{{< /kbd >}} and {{< nope >}}.\n\n<div>raw</div>\n", "para raw"),
+        ("café — “ok”\n\n- ünï\n", "para list"),
+    ]
+    let grid = edit_blocks(cases[10].0, false, none)
+    assert value_get(grid, "blocks") is .List(top) && ed_kinds(value_get(top[0], "inner")) == "shortcode shortcode"
+    for (src, kinds) in cases {
+        let body = edit_blocks(src, false, none)
+        assert ed_join(body) == src
+        assert ed_kinds(body) == kinds
+    }
+}
+
+test "editor: a component in running text stays part of its paragraph" {
+    let ts = TemplateSet.new()
+    ts.add("components/badge.html", "<b>{{ text }}</b>")?
+    ts.marking = true
+    let body = edit_blocks("A {{< badge text=\"x\" >}} b.\n\n{{< badge text=\"y\" >}}\n", false, ts)
+    assert ed_kinds(body) == "para shortcode"
+    let .List(blocks) = value_get(body, "blocks") else { return }
+    assert value_str_or(blocks[0], "html", "").contains("<rp-inline data-rp-md=\"{{&lt; badge text=&quot;x&quot; &gt;}}\" contenteditable=\"false\"><b>x</b></rp-inline>")
+    assert !value_str_or(blocks[1], "html", "").contains("rp-inline")
+}
+
+test "editor: a reference link still resolves in a block of its own" {
+    let body = edit_blocks("See [x][ref].\n\n[ref]: /there\n", false, TemplateSet.new())
+    assert value_json(body).contains("href=\\\"/there\\\"")
+}
+
+test "editor: setting a field leaves every other line alone" {
+    let head = "---\n# keep me\ntitle: \"Old: one\" \ntags:\n  - a\n  - b\n\n# about the date\ndate: 2026-01-01\nextra: {x: 1}\nlong: >\n  folded\n  text\n---\n"
+    assert set_field(head, "title", Value.Str("New")) == head.replace("\"Old: one\" ", "\"New\"")
+    assert set_field(head, "date", Value.Str("2026-02-03")) == head.replace("2026-01-01", "2026-02-03")
+    assert set_field(head, "tags", Value.List([.Str("a"), .Str("c: d")])) == head.replace("  - b\n", "  - \"c: d\"\n")
+    assert set_field(head, "tags", Value.Null) == head.replace("tags:\n  - a\n  - b\n", "")
+    assert set_field(head, "long", Value.Null) == head.replace("long: >\n  folded\n  text\n", "")
+    assert set_field(head, "draft", Value.Bool(true)) == head.replace("  text\n---", "  text\ndraft: true\n---")
+    assert set_field("", "title", Value.Str("Hi")) == "---\ntitle: \"Hi\"\n---\n\n"
+    assert set_field("---\r\ntitle: A\r\n---\r\n", "title", Value.Str("B")) == "---\r\ntitle: B\r\n---\r\n"
+    assert set_field("---\ntags: [a]\n---\n", "tags", Value.List([.Str("a"), .Str("b")])) == "---\ntags: [a, b]\n---\n"
+    for text in ["yes", "12", "a: b", "# x", "", " pad", "\"q\"", "null", "- x", "line\nbreak"] {
+        let changed = set_field(head, "title", Value.Str(text.clone()))
+        assert value_str_or(split_frontmatter(changed)?.data, "title", "?") == text
+    }
+}
+
+test "editor: fields that cannot be set cleanly are refused" {
+    let set: Map<str, Value> = Map.new()
+    set.insert("title", Value.Str("B"))
+    assert set_fields("---\ntitle: A\nx: 1\n---\n", set)? == .Some("---\ntitle: B\nx: 1\n---\n")
+    // The whole mapping on one line: appending would not parse.
+    assert set_fields("---\n{title: A, x: 1}\n---\n", set)? == .None
+}
+
+const ED_COMPONENT: str = "{#\nlabel: Price box\nfields:\n  plan: [basic, pro]\n  featured: false\n#}\n<section class=\"p {{ plan }}\">{% if featured %}<b>*</b>{% endif %}<h3>{{ title }}</h3>{% for f in features | split(\",\") %}<i>{{ f }}</i>{% endfor %}<div>{{ content }}</div></section>"
+
+test "components: a template file becomes a shortcode with a body" {
+    let ts = TemplateSet.new()
+    ts.add("components/price.html", ED_COMPONENT)?
+    ts.add("components/badge.html", "<span class=\"badge\">{{ text }}{{ content }}</span>")?
+    let html = render_markdown_with("{{< price title=\"A <b>\" plan=\"pro\" featured=true features=\"x,y\" >}}\n**Body** {{< badge text=\"new\" >}}\n{{< /price >}}\n", false, ts)
+    assert html.contains("<section class=\"p pro\"><b>*</b><h3>A &lt;b&gt;</h3><i>x</i><i>y</i><div><p><strong>Body</strong> <span class=\"badge\">new</span></p></div></section>")
+    let inline = render_markdown_with("Say {{< badge >}}*hi*{{< /badge >}} now", false, ts)
+    assert inline.contains("<p>Say <span class=\"badge\"><em>hi</em></span> now</p>")
+    assert render_markdown_with("{{< missing >}}", false, ts).contains("{{&lt; missing &gt;}}")
+    let own = TemplateSet.new()
+    own.add("components/callout.html", "<aside class=\"mine\">{{ content }}</aside>")?
+    assert render_markdown_with("{{< callout >}}\nx\n{{< /callout >}}", false, own).contains("<aside class=\"mine\"><p>x</p></aside>")
+}
+
+test "components: fields come from the note and from the template" {
+    let c = read_component("price", ED_COMPONENT)?
+    let seen: Vec<str> = Vec.new()
+    for f in c.fields { seen.push("${f.name}:${f.kind}") }
+    assert std.text.join(seen, " ") == "plan:choice featured:toggle title:text features:text"
+    assert c.label == "Price box" && c.has_content
+    let plain = read_component("hero", "<img src=\"{{ hero_image }}\"><a href=\"{{ url }}\">{{ label | upper }}</a>")?
+    assert plain.fields[0].kind == "image" && plain.fields[1].kind == "link" && plain.fields[2].name == "label"
+    assert !plain.has_content
+}
+
+test "components: a failing component stops the build and names the page" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        write_text_file("/s", "templates/components/bad.html", "{% include \"nope.html\" %}")?
+        pv_write("/s", "posts/p1.md", "title: Post 1\ndate: 2026-01-01", "{{< bad >}}")?
+        let p = Preview.open("/s", false)
+        assert (p.error ?? "").contains("p1.md") && (p.error ?? "").contains("component bad:")
+        let built: Option<BuildStats> = try build_site("/s", .None, false)
+        assert built is .None
+        write_text_file("/s", "templates/components/bad.html", "<i>fixed now</i>")?
+        assert Preview.refresh(mut p) == .Pages
+        assert p.error == .None
+        assert (Preview.render(mut p, "blog/p1/index.html")? ?? "").contains("<i>fixed now</i>")
+        assert pv_drift(mut p)? == Vec.new<str>()
+    }
+}
+
+priv fn ed_request(method: str, target: str, body: str) -> EditRequest {
+    let q = target.find("?") ?? target.len()
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(body)
+    EditRequest { method: method.clone(), path: target[0..q].clone(), query: if q < target.len() { target[q + 1u64..target.len()].clone() } else { "" }, body: bytes, host: "127.0.0.1:8080", origin: "", from_app: true }
+}
+
+priv fn ed_call(mut p: Preview, method: str, target: str, body: str) -> (u16, Value) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let reply = editor_reply(mut p, ed_request(method, target, body))
+    let text = std.text.from_utf8_slice(reply.body) ?? ""
+    (reply.status, try { parse_yaml_value(text)? } catch { yaml.Error { .. } => Value.Str(text) })
+}
+
+test "editor: only this server's own pages may use it" {
+    let r = ed_request("POST", "/_redpen/api/save", "")
+    assert edit_allowed(r)
+    r.from_app = false
+    assert !edit_allowed(r)
+    r = ed_request("GET", "/_redpen/api/site", "")
+    r.host = "evil.example:8080"
+    assert !edit_allowed(r)
+    r.host = "localhost:8080"
+    r.origin = "http://evil.example"
+    assert !edit_allowed(r)
+    r.origin = "http://localhost:8080"
+    assert edit_allowed(r)
+    r = ed_request("GET", "/_redpen/edit", "")
+    r.from_app = false
+    assert edit_allowed(r)
+}
+
+test "editor: opening, saving, creating, trashing and restoring" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-edit")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, true)
+        let file = "content/posts/p2.md"
+        let (status, doc) = ed_call(mut p, "GET", "/_redpen/api/doc?path=content%2Fposts%2Fp2.md", "")
+        assert status == 200u16
+        assert value_str_or(doc, "url", "") == "/blog/p2/"
+        let base = value_str_or(doc, "hash", "")
+        let page = editor_reply(mut p, ed_request("GET", "/_redpen/edit/page?path=$file", ""))
+        assert (std.text.from_utf8_slice(page.body) ?? "").contains(EDIT_MARK)
+        assert !(Preview.render(mut p, "blog/p2/index.html")? ?? "").contains(EDIT_MARK)
+
+        let (saved, _) = ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"$file\",\"base\":\"$base\",\"body\":\"\\nEdited.\\n\",\"set\":{\"title\":\"Second\"}}")
+        assert saved == 200u16
+        assert std.sys.Fs.read_text("$root/$file")? == "---\ntitle: Second\ndate: 2026-01-02\ntags: [a, t2]\n---\n\nEdited.\n"
+        assert (Preview.render(mut p, "blog/p2/index.html")? ?? "").contains("Edited.")
+        // The base is out of date now, so nothing may be overwritten.
+        let (stale, _) = ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"$file\",\"base\":\"$base\",\"body\":\"lost\"}")
+        assert stale == 409u16
+        assert std.sys.Fs.read_text("$root/$file")?.contains("Edited.")
+
+        for path in ["site.yaml", "content/posts/../../site.yaml", "/etc/hosts.md", "templates/post.html", "content/posts/.x.md", "content/other.md"] {
+            assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"$path\",\"base\":\"\",\"source\":\"x\"}").0 == 403u16
+        }
+
+        let (made, new) = ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"post\",\"title\":\"Fresh Idea\",\"today\":\"2026-02-03\"}")
+        assert made == 200u16 && value_str_or(new, "path", "") == "content/posts/fresh-idea.md"
+        assert Preview.has_output(p, "blog/fresh-idea/index.html")
+        assert std.sys.Fs.read_text("$root/content/posts/fresh-idea.md")?.contains("\ndate: 2026-02-03\n")
+
+        let (gone, trash) = ed_call(mut p, "POST", "/_redpen/api/trash", "{\"path\":\"$file\"}")
+        assert gone == 200u16 && !std.sys.Fs.exists("$root/$file")? && !Preview.has_output(p, "blog/p2/index.html")
+        let from = value_str_or(trash, "path", "")
+        assert ed_call(mut p, "POST", "/_redpen/api/restore", "{\"path\":\"$file\",\"from\":\"$from\"}").0 == 200u16
+        assert std.sys.Fs.exists("$root/$file")?
+
+        let up = editor_reply(mut p, ed_request("POST", "/_redpen/api/upload?name=My%20Pic.PNG", "png"))
+        assert (std.text.from_utf8_slice(up.body) ?? "").contains("\"url\":\"/images/my-pic.png\"")
+        assert Preview.static_file(p, "images/my-pic.png").is_some()
+        let again = editor_reply(mut p, ed_request("POST", "/_redpen/api/upload?name=My%20Pic.PNG", "png"))
+        assert (std.text.from_utf8_slice(again.body) ?? "").contains("\"url\":\"/images/my-pic.png\"")
+        let other = editor_reply(mut p, ed_request("POST", "/_redpen/api/upload?name=My%20Pic.PNG", "png2"))
+        assert (std.text.from_utf8_slice(other.body) ?? "").contains("\"url\":\"/images/my-pic-2.png\"")
+        assert editor_reply(mut p, ed_request("POST", "/_redpen/api/upload?name=x.html", "x")).status == 415u16
+
+        let (_, _) = ed_call(mut p, "POST", "/_redpen/api/stash", "{\"path\":\"$file\",\"source\":\"---\\ntitle: S\\n---\\nNot saved.\\n\"}")
+        assert (Preview.render(mut p, "blog/p2/index.html")? ?? "").contains("Not saved.")
+        assert !std.sys.Fs.read_text("$root/$file")?.contains("Not saved.")
+    }
+}
+
+test "editor: renaming, merging and removing labels across the site" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-labels")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let config = std.sys.Fs.read_text("$root/site.yaml")?
+        std.sys.write_text("$root/site.yaml", "$config\n# topics\ntopics:\n  - slug: letters\n    name: Letters\n    tags: [a, z]\n")?
+        std.sys.write_text("$root/content/posts/x.md", "---\ntitle: X # keep\ndate: 2026-02-01\ntags:\n  - a\n  - b\ncategory: News\nmood: calm\n---\nBody\n")?
+        let p = Preview.open(root, true)
+        let (_, site) = ed_call(mut p, "GET", "/_redpen/api/site", "")
+        let fields = value_get(site, "fields")
+        assert value_str_or(value_get(fields, "category"), "kind", "") == "text"
+        assert value_bool_or(value_get(fields, "category"), "custom", false)
+        assert !value_bool_or(value_get(fields, "tags"), "custom", true)
+        assert value_json(value_get(fields, "category")).contains("{\"name\":\"News\",\"count\":1}")
+
+        let before = std.sys.Fs.read_text("$root/content/posts/p2.md")?
+        let (status, done) = ed_call(mut p, "POST", "/_redpen/api/relabel", "{\"field\":\"tags\",\"from\":\"a\",\"to\":\"b\"}")
+        assert status == 200u16
+        // Merged with the tag that was there already.
+        assert std.sys.Fs.read_text("$root/content/posts/x.md")? == "---\ntitle: X # keep\ndate: 2026-02-01\ntags:\n  - b\ncategory: News\nmood: calm\n---\nBody\n"
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")? == before.replace("[a, t2]", "[b, t2]")
+        assert std.sys.Fs.read_text("$root/site.yaml")? == "$config\n# topics\ntopics:\n  - {slug: letters, name: Letters, tags: [b, z]}\n"
+
+        let undo: Map<str, Value> = Map.new()
+        undo.insert("files", value_get(done, "files"))
+        assert ed_call(mut p, "POST", "/_redpen/api/revert", value_json(Value.Map(undo))).0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")? == before
+
+        assert ed_call(mut p, "POST", "/_redpen/api/relabel", "{\"field\":\"category\",\"from\":\"News\",\"to\":\"\"}").0 == 200u16
+        assert !std.sys.Fs.read_text("$root/content/posts/x.md")?.contains("category")
+
+        assert ed_call(mut p, "POST", "/_redpen/api/topics", "{\"topics\":[{\"name\":\"New One\",\"tags\":[\"b\"]}]}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/site.yaml")?.contains("  - {name: New One, tags: [b], slug: new-one}\n")
+        assert ed_call(mut p, "POST", "/_redpen/api/topics", "{\"topics\":[{\"name\":\"A\"},{\"name\":\"a\"}]}").0 == 422u16
+    }
+}
+
+test "editor: a moved page redirects from its old address" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-move")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, true)
+        let (status, moved) = ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/posts/p2.md\",\"to\":\"content/posts/better.md\"}")
+        assert status == 200u16 && value_str_or(moved, "url", "") == "/blog/better/"
+        assert std.sys.Fs.read_text("$root/content/posts/better.md")?.contains("aliases: [\"/blog/p2/\"]")
+        for to in ["content/posts/p1.md", "content/pages/q.md", "../x.md", "content/posts/y.txt"] {
+            assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/posts/better.md\",\"to\":\"$to\"}").0 != 200u16
+        }
+    }
+}
+
+test "serve: the editor saves over HTTP and tells open pages" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-edit-http")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let site = Preview.open(root, true)
+        let hash = source_hash(std.sys.Fs.read_text("$root/content/posts/p2.md")?)
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(listener) ?? 0u16
+        let big = "x".repeat(200000u64)
+        let body = "{\"path\":\"content/posts/p2.md\",\"base\":\"$hash\",\"body\":\"$big\"}"
+        scope {
+            let client = fork {
+                let page = ed_send(port, "GET /blog/p2/ HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n")?
+                let saved = ed_send(port, "POST /_redpen/api/save HTTP/1.1\r\nhost: 127.0.0.1:$port\r\nX-Redpen-Edit: 1\r\nContent-Length: ${body.len()}\r\n\r\n$body")?
+                let foreign = ed_send(port, "POST /_redpen/api/save HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nContent-Length: 2\r\n\r\n{}")?
+                let rebound = ed_send(port, "GET /_redpen/edit HTTP/1.1\r\nHost: rebound.example\r\n\r\n")?
+                let all: Vec<str> = [page, saved, foreign, rebound]
+                all
+            }
+            let served = try serve_listener(move listener, ServeSource.editor(site), 4u64, false)
+            let replies = std.tasks.Task.join(move client).ok() ?? Vec.new()
+            assert served.is_ok()
+            assert replies.len() == 4u64
+            assert replies[0].contains("data-edit=\"content/posts/p2.md\"")
+            assert replies[1].starts_with("HTTP/1.1 200 ")
+            assert replies[2].starts_with("HTTP/1.1 403 ")
+            assert replies[3].starts_with("HTTP/1.1 403 ")
+        }
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")?.len() > 200000u64
+    }
+}
+
+priv fn ed_send(port: u16, request: str) -> str needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd, request)?
+    let seen = std.bytes.Bytes.new()
+    while std.sys.Net.recv_upto(fd, mut seen, 65536)? != 0u64 {}
+    seen.to_str() ?? ""
+}

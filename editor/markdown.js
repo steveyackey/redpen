@@ -1,0 +1,445 @@
+// Turns edited content back into Markdown.
+//
+// A block that did not change is saved as the exact text it came from. A changed block is written
+// anew, and even then every line of it that still reads the same keeps its original text.
+
+/** What each block was loaded from, by its data-rp-id. */
+const blocksById = new Map();
+
+const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR',
+  'FIGURE', 'DIV', 'DETAILS', 'SECTION', 'ASIDE', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'DL', 'FORM', 'ADDRESS']);
+
+/** Zero-width spaces only hold the caret in empty marks. */
+const HOLDERS = /\u{200b}/gu;
+const NBSP = '\xa0';
+
+const isBlock = (node) => node.nodeType === 1 && (BLOCK_TAGS.has(node.tagName) || (node.dataset?.rpId !== undefined && node.tagName !== 'RP-INLINE'));
+const isWord = (char) => /[\p{L}\p{N}]/u.test(char);
+const isSpace = (char) => char === '' || /\s/.test(char);
+const isPunctuation = (char) => char !== '' && !isSpace(char) && !isWord(char);
+const lastChar = (text) => [...text.slice(-2)].at(-1) ?? '';
+const firstChar = (text) => [...text.slice(0, 2)][0] ?? '';
+const entity = (char) => '&#' + char.codePointAt(0) + ';';
+
+function codeSpan(text, cell) {
+  text = text.replace(HOLDERS, '').replace(/\s*\n\s*/g, ' ');
+  if (!text) return '';
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longest + 1);
+  const pad = /^`|`$/.test(text) || (/^ .* $/.test(text) && text.trim()) ? ' ' : '';
+  return fence + pad + (cell ? text.replace(/\|/g, '\\|') : text) + pad + fence;
+}
+
+function linkTarget(url, title) {
+  const target = url === '' || /[\s<>]/.test(url) || !balanced(url) ? '<' + url.replace(/[<>]/g, encodeURIComponent).replace(/\n/g, ' ') + '>' : url;
+  return target + (title ? ' "' + title.replace(/["\\]/g, '\\$&') + '"' : '');
+}
+
+function balanced(url) {
+  let depth = 0;
+  for (const char of url) {
+    if (char === '(') depth += 1;
+    if (char === ')' && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/** Escape what Markdown would read as formatting, and nothing more. */
+function escapeText(text, before, after, context) {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    const prev = i > 0 ? text[i - 1] : before;
+    const next = i + 1 < text.length ? text[i + 1] : after;
+    const rest = text.slice(i);
+    const starts = prev === '' || prev === '\n';
+    if (starts) {
+      const number = /^(\d{1,9})([.)])(?=\s|$)/.exec(rest);
+      if (number) {
+        out += number[1] + '\\' + number[2];
+        i += number[0].length - 1;
+        continue;
+      }
+      if (/^(#{1,6}(\s|$)|[-+*](\s|$)|[-=]+[ \t]*(\n|$)|\|?[ \t]*:?-+:?[ \t]*\||>|~~~)/.test(rest)) {
+        out += '\\' + char;
+        continue;
+      }
+    }
+    let escape = false;
+    if (char === '\\') escape = next === '' || next === '\n' || /[!-/:-@[-`{-~]/.test(next);
+    else if (char === '`') escape = true;
+    else if (char === '*') escape = !(isSpace(prev) && isSpace(next));
+    else if (char === '_') escape = !(isSpace(prev) && isSpace(next)) && !(isWord(prev) && isWord(next));
+    else if (char === '~') escape = text.indexOf('~') !== text.lastIndexOf('~');
+    else if (char === '[') escape = context.definitions || /^\[\^/.test(rest) || (starts && /^\[[ xX]\](\s|$)/.test(rest));
+    else if (char === ']') escape = /[([:]/.test(next);
+    else if (char === '<') escape = /[A-Za-z/!?]/.test(next) || (prev === '{' && text[i - 2] === '{');
+    else if (char === '&') escape = /^&(#\d+|#[xX][\da-fA-F]+|\w+);/.test(rest);
+    else if (char === '|') escape = context.cell;
+    if (char === NBSP) out += isSpace(prev) || isSpace(next) ? ' ' : '&nbsp;';
+    else out += (escape ? '\\' : '') + char;
+  }
+  return out;
+}
+
+const MARKS = { STRONG: '**', B: '**', EM: '*', I: '*', DEL: '~~', S: '~~', STRIKE: '~~' };
+
+/** Inline content as a list of {type, text}: text still to escape, raw Markdown, or a mark. */
+function inlineTokens(nodes, context) {
+  const out = [];
+  for (const node of nodes) {
+    if (node.nodeType === 3) {
+      const text = node.data.replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
+      if (text) out.push({ type: 'text', text });
+      continue;
+    }
+    if (node.nodeType === 8) {
+      if (!context.paste) out.push({ type: 'raw', text: '<!--' + node.data + '-->' });
+      continue;
+    }
+    if (node.nodeType !== 1) continue;
+    const tag = node.tagName;
+    if (node.dataset.rpMd !== undefined) {
+      out.push({ type: 'raw', text: node.dataset.rpMd });
+    } else if (tag === 'BR') {
+      out.push({ type: 'break' });
+    } else if (tag === 'CODE' || tag === 'TT' || tag === 'SAMP') {
+      const text = codeSpan(node.textContent, context.cell);
+      if (text) out.push({ type: 'raw', text });
+    } else if (tag === 'KBD') {
+      const text = node.textContent.replace(HOLDERS, '').trim();
+      if (text) out.push({ type: 'raw', text: '{{< kbd >}}' + text + '{{< /kbd >}}' });
+    } else if (tag === 'IMG') {
+      const source = node.getAttribute('src') ?? '';
+      if (!context.paste || /^https?:/.test(source)) {
+        const alt = (node.getAttribute('alt') ?? '').replace(/[[\]\\]/g, '\\$&').replace(/\s*\n\s*/g, ' ');
+        out.push({ type: 'raw', text: '![' + alt + '](' + linkTarget(source, node.getAttribute('title')) + ')' });
+      }
+    } else if (tag === 'A' && node.hasAttribute('href')) {
+      const inner = trimmed(inlineTokens(node.childNodes, context));
+      const url = node.getAttribute('href');
+      const text = node.textContent;
+      if (!inner.tokens.length) continue;
+      if (inner.before) out.push({ type: 'text', text: inner.before });
+      if (!node.title && (text === url || 'mailto:' + text === url) && /^[a-z][a-z\d+.-]+:[^\s<>]+$/i.test(url)) {
+        out.push({ type: 'auto', text });
+      } else {
+        out.push({ type: 'open', text: '[' }, ...inner.tokens, { type: 'close', text: '](' + linkTarget(url, node.getAttribute('title')) + ')' });
+      }
+      if (inner.after) out.push({ type: 'text', text: inner.after });
+    } else if (MARKS[tag] || (context.paste && pastedMark(node))) {
+      const mark = MARKS[tag] ?? pastedMark(node);
+      const inner = trimmed(inlineTokens(node.childNodes, context));
+      if (inner.before) out.push({ type: 'text', text: inner.before });
+      if (inner.tokens.length) {
+        const last = out.at(-1);
+        // Neighbors with the same mark become one.
+        if (last?.type === 'close' && last.mark === mark) out.pop();
+        else out.push({ type: 'open', text: mark, mark });
+        out.push(...inner.tokens, { type: 'close', text: mark, mark });
+      }
+      if (inner.after) out.push({ type: 'text', text: inner.after });
+    } else if (tag === 'INPUT' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE') {
+      continue;
+    } else if (context.paste || tag === 'SPAN' || tag === 'FONT' || tag === 'LABEL' || isBlock(node)) {
+      if (isBlock(node) && out.length) out.push({ type: 'text', text: '\n' });
+      out.push(...inlineTokens(node.childNodes, context));
+    } else {
+      // HTML that is allowed on this page.
+      const shell = node.cloneNode(false).outerHTML;
+      const end = '</' + tag.toLowerCase() + '>';
+      const closes = shell.endsWith(end);
+      out.push({ type: 'raw', text: closes ? shell.slice(0, -end.length) : shell });
+      out.push(...inlineTokens(node.childNodes, context));
+      if (closes) out.push({ type: 'raw', text: end });
+    }
+  }
+  return out;
+}
+
+function pastedMark(node) {
+  if (node.tagName !== 'SPAN') return null;
+  const { fontWeight, fontStyle } = node.style;
+  if (fontWeight === 'bold' || Number(fontWeight) >= 600) return '**';
+  return fontStyle === 'italic' ? '*' : null;
+}
+
+/** Marks may not start or end with a space, so spaces move outside. */
+function trimmed(tokens) {
+  let before = '';
+  let after = '';
+  while (tokens[0]?.type === 'text') {
+    const { text } = tokens[0];
+    const rest = text.trimStart();
+    before += text.slice(0, text.length - rest.length);
+    if (rest) { tokens[0] = { type: 'text', text: rest }; break; }
+    tokens.shift();
+  }
+  while (tokens.at(-1)?.type === 'text') {
+    const { text } = tokens.at(-1);
+    const rest = text.trimEnd();
+    after = text.slice(rest.length) + after;
+    if (rest) { tokens[tokens.length - 1] = { type: 'text', text: rest }; break; }
+    tokens.pop();
+  }
+  return { before, tokens, after };
+}
+
+/** Index of the token that closes the mark opened at start. */
+function closing(tokens, start) {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i += 1) {
+    if (tokens[i].mark !== tokens[start].mark) continue;
+    depth += tokens[i].type === 'open' ? 1 : -1;
+    if (depth === 0) return i;
+  }
+  return start;
+}
+
+function inlineMarkdown(nodes, context = {}) {
+  let { tokens } = trimmed(inlineTokens(nodes, context));
+  while (tokens.at(-1)?.type === 'break') tokens = trimmed(tokens.slice(0, -1)).tokens;
+  let out = '';
+  let afterRaw = false;
+  let encodeNext = false;
+  tokens.forEach((token, i) => {
+    const next = tokens[i + 1];
+    if (token.type === 'text') {
+      let text = context.oneLine ? token.text.replace(/\n/g, ' ') : token.text;
+      if (tokens[i - 1]?.type === 'break') text = text.trimStart();
+      if (!text) return;
+      const after = !next ? '' : next.type === 'break' ? '\n' : next.type === 'text' ? firstChar(next.text) : '*';
+      const before = i === 0 || tokens[i - 1].type === 'break' ? '' : afterRaw ? '*' : lastChar(out);
+      const first = firstChar(text);
+      let escaped = escapeText(text, before, after, context);
+      // A mark that ends in punctuation only closes before something that is not a letter.
+      if (encodeNext && isWord(first)) escaped = entity(first) + escaped.slice(first.length);
+      out += escaped;
+      afterRaw = false;
+      encodeNext = false;
+      return;
+    }
+    if (token.type === 'break') {
+      out = out.trimEnd() + (context.oneLine ? ' ' : '\\\n');
+      afterRaw = encodeNext = false;
+      return;
+    }
+    if (token.type === 'auto') {
+      const alone = isSpace(lastChar(out)) && (!next || (next.type === 'text' && isSpace(firstChar(next.text))));
+      out += alone && /^https?:\/\/[^\s<*_~`|]+[\w/]$/.test(token.text) ? token.text : '<' + token.text + '>';
+      afterRaw = true;
+      encodeNext = false;
+      return;
+    }
+    if (token.type === 'open' && token.mark === '*') {
+      // Next to other asterisks, or where the author writes it so, the underscore form is used.
+      const end = closing(tokens, i);
+      const outer = tokens[end + 1];
+      const free = !isWord(lastChar(out)) && !(outer?.type === 'text' && isWord(firstChar(outer.text)));
+      const crowded = lastChar(out) === '*' || next?.mark === '**' || tokens[end - 1]?.mark === '**' || outer?.mark === '**';
+      if (free && (crowded || context.underscore)) token.text = tokens[end].text = '_';
+    }
+    if (token.type === 'open' && token.mark && !afterRaw) {
+      const inside = next?.type === 'text' ? firstChar(next.text) : '*';
+      const outside = lastChar(out);
+      if (isPunctuation(inside) && isWord(outside)) out = out.slice(0, -outside.length) + entity(outside);
+    }
+    encodeNext = token.type === 'close' && !!token.mark && isPunctuation(lastChar(out));
+    out += token.text;
+    afterRaw = true;
+  });
+  return out;
+}
+
+const listItems = (list) => [...list.children].filter((child) => child.tagName === 'LI');
+const checkboxOf = (item) => item.querySelector(':scope > input[type="checkbox"], :scope > p:first-child > input[type="checkbox"], :scope > label > input[type="checkbox"]');
+
+function listMarkdown(list, context) {
+  const items = listItems(list);
+  const loose = items.some((item) => [...item.children].some((child) => child.tagName === 'P'));
+  const ordered = list.tagName === 'OL';
+  let number = Number(list.getAttribute('start') ?? 1);
+  const inner = { ...context, bullet: ordered ? undefined : context.bullet, delimiter: undefined, sameNumber: false };
+  return items.map((item) => {
+    const marker = ordered ? number + (context.delimiter ?? '.') : (context.bullet ?? '-');
+    if (!context.sameNumber) number += 1;
+    const box = checkboxOf(item);
+    const parts = childBlocks(item, inner);
+    let text = parts.map((part, i) => {
+      if (i === 0) return part.text;
+      return (loose || (!parts[i - 1].block && !part.block) ? '\n\n' : '\n') + part.text;
+    }).join('');
+    if (box) text = (box.hasAttribute('checked') ? '[x] ' : '[ ] ') + text;
+    return (marker + ' ' + text.replace(/\n(?=[^\n])/g, '\n' + ' '.repeat(marker.length + 1))).trimEnd();
+  }).join(loose ? '\n\n' : '\n');
+}
+
+/** Children as Markdown, with runs of inline content taken together. */
+function childBlocks(parent, context) {
+  const parts = [];
+  let run = [];
+  const flush = () => {
+    const text = inlineMarkdown(run, context);
+    if (text) parts.push({ text, block: false });
+    run = [];
+  };
+  for (const child of parent.childNodes) {
+    if (!isBlock(child)) { run.push(child); continue; }
+    flush();
+    const text = plainBlock(child, context);
+    if (text !== null) parts.push({ text, block: true });
+  }
+  flush();
+  return parts;
+}
+
+function tableMarkdown(table, context) {
+  const rows = [...table.rows].map((row) => [...row.cells]);
+  if (!rows.length) return null;
+  const width = Math.max(...rows.map((row) => row.length));
+  const line = (cells) => '| ' + Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ') + ' |';
+  const align = (cell) => {
+    const side = cell?.style.textAlign || cell?.getAttribute('align');
+    return { left: ':--', center: ':-:', right: '--:' }[side] ?? '---';
+  };
+  const text = rows.map((row) => line(row.map((cell) => inlineMarkdown(cell.childNodes, { ...context, cell: true, oneLine: true }))));
+  text.splice(1, 0, line(Array.from({ length: width }, (_, i) => align(rows[0][i]))));
+  return text.join('\n');
+}
+
+const isCode = (element) => element.tagName === 'PRE' || element.matches('figure.code-frame');
+const codeOf = (element) => element.querySelector('pre code, pre') ?? element.querySelector('code') ?? element;
+
+function codeMarkdown(element) {
+  const text = codeOf(element).textContent.replace(HOLDERS, '').replace(/\n$/, '');
+  const info = element.dataset.rpInfo ?? (/language-(\S+)/.exec(codeOf(element).className)?.[1] ?? '');
+  const mark = element.dataset.rpFence ?? '`';
+  const longest = Math.max(2, ...(text.match(mark === '~' ? /~{3,}/g : /`{3,}/g) ?? []).map((run) => run.length));
+  const fence = mark.repeat(longest + 1);
+  return fence + info + '\n' + text + (text ? '\n' : '') + fence;
+}
+
+/** The element a container keeps its content in. */
+const hostOf = (element) => element.matches('[data-rp-host]') ? element : element.querySelector('[data-rp-host]');
+
+/** One block from its content alone. Null when it is empty. */
+function plainBlock(element, context = {}) {
+  const tag = element.tagName;
+  if (element.dataset.rpMd !== undefined) return element.dataset.rpMd;
+  if (element.dataset.rpOpen !== undefined) {
+    const info = blocksById.get(element.dataset.rpId) ?? {};
+    return element.dataset.rpOpen + regionMarkdown(hostOf(element), info.first ?? '\n', info.tail ?? '\n', context) + element.dataset.rpClose;
+  }
+  if (isCode(element)) return codeMarkdown(element);
+  if (/^H[1-6]$/.test(tag)) {
+    const text = inlineMarkdown(element.childNodes, { ...context, oneLine: true });
+    return text ? '#'.repeat(Number(tag[1])) + ' ' + text.replace(/(^|\s)(#+)$/, '$1\\$2') : null;
+  }
+  if (tag === 'UL' || tag === 'OL') return listItems(element).length ? listMarkdown(element, context) : null;
+  if (tag === 'BLOCKQUOTE') {
+    const text = regionMarkdown(element, '', '', context);
+    return text ? text.split('\n').map((line) => line ? '> ' + line : '>').join('\n') : null;
+  }
+  if (tag === 'HR') return '---';
+  if (tag === 'TABLE') return tableMarkdown(element, context);
+  if (tag === 'P') return inlineMarkdown(element.childNodes, context) || null;
+  if (context.paste || tag === 'DIV') return regionMarkdown(element, '', '', context) || null;
+  return element.outerHTML;
+}
+
+/** New text for a block, keeping the source line of every line that did not change. */
+function patchedSource(info, next) {
+  const source = info.src.split('\n');
+  const old = info.pristine.split('\n');
+  const now = next.split('\n');
+  if (source.length !== old.length || source.length === 1) return next;
+  const indent = (line) => /^[ \t]*/.exec(line)[0];
+  const indents = new Map();
+  for (let i = 0; i < old.length; i += 1) {
+    if (!old[i].trim() && !source[i].trim()) continue;
+    const seen = indents.get(indent(old[i])) ?? indent(source[i]);
+    if (seen !== indent(source[i])) return next;
+    indents.set(indent(old[i]), seen);
+  }
+  let head = 0;
+  while (head < old.length && head < now.length && old[head] === now[head]) head += 1;
+  let tail = 0;
+  while (tail < old.length - head && tail < now.length - head && old.at(-1 - tail) === now.at(-1 - tail)) tail += 1;
+  const middle = [];
+  for (const line of now.slice(head, now.length - tail)) {
+    if (line.trim() && !indents.has(indent(line))) return next;
+    middle.push(line.trim() ? indents.get(indent(line)) + line.trimStart() : line);
+  }
+  return [...source.slice(0, head), ...middle, ...source.slice(source.length - tail)].join('\n');
+}
+
+const styleOf = (info) => ({ ...info?.style, definitions: blocksById.definitions });
+
+function blockMarkdown(element, context = {}) {
+  const info = blocksById.get(element.dataset?.rpId);
+  if (!info) return plainBlock(element, context);
+  const next = plainBlock(element, { ...context, ...styleOf(info) });
+  if (next === null) return null;
+  if (next === info.pristine) return info.src;
+  if (info.pristine === null) return next;
+  // The content of a container already kept what it could.
+  if (element.dataset.rpOpen !== undefined || element.tagName !== info.tag) return next;
+  return patchedSource(info, next);
+}
+
+/** How the author writes lists and emphasis, read off the source. */
+function writingStyle(source) {
+  const list = /^\s*(?:([-+*])|(\d+)([.)]))\s/.exec(source);
+  const second = list?.[2] ? /\n(\d+)[.)]\s/.exec(source) : null;
+  return {
+    bullet: list?.[1],
+    delimiter: list?.[3],
+    sameNumber: !!second && second[1] === list[2],
+    underscore: /(^|[\s(])_[^\s_]/.test(source) && !/(^|[^*\\])\*[^\s*]/.test(source),
+  };
+}
+
+function regionMarkdown(parent, first, tail, context = {}) {
+  const parts = [];
+  let run = [];
+  const flush = () => {
+    const text = run.length ? inlineMarkdown(run, context) : '';
+    if (text) parts.push({ text, element: null });
+    run = [];
+  };
+  for (const child of parent.childNodes) {
+    if (child.nodeType === 1 && child.dataset.rpChrome !== undefined) continue;
+    if (!isBlock(child)) { run.push(child); continue; }
+    flush();
+    let text = blockMarkdown(child, context);
+    if (text === null) continue;
+    const last = parts.at(-1);
+    // Two lists in a row would run together, so the second gets another marker.
+    if (last?.element && /^[UO]L$/.test(child.tagName) && child.tagName === last.element.tagName && !follows(child, last.element)) {
+      const used = /^\s*(?:([-+*])|\d+([.)]))/.exec(last.text);
+      const other = used?.[1] ? { bullet: used[1] === '-' ? '*' : '-' } : { delimiter: used?.[2] === '.' ? ')' : '.' };
+      text = plainBlock(child, { ...context, ...styleOf(blocksById.get(child.dataset.rpId)), ...other });
+    }
+    parts.push({ text, element: child });
+  }
+  flush();
+  if (!parts.length) return first && tail ? '\n' : '';
+  let out = first;
+  parts.forEach(({ text, element }, i) => {
+    if (i > 0) {
+      const last = parts[i - 1].element;
+      const info = blocksById.get(element?.dataset.rpId);
+      const kept = last && element && follows(element, last)
+        && (/\n[ \t\r]*\n/.test(info.gap) || (element.tagName === info.tag && last.tagName === blocksById.get(last.dataset.rpId).tag));
+      out += kept ? info.gap : '\n\n';
+    }
+    out += text;
+  });
+  return out + tail;
+}
+
+/** Whether element came right after last in the file as it was loaded. */
+function follows(element, last) {
+  const info = blocksById.get(element.dataset.rpId);
+  return !!info && last.dataset.rpId !== undefined && info.previous === last.dataset.rpId;
+}

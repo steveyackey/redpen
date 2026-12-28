@@ -107,6 +107,11 @@ pub fn http_status_text(status: u16) -> str {
     if status == 301u16 { return "Moved Permanently" }
     if status == 400u16 { return "Bad Request" }
     if status == 404u16 { return "Not Found" }
+    if status == 403u16 { return "Forbidden" }
+    if status == 409u16 { return "Conflict" }
+    if status == 413u16 { return "Content Too Large" }
+    if status == 415u16 { return "Unsupported Media Type" }
+    if status == 422u16 { return "Unprocessable Content" }
     if status == 405u16 { return "Method Not Allowed" }
     if status == 500u16 { return "Internal Server Error" }
     "OK"
@@ -201,11 +206,15 @@ pub struct ServeSource {
     /// A finished build to serve as it is. Without one, `site` is rendered in memory with hot reload.
     pub files: Option<str>
     pub site: Preview
+    /// Whether the editor is available.
+    pub editing: bool
 }
 
-pub fn ServeSource.files(out_root: str) -> ServeSource needs { std.tasks.Tasks } { ServeSource { files: .Some(out_root.clone()), site: empty_preview("", false) } }
+pub fn ServeSource.files(out_root: str) -> ServeSource needs { std.tasks.Tasks } { ServeSource { files: .Some(out_root.clone()), site: empty_preview("", false), editing: false } }
 
-pub fn ServeSource.live(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site } }
+pub fn ServeSource.live(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, editing: false } }
+
+pub fn ServeSource.editor(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, editing: true } }
 
 /// How often files being worked on are checked while a page is open.
 const TOUCHED_EVERY_NS: u64 = 50000000
@@ -217,7 +226,14 @@ const LIVE_EVENTS_PATH: str = "/_redpen/events"
 /// tab is hidden, because browsers allow only six connections to one host.
 const LIVE_SCRIPT: str = """
 (() => {
-  let version = document.currentScript.dataset.version;
+  let { version, edit } = document.currentScript.dataset;
+  if (edit) {
+    const link = document.createElement('a');
+    link.href = '/_redpen/edit#' + edit;
+    link.textContent = 'Edit this page';
+    link.style.cssText = 'position:fixed;right:1rem;bottom:1rem;z-index:9999;padding:.5rem .875rem;border-radius:999px;font:500 .875rem/1.25 system-ui,sans-serif;color:#fff;background:#171717;text-decoration:none;box-shadow:0 2px 12px #0004';
+    document.body.append(link);
+  }
   let events = null;
   const restyle = () => {
     const links = [...document.querySelectorAll('link[rel~="stylesheet"]')]
@@ -348,19 +364,67 @@ priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: st
     reply
 }
 
-priv fn read_request(client: std.os.Fd) -> str needs { std.sys.Net } fails { std.sys.IoError } {
+/// Largest request body: room for a big photo.
+const MAX_BODY: u64 = 67108864
+const MAX_HEAD: u64 = 65536
+
+/// A header of `head` by its lower-case name.
+priv fn header_value(head: str, name: str) -> str {
+    for line in head.split("\n") {
+        let colon = line.find(":") ?? u64.MAX
+        if colon == u64.MAX { continue }
+        if ascii_lower(line[0..colon].clone()) == name { return line[colon + 1u64..line.len()].trim().clone() }
+    }
+    ""
+}
+
+/// The request head and its body. `None` when it is malformed or too large.
+priv fn read_request(client: std.os.Fd) -> Option<(str, std.bytes.Bytes)> needs { std.sys.Net } fails { std.sys.IoError } {
     let buf = std.bytes.Bytes.with_capacity(4096)
-    let _ = std.sys.Net.recv_upto(client, mut buf, 65536)?
-    buf.to_str() ?? ""
+    let end = u64.MAX
+    let from: u64 = 0u64
+    while end == u64.MAX {
+        if buf.len() > MAX_HEAD || std.sys.Net.recv_upto(client, mut buf, MAX_HEAD)? == 0u64 { return .None }
+        let bytes = buf.view_of()
+        for i in from..bytes.len() {
+            if bytes[i] == '\n' && i >= 3u64 && bytes[i - 1u64] == '\r' && bytes[i - 2u64] == '\n' {
+                end = i + 1u64
+                break
+            }
+        }
+        from = bytes.len()
+    }
+    let head = std.text.from_utf8_slice(buf.view_of()[0..end]) ?? ""
+    let length = std.num.parse_u64(header_value(head, "content-length")) ?? 0u64
+    if length > MAX_BODY || !header_value(head, "transfer-encoding").is_empty() { return .None }
+    let body = std.bytes.Bytes.with_capacity(length)
+    body.push_bytes(buf.view_of()[end..buf.len()])
+    while body.len() < length { if std.sys.Net.recv_upto(client, mut body, length - body.len())? == 0u64 { return .None } }
+    .Some((head, body))
 }
 
 /// Answer one request. Returns whether `client` stays open as an event stream.
-priv fn answer(mut source: ServeSource, boot: str, client: std.os.Fd) -> bool needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
-    let .Some((method, target)) = parse_request_line(read_request(client)?) else {
+priv fn answer(mut source: ServeSource, boot: str, client: std.os.Fd) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let (head, body) = read_request(client)? ?? ("", std.bytes.Bytes.new())
+    let .Some((method, target)) = parse_request_line(head) else {
         send_reply(client, text_reply(400u16, "text/plain; charset=utf-8", "Bad Request\n"), false)?
         return false
     }
     let head_only = method == "HEAD"
+    if source.editing && (target.starts_with(EDIT_PATH) || target.starts_with(EDIT_API)) {
+        let at = target.find("?") ?? target.len()
+        let request = EditRequest {
+            method: method,
+            path: target[0..at].clone(),
+            query: if at < target.len() { target[at + 1u64..target.len()].clone() } else { "" },
+            body: body,
+            host: header_value(head, "host"),
+            origin: header_value(head, "origin"),
+            from_app: header_value(head, "x-redpen-edit") == "1",
+        }
+        send_reply(client, editor_reply(mut source.site, request), head_only)?
+        return false
+    }
     if method != "GET" && !head_only {
         send_reply(client, text_reply(405u16, "text/plain; charset=utf-8", "Method Not Allowed\n"), false)?
         return false
@@ -383,7 +447,13 @@ priv fn answer(mut source: ServeSource, boot: str, client: std.os.Fd) -> bool ne
         std.sys.Net.send(client, if target.ends_with("?v=$now") { ": ready\n\n" } else { "event: reload\ndata: $now\n\n" })?
         return true
     }
-    send_reply(client, live_reply(mut source.site, boot, path, rel, target)?, head_only)?
+    let reply = live_reply(mut source.site, boot, path, rel, target)?
+    if source.editing && reply.headers.starts_with("X-Redpen-Source: ") {
+        let file = reply.headers["X-Redpen-Source: ".len()..reply.headers.len()].trim().clone()
+        let page = std.text.from_utf8_slice(reply.body) ?? ""
+        reply.body = std.bytes.of_str(page.replace("<script src=\"$LIVE_SCRIPT_PATH\"", "<script src=\"$LIVE_SCRIPT_PATH\" data-edit=\"$file\""))
+    }
+    send_reply(client, reply, head_only)?
     false
 }
 
@@ -409,7 +479,12 @@ priv fn refresh_live(mut site: Preview, boot: str, mut poller: std.sys.Poller, m
     let change = if full { Preview.refresh(mut site) } else { Preview.refresh_touched(mut site) }
     if change is .Unchanged { return }
     if site.error is .Some(why) { cli_eprintln("error: $why") } else if log { cli_print("updated in ${cli_format_ms(std.perf.now_ns() - start)}\n") }
-    let message = "event: ${if change is .Styles { "styles" } else { "reload" }}\ndata: $boot-${site.version}\n\n"
+    announce(site, boot, mut poller, mut streams, if change is .Styles { "styles" } else { "reload" })
+}
+
+/// Send an event to every open page.
+priv fn announce(site: Preview, boot: str, mut poller: std.sys.Poller, mut streams: Vec<std.os.Fd>, event: str) needs { std.sys.Net, std.sys.Poll } {
+    let message = "event: $event\ndata: $boot-${site.version}\n\n"
     let i: u64 = 0u64
     while i < streams.len_linear() {
         let sent = try {
@@ -427,7 +502,7 @@ priv fn refresh_live(mut site: Preview, boot: str, mut poller: std.sys.Poller, m
 /// data; the others wait in `clients` without blocking anyone. Sources are scanned for changes
 /// before a request. While a page is open, files being worked on are checked every 50 ms and the
 /// rest less often, depending on how long a full scan takes.
-pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_requests: u64, log: bool) needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_requests: u64, log: bool) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     defer std.sys.Net.close_quiet(move listener)
     let poller = std.sys.Poll.open()?
     defer std.sys.Poll.close(mut poller) ?? ()
@@ -475,7 +550,9 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
             }
             let at = fd_position(clients, ev.token.raw)
             if at == u64.MAX { continue }
+            let version = source.site.version
             let keep = answer(mut source, boot, clients.view_linear()[at]) ?? false
+            if source.site.version != version { announce(source.site, boot, mut poller, mut streams, "reload") }
             served += 1u64
             if keep {
                 clients.swap(at, clients.len_linear() - 1u64)

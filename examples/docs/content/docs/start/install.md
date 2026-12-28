@@ -58,7 +58,7 @@ blood test
 ```
 
 {{< details summary="What does the dev shell provide?" >}}
-The flake's dev shell includes the Blood compiler, the `pkg/md`, `pkg/yaml`, and `pkg/syntax` packages pinned in `package.lock`, plus the optional image tools used by `scripts/optimize-images.sh`: ImageMagick, `cwebp`, `avifenc`, `oxipng`, `pngquant`, and `jpegoptim`.
+The flake's dev shell includes the Blood compiler, the `pkg/md`, `pkg/yaml`, `pkg/syntax`, and `pkg/image` packages pinned in `package.lock`.
 
 You do not need the image tools to build a site; missing tools are skipped with a message.
 {{< /details >}}

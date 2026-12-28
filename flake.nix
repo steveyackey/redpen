@@ -39,7 +39,7 @@
             src = ./.;
             entry = "redpen.main";
             # Recursive sha256 of the `blood pkg fetch` cache (package.lock).
-            pkgCacheHash = "sha256-wWlv6Sc0rEMPQzX/kSsnV5TkMMRjvoUhCDVlrV0O2T4=";
+            pkgCacheHash = "sha256-n8lEHeAfXjjUgVvqgMhrSiYj1E+9l2AeUY6xy6tdzQM=";
           };
           # Version-matched agent skill for Nix/home-manager skill linking:
           # $out/share/skills/redpen/redpen/SKILL.md
@@ -61,7 +61,7 @@
             pname = "redpen";
             version = "0.2.0";
             src = ./.;
-            pkgCacheHash = "sha256-wWlv6Sc0rEMPQzX/kSsnV5TkMMRjvoUhCDVlrV0O2T4=";
+            pkgCacheHash = "sha256-n8lEHeAfXjjUgVvqgMhrSiYj1E+9l2AeUY6xy6tdzQM=";
           };
           # Fail when src/skill_embed.blood drifts from .agents/skills/redpen/SKILL.md.
           skill-sync = pkgs.runCommand "redpen-skill-sync" {
@@ -91,12 +91,23 @@
             bash scripts/sync-theme.sh --check
             touch $out
           '';
+          # Fail when src/editor_embed.blood drifts from editor/.
+          editor-sync = pkgs.runCommand "redpen-editor-sync" {
+            nativeBuildInputs = [
+              pkgs.bash
+              pkgs.python3
+            ];
+          } ''
+            cd ${self}
+            bash scripts/sync-editor.sh --check
+            touch $out
+          '';
         }
       );
 
       devShells = forEach (
         pkgs: system: {
-          # Minimal shell for release binary builds (no bloodtest/image tools).
+          # Minimal shell for release binary builds (no bloodtest).
           release = blood-nix.lib.${system}.mkShell {
             wasm = false;
             installSkill = false;
@@ -108,12 +119,6 @@
             packages = [
               bloodtest.packages.${system}.default
               pkgs.python3
-              pkgs.imagemagick
-              pkgs.libwebp
-              pkgs.libavif
-              pkgs.oxipng
-              pkgs.pngquant
-              pkgs.jpegoptim
             ];
           };
         }

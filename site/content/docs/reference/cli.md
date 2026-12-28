@@ -12,7 +12,8 @@ Usage: redpen <command> [options]
 Commands:
   build [DIR] [-o OUT] [--drafts] [--json]    Build the site
   serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
-                                               Build and serve over HTTP (default port 8080)
+                                               Live preview with hot reload (default port 8080)
+  edit [DIR] [-p PORT] [--no-open] [--json]   Visual editor for posts, pages and docs
   check [DIR] [--json]                        Validate config, templates and content
   audit [DIR] [-o OUT] [--json]               Audit built HTML output (links, SEO, scripts)
   search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
@@ -30,14 +31,15 @@ Commands:
   skill install [--copy|--link] [--force] [--json] [DIR]
                                                Install .agents/skills/redpen and .claude/skills/redpen
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
-  optimize-images [DIR] [--json]              Run scripts/optimize-images.sh
+  optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
+                                               Shrink PNG and JPEG files in the static directory
   update [--check] [--force] [--json]         Update redpen from the latest GitHub release
   version | --version                         Print version
   help | -h | --help                          Show this help
 
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir
-  -p, --port N    Port for `serve` (default 8080)
+  -p, --port N    Port for `serve` and `edit` (default 8080)
   --drafts        Include draft documents in builds, previews and search
   --json          Print machine-readable JSON
 ```
@@ -109,6 +111,23 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--drafts] [--json]
 - Serves clean URLs, exact files, and `404.html` with status `404`. Supports `HEAD` and disables caching.
 - Runs until you press {{< kbd >}}Ctrl+C{{< /kbd >}}. It is a local preview server, not a production server.
 - With `--json`, prints `{ok, url, live, out, port, pages, posts, files}` and then serves until interrupted. `live` is `false` and `out` is set only with `-o`.
+
+## edit
+
+Open the [visual editor](../guides/editor.md) in your browser.
+
+```text
+redpen edit [DIR] [-p PORT] [--no-open] [--json]
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `-p PORT`, `--port PORT` | `8080` | Port to listen on |
+| `--no-open` | off | Print the address without opening a browser |
+| `--json` | off | Print `{ok, url, port, error}` and do not open a browser |
+
+- Binds `127.0.0.1` and always includes drafts.
+- Saves to the Markdown files in `DIR`. Runs until you press {{< kbd >}}Ctrl+C{{< /kbd >}}.
 
 ## check
 
@@ -303,16 +322,24 @@ Human output: `bench N posts: TIME, N posts/s, N files, SIZE`. Invalid counts ar
 
 ## optimize-images
 
+Shrink the PNG and JPEG files of a site, in place.
+
 ```text
-redpen optimize-images [DIR] [--json]
+redpen optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
 ```
 
-Runs `scripts/optimize-images.sh` on the site:
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--max-width N` | `1600` | Scale wider images down to `N` pixels; `0` keeps the size |
+| `--quality N` | `82` | JPEG quality, 1 to 100 |
+| `-n`, `--dry-run` | off | Report what would change and write nothing |
+| `--json` | off | Print `{ok, dir, dry_run, before, after, images}` |
 
-- Looks for `scripts/optimize-images.sh` in `DIR`; if absent and `DIR` is not `.`, falls back to `scripts/optimize-images.sh` in the repository root.
-- Targets `<static_dir>/images` if it exists, otherwise `<static_dir>`.
-- Does not forward flags; run the script directly for `--max-width`, `--quality`, `--dry-run`, `--force`, and other options.
-- `--json` returns `{ok, script, dir, output}` where `output` is the script's stdout. Missing script or static directory fails with exit `1`.
+Works on `<static_dir>/images` if it exists, otherwise `<static_dir>`. A missing static directory fails with exit `1`; a bad option exits `2`.
+
+- **Phone photos** are turned upright, scaled to the width limit and saved as JPEG. Location and camera details are removed; the colour profile is kept.
+- **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
+- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP and AVIF files are left alone.
 
 ## update
 

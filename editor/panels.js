@@ -1,0 +1,627 @@
+// Everything around the page: details, block settings, menus and dialogs.
+
+const $ = (id) => document.getElementById(id);
+
+/** An element with properties, listeners (on...) and children. */
+function h(tag, props = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name.startsWith('on')) element.addEventListener(name.slice(2), value);
+    else if (name in element && name !== 'list' && name !== 'form') element[name] = value;
+    else element.setAttribute(name, value === true ? '' : value);
+  }
+  element.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  return element;
+}
+
+const ICONS = {
+  plus: 'M8 3v10M3 8h10',
+  grip: 'M6 4v.01M10 4v.01M6 8v.01M10 8v.01M6 12v.01M10 12v.01',
+  sidebar: 'M2.5 3.5h11v9h-11zM6 3.5v9',
+  details: 'M2.5 3.5h11v9h-11zM10 3.5v9',
+  undo: 'M5.5 3 3 5.5 5.5 8M3 5.5h6a3.75 3.75 0 0 1 0 7.5H6',
+  redo: 'M10.5 3 13 5.5 10.5 8M13 5.5H7a3.75 3.75 0 0 0 0 7.5h3',
+  link: 'M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5',
+  close: 'M4 4l8 8M12 4l-8 8',
+  code: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5',
+};
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name]);
+  if (name === 'grip') path.setAttribute('stroke-width', '2.2');
+  svg.append(path);
+  return svg;
+}
+
+const words = (name) => name.charAt(0).toUpperCase() + name.slice(1).replace(/[_-]+/g, ' ');
+const plural = (count, one, many = one + 's') => count + ' ' + (count === 1 ? one : many);
+
+function toast(message, action) {
+  const note = h('div', { className: 'toast' }, h('span', {}, message));
+  if (action) note.append(h('button', { onclick: () => { note.remove(); action.run(); } }, action.label));
+  $('toasts').append(note);
+  setTimeout(() => note.remove(), action ? 9000 : 4000);
+}
+
+// ---- Menu ----------------------------------------------------------------
+
+/** The open menu: {items, shown, at, onPick, onClose}. */
+let menu = null;
+
+/** Open a list of {label, hint, group, run, danger} next to a rectangle. */
+function openMenu(items, box, options = {}) {
+  closeMenu();
+  menu = { items, shown: items, at: 0, ...options };
+  menu.box = box;
+  $('menu').hidden = false;
+  drawMenu();
+}
+
+function filterMenu(query) {
+  const wanted = query.toLowerCase();
+  const score = (item) => {
+    const label = item.label.toLowerCase();
+    if (label.startsWith(wanted)) return 0;
+    if (label.split(/\s+/).some((word) => word.startsWith(wanted))) return 1;
+    return (label + ' ' + (item.words ?? '') + ' ' + (item.hint ?? '')).toLowerCase().includes(wanted) ? 2 : 3;
+  };
+  menu.shown = menu.items.filter((item) => score(item) < 3).sort((a, b) => wanted ? score(a) - score(b) : 0);
+  menu.at = 0;
+  menu.query = wanted;
+  drawMenu();
+}
+
+function drawMenu() {
+  const list = $('menu');
+  let group;
+  list.replaceChildren(...menu.shown.flatMap((item, i) => {
+    const heading = item.group !== group && !menu.query ? h('div', { className: 'group' }, item.group ?? '') : null;
+    group = item.group;
+    return [heading, h('button', {
+      role: 'option', className: item.danger ? 'danger' : '', 'aria-selected': String(i === menu.at),
+      onmousedown: (event) => event.preventDefault(),
+      onmousemove: () => { if (menu.at !== i) { menu.at = i; markMenu(); } },
+      onclick: () => pickMenu(i),
+    }, h('span', {}, item.label), item.hint ? h('small', {}, item.hint) : null)].filter(Boolean);
+  }));
+  if (!menu.shown.length) list.append(h('p', {}, menu.empty ?? 'Nothing matches'));
+  const { innerWidth, innerHeight } = window;
+  const { width, height } = list.getBoundingClientRect();
+  const below = menu.box.bottom + 6 + height < innerHeight || menu.box.top < height + 6;
+  list.style.left = Math.max(8, Math.min(menu.box.left, innerWidth - width - 8)) + 'px';
+  list.style.top = Math.max(8, below ? Math.min(menu.box.bottom + 6, innerHeight - height - 8) : menu.box.top - height - 6) + 'px';
+}
+
+function markMenu() {
+  [...$('menu').querySelectorAll('button')].forEach((button, i) => {
+    button.setAttribute('aria-selected', String(i === menu.at));
+    if (i === menu.at) button.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function pickMenu(i) {
+  const item = menu?.shown[i];
+  if (!item) return;
+  const { onPick } = menu;
+  closeMenu(true);
+  onPick?.(item);
+  item.run?.();
+}
+
+function closeMenu(quiet = false) {
+  if (!menu) return;
+  const { onClose } = menu;
+  menu = null;
+  $('menu').hidden = true;
+  if (!quiet) onClose?.();
+}
+
+/** Keys while a menu is open. Returns whether the key was used. */
+function menuKey(event) {
+  if (!menu) return false;
+  const count = menu.shown.length;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    menu.at = count ? (menu.at + (event.key === 'ArrowDown' ? 1 : count - 1)) % count : 0;
+    markMenu();
+  } else if ((event.key === 'Enter' || event.key === 'Tab') && count) {
+    pickMenu(menu.at);
+  } else if (event.key === 'Escape') {
+    closeMenu();
+  } else {
+    return false;
+  }
+  event.preventDefault();
+  return true;
+}
+
+// ---- Form fields ---------------------------------------------------------
+
+let listCount = 0;
+
+/** An input that offers known values. */
+function suggestInput(props, values) {
+  const id = 'values-' + listCount++;
+  return [h('input', { type: 'text', autocomplete: 'off', list: id, ...props }), h('datalist', { id }, values.map((value) => h('option', { value })))];
+}
+
+/** Chips for a list of labels. */
+function chips(label, values, known, onChange) {
+  const box = h('div', { className: 'chips' });
+  const draw = (focus) => {
+    const [input, list] = suggestInput({ 'aria-label': 'Add to ' + label.toLowerCase(), placeholder: values.length ? '' : 'Add' }, known.filter((name) => !values.includes(name)));
+    const add = () => {
+      const names = input.value.split(',').map((name) => name.trim()).filter(Boolean);
+      if (!names.length) return;
+      // Take the spelling the site already uses.
+      const fresh = names.map((name) => known.find((other) => other.toLowerCase() === name.toLowerCase()) ?? name).filter((name) => !values.includes(name));
+      values = [...values, ...fresh];
+      onChange(values);
+      draw(true);
+    };
+    const remove = (at) => { values = values.filter((_, i) => i !== at); onChange(values); draw(true); };
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); add(); }
+      if (event.key === 'Backspace' && !input.value && values.length) remove(values.length - 1);
+    });
+    input.addEventListener('input', (event) => { if (!event.inputType || event.inputType === 'insertReplacementText') add(); });
+    input.addEventListener('change', add);
+    box.replaceChildren(...values.map((name, i) => h('span', { className: 'chip' }, name, h('button', { 'aria-label': 'Remove ' + name, onclick: () => remove(i) }, icon('close')))), input, list);
+    if (focus) input.focus();
+  };
+  draw(false);
+  return box;
+}
+
+const labelled = (label, ...control) => h('label', { className: 'field' }, h('span', {}, label), ...control);
+const grouped = (label, ...control) => h('div', { className: 'field', role: 'group', 'aria-label': label }, h('span', {}, label), ...control);
+
+function toggle(label, on, onChange) {
+  return h('label', { className: 'toggle' }, h('span', {}, label), h('input', { type: 'checkbox', checked: on, onchange: (event) => onChange(event.target.checked) }));
+}
+
+/** Known values of a field across the site. */
+const valuesOf = (field) => (app.site.fields[field]?.values ?? []).map((value) => value.name);
+
+// ---- Details -------------------------------------------------------------
+
+const SHOWN_FIELDS = ['title', 'description', 'summary', 'date', 'draft', 'tags', 'tag', 'categories', 'series', 'series_order', 'slug', 'order', 'sidebar_label', 'aliases'];
+/** Fields redpen understands, offered under "Add a field". */
+const KNOWN_FIELDS = { updated: 'date', image: 'image', author: 'text', excerpt: 'lines', template: 'text', toc: 'toggle', hidden: 'toggle', search: 'toggle', sidebar: 'toggle', section_title: 'text', section_order: 'number' };
+
+function drawDetails() {
+  const panel = $('details');
+  const { doc } = app;
+  if (!doc) return panel.replaceChildren();
+  const block = drawBlock();
+  if (doc.problem) return panel.replaceChildren(h('p', { className: 'muted' }, 'Fix the details at the top of the Markdown to edit them here.'));
+  const { fields, kind } = doc;
+  const text = (name) => typeof fields[name] === 'string' ? fields[name] : fields[name] === undefined || fields[name] === null ? '' : String(fields[name]);
+  const number = (name, label) => labelled(label, h('input', { type: 'number', min: 0, value: text(name), onchange: (event) => app.set(name, event.target.value === '' ? null : Number(event.target.value)) }));
+  const list = (name, label) => grouped(label, chips(label, asList(name), valuesOf(name), (values) => app.set(name, values.length ? values : null)));
+  const asList = (name) => {
+    const values = Array.isArray(fields[name]) ? fields[name].map(String) : text(name) ? [text(name)] : [];
+    return name === 'tags' && text('tag') && !values.includes(text('tag')) ? [...values, text('tag')] : values;
+  };
+  const uses = (name) => app.site.fields[name] !== undefined || fields[name] !== undefined;
+
+  const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
+  const left = h('small');
+  const count = () => { left.textContent = description.value.length ? description.value.length + ' of about 160 characters' : 'Shown in search results and lists'; };
+  count();
+
+  const status = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Status' },
+    ...[['Draft', true], ['Published', false]].map(([label, draft]) => h('button', { 'aria-pressed': String(!!fields.draft === draft), onclick: () => { app.setDraft(draft); drawDetails(); } }, label)));
+
+  const main = [
+    grouped('Status', status),
+    labelled('Title', h('input', { type: 'text', value: text('title'), placeholder: 'Untitled', oninput: (event) => app.set('title', event.target.value || null) })),
+    labelled('Description', description, left),
+  ];
+  if (kind === 'post' || fields.date) main.push(labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), onchange: (event) => app.set('date', event.target.value || null) })));
+  if (kind === 'post' || uses('tags')) main.push(list('tags', 'Tags'));
+  if (kind === 'post' || uses('categories')) main.push(list('categories', 'Categories'));
+  if (kind === 'post' || fields.series) {
+    main.push(h('div', { className: 'pair' },
+      labelled('Series', ...suggestInput({ value: text('series'), placeholder: 'None', onchange: (event) => app.set('series', event.target.value.trim() || null) }, valuesOf('series'))),
+      number('series_order', 'Part')));
+  }
+  if (kind === 'doc') {
+    const base = app.collection('doc');
+    const here = doc.path.slice(base.length + 1).split('/').slice(0, -1).join('/');
+    const folders = [...new Set(['', here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])].sort();
+    const name = (folder) => folder ? app.site.sections.find((section) => section.slug === folder)?.title || words(folder.split('/').at(-1)) : 'Top level';
+    if (!/(^|\/)index\.md$/.test(doc.path)) {
+      main.push(labelled('Section', h('select', { onchange: (event) => app.move((event.target.value ? event.target.value + '/' : '') + doc.path.split('/').at(-1)) },
+        folders.map((folder) => h('option', { value: folder, selected: folder === here }, name(folder))))));
+    }
+    main.push(h('div', { className: 'pair' },
+      labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) })),
+      number('order', 'Order')));
+  }
+  if (!/(^|\/)index\.md$/.test(doc.path)) {
+    main.push(labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url)));
+  }
+  if (Array.isArray(fields.aliases) && fields.aliases.length) main.push(list('aliases', 'Old addresses'));
+
+  const others = Object.keys(fields).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')));
+  const add = h('button', { className: 'quiet', onclick: (event) => {
+    const known = { ...Object.fromEntries(Object.entries(app.site.fields).filter(([, field]) => field.custom && field.kind !== 'map').map(([name, field]) => [name, field.kind])), ...KNOWN_FIELDS };
+    openMenu([
+      ...Object.entries(known).filter(([name]) => fields[name] === undefined).map(([name, type]) => ({ label: words(name), hint: app.site.fields[name]?.custom ? 'Used on this site' : '', run: () => startField(name, type) })),
+      { label: 'Another field…', run: newField },
+    ], event.target.getBoundingClientRect());
+  } }, 'Add a field');
+
+  panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main),
+    h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map(otherField), add),
+    h('section', {}, h('button', { className: 'quiet danger', onclick: () => app.trash() }, 'Move to trash'))].filter(Boolean));
+}
+
+/** Fields that were just added and have no value yet. */
+function startField(name, type) {
+  const { doc } = app;
+  if (type === 'toggle') app.set(name, !['toc', 'search', 'sidebar'].includes(name));
+  else doc.fields[name] = type === 'list' ? [] : type === 'number' ? null : '';
+  drawDetails();
+  $('details').querySelector('[data-field="' + CSS.escape(name) + '"] :is(input, textarea)')?.focus();
+}
+
+function newField() {
+  const name = h('input', { type: 'text', required: true, pattern: '[A-Za-z][A-Za-z0-9_\\-]*', title: 'Letters, numbers, - and _', placeholder: 'category' });
+  const type = h('select', {}, [['text', 'Text'], ['list', 'List of labels'], ['toggle', 'On or off'], ['number', 'Number'], ['date', 'Date']].map(([value, label]) => h('option', { value }, label)));
+  ask('Add a field', [labelled('Name', name), labelled('Type', type), h('p', { className: 'muted' }, 'Templates read it as page, a dot, and this name.')], 'Add', () => startField(name.value, type.value));
+}
+
+/** A field the details have no fixed place for. */
+function otherField(name) {
+  const value = app.doc.fields[name];
+  const type = app.site.fields[name]?.kind ?? KNOWN_FIELDS[name];
+  const set = (next) => app.set(name, next);
+  let control;
+  if (typeof value === 'boolean') {
+    control = toggle(words(name), value, set);
+  } else if (Array.isArray(value) && value.every((item) => typeof item !== 'object')) {
+    control = grouped(words(name), chips(words(name), value.map(String), valuesOf(name), (values) => set(values.length ? values : null)));
+  } else if (value !== null && typeof value === 'object') {
+    control = h('p', { className: 'field muted' }, words(name) + ' has nested values. Edit it in Markdown.');
+  } else if (typeof value === 'number' || type === 'number') {
+    control = labelled(words(name), h('input', { type: 'number', step: 'any', value: value ?? '', onchange: (event) => set(event.target.value === '' ? null : Number(event.target.value)) }));
+  } else if (KNOWN_FIELDS[name] === 'image') {
+    control = labelled(words(name), ...imageInput(value ?? '', (next) => set(next || null)));
+  } else {
+    const date = KNOWN_FIELDS[name] === 'date' && (!value || /^\d{4}-\d\d-\d\d$/.test(value));
+    control = labelled(words(name), ...(date ? [h('input', { type: 'date', value: value ?? '', onchange: (event) => set(event.target.value || null) })]
+      : (value ?? '').length > 80 || KNOWN_FIELDS[name] === 'lines' ? [h('textarea', { rows: 3, value: value ?? '', onchange: (event) => set(event.target.value || null) })]
+        : suggestInput({ value: value ?? '', onchange: (event) => set(event.target.value || null) }, valuesOf(name))));
+  }
+  control.dataset.field = name;
+  return h('div', { className: 'removable' }, control, h('button', { className: 'icon', 'aria-label': 'Remove ' + words(name), title: 'Remove', onclick: () => { set(null); drawDetails(); } }, icon('close')));
+}
+
+/** Say how large an image is and offer to make it smaller. */
+async function imageSize(input, line) {
+  const url = input.value;
+  line.replaceChildren();
+  if (!url.startsWith('/')) return;
+  const draw = (info, done) => {
+    if (input.value !== url || !info.bytes) return;
+    line.replaceChildren(h('small', {}, bytes(info.bytes) + (info.webp ? ' · WebP ' + bytes(info.webp) : '')));
+    if (!info.raster || info.webp || done || optimized.has(url) || info.bytes < 1e5) return;
+    line.append(h('button', { type: 'button', className: 'small quiet', onclick: async () => {
+      try {
+        const next = await api('optimize', { url });
+        optimized.add(url);
+        draw(next, true);
+        toast(next.bytes < info.bytes || next.webp ? 'Visitors now load ' + bytes(Math.min(next.bytes, next.webp ?? next.bytes)) + ' instead of ' + bytes(info.bytes) : 'This image is already small.');
+      } catch (error) { toast(error.message); }
+    } }, 'Optimize'));
+  };
+  try { draw(await request('image?url=' + encodeURIComponent(decodeURI(url)))); } catch { /* The size is only a hint. */ }
+}
+
+function imageInput(value, onChange) {
+  const input = h('input', { type: 'text', value, placeholder: '/images/photo.jpg', spellcheck: false, onchange: (event) => { show(); onChange(event.target.value); } });
+  const preview = h('img', { className: 'thumb', alt: '' });
+  const size = h('div', { className: 'size' });
+  const show = () => { imageSize(input, size); preview.hidden = !input.value; if (input.value) preview.src = new URL(input.value, new URL(app.doc?.url || '/', location.origin)).href; };
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+    const url = await app.upload(file.files[0]);
+    if (!url) return;
+    input.value = url;
+    show();
+    onChange(url);
+  } });
+  show();
+  return [preview, size, h('div', { className: 'row' }, input, h('button', { type: 'button', onclick: () => file.click() }, 'Choose'), file)];
+}
+
+// ---- Block settings ------------------------------------------------------
+
+/** What the block section describes: a picked block, or the code or container around the caret. */
+let settingsFor = null;
+
+function settingsTarget() {
+  if (picked) return picked;
+  const range = root?.isConnected && caretRange();
+  if (!range) return null;
+  const element = elementAt(range.startContainer);
+  const code = element.closest('pre')?.closest('figure.code-frame, pre');
+  if (code && root.contains(code)) return code;
+  const container = element.closest('[data-rp-open]');
+  return container && root.contains(container) ? container : null;
+}
+
+function drawBlock() {
+  settingsFor = settingsTarget();
+  const element = settingsFor;
+  if (!element) return null;
+  const section = (title, ...content) => h('section', { className: 'block-settings' }, h('h2', {}, title), ...content);
+  if (element.tagName === 'IMG') return section('Image', ...imageSettings(element));
+  if (element.dataset.rpName) return shortcodeSettings(element, section);
+  if (isCode(element)) return section('Code', ...codeSettings(element));
+  if (element.dataset.rpMd !== undefined) return section(element.tagName === 'RP-INLINE' ? 'Component' : element.dataset.rpKind === 'hidden' ? 'Link targets' : 'Markdown', ...markdownSettings(element));
+  return null;
+}
+
+function imageSettings(image) {
+  const set = (name, value) => { if (value) image.setAttribute(name, value); else if (name === 'alt') image.setAttribute('alt', ''); else image.removeAttribute(name); changed(); };
+  const alone = image.parentElement.tagName === 'P' && image.parentElement.childNodes.length === 1;
+  return [
+    grouped('File', ...imageInput(image.getAttribute('src') ?? '', (url) => set('src', url))),
+    labelled('Describe the image', h('textarea', { rows: 2, value: image.alt, oninput: (event) => set('alt', event.target.value) }), h('small', {}, 'Read aloud to people who cannot see it')),
+    alone ? h('button', { className: 'quiet', onclick: async () => {
+      const made = await replaceBlock(image.parentElement, openTag('figure', { src: image.getAttribute('src'), alt: image.alt, caption: 'Caption' }));
+      pick(made[0]);
+      changed();
+      $('details').querySelector('[data-attribute="caption"] :is(input, textarea)')?.select();
+    } }, 'Add a caption') : null,
+  ];
+}
+
+function codeSettings(element) {
+  const info = element.dataset.rpInfo ?? '';
+  const language = /^[^\s=]*(?=\s|$)/.exec(info)?.[0] ?? '';
+  const title = /title=(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(info);
+  const rest = info.slice(language.length).replace(title?.[0] ?? '', '').trim();
+  const build = (next) => {
+    const name = next.title ?? (title?.[1] ?? title?.[2] ?? title?.[3] ?? '');
+    return [next.language ?? language, name ? 'title="' + name.replaceAll('"', "'") + '"' : '', rest].filter(Boolean).join(' ');
+  };
+  const apply = async (next) => {
+    element.dataset.rpInfo = build(next);
+    const made = await redrawCode(element);
+    changed();
+    if (made) pickCode(made);
+  };
+  return [
+    labelled('Language', ...suggestInput({ value: language, placeholder: 'Plain text', onchange: (event) => apply({ language: event.target.value.trim() }) },
+      ['bash', 'blood', 'css', 'diff', 'go', 'html', 'javascript', 'json', 'markdown', 'python', 'rust', 'sh', 'sql', 'text', 'toml', 'typescript', 'yaml'])),
+    labelled('Title', h('input', { type: 'text', value: title?.[1] ?? title?.[2] ?? title?.[3] ?? '', placeholder: 'config.toml', onchange: (event) => apply({ title: event.target.value.trim() }) })),
+  ];
+}
+
+function pickCode(element) {
+  settingsFor = element;
+  drawDetails();
+}
+
+/** Color a code block again after it changed. */
+async function redrawCode(element) {
+  if (!element.isConnected) return null;
+  const markdown = codeMarkdown(element);
+  if (element.dataset.rpDrawn === markdown) return element;
+  const id = element.dataset.rpId;
+  const body = await api('render', { markdown });
+  if (!element.isConnected || element.contains(caretRange()?.startContainer ?? null) || codeMarkdown(element) !== markdown || body.blocks.length !== 1) return element;
+  const made = buildBlocks(body.blocks)[0];
+  if (id === undefined) delete made.dataset.rpId;
+  else made.dataset.rpId = id;
+  made.dataset.rpDrawn = markdown;
+  element.replaceWith(made);
+  past[past.length - 1] = snapshot();
+  return made;
+}
+
+const attributesOf = (element) => JSON.parse(element.dataset.rpAttrs ?? '{}');
+
+function openTag(name, attributes) {
+  const parts = Object.entries(attributes).filter(([, value]) => value !== '' && value !== null && value !== undefined).map(([key, value]) => {
+    const text = String(value).replace(/\s*\n\s*/g, ' ').replaceAll('>}}', '>} }');
+    return ' ' + key + '=' + (text.includes('"') ? (text.includes("'") ? '"' + text.replaceAll('"', '”') + '"' : "'" + text + "'") : '"' + text + '"');
+  });
+  return '{{< ' + name + parts.join('') + ' >}}';
+}
+
+const componentOf = (name) => app.site.components.find((component) => component.name === name);
+
+/** The settings a shortcode or component takes, as a form. */
+function componentForm(component, attributes, onChange) {
+  const fields = [...(component?.fields ?? [])];
+  for (const name of Object.keys(attributes)) if (!fields.some((field) => field.name === name)) fields.push({ name, kind: 'text', label: words(name), options: [] });
+  return fields.map((field) => {
+    const value = attributes[field.name] ?? (field.default === null || field.default === undefined ? '' : String(field.default));
+    const set = (next) => onChange(field.name, next);
+    let control;
+    if (field.kind === 'toggle') control = toggle(field.label, value === 'true', (on) => set(on ? 'true' : field.default === true ? 'false' : ''));
+    else if (field.kind === 'choice') control = labelled(field.label, h('select', { onchange: (event) => set(event.target.value) }, [...(field.default || value ? [] : ['']), ...new Set([...field.options, ...(value ? [value] : [])])].map((option) => h('option', { value: option, selected: option === value }, option ? words(option) : 'Not set'))));
+    else if (field.kind === 'image') control = grouped(field.label, ...imageInput(value, set));
+    else if (field.kind === 'link') control = labelled(field.label, ...suggestInput({ value, placeholder: 'Page or address', oninput: (event) => set(event.target.value) }, app.site.docs.map((doc) => doc.url)));
+    else if (field.kind === 'lines') control = labelled(field.label, h('textarea', { rows: 3, value, oninput: (event) => set(event.target.value) }));
+    else control = labelled(field.label, h('input', { type: field.kind === 'number' || field.kind === 'color' ? field.kind : 'text', value, oninput: (event) => set(event.target.value) }));
+    control.dataset.attribute = field.name;
+    return control;
+  });
+}
+
+function shortcodeSettings(element, section) {
+  const component = componentOf(element.dataset.rpName);
+  const attributes = attributesOf(element);
+  const form = componentForm(component, attributes, (name, value) => {
+    attributes[name] = value;
+    applyAttributes(attributes);
+  });
+  return section(component?.label ?? words(element.dataset.rpName), component?.description ? h('p', { className: 'muted' }, component.description) : null, ...form,
+    form.length ? null : h('p', { className: 'muted' }, 'This block has no settings.'));
+}
+
+let applying = 0;
+
+/** Draw the selected shortcode with new attributes. Its content stays where it is. */
+async function applyAttributes(attributes) {
+  const turn = ++applying;
+  await new Promise((done) => setTimeout(done, 120));
+  if (turn !== applying) return;
+  const element = settingsFor;
+  const open = openTag(element.dataset.rpName, attributes);
+  const holds = element.dataset.rpOpen !== undefined;
+  const body = await api('render', { markdown: holds ? open + '\n\n' + element.dataset.rpClose : open });
+  if (turn !== applying || !element.isConnected || body.blocks.length !== 1 || body.blocks[0].kind !== 'shortcode') return;
+  const id = element.dataset.rpId;
+  const made = buildBlocks(body.blocks)[0];
+  if (holds) {
+    const spare = blocksIn(hostOf(made));
+    spare[0].before(...blocksIn(hostOf(element)));
+    for (const child of spare) child.remove();
+  }
+  made.dataset.rpId = id;
+  blocksById.set(id, { ...blocksById.get(id), pristine: null, tag: made.tagName });
+  const wasPicked = picked === element;
+  element.replaceWith(made);
+  settingsFor = made;
+  if (wasPicked) {
+    picked = made;
+    made.classList.add('rp-picked');
+  }
+  changed();
+}
+
+function markdownSettings(element) {
+  const area = h('textarea', { rows: 8, className: 'mono', spellcheck: false, value: element.dataset.rpMd });
+  return [labelled('Source', area), h('button', { onclick: async () => {
+    const block = element.tagName === 'RP-INLINE' ? null : element;
+    if (block) {
+      const made = await replaceBlock(block, area.value);
+      changed();
+      if (made?.[0]) enterBlock(made[0]);
+    } else {
+      const body = await api('render', { markdown: area.value });
+      const made = buildBlocks(body.blocks)[0];
+      pick(null);
+      element.replaceWith(...(made?.childNodes ?? []));
+      changed();
+    }
+  } }, 'Apply')];
+}
+
+// ---- Dialogs -------------------------------------------------------------
+
+/** A dialog with a form. submit may return a message that keeps it open. */
+function ask(title, content, action, submit, options = {}) {
+  const dialog = $('dialog');
+  const problem = h('p', { className: 'problem', hidden: true });
+  const form = h('form', { method: 'dialog', onsubmit: async (event) => {
+    event.preventDefault();
+    const message = await submit();
+    if (typeof message === 'string') {
+      problem.textContent = message;
+      problem.hidden = false;
+    } else dialog.close();
+  } }, h('h2', {}, title), ...content, problem, h('div', { className: 'actions' },
+    h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'), h('button', { className: options.danger ? 'primary danger' : 'primary' }, action)));
+  dialog.className = '';
+  dialog.replaceChildren(form);
+  if (!dialog.open) dialog.showModal();
+  form.querySelector('input, textarea, select')?.focus();
+}
+
+function newDialog(kind = 'post') {
+  const hasDocs = app.site.docs.some((doc) => doc.kind === 'doc');
+  const hasPosts = app.site.docs.some((doc) => doc.kind === 'post');
+  if (kind === 'post' && !hasPosts && hasDocs) kind = 'doc';
+  const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
+  const section = h('select', {}, h('option', { value: '' }, 'Top level'), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug }, one.title)));
+  const sections = labelled('Section', section);
+  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
+    kind = value;
+    for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
+    sections.hidden = kind !== 'doc';
+  } }, label)));
+  sections.hidden = kind !== 'doc';
+  ask('New page', [kinds, labelled('Title', title), sections], 'Create', async () => {
+    try {
+      const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
+      await app.loadSite();
+      await app.open(made.path);
+      if (root) enterBlock(blocksIn(root)[0]);
+    } catch (error) { return error.message; }
+    return undefined;
+  });
+  title.focus();
+}
+
+/** Rename, merge and remove labels on every page at once, and group tags into topics. */
+function labelsDialog(field = 'tags') {
+  const dialog = $('dialog');
+  const names = ['tags', 'categories', 'series', ...Object.entries(app.site.fields).filter(([name, info]) => info.custom && info.values.length && (info.kind === 'list' || info.kind === 'text')).map(([name]) => name)];
+  const change = async (from, to) => {
+    for (const control of dialog.querySelectorAll('button, input')) control.disabled = true;
+    dialog.querySelector('h2').textContent = to ? 'Renaming…' : 'Removing…';
+    try {
+      const done = await api('relabel', { field, from, to });
+      await app.refresh();
+      const count = plural(done.files.filter((file) => file.path !== 'site.yaml').length, 'page');
+      toast(to ? 'Renamed “' + from + '” to “' + to + '” on ' + count : 'Removed “' + from + '” from ' + count, { label: 'Undo', run: async () => {
+        try { await api('revert', { files: done.files }); } catch (error) { toast(error.message); }
+        await app.refresh();
+        if (dialog.open) labelsDialog(field);
+      } });
+    } catch (error) { toast(error.message); }
+    labelsDialog(field);
+  };
+  const values = app.site.fields[field]?.values ?? [];
+  const rows = values.map(({ name, count }) => {
+    const input = h('input', { type: 'text', value: name, 'aria-label': 'Rename ' + name });
+    const note = h('small', {}, plural(count, 'page'));
+    const save = h('button', { hidden: true, onclick: () => change(name, input.value.trim()) }, 'Rename');
+    input.addEventListener('input', () => {
+      const next = input.value.trim();
+      save.hidden = !next || next === name;
+      save.textContent = values.some((other) => other.name === next && next !== name) ? 'Merge' : 'Rename';
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !save.hidden) save.click();
+      if (event.key === 'Escape' && input.value !== name) { event.preventDefault(); input.value = name; save.hidden = true; }
+    });
+    return h('li', {}, input, note, save, h('button', { className: 'quiet danger', onclick: () => change(name, '') }, 'Remove'));
+  });
+  const topics = (Array.isArray(app.site.topics) ? app.site.topics : []).map((topic) => ({ ...topic, tags: [...(topic.tags ?? [])].map(String) }));
+  const saveTopics = async () => {
+    try {
+      await api('topics', { topics: topics.filter((topic) => topic.name?.trim()) });
+      await app.refresh();
+    } catch (error) { toast(error.message); }
+  };
+  const topicRows = topics.map((topic, i) => h('li', {},
+    h('input', { type: 'text', value: topic.name ?? '', placeholder: 'Topic name', 'aria-label': 'Topic name', onchange: (event) => { topic.name = event.target.value.trim(); saveTopics(); } }),
+    chips('Tags in this topic', topic.tags, valuesOf('tags'), (next) => { topic.tags = next; if (topic.name) saveTopics(); }),
+    h('button', { className: 'quiet danger', onclick: async () => { topics.splice(i, 1); await saveTopics(); labelsDialog(field); } }, 'Remove')));
+  dialog.className = 'wide';
+  dialog.replaceChildren(h('div', { className: 'labels' },
+    h('header', {}, h('h2', {}, 'Tags and categories'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
+    h('div', { className: 'tabs', role: 'group', 'aria-label': 'Kind of label' }, names.map((name) => h('button', { 'aria-pressed': String(name === field), onclick: () => labelsDialog(name) }, words(name)))),
+    rows.length ? h('ul', { className: 'rows' }, rows) : h('p', { className: 'muted' }, 'No page has any yet. Add them in the details of a page.'),
+    field === 'tags' ? h('section', {}, h('h3', {}, 'Topics'), h('p', { className: 'muted' }, 'A topic is a page that collects every post with any of its tags.'),
+      h('ul', { className: 'rows topics' }, topicRows),
+      h('button', { onclick: () => {
+        const topic = { name: '', tags: [] };
+        topics.push(topic);
+        dialog.querySelector('.topics').append(h('li', {}, h('input', { type: 'text', placeholder: 'Topic name', 'aria-label': 'Topic name', onchange: async (event) => { topic.name = event.target.value.trim(); if (topic.name) { await saveTopics(); labelsDialog(field); } } })));
+        dialog.querySelector('.topics li:last-child input').focus();
+      } }, 'Add a topic')) : null));
+  if (!dialog.open) dialog.showModal();
+}

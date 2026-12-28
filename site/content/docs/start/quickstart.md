@@ -60,6 +60,8 @@ redpen serve -p 8080
 `redpen serve` renders pages from memory at `http://127.0.0.1:8080/` and writes nothing to disk. Save a file and the open page updates. Clean URLs such as `/blog/hello-world/` work as they will in production, and missing paths return `404.html` with status 404.
 
 {{< callout type="note" title="serve does not create public/" >}}
+To write in the browser instead, run `redpen edit`. See [Visual editor](../guides/editor.md).
+
 Run `redpen build` to write the files you deploy. To preview drafts, run `redpen serve --drafts`. Stop the server with {{< kbd >}}Ctrl+C{{< /kbd >}}.
 {{< /callout >}}
 

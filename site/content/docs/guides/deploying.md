@@ -203,7 +203,7 @@ redpen output works on Netlify, S3/CloudFront, object storage behind a CDN, ngin
 - **Clean URLs:** pages are written as `<path>/index.html`. Configure the host to serve directory indexes (`try_files $uri $uri/ =404` in nginx, or equivalent).
 - **404 page:** upload `404.html` and configure it as the not-found document. Do not add a SPA fallback that serves `index.html` for unknown paths; the site is static.
 - **Headers and redirects:** Netlify reads `_headers` and `_redirects` directly. For other hosts, configure equivalent `Content-Type` rules for `.md`, `.json`, and `.txt` files and map `aliases` to 301 redirects.
-- **No server-side features:** there are no functions, image resizing endpoints, or rewrites. Optimize images before building with `scripts/optimize-images.sh` or `redpen optimize-images`.
+- **No server-side features:** there are no functions, image resizing endpoints, or rewrites. Shrink images before building with `redpen optimize-images`.
 - **Static assets:** everything in `static/` is copied to the output root on every build. Prefer long-lived cache headers for hashed or versioned asset filenames; HTML references `/style.css` and `/favicon.svg` directly.
 
 ## Updating

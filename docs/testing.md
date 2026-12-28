@@ -9,6 +9,8 @@
    - `template`: autoescape, raw/safe, inheritance/blocks (child overrides parent), includes, includes with `with` args and `only`, list/map loops and `loop.*`, `if/elif/else`, `set`, whitespace trimming, missing variables, syntax errors (unclosed tags, unknown tag, unknown filter), nesting depth cap.
    - `toc`: `h2` through `h6` extraction, `id` decoding/fallback slugs, `toc_to_value` URLs, `toc_html` shape/empty, `toc: false` disabling.
    - `shortcodes`: callout types/title/body markdown, figure attrs/default lazy/caption/URL rejection, details, kbd escaping, `link-card`/`card`/`cards`/`steps` attributes/body/nesting/URL allowlist, unknown literal, fenced-code exemption, nesting depth limit; raw Markdown unaffected.
+   - `optimize` / `images`: EXIF turns, metadata removal, kept colour profile, format choice, idempotent runs, `<picture>` wrapping.
+   - `editor`: block-to-source mapping, saving, conflicts, trash, moves with redirects, site-wide label changes, request checks.
    - `code_meta`: fence `title=` parsing (single/double/unquoted), metadata stripping for highlighting, nth-block alignment with/without titles, escaping of titles, untitled blocks unchanged.
    - `pagination`: page 1/N URLs, `page/N/`, tag base URLs, `per_page == 0`/zero items, `prev_url`/`next_url` empty edges, `paginator` map shape.
    - `related` / series: shared-tag scoring/ordering/limit/exclusion, series order by `series_order`/date/slug, empty series.
@@ -29,7 +31,7 @@
 4. **CLI tests:** run `redpen` commands with `std.sys.Stdio.Capture`, `std.sys.Env.Test`, and `MemFs`/TempDir for `build`, `serve` (local loopback requests where feasible), `search` (human/`--json`/filters/empty exit 0/errors exit 1), `audit` (pass/fail + `--json`), `new` (site/post/page/doc/section flags), `list`, `inspect --json` (docs/config/routes/sidebar), `check`, `bench`, `--json` error output; exit codes 0/1/2.
 5. **Performance checks:** `scripts/bench.sh` for end-to-end builds and A/B comparison, `blood bench` for the hot-path micro-benchmarks in `src/micro_bench.blood` (see `optimization.md`); `redpen bench` smoke test; regression ceiling on synthetic build; assert linear-ish scaling and output file counts. Also run `blood test --release`.
 6. **Built-site gates (examples, audit, sync, e2e):**
-   - `scripts/check.sh`: fast gate: `scripts/sync-skill.sh --check`, `scripts/sync-theme.sh --check`, `blood check`, `blood test`, `blood lint`, then fresh `examples/blog` + `examples/docs` builds and `redpen audit` in temp dirs (`--quick` skips examples; re-execs via `nix develop` if needed). Run `scripts/sync-skill.sh` after editing the skill and `scripts/sync-theme.sh` after theme edits.
+   - `scripts/check.sh`: fast gate: `scripts/sync-skill.sh --check`, `scripts/sync-theme.sh --check`, `scripts/sync-editor.sh --check`, `blood check`, `blood test`, `blood lint`, then fresh `examples/blog` + `examples/docs` builds and `redpen audit` in temp dirs (`--quick` skips examples; re-execs via `nix develop` if needed). Run `scripts/sync-skill.sh` after editing the skill and `scripts/sync-theme.sh` after theme edits.
    - `scripts/sync-skill.sh --check` (fails on `src/skill_embed.blood` drift; also `checks.skill-sync` in flake)
    - `blood check`
    - `blood lint`

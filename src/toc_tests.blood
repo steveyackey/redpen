@@ -12,23 +12,20 @@ test "toc_from_html extracts h2 through h6 and ignores h1" {
     assert entries[5].level == 2u64 && entries[5].id == "six"
 }
 
-test "toc_from_html decodes entities strips tags and falls back to slug" {
+test "toc_from_html decodes entities strips tags and skips headings without an id" {
     let src = "<h2 id=\"a\">A &amp; B <code>c</code></h2>\n<h2>No Id Here!</h2>\n<h3 id=\"\">Empty Id</h3>\n<h2 id=\"amp\">Fish &lt; Chips</h2>\n"
     let entries = toc_from_html(src)
-    assert entries.len() == 4
+    assert entries.len() == 2
     assert entries[0].title == "A & B c"
-    assert entries[1].id == "no-id-here" && entries[1].title == "No Id Here!"
-    assert entries[2].id == "empty-id" && entries[2].title == "Empty Id"
-    assert entries[3].title == "Fish < Chips" && entries[3].id == "amp"
+    assert entries[1].title == "Fish < Chips" && entries[1].id == "amp"
 }
 
 test "toc_from_html handles attribute order and skips empty or malformed headings" {
     let src = "<h2>No id <em>em</em></h2><h3 class=\"x\" id='single'>Single</h3><h4 id=bare>Bare</h4><h2 id=\"x\">   </h2><p>Not a heading</p><h10 id=\"nope\">Nope</h10>"
     let entries = toc_from_html(src)
-    assert entries.len() == 3
-    assert entries[0].level == 2u64 && entries[0].id == "no-id-em" && entries[0].title == "No id em"
-    assert entries[1].level == 3u64 && entries[1].id == "single"
-    assert entries[2].level == 4u64 && entries[2].id == "bare"
+    assert entries.len() == 2
+    assert entries[0].level == 3u64 && entries[0].id == "single"
+    assert entries[1].level == 4u64 && entries[1].id == "bare"
     assert toc_from_html("").len() == 0
     assert toc_from_html("<p>no headings</p>").len() == 0
 }

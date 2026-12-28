@@ -137,8 +137,8 @@ priv fn sc_skip_fence(src: str, at: u64) -> Option<u64> {
 
 /// Shortcode names that open block regions with a closing tag (or may be
 /// self-closing when no matching close exists, as with `card`).
-priv fn sc_is_block_name(name: str) -> bool {
-    name == "callout" || name == "details" || name == "card" || name == "cards" || name == "steps"
+priv fn sc_is_block_name(name: str, ts: TemplateSet) -> bool {
+    ts.components.contains(name) || name == "callout" || name == "details" || name == "card" || name == "cards" || name == "steps"
 }
 
 /// All shortcode tags outside fenced and inline code, in source order.
@@ -171,15 +171,15 @@ priv fn sc_scan_tags(src: str) -> Vec<ScTag> {
 /// One pass with a stack of open tags: a close matches the nearest open tag of
 /// the same name, and opens left above it (a self-closing `card`) stay
 /// unmatched. An inline close never reaches past an open block.
-priv fn sc_match_tags(tags: Vec<ScTag>) -> Vec<u64> {
+priv fn sc_match_tags(tags: Vec<ScTag>, ts: TemplateSet) -> Vec<u64> {
     let closes = Vec.filled(tags.len(), u64.MAX)
     let open: Vec<u64> = Vec.new()
     for i in 0..tags.len() {
         if !tags[i].closing {
-            if tags[i].name == "kbd" || sc_is_block_name(tags[i].name) { open.push(i) }
+            if tags[i].name == "kbd" || sc_is_block_name(tags[i].name, ts) { open.push(i) }
             continue
         }
-        let inline = !sc_is_block_name(tags[i].name)
+        let inline = !sc_is_block_name(tags[i].name, ts)
         let depth = open.len()
         while depth > 0u64 {
             let candidate = open[depth - 1u64]
@@ -188,7 +188,7 @@ priv fn sc_match_tags(tags: Vec<ScTag>) -> Vec<u64> {
                 open.truncate(depth - 1u64)
                 break
             }
-            if inline && sc_is_block_name(tags[candidate].name) { break }
+            if inline && sc_is_block_name(tags[candidate].name, ts) { break }
             depth -= 1u64
         }
     }
@@ -197,7 +197,11 @@ priv fn sc_match_tags(tags: Vec<ScTag>) -> Vec<u64> {
 
 /// Build the replacement for one opening tag, or None when it stays literal
 /// (unknown name, or a container without a close tag). `body` is None when unclosed.
-priv fn sc_expand(tag: ScTag, body: Option<str>, token: str) -> Option<ShortcodeReplacement> {
+priv fn sc_expand(tag: ScTag, body: Option<str>, token: str, ts: TemplateSet) -> Option<ShortcodeReplacement> {
+    if ts.components.get_view(tag.name) is .Some(c) {
+        let (before, after) = expand_component(ts, c, tag.attrs, body is .Some(_))
+        return .Some(ShortcodeReplacement { token: token.clone(), before: before, body: (body ?? "").clone(), after: after, has_body: body is .Some(_), block: true })
+    }
     let block = tag.name != "kbd"
     if tag.name == "figure" || tag.name == "link-card" {
         let html = (if tag.name == "figure" { sc_render_figure(tag.attrs) } else { sc_render_link_card(tag.attrs) }) ?? ""
@@ -383,15 +387,23 @@ priv fn sc_render_card_before(attrs: Vec<(str, str)>) -> Option<str> {
     .Some(out)
 }
 
+priv fn on_own_lines(src: str, start: u64, end: u64) -> bool {
+    let from = start
+    while from > 0u64 && src.byte(from - 1u64) != '\n' { from -= 1u64 }
+    src[from..start].trim().is_empty() && src[end..find_from(src, end, "\n") ?? src.len()].trim().is_empty()
+}
+
 /// Replace shortcodes outside fenced code and inline code with unique tokens.
-pub fn shortcodes_preprocess(src: str, depth: u64) -> ShortcodePrepared {
+pub fn shortcodes_preprocess(src: str, depth: u64) -> ShortcodePrepared { shortcodes_prepare(src, depth, TemplateSet.new()) }
+
+priv fn shortcodes_prepare(src: str, depth: u64, ts: TemplateSet) -> ShortcodePrepared {
     let replacements: Vec<ShortcodeReplacement> = Vec.new()
     if depth >= SC_MAX_DEPTH || !src.contains("{{<") {
         return ShortcodePrepared { source: src.clone(), replacements: replacements }
     }
     let prefix = sc_token_prefix(src, depth)
     let tags = sc_scan_tags(src)
-    let closes = sc_match_tags(tags)
+    let closes = sc_match_tags(tags, ts)
     let out = std.text.with_capacity(src.len() + 32u64)
     let pos: u64 = 0u64
     for i in 0..tags.len() {
@@ -399,8 +411,20 @@ pub fn shortcodes_preprocess(src: str, depth: u64) -> ShortcodePrepared {
         let close = closes[i]
         let body: Option<str> = if close == u64.MAX { .None } else { .Some(src[tags[i].end..tags[close].start].clone()) }
         let token = "${prefix}I${replacements.len()}Z"
-        let .Some(r) = sc_expand(tags[i], body, token) else { continue }
+        let .Some(r) = sc_expand(tags[i], body, token, ts) else { continue }
         out.push(src[pos..tags[i].start])
+        let end = if close == u64.MAX { tags[i].end } else { tags[close].end }
+        if ts.components.contains(tags[i].name) && !on_own_lines(src, tags[i].start, end) {
+            // In running text: the body is inline Markdown, without its paragraph.
+            let inner = render_markdown_depth(r.body, depth + 1u64, false, ts)
+            let line = inner.trim().clone()
+            if line.starts_with("<p>") && line.ends_with("</p>") && !line[3..line.len()].contains("<p>") { line = line[3..line.len() - 4u64].clone() }
+            r.before = "${r.before}$line${r.after}"
+            if ts.marking { r.before = "<rp-inline data-rp-md=\"${escape_html(src[tags[i].start..end])}\" contenteditable=\"false\">${r.before}</rp-inline>" }
+            r.after = ""
+            r.has_body = false
+            r.block = false
+        }
         if r.block { out.push("\n$token\n") } else { out.push(token) }
         replacements.push(r)
         pos = if close == u64.MAX { tags[i].end } else { tags[close].end }
@@ -465,11 +489,11 @@ priv fn sc_fix_heading_ids(html: str, prefix: str, replacements: Vec<ShortcodeRe
 /// Substitute staged shortcode replacements into rendered HTML. Block bodies
 /// are rendered recursively as Markdown up to `SC_MAX_DEPTH` with raw HTML disabled.
 pub fn shortcodes_postprocess(html_in: str, prepared: ShortcodePrepared, depth: u64) -> str {
-    shortcodes_postprocess_flags(html_in, prepared, depth, false)
+    shortcodes_postprocess_flags(html_in, prepared, depth, false, TemplateSet.new())
 }
 
 /// A block token alone in a paragraph replaces the whole `<p>`.
-priv fn shortcodes_postprocess_flags(html_in: str, prepared: ShortcodePrepared, depth: u64, unsafe_html: bool) -> str {
+priv fn shortcodes_postprocess_flags(html_in: str, prepared: ShortcodePrepared, depth: u64, unsafe_html: bool, ts: TemplateSet) -> str {
     if prepared.replacements.is_empty() { return html_in.clone() }
     let first = prepared.replacements[0].token
     let prefix = first[0..first.len() - 3u64].clone()
@@ -491,7 +515,7 @@ priv fn shortcodes_postprocess_flags(html_in: str, prepared: ShortcodePrepared, 
         out.push(html[cursor..if wrapped { at - 3u64 } else { at }])
         out.push(r.before)
         if r.has_body {
-            out.push(render_markdown_depth(r.body, depth + 1u64, unsafe_html).trim())
+            out.push(render_markdown_depth(r.body, depth + 1u64, unsafe_html, ts).trim())
         }
         out.push(r.after)
         cursor = if wrapped { end + 4u64 } else { end }

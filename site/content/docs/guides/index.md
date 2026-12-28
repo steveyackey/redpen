@@ -13,7 +13,9 @@ These guides cover the work after your first build: writing Markdown, editing te
 | Guide | What it covers |
 | --- | --- |
 | [Writing content](writing.md) | Frontmatter, Markdown, excerpts, drafts, raw HTML opt-in, links, tags, series |
+| [Visual editor](editor.md) | Writing on the page, images, tags and categories, what happens to files |
 | [Shortcodes](shortcodes.md) | Callouts, figures, details, keyboard keys, link cards, cards, steps, titled code fences |
+| [Your own components](components.md) | Templates as shortcodes, fields, editor forms |
 | [Templates](templates.md) | Template syntax, inheritance, includes, default theme layout, JSON-LD escaping |
 | [Docs sites](docs-sites.md) | Folders as sections, ordering, sidebar, breadcrumbs, TOC, prev/next pager |
 | [Blogs](blogs.md) | Posts, pagination, tags, topics, archives, related posts, series |

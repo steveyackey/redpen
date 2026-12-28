@@ -21,7 +21,7 @@
    - Missing variables resolve to `Null` and render empty (no strict mode); unknown filters are template errors.
 3. **Content model, TOC, shortcodes, code meta:** `src/content.blood`, `src/code_meta.blood`, `src/toc.blood`, `src/shortcodes.blood`, `src/highlight.blood`
    - YAML frontmatter extraction, date normalization (ISO, RFC 3339, RFC 822, human), word count, reading time, excerpts, markdown rendering through `pkg/md` GFM with heading anchors, plus pure-Blood syntax highlighting for language-tagged fences.
-   - `render_markdown_flags(body, unsafe_html)` selects `md.Options.unsafe_html`; `render_markdown(body)` stays escaped (`false`). Raw HTML is opt-in per document (`raw_html: true`) or build (`allow_raw_html: true`, trusted content only). `load_collection_with`/`load_docs_with` accept the flag; `load_collection`/`load_docs` delegate with `false`. Shortcodes, highlighting, and TOC still run for unsafe-HTML documents.
+   - `render_markdown_with(body, unsafe_html, templates)` adds custom components and selects `md.Options.unsafe_html`; `render_markdown(body)` stays escaped (`false`). Raw HTML is opt-in per document (`raw_html: true`) or build (`allow_raw_html: true`, trusted content only). `load_collection_with`/`load_docs_with` accept the flag; `load_collection`/`load_docs` delegate with `false`. Shortcodes, highlighting, and TOC still run for unsafe-HTML documents.
    - Singular frontmatter `tag` merges into `Doc.tags` (appended if non-empty/not present; `tags` order preserved); `tagColor`/`readTime` remain extras on `page.*`.
    - `Doc` holds source path, URL, output path, markdown mirror path, metadata, rendered HTML, `toc: Vec<TocEntry>`, and `kind` (`.Post`/`.Page`/`.Doc`).
    - `load_docs(root, docs_dir, docs_path, excerpt_len)` maps `content/docs/**/*.md` to `/<docs_path>/...` directory URLs (root `index.md` becomes `/<docs_path>/`, section `index.md` becomes `/<docs_path>/<section>/`), default template `doc.html`, `kind: .Doc`, honoring `url`/`slug`, `draft`, `toc`, `aliases`, `tags`, `order`, `sidebar_label`, `hidden`/`sidebar`, `section_title`/`section_order`, `llms`, `search`.
@@ -42,12 +42,16 @@
 6. **Built-site audit & preview:** `src/audit.blood`, `src/serve.blood`
    - `audit_site(out_root, allow_search_script)` inspects every `.html` file for one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except `application/ld+json` (plus `search/index.html` when allowed), internal `href`/`src`/`srcset` targets, `#fragment` ids, duplicate `id`s, and mirror/llms/search-index sanity; returns `{ok, files, links_checked, problems}`.
    - `src/preview.blood` holds a site in memory (`Preview`): a route table from output path to build job, rendering on request, and refresh from changed files. `serve` is the HTTP layer over it (`std.sys.Net`, in-process): clean URLs, static files from the static directory, `404.html` with 404, `HEAD`, correct `Content-Type` (Markdown as `text/markdown; charset=utf-8`), and server-sent events at `/_redpen/events`. The reload script is added to responses only, never to built output. With `-o`, `serve` builds once and serves those files unchanged. Requests are answered one at a time; connections are polled, so an idle one does not block the rest.
-7. **CLI:** `src/main.blood` + `src/cli.blood` (dispatch, shared helpers) + `src/cli_site.blood` (build/serve/check/audit/optimize-images) + `src/cli_content.blood` (new/list/remove/search) + `src/cli_inspect.blood` + `src/scaffold.blood` (text in `src/scaffold_assets.blood`) + `src/skill.blood` + `src/bench.blood` + `src/update.blood`
+7. **CLI:** `src/main.blood` + `src/cli.blood` (dispatch, shared helpers) + `src/cli_site.blood` (build/serve/edit/check/audit) + `src/cli_images.blood` (optimize-images) + `src/cli_content.blood` (new/list/remove/search) + `src/cli_inspect.blood` + `src/scaffold.blood` (text in `src/scaffold_assets.blood`) + `src/skill.blood` + `src/bench.blood` + `src/update.blood`
    - `redpen build [DIR] [-o OUT] [--drafts] [--json]`
    - `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]`
    - `redpen check [DIR] [--json]`, `redpen audit [DIR] [-o OUT] [--json]`, `redpen search <query> [DIR] [--json] [--kind …] [--tag …] [--limit N]`
    - `redpen new DIR` (starter site incl. docs section + `AGENTS.md`/`CLAUDE.md` + search page), `redpen new post|page|doc "Title" …`, `redpen new section "Title"`, `redpen list`, `redpen remove`, `redpen inspect [--json]`, `redpen bench [N]`, `redpen optimize-images [DIR]`, `redpen help`.
-   - Future: `redpen edit` local visual editor built on the same library.
+   - `redpen edit [DIR] [-p PORT] [--no-open] [--json]`
+8. **Visual editor:** `src/editor.blood` (HTTP API over the live `Preview`), `src/edit_blocks.blood` (maps each rendered block to its source lines), `src/editor_labels.blood` (site-wide tag and category changes), `editor/` (browser side, embedded as `src/editor_embed.blood` by `scripts/sync-editor.sh`)
+   - The page being edited is the site's own page. A save replaces only the source lines of changed blocks and is refused when the file changed since it was opened.
+   - The API answers loopback `Host`/`Origin` only and needs the `X-Redpen-Edit: 1` header, so other websites cannot reach it.
+9. **Components and images:** `src/components.blood` (`templates/components/NAME.html` as shortcodes, with a field description for the editor), `src/images.blood` (`<picture>` around images with smaller copies), `src/optimize.blood` (turn, scale, recompress)
 
 Module file names reflect the v2/v3 contracts (`roadmap-v2.md`, `roadmap-v3.md`); see `src/` for the exact current layout.
 
@@ -70,7 +74,7 @@ Module file names reflect the v2/v3 contracts (`roadmap-v2.md`, `roadmap-v3.md`)
 - **Local visual editor:** reuse the library build plan, content model, and JSON inspect output; preview through `Preview`, which already renders unsaved text and reports changes.
 - **Incremental builds:** content-addressed manifest keyed by templates, site config, assets, and document hashes. `.redpen-manifest.json` is the output-path manifest seam; the next extension can add content hashes to skip unchanged renders.
 
-## Data contract for a future local visual editor
+## Data contract for the visual editor
 
 - `build_site` is pure planning + writing; an `inspect`/plan API returns the route graph, content metadata, tag graph, docs nav/sections, and output manifest as JSON.
 - Frontmatter is round-trippable via YAML data; content edits are ordinary `.md` files.
@@ -80,4 +84,4 @@ Module file names reflect the v2/v3 contracts (`roadmap-v2.md`, `roadmap-v3.md`)
   - `Preview.source_of(p, output)` maps a page to its Markdown file; `serve` sends it as `X-Redpen-Source`.
   - `preview_set_text(mut p, "content/posts/hello.md", text)` shows unsaved text (also for files that do not exist yet) and `preview_clear_text` goes back to disk. Neither writes. Follow with `refresh_touched`, or `refresh` when a file is added or removed.
   - `refresh` returns `Unchanged`, `Styles`, or `Pages`; `version` counts changes and `error` holds the current build error.
-- An editor that accepts writes over HTTP must also check `Origin` and `Host`: other websites can send requests to a loopback port.
+- Any new route that writes must go through the editor's `Origin`/`Host`/header check: other websites can send requests to a loopback port.

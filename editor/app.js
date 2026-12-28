@@ -1,0 +1,886 @@
+// The app: which document is open, saving it, the page list, toolbars and shortcuts.
+
+const BUILTIN_BODY = {
+  callout: '\n\n',
+  details: '\n\n',
+  steps: '\n1. First step\n2. Second step\n',
+  cards: '\n{{< card title="First" >}}\nText\n{{< /card >}}\n\n{{< card title="Second" >}}\nText\n{{< /card >}}\n',
+  card: '\nText\n',
+};
+const BUILTIN_ATTRIBUTES = {
+  callout: { type: 'note' }, details: { summary: 'More' }, card: { title: 'Title' },
+  'link-card': { title: 'Title', href: '/' }, figure: { src: '/images/', alt: '' },
+};
+
+async function request(action, options = {}) {
+  let response;
+  try {
+    response = await fetch('/_redpen/api/' + action, { ...options, headers: { 'X-Redpen-Edit': '1' } });
+  } catch {
+    throw new Error('The editor is not running. Start "redpen edit" again; your text is still here.');
+  }
+  const version = Number(response.headers.get('X-Redpen-Version') ?? 0);
+  if (version) app.version = Math.max(app.version, version);
+  const body = await response.json().catch(() => ({ error: 'Unexpected answer from the server.' }));
+  if (!response.ok) throw Object.assign(new Error(body.error), { status: response.status });
+  return body;
+}
+
+const api = (action, body) => request(action, { method: 'POST', body: JSON.stringify(body) });
+
+const app = {
+  site: null,
+  doc: null,
+  mode: 'visual',
+  version: 0,
+  dirty: false,
+  autosave: localStorage.getItem('redpen.autosave') !== 'off',
+  conflict: false,
+
+  collection(kind) {
+    const path = this.site.dirs[kind];
+    return path;
+  },
+
+  async loadSite() {
+    this.site = await request('site');
+    $('site-title').textContent = this.site.title;
+    drawTree();
+  },
+
+  /** Load the site list again, and the open document if its file changed. */
+  async refresh() {
+    await this.loadSite();
+    if (!this.doc) return;
+    const { path } = this.doc;
+    let there;
+    try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
+      if (error.status === 404 && this.doc?.path === path) this.showConflict('This file was deleted or moved outside the editor.', true);
+      return;
+    }
+    if (this.doc?.path !== path || saving) return;
+    if (there.hash === this.doc.hash) return this.refreshPage();
+    if (this.dirty) return this.showConflict('This page also changed outside the editor.');
+    await this.show(there, true);
+  },
+
+  async open(path) {
+    if (this.doc && this.dirty && !await this.save()) return;
+    let doc;
+    try { doc = await request('doc?path=' + encodeURIComponent(path)); } catch (error) { return toast(error.message); }
+    await this.show(doc);
+  },
+
+  /** Put a document on the screen. */
+  async show(doc, keepPlace = false) {
+    const place = keepPlace && page ? page.defaultView.scrollY : 0;
+    pick(null);
+    closeMenu();
+    hideTools();
+    $('handle').hidden = true;
+    this.doc = { ...doc, fields: doc.fields ?? {}, set: {} };
+    this.dirty = false;
+    this.conflict = false;
+    $('notice').hidden = true;
+    $('welcome').hidden = true;
+    history.replaceState(null, '', '#' + doc.path.split('/').map(encodeURIComponent).join('/'));
+    if (doc.problem) this.mode = 'markdown';
+    if (this.mode === 'visual') {
+      await openPage(doc.path, doc.body, this.titles());
+      page.defaultView.scrollTo(0, place);
+      savedBody = regionMarkdown(root, region.first, region.tail);
+      resetHistory();
+    } else {
+      const at = $('source').selectionStart;
+      $('source').value = doc.source;
+      if (keepPlace) $('source').setSelectionRange(at, at);
+    }
+    if (doc.problem) this.notice(doc.problem);
+    this.drawMode();
+    drawBar();
+    drawDetails();
+    drawTree();
+    this.status();
+  },
+
+  titles() {
+    const { title, description, summary } = this.doc.fields;
+    return { title: String(title ?? this.site.docs.find((doc) => doc.path === this.doc.path)?.title ?? ''), description: String(description ?? summary ?? '') };
+  },
+
+  drawMode() {
+    const visual = this.mode === 'visual';
+    frame.hidden = !visual;
+    $('source').hidden = visual;
+    $('visual').setAttribute('aria-pressed', String(visual));
+    $('markdown').setAttribute('aria-pressed', String(!visual));
+    $('visual').disabled = !!this.doc?.problem && !this.dirty;
+    $('undo').hidden = $('redo').hidden = !visual;
+  },
+
+  async setMode(mode) {
+    if (mode === this.mode || !this.doc) return;
+    if (this.dirty && !await this.save()) return;
+    this.mode = mode;
+    const doc = await request('doc?path=' + encodeURIComponent(this.doc.path));
+    await this.show(doc);
+    if (mode === 'markdown') $('source').focus();
+  },
+
+  /** Change a field of the frontmatter. Null removes it. */
+  set(name, value) {
+    const { doc } = this;
+    if (value === null || value === '') {
+      delete doc.fields[name];
+      doc.set[name] = null;
+    } else {
+      doc.fields[name] = value;
+      doc.set[name] = value;
+    }
+    if (name === 'tags' && doc.fields.tag !== undefined) { delete doc.fields.tag; doc.set.tag = null; }
+    if (name === 'description' && doc.fields.summary !== undefined) { delete doc.fields.summary; doc.set.summary = null; }
+    if (name === 'title' || name === 'description') showField(name, String(value ?? ''));
+    this.change();
+    if (this.mode === 'visual' && root) remember('typing');
+  },
+
+  setDraft(draft) {
+    if (draft) this.set('draft', true);
+    else {
+      this.set('draft', this.doc.fields.draft === undefined ? null : false);
+      if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
+      toast('Published. It is part of the next build.');
+    }
+    drawBar();
+  },
+
+  setSlug(text) {
+    const slug = text.trim().toLowerCase().replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '');
+    const { doc } = this;
+    if (!slug || slug === doc.url.split('/').filter(Boolean).at(-1)) return drawDetails();
+    // The old address keeps working once the page has been public.
+    if (!doc.fields.draft && doc.url) this.set('aliases', [...new Set([...(Array.isArray(doc.fields.aliases) ? doc.fields.aliases : []), doc.url])]);
+    this.set('slug', slug);
+    this.save();
+  },
+
+  async move(name) {
+    if (this.dirty && !await this.save()) return;
+    try {
+      const moved = await api('move', { path: this.doc.path, to: this.collection(this.doc.kind) + '/' + name });
+      await this.loadSite();
+      this.dirty = false;
+      await this.open(moved.path);
+      toast('Moved. Links to the old address still work.');
+    } catch (error) { toast(error.message); drawDetails(); }
+  },
+
+  async trash() {
+    const { path } = this.doc;
+    if (this.dirty && !await this.save()) return;
+    try {
+      const gone = await api('trash', { path });
+      this.doc = null;
+      root = null;
+      history.replaceState(null, '', location.pathname);
+      await this.loadSite();
+      drawDetails();
+      welcome();
+      toast('Moved to the trash', { label: 'Undo', run: async () => {
+        try { await api('restore', { path, from: gone.path }); } catch (error) { return toast(error.message); }
+        await this.loadSite();
+        return this.open(path);
+      } });
+    } catch (error) { toast(error.message); }
+  },
+
+  async upload(file) {
+    if (!file) return null;
+    try {
+      file = await webImage(file);
+      const made = await request('upload?name=' + encodeURIComponent(file.name || 'image.png'), { method: 'POST', body: file });
+      optimized.add(made.url);
+      if (made.after < made.before * 0.95) toast('Made the image smaller: ' + bytes(made.before) + ' → ' + bytes(made.after));
+      return made.url;
+    } catch (error) { toast(error.message); return null; }
+  },
+
+  change() {
+    this.dirty = true;
+    this.status();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => this.autosave ? this.save() : this.stash(), 800);
+  },
+
+  /** What to send for the current text, or null when nothing changed. */
+  pending() {
+    const { doc } = this;
+    if (this.mode === 'markdown') return $('source').value === doc.source ? null : { source: $('source').value };
+    const body = regionMarkdown(root, region.first, region.tail);
+    const set = { ...doc.set };
+    if (body === savedBody && !Object.keys(set).length) return null;
+    return body === savedBody ? { set } : { set, body };
+  },
+
+  /** Save now. Returns whether the file on disk has everything. */
+  async save() {
+    clearTimeout(saveTimer);
+    if (saving) { await saving; return this.dirty ? this.save() : true; }
+    const { doc } = this;
+    if (!doc || this.conflict) return !this.dirty;
+    const change = this.pending();
+    if (!change) { this.dirty = false; this.status(); return true; }
+    this.dirty = false;
+    this.status('Saving…');
+    let release;
+    saving = new Promise((done) => { release = done; });
+    try {
+      const saved = await api('save', { path: doc.path, base: doc.hash, ...change });
+      doc.hash = saved.hash;
+      doc.source = saved.source;
+      if (change.body !== undefined) savedBody = change.body;
+      const fields = Object.keys(change.set ?? {});
+      for (const name of fields) if (doc.set[name] === change.set[name]) delete doc.set[name];
+      const moved = saved.url !== doc.url;
+      doc.url = saved.url;
+      if (saved.error) this.notice(saved.error); else if (!doc.problem) $('notice').hidden = true;
+      this.status();
+      if (fields.length || change.source !== undefined) {
+        await this.loadSite();
+        drawBar();
+        if (moved) drawDetails();
+      }
+      if (this.doc === doc) this.refreshPage();
+      return !this.dirty;
+    } catch (error) {
+      this.dirty = true;
+      if (error.status === 409) this.showConflict('This page also changed outside the editor.');
+      else { this.notice(error.message); this.status(); }
+      return false;
+    } finally {
+      saving = null;
+      release();
+    }
+  },
+
+  /** With autosave off, other pages of the site still show the text as it is now. */
+  async stash() {
+    const change = this.pending();
+    if (!change || this.conflict) return;
+    const { doc } = this;
+    try {
+      const { source } = await api('save', { path: doc.path, base: doc.hash, ...change, dry: true });
+      await api('stash', { path: doc.path, source });
+      $('notice').hidden = true;
+    } catch (error) { this.notice(error.message); }
+  },
+
+  async refreshPage() {
+    if (this.mode === 'visual' && root) await refreshAround(this.doc.path, this.titles()).catch(() => {});
+  },
+
+  status(text) {
+    const status = $('status');
+    status.textContent = text ?? (!this.doc ? '' : this.conflict ? 'Not saved' : this.dirty ? (this.autosave ? 'Editing' : 'Unsaved changes') : 'Saved');
+    status.dataset.state = this.dirty || this.conflict ? 'dirty' : 'saved';
+    drawCount();
+  },
+
+  notice(message, ...actions) {
+    $('notice').replaceChildren(h('span', {}, message), ...actions);
+    $('notice').hidden = false;
+  },
+
+  showConflict(message, gone = false) {
+    this.conflict = true;
+    this.dirty = true;
+    clearTimeout(saveTimer);
+    this.status();
+    this.notice(message,
+      h('button', { onclick: async () => {
+        // Save this version over the file as it is now.
+        this.conflict = false;
+        try { this.doc.hash = gone ? await emptyHash() : (await request('doc?path=' + encodeURIComponent(this.doc.path))).hash; } catch (error) { return toast(error.message); }
+        if (this.mode === 'visual') savedBody = null;
+        if (gone) {
+          const source = this.mode === 'markdown' ? $('source').value : this.doc.source;
+          const made = await api('save', { path: this.doc.path, base: this.doc.hash, source });
+          this.doc.hash = made.hash;
+          this.doc.source = made.source;
+        }
+        return this.save();
+      } }, 'Keep my version'),
+      gone ? null : h('button', { onclick: async () => { this.dirty = false; await this.show(await request('doc?path=' + encodeURIComponent(this.doc.path)), true); } }, 'Use the other version'));
+  },
+};
+
+let saving = null;
+let saveTimer = 0;
+let savedBody = '';
+
+const emptyHash = async () => (await request('hash')).hash;
+const today = () => { const now = new Date(); return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
+
+// ---- Page list -----------------------------------------------------------
+
+const LIST_STEP = 100;
+const listed = {};
+const closed = new Set(JSON.parse(localStorage.getItem('redpen.closed') ?? '[]'));
+
+function drawTree() {
+  const { docs, sections } = app.site;
+  const query = $('filter').value.trim().toLowerCase();
+  const matches = (doc) => !query || (doc.title + ' ' + doc.path + ' ' + doc.tags.join(' ') + ' ' + doc.categories.join(' ')).toLowerCase().includes(query);
+  const row = (doc, depth = 0) => h('a', {
+    href: '#' + doc.path.split('/').map(encodeURIComponent).join('/'), className: 'page' + (doc.draft ? ' draft' : ''), style: depth ? '--depth:' + depth : undefined,
+    'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path,
+  }, h('span', {}, doc.title || 'Untitled'), doc.draft ? h('small', {}, 'Draft') : null);
+  const group = (key, label, entries, draw) => {
+    if (!entries.length) return null;
+    const open = query || !closed.has(key);
+    const shown = open ? entries.slice(0, listed[key] ?? LIST_STEP) : [];
+    return h('section', {}, h('button', { className: 'group', 'aria-expanded': String(!!open), onclick: () => {
+      if (closed.has(key)) closed.delete(key); else closed.add(key);
+      localStorage.setItem('redpen.closed', JSON.stringify([...closed]));
+      drawTree();
+    } }, h('span', {}, label), h('small', {}, String(entries.length))), ...shown.map(draw),
+    open && shown.length < entries.length ? h('button', { className: 'quiet', onclick: () => { listed[key] = (listed[key] ?? LIST_STEP) + LIST_STEP * 5; drawTree(); } }, 'Show more') : null);
+  };
+  const found = docs.filter(matches);
+  const manuals = found.filter((doc) => doc.kind === 'doc');
+  const folders = [...new Set(manuals.map((doc) => doc.section))];
+  const parts = [
+    group('post', 'Posts', found.filter((doc) => doc.kind === 'post'), (doc) => row(doc)),
+    group('page', 'Pages', found.filter((doc) => doc.kind === 'page'), (doc) => row(doc)),
+    ...folders.map((folder) => group('doc/' + folder, folder ? sections.find((section) => section.slug === folder)?.title ?? words(folder) : 'Docs', manuals.filter((doc) => doc.section === folder), (doc) => row(doc))),
+  ].filter(Boolean);
+  const scroll = $('tree').scrollTop;
+  $('tree').replaceChildren(...(parts.length ? parts : [h('p', { className: 'muted' }, query ? 'No page matches “' + $('filter').value.trim() + '”.' : 'No pages yet.')]));
+  $('tree').scrollTop = scroll;
+}
+
+function drawBar() {
+  const { doc } = app;
+  const entry = doc && app.site.docs.find((one) => one.path === doc.path);
+  $('where').textContent = doc ? doc.path : '';
+  document.title = (entry?.title ?? 'Editor') + ' · ' + app.site.title;
+  $('view').hidden = !doc?.url;
+  if (doc?.url) $('view').href = doc.url;
+  $('publish').hidden = !doc?.fields.draft;
+  $('visual').parentElement.hidden = !doc;
+}
+
+function drawCount() {
+  if (!app.doc) return;
+  const text = app.mode === 'visual' && root ? root.textContent : $('source').value.replace(/^---[\s\S]*?\n---\n/, '');
+  const count = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
+  $('where').title = app.doc.path;
+  $('where').dataset.count = plural(count, 'word') + ' · ' + Math.max(1, Math.round(count / 200)) + ' min';
+}
+
+function welcome() {
+  const box = $('welcome');
+  frame.hidden = $('source').hidden = true;
+  box.hidden = false;
+  drawBar();
+  app.status();
+  $('undo').hidden = $('redo').hidden = true;
+  const drafts = app.site.docs.filter((doc) => doc.draft).slice(0, 6);
+  const posts = app.site.docs.filter((doc) => !doc.draft).slice(0, 6);
+  const list = (label, docs) => docs.length ? h('div', {}, h('h2', {}, label), ...docs.map((doc) => h('a', { href: '#' + doc.path }, doc.title))) : null;
+  box.replaceChildren(h('div', {}, h('h1', {}, app.site.title), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, 'Write something new')), ...[list('Drafts', drafts), list('Pages', posts)].filter(Boolean)));
+}
+
+// ---- Floating tools ------------------------------------------------------
+
+/** A rectangle of the page in window coordinates. */
+function inWindow(box) {
+  const at = frame.getBoundingClientRect();
+  return { left: box.left + at.left, right: box.right + at.left, top: box.top + at.top, bottom: box.bottom + at.top, width: box.width, height: box.height };
+}
+
+const mac = /Mac|iP/.test(navigator.platform);
+const key = (keys) => mac ? keys.replace('Mod+', '⌘').replace('Shift+', '⇧') : keys.replace('Mod', 'Ctrl');
+
+function hideTools() { $('tools').hidden = true; }
+
+function placeTools(box, content, alongLeft = false) {
+  const tools = $('tools');
+  tools.replaceChildren(...content);
+  tools.hidden = false;
+  const { width, height } = tools.getBoundingClientRect();
+  const area = $('canvas').getBoundingClientRect();
+  const above = box.top - height - 8;
+  tools.style.left = Math.max(area.left + 8, Math.min(alongLeft ? box.left : box.left + box.width / 2 - width / 2, area.right - width - 8)) + 'px';
+  tools.style.top = (above < area.top + 4 ? Math.min(box.bottom + 8, area.bottom - height - 8) : above) + 'px';
+}
+
+function tool(label, content, run, pressed) {
+  return h('button', { type: 'button', title: label, 'aria-label': label.replace(/ \(.*/, ''), 'aria-pressed': pressed === undefined ? undefined : String(pressed), onmousedown: (event) => event.preventDefault(), onclick: run }, content);
+}
+
+let pointerDown = false;
+let linking = false;
+
+function drawTools() {
+  if (linking || pointerDown || menu) return;
+  const range = root?.isConnected && !frame.hidden && caretRange();
+  if (!range || picked) return hideTools();
+  const element = elementAt(range.startContainer);
+  const block = blockAt(element);
+  if (!block || element.closest('pre')) return hideTools();
+  const link = element.closest('a[href]');
+  const cell = element.closest('td, th');
+  if (!range.collapsed && range.toString().trim()) {
+    const mark = (tag, label, content) => tool(label, content, () => { toggleMark(tag); drawTools(); }, isMarked(tag));
+    const turn = (kind, label, content, on) => tool(label, content, () => { turnInto(block, on ? 'p' : kind); drawTools(); }, on);
+    return placeTools(inWindow(range.getBoundingClientRect()), [
+      mark('strong', 'Bold (' + key('Mod+B') + ')', h('b', {}, 'B')), mark('em', 'Italic (' + key('Mod+I') + ')', h('i', {}, 'I')),
+      mark('del', 'Strikethrough', h('s', {}, 'S')), mark('code', 'Code (' + key('Mod+E') + ')', icon('code')),
+      tool('Link (' + key('Mod+K') + ')', icon('link'), editLink, !!link),
+      ...(block.matches('p, h2, h3, h4, blockquote') && block.parentElement === root ? [h('span', { className: 'divider' }),
+        turn('h2', 'Heading', 'H2', block.tagName === 'H2'), turn('h3', 'Smaller heading', 'H3', block.tagName === 'H3'), turn('quote', 'Quote', '“', block.tagName === 'BLOCKQUOTE')] : []),
+      h('span', { className: 'divider' }), tool('Clear formatting', icon('close'), () => { clearMarks(); drawTools(); }),
+    ]);
+  }
+  if (link && root.contains(link)) {
+    const url = link.getAttribute('href');
+    return placeTools(inWindow(link.getBoundingClientRect()), [h('span', { className: 'address' }, url), tool('Edit link', 'Edit', editLink), tool('Open link', 'Open', () => canvas.onOpenLink(link.href)), tool('Remove link', 'Remove', () => { selection().selectAllChildren(link); toggleMark('a'); drawTools(); })]);
+  }
+  if (cell && root.contains(cell)) {
+    const table = cell.closest('table');
+    const act = (label, content, action) => tool(label, content, () => { changeTable(table, action, elementAt(caretRange().startContainer).closest('td, th')); drawTools(); });
+    return placeTools(inWindow(table.getBoundingClientRect()), [act('Add a row below', '+ Row', 'row-after'), act('Add a column to the right', '+ Column', 'column-after'), h('span', { className: 'divider' }),
+      act('Align left', 'Left', 'left'), act('Align center', 'Center', 'center'), act('Align right', 'Right', 'right'), h('span', { className: 'divider' }), act('Delete this row', '− Row', 'row-delete'), act('Delete this column', '− Column', 'column-delete')], true);
+  }
+  return hideTools();
+}
+
+/** Path from one docs file to another, the form that also works on GitHub. */
+function linkTo(doc) {
+  if (app.doc.kind !== 'doc' || doc.kind !== 'doc') return doc.url;
+  const from = app.doc.path.split('/').slice(0, -1);
+  const to = doc.path.split('/');
+  while (from.length && to.length > 1 && from[0] === to[0]) { from.shift(); to.shift(); }
+  return '../'.repeat(from.length) + to.join('/');
+}
+
+function editLink() {
+  const range = caretRange();
+  if (!range) return;
+  const existing = elementAt(range.startContainer).closest('a[href]');
+  if (existing && root.contains(existing)) selection().selectAllChildren(existing);
+  else if (range.collapsed) {
+    const text = page.createTextNode('link');
+    range.insertNode(text);
+    selection().selectAllChildren(text.parentElement);
+    selection().setBaseAndExtent(text, 0, text, 4);
+  }
+  linking = true;
+  const box = inWindow(caretRange().getBoundingClientRect());
+  const input = h('input', { type: 'text', placeholder: 'Find a page or paste an address', 'aria-label': 'Link to', value: existing?.getAttribute('href') ?? '', spellcheck: false });
+  const finish = (url) => {
+    linking = false;
+    closeMenu(true);
+    frame.contentWindow.focus();
+    const link = elementAt(caretRange()?.startContainer)?.closest('a[href]');
+    if (link && root.contains(link)) {
+      if (url) { link.setAttribute('href', url); changed(); } else toggleMark('a');
+    } else if (url) toggleMark('a', { href: url });
+    drawTools();
+  };
+  const suggest = () => {
+    const items = app.site.docs.filter((doc) => doc.url && doc.path !== app.doc.path).map((doc) => ({ label: doc.title, hint: doc.url, run: () => finish(linkTo(doc)) }));
+    openMenu(items.slice(0, 2000), $('tools').getBoundingClientRect(), { empty: 'Press Enter to use this address' });
+    filterMenu(input.value);
+    menu.shown = menu.shown.slice(0, 7);
+    if (/^([a-z]+:|\/|#|\.)/i.test(input.value)) menu.shown = [];
+    if (input.value) drawMenu(); else closeMenu(true);
+  };
+  input.addEventListener('input', suggest);
+  input.addEventListener('keydown', (event) => {
+    if (menu?.shown.length && menuKey(event)) return;
+    if (event.key === 'Enter') { event.preventDefault(); finish(/^[\w-]+(\.[\w-]+)+(\/|$)/.test(input.value) && !/\.md$/.test(input.value) ? 'https://' + input.value : input.value.trim()); }
+    if (event.key === 'Escape') { event.preventDefault(); finish(existing?.getAttribute('href') ?? ''); }
+  });
+  input.addEventListener('blur', () => setTimeout(() => { if (linking && document.activeElement !== input) { linking = false; closeMenu(true); hideTools(); } }, 150));
+  placeTools(box, [input]);
+  input.focus();
+  input.select();
+}
+
+// ---- Inserting -----------------------------------------------------------
+
+function insertItems() {
+  const block = (label, hint, run, more = '') => ({ label, hint, run, words: more, group: 'Text' });
+  const turn = (kind) => () => { const at = caretBlock() ?? blocksIn(root).at(-1); turnInto(at, kind); };
+  const shortcode = (component) => ({
+    label: component.label, hint: component.description, words: component.name, group: component.custom ? 'Your components' : 'Blocks', run: () => insertComponent(component),
+  });
+  return [
+    block('Heading', key('## '), turn('h2'), 'h2 title'), block('Smaller heading', '### ', turn('h3'), 'h3'),
+    block('Bulleted list', '- ', turn('ul'), 'ul bullets'), block('Numbered list', '1. ', turn('ol'), 'ol'), block('Checklist', '[] ', turn('todo'), 'todo tasks'),
+    block('Quote', '> ', turn('quote'), 'blockquote'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
+    { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
+    { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
+    { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); const after = sibling(rule, 1); if (after) { pick(null); enterBlock(after); } } },
+    ...app.site.components.filter((component) => component.name !== 'figure').map(shortcode).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Blocks' ? -1 : 1)),
+  ];
+}
+
+async function insertComponent(component) {
+  const attributes = { ...(component.custom ? {} : BUILTIN_ATTRIBUTES[component.name]) };
+  for (const field of component.fields) {
+    if (attributes[field.name] !== undefined || field.default !== null) continue;
+    if (component.custom && field.kind === 'choice') attributes[field.name] = field.options[0];
+    else if (component.custom && field.kind === 'text') attributes[field.name] = field.label;
+  }
+  const near = caretBlock() ?? picked;
+  const open = openTag(component.name, attributes);
+  const body = await api('render', { markdown: component.content ? open + ((!component.custom && BUILTIN_BODY[component.name]) || '\n\n') + '{{< /' + component.name + ' >}}' : open });
+  insertBlocks(buildBlocks(body.blocks), near?.isConnected ? near : undefined);
+  if (!component.content || !component.custom) return drawDetails();
+  drawDetails();
+}
+
+/** Images uploaded just now, which are as small as they get. */
+const optimized = new Set();
+
+const bytes = (n) => n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : (n / 1e6).toFixed(1) + ' MB';
+
+/** The server makes images smaller. Formats that only some browsers open, such as HEIC, become JPEG first. */
+async function webImage(file) {
+  if (/^image\/(png|jpeg|gif|webp|avif|svg)/.test(file.type)) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const surface = h('canvas', { width: bitmap.width, height: bitmap.height });
+    surface.getContext('2d').drawImage(bitmap, 0, 0);
+    const jpeg = await new Promise((done) => surface.toBlob(done, 'image/jpeg', 0.95));
+    return new File([jpeg], (file.name || 'image').replace(/\.\w+$/, '') + '.jpg', { type: jpeg.type });
+  } catch { return file; }
+}
+
+function chooseImage() {
+  const near = caretBlock();
+  const input = h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: () => { if (near?.isConnected) enterBlock(near, true); addImages([...input.files]); } });
+  input.click();
+}
+
+async function addImages(files) {
+  for (const file of files) {
+    const url = await app.upload(file);
+    if (!url) continue;
+    const alt = /^(image|img|screenshot|dsc|pasted)[\W_\d]*/i.test(file.name) ? '' : words(file.name.replace(/\.\w+$/, ''));
+    const p = page.createElement('p');
+    const image = page.createElement('img');
+    image.setAttribute('src', url);
+    image.alt = alt;
+    image.draggable = false;
+    p.append(image);
+    insertBlocks([p]);
+    pick(image);
+  }
+}
+
+canvas.onSlash = (block, range) => {
+  const box = range.getBoundingClientRect();
+  const shown = box.height ? box : block.getBoundingClientRect();
+  const slash = textBefore(block, range).length;
+  openMenu(insertItems(), inWindow({ left: shown.left, right: shown.left, top: shown.top, bottom: shown.bottom, width: 0, height: shown.height }), {
+    slash: block,
+    typed: () => {
+      const now = caretRange();
+      if (!now || blockAt(now.startContainer) !== block) return null;
+      const text = textBefore(block, now);
+      return text.length >= slash && text[slash - 1] === '/' ? text.slice(slash) : null;
+    },
+    onPick: () => {
+      // Take the typed command out again.
+      const now = caretRange();
+      const text = textBefore(block, now);
+      for (let left = text.length - slash + 1; left > 0; left -= 1) {
+        const at = now.startOffset;
+        if (now.startContainer.nodeType === 3 && at >= left) { now.startContainer.deleteData(at - left, left); break; }
+        page.execCommand('delete');
+      }
+      if (!block.childNodes.length || !block.textContent) block.replaceChildren(page.createElement('br'));
+      placeCaret(block, true);
+    },
+  });
+};
+
+// ---- Block handle --------------------------------------------------------
+
+let handled = null;
+
+canvas.onHover = (event) => {
+  if (dragging || menu || app.mode !== 'visual') return;
+  const inside = blockAt(event.target);
+  const block = inside ?? blocksIn(root).find((one) => { const box = one.getBoundingClientRect(); return event.clientY >= box.top && event.clientY <= box.bottom; });
+  if (block && block !== handled) { handled = block; placeHandle(); }
+};
+
+function placeHandle() {
+  const handle = $('handle');
+  if (!handled?.isConnected || frame.hidden) { handle.hidden = true; return; }
+  const box = inWindow(handled.getBoundingClientRect());
+  const area = $('canvas').getBoundingClientRect();
+  const nested = handled.parentElement !== root;
+  const lift = parseFloat(page.defaultView.getComputedStyle(handled).lineHeight) || 24;
+  handle.hidden = box.bottom < area.top + 8 || box.top > area.bottom - 20;
+  handle.style.left = Math.max(area.left + 2, box.left - (nested ? 68 : 58)) + 'px';
+  handle.style.top = Math.max(area.top + 4, box.top + Math.max(0, Math.min(lift, box.height) / 2 - 14)) + 'px';
+}
+
+function blockMenu(block) {
+  const turns = block.matches(TURNABLE) ? [['p', 'Text'], ['h2', 'Heading'], ['h3', 'Smaller heading'], ['ul', 'Bulleted list'], ['ol', 'Numbered list'], ['todo', 'Checklist'], ['quote', 'Quote'], ['code', 'Code']]
+    .map(([kind, label]) => ({ label, group: 'Turn into', run: () => turnInto(block, kind) })) : [];
+  openMenu([
+    { label: 'Edit as Markdown', hint: '', run: () => editMarkdown(block) },
+    { label: 'Duplicate', hint: key('Mod+D'), run: () => duplicateBlock(block) },
+    { label: 'Move up', hint: '⌥⇧↑', run: () => moveBlock(block, -1) }, { label: 'Move down', hint: '⌥⇧↓', run: () => moveBlock(block, 1) },
+    { label: 'Delete', danger: true, run: () => removeBlock(block) },
+    ...turns,
+  ], $('grip').getBoundingClientRect());
+}
+
+function editMarkdown(block) {
+  const area = h('textarea', { rows: 12, className: 'mono', spellcheck: false, value: blockMarkdown(block) ?? '' });
+  ask('Edit as Markdown', [area], 'Apply', async () => {
+    const made = await replaceBlock(block, area.value);
+    changed();
+    if (made?.[0]) enterBlock(made[0]);
+  });
+  $('dialog').className = 'wide';
+}
+
+let dragging = null;
+
+function startDrag(event) {
+  if (event.button !== 0 || !handled) return;
+  event.preventDefault();
+  const block = handled;
+  const from = { x: event.clientX, y: event.clientY };
+  const grip = $('grip');
+  grip.setPointerCapture(event.pointerId);
+  let target = null;
+  const move = (now) => {
+    if (!dragging && Math.hypot(now.clientX - from.x, now.clientY - from.y) < 5) return;
+    if (!dragging) {
+      dragging = block;
+      block.style.opacity = '.4';
+      hideTools();
+    }
+    const area = frame.getBoundingClientRect();
+    if (now.clientY < area.top + 50) page.defaultView.scrollBy(0, -14);
+    if (now.clientY > area.bottom - 50) page.defaultView.scrollBy(0, 14);
+    const y = now.clientY - area.top;
+    // Containers take a block when the pointer is well inside them.
+    let parent = root;
+    for (const host of root.querySelectorAll('[data-rp-host]')) {
+      const box = host.getBoundingClientRect();
+      if (!block.contains(host) && y > box.top + 10 && y < box.bottom - 10) parent = host;
+    }
+    const blocks = blocksIn(parent);
+    const next = blocks.find((one) => { const box = one.getBoundingClientRect(); return y < box.top + box.height / 2; });
+    target = { parent, next, last: blocks.at(-1) };
+    const mark = inWindow((next ?? target.last).getBoundingClientRect());
+    const line = $('drop-line');
+    line.hidden = false;
+    line.style.cssText = 'left:' + mark.left + 'px;width:' + mark.width + 'px;top:' + (next ? mark.top - 5 : mark.bottom + 3) + 'px';
+  };
+  const stop = (now) => {
+    grip.removeEventListener('pointermove', move);
+    grip.removeEventListener('pointerup', stop);
+    grip.removeEventListener('pointercancel', stop);
+    $('drop-line').hidden = true;
+    if (!dragging) { if (now.type === 'pointerup') blockMenu(block); return; }
+    dragging = null;
+    block.style.opacity = '';
+    if (!block.getAttribute('style')) block.removeAttribute('style');
+    if (now.type === 'pointerup' && target && target.next !== block) {
+      if (target.next) target.next.before(block);
+      else target.last.after(block);
+      changed();
+    }
+    placeHandle();
+  };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('pointerup', stop);
+  grip.addEventListener('pointercancel', stop);
+}
+
+// ---- Wiring --------------------------------------------------------------
+
+memory.read = () => app.doc && JSON.stringify(app.doc.fields);
+memory.write = (extra) => {
+  if (!app.doc || !extra) return;
+  const fields = JSON.parse(extra);
+  for (const name of new Set([...Object.keys(fields), ...Object.keys(app.doc.fields)])) {
+    if (JSON.stringify(fields[name]) !== JSON.stringify(app.doc.fields[name])) app.doc.set[name] = fields[name] ?? null;
+  }
+  app.doc.fields = fields;
+  for (const name of ['title', 'description']) showField(name, String(fields[name] ?? ''));
+  drawBar();
+};
+
+canvas.onChange = () => {
+  app.change();
+  if (menu?.typed) {
+    const query = menu.typed();
+    if (query === null || / {2}|^ /.test(query)) closeMenu(); else filterMenu(query);
+    if (menu && !menu.shown.length && query.length > 12) closeMenu();
+  }
+  $('undo').disabled = past.length < 2;
+  $('redo').disabled = !future.length;
+  requestAnimationFrame(placeHandle);
+};
+canvas.onSelect = () => { drawDetails(); hideTools(); };
+canvas.onTitle = (field, text) => {
+  app.set(field, text || null);
+  const input = [...$('details').querySelectorAll('label.field')].find((label) => label.firstChild.textContent === words(field))?.querySelector('input, textarea');
+  if (input) input.value = text;
+};
+canvas.onFiles = addImages;
+canvas.onOpenLink = (url) => {
+  const { origin, pathname } = new URL(url, location.href);
+  const path = pathname.replace(/\.md$/, '/').replace(/index\/$/, '');
+  const doc = origin === location.origin && app.site.docs.find((one) => one.url === path || one.url === path + '/');
+  if (doc) app.open(doc.path); else window.open(url, '_blank', 'noopener');
+};
+canvas.onScroll = () => { placeHandle(); if (!linking) drawTools(); };
+canvas.onCaret = () => {
+  if (menu?.typed && menu.typed() === null) closeMenu();
+  drawTools();
+  const target = settingsTarget();
+  if (target !== settingsFor && !$('details').contains(document.activeElement)) drawDetails();
+};
+canvas.onShortcut = (event) => {
+  if (menuKey(event)) return true;
+  return shortcut(event);
+};
+refreshCode = (code) => setTimeout(() => { if (code.isConnected && !$('details').contains(document.activeElement)) redrawCode(code).catch(() => {}); }, 0);
+
+function shortcut(event) {
+  const mod = mac ? event.metaKey : event.ctrlKey;
+  const inPage = event.view === frame.contentWindow && root;
+  const run = (action) => { event.preventDefault(); action(); return true; };
+  const pressed = event.key.toLowerCase();
+  if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && inPage) {
+    const block = picked ? blockAt(picked) : caretBlock();
+    return block ? run(() => moveBlock(block, event.key === 'ArrowUp' ? -1 : 1)) : false;
+  }
+  if (!mod || event.altKey) return false;
+  if (pressed === 's') return run(() => app.save().then((done) => { if (done) toast('Saved'); }));
+  if (pressed === 'p' && !event.shiftKey) return run(() => { document.body.classList.remove('no-sidebar'); $('filter').focus(); $('filter').select(); });
+  if (!inPage || app.mode !== 'visual') return false;
+  if (pressed === 'z') return run(event.shiftKey ? redo : undo);
+  if (pressed === 'y') return run(redo);
+  const field = event.target.closest?.('[data-rp-field]');
+  if (field || elementAt(caretRange()?.startContainer)?.closest('pre')) return false;
+  if (pressed === 'b') return run(() => toggleMark('strong'));
+  if (pressed === 'i') return run(() => toggleMark('em'));
+  if (pressed === 'e') return run(() => toggleMark('code'));
+  if (pressed === 'k') return run(editLink);
+  if (pressed === 'd') { const block = picked ? blockAt(picked) : caretBlock(); return block ? run(() => duplicateBlock(block)) : false; }
+  return false;
+}
+
+document.addEventListener('keydown', (event) => { if (!linking && !menuKey(event)) shortcut(event); });
+document.addEventListener('mousedown', (event) => { if (menu && !$('menu').contains(event.target) && !$('tools').contains(event.target)) closeMenu(); });
+frame.addEventListener('load', () => {
+  const doc = frame.contentDocument;
+  doc.addEventListener('mousedown', () => { pointerDown = true; closeMenu(); });
+  doc.addEventListener('mouseup', () => { pointerDown = false; setTimeout(drawTools, 0); });
+});
+
+for (const [id, name] of [['toggle-sidebar', 'sidebar'], ['undo', 'undo'], ['redo', 'redo'], ['toggle-details', 'details'], ['add-block', 'plus'], ['grip', 'grip']]) $(id).append(icon(name));
+$('toggle-sidebar').onclick = () => document.body.classList.toggle('no-sidebar');
+$('toggle-details').onclick = () => document.body.classList.toggle('no-details');
+$('undo').onclick = undo;
+$('redo').onclick = redo;
+$('visual').onclick = () => app.setMode('visual');
+$('markdown').onclick = () => app.setMode('markdown');
+$('publish').onclick = () => { app.setDraft(false); drawDetails(); };
+$('new').onclick = () => newDialog(app.doc?.kind);
+$('labels').onclick = () => labelsDialog();
+$('filter').oninput = drawTree;
+$('filter').onkeydown = (event) => {
+  if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); $('tree').querySelector('a')?.[event.key === 'Enter' ? 'click' : 'focus'](); }
+  if (event.key === 'Escape') { event.target.value = ''; drawTree(); }
+};
+$('tree').onkeydown = (event) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const links = [...$('tree').querySelectorAll('a, button')];
+  (links[links.indexOf(document.activeElement) + step] ?? $('filter')).focus();
+};
+$('grip').onpointerdown = startDrag;
+$('grip').onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); blockMenu(handled); } };
+$('add-block').onclick = () => {
+  const p = isEmpty(handled) ? handled : emptyParagraph();
+  if (p !== handled) handled.after(p);
+  frame.contentWindow.focus();
+  pick(null);
+  placeCaret(p);
+  page.execCommand('insertText', false, '/');
+};
+$('source').oninput = () => { app.change(); $('visual').disabled = false; };
+$('source').onkeydown = (event) => {
+  if (event.key !== 'Tab' || event.shiftKey) return;
+  event.preventDefault();
+  document.execCommand('insertText', false, '  ');
+};
+$('status').onclick = () => openMenu([
+  { label: 'Save now', hint: key('Mod+S'), run: () => app.save() },
+  { label: app.autosave ? 'Turn autosave off' : 'Turn autosave on', run: () => {
+    app.autosave = !app.autosave;
+    localStorage.setItem('redpen.autosave', app.autosave ? 'on' : 'off');
+    if (app.autosave && app.dirty) app.save(); else app.status();
+  } },
+], $('status').getBoundingClientRect());
+addEventListener('hashchange', () => {
+  const path = decodeURIComponent(location.hash.slice(1));
+  if (path && path !== app.doc?.path) app.open(path);
+});
+addEventListener('resize', () => { hideTools(); placeHandle(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && app.dirty && app.autosave) app.save();
+  if (document.hidden) stopListening(); else listenOutside();
+});
+addEventListener('beforeunload', (event) => { if (app.dirty) { if (app.autosave) app.save(); event.preventDefault(); } });
+
+/** Follow changes made outside the editor. */
+let refreshTimer = 0;
+const outside = (event) => {
+  if (Number(event.data.split('-')[1]) <= app.version) return;
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => { if (saving) await saving; app.refresh().catch(() => {}); }, 60);
+};
+/** Browsers allow six connections to one host, so tabs in the background give theirs up. */
+let events = null;
+const listenOutside = () => {
+  if (events || document.hidden) return;
+  // The server answers with its version, which catches up on what happened in between.
+  events = new EventSource('/_redpen/events');
+  events.addEventListener('reload', outside);
+  events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
+};
+const stopListening = () => { events?.close(); events = null; };
+addEventListener('pagehide', stopListening);
+addEventListener('pageshow', listenOutside);
+
+try {
+  await app.loadSite();
+  app.version = app.site.version;
+  listenOutside();
+  if (innerWidth < 1100) document.body.classList.add('no-details');
+  if (innerWidth < 760) document.body.classList.add('no-sidebar');
+  const start = decodeURIComponent(location.hash.slice(1));
+  if (app.site.error) app.notice(app.site.error);
+  if (start && app.site.docs.some((doc) => doc.path === start)) await app.open(start);
+  else welcome();
+} catch (error) {
+  app.notice(error.message);
+}

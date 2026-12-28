@@ -1,6 +1,6 @@
 ---
 name: redpen
-description: Manage, write content for, theme, build, preview, and troubleshoot this Blood static site generator (redpen) and the sites it produces, including blogs, docs sites, search, TOC, shortcodes (callout/figure/details/kbd/link-card/card/cards/steps), titled code fences, raw HTML opt-in, tags/topics/archive pages, pagination, related/series, manifest-based prune, drafts, serve/audit, and updates/releases. Use when a task touches site.yaml, content/posts, content/pages or content/docs Markdown, templates/*.html, theme/, examples/blog/, examples/docs/, scripts/optimize-images.sh, scripts/sync-theme.sh, SEO/agentic outputs (RSS, sitemap, llms.txt, llms-full.txt, llms-small.txt, per-section bundles, search-index.json, Markdown mirrors, JSON-LD, _headers, _redirects, .redpen-manifest.json), image optimization, migrations from Starlight/Astro, or `redpen` CLI commands (build, serve, check, audit, search, new, list, remove, inspect, bench, optimize-images, update) and releases.
+description: Manage, write content for, theme, build, preview, and troubleshoot this Blood static site generator (redpen) and the sites it produces, including blogs, docs sites, search, TOC, shortcodes (callout/figure/details/kbd/link-card/card/cards/steps), custom components, titled code fences, raw HTML opt-in, tags/topics/archive pages, pagination, related/series, manifest-based prune, drafts, serve/audit, and updates/releases. Use when a task touches site.yaml, content/posts, content/pages or content/docs Markdown, templates/*.html, theme/, examples/blog/, examples/docs/, templates/components/, scripts/sync-theme.sh, SEO/agentic outputs (RSS, sitemap, llms.txt, llms-full.txt, llms-small.txt, per-section bundles, search-index.json, Markdown mirrors, JSON-LD, _headers, _redirects, .redpen-manifest.json), image optimization, migrations from Starlight/Astro, or `redpen` CLI commands (build, serve, edit, check, audit, search, new, list, remove, inspect, bench, optimize-images, update) and releases.
 ---
 
 # redpen — Blood static site generator
@@ -10,7 +10,8 @@ description: Manage, write content for, theme, build, preview, and troubleshoot 
 - **Generator source:** `src/*.blood` (namespace `redpen`), docs in `docs/architecture.md`, `docs/optimization.md`, `docs/testing.md`, `docs/authoring.md`, `docs/agent-guide.md`, current contract in `docs/roadmap-v3.md` (`docs/roadmap-v2.md` is historical).
 - **Default theme:** `theme/templates/` + `theme/static/` (inline CSS in `partials/styles.html`, canonical readable CSS in `static/style.css`).
 - **Example sites:** `examples/blog/` (blog) and `examples/docs/` (docs site) — build and audit both to verify theme/content changes.
-- **Image pipeline:** `scripts/optimize-images.sh` (also wrapped by `redpen optimize-images`).
+- **Image pipeline:** `redpen optimize-images` (`src/optimize.blood`, pure Blood; no external tools).
+- **Editor:** `redpen edit` (`src/editor*.blood` + `editor/`, embedded by `scripts/sync-editor.sh`).
 - **Theme sync:** `scripts/sync-theme.sh` (or `--check`).
 - **Language:** Blood 0.0.25. Read the `blood` skill before editing `.blood` files; run everything inside `nix develop -c …`.
 
@@ -61,6 +62,7 @@ nix develop -c blood run -- bench 100 --json
 | --- | --- |
 | `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build a site (default `.`; output defaults to `<DIR>/public`) |
 | `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Live preview from memory with hot reload; writes nothing. Edits show on save, build errors show in the browser, `X-Redpen-Source` names the Markdown file. `-o OUT` builds once and serves those exact files instead |
+| `redpen edit [DIR] [-p/--port 8080] [--no-open] [--json]` | Visual editor for people, on `127.0.0.1`; saves plain Markdown. Agents should edit the files directly: an open editor picks the change up |
 | `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output |
 | `redpen audit [DIR] [-o OUT] [--json]` | Audit existing built HTML output: one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids, mirror/llms/search-index sanity; `{ok, files, links_checked, problems}`; non-zero exit on problems |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content locally without building; ranking title > tags > headings > description > body; `--json` → `{query, count, results}`; exits 0 on empty |
@@ -71,12 +73,12 @@ nix develop -c blood run -- bench 100 --json
 | `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page or doc (confirm before destructive use) |
 | `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |
 | `redpen bench [N] [--json]` | Synthetic build benchmark (default 200 posts) |
-| `redpen optimize-images [DIR] [--json]` | Run `scripts/optimize-images.sh` on `<DIR>/static/images` (or `<DIR>/static`) |
+| `redpen optimize-images [DIR] [--max-width N] [--quality N] [-n\|--dry-run] [--json]` | Shrink PNG/JPEG files in `<DIR>/static/images` (or `<DIR>/static`) in place |
 | `redpen version` / `redpen help` | Version / usage text |
 
 Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--json`, failures print `{"ok":false,"error":"…"}` on stdout. `redpen context`/`redpen docs` are optional roadmap ideas, not required commands.
 
-When a command is not yet available in the current build, fall back to the library function `build_site` in `src/build.blood` or run `scripts/optimize-images.sh` directly.
+When a command is not yet available in the current build, fall back to the library function `build_site` in `src/build.blood`.
 
 ## Content conventions
 
@@ -274,29 +276,31 @@ When adding content, write a real `description` (used in meta, cards, feeds, `ll
 ## Image optimization workflow
 
 1. Put original PNG/JPEG files in `static/images/` (or any folder under `static/`).
-2. Run the pipeline (inside `nix develop`, where ImageMagick, cwebp, avifenc, oxipng, pngquant, jpegoptim are on PATH):
+2. Run `redpen optimize-images [SITE_DIR]` (`--dry-run` first; `--max-width 1600`, `--quality 82` by default). It changes files in place, so make sure the originals are committed or the user agrees.
+3. Reference images normally: `![Alt](/images/hero.png)` or the `figure` shortcode, with dimensions and lazy loading for images below the fold. Do not write `<picture>` by hand.
 
-```sh
-scripts/optimize-images.sh                      # static/images or static; max width 1600
-scripts/optimize-images.sh -w 1200 -q 80 static/images
-scripts/optimize-images.sh --no-avif --dry-run static/images
-nix develop -c redpen optimize-images [SITE_DIR]  # CLI wrapper: <SITE_DIR>/static/images (or static)
-```
+- **Phone photos** are turned upright, scaled to the width limit and saved as JPEG. Location and camera details are removed; the colour profile is kept.
+- **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
+- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP and AVIF files are left alone.
 
-`redpen optimize-images` takes the **site root**, resolves `static/images` (falling back to `static`), and runs the script with no extra flags; call the script directly for `--max-width`, `--quality`, `--dry-run`, `--force`, etc.
+`redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.
 
-3. The script resizes originals wider than `--max-width` in place (ImageMagick), losslessly optimizes originals (oxipng for PNG, pngquant fallback; jpegoptim for JPEG), then writes `.webp` (cwebp) and `.avif` (avifenc) next to each source. Derivatives newer than their source are skipped, so re-runs are idempotent; `--force` regenerates. Missing tools are reported and skipped.
-4. Reference images responsively in Markdown/HTML (or use the `figure` shortcode), with explicit dimensions and lazy loading for non-LCP images:
+## Custom components
+
+`templates/components/NAME.html` is the shortcode `NAME`. Attributes are variables, the Markdown between the tags is `content`; nothing else is passed in. An optional comment at the top describes the editor form:
 
 ```html
-<picture>
-  <source srcset="/images/hero.avif" type="image/avif">
-  <source srcset="/images/hero.webp" type="image/webp">
-  <img src="/images/hero.jpg" alt="Describe the image" width="1600" height="900" loading="lazy" decoding="async">
-</picture>
+{#
+label: Pricing card
+fields:
+  plan: text
+  featured: {type: toggle, label: Highlight it}
+  period: [month, year]
+#}
+<section class="card"><h3>{{ plan }}</h3>{{ content }}</section>
 ```
 
-SVG files are not touched by the script. Always keep the originals; the derivatives are regenerable. Pure-Blood image optimization is a later iteration; external tools remain the current pipeline.
+Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a list of choices. Put styles in the stylesheet; no scripts.
 
 ## Configuration (`site.yaml`)
 

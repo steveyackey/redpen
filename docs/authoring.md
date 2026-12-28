@@ -12,6 +12,7 @@ redpen new doc "Install" --section guides --order 10 my-site
 redpen new section "Guides" --order 20 my-site  # content/docs/guides/index.md
 redpen build my-site                       # render to my-site/public
 redpen serve my-site -p 8080               # live preview; pages reload on save
+redpen edit my-site                        # write in the browser, on the real page
 redpen serve my-site --drafts -p 8080      # local preview including drafts (never for production)
 redpen audit my-site                       # audit existing output
 redpen search "install" my-site --json     # search content without building
@@ -150,6 +151,10 @@ Markdown body for the card.
 - `cards`: block wrapper rendering `<div class="cards">` around recursively rendered content (nested `card`/`link-card`/other shortcodes).
 - `steps`: block wrapper rendering `<div class="steps">` around rendered content (theme styles the ordered list as numbered steps).
 - Attributes are HTML-escaped; unknown shortcodes stay literal/escaped; block nesting is depth-limited; fenced code is skipped.
+
+### Components
+
+`templates/components/NAME.html` is the shortcode `NAME`: attributes are variables, the Markdown body is `content`, and an optional `{# … #}` YAML comment at the top (`label`, `description`, `fields`) describes the editor form. See "Components" in the README.
 
 ### Titled code fences
 

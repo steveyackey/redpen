@@ -37,16 +37,24 @@ pub struct TemplateSet {
     pub templates: Map<str, Template>
     /// Every name and dotted path in the sources.
     words: Set<str>
+    /// Custom shortcodes, from the files in `components/`.
+    components: Map<str, Component>
+    /// Keep the source of components in running text next to their HTML, for the editor.
+    marking: bool
 }
 
 pub fn TemplateSet.new() -> TemplateSet {
-    TemplateSet { templates: Map.new(), words: Set.new() }
+    TemplateSet { templates: Map.new(), words: Set.new(), components: Map.new(), marking: false }
 }
 
 pub fn TemplateSet.add(mut ts: TemplateSet, name: str, src: str) fails { TemplateError } {
     let tpl = parse_template(src)?
     tpl.name = name.clone()
     ts.templates.insert(name.clone(), tpl)
+    if name.starts_with(COMPONENT_DIR) && name.ends_with(".html") && !name[COMPONENT_DIR.len()..name.len()].contains("/") {
+        let tag = name[COMPONENT_DIR.len()..name.len() - 5u64].clone()
+        ts.components.insert(tag.clone(), read_component(tag, src)?)
+    }
     let start: u64 = 0
     for i in 0..src.len() + 1 {
         if i < src.len() && (is_ascii_alpha(src.byte(i)) || is_ascii_digit(src.byte(i)) || src.byte(i) == '_') { continue }
@@ -740,7 +748,7 @@ pub fn load_templates_dir(dir: str, prefix: str, mut set: TemplateSet) -> () nee
             load_templates_dir(full, rel, mut set)?
         } else if entry.kind is .File && entry.name.ends_with(".html") {
             let src = std.sys.Fs.read_text(full)?
-            set.add(rel, src)?
+            try { set.add(rel, src)? } catch { TemplateError { message, line } => fail TemplateError { message: "$message in $rel", line: line } }
         }
     }
 }

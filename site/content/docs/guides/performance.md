@@ -61,18 +61,15 @@ What to expect:
 
 ## Images
 
-Image optimization is a separate step, not part of `redpen build`. The repository ships `scripts/optimize-images.sh`, wrapped by `redpen optimize-images [SITE_DIR]`:
+Images are shrunk when you add them in the [visual editor](editor.md) or run `redpen optimize-images`, not on every build. Both are part of redpen and need no other programs.
 
-- Resizes PNG/JPEG originals wider than `--max-width` (default `1600` px) in place with ImageMagick.
-- Losslessly optimizes originals (`oxipng` with `pngquant` fallback for PNG, `jpegoptim` for JPEG).
-- Emits `.webp` and `.avif` derivatives next to each original.
-- Skips derivatives newer than their source, so repeated runs are cheap; `--force` regenerates them. Missing tools are reported and skipped. SVGs are untouched.
+- **Phone photos** are turned upright, scaled to the width limit and saved as JPEG. Location and camera details are removed; the colour profile is kept.
+- **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
+- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP and AVIF files are left alone.
 
-Use the `figure` shortcode or templates to reference derivatives responsively, with explicit `width`/`height` and `loading="lazy"` for non-critical images. See the [CLI reference](../reference/cli.md#optimize-images) for options and `scripts/optimize-images.sh --help` for every flag.
+`redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.
 
-{{< details summary="Why images need external tools today" >}}
-The current pipeline uses external binaries (ImageMagick, `cwebp`, `avifenc`, `oxipng`, `pngquant`, `jpegoptim`) from the Nix dev shell. A future iteration moves image decoding, resizing, and encoding into pure Blood packages so image optimization works without external tools and is testable in-memory. Until then, image optimization is optional tooling around the build, not a requirement for building a site.
-{{< /details >}}
+Give images explicit `width`/`height` and `loading="lazy"` below the fold; the `figure` shortcode is lazy by default. See the [CLI reference](../reference/cli.md#optimize-images) for the options.
 
 ## What makes a build slower
 

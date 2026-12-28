@@ -21,7 +21,7 @@ The `redpen` binary is a thin wrapper around the build library. Every command ac
 | `redpen search <QUERY> [DIR]` | Search content from the command line |
 | `redpen remove [DIR]` | Remove a content file (asks for confirmation) |
 | `redpen bench [N]` | Measure synthetic builds |
-| `redpen optimize-images [DIR]` | Resize and convert images in `static/` |
+| `redpen optimize-images [DIR]` | Shrink images in `static/` |
 
 ## build
 
@@ -136,11 +136,11 @@ redpen bench [N] [--json]
 
 ## optimize-images
 
-Resize and convert raster images in `static/` (or a given directory) to WebP and AVIF and optimize the originals in place. Requires the optional image tools from the dev shell.
+Turn, scale, and recompress the PNG and JPEG files in `static/`, and add lossless WebP copies of PNG files. No other programs are needed.
 
 ```bash
-scripts/optimize-images.sh --dry-run examples/docs/static
-scripts/optimize-images.sh --max-width 1200 examples/blog/static/images
+redpen optimize-images examples/docs --dry-run
+redpen optimize-images examples/blog --max-width 1200
 ```
 
 ## help

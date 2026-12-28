@@ -1,0 +1,219 @@
+/// Custom components: `templates/components/NAME.html` becomes the shortcode `{{< NAME >}}`.
+///
+/// Attributes are variables in the template and the Markdown between the tags is `content`. A
+/// comment at the top may describe the fields for the editor; without one they are read off the
+/// template itself. A component with the name of a built-in shortcode replaces it.
+namespace redpen
+
+const COMPONENT_DIR: str = "components/"
+/// Where the rendered body goes while a component's template is expanded.
+const COMPONENT_SLOT: str = "<!--redpen:slot-->"
+/// Starts the note a failed component leaves in the page, which stops the build.
+const COMPONENT_ERROR: str = "<!--redpen:component-error "
+
+pub struct ComponentField {
+    pub name: str
+    /// `text`, `lines`, `toggle`, `choice`, `image`, `link`, `number` or `color`.
+    pub kind: str
+    pub label: str
+    pub options: Vec<str>
+    pub fallback: Value
+}
+
+pub struct Component {
+    pub name: str
+    pub label: str
+    pub description: str
+    pub fields: Vec<ComponentField>
+    /// Whether it wraps Markdown.
+    pub has_content: bool
+}
+
+/// Built-in shortcodes in the same format components use, for the editor.
+const BUILTIN_COMPONENTS: str = """
+callout: {label: Callout, description: Highlighted note, content: true, fields: {type: [note, tip, info, warning, caution, important, danger], title: text}}
+details: {label: Collapsible section, description: Opens on click, content: true, fields: {summary: text}}
+steps: {label: Steps, description: Numbered instructions, content: true}
+cards: {label: Card grid, description: Cards side by side, content: true}
+card: {label: Card, description: Title and text in a box, content: true, fields: {title: text, href: {type: link, label: Link}, icon: text, description: text}}
+link-card: {label: Link card, description: A large link, fields: {title: text, href: {type: link, label: Link}, description: text, icon: text}}
+figure: {label: Image with caption, description: Picture and caption, fields: {src: {type: image, label: File}, alt: {type: text, label: Describe the image}, caption: text, width: number, height: number}}
+"""
+
+priv fn guess_kind(name: str) -> str {
+    let at = name.rfind("_") ?? (name.rfind("-") ?? u64.MAX)
+    let last = if at == u64.MAX { name.clone() } else { name[at + 1u64..name.len()].clone() }
+    for word in ["src", "image", "img", "photo", "avatar", "logo", "cover"] { if last == word { return "image" } }
+    for word in ["href", "url", "link"] { if last == word { return "link" } }
+    for word in ["color", "colour"] { if last == word { return "color" } }
+    "text"
+}
+
+priv fn field_label(name: str) -> str { title_from_stem(name) }
+
+/// `name: text`, `name: [a, b]` or `name: {type: …, label: …, default: …, options: […]}`.
+priv fn field_from(name: str, spec: Value) -> ComponentField {
+    let field = ComponentField { name: name.clone(), kind: guess_kind(name), label: field_label(name), options: Vec.new(), fallback: .Null }
+    match spec {
+        .Str(kind) => { field.kind = kind.clone() },
+        .Bool(on) => {
+            field.kind = "toggle"
+            field.fallback = Value.Bool(on)
+        },
+        .List(items) => { for item in items { field.options.push(value_text(item)) } },
+        .Map(m) => {
+            field.kind = value_str_or(spec, "type", field.kind)
+            field.label = value_str_or(spec, "label", field.label)
+            field.fallback = value_get(spec, "default")
+            if m.lookup("options") is .Some(.List(items)) { for item in items { field.options.push(value_text(item)) } }
+        },
+        _ => {},
+    }
+    if !field.options.is_empty() { field.kind = "choice" }
+    field
+}
+
+/// Names a template reads that nothing in it defines, in order of appearance.
+priv fn free_names(src: str) -> Vec<str> fails { TemplateError } {
+    let out: Vec<str> = Vec.new()
+    let own: Set<str> = Set.new()
+    for word in ["content", "attrs", "loop", "site", "true", "false", "none", "null", "and", "or", "not", "in", "is", "if", "elif", "else", "endif", "for", "endfor", "set", "include", "with", "only", "raw", "endraw", "block", "endblock", "extends"] { own.insert(word.clone()) }
+    for tok in lex_template(src)? {
+        let text = match tok {
+            .Var { expr, .. } => expr.clone(),
+            .Tag { tag, .. } => tag.clone(),
+            _ => continue,
+        }
+        let is_loop = text.starts_with("for ")
+        let defines = is_loop || text.starts_with("set ")
+        let i: u64 = 0u64
+        let before = ' '
+        while i < text.len() {
+            let b = text.byte(i)
+            if b == '"' || b == '\'' {
+                i = (find_from(text, i + 1u64, if b == '"' { "\"" } else { "'" }) ?? text.len()) + 1u64
+                before = b
+                continue
+            }
+            if is_ascii_alpha(b) || b == '_' {
+                let start = i
+                while i < text.len() && is_ident_cont(text.byte(i)) { i += 1u64 }
+                let word = text[start..i].clone()
+                if is_loop && word == "in" { defines = false }
+                if before == '.' || before == '|' { before = 'a' } else {
+                    before = 'a'
+                    if defines && !own.contains(word) {
+                        own.insert(word)
+                        if !is_loop { defines = false }
+                    } else if !own.contains(word) && !out.contains(word) {
+                        out.push(word)
+                    }
+                }
+                continue
+            }
+            if !is_ws(b) { before = b }
+            i += 1u64
+        }
+    }
+    out
+}
+
+priv fn component_from(name: str, spec: Value) -> Component {
+    let c = Component {
+        name: name.clone(),
+        label: value_str_or(spec, "label", field_label(name)),
+        description: value_str_or(spec, "description", ""),
+        fields: Vec.new(),
+        has_content: value_bool_or(spec, "content", false),
+    }
+    if value_get(spec, "fields") is .Map(fields) {
+        for key in fields.keys_view() { c.fields.push(field_from(key, fields.lookup(key) ?? .Null)) }
+    }
+    c
+}
+
+/// Describe the component whose template is `src`.
+pub fn read_component(name: str, src: str) -> Component fails { TemplateError } {
+    let spec = value_empty_map()
+    let text = src.trim_start()
+    if text.starts_with("{#") {
+        let note = text[2..text.find("#}") ?? text.len()].trim()
+        let parsed = try { parse_yaml_value(note.clone())? } catch { yaml.Error { .. } => .Null }
+        spec = if parsed is .Map(_) { parsed } else { map_value_put(spec, "description", Value.Str(note.clone())) }
+    }
+    let c = component_from(name, spec)
+    let words = free_names(src)?
+    for word in words {
+        let known = for f in c.fields { if f.name == word { break true } } else { false }
+        if !known { c.fields.push(field_from(word, .Null)) }
+    }
+    c.has_content = value_bool_or(spec, "content", src.contains("content"))
+    c
+}
+
+/// Everything the editor can insert: built-ins first, then the site's own.
+priv fn components_value(ts: TemplateSet) -> Value {
+    let all: Vec<Component> = Vec.new()
+    let builtins = try { parse_yaml_value(BUILTIN_COMPONENTS)? } catch { yaml.Error { .. } => .Null }
+    if builtins is .Map(m) {
+        for name in m.keys_view() {
+            if !ts.components.contains(name) { all.push(component_from(name, m.lookup(name) ?? .Null)) }
+        }
+    }
+    let builtin_count = all.len()
+    for name in ts.components.keys_view() { if ts.components.get_view(name) is .Some(c) { all.push(c.to_owned()) } }
+    let out: Vec<Value> = Vec.new()
+    for i in 0..all.len() {
+        let c = all[i]
+        let m: Map<str, Value> = Map.new()
+        m.insert("name", Value.Str(c.name.clone()))
+        m.insert("label", Value.Str(c.label.clone()))
+        m.insert("description", Value.Str(c.description.clone()))
+        m.insert("content", Value.Bool(c.has_content))
+        m.insert("custom", Value.Bool(i >= builtin_count))
+        let fields: Vec<Value> = Vec.new()
+        for f in c.fields {
+            let v: Map<str, Value> = Map.new()
+            v.insert("name", Value.Str(f.name.clone()))
+            v.insert("kind", Value.Str(f.kind.clone()))
+            v.insert("label", Value.Str(f.label.clone()))
+            v.insert("options", Value.List(strings_to_values(f.options)))
+            v.insert("default", f.fallback.clone())
+            fields.push(Value.Map(v))
+        }
+        m.insert("fields", Value.List(fields))
+        out.push(Value.Map(m))
+    }
+    Value.List(out)
+}
+
+/// HTML before and after the body of a component.
+priv fn expand_component(ts: TemplateSet, c: Component, attrs: Vec<(str, str)>, has_body: bool) -> (str, str) {
+    let ctx: Map<str, Value> = Map.new()
+    let given: Map<str, Value> = Map.new()
+    for f in c.fields { if !(f.fallback is .Null) { ctx.insert(f.name.clone(), f.fallback.clone()) } }
+    for (key, value) in attrs {
+        let v = if value == "true" || value == "false" { Value.Bool(value == "true") } else { Value.Str(value.clone()) }
+        given.insert(key.clone(), v.clone())
+        ctx.insert(key.clone(), v)
+    }
+    ctx.insert("attrs", Value.Map(given))
+    ctx.insert("content", Value.Raw(if has_body { COMPONENT_SLOT.clone() } else { "" }))
+    let shared: Map<str, Value> = Map.new()
+    let html = try { render_with(ts, "$COMPONENT_DIR${c.name}.html", shared, ctx)? } catch {
+        TemplateError { message, .. } => return ("$COMPONENT_ERROR${c.name}: ${escape_html(message)}-->", ""),
+    }
+    let text = html.trim()
+    let at = text.find(COMPONENT_SLOT) ?? u64.MAX
+    if at == u64.MAX { return (text.clone(), "") }
+    let rest = text[at + COMPONENT_SLOT.len()..text.len()].clone()
+    (text[0..at].clone(), rest.replace(COMPONENT_SLOT, ""))
+}
+
+/// The first component failure in a rendered page.
+priv fn component_problem(html: str) -> Option<str> {
+    let at = html.find(COMPONENT_ERROR) ?? u64.MAX
+    if at == u64.MAX { return .None }
+    let start = at + COMPONENT_ERROR.len()
+    .Some("component ${html[start..find_from(html, start, "-->") ?? html.len()]}")
+}

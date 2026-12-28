@@ -1,0 +1,1370 @@
+// The page being edited: the site's own page in a frame, with its content editable in place.
+
+const frame = document.getElementById('page');
+/** The frame's document and the element that holds the content. */
+let page = null;
+let root = null;
+let region = { first: '\n', tail: '\n' };
+let nextId = 0;
+
+const canvas = {
+  onChange: () => {},
+  onSelect: () => {},
+  onTitle: () => {},
+  onSlash: () => {},
+  onFiles: () => {},
+  onOpenLink: () => {},
+};
+
+const PAGE_STYLE = `
+  [data-rp-root] { outline: none; min-height: 40vh; caret-color: #d3202f; }
+  [data-rp-root] [contenteditable] { outline: none; }
+  [data-rp-title] { outline: none; caret-color: #d3202f; }
+  [data-rp-title]:empty::before { content: attr(data-rp-title); opacity: .4; }
+  [data-rp-root] ::selection { background: #d3202f2e; }
+  .rp-picked { outline: 2px solid #d3202f !important; outline-offset: 4px; border-radius: 2px; }
+  p.rp-hint { position: relative; }
+  p.rp-hint::before { content: 'Write, or press / to add a block'; position: absolute; opacity: .4; pointer-events: none; }
+  .rp-chip { display: inline-block; padding: .125rem .5rem; border: 1px dashed currentColor; border-radius: 4px; font: 500 .75rem/1.5 ui-monospace, monospace; opacity: .6; white-space: nowrap; overflow: hidden; max-width: 100%; text-overflow: ellipsis; }
+  [data-rp-root] rp-inline { cursor: pointer; }
+  [data-rp-root] rp-inline:hover { outline: 1px dashed currentColor; outline-offset: 2px; }
+  [data-rp-root] a { cursor: text; }
+  [data-rp-root] pre code { display: block; min-height: 1.5em; cursor: text; }
+  [data-rp-root] figure.code-frame, [data-rp-root] [data-rp-md] { cursor: default; }
+  [data-rp-root] details > summary { cursor: pointer; }
+  .toc, nav.toc { pointer-events: auto; }
+  @media (prefers-reduced-motion: no-preference) { .rp-new { animation: rp-in .18s ease-out; } }
+  @keyframes rp-in { from { opacity: 0; transform: translateY(4px); } }
+`;
+
+// ---- Loading -------------------------------------------------------------
+
+/** Show the page of a document. Resolves when its content is in place. */
+async function openPage(path, body, titles) {
+  await new Promise((done) => {
+    frame.onload = done;
+    frame.src = '/_redpen/edit/page?path=' + encodeURIComponent(path);
+  });
+  frame.onload = null;
+  page = frame.contentDocument;
+  let mark = findMark(page);
+  if (!mark) {
+    // No page of the site shows this document, so edit it on a plain one.
+    page.body.innerHTML = '<main style="max-width:44rem;margin:3rem auto;padding:0 1.5rem;font:1.0625rem/1.65 system-ui,sans-serif"></main>';
+    mark = page.createComment('');
+    page.body.firstChild.append(mark);
+  }
+  const holder = mark.parentElement;
+  const alone = [...holder.childNodes].every((node) => node === mark || (node.nodeType === 3 && !node.data.trim()));
+  if (alone && holder !== page.body) {
+    root = holder;
+    root.textContent = '';
+  } else {
+    root = page.createElement('div');
+    mark.replaceWith(root);
+  }
+  root.dataset.rpRoot = '';
+  root.contentEditable = 'true';
+  root.spellcheck = true;
+  root.setAttribute('role', 'textbox');
+  root.setAttribute('aria-multiline', 'true');
+  root.setAttribute('aria-label', 'Page content');
+  const style = page.createElement('style');
+  style.textContent = PAGE_STYLE;
+  page.head.append(style);
+  fillPage(body);
+  bindTitles(titles);
+  listen();
+}
+
+function findMark(doc) {
+  const walker = doc.createTreeWalker(doc.documentElement, 128);
+  while (walker.nextNode()) if (walker.currentNode.data === 'redpen:content') return walker.currentNode;
+  return null;
+}
+
+function fillPage(body) {
+  blocksById.clear();
+  blocksById.definitions = body.blocks.some((block) => block.kind === 'hidden' && /^\s*\[/.test(block.src));
+  region = { first: body.blocks[0]?.gap ?? '\n', tail: /\n$/.test(body.tail) ? body.tail : body.tail + '\n' };
+  // Only a file that ends without a newline keeps doing so.
+  if (body.blocks.length && body.tail === '') region.tail = '';
+  root.replaceChildren(...buildBlocks(body.blocks));
+  settle();
+}
+
+/** Elements for blocks from the server. */
+function buildBlocks(blocks) {
+  let previous;
+  return blocks.map((block) => {
+    const element = buildBlock(block);
+    const id = String(nextId++);
+    element.dataset.rpId = id;
+    const info = { src: block.src, gap: block.gap, previous, tag: element.tagName, style: writingStyle(block.src) };
+    if (block.inner) {
+      info.first = block.inner.blocks[0]?.gap ?? '\n';
+      info.tail = block.inner.tail || '\n';
+      if (!block.inner.blocks.length) info.first = info.tail = '\n';
+    }
+    blocksById.set(id, info);
+    info.pristine = plainBlock(element, styleOf(info));
+    previous = id;
+    return element;
+  });
+}
+
+function buildBlock(block) {
+  const template = page.createElement('template');
+  template.innerHTML = block.html;
+  let nodes = [...template.content.childNodes].filter((node) => node.nodeType === 1 || (node.nodeType === 3 && node.data.trim()));
+  const single = nodes.length === 1 && nodes[0].nodeType === 1 && nodes[0].tagName !== 'RP-INLINE';
+  let element = single ? nodes[0] : page.createElement('div');
+  if (!single) element.append(...nodes);
+  element = page.adoptNode(element);
+  if (block.kind === 'shortcode') {
+    element.dataset.rpName = block.name;
+    element.dataset.rpAttrs = JSON.stringify(block.attrs);
+    element.contentEditable = 'false';
+    const slot = element.querySelector('rp-slot');
+    if (block.open !== undefined && slot) {
+      const host = slot.parentElement;
+      for (const sibling of [...host.childNodes]) {
+        if (sibling === slot) continue;
+        if (sibling.nodeType === 1) {
+          sibling.dataset.rpChrome = '';
+          sibling.contentEditable = 'false';
+        } else if (sibling.nodeType === 3 && sibling.data.trim()) {
+          const wrap = page.createElement('span');
+          wrap.dataset.rpChrome = '';
+          sibling.replaceWith(wrap);
+          wrap.append(sibling);
+        }
+      }
+      host.dataset.rpHost = '';
+      host.contentEditable = 'true';
+      element.dataset.rpOpen = block.open;
+      element.dataset.rpClose = block.close;
+      const inner = buildBlocks(block.inner.blocks);
+      slot.replaceWith(...(inner.length ? inner : [emptyParagraph()]));
+      if (element.tagName === 'DETAILS') element.open = true;
+    } else {
+      element.dataset.rpMd = block.src;
+    }
+  } else if (block.kind === 'raw' || block.kind === 'source' || block.kind === 'hidden') {
+    if (single && block.kind !== 'raw') {
+      const wrap = page.createElement('div');
+      wrap.append(element);
+      element = wrap;
+    }
+    element.dataset.rpMd = block.src;
+    element.dataset.rpKind = block.kind;
+    element.contentEditable = 'false';
+    if (block.kind === 'hidden' || !element.textContent.trim() && !element.querySelector('img,video,svg,iframe,hr')) {
+      const chip = page.createElement('span');
+      chip.className = 'rp-chip';
+      chip.textContent = block.kind === 'hidden' && /^\s*\[/.test(block.src) ? 'Link targets' : block.src.trim().slice(0, 80);
+      element.append(chip);
+    }
+  } else if (block.kind === 'code') {
+    const fence = /^\s*(`{3,}|~{3,})[ \t]*([^\n]*)/.exec(block.src);
+    element.dataset.rpInfo = fence ? fence[2].trim() : '';
+    if (fence) element.dataset.rpFence = fence[1][0];
+  } else if (element.tagName === 'DIV' && block.kind !== 'table') {
+    // Markup this version of the app does not know stays as it is.
+    element.dataset.rpMd = block.src;
+    element.contentEditable = 'false';
+  }
+  prepare(element);
+  return element;
+}
+
+/** Make the parts of a rendered block that need it editable. */
+function prepare(element) {
+  const codes = isCode(element) ? [element] : [...element.querySelectorAll('pre, figure.code-frame')].filter((code) => !code.parentElement.closest('figure.code-frame'));
+  for (const code of codes) {
+    if (code.closest('[data-rp-md]')) continue;
+    code.contentEditable = 'false';
+    const inner = codeOf(code);
+    inner.setAttribute('contenteditable', 'plaintext-only');
+    inner.spellcheck = false;
+    if (code.dataset.rpInfo === undefined) {
+      const language = /language-(\S+)/.exec(inner.className)?.[1] ?? '';
+      const title = code.querySelector('figcaption')?.textContent;
+      code.dataset.rpInfo = language + (title ? (language ? ' ' : '') + 'title="' + title + '"' : '');
+    }
+  }
+  for (const box of element.querySelectorAll('input[type="checkbox"]')) box.disabled = false;
+  for (const image of element.querySelectorAll('img')) image.draggable = false;
+}
+
+function emptyParagraph() {
+  const p = page.createElement('p');
+  p.append(page.createElement('br'));
+  return p;
+}
+
+/** Keep somewhere to type, and show the hint in an empty paragraph. */
+function settle() {
+  if (!root) return;
+  for (const host of [root, ...root.querySelectorAll('[data-rp-host]')]) {
+    if (![...host.children].some((child) => child.dataset.rpChrome === undefined)) host.append(emptyParagraph());
+  }
+  const last = root.lastElementChild;
+  // Something to click on below a block that takes no text.
+  if (last && (last.contentEditable === 'false' || last.tagName === 'TABLE' || last.tagName === 'HR')) root.append(emptyParagraph());
+}
+
+const isEmpty = (element) => element.tagName === 'P' && !element.textContent.replace(HOLDERS, '').trim() && !element.querySelector('img, rp-inline, input');
+
+function hint() {
+  const block = caretBlock();
+  for (const old of root.querySelectorAll('.rp-hint')) if (old !== block) { old.classList.remove('rp-hint'); if (!old.className) old.removeAttribute('class'); }
+  if (block?.tagName === 'P') {
+    block.classList.toggle('rp-hint', isEmpty(block));
+    if (!block.className) block.removeAttribute('class');
+  }
+}
+
+// ---- Title and lead ------------------------------------------------------
+
+/** Edit the title and description where the theme shows them. */
+function bindTitles(titles) {
+  const free = [...page.querySelectorAll('h1, p, h2')].filter((node) => !root.contains(node) && !node.closest('nav, footer, aside, li'));
+  const same = (node, text) => text && node.textContent.trim().replace(/\s+/g, ' ') === text.trim().replace(/\s+/g, ' ');
+  const title = free.find((node) => node.tagName === 'H1' && same(node, titles.title)) ?? free.find((node) => same(node, titles.title));
+  const lead = free.find((node) => node.tagName === 'P' && same(node, titles.description));
+  for (const [node, field, label] of [[title, 'title', 'Untitled'], [lead, 'description', 'Description']]) {
+    if (!node) continue;
+    node.dataset.rpTitle = label;
+    node.dataset.rpField = field;
+    node.setAttribute('contenteditable', 'plaintext-only');
+  }
+}
+
+/** Show a field that changed elsewhere, such as in the details. */
+function showField(field, text) {
+  const node = page?.querySelector('[data-rp-field="' + field + '"]');
+  if (node && node.textContent !== text && page.activeElement !== node) node.textContent = text;
+}
+
+/** Take over everything around the content from a new rendering: date, tags, contents and so on. */
+async function refreshAround(path, titles) {
+  const response = await fetch('/_redpen/edit/page?path=' + encodeURIComponent(path));
+  if (!response.ok || !root?.isConnected) return;
+  const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+  let there = findMark(fresh);
+  let here = root;
+  if (!there) return;
+  if (there.parentElement.childNodes.length === 1) there = there.parentElement;
+  while (here !== page.body && there && there !== fresh.body) {
+    const mine = here.parentElement;
+    const theirs = there.parentElement;
+    if (!theirs || mine.tagName !== theirs.tagName) return;
+    const busy = [...mine.children].some((child) => child !== here && child.contains(page.activeElement) && page.activeElement !== page.body);
+    if (!busy) {
+      const before = [];
+      const after = [];
+      let side = before;
+      for (const node of [...theirs.childNodes]) {
+        if (node === there) side = after;
+        else side.push(page.importNode(node, true));
+      }
+      for (const node of [...mine.childNodes]) if (node !== here) node.remove();
+      here.before(...before);
+      here.after(...after);
+    }
+    here = mine;
+    there = theirs;
+  }
+  bindTitles(titles);
+}
+
+// ---- Selection -----------------------------------------------------------
+
+const selection = () => page.getSelection();
+const elementAt = (node) => node?.nodeType === 1 ? node : node?.parentElement;
+
+/** The block a node is in: a child of the page content or of a container. */
+function blockAt(node) {
+  let element = elementAt(node);
+  if (!element || !root.contains(element) || element === root) return null;
+  while (element.parentElement && element.parentElement !== root && element.parentElement.dataset.rpHost === undefined) element = element.parentElement;
+  return element.dataset.rpChrome !== undefined ? blockAt(element.parentElement) : element;
+}
+
+function caretBlock() {
+  const range = caretRange();
+  return range ? blockAt(range.startContainer) : null;
+}
+
+function caretRange() {
+  const current = page?.getSelection();
+  if (!current?.rangeCount || !root.contains(current.anchorNode)) return null;
+  return current.getRangeAt(0);
+}
+
+function placeCaret(node, atEnd = false) {
+  const host = elementAt(node)?.closest('[contenteditable="true"], [contenteditable="plaintext-only"]');
+  host?.focus({ preventScroll: true });
+  const range = page.createRange();
+  range.selectNodeContents(node);
+  range.collapse(!atEnd);
+  selection().removeAllRanges();
+  selection().addRange(range);
+}
+
+/** Put the caret where typing into this block makes sense. */
+function enterBlock(element, atEnd = false) {
+  const host = element.dataset.rpOpen !== undefined ? hostOf(element) : null;
+  if (host) {
+    const inner = blocksIn(host);
+    return enterBlock(atEnd ? inner.at(-1) : inner[0], atEnd);
+  }
+  if (isCode(element)) return placeCaret(codeOf(element), atEnd);
+  if (element.contentEditable === 'false' || element.tagName === 'HR') return pick(element);
+  if (element.tagName === 'TABLE') return placeCaret(element.rows[0].cells[0], true);
+  placeCaret(deepText(element, atEnd) ?? element, atEnd);
+}
+
+function deepText(element, atEnd) {
+  const walker = page.createTreeWalker(element, 4);
+  let found = null;
+  while (walker.nextNode()) {
+    if (!walker.currentNode.data.trim()) continue;
+    found = walker.currentNode;
+    if (!atEnd) break;
+  }
+  return found;
+}
+
+const blocksIn = (parent) => [...parent.children].filter((child) => child.dataset.rpChrome === undefined);
+
+/** Whether only empty space lies between the caret and the start (or end) of element. */
+function caretAtEdge(range, element, end = false) {
+  const probe = page.createRange();
+  probe.selectNodeContents(element);
+  if (end) probe.setStart(range.endContainer, range.endOffset);
+  else probe.setEnd(range.startContainer, range.startOffset);
+  const piece = probe.cloneContents();
+  return !piece.textContent.replace(HOLDERS, '').trim() && !piece.querySelector('img, rp-inline');
+}
+
+/** The block picked as a whole, such as an image or a card. */
+let picked = null;
+
+function pick(element) {
+  if (picked === element) return;
+  picked?.classList.remove('rp-picked');
+  if (picked && !picked.className) picked.removeAttribute('class');
+  picked = element;
+  if (picked) {
+    picked.classList.add('rp-picked');
+    selection().removeAllRanges();
+    page.body.focus();
+    root.blur();
+  }
+  canvas.onSelect(picked);
+}
+
+// ---- Undo ----------------------------------------------------------------
+
+const past = [];
+const future = [];
+let typing = 0;
+/** Reads and writes what else an undo step covers. */
+const memory = { read: () => null, write: () => {} };
+
+function pathTo(node) {
+  const path = [];
+  while (node && node !== root) {
+    path.unshift([...node.parentNode.childNodes].indexOf(node));
+    node = node.parentNode;
+  }
+  return path;
+}
+
+const nodeAt = (path) => path.reduce((node, index) => node?.childNodes[index], root);
+
+function snapshot() {
+  const range = caretRange();
+  return {
+    html: root.innerHTML,
+    extra: memory.read(),
+    caret: range && { start: pathTo(range.startContainer), startAt: range.startOffset, end: pathTo(range.endContainer), endAt: range.endOffset },
+  };
+}
+
+function resetHistory() {
+  past.length = future.length = 0;
+  past.push(snapshot());
+  typing = 0;
+}
+
+/** Record a change. Runs of typing become one step. */
+function remember(kind = 'change') {
+  const now = Date.now();
+  const step = snapshot();
+  const merge = kind === 'typing' && typing > now - 700 && past.length > 1;
+  typing = kind === 'typing' ? (merge ? typing : now) : 0;
+  if (merge) past[past.length - 1] = step;
+  else past.push(step);
+  if (past.length > 300) past.shift();
+  future.length = 0;
+}
+
+function restore(step) {
+  picked = null;
+  root.innerHTML = step.html;
+  for (const node of root.querySelectorAll('.rp-picked, .rp-new')) node.classList.remove('rp-picked', 'rp-new');
+  memory.write(step.extra);
+  typing = 0;
+  if (step.caret) {
+    const start = nodeAt(step.caret.start);
+    const end = nodeAt(step.caret.end);
+    if (start && end) {
+      elementAt(start).closest('[contenteditable="true"], [contenteditable="plaintext-only"]')?.focus({ preventScroll: true });
+      try { selection().setBaseAndExtent(start, step.caret.startAt, end, step.caret.endAt); } catch { /* the caret is lost, the text is not */ }
+    }
+  }
+  canvas.onSelect(null);
+  canvas.onChange();
+}
+
+function undo() {
+  if (past.length < 2) return;
+  future.push(past.pop());
+  restore(past.at(-1));
+}
+
+function redo() {
+  if (!future.length) return;
+  const step = future.pop();
+  past.push(step);
+  restore(step);
+}
+
+/** After any change to the page: tidy up, record it, and tell the app. */
+function changed(kind) {
+  tidy();
+  settle();
+  hint();
+  remember(kind);
+  canvas.onChange();
+}
+
+/** Undo what browsers add on their own when lines are joined. */
+function tidy() {
+  for (const span of root.querySelectorAll('span[style], font')) {
+    if (span.closest('[data-rp-md], [data-rp-chrome], pre')) continue;
+    span.replaceWith(...span.childNodes);
+  }
+  for (const node of root.querySelectorAll('p[style], li[style], h2[style], h3[style], h4[style], strong[style], em[style], code[style], a[style]')) {
+    if (!node.closest('[data-rp-md], [data-rp-chrome]')) node.removeAttribute('style');
+  }
+  for (const list of root.querySelectorAll('ul, ol')) if (!list.closest('[data-rp-md]') && !listItems(list).length) list.remove();
+  for (const div of root.querySelectorAll(':scope > div:not([data-rp-id]):not([data-rp-md]):not([data-rp-open])')) {
+    if ([...div.childNodes].some(isBlock)) div.replaceWith(...div.childNodes);
+    else rename(div, 'p');
+  }
+}
+
+function rename(element, tag) {
+  const range = caretRange();
+  const marks = range && element.contains(range.startContainer) ? [range.startContainer, range.startOffset] : null;
+  const next = page.createElement(tag);
+  next.append(...element.childNodes);
+  element.replaceWith(next);
+  if (marks) {
+    const node = marks[0] === element ? next : marks[0];
+    selection().collapse(node, Math.min(marks[1], node.nodeType === 3 ? node.length : node.childNodes.length));
+  }
+  return next;
+}
+
+// ---- Inline formatting ---------------------------------------------------
+
+function textNodesIn(range) {
+  const top = range.commonAncestorContainer;
+  if (top.nodeType === 3) return [top];
+  const walker = page.createTreeWalker(top, 4);
+  const nodes = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (range.intersectsNode(node) && node.data && !node.parentElement.closest('[data-rp-md], [data-rp-chrome], pre')) nodes.push(node);
+  }
+  return nodes;
+}
+
+const TAG_GROUPS = { strong: 'strong, b', em: 'em, i', del: 'del, s, strike', code: 'code', kbd: 'kbd', a: 'a' };
+
+/** Text nodes that are exactly the selected text, split where the selection begins and ends. */
+function selectedText() {
+  const range = caretRange();
+  if (!range || range.collapsed) return [];
+  let nodes = textNodesIn(range);
+  const { startContainer, startOffset, endContainer, endOffset } = range;
+  nodes = nodes.map((node) => {
+    let from = node === startContainer ? startOffset : 0;
+    const to = node === endContainer ? endOffset : node.length;
+    if (from >= to) return null;
+    if (to < node.length) node.splitText(to);
+    return from > 0 ? node.splitText(from) : node;
+  }).filter((node) => node && root.contains(node) && blockAt(node));
+  if (nodes.length) selection().setBaseAndExtent(nodes[0], 0, nodes.at(-1), nodes.at(-1).length);
+  return nodes;
+}
+
+function isMarked(tag) {
+  const range = caretRange();
+  if (!range) return false;
+  const nodes = range.collapsed ? [range.startContainer] : textNodesIn(range).filter((node) => node.data.trim());
+  return nodes.length > 0 && nodes.every((node) => elementAt(node).closest(TAG_GROUPS[tag]) && root.contains(elementAt(node).closest(TAG_GROUPS[tag])));
+}
+
+/** Lift node out of the nearest wrapper, splitting the wrapper around it. */
+function liftOut(node, wrapper) {
+  const range = page.createRange();
+  range.setStartBefore(wrapper);
+  range.setEndBefore(node);
+  const before = range.extractContents();
+  wrapper.before(before);
+  for (const side of [wrapper.previousSibling]) if (side?.nodeType === 1 && !side.textContent) side.remove();
+  let inner = node;
+  while (inner.parentNode !== wrapper) inner = inner.parentNode;
+  wrapper.before(inner);
+  if (!wrapper.textContent && !wrapper.querySelector('img')) wrapper.remove();
+}
+
+function toggleMark(tag, attributes = {}) {
+  const range = caretRange();
+  if (!range) return;
+  if (range.collapsed) {
+    const wrapper = elementAt(range.startContainer).closest(TAG_GROUPS[tag]);
+    if (wrapper && root.contains(wrapper)) {
+      const after = page.createTextNode('\u{200b}');
+      wrapper.after(after);
+      selection().collapse(after, 1);
+    } else {
+      const mark = page.createElement(tag);
+      mark.append('\u{200b}');
+      range.insertNode(mark);
+      selection().collapse(mark.firstChild, 1);
+    }
+    return;
+  }
+  const on = isMarked(tag);
+  const nodes = selectedText();
+  for (const node of nodes) {
+    let wrapper = elementAt(node).closest(TAG_GROUPS[tag]);
+    while (wrapper && root.contains(wrapper)) {
+      if (!on && tag !== 'a') break;
+      liftOut(node, wrapper);
+      wrapper = elementAt(node).closest(TAG_GROUPS[tag]);
+    }
+    if (!on && !(wrapper && root.contains(wrapper))) {
+      const mark = page.createElement(tag);
+      for (const [name, value] of Object.entries(attributes)) mark.setAttribute(name, value);
+      node.replaceWith(mark);
+      mark.append(node);
+      const previous = mark.previousSibling;
+      if (previous?.nodeType === 1 && previous.matches(TAG_GROUPS[tag]) && (tag !== 'a' || previous.getAttribute('href') === attributes.href)) {
+        previous.append(...mark.childNodes);
+        mark.remove();
+      }
+    }
+  }
+  if (nodes.length) selection().setBaseAndExtent(nodes[0], 0, nodes.at(-1), nodes.at(-1).length);
+  changed();
+}
+
+function clearMarks() {
+  const nodes = selectedText();
+  for (const node of nodes) {
+    let wrapper;
+    while ((wrapper = elementAt(node).closest('strong, b, em, i, del, s, strike, code, kbd, a')) && root.contains(wrapper)) liftOut(node, wrapper);
+  }
+  if (nodes.length) selection().setBaseAndExtent(nodes[0], 0, nodes.at(-1), nodes.at(-1).length);
+  changed();
+}
+
+// ---- Blocks --------------------------------------------------------------
+
+/** The lines of text in a block, as fragments. */
+function linesOf(element) {
+  const take = (node) => {
+    const piece = page.createDocumentFragment();
+    piece.append(...[...node.childNodes].filter((child) => !(child.nodeType === 1 && (/^[UO]L$/.test(child.tagName) || child.tagName === 'INPUT'))));
+    return piece;
+  };
+  if (element.tagName === 'UL' || element.tagName === 'OL') {
+    return listItems(element).flatMap((item) => {
+      const nested = [...item.children].filter((child) => /^[UO]L$/.test(child.tagName));
+      const blocks = [...item.children].filter((child) => isBlock(child) && !nested.includes(child));
+      return [...(blocks.length ? blocks.flatMap(linesOf) : [take(item)]), ...nested.flatMap(linesOf)];
+    });
+  }
+  if (element.tagName === 'BLOCKQUOTE') return blocksIn(element).flatMap(linesOf);
+  if (isCode(element)) return codeOf(element).textContent.replace(/\n$/, '').split('\n').map((line) => page.createTextNode(line));
+  return [take(element)];
+}
+
+const TURNABLE = 'p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, figure.code-frame';
+
+/** Change what kind of block this is, keeping its text. */
+function turnInto(element, kind) {
+  if (!element?.matches(TURNABLE)) return element;
+  const inline = (line) => line.textContent || line.querySelector?.('img, br') ? [line] : [page.createElement('br')];
+  const make = (tag, ...content) => {
+    const node = page.createElement(tag);
+    node.append(...content);
+    return node;
+  };
+  if (kind === 'code') {
+    const text = linesOf(element).map((line) => line.textContent).join('\n');
+    const code = newCode('', text);
+    element.replaceWith(code);
+    placeCaret(codeOf(code), true);
+    changed();
+    return code;
+  }
+  const lines = linesOf(element);
+  let made;
+  if (kind === 'ul' || kind === 'ol' || kind === 'todo') {
+    const list = make(kind === 'ol' ? 'ol' : 'ul', ...lines.map((line) => {
+      const item = make('li', ...inline(line));
+      if (kind === 'todo') item.prepend(checkbox(), ' ');
+      return item;
+    }));
+    made = [list];
+  } else if (kind === 'quote') {
+    made = [make('blockquote', ...lines.map((line) => make('p', ...inline(line))))];
+  } else {
+    made = lines.map((line) => make(kind, ...inline(line)));
+  }
+  element.replaceWith(...made);
+  enterBlock(made[0], true);
+  changed();
+  return made[0];
+}
+
+function checkbox() {
+  const box = page.createElement('input');
+  box.type = 'checkbox';
+  return box;
+}
+
+function newCode(info, text) {
+  const pre = page.createElement('pre');
+  const code = page.createElement('code');
+  code.textContent = text + '\n';
+  pre.append(code);
+  pre.dataset.rpInfo = info;
+  prepare(pre);
+  return pre;
+}
+
+function newTable(columns = 3, rows = 2) {
+  const table = page.createElement('table');
+  const row = (tag) => '<tr>' + ('<' + tag + '><br></' + tag + '>').repeat(columns) + '</tr>';
+  table.innerHTML = '<thead>' + row('th') + '</thead><tbody>' + row('td').repeat(rows) + '</tbody>';
+  return table;
+}
+
+/** Insert elements at the caret: in place of an empty paragraph, else after the current block. */
+function insertBlocks(elements, near = caretBlock() ?? picked) {
+  if (!elements.length) return;
+  if (near && isEmpty(near)) near.replaceWith(...elements);
+  else if (near) near.after(...elements);
+  else root.append(...elements);
+  for (const element of elements) element.classList.add('rp-new');
+  settle();
+  enterBlock(elements[0]);
+  elements[0].scrollIntoView({ block: 'nearest' });
+  changed();
+  setTimeout(() => {
+    for (const element of elements) {
+      element.classList.remove('rp-new');
+      if (!element.className) element.removeAttribute('class');
+    }
+  }, 250);
+}
+
+function removeBlock(element) {
+  const next = sibling(element, 1) ?? sibling(element, -1);
+  if (picked === element) picked = null;
+  element.remove();
+  settle();
+  if (next?.isConnected) enterBlock(next, false);
+  canvas.onSelect(picked);
+  changed();
+}
+
+function sibling(element, step) {
+  let node = element;
+  do node = step > 0 ? node.nextElementSibling : node.previousElementSibling; while (node && node.dataset.rpChrome !== undefined);
+  return node;
+}
+
+function moveBlock(element, step) {
+  const other = sibling(element, step);
+  if (!other) return;
+  const range = caretRange();
+  const keep = range && element.contains(range.startContainer) && [range.startContainer, range.startOffset, range.endContainer, range.endOffset];
+  if (step > 0) other.after(element);
+  else other.before(element);
+  if (keep) selection().setBaseAndExtent(...keep);
+  element.scrollIntoView({ block: 'nearest' });
+  changed();
+}
+
+function duplicateBlock(element) {
+  const copy = element.cloneNode(true);
+  copy.classList.remove('rp-picked');
+  if (!copy.className) copy.removeAttribute('class');
+  element.after(copy);
+  enterBlock(copy);
+  changed();
+}
+
+// ---- Lists ---------------------------------------------------------------
+
+function splitItem(item, range) {
+  if (!range.collapsed) range.deleteContents();
+  const rest = page.createRange();
+  rest.selectNodeContents(item);
+  rest.setStart(range.startContainer, range.startOffset);
+  const next = page.createElement('li');
+  next.append(rest.extractContents());
+  if (checkboxOf(item)) next.prepend(checkbox(), ' ');
+  for (const side of [item, next]) {
+    for (const p of side.querySelectorAll(':scope > p')) if (!p.childNodes.length) p.append(page.createElement('br'));
+    const lead = [...side.childNodes].filter((node) => !(node.nodeType === 1 && /^[UO]L$/.test(node.tagName)));
+    if (!lead.some((node) => node.textContent.replace(HOLDERS, '').trim() || node.nodeType === 1 && node.tagName !== 'INPUT')) {
+      const last = lead.at(-1);
+      if (last) last.after(page.createElement('br'));
+      else side.prepend(page.createElement('br'));
+    }
+  }
+  item.after(next);
+  const first = next.querySelector(':scope > p') ?? next;
+  const spot = [...first.childNodes].find((node) => node.nodeType === 3 && node.data !== ' ' || node.nodeType === 1 && node.tagName !== 'INPUT');
+  if (spot?.nodeType === 3) selection().collapse(spot, 0);
+  else if (spot && spot.tagName !== 'BR') placeCaret(spot);
+  else selection().collapse(first, spot ? [...first.childNodes].indexOf(spot) : 0);
+}
+
+function indentItem(item) {
+  const previous = item.previousElementSibling;
+  if (!previous) return false;
+  let list = [...previous.children].find((child) => /^[UO]L$/.test(child.tagName));
+  if (!list) {
+    list = page.createElement(item.parentElement.tagName);
+    previous.append(list);
+  }
+  keepCaret(() => list.append(item));
+  return true;
+}
+
+function outdentItem(item) {
+  const list = item.parentElement;
+  const after = [...list.children].slice([...list.children].indexOf(item) + 1);
+  const outer = list.parentElement.closest('li');
+  keepCaret(() => {
+    if (outer && root.contains(outer)) {
+      if (after.length) {
+        const rest = page.createElement(list.tagName);
+        rest.append(...after);
+        item.append(rest);
+      }
+      outer.after(item);
+    } else {
+      // Out of the list altogether.
+      const nested = [...item.children].filter((child) => isBlock(child));
+      const loose = [...item.childNodes].filter((child) => !nested.includes(child) && child.tagName !== 'INPUT');
+      const made = [];
+      if (loose.some((node) => node.textContent.trim() || node.tagName === 'BR' || node.tagName === 'IMG')) {
+        const p = page.createElement('p');
+        p.append(...loose);
+        made.push(p);
+      }
+      made.push(...nested);
+      if (after.length) {
+        const rest = list.cloneNode(false);
+        rest.append(...after);
+        made.push(rest);
+      }
+      list.after(...(made.length ? made : [emptyParagraph()]));
+      item.remove();
+    }
+    if (!list.children.length) list.remove();
+  });
+}
+
+function keepCaret(work) {
+  const range = caretRange();
+  const spot = range && [range.startContainer, range.startOffset, range.endContainer, range.endOffset];
+  work();
+  if (!spot) return;
+  if (spot[0].isConnected && spot[2].isConnected) selection().setBaseAndExtent(...spot);
+  else settle();
+}
+
+// ---- Typing --------------------------------------------------------------
+
+/** Text from the start of the block to the caret. */
+function textBefore(block, range) {
+  const probe = page.createRange();
+  probe.selectNodeContents(block);
+  probe.setEnd(range.startContainer, range.startOffset);
+  return probe.toString().replace(HOLDERS, '');
+}
+
+/** Turn "## " and the like at the start of a paragraph into what they mean. */
+function blockShortcut(block, range) {
+  const typed = textBefore(block, range).replaceAll(NBSP, ' ');
+  const item = elementAt(range.startContainer).closest('li');
+  if (item && block.contains(item)) {
+    // The list goes on by itself, so a marker typed out of habit is dropped.
+    const start = textBefore(item, range).replaceAll(NBSP, ' ').trimStart();
+    const task = /^\[ ?\] $/.test(start);
+    if (!task && !(block.tagName === 'UL' ? /^[-*+] $/ : /^\d+[.)] $/).test(start) || checkboxOf(item)) return false;
+    const node = range.startContainer;
+    if (node.nodeType !== 3 || range.startOffset < start.length) return false;
+    node.deleteData(range.startOffset - start.length, start.length);
+    if (task) item.prepend(checkbox(), ' ');
+    if (!node.data) {
+      const gap = page.createElement('br');
+      node.replaceWith(gap);
+      selection().collapse(gap.parentNode, [...gap.parentNode.childNodes].indexOf(gap));
+    }
+    changed();
+    return true;
+  }
+  if (block.tagName !== 'P') return false;
+  const kind = { '# ': 'h2', '## ': 'h2', '### ': 'h3', '#### ': 'h4', '- ': 'ul', '* ': 'ul', '+ ': 'ul', '> ': 'quote', '[] ': 'todo', '[ ] ': 'todo' }[typed] ?? (/^\d{1,3}[.)] $/.test(typed) ? 'ol' : null);
+  if (!kind) return false;
+  const start = page.createRange();
+  start.selectNodeContents(block);
+  start.setEnd(range.startContainer, range.startOffset);
+  start.deleteContents();
+  const list = turnInto(block, kind);
+  if (kind === 'ol' && parseInt(typed, 10) > 1) list.setAttribute('start', parseInt(typed, 10));
+  const target = list.querySelector('li, p') ?? list;
+  if (!target.textContent.trim()) selection().collapse(target, kind === 'todo' ? 2 : 0);
+  else placeCaret(deepText(target) ?? target);
+  return true;
+}
+
+const INLINE_SHORTCUTS = [
+  [/(?:^|[^*\w])\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, 'strong', 2],
+  [/(?:^|[^_\w])__([^_\s](?:[^_]*[^_\s])?)__$/, 'strong', 2],
+  [/(?:^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*$/, 'em', 1],
+  [/(?:^|[^_\w])_([^_\s](?:[^_]*[^_\s])?)_$/, 'em', 1],
+  [/(?:^|[^~])~~([^~\s](?:[^~]*[^~\s])?)~~$/, 'del', 2],
+  [/(?:^|[^`])`([^`]+)`$/, 'code', 1],
+];
+
+/** Turn **bold** and the like into formatting when the last mark is typed. */
+function inlineShortcut(range) {
+  const node = range.startContainer;
+  if (node.nodeType !== 3 || elementAt(node).closest('code, pre')) return false;
+  const text = node.data.slice(0, range.startOffset);
+  const make = (from, to, element, content) => {
+    const part = page.createRange();
+    part.setStart(node, from);
+    part.setEnd(node, to);
+    part.deleteContents();
+    element.textContent = content;
+    part.insertNode(element);
+    const after = page.createTextNode('\u{200b}');
+    element.after(after);
+    selection().collapse(after, 1);
+    return true;
+  };
+  for (const [pattern, tag, size] of INLINE_SHORTCUTS) {
+    const match = pattern.exec(text);
+    if (match) return make(text.length - match[1].length - size * 2, text.length, page.createElement(tag), match[1]);
+  }
+  const link = /(!?)\[([^\]]*)\]\(([^()\s]+)\)$/.exec(text);
+  if (link) {
+    const element = page.createElement(link[1] ? 'img' : 'a');
+    element.setAttribute(link[1] ? 'src' : 'href', link[3]);
+    if (link[1]) element.setAttribute('alt', link[2]);
+    return make(text.length - link[0].length, text.length, element, link[1] ? '' : link[2] || link[3]);
+  }
+  return false;
+}
+
+function onInput(event) {
+  const field = event.target.closest?.('[data-rp-field]');
+  if (field) return canvas.onTitle(field.dataset.rpField, field.textContent.replace(/\s*\n\s*/g, ' '));
+  const range = caretRange();
+  if (!range) return changed('typing');
+  const block = blockAt(range.startContainer);
+  if (event.inputType === 'insertText' && block && !isCode(block)) {
+    const before = event.data === ' ' && blockShortcut(block, range);
+    if (before) return;
+    if (/[*_~`)]/.test(event.data ?? '') && inlineShortcut(range)) return changed();
+    if (event.data === '/' && /(^|\s)\/$/.test(textBefore(block, range)) && !elementAt(range.startContainer).closest('code, a')) {
+      changed('typing');
+      return canvas.onSlash(block, range);
+    }
+  }
+  changed(event.inputType?.startsWith('insertText') || event.inputType?.startsWith('deleteContent') || event.inputType === 'insertCompositionText' ? 'typing' : 'change');
+}
+
+function onKey(event) {
+  const field = event.target.closest?.('[data-rp-field]');
+  if (field) {
+    if (event.key === 'Enter' || event.key === 'ArrowDown' && field.dataset.rpField === 'description') {
+      event.preventDefault();
+      const next = field.dataset.rpField === 'title' && page.querySelector('[data-rp-field="description"]');
+      if (next) placeCaret(next, true);
+      else enterBlock(blocksIn(root)[0]);
+    }
+    return;
+  }
+  if (event.isComposing) return;
+  if (picked) return onPickedKey(event);
+  const range = caretRange();
+  if (!range) return;
+  const block = blockAt(range.startContainer);
+  if (!block) return;
+  const item = elementAt(range.startContainer).closest('li');
+  const cell = elementAt(range.startContainer).closest('td, th');
+  const inside = (node) => node && root.contains(node) && (block === node || block.contains(node));
+
+  if (isCode(block) || elementAt(range.startContainer).closest('pre')) return onCodeKey(event, block, range);
+
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    if (inside(cell)) return moveCell(cell, event.shiftKey ? -1 : 1);
+    if (inside(item)) {
+      if (event.shiftKey) outdentItem(item);
+      else if (!indentItem(item)) return;
+      changed();
+    }
+    return;
+  }
+  if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+    if (inside(cell)) {
+      event.preventDefault();
+      const row = cell.parentElement;
+      const table = cell.closest('table');
+      const next = table.rows[row.rowIndex + 1];
+      if (next) placeCaret(next.cells[cell.cellIndex], true);
+      else { changeTable(table, 'row-after', cell); }
+      return;
+    }
+    if (inside(item)) {
+      event.preventDefault();
+      const own = [...item.childNodes].filter((node) => !(node.nodeType === 1 && /^[UO]L$/.test(node.tagName)));
+      if (!own.some((node) => node.textContent.replace(HOLDERS, '').trim() || node.nodeType === 1 && node.querySelector('img')) && !item.querySelector(':scope > ul, :scope > ol')) outdentItem(item);
+      else splitItem(item, range);
+      return changed();
+    }
+    if (block.tagName === 'P') {
+      const text = block.textContent.replace(HOLDERS, '').trim();
+      const fence = /^(?:`{3}|~{3})\s*([\w+#.-]*)$/.exec(text);
+      if (fence) {
+        event.preventDefault();
+        const code = newCode(fence[1], '');
+        block.replaceWith(code);
+        placeCaret(codeOf(code));
+        return changed();
+      }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(text)) {
+        event.preventDefault();
+        const rule = page.createElement('hr');
+        block.replaceWith(rule);
+        const after = emptyParagraph();
+        rule.after(after);
+        placeCaret(after);
+        return changed();
+      }
+    }
+    // An empty last line leaves the quote or container.
+    const line = elementAt(range.startContainer).closest('p');
+    const quote = line?.parentElement;
+    if (line && isEmpty(line) && quote !== root && (quote.tagName === 'BLOCKQUOTE' || quote.dataset.rpHost !== undefined) && !sibling(line, 1) && sibling(line, -1)) {
+      event.preventDefault();
+      const outer = quote.tagName === 'BLOCKQUOTE' ? quote : quote.closest('[data-rp-open]');
+      outer.after(line);
+      placeCaret(line);
+      return changed();
+    }
+    if (/^H[1-6]$/.test(block.tagName) && range.collapsed) {
+      event.preventDefault();
+      const rest = page.createRange();
+      rest.selectNodeContents(block);
+      rest.setStart(range.startContainer, range.startOffset);
+      const p = page.createElement('p');
+      const tail = rest.extractContents();
+      p.append(tail);
+      if (!p.textContent) p.replaceChildren(page.createElement('br'));
+      if (!block.textContent) {
+        // Enter before a heading makes room above it.
+        block.append(...p.childNodes);
+        block.before(emptyParagraph());
+        placeCaret(block);
+      } else {
+        block.after(p);
+        placeCaret(p);
+      }
+      return changed();
+    }
+  }
+  if (event.key === 'Backspace' && range.collapsed && !event.metaKey && !event.altKey) {
+    if (inside(item)) {
+      if (caretAtEdge(range, item)) {
+        event.preventDefault();
+        const box = checkboxOf(item);
+        if (box) box.remove();
+        else outdentItem(item);
+        return changed();
+      }
+      return;
+    }
+    if (inside(cell)) { if (caretAtEdge(range, cell)) event.preventDefault(); return; }
+    const line = block.tagName === 'BLOCKQUOTE' ? elementAt(range.startContainer).closest('p') : block;
+    if (!line || !caretAtEdge(range, line)) return;
+    if (block.tagName === 'BLOCKQUOTE' && !sibling(line, -1)) {
+      event.preventDefault();
+      keepCaret(() => block.before(line));
+      if (!blocksIn(block).length) block.remove();
+      return changed();
+    }
+    if (/^H[1-6]$/.test(block.tagName)) {
+      event.preventDefault();
+      rename(block, 'p');
+      return changed();
+    }
+    const previous = sibling(line, -1);
+    if (previous && takesNoText(previous)) {
+      event.preventDefault();
+      if (isEmpty(line) && sibling(line, 1)) line.remove();
+      pick(previous);
+      return;
+    }
+    if (!previous && line.parentElement.dataset.rpHost !== undefined) {
+      event.preventDefault();
+      const container = line.closest('[data-rp-open]');
+      if (isEmpty(line) && blocksIn(line.parentElement).length === 1) pick(container);
+    }
+  }
+  if (event.key === 'Delete' && range.collapsed) {
+    const next = sibling(block, 1);
+    if (next && takesNoText(next) && caretAtEdge(range, block, true)) {
+      event.preventDefault();
+      pick(next);
+    }
+  }
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && range.collapsed && !event.shiftKey && !event.altKey) {
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    const near = sibling(block, step);
+    if (near && takesNoText(near) && caretAtEdge(range, block, step > 0) && !inside(cell)) {
+      event.preventDefault();
+      enterBlock(near, step < 0);
+    }
+  }
+}
+
+const takesNoText = (element) => element.contentEditable === 'false' || element.tagName === 'HR' || element.tagName === 'TABLE';
+
+function onCodeKey(event, block, range) {
+  const code = elementAt(range.startContainer).closest('pre')?.querySelector('code') ?? codeOf(block);
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    page.execCommand('insertText', false, '  ');
+  } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) || event.key === 'Escape') {
+    event.preventDefault();
+    leaveCode(block);
+  } else if (event.key === 'ArrowDown' && range.collapsed && caretAtEdge(range, code, true) && !textAfter(code, range).includes('\n\n')) {
+    event.preventDefault();
+    leaveCode(block);
+  } else if (event.key === 'ArrowUp' && range.collapsed && !textBefore(code, range).includes('\n')) {
+    const previous = sibling(block, -1);
+    if (previous) {
+      event.preventDefault();
+      enterBlock(previous, true);
+    }
+  } else if (event.key === 'Backspace' && range.collapsed && !code.textContent.trim()) {
+    event.preventDefault();
+    const p = emptyParagraph();
+    block.replaceWith(p);
+    placeCaret(p);
+    changed();
+  }
+}
+
+function textAfter(element, range) {
+  const probe = page.createRange();
+  probe.selectNodeContents(element);
+  probe.setStart(range.endContainer, range.endOffset);
+  return probe.toString();
+}
+
+function leaveCode(block) {
+  let next = sibling(block, 1);
+  if (!next) {
+    next = emptyParagraph();
+    block.after(next);
+  }
+  enterBlock(next);
+}
+
+function onPickedKey(event) {
+  const element = picked;
+  if (event.metaKey || event.ctrlKey) return;
+  if (event.key === 'Backspace' || event.key === 'Delete') {
+    event.preventDefault();
+    removeBlock(element);
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    const p = emptyParagraph();
+    element.after(p);
+    pick(null);
+    placeCaret(p);
+    changed();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    if (event.altKey) return;
+    event.preventDefault();
+    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
+    const next = sibling(blockAt(element) ?? element, step);
+    if (next) {
+      pick(null);
+      enterBlock(next, step < 0);
+    }
+  } else if (event.key === 'Escape') {
+    pick(null);
+  }
+}
+
+// ---- Tables --------------------------------------------------------------
+
+function moveCell(cell, step) {
+  const table = cell.closest('table');
+  const cells = [...table.querySelectorAll('th, td')];
+  const next = cells[cells.indexOf(cell) + step];
+  if (next) placeCaret(next, true);
+  else if (step > 0) changeTable(table, 'row-after', cell);
+}
+
+function changeTable(table, action, cell) {
+  const row = cell.parentElement;
+  const at = cell.cellIndex;
+  const blank = (tag, like) => {
+    const made = page.createElement(tag);
+    made.append(page.createElement('br'));
+    if (like?.style.textAlign) made.style.textAlign = like.style.textAlign;
+    return made;
+  };
+  let focus = cell;
+  if (action === 'row-after' || action === 'row-before') {
+    const made = page.createElement('tr');
+    made.append(...[...row.cells].map((like) => blank('td', like)));
+    if (row.parentElement.tagName === 'THEAD') {
+      const body = table.tBodies[0] ?? table.createTBody();
+      body.prepend(made);
+    } else if (action === 'row-after') row.after(made);
+    else row.before(made);
+    focus = made.cells[action === 'row-after' && at === row.cells.length - 1 ? 0 : at];
+  } else if (action === 'row-delete') {
+    if (row.parentElement.tagName === 'THEAD' || table.rows.length < 3) return;
+    focus = (row.nextElementSibling ?? row.previousElementSibling ?? table.rows[0]).cells[at];
+    row.remove();
+  } else if (action === 'column-after' || action === 'column-before') {
+    for (const each of table.rows) {
+      const like = each.cells[at];
+      like[action === 'column-after' ? 'after' : 'before'](blank(like.tagName));
+    }
+    focus = row.cells[action === 'column-after' ? at + 1 : at];
+  } else if (action === 'column-delete') {
+    if (row.cells.length < 2) return;
+    for (const each of table.rows) each.cells[at]?.remove();
+    focus = row.cells[Math.min(at, row.cells.length - 1)];
+  } else {
+    for (const each of table.rows) {
+      const one = each.cells[at];
+      one?.removeAttribute('align');
+      if (one) one.style.textAlign = action === 'left' && one.style.textAlign === 'left' ? '' : action;
+      if (one && !one.getAttribute('style')) one.removeAttribute('style');
+    }
+  }
+  placeCaret(focus, true);
+  changed();
+}
+
+// ---- Clipboard and files -------------------------------------------------
+
+function onCopy(event) {
+  let markdown;
+  let html;
+  if (picked) {
+    markdown = blockMarkdown(picked);
+    html = picked.outerHTML;
+  } else {
+    const range = caretRange();
+    if (!range || range.collapsed || elementAt(range.commonAncestorContainer).closest('pre')) return;
+    const box = page.createElement('div');
+    box.append(range.cloneContents());
+    markdown = regionMarkdown(box, '', '').trim();
+    html = box.innerHTML;
+  }
+  event.preventDefault();
+  event.clipboardData.setData('text/plain', markdown);
+  event.clipboardData.setData('text/html', html);
+  event.clipboardData.setData('text/x-redpen', markdown);
+  if (event.type === 'cut') {
+    if (picked) removeBlock(picked);
+    else page.execCommand('delete');
+  }
+}
+
+/** Markdown for HTML copied from somewhere else. */
+function markdownFromHtml(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  for (const junk of doc.querySelectorAll('script, style, meta, link, title, noscript, template')) junk.remove();
+  // Google Docs wraps everything in a bold tag that is not bold.
+  for (const wrap of doc.querySelectorAll('b[style*="font-weight:normal"], b[style*="font-weight: normal"]')) wrap.replaceWith(...wrap.childNodes);
+  return regionMarkdown(doc.body, '', '', { paste: true }).trim();
+}
+
+const looksLikeMarkdown = (text) => /(^|\n)(#{1,6} |[-*+] |\d+\. |> |`{3}|\|.*\|\s*\n\|?\s*:?-)/.test(text) || /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\n]+\)/.test(text) || /\{\{<\s*[\w-]+/.test(text) || /\n\s*\n/.test(text.trim());
+
+async function onPaste(event) {
+  if (event.target.closest?.('[data-rp-field]')) return;
+  const data = event.clipboardData;
+  const files = [...data.files].filter((file) => file.type.startsWith('image/'));
+  const own = data.getData('text/x-redpen');
+  const html = data.getData('text/html');
+  const plain = data.getData('text/plain').replace(/\r\n?/g, '\n');
+  if (files.length && !own && !plain) {
+    event.preventDefault();
+    return canvas.onFiles(files);
+  }
+  const range = caretRange();
+  if (range && elementAt(range.startContainer).closest('pre')) return;
+  event.preventDefault();
+  if (range && !range.collapsed && /^https?:\/\/\S+$/.test(plain.trim())) return toggleMark('a', { href: plain.trim() });
+  const markdown = own || (html && !/^\s*<meta[^>]*>\s*<(pre|span|div)[^>]*(vscode|monospace)/i.test(html) ? markdownFromHtml(html) : '') || (looksLikeMarkdown(plain) ? plain : '');
+  if (!markdown) return page.execCommand('insertText', false, plain);
+  await insertMarkdown(markdown, true);
+}
+
+/** Insert Markdown at the caret. A single paragraph joins the text around it. */
+async function insertMarkdown(markdown, inline = false) {
+  const body = await api('render', { markdown });
+  const elements = buildBlocks(body.blocks);
+  const range = caretRange();
+  if (range && !range.collapsed) range.deleteContents();
+  if (inline && range && elements.length === 1 && elements[0].tagName === 'P') {
+    const last = elements[0].lastChild;
+    const piece = page.createDocumentFragment();
+    piece.append(...elements[0].childNodes);
+    const block = blockAt(range.startContainer);
+    if (block && isEmpty(block)) block.replaceChildren(piece);
+    else range.insertNode(piece);
+    if (last) {
+      const after = page.createRange();
+      after.setStartAfter(last);
+      selection().removeAllRanges();
+      selection().addRange(after);
+    }
+    return changed();
+  }
+  insertBlocks(elements);
+}
+
+/** Replace a block by new Markdown for it. */
+async function replaceBlock(element, markdown) {
+  const body = await api('render', { markdown });
+  if (!element.isConnected) return null;
+  const made = buildBlocks(body.blocks);
+  const elements = made.length ? made : [emptyParagraph()];
+  if (picked === element) picked = null;
+  element.replaceWith(...elements);
+  return elements;
+}
+
+// ---- Events --------------------------------------------------------------
+
+function onClick(event) {
+  const target = event.target;
+  const link = target.closest?.('a[href]');
+  if (link) {
+    event.preventDefault();
+    if (event.metaKey || event.ctrlKey || !root.contains(link)) {
+      const fragment = link.getAttribute('href');
+      if (fragment.startsWith('#')) page.getElementById(decodeURIComponent(fragment.slice(1)))?.scrollIntoView();
+      else canvas.onOpenLink(link.href);
+      return;
+    }
+  }
+  if (!root.contains(target)) {
+    if (!target.closest?.('[data-rp-field], a, button, input, select, summary')) pick(null);
+    return;
+  }
+  if (target.matches('input[type="checkbox"]') && !target.closest('[data-rp-md]')) {
+    target.toggleAttribute('checked', target.checked);
+    return changed();
+  }
+  const image = target.closest('img');
+  if (image && !image.closest('[data-rp-md], [data-rp-chrome]')) return pick(image);
+  const piece = target.closest('rp-inline');
+  if (piece) return pick(piece);
+  const fixed = target.closest('[data-rp-md]');
+  if (fixed) {
+    event.preventDefault();
+    return pick(fixed);
+  }
+  if (target.closest('[data-rp-chrome]')) {
+    if (target.closest('summary')) event.preventDefault();
+    return pick(target.closest('[data-rp-open]'));
+  }
+  const rule = target.closest('hr');
+  if (rule) return pick(rule);
+  if (target.dataset.rpOpen !== undefined) return pick(target);
+  if (picked) pick(null);
+}
+
+let refreshCode = null;
+
+function listen() {
+  page.execCommand('defaultParagraphSeparator', false, 'p');
+  page.addEventListener('input', onInput);
+  page.addEventListener('keydown', (event) => {
+    if (!canvas.onShortcut(event)) onKey(event);
+  });
+  page.addEventListener('click', onClick);
+  page.addEventListener('copy', onCopy);
+  page.addEventListener('cut', onCopy);
+  page.addEventListener('paste', onPaste);
+  page.addEventListener('beforeinput', (event) => {
+    if (event.inputType === 'historyUndo') { event.preventDefault(); undo(); }
+    if (event.inputType === 'historyRedo') { event.preventDefault(); redo(); }
+  });
+  page.addEventListener('selectionchange', () => {
+    if (!root?.isConnected) return;
+    if (picked && caretRange()) pick(null);
+    hint();
+    canvas.onCaret();
+  });
+  page.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
+  page.addEventListener('drop', (event) => {
+    const files = [...event.dataTransfer.files].filter((file) => file.type.startsWith('image/'));
+    if (!files.length) return;
+    event.preventDefault();
+    const spot = page.caretPositionFromPoint?.(event.clientX, event.clientY)?.offsetNode ?? page.elementFromPoint(event.clientX, event.clientY);
+    const block = blockAt(spot);
+    if (block) enterBlock(block, true);
+    canvas.onFiles(files);
+  });
+  // Color the code again once the caret leaves it.
+  page.addEventListener('focusout', (event) => {
+    const code = event.target.closest?.('pre, figure.code-frame');
+    if (code && root.contains(code)) refreshCode?.(code.closest('figure.code-frame') ?? code);
+  });
+  page.defaultView.addEventListener('scroll', () => canvas.onScroll(), { passive: true });
+  page.addEventListener('mousemove', (event) => canvas.onHover(event));
+}

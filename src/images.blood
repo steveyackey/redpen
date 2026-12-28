@@ -1,0 +1,102 @@
+/// Smaller copies of images: finding them and offering them to browsers. `optimize.blood` makes them.
+namespace redpen
+
+/// Extensions of the images `optimize-images` works on.
+const RASTER_EXTENSIONS: str = ".png .jpg .jpeg .PNG .JPG .JPEG"
+
+pub fn is_raster(name: str) -> bool {
+    let dot = name.rfind(".") ?? name.len()
+    dot < name.len() && RASTER_EXTENSIONS.split(" ").contains(name[dot..name.len()].clone())
+}
+
+pub fn without_extension(name: str) -> str { name[0..name.rfind(".") ?? name.len()].clone() }
+
+/// `<source>` tags by image URL, for images with a smaller `.avif` or `.webp` file next to them.
+/// `files` are the static files with their sizes.
+pub fn picture_sources(files: Vec<(str, u64)>) -> Map<str, str> {
+    let sizes: Map<str, u64> = Map.new()
+    let originals: Map<str, u64> = Map.new()
+    let copies = false
+    for f in files {
+        if is_raster(f.0) {
+            let stem = without_extension(f.0)
+            let count = (originals.lookup(stem) ?? 0u64) + 1u64
+            originals.insert(stem, count)
+        } else if f.0.ends_with(".avif") || f.0.ends_with(".webp") {
+            copies = true
+            sizes.insert(f.0.clone(), f.1)
+        }
+    }
+    let out: Map<str, str> = Map.new()
+    if !copies { return out }
+    for f in files {
+        // With both a.png and a.jpg there is no telling whose copy a.webp is.
+        if !is_raster(f.0) || originals.lookup(without_extension(f.0)) != .Some(1u64) { continue }
+        let tags = ""
+        for kind in ["avif", "webp"] {
+            let copy = "${without_extension(f.0)}.$kind"
+            if sizes.lookup(copy) is .Some(size) && size > 0u64 && size < f.1 {
+                tags.push("<source srcset=\"/${escape_html(copy.replace(" ", "%20"))}\" type=\"image/$kind\">")
+            }
+        }
+        if !tags.is_empty() { out.insert("/${f.0.replace(" ", "%20")}", tags) }
+    }
+    out
+}
+
+/// End of the tag that starts at `start`, past its `>`.
+priv fn tag_end(html: str, start: u64) -> u64 {
+    let quote: u8 = ' '
+    for i in start..html.len() {
+        let b = html.byte(i)
+        if quote != ' ' {
+            if b == quote { quote = ' ' }
+        } else if b == '"' || b == '\'' {
+            quote = b
+        } else if b == '>' { return i + 1u64 }
+    }
+    html.len()
+}
+
+/// `html` with each plain `<img>` that has smaller copies wrapped in a `<picture>` offering them.
+pub fn with_pictures(move html: str, sources: Map<str, str>) -> str {
+    if sources.is_empty() || !html.contains("<img ") { return html }
+    let out = ""
+    let done: u64 = 0u64
+    let at: u64 = 0u64
+    while find_from(html, at, "<img ") is .Some(start) {
+        let end = tag_end(html, start)
+        let tag = html[start..end].clone()
+        at = end
+        let before = html[done..start].clone()
+        let open = before.rfind("<picture") ?? before.len()
+        let inside = open < before.len() && !before[open..before.len()].contains("</picture")
+        if inside || tag.contains(" srcset=") { continue }
+        let from = find_from(tag, 0u64, " src=\"") ?? tag.len()
+        if from == tag.len() { continue }
+        let to = find_from(tag, from + 6u64, "\"") ?? tag.len()
+        if sources.get_view(tag[from + 6u64..to].clone()) is .Some(tags) {
+            out.push("$before<picture>$tags$tag</picture>")
+            done = end
+        }
+    }
+    if done == 0u64 { return html }
+    out.push(html[done..html.len()])
+    out
+}
+
+/// What `with_pictures` needs for the static files in `dir`.
+pub fn dir_picture_sources(dir: str) -> Map<str, str> needs { std.sys.Fs } {
+    let names: Vec<str> = Vec.new()
+    list_tree(dir, "", mut names)
+    let copies: Set<str> = Set.new()
+    for name in names { if name.ends_with(".avif") || name.ends_with(".webp") { copies.insert(without_extension(name)) } }
+    let files: Vec<(str, u64)> = Vec.new()
+    if copies.is_empty() { return Map.new() }
+    for name in names {
+        if copies.contains(without_extension(name)) {
+            if stat_or_none("$dir/$name") is .Some(stat) { files.push((name.clone(), stat.len)) }
+        }
+    }
+    picture_sources(files)
+}

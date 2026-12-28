@@ -5,7 +5,7 @@ priv fn bench_posts(n: u64) -> Vec<Doc> {
     let out = Vec.with_capacity(n)
     for i in 0..n {
         let src = "---\ntitle: Post $i\ndate: 2026-01-01\ntags: [t${i % 7u64}, u${i % 20u64}]\n---\n# Post $i\n\nBody with **bold** and `code`.\n"
-        let parsed = try doc_from_source_flags(.Post, "p$i.md", src, "blog", 240u64, false)
+        let parsed = try doc_from_source_with(.Post, "p$i.md", src, "blog", 240u64, false, TemplateSet.new())
         if parsed is .Ok(d) { out.push(d.clone()) }
     }
     out

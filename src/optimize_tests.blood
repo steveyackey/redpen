@@ -1,0 +1,132 @@
+namespace redpen
+
+/// Left half red, right half blue, with a white dot top left.
+priv fn opt_picture(w: u32, h: u32) -> image.Image {
+    let pixels: Vec<u8> = Vec.new()
+    for y in 0..h {
+        for x in 0..w {
+            let dot = x < 8u32 && y < 8u32
+            pixels.push(if dot || x < w / 2u32 { 255u8 } else { 0u8 })
+            pixels.push(if dot { 255u8 } else { 0u8 })
+            pixels.push(if dot || x >= w / 2u32 { 255u8 } else { 0u8 })
+            pixels.push(255u8)
+        }
+    }
+    image.Image { w: w, h: h, pixels: pixels }
+}
+
+priv fn opt_profile() -> Vec<u8> {
+    let p: Vec<u8> = Vec.filled<u8>(300u64, 7u8)
+    p[16] = 'R'
+    p[17] = 'G'
+    p[18] = 'B'
+    p[19] = ' '
+    p
+}
+
+/// `jpeg` with an EXIF block that asks for `turn` and holds a made-up location.
+priv fn opt_with_exif(jpeg: Vec<u8>, turn: u8) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(jpeg[0..2])
+    out.push_u16_be(0xFFE1u16)
+    out.push_u16_be(40u16)
+    out.push_str("Exif")
+    out.push_u16_be(0u16)
+    out.push_str("MM")
+    out.push_u16_be(42u16)
+    out.push_u32_be(8u32)
+    out.push_u16_be(1u16)
+    out.push_u16_be(0x0112u16)
+    out.push_u16_be(3u16)
+    out.push_u32_be(1u32)
+    out.push_byte(0u8)
+    out.push_byte(turn)
+    out.push_u16_be(0u16)
+    out.push_str("51.5N 0.1W")
+    out.push_bytes(jpeg[2..jpeg.len()])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn opt_has(d: Vec<u8>, text: str) -> bool {
+    for i in 0..d.len() { if has_at(d, i, text) { return true } }
+    false
+}
+
+/// Which corner is white: "left top" for an upright `opt_picture`.
+priv fn opt_corner(img: view image.Image) -> str {
+    let w = img.w.to_u64()
+    let h = img.h.to_u64()
+    for c in [(2u64, 2u64, "left top"), (w - 3u64, 2u64, "right top"), (2u64, h - 3u64, "left bottom"), (w - 3u64, h - 3u64, "right bottom")] {
+        if img.pixels[(c.1 * w + c.0) * 4u64 + 1u64] > 180u8 { return c.2.clone() }
+    }
+    "none"
+}
+
+test "optimize: a sideways photo is turned, scaled and loses its location, not its colours" {
+    let jpeg = jpeg_with_profile(image.jpeg_encode_420(opt_picture(400u32, 200u32), 95u32)?, opt_profile())
+    let photo = opt_with_exif(jpeg, 6u8)
+    assert opt_has(photo, "51.5N")
+    let .Some((out, kind)) = shrink_image(photo, ShrinkOptions { max_width: 100 }) else { fail std.NotFound {} }
+    assert kind == ".jpg" && !opt_has(out, "51.5N") && !opt_has(out, "Exif")
+    assert image_notes(out, .Jpeg).profile == opt_profile()
+    let img = image.decode(out, IMAGE_CAPS)?
+    assert img.w == 100u32 && img.h == 200u32 && opt_corner(img) == "right top"
+}
+
+test "optimize: every EXIF orientation" {
+    let img = opt_picture(40u32, 24u32)
+    let want = ["left top", "right top", "right bottom", "left bottom", "left top", "right top", "right bottom", "left bottom"]
+    for turn in 1u32..9u32 {
+        let out = turned(img, turn)
+        assert opt_corner(out) == want[(turn - 1u32).to_u64()]
+        assert (out.w == 40u32) == (turn < 5u32)
+    }
+}
+
+test "optimize: a small JPEG only loses its metadata" {
+    let jpeg = image.jpeg_encode_420(opt_picture(64u32, 64u32), 60u32)?
+    let .Some((out, _)) = shrink_image(opt_with_exif(jpeg, 1u8), ShrinkOptions {}) else { fail std.NotFound {} }
+    assert out == jpeg
+}
+
+test "optimize: drawings stay exact, photos saved as PNG become JPEG" {
+    let png = png_with_profile(image.png_encode(opt_picture(300u32, 200u32))?, opt_profile())
+    assert image_notes(png, .Png).profile == opt_profile()
+    let .Some((webp, kind)) = shrink_image(png, ShrinkOptions {}) else { fail std.NotFound {} }
+    assert kind == ".webp" && opt_has(webp, "ICCP") && image.decode(webp, IMAGE_CAPS)?.pixels == opt_picture(300u32, 200u32).pixels
+
+    let photo = opt_picture(300u32, 200u32)
+    let seed: u64 = 1u64
+    for i in 0..photo.pixels.len() {
+        seed = (seed * 48271u64) % 2147483647u64
+        if i % 4u64 != 3u64 { photo.pixels[i] = (100u64 + i / 4u64 % 300u64 / 4u64 + seed % 6u64).to_u8() }
+    }
+    let .Some((_, other)) = shrink_image(image.png_encode(photo)?, ShrinkOptions {}) else { fail std.NotFound {} }
+    assert other == ".jpg"
+}
+
+test "optimize: what it cannot improve or read is left alone" {
+    let tiny: Vec<u8> = std.bytes.of_str("GIF89a")
+    assert shrink_image(tiny, ShrinkOptions {}).is_none()
+    let png = image.png_encode(opt_picture(100u32, 100u32))?
+    let cut: Vec<u8> = png[0..60].to_vec()
+    assert shrink_image(cut, ShrinkOptions {}).is_none()
+    let empty: Vec<u8> = Vec.new()
+    assert shrink_image(empty, ShrinkOptions {}).is_none()
+}
+
+test "optimize: a second run over a directory changes nothing" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/s/images")?
+        std.sys.Fs.write("/s/images/wide.jpg", image.jpeg_encode(opt_picture(400u32, 100u32), 95u32)?)?
+        std.sys.Fs.write("/s/images/plan.png", image.png_encode(opt_picture(400u32, 100u32))?)?
+        std.sys.write_text("/s/images/broken.png", "not a picture")?
+        let options = ShrinkOptions { max_width: 200 }
+        let planned = optimize_dir("/s", options, true)?
+        assert planned.len() == 3u64 && !std.sys.Fs.exists("/s/images/plan.webp")?
+        let first = optimize_dir("/s", options, false)?
+        assert !first[0].changed && first[1].changed && first[2].changed && first[1].webp.is_some()
+        assert image.inspect(std.sys.Fs.read("/s/images/wide.jpg")?, IMAGE_CAPS)?.w == 200u32
+        for f in optimize_dir("/s", options, false)? { assert !f.changed }
+    }
+}

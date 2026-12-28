@@ -61,7 +61,7 @@ Quote dates (`date: "2026-12-27"`). Plural `tags` keep order; a singular `tag` i
 - **Fence titles:** `title="..."` on a fenced code block works like Starlight/Expressive Code and produces a styled code frame. Syntax highlighting supports Blood, Shell/Bash, JavaScript/TypeScript/JSX/TSX, JSON, YAML/TOML, Python, Rust, SQL, C/C++, Kotlin, Swift, Diff, and a generic mode. HTML, XML, and CSS fences fall back to escaped plain code.
 - **Tabs:** Starlight tabs render with client JavaScript. redpen has no tabs shortcode; render alternatives as separate `###` headings or bold labels, or as `details` disclosures where all content is available without script.
 - **Cards:** wrap `link-card` entries or `card` blocks in `cards`. A self-closing `card` with `description` works for simple link cards; block form adds a Markdown body.
-- **Images:** move originals into `static/` (for example `static/images/`). Use the `figure` shortcode with explicit `width`/`height` and lazy loading, or reference optimized `.avif`/`.webp` derivatives from templates. Run `scripts/optimize-images.sh` or `redpen optimize-images` when you want derivatives.
+- **Images:** move originals into `static/` (for example `static/images/`). Use the `figure` shortcode with explicit `width`/`height` and lazy loading, or plain Markdown images. Run `redpen optimize-images` to shrink them; `.avif`/`.webp` files next to an image are offered to browsers automatically.
 
 ## Links and heading slugs
 

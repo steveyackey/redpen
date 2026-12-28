@@ -378,12 +378,21 @@ test "cli: remove deletes by slug, url or source within content directories" {
     }
 }
 
-test "cli: optimize-images explains a missing script" {
+test "cli: optimize-images shrinks what is in the static directory" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks } {
-        assert cli_test_new_site("/site") == 0u8
-        let r = cli_test_run(["optimize-images", "/site"])
-        assert r.0 == 1u8
-        assert r.2.contains("scripts/optimize-images.sh not found")
+        std.sys.Fs.make_dir_all("/site/content")?
+        std.sys.write_text("/site/site.yaml", "title: T\n")?
+        let none = cli_test_run(["optimize-images", "/site"])
+        assert none.0 == 1u8 && none.2.contains("no static directory in /site")
+        std.sys.Fs.make_dir_all("/site/static/images")?
+        std.sys.Fs.write("/site/static/images/a.jpg", image.jpeg_encode(image.Image { w: 64, h: 32, pixels: Vec.filled<u8>(8192u64, 200u8) }, 90u32)?)?
+        let dry = cli_test_run(["optimize-images", "/site", "--max-width", "32", "--dry-run"])
+        assert dry.0 == 0u8 && dry.1.contains("would change 1 of 1 images")
+        let r = cli_test_run(["optimize-images", "/site", "--max-width", "32", "--json"])
+        assert r.0 == 0u8 && r.1.contains("\"changed\":true")
+        assert image.inspect(std.sys.Fs.read("/site/static/images/a.jpg")?, IMAGE_CAPS)?.w == 32u32
+        assert cli_test_run(["optimize-images", "--quality", "0"]).0 == 2u8
+        assert cli_test_run(["optimize-images", "--max-width"]).0 == 2u8
     }
 }
 
