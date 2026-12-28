@@ -17,6 +17,10 @@ Commit messages are the release input: **use Conventional Commits**
    - Creates the GitHub Release with generated notes and attaches
      `scripts/install.sh`.
    - If there are no releasable commits, nothing is released.
+   - `package.json` replaces `@semantic-release/npm` with a tiny package that is
+     already installed. redpen is not published to npm, and that plugin brings
+     in a full copy of npm. Remove the override before adding the plugin to
+     `.releaserc.json`.
 2. **Binary matrix** builds the tagged commit on:
    | Platform | Runner | Asset |
    | --- | --- | --- |
