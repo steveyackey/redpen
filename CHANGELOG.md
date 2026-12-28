@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0](https://github.com/steveyackey/redpen/compare/v0.5.0...v0.6.0) (2026-12-28)
+
+### Features
+
+* support Windows ([24aa265](https://github.com/steveyackey/redpen/commit/24aa265659dd8f8161a8f5e1cdd91620a2b773f3))
+
 ## [0.5.0](https://github.com/steveyackey/redpen/compare/v0.4.0...v0.5.0) (2026-12-28)
 
 ### Features
