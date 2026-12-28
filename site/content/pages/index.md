@@ -4,7 +4,7 @@ description: "redpen is a static site generator for docs, sites, and blogs, writ
 updated: "2026-12-27"
 ---
 
-**redpen** is a static site generator written in Blood. It can build docs, sites, and blogs from Markdown, YAML, and HTML templates. Your content is generated as plain HTML and CSS. JavaScript is optional, enabling enhanced search capabilities. Each page is also published as agent-friendly Markdown.
+**redpen** is a static site generator written in Blood. It can build docs, sites, and blogs from Markdown, YAML, and HTML templates. Your content is generated as plain HTML and CSS. JavaScript is optional within redpen templates, making search capabilities more reactive. Each page is also published in Markdown for easy agent consumption.
 
 ## Install
 
@@ -26,7 +26,7 @@ On 64-bit Windows, in PowerShell:
 irm https://use-redpen.dev/install.ps1 | iex
 ```
 
-Then make a site and open the editor:
+Then, make a site and open the editor:
 
 ```sh
 redpen new my-site

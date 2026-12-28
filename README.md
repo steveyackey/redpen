@@ -32,7 +32,7 @@ docker run --rm -it -p 127.0.0.1:8080:8080 -v "${PWD}:/site" ghcr.io/steveyackey
 
 Open the link it prints. `new my-site`, `build`, and every other command work the same way.
 
-Then make a site, write in it, and build it:
+Then, make a site, write in it, and build it:
 
 ```sh
 redpen new my-site      # a starter blog and docs site
