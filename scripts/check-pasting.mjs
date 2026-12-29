@@ -62,7 +62,8 @@ const paste = async () => {
   for (let i = 0; i < 100 && await run("return window.rendering > 0"); i++) await sleep(10);
   await sleep(15);
 };
-const type = async (words) => { for (const c of words) await send("Input.dispatchKeyEvent", { type: "keyDown", key: c, text: c, code: c === " " ? "Space" : "Key" + c.toUpperCase() }); };
+/** Without a wait between the keys, like someone who types fast. */
+const type = (words) => Promise.all([...words].map((c) => send("Input.dispatchKeyEvent", { type: "keyDown", key: c, text: c, code: c === " " ? "Space" : "Key" + c.toUpperCase() })));
 /** Copy with the types that another program would write. */
 const other = async (types) => {
   await run(`const box = document.createElement("textarea"); box.id = "other"; box.value = "x"; document.body.append(box); box.focus(); box.select();
@@ -77,6 +78,7 @@ let count = 0;
 const same = (what, seen, wanted) => { count++; if (seen !== wanted) failures.push(`--- ${what}\n${seen}\n--- wanted\n${wanted}\n`); };
 
 // Places in the middle of a text, in the order of the page.
+const NESTED = "- A1 textual\n  - B1 one\n  - B2 more\n    - C1 cat\n    - C2 dog\n  - B3 fox\n  - B4 owl\n- A2 ant\n\nMid\n\n1. Install it\n\n   Run the command below.\n\n   - on Mac\n   - on Linux\n\n2. Done\n\nEnd";
 const MORE = "- [linked](https://b.com/)\n- **boldly**\n- Mixed [tail](https://c.com/)\n\nWords\n\n1. Loose uno\n\n   Second dos\n\n2. Loose tres\n\n{{< bare >}}\n\n```js\ncode quatro\n  deeper cinco\n```\n\nAfter seis words\n\nEnd";
 const spots = [["alpha", 2], ["beta", 2], ["gamma", 2], ["delta", 2], ["epsilon", 2], ["zeta", 2], ["eta three", 2], ["theta", 2], ["iota", 2], ["kappa", 2], ["lambda", 2], ["Quote mu", 7], ["Quote nu", 7], ["Left xi", 2], ["Right pi", 2], ["Last sigma", 7], ["tau", 2], ["upsilon", 2], ["Inner phi", 7], ["omega", 2]];
 const inTable = (i) => i >= 13 && i <= 15, inNote = (i) => i === 17 || i === 18;
@@ -88,12 +90,13 @@ try {
   fs.writeFileSync(sheet, PAGE);
   fs.mkdirSync(path.join(site, "templates/components"), { recursive: true });
   fs.writeFileSync(path.join(site, "templates/components/bare.html"), "<ul><li>Bare item</li></ul>");
+  fs.writeFileSync(path.join(site, "templates/components/dot.html"), '<span class="dot"></span>');
   fs.writeFileSync(path.join(site, "templates/components/said.html"), "<blockquote><p>Bare words</p></blockquote>");
   fs.writeFileSync(path.join(site, "templates/components/top.html"), "<h2>Bare head</h2>");
-  await reach(["text: () => regionMarkdown(root, region.first, region.tail).trim()", "reset: () => { while (past.length > 1) undo(); }", "idle: () => !app.dirty"]);
+  await reach(["text: () => regionMarkdown(root, region.first, region.tail).trim()", "reset: () => { while (past.length > 1) undo(); }", "idle: () => !app.dirty", "outline: () => { const out = [], lines = new Map(), w = page.createTreeWalker(root, 4); while (w.nextNode()) { const at = w.currentNode.parentElement; if (at.closest('[data-rp-md], [data-rp-chrome]')) continue; const line = at.closest('p, li, h1, h2, h3, h4, h5, h6, td, th, pre') ?? at; lines.set(line, (lines.get(line) ?? '') + w.currentNode.data); } for (const [line, text] of lines) { let depth = 0; for (let li = line.closest('li'); li && root.contains(li); li = li.parentElement.closest('li')) depth++; for (const word of text.match(/[a-z\\d]+/gi) ?? []) out.push([word, depth]); } return out; }"]);
   await open(site, "content/pages/sheet.md");
   await settled("content/pages/sheet.md");
-  await run('window.rendering = 0; const was = window.fetch; window.fetch = (...all) => { if (!String(all[0]?.url ?? all[0]).includes("render")) return was(...all); window.rendering++; return new Promise((go) => setTimeout(go, window.slow ?? 0)).then(() => was(...all)).finally(() => setTimeout(() => window.rendering--, 5)); };');
+  await run('window.rendering = 0; const was = window.fetch; window.fetch = (...all) => { if (!String(all[0]?.url ?? all[0]).includes("render")) return was(...all); window.rendering++; return new Promise((go) => setTimeout(go, window.slow ?? 0)).then(() => window.failing ? Promise.reject(new TypeError("offline")) : was(...all)).finally(() => setTimeout(() => window.rendering--, 5)); };');
   same("the page as it is", await text(), BODY);
   const only = process.env.ONLY ?? "";
   let shown = PAGE;
@@ -113,22 +116,45 @@ try {
   // ---- Every selection, over itself and back again ---------------------------
   /** `whole` tells whether a cut from one place to another can be put back as it was. */
   const pairs = async (spots, body, whole) => {
-    for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) for (const [way, take] of [["copy", copy], ["cut", cut]]) {
+    const outline = () => run("return inside.outline()"), all = await outline();
+    /** Words that are there once and that a selection leaves alone keep their order, and their depth in lists. */
+    const untouched = async (what, i, j, depths) => {
+      const place = ([words, by]) => { const at = body.indexOf(words) + by; return at; };
+      const outside = body.slice(0, place(spots[i])).replace(/[a-z\d]+$/i, "") + " " + body.slice(place(spots[j])).replace(/^[a-z\d]+/i, "");
+      const kept = all.filter(([word]) => all.filter(([other]) => other === word).length === 1 && new RegExp(`\\b${word}\\b`).test(outside)).map(([word]) => word);
+      const list = (words) => words.filter(([word]) => kept.includes(word)).map(([word, depth]) => depths ? word + depth : word).join(" ");
+      same("order after " + what, list(await outline()), list(all));
+    };
+    for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) for (const [way, take] of [["copy", copy], ["cut", cut], ["Backspace", null], ["typing", null]]) {
       const what = `${way} and paste from ${spots[i][0]} to ${spots[j][0]}`;
       await select(spots[i], spots[j]);
+      if (!take) {
+        if (way === "Backspace") await press("Backspace", "Backspace", 8);
+        await type("Zy");
+        await untouched(what.replace("and paste ", ""), i, j, false);
+        if ((await text()).split("Zy").length !== 2) failures.push("--- typing goes nowhere after " + what.replace("and paste ", "") + "\n" + await text());
+        await reset();
+        continue;
+      }
       await take(); await paste();
       const seen = await text();
       if (whole(i, j)) same(what, seen, body);
       else { same("letters after " + what, letters(seen), letters(body)); same("litter after " + what, litter(seen), null); }
-      await type("Zz");
+      if (whole(i, j)) await untouched(what, i, j, true); else await untouched(what, i, j, false);
+      await type("Zy");
       const typed = await text();
-      if (typed.split("Zz").length !== 2) failures.push("--- typing goes nowhere after " + what + "\n" + typed);
+      if (typed.split("Zy").length !== 2) failures.push("--- typing goes nowhere after " + what + "\n" + typed);
       if (litter(typed)) failures.push("--- litter after typing after " + what + "\n" + typed);
       await reset();
     }
   };
   // Cells and components keep their shape when a part of them is deleted, so what is pasted cannot be put back as it was.
   if (part("pairs")) await pairs(spots, BODY, (i, j) => !inTable(i) && !inTable(j) && inNote(i) === inNote(j));
+  if (part("nested")) {
+    await show(NESTED);
+    await pairs([["A1", 2], ["textual", 4], ["B1 one", 4], ["more", 0], ["more", 2], ["cat", 1], ["dog", 3], ["fox", 1], ["owl", 2], ["ant", 1], ["Mid", 1], ["Install", 3], ["Run", 1], ["below.", 6], ["Mac", 1], ["Linux", 2], ["Done", 2], ["End", 3]], NESTED, () => true);
+    await show(BODY);
+  }
   if (part("more")) {
     await show(MORE);
     await pairs([["linked", 0], ["linked", 6], ["boldly", 0], ["boldly", 6], ["Mixed", 2], ["tail", 4], ["uno", 1], ["Second", 7], ["dos", 3], ["tres", 2], ["quatro", 2], ["cinco", 2], ["seis", 2], ["End", 3]], MORE, (i, j) => (i < 10 || i > 11) && (j < 10 || j > 11));
@@ -149,9 +175,9 @@ try {
       if (!window[i + "-" + j]) window[i + "-" + j] = letters(seen);
       same("letters after " + what, letters(seen).length, window[i + "-" + j].length);
       if (seen === BODY) failures.push("--- nothing pasted: " + what);
-      await type("Zz");
+      await type("Zy");
       const typed = await text();
-      if (typed.split("Zz").length !== 2) failures.push("--- typing goes nowhere after " + what + "\n" + typed);
+      if (typed.split("Zy").length !== 2) failures.push("--- typing goes nowhere after " + what + "\n" + typed);
       await reset();
     }
   }
@@ -170,16 +196,16 @@ try {
     try {
       const did = await does();
       if (typeof wanted === "function") { wanted(await text()); wanted = await text(); }
-      if (wanted.includes("|here|")) await type("Zz");
-      const goal = wanted.replace("|here|", "Zz");
+      if (wanted.includes("|here|")) await type("Zy");
+      const goal = wanted.replace("|here|", "Zy");
       same(what, await text(), goal);
       let saved;
       for (let i = 0; i < 60; i++) { saved = fs.readFileSync(sheet, "utf8"); if (saved.trim().endsWith(goal)) break; await sleep(50); }
       if (!saved.trim().endsWith(goal)) failures.push("--- not saved: " + what + "\n" + saved);
       if (!page.includes("&nbsp;")) same("hard spaces after " + what, (await text()).match(/.{0,20}&nbsp;.{0,20}/)?.[0] ?? null, null);
-      if (!goal.includes("Zz") && did !== "title") {
-        await type("Zz");
-        same("typing after " + what, (await text()).split("Zz").length, 2);
+      if (!goal.includes("Zy") && did !== "title") {
+        await type("Zy");
+        same("typing after " + what, (await text()).split("Zy").length, 2);
       }
       await reset();
       same("undo of " + what, await text(), page);
@@ -250,11 +276,62 @@ try {
       await trying("a component that is " + words + ", at the end", tag + "\n\nEnd", async () => { await grab(); await select(["End", 3]); await paste(); }, tag + "\n\nEnd\n\n" + tag + "\n\n|here|");
     }
     await trying("raw HTML into a list", THREE + "\n\nAbove\n\n<ul><li>Raw</li></ul>\n\nBelow", async () => { await copyWords(["Above", 0], ["Below", 5]); await select(["Two", 3]); await paste(); }, "- Item One\n- Item TwoAbove\n\n<ul><li>Raw</li></ul>\n\nBelow|here|\n\n- Item Three\n\nAbove\n\n<ul><li>Raw</li></ul>\n\nBelow", "title: Sheet\nraw_html: true");
+    const STEPS = "1. Install it\n\n   Run the command below.\n\n   - on Mac\n   - on Linux\n\n2. Done";
+    await trying("two paragraphs above a list in an item", "Aa\n\nBb\n\n" + STEPS, async () => { await copyWords(["Aa", 0], ["Bb", 2]); await select(["below.", 6]); await paste(); }, "Aa\n\nBb\n\n" + STEPS.replace("below.", "below.Aa\n\n   Bb|here|"));
+    await trying("two plain lines above a list in an item", STEPS, async () => { await other({ "text/plain": "Aa\nBb" }); await select(["below.", 6]); await paste(); }, STEPS.replace("below.", "below.Aa\n\n   Bb|here|"));
+    for (const [where, by, wanted] of [["before", 0, "- Alpha\n- |here|{{< dot >}}Bravo"], ["after", 1, "- Alpha\n- {{< dot >}}\n- |here|Bravo"]]) await trying("Enter and typing " + where + " a component in an item", "- Alpha\n- {{< dot >}}Bravo", async () => { await run(FRAME + "const e = root.querySelectorAll('li')[1]; root.focus(); d.getSelection().collapse(e, " + by + ")"); await press("Enter", "Enter", 13); }, by ? wanted : "- Alpha\n-\n- |here|{{< dot >}}Bravo");
+    const DEEP = "- A1 text\n  - B1\n  - B2 more\n    - C1\n    - C2\n  - B3\n  - B4";
+    await trying("Backspace from an item into one inside", DEEP, async () => { await select(["text", 0], ["more", 0]); await press("Backspace", "Backspace", 8); }, "- A1 |here|more\n  - C1\n  - C2\n  - B3\n  - B4");
+
+    // What other programs get.
+    const elsewhere = async (get = "value") => {
+      await run('const box = document.createElement("textarea"); box.id = "other"; document.body.append(box); box.focus();');
+      await chord("v", "paste"); await sleep(60);
+      const got = await run('const box = document.querySelector("#other"); const { value } = box; box.remove(); return value;');
+      return got;
+    };
+    const got = async (what, page, from, to, wanted) => trying(what, page, async () => { await copyWords(from, to); same(what + ", elsewhere", await elsewhere(), wanted); return "title"; }, page);
+    await got("words of inline code", "Run `npm install` now", ["npm", 0], ["install", 7], "npm install");
+    await got("words with code between them", "Run `npm install` **now** [here](/x/)", ["Run", 0], ["here", 4], "Run npm install now here");
+    await got("two paragraphs", "Run `npm`\n\n**now**", ["Run", 0], ["now", 3], "Run `npm`\n\n**now**");
+
+    // The same words from another program have a form of their own.
+    await trying("the same words, copied elsewhere", "Pst here\n\nEnd", async () => {
+      await copyWords(["Pst", 0], ["Pst", 3]);
+      await other({ "text/plain": "Pst", "text/html": '<a href="https://c.com/">Pst</a>' });
+      await select(["End", 3]); await paste();
+    }, "Pst here\n\nEnd[Pst](https://c.com/)|here|");
+
+    // With Shift, only the words.
+    const words = async () => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "V", code: "KeyV", windowsVirtualKeyCode: 86, modifiers: MOD | 8, commands: type === "keyDown" ? ["pasteAndMatchStyle"] : [] }); await sleep(60); };
+    await trying("only the words of bold and a link", "**bold** and [linked](/x/)\n\nEnd", async () => { await copyWords(["bold", 0], ["linked", 6]); await select(["End", 3]); await words(); }, "**bold** and [linked](/x/)\n\nEndbold and linked|here|");
+    await trying("only the words of two blocks", "## Head\n\n- **bold**\n\nEnd", async () => { await copyWords(["Head", 0], ["bold", 4]); await select(["End", 3]); await words(); }, "## Head\n\n- **bold**\n\nEndHead\n\nbold|here|");
+    await trying("only the words of another program", "End", async () => { await other({ "text/plain": "# Not a head", "text/html": "<h1>Not a head</h1>" }); await select(["End", 3]); await words(); }, "End# Not a head|here|");
+
+    // A paste that fails can be tried again.
+    await trying("a paste that fails", "Start here", async () => {
+      await copyWords(["Start", 0], ["Start", 5]);
+      await select(["here", 0], ["here", 4]);
+      await run("window.failing = true;");
+      await paste();
+      same("the page after a paste that failed", await text(), "Start here");
+      await run("window.failing = false;");
+      const again = "[...document.querySelectorAll('button')].find((b) => b.checkVisibility() && b.textContent.trim() === 'Try again')";
+      await until("a button to try again", "return Boolean(" + again + ")");
+      await run(again + ".click()"); await sleep(150);
+    }, "Start Start|here|");
     // The server takes its time.
     await run("window.slow = 400;");
     await trying("typing while a paste is on its way", "Start here", async () => { await copyWords(["Start", 0], ["Start", 5]); await select(["here", 4]); await chord("v", "paste"); await type("Qq"); await sleep(700); }, "Start hereStartQq|here|");
     await trying("two pastes at once", "Start here", async () => { await copyWords(["Start", 0], ["Start", 5]); await select(["here", 4]); await chord("v", "paste"); await chord("v", "paste"); await sleep(1100); }, "Start hereStartStart|here|");
     await trying("a paste over words, and typing elsewhere", "Start here\n\nEnd", async () => { await copyWords(["Start", 0], ["Start", 5]); await select(["here", 0], ["here", 4]); await chord("v", "paste"); await select(["End", 3]); await type("Qq"); await sleep(700); }, "Start Start\n\nEndQq|here|");
+    const undone = async () => { await run('document.querySelector("#undo").click()'); };
+    await trying("Undo elsewhere while a paste is on its way", "Start here\n\nEnd", async () => { await copyWords(["Start", 0], ["Start", 5]); await select(["End", 3]); await type("q"); await select(["here", 4]); await chord("v", "paste"); await undone(); await sleep(700); }, "Start hereStart\n\nEnd");
+    await trying("Undo of the place for a paste", "Start here\n\nEnd", async () => {
+      await copyWords(["Start", 0], ["Start", 5]); await select(["End", 3]); await type("q"); await chord("v", "paste"); await undone(); await sleep(700);
+      same("the message about its place", /its place is gone/.test(await run("return document.body.innerText")), true);
+      return "title";
+    }, "Start here\n\nEnd");
     await run("window.slow = 0;");
   }
   if (part("drag")) {
@@ -340,6 +417,15 @@ try {
     await sleep(1500);
     same("a late paste on the next page", await text(), "Near words");
     same("a late paste on its own page", fs.readFileSync(post, "utf8"), POST);
+    // Leaving and coming back.
+    await go("content/posts/other.md");
+    await run("window.slow = 2500;");
+    await select(["words", 5]);
+    await chord("v", "paste");
+    await go("content/pages/near.md");
+    await go("content/posts/other.md");
+    await sleep(3000);
+    same("a paste after coming back", (await text()).startsWith("Post wordsSee [near]("), true);
     await run("window.slow = 0;");
     await go("content/pages/sheet.md");
   }

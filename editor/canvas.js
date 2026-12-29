@@ -902,7 +902,7 @@ function splitItem(item, range) {
   // Not the empty text before a list inside: the browser would write into that list.
   const spot = [...first.childNodes].find((node) => node.nodeType === 3 ? node.data.replace(HOLDERS, '').trim() : node.nodeType === 1 && node.tagName !== 'INPUT');
   if (spot?.nodeType === 3) selection().collapse(spot, 0);
-  else if (spot && !/^(BR|IMG)$/.test(spot.tagName)) placeCaret(spot);
+  else if (spot && !/^(BR|IMG|RP-INLINE)$/.test(spot.tagName)) placeCaret(spot);
   else selection().collapse(first, spot ? [...first.childNodes].indexOf(spot) : 0);
 }
 
@@ -1580,6 +1580,7 @@ function listen() {
   page.addEventListener('click', onClick);
   page.addEventListener('copy', onCopy);
   page.addEventListener('cut', onCopy);
+  page.addEventListener('keydown', onPasteKey, true);
   page.addEventListener('paste', onPaste);
   page.addEventListener('beforeinput', (event) => {
     if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && clearParted()) {

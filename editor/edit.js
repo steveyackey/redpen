@@ -182,7 +182,7 @@ function collapseTo(marker, line) {
   if (before?.nodeType === 3) {
     if (before !== at) [at, offset] = [before, before.length];
     // A space at the end of a line, or next to another one, is not shown, and gets lost.
-    if (before.data[offset - 1] === ' ' && (offset === before.length ? !before.nextSibling || before.nextSibling.nodeName === 'BR' : /\s/.test(before.data[offset]))) {
+    if (before.data[offset - 1] === ' ' && (offset === before.length ? !before.nextSibling || before.nextSibling.nodeName === 'BR' || isBlock(before.nextSibling) : /\s/.test(before.data[offset]))) {
       before.replaceData(offset - 1, 1, NBSP);
       hardSpace = { node: before, at: offset - 1 };
     }
@@ -202,6 +202,9 @@ function trimEnd(line) {
   }
 }
 
+/** Items whose first text was cut, with more below it. What is pasted next may end in that text again. */
+const cutOpen = new WeakSet();
+
 /** Paragraphs that were made around the text of an item, when others came below it. */
 const madeLines = new WeakSet();
 
@@ -219,6 +222,11 @@ function joinLines(upper, lower, level = false) {
   const below = lower.tagName === 'LI' ? itemParts(lower).below : into && root.contains(into) && !into.contains(lower) ? blocksAfter(lower) : [];
   addToLine(upper, lower.tagName === 'LI' ? takeText(lower) : [...lower.childNodes]);
   const end = blocksOf(upper, lower);
+  if (below.length && into?.contains(lower)) {
+    // What is below an item inside takes its place in the list there.
+    if (!level && below.every(isList)) lower.replaceWith(...below.flatMap(listItems));
+    return upper;
+  }
   if (upper === into && below.some(isText)) {
     // With paragraphs below it, the text of an item is one too.
     const p = page.createElement('p');
@@ -235,6 +243,11 @@ function joinLines(upper, lower, level = false) {
     }
   } else if (below.length === 1 && isList(below[0])) { if (!level) lower.replaceWith(...listItems(below[0])); return upper; }
   else if (below.length) { lower.prepend(page.createElement('br')); return upper; }
+  else if (level && !into && blocksAfter(lower).length && !sibling(lower, -1)) {
+    cutOpen.add(lower.parentElement);
+    lower.append(page.createElement('br'));
+    return upper;
+  }
   prune(lower, end);
   return upper;
 }

@@ -266,7 +266,7 @@ function listMarkdown(list, context) {
   const ordered = list.tagName === 'OL';
   let number = Number(list.getAttribute('start') ?? 1);
   const inner = { ...context, bullet: ordered ? undefined : context.bullet, delimiter: undefined, sameNumber: false };
-  return items.map((item) => {
+  const written = items.map((item) => {
     const marker = ordered ? number + (context.delimiter ?? '.') : (context.bullet ?? '-');
     if (!context.sameNumber) number += 1;
     const box = checkboxOf(item);
@@ -277,7 +277,10 @@ function listMarkdown(list, context) {
     }).join('');
     if (box) text = (box.hasAttribute('checked') ? '[x] ' : '[ ] ') + text;
     return (marker + ' ' + text.replace(/\n(?=[^\n])/g, '\n' + ' '.repeat(marker.length + 1))).trimEnd();
-  }).join(loose ? '\n\n' : '\n');
+  });
+  // Empty items inside each other would read as a line across the page.
+  if (written.some((text) => /^([-*])( \1){2,}$/m.test(text)) && context.bullet !== '+') return listMarkdown(list, { ...context, bullet: '+' });
+  return written.join(loose ? '\n\n' : '\n');
 }
 
 /** Children as Markdown, with runs of inline content taken together. */
