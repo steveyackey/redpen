@@ -293,6 +293,24 @@ End words
     await sleep(900);
   }, parts);
 
+  const pic = "![Pic](/images/pic.png)";
+  for (const [what, before, after] of [
+    ["that ends in a picture, before it, with a list inside", `- Outer item ${pic}\n  - Inner item\n`, `- Outer item\n-\n- New${pic}\n  - Inner item\n`],
+    ["that ends in a picture, before it", `- Outer item ${pic}\n- Last\n`, `- Outer item\n-\n- New${pic}\n- Last\n`],
+    ["in the middle of a list", "- Outer item\n- Last\n", "- Outer item\n\nNew\n\n- Last\n"],
+    ["at the end of a list", "- First\n- Outer item\n", "- First\n- Outer item\n\nNew\n"],
+  ]) await trying("Enter twice in an item " + what, async () => {
+    fs.writeFileSync(sheet, parts + "\n" + before);
+    await sleep(900);
+    await caret("Outer item", true);
+    for (let i = 0; i < 2; i++) await press("Enter", "Enter", 13);
+    await type("New");
+    await becomes("the page after Enter twice in an item " + what, parts + "\n" + after);
+    await sleep(400);
+    fs.writeFileSync(sheet, parts);
+    await sleep(900);
+  }, parts);
+
   // An upload that takes a while.
   const other = path.join(blocks, "content/pages/about.md"), about = fs.readFileSync(other, "utf8");
   await run(`const real = window.fetch; window.fetch = async (url, how) => { if (String(url).includes("upload?")) await new Promise((done) => { window.finishUpload = done; }); return real(url, how); }`);

@@ -399,11 +399,11 @@ Compares the templates, `style.css`, and `favicon.svg` of a site with every vers
 | `--all` | With `--diff` or `-o`: include the files that `--apply` would update, and those that are your own or that you removed |
 | `--json` | Print a JSON object |
 
-- It does not write through symbolic links, or to a read-only file. The list names such files, and links that lead nowhere, and the others are still updated.
-- The two versions after a file, as in "yours is from 0.1.0, the newest from 0.7.6", are the releases that brought that text of the file.
-- When a stopped update left unfinished files (`.NAME.blood-tmp-…`), the next `--apply` removes those that hold redpen's own text.
+- It does not write through symbolic links, to a read-only file, or in a read-only directory. The list names such files, files that cannot be read, and links that lead nowhere, and the others are still updated.
+- The two versions after a file, as in "yours is from 0.1.0, the newest from 0.7.6", are the releases that brought that text of the file. After `--apply`, an updated file says "was from 0.1.0, now from 0.7.6".
+- When a stopped update left unfinished files (`.NAME.blood-tmp-…`), the next `--apply` that succeeds removes those that hold redpen's own text.
 - With `--apply`, all files are written or none. It writes nothing and exits `1` when the site would not build or its audit would find a new problem. When the site does not build as it is now, it shows that error.
-- With `--json`: `{ok, version, applied, own_theme, files, new_problems}`, with `diff`, `out` and `written`, or `old_versions` when they apply. Each file has `path`, `status`, `from`, `to`, `newer_version`, `lines_added`, `lines_removed`, and `changes`, and `waits_for` when it waits. `site_error` says why the site does not build now. The status is `current`, `update`, `new`, `edited`, `waits`, `removed`, or `own` for a file that has little in common with any version.
+- With `--json`: `{ok, version, applied, own_theme, files, new_problems}`, with `diff`, `out` and `written`, or `old_versions` when they apply. Each file has `path`, `status`, `from`, `to`, `newer_version`, `lines_added`, `lines_removed`, and `changes`, and `waits_for` when it waits. `site_error` says why the site does not build now, and `unfinished_removed` how many unfinished files were removed. The status is `current`, `update`, `new`, `edited`, `waits`, `removed`, or `own` for a file that has little in common with any version.
 
 ## version and help
 

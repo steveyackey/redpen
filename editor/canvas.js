@@ -890,6 +890,8 @@ function duplicateBlock(element) {
 
 function splitItem(item, range) {
   if (!range.collapsed) range.deleteContents();
+  // A caret can be in a picture, and splitting there would make two of it.
+  if (range.startContainer.nodeName === 'IMG') { range.setStartBefore(range.startContainer); range.collapse(true); }
   const rest = page.createRange();
   rest.selectNodeContents(item);
   rest.setStart(range.startContainer, range.startOffset);
@@ -916,7 +918,7 @@ function splitItem(item, range) {
   // Not the empty text before a list inside: the browser would write into that list.
   const spot = [...first.childNodes].find((node) => node.nodeType === 3 ? node.data.replace(HOLDERS, '').trim() : node.nodeType === 1 && node.tagName !== 'INPUT');
   if (spot?.nodeType === 3) selection().collapse(spot, 0);
-  else if (spot && spot.tagName !== 'BR') placeCaret(spot);
+  else if (spot && !/^(BR|IMG)$/.test(spot.tagName)) placeCaret(spot);
   else selection().collapse(first, spot ? [...first.childNodes].indexOf(spot) : 0);
 }
 
@@ -936,6 +938,9 @@ function outdentItem(item) {
   const list = item.parentElement;
   const after = [...list.children].slice([...list.children].indexOf(item) + 1);
   const outer = list.parentElement.closest('li');
+  const caret = caretRange();
+  const at = caret?.startContainer === item ? caret.startOffset : -1;
+  let first;
   keepCaret(() => {
     if (outer && root.contains(outer)) {
       if (after.length) {
@@ -960,11 +965,15 @@ function outdentItem(item) {
         rest.append(...after);
         made.push(rest);
       }
-      list.after(...(made.length ? made : [emptyParagraph()]));
+      if (!made.length) made.push(emptyParagraph());
+      list.after(...made);
       item.remove();
+      first = made[0];
     }
     if (!list.children.length) list.remove();
   });
+  // The caret of an empty item is in the item itself, which is gone.
+  if (first && at >= 0) selection().collapse(first, first.tagName === 'P' ? Math.min(at, first.childNodes.length) : 0);
 }
 
 function keepCaret(work) {
@@ -1242,7 +1251,7 @@ function onKey(event) {
     if (inside(item)) {
       event.preventDefault();
       const own = [...item.childNodes].filter((node) => !(node.nodeType === 1 && /^[UO]L$/.test(node.tagName)));
-      if (!own.some((node) => node.textContent.replace(HOLDERS, '').trim() || node.nodeType === 1 && node.querySelector('img')) && !item.querySelector(':scope > ul, :scope > ol')) outdentItem(item);
+      if (!own.some((node) => node.textContent.replace(HOLDERS, '').trim() || node.nodeType === 1 && (node.tagName === 'IMG' || node.querySelector('img'))) && !item.querySelector(':scope > ul, :scope > ol')) outdentItem(item);
       else splitItem(item, range);
       return changed();
     }

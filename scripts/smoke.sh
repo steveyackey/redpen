@@ -117,4 +117,25 @@ printf '<!-- mine -->' >> "$SITE/templates/404.html"
 cp "$SITE/templates/404.html" 404.mine
 "$BIN" update-theme "$SITE" --apply > /dev/null
 cmp "$SITE/templates/404.html" 404.mine || fail "an edited template changed"
+# What cannot be read or written is named, and the list still comes. Root may do everything, and Windows has other rules.
+case "$(uname -s)-$(id -u)" in MINGW*|MSYS*|*-0) ;; *)
+  cp 404.old "$SITE/templates/404.html"
+  chmod 555 "$SITE/templates"
+  "$BIN" update-theme "$SITE" --apply > theme.txt && code=0 || code=$?
+  chmod 755 "$SITE/templates"
+  [ "$code" = 0 ] || fail "a read-only directory stops update-theme"
+  grep -q "the directory templates is read-only" theme.txt || fail "a read-only directory is not named: $(cat theme.txt)"
+  printf 'x' > "$SITE/templates/mine.html"
+  for closed in templates/mine.html templates/partials; do
+    chmod 000 "$SITE/$closed"
+    "$BIN" update-theme "$SITE" > theme.txt && code=0 || code=$?
+    "$BIN" update-theme "$SITE" --apply > /dev/null 2> theme.err && applied=0 || applied=$?
+    chmod 755 "$SITE/$closed"
+    [ "$code" = 0 ] || fail "$closed stops update-theme when it cannot be read"
+    [ "$applied" = 1 ] || fail "the theme was updated though $closed cannot be read"
+    grep -q "templates/404.html" theme.txt && grep -q "Fix this first: .*$closed" theme.txt || fail "the list without $closed: $(cat theme.txt)"
+    grep -q "fix this first: .*$closed" theme.err || fail "the error without $closed: $(cat theme.err)"
+  done
+  cmp "$SITE/templates/404.html" 404.old || fail "the theme was updated though a template cannot be read" ;;
+esac
 echo "smoke ok"

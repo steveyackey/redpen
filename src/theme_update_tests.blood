@@ -151,7 +151,7 @@ test "update-theme: line ends, removed files, and other directories" {
         let yaml = std.sys.Fs.read_text("/w/site.yaml")?
         std.sys.write_text("/w/site.yaml", "$yaml\ntemplates_dir: ./look/\nstatic_dir: files\n")?
         let r = cli_test_run(["update-theme", "/w", "--apply"])
-        assert r.0 == 0u8 && r.1.contains("Removed by you, so not added again: look/tags.html") && r.1.contains("look/base.html  (yours is from 0.4.0, the newest from ")
+        assert r.0 == 0u8 && r.1.contains("Removed by you, so not added again: look/tags.html") && r.1.contains("look/base.html  (was from 0.4.0, now from ")
         assert !std.sys.Fs.exists("/w/look/tags.html")? && !std.sys.Fs.exists("/w/templates")?
         let now = std.sys.Fs.read_text("/w/look/base.html")?
         assert now != base.replace("\n", "\r\n") && now.contains("page-script.html")
@@ -310,5 +310,39 @@ test "update-theme: a path is one word for the shell" {
         std.sys.write_text("/my site/static/style.css", std.sys.Fs.read_text("/my site/static/style.css")?.replace("#0b5fff", "#c2410c"))?
         let r = cli_test_run(["update-theme", "/my site", "-o", "/new look"])
         assert r.1.contains("git apply ${shell_word(std.os.windows(), "/new look/theme.patch")}\n") && r.1.contains("redpen update-theme ${shell_word(std.os.windows(), "/my site")} --apply")
+    }
+}
+
+test "update-theme: a template with a byte that is not text still stops the build, and nothing changes" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_site("/b", "starter", "0.5.0")?
+        let post = std.sys.Fs.read_text("/b/templates/post.html")?
+        let bytes = std.sys.Fs.read("/b/templates/post.html")?
+        bytes.push(255u8)
+        std.sys.Fs.write("/b/templates/post.html", bytes)?
+        let unfinished = "/b/templates/.base.html.blood-tmp-1"
+        std.sys.write_text(unfinished, "")?
+        let old = std.sys.Fs.read_text("/b/templates/404.html")?
+        let r = cli_test_run(["update-theme", "/b", "--apply"])
+        assert r.0 == 1u8 && r.2.contains("the site does not build now; fix this first: template error: byte ") && r.2.contains(" of post.html is not valid UTF-8")
+        assert std.sys.Fs.read_text("/b/templates/404.html")? == old && !std.sys.Fs.exists("/b/$EDIT_TRASH")?
+        // "Nothing was changed" is true for unfinished files too.
+        assert std.sys.Fs.exists(unfinished)?
+        std.sys.write_text("/b/templates/post.html", post)?
+        let done = cli_test_run(["update-theme", "/b", "--apply", "--json"])
+        assert done.0 == 0u8 && done.1.contains("\"unfinished_removed\":1") && !std.sys.Fs.exists(unfinished)?
+    }
+}
+
+test "update-theme: what is done is said as done" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_site("/w", "starter", "0.5.0")?
+        std.sys.write_text("/w/static/style.css", "body { color: teal }\n")?
+        assert cli_test_run(["update-theme", "/w"]).1.contains("run `redpen update-theme /w --apply`")
+        let out = cli_test_run(["update-theme", "/w", "-o", "/w-new"]).1
+        assert out.contains("Add what they need to it from /w-new/static/style.css, then run `redpen update-theme /w --apply`") && !out.contains("-o DIR")
+        std.sys.write_text("/w/static/style.css", std.sys.Fs.read_text("/w-new/static/style.css")?)?
+        let r = cli_test_run(["update-theme", "/w", "--apply"])
+        assert r.0 == 0u8 && r.1.contains("templates/404.html  (was from ") && r.1.contains(", now from ") && !r.1.contains("yours is from")
     }
 }

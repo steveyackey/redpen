@@ -749,7 +749,7 @@ pub fn load_templates_dir(dir: str, prefix: str, mut set: TemplateSet) -> () nee
         if entry.kind is .Dir {
             load_templates_dir(full, rel, mut set)?
         } else if entry.kind is .File && entry.name.ends_with(".html") {
-            let src = source_text(std.sys.Fs.read_text(full)?)
+            let src = try { source_text(std.sys.Fs.read_text(full)?) } catch { std.Malformed { at } => fail TemplateError { message: "byte $at of $rel is not valid UTF-8", line: 0u64 }, _ => ? }
             try { set.add(rel, src)? } catch { TemplateError { message, line } => fail TemplateError { message: "$message in $rel", line: line } }
         }
     }

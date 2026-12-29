@@ -20,6 +20,8 @@ version=$(sed -n 's/^[[:space:]]*version: "\([^"]*\)".*/\1/p' package.blood | he
 git tag -d "v$version" > /dev/null
 check --check && fail "the tag of the current version is missing, and the check passes"
 grep -q "git fetch --tags" out.txt || fail "the message does not say how to get the tag"
+commit=$(git log -1 --format=%h --fixed-strings --grep="chore(release): $version")
+grep -qF "git tag v$version $commit && git push origin v$version" out.txt || fail "the message does not say how to create the tag"
 check && fail "a history without the current version was written"
 git fetch -q --tags origin
 

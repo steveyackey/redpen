@@ -127,7 +127,13 @@ if mode != "--check-newest":
     # A release that is missing here would drop out of the history without a word.
     version = re.search(r'^\s*version: "([^"]+)"', open(os.path.join(root, "package.blood"), encoding="utf-8").read(), re.M)[1]
     if version not in tags:
-        sys.exit("sync-history: the tag v%s of the current version is not here, so its files cannot be checked.\nRun: git fetch --tags --unshallow (or without --unshallow in a full clone)" % version)
+        try: commit = git("log", "-1", "--format=%h", "--fixed-strings", "--grep=chore(release): " + version).decode().strip()
+        except (OSError, subprocess.CalledProcessError): commit = ""
+        sys.exit("\n".join([
+            "sync-history: the tag v%s of the current version is not here, so its files cannot be checked." % version,
+            "Run: git fetch --tags --unshallow (or without --unshallow in a full clone)",
+            "If it is still missing, the release stopped before its tag was pushed. Then create the tag on the release commit:",
+            "git tag v%s %s && git push origin v%s" % (version, commit or "COMMIT", version)]))
 
 if mode:
     try: source = open(out_path, encoding="utf-8").read()
