@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.13.1](https://github.com/steveyackey/redpen/compare/v0.13.0...v0.13.1) (2026-12-29)
+
+### Bug Fixes
+
+* **editor:** keep a retried paste on its own page, and letters typed over code in order ([fae7a15](https://github.com/steveyackey/redpen/commit/fae7a159c2d83d6db65ffa4c5ccc5a7567d5e5e1))
+* **editor:** keep every word when copying, cutting, and pasting between blocks ([b1e0970](https://github.com/steveyackey/redpen/commit/b1e0970985bc528fd3ee18e99aa0abb6c8d9b6bd))
+* **editor:** keep nested lists in order after a paste or a deletion, and copy bare words from a line ([266e185](https://github.com/steveyackey/redpen/commit/266e185fb0ef363c5fc79bf6834f50b4ff8eb669))
+* **editor:** keep the spaces around a deleted word, wherever typing goes on ([8f5af8b](https://github.com/steveyackey/redpen/commit/8f5af8b2b9e019792cf27098ff6eed09af1c1edb))
+* **editor:** keep the text after a selection, and know copies after a drag, in Firefox ([3d47e3c](https://github.com/steveyackey/redpen/commit/3d47e3cfce0fe0c0996cb105768521fc0213a0f9))
+* **editor:** leave the mark of hard spaces out of copied HTML ([9372b3f](https://github.com/steveyackey/redpen/commit/9372b3f0483937e96c3232920a152b2223282a29))
+* **editor:** lose nothing when a paste, a cut, or a deletion takes a whole item, code, or a component ([a9bb285](https://github.com/steveyackey/redpen/commit/a9bb28562535445078fa1bd9e8b328b0df3d5b30))
+* **editor:** use the remembered copy only when its HTML is the same ([f9f821c](https://github.com/steveyackey/redpen/commit/f9f821c8889a566cdcca0474132800a24c8d2271))
+
 ## [0.13.0](https://github.com/steveyackey/redpen/compare/v0.12.2...v0.13.0) (2026-12-29)
 
 ### Features
