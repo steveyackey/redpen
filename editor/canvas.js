@@ -934,12 +934,15 @@ function indentItem(item) {
   return true;
 }
 
+/** Whether there is text among these parts of an item, or a picture, a line break, or the like. */
+const holdsOwn = (nodes) => nodes.some((node) => node.nodeType === 1 ? !/^([UO]L|INPUT)$/.test(node.tagName) : node.textContent.replace(HOLDERS, '').trim());
+
 function outdentItem(item) {
   const list = item.parentElement;
   const after = [...list.children].slice([...list.children].indexOf(item) + 1);
   const outer = list.parentElement.closest('li');
   const caret = caretRange();
-  const at = caret?.startContainer === item ? caret.startOffset : -1;
+  const before = caret?.startContainer === item && [...item.childNodes].slice(0, caret.startOffset);
   let first;
   keepCaret(() => {
     if (outer && root.contains(outer)) {
@@ -948,24 +951,25 @@ function outdentItem(item) {
         rest.append(...after);
         item.append(rest);
       }
+      // An empty item needs a line above the list inside: the browser would write into that list.
+      if (!holdsOwn([...item.childNodes])) item.insertBefore(page.createElement('br'), item.querySelector(':scope > ul, :scope > ol'));
       outer.after(item);
     } else {
       // Out of the list altogether.
       const nested = [...item.children].filter((child) => isBlock(child));
       const loose = [...item.childNodes].filter((child) => !nested.includes(child) && child.tagName !== 'INPUT');
       const made = [];
-      if (loose.some((node) => node.textContent.trim() || node.tagName === 'BR' || node.tagName === 'IMG')) {
+      if (holdsOwn(loose)) {
         const p = page.createElement('p');
         p.append(...loose);
         made.push(p);
-      }
+      } else if (!holdsOwn(nested)) made.push(emptyParagraph());
       made.push(...nested);
       if (after.length) {
         const rest = list.cloneNode(false);
         rest.append(...after);
         made.push(rest);
       }
-      if (!made.length) made.push(emptyParagraph());
       list.after(...made);
       item.remove();
       first = made[0];
@@ -973,7 +977,7 @@ function outdentItem(item) {
     if (!list.children.length) list.remove();
   });
   // The caret of an empty item is in the item itself, which is gone.
-  if (first && at >= 0) selection().collapse(first, first.tagName === 'P' ? Math.min(at, first.childNodes.length) : 0);
+  if (first && before) selection().collapse(first, before.filter((node) => node.parentNode === first).length);
 }
 
 function keepCaret(work) {

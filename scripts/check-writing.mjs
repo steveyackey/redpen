@@ -7,7 +7,7 @@ import path from "node:path";
 import { sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
-const { redpen, work, failures, send, run, size, press, open, until, expect, click, row, button, settled, end } = await editorCheck("writing", 8);
+const { redpen, work, failures, send, run, size, press, open, until, expect, click, row, button, settled, end } = await editorCheck("writing", 10);
 
 try {
   await size(1440, 900);
@@ -306,6 +306,29 @@ End words
     for (let i = 0; i < 2; i++) await press("Enter", "Enter", 13);
     await type("New");
     await becomes("the page after Enter twice in an item " + what, parts + "\n" + after);
+    await sleep(400);
+    fs.writeFileSync(sheet, parts);
+    await sleep(900);
+  }, parts);
+
+  // Items that hold only a picture with a link or in bold, and empty ones: reached with the arrow keys.
+  const outdent = async () => { await press("Tab", "Tab", 9, 8); };
+  for (const [what, before, keys, after] of [
+    ["Shift+Tab in an item with only a linked picture", `- Outer item\n- [${pic}](/x/)\n- Last\n`, ["right", outdent], `- Outer item\n\nNew[${pic}](/x/)\n\n- Last\n`],
+    ["Backspace in an item with only a bold picture", `- Outer item\n- **${pic}**\n`, ["right", "back"], `- Outer item\n\n**New${pic}**\n`],
+    ["Enter in an empty item", "- Outer item\n-\n- Last\n", ["right", "enter"], "- Outer item\n\nNew\n\n- Last\n"],
+    ["Shift+Tab in an empty item of a numbered list", "1. Outer item\n2.\n3. Last\n", ["right", outdent], "1. Outer item\n\nNew\n\n1. Last\n"],
+    ["Backspace in an empty item in a quote", "> - Outer item\n> -\n> - Last\n", ["right", "back"], "> - Outer item\n>\n> New\n>\n> - Last\n"],
+    ["Shift+Tab in an empty item of a list inside", "- Top\n  - Outer item\n  -\n  - Last\n", ["right", outdent], "- Top\n  - Outer item\n- New\n  - Last\n"],
+    // The click that sets the caret ticks the box too.
+    ["Enter and Shift+Tab before the picture of a task", `- [ ] Outer item ${pic}\n- [ ] Last\n`, ["enter", outdent], `- [x] Outer item\n\nNew${pic}\n\n- [ ] Last\n`],
+  ]) await trying(what, async () => {
+    fs.writeFileSync(sheet, parts + "\n" + before);
+    await sleep(900);
+    await caret("Outer item", true);
+    for (const one of keys) await (one === "right" ? press("ArrowRight", "ArrowRight", 39) : one === "enter" ? press("Enter", "Enter", 13) : one === "back" ? press("Backspace", "Backspace", 8) : one());
+    await type("New");
+    await becomes("the page after " + what, parts + "\n" + after);
     await sleep(400);
     fs.writeFileSync(sheet, parts);
     await sleep(900);
