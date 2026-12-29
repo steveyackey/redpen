@@ -153,9 +153,9 @@ The first command lists each file with what changed, such as "Cards have a bold 
 
 **Your edits are safe.** redpen updates a file only when its text is exactly what a release of redpen wrote. Windows line ends make no difference, and they are kept. Your content, `site.yaml`, images, and other templates are never touched, and a template that you deleted stays deleted.
 
-**Files that belong together stay together.** A new template waits when it needs styles or blocks that a file you edited does not have, and the list says which. Before anything is written, redpen builds and audits the site with the new templates in a temporary directory. If that finds a new problem, nothing changes.
+**Files that belong together stay together.** A new template waits when it needs styles or blocks that a file you edited does not have, and the list says why. If `style.css` is your own or you deleted it, the list says so, and what the waiting templates need. Before anything is written, redpen builds and audits the site with the new templates in a temporary directory. If that finds a new problem, nothing changes. A site that does not build has to be fixed first.
 
-**You can go back.** The old versions go to `.redpen-trash/theme-before-VERSION/`. To return to them, copy what is in there over the site.
+**You can go back.** The old versions go to `.redpen-trash/theme-before-VERSION/`. To return to them, copy what is in there over the site. Files that were added can stay, because the old ones do not use them.
 
 To see the new look first, copy the site's directory, run `redpen update-theme --apply` in the copy, and open it with `redpen serve`.
 
@@ -170,7 +170,7 @@ redpen update-theme --apply         # update the files that waited for them
 
 `theme.patch` has every change that does not touch a line you edited. For the rest, compare your file with the new version and copy what you want.
 
-To see or write the other files too, add `--all`.
+To see or write the other files too, add `--all`. That includes files that are your own and files that you deleted.
 
 ## Accessibility checklist
 

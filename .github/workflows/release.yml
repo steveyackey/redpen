@@ -41,6 +41,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+      # `redpen update-theme` in the new version has to know every file that a release had.
+      - name: Check the history of the theme
+        if: github.event_name == 'push'
+        run: scripts/sync-history.sh --check
+
       - name: Install release tooling
         if: github.event_name == 'push'
         run: npm ci

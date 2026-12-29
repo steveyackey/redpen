@@ -86,11 +86,12 @@ test "update-theme: edited styles stay, and the templates that need the new ones
         assert mine.contains("#c2410c")
         std.sys.write_text("/s/static/style.css", mine)?
         let r = cli_test_run(["update-theme", "/s", "--apply"])
-        assert r.0 == 0u8 && r.1.contains("Edited by you, so they stay as they are:\n  static/style.css  (0.5.0 -> ")
-        assert r.1.contains("redpen update-theme --diff") && r.1.contains("redpen update-theme -o DIR")
+        assert r.0 == 0u8 && r.1.contains("Edited by you, so they stay as they are:\n  static/style.css  (yours is from 0.5.0, the newest from ")
+        assert r.1.contains("redpen update-theme /s --diff") && r.1.contains("redpen update-theme /s -o DIR")
         assert std.sys.Fs.read_text("/s/static/style.css")? == mine
         // This one fills a block of doc.html, which waits for the styles.
-        assert r.1.contains("needs styles for \".toc-box\"") && r.1.contains("fills \"doc_extra\"")
+        assert r.1.split("they need styles that your static/style.css does not have:").len() == 2u64 && r.1.contains("they fill \"doc_extra\"")
+        assert cli_test_run(["update-theme", "/s", "--json"]).1.contains("it needs styles for \\\".toc-box\\\", which your static/style.css does not have")
         assert !std.sys.Fs.read_text("/s/templates/doc.html")?.contains("toc-box")
         assert !std.sys.Fs.read_text("/s/templates/docs.html")?.contains("doc_extra")
         assert std.sys.Fs.read_text("/s/templates/404.html")?.contains("class=\"button\"")
@@ -109,7 +110,7 @@ test "update-theme: edited styles stay, and the templates that need the new ones
         let newest = std.sys.Fs.read_text("/out/static/style.css")?
         std.sys.write_text("/s/static/style.css", newest.replace("--accent: #0b5fff;", "--accent: #c2410c;"))?
         let again = cli_test_run(["update-theme", "/s", "--apply"])
-        assert again.0 == 0u8 && !again.1.contains("have to wait") && !again.1.contains("Edited by you")
+        assert again.0 == 0u8 && !again.1.contains("Not updated") && !again.1.contains("Edited by you")
         assert std.sys.Fs.read_text("/s/templates/doc.html")?.contains("toc-box")
         // The second update does not touch the copies of the first.
         assert std.sys.Fs.exists("/s/$EDIT_TRASH/theme-before-$CLI_VERSION-2/templates/doc.html")?
@@ -118,7 +119,7 @@ test "update-theme: edited styles stay, and the templates that need the new ones
 }
 
 priv fn theme_test_item(path: str, old: str, new: str) -> ThemeItem {
-    ThemeItem { path: path.clone(), place: path.clone(), state: if old == new { .Edited } else { .Update }, since: "0.1.0", old: old.clone(), mine: old.clone(), new: new.clone(), newest: "0.2.0", notes: Vec.new(), why: "" }
+    ThemeItem { path: path.clone(), place: path.clone(), state: if old == new { .Edited } else { .Update }, since: "0.1.0", old: old.clone(), mine: old.clone(), new: new.clone(), newest: "0.2.0", notes: Vec.new(), why: "", reason: "", blocks: false }
 }
 
 test "update-theme: new styles wait for an edited template that needs the old ones" {
@@ -150,7 +151,7 @@ test "update-theme: line ends, removed files, and other directories" {
         let yaml = std.sys.Fs.read_text("/w/site.yaml")?
         std.sys.write_text("/w/site.yaml", "$yaml\ntemplates_dir: ./look/\nstatic_dir: files\n")?
         let r = cli_test_run(["update-theme", "/w", "--apply"])
-        assert r.0 == 0u8 && r.1.contains("Removed by you, so not added again: look/tags.html") && r.1.contains("look/base.html  (0.4.0 -> ")
+        assert r.0 == 0u8 && r.1.contains("Removed by you, so not added again: look/tags.html") && r.1.contains("look/base.html  (yours is from 0.4.0, the newest from ")
         assert !std.sys.Fs.exists("/w/look/tags.html")? && !std.sys.Fs.exists("/w/templates")?
         let now = std.sys.Fs.read_text("/w/look/base.html")?
         assert now != base.replace("\n", "\r\n") && now.contains("page-script.html")
@@ -177,7 +178,22 @@ test "update-theme: nothing is written when the site would get worse or does not
         theme_test_site("/c", "starter", "0.4.0")?
         scaffold_write("/c", "templates/mine.html", "{% if %}")?
         let c = cli_test_run(["update-theme", "/c", "--apply"])
-        assert c.0 == 1u8 && c.2.contains("does not build") && !std.sys.Fs.exists("/c/$EDIT_TRASH")?
+        assert c.0 == 1u8 && c.2.contains("the site does not build now; fix this first: template error at line 1") && !std.sys.Fs.exists("/c/$EDIT_TRASH")?
+        assert cli_test_run(["update-theme", "/c"]).1.contains("The site does not build now, so `--apply` will change nothing. Fix this first: template error")
+        assert cli_test_run(["update-theme", "/c", "--apply", "--json"]).1.contains("\"site_error\":\"template error")
+
+        // This one builds now and would not with the new base.html.
+        theme_test_site("/d", "starter", "0.4.0")?
+        scaffold_write("/d", "templates/partials/page-script.html", "{% include \"partials/page-script.html\" %}")?
+        std.sys.write_text("/d/site.yaml", "${std.sys.Fs.read_text("/d/site.yaml")?}\npage_script: true\n")?
+        assert cli_test_run(["build", "/d"]).0 == 0u8
+        let d = cli_test_run(["update-theme", "/d", "--apply"])
+        assert d.0 == 1u8 && d.2.contains("the site would not build: ") && !std.sys.Fs.exists("/d/$EDIT_TRASH")?
+
+        // And this one does not build until its broken file is as redpen wrote it.
+        theme_test_site("/e", "starter", "0.4.0")?
+        std.sys.write_text("/e/templates/base.html", "{% if %}")?
+        assert cli_test_run(["update-theme", "/e", "--apply"]).2.contains("fix this first")
     }
 }
 
@@ -209,7 +225,90 @@ test "update-theme: links, themes of others, and wrong places" {
         }
         std.sys.write_text("/t/site.yaml", "title: T\ntemplates_dir: ../o/templates\n")?
         assert cli_test_run(["update-theme", "/t", "--apply"]).2.contains("not a directory inside the site")
-        for line in ["/o --apply --diff", "/o --all", "/o -o", "/o /t", "--what"] { assert cli_test_run("update-theme $line".split(" ")).0 == 2u8 }
+        for line in ["/o --apply --diff", "/o --all", "/o -o", "/o /t", "--what"] {
+            let wrong = cli_test_run("update-theme $line".split(" "))
+            assert wrong.0 == 2u8 && wrong.2.contains("Usage: redpen update-theme") && !wrong.2.contains("optimize-images")
+        }
+        assert cli_test_run(["help", "update-theme"]) == cli_test_run(["update-theme", "--help"]) && cli_test_run(["help", "build"]) == cli_test_run(["build", "--help"])
         assert cli_test_run(["update-theme", "--help"]).1.contains("--apply") && cli_test_run(["update-theme", "/nowhere"]).0 == 1u8
+    }
+}
+
+test "update-theme: styles that are someone's own or gone are named, with what to do" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        for gone in [false, true] {
+            let root = "/styles-$gone"
+            theme_test_site(root, "starter", "0.5.0")?
+            if gone { std.sys.Fs.remove("$root/static/style.css")? } else { std.sys.write_text("$root/static/style.css", "body { color: teal }\n")? }
+            let r = cli_test_run(["update-theme", root.clone()])
+            assert r.0 == 0u8 && r.1.contains(if gone { "Removed by you, so not added again: static/style.css\n" } else { "Your own, so not changed: static/style.css\n" })
+            assert r.1.contains(if gone { "static/style.css is gone, and other files wait for it. To have it back, copy it" } else { "static/style.css is your own, and other files wait for it. Add what they need to it" })
+            for flags in ["", " --all"] {
+                let out = "$root-out${flags.trim()}"
+                assert cli_test_run("update-theme $root -o $out$flags".split(" ")).0 == 0u8
+                assert std.sys.Fs.read_text("$out/static/style.css")?.contains("--control: 2.75rem;")
+                assert cli_test_run("update-theme $root --diff$flags".split(" ")).1.contains("+++ static/style.css (redpen ")
+            }
+            // What the message says works.
+            scaffold_write(root, "static/style.css", std.sys.Fs.read_text("$root-out/static/style.css")?)?
+            assert cli_test_run(["update-theme", root.clone(), "--apply"]).0 == 0u8
+            assert cli_test_run(["update-theme", root.clone()]).1 == "The theme is up to date.\n"
+        }
+    }
+}
+
+test "update-theme: what is not a file, or read-only, is named and does not stop the rest" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-theme-odd")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        let _ = scaffold_site(root)?
+        for f in theme_history("starter") { if version_in(f, "0.4.0") is .Some(v) { scaffold_write(root, f.path, f.versions[v].text)? } }
+        for name in ["templates/tags.html", "templates/tag.html", "templates/partials/page-script.html"] { std.sys.Fs.remove("$root/$name")? }
+        std.sys.Fs.symlink("nowhere.html", "$root/templates/tags.html")?
+        std.sys.Fs.make_dir_all("$root/templates/tag.html")?
+        let old = std.sys.Fs.read_text("$root/templates/404.html")?
+        if !std.os.windows() { write_with_mode("$root/templates/404.html", old, 0o444u32)? }
+        let cfg = load_config(root)?
+        let why: Map<str, str> = Map.new()
+        for i in theme_items(root, cfg)? { if i.state == .Waits { why.insert(i.path.clone(), i.why.clone()) } }
+        assert why.lookup("templates/tags.html") == .Some("templates/tags.html is a link that leads nowhere")
+        assert why.lookup("templates/tag.html") == .Some("templates/tag.html is a directory, not a file")
+        assert (std.os.windows() || why.lookup("templates/404.html") == .Some("templates/404.html is read-only")) && why.len() < 4u64
+        assert std.sys.Fs.read_text("$root/templates/404.html")? == old
+        std.sys.Fs.rename("$root/static", "$root/files")?
+        std.sys.Fs.symlink("nowhere", "$root/static")?
+        for i in theme_items(root, cfg)? { if i.path == "static/style.css" { assert i.state == .Waits && i.why == "static is a link that leads nowhere" } }
+    }
+}
+
+test "update-theme: going back names added files, and unfinished files go only when they are ours" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_site("/k", "starter", "0.4.0")?
+        let newest = std.sys.Fs.read_text("/k/templates/base.html")?
+        for f in theme_history("starter") { if f.path == "templates/base.html" { newest = f.versions[f.versions.len() - 1u64].text.clone() } }
+        let ours = ["templates/.base.html.blood-tmp-1", "templates/.base.html.blood-tmp-2", "static/.style.css.blood-tmp-3"]
+        scaffold_write("/k", ours[0], newest)?
+        scaffold_write("/k", ours[1], newest[0..40u64].clone())?
+        scaffold_write("/k", ours[2], "")?
+        let others = ["templates/.base.html.blood-tmp-4", "templates/.mine.html.blood-tmp-5", "templates/.base.html.blood-tmp-", "content/pages/.base.html.blood-tmp-6"]
+        for path in others { scaffold_write("/k", path, "<p>mine</p>")? }
+        let _ = cli_test_run(["update-theme", "/k"])
+        for path in ours { assert std.sys.Fs.exists("/k/$path")? }
+        let r = cli_test_run(["update-theme", "/k", "--apply"])
+        assert r.0 == 0u8 && r.1.contains("Removed 3 unfinished files") && r.1.contains("The files listed as added stay then")
+        for path in ours { assert !std.sys.Fs.exists("/k/$path")? }
+        for path in others { assert std.sys.Fs.read_text("/k/$path")? == "<p>mine</p>" }
+    }
+}
+
+test "update-theme: a path is one word for the shell" {
+    assert shell_word(false, "/a/b-c_d.patch") == "/a/b-c_d.patch" && shell_word(false, "/my site/it's") == "'/my site/it'\\''s'" && shell_word(false, "") == "''"
+    assert shell_word(true, "C:\\a\\b") == "C:\\a\\b" && shell_word(true, "C:\\my site") == "\"C:\\my site\""
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_site("/my site", "starter", "0.5.0")?
+        std.sys.write_text("/my site/static/style.css", std.sys.Fs.read_text("/my site/static/style.css")?.replace("#0b5fff", "#c2410c"))?
+        let r = cli_test_run(["update-theme", "/my site", "-o", "/new look"])
+        assert r.1.contains("git apply ${shell_word(std.os.windows(), "/new look/theme.patch")}\n") && r.1.contains("redpen update-theme ${shell_word(std.os.windows(), "/my site")} --apply")
     }
 }

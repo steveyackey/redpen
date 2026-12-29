@@ -8,6 +8,8 @@ Commit messages are the release input: **use Conventional Commits**
 
 ## What happens on push to `main`
 
+Before anything is released, `scripts/sync-history.sh --check` compares `src/history_embed.blood` with every release tag and the working tree. If it stops the run, do what its message says and push again.
+
 1. **semantic-release** (`.releaserc.json`) analyzes commits since the last
    `vX.Y.Z` tag:
    - `fix:` is a patch release, `feat:` is a minor release, and a breaking change is a major release.

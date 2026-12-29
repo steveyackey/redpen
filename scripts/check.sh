@@ -24,7 +24,7 @@ Fast gate for the redpen repository:
   1. scripts/sync-skill.sh --check
   2. scripts/sync-theme.sh --check
   3. scripts/sync-editor.sh --check
-  4. scripts/sync-history.sh --check
+  4. scripts/sync-history.sh --check, and a test of that check (needs the release tags)
   5. scripts/check-versions.sh
   6. scripts/test-install.sh (what the installer does with arguments)
   7. the stylesheets use their tokens (needs node)
@@ -69,6 +69,7 @@ scripts/sync-editor.sh --check
 
 step "sync-history --check"
 scripts/sync-history.sh --check
+scripts/test-history.sh
 
 step "versions"
 scripts/check-versions.sh

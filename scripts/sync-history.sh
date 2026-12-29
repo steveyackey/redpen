@@ -8,15 +8,18 @@
 # Usage:
 #   scripts/sync-history.sh           write src/history_embed.blood (needs the release tags)
 #   scripts/sync-history.sh --check   check that it has the files of the working tree as the
-#                                     newest version, and those of every release tag there is
+#                                     newest version, and those of every release (needs the tags)
+#   scripts/sync-history.sh --check-newest
+#                                     check only the files of the working tree, where there is no
+#                                     history, as in the sandbox of "nix flake check"
 
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 case "${1:-}" in
-  ""|--check) ;;
-  -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  ""|--check|--check-newest) ;;
+  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) printf 'sync-history: unknown option: %s (try --help)\n' "$1" >&2; exit 2 ;;
 esac
 
@@ -118,9 +121,15 @@ def decode(source):
         history.setdefault((kind, path), []).append((since, join(how, parts)))
     return history
 
-tags, now = release_tags(), in_tree()
+tags, now = release_tags() if mode != "--check-newest" else [], in_tree()
 
-if mode == "--check":
+if mode != "--check-newest":
+    # A release that is missing here would drop out of the history without a word.
+    version = re.search(r'^\s*version: "([^"]+)"', open(os.path.join(root, "package.blood"), encoding="utf-8").read(), re.M)[1]
+    if version not in tags:
+        sys.exit("sync-history: the tag v%s of the current version is not here, so its files cannot be checked.\nRun: git fetch --tags --unshallow (or without --unshallow in a full clone)" % version)
+
+if mode:
     try: source = open(out_path, encoding="utf-8").read()
     except OSError: source = ""
     have, wrong = decode(source) if source else {}, []
@@ -131,11 +140,10 @@ if mode == "--check":
             if all(text != t for _, t in have.get(key, [])): wrong.append("%s %s: the version of %s is missing" % (*key, tag))
     if wrong:
         print("\n".join(wrong[:20]), file=sys.stderr)
-        sys.exit("The history of the theme is out of date. Run scripts/sync-history.sh with the release tags to update it.")
-    print("The history of the theme is up to date (%d release tags checked)." % len(tags))
+        sys.exit("The history of the theme is out of date, so `redpen update-theme` would take new files for edited ones.\nRun: git fetch --tags && scripts/sync-history.sh\nThen add a line about each new version to src/theme_notes.blood, and commit both.")
+    print("The history of the theme is up to date (%s)." % ("%d release tags checked" % len(tags) if tags else "newest version only"))
     sys.exit(0)
 
-if not tags: sys.exit("sync-history: no release tags here; get them with `git fetch --tags`")
 history = {}
 for since, files in [(t, at_tag(t)) for t in tags] + [("", now)]:
     for key, text in files.items():

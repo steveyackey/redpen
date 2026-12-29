@@ -36,7 +36,7 @@ Commands:
   update-theme [DIR] [--apply] [--diff] [-o OUT] [--all] [--json]
                                               Show, and with --apply update, templates and styles you have not edited
   version | --version                         Print version
-  help | -h | --help                          Show this help
+  help [COMMAND] | -h | --help                Show this help, or that of a command
 
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir
@@ -209,6 +209,10 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
     let cmd = args[0].clone()
     let rest = Vec.with_capacity(if args.len() > 1u64 { args.len() - 1u64 } else { 0u64 })
     for i in 1..args.len() { rest.push(args[i].clone()) }
+    if cmd == "help" && rest.len() > 0u64 && CLI_COMMANDS.contains(rest[0]) {
+        rest.push("--help")
+        return run(rest)
+    }
     if cmd == "help" || cmd == "-h" || cmd == "--help" {
         cli_print("${CLI_USAGE}\n")
         return 0u8

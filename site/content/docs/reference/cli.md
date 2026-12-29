@@ -40,7 +40,7 @@ Commands:
   update-theme [DIR] [--apply] [--diff] [-o OUT] [--all] [--json]
                                               Show, and with --apply update, templates and styles you have not edited
   version | --version                         Print version
-  help | -h | --help                          Show this help
+  help [COMMAND] | -h | --help                Show this help, or that of a command
 
 Options:
   -o, --out DIR   Write output to DIR instead of site.yaml output_dir
@@ -396,22 +396,24 @@ Compares the templates, `style.css`, and `favicon.svg` of a site with every vers
 | `--apply` | Update files that are exactly as a release wrote them, and add files that are new since then. The old versions go to `.redpen-trash/theme-before-VERSION/` |
 | `--diff` | Show what redpen changed since your version of each file that stays |
 | `-o`, `--out OUT` | Write the new versions of these files to `OUT`, and `theme.patch` for `git apply`. `OUT` must be new or empty, and outside the site's content, templates, and static files |
-| `--all` | With `--diff` or `-o`: include the files that `--apply` would update |
+| `--all` | With `--diff` or `-o`: include the files that `--apply` would update, and those that are your own or that you removed |
 | `--json` | Print a JSON object |
 
-- It does not write through symbolic links, or to a read-only file.
-- With `--apply`, all files are written or none. It writes nothing and exits `1` when the site would not build or its audit would find a new problem.
-- With `--json`: `{ok, version, applied, own_theme, files, new_problems}`, with `diff`, `out` and `written`, or `old_versions` when they apply. Each file has `path`, `status`, `from`, `to`, `newer_version`, `lines_added`, `lines_removed`, and `changes`, and `waits_for` when it waits. The status is `current`, `update`, `new`, `edited`, `waits`, `removed`, or `own` for a file that has little in common with any version.
+- It does not write through symbolic links, or to a read-only file. The list names such files, and links that lead nowhere, and the others are still updated.
+- The two versions after a file, as in "yours is from 0.1.0, the newest from 0.7.6", are the releases that brought that text of the file.
+- When a stopped update left unfinished files (`.NAME.blood-tmp-…`), the next `--apply` removes those that hold redpen's own text.
+- With `--apply`, all files are written or none. It writes nothing and exits `1` when the site would not build or its audit would find a new problem. When the site does not build as it is now, it shows that error.
+- With `--json`: `{ok, version, applied, own_theme, files, new_problems}`, with `diff`, `out` and `written`, or `old_versions` when they apply. Each file has `path`, `status`, `from`, `to`, `newer_version`, `lines_added`, `lines_removed`, and `changes`, and `waits_for` when it waits. `site_error` says why the site does not build now. The status is `current`, `update`, `new`, `edited`, `waits`, `removed`, or `own` for a file that has little in common with any version.
 
 ## version and help
 
 ```text
 redpen version | --version | -V
-redpen help | -h | --help
+redpen help [COMMAND] | -h | --help
 ```
 
 - Prints `redpen <version>` or the usage summary respectively and exits `0`.
-- `redpen <command> --help` explains a single command, and does nothing else. `-h` works too.
+- `redpen <command> --help` explains a single command, and does nothing else. `-h` and `redpen help <command>` work too.
 
 ## Exit codes summary
 

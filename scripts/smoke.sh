@@ -109,7 +109,7 @@ stop
 # The 404 page of the first releases had a plain link.
 sed 's/ class="button"//' "$SITE/templates/404.html" > 404.old
 cp 404.old "$SITE/templates/404.html"
-"$BIN" update-theme "$SITE" | grep -q "redpen update-theme --apply" || fail "the old 404 page was not found"
+"$BIN" update-theme "$SITE" | grep -q "run .redpen update-theme .* --apply" || fail "the old 404 page was not found"
 "$BIN" update-theme "$SITE" --apply > theme.txt || fail "the theme was not updated: $(cat theme.txt)"
 grep -q 'class="button"' "$SITE/templates/404.html" || fail "the 404 page is not the new one"
 cmp 404.old "$SITE"/.redpen-trash/theme-before-*/templates/404.html || fail "the old 404 page is not in the trash"
