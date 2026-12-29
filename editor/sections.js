@@ -37,8 +37,10 @@ async function placePage(path, slug, before) {
   const from = app.site.docs.find((doc) => doc.path === path)?.section;
   if (from === slug && pages.join('\n') === movableIn(slug).join('\n')) return path;
   const title = titleOf(path);
+  // Counted as the list shows them, with the first page of the section.
+  const first = docsIn(slug).length - movableIn(slug).length;
   const done = await arrange('place', { path, section: slug, pages }, (result) => from === slug
-    ? '“' + title + '” is now ' + (pages.indexOf(path) + 1) + ' of ' + pages.length + '.'
+    ? '“' + title + '” is now ' + (pages.indexOf(path) + 1 + first) + ' of ' + (pages.length + first) + '.'
     : 'Moved “' + title + '” to ' + sectionName(slug) + '.' + (result.renamed ? ' Its address is new, because the name was taken.' : '') + linksNote(result));
   return done?.path ?? null;
 }
@@ -119,7 +121,7 @@ function dragRow(event) {
     const head = group.querySelector('[data-key]');
     const section = head.dataset.key.slice(4);
     const rows = [...group.querySelectorAll('[data-page]')].filter((one) => !isIndex(one.dataset.page));
-    if (head.getAttribute('aria-expanded') !== 'true') {
+    if (head.getAttribute('aria-expanded') !== 'true' || y < head.getBoundingClientRect().bottom - 4) {
       target = { section, before: null };
       into(head);
       // Resting on a closed section opens it.
@@ -190,8 +192,8 @@ function sectionMenu(slug, button) {
     { label: 'New page here', run: () => newDialog('doc', slug) },
     { label: 'Rename…', run: () => renameSection(slug) },
     ...(slug ? [
-      at > 0 ? { label: 'Move up', hint: '⌥⇧↑', run: () => stepSection(slug, -1) } : null,
-      at < movableSections().length - 1 ? { label: 'Move down', hint: '⌥⇧↓', run: () => stepSection(slug, 1) } : null,
+      at > 0 ? { label: 'Move up', hint: key('Alt+Shift+↑'), run: () => stepSection(slug, -1) } : null,
+      at < movableSections().length - 1 ? { label: 'Move down', hint: key('Alt+Shift+↓'), run: () => stepSection(slug, 1) } : null,
       { label: 'Change address…', run: () => moveSection(slug) },
       others.length ? { label: 'Merge into…', run: () => mergeSection(slug) } : null,
       { label: 'Delete section…', danger: true, run: () => deleteSection(slug) },
@@ -223,18 +225,22 @@ function moveSection(slug) {
   address.select();
 }
 
+const CHOOSE = 'Choose where the pages go.';
+
 /** Sections that can take the pages of another one, and what happens to names that both have. */
 function targetChoice(slug) {
   const others = [...new Set(['', ...app.site.sections.map((section) => section.slug)])].filter((other) => other !== slug);
   const parent = slug.split('/').slice(0, -1).join('/');
-  const select = h('select', { 'aria-label': 'Section' }, others.map((other) => h('option', { value: other, selected: other === parent }, other ? sectionName(other) : sectionName('') + ' (top level)')));
+  const select = h('select', { 'aria-label': 'Section', required: true }, parent ? null : h('option', { value: ' ', selected: true, disabled: true }, 'Choose a section'), others.map((other) => h('option', { value: other, selected: !!parent && other === parent }, other ? sectionName(other) : sectionName('') + ' (top level)')));
   const note = h('p', { className: 'muted', role: 'status' });
   const name = (path) => isIndex(path) ? slug.split('/').at(-1) + '.md' : path.split('/').at(-1);
   const describe = () => {
+    note.hidden = !select.selectedOptions[0] || select.value === ' ';
+    if (note.hidden) return;
     const taken = new Set(movableIn(select.value).map(name));
     const clashes = docsIn(slug).filter((doc) => taken.has(name(doc.path))).length;
     const inside = app.site.sections.filter((section) => section.slug.startsWith(slug + '/')).map((section) => '“' + section.title + '”');
-    note.textContent = 'They go to the end of the section. Links are updated, and the old addresses lead to the new ones.'
+    note.textContent = 'The pages come after the ones that are already in ' + (select.value ? '“' + sectionName(select.value) + '”' : 'the top level') + '. Links are updated, and the old addresses lead to the new ones.'
       + (clashes ? ' ' + (clashes === 1 ? '1 page has a name that is taken there and gets' : clashes + ' pages have names that are taken there and get') + ' a number behind it.' : '')
       + (inside.length ? ' ' + inside.join(', ') + (inside.length === 1 ? ' stays' : ' stay') + ' where ' + (inside.length === 1 ? 'it is.' : 'they are.') : '');
   };
@@ -252,7 +258,11 @@ const mergeInto = (slug, to, verb) => {
 
 function mergeSection(slug) {
   const { select, note } = targetChoice(slug);
-  ask('Merge “' + sectionName(slug) + '”', [labelled('Into', select), note], 'Merge', () => { mergeInto(slug, select.value, 'Merged'); });
+  ask('Merge “' + sectionName(slug) + '”', [labelled('Into', select), note], 'Merge', () => {
+    if (select.value === ' ' || !select.value && !select.selectedOptions[0]) return CHOOSE;
+    mergeInto(slug, select.value, 'Merged');
+    return undefined;
+  });
 }
 
 function deleteSection(slug) {
@@ -261,7 +271,7 @@ function deleteSection(slug) {
   const { select, note } = targetChoice(slug);
   const keep = h('input', { type: 'radio', name: 'pages', checked: true });
   const drop = h('input', { type: 'radio', name: 'pages' });
-  const show = () => { select.disabled = drop.checked; note.hidden = drop.checked; };
+  const show = () => { select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
   keep.addEventListener('change', show);
   drop.addEventListener('change', show);
   ask('Delete “' + old + '”', [
@@ -269,7 +279,9 @@ function deleteSection(slug) {
       h('label', {}, keep, h('span', {}, 'Move its ' + plural(pages.length, 'page') + ' to')), select, note,
       h('label', {}, drop, h('span', {}, 'Move ' + (pages.length === 1 ? 'its page' : 'all ' + pages.length + ' pages') + ' to the trash'))),
   ], 'Delete section', () => {
+    if (keep.checked && (select.value === ' ' || !select.selectedOptions[0])) return CHOOSE;
     if (keep.checked) mergeInto(slug, select.value, 'Deleted');
     else arrange('section', { action: 'trash', section: slug, pages }, () => 'Deleted “' + old + '”. Its pages are in the trash.');
+    return undefined;
   }, { danger: true });
 }

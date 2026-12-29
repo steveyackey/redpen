@@ -219,13 +219,14 @@ const app = {
   },
 
   setDraft(draft) {
+    this.published = draft ? null : this.doc.path;
     if (draft) this.set('draft', true);
     else {
       this.set('draft', this.doc.fields.draft === undefined ? null : false);
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
       const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
       const { path } = this.doc;
-      toast('Published. It is part of the next build.' + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: async () => {
+      toast('Published. ' + ONLINE('It goes') + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: async () => {
         if (this.doc?.path !== path) await this.open(path);
         if (this.doc?.path !== path) return;
         this.setDraft(true);
@@ -251,7 +252,10 @@ const app = {
     do {
       while (changing) await changing;
       while (saving || this.dirty) {
-        if (saving) await saving; else if (!await this.save()) return null;
+        if (saving) await saving; else if (!await this.save()) {
+          toast('Nothing was changed, because the open page has text that could not be saved.');
+          return null;
+        }
       }
     } while (changing);
     let release;
@@ -285,15 +289,19 @@ const app = {
   async send(action, body) {
     // A second click while the first one is at work.
     if (this.blocked) return null;
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
     return this.alone(async (written) => {
       let done;
-      try { done = await api(action, body); } catch (error) {
+      try { done = await api(action, { ...body, id }); } catch (error) {
         written();
         if (error.status === 409) await this.loadSite().catch(() => {});
         if (error.status) throw error;
-        // Never sent again by itself: the change may have been made.
-        await this.settle(() => this.reload(), error);
-        throw new Error('There was no answer to the last change. See whether it was made before you try again.');
+        // The change may have been made, so it is never sent again. The server knows, and says so when it is done.
+        done = await this.settle(() => request('last?id=' + id));
+        if (!done?.files) {
+          await this.settle(() => this.reload());
+          throw new Error(done ? 'The change was not made. Try it again.' : 'There was no answer to the last change. See whether it was made before you try again.');
+        }
       }
       const own = this.follow(done.files);
       written();
@@ -351,6 +359,8 @@ const app = {
 
   /** Put back what a change to several files did, and open a page. */
   async undoChange(files, path) {
+    // Cleared first, so that a second "Undone" is read out too.
+    say('');
     let done;
     try { done = await this.send('revert', { files }); } catch (error) {
       toast(error.message);
@@ -379,7 +389,8 @@ const app = {
     return toast('Moved “' + title + '” to the trash', { label: 'Undo', keep: true, run: async () => {
       try { await api('restore', { path, from: gone.path }); } catch (error) {
         toast(error.message);
-        return error.status === 409;
+        // Taken, or no longer in the trash: that does not change by trying again.
+        return error.status === 409 || error.status === 404;
       }
       await this.loadSite().catch((error) => toast(error.message));
       return this.open(path);
@@ -574,6 +585,8 @@ let savedBody = '';
 const emptyHash = async () => (await request('hash')).hash;
 /** The page that the address bar names. */
 const addressed = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
+/** What is left to do after publishing. */
+const ONLINE = (start) => start + ' online the next time you build and deploy the site.';
 const today = () => { const now = new Date(); return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
 
 function drawBar() {
@@ -582,7 +595,14 @@ function drawBar() {
   document.title = (entry?.title ?? 'Editor') + ' · ' + app.site.title;
   $('view').hidden = !doc?.url;
   if (doc?.url) $('view').href = doc.url;
-  $('publish').hidden = !doc?.fields.draft;
+  const button = $('publish');
+  if (app.published !== doc?.path || doc?.fields.draft) app.published = null;
+  // The button stays where it is until another page is opened. Else a second click would land on what moves there.
+  const done = !!app.published;
+  button.hidden = !doc?.fields.draft && !done;
+  button.textContent = done ? 'Published' : 'Publish';
+  button.setAttribute('aria-disabled', String(done));
+  button.classList.toggle('over', false);
   $('visual').parentElement.hidden = !doc;
 }
 
@@ -590,8 +610,9 @@ function drawBar() {
 const undoesText = () => app.doc && app.mode === 'visual' && root && past.length > 1 && !(app.latest?.at > past.at(-1).at);
 
 /** The one Undo: whichever came last, a change to the text or one to several files. */
-function undoLatest() {
-  if (undoesText()) undo(); else if (app.latest) app.undoChanges();
+function undoLatest(event) {
+  // A key that is held down goes through the text, and stops before a change to several files.
+  if (undoesText()) undo(); else if (app.latest && !event?.repeat) app.undoChanges();
 }
 
 function drawUndo() {
@@ -622,7 +643,7 @@ function inWindow(box) {
 }
 
 const mac = /Mac|iP/.test(navigator.platform);
-const key = (keys) => mac ? keys.replace('Mod+', '⌘').replace('Shift+', '⇧') : keys.replace('Mod', 'Ctrl');
+const key = (keys) => mac ? keys.replace('Mod+', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧') : keys.replace('Mod', 'Ctrl');
 
 function hideTools() { $('tools').hidden = true; }
 
@@ -1007,9 +1028,9 @@ function shortcut(event) {
   if (pressed === 's') return run(() => app.save().then((done) => { if (done) toast('Saved'); }));
   if (pressed === 'p' && !event.shiftKey) return run(() => { document.body.classList.remove('no-sidebar'); $('filter').focus(); $('filter').select(); });
   // Text fields have an Undo of their own.
-  if (pressed === 'z' && !event.shiftKey && !inPage && !event.target.closest?.('input, textarea, dialog') && !$('undo').hidden) return run(undoLatest);
+  if (pressed === 'z' && !event.shiftKey && !inPage && !event.target.closest?.('input, textarea, dialog') && !$('undo').hidden) return run(() => undoLatest(event));
   if (!inPage || app.mode !== 'visual') return false;
-  if (pressed === 'z') return run(event.shiftKey ? redo : undoLatest);
+  if (pressed === 'z') return run(() => event.shiftKey ? redo() : undoLatest(event));
   if (pressed === 'y') return run(redo);
   const field = event.target.closest?.('[data-rp-field]');
   if (field || elementAt(caretRange()?.startContainer)?.closest('pre')) return false;
@@ -1044,27 +1065,40 @@ $('undo').onclick = undoLatest;
 $('redo').onclick = redo;
 $('visual').onclick = () => app.setMode('visual');
 $('markdown').onclick = () => app.setMode('markdown');
-$('publish').onclick = () => { app.setDraft(false); drawDetails(); };
+$('publish').onclick = () => {
+  if (app.published) return;
+  app.setDraft(false);
+  drawDetails();
+  // On a phone there is only room for one of the two, so View comes back after a moment.
+  setTimeout(() => { if (app.published) $('publish').classList.add('over'); }, 1500);
+};
+$('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('button')).focus(); };
+$('select').onclick = () => { if (chosenPages) stopChoosing(); else startChoosing(); };
 $('new').onclick = () => newDialog(app.doc?.kind);
 $('labels').onclick = () => labelsDialog();
-$('trash').onclick = trashDialog;
+$('trash').onclick = () => trashDialog();
 $('show').onclick = () => openMenu(filterMenuItems(), $('show').getBoundingClientRect());
 $('filter').oninput = drawTree;
 $('filter').onkeydown = (event) => {
-  if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); $('tree').querySelector('a')?.[event.key === 'Enter' ? 'click' : 'focus'](); }
+  if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }
 };
 $('tree').onpointerdown = dragRow;
 // The browser would drag the address of a link instead.
 $('tree').ondragstart = (event) => event.preventDefault();
-$('tree').onkeydown = (event) => {
-  if (event.altKey) { arrangeKey(event); return; }
-  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-  if (!step) return;
+// Shift selects instead of opening, with the mouse and with Enter.
+$('tree').addEventListener('click', (event) => {
+  const row = event.shiftKey && !chosenPages && event.target.closest('a.page');
+  if (!row) return;
   event.preventDefault();
-  const links = [...$('tree').querySelectorAll('a, button')];
-  (links[links.indexOf(document.activeElement) + step] ?? $('filter')).focus();
-};
+  startChoosing(decodeURIComponent(row.getAttribute('href').slice(1)));
+});
+$('sidebar').addEventListener('keydown', (event) => { if (event.key === 'Escape' && chosenPages && !menu && event.target !== $('filter')) { event.stopPropagation(); stopChoosing(); } });
+$('tree').onkeydown = (event) => { if (event.altKey) arrangeKey(event); else listKey(event); };
+// Tab comes back to where it left the list.
+$('tree').addEventListener('focusin', (event) => { if (event.target.matches('a, button, input')) oneStop(event.target); });
+// On a phone the messages stand above what is at the end of the page list.
+new ResizeObserver(() => document.body.style.setProperty('--foot', ($('selection').offsetHeight || document.querySelector('#sidebar > footer').offsetHeight) + 'px')).observe($('tree'));
 $('grip').onpointerdown = startDrag;
 $('grip').onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); blockMenu(handled); } };
 $('add-block').onclick = () => {
@@ -1082,6 +1116,8 @@ $('source').onkeydown = (event) => {
   document.execCommand('insertText', false, '  ');
 };
 $('status').onclick = () => openMenu([
+  // Narrow windows have no room for the buttons.
+  ...[['undo', undoLatest], ['redo', redo]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
   { label: 'Save now', hint: key('Mod+S'), run: () => app.save() },
   { label: app.autosave ? 'Turn autosave off' : 'Turn autosave on', run: () => {
     app.autosave = !app.autosave;

@@ -44,6 +44,8 @@ struct SiteBuild {
     writers: std.sync.Semaphore
     /// Smaller copies of images, for `with_pictures`.
     pictures: Map<str, str>
+    /// Static files that an alias names. They stay reachable.
+    kept_files: Set<str>
     script: ScriptUrls
     /// The search index when it was needed before rendering, else empty.
     index_json: str
@@ -82,6 +84,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
 
     b.pictures = dir_picture_sources("$root/${b.cfg.static_dir}")
 
+    b.kept_files = aliased_files(b, "$root/${b.cfg.static_dir}")
     if b.cfg.page_script { name_scripts(mut b) }
     if b.cfg.fingerprint { b.fingerprints = static_fingerprints("$root/${b.cfg.static_dir}")? }
 
@@ -243,6 +246,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         topics: topics,
         writers: std.sync.Semaphore.new(MAX_WRITERS),
         pictures: Map.new(),
+        kept_files: Set.new(),
         script: script,
         index_json: "",
         fingerprints: Map.new(),
@@ -492,12 +496,26 @@ priv fn bundle_paths(b: SiteBuild) -> Vec<str> {
 
 priv fn has_aliases(docs: [Doc]) -> bool { for d in docs { if !d.aliases.is_empty() { break true } } else { false } }
 
+/// The files in `dir` whose address is also an alias of a page.
+priv fn aliased_files(b: SiteBuild, dir: str) -> Set<str> needs { std.sys.Fs } {
+    let out: Set<str> = Set.new()
+    for docs in [b.posts.view_of(), b.pages.view_of(), b.docs.view_of()] {
+        for d in docs {
+            for a in d.aliases {
+                let .Some(rel) = safe_rel_path(percent_decode(a)) else { continue }
+                if stat_or_none("$dir/$rel") is .Some(s) && s.kind is .File { let _ = out.insert(rel) }
+            }
+        }
+    }
+    out
+}
+
 priv fn site_redirects(b: SiteBuild) -> str {
     let landing: Vec<Doc> = if b.landing is .Some(d) { [d.clone()] } else { Vec.new() }
     let groups = [b.posts.view_of(), b.pages.view_of(), landing.view_of(), b.docs.view_of()]
     let any = for docs in groups { if has_aliases(docs) { break true } } else { false }
     if !any { return "" }
-    let live: Set<str> = Set.new()
+    let live: Set<str> = b.kept_files.clone()
     for job in output_jobs(b) { for path in job_paths(b, job) { live.insert(path.clone()) } }
     let out = ""
     for docs in groups { out.push(redirects_text(docs, live)) }
@@ -667,7 +685,10 @@ priv fn collapses_sidebar(b: SiteBuild) -> bool {
 priv fn render_doc(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let section = parent_rel(d.source).clone()
     let title = docs_section_title(b.sections, section)
-    let crumbs = docs_breadcrumbs(b.cfg, b.docs_base, section, title, docs_section_url(b.sections, section, b.docs_base), d)
+    let section_url = docs_section_url(b.sections, section, b.docs_base)
+    // A folder with only hidden pages is no section, and has an address only with an `index.md`.
+    let known = for s in b.sections { if s.slug == section { break true } } else { for one in b.docs { if one.url == section_url { break true } } else { false } }
+    let crumbs = docs_breadcrumbs(b.cfg, b.docs_base, if known { section.clone() } else { "" }, title, section_url, d)
     let ctx = page_ctx(docs_page(b, d, section, title, crumbs))
     ctx.insert("docs_nav", docs_nav_value(b.sections, d.url, if collapses_sidebar(b) { .Some(section.clone()) } else { .None }))
     ctx.insert("breadcrumbs", crumbs)

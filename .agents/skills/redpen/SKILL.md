@@ -62,7 +62,7 @@ nix develop -c blood run -- bench 100 --json
 | --- | --- |
 | `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build a site (default `.`; output defaults to `<DIR>/public`) |
 | `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Live preview from memory with hot reload; writes nothing. Edits show on save, build errors show in the browser, `X-Redpen-Source` names the Markdown file. `-o OUT` builds once and serves those exact files instead |
-| `redpen edit [DIR] [-p/--port 8080] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]` | Visual editor for people, on `127.0.0.1`; saves plain Markdown. In a sandbox whose port is forwarded to a web address, pass `--allowed-hosts <name>` (or `.suffix`) and give the user the printed sign-in link. Agents should edit the files directly: an open editor picks the change up |
+| `redpen edit [DIR] [-p/--port 8080] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]` | Visual editor for people, on `127.0.0.1`; saves plain Markdown. Also arranges docs sections and changes several pages at once, with undo. In a sandbox whose port is forwarded to a web address, pass `--allowed-hosts <name>` (or `.suffix`) and give the user the printed sign-in link. Agents should edit the files directly: an open editor picks the change up |
 | `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output |
 | `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML output (`--strict` fails on warnings too): one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids; `{ok, files, links_checked, problems, warnings}`; non-zero exit on problems |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content locally without building; ranking title > headings > tags > description > body; `--json` → `{query, count, results}`; exits 0 on empty |
@@ -318,7 +318,7 @@ Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a
 | `blog_title` | `Blog` | Synthetic blog index title |
 | `docs_path` | `docs` | URL prefix for docs pages |
 | `docs_title` | `Docs` | Docs index title / site docs label |
-| `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 400 visible docs, then `section` if the templates use `section.collapsed` |
+| `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_description` | `Documentation` | Fallback docs index description |
 | `feed_path` | `feed.xml` | Empty disables the feed |
 | `excerpt_length` | `240` | Auto-excerpt length in bytes |

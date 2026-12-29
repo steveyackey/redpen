@@ -13,13 +13,16 @@ const EDITOR_HTML: str = r#"<!doctype html>
 <link rel="stylesheet" href="/_redpen/edit/app.css">
 </head>
 <body>
+<button id="skip" class="skip">Skip to the page</button>
 <nav id="sidebar" aria-label="Site">
   <header>
     <a id="site-title" href="/" target="_blank" title="Open the site"></a>
     <button id="new" class="primary">New</button>
   </header>
-  <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><button id="show" class="quiet wide" aria-haspopup="menu" aria-label="Show" hidden><span></span><small></small></button></div>
-  <div id="tree"></div>
+  <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row"><button id="show" class="quiet wide" aria-haspopup="menu" aria-label="Show" hidden><span></span><small></small></button><button id="select" class="quiet" aria-pressed="false" title="Select pages to change them together" hidden>Select</button></div></div>
+  <div id="tree" role="group" aria-label="Pages" aria-describedby="tree-keys"></div>
+  <p id="tree-keys" hidden>The arrow keys move through the list. In the docs, Alt, Shift, and an arrow key move a page or a section.</p>
+  <div id="selection" role="group" aria-label="Selected pages" hidden></div>
   <footer><button id="labels" class="quiet wide">Tags and categories</button><button id="trash" class="quiet wide" hidden><span>Trash</span><small></small></button></footer>
 </nav>
 <main id="stage">
@@ -92,7 +95,7 @@ const EDITOR_CSS: str = r#":root {
   --panel: 16.5rem;
 }
 /* Fingers need more room than a mouse. */
-@media (max-width: 760px), (pointer: coarse) { :root { --control: 2.5rem; } }
+@media (max-width: 760px), (pointer: coarse) { :root { --control: 2.75rem; } }
 @media (prefers-contrast: more) { :root { --muted: var(--text); --line: var(--field); } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -117,6 +120,9 @@ svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width:
 button, .button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: var(--control); padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
 button:hover, .button:hover { background: var(--hover); }
 button:disabled { opacity: .4; cursor: default; }
+button.primary[aria-disabled="true"], button.primary[aria-disabled="true"]:hover { background: none; border-color: var(--line); color: var(--muted); cursor: default; }
+.skip { position: fixed; z-index: 50; top: .5rem; left: .5rem; }
+.skip:not(:focus) { clip-path: inset(50%); }
 button.primary { background: var(--red-fill); border-color: transparent; color: var(--on-red); }
 button.primary:hover { background: var(--red-press); }
 button.small { min-height: 1.625rem; padding: 0 .625rem; }
@@ -138,9 +144,13 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 #sidebar > header { display: flex; align-items: center; gap: .5rem; height: 3rem; padding: 0 .75rem 0 1rem; }
-#site-title { flex: 1; min-width: 0; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#site-title { flex: 1; padding: .1875rem 0; min-width: 0; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #site-title:hover { text-decoration: underline; text-underline-offset: 3px; }
-.search { display: grid; gap: .25rem; padding: 0 .75rem .25rem; }
+.search { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: 0 .75rem .25rem; }
+.search .row { gap: 0; }
+.search .row #show { flex: 1; min-width: 0; width: auto; }
+#select { padding: 0 .5rem; }
+#select[aria-pressed="true"] { color: var(--red); }
 #show { padding: 0 .5rem 0 calc(.25rem - 1px); }
 #show::after { content: ''; width: .375rem; height: .375rem; margin: -.125rem .125rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 #tree { flex: 1; overflow-y: auto; padding: 0 .5rem 1rem; scrollbar-width: thin; }
@@ -165,7 +175,10 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 .into { outline: 2px solid var(--red); outline-offset: -2px; border-radius: var(--radius); }
 button.group { width: 100%; justify-content: space-between; min-height: var(--control); padding: 0 .5rem; border: 0; background: none; color: var(--muted); font-weight: 600; }
 button.group:hover { background: none; color: var(--text); }
-button.group[aria-expanded="false"] small::after { content: ' +'; }
+button.group::before { content: ''; flex: none; width: .375rem; height: .375rem; margin-right: .125rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+button.group[aria-expanded="true"]::before { transform: translateY(-1px) rotate(45deg); }
+#tree .kind { padding: 1rem .5rem 0; font-size: var(--t-xs); color: var(--muted); }
+#tree b { color: var(--text); font-weight: 650; }
 .page { display: flex; align-items: center; gap: .5rem; min-height: var(--control); padding: .25rem .5rem; border-radius: var(--radius); text-decoration: none; }
 .page span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page:hover { background: var(--hover); }
@@ -175,8 +188,16 @@ button.group[aria-expanded="false"] small::after { content: ' +'; }
 #tree .more { padding: 0 calc(.5rem - 1px); }
 .page[aria-current] { background: var(--red-soft); color: var(--red); font-weight: 550; }
 #sidebar > footer { padding: .5rem; border-top: 1px solid var(--line); }
-#sidebar > footer button { padding: 0 .5rem; }
+#sidebar > footer button { padding: 0 calc(.5rem - 1px); }
 #trash small { margin-left: auto; }
+#sidebar > .away { display: none; }
+#selection { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: .5rem; border-top: 1px solid var(--line); }
+#selection small { display: block; }
+#selection .row { align-items: center; justify-content: space-between; padding-left: .5rem; }
+#selection .quiet { padding: 0 calc(.5rem - 1px); }
+label.page { cursor: pointer; user-select: none; }
+label.page input { flex: none; }
+.in-text h2 { padding: .5rem; color: var(--muted); font-weight: 600; }
 
 #stage { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border-inline: 1px solid var(--line); }
 #bar { display: flex; align-items: center; gap: .375rem; height: 3rem; padding: 0 .5rem; border-bottom: 1px solid var(--line); }
@@ -275,6 +296,12 @@ dialog h2 { font-size: var(--t-l); }
 .choices { display: grid; gap: .5rem; }
 .choices label { display: flex; align-items: center; gap: .5rem; min-height: var(--control); }
 .choices > :is(select, p) { width: calc(100% - 1.5rem); margin-left: 1.5rem; }
+.choices.long { max-height: 14rem; gap: 0; overflow-y: auto; }
+.choices.long span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#selection .moves { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; }
+#selection .moves button { padding: 0 .25rem; }
+.in-text small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.restored { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .moves { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: .25rem; }
 .tabs button { border-color: transparent; background: none; color: var(--muted); }
@@ -302,9 +329,11 @@ dialog h2 { font-size: var(--t-l); }
   #source { padding: 1rem; }
   #welcome { padding: 2rem 1.25rem; }
   #sidebar { position: fixed; z-index: 15; inset: 3rem auto 0 0; width: 17rem; background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
-  #where, #undo, #redo, #bar:has(#publish:not([hidden])) #view { display: none; }
+  #where, #redo, #publish.over, #bar:has(#publish:not([hidden], .over)) #view { display: none; }
+  body:not(.no-sidebar) #toasts { bottom: calc(var(--foot, 0px) + .5rem); }
 }
-@media (max-width: 440px) {
+@media (max-width: 380px) { #undo { display: none; } }
+@media (max-width: 500px) {
   #bar { gap: .125rem; padding-inline: .125rem; }
   #bar button, #bar .button { padding-inline: .5rem; }
   #bar button.icon { min-width: 2.25rem; padding: 0; }
@@ -322,7 +351,7 @@ dialog h2 { font-size: var(--t-l); }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .page, button.small, button.group, #tools button { min-height: var(--control); }
-  .segments button { min-height: 2.25rem; }
+  .segments button { min-height: 2.5rem; }
   button.icon, #tools button { min-width: var(--control); }
   /* Safari zooms in on smaller text fields. */
   input:not([type="checkbox"], [type="radio"], [type="color"]), textarea, select, #source { font-size: var(--t-l); }
@@ -2392,7 +2421,7 @@ function chips(label, values, known, onChange) {
     });
     input.addEventListener('input', (event) => { if (!event.inputType || event.inputType === 'insertReplacementText') add(); });
     input.addEventListener('change', add);
-    box.replaceChildren(...values.map((name, i) => h('span', { className: 'chip' }, name, h('button', { 'aria-label': 'Remove ' + name, onclick: () => remove(i) }, icon('close')))), input, list);
+    box.replaceChildren(...values.map((name, i) => h('span', { className: 'chip' }, name, h('button', { type: 'button', 'aria-label': 'Remove ' + name, onclick: () => remove(i) }, icon('close')))), input, list);
     if (focus) input.focus();
   };
   draw(false);
@@ -2413,7 +2442,7 @@ const valuesOf = (field) => (app.site.fields[field]?.values ?? []).map((value) =
 
 const SHOWN_FIELDS = ['title', 'description', 'summary', 'date', 'draft', 'tags', 'tag', 'categories', 'series', 'series_order', 'slug', 'order', 'sidebar_label', 'aliases'];
 /** Fields redpen understands, offered under "Add a field". */
-const KNOWN_FIELDS = { updated: 'date', image: 'image', author: 'text', excerpt: 'lines', template: 'text', toc: 'toggle', hidden: 'toggle', search: 'toggle', sidebar: 'toggle', section_title: 'text', section_order: 'number' };
+const KNOWN_FIELDS = { categories: 'list', series: 'text', updated: 'date', image: 'image', author: 'text', excerpt: 'lines', template: 'text', toc: 'toggle', hidden: 'toggle', search: 'toggle', sidebar: 'toggle', section_title: 'text', section_order: 'number' };
 
 function drawDetails() {
   const panel = $('details');
@@ -2429,6 +2458,7 @@ function drawDetails() {
     const values = Array.isArray(fields[name]) ? fields[name].map(String) : text(name) ? [text(name)] : [];
     return name === 'tags' && text('tag') && !values.includes(text('tag')) ? [...values, text('tag')] : values;
   };
+  const named = (name, control) => { control.dataset.field = name; return control; };
   const uses = (name) => app.site.fields[name] !== undefined || fields[name] !== undefined;
 
   const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
@@ -2446,16 +2476,17 @@ function drawDetails() {
   ];
   if (kind === 'post' || fields.date) main.push(labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), onchange: (event) => app.set('date', event.target.value || null) })));
   if (kind === 'post' || uses('tags')) main.push(list('tags', 'Tags'));
-  if (kind === 'post' || uses('categories')) main.push(list('categories', 'Categories'));
-  if (kind === 'post' || fields.series) {
-    main.push(h('div', { className: 'pair' },
+  // A site that has none finds them under "Add a field".
+  if (uses('categories')) main.push(named('categories', list('categories', 'Categories')));
+  if (fields.series !== undefined || (kind === 'post' && uses('series'))) {
+    main.push(h('div', { className: 'pair', 'data-field': 'series' },
       labelled('Series', ...suggestInput({ value: text('series'), placeholder: 'None', onchange: (event) => app.set('series', event.target.value.trim() || null) }, valuesOf('series'))),
       number('series_order', 'Part')));
   }
   if (kind === 'doc') {
     const base = app.collection('doc');
     const here = doc.path.slice(base.length + 1).split('/').slice(0, -1).join('/');
-    const folders = [...new Set(['', here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])].sort();
+    const folders = [...new Set(['', ...app.site.sections.map((section) => section.slug), here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])];
     const name = (folder) => folder ? app.site.sections.find((section) => section.slug === folder)?.title || words(folder.split('/').at(-1)) : 'Top level';
     if (!/(^|\/)index\.md$/.test(doc.path)) {
       main.push(labelled('Section', h('select', { onchange: (event) => placePage(doc.path, event.target.value, null).then((moved) => { if (!moved) drawDetails(); }) },
@@ -2467,14 +2498,16 @@ function drawDetails() {
     const there = movableIn(here);
     const at = there.indexOf(doc.path);
     if (at >= 0 && there.length > 1) main.push(h('div', { className: 'moves', role: 'group', 'aria-label': 'Place in the section' },
-      h('button', { disabled: at === 0, onclick: () => stepPage(doc.path, -1) }, 'Move up'), h('button', { disabled: at === there.length - 1, onclick: () => stepPage(doc.path, 1) }, 'Move down')));
+      h('button', { disabled: at === 0, title: key('Alt+Shift+↑') + ' in the page list', onclick: () => stepPage(doc.path, -1) }, 'Move up'), h('button', { disabled: at === there.length - 1, title: key('Alt+Shift+↓') + ' in the page list', onclick: () => stepPage(doc.path, 1) }, 'Move down')));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
     main.push(labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url)));
   }
   if (Array.isArray(fields.aliases) && fields.aliases.length) main.push(list('aliases', 'Old addresses'));
 
-  const others = Object.keys(fields).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')));
+  const others = Object.keys(fields).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
+    // Sections change places in the page list.
+    .filter((name) => name !== 'section_order' || !isIndex(doc.path));
   const add = h('button', { className: 'quiet', onclick: (event) => {
     const known = { ...Object.fromEntries(Object.entries(app.site.fields).filter(([, field]) => field.custom && field.kind !== 'map').map(([name, field]) => [name, field.kind])), ...KNOWN_FIELDS };
     openMenu([
@@ -2927,6 +2960,30 @@ function findPages(query, keep = () => true) {
     .sort((a, b) => a.score - b.score).map((found) => found.doc);
 }
 
+/** Whether two words differ by a letter, or by two when they are long. */
+function nearly(one, other) {
+  const most = one.length > 7 ? 2 : 1;
+  if (Math.abs(one.length - other.length) > most) return false;
+  let row = Array.from({ length: other.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= one.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= other.length; j++) next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (one[i - 1] === other[j - 1] ? 0 : 1)));
+    if (Math.min(...next) > most) return false;
+    row = next;
+  }
+  return row[other.length] <= most;
+}
+
+/** Pages with titles close to a query that finds nothing, for typing mistakes. */
+function nearPages(query, keep = () => true) {
+  const terms = wordsOf(query).trim().split(' ');
+  // Short words and numbers have to be right.
+  if (!terms.some((term) => term.length > 3)) return [];
+  const exact = ' ' + terms.filter((term) => term.length < 4).join(' ');
+  return searchIndex().filter((entry) => { const title = entry.title.trim().split(' '); return keep(entry.doc) && terms.every((term) => title.some((word) => word.startsWith(term) || (term.length > 3 && nearly(term, word)))); })
+    .sort((a, b) => b.title.includes(exact) - a.title.includes(exact)).slice(0, 20).map((entry) => entry.doc);
+}
+
 // ---- Filters -------------------------------------------------------------
 
 /** Below this many pages the list is short enough to read. */
@@ -2949,8 +3006,12 @@ function filters() {
 function setFilter(label) {
   filter = label;
   $('filter').value = '';
+  // The open page stays in sight when it is one of these.
+  const own = app.doc && app.site.docs.find((doc) => doc.path === app.doc.path);
+  const shows = own && (filters().find((one) => one.label === label)?.keep(own) ?? true);
+  if (shows) scrolledTo = null;
+  if (!shows) $('tree').scrollTop = 0;
   drawTree();
-  $('tree').scrollTop = 0;
   say(label ? label + ', ' + plural(filters().find((one) => one.label === label)?.count ?? 0, 'page') : 'All pages');
 }
 
@@ -2959,15 +3020,21 @@ function drawFilter() {
   const chosen = offered.find((one) => one.label === filter);
   if (!chosen) filter = null;
   $('show').hidden = !offered.length;
+  $('select').hidden = !offered.length && !chosenPages;
   $('show').firstElementChild.textContent = chosen ? chosen.label : 'All pages';
   $('show').lastElementChild.textContent = String(chosen ? chosen.count : app.site.docs.length);
   return chosen;
 }
 
-const filterMenuItems = () => [
-  { label: 'All pages', hint: String(app.site.docs.length), run: () => setFilter(null) },
-  ...filters().map((one) => ({ label: one.label, group: one.group, hint: String(one.count), run: () => setFilter(one.label) })),
-];
+const filterMenuItems = () => {
+  const entry = (one) => ({ label: one.label, group: one.group, hint: String(one.count), run: () => setFilter(one.label) });
+  const all = filters();
+  return [
+    { label: 'All pages', hint: String(app.site.docs.length), run: () => setFilter(null) },
+    ...all.filter((one) => !one.group).map(entry),
+    ...all.filter((one) => one.group).map(entry),
+  ];
+};
 
 // ---- Drawing -------------------------------------------------------------
 
@@ -2990,16 +3057,70 @@ let scrolledTo = null;
 const groupOf = (doc) => doc.kind === 'doc' ? 'doc/' + doc.section : doc.kind;
 
 function pageRow(doc, similar) {
+  // A section has the name of its first page, which would else seem to be in there twice.
+  const notes = [doc.kind === 'doc' && doc.section && isIndex(doc.path) ? 'First page' : '', doc.draft ? 'Draft' : ''].filter(Boolean);
+  const content = [h('span', {}, doc.title || 'Untitled', similar && doc.date ? h('small', {}, dayOf(doc.date)) : null), notes.length ? h('small', {}, notes.join(' · ')) : null];
+  if (chosenPages) return choiceRow(doc, 'page' + (similar ? ' full' : ''), ...content);
   return h('a', {
     href: linkOf(doc.path), className: 'page' + (doc.draft ? ' draft' : '') + (similar ? ' full' : ''),
     'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path,
     'data-page': doc.kind === 'doc' ? doc.path : undefined, 'aria-keyshortcuts': doc.kind === 'doc' && !isIndex(doc.path) ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined,
-  }, h('span', {}, doc.title || 'Untitled', similar && doc.date ? h('small', {}, dayOf(doc.date)) : null), doc.draft ? h('small', {}, 'Draft') : null);
+  }, ...content);
 }
 
-function resultRow(doc) {
-  return h('a', { href: linkOf(doc.path), className: 'page full', 'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path },
-    h('span', {}, doc.title || 'Untitled', h('small', {}, placeOf(doc) + (doc.draft ? ' · Draft' : ''))));
+/** A text with the words of a query in bold. */
+function marked(text, query) {
+  const terms = query.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  // Every second part is a word that was looked for.
+  return text.split(new RegExp('((?<![\\p{L}\\p{N}])(?:' + terms.join('|') + '))', 'iu')).map((part, i) => i % 2 ? h('b', {}, part) : part);
+}
+
+/** What the filter says about a search: how much it found. */
+const showFound = (count) => { $('show').lastElementChild.textContent = count + ' found'; };
+
+function resultRow(doc, text) {
+  const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? placeOf(doc) + (doc.draft ? ' · Draft' : '')));
+  if (chosenPages) return choiceRow(doc, 'page full', content);
+  return h('a', { href: linkOf(doc.path), className: 'page full', 'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path }, content);
+}
+
+// ---- Searching the text --------------------------------------------------
+
+/** Shorter words are in nearly every page. */
+const TEXT_FROM = 3;
+/** The server sends no more than this. */
+const TEXT_MOST = 50;
+let inText = { site: null, query: '', items: [] };
+let textTimer = 0;
+
+/** Pages with the query in their text, under those that have it in the title. */
+function searchText(query, found, keep, box, empty) {
+  clearTimeout(textTimer);
+  const show = () => {
+    const titles = new Set(found.map((doc) => doc.path));
+    const docs = new Map(app.site.docs.map((doc) => [doc.path, doc]));
+    const items = inText.items.filter((item) => docs.has(item.path) && !titles.has(item.path) && (!keep || keep(docs.get(item.path))));
+    empty.hidden = found.length > 0 || items.length > 0;
+    const more = inText.items.length >= TEXT_MOST;
+    showFound(found.length + items.length + (more ? '+' : ''));
+    if (!items.length) return;
+    inList = [...found, ...items.map((item) => docs.get(item.path))];
+    box.replaceChildren(h('h2', {}, 'In the text'), ...items.map((item) => resultRow(docs.get(item.path), marked(item.text, query))),
+      more ? h('p', { className: 'muted' }, 'These are the first ' + TEXT_MOST + '. Another word narrows them down.') : '');
+    oneStop();
+    if (chosenPages) drawChoice();
+    say(plural(found.length, 'page') + ' found, and ' + items.length + ' in the text');
+  };
+  if (query.length < TEXT_FROM) { empty.hidden = found.length > 0; return; }
+  if (inText.site === app.site && inText.query === query) { show(); return; }
+  empty.hidden = true;
+  const { site } = app;
+  textTimer = setTimeout(async () => {
+    const answer = await request('text?q=' + encodeURIComponent(query)).catch(() => ({ items: [] }));
+    if (site !== app.site || $('filter').value.trim() !== query || !box.isConnected) return;
+    inText = { site, query, items: answer.items };
+    show();
+  }, 150);
 }
 
 /** Titles that look the same once they are cut off at the edge of the list. */
@@ -3042,61 +3163,106 @@ function postGroups(posts) {
   const parts = new Map();
   for (const doc of posts) { const part = doc.date.slice(0, size); if (!parts.has(part)) parts.set(part, []); parts.get(part).push(doc); }
   return [...parts].map(([part, docs], i) => {
-    const similar = similarTitles(docs);
     const key = 'post/' + part;
     if (docs.some((doc) => doc.path === app.doc?.path) && scrolledTo !== app.doc.path) visited.add(key);
-    return pageGroup(key, !part ? 'No date' : size === 4 ? part : MONTHS[Number(part.slice(5)) - 1] + ' ' + part.slice(0, 4), docs, i === 0, (all) => firstOf(key, all, (doc) => pageRow(doc, similar(doc))));
+    return pageGroup(key, !part ? 'No date' : size === 4 ? part : MONTHS[Number(part.slice(5)) - 1] + ' ' + part.slice(0, 4), docs, i === 0, (all) => firstOf(key, all, (doc) => pageRow(doc, true)));
   });
 }
 
 /** The newest posts, the open one with its neighbors, and the way to all of them. */
 function recentPosts(posts) {
-  const similar = similarTitles(posts.slice(0, RECENT_POSTS));
   const at = posts.findIndex((doc) => doc.path === app.doc?.path);
   const near = at >= RECENT_POSTS ? [h('p', { className: 'gap', 'aria-hidden': 'true' }, '⋯'), ...posts.slice(Math.max(RECENT_POSTS, at - 1), at + 2).map((doc) => pageRow(doc, true))] : [];
-  return [...posts.slice(0, RECENT_POSTS).map((doc) => pageRow(doc, similar(doc))), ...near,
-    h('button', { className: 'quiet more', onclick: () => { setFilter('Posts'); $('show').focus(); } }, 'All ' + posts.length + ' posts')];
+  return [...posts.slice(0, RECENT_POSTS).map((doc) => pageRow(doc, true)), ...near,
+    h('button', { className: 'quiet more', onclick: () => { $('show').focus(); setFilter('Posts'); } }, 'All ' + posts.length + ' posts')];
 }
 
 function drawTree() {
+  // A page from elsewhere, opened by a link or the Back button: show where it is.
+  if (app.doc && scrolledTo !== app.doc.path) {
+    const opened = app.site.docs.find((doc) => doc.path === app.doc.path);
+    if (filter && opened && !filters().find((one) => one.label === filter)?.keep(opened)) filter = null;
+  }
   const chosen = drawFilter();
   const query = $('filter').value.trim();
   const tree = $('tree');
   const scroll = tree.scrollTop;
   const moved = app.doc && scrolledTo !== app.doc.path;
   let parts;
+  let textSearch = null;
   if (query) {
     const found = findPages(query, chosen?.keep);
-    parts = [h('section', {}, ...firstOf('found', found, resultRow))];
-    if (!found.length) {
-      const elsewhere = chosen ? findPages(query).length : 0;
-      parts = [h('p', { className: 'muted' }, 'No page matches “' + query + '”' + (chosen ? ' in ' + chosen.label + '.' : '.')),
-        elsewhere ? h('button', { className: 'quiet', onclick: () => { filter = null; drawTree(); $('filter').focus(); } }, 'Show ' + plural(elsewhere, 'other match', 'other matches')) : null];
-    }
+    inList = found;
+    const elsewhere = chosen && !found.length ? findPages(query).length : 0;
+    showFound(found.length);
+    const near = found.length ? [] : nearPages(query, chosen?.keep);
+    const empty = h('div', { hidden: true }, h('p', { className: 'muted' }, 'No page matches “' + query + '”' + (chosen ? ' in ' + chosen.label + '.' : '.')),
+      near.length ? h('section', {}, h('h2', {}, 'Similar titles'), ...near.map((doc) => resultRow(doc))) : null,
+      elsewhere ? h('button', { className: 'quiet', onclick: () => { filter = null; drawTree(); $('filter').focus(); } }, 'Show ' + plural(elsewhere, 'other match', 'other matches')) : null);
+    const box = h('section', { className: 'in-text' });
+    parts = [h('section', {}, ...firstOf('found', found, (doc) => resultRow(doc))), empty, box];
     say(plural(found.length, 'page') + ' found');
+    textSearch = () => searchText(query, found, chosen?.keep, box, empty);
   } else {
     const docs = chosen ? app.site.docs.filter(chosen.keep) : app.site.docs;
+    inList = docs;
     if (moved) visited.add(groupOf(app.site.docs.find((doc) => doc.path === app.doc.path) ?? { kind: '' }));
     const posts = docs.filter((doc) => doc.kind === 'post');
     const pages = docs.filter((doc) => doc.kind === 'page');
     const manuals = docs.filter((doc) => doc.kind === 'doc');
+    const sections = [...new Set(manuals.map((doc) => doc.section))];
     const onlyPosts = posts.length === docs.length;
     const plain = (key) => (entries) => { const similar = similarTitles(entries); return firstOf(key, entries, (doc) => pageRow(doc, similar(doc))); };
     parts = [
       ...(!posts.length ? [] : chosen && onlyPosts && posts.length > FLAT_POSTS ? postGroups(posts)
         : [pageGroup('post', 'Posts', posts, true, !chosen && posts.length > FILTER_FROM ? recentPosts : plain('post'))]),
       pages.length ? pageGroup('page', 'Pages', pages, true, plain('page')) : null,
-      ...[...new Set(manuals.map((doc) => doc.section))].map((slug) => pageGroup('doc/' + slug, sectionName(slug), manuals.filter((doc) => doc.section === slug), manuals.length <= OPEN_DOCS, plain('doc/' + slug))),
+      sections.length > 1 && (posts.length || pages.length) ? h('h2', { className: 'kind' }, 'Docs') : null,
+      ...sections.map((slug) => pageGroup('doc/' + slug, sectionName(slug), manuals.filter((doc) => doc.section === slug), manuals.length <= OPEN_DOCS, plain('doc/' + slug))),
     ];
     if (!docs.length) parts = [h('p', { className: 'muted' }, 'No pages yet.')];
   }
+  const focused = tree.contains(document.activeElement) ? rowName(document.activeElement) : null;
   tree.replaceChildren(...parts.filter(Boolean));
+  textSearch?.();
+  drawChoice();
+  if (focused) (stops().find((one) => rowName(one) === focused) ?? stops().find((one) => one.matches('[aria-current]')) ?? $('filter')).focus({ preventScroll: true });
+  oneStop();
   tree.scrollTop = scroll;
   if (moved && !query) {
     scrolledTo = app.doc.path;
     showInList();
   }
   if (!app.doc) scrolledTo = null;
+}
+
+// ---- Keys in the list ----------------------------------------------------
+
+/** What stays the same about a row when the list is drawn again. */
+const rowName = (element) => element.className + '\n' + (element.value || element.dataset.key || element.closest('.head')?.firstChild.dataset.key || element.title || element.textContent);
+const stops = () => [...$('tree').querySelectorAll('a, button, input')].filter((one) => one.checkVisibility());
+
+/** The Tab key stops once in the list. In it the arrow keys move. */
+function oneStop(chosen) {
+  const all = stops();
+  const at = chosen ?? all.find((one) => one === document.activeElement) ?? all.find((one) => one.matches('[aria-current]')) ?? all[0];
+  for (const one of all) one.tabIndex = one === at ? 0 : -1;
+}
+
+function listKey(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const here = document.activeElement;
+  const rows = stops().filter((one) => !one.matches('.options'));
+  const head = here.closest('section')?.querySelector('.head');
+  const at = rows.indexOf(here.matches('.options') ? head.firstChild : here);
+  const open = here.getAttribute('aria-expanded');
+  const to = event.key === 'ArrowDown' ? rows[at + 1] : event.key === 'ArrowUp' ? rows[at - 1] ?? (at === 0 ? $('filter') : null) : event.key === 'Home' ? rows[0] : event.key === 'End' ? rows.at(-1)
+    : event.key === 'ArrowRight' && here.matches('.group') ? (open === 'false' ? 'toggle' : head.querySelector('.options'))
+    : event.key === 'ArrowLeft' ? (here.matches('.group') ? (open === 'true' ? 'toggle' : null) : head?.firstChild) : undefined;
+  if (to === undefined) return;
+  event.preventDefault();
+  if (to === 'toggle') here.click(); else to?.focus();
+  document.activeElement.scrollIntoView({ block: 'nearest' });
 }
 
 /** Scroll the list, and only the list, to the open page. */
@@ -3130,7 +3296,7 @@ function welcome() {
 
 // ---- Trash ---------------------------------------------------------------
 
-async function trashDialog() {
+async function trashDialog(restored = null) {
   const dialog = $('dialog');
   let items;
   try { ({ items } = await request('trash')); } catch (error) { return toast(error.message); }
@@ -3139,17 +3305,18 @@ async function trashDialog() {
     try {
       const back = await api('restore', { path: item.from, from: item.path });
       await app.loadSite();
-      toast('Restored “' + item.title + '”', { label: 'Open', run: () => { dialog.close(); app.open(back.path); } });
+      return trashDialog({ title: item.title, path: back.path });
     } catch (error) { toast(error.message); }
     return trashDialog();
   };
   dialog.className = 'wide';
   dialog.replaceChildren(h('div', { className: 'labels' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Trash'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
+    restored ? h('p', { className: 'restored', role: 'status' }, h('span', {}, 'Restored “' + restored.title + '”.'), h('button', { onclick: () => { dialog.close(); app.open(restored.path); } }, 'Open')) : null,
     items.length ? h('ul', { className: 'rows' }, items.slice(0, 300).map((item) => h('li', {}, h('span', { className: 'what' }, item.title, h('small', {}, item.from + ' · ' + (when(item.at) === today() ? 'today' : dayOf(when(item.at))))), h('button', { 'aria-label': 'Restore ' + item.title, onclick: () => restore(item) }, 'Restore')))) : h('p', { className: 'muted' }, 'The trash is empty.'),
     items.length ? h('p', { className: 'muted' }, 'These files are in the folder .redpen-trash of the site. They are not part of the published site.') : null));
   if (!dialog.open) dialog.showModal();
-  (dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
+  (dialog.querySelector('.restored button') ?? dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
 }
 
 // Arranging docs: the order of pages and sections, by mouse, keys, or menu, and changes to a section.
@@ -3191,8 +3358,10 @@ async function placePage(path, slug, before) {
   const from = app.site.docs.find((doc) => doc.path === path)?.section;
   if (from === slug && pages.join('\n') === movableIn(slug).join('\n')) return path;
   const title = titleOf(path);
+  // Counted as the list shows them, with the first page of the section.
+  const first = docsIn(slug).length - movableIn(slug).length;
   const done = await arrange('place', { path, section: slug, pages }, (result) => from === slug
-    ? '“' + title + '” is now ' + (pages.indexOf(path) + 1) + ' of ' + pages.length + '.'
+    ? '“' + title + '” is now ' + (pages.indexOf(path) + 1 + first) + ' of ' + (pages.length + first) + '.'
     : 'Moved “' + title + '” to ' + sectionName(slug) + '.' + (result.renamed ? ' Its address is new, because the name was taken.' : '') + linksNote(result));
   return done?.path ?? null;
 }
@@ -3273,7 +3442,7 @@ function dragRow(event) {
     const head = group.querySelector('[data-key]');
     const section = head.dataset.key.slice(4);
     const rows = [...group.querySelectorAll('[data-page]')].filter((one) => !isIndex(one.dataset.page));
-    if (head.getAttribute('aria-expanded') !== 'true') {
+    if (head.getAttribute('aria-expanded') !== 'true' || y < head.getBoundingClientRect().bottom - 4) {
       target = { section, before: null };
       into(head);
       // Resting on a closed section opens it.
@@ -3344,8 +3513,8 @@ function sectionMenu(slug, button) {
     { label: 'New page here', run: () => newDialog('doc', slug) },
     { label: 'Rename…', run: () => renameSection(slug) },
     ...(slug ? [
-      at > 0 ? { label: 'Move up', hint: '⌥⇧↑', run: () => stepSection(slug, -1) } : null,
-      at < movableSections().length - 1 ? { label: 'Move down', hint: '⌥⇧↓', run: () => stepSection(slug, 1) } : null,
+      at > 0 ? { label: 'Move up', hint: key('Alt+Shift+↑'), run: () => stepSection(slug, -1) } : null,
+      at < movableSections().length - 1 ? { label: 'Move down', hint: key('Alt+Shift+↓'), run: () => stepSection(slug, 1) } : null,
       { label: 'Change address…', run: () => moveSection(slug) },
       others.length ? { label: 'Merge into…', run: () => mergeSection(slug) } : null,
       { label: 'Delete section…', danger: true, run: () => deleteSection(slug) },
@@ -3377,18 +3546,22 @@ function moveSection(slug) {
   address.select();
 }
 
+const CHOOSE = 'Choose where the pages go.';
+
 /** Sections that can take the pages of another one, and what happens to names that both have. */
 function targetChoice(slug) {
   const others = [...new Set(['', ...app.site.sections.map((section) => section.slug)])].filter((other) => other !== slug);
   const parent = slug.split('/').slice(0, -1).join('/');
-  const select = h('select', { 'aria-label': 'Section' }, others.map((other) => h('option', { value: other, selected: other === parent }, other ? sectionName(other) : sectionName('') + ' (top level)')));
+  const select = h('select', { 'aria-label': 'Section', required: true }, parent ? null : h('option', { value: ' ', selected: true, disabled: true }, 'Choose a section'), others.map((other) => h('option', { value: other, selected: !!parent && other === parent }, other ? sectionName(other) : sectionName('') + ' (top level)')));
   const note = h('p', { className: 'muted', role: 'status' });
   const name = (path) => isIndex(path) ? slug.split('/').at(-1) + '.md' : path.split('/').at(-1);
   const describe = () => {
+    note.hidden = !select.selectedOptions[0] || select.value === ' ';
+    if (note.hidden) return;
     const taken = new Set(movableIn(select.value).map(name));
     const clashes = docsIn(slug).filter((doc) => taken.has(name(doc.path))).length;
     const inside = app.site.sections.filter((section) => section.slug.startsWith(slug + '/')).map((section) => '“' + section.title + '”');
-    note.textContent = 'They go to the end of the section. Links are updated, and the old addresses lead to the new ones.'
+    note.textContent = 'The pages come after the ones that are already in ' + (select.value ? '“' + sectionName(select.value) + '”' : 'the top level') + '. Links are updated, and the old addresses lead to the new ones.'
       + (clashes ? ' ' + (clashes === 1 ? '1 page has a name that is taken there and gets' : clashes + ' pages have names that are taken there and get') + ' a number behind it.' : '')
       + (inside.length ? ' ' + inside.join(', ') + (inside.length === 1 ? ' stays' : ' stay') + ' where ' + (inside.length === 1 ? 'it is.' : 'they are.') : '');
   };
@@ -3406,7 +3579,11 @@ const mergeInto = (slug, to, verb) => {
 
 function mergeSection(slug) {
   const { select, note } = targetChoice(slug);
-  ask('Merge “' + sectionName(slug) + '”', [labelled('Into', select), note], 'Merge', () => { mergeInto(slug, select.value, 'Merged'); });
+  ask('Merge “' + sectionName(slug) + '”', [labelled('Into', select), note], 'Merge', () => {
+    if (select.value === ' ' || !select.value && !select.selectedOptions[0]) return CHOOSE;
+    mergeInto(slug, select.value, 'Merged');
+    return undefined;
+  });
 }
 
 function deleteSection(slug) {
@@ -3415,7 +3592,7 @@ function deleteSection(slug) {
   const { select, note } = targetChoice(slug);
   const keep = h('input', { type: 'radio', name: 'pages', checked: true });
   const drop = h('input', { type: 'radio', name: 'pages' });
-  const show = () => { select.disabled = drop.checked; note.hidden = drop.checked; };
+  const show = () => { select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
   keep.addEventListener('change', show);
   drop.addEventListener('change', show);
   ask('Delete “' + old + '”', [
@@ -3423,9 +3600,137 @@ function deleteSection(slug) {
       h('label', {}, keep, h('span', {}, 'Move its ' + plural(pages.length, 'page') + ' to')), select, note,
       h('label', {}, drop, h('span', {}, 'Move ' + (pages.length === 1 ? 'its page' : 'all ' + pages.length + ' pages') + ' to the trash'))),
   ], 'Delete section', () => {
+    if (keep.checked && (select.value === ' ' || !select.selectedOptions[0])) return CHOOSE;
     if (keep.checked) mergeInto(slug, select.value, 'Deleted');
     else arrange('section', { action: 'trash', section: slug, pages }, () => 'Deleted “' + old + '”. Its pages are in the trash.');
+    return undefined;
   }, { danger: true });
+}
+
+// Changing several pages at once: selecting them in the page list, and what can be done with them.
+
+/** Paths of the selected pages, or null when the list opens pages as usual. */
+let chosenPages = null;
+/** The box that was clicked last. Shift selects everything up to the next one. */
+let lastChosen = null;
+/** The pages the list is about now, also those behind a "Show more" button. */
+let inList = [];
+
+function startChoosing(path) {
+  chosenPages = new Set(path ? [path] : []);
+  lastChosen = path ?? null;
+  drawTree();
+  const boxes = [...$('tree').querySelectorAll('input')];
+  const near = path ?? app.doc?.path;
+  (boxes.find((box) => box.value === near) ?? boxes[0])?.focus();
+  say('Select pages. Escape ends the selection.');
+}
+
+function stopChoosing() {
+  chosenPages = null;
+  drawTree();
+  ($('tree').querySelector('[aria-current]') ?? $('filter')).focus();
+}
+
+/** A row of the list with a box to check. */
+function choiceRow(doc, className, ...content) {
+  return h('label', { className, title: doc.path }, h('input', { type: 'checkbox', value: doc.path, checked: chosenPages.has(doc.path), onclick: (event) => {
+    const { value: path, checked } = event.target;
+    const boxes = [...$('tree').querySelectorAll('input')];
+    const from = event.shiftKey ? boxes.findIndex((box) => box.value === lastChosen) : -1;
+    const to = boxes.indexOf(event.target);
+    for (const box of from < 0 ? [event.target] : boxes.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+      box.checked = checked;
+      if (checked) chosenPages.add(box.value); else chosenPages.delete(box.value);
+    }
+    lastChosen = path;
+    drawChoice();
+  } }), ...content);
+}
+
+/** Selected pages that the list does not show now, because of a filter or a search. */
+const awayFrom = (docs) => { const shown = new Set(inList.map((doc) => doc.path)); return docs.filter((doc) => !shown.has(doc.path)); };
+
+/** What can be done with the selection, in the place of the buttons under the list. */
+function drawChoice() {
+  const bar = $('selection');
+  bar.hidden = !chosenPages;
+  bar.nextElementSibling.classList.toggle('away', !!chosenPages);
+  $('select').setAttribute('aria-pressed', String(!!chosenPages));
+  if (!chosenPages) return;
+  const there = new Map(app.site.docs.map((doc) => [doc.path, doc]));
+  for (const path of chosenPages) if (!there.has(path)) chosenPages.delete(path);
+  const docs = [...chosenPages].map((path) => there.get(path));
+  const drafts = docs.filter((doc) => doc.draft).length;
+  const away = awayFrom(docs).length;
+  const rest = inList.filter((doc) => !chosenPages.has(doc.path)).length;
+  const focused = bar.contains(document.activeElement) ? document.activeElement.name : null;
+  const action = (name, label, count, run, className = '') => h('button', { type: 'button', name, className, disabled: !count, onclick: run }, label);
+  // A search in the text ends with the best results, so there can be more pages than these.
+  const some = !!$('filter').value.trim();
+  bar.replaceChildren(
+    h('div', { className: 'row' }, h('div', { role: 'status' }, h('strong', {}, docs.length ? docs.length + ' selected' : 'Select pages'), away ? h('small', {}, away + ' not in this list') : null), h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Done')),
+    h('button', { type: 'button', name: 'all', className: 'quiet wide', disabled: !inList.length, onclick: () => {
+      if (rest) for (const doc of inList) chosenPages.add(doc.path); else chosenPages.clear();
+      for (const box of $('tree').querySelectorAll('input')) box.checked = chosenPages.has(box.value);
+      drawChoice();
+    } }, rest ? (some ? 'Select these ' : 'Select all ') + inList.length : 'Select none'),
+    h('div', { className: 'moves' },
+      action('add', 'Add tags…', docs.length, () => addTags(docs)), action('remove', 'Remove tags…', docs.some((doc) => doc.tags.length), () => removeTags(docs)),
+      action('publish', 'Publish', drafts, () => confirmMany('publish', docs.filter((doc) => doc.draft))), action('unpublish', 'Unpublish', docs.length - drafts, () => confirmMany('unpublish', docs.filter((doc) => !doc.draft))),
+      action('trash', 'Move to trash', docs.length, () => confirmMany('trash', docs), 'danger')));
+  if (focused) (bar.querySelector('[name="' + focused + '"]:not(:disabled)') ?? bar.querySelector('[name="done"]')).focus();
+}
+
+const CHANGED = {
+  tags: (count) => 'Changed the tags of ' + count + '.',
+  trash: (count) => 'Moved ' + count + ' to the trash.',
+  publish: (count) => 'Published ' + count + '. ' + ONLINE(count.startsWith('1 ') ? 'It goes' : 'They go'),
+  unpublish: (count) => 'Made drafts of ' + count + '.',
+};
+
+/** The names of selected pages that are out of sight. Nothing happens to them unseen. */
+function awayNote(docs) {
+  const away = awayFrom(docs);
+  if (!away.length) return null;
+  const names = away.slice(0, 8).map((doc) => h('li', {}, doc.title || 'Untitled'));
+  if (away.length > names.length) names.push(h('li', {}, 'and ' + (away.length - names.length) + ' more'));
+  return h('div', { className: 'muted' }, h('p', {}, (away.length === 1 ? '1 of the pages is' : away.length + ' of the pages are') + ' not in the list now:'), h('ul', {}, names));
+}
+
+function confirmMany(action, docs) {
+  const note = awayNote(docs);
+  if (!note) return changeMany(action, docs);
+  const count = plural(docs.length, 'page');
+  const label = { trash: 'Move ' + count + ' to the trash', publish: 'Publish ' + count, unpublish: 'Unpublish ' + count }[action];
+  return ask(label + '?', [note], label, () => () => { changeMany(action, docs); }, { danger: action === 'trash' });
+}
+
+async function changeMany(action, docs, more = {}) {
+  // Hundreds of files take a moment.
+  let note = null;
+  const waiting = setTimeout(() => { note = toast('Changing ' + plural(docs.length, 'page') + '…', null, true); }, 400);
+  const done = await arrange('many', { action, paths: docs.map((doc) => doc.path), today: today(), ...more }, (result) => result.files.length ? CHANGED[action](plural(result.files.length, 'page')) : 'Nothing to change.');
+  clearTimeout(waiting);
+  note?.remove();
+  // The list may show other pages after this, so what comes next starts with a new selection.
+  if (done?.files.length && chosenPages) stopChoosing();
+}
+
+function addTags(docs) {
+  let add = [];
+  ask('Add tags to ' + plural(docs.length, 'page'), [grouped('Tags', chips('Tags to add', [], valuesOf('tags'), (names) => { add = names; })), awayNote(docs)].filter(Boolean), 'Add tags',
+    () => add.length ? () => { changeMany('tags', docs, { add }); } : 'Write a tag first.');
+}
+
+function removeTags(docs) {
+  const counts = new Map();
+  for (const doc of docs) for (const tag of doc.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  const boxes = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([tag, count]) => h('label', {}, h('input', { type: 'checkbox', value: tag }), h('span', {}, tag), h('small', {}, plural(count, 'page'))));
+  ask('Remove tags from ' + plural(docs.length, 'page'), [h('div', { className: 'choices long', role: 'group', 'aria-label': 'Tags' }, boxes), awayNote(docs)].filter(Boolean), 'Remove tags', () => {
+    const remove = boxes.map((label) => label.firstChild).filter((box) => box.checked).map((box) => box.value);
+    return remove.length ? () => { changeMany('tags', docs, { remove }); } : 'Select a tag first.';
+  });
 }
 
 // The app: which document is open, saving it, the page list, toolbars and shortcuts.
@@ -3649,13 +3954,14 @@ const app = {
   },
 
   setDraft(draft) {
+    this.published = draft ? null : this.doc.path;
     if (draft) this.set('draft', true);
     else {
       this.set('draft', this.doc.fields.draft === undefined ? null : false);
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
       const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
       const { path } = this.doc;
-      toast('Published. It is part of the next build.' + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: async () => {
+      toast('Published. ' + ONLINE('It goes') + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: async () => {
         if (this.doc?.path !== path) await this.open(path);
         if (this.doc?.path !== path) return;
         this.setDraft(true);
@@ -3681,7 +3987,10 @@ const app = {
     do {
       while (changing) await changing;
       while (saving || this.dirty) {
-        if (saving) await saving; else if (!await this.save()) return null;
+        if (saving) await saving; else if (!await this.save()) {
+          toast('Nothing was changed, because the open page has text that could not be saved.');
+          return null;
+        }
       }
     } while (changing);
     let release;
@@ -3715,15 +4024,19 @@ const app = {
   async send(action, body) {
     // A second click while the first one is at work.
     if (this.blocked) return null;
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
     return this.alone(async (written) => {
       let done;
-      try { done = await api(action, body); } catch (error) {
+      try { done = await api(action, { ...body, id }); } catch (error) {
         written();
         if (error.status === 409) await this.loadSite().catch(() => {});
         if (error.status) throw error;
-        // Never sent again by itself: the change may have been made.
-        await this.settle(() => this.reload(), error);
-        throw new Error('There was no answer to the last change. See whether it was made before you try again.');
+        // The change may have been made, so it is never sent again. The server knows, and says so when it is done.
+        done = await this.settle(() => request('last?id=' + id));
+        if (!done?.files) {
+          await this.settle(() => this.reload());
+          throw new Error(done ? 'The change was not made. Try it again.' : 'There was no answer to the last change. See whether it was made before you try again.');
+        }
       }
       const own = this.follow(done.files);
       written();
@@ -3781,6 +4094,8 @@ const app = {
 
   /** Put back what a change to several files did, and open a page. */
   async undoChange(files, path) {
+    // Cleared first, so that a second "Undone" is read out too.
+    say('');
     let done;
     try { done = await this.send('revert', { files }); } catch (error) {
       toast(error.message);
@@ -3809,7 +4124,8 @@ const app = {
     return toast('Moved “' + title + '” to the trash', { label: 'Undo', keep: true, run: async () => {
       try { await api('restore', { path, from: gone.path }); } catch (error) {
         toast(error.message);
-        return error.status === 409;
+        // Taken, or no longer in the trash: that does not change by trying again.
+        return error.status === 409 || error.status === 404;
       }
       await this.loadSite().catch((error) => toast(error.message));
       return this.open(path);
@@ -4004,6 +4320,8 @@ let savedBody = '';
 const emptyHash = async () => (await request('hash')).hash;
 /** The page that the address bar names. */
 const addressed = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
+/** What is left to do after publishing. */
+const ONLINE = (start) => start + ' online the next time you build and deploy the site.';
 const today = () => { const now = new Date(); return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
 
 function drawBar() {
@@ -4012,7 +4330,14 @@ function drawBar() {
   document.title = (entry?.title ?? 'Editor') + ' · ' + app.site.title;
   $('view').hidden = !doc?.url;
   if (doc?.url) $('view').href = doc.url;
-  $('publish').hidden = !doc?.fields.draft;
+  const button = $('publish');
+  if (app.published !== doc?.path || doc?.fields.draft) app.published = null;
+  // The button stays where it is until another page is opened. Else a second click would land on what moves there.
+  const done = !!app.published;
+  button.hidden = !doc?.fields.draft && !done;
+  button.textContent = done ? 'Published' : 'Publish';
+  button.setAttribute('aria-disabled', String(done));
+  button.classList.toggle('over', false);
   $('visual').parentElement.hidden = !doc;
 }
 
@@ -4020,8 +4345,9 @@ function drawBar() {
 const undoesText = () => app.doc && app.mode === 'visual' && root && past.length > 1 && !(app.latest?.at > past.at(-1).at);
 
 /** The one Undo: whichever came last, a change to the text or one to several files. */
-function undoLatest() {
-  if (undoesText()) undo(); else if (app.latest) app.undoChanges();
+function undoLatest(event) {
+  // A key that is held down goes through the text, and stops before a change to several files.
+  if (undoesText()) undo(); else if (app.latest && !event?.repeat) app.undoChanges();
 }
 
 function drawUndo() {
@@ -4052,7 +4378,7 @@ function inWindow(box) {
 }
 
 const mac = /Mac|iP/.test(navigator.platform);
-const key = (keys) => mac ? keys.replace('Mod+', '⌘').replace('Shift+', '⇧') : keys.replace('Mod', 'Ctrl');
+const key = (keys) => mac ? keys.replace('Mod+', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧') : keys.replace('Mod', 'Ctrl');
 
 function hideTools() { $('tools').hidden = true; }
 
@@ -4437,9 +4763,9 @@ function shortcut(event) {
   if (pressed === 's') return run(() => app.save().then((done) => { if (done) toast('Saved'); }));
   if (pressed === 'p' && !event.shiftKey) return run(() => { document.body.classList.remove('no-sidebar'); $('filter').focus(); $('filter').select(); });
   // Text fields have an Undo of their own.
-  if (pressed === 'z' && !event.shiftKey && !inPage && !event.target.closest?.('input, textarea, dialog') && !$('undo').hidden) return run(undoLatest);
+  if (pressed === 'z' && !event.shiftKey && !inPage && !event.target.closest?.('input, textarea, dialog') && !$('undo').hidden) return run(() => undoLatest(event));
   if (!inPage || app.mode !== 'visual') return false;
-  if (pressed === 'z') return run(event.shiftKey ? redo : undoLatest);
+  if (pressed === 'z') return run(() => event.shiftKey ? redo() : undoLatest(event));
   if (pressed === 'y') return run(redo);
   const field = event.target.closest?.('[data-rp-field]');
   if (field || elementAt(caretRange()?.startContainer)?.closest('pre')) return false;
@@ -4474,27 +4800,40 @@ $('undo').onclick = undoLatest;
 $('redo').onclick = redo;
 $('visual').onclick = () => app.setMode('visual');
 $('markdown').onclick = () => app.setMode('markdown');
-$('publish').onclick = () => { app.setDraft(false); drawDetails(); };
+$('publish').onclick = () => {
+  if (app.published) return;
+  app.setDraft(false);
+  drawDetails();
+  // On a phone there is only room for one of the two, so View comes back after a moment.
+  setTimeout(() => { if (app.published) $('publish').classList.add('over'); }, 1500);
+};
+$('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('button')).focus(); };
+$('select').onclick = () => { if (chosenPages) stopChoosing(); else startChoosing(); };
 $('new').onclick = () => newDialog(app.doc?.kind);
 $('labels').onclick = () => labelsDialog();
-$('trash').onclick = trashDialog;
+$('trash').onclick = () => trashDialog();
 $('show').onclick = () => openMenu(filterMenuItems(), $('show').getBoundingClientRect());
 $('filter').oninput = drawTree;
 $('filter').onkeydown = (event) => {
-  if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); $('tree').querySelector('a')?.[event.key === 'Enter' ? 'click' : 'focus'](); }
+  if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }
 };
 $('tree').onpointerdown = dragRow;
 // The browser would drag the address of a link instead.
 $('tree').ondragstart = (event) => event.preventDefault();
-$('tree').onkeydown = (event) => {
-  if (event.altKey) { arrangeKey(event); return; }
-  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-  if (!step) return;
+// Shift selects instead of opening, with the mouse and with Enter.
+$('tree').addEventListener('click', (event) => {
+  const row = event.shiftKey && !chosenPages && event.target.closest('a.page');
+  if (!row) return;
   event.preventDefault();
-  const links = [...$('tree').querySelectorAll('a, button')];
-  (links[links.indexOf(document.activeElement) + step] ?? $('filter')).focus();
-};
+  startChoosing(decodeURIComponent(row.getAttribute('href').slice(1)));
+});
+$('sidebar').addEventListener('keydown', (event) => { if (event.key === 'Escape' && chosenPages && !menu && event.target !== $('filter')) { event.stopPropagation(); stopChoosing(); } });
+$('tree').onkeydown = (event) => { if (event.altKey) arrangeKey(event); else listKey(event); };
+// Tab comes back to where it left the list.
+$('tree').addEventListener('focusin', (event) => { if (event.target.matches('a, button, input')) oneStop(event.target); });
+// On a phone the messages stand above what is at the end of the page list.
+new ResizeObserver(() => document.body.style.setProperty('--foot', ($('selection').offsetHeight || document.querySelector('#sidebar > footer').offsetHeight) + 'px')).observe($('tree'));
 $('grip').onpointerdown = startDrag;
 $('grip').onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); blockMenu(handled); } };
 $('add-block').onclick = () => {
@@ -4512,6 +4851,8 @@ $('source').onkeydown = (event) => {
   document.execCommand('insertText', false, '  ');
 };
 $('status').onclick = () => openMenu([
+  // Narrow windows have no room for the buttons.
+  ...[['undo', undoLatest], ['redo', redo]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
   { label: 'Save now', hint: key('Mod+S'), run: () => app.save() },
   { label: app.autosave ? 'Turn autosave off' : 'Turn autosave on', run: () => {
     app.autosave = !app.autosave;

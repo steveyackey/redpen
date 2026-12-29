@@ -18,7 +18,7 @@ redpen edit my-site -p 9000 --no-open
 - Press {{< kbd >}}/{{< /kbd >}} to insert a heading, list, table, code block, image, callout, or one of [your own components](components.md).
 - Drag a block by its handle to move it.
 - Use **Markdown** in the top bar to edit the source, and **Visual** to come back.
-- A draft shows **Publish** in the top bar, which removes the draft mark. The next build then includes the page.
+- A draft shows **Publish** in the top bar, which removes the draft mark. The page goes online the next time you build and deploy the site.
 - Changes save as you type. If a published page has `updated:`, changing its text, title, or description sets that date to today.
 
 ## Add images
@@ -27,7 +27,7 @@ Drop, paste, or choose a file. Images are saved in `static/images/`. Large photo
 
 ## Find a page
 
-Type in **Find a page**, or press {{< kbd >}}Ctrl+P{{< /kbd >}}. Give the words in any order and leave out accents if you like: `brulee creme` finds “Crème brûlée”. Tags, categories, section names, a year or month, and `draft` work as well. The link picker searches the same way.
+Type in **Find a page**, or press {{< kbd >}}Ctrl+P{{< /kbd >}}. Give the words in any order and leave out accents if you like: `brulee creme` finds “Crème brûlée”. Tags, categories, section names, a year or month, and `draft` work as well. The link picker searches the same way. Below the titles, **In the text** lists pages that have your words in their text. When no title matches, pages with a similar title are offered.
 
 The list always shows the page that is open. On a site with 30 pages or more, it also:
 
@@ -46,15 +46,30 @@ On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}
 | {{< kbd >}}Ctrl+K{{< /kbd >}} | Add or change a link; type to find a page of your site |
 | {{< kbd >}}Ctrl+Z{{< /kbd >}}, {{< kbd >}}Ctrl+Shift+Z{{< /kbd >}} | Undo and redo. Undo takes back the latest change first, whether it is text in the page or a change to several pages, such as a move |
 | {{< kbd >}}Alt+Shift+↑{{< /kbd >}}, {{< kbd >}}Alt+Shift+↓{{< /kbd >}} | Move the block up or down; in the page list, the page or section |
+| {{< kbd >}}↑{{< /kbd >}}, {{< kbd >}}↓{{< /kbd >}}, {{< kbd >}}→{{< /kbd >}}, {{< kbd >}}←{{< /kbd >}} | In the page list: go through it, open a section or its menu, and close the section |
 | {{< kbd >}}Ctrl+D{{< /kbd >}} | Duplicate the block |
 | {{< kbd >}}Ctrl+P{{< /kbd >}} | Find a page to open |
 | {{< kbd >}}Ctrl+S{{< /kbd >}} | Save now |
 
 ## Organize
 
-The side panel holds the title, description, date, draft status, tags, categories, series, address, and, for docs, the section and order.
+The side panel holds the title, description, date, draft status, tags, and address. Docs also have a section and an order.
+
+Categories and series appear once your site uses them. Until then, find them under **Add a field**.
 
 **Tags and categories** at the bottom left lists every label with its pages. Renaming, merging, or removing one updates all of them.
+
+## Change several pages
+
+Hold {{< kbd >}}Shift{{< /kbd >}} and click a page in the list to select it, then select more. {{< kbd >}}Shift{{< /kbd >}} also selects everything between two pages. With 30 pages or more, there is also a **Select** button under the search field, for touch screens. **Select all** takes every page of the current filter or search.
+
+You can add tags, remove tags, publish, unpublish, and move the pages to the trash. **Undo** puts all of them back.
+
+- Selected pages stay selected when you filter or search. The editor says how many of them are not in the list, and names them before it changes them.
+- The selection ends with each change.
+
+- Publishing gives a post without a date today's date.
+- If one of the pages cannot be changed safely, none of them is.
 
 ## Arrange docs
 

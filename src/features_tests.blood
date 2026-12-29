@@ -38,6 +38,7 @@ test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs
         features_write("docsite/content/docs/guides/setup.md", "---\ntitle: Setup\norder: 2\ndescription: Setup description\naliases:\n  - /old-setup/\n---\n## Install\n\nRun it.\n\n### Verify\n\nSee [No TOC](notoc.md#heading).\n")?
         features_write("docsite/content/docs/guides/notoc.md", "---\ntitle: No TOC\norder: 4\ntoc: false\n---\n## Hidden From TOC\n\nNotoc body.\n")?
         features_write("docsite/content/docs/guides/hidden.md", "---\ntitle: Secret\norder: 3\nhidden: true\naliases:\n  - /old-hidden/\n---\nHIDDEN_DOC_BODY_MARKER\n")?
+        features_write("docsite/content/docs/hid/only.md", "---\ntitle: Only\nhidden: true\n---\nx\n")?
         features_write("docsite/content/docs/guides/unlisted.md", "---\ntitle: Unlisted\norder: 5\nsidebar: false\n---\nUNLISTED_DOC_BODY_MARKER\n")?
         features_write("docsite/content/docs/guides/advanced/index.md", "---\ntitle: Advanced Start\nsection_title: Advanced topics\nsection_order: 1\norder: 1\nsidebar_label: Advanced overview\ndescription: Advanced landing\n---\nAdvanced landing body.\n")?
         features_write("docsite/content/docs/guides/advanced/tuning.md", "---\ntitle: Tuning\norder: 2\ndescription: Tuning guide\n---\n## Tune\n\nTuning body.\n")?
@@ -130,6 +131,8 @@ test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs
         assert std.sys.Fs.exists("out/docs/guides/unlisted/index.md")?
         let hidden_html = features_read("out/docs/guides/hidden/index.html")?
         assert hidden_html.contains("HIDDEN_DOC_BODY_MARKER")
+        // A folder with only hidden pages has no page of its own, so nothing leads there.
+        assert !features_read("out/docs/hid/only/index.html")?.contains("/docs/hid/\"")
         assert hidden_html.contains("<p id=\"prev\">none|</p>")
         assert hidden_html.contains("<p id=\"next\">none|</p>")
 

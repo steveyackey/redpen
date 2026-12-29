@@ -212,7 +212,7 @@ function chips(label, values, known, onChange) {
     });
     input.addEventListener('input', (event) => { if (!event.inputType || event.inputType === 'insertReplacementText') add(); });
     input.addEventListener('change', add);
-    box.replaceChildren(...values.map((name, i) => h('span', { className: 'chip' }, name, h('button', { 'aria-label': 'Remove ' + name, onclick: () => remove(i) }, icon('close')))), input, list);
+    box.replaceChildren(...values.map((name, i) => h('span', { className: 'chip' }, name, h('button', { type: 'button', 'aria-label': 'Remove ' + name, onclick: () => remove(i) }, icon('close')))), input, list);
     if (focus) input.focus();
   };
   draw(false);
@@ -233,7 +233,7 @@ const valuesOf = (field) => (app.site.fields[field]?.values ?? []).map((value) =
 
 const SHOWN_FIELDS = ['title', 'description', 'summary', 'date', 'draft', 'tags', 'tag', 'categories', 'series', 'series_order', 'slug', 'order', 'sidebar_label', 'aliases'];
 /** Fields redpen understands, offered under "Add a field". */
-const KNOWN_FIELDS = { updated: 'date', image: 'image', author: 'text', excerpt: 'lines', template: 'text', toc: 'toggle', hidden: 'toggle', search: 'toggle', sidebar: 'toggle', section_title: 'text', section_order: 'number' };
+const KNOWN_FIELDS = { categories: 'list', series: 'text', updated: 'date', image: 'image', author: 'text', excerpt: 'lines', template: 'text', toc: 'toggle', hidden: 'toggle', search: 'toggle', sidebar: 'toggle', section_title: 'text', section_order: 'number' };
 
 function drawDetails() {
   const panel = $('details');
@@ -249,6 +249,7 @@ function drawDetails() {
     const values = Array.isArray(fields[name]) ? fields[name].map(String) : text(name) ? [text(name)] : [];
     return name === 'tags' && text('tag') && !values.includes(text('tag')) ? [...values, text('tag')] : values;
   };
+  const named = (name, control) => { control.dataset.field = name; return control; };
   const uses = (name) => app.site.fields[name] !== undefined || fields[name] !== undefined;
 
   const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
@@ -266,16 +267,17 @@ function drawDetails() {
   ];
   if (kind === 'post' || fields.date) main.push(labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), onchange: (event) => app.set('date', event.target.value || null) })));
   if (kind === 'post' || uses('tags')) main.push(list('tags', 'Tags'));
-  if (kind === 'post' || uses('categories')) main.push(list('categories', 'Categories'));
-  if (kind === 'post' || fields.series) {
-    main.push(h('div', { className: 'pair' },
+  // A site that has none finds them under "Add a field".
+  if (uses('categories')) main.push(named('categories', list('categories', 'Categories')));
+  if (fields.series !== undefined || (kind === 'post' && uses('series'))) {
+    main.push(h('div', { className: 'pair', 'data-field': 'series' },
       labelled('Series', ...suggestInput({ value: text('series'), placeholder: 'None', onchange: (event) => app.set('series', event.target.value.trim() || null) }, valuesOf('series'))),
       number('series_order', 'Part')));
   }
   if (kind === 'doc') {
     const base = app.collection('doc');
     const here = doc.path.slice(base.length + 1).split('/').slice(0, -1).join('/');
-    const folders = [...new Set(['', here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])].sort();
+    const folders = [...new Set(['', ...app.site.sections.map((section) => section.slug), here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])];
     const name = (folder) => folder ? app.site.sections.find((section) => section.slug === folder)?.title || words(folder.split('/').at(-1)) : 'Top level';
     if (!/(^|\/)index\.md$/.test(doc.path)) {
       main.push(labelled('Section', h('select', { onchange: (event) => placePage(doc.path, event.target.value, null).then((moved) => { if (!moved) drawDetails(); }) },
@@ -287,14 +289,16 @@ function drawDetails() {
     const there = movableIn(here);
     const at = there.indexOf(doc.path);
     if (at >= 0 && there.length > 1) main.push(h('div', { className: 'moves', role: 'group', 'aria-label': 'Place in the section' },
-      h('button', { disabled: at === 0, onclick: () => stepPage(doc.path, -1) }, 'Move up'), h('button', { disabled: at === there.length - 1, onclick: () => stepPage(doc.path, 1) }, 'Move down')));
+      h('button', { disabled: at === 0, title: key('Alt+Shift+↑') + ' in the page list', onclick: () => stepPage(doc.path, -1) }, 'Move up'), h('button', { disabled: at === there.length - 1, title: key('Alt+Shift+↓') + ' in the page list', onclick: () => stepPage(doc.path, 1) }, 'Move down')));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
     main.push(labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url)));
   }
   if (Array.isArray(fields.aliases) && fields.aliases.length) main.push(list('aliases', 'Old addresses'));
 
-  const others = Object.keys(fields).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')));
+  const others = Object.keys(fields).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
+    // Sections change places in the page list.
+    .filter((name) => name !== 'section_order' || !isIndex(doc.path));
   const add = h('button', { className: 'quiet', onclick: (event) => {
     const known = { ...Object.fromEntries(Object.entries(app.site.fields).filter(([, field]) => field.custom && field.kind !== 'map').map(([name, field]) => [name, field.kind])), ...KNOWN_FIELDS };
     openMenu([

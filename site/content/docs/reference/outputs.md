@@ -139,7 +139,7 @@ Rules for aliases are written when a published document has non-empty `aliases`.
 <normalized alias> <document url> 301
 ```
 
-Aliases from posts, pages, docs landing, and docs pages are included. Drafts are excluded. An alias that is the address of a page that exists gets no rule, because some hosts would send readers away from that page. If all aliases are removed, the next build prunes the previously written `_redirects` because it is no longer in the manifest.
+Aliases from posts, pages, docs landing, and docs pages are included. Drafts are excluded. An alias that is the address of a page or a static file that exists gets no rule, because some hosts would send readers away from that page. If all aliases are removed, the next build prunes the previously written `_redirects` because it is no longer in the manifest.
 
 ## Static files
 

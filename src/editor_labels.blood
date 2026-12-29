@@ -14,6 +14,7 @@ priv fn label_values(v: Value) -> Vec<str> {
             out
         },
         .Str(s) => if s.is_empty() { Vec.new() } else { [s.clone()] },
+        .Int(_) | .UInt(_) | .Float(_) => [value_text(v)],
         _ => Vec.new(),
     }
 }
@@ -88,7 +89,12 @@ priv fn relabeled(v: Value, from: str, to: str) -> Option<Value> {
             let found = false
             for item in items {
                 let name = value_text(item)
-                if name == from {
+                // An entry that is no name, such as an empty one, is nobody's to drop.
+                if name.is_empty() {
+                    out.push(item.clone())
+                    continue
+                }
+                if name == from || name.trim() == from.trim() {
                     found = true
                     name = to.clone()
                 }
@@ -96,7 +102,8 @@ priv fn relabeled(v: Value, from: str, to: str) -> Option<Value> {
             }
             if found { .Some(Value.List(out)) } else { .None }
         },
-        .Str(s) => if s.trim() == from { .Some(if to.is_empty() { Value.Null } else { Value.Str(to.clone()) }) } else { .None },
+        .Int(_) | .UInt(_) | .Float(_) => if value_text(v) == from { .Some(if to.is_empty() { Value.Null } else { Value.Str(to.clone()) }) } else { .None },
+        .Str(s) => if s.trim() == from.trim() { .Some(if to.is_empty() { Value.Null } else { Value.Str(to.clone()) }) } else { .None },
         _ => .None,
     }
 }
@@ -128,10 +135,11 @@ priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.t
         let set: Map<str, Value> = Map.new()
         for key in keys { if relabeled(value_get(extra, key), from, to) is .Some(v) { set.insert(key.clone(), v) } }
         if set.len() == 0u64 { continue }
+        if !is_text(p.root, path)? { return edit_error(422u16, no_text(path)) }
         let before = std.sys.Fs.read_text("${p.root}/$path")?
         let after: Option<str> = try {
             let (head, body) = split_source(before)?
-            if set_fields(head, set)? is .Some(h) { .Some("$h$body") } else { .None }
+            if set_fields(head, set)? is .Some(h) { .Some("${head_like(head, h, body)}$body") } else { .None }
         } catch { yaml.Error { .. } => .None }
         let .Some(text) = after else { return edit_error(422u16, "$path has frontmatter that cannot be changed safely. Nothing was changed.") }
         plan.changes.push(Change { from: path.clone(), to: path, before: before, after: text })

@@ -1,0 +1,160 @@
+/// Looking through the text of all pages, and changing several pages at once.
+namespace redpen
+
+/// Results of a search in the text. More than this and another word helps more than another result.
+const EDIT_FOUND: u64 = 50
+/// Words of a query that count. Each one is looked for in every page.
+const EDIT_QUERY_WORDS: u64 = 20
+
+/// Markdown as it reads on the page: the words of links and pictures without their addresses, and no
+/// marks for emphasis, headings, quotes, and tables.
+priv fn reading_text(s: str) -> str {
+    let out = std.text.with_capacity(s.len())
+    let i: u64 = 0u64
+    let from: u64 = 0u64
+    let line_start = true
+    while i < s.len() {
+        let c = s.byte(i)
+        let skip: u64 = 0u64
+        if c == ']' && s.matches_at(i, "](") {
+            let end = find_from(s, i, "\n") ?? s.len()
+            let close = find_from(s, i, ")") ?? s.len()
+            skip = if close < end { close + 1u64 - i } else { 1u64 }
+        } else if c == '[' || s.matches_at(i, "![") {
+            let end = find_from(s, i, "\n") ?? s.len()
+            if (find_from(s, i, "](") ?? s.len()) < end { skip = if c == '[' { 1u64 } else { 2u64 } }
+        } else if c == '*' || c == '`' || c == '|' || (line_start && (c == '#' || c == '>')) {
+            skip = 1u64
+        }
+        if skip > 0u64 {
+            out.push(s[from..i])
+            i += skip
+            from = i
+            continue
+        }
+        line_start = c == '\n' || (line_start && c == ' ')
+        i += 1u64
+    }
+    out.push(s[from..s.len()])
+    out
+}
+
+/// The part of a page around the first word that was looked for. An address is only shown when the
+/// word is nowhere else.
+priv fn found_in(terms: Vec<str>, body: str) -> str {
+    let plain = reading_text(body)
+    search_make_snippet(terms, if search_first_match(search_lower_in_place(plain), terms) is .Some(_) { plain } else { body.clone() }, "", "")
+}
+
+/// Pages whose text has every word of a query, those with the whole query first.
+priv fn find_text(p: Preview, query: str) -> Reply needs {} {
+    let phrase = search_fold(query)
+    let words: Vec<str> = Vec.new()
+    let listed: Set<str> = Set.new()
+    for word in phrase.split(" ") { if !word.is_empty() && words.len() < EDIT_QUERY_WORDS && listed.insert(word.clone()) { words.push(word.clone()) } }
+    let best: Vec<Value> = Vec.new()
+    let rest: Vec<Value> = Vec.new()
+    if !words.is_empty() {
+        for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] {
+            for d in docs {
+                if best.len() >= EDIT_FOUND { break }
+                // Cheap and nearly always enough to rule a page out.
+                let lower = std.text.lower(d.body)
+                let maybe = for word in words { if !lower.contains(word) { break false } } else { true }
+                if !maybe { continue }
+                let folded = search_fold(d.body)
+                let all = for word in words { if !folded.contains(" $word") { break false } } else { true }
+                if !all { continue }
+                let whole = folded.contains(phrase[0..phrase.len() - 1u64])
+                if !whole && rest.len() >= EDIT_FOUND { continue }
+                let m: Map<str, Value> = Map.new()
+                m.insert("path", Value.Str("${docs_dir_of(p.cfg, d.kind)}/${d.source}"))
+                m.insert("text", Value.Str(found_in(if whole { [phrase.trim().clone(), words[0].clone()] } else { words.clone() }, d.body)))
+                if whole { best.push(Value.Map(m)) } else { rest.push(Value.Map(m)) }
+            }
+        }
+    }
+    for item in rest { if best.len() < EDIT_FOUND { best.push(item.clone()) } }
+    let m: Map<str, Value> = Map.new()
+    m.insert("items", Value.List(best))
+    json_reply(200u16, m)
+}
+
+priv fn trimmed_names(v: Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for name in label_values(v) { if !name.trim().is_empty() { out.push(name.trim().clone()) } }
+    out
+}
+
+/// The tags of a page with some added and some removed, as fields to set.
+priv fn retagged(data: Value, add: Vec<str>, remove: Vec<str>) -> Map<str, Value> {
+    let set: Map<str, Value> = Map.new()
+    let have: Set<str> = Set.new()
+    for key in ["tags", "tag"] {
+        let now = value_get(data, key)
+        let touched = false
+        for name in remove {
+            if relabeled(now, name, "") is .Some(next) {
+                now = next
+                touched = true
+            }
+        }
+        for name in label_values(now) { let _ = have.insert(name.clone()) }
+        if touched { set.insert(key.clone(), if label_values(now).is_empty() { Value.Null } else { now }) }
+    }
+    let fresh: Vec<Value> = Vec.new()
+    for name in add { if have.insert(name.clone()) { fresh.push(Value.Str(name.clone())) } }
+    if fresh.is_empty() { return set }
+    let list: Vec<Value> = Vec.new()
+    match set.lookup("tags") ?? value_get(data, "tags") {
+        .List(items) => for item in items { list.push(item.clone()) },
+        .Str(s) => if !s.is_empty() { list.push(Value.Str(s.clone())) },
+        .Null => {},
+        // Something else, such as a year, stays as it is written.
+        other => list.push(other.clone()),
+    }
+    for item in fresh { list.push(item.clone()) }
+    set.insert("tags", Value.List(list))
+    set
+}
+
+/// Change several pages: their tags, whether they are published, or move them to the trash. All of
+/// them or none, with one undo.
+priv fn change_many(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let action = value_str_or(input, "action", "")
+    let paths: Vec<str> = Vec.new()
+    let seen: Set<str> = Set.new()
+    for path in label_values(value_get(input, "paths")) {
+        if !in_reach(p, path) || trash_kind(p, path) is .Some(_) { return edit_error(403u16, "$path is not a content file of this site.") }
+        if !std.sys.Fs.exists("${p.root}/$path")? { return edit_error(404u16, "$path is no longer there. Nothing was changed.") }
+        if !is_text(p.root, path)? { return edit_error(422u16, no_text(path)) }
+        if seen.insert(path.clone()) { paths.push(path.clone()) }
+    }
+    if paths.is_empty() { return edit_error(422u16, "Select a page first.") }
+    if action == "trash" { return trash_docs(mut p, paths)? }
+    if action != "tags" && action != "publish" && action != "unpublish" { return edit_error(404u16, "Not found.") }
+    let add = trimmed_names(value_get(input, "add"))
+    let remove = trimmed_names(value_get(input, "remove"))
+    let today = value_str_or(input, "today", "")
+    let date = try { std.time.format_date(std.time.parse_date(today)?) } catch { std.Malformed { .. } => local_today() }
+    let plan = new_plan()
+    for path in paths {
+        let i = plan_file(mut plan, p.root, path)?
+        let data = try { split_frontmatter(plan.changes[i].after)?.data } catch { yaml.Error { .. } => return edit_error(422u16, unsafe_frontmatter(path)) }
+        let draft = value_bool_or(data, "draft", false)
+        let set: Map<str, Value> = Map.new()
+        if action == "tags" {
+            set = retagged(data, add, remove)
+        } else if action == "publish" && draft {
+            set.insert("draft", Value.Bool(false))
+            // A post without a date has no place in the blog.
+            let post = if edit_kind(p, path) is .Some(kind) { kind is .Post } else { false }
+            if post && value_text(value_get(data, "date")).is_empty() { set.insert("date", Value.Str(date.clone())) }
+        } else if action == "unpublish" && !draft {
+            set.insert("draft", Value.Bool(true))
+        }
+        if set.len() == 0u64 { continue }
+        if plan_fields(mut plan, i, set) is .Some(problem) { return edit_error(422u16, problem) }
+    }
+    carry_out(mut p, plan, Map.new())?
+}

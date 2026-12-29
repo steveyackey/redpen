@@ -1,0 +1,12 @@
+namespace redpen
+
+test "redirects leave files that exist alone and have no spaces in addresses" {
+    let doc = doc_from_source(.Page, "a.md", "---\ntitle: A\naliases: [\"/old page/\", \"/%C3%BCber/\", /files/a.pdf]\n---\n", "blog", 240)?
+    let live: Set<str> = Set.new()
+    assert redirects_text([doc.clone()], live).contains("/old%20page/ ")
+    let _ = live.insert("über/index.html")
+    let _ = live.insert("files/a.pdf")
+    let text = redirects_text([doc], live)
+    assert !text.contains("%C3%BCber") && !text.contains("a.pdf")
+    assert text.contains("/old%20page/ ")
+}

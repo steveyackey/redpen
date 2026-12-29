@@ -80,5 +80,27 @@ from=$(sed -E 's/.*"path": *"([^"]+)".*/\1/' body.txt)
 printf '{"path":"%s","from":"%s"}' "$PAGE" "$from" > restore.json
 expect 200 -X POST "${APP[@]}" --data-binary @restore.json "$API/restore"
 [ -e "$SITE/$PAGE" ] || fail "the page was not restored"
+
+# A folder that leads out of the site is not followed, and a read-only file stops a change to several.
+mkdir outside
+printf -- '---\ntitle: Outside\n---\n\nOutside.\n' > outside/out.md
+printf -- '---\ntitle: Second\n---\n\nSecond.\n' > "$SITE/content/pages/second.md"
+cp "$SITE/$PAGE" page.before
+case "$(uname -s)" in
+  MINGW*|MSYS*) (cd "$SITE/content/pages" && cmd //c 'mklink /J linked ..\..\..\outside' > /dev/null && attrib +R about.md) ;;
+  *) ln -s "$PWD/outside" "$SITE/content/pages/linked"; chmod a-w "$SITE/$PAGE" ;;
+esac
+[ -e "$SITE/content/pages/linked/out.md" ] || fail "the link was not made"
+for action in save trash move address; do
+  printf '{"path":"content/pages/linked/out.md","base":"","source":"x","to":"content/pages/in.md","slug":"in"}' > linked.json
+  expect 403 -X POST "${APP[@]}" --data-binary @linked.json "$API/$action"
+done
+printf '{"path":"content/pages/second.md","to":"content/pages/linked/second.md"}' > linked.json
+expect 403 -X POST "${APP[@]}" --data-binary @linked.json "$API/move"
+[ "$(ls outside)" = out.md ] && grep -q "Outside." outside/out.md || fail "a file outside the site changed"
+printf '{"action":"unpublish","paths":["content/pages/second.md","%s"]}' "$PAGE" > many.json
+expect 403 -X POST "${APP[@]}" --data-binary @many.json "$API/many"
+cmp "$SITE/$PAGE" page.before || fail "a read-only page changed"
+case "$(uname -s)" in MINGW*|MSYS*) (cd "$SITE/content/pages" && attrib -R about.md && rmdir linked) ;; *) chmod u+w "$SITE/$PAGE"; rm "$SITE/content/pages/linked" ;; esac
 stop
 echo "smoke ok"

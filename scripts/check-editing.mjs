@@ -181,6 +181,10 @@ try {
   await undone("a new name");
 
   await option("part-1", "Delete section");
+  // Nothing is chosen for them: the pages go where someone says.
+  await click(button("Delete section", "#dialog"));
+  expect("a section is not deleted before there is a place for its pages", await run('return document.querySelector("#dialog").open'), true);
+  await run('const s = document.querySelector("#dialog select"); s.value = ""; s.dispatchEvent(new Event("change"))');
   await click(button("Delete section", "#dialog"));
   await until("the section is gone", `return !${group("part-1")}`);
   expect("pages are kept when a section is deleted", Object.keys(snapshot()).length, Object.keys(start0).length);
@@ -256,8 +260,9 @@ try {
     else await failAfter(place, target, hang);
     await drag(row("Chapter 1.3"), row("Chapter 2.3"), false);
     if (target !== "place") await closed(what); else {
-      // The answer was lost, so the page is no longer where it was, and the change is not sent again.
-      await until("the start page", 'return !document.querySelector("#welcome").hidden');
+      // The answer was lost, so the app asks what became of the change, and does not send it again.
+      await settled("content/docs/part-2/page-3-2.md");
+      await until(what + ": Undo", `return ${button("Undo", "#toasts")}`);
       expect(what + ": moved once", [fs.existsSync(third), fs.existsSync(moved)], [false, true]);
       break;
     }
@@ -315,6 +320,18 @@ try {
   await until("the move is undone", 'return document.querySelector("#said").textContent === "Undone"');
   expect("nothing is left to undo", await undoLabel(), null);
 
+  // Holding the keys for Undo goes back through the text, and not into a change to other pages.
+  await click(row("Chapter 2.1"));
+  await settled("content/docs/part-2/page-1.md");
+  await drag(row("Chapter 2.4"), row("Chapter 2.2"), false);
+  await until("a change to undo", 'return /is now/.test(document.querySelector("#toasts").textContent)');
+  const held = order4();
+  await run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, metaKey: true, repeat: true, bubbles: true, cancelable: true }))');
+  await sleep(500);
+  expect("a held key does not undo a change to several files", order4(), held);
+  await click('document.querySelector("#undo")');
+  await until("the change is undone by the button", 'return document.querySelector("#said").textContent === "Undone"');
+
   // The page is opened after the change, in Markdown. Undo has to bring its old text to the screen.
   await click(row("Chapter 2.1"));
   await settled("content/docs/part-2/page-1.md");
@@ -370,6 +387,156 @@ try {
   await click('document.querySelector("#show")');
   expect("no filter without pages", await run('return [...document.querySelectorAll("#menu small")].some((s) => s.textContent === "0")'), false);
   await press("Escape", "Escape", 27);
+
+  // ---- The text of pages, and several pages at once -------------------------
+  await run('location.hash = "content/docs/part-1/page-1.md"');
+  await settled("content/docs/part-1/page-1.md");
+  await click('document.querySelector("#filter")');
+  await run('document.querySelector("#filter").select()');
+  await send("Input.insertText", { text: "text of post 150" });
+  await until("a page is found by its text", 'return /post 150/.test(document.querySelector(".in-text a small")?.textContent)');
+  await press("Escape", "Escape", 27);
+
+  const files = (dir) => Object.fromEntries(fs.readdirSync(path.join(large, dir)).filter((f) => f.endsWith(".md")).sort().map((f) => [f, fs.readFileSync(path.join(large, dir, f), "utf8")]));
+  const pages = () => files("content/docs/part-1");
+  const untouched = pages();
+  const box = (n) => `[...document.querySelectorAll("#tree label input")].find((b) => b.value === "content/docs/part-1/page-${n}.md")`;
+  const count = () => run('return document.querySelector("#selection strong").textContent');
+  const changed = () => Object.entries(pages()).filter(([f, text]) => untouched[f] !== text).map(([f]) => f);
+  const undoAll = async (what) => { await click(button("Undo", "#toasts")); await until("undo of " + what, 'return document.querySelector("#said").textContent === "Undone"'); expect("files after undoing " + what, pages(), untouched); };
+  const four = async () => {
+    await click(row("Chapter 1.2"), 8);
+    await until("Shift selects a page", `return ${box(2)}?.checked`);
+    await click(box(5), 8);
+    expect("Shift selects up to the next page", await count(), "4 selected");
+  };
+  const ended = () => run('return document.querySelector("#selection").hidden');
+  await four();
+  expect("the open page while selecting", (await shown()).address, "content/docs/part-1/page-1.md");
+  await click(button("Add tags", "#selection"));
+  await until("the tags dialog", 'return document.querySelector("#dialog").open');
+  await send("Input.insertText", { text: "fresh" });
+  await press("Enter", "Enter", 13);
+  await click(button("Add tags", "#dialog"));
+  await until("the tags are changed", 'return /Changed the tags of 4 pages/.test(document.querySelector("#toasts").textContent)');
+  expect("files with new tags", changed(), ["page-2.md", "page-3.md", "page-4.md", "page-5.md"]);
+  expect("the selection ends with the change", await ended(), true);
+  // The same tag once more changes no file, so there is nothing to undo.
+  await four();
+  await click(button("Add tags", "#selection"));
+  await send("Input.insertText", { text: "fresh" });
+  await press("Enter", "Enter", 13);
+  await click(button("Add tags", "#dialog"));
+  await until("nothing to change", 'return /Nothing to change/.test(document.querySelector("#toasts").lastElementChild.textContent)');
+  expect("no Undo for a change of nothing", await run('return !!document.querySelector("#toasts").lastElementChild.querySelector("button")'), false);
+  await press("Escape", "Escape", 27);
+  if (!await ended()) await click(button("Done", "#selection"));
+  await four();
+  await click(button("Remove tags", "#selection"));
+  await click('document.querySelector("#dialog input[value=fresh]")');
+  await run('document.querySelector("#toasts").replaceChildren()');
+  await click(button("Remove tags", "#dialog"));
+  await until("the tag is gone again", 'return /Changed the tags of 4 pages/.test(document.querySelector("#toasts").textContent)');
+  expect("no page has the tag", Object.values(pages()).some((text) => text.includes("fresh")), false);
+  await click(button("Undo", "#toasts"));
+  await until("undo of removing tags", 'return document.querySelector("#said").textContent === "Undone"');
+  expect("the tag is back", Object.values(pages()).filter((text) => text.includes("fresh")).length, 4);
+  for (const [name, text] of Object.entries(untouched)) fs.writeFileSync(path.join(large, "content/docs/part-1", name), text);
+  await sleep(800);
+  await four();
+  await click(button("Unpublish", "#selection"));
+  await until("drafts", 'return /Made drafts of 4 pages/.test(document.querySelector("#toasts").textContent)');
+  await undoAll("unpublishing");
+
+  // Pages that have left the list are never changed unseen.
+  await four();
+  await click('document.querySelector("#show")');
+  await click(button("Drafts", "#menu"));
+  expect("selected pages that are out of sight are counted", await run('return document.querySelector("#selection small").textContent'), "4 not in this list");
+  await click(button("Move to trash", "#selection"));
+  expect("the window names them", await run('return [...document.querySelectorAll("#dialog li")].map((l) => l.textContent)'), ["Chapter 1.2", "Chapter 1.3", "Chapter 1.4", "Chapter 1.5"]);
+  await click(button("Cancel", "#dialog"));
+  expect("Cancel changes nothing", pages(), untouched);
+  await click('document.querySelector("#show")');
+  await click(button("All pages", "#menu"));
+  await click(button("Move to trash", "#selection"));
+  await until("the pages are gone", 'return /Moved 4 pages to the trash/.test(document.querySelector("#toasts").textContent) && document.querySelector("#selection").hidden');
+  expect("pages left", Object.keys(pages()).length, 3);
+  await undoAll("the trash");
+
+  await click('document.querySelector("#show")');
+  await click(button("Drafts", "#menu"));
+  await click('document.querySelector("#select")');
+  await click(button("Select all", "#selection"));
+  expect("all pages of a filter", await count(), "18 selected");
+  await press("Escape", "Escape", 27);
+  expect("Escape ends the selection", await run('return document.querySelector("#selection").hidden && !document.querySelector("#tree label")'), true);
+  await click('document.querySelector("#show")');
+  await click(button("All pages", "#menu"));
+
+  // ---- Finding -------------------------------------------------------------
+  await click('document.querySelector("#filter")');
+  await send("Input.insertText", { text: "chaptr 3.2" });
+  await until("a title close to a typing mistake", 'return /Chapter 3.2/.test(document.querySelector("#tree .page:not([hidden])")?.textContent)').catch((error) => failures.push(error.message));
+  await run('document.querySelector("#filter").select()');
+  await send("Input.insertText", { text: "text of post 150" });
+  await until("the words that were found stand out", 'return document.querySelector(".in-text b")?.textContent.toLowerCase() === "text"');
+  expect("the filter says how much was found", /^\d+ found$/.test(await run('return document.querySelector("#show small").textContent')), true);
+  await press("Escape", "Escape", 27);
+
+  // ---- Keys in the list ------------------------------------------------------
+  expect("the Tab key stops once in the list", await run('return [...document.querySelectorAll("#tree :is(a, button, input)")].filter((one) => one.tabIndex === 0).length'), 1);
+  const focused = () => run('const a = document.activeElement; return a.dataset.page ?? a.dataset.key ?? (a.className + " " + a.getAttribute("aria-label"))');
+  await run('document.querySelector("[data-key=\\"doc/part-1\\"]").focus()');
+  await press("ArrowRight", "ArrowRight", 39);
+  expect("the arrow key goes to the menu of a section", await focused(), "icon options Change section Part 1");
+  await run('document.activeElement.click()');
+  await click(button("Rename", "#menu"));
+  await run('document.querySelector("#dialog input").value = "First part"');
+  await click(button("Rename", "#dialog"));
+  await until("the new name", 'return /to “First part”/.test(document.querySelector("#toasts").textContent)');
+  expect("the focus after renaming a section", await focused(), "icon options Change section First part");
+
+  // ---- What stands beside the page ---------------------------------------------
+  await click(row("Chapter 1.2"));
+  await settled("content/docs/part-1/page-2.md");
+  const orderField = () => run('return [...document.querySelectorAll("#details label")].find((l) => l.textContent.startsWith("Order")).querySelector("input").value');
+  await click(button("Move up", "#details"));
+  await until("the page moved", 'return /“Chapter 1.2” is now/.test(document.querySelector("#toasts").textContent)');
+  expect("the details after a move", [await orderField(), await run(`return ${button("Move up", "#details")}.disabled`)], [/^order: (\d+)/m.exec(fs.readFileSync(path.join(large, "content/docs/part-1/page-2.md"), "utf8"))[1], true]);
+
+  // Another page takes the first place. The open file stays the same, but not what can be done with it.
+  await run(`${row("Chapter 1.1")}.focus()`);
+  await press("ArrowUp", "ArrowUp", 38, 9);
+  await until("the other page moved", 'return /“Chapter 1.1” is now/.test(document.querySelector("#toasts").textContent)');
+  expect("Move up after another page came first", await run(`return ${button("Move up", "#details")}.disabled`), false);
+  // The open page is one of those that go to the trash.
+  await click(row("Chapter 1.2"), 8);
+  await click(button("Move to trash", "#selection"));
+  await until("the start page after the open page is gone", 'return !document.querySelector("#welcome").hidden && !document.querySelector("#details").textContent');
+
+  // ---- Publishing ------------------------------------------------------------
+  const draft = fs.readdirSync(path.join(large, "content/posts")).find((f) => fs.readFileSync(path.join(large, "content/posts", f), "utf8").includes("draft: true"));
+  await run(`location.hash = "content/posts/${draft}"`);
+  await settled("content/posts/" + draft);
+  const spot = (id) => run(`const r = document.querySelector("#${id}").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`);
+  const [x, y] = await spot("publish");
+  await click('document.querySelector("#publish")');
+  await sleep(200);
+  expect("what is under the mouse after Publish", await run(`return document.elementFromPoint(${x}, ${y}).textContent`), "Published");
+  await until("the post is published", 'return /goes online the next time you build and deploy/.test(document.querySelector("#toasts").textContent)');
+
+  // ---- The start page --------------------------------------------------------
+  await sleep(1200);
+  await run('location.hash = ""');
+  await until("the start page", 'return !document.querySelector("#welcome").hidden');
+  const first = await run('return document.querySelector("#welcome a").textContent');
+  await click('document.querySelector("#show")');
+  await click(button("Drafts", "#menu"));
+  await click(`[...document.querySelectorAll("#tree a")].find((a) => a.querySelector("span").firstChild.data === ${JSON.stringify(first)})`, 8);
+  await click(button("Publish", "#selection"));
+  await until("a draft is published from the list", 'return /Published 1 page/.test(document.querySelector("#toasts").textContent)');
+  expect("the start page no longer lists it as a draft", await run('return document.querySelector("#welcome a").textContent') === first, false);
 } catch (error) {
   failures.push(error.message);
 }

@@ -79,6 +79,10 @@ pub struct Preview {
     seen: SiteFiles
     loaded: SiteFiles
     recent: Vec<SourceFile>
+    /// The name the app gave to the change it asks for, and the last one that was made, with its answer.
+    asking: str
+    made: str
+    made_answer: str
     /// How long the last look through all source files took.
     scan_ns: u64
 }
@@ -117,6 +121,9 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         seen: no_files(),
         loaded: no_files(),
         recent: Vec.new(),
+        asking: "",
+        made: "",
+        made_answer: "",
         scan_ns: 0,
     }
 }

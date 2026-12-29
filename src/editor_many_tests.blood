@@ -1,0 +1,172 @@
+/// Searching the text of all pages, and changing several pages at once.
+namespace redpen
+
+test "editor: words in the text of pages are found" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-find-text")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        pv_write(root, "posts/a.md", "title: A\ndate: 2026-01-02", "The cache is warm. Later the Build runs.")?
+        pv_write(root, "docs/b.md", "title: B", "A build cache keeps results.")?
+        pv_write(root, "docs/c.md", "title: C\ndraft: true", "Rebuild the cached things.")?
+        let p = Preview.open(root, true)
+        let (status, found) = ed_call(mut p, "GET", "/_redpen/api/text?q=build%20cache", "")
+        assert status == 200u16
+        let items = value_get(found, "items")
+        assert value_len(items) == 2
+        // The page with the words together comes first; "Rebuild" does not start with the word.
+        assert value_str_or(value_index(items, 0), "path", "") == "content/docs/b.md"
+        assert value_str_or(value_index(items, 0), "text", "").contains("build cache")
+        assert value_str_or(value_index(items, 1), "path", "") == "content/posts/a.md"
+        assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/text?q=%20", "").1, "items")) == 0
+    }
+}
+
+test "editor: tags, publishing, and the trash work on several pages with one undo" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-many")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        pv_write(root, "posts/a.md", "title: A # keep\ndate: 2026-01-02\ntags: [one, two]\nodd: {x: 1}", "Text  \n")?
+        pv_write(root, "posts/b.md", "title: B\ndraft: true\ntag: one", "Text")?
+        pv_write(root, "docs/c.md", "title: C\ndraft: true", "Text")?
+        let names: Vec<str> = ["posts/a.md", "posts/b.md", "docs/c.md"]
+        let before: Vec<str> = Vec.new()
+        for name in names { before.push(std.sys.Fs.read_text("$root/content/$name")?) }
+        let p = Preview.open(root, true)
+        let at = "/_redpen/api/many"
+        let all = "\"paths\":[\"content/posts/a.md\",\"content/posts/b.md\",\"content/docs/c.md\",\"content/docs/c.md\"]"
+
+        let (status, tagged) = ed_call(mut p, "POST", at, "{\"action\":\"tags\",\"add\":[\"new\",\"two\"],\"remove\":[\"one\"],$all}")
+        assert status == 200u16
+        let a = std.sys.Fs.read_text("$root/content/posts/a.md")?
+        assert a.starts_with("---\ntitle: A # keep\ndate: 2026-01-02\n") && a.contains("odd: {x: 1}")
+        assert value_string_list(split_frontmatter(a)?.data, "tags") == ["two", "new"]
+        let b = split_frontmatter(std.sys.Fs.read_text("$root/content/posts/b.md")?)?.data
+        assert value_string_list(b, "tags") == ["new", "two"] && value_get(b, "tag") is .Null
+        let undo: Map<str, Value> = Map.new()
+        undo.insert("files", value_get(tagged, "files"))
+        assert ed_call(mut p, "POST", "/_redpen/api/revert", value_json(Value.Map(undo.clone()))).0 == 200u16
+        for i in 0..names.len() { assert std.sys.Fs.read_text("$root/content/${names[i]}")? == before[i] }
+
+        // Only drafts change, and a post gets a date.
+        let (_, published) = ed_call(mut p, "POST", at, "{\"action\":\"publish\",\"today\":\"2026-03-04\",$all}")
+        assert value_len(value_get(published, "files")) == 2
+        let now = std.sys.Fs.read_text("$root/content/posts/b.md")?
+        assert now.contains("draft: false") && now.contains("2026-03-04")
+        assert !std.sys.Fs.read_text("$root/content/docs/c.md")?.contains("date:")
+        assert std.sys.Fs.read_text("$root/content/posts/a.md")? == before[0]
+
+        let (_, gone) = ed_call(mut p, "POST", at, "{\"action\":\"trash\",$all}")
+        assert value_len(value_get(gone, "files")) == 3
+        assert !std.sys.Fs.exists("$root/content/posts/a.md")? && std.sys.Fs.exists("$root/.redpen-trash/content/posts/a.md")?
+        undo.insert("files", value_get(gone, "files"))
+        assert ed_call(mut p, "POST", "/_redpen/api/revert", value_json(Value.Map(undo.clone()))).0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/posts/a.md")? == before[0]
+    }
+}
+
+test "editor: several pages change together or not at all" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-many-refused")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        pv_write(root, "posts/a.md", "title: A\ndate: 2026-01-02", "Text")?
+        std.sys.write_text("$root/outside.md", "---\ntitle: Outside\n---\n")?
+        if !std.os.windows() { std.sys.Fs.symlink("$root/outside.md", "$root/content/posts/link.md")? }
+        let before = std.sys.Fs.read_text("$root/content/posts/a.md")?
+        let p = Preview.open(root, true)
+        for bad in ["site.yaml", "content/posts/../../outside.md", "content/posts/link.md", ".redpen-trash/content/posts/a.md", "content/posts/gone.md", "/etc/hosts"] {
+            for action in ["trash", "tags", "unpublish"] {
+                let status = ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"$action\",\"add\":[\"x\"],\"paths\":[\"content/posts/a.md\",\"$bad\"]}").0
+                assert status == 403u16 || status == 404u16
+            }
+        }
+        assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"trash\",\"paths\":[]}").0 == 422u16
+        assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"erase\",\"paths\":[\"content/posts/a.md\"]}").0 == 404u16
+        assert std.sys.Fs.read_text("$root/content/posts/a.md")? == before
+        assert std.sys.Fs.read_text("$root/outside.md")? == "---\ntitle: Outside\n---\n"
+    }
+}
+
+test "editor: a result shows words, not addresses and marks" {
+    assert reading_text("# Big *day*\n\n![Garden](/img/g.jpg) and [the `shed`](../shed.md).\n> Quote\n") == " Big day\n\nGarden and the shed.\n Quote\n"
+    assert reading_text("C# and a[0] | b") == "C# and a[0]  b"
+    let words: Vec<str> = ["garden"]
+    assert found_in(words, "![Garden](/img/garden.jpg) in May") == "Garden in May"
+    // The word is only in an address, so that is what shows.
+    assert found_in(words, "[Look](/garden/)").contains("/garden/")
+}
+
+test "editor: a very long query is as fast as a short one" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-long-query")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let first = ""
+        for i in 0..EDIT_QUERY_WORDS { first.push("word$i ") }
+        pv_write(root, "docs/b.md", "title: B", first)?
+        let p = Preview.open(root, true)
+        // Words past the limit do not count, so the page is found though it has none of them.
+        let query = first.trim().replace(" ", "%20")
+        assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/text?q=$query%20missing", "").1, "items")) == 1
+        assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/text?q=word1%20missing", "").1, "items")) == 0
+    }
+}
+
+test "editor: tags keep entries that are no names" {
+    let add: Vec<str> = ["new"]
+    let none: Vec<str> = Vec.new()
+    assert value_json(value_or_null(retagged(parse_yaml_value("tags: 2024")?, add, none), "tags")) == "[2024,\"new\"]"
+    assert value_json(value_or_null(retagged(parse_yaml_value("tags: [one, null, {a: 1}]")?, add, none), "tags")) == "[\"one\",null,{\"a\":1},\"new\"]"
+    let one: Vec<str> = ["one"]
+    assert value_json(value_or_null(retagged(parse_yaml_value("tags: [\" one \", null, two]")?, none, one), "tags")) == "[null,\"two\"]"
+}
+
+priv fn value_or_null(m: Map<str, Value>, key: str) -> Value { m.lookup(key) ?? .Null }
+
+test "editor: a file that is no text is named" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-no-text")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, true)
+        std.sys.Fs.write("$root/content/docs/guide/one.md", [0xffu8, 0xfeu8])?
+        let (status, reply) = ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"tags\",\"add\":[\"x\"],\"paths\":[\"content/docs/guide/two.md\",\"content/docs/guide/one.md\"]}")
+        assert status == 422u16
+        assert value_str_or(reply, "error", "").contains("content/docs/guide/one.md")
+        assert !std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("x")
+    }
+}
+
+test "editor: a change that could not be undone is refused" {
+    let changes: Vec<Change> = [Change { from: "a.md", to: "a.md", before: "\n\n\n\n\n\n\n\n\n\n", after: "" }]
+    assert undo_fits(changes, 228u64)
+    assert !undo_fits(changes, 227u64)
+    changes[0].after = changes[0].before.clone()
+    assert undo_fits(changes, 210u64)
+}
+
+test "editor: an app that got no answer can ask whether its change was made" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-last")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, true)
+        let last = "/_redpen/api/last?id=first"
+        assert value_len(value_get(ed_call(mut p, "GET", last, "").1, "files")) == 0
+        let (_, made) = ed_call(mut p, "POST", "/_redpen/api/many", "{\"id\":\"first\",\"action\":\"unpublish\",\"paths\":[\"content/docs/guide/one.md\"]}")
+        assert value_len(value_get(made, "files")) == 1
+        assert value_json(ed_call(mut p, "GET", last, "").1) == value_json(made)
+        // One that was refused was not made, and other requests do not answer for it.
+        assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"id\":\"second\",\"action\":\"trash\",\"paths\":[\"site.yaml\"]}").0 == 403u16
+        assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/last?id=second", "").1, "files")) == 0
+        assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/last?id=", "").1, "files")) == 0
+    }
+}

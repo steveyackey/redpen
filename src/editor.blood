@@ -277,7 +277,7 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
             let (head, kept) = split_source(current)?
             let fields: Map<str, Value> = if value_get(input, "set") is .Map(m) { m.clone() } else { Map.new() }
             match set_fields(head, fields)? {
-                .Some(h) => .Ok("$h${if value_get(input, "body") is .Str(b) { b } else { kept }}"),
+                .Some(h) => .Ok("${head_like(head, h, kept)}${if value_get(input, "body") is .Str(b) { b } else { kept }}"),
                 .None => .Err("These details cannot be changed here without disturbing the rest of the frontmatter. Edit it as Markdown instead."),
             }
         } else {
@@ -442,6 +442,12 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
             return edit_doc(mut p, kind, asked)?
         }
         if action == "trash" { return trash_list(p) }
+        if action == "last" {
+            // An app that got no answer asks whether its change was made. Changes are made one after the other, so by now it is known.
+            if !p.made.is_empty() && query_value(r.query, "id") == p.made { return text_reply(200u16, "application/json; charset=utf-8", p.made_answer) }
+            return json_reply(200u16, Map.new())
+        }
+        if action == "text" { return find_text(p, query_value(r.query, "q")) }
         if action == "image" { return image_info(p, query_value(r.query, "url")) }
         if action == "hash" {
             // Of an empty file: the base for a file that does not exist.
@@ -454,6 +460,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if r.method != "POST" { return edit_error(405u16, "Method not allowed.") }
     if action == "upload" { return upload_image(mut p, query_value(r.query, "name"), r.body)? }
     let input = json_value(std.json.Value.parse_bytes(r.body.view_of())?)
+    p.asking = value_str_or(input, "id", "")
     if action == "render" {
         let raw = p.cfg.allow_raw_html || value_bool_or(input, "raw_html", false)
         if marked_blocks(mut p, value_str_or(input, "markdown", ""), raw) is .Map(m) { return json_reply(200u16, m) }
@@ -478,6 +485,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if action == "relabel" { return relabel(mut p, input)? }
     if action == "topics" { return save_topics(mut p, input)? }
     if action == "revert" { return revert_files(mut p, input)? }
+    if action == "many" { return change_many(mut p, input)? }
     if action == "place" { return place_page(mut p, input)? }
     if action == "section" { return change_section(mut p, input)? }
     let path = value_str_or(input, "path", "")

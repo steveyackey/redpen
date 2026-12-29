@@ -195,7 +195,11 @@ pub fn redirects_text(docs: [Doc], live: Set<str>) -> str {
     for d in docs {
         for a in d.aliases {
             let from = normalize_url(a)
-            if !live.contains(url_to_output_path(from, "index.html")) { out.push("$from ${d.url} 301\n") }
+            let plain = percent_decode(from)
+            // An address of a page or a file that exists, however it is written.
+            if live.contains(url_to_output_path(plain, "index.html")) || live.contains(safe_rel_path(plain) ?? "") { continue }
+            // A space ends an address in this file.
+            out.push("${from.replace(" ", "%20")} ${d.url.replace(" ", "%20")} 301\n")
         }
     }
     out

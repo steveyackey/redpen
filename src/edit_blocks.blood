@@ -359,10 +359,18 @@ priv fn yaml_lines(key: str, value: Value, old: str, rest: str, keeps_items: boo
             let quoted = rest.contains("- \"")
             let used: Set<u64> = Set.new()
             let out = "$key:$eol"
-            for item in items {
+            let wanted: Set<str> = Set.new()
+            for item in items { let _ = wanted.insert(value_json(item)) }
+            for n in 0..items.len() {
+                let item = items[n]
                 let same = value_json(item)
                 let at = for i in 0..there.len() { if there[i].0 == same && !used.contains(i) { break i } } else { u64.MAX }
-                if at == u64.MAX { out.push("$indent- ${yaml_scalar(item, quoted)}$eol") } else {
+                if at == u64.MAX {
+                    let line = "$indent- ${yaml_scalar(item, quoted)}"
+                    // An item that got another name keeps its comments.
+                    let renamed = items.len() + 1u64 == there.len() && !wanted.contains(there[n].0)
+                    out.push(if renamed { yaml_renamed_item(there[n].1, line, eol) } else { "$line$eol" })
+                } else {
                     used.insert(at)
                     out.push(there[at].1)
                 }
@@ -382,6 +390,20 @@ priv fn yaml_lines(key: str, value: Value, old: str, rest: str, keeps_items: boo
     }
     let was_plain = !old.is_empty() && !old.contains("\"") && !old.contains("'")
     "$key: ${yaml_scalar(value, !was_plain)}$eol"
+}
+
+/// `line` in the place of the list item in `old`, with the comments above it and behind it.
+priv fn yaml_renamed_item(old: str, line: str, eol: str) -> str {
+    let pos: u64 = 0u64
+    while pos < old.len() {
+        let next = (find_from(old, pos, "\n") ?? (old.len() - 1u64)) + 1u64
+        if old[pos..next].trim_start().starts_with("-") {
+            let comment = yaml_comment(old[pos..next])
+            return "${old[0..pos]}$line${if comment.is_empty() { "" } else { " $comment" }}$eol"
+        }
+        pos = next
+    }
+    "$line$eol"
 }
 
 priv fn yaml_continues(line: str) -> bool {
@@ -437,6 +459,11 @@ pub fn set_field(head: str, key: str, value: Value) -> str {
     }
     let entry = if value is .Null { "" } else { yaml_entry(key, value, head[start..end], eol) }
     "${head[0..start]}$entry${head[end..head.len()]}"
+}
+
+/// `made`, the frontmatter for a file that had none, with the line ends of its text.
+priv fn head_like(old: str, made: str, body: str) -> str {
+    if (old.is_empty() || old == "\u{feff}") && !made.contains("\r\n") && body.contains("\r\n") { made.replace("\n", "\r\n") } else { made.clone() }
 }
 
 /// Set several fields and make sure nothing else in the frontmatter changed meaning. `None` when

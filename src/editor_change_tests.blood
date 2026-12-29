@@ -93,11 +93,13 @@ test "editor: a move that cannot happen changes nothing" {
         assert ed_call(mut p, "POST", at, "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/posts/one.md\"}").0 == 403u16
         assert ed_call(mut p, "POST", at, "{\"path\":\"content/docs/guide/one.md\",\"to\":\".redpen-trash/content/docs/one.md\"}").0 == 403u16
         assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == one
-        // A folder that leads out of the site is not followed.
-        std.sys.Fs.make_dir_all("$root/outside")?
-        std.sys.Fs.symlink("$root/outside", "$root/content/docs/out")?
-        assert ed_call(mut p, "POST", at, "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/out/one.md\"}").0 == 403u16
-        assert !std.sys.Fs.exists("$root/outside/one.md")?
+        // A folder that leads out of the site is not followed. Blood cannot make links on Windows; scripts/smoke.sh does.
+        if !std.os.windows() {
+            std.sys.Fs.make_dir_all("$root/outside")?
+            std.sys.Fs.symlink("$root/outside", "$root/content/docs/out")?
+            assert ed_call(mut p, "POST", at, "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/out/one.md\"}").0 == 403u16
+            assert !std.sys.Fs.exists("$root/outside/one.md")?
+        }
         assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == one
         assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("[one](one.md)")
     }
@@ -164,18 +166,25 @@ test "editor: writing needs a path inside the site and the text that was opened"
         mv_site(root)?
         std.sys.Fs.make_dir_all("$root/outside")?
         std.sys.write_text("$root/outside/secret.md", "---\ntitle: S\n---\n\nx\n")?
-        std.sys.Fs.symlink("$root/outside", "$root/content/docs/out")?
-        std.sys.Fs.symlink("$root/outside/secret.md", "$root/content/docs/link.md")?
+        let outside: Vec<str> = ["content/docs/../../site.yaml", "/etc/hosts", ".redpen-trash/content/docs/x.md", "site.yaml"]
+        let not_undone: Vec<str> = ["../x.md", "templates/base.html"]
+        if !std.os.windows() {
+            std.sys.Fs.symlink("$root/outside", "$root/content/docs/out")?
+            std.sys.Fs.symlink("$root/outside/secret.md", "$root/content/docs/link.md")?
+            outside.push("content/docs/out/secret.md")
+            outside.push("content/docs/link.md")
+            not_undone.push("content/docs/link.md")
+        }
         let p = Preview.open(root, true)
         let base = source_hash(std.sys.Fs.read_text("$root/outside/secret.md")?)
-        for path in ["content/docs/out/secret.md", "content/docs/link.md", "content/docs/../../site.yaml", "/etc/hosts", ".redpen-trash/content/docs/x.md", "site.yaml"] {
+        for path in outside {
             for action in ["save", "trash", "move", "address", "stash"] {
                 let (status, _) = ed_call(mut p, "POST", "/_redpen/api/$action", "{\"path\":\"$path\",\"base\":\"$base\",\"source\":\"changed\",\"to\":\"content/docs/new.md\",\"slug\":\"new\"}")
                 assert status == 403u16
             }
         }
         // Undo only writes files of the site, and only over the text it left there.
-        for path in ["content/docs/link.md", "../x.md", "templates/base.html"] {
+        for path in not_undone {
             assert ed_call(mut p, "POST", "/_redpen/api/revert", "{\"files\":[{\"path\":\"$path\",\"before\":\"x\",\"hash\":\"$base\"}]}").0 == 403u16
         }
         let two = source_hash(std.sys.Fs.read_text("$root/content/docs/guide/two.md")?)
@@ -239,16 +248,19 @@ test "editor: a change keeps permissions, and leaves nothing behind when it fail
         let to_ref = "{\"path\":\"content/docs/guide/two.md\",\"to\":\"content/docs/ref/three.md\"}"
         let back = "{\"path\":\"content/docs/ref/three.md\",\"to\":\"content/docs/guide/two.md\"}"
         assert ed_call(mut p, "POST", "/_redpen/api/move", to_ref).0 == 200u16
-        assert std.sys.Fs.stat("$root/content/docs/ref/three.md")?.mode & 0o777u16 == 0o600u16
+        // Windows only knows read-only files.
+        if !std.os.windows() { assert std.sys.Fs.stat("$root/content/docs/ref/three.md")?.mode & 0o777u16 == 0o600u16 }
         assert ed_call(mut p, "POST", "/_redpen/api/move", back).0 == 200u16
 
         // A file nobody may write stops the change before it starts.
-        write_with_mode(put, text, 0o444u32)?
         let one = std.sys.Fs.read_text("$root/content/docs/guide/one.md")?
-        let _ = Preview.refresh(mut p)
-        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/new/deep/one.md\"}").0 == 403u16
-        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == one
-        assert !std.sys.Fs.exists("$root/content/docs/new")?
+        if !std.os.windows() {
+            write_with_mode(put, text, 0o444u32)?
+            let _ = Preview.refresh(mut p)
+            assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/new/deep/one.md\"}").0 == 403u16
+            assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == one
+            assert !std.sys.Fs.exists("$root/content/docs/new")?
+        }
 
         // Neither do folders stay that a failed change made.
         let failed = try {
@@ -271,5 +283,10 @@ test "editor: comments and quoted names in frontmatter survive a change" {
     assert set_field("---\n\"aliases\": [\"/a/\"]\n---\n", "aliases", list) == "---\n\"aliases\": [\"/a/\", \"/b/\"]\n---\n"
     assert set_field("---\naliases: [ # why\n  /a/, # one\n]\nx: 1\n---\n", "aliases", list) == "---\n# why\n# one\naliases: [\"/a/\", \"/b/\"]\nx: 1\n---\n"
     assert set_field("---\norder: 1 # first\n---\n", "order", Value.UInt(2)) == "---\norder: 2 # first\n---\n"
+    // A file without frontmatter gets it with its own line ends.
+    assert head_like("\u{feff}", set_field("\u{feff}", "title", Value.Str("A")), "one\r\ntwo\r\n") == "\u{feff}---\r\ntitle: \"A\"\r\n---\r\n\r\n"
+    assert head_like("", set_field("", "title", Value.Str("A")), "one\n") == "---\ntitle: \"A\"\n---\n\n"
+    // A renamed item keeps the comments above it and behind it.
+    assert set_field("---\naliases:\n  # why\n  - /x/ # old\n  - /b/\n---\n", "aliases", list) == "---\naliases:\n  # why\n  - \"/a/\" # old\n  - /b/\n---\n"
     assert set_field("---\ntitle: \"A # b\"\n---\n", "title", Value.Str("C")) == "---\ntitle: \"C\"\n---\n"
 }
