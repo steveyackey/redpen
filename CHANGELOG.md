@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.2](https://github.com/steveyackey/redpen/compare/v0.12.1...v0.12.2) (2026-12-29)
+
+### Bug Fixes
+
+* **editor:** keep pictures and components when the text next to them changes ([0ff3e57](https://github.com/steveyackey/redpen/commit/0ff3e573e13b97e9af3d36bc8f0016589f80d847))
+* name a directory link that leads nowhere on Windows ([9917bfe](https://github.com/steveyackey/redpen/commit/9917bfe360a326c1338601dd7442c8103d1f07f1))
+* quote Windows paths in the commands update-theme prints, and test it on Windows ([466e3c4](https://github.com/steveyackey/redpen/commit/466e3c49b42add5af18792e471ad6d7a7c29fb8a))
+
 ## [0.12.1](https://github.com/steveyackey/redpen/compare/v0.12.0...v0.12.1) (2026-12-29)
 
 ### Bug Fixes
