@@ -76,6 +76,9 @@ function putOn(data, copy) {
 
 const plainOf = (data) => data.getData('text/plain').replace(/\r\n?/g, '\n');
 
+/** HTML without what the clipboard puts around it. */
+const bareHtml = (html) => html.replace(/\r\n?/g, '\n').replace(/<!--(?:Start|End)Fragment-->|<\/?(?:html|head|body)\b[^>]*>|<meta\b[^>]*>/gi, '').trim();
+
 /** What was copied from a page here, as Markdown and its edges, or null. */
 function ownCopy(data) {
   const markdown = data.getData('text/x-redpen');
@@ -85,7 +88,7 @@ function ownCopy(data) {
     try { edges = JSON.parse(data.getData(EDGES)); } catch { /* copied by an older version */ }
     return { markdown, edges: { ...NO_EDGES, ...edges } };
   }
-  const same = !keepsTypes && lastCopy && lastCopy.plain === plainOf(data) && data.getData('text/html').replace(/\r\n?/g, '\n').includes(lastCopy.html);
+  const same = !keepsTypes && lastCopy && lastCopy.plain === plainOf(data) && bareHtml(data.getData('text/html')) === bareHtml(lastCopy.html);
   return same ? lastCopy : null;
 }
 
