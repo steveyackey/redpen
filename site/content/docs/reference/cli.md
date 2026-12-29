@@ -173,11 +173,12 @@ It also counts drafts, tags, topics, and templates. It does **not** check intern
   "tags": 2,
   "topics": 0,
   "allow_raw_html": false,
-  "templates": 18
+  "templates": 18,
+  "warnings": []
 }
 ```
 
-Human output: `check ok: N pages, N posts, N docs (N drafts), N tags, N templates`. Failures return `check failed: <details>` with exit `1`.
+Human output: `check ok: N pages, N posts, N docs (N drafts), N tags, N templates`. Failures return `check failed: <details>` with exit `1`. Warnings, such as a `base_url` that the address of a page cannot follow, come after it and leave the exit code at `0`.
 
 ## audit
 

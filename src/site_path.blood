@@ -18,7 +18,7 @@ struct SitePath {
 /// The path of `base_url` in a form that is safe in HTML, CSS, Markdown, and `_redirects`.
 priv fn site_path(base_url: str) -> str {
     let start = path_start(base_url)
-    if start == u64.MAX { return "" }
+    if start == u64.MAX || base_url_problem(base_url).is_some() { return "" }
     let path = trim_slashes(base_url[start..start + path_end(base_url[start..base_url.len()])])
     // `https://example.com/a/../` is the top as well.
     if path.is_empty() || (has_dot_parts(path) && plain_path(path) == "/") { return "" }
@@ -30,21 +30,33 @@ priv fn has_dot_parts(path: str) -> bool {
     false
 }
 
-/// Why no page can have an address under `base_url`, or links there would lead somewhere else.
+/// What is wrong with `base_url`, when an address cannot come after it or its path could be read in two
+/// ways. Such a site builds, and its links get no path.
 priv fn base_url_problem(base_url: str) -> Option<str> {
     let end = path_end(base_url)
-    if end < base_url.len() {
-        return .Some("`base_url` is `$base_url`, and the address of a page cannot come after `${base_url[end..end + 1u64]}`. Write `${base_url[0..end]}`")
-    }
-    let start = path_start(base_url)
-    if start == u64.MAX { return .None }
+    let why = if end < base_url.len() { "a `${base_url[end..end + 1u64]}`, which the address of a page cannot come after" } else { "" }
+    let from = path_start(base_url[0..end])
+    let start = if from == u64.MAX { end } else { from }
     let path = trim_slashes(base_url[start..end])
     let plain = plain_path(path)
-    // A path that comes down to the top of the domain works.
-    if plain == "/" { return .None }
-    let double = path.contains("//") || base_url[start..end].starts_with("//")
-    if !double && !has_dot_parts(path) { return .None }
-    .Some("`base_url` is `$base_url`, with ${if double { "two slashes in a row" } else { "a `.` or `..`" }} in its path. Write `${base_url[0..start]}$plain`")
+    if why.is_empty() {
+        // A path that comes down to the top of the domain works.
+        if from == u64.MAX || plain == "/" { return .None }
+        if path.contains("//") || base_url[start..end].starts_with("//") {
+            why = "two slashes in a row in its path"
+        } else if has_dot_parts(path) { why = "a `.` or `..` in its path" } else { return .None }
+    }
+    let better = if start == 0u64 { "the full address of the site, such as `https://example.com`" } else { "`${base_url[0..start]}${if plain == "/" { "" } else { encode_path(plain) }}`" }
+    .Some("`base_url` is `$base_url`, with $why. Links in the site get no path from it. Write $better")
+}
+
+/// What a relative link in a Markdown copy gets when `site_path` is empty although `base_url` has a path.
+/// Such copies have always named it as it is written.
+priv fn written_path(base_url: str) -> str {
+    let start = path_start(base_url)
+    if start == u64.MAX || !site_path(base_url).is_empty() { return "" }
+    let path = trim_slashes(base_url[start..start + path_end(base_url[start..base_url.len()])])
+    if path.is_empty() { "" } else { "/$path" }
 }
 
 /// Where the path of a full address starts, or `u64.MAX`.

@@ -43,10 +43,12 @@ pub struct TemplateSet {
     marking: bool
     /// Whether the site has Markdown copies, whose links need addresses that work from everywhere.
     pub copies: bool
+    /// What such an address starts with, when only the copies have the path of `base_url`.
+    pub copy_top: str
 }
 
 pub fn TemplateSet.new() -> TemplateSet {
-    TemplateSet { templates: Map.new(), words: Set.new(), components: Map.new(), marking: false, copies: false }
+    TemplateSet { templates: Map.new(), words: Set.new(), components: Map.new(), marking: false, copies: false, copy_top: "" }
 }
 
 pub fn TemplateSet.add(mut ts: TemplateSet, name: str, src: str) fails { TemplateError } {

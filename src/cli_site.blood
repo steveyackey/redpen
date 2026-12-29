@@ -208,6 +208,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
             let joined = std.text.join(errors, "; ")
             return cli_fail(json, "check failed: $joined")
         }
+        let warnings = config_warnings(cfg)
         let tags = collect_tags(posts_pub)
         let topics = collect_topics(cfg.raw, posts_pub)
         if json {
@@ -221,9 +222,10 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
             m.insert("topics", Value.UInt(topics.len()))
             m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
             m.insert("templates", Value.UInt(ts.len()))
+            m.insert("warnings", audit_warnings_value(warnings))
             cli_print("${value_json(Value.Map(m))}\n")
         } else {
-            cli_print("check ok: $page_count pages, ${posts_pub.len()} posts, ${docs_pub.len()} docs ($drafts drafts), ${tags.len()} tags, ${ts.len()} templates\n")
+            cli_print("check ok: $page_count pages, ${posts_pub.len()} posts, ${docs_pub.len()} docs ($drafts drafts), ${tags.len()} tags, ${ts.len()} templates\n${audit_warnings_text(warnings)}")
         }
         0u8
     } catch {
@@ -232,6 +234,11 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
         yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
     }
+}
+
+/// What `check` and `audit` say about the settings.
+priv fn config_warnings(cfg: SiteConfig) -> Vec<AuditWarning> {
+    if base_url_problem(cfg.base_url) is .Some(why) { [AuditWarning { message: why.clone(), pages: ["site.yaml"] }] } else { Vec.new() }
 }
 
 /// Pages named after a warning before the rest become a number.
@@ -307,9 +314,9 @@ priv fn is_quote(b: u8) -> bool { b == '"' || b == '\'' || b == '`' }
 
 priv fn ends_address(b: u8) -> bool { is_html_space(b) || is_quote(b) || b == '(' || b == ')' || b == '<' || b == '>' || b == '{' || b == ',' }
 
-/// Addresses in a template that start with `at` and are written out in full.
+/// Addresses that start with `at` in the links, pictures, and styles of a template.
 priv fn template_addresses(text: str, at: str) -> Vec<str> {
-    let markup = without_parts(without_parts(without_parts(text, "{#", "#}"), "<!--", "-->"), "<script", "</script>")
+    let markup = without_parts(without_parts(text, "{#", "#}"), "{%", "%}")
     let out: Vec<str> = Vec.new()
     let i: u64 = 0u64
     loop () {
@@ -317,12 +324,27 @@ priv fn template_addresses(text: str, at: str) -> Vec<str> {
         if start == u64.MAX { return out }
         let end = start + at.len()
         while end < markup.len() && !ends_address(markup.byte(end)) { end += 1u64 }
-        let before = if start == 0u64 { ' ' } else { markup.byte(start - 1u64) }
-        // What a template adds to is no address yet.
-        if (before == '"' || before == '\'' || before == '=' || before == '(') && !markup.matches_at(end, "{") { out.push(markup[start..end].clone()) }
         i = end
+        let value = markup[start..end].clone()
+        if out.contains(value) { continue() }
+        // It counts when a page with it would lead somewhere else under another path.
+        let site = SitePath { at: "/-", origin: "", known: Set.new() }
+        site.known.insert(value[0..path_end(value)].clone())
+        if site.html(markup.clone()) != markup { out.push(value) }
         continue()
     }
+}
+
+/// Addresses in any version of a template that redpen shipped. They mean its own pages.
+priv fn shipped_addresses(name: str, at: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for kind in ["starter", "theme"] {
+        for f in theme_history(kind) {
+            if f.path != "templates/$name" { continue }
+            for v in f.versions { out.append_move(template_addresses(v.text, at)) }
+        }
+    }
+    out
 }
 
 /// Every text in the settings but the folders and paths of the site itself.
@@ -363,7 +385,11 @@ priv fn path_warnings(root: str, cfg: SiteConfig, out_root: str) -> Vec<AuditWar
     for name in names {
         let text = std.sys.Fs.read_text(join_path(join_path(root, cfg.templates_dir), name)) ?? ""
         let page = "${cfg.templates_dir}/$name"
-        if both { for value in template_addresses(text, at) { typed.push((value.clone(), page.clone(), "")) } }
+        if both {
+            let found = template_addresses(text, at)
+            let shipped = if found.is_empty() { Vec.new() } else { shipped_addresses(name, at) }
+            for value in found { if !shipped.contains(value) { typed.push((value.clone(), page.clone(), "")) } }
+        }
         if cfg.search_index && asks_at_top(text) {
             warn_once(mut out, "A script asks for /search-index.json, which is at $at/search-index.json, so its search finds nothing. Run `redpen update-theme`, or write that address", page)
         }
@@ -405,6 +431,7 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
         }
         let allow_search = cfg.search_ui
         let report = audit_site(out_path, allow_search, cfg.page_script, latest_today(), cfg.base_url)?
+        report.warnings.append_move(config_warnings(cfg))
         report.warnings.append_move(path_warnings(root, cfg, out_path)?)
         let refused = refused_in_site(root, cfg)
         if !refused.is_empty() {

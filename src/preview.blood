@@ -511,6 +511,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
             .Ok(loaded) => {
                 ts = loaded
                 ts.copies = has_copies(p.cfg)
+                ts.copy_top = written_path(p.cfg.base_url)
             },
             .Err(message) => { problem = .Some(message) },
         }

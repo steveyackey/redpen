@@ -6,15 +6,16 @@ namespace redpen
 
 /// `body` with the address of the page or file that each link leads to from the page at `url`, or
 /// `None` when no link has to change. Code stays as written, and so do links to other websites, to
-/// headings of the page itself, and from the top of the site. `tags` tells whether HTML counts.
-priv fn copy_links(body: str, url: str, index_page: bool, tags: bool) -> Option<str> {
+/// headings of the page itself, and from the top of the site. `tags` tells whether HTML counts, and `top` comes before each new
+/// address.
+priv fn copy_links(body: str, url: str, index_page: bool, tags: bool, top: str = "") -> Option<str> {
     if !has_site_link(body, tags) { return .None }
     let base = link_rewrite_base(url, index_page)
     let out = std.text.with_capacity(body.len() + 256u64)
     let last: u64 = 0u64
     for (start, end) in link_spots(body) {
         if start < last || !is_whole_link(body, start, end, tags) { continue }
-        let .Some(next) = copy_address(body[start..end], url, base) else { continue }
+        let .Some(next) = copy_address(body[start..end], url, base, top) else { continue }
         out.push(body[last..start])
         out.push(next)
         last = end
@@ -83,7 +84,7 @@ priv fn is_whole_link(s: str, start: u64, end: u64, tags: bool) -> bool {
 }
 
 /// The address that `value` has from everywhere, or `None` when it can stay.
-priv fn copy_address(value: str, url: str, base: str) -> Option<str> {
+priv fn copy_address(value: str, url: str, base: str, top: str) -> Option<str> {
     if value.is_empty() || value.starts_with("#") || value.starts_with("//") || has_url_scheme(value) || value.contains("{") || value.contains("\n") { return .None }
     let cut = path_end(value)
     if cut == 0u64 { return .None }
@@ -91,7 +92,7 @@ priv fn copy_address(value: str, url: str, base: str) -> Option<str> {
     let rest = value[cut..value.len()]
     if path.ends_with(".md") {
         let .Some(there) = links_rewrite_href(path, base) else { return .None }
-        return .Some("$there$rest")
+        return .Some("$top$there$rest")
     }
     if path.starts_with("/") { return .None }
     // Files next to the page: from its own directory, as a browser reads them.
@@ -106,5 +107,5 @@ priv fn copy_address(value: str, url: str, base: str) -> Option<str> {
         } else if !open { parts.push(part.clone()) }
     }
     let end = if open && parts.len() > 0u64 { "/" } else { "" }
-    .Some("/${std.text.join(parts, "/")}$end$rest")
+    .Some("$top/${std.text.join(parts, "/")}$end$rest")
 }

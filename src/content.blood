@@ -424,7 +424,7 @@ priv fn reader_copy_of(body: str, url: str, index_page: bool, raw_html: bool, ts
     let has_tags = body.contains("{{<")
     let copy = if has_tags { reader_markdown(body, ts, true) } else { "" }
     let words: Option<str> = if has_tags { .Some(reader_markdown(body, ts, false)) } else { .None }
-    if ts.copies && copy_links(if has_tags { copy } else { body }, url, index_page, raw_html) is .Some(linked) {
+    if ts.copies && copy_links(if has_tags { copy } else { body }, url, index_page, raw_html, ts.copy_top) is .Some(linked) {
         return .Some(ReaderCopy { markdown: linked, words: words, before: .None })
     }
     if has_tags { .Some(ReaderCopy { markdown: copy, words: words, before: .None }) } else { .None }

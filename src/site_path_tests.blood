@@ -11,7 +11,7 @@ priv fn sp_site(base_url: str = "https://example.com/docs-site/") -> SitePath {
 priv fn sp_same(html: str) -> bool { sp_site().html(html.clone()) == html }
 
 test "site path: taken from base_url, safe to write anywhere" {
-    for (address, path) in [("https://example.com", ""), ("https://example.com/", ""), ("https://example.com/team/site/", "/team/site"), ("https://example.com/a?q=/b", "/a"), ("https://example.com/a b/'(&)", "/a%20b/%27%28%26%29"), ("https://example.com/日", "/%E6%97%A5"), ("", ""), ("/x", "")] { assert site_path(address) == path }
+    for (address, path) in [("https://example.com", ""), ("https://example.com/", ""), ("https://example.com/team/site/", "/team/site"), ("https://example.com/a?q=/b", ""), ("https://example.com/a b/'(&)", "/a%20b/%27%28%26%29"), ("https://example.com/日", "/%E6%97%A5"), ("", ""), ("/x", "")] { assert site_path(address) == path }
 }
 
 test "site path: an address gets the path when the site has that page or file, and only once" {
@@ -214,7 +214,7 @@ test "site path: menus and templates that can mean two pages, and old search pag
         write_text_file("/s", "content/docs/index.md", "---\ntitle: Docs\n---\nText.")?
         let base = std.sys.Fs.read_text("/s/templates/base.html")?
         // Only the first link is an address that is written out: the rest are parts, notes, and text.
-        let links = "<a href='/docs/'>x</a><a href=\"/docs/{{ page.slug }}\">y</a>{# '/docs/' #}<!-- '/docs/' --><p>/docs/</p><a href=\"/docsé/\">z</a>"
+        let links = "<a href='/docs/'>x</a><a href=\"/docs/{{ page.slug }}\">y</a>{# '/docs/' #}<!-- '/docs/' --><p>/docs/</p><a href=\"/docsé/\">z</a>{% if page.url == \"/docs/\" %}<b data-home='/docs/' title=\"/docs/\">b</b>{% endif %}<a {% if page.url == '/docs/' %}class=x{% endif %} href='/about/'>c</a><script>go('/docs/')</script>"
         write_text_file("/s", "templates/base.html", base.replace("</body>", "$links</body>"))?
         let _ = build_site("/s", .None, false)?
         let found = path_warnings("/s", load_config("/s")?, "/s/public")?
@@ -238,27 +238,42 @@ test "site path: menus and templates that can mean two pages, and old search pag
     }
 }
 
-/// What `check` and `build` say about the settings alone.
-priv fn site_problems_of(root: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } { std.text.join(OutputCheck.new(load_config(root)?).problems, "; ") }
+test "site path: a comparison in a template is no address, and untouched templates are not in doubt" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        for (at, dir) in [("/search", ""), ("/docs", "docs"), ("/blog", ""), ("/tags", "")] {
+            let _ = scaffold_site("/s")?
+            write_text_file("/s", "site.yaml", "title: T\nbase_url: https://example.com$at\nsearch_ui: true\npage_script: true\n")?
+            // Only the templates are of interest here.
+            write_text_file("/s", "content/docs/guides/getting-started.md", "---\ntitle: Start\n---\nText.")?
+            let _ = build_site("/s", .None, false)?
+            assert dir.is_empty() || std.sys.Fs.exists("/s/public/$dir")?
+            for w in path_warnings("/s", load_config("/s")?, "/s/public")? { for p in w.pages { assert !p.starts_with("templates/") && p != "site.yaml" } }
+        }
+        assert template_addresses("{% if a == \"/x/\" %}<a href=/x/>{% endif %}<img srcset='/x/i.png 2x'>{# <a href='/x/no'> #}<a href='/x/{{ b }}'>", "/x") == ["/x/", "/x/i.png"]
+    }
+}
 
-test "site path: a base_url that cannot come before an address is an error, and the rest still builds" {
+test "site path: a base_url that an address cannot follow is a warning, and the site builds without a path" {
     for (bad, better) in [
-        ("https://e.com/?x=1", "https://e.com/"), ("https://e.com/docs?x", "https://e.com/docs"), ("https://e.com/#a", "https://e.com/"),
+        ("https://e.com/?x=1", "https://e.com"), ("https://e.com?x", "https://e.com"), ("https://e.com/docs?x", "https://e.com/docs"), ("https://e.com/#", "https://e.com"), ("https://e.com//a b//#", "https://e.com/a%20b"),
         ("https://e.com/a/../b", "https://e.com/b"), ("https://e.com/a/b/..", "https://e.com/a/"), ("https://e.com/./b", "https://e.com/b"),
         ("https://e.com//docs", "https://e.com/docs"), ("https://e.com/docs//x", "https://e.com/docs/x"),
     ] {
         let why = base_url_problem(bad) ?? ""
-        assert why.starts_with("`base_url` is `$bad`") && why.ends_with("Write `$better`")
+        assert why.starts_with("`base_url` is `$bad`, with ") && why.ends_with("Write `$better`") && site_path(bad) == ""
     }
+    for bad in ["#", "?x"] { assert (base_url_problem(bad) ?? "").ends_with("Write the full address of the site, such as `https://example.com`") }
     for fine in ["", "/", "https://e.com", "https://e.com/", "https://e.com//", "https://e.com/docs//", "https://e.com/docs", "https://e.com/a/../", "https://e.com/./", "https://e.com/a..b/.x/", "https://é.com/ü/", "localhost:3000"] { assert base_url_problem(fine) is .None }
     assert site_path("https://e.com/a/../") == "" && site_path("https://e.com/./") == "" && site_path("https://e.com//") == ""
+    assert written_path("https://e.com/a/../b") == "/a/../b" && written_path("https://e.com/docs?x") == "/docs" && written_path("https://e.com/docs") == "" && written_path("https://e.com/?x") == ""
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
-        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://e.com/docs?x\n")?
-        assert site_problems_of("/s")?.contains("cannot come after `?`")
-        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://e.com/a/../\n")?
-        let _ = build_site("/s", .None, false)?
-        assert std.sys.Fs.read_text("/s/public/index.html")?.contains("href=\"/\"")
+        for base in ["https://e.com/?ref=x", "https://e.com/#", "https://e.com/docs//x", "https://e.com/a/../b"] {
+            write_text_file("/s", "site.yaml", "title: T\nbase_url: \"$base\"\n")?
+            let _ = build_site("/s", .None, false)?
+            assert std.sys.Fs.read_text("/s/public/index.html")?.contains("href=\"/\"") && config_warnings(load_config("/s")?).len() == 1u64
+            assert copy_links("[a](b.md)", "/x/", false, false, written_path(base)) == .Some("[a](${written_path(base)}/b/)")
+        }
     }
 }
 

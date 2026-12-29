@@ -577,10 +577,9 @@ test "cli: new doc and section create docs content seen by list, inspect, search
         assert cli_test_run(["search", "setup install", "/site"]).1.contains("  /team/")
         assert !cli_test_run(["search", "setup install", "/site", "--json"]).1.contains("/team/")
         std.sys.write_text("/site/site.yaml", "${config}\nbase_url: https://example.com/team?x\n")?
-        for command in ["check", "build"] {
-            let stopped = cli_test_run([command.clone(), "/site"])
-            assert stopped.0 == 1u8 && "${stopped.1}${stopped.2}".contains("Write `https://example.com/team`")
-        }
+        let checked = cli_test_run(["check", "/site"])
+        assert checked.0 == 0u8 && checked.1.contains("check ok") && checked.1.contains("1 warning(s):") && checked.1.contains("Write `https://example.com/team`: site.yaml")
+        assert cli_test_run(["check", "/site", "--json"]).1.contains("\"pages\":[\"site.yaml\"]") && cli_test_run(["build", "/site"]).0 == 0u8
         std.sys.write_text("/site/site.yaml", config)?
         let bad_kind = cli_test_run(["search", "setup install", "/site", "--kind", "bogus"])
         assert bad_kind.0 == 2u8
