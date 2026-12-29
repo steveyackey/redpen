@@ -93,7 +93,7 @@ try {
   fs.writeFileSync(path.join(site, "templates/components/dot.html"), '<span class="dot"></span>');
   fs.writeFileSync(path.join(site, "templates/components/said.html"), "<blockquote><p>Bare words</p></blockquote>");
   fs.writeFileSync(path.join(site, "templates/components/top.html"), "<h2>Bare head</h2>");
-  await reach(["text: () => regionMarkdown(root, region.first, region.tail).trim()", "reset: () => { while (past.length > 1) undo(); }", "idle: () => !app.dirty", "back: () => undo()", "forth: () => redo()", "outline: () => { const out = [], lines = new Map(), w = page.createTreeWalker(root, 4); while (w.nextNode()) { const at = w.currentNode.parentElement; if (at.closest('[data-rp-md], [data-rp-chrome]')) continue; const line = at.closest('p, li, h1, h2, h3, h4, h5, h6, td, th, pre') ?? at; lines.set(line, (lines.get(line) ?? '') + w.currentNode.data); } for (const [line, text] of lines) { let depth = 0; for (let li = line.closest('li'); li && root.contains(li); li = li.parentElement.closest('li')) depth++; for (const word of text.match(/[a-z\\d]+/gi) ?? []) out.push([word, depth]); } return out; }"]);
+  await reach(["text: () => regionMarkdown(root, region.first, region.tail).trim()", "reset: () => { while (past.length > 1) undo(); }", "idle: () => !app.dirty", "back: () => undo()", "code: () => turnInto(blockAt(caretRange().startContainer), 'code')", "forth: () => redo()", "outline: () => { const out = [], lines = new Map(), w = page.createTreeWalker(root, 4); while (w.nextNode()) { const at = w.currentNode.parentElement; if (at.closest('[data-rp-md], [data-rp-chrome]')) continue; const line = at.closest('p, li, h1, h2, h3, h4, h5, h6, td, th, pre') ?? at; lines.set(line, (lines.get(line) ?? '') + w.currentNode.data); } for (const [line, text] of lines) { let depth = 0; for (let li = line.closest('li'); li && root.contains(li); li = li.parentElement.closest('li')) depth++; for (const word of text.match(/[a-z\\d]+/gi) ?? []) out.push([word, depth]); } return out; }"]);
   await open(site, "content/pages/sheet.md");
   await settled("content/pages/sheet.md");
   // Save sooner than for a person, so that the check does not wait for that after each case.
@@ -151,7 +151,7 @@ try {
     }
   };
   // Cells and components keep their shape when a part of them is deleted, so what is pasted cannot be put back as it was.
-  if (part("pairs")) await pairs(spots, BODY, (i, j) => !inTable(i) && !inTable(j) && inNote(i) === inNote(j));
+  if (part("pairs")) await pairs(spots, BODY, (i, j) => !inTable(i) && !inTable(j));
   if (part("nested")) {
     await show(NESTED);
     await pairs([["A1", 2], ["textual", 4], ["B1 one", 4], ["more", 0], ["more", 2], ["cat", 1], ["dog", 3], ["fox", 1], ["owl", 2], ["ant", 1], ["Mid", 1], ["Install", 3], ["Run", 1], ["below.", 6], ["Mac", 1], ["Linux", 2], ["Done", 2], ["End", 3]], NESTED, () => true);
@@ -282,8 +282,18 @@ try {
     await trying("two paragraphs above a list in an item", "Aa\n\nBb\n\n" + STEPS, async () => { await copyWords(["Aa", 0], ["Bb", 2]); await select(["below.", 6]); await paste(); }, "Aa\n\nBb\n\n" + STEPS.replace("below.", "below.Aa\n\n   Bb|here|"));
     await trying("two plain lines above a list in an item", STEPS, async () => { await other({ "text/plain": "Aa\nBb" }); await select(["below.", 6]); await paste(); }, STEPS.replace("below.", "below.Aa\n\n   Bb|here|"));
     for (const [where, by, wanted] of [["before", 0, "- Alpha\n- |here|{{< dot >}}Bravo"], ["after", 1, "- Alpha\n- {{< dot >}}\n- |here|Bravo"]]) await trying("Enter and typing " + where + " a component in an item", "- Alpha\n- {{< dot >}}Bravo", async () => { await run(FRAME + "const e = root.querySelectorAll('li')[1]; root.focus(); d.getSelection().collapse(e, " + by + ")"); await press("Enter", "Enter", 13); }, by ? wanted : "- Alpha\n-\n- |here|{{< dot >}}Bravo");
+    const BREAKS = "One a\\\ntwo b\n\nThree c";
+    await trying("over a line break and the next paragraph", BREAKS, async () => { await copyWords(["two", 0], ["Three", 2]); await paste(); }, BREAKS.replace("Three", "Th|here|ree"));
+    const RULES = "+ p\n\n- a\n- - - x\n- b\n\n+ r";
+    await trying("empty items between other lists", RULES, async () => { await select(["x", 0], ["x", 1]); await press("Backspace", "Backspace", 8); await sleep(900); return "title"; }, (now) => { if (/^\s*- - -\s*$/m.test(now) || !now.startsWith("+ p\n\n- a\n") || !now.endsWith("\n- b\n\n+ r")) failures.push("--- empty items between other lists\n" + now); });
     const DEEP = "- A1 text\n  - B1\n  - B2 more\n    - C1\n    - C2\n  - B3\n  - B4";
     await trying("Backspace from an item into one inside", DEEP, async () => { await select(["text", 0], ["more", 0]); await press("Backspace", "Backspace", 8); }, "- A1 |here|more\n  - C1\n  - C2\n  - B3\n  - B4");
+
+    // Cut and put back, from a paragraph into a component, or from one component into the next.
+    const BOX = 'Para tail\n\n{{< callout type="note" title="Note" >}}\nInner cc\n\n- Item dd\n  - Nested ee\n    - Deep ff\n- Item gg\n{{< /callout >}}\n\nEnd';
+    for (const [what, to, wanted] of [["before a word in it", ["cc", 0], ["cc", "|here|cc"]], ["to an item with a list below", ["ee", 2], ["ee", "ee|here|"]], ["to a first item with a list below", ["dd", 2], ["dd", "dd|here|"]]]) {
+      for (const from of [["Para", 0], ["tail", 2]]) await trying("cut from " + from[0] + " " + what + ", and put back", BOX, async () => { await select(from, to); await cut(); await paste(); if (!await run(FRAME + "return root.querySelector('.callout-title')?.previousElementSibling === null;")) failures.push("--- the title of a callout is not above its text\n"); }, BOX.replace(...wanted));
+    }
 
     // What other programs get.
     const elsewhere = async (get = "value") => {
@@ -336,6 +346,19 @@ try {
     for (const [key, code] of [["Backspace", 8], ["Delete", 46], ["cutting", 0]]) {
       await trying(key + " over code to a place right after it", "Aa `code` bb", async () => { await select(["code", 0], [" bb", 0]); if (code) await press(key, key, code); else await cut(); }, code ? "Aa `|here|` bb" : "Aa |here| bb");
     }
+    // Text that nobody touched stays, also when it is only a hard space.
+    const HARD = "Top\n\n&nbsp;\n\nMid\n\n> &nbsp;\n\n- &nbsp;\n- a\n\n| &nbsp; | b |\n| --- | --- |\n\nTail";
+    await trying("typing below paragraphs of a hard space", HARD, async () => { await select(["Tail", 4]); }, HARD + "|here|");
+    const RUN = "a&nbsp;km b&nbsp;&nbsp;&nbsp;c\n\n&nbsp;start and end&nbsp;";
+    await trying("typing beside several hard spaces", RUN, async () => { await select(["km", 2]); }, RUN.replace("km", "km|here|"));
+    await trying("typing between hard spaces at the ends", RUN, async () => { await select(["start", 5]); }, RUN.replace("start", "start|here|"));
+    await trying("cut from a hard space, and paste", RUN, async () => { await run(FRAME + "const n = at('km', 0)[0]; d.getSelection().setBaseAndExtent(n, 1, n, n.data.indexOf('km') + 2);"); await cut(); await paste(); }, RUN.replace("km", "km|here|"));
+    for (const [mark, page, wanted] of [["a link", "see [one two](/x/) end", "see [one two](/x/)|here| end"], ["bold", "see **one two** end", "see **one two|here|** end"], ["code", "see `one two` end", "see `one two|here|` end"]]) {
+      await trying("cut the last word of " + mark + ", and paste", page, async () => { await select(["two", 0], ["two", 3]); await cut(); await paste(); }, wanted);
+      await trying("cut the first word of " + mark + ", paste, Undo, and Redo", "Top\n\n" + page, async () => { await select(["one", 0], ["one", 3]); await cut(); await paste(); await run("inside.back(); inside.forth();"); }, "Top\n\n" + page.replace("one", "one|here|"));
+    }
+    await trying("a paragraph with hard spaces turned into code", "Alpha one\n\nEnd", async () => { await select(["Alpha", 0], ["Alpha", 5]); await press("Backspace", "Backspace", 8); await run("inside.code();"); return "title"; }, (text) => same("the spaces in the code", text, "```\n one\n```\n\nEnd"));
+    for (const key of ["Backspace", "typing"]) await trying(key + " over plain words between bold ones", "**a** bcd **e**", async () => { await select([" bcd ", 0], [" bcd ", 5]); if (key === "Backspace") await press("Backspace", "Backspace", 8); }, "**a**|here|**e**");
     // The space after the first word of a line is not seen without that word, and has to come back with the next one.
     for (const [kind, begin] of [["a paragraph", ""], ["an item", "- "], ["a heading", "## "], ["a quote", "> "]]) for (const key of ["Backspace", "Delete", "typing", "cutting"]) {
       await trying(key + " over the first word of " + kind, begin + "Alpha one more", async () => {
@@ -513,7 +536,7 @@ try {
           await remove();
           const what = way + " on a word in a " + place + ", " + lines[i] + ", then typing " + then;
           same(what + ", before it", words(await text()), words(start.replace(gone(i), "")));
-          if (then === "Enter") await press("Enter", "Enter", 13, "\r");
+          if (then === "Enter") await press("Enter", "Enter", 13);
           if (then === "away and back") { await run(FRAME + keep); await select(["End", 3]); await type("z"); await run(FRAME + "d.getSelection().collapse(...window.kept);"); }
           if (then === "Undo and Redo") await run("inside.back(); inside.forth();");
           if (then === "twice") { await type("q"); await press("Backspace", "Backspace", 8); }

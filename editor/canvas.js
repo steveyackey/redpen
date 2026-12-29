@@ -129,6 +129,7 @@ function buildBlocks(blocks) {
       if (!block.inner.blocks.length) info.first = info.tail = '\n';
     }
     blocksById.set(id, info);
+    openLines(element);
     info.pristine = plainBlock(element, styleOf(info));
     previous = id;
     return element;
@@ -372,7 +373,16 @@ function copyOf({ startContainer, startOffset, endContainer, endOffset }) {
 function caretRange() {
   const current = page?.getSelection();
   if (!current?.rangeCount || !root.contains(current.anchorNode)) return null;
-  return withinBlock(current.getRangeAt(0));
+  const range = current.getRangeAt(0);
+  if (current.rangeCount > 1) {
+    // Firefox selects the cells of a table one by one.
+    const cells = [0, current.rangeCount - 1].map((i) => { const one = current.getRangeAt(i); return elementAt(one.startContainer.childNodes[one.startOffset] ?? one.startContainer); });
+    range.setStart(cells[0], 0);
+    range.setEnd(cells[1], cells[1].childNodes.length);
+    current.removeAllRanges();
+    current.addRange(range);
+  }
+  return withinBlock(range);
 }
 
 const TEXT_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, td, th, pre';
@@ -430,7 +440,9 @@ function trimSelection() {
 function keepToBlock(event) {
   const block = event.detail >= 3 && root.contains(event.target) && event.target.closest(TEXT_BLOCKS);
   const current = selection();
-  if (!block || !current.rangeCount || event.target.closest('[data-rp-text]')) return;
+  const own = event.detail >= 3 && event.target.closest?.('[data-rp-text]');
+  if (own) return current.selectAllChildren(own);
+  if (!block || !current.rangeCount) return;
   const range = current.getRangeAt(0);
   if (!block.contains(range.startContainer)) return;
   const list = [...block.children].find((child) => /^[UO]L$/.test(child.tagName));
@@ -438,28 +450,6 @@ function keepToBlock(event) {
   // Before a component that has a title, Chrome selects nothing at all.
   if (range.collapsed) { if (!block.matches('pre') && !isEmpty(block)) current.setBaseAndExtent(block, 0, block, end); return; }
   if (!block.contains(range.endContainer)) current.setBaseAndExtent(range.startContainer, range.startOffset, block, end);
-}
-
-/** The component whose text a node is in, or the page. */
-const hostAround = (node) => elementAt(node).closest('[data-rp-host]') ?? root;
-
-/** Empty a selection whose ends do not join: one of them is in a cell, in code, or in a component of its own. */
-const clearParted = () => { const range = caretRange(); return Boolean(range && staysInParts(range)) && clearSelection(true); };
-
-/** Whether a selection begins with code in a line and goes on after it. Chrome puts the letters typed over it in the wrong order. */
-function beginsWithCode(range) {
-  if (!range || range.collapsed) return false;
-  const line = lineAt(range.startContainer);
-  if (!line || line.tagName === 'PRE') return false;
-  const walker = page.createTreeWalker(line, 4);
-  while (walker.nextNode()) {
-    const text = walker.currentNode;
-    const from = text === range.startContainer ? range.startOffset : 0;
-    if (!range.intersectsNode(text) || from === text.length) continue;
-    const code = text.parentElement.closest('code');
-    return Boolean(code) && !code.contains(range.endContainer) && from === 0 && !text.previousSibling;
-  }
-  return false;
 }
 
 function placeCaret(node, atEnd = false) {
@@ -470,6 +460,9 @@ function placeCaret(node, atEnd = false) {
   range.collapse(!atEnd);
   selection().removeAllRanges();
   selection().addRange(range);
+  // A space at the start of a line that was split has to be seen to stay.
+  const first = !atEnd && node.nodeType === 1 && lineAt(node) === node && node.tagName !== 'PRE' && !checkboxOf(node) ? piecesOf(node)[0] : null;
+  if (first?.nodeType === 3 && /^ \S/.test(first.data)) first.replaceData(0, 1, NBSP);
 }
 
 /** Put the caret where typing into this block makes sense. */
@@ -482,7 +475,9 @@ function enterBlock(element, atEnd = false) {
   if (isCode(element)) return placeCaret(codeOf(element), atEnd);
   if (element.contentEditable === 'false' || element.tagName === 'HR') return pick(element);
   if (element.tagName === 'TABLE') return placeCaret(element.rows[0].cells[0], true);
-  placeCaret(deepText(element, atEnd) ?? element, atEnd);
+  const text = deepText(element, atEnd);
+  placeCaret(text ?? (element.matches(TEXT_BLOCKS) ? element : element.querySelector(TEXT_BLOCKS) ?? element), text ? atEnd : false);
+  repairCaret();
 }
 
 function deepText(element, atEnd) {
@@ -798,7 +793,8 @@ function asCode(line) {
   if (line.nodeType === 3) return line.data;
   for (const thing of line.querySelectorAll(THINGS)) thing.replaceWith(inlineMarkdown([thing]));
   for (const gap of line.querySelectorAll('br')) gap.replaceWith(gap.nextSibling?.data?.startsWith('\n') ? '' : '\n');
-  return line.textContent.replace(/\n$/, '');
+  // In code, a hard space is a mistake that is not seen.
+  return line.textContent.replaceAll(NBSP, ' ').replace(HOLDERS, '').replace(/\n$/, '');
 }
 
 const TURNABLE = 'p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, figure.code-frame';
@@ -951,7 +947,7 @@ function splitItem(item, range) {
   item.after(next);
   const first = next.querySelector(':scope > p') ?? next;
   // Not the empty text before a list inside: the browser would write into that list.
-  const spot = [...first.childNodes].find((node) => node.nodeType === 3 ? node.data.replace(HOLDERS, '').trim() : node.nodeType === 1 && node.tagName !== 'INPUT');
+  const spot = [...first.childNodes].find((node) => node.nodeType === 3 ? node.data.includes(NBSP) || node.data.replace(HOLDERS, '').trim() : node.nodeType === 1 && node.tagName !== 'INPUT');
   if (spot?.nodeType === 3) selection().collapse(spot, 0);
   else if (spot && !/^(BR|IMG|RP-INLINE)$/.test(spot.tagName)) placeCaret(spot);
   else selection().collapse(first, spot ? [...first.childNodes].indexOf(spot) : 0);
@@ -1207,39 +1203,6 @@ function onLeave(event) {
   return false;
 }
 
-/**
- * At the edge of a text: Backspace and Delete take the next thing as a whole when it is a component, a picture,
- * or a table, and never move text into a component or out of it. Returns whether that was the case.
- */
-function staysApart(event, range) {
-  const forward = event.key === 'Delete';
-  const text = elementAt(range.startContainer).closest(TEXT_BLOCKS);
-  if (!range.collapsed || !text || text.matches('td, th, pre') || !root.contains(text) || !caretAtEdge(range, text, forward)) return false;
-  // Backspace first takes an item out of its list.
-  if (!forward && text.closest('li')) return false;
-  let node = text;
-  while (!sibling(node, forward ? 1 : -1)) {
-    const parent = node.parentElement;
-    if (parent === root) return false;
-    if (parent.dataset.rpHost !== undefined) {
-      event.preventDefault();
-      if (isEmpty(text) && blocksIn(parent).length === 1) pick(parent.closest('[data-rp-open]'));
-      return true;
-    }
-    if (!forward) return false;
-    node = parent;
-  }
-  const near = sibling(node, forward ? 1 : -1);
-  if (!takesNoText(near)) return false;
-  event.preventDefault();
-  if (isEmpty(text) && node === text && sibling(text, forward ? -1 : 1)) {
-    text.remove();
-    changed();
-  }
-  pick(near);
-  return true;
-}
-
 function onKey(event) {
   const field = event.target.closest?.('[data-rp-field]');
   if (field) {
@@ -1257,11 +1220,21 @@ function onKey(event) {
   const own = event.target.closest?.('[data-rp-text]');
   if (own) return onOwnTextKey(event, own);
   let range = caretRange();
+  let cleared = false;
   if (!range) return;
-  if (/^(Enter|Backspace|Delete)$/.test(event.key) && staysInParts(range)) {
-    event.preventDefault();
-    clearSelection(true);
-    return changed();
+  if (/^(Backspace|Delete)$/.test(event.key)) return onDelete(event, event.key === 'Delete');
+  if (event.key.length === 1 || event.key === 'Enter') range = repairCaret() ?? range;
+  const within = elementAt(range.startContainer).closest('td, th');
+  // In a cell, Enter only goes to the one below.
+  const moves = within && root.contains(within) && within.contains(range.endContainer) && !event.shiftKey && !event.metaKey && !event.ctrlKey;
+  if (event.key === 'Enter' && !range.collapsed && !moves) {
+    const apart = staysInParts(range);
+    clearSelection();
+    // The two texts are apart as it is.
+    if (apart) { event.preventDefault(); return changed(); }
+    range = caretRange();
+    if (!range) return;
+    cleared = true;
   }
   const block = blockAt(range.startContainer);
   if (!block) return;
@@ -1274,14 +1247,6 @@ function onKey(event) {
   if (event.key === 'Escape') {
     leaving = true;
     return canvas.onLeaving();
-  }
-  if (/^(Backspace|Delete)$/.test(event.key)) {
-    if (!range.collapsed) {
-      event.preventDefault();
-      clearSelection(true);
-      return changed();
-    }
-    if (staysApart(event, range)) return;
   }
   if (event.key === 'Tab') {
     event.preventDefault();
@@ -1306,7 +1271,8 @@ function onKey(event) {
     if (inside(item)) {
       event.preventDefault();
       const own = [...item.childNodes].filter((node) => !(node.nodeType === 1 && /^[UO]L$/.test(node.tagName)));
-      if (!own.some((node) => !isBare(node) || node.nodeType === 1 && node.matches(THINGS)) && !item.querySelector(':scope > ul, :scope > ol')) outdentItem(item);
+      // An empty item leaves its list, but not one that was emptied just now.
+      if (!cleared && !own.some((node) => !isBare(node) || node.nodeType === 1 && node.matches(THINGS)) && !item.querySelector(':scope > ul, :scope > ol')) outdentItem(item);
       else splitItem(item, range);
       return changed();
     }
@@ -1342,8 +1308,6 @@ function onKey(event) {
     }
     if (/^H[1-6]$/.test(block.tagName)) {
       event.preventDefault();
-      const cleared = clearSelection();
-      if (cleared) range = caretRange();
       if (!root.contains(block) || !block.contains(range.startContainer)) return changed();
       if (cleared && isBare(block)) {
         // Nothing of the heading is left to begin a new line after.
@@ -1373,32 +1337,6 @@ function onKey(event) {
       return changed();
     }
   }
-  if (event.key === 'Backspace' && range.collapsed && !event.metaKey && !event.altKey) {
-    if (inside(item)) {
-      if (caretAtEdge(range, item)) {
-        event.preventDefault();
-        const box = checkboxOf(item);
-        if (box) box.remove();
-        else outdentItem(item);
-        return changed();
-      }
-      return;
-    }
-    if (inside(cell)) { if (caretAtEdge(range, cell)) event.preventDefault(); return; }
-    const line = block.tagName === 'BLOCKQUOTE' ? elementAt(range.startContainer).closest('p') : block;
-    if (!line || !caretAtEdge(range, line)) return;
-    if (block.tagName === 'BLOCKQUOTE' && !sibling(line, -1)) {
-      event.preventDefault();
-      keepCaret(() => block.before(line));
-      if (!blocksIn(block).length) block.remove();
-      return changed();
-    }
-    if (/^H[1-6]$/.test(block.tagName)) {
-      event.preventDefault();
-      rename(block, 'p');
-      return changed();
-    }
-  }
   if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && range.collapsed && !event.shiftKey && !event.altKey) {
     const step = event.key === 'ArrowDown' ? 1 : -1;
     const near = sibling(block, step);
@@ -1414,7 +1352,12 @@ const takesNoText = (element) => element.contentEditable === 'false' || element.
 
 function onCodeKey(event, block, range) {
   const code = elementAt(range.startContainer).closest('pre')?.querySelector('code') ?? codeOf(block);
-  if (event.key === 'Tab') {
+  if (event.key.toLowerCase() === 'a' && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+    // First the code, and with the next press the page.
+    event.preventDefault();
+    const all = !code.textContent.trim() || range.toString().trim() === code.textContent.trim();
+    selection().selectAllChildren(all ? root : code);
+  } else if (event.key === 'Tab') {
     event.preventDefault();
     page.execCommand('insertText', false, '  ');
   } else if (event.key === 'Escape') {
@@ -1426,18 +1369,15 @@ function onCodeKey(event, block, range) {
   } else if (event.key === 'ArrowDown' && range.collapsed && caretAtEdge(range, code, true) && !textAfter(code, range).includes('\n\n')) {
     event.preventDefault();
     leaveCode(block);
-  } else if (event.key === 'ArrowUp' && range.collapsed && !textBefore(code, range).includes('\n')) {
+  } else if (event.key === 'ArrowRight' && range.collapsed && !event.shiftKey && !textAfter(code, range).trim() && !textAfter(code, range).includes('\n\n')) {
+    event.preventDefault();
+    leaveCode(block);
+  } else if ((event.key === 'ArrowUp' && !textBefore(code, range).includes('\n') || event.key === 'ArrowLeft' && !event.shiftKey && !textBefore(code, range)) && range.collapsed) {
     const previous = sibling(block, -1);
     if (previous) {
       event.preventDefault();
       enterBlock(previous, true);
     }
-  } else if (event.key === 'Backspace' && range.collapsed && !code.textContent.trim()) {
-    event.preventDefault();
-    const p = emptyParagraph();
-    block.replaceWith(p);
-    placeCaret(p);
-    changed();
   }
 }
 
@@ -1548,9 +1488,12 @@ function changeTable(table, action, cell) {
   changed();
 }
 
+/** The server's blocks for some Markdown, with raw HTML where this page allows it. */
+const rendered = (markdown, more = {}) => api('render', { markdown, raw_html: app.doc?.fields.raw_html === true, ...more });
+
 /** Replace a block by new Markdown for it. */
 async function replaceBlock(element, markdown) {
-  const body = await api('render', { markdown });
+  const body = await rendered(markdown);
   if (!element.isConnected) return null;
   const made = buildBlocks(body.blocks);
   const elements = made.length ? made : [emptyParagraph()];
@@ -1573,9 +1516,12 @@ function onClick(event) {
       return;
     }
   }
-  if (target.closest('[data-rp-text]')) {
+  const own = target.closest('[data-rp-text]');
+  if (own) {
     event.preventDefault();
-    return pick(null);
+    pick(null);
+    if (own.closest('a')) caretInLink(own, event);
+    return;
   }
   if (!root.contains(target)) {
     if (!target.closest?.('[data-rp-field], a, button, input, select, summary')) pick(null);
@@ -1589,6 +1535,13 @@ function onClick(event) {
   if (image && !image.closest('[data-rp-md], [data-rp-chrome]')) return pick(image);
   const piece = target.closest('rp-inline');
   if (piece) return pick(piece);
+  const beside = titleBeside(event);
+  if (beside) {
+    event.preventDefault();
+    pick(null);
+    placeCaret(beside, true);
+    return;
+  }
   const fixed = target.closest('[data-rp-md]');
   if (fixed) {
     event.preventDefault();
@@ -1602,6 +1555,27 @@ function onClick(event) {
   if (rule) return pick(rule);
   if (target.dataset.rpOpen !== undefined) return pick(target);
   if (picked) pick(null);
+}
+
+/** Firefox does not put the caret where a title inside a link is clicked, and does not select it with three clicks. */
+function caretInLink(title, event) {
+  if (event.detail >= 3) { selection().selectAllChildren(title); return; }
+  if (event.detail !== 1 || event.shiftKey || !selection().isCollapsed) return;
+  const spot = page.caretPositionFromPoint?.(event.clientX, event.clientY);
+  if (spot && title.contains(spot.offsetNode)) selection().collapse(spot.offsetNode, spot.offset);
+}
+
+/** The title of a component on the line that was clicked beside it, or null. */
+function titleBeside(event) {
+  const open = event.target.closest('[data-rp-chrome], [data-rp-open], [data-rp-md]')?.closest('[data-rp-open], [data-rp-md]');
+  const control = event.target.closest('a, button, input, select');
+  if (!open) return null;
+  return [...open.querySelectorAll('[data-rp-text]')].find((title) => {
+    // A link beside the title is not part of it, but a card can be a link as a whole.
+    if (title.closest('[data-rp-open], [data-rp-md]') !== open || control && !control.contains(title)) return false;
+    const { top, bottom, right } = title.getBoundingClientRect();
+    return event.clientY >= top && event.clientY <= bottom && event.clientX >= right;
+  }) ?? null;
 }
 
 let refreshCode = null;
@@ -1622,8 +1596,7 @@ function listen() {
     }, true);
   }
   page.addEventListener('mouseup', keepToBlock, true);
-  // Typing over a selection that crosses the edge of a component.
-  page.addEventListener('compositionstart', () => { if (clearParted()) changed(); }, true);
+  page.addEventListener('compositionstart', (event) => { if (!isOwnText(event) && (caretRange()?.collapsed ? repairCaret() : clearSelection(true))) remember(); }, true);
   page.addEventListener('input', onInput);
   page.addEventListener('keydown', (event) => {
     if (!canvas.onShortcut(event)) onKey(event);
@@ -1633,25 +1606,7 @@ function listen() {
   page.addEventListener('cut', onCopy);
   page.addEventListener('keydown', onPasteKey, true);
   page.addEventListener('paste', onPaste);
-  page.addEventListener('beforeinput', (event) => {
-    // A hard space that someone types is meant.
-    if (event.inputType === 'insertText' && event.data === NBSP && event.cancelable && !elementAt(caretRange()?.startContainer)?.closest('pre, [data-rp-field], [data-rp-text]')) {
-      event.preventDefault();
-      page.execCommand('insertText', false, NBSP + KEPT);
-      return;
-    }
-    if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && (clearParted() || beginsWithCode(caretRange()) && clearSelection(true))) {
-      event.preventDefault();
-      changed();
-      if (event.data) page.execCommand('insertText', false, event.data);
-    } else if (event.inputType.startsWith('delete') && event.cancelable && clearParted()) {
-      event.preventDefault();
-      changed();
-    }
-    if (event.inputType.startsWith('delete') && !event.defaultPrevented) showSpacesBeside(event.getTargetRanges()[0]);
-    if (event.inputType === 'historyUndo') { event.preventDefault(); undoLatest(); }
-    if (event.inputType === 'historyRedo') { event.preventDefault(); redo(); }
-  });
+  page.addEventListener('beforeinput', onBeforeInput);
   page.addEventListener('selectionchange', () => {
     if (!root?.isConnected) return;
     if (picked && caretRange()) pick(null);

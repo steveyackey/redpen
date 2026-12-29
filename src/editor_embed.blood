@@ -400,7 +400,12 @@ const HOLDERS = /[\u{200b}\u{fe0d}]/gu;
 
 const isBlock = (node) => node.nodeType === 1 && (BLOCK_TAGS.has(node.tagName) || (node.dataset?.rpId !== undefined && node.tagName !== 'RP-INLINE'));
 const isWord = (char) => /[\p{L}\p{N}]/u.test(char);
-const isSpace = (char) => char === '' || /\s/.test(char);
+// Once the unmarked ones are plain, a hard space is a character like others, also at the edge of a line.
+const isSpace = (char) => char === '' || /[^\S\xa0]/.test(char);
+const cutStart = (text) => text.replace(/^[^\S\xa0]+/, '');
+const cutEnd = (text) => text.replace(/[^\S\xa0]+$/, '');
+/** In the page: without the spaces at the start that do not show, or that only the editor needs. */
+const cutLead = (text) => text.replace(/^(?:\xa0(?!\u{fe0d})|[^\S\xa0])+/u, '');
 const isPunctuation = (char) => char !== '' && !isSpace(char) && !isWord(char);
 const lastChar = (text) => [...text.slice(-2)].at(-1) ?? '';
 const firstChar = (text) => [...text.slice(0, 2)][0] ?? '';
@@ -461,7 +466,7 @@ function escapeText(text, before, after, context) {
     else if (char === '<') escape = /[A-Za-z/!?]/.test(next) || (prev === '{' && text[i - 2] === '{');
     else if (char === '&') escape = /^&(#\d+|#[xX][\da-fA-F]+|\w+);/.test(rest);
     else if (char === '|') escape = context.cell;
-    if (char === NBSP) out += isSpace(prev) || isSpace(next) ? ' ' : '&nbsp;';
+    if (char === NBSP) out += '&nbsp;';
     else out += (escape ? '\\' : '') + char;
   }
   return out;
@@ -474,7 +479,7 @@ function inlineTokens(nodes, context) {
   const out = [];
   for (const node of nodes) {
     if (node.nodeType === 3) {
-      const text = (context.paste ? node.data : plainSpaces(node.data)).replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
+      const text = (context.paste ? node.data.replace(/(?<=^|\s)\xa0|\xa0(?=\s|$)/g, ' ') : plainSpaces(node.data)).replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
       if (text) out.push({ type: 'text', text });
       continue;
     }
@@ -561,14 +566,14 @@ function trimmed(tokens) {
   let after = '';
   while (tokens[0]?.type === 'text') {
     const { text } = tokens[0];
-    const rest = text.trimStart();
+    const rest = cutStart(text);
     before += text.slice(0, text.length - rest.length);
     if (rest) { tokens[0] = { type: 'text', text: rest }; break; }
     tokens.shift();
   }
   while (tokens.at(-1)?.type === 'text') {
     const { text } = tokens.at(-1);
-    const rest = text.trimEnd();
+    const rest = cutEnd(text);
     after = text.slice(rest.length) + after;
     if (rest) { tokens[tokens.length - 1] = { type: 'text', text: rest }; break; }
     tokens.pop();
@@ -597,7 +602,7 @@ function inlineMarkdown(nodes, context = {}) {
     const next = tokens[i + 1];
     if (token.type === 'text') {
       let text = context.oneLine ? token.text.replace(/\n/g, ' ') : token.text;
-      if (tokens[i - 1]?.type === 'break') text = text.trimStart();
+      if (tokens[i - 1]?.type === 'break') text = cutStart(text);
       if (!text) return;
       const after = !next ? '' : next.type === 'break' ? '\n' : next.type === 'text' ? firstChar(next.text) : '*';
       const before = i === 0 || tokens[i - 1].type === 'break' ? '' : afterRaw ? '*' : lastChar(out);
@@ -650,7 +655,7 @@ function listMarkdown(list, context) {
   const loose = items.some((item) => [...item.children].some((child) => child.tagName === 'P'));
   const ordered = list.tagName === 'OL';
   let number = Number(list.getAttribute('start') ?? 1);
-  const inner = { ...context, bullet: ordered ? undefined : context.bullet, delimiter: undefined, sameNumber: false };
+  const inner = { ...context, bullet: ordered ? undefined : context.varied ? (context.bullet === '+' ? '-' : '+') : context.bullet, delimiter: undefined, sameNumber: false };
   const written = items.map((item) => {
     const marker = ordered ? number + (context.delimiter ?? '.') : (context.bullet ?? '-');
     if (!context.sameNumber) number += 1;
@@ -663,8 +668,9 @@ function listMarkdown(list, context) {
     if (box) text = (box.hasAttribute('checked') ? '[x] ' : '[ ] ') + text;
     return (marker + ' ' + text.replace(/\n(?=[^\n])/g, '\n' + ' '.repeat(marker.length + 1))).trimEnd();
   });
-  // Empty items inside each other would read as a line across the page.
-  if (written.some((text) => /^([-*])( \1){2,}$/m.test(text)) && context.bullet !== '+') return listMarkdown(list, { ...context, bullet: '+' });
+  // Empty items inside each other would read as a line across the page. The lists inside get another marker, as this
+  // one may stand next to a list that has it.
+  if (!context.varied && written.some((text) => /^([-*])( \1){2,}$/m.test(text))) return listMarkdown(list, { ...context, varied: true });
   return written.join(loose ? '\n\n' : '\n');
 }
 
@@ -969,6 +975,7 @@ function buildBlocks(blocks) {
       if (!block.inner.blocks.length) info.first = info.tail = '\n';
     }
     blocksById.set(id, info);
+    openLines(element);
     info.pristine = plainBlock(element, styleOf(info));
     previous = id;
     return element;
@@ -1212,7 +1219,16 @@ function copyOf({ startContainer, startOffset, endContainer, endOffset }) {
 function caretRange() {
   const current = page?.getSelection();
   if (!current?.rangeCount || !root.contains(current.anchorNode)) return null;
-  return withinBlock(current.getRangeAt(0));
+  const range = current.getRangeAt(0);
+  if (current.rangeCount > 1) {
+    // Firefox selects the cells of a table one by one.
+    const cells = [0, current.rangeCount - 1].map((i) => { const one = current.getRangeAt(i); return elementAt(one.startContainer.childNodes[one.startOffset] ?? one.startContainer); });
+    range.setStart(cells[0], 0);
+    range.setEnd(cells[1], cells[1].childNodes.length);
+    current.removeAllRanges();
+    current.addRange(range);
+  }
+  return withinBlock(range);
 }
 
 const TEXT_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, td, th, pre';
@@ -1270,7 +1286,9 @@ function trimSelection() {
 function keepToBlock(event) {
   const block = event.detail >= 3 && root.contains(event.target) && event.target.closest(TEXT_BLOCKS);
   const current = selection();
-  if (!block || !current.rangeCount || event.target.closest('[data-rp-text]')) return;
+  const own = event.detail >= 3 && event.target.closest?.('[data-rp-text]');
+  if (own) return current.selectAllChildren(own);
+  if (!block || !current.rangeCount) return;
   const range = current.getRangeAt(0);
   if (!block.contains(range.startContainer)) return;
   const list = [...block.children].find((child) => /^[UO]L$/.test(child.tagName));
@@ -1278,28 +1296,6 @@ function keepToBlock(event) {
   // Before a component that has a title, Chrome selects nothing at all.
   if (range.collapsed) { if (!block.matches('pre') && !isEmpty(block)) current.setBaseAndExtent(block, 0, block, end); return; }
   if (!block.contains(range.endContainer)) current.setBaseAndExtent(range.startContainer, range.startOffset, block, end);
-}
-
-/** The component whose text a node is in, or the page. */
-const hostAround = (node) => elementAt(node).closest('[data-rp-host]') ?? root;
-
-/** Empty a selection whose ends do not join: one of them is in a cell, in code, or in a component of its own. */
-const clearParted = () => { const range = caretRange(); return Boolean(range && staysInParts(range)) && clearSelection(true); };
-
-/** Whether a selection begins with code in a line and goes on after it. Chrome puts the letters typed over it in the wrong order. */
-function beginsWithCode(range) {
-  if (!range || range.collapsed) return false;
-  const line = lineAt(range.startContainer);
-  if (!line || line.tagName === 'PRE') return false;
-  const walker = page.createTreeWalker(line, 4);
-  while (walker.nextNode()) {
-    const text = walker.currentNode;
-    const from = text === range.startContainer ? range.startOffset : 0;
-    if (!range.intersectsNode(text) || from === text.length) continue;
-    const code = text.parentElement.closest('code');
-    return Boolean(code) && !code.contains(range.endContainer) && from === 0 && !text.previousSibling;
-  }
-  return false;
 }
 
 function placeCaret(node, atEnd = false) {
@@ -1310,6 +1306,9 @@ function placeCaret(node, atEnd = false) {
   range.collapse(!atEnd);
   selection().removeAllRanges();
   selection().addRange(range);
+  // A space at the start of a line that was split has to be seen to stay.
+  const first = !atEnd && node.nodeType === 1 && lineAt(node) === node && node.tagName !== 'PRE' && !checkboxOf(node) ? piecesOf(node)[0] : null;
+  if (first?.nodeType === 3 && /^ \S/.test(first.data)) first.replaceData(0, 1, NBSP);
 }
 
 /** Put the caret where typing into this block makes sense. */
@@ -1322,7 +1321,9 @@ function enterBlock(element, atEnd = false) {
   if (isCode(element)) return placeCaret(codeOf(element), atEnd);
   if (element.contentEditable === 'false' || element.tagName === 'HR') return pick(element);
   if (element.tagName === 'TABLE') return placeCaret(element.rows[0].cells[0], true);
-  placeCaret(deepText(element, atEnd) ?? element, atEnd);
+  const text = deepText(element, atEnd);
+  placeCaret(text ?? (element.matches(TEXT_BLOCKS) ? element : element.querySelector(TEXT_BLOCKS) ?? element), text ? atEnd : false);
+  repairCaret();
 }
 
 function deepText(element, atEnd) {
@@ -1638,7 +1639,8 @@ function asCode(line) {
   if (line.nodeType === 3) return line.data;
   for (const thing of line.querySelectorAll(THINGS)) thing.replaceWith(inlineMarkdown([thing]));
   for (const gap of line.querySelectorAll('br')) gap.replaceWith(gap.nextSibling?.data?.startsWith('\n') ? '' : '\n');
-  return line.textContent.replace(/\n$/, '');
+  // In code, a hard space is a mistake that is not seen.
+  return line.textContent.replaceAll(NBSP, ' ').replace(HOLDERS, '').replace(/\n$/, '');
 }
 
 const TURNABLE = 'p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, figure.code-frame';
@@ -1791,7 +1793,7 @@ function splitItem(item, range) {
   item.after(next);
   const first = next.querySelector(':scope > p') ?? next;
   // Not the empty text before a list inside: the browser would write into that list.
-  const spot = [...first.childNodes].find((node) => node.nodeType === 3 ? node.data.replace(HOLDERS, '').trim() : node.nodeType === 1 && node.tagName !== 'INPUT');
+  const spot = [...first.childNodes].find((node) => node.nodeType === 3 ? node.data.includes(NBSP) || node.data.replace(HOLDERS, '').trim() : node.nodeType === 1 && node.tagName !== 'INPUT');
   if (spot?.nodeType === 3) selection().collapse(spot, 0);
   else if (spot && !/^(BR|IMG|RP-INLINE)$/.test(spot.tagName)) placeCaret(spot);
   else selection().collapse(first, spot ? [...first.childNodes].indexOf(spot) : 0);
@@ -2047,39 +2049,6 @@ function onLeave(event) {
   return false;
 }
 
-/**
- * At the edge of a text: Backspace and Delete take the next thing as a whole when it is a component, a picture,
- * or a table, and never move text into a component or out of it. Returns whether that was the case.
- */
-function staysApart(event, range) {
-  const forward = event.key === 'Delete';
-  const text = elementAt(range.startContainer).closest(TEXT_BLOCKS);
-  if (!range.collapsed || !text || text.matches('td, th, pre') || !root.contains(text) || !caretAtEdge(range, text, forward)) return false;
-  // Backspace first takes an item out of its list.
-  if (!forward && text.closest('li')) return false;
-  let node = text;
-  while (!sibling(node, forward ? 1 : -1)) {
-    const parent = node.parentElement;
-    if (parent === root) return false;
-    if (parent.dataset.rpHost !== undefined) {
-      event.preventDefault();
-      if (isEmpty(text) && blocksIn(parent).length === 1) pick(parent.closest('[data-rp-open]'));
-      return true;
-    }
-    if (!forward) return false;
-    node = parent;
-  }
-  const near = sibling(node, forward ? 1 : -1);
-  if (!takesNoText(near)) return false;
-  event.preventDefault();
-  if (isEmpty(text) && node === text && sibling(text, forward ? -1 : 1)) {
-    text.remove();
-    changed();
-  }
-  pick(near);
-  return true;
-}
-
 function onKey(event) {
   const field = event.target.closest?.('[data-rp-field]');
   if (field) {
@@ -2097,11 +2066,21 @@ function onKey(event) {
   const own = event.target.closest?.('[data-rp-text]');
   if (own) return onOwnTextKey(event, own);
   let range = caretRange();
+  let cleared = false;
   if (!range) return;
-  if (/^(Enter|Backspace|Delete)$/.test(event.key) && staysInParts(range)) {
-    event.preventDefault();
-    clearSelection(true);
-    return changed();
+  if (/^(Backspace|Delete)$/.test(event.key)) return onDelete(event, event.key === 'Delete');
+  if (event.key.length === 1 || event.key === 'Enter') range = repairCaret() ?? range;
+  const within = elementAt(range.startContainer).closest('td, th');
+  // In a cell, Enter only goes to the one below.
+  const moves = within && root.contains(within) && within.contains(range.endContainer) && !event.shiftKey && !event.metaKey && !event.ctrlKey;
+  if (event.key === 'Enter' && !range.collapsed && !moves) {
+    const apart = staysInParts(range);
+    clearSelection();
+    // The two texts are apart as it is.
+    if (apart) { event.preventDefault(); return changed(); }
+    range = caretRange();
+    if (!range) return;
+    cleared = true;
   }
   const block = blockAt(range.startContainer);
   if (!block) return;
@@ -2114,14 +2093,6 @@ function onKey(event) {
   if (event.key === 'Escape') {
     leaving = true;
     return canvas.onLeaving();
-  }
-  if (/^(Backspace|Delete)$/.test(event.key)) {
-    if (!range.collapsed) {
-      event.preventDefault();
-      clearSelection(true);
-      return changed();
-    }
-    if (staysApart(event, range)) return;
   }
   if (event.key === 'Tab') {
     event.preventDefault();
@@ -2146,7 +2117,8 @@ function onKey(event) {
     if (inside(item)) {
       event.preventDefault();
       const own = [...item.childNodes].filter((node) => !(node.nodeType === 1 && /^[UO]L$/.test(node.tagName)));
-      if (!own.some((node) => !isBare(node) || node.nodeType === 1 && node.matches(THINGS)) && !item.querySelector(':scope > ul, :scope > ol')) outdentItem(item);
+      // An empty item leaves its list, but not one that was emptied just now.
+      if (!cleared && !own.some((node) => !isBare(node) || node.nodeType === 1 && node.matches(THINGS)) && !item.querySelector(':scope > ul, :scope > ol')) outdentItem(item);
       else splitItem(item, range);
       return changed();
     }
@@ -2182,8 +2154,6 @@ function onKey(event) {
     }
     if (/^H[1-6]$/.test(block.tagName)) {
       event.preventDefault();
-      const cleared = clearSelection();
-      if (cleared) range = caretRange();
       if (!root.contains(block) || !block.contains(range.startContainer)) return changed();
       if (cleared && isBare(block)) {
         // Nothing of the heading is left to begin a new line after.
@@ -2213,32 +2183,6 @@ function onKey(event) {
       return changed();
     }
   }
-  if (event.key === 'Backspace' && range.collapsed && !event.metaKey && !event.altKey) {
-    if (inside(item)) {
-      if (caretAtEdge(range, item)) {
-        event.preventDefault();
-        const box = checkboxOf(item);
-        if (box) box.remove();
-        else outdentItem(item);
-        return changed();
-      }
-      return;
-    }
-    if (inside(cell)) { if (caretAtEdge(range, cell)) event.preventDefault(); return; }
-    const line = block.tagName === 'BLOCKQUOTE' ? elementAt(range.startContainer).closest('p') : block;
-    if (!line || !caretAtEdge(range, line)) return;
-    if (block.tagName === 'BLOCKQUOTE' && !sibling(line, -1)) {
-      event.preventDefault();
-      keepCaret(() => block.before(line));
-      if (!blocksIn(block).length) block.remove();
-      return changed();
-    }
-    if (/^H[1-6]$/.test(block.tagName)) {
-      event.preventDefault();
-      rename(block, 'p');
-      return changed();
-    }
-  }
   if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && range.collapsed && !event.shiftKey && !event.altKey) {
     const step = event.key === 'ArrowDown' ? 1 : -1;
     const near = sibling(block, step);
@@ -2254,7 +2198,12 @@ const takesNoText = (element) => element.contentEditable === 'false' || element.
 
 function onCodeKey(event, block, range) {
   const code = elementAt(range.startContainer).closest('pre')?.querySelector('code') ?? codeOf(block);
-  if (event.key === 'Tab') {
+  if (event.key.toLowerCase() === 'a' && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+    // First the code, and with the next press the page.
+    event.preventDefault();
+    const all = !code.textContent.trim() || range.toString().trim() === code.textContent.trim();
+    selection().selectAllChildren(all ? root : code);
+  } else if (event.key === 'Tab') {
     event.preventDefault();
     page.execCommand('insertText', false, '  ');
   } else if (event.key === 'Escape') {
@@ -2266,18 +2215,15 @@ function onCodeKey(event, block, range) {
   } else if (event.key === 'ArrowDown' && range.collapsed && caretAtEdge(range, code, true) && !textAfter(code, range).includes('\n\n')) {
     event.preventDefault();
     leaveCode(block);
-  } else if (event.key === 'ArrowUp' && range.collapsed && !textBefore(code, range).includes('\n')) {
+  } else if (event.key === 'ArrowRight' && range.collapsed && !event.shiftKey && !textAfter(code, range).trim() && !textAfter(code, range).includes('\n\n')) {
+    event.preventDefault();
+    leaveCode(block);
+  } else if ((event.key === 'ArrowUp' && !textBefore(code, range).includes('\n') || event.key === 'ArrowLeft' && !event.shiftKey && !textBefore(code, range)) && range.collapsed) {
     const previous = sibling(block, -1);
     if (previous) {
       event.preventDefault();
       enterBlock(previous, true);
     }
-  } else if (event.key === 'Backspace' && range.collapsed && !code.textContent.trim()) {
-    event.preventDefault();
-    const p = emptyParagraph();
-    block.replaceWith(p);
-    placeCaret(p);
-    changed();
   }
 }
 
@@ -2388,9 +2334,12 @@ function changeTable(table, action, cell) {
   changed();
 }
 
+/** The server's blocks for some Markdown, with raw HTML where this page allows it. */
+const rendered = (markdown, more = {}) => api('render', { markdown, raw_html: app.doc?.fields.raw_html === true, ...more });
+
 /** Replace a block by new Markdown for it. */
 async function replaceBlock(element, markdown) {
-  const body = await api('render', { markdown });
+  const body = await rendered(markdown);
   if (!element.isConnected) return null;
   const made = buildBlocks(body.blocks);
   const elements = made.length ? made : [emptyParagraph()];
@@ -2413,9 +2362,12 @@ function onClick(event) {
       return;
     }
   }
-  if (target.closest('[data-rp-text]')) {
+  const own = target.closest('[data-rp-text]');
+  if (own) {
     event.preventDefault();
-    return pick(null);
+    pick(null);
+    if (own.closest('a')) caretInLink(own, event);
+    return;
   }
   if (!root.contains(target)) {
     if (!target.closest?.('[data-rp-field], a, button, input, select, summary')) pick(null);
@@ -2429,6 +2381,13 @@ function onClick(event) {
   if (image && !image.closest('[data-rp-md], [data-rp-chrome]')) return pick(image);
   const piece = target.closest('rp-inline');
   if (piece) return pick(piece);
+  const beside = titleBeside(event);
+  if (beside) {
+    event.preventDefault();
+    pick(null);
+    placeCaret(beside, true);
+    return;
+  }
   const fixed = target.closest('[data-rp-md]');
   if (fixed) {
     event.preventDefault();
@@ -2442,6 +2401,27 @@ function onClick(event) {
   if (rule) return pick(rule);
   if (target.dataset.rpOpen !== undefined) return pick(target);
   if (picked) pick(null);
+}
+
+/** Firefox does not put the caret where a title inside a link is clicked, and does not select it with three clicks. */
+function caretInLink(title, event) {
+  if (event.detail >= 3) { selection().selectAllChildren(title); return; }
+  if (event.detail !== 1 || event.shiftKey || !selection().isCollapsed) return;
+  const spot = page.caretPositionFromPoint?.(event.clientX, event.clientY);
+  if (spot && title.contains(spot.offsetNode)) selection().collapse(spot.offsetNode, spot.offset);
+}
+
+/** The title of a component on the line that was clicked beside it, or null. */
+function titleBeside(event) {
+  const open = event.target.closest('[data-rp-chrome], [data-rp-open], [data-rp-md]')?.closest('[data-rp-open], [data-rp-md]');
+  const control = event.target.closest('a, button, input, select');
+  if (!open) return null;
+  return [...open.querySelectorAll('[data-rp-text]')].find((title) => {
+    // A link beside the title is not part of it, but a card can be a link as a whole.
+    if (title.closest('[data-rp-open], [data-rp-md]') !== open || control && !control.contains(title)) return false;
+    const { top, bottom, right } = title.getBoundingClientRect();
+    return event.clientY >= top && event.clientY <= bottom && event.clientX >= right;
+  }) ?? null;
 }
 
 let refreshCode = null;
@@ -2462,8 +2442,7 @@ function listen() {
     }, true);
   }
   page.addEventListener('mouseup', keepToBlock, true);
-  // Typing over a selection that crosses the edge of a component.
-  page.addEventListener('compositionstart', () => { if (clearParted()) changed(); }, true);
+  page.addEventListener('compositionstart', (event) => { if (!isOwnText(event) && (caretRange()?.collapsed ? repairCaret() : clearSelection(true))) remember(); }, true);
   page.addEventListener('input', onInput);
   page.addEventListener('keydown', (event) => {
     if (!canvas.onShortcut(event)) onKey(event);
@@ -2473,25 +2452,7 @@ function listen() {
   page.addEventListener('cut', onCopy);
   page.addEventListener('keydown', onPasteKey, true);
   page.addEventListener('paste', onPaste);
-  page.addEventListener('beforeinput', (event) => {
-    // A hard space that someone types is meant.
-    if (event.inputType === 'insertText' && event.data === NBSP && event.cancelable && !elementAt(caretRange()?.startContainer)?.closest('pre, [data-rp-field], [data-rp-text]')) {
-      event.preventDefault();
-      page.execCommand('insertText', false, NBSP + KEPT);
-      return;
-    }
-    if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && (clearParted() || beginsWithCode(caretRange()) && clearSelection(true))) {
-      event.preventDefault();
-      changed();
-      if (event.data) page.execCommand('insertText', false, event.data);
-    } else if (event.inputType.startsWith('delete') && event.cancelable && clearParted()) {
-      event.preventDefault();
-      changed();
-    }
-    if (event.inputType.startsWith('delete') && !event.defaultPrevented) showSpacesBeside(event.getTargetRanges()[0]);
-    if (event.inputType === 'historyUndo') { event.preventDefault(); undoLatest(); }
-    if (event.inputType === 'historyRedo') { event.preventDefault(); redo(); }
-  });
+  page.addEventListener('beforeinput', onBeforeInput);
   page.addEventListener('selectionchange', () => {
     if (!root?.isConnected) return;
     if (picked && caretRange()) pick(null);
@@ -2519,10 +2480,11 @@ function listen() {
   page.addEventListener('mousemove', (event) => canvas.onHover(event));
 }
 
-// Emptying a selection, the same way in every browser.
+// What typing and deleting do where browsers do not agree: over a selection, at the edge of a text, and next to
+// what takes no text. The rest is left to them.
 //
-// The first line keeps its kind and gets what is left of the last one. Cells, code, and components keep their
-// place, so what is left of them never joins another text.
+// A caret belongs into a line, which is a paragraph, a heading, an item, a cell, or code. Nothing here depends on
+// which browser it is.
 
 /** The title of the page and the texts of components are lines of their own, which browsers handle well. */
 const isOwnText = (event) => Boolean(event.target.closest?.('[data-rp-field], [data-rp-text]'));
@@ -2532,6 +2494,91 @@ function lineAt(node) {
   const line = elementAt(node)?.closest(TEXT_BLOCKS);
   return line && line !== root && root.contains(line) && !line.closest('[data-rp-chrome], [data-rp-md]') ? line : null;
 }
+
+/** The first line of a block. */
+function startOf(element) {
+  if (isLine(element)) return element;
+  if (isQuote(element)) return blocksIn(element).length ? startOf(blocksIn(element)[0]) : null;
+  const [item] = isList(element) ? listItems(element) : [element];
+  if (!item) return null;
+  const [first] = partsOf(item);
+  return first && first.nodeType === 1 && isBlock(first) ? startOf(first) : item;
+}
+
+/** Whether the caret is at an edge of its line. A list inside an item is below its line. */
+function atEdge(range, line, end) {
+  if (line.tagName === 'PRE') {
+    // Empty lines and spaces are text of the code, apart from its last line end.
+    const rest = page.createRange();
+    rest.selectNodeContents(line);
+    if (end) rest.setStart(range.endContainer, range.endOffset); else rest.setEnd(range.startContainer, range.startOffset);
+    const text = rest.toString().replace(HOLDERS, '');
+    return !text || Boolean(end) && text === '\n';
+  }
+  if (!end || line.tagName !== 'LI') return caretAtEdge(range, line, end);
+  const probe = page.createRange();
+  probe.setStart(range.endContainer, range.endOffset);
+  const inner = [...line.childNodes].find(isBlock);
+  if (inner) { if (probe.comparePoint(inner, 0) < 0) return true; probe.setEndBefore(inner); } else probe.setEnd(line, line.childNodes.length);
+  const piece = probe.cloneContents();
+  return !piece.textContent.replace(HOLDERS, '').trim() && !piece.querySelector('img, rp-inline');
+}
+
+// ---- Where the caret can be ----------------------------------------------
+
+/**
+ * Browsers can put the caret where nothing can be written: in a list instead of its item, or in a component in the
+ * middle of a text. Move it to the closest place for text. Returns the new range, or null when it was fine.
+ */
+function repairCaret() {
+  const range = caretRange();
+  if (!range?.collapsed) return null;
+  const { startContainer: node, startOffset: at } = range;
+  const locked = elementAt(node).closest('rp-inline');
+  const put = (where) => {
+    const holder = page.createTextNode('\u{200b}');
+    where(holder);
+    elementAt(holder).closest('[contenteditable="true"]')?.focus({ preventScroll: true });
+    selection().collapse(holder, 1);
+    return caretRange();
+  };
+  if (locked && root.contains(locked)) {
+    const probe = page.createRange();
+    probe.selectNodeContents(locked);
+    probe.setEnd(node, at);
+    // At its start, unless there is something of it before the caret.
+    const ahead = !locked.previousSibling && (node === locked ? at === 0 : !probe.toString().trim() && locked.nextSibling);
+    return put((holder) => { if (ahead) locked.before(holder); else locked.after(holder); });
+  }
+  if (node.nodeType === 1 && lineAt(node)) {
+    // Right next to one, without a text to write in.
+    const [before, after] = [node.childNodes[at - 1], node.childNodes[at]];
+    if (before?.nodeName === 'RP-INLINE' && after?.nodeType !== 3) return put((holder) => before.after(holder));
+    if (after?.nodeName === 'RP-INLINE' && before?.nodeType !== 3) return put((holder) => (!before && node !== lineAt(node) ? node : after).before(holder));
+    return null;
+  }
+  if (lineAt(node) || node.nodeType !== 1) return null;
+  const near = node.childNodes[at] ?? node.childNodes[at - 1];
+  const inside = near?.nodeType === 1 && near.closest('table, tr, ul, ol, li, blockquote') ? near : node.closest('ul, ol, blockquote, table');
+  if (!inside || !root.contains(inside)) return null;
+  const line = inside.matches(TEXT_BLOCKS) ? inside : inside.querySelector(TEXT_BLOCKS);
+  if (!line) return null;
+  placeCaret(line, near !== node.childNodes[at]);
+  return caretRange();
+}
+
+/** An empty line without a line break has no place for the caret in some browsers. */
+function openLines(element) {
+  for (const line of [element, ...element.querySelectorAll(TEXT_BLOCKS)]) {
+    if (!line.matches('p, li, td, th, h1, h2, h3, h4, h5, h6') || line.closest('[data-rp-md], [data-rp-chrome]') || !isBare(line) || line.querySelector('br, p, ul, ol, pre')) continue;
+    line.append(page.createElement('br'));
+  }
+}
+
+// ---- Emptying a selection -------------------------------------------------
+
+/** The component whose text a node is in, or the page. */
+const hostAround = (node) => elementAt(node).closest('[data-rp-host]') ?? root;
 
 /** Whether what is left at both ends of a selection stays where it is: cells, code, and components never join others. */
 function staysInParts(range) {
@@ -2601,12 +2648,44 @@ function markAround(range, line, marks) {
   return mark;
 }
 
+/** The first text in a line that a selection takes a part of. */
+function firstText(range, line) {
+  const walker = page.createTreeWalker(line, 4);
+  while (walker.nextNode()) {
+    const text = walker.currentNode;
+    const to = text === range.endContainer ? range.endOffset : text.length;
+    if (range.intersectsNode(text) && to > (text === range.startContainer ? range.startOffset : 0)) return text;
+  }
+  return null;
+}
+
+/**
+ * The bold or italic text that a selection takes from its start on, and goes on after. What is typed over it is
+ * formatted like its first letter. Code does not go on that way.
+ */
+function leadMarks(range, line) {
+  const walker = page.createTreeWalker(line, 4);
+  while (walker.nextNode()) {
+    const text = walker.currentNode;
+    if (!range.intersectsNode(text) || text === range.startContainer && range.startOffset === text.length) continue;
+    if (text === range.startContainer && range.startOffset || text.parentElement.closest('code')) return null;
+    let [outer, copy, inner] = [null, null, null];
+    for (let mark = text.parentElement; mark !== line && mark.matches('strong, b, em, i, del, s'); mark = mark.parentElement) {
+      const made = mark.cloneNode();
+      if (copy) made.append(copy); else inner = made;
+      [outer, copy] = [mark, made];
+    }
+    return outer && caretAtEdge({ startContainer: text, startOffset: 0 }, outer) && !outer.contains(range.endContainer) ? { outer, copy, inner } : null;
+  }
+  return null;
+}
+
 /**
  * Empty the selection. The first line keeps its kind and gets what is left of the last one. With `writing`, the
  * items below the last one move up, which is not wanted when something is put there next. When all the text of one
  * of these `marks` was selected, what is written next stays in it. Returns whether there was a selection.
  */
-function clearSelection(writing = false, marks = writing ? TYPED_MARKS : '') {
+function clearSelection(writing = false, marks = writing ? TYPED_MARKS : '', typing = false) {
   const range = caretRange();
   if (!range || range.collapsed) return false;
   trimSelection();
@@ -2614,12 +2693,19 @@ function clearSelection(writing = false, marks = writing ? TYPED_MARKS : '') {
   const first = lineAt(real.startContainer);
   const last = lineAt(real.endContainer);
   if (first && first === last && first.tagName === 'PRE') {
+    // After a double click, Chrome and Safari would take the space or the line end next to the word along.
+    selection().removeAllRanges();
+    selection().addRange(real);
     clearing = true;
     try { page.execCommand('delete'); } finally { clearing = false; }
     return true;
   }
   const parts = staysInParts(real);
+  if (first && first !== last) keepBreak(real);
   const mark = first && first === last ? markAround(real, first, marks) : null;
+  const lead = typing && !mark && !parts && first ? leadMarks(real, first) : null;
+  // Between two bold words, what takes the place of plain ones is plain.
+  const between = writing && !mark && !lead && first && first === last && !firstText(real, first)?.parentElement.closest(TYPED_MARKS + ', a[href]');
   const spot = page.createRange();
   spot.setStart(real.startContainer, real.startOffset);
   if (parts) clearParts(real); else real.deleteContents();
@@ -2638,13 +2724,36 @@ function clearSelection(writing = false, marks = writing ? TYPED_MARKS : '') {
   }
   const caret = page.createTextNode('');
   let line = first;
-  if (first.contains(spot.startContainer)) spot.insertNode(caret); else addToLine(first, [caret]);
+  if (lead && first.contains(spot.startContainer)) {
+    if (lead.outer.isConnected) { spot.setStartBefore(lead.outer); lead.outer.remove(); }
+    lead.inner.append(caret);
+    spot.insertNode(lead.copy);
+  } else if (first.contains(spot.startContainer)) spot.insertNode(caret); else addToLine(first, [caret]);
   if (!parts && last && last !== first && last.isConnected) line = joinLines(first, last, !writing);
-  if (mark?.isConnected && mark.contains(caret) && !mark.textContent.replace(HOLDERS, '')) caret.data = '\u{200b}';
-  else dropMarks(line, caret);
+  const beside = (side) => { let node = caret[side]; while (node?.nodeType === 3 && !node.data) node = node[side]; return node; };
+  const [one, two] = [beside('previousSibling'), beside('nextSibling')];
+  const apart = between && one?.nodeType === 1 && one.matches(TYPED_MARKS) && two?.nodeName === one.nodeName;
+  // At the start of a mark, Chrome and Safari write before it. With something in front of the caret, they write in it.
+  const inMark = mark?.isConnected && mark.contains(caret) && caretAtEdge({ startContainer: caret, startOffset: 0 }, mark);
+  if (apart || lead?.copy.contains(caret) || inMark) caret.data = '\u{200b}';
+  else {
+    dropMarks(line, caret);
+    keepLastLine(line, caret, first === last);
+  }
   collapseTo(caret, line);
   tidy();
   return true;
+}
+
+/** After a line break, an emptied last line is only there with a second break. Without `all`, the break has to be a kept one. */
+function keepLastLine(line, caret, all) {
+  const empty = (node) => node.nodeType === 3 && /^[ \t\r\n]*$/.test(node.data.replace(HOLDERS, ''));
+  const place = page.createRange();
+  place.setStartBefore(caret);
+  const pieces = piecesOf(line).filter((node) => !empty(node));
+  const before = pieces.filter((node) => place.comparePoint(node, 0) < 0).at(-1);
+  if (before?.nodeName !== 'BR' || before === pieces[0] || before !== pieces.at(-1) || !all && !keptBreaks.has(before)) return;
+  caret.after(page.createElement('br'));
 }
 
 /** The texts of a line in order, with breaks and pictures between them. */
@@ -2720,9 +2829,16 @@ function easeSpaces() {
   if (range.collapsed) selection().collapse(...caret);
 }
 
+/** Line breaks that were there before two lines were put together, which stay. */
+const keptBreaks = new WeakSet();
+function keepBreak({ startContainer: node, startOffset: at }) {
+  const before = node.nodeType === 3 ? !node.data.slice(0, at).trim() && node.previousSibling : node.childNodes[at - 1];
+  if (before?.nodeName === 'BR') keptBreaks.add(before);
+}
+
 /** Put the caret where a text node stands that marks its place, and take that out again. */
 function collapseTo(marker, line) {
-  if (marker.data) { selection().collapse(marker, marker.length); return; }
+  if (marker.data) { showSpaces(marker, marker.length); selection().collapse(marker, marker.length); return; }
   const spot = page.createRange();
   const parent = marker.parentNode;
   spot.setStartBefore(marker);
@@ -2768,7 +2884,7 @@ function trimEnd(line) {
     // An empty text marks the place of the caret.
     if (node.nodeType === 3 && node.data.endsWith('\n')) node.data = node.data.trimEnd();
     if (node.nodeType === 3 && !node.data) continue;
-    if (node.nodeName === 'BR') node.remove();
+    if (node.nodeName === 'BR') { if (!keptBreaks.has(node)) node.remove(); } else if (node.nodeType === 1 && node.matches(TYPED_MARKS + ', a[href]')) trimEnd(node);
     return;
   }
 }
@@ -2789,6 +2905,10 @@ function joinLines(upper, lower, level = false) {
   // Browsers keep a line open with a break, also before a component.
   if (lower.firstChild?.nodeName === 'BR' && lower.childNodes[1]?.nodeName === 'RP-INLINE') lower.firstChild.remove();
   trimEnd(upper);
+  // The line feed after a break is not seen, and would be a space now.
+  let lead = lower.firstChild;
+  while (lead?.nodeType === 1 && lead.matches(TYPED_MARKS + ', a[href]')) lead = lead.firstChild;
+  if (lead?.nodeType === 3 && lead.data.startsWith('\n')) lead.data = cutLead(lead.data);
   const into = upper.closest('li');
   const below = lower.tagName === 'LI' ? itemParts(lower).below : into && root.contains(into) && !into.contains(lower) ? blocksAfter(lower) : [];
   addToLine(upper, lower.tagName === 'LI' ? takeText(lower) : [...lower.childNodes]);
@@ -2830,6 +2950,220 @@ function blocksOf(upper, lower) {
   return end;
 }
 
+// ---- Deleting at an edge -------------------------------------------------
+
+/**
+ * Backspace and Delete. In the middle of a line they are the browser's. At its edge, the next line joins it, a
+ * component, a picture, or a table is taken as a whole, and a cell and code stay apart from everything.
+ */
+function onDelete(event, forward) {
+  const range = repairCaret() ?? caretRange();
+  if (!range) return;
+  if (!range.collapsed) {
+    event.preventDefault();
+    clearSelection(true);
+    changed();
+    return;
+  }
+  const line = lineAt(range.startContainer);
+  if (!line) return;
+  if (!atEdge(range, line, forward)) {
+    const more = event.ctrlKey || event.altKey || event.metaKey || /Word|Line/.test(event.inputType ?? '');
+    const rest = page.createRange();
+    rest.selectNodeContents(line);
+    if (forward) rest.setStart(range.startContainer, range.startOffset); else rest.setEnd(range.startContainer, range.startOffset);
+    // Next to a component, it goes as a whole, and a word ends at it. Browsers differ there.
+    const parts = /Line/.test(event.inputType ?? '') || event.metaKey ? [] : [...line.querySelectorAll('rp-inline')].filter((part) => rest.intersectsNode(part));
+    const part = forward ? parts[0] : parts.at(-1);
+    if (part) {
+      const between = copyOf(rest);
+      if (forward) between.setEndBefore(part); else between.setStartAfter(part);
+      const text = between.toString().replace(HOLDERS, '');
+      const next = !text && !between.cloneContents().querySelector('img, br');
+      if (next || more && /^\s*\S+\s*$/.test(text)) {
+        event.preventDefault();
+        if (next) between.selectNode(part);
+        selection().removeAllRanges();
+        selection().addRange(between);
+        clearSelection(true);
+        changed();
+        return;
+      }
+    }
+    if (!more || line.tagName === 'PRE' || rest.toString().replace(HOLDERS, '').trim() || rest.cloneContents().querySelector('br, ul, ol, p')) return;
+    // Only pictures are left there, and some browsers go on with a word of the next line.
+    event.preventDefault();
+    selection().removeAllRanges();
+    selection().addRange(rest);
+    clearSelection(true);
+    changed();
+    return;
+  }
+  event.preventDefault();
+  if (line.matches('td, th')) return;
+  if (line.tagName === 'PRE') {
+    if (forward || line.textContent.trim()) return;
+    const p = emptyParagraph();
+    blockAt(line).replaceWith(p);
+    placeCaret(p);
+    changed();
+    return;
+  }
+  if (!forward && takeOut(line)) return;
+  // The next block in that direction.
+  let node = line;
+  let near = null;
+  if (forward && line.tagName === 'LI') near = itemParts(line).below[0] ?? null;
+  while (!near && !(near = sibling(node, forward ? 1 : -1))) {
+    const parent = node.parentElement;
+    if (parent === root) return;
+    if (parent.dataset.rpHost !== undefined) {
+      if (isEmpty(line) && blocksIn(parent).length === 1) pick(parent.closest('[data-rp-open]'));
+      return;
+    }
+    node = parent;
+  }
+  const other = takesNoText(near) || isCode(near) ? null : forward ? startOf(near) : endOf(near);
+  if (!other || other.matches('td, th, pre')) {
+    const alone = isEmpty(line) && node === line;
+    if (alone && (isCode(near) || sibling(line, forward ? -1 : 1))) { line.remove(); changed(); }
+    // Code is picked as a whole, as a second press would change it.
+    if (isCode(near) && alone) enterBlock(near, !forward); else if (isCode(near) || takesNoText(near)) pick(near);
+    return;
+  }
+  const [upper, lower] = forward ? [line, other] : [other, line];
+  if (isEmpty(upper) && !upper.closest('li')) {
+    // The empty line goes, so that a heading or an item stays what it is.
+    prune(upper, hostAround(upper));
+    placeCaret(lower);
+    changed();
+    return;
+  }
+  const caret = page.createTextNode('');
+  trimEnd(upper);
+  addToLine(upper, [caret]);
+  collapseTo(caret, joinLines(upper, lower));
+  changed();
+}
+
+/** Backspace at the start of a task, an item, a quote, or a heading first makes less of it. Returns whether it did. */
+function takeOut(line) {
+  const item = line.closest('li');
+  if (item && root.contains(item) && startOf(item) === line) {
+    const box = checkboxOf(item);
+    if (box) {
+      const after = box.nextSibling;
+      box.remove();
+      if (after?.nodeType === 3) after.data = cutLead(after.data);
+      if (!filled(line)) { dropBreaks(line); line.prepend(page.createElement('br')); }
+      placeCaret(line);
+    } else outdentItem(item);
+    changed();
+    return true;
+  }
+  const quote = line.parentElement;
+  if (quote.tagName === 'BLOCKQUOTE' && !sibling(line, -1)) {
+    keepCaret(() => quote.before(line));
+    if (!blocksIn(quote).length) quote.remove();
+    changed();
+    return true;
+  }
+  if (/^H[1-6]$/.test(line.tagName)) {
+    rename(line, 'p');
+    changed();
+    return true;
+  }
+  return false;
+}
+
+/** Begin a new line in a paragraph or an item. A link or bold text that ends there does not go on in it. */
+function breakLine() {
+  clearSelection(true);
+  const range = repairCaret() ?? caretRange();
+  const line = range && lineAt(range.startContainer);
+  if (!line) return;
+  for (let mark = elementAt(range.startContainer); mark !== line; mark = mark.parentElement) {
+    if (caretAtEdge(range, mark)) range.setStartBefore(mark);
+    else if (caretAtEdge(range, mark, true)) range.setStartAfter(mark);
+    range.collapse(true);
+  }
+  const gap = page.createElement('br');
+  range.insertNode(gap);
+  const rest = page.createRange();
+  rest.setStartAfter(gap);
+  const inner = [...line.childNodes].find((node) => isBlock(node) && rest.comparePoint(node, 0) >= 0);
+  if (inner) rest.setEndBefore(inner); else rest.setEnd(line, line.childNodes.length);
+  const walker = page.createTreeWalker(line, 4);
+  walker.currentNode = gap;
+  const text = walker.nextNode();
+  if (!rest.toString().replace(HOLDERS, '').trim() && !rest.cloneContents().querySelector('br, ' + THINGS)) gap.after(page.createElement('br'));
+  else if (text && rest.comparePoint(text, 0) === 0) {
+    // A space here is not seen until something is typed before it.
+    const rest = cutLead(text.data);
+    text.data = (rest !== text.data && rest ? NBSP : '') + rest;
+    if (!text.data) text.remove(); else if (text.previousSibling === gap || !text.previousSibling) { selection().collapse(text, 0); changed(); return; }
+  }
+  selection().collapse(gap.parentNode, [...gap.parentNode.childNodes].indexOf(gap) + 1);
+  changed();
+}
+
+// ---- Before the browser writes ---------------------------------------------
+
+function onBeforeInput(event) {
+  ownWrite(event);
+  if (event.defaultPrevented || clearing || isOwnText(event)) return;
+  if (event.inputType.startsWith('delete')) {
+    const [target] = event.getTargetRanges();
+    const line = target && !target.collapsed && /Word|Line/.test(event.inputType) ? lineAt(target.startContainer) : null;
+    if (event.cancelable && line && line.tagName !== 'PRE' && line === lineAt(target.endContainer)) {
+      // Browsers do not agree on the spaces that are left around a word.
+      event.preventDefault();
+      selection().setBaseAndExtent(target.startContainer, target.startOffset, target.endContainer, target.endOffset);
+      clearSelection(true);
+      changed();
+      return;
+    }
+    showSpacesBeside(target);
+  }
+  const range = event.inputType === 'insertParagraph' ? caretRange() : null;
+  if (!range?.collapsed) return;
+  // A break right before the caret stays one when the lines come together again, and so do the spaces.
+  keepBreak(range);
+  const { startContainer, startOffset } = range;
+  showSpaces(startContainer, startOffset);
+  selection().collapse(startContainer, startOffset);
+}
+
+function ownWrite(event) {
+  const { inputType: kind } = event;
+  if (kind === 'historyUndo') { event.preventDefault(); undoLatest(); return; }
+  if (kind === 'historyRedo') { event.preventDefault(); redo(); return; }
+  if (clearing || isOwnText(event) || !event.cancelable) return;
+  // The keyboard of a phone may tell only here what a key does.
+  if (kind.startsWith('delete') && !/ByCut|ByDrag/.test(kind)) { onDelete(event, /Forward$/.test(kind)); return; }
+  if (!kind.startsWith('insert') || /Composition|FromPaste|FromDrop/.test(kind)) return;
+  const range = caretRange();
+  if (!range) return;
+  if (kind === 'insertLineBreak' && lineAt(range.startContainer)?.matches('p, li, h1, h2, h3, h4, h5, h6, td, th')) {
+    event.preventDefault();
+    breakLine();
+    return;
+  }
+  // A hard space that someone types is meant.
+  const hard = kind === 'insertText' && event.data === NBSP && !elementAt(range.startContainer).closest('pre');
+  if (range.collapsed) repairCaret();
+  if (range.collapsed && !hard || kind !== 'insertText' || !event.data) return;
+  event.preventDefault();
+  // What is typed over all of a link is its new text.
+  clearSelection(true, TYPED_MARKS + ', a[href]', true);
+  const { anchorNode: text } = selection();
+  if (text?.nodeType === 3 && text.data === '\u{200b}' && text.parentElement.closest('a[href]')) {
+    // At the end of a link, Chrome and Safari write after it. With something behind the caret, they write in it.
+    text.data += '\u{200b}';
+    selection().collapse(text, 1);
+  }
+  page.execCommand('insertText', false, hard ? NBSP + KEPT : event.data);
+}
 
 // Copy, cut, and paste.
 //
@@ -2874,24 +3208,27 @@ function copied(range) {
     return { markdown, plain: markdown, words: bareWords(picked), html: picked.outerHTML.replaceAll(KEPT, ''), edges: from };
   }
   const box = selectedParts(range);
-  const raw = range.toString().replace(HOLDERS, '');
+  const raw = plainSpaces(range.toString()).replace(HOLDERS, '');
   const top = elementAt(range.commonAncestorContainer);
   const first = elementAt(range.startContainer).closest('li');
   const edges = {
     ...from,
     // How many lists further in the first text is than the first item.
     depth: first && root.contains(first) ? levelOf(first) - levelOf(top.closest('li')) - (top.closest('li') && !isList(top) ? 0 : 1) : undefined,
+    // Whether it began or ended in a component, and went on outside of it.
+    leaves: hostAround(range.startContainer) !== root && !hostAround(range.startContainer).contains(range.endContainer),
+    enters: hostAround(range.endContainer) !== root && !hostAround(range.endContainer).contains(range.startContainer),
     item: elementAt(range.commonAncestorContainer).tagName === 'LI',
     start: !caretAtEdge(range, elementAt(range.startContainer).closest(TEXT_BLOCKS) ?? root),
-    end: !caretAtEdge(range, elementAt(range.endContainer).closest(TEXT_BLOCKS) ?? root, true),
-    before: /^\s/.test(raw) ? ' ' : '',
-    after: /\s$/.test(raw) ? ' ' : '',
+    end: !atEdge(range, elementAt(range.endContainer).closest(TEXT_BLOCKS) ?? root, true),
+    before: /^[^\S\xa0]/.test(raw) ? ' ' : '',
+    after: /[^\S\xa0]$/.test(raw) ? ' ' : '',
   };
   const markdown = regionMarkdown(box, '', '').trim();
   const words = bareWords(box);
   // The marks around a few words do harm in a terminal or a search field.
   const line = lineAt(range.startContainer);
-  const plain = line && line === lineAt(range.endContainer) && words.trim() ? words : markdown;
+  const plain = line && line === lineAt(range.endContainer) && words ? words : markdown;
   // Only the editor knows about its hard spaces.
   const walker = page.createTreeWalker(box, 4);
   while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('pre')) walker.currentNode.data = plainSpaces(walker.currentNode.data);
@@ -3191,9 +3528,8 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
   turn.done = new Promise((done) => { turn.end = done; });
   waiting.push(turn);
   try {
-    const raw = app.doc.fields.raw_html === true;
     let blocks;
-    try { ({ blocks } = await api('render', { markdown, raw_html: raw, from: edges.page ?? '', path: doc?.path ?? '' })); } finally { await before; }
+    try { ({ blocks } = await rendered(markdown, { from: edges.page ?? '', path: doc?.path ?? '' })); } finally { await before; }
     if (!here()) {
       toast('What you pasted was not added: you left the page before it was ready.');
       return;
@@ -3275,6 +3611,26 @@ function placeBlocks(elements, edges) {
   changed();
 }
 
+/** A link in a link, or bold in bold, says nothing more, and browsers take a page with nested links apart. */
+function unnest(line) {
+  if (!line || line.tagName === 'PRE') return;
+  for (const mark of ['a[href]', 'strong, b', 'em, i', 'code', 'del, s']) {
+    for (const inner of [...line.querySelectorAll(mark)].reverse()) {
+      if (line.contains(inner.parentElement.closest(mark)) && !inner.closest('[data-rp-md], [data-rp-chrome]')) inner.replaceWith(...inner.childNodes);
+    }
+  }
+}
+
+/** Typing goes on after a link that ends at the caret. */
+function leaveLink() {
+  const range = caretRange();
+  const link = range?.collapsed && lineAt(range.startContainer) ? elementAt(range.startContainer).closest('a[href]') : null;
+  if (!link || !root.contains(link) || !caretAtEdge(range, link, true)) return;
+  const holder = page.createTextNode('\u{200b}');
+  link.after(holder);
+  selection().collapse(holder, 1);
+}
+
 function putBlocks(elements, edges) {
   if (!elements.length) return;
   // Plain words in place of all the words of a link go on being the link, and the same for bold and code.
@@ -3291,10 +3647,12 @@ function putBlocks(elements, edges) {
   const caret = page.createTextNode('');
   if (elements.length === 1 && isText(elements[0]) && inside) {
     const [left, right] = [textBefore(inside, range), textAfter(inside, range)];
-    const nodes = [...(edges.before && !/\s$/.test(left) ? [' '] : []), ...elements[0].childNodes, ...(edges.after && !/^\s/.test(right) ? [' '] : [])];
+    // In the formatting at that end, so that it can become one with the same formatting next to it.
+    if (edges.before && !/\s$/.test(left)) spaceAt(elements[0], false);
+    if (edges.after && !/^\s/.test(right)) spaceAt(elements[0], true);
     dropFiller(inside);
     const piece = page.createDocumentFragment();
-    piece.append(...nodes, caret);
+    piece.append(...elements[0].childNodes, caret);
     const spot = caretRange() ?? range;
     const code = elementAt(spot.startContainer).closest('code');
     if (code && inside.contains(code) && piece.querySelector(THINGS + ', a[href]')) {
@@ -3307,9 +3665,13 @@ function putBlocks(elements, edges) {
       dropMarks(inside);
     } else spot.insertNode(piece);
   } else if (inside?.matches('td, th')) placeInCell(elements, inside, range, caret);
-  else if (inside) placeInText(elements, inside, range, edges, caret);
+  else if (inside) placeAcross(elements, inside, range, edges, caret);
   else placeBetween(elements, range);
-  if (caret.isConnected) collapseTo(caret);
+  if (caret.isConnected) {
+    unnest(lineAt(caret));
+    collapseTo(caret);
+  }
+  leaveLink();
   easeSpaces();
   settle();
   elementAt(caretRange()?.startContainer)?.scrollIntoView({ block: 'nearest' });
@@ -3359,7 +3721,7 @@ function dropFiller(line) {
   selection().collapse(line, at);
 }
 
-const dropBreaks = (line) => { for (const gap of [...line.childNodes]) if (gap.nodeName === 'BR') gap.remove(); };
+const dropBreaks = (line) => { for (const node of [...line.childNodes]) if (node.nodeName === 'BR') node.remove(); else if (node.nodeType === 1 && node.matches(TYPED_MARKS + ', a[href]')) dropBreaks(node); };
 
 /** The inline content of a line from the caret on, taken out of it. */
 function takeRest(line, range) {
@@ -3380,8 +3742,11 @@ function dropMarks(line, keep = null) {
   for (const mark of [...line.querySelectorAll('strong, b, em, i, a, code, del, s, mark, sub, sup')].reverse()) if (!mark.closest('[data-rp-md], pre') && !mark.textContent.replace(HOLDERS, '') && !hasThings(mark)) { if (keep && mark.contains(keep)) mark.before(keep); mark.remove(); }
 }
 
+/** A node, or what formatting has inside, as an empty bold line is empty. */
+const unmarked = (node) => node.nodeType === 1 && node.matches(TYPED_MARKS + ', a[href]') ? [...node.childNodes].flatMap(unmarked) : [node];
+
 /** Whether these nodes are more than line breaks and space. */
-const hasOwn = (nodes) => holdsOwn(nodes.filter((node) => node.nodeName !== 'BR' && !(node.nodeType === 1 && isList(node))));
+const hasOwn = (nodes) => holdsOwn(nodes.flatMap(unmarked).filter((node) => node.nodeName !== 'BR' && !(node.nodeType === 1 && isList(node))));
 const filled = (line) => hasOwn([...line.childNodes].filter((node) => !isBlock(node)));
 
 /** Text in a cell is a single line. A table fills empty cells, and anything else goes below the table. */
@@ -3456,7 +3821,7 @@ function itemParts(item) {
 /** Take the text out of an item, without the space after its checkbox. */
 function takeText(item) {
   const { text } = itemParts(item);
-  if (checkboxOf(item) && text[0]?.nodeType === 3) text[0].data = text[0].data.trimStart();
+  if (checkboxOf(item) && text[0]?.nodeType === 3) text[0].data = cutLead(text[0].data);
   return text;
 }
 
@@ -3542,6 +3907,56 @@ function joinItems(line, list, open, depth = Infinity) {
   return moved;
 }
 
+/**
+ * Text that was copied from inside a component to a place outside of it, or the other way, goes on in the same
+ * component instead of putting another one in it or next to it.
+ */
+function placeAcross(elements, line, range, edges, caret) {
+  const box = hostAround(line) === root ? null : hostAround(line).closest('[data-rp-open]');
+  const [first, ...more] = elements;
+  const inner = edges.leaves && box && first.dataset.rpOpen === box.dataset.rpOpen ? blocksIn(hostOf(first)) : [];
+  if (inner.length) {
+    placeInText(inner, line, range, { ...edges, end: false, after: '' }, caret);
+    if (!more.length) return;
+    const next = sibling(box, 1);
+    box.after(...more);
+    const end = endOf(more.at(-1));
+    if (!end) return;
+    if (edges.after) spaceAt(more.at(-1), true);
+    addToLine(end, [caret]);
+    const after = next && !takesNoText(next) && !isCode(next) ? startOf(next) : null;
+    if (edges.end && after && !end.matches('td, th, pre')) joinLines(end, after);
+    return;
+  }
+  placeInText(elements, line, range, edges, caret);
+  const last = elements.at(-1);
+  const next = last.isConnected && edges.enters ? sibling(last, 1) : null;
+  if (!next || last.dataset.rpOpen === undefined || next.dataset.rpOpen !== last.dataset.rpOpen) return;
+  const [end, after] = [endOf(blocksIn(hostOf(last)).at(-1)), startOf(blocksIn(hostOf(next))[0])];
+  if (edges.after && edges.end) spaceAt(last, true);
+  // Below its title.
+  const top = blocksIn(hostOf(next))[0];
+  if (top) top.before(...blocksIn(hostOf(last))); else hostOf(next).append(...blocksIn(hostOf(last)));
+  last.remove();
+  if (!end) return;
+  addToLine(end, [caret]);
+  if (edges.end && after && !end.matches('td, th, pre') && !after.matches('td, th, pre')) joinLines(end, after);
+  else if (!edges.end && isList(blockIn(hostOf(next), end))) growBack(blockIn(hostOf(next), end));
+}
+
+/** The items that a cut emptied at the start of the next list become one with the last items of this one, at each level. */
+function growBack(list) {
+  const next = list.nextElementSibling;
+  if (!next || !isList(next) || next.tagName !== list.tagName) return;
+  const [item, emptied] = [listItems(list).at(-1), listItems(next)[0]];
+  if (!item || !emptied || hasOwn(itemParts(emptied).text)) return;
+  const inner = [...item.children].at(-1);
+  item.append(...itemParts(emptied).below);
+  emptied.remove();
+  if (inner && isList(inner)) growBack(inner);
+  if (listItems(next).length) joinLists(list, next); else next.remove();
+}
+
 /** Put blocks where the caret is in a line of text. */
 function placeInText(elements, line, range, edges, caret) {
   const item = line.closest('li');
@@ -3603,6 +4018,8 @@ function placeInText(elements, line, range, edges, caret) {
     const below = next.tagName === 'LI' ? itemParts(next).below : into && next.closest('li') !== into ? blocksAfter(next) : [];
     // What was below the text stays at its level, also when the text now ends in an item further in.
     while (into && level && levelOf(into) > level) into = into.parentElement.closest('li');
+    // An empty line is kept open by a break.
+    if (joins && !filled(endLine)) dropBreaks(endLine);
     if (joins) addToLine(endLine, [caret, ...text]);
     else text.forEach((node) => node.remove());
     if (below.length && into) {
@@ -3643,12 +4060,13 @@ function levelOf(item) {
 
 /** Add a space to the first or the last words of a block. */
 function spaceAt(element, atEnd) {
-  if (!isLine(element) && !isList(element) && !isQuote(element)) return;
-  const walker = page.createTreeWalker(element, 4);
-  const texts = [];
-  while (walker.nextNode()) if (walker.currentNode.data.trim()) texts.push(walker.currentNode);
+  if (element.dataset.rpOpen !== undefined) { spaceAt(blocksIn(hostOf(element)).at(atEnd ? -1 : 0), atEnd); return; }
+  const line = isLine(element) ? element : takesNoText(element) || isCode(element) ? null : atEnd ? endOf(element) : startOf(element);
+  if (!line || line.matches('pre')) return;
+  const texts = piecesOf(line);
   const text = texts.at(atEnd ? -1 : 0);
-  if (text && !text.parentElement.closest('pre, [data-rp-md]')) text.data = atEnd ? text.data.trimEnd() + ' ' : ' ' + text.data.trimStart();
+  if (text?.nodeType !== 3) { if (text) line[atEnd ? 'append' : 'prepend'](' '); return; }
+  text.data = atEnd ? text.data.trimEnd() + ' ' : ' ' + cutLead(text.data);
 }
 
 /** What comes after the first paragraph of an item. */
@@ -3908,6 +4326,12 @@ const SHOWN_FIELDS = ['title', 'description', 'summary', 'date', 'draft', 'tags'
 /** Fields redpen understands, offered under "Add a field". */
 const KNOWN_FIELDS = { categories: 'list', series: 'text', updated: 'date', image: 'image', author: 'text', excerpt: 'lines', template: 'text', toc: 'toggle', hidden: 'toggle', search: 'toggle', sidebar: 'toggle', section_title: 'text', section_order: 'number' };
 
+/** Safari tells that a typed date changed only when the field is left. A year that is being typed is no date yet. */
+const dateEvents = (set) => ({
+  oninput: ({ target }) => { if (/^[12]\d{3}-/.test(target.value)) set(target.value); },
+  onchange: ({ target }) => set(target.value || null),
+});
+
 function drawDetails() {
   const panel = $('details');
   const { doc } = app;
@@ -3938,7 +4362,7 @@ function drawDetails() {
     labelled('Title', h('input', { type: 'text', value: text('title'), placeholder: 'Untitled', oninput: (event) => app.set('title', event.target.value || null) })),
     labelled('Description', description, left),
   ];
-  if (kind === 'post' || fields.date) main.push(labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), onchange: (event) => app.set('date', event.target.value || null) })));
+  if (kind === 'post' || fields.date) main.push(labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), ...dateEvents((value) => app.set('date', value)) })));
   if (kind === 'post' || uses('tags')) main.push(list('tags', 'Tags'));
   // A site that has none finds them under "Add a field".
   if (uses('categories')) main.push(named('categories', list('categories', 'Categories')));
@@ -4018,7 +4442,7 @@ function otherField(name) {
     control = labelled(words(name), ...imageInput(value ?? '', (next) => set(next || null)));
   } else {
     const date = KNOWN_FIELDS[name] === 'date' && (!value || /^\d{4}-\d\d-\d\d$/.test(value));
-    control = labelled(words(name), ...(date ? [h('input', { type: 'date', value: value ?? '', onchange: (event) => set(event.target.value || null) })]
+    control = labelled(words(name), ...(date ? [h('input', { type: 'date', value: value ?? '', ...dateEvents(set) })]
       : (value ?? '').length > 80 || KNOWN_FIELDS[name] === 'lines' ? [h('textarea', { rows: 3, value: value ?? '', onchange: (event) => set(event.target.value || null) })]
         : suggestInput({ value: value ?? '', onchange: (event) => set(event.target.value || null) }, valuesOf(name))));
   }
@@ -4161,7 +4585,7 @@ async function redrawCode(element) {
   const markdown = codeMarkdown(element);
   if (element.dataset.rpDrawn === markdown) return element;
   const id = element.dataset.rpId;
-  const body = await api('render', { markdown });
+  const body = await rendered(markdown);
   if (!element.isConnected || element.contains(caretRange()?.startContainer ?? null) || codeMarkdown(element) !== markdown || body.blocks.length !== 1) return element;
   const made = buildBlocks(body.blocks)[0];
   if (id === undefined) delete made.dataset.rpId;
@@ -4227,7 +4651,7 @@ async function applyAttributes(attributes) {
   const element = settingsFor;
   const open = openTag(element.dataset.rpName, attributes);
   const holds = element.dataset.rpOpen !== undefined;
-  const body = await api('render', { markdown: holds ? open + '\n\n' + element.dataset.rpClose : open });
+  const body = await rendered(holds ? open + '\n\n' + element.dataset.rpClose : open);
   if (turn !== applying || !element.isConnected || body.blocks.length !== 1 || body.blocks[0].kind !== 'shortcode') return;
   const id = element.dataset.rpId;
   const made = buildBlocks(body.blocks)[0];
@@ -4257,7 +4681,7 @@ function markdownSettings(element) {
       changed();
       if (made?.[0]) enterBlock(made[0]);
     } else {
-      const body = await api('render', { markdown: area.value });
+      const body = await rendered(area.value);
       const made = buildBlocks(body.blocks)[0];
       pick(null);
       element.replaceWith(...(made?.childNodes ?? []));
@@ -4780,19 +5204,21 @@ function welcome() {
 
 // ---- Trash ---------------------------------------------------------------
 
-async function trashDialog(restored = null) {
+async function trashDialog(restored = null, again = false) {
   const dialog = $('dialog');
   let items;
   try { ({ items } = await request('trash')); } catch (error) { return toast(error.message); }
+  // It was closed in the meantime.
+  if (again && !dialog.open) return restored ? toast('Restored “' + restored.title + '”.') : undefined;
   const when = (at) => { const date = new Date(at); return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
   const restore = async (item) => {
     try {
       const back = await api('restore', { path: item.from, from: item.path });
       app.forgetTrashed(item.path);
       await app.loadSite();
-      return trashDialog({ title: item.title, path: back.path });
+      return trashDialog({ title: item.title, path: back.path }, true);
     } catch (error) { toast(error.message); }
-    return trashDialog();
+    return trashDialog(null, true);
   };
   dialog.className = 'wide';
   dialog.replaceChildren(h('div', { className: 'labels' },
@@ -6037,7 +6463,7 @@ async function insertComponent(component) {
   }
   const near = caretBlock() ?? picked;
   const open = openTag(component.name, attributes);
-  const body = await api('render', { markdown: component.content ? open + ((!component.custom && BUILTIN_BODY[component.name]) || '\n\n') + '{{< /' + component.name + ' >}}' : open });
+  const body = await rendered(component.content ? open + ((!component.custom && BUILTIN_BODY[component.name]) || '\n\n') + '{{< /' + component.name + ' >}}' : open);
   insertBlocks(buildBlocks(body.blocks), near?.isConnected ? near : undefined);
   // The words that stand for text are there to be typed over.
   const at = !component.custom && BUILTIN_BODY[component.name]?.trim() && caretRange();

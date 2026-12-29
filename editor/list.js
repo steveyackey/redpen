@@ -395,19 +395,21 @@ function welcome() {
 
 // ---- Trash ---------------------------------------------------------------
 
-async function trashDialog(restored = null) {
+async function trashDialog(restored = null, again = false) {
   const dialog = $('dialog');
   let items;
   try { ({ items } = await request('trash')); } catch (error) { return toast(error.message); }
+  // It was closed in the meantime.
+  if (again && !dialog.open) return restored ? toast('Restored “' + restored.title + '”.') : undefined;
   const when = (at) => { const date = new Date(at); return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
   const restore = async (item) => {
     try {
       const back = await api('restore', { path: item.from, from: item.path });
       app.forgetTrashed(item.path);
       await app.loadSite();
-      return trashDialog({ title: item.title, path: back.path });
+      return trashDialog({ title: item.title, path: back.path }, true);
     } catch (error) { toast(error.message); }
-    return trashDialog();
+    return trashDialog(null, true);
   };
   dialog.className = 'wide';
   dialog.replaceChildren(h('div', { className: 'labels' },

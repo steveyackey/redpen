@@ -295,6 +295,28 @@ End words
     await sleep(900);
   }, parts);
 
+  // Raw HTML stays that when it, or a component around it, is edited as Markdown.
+  const RAW = '---\ntitle: Sheet\nraw_html: true\n---\n\nPlain words\n\n<div class="old">Raw words</div>\n\n{{< callout type="note" title="Note" >}}\n<div>Kept words</div>\n{{< /callout >}}\n\nEnd words\n';
+  const field = async (find, from, to) => {
+    await until("the source to edit", "return " + find);
+    await run("const a = " + find + "; a.focus(); a.value = a.value.replace(" + JSON.stringify(from) + ", " + JSON.stringify(to) + "); a.dispatchEvent(new Event('input', { bubbles: true }));");
+  };
+  fs.writeFileSync(sheet, RAW);
+  await until("the raw HTML", FRAME + 'return d.querySelector("[data-rp-root] div.old")');
+  await run(FRAME + 'd.querySelector("[data-rp-root] div.old").click()');
+  await field('document.querySelector("#details .block-settings textarea")', "old", "new");
+  await click(button("Apply", "#details"));
+  await until("the raw HTML after a change", FRAME + 'return d.querySelector("[data-rp-root] div.new")').catch((error) => failures.push(error.message));
+  await becomes("the source of raw HTML", RAW.replace("old", "new"));
+  await run(FRAME + 'd.querySelector("[data-rp-name=callout] [data-rp-md]").click()');
+  await field('document.querySelector("#details .block-settings textarea")', "Kept", "Other");
+  await click(button("Apply", "#details"));
+  await until("the raw HTML in a component after a change", FRAME + 'return [...d.querySelectorAll("[data-rp-name=callout] [data-rp-md] div, [data-rp-name=callout] div[data-rp-md]")].some((e) => e.textContent === "Other words" )').catch((error) => failures.push(error.message));
+  await becomes("the source of raw HTML in a component", RAW.replace("old", "new").replace("Kept", "Other"));
+  await sleep(400);
+  fs.writeFileSync(sheet, parts);
+  await sleep(900);
+
   const pic = "![Pic](/images/pic.png)";
   for (const [what, before, after] of [
     ["that ends in a picture, before it, with a list inside", `- Outer item ${pic}\n  - Inner item\n`, `- Outer item\n-\n- New${pic}\n  - Inner item\n`],

@@ -814,7 +814,7 @@ async function insertComponent(component) {
   }
   const near = caretBlock() ?? picked;
   const open = openTag(component.name, attributes);
-  const body = await api('render', { markdown: component.content ? open + ((!component.custom && BUILTIN_BODY[component.name]) || '\n\n') + '{{< /' + component.name + ' >}}' : open });
+  const body = await rendered(component.content ? open + ((!component.custom && BUILTIN_BODY[component.name]) || '\n\n') + '{{< /' + component.name + ' >}}' : open);
   insertBlocks(buildBlocks(body.blocks), near?.isConnected ? near : undefined);
   // The words that stand for text are there to be typed over.
   const at = !component.custom && BUILTIN_BODY[component.name]?.trim() && caretRange();

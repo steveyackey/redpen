@@ -38,12 +38,18 @@ export async function openBrowser({ work, start }) {
   const waiting = new Map(), hearing = new Map();
   socket.onmessage = (event) => { const m = JSON.parse(event.data); hearing.get(m.method)?.(m.params); waiting.get(m.id)?.(m.result ?? m); waiting.delete(m.id); };
   // Chrome can lose the answer of a page that is just being replaced.
-  const send = (method, params = {}) => new Promise((done) => {
+  const send = (method, params = {}) => new Promise((done, fail) => {
     const mine = ++id, late = setTimeout(() => { waiting.delete(mine); done({ exceptionDetails: { text: "no answer to " + method } }); }, 2000);
-    waiting.set(mine, (reply) => { clearTimeout(late); done(reply); });
+    // A key or click that the browser refuses would leave a check that tests nothing.
+    waiting.set(mine, (reply) => { clearTimeout(late); if (reply.error && method.startsWith("Input.")) fail(new Error("refused " + method + " " + JSON.stringify(params) + ": " + reply.error.message)); else done(reply); });
     socket.send(JSON.stringify({ id: mine, method, params }));
   });
+  // An error in the page would go unseen, as the page often looks right until it is saved.
+  let thrown = null;
+  hearing.set("Runtime.exceptionThrown", ({ exceptionDetails: { exception, text } }) => { thrown ??= exception?.description ?? text; });
+  await send("Runtime.enable");
   const run = async (body) => {
+    if (thrown) { const what = thrown; thrown = null; throw new Error("the page threw " + what); }
     const reply = await send("Runtime.evaluate", { expression: `(async () => { ${body} })()`, awaitPromise: true, returnByValue: true });
     if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
     return reply.result?.value;

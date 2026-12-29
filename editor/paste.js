@@ -41,24 +41,27 @@ function copied(range) {
     return { markdown, plain: markdown, words: bareWords(picked), html: picked.outerHTML.replaceAll(KEPT, ''), edges: from };
   }
   const box = selectedParts(range);
-  const raw = range.toString().replace(HOLDERS, '');
+  const raw = plainSpaces(range.toString()).replace(HOLDERS, '');
   const top = elementAt(range.commonAncestorContainer);
   const first = elementAt(range.startContainer).closest('li');
   const edges = {
     ...from,
     // How many lists further in the first text is than the first item.
     depth: first && root.contains(first) ? levelOf(first) - levelOf(top.closest('li')) - (top.closest('li') && !isList(top) ? 0 : 1) : undefined,
+    // Whether it began or ended in a component, and went on outside of it.
+    leaves: hostAround(range.startContainer) !== root && !hostAround(range.startContainer).contains(range.endContainer),
+    enters: hostAround(range.endContainer) !== root && !hostAround(range.endContainer).contains(range.startContainer),
     item: elementAt(range.commonAncestorContainer).tagName === 'LI',
     start: !caretAtEdge(range, elementAt(range.startContainer).closest(TEXT_BLOCKS) ?? root),
-    end: !caretAtEdge(range, elementAt(range.endContainer).closest(TEXT_BLOCKS) ?? root, true),
-    before: /^\s/.test(raw) ? ' ' : '',
-    after: /\s$/.test(raw) ? ' ' : '',
+    end: !atEdge(range, elementAt(range.endContainer).closest(TEXT_BLOCKS) ?? root, true),
+    before: /^[^\S\xa0]/.test(raw) ? ' ' : '',
+    after: /[^\S\xa0]$/.test(raw) ? ' ' : '',
   };
   const markdown = regionMarkdown(box, '', '').trim();
   const words = bareWords(box);
   // The marks around a few words do harm in a terminal or a search field.
   const line = lineAt(range.startContainer);
-  const plain = line && line === lineAt(range.endContainer) && words.trim() ? words : markdown;
+  const plain = line && line === lineAt(range.endContainer) && words ? words : markdown;
   // Only the editor knows about its hard spaces.
   const walker = page.createTreeWalker(box, 4);
   while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('pre')) walker.currentNode.data = plainSpaces(walker.currentNode.data);
@@ -358,9 +361,8 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
   turn.done = new Promise((done) => { turn.end = done; });
   waiting.push(turn);
   try {
-    const raw = app.doc.fields.raw_html === true;
     let blocks;
-    try { ({ blocks } = await api('render', { markdown, raw_html: raw, from: edges.page ?? '', path: doc?.path ?? '' })); } finally { await before; }
+    try { ({ blocks } = await rendered(markdown, { from: edges.page ?? '', path: doc?.path ?? '' })); } finally { await before; }
     if (!here()) {
       toast('What you pasted was not added: you left the page before it was ready.');
       return;
@@ -442,6 +444,26 @@ function placeBlocks(elements, edges) {
   changed();
 }
 
+/** A link in a link, or bold in bold, says nothing more, and browsers take a page with nested links apart. */
+function unnest(line) {
+  if (!line || line.tagName === 'PRE') return;
+  for (const mark of ['a[href]', 'strong, b', 'em, i', 'code', 'del, s']) {
+    for (const inner of [...line.querySelectorAll(mark)].reverse()) {
+      if (line.contains(inner.parentElement.closest(mark)) && !inner.closest('[data-rp-md], [data-rp-chrome]')) inner.replaceWith(...inner.childNodes);
+    }
+  }
+}
+
+/** Typing goes on after a link that ends at the caret. */
+function leaveLink() {
+  const range = caretRange();
+  const link = range?.collapsed && lineAt(range.startContainer) ? elementAt(range.startContainer).closest('a[href]') : null;
+  if (!link || !root.contains(link) || !caretAtEdge(range, link, true)) return;
+  const holder = page.createTextNode('\u{200b}');
+  link.after(holder);
+  selection().collapse(holder, 1);
+}
+
 function putBlocks(elements, edges) {
   if (!elements.length) return;
   // Plain words in place of all the words of a link go on being the link, and the same for bold and code.
@@ -458,10 +480,12 @@ function putBlocks(elements, edges) {
   const caret = page.createTextNode('');
   if (elements.length === 1 && isText(elements[0]) && inside) {
     const [left, right] = [textBefore(inside, range), textAfter(inside, range)];
-    const nodes = [...(edges.before && !/\s$/.test(left) ? [' '] : []), ...elements[0].childNodes, ...(edges.after && !/^\s/.test(right) ? [' '] : [])];
+    // In the formatting at that end, so that it can become one with the same formatting next to it.
+    if (edges.before && !/\s$/.test(left)) spaceAt(elements[0], false);
+    if (edges.after && !/^\s/.test(right)) spaceAt(elements[0], true);
     dropFiller(inside);
     const piece = page.createDocumentFragment();
-    piece.append(...nodes, caret);
+    piece.append(...elements[0].childNodes, caret);
     const spot = caretRange() ?? range;
     const code = elementAt(spot.startContainer).closest('code');
     if (code && inside.contains(code) && piece.querySelector(THINGS + ', a[href]')) {
@@ -474,9 +498,13 @@ function putBlocks(elements, edges) {
       dropMarks(inside);
     } else spot.insertNode(piece);
   } else if (inside?.matches('td, th')) placeInCell(elements, inside, range, caret);
-  else if (inside) placeInText(elements, inside, range, edges, caret);
+  else if (inside) placeAcross(elements, inside, range, edges, caret);
   else placeBetween(elements, range);
-  if (caret.isConnected) collapseTo(caret);
+  if (caret.isConnected) {
+    unnest(lineAt(caret));
+    collapseTo(caret);
+  }
+  leaveLink();
   easeSpaces();
   settle();
   elementAt(caretRange()?.startContainer)?.scrollIntoView({ block: 'nearest' });
@@ -526,7 +554,7 @@ function dropFiller(line) {
   selection().collapse(line, at);
 }
 
-const dropBreaks = (line) => { for (const gap of [...line.childNodes]) if (gap.nodeName === 'BR') gap.remove(); };
+const dropBreaks = (line) => { for (const node of [...line.childNodes]) if (node.nodeName === 'BR') node.remove(); else if (node.nodeType === 1 && node.matches(TYPED_MARKS + ', a[href]')) dropBreaks(node); };
 
 /** The inline content of a line from the caret on, taken out of it. */
 function takeRest(line, range) {
@@ -547,8 +575,11 @@ function dropMarks(line, keep = null) {
   for (const mark of [...line.querySelectorAll('strong, b, em, i, a, code, del, s, mark, sub, sup')].reverse()) if (!mark.closest('[data-rp-md], pre') && !mark.textContent.replace(HOLDERS, '') && !hasThings(mark)) { if (keep && mark.contains(keep)) mark.before(keep); mark.remove(); }
 }
 
+/** A node, or what formatting has inside, as an empty bold line is empty. */
+const unmarked = (node) => node.nodeType === 1 && node.matches(TYPED_MARKS + ', a[href]') ? [...node.childNodes].flatMap(unmarked) : [node];
+
 /** Whether these nodes are more than line breaks and space. */
-const hasOwn = (nodes) => holdsOwn(nodes.filter((node) => node.nodeName !== 'BR' && !(node.nodeType === 1 && isList(node))));
+const hasOwn = (nodes) => holdsOwn(nodes.flatMap(unmarked).filter((node) => node.nodeName !== 'BR' && !(node.nodeType === 1 && isList(node))));
 const filled = (line) => hasOwn([...line.childNodes].filter((node) => !isBlock(node)));
 
 /** Text in a cell is a single line. A table fills empty cells, and anything else goes below the table. */
@@ -623,7 +654,7 @@ function itemParts(item) {
 /** Take the text out of an item, without the space after its checkbox. */
 function takeText(item) {
   const { text } = itemParts(item);
-  if (checkboxOf(item) && text[0]?.nodeType === 3) text[0].data = text[0].data.trimStart();
+  if (checkboxOf(item) && text[0]?.nodeType === 3) text[0].data = cutLead(text[0].data);
   return text;
 }
 
@@ -709,6 +740,56 @@ function joinItems(line, list, open, depth = Infinity) {
   return moved;
 }
 
+/**
+ * Text that was copied from inside a component to a place outside of it, or the other way, goes on in the same
+ * component instead of putting another one in it or next to it.
+ */
+function placeAcross(elements, line, range, edges, caret) {
+  const box = hostAround(line) === root ? null : hostAround(line).closest('[data-rp-open]');
+  const [first, ...more] = elements;
+  const inner = edges.leaves && box && first.dataset.rpOpen === box.dataset.rpOpen ? blocksIn(hostOf(first)) : [];
+  if (inner.length) {
+    placeInText(inner, line, range, { ...edges, end: false, after: '' }, caret);
+    if (!more.length) return;
+    const next = sibling(box, 1);
+    box.after(...more);
+    const end = endOf(more.at(-1));
+    if (!end) return;
+    if (edges.after) spaceAt(more.at(-1), true);
+    addToLine(end, [caret]);
+    const after = next && !takesNoText(next) && !isCode(next) ? startOf(next) : null;
+    if (edges.end && after && !end.matches('td, th, pre')) joinLines(end, after);
+    return;
+  }
+  placeInText(elements, line, range, edges, caret);
+  const last = elements.at(-1);
+  const next = last.isConnected && edges.enters ? sibling(last, 1) : null;
+  if (!next || last.dataset.rpOpen === undefined || next.dataset.rpOpen !== last.dataset.rpOpen) return;
+  const [end, after] = [endOf(blocksIn(hostOf(last)).at(-1)), startOf(blocksIn(hostOf(next))[0])];
+  if (edges.after && edges.end) spaceAt(last, true);
+  // Below its title.
+  const top = blocksIn(hostOf(next))[0];
+  if (top) top.before(...blocksIn(hostOf(last))); else hostOf(next).append(...blocksIn(hostOf(last)));
+  last.remove();
+  if (!end) return;
+  addToLine(end, [caret]);
+  if (edges.end && after && !end.matches('td, th, pre') && !after.matches('td, th, pre')) joinLines(end, after);
+  else if (!edges.end && isList(blockIn(hostOf(next), end))) growBack(blockIn(hostOf(next), end));
+}
+
+/** The items that a cut emptied at the start of the next list become one with the last items of this one, at each level. */
+function growBack(list) {
+  const next = list.nextElementSibling;
+  if (!next || !isList(next) || next.tagName !== list.tagName) return;
+  const [item, emptied] = [listItems(list).at(-1), listItems(next)[0]];
+  if (!item || !emptied || hasOwn(itemParts(emptied).text)) return;
+  const inner = [...item.children].at(-1);
+  item.append(...itemParts(emptied).below);
+  emptied.remove();
+  if (inner && isList(inner)) growBack(inner);
+  if (listItems(next).length) joinLists(list, next); else next.remove();
+}
+
 /** Put blocks where the caret is in a line of text. */
 function placeInText(elements, line, range, edges, caret) {
   const item = line.closest('li');
@@ -770,6 +851,8 @@ function placeInText(elements, line, range, edges, caret) {
     const below = next.tagName === 'LI' ? itemParts(next).below : into && next.closest('li') !== into ? blocksAfter(next) : [];
     // What was below the text stays at its level, also when the text now ends in an item further in.
     while (into && level && levelOf(into) > level) into = into.parentElement.closest('li');
+    // An empty line is kept open by a break.
+    if (joins && !filled(endLine)) dropBreaks(endLine);
     if (joins) addToLine(endLine, [caret, ...text]);
     else text.forEach((node) => node.remove());
     if (below.length && into) {
@@ -810,12 +893,13 @@ function levelOf(item) {
 
 /** Add a space to the first or the last words of a block. */
 function spaceAt(element, atEnd) {
-  if (!isLine(element) && !isList(element) && !isQuote(element)) return;
-  const walker = page.createTreeWalker(element, 4);
-  const texts = [];
-  while (walker.nextNode()) if (walker.currentNode.data.trim()) texts.push(walker.currentNode);
+  if (element.dataset.rpOpen !== undefined) { spaceAt(blocksIn(hostOf(element)).at(atEnd ? -1 : 0), atEnd); return; }
+  const line = isLine(element) ? element : takesNoText(element) || isCode(element) ? null : atEnd ? endOf(element) : startOf(element);
+  if (!line || line.matches('pre')) return;
+  const texts = piecesOf(line);
   const text = texts.at(atEnd ? -1 : 0);
-  if (text && !text.parentElement.closest('pre, [data-rp-md]')) text.data = atEnd ? text.data.trimEnd() + ' ' : ' ' + text.data.trimStart();
+  if (text?.nodeType !== 3) { if (text) line[atEnd ? 'append' : 'prepend'](' '); return; }
+  text.data = atEnd ? text.data.trimEnd() + ' ' : ' ' + cutLead(text.data);
 }
 
 /** What comes after the first paragraph of an item. */

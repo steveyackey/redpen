@@ -22,7 +22,12 @@ const HOLDERS = /[\u{200b}\u{fe0d}]/gu;
 
 const isBlock = (node) => node.nodeType === 1 && (BLOCK_TAGS.has(node.tagName) || (node.dataset?.rpId !== undefined && node.tagName !== 'RP-INLINE'));
 const isWord = (char) => /[\p{L}\p{N}]/u.test(char);
-const isSpace = (char) => char === '' || /\s/.test(char);
+// Once the unmarked ones are plain, a hard space is a character like others, also at the edge of a line.
+const isSpace = (char) => char === '' || /[^\S\xa0]/.test(char);
+const cutStart = (text) => text.replace(/^[^\S\xa0]+/, '');
+const cutEnd = (text) => text.replace(/[^\S\xa0]+$/, '');
+/** In the page: without the spaces at the start that do not show, or that only the editor needs. */
+const cutLead = (text) => text.replace(/^(?:\xa0(?!\u{fe0d})|[^\S\xa0])+/u, '');
 const isPunctuation = (char) => char !== '' && !isSpace(char) && !isWord(char);
 const lastChar = (text) => [...text.slice(-2)].at(-1) ?? '';
 const firstChar = (text) => [...text.slice(0, 2)][0] ?? '';
@@ -83,7 +88,7 @@ function escapeText(text, before, after, context) {
     else if (char === '<') escape = /[A-Za-z/!?]/.test(next) || (prev === '{' && text[i - 2] === '{');
     else if (char === '&') escape = /^&(#\d+|#[xX][\da-fA-F]+|\w+);/.test(rest);
     else if (char === '|') escape = context.cell;
-    if (char === NBSP) out += isSpace(prev) || isSpace(next) ? ' ' : '&nbsp;';
+    if (char === NBSP) out += '&nbsp;';
     else out += (escape ? '\\' : '') + char;
   }
   return out;
@@ -96,7 +101,7 @@ function inlineTokens(nodes, context) {
   const out = [];
   for (const node of nodes) {
     if (node.nodeType === 3) {
-      const text = (context.paste ? node.data : plainSpaces(node.data)).replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
+      const text = (context.paste ? node.data.replace(/(?<=^|\s)\xa0|\xa0(?=\s|$)/g, ' ') : plainSpaces(node.data)).replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
       if (text) out.push({ type: 'text', text });
       continue;
     }
@@ -183,14 +188,14 @@ function trimmed(tokens) {
   let after = '';
   while (tokens[0]?.type === 'text') {
     const { text } = tokens[0];
-    const rest = text.trimStart();
+    const rest = cutStart(text);
     before += text.slice(0, text.length - rest.length);
     if (rest) { tokens[0] = { type: 'text', text: rest }; break; }
     tokens.shift();
   }
   while (tokens.at(-1)?.type === 'text') {
     const { text } = tokens.at(-1);
-    const rest = text.trimEnd();
+    const rest = cutEnd(text);
     after = text.slice(rest.length) + after;
     if (rest) { tokens[tokens.length - 1] = { type: 'text', text: rest }; break; }
     tokens.pop();
@@ -219,7 +224,7 @@ function inlineMarkdown(nodes, context = {}) {
     const next = tokens[i + 1];
     if (token.type === 'text') {
       let text = context.oneLine ? token.text.replace(/\n/g, ' ') : token.text;
-      if (tokens[i - 1]?.type === 'break') text = text.trimStart();
+      if (tokens[i - 1]?.type === 'break') text = cutStart(text);
       if (!text) return;
       const after = !next ? '' : next.type === 'break' ? '\n' : next.type === 'text' ? firstChar(next.text) : '*';
       const before = i === 0 || tokens[i - 1].type === 'break' ? '' : afterRaw ? '*' : lastChar(out);
@@ -272,7 +277,7 @@ function listMarkdown(list, context) {
   const loose = items.some((item) => [...item.children].some((child) => child.tagName === 'P'));
   const ordered = list.tagName === 'OL';
   let number = Number(list.getAttribute('start') ?? 1);
-  const inner = { ...context, bullet: ordered ? undefined : context.bullet, delimiter: undefined, sameNumber: false };
+  const inner = { ...context, bullet: ordered ? undefined : context.varied ? (context.bullet === '+' ? '-' : '+') : context.bullet, delimiter: undefined, sameNumber: false };
   const written = items.map((item) => {
     const marker = ordered ? number + (context.delimiter ?? '.') : (context.bullet ?? '-');
     if (!context.sameNumber) number += 1;
@@ -285,8 +290,9 @@ function listMarkdown(list, context) {
     if (box) text = (box.hasAttribute('checked') ? '[x] ' : '[ ] ') + text;
     return (marker + ' ' + text.replace(/\n(?=[^\n])/g, '\n' + ' '.repeat(marker.length + 1))).trimEnd();
   });
-  // Empty items inside each other would read as a line across the page.
-  if (written.some((text) => /^([-*])( \1){2,}$/m.test(text)) && context.bullet !== '+') return listMarkdown(list, { ...context, bullet: '+' });
+  // Empty items inside each other would read as a line across the page. The lists inside get another marker, as this
+  // one may stand next to a list that has it.
+  if (!context.varied && written.some((text) => /^([-*])( \1){2,}$/m.test(text))) return listMarkdown(list, { ...context, varied: true });
   return written.join(loose ? '\n\n' : '\n');
 }
 

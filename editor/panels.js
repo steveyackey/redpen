@@ -243,6 +243,12 @@ const SHOWN_FIELDS = ['title', 'description', 'summary', 'date', 'draft', 'tags'
 /** Fields redpen understands, offered under "Add a field". */
 const KNOWN_FIELDS = { categories: 'list', series: 'text', updated: 'date', image: 'image', author: 'text', excerpt: 'lines', template: 'text', toc: 'toggle', hidden: 'toggle', search: 'toggle', sidebar: 'toggle', section_title: 'text', section_order: 'number' };
 
+/** Safari tells that a typed date changed only when the field is left. A year that is being typed is no date yet. */
+const dateEvents = (set) => ({
+  oninput: ({ target }) => { if (/^[12]\d{3}-/.test(target.value)) set(target.value); },
+  onchange: ({ target }) => set(target.value || null),
+});
+
 function drawDetails() {
   const panel = $('details');
   const { doc } = app;
@@ -273,7 +279,7 @@ function drawDetails() {
     labelled('Title', h('input', { type: 'text', value: text('title'), placeholder: 'Untitled', oninput: (event) => app.set('title', event.target.value || null) })),
     labelled('Description', description, left),
   ];
-  if (kind === 'post' || fields.date) main.push(labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), onchange: (event) => app.set('date', event.target.value || null) })));
+  if (kind === 'post' || fields.date) main.push(labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), ...dateEvents((value) => app.set('date', value)) })));
   if (kind === 'post' || uses('tags')) main.push(list('tags', 'Tags'));
   // A site that has none finds them under "Add a field".
   if (uses('categories')) main.push(named('categories', list('categories', 'Categories')));
@@ -353,7 +359,7 @@ function otherField(name) {
     control = labelled(words(name), ...imageInput(value ?? '', (next) => set(next || null)));
   } else {
     const date = KNOWN_FIELDS[name] === 'date' && (!value || /^\d{4}-\d\d-\d\d$/.test(value));
-    control = labelled(words(name), ...(date ? [h('input', { type: 'date', value: value ?? '', onchange: (event) => set(event.target.value || null) })]
+    control = labelled(words(name), ...(date ? [h('input', { type: 'date', value: value ?? '', ...dateEvents(set) })]
       : (value ?? '').length > 80 || KNOWN_FIELDS[name] === 'lines' ? [h('textarea', { rows: 3, value: value ?? '', onchange: (event) => set(event.target.value || null) })]
         : suggestInput({ value: value ?? '', onchange: (event) => set(event.target.value || null) }, valuesOf(name))));
   }
@@ -496,7 +502,7 @@ async function redrawCode(element) {
   const markdown = codeMarkdown(element);
   if (element.dataset.rpDrawn === markdown) return element;
   const id = element.dataset.rpId;
-  const body = await api('render', { markdown });
+  const body = await rendered(markdown);
   if (!element.isConnected || element.contains(caretRange()?.startContainer ?? null) || codeMarkdown(element) !== markdown || body.blocks.length !== 1) return element;
   const made = buildBlocks(body.blocks)[0];
   if (id === undefined) delete made.dataset.rpId;
@@ -562,7 +568,7 @@ async function applyAttributes(attributes) {
   const element = settingsFor;
   const open = openTag(element.dataset.rpName, attributes);
   const holds = element.dataset.rpOpen !== undefined;
-  const body = await api('render', { markdown: holds ? open + '\n\n' + element.dataset.rpClose : open });
+  const body = await rendered(holds ? open + '\n\n' + element.dataset.rpClose : open);
   if (turn !== applying || !element.isConnected || body.blocks.length !== 1 || body.blocks[0].kind !== 'shortcode') return;
   const id = element.dataset.rpId;
   const made = buildBlocks(body.blocks)[0];
@@ -592,7 +598,7 @@ function markdownSettings(element) {
       changed();
       if (made?.[0]) enterBlock(made[0]);
     } else {
-      const body = await api('render', { markdown: area.value });
+      const body = await rendered(area.value);
       const made = buildBlocks(body.blocks)[0];
       pick(null);
       element.replaceWith(...(made?.childNodes ?? []));
