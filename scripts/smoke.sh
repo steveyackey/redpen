@@ -169,13 +169,12 @@ case "$(uname -s)" in MINGW*|MSYS*)
   # A program that has the file open lets others read it, not replace it.
   powershell.exe -NoProfile -Command "\$f = [IO.File]::Open('$(cygpath -w "$SITE/templates/404.html")', 'Open', 'Read', 'Read'); New-Item held | Out-Null; while (Test-Path held) { Start-Sleep -Milliseconds 50 }; \$f.Close()" &
   holder=$!
-  for _ in $(seq 1 100); do [ -e held ] && break; sleep 0.1; done
-  [ -e held ] || fail "the file was not held open"
+  for _ in $(seq 1 600); do [ -e held ] && break; sleep 0.1; done
+  [ -e held ] || { kill "$holder"; fail "the file was not held open"; }
   "$BIN" update-theme "$SITE" --apply > theme.txt 2>&1 && code=0 || code=$?
   rm held
   wait "$holder"
-  cat theme.txt
-  [ "$code" = 1 ] && grep -q "nothing was changed" theme.txt || fail "an open file: $code"
+  [ "$code" = 1 ] && grep -q "nothing was changed" theme.txt || fail "an open file: $(cat theme.txt)"
   cmp "$SITE/templates/404.html" 404.old || fail "an open file was changed" ;;
 esac
 
