@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.13.0](https://github.com/steveyackey/redpen/compare/v0.12.2...v0.13.0) (2026-12-29)
+
+### Features
+
+* publish a site under a path of a domain ([67e2289](https://github.com/steveyackey/redpen/commit/67e228976a6da3b44825d4ecce12ddac30c85888))
+
+### Bug Fixes
+
+* name search addresses, menus, and base_url problems under a path ([147c2be](https://github.com/steveyackey/redpen/commit/147c2be67ced5c8eee169e0a6da9989d31d56726))
+* name search pages of themes before 0.3.1 under a path, which need redpen update-theme ([36ab521](https://github.com/steveyackey/redpen/commit/36ab52110265959438f45f5885c794404e05c405))
+
 ## [0.12.2](https://github.com/steveyackey/redpen/compare/v0.12.1...v0.12.2) (2026-12-29)
 
 ### Bug Fixes
