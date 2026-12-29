@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/steveyackey/redpen/compare/v0.8.1...v0.9.0) (2026-12-29)
+
+### Features
+
+* **editor:** arrange docs by dragging, and rename, move, merge, and delete sections ([4a0f6c3](https://github.com/steveyackey/redpen/commit/4a0f6c3750cb93fcd25ce11537f8d70fd2976434))
+
+### Bug Fixes
+
+* **editor:** go Back and Forward right after typing ([a3af141](https://github.com/steveyackey/redpen/commit/a3af141777251238347d8a2758d06bcc94846a4d))
+* **editor:** keep every part of the window on one page, and links right after a move ([5c06246](https://github.com/steveyackey/redpen/commit/5c06246d13539dbe1aead9c29bcf6502c9b74c25))
+* **editor:** keep the page closed until it is back after a move, an undo, or the trash ([2489eba](https://github.com/steveyackey/redpen/commit/2489ebab85a92d0d76f6a24dfb6d417e986ea7d6))
+* **editor:** keep the text after Back, and the Undo of a move, merge, or delete ([856973a](https://github.com/steveyackey/redpen/commit/856973a5e36d27550473575d334e206294857dd5))
+* **editor:** lose no page, word, comment, or permission when files change ([84e3ed4](https://github.com/steveyackey/redpen/commit/84e3ed4d1f623040802b8a809112e8390b7a8a0b))
+
 ## [0.8.1](https://github.com/steveyackey/redpen/compare/v0.8.0...v0.8.1) (2026-12-28)
 
 ### Bug Fixes
