@@ -176,10 +176,13 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
     problems
 }
 
+priv fn copy_path_of(cfg: SiteConfig) -> Option<str> { if cfg.markdown_mirrors || cfg.llms { .Some(site_path(cfg.base_url)) } else { .None } }
+
 priv fn load_site(root: str, force_drafts: bool) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let cfg = load_config(root)?
     let drafts = force_drafts || cfg.include_drafts
     let ts = load_templates("$root/${cfg.templates_dir}")?
+    ts.copy_path = copy_path_of(cfg)
     let posts = filter_published(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
     let pages = filter_published(load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
     let docs = filter_published(load_docs_with(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)

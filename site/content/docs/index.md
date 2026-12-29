@@ -40,6 +40,6 @@ This site publishes the same content in several forms:
 | Browser search | [/search/](/search/) |
 | Raw page Markdown | The Markdown link at the bottom of any page, or append `index.md` to its URL |
 
-{{< callout type="tip" title="Links inside Markdown mirrors stay as Markdown" >}}
-Docs pages are written with relative `.md` links such as `[Install](start/install.md)`. Built HTML rewrites them to page URLs; Markdown mirrors, `llms*.txt`, and the search index keep the original `.md` links.
+{{< callout type="tip" title="Links work in the HTML and in the Markdown copies" >}}
+Docs pages are written with relative `.md` links such as `[Install](start/install.md)`. The HTML, the Markdown mirrors, and `llms*.txt` get the address of the page instead. The search index keeps the text as written.
 {{< /callout >}}

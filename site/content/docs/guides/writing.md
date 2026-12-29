@@ -118,7 +118,7 @@ In built HTML, each relative or root-relative `.md` `href` (with optional `#frag
 - Fragments are preserved.
 - External `http(s)://`, `mailto:`, protocol-relative, fragment-only, and query-string links are left alone.
 
-Template links (including the `Read as Markdown` mirror link and `<link rel="alternate" type="text/markdown">`) are never rewritten. Markdown mirrors, `llms*.txt`, and `search-index.json` `text` keep the original `.md` links, so agents can follow them through the source tree.
+Template links (including the `Read as Markdown` mirror link and `<link rel="alternate" type="text/markdown">`) are never rewritten. Markdown mirrors and `llms*.txt` get the address of the page too, so agents can follow the links from any copy. `search-index.json` `text` keeps them as written.
 
 ## Tags, topics, archives, and series
 

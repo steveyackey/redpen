@@ -99,7 +99,7 @@ Ordering rules:
 
 - Start body headings at `##`; the frontmatter `title` is the page's only `<h1>`.
 - Give every page a real `description` (used in meta, cards, `llms.txt`, `llms-small.txt`, search results).
-- Write relative `.md` links: `[Install](../guides/install.md#verify)`. Rendered HTML rewrites them to page URLs; Markdown mirrors/llms keep `.md` links.
+- Write relative `.md` links: `[Install](../guides/install.md#verify)`. Rendered HTML and Markdown mirrors/llms get the page URL instead.
 - Keep navigation editorial with `order`, `section_order`, `section_title`, and `sidebar_label` rather than moving files only for sort order.
 - Put task steps first, options in tables, and code fences with language tags (add `title="file.toml"` for a styled code frame).
 - Exercise the built output with `redpen audit` and `redpen serve` before finishing. Rebuilds prune stale generated files via `.redpen-manifest.json`; unknown files (for example `CNAME`) are preserved. On a docs-only site, remove `templates/tags.html` and rebuild to prune an old `/tags/` page.
@@ -180,7 +180,7 @@ There is no tabs shortcode (tabs need script or hidden content). Render alternat
 - **Home page is included in search/llms.** `/` (`content/pages/index.md`, mirror `/index.md`) is indexed first among pages in `search-index.json`/`/search/` and included in `llms.txt`/`llms-full.txt`/`llms-small.txt`. A synthetic home without `index.md` is not indexed.
 - **Stale output is pruned safely.** Every build writes `<output>/.redpen-manifest.json`; the next build removes prior manifest paths not written this time (stale posts/tags/templates/pages/mirrors/bundles). Deletion is files-only, rejects unsafe paths, ignores missing files, excludes the manifest, and never touches unknown files (for example `CNAME`). A docs-only site no longer needs manual `/tags/` cleanup: remove `templates/tags.html` and rebuild.
 - **Drafts are excluded everywhere** unless `--drafts` (use for local preview, for example `redpen serve --drafts`) or `drafts: true` in `site.yaml`.
-- **"Read as Markdown" mirrors work.** Link rewriting applies only to `.md` links inside rendered Markdown content, not template chrome, so the theme's mirror link and `<link rel="alternate">` keep pointing at `…/index.md`. You do not need a `?raw=1` query workaround.
+- **"Read as Markdown" mirrors work.** Link rewriting applies to `.md` links inside Markdown content, not template chrome, so the theme's mirror link and `<link rel="alternate">` keep pointing at `…/index.md`. You do not need a `?raw=1` query workaround.
 
 ## Blog pages: tags, topics, and archive
 
@@ -217,7 +217,7 @@ There is no tabs shortcode (tabs need script or hidden content). Render alternat
 
 ## Markdown links
 
-Write links to other Markdown sources as relative `.md` links (`./install.md`, `../guides/setup.md#verify`, `/docs/guides/install.md`). In rendered Markdown content only, each `.md` `href` (with optional `#fragment`) is rewritten to the page URL (directory-style trailing slash, `./`/`../` resolved against the current page URL, fragment preserved). External `http(s)://`, `mailto:`, and `javascript:` links are left alone. Template links, including the "Read as Markdown" mirror link and `<link rel="alternate" type="text/markdown">`, are not rewritten. Markdown mirrors, `llms*.txt`, and `search-index.json` `text` keep the original `.md` links.
+Write links to other Markdown sources as relative `.md` links (`./install.md`, `../guides/setup.md#verify`, `/docs/guides/install.md`). In rendered Markdown content only, each `.md` `href` (with optional `#fragment`) is rewritten to the page URL (directory-style trailing slash, `./`/`../` resolved against the current page URL, fragment preserved). External `http(s)://`, `mailto:`, and `javascript:` links are left alone. Template links, including the "Read as Markdown" mirror link and `<link rel="alternate" type="text/markdown">`, are not rewritten. Markdown mirrors and `llms*.txt` get the same page URLs, also for links with a query and files next to the page, with the path of `base_url` in front. `search-index.json` `text` keeps links as written.
 
 ## Agent-facing outputs
 

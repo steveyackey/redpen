@@ -31,7 +31,7 @@ These pages list exactly what redpen accepts and what it writes. Use them when y
 | `--json` | Print one machine-readable JSON value on stdout |
 | `{{ page.field }}` | A template expression |
 | Quoted dates | Write `date: "2026-12-27"` so YAML treats the value as a string |
-| Relative `.md` links | Rewritten to page URLs in HTML only; kept in Markdown mirrors |
+| Relative `.md` links | Rewritten to page URLs in HTML, Markdown mirrors, and `llms*.txt` |
 
 ## Exit codes
 

@@ -1,0 +1,107 @@
+/// Links in the Markdown copies of pages.
+///
+/// A page links to `../start/install.md`, but its copy is at `/docs/guides/x/index.md` and also in
+/// `llms-full.txt`, where that leads nowhere. So a copy names the address of the page, like the HTML.
+namespace redpen
+
+/// The path of `base_url`, such as `/team/site` for a site that is not at the top of its host.
+priv fn site_path(base_url: str) -> str {
+    let from = base_url.find("://") ?? u64.MAX
+    if from == u64.MAX { return "" }
+    let .Some(at) = find_from(base_url, from + 3u64, "/") else { return "" }
+    let path = trim_slashes(base_url[at..at + path_end(base_url[at..base_url.len()])]).clone()
+    if path.is_empty() { "" } else { "/$path" }
+}
+
+/// `body` with the address of the page or file that each link leads to from the page at `url`, or
+/// `None` when no link has to change. Code stays as written, and so do links to other websites, to
+/// headings of the page itself, and from the top of the site. `tags` tells whether HTML counts.
+priv fn copy_links(body: str, url: str, index_page: bool, tags: bool, top: str) -> Option<str> {
+    if !has_site_link(body, tags) { return .None }
+    let base = link_rewrite_base(url, index_page)
+    let out = std.text.with_capacity(body.len() + 256u64)
+    let last: u64 = 0u64
+    for (start, end) in link_spots(body) {
+        if start < last || !is_whole_link(body, start, end, tags) { continue }
+        let .Some(next) = copy_address(body[start..end], url, base, top) else { continue }
+        out.push(body[last..start])
+        out.push(next)
+        last = end
+    }
+    if last == 0u64 { return .None }
+    out.push(body[last..body.len()])
+    .Some(out)
+}
+
+/// Whether a link could need another address, without reading the text as Markdown.
+priv fn has_site_link(body: str, tags: bool) -> bool {
+    if tags && (body.contains("href=") || body.contains("src=")) { return true }
+    let pos: u64 = 0u64
+    while find_from(body, pos, "]") is .Some(at) {
+        pos = at + 1u64
+        if pos >= body.len() { return false }
+        if body.byte(pos) != '(' && body.byte(pos) != ':' { continue }
+        let i = pos + 1u64
+        while i < body.len() && (is_ws(body.byte(i)) || body.byte(i) == '<') { i += 1u64 }
+        let end = i
+        while end < body.len() && !is_ws(body.byte(end)) && body.byte(end) != ')' { end += 1u64 }
+        let value = body[i..end]
+        if value.is_empty() || value.byte(0) == '#' || value.starts_with("https://") || value.starts_with("http://") { continue }
+        if value.byte(0) != '/' || value.contains(".md") { return true }
+    }
+    false
+}
+
+/// Whether the destination from `start` to `end` is one that Markdown reads as a link, as in
+/// `[text](here "title")` and `[name]: here`, or the `href` or `src` of a tag.
+priv fn is_whole_link(s: str, start: u64, end: u64, tags: bool) -> bool {
+    if start == 0u64 { return false }
+    let before = s.byte(start - 1u64)
+    if before == '"' || before == '\'' {
+        let tag = s[0..start - 1u64]
+        for name in ["href=", "src="] { if tags && tag.ends_with(name) && tag.len() > name.len() && is_ws(tag.byte(tag.len() - name.len() - 1u64)) { return true } }
+        return false
+    }
+    let from = start
+    while from > 0u64 && (is_ws(s.byte(from - 1u64)) || s.byte(from - 1u64) == '<') { from -= 1u64 }
+    if from == 0u64 { return false }
+    let inline = s.byte(from - 1u64) == '('
+    let i = end
+    if before == '<' {
+        if i >= s.len() || s.byte(i) != '>' { return false }
+        i += 1u64
+    }
+    let gap = i
+    while i < s.len() && is_ws(s.byte(i)) && (inline || s.byte(i) != '\n') { i += 1u64 }
+    if i >= s.len() { return !inline }
+    let b = s.byte(i)
+    if b == if inline { ')' } else { '\n' } { return true }
+    i > gap && (b == '"' || b == '\'' || b == '(')
+}
+
+/// The address that `value` has from everywhere, or `None` when it can stay.
+priv fn copy_address(value: str, url: str, base: str, top: str) -> Option<str> {
+    if value.is_empty() || value.starts_with("#") || value.starts_with("//") || has_url_scheme(value) || value.contains("{") || value.contains("\n") { return .None }
+    let cut = path_end(value)
+    if cut == 0u64 { return .None }
+    let path = value[0..cut].clone()
+    let rest = value[cut..value.len()]
+    if path.ends_with(".md") {
+        let .Some(there) = links_rewrite_href(path, base) else { return .None }
+        return .Some("$top$there$rest")
+    }
+    if path.starts_with("/") { return .None }
+    // Files next to the page: from its own directory, as a browser reads them.
+    let parts: Vec<str> = Vec.new()
+    let own = url.split("/")
+    for i in 0..own.len() { if i + 1u64 < own.len() && !own[i].is_empty() { parts.push(own[i].clone()) } }
+    let open = false
+    for part in path.split("/") {
+        open = part.is_empty() || part == "." || part == ".."
+        if part == ".." {
+            if parts.len() > 0u64 { parts.truncate(parts.len() - 1u64) }
+        } else if !open { parts.push(part.clone()) }
+    }
+    let end = if open && parts.len() > 0u64 { "/" } else { "" }
+    .Some("$top/${std.text.join(parts, "/")}$end$rest")
+}

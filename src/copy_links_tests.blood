@@ -1,0 +1,60 @@
+namespace redpen
+
+priv fn cl_copy(body: str) -> str { copy_links(body, "/docs/guides/a/", false, false, "") ?? body.clone() }
+
+test "copy links: pages, sections, posts, and files get the address of the page" {
+    for (written, copy) in [
+        ("[a](b.md)", "[a](/docs/guides/b/)"),
+        ("[a](../start/install.md#with-docker \"T\")", "[a](/docs/start/install/#with-docker \"T\")"),
+        ("[a](../start/install.md?v=1#x)", "[a](/docs/start/install/?v=1#x)"),
+        ("[a](../index.md) and [b](/blog/post.md)", "[a](/docs/) and [b](/blog/post/)"),
+        ("![p](pic.png) ![q](<my pic.png>) [z](../b/)", "![p](/docs/guides/a/pic.png) ![q](</docs/guides/a/my pic.png>) [z](/docs/guides/b/)"),
+        ("[r][q]\n\n[q]: ./b.md \"T\"\n[s]: <c.md>\n", "[r][q]\n\n[q]: /docs/guides/b/ \"T\"\n[s]: </docs/guides/c/>\n"),
+        ("- [a](b.md)\n  > [c](c.md)\n", "- [a](/docs/guides/b/)\n  > [c](/docs/guides/c/)\n"),
+        ("[![i](i.png)](b.md)", "[![i](/docs/guides/a/i.png)](/docs/guides/b/)"),
+        ("[up](../../../../../x.md) [é](é.md)", "[up](/x/) [é](/docs/guides/é/)"),
+    ] { assert cl_copy(written) == copy }
+}
+
+test "copy links: code, other websites, headings, and text that only looks like a link stay" {
+    for text in ["`[a](b.md)`", "```md\n[a](b.md)\n```\n", "    [a](b.md)\n", "[a](#x) [b](https://a.example/b.md) [c](mailto:a@b.md) [d](//c.example/x.md) [e](/images/a.png) [f](/docs/)", "\\[a](b.md\\)", "[Note]: read this first", "f[i](not a link)", "<a href=\"b.md\">", "[a](?x=1)", "[", "]", "[a](", "[a]:", "[a](<b.md", "[a](b.md x)"] {
+        assert cl_copy(text) == text
+    }
+}
+
+test "copy links: an index page, HTML, and a site under a path" {
+    assert copy_links("[a](b.md) [c](pic.png)", "/docs/guides/", true, false, "/team/site") == .Some("[a](/team/site/docs/guides/b/) [c](/team/site/docs/guides/pic.png)")
+    assert copy_links("[a](b.md)", "/", true, false, "") == .Some("[a](/b/)")
+    assert copy_links("<a class=\"x\" href=\"b.md\">b</a> <img src='p.png' alt=\"c.md\">", "/docs/a/", false, true, "") == .Some("<a class=\"x\" href=\"/docs/b/\">b</a> <img src='/docs/a/p.png' alt=\"c.md\">")
+    // Letters of several bytes right before a value, and names that only end like one of these.
+    assert copy_links("<a é=\"/日.md\" data-href=\"b.md\"\nhref=\"b.md\">", "/", true, true, "") == .Some("<a é=\"/日.md\" data-href=\"b.md\"\nhref=\"/b/\">")
+    assert copy_links("<a href=\"\nb.md\">", "/", true, true, "") == .None
+    for (address, path) in [("https://example.com", ""), ("https://example.com/", ""), ("https://example.com/team/site/", "/team/site"), ("", ""), ("/x", "")] { assert site_path(address) == path }
+}
+
+test "copy links: the copy and the llms files hold them, and search keeps the words" {
+    let ts = TemplateSet.new()
+    ts.copy_path = .Some("")
+    let d = doc_from_source_with(.Doc, "guides/a.md", "---\ntitle: A\n---\n\nSee [b](b.md) and {{< kbd >}}Esc{{< /kbd >}}.\n", "docs", 160u64, false, ts)?
+    assert doc_markdown(d) == "\nSee [b](/docs/guides/b/) and Esc.\n"
+    let plain = doc_from_source_with(.Doc, "guides/a.md", "See [b](b.md).\n", "docs", 160u64, false, ts)?
+    assert doc_markdown(plain) == "See [b](/docs/guides/b/).\n" && doc_words(plain) == "See [b](b.md).\n"
+    let full = llms_full_txt_with_docs(default_config(), [plain], Vec.new(), Vec.new(), .None)
+    assert full.contains("See [b](/docs/guides/b/).")
+}
+
+test "copy links: any text is safe, across seeds" (seed: u64) {
+    let pieces = ["[", "]", "](", ")", "]:", "<", ">", "é", "日本.md", "b.md", "../", " ", "\n", "\"", "`", "```", "\\", "#x", "?q", "/", "- ", "> ", "    ", "src=", "href=", "<a "]
+    let state = seed
+    for _ in 0..300 {
+        let text = ""
+        state = prop_next(state)
+        for _ in 0..(state >> 16u64) % 16u64 {
+            state = prop_next(state)
+            text.push(pieces[(state >> 16u64) % pieces.len()])
+        }
+        // Only addresses change, so every line stays.
+        let copy = copy_links(text, "/é/a/", false, true, "/日") ?? text
+        assert copy.split("\n").len() == text.split("\n").len()
+    }
+}

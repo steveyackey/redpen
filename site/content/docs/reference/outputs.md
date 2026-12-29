@@ -50,7 +50,7 @@ When `markdown_mirrors: true` (default), each content page gets a mirror at its 
 
 Mirror contents:
 
-- **Posts, pages, docs pages, and docs landing:** the Markdown body without its frontmatter. Fence `title=` metadata and relative `.md` links stay as written. The tags of shortcodes and components are left out: the text inside stays, titles become bold lines, and links and images become Markdown. The same goes for the llms files.
+- **Posts, pages, docs pages, and docs landing:** the Markdown body without its frontmatter. Fence `title=` metadata stays as written. Links to pages and to files next to the page become addresses from the top of the site (see [Links](#links-in-markdown-mirrors)). The tags of shortcodes and components are left out: the text inside stays, titles become bold lines, and links and images become Markdown. The same goes for the llms files.
 - **Home:** the body of `content/pages/index.md` when present and non-empty; otherwise a generated `# <title>` and blockquote description.
 - **Not generated for:** synthetic blog, tags, tag, topics, topic, search, and 404 routes, and a synthetic docs landing without a source `index.md`.
 - Mirrors are advertised with `<link rel="alternate" type="text/markdown">` and the default theme's `Read as Markdown` link. Both point directly at the mirror URL; link rewriting never changes them.
@@ -169,7 +169,22 @@ During rendering of a Markdown body, redpen rewrites `href` values in the render
 - Relative and root-relative paths are resolved: `./` and `../` are normalized against the page URL (with `index.md` pages resolved relative to their directory), a trailing `index` segment is dropped, and a trailing slash is added.
 - Fragments are preserved: `../reference/cli.md#update` becomes `/docs/reference/cli/#update`.
 - Links with an external scheme (`http:`, `https:`, `mailto:`, `javascript:`, and any other scheme), protocol-relative `//` links, fragment-only links, and links containing `?` are untouched.
-- Rewriting applies only to rendered Markdown content HTML. Template output (including mirror links and `<link rel="alternate">`), Markdown mirrors, `llms*.txt`, `search-index.json` `text`, and static files are never rewritten.
+- Rewriting applies only to rendered Markdown content HTML. Template output (including mirror links and `<link rel="alternate">`), `search-index.json` `text`, and static files are never rewritten.
+
+### Links in Markdown mirrors
+
+Markdown mirrors, `llms-full.txt`, and the docs bundles hold the same text in different places, so a relative link in them would lead nowhere. redpen writes the address from the top of the site instead:
+
+| In the page `content/docs/guides/a.md` | In the copies |
+| --- | --- |
+| `[Install](../start/install.md#docker)` | `[Install](/docs/start/install/#docker)` |
+| `[Next](b.md?v=2)` | `[Next](/docs/guides/b/?v=2)` |
+| `![Plan](plan.png)` | `![Plan](/docs/guides/a/plan.png)` |
+| `[name]: b.md "Title"` | `[name]: /docs/guides/b/ "Title"` |
+
+- When `base_url` has a path, such as `https://example.com/team/`, these addresses start with `/team`.
+- Links to other websites, to headings of the same page, and to addresses that already start with `/` stay as written, except `/….md` links to pages.
+- Code blocks and inline code stay as written.
 
 ## Determinism
 

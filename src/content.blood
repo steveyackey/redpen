@@ -40,7 +40,7 @@ pub struct Doc {
     pub draft: bool
     pub template: str
     pub body: str
-    /// The body as readers get it, and its words for search, when it has shortcodes.
+    /// The body as readers get it, and its words for search, when it has shortcodes or links to other pages.
     pub reader_copy: Option<ReaderCopy>
     pub html: str
     pub toc: Vec<TocEntry>
@@ -414,19 +414,25 @@ priv fn doc_from_source(kind: DocKind, rel: str, src: str, blog_path: str, excer
 
 pub struct ReaderCopy {
     pub markdown: str
-    pub words: str
+    /// None when they are those of the body.
+    pub words: Option<str>
 }
 
-priv fn reader_copy_of(body: str, ts: TemplateSet) -> Option<ReaderCopy> {
-    if !body.contains("{{<") { return .None }
-    .Some(ReaderCopy { markdown: reader_markdown(body, ts, true), words: reader_markdown(body, ts, false) })
+priv fn reader_copy_of(body: str, url: str, index_page: bool, raw_html: bool, ts: TemplateSet) -> Option<ReaderCopy> {
+    let has_tags = body.contains("{{<")
+    let copy = if has_tags { reader_markdown(body, ts, true) } else { "" }
+    let words: Option<str> = if has_tags { .Some(reader_markdown(body, ts, false)) } else { .None }
+    if ts.copy_path is .Some(top) && copy_links(if has_tags { copy } else { body }, url, index_page, raw_html, top) is .Some(linked) {
+        return .Some(ReaderCopy { markdown: linked, words: words })
+    }
+    if has_tags { .Some(ReaderCopy { markdown: copy, words: words }) } else { .None }
 }
 
 /// The Markdown of a page for its copy and the llms files.
 pub fn doc_markdown(d: Doc) -> str { if d.reader_copy is .Some(c) { c.markdown.clone() } else { d.body.clone() } }
 
 /// The text of a page for search.
-pub fn doc_words(d: Doc) -> str { if d.reader_copy is .Some(c) { c.words.clone() } else { d.body.clone() } }
+pub fn doc_words(d: Doc) -> str { if d.reader_copy is .Some(c) && c.words is .Some(words) { words.clone() } else { d.body.clone() } }
 
 pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet) -> Doc fails { yaml.Error } {
     let fm = split_frontmatter(src)?
@@ -492,7 +498,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
         categories: categories,
         draft: draft,
         template: template,
-        reader_copy: reader_copy_of(body, ts),
+        reader_copy: reader_copy_of(body, url, !is_post && base_name(rel) == "index.md", unsafe_html, ts),
         body: body,
         html: html,
         toc: toc,

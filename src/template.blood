@@ -41,10 +41,12 @@ pub struct TemplateSet {
     components: Map<str, Component>
     /// Keep the source of components in running text next to their HTML, for the editor.
     marking: bool
+    /// Set when the site has Markdown copies: the path of `base_url`, for the links in them.
+    pub copy_path: Option<str>
 }
 
 pub fn TemplateSet.new() -> TemplateSet {
-    TemplateSet { templates: Map.new(), words: Set.new(), components: Map.new(), marking: false }
+    TemplateSet { templates: Map.new(), words: Set.new(), components: Map.new(), marking: false, copy_path: .None }
 }
 
 pub fn TemplateSet.add(mut ts: TemplateSet, name: str, src: str) fails { TemplateError } {

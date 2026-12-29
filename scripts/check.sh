@@ -99,6 +99,8 @@ if [ "$QUICK" -eq 0 ]; then
     blood run -- audit "$example" -o "$out" $strict
   done
   if command -v node >/dev/null 2>&1; then
+    step "links in the Markdown copies"
+    node scripts/check-copies.mjs "$TMP/blog" "$TMP/docs" "$TMP/site"
     step "search order: browser vs redpen search"
     blood build -o "$TMP/redpen" >/dev/null
     node scripts/check-search.mjs site "$TMP/site" "$TMP/redpen"

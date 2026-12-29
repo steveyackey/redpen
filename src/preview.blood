@@ -494,7 +494,10 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
             TemplateError { message, line } => .Err(cli_template_message(message, line)),
         }
         match move read {
-            .Ok(loaded) => { ts = loaded },
+            .Ok(loaded) => {
+                ts = loaded
+                ts.copy_path = copy_path_of(p.cfg)
+            },
             .Err(message) => { problem = .Some(message) },
         }
     }

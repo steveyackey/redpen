@@ -103,10 +103,9 @@ test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs
         assert s_adv < s_guides
         assert !setup.contains("Secret")
         assert !setup.contains("Unlisted")
-        // Raw mirror keeps original markdown links and has no rendered shortcode.
+        // The mirror has the address of the page and no rendered shortcode.
         let setup_md = features_read("out/docs/guides/setup/index.md")?
-        assert setup_md.contains("(notoc.md#heading)")
-        assert !setup_md.contains("/docs/guides/notoc/#heading")
+        assert setup_md.contains("(/docs/guides/notoc/#heading)")
 
         // Section landing page breadcrumbs skip duplicate section crumb and has pager.
         let guides_index = features_read("out/docs/guides/index.html")?
@@ -136,11 +135,10 @@ test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs
         assert hidden_html.contains("<p id=\"prev\">none|</p>")
         assert hidden_html.contains("<p id=\"next\">none|</p>")
 
-        // Landing mirror exists and keeps raw relative Markdown links.
+        // The landing mirror exists, and its links lead to the pages.
         let landing_md = features_read("out/docs/index.md")?
         assert landing_md.contains("Welcome to the docs landing.")
-        assert landing_md.contains("(changelog.md)")
-        assert !landing_md.contains("(/docs/changelog/)")
+        assert landing_md.contains("(/docs/changelog/)")
 
         // Sitemap includes docs landing and visible docs, excludes hidden docs.
         let sitemap = features_read("out/sitemap.xml")?
@@ -208,7 +206,7 @@ test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs
         let b_guides = features_read("out/_llms-txt/docs-guides.txt")?
         assert b_guides.contains("# Guides Start")
         assert b_guides.contains("# Setup")
-        assert b_guides.contains("(notoc.md#heading)")
+        assert b_guides.contains("(/docs/guides/notoc/#heading)")
         assert b_guides.contains("# No TOC")
         assert !b_guides.contains("Secret")
         assert !b_guides.contains("Unlisted")
@@ -333,14 +331,12 @@ test "build pagination, related, series, shortcodes, toc, search ui, link rewrit
         // Link rewriting for post HTML.
         assert p1.contains("href=\"/blog/post-two/#more\"")
 
-        // The Markdown copy keeps what a reader sees of a shortcode, and the links as written.
+        // The Markdown copy keeps what a reader sees of a shortcode, and links lead to the page.
         let p1_md = features_read("out/blog/post-one/index.md")?
         assert p1_md.contains("**Heads up**")
         assert !p1_md.contains("{{<")
-        assert p1_md.contains("(post-two.md#more)")
+        assert p1_md.contains("(/blog/post-two/#more)")
         assert !p1_md.contains("<aside class=\"callout")
-        assert !p1_md.contains("/blog/post-two/#more")
-
         // Search index and search UI page.
         let sidx = features_read("out/search-index.json")?
         assert sidx.contains("\"url\":\"/blog/post-one/\"")
@@ -455,7 +451,7 @@ test "config defaults and site value include v2 keys" {
     }
 }
 
-test "content link rewriting preserves mirror links and template chrome" {
+test "content link rewriting reaches mirrors and not template chrome" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         features_write("mirror/site.yaml", "title: Mirror Site\ndescription: Link rewrite test\nbase_url: https://example.com\n")?
         features_write("mirror/templates/base.html", "<!doctype html><html><head><title>{{ page.title }}</title><meta name=\"description\" content=\"{{ page.description }}\"><link rel=\"alternate\" type=\"text/markdown\" href=\"{{ page.markdown_url }}\"></head><body>{% block content %}{% endblock %}</body></html>\n")?
@@ -471,8 +467,8 @@ test "content link rewriting preserves mirror links and template chrome" {
         assert about.contains("<a id=\"chrome\" href=\"other.md\">Chrome</a>")
         assert about.contains("<link rel=\"alternate\" type=\"text/markdown\" href=\"/about/index.md\">")
         let about_md = features_read("out/about/index.md")?
-        assert about_md.contains("(other.md#top)")
-        assert !about_md.contains("/other/#top")
+        assert about_md.contains("[Other](/other/#top)")
+        assert features_read("out/llms-full.txt")?.contains("[Other](/other/#top)")
     }
 }
 

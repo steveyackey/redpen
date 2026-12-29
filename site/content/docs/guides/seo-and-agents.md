@@ -210,7 +210,7 @@ With `markdown_mirrors: true` (default), every content page gets a Markdown mirr
 | Docs page | `/docs/guides/install/index.html` | `/docs/guides/install/index.md` |
 | Docs landing | `/docs/index.html` | `/docs/index.md` when `content/docs/index.md` exists |
 
-- A mirror is the Markdown body without its frontmatter. Fence `title=` metadata and relative `.md` links stay as written.
+- A mirror is the Markdown body without its frontmatter. Fence `title=` metadata stays as written. In Markdown mirrors and `llms*.txt`, links to other pages and to files next to the page become addresses from the top of the site, such as `/docs/start/install/`, so they work from every copy. Add `index.md` to such an address to get the Markdown of that page.
 - The tags of [shortcodes](shortcodes.md) and [components](components.md) are left out, and what a reader sees of them stays: the text inside as you wrote it, titles as bold lines, and links and images as Markdown. Code samples that show a shortcode stay as they are.
 - The docs home mirror is the body of `content/docs/index.md`; a synthetic docs landing page has no mirror.
 - The home mirror is the body of `content/pages/index.md` when present and non-empty; otherwise it falls back to the site title and description.
@@ -225,7 +225,7 @@ Write internal links as relative `.md` paths:
 See [Shortcodes](shortcodes.md) and the [CLI reference](../reference/cli.md#update).
 ```
 
-In built HTML only, redpen rewrites relative and root-relative `.md` `href` values to directory-style page URLs, resolving `.`/`../` against the current page and preserving `#fragment`. External URLs, `mailto:`, protocol-relative links, fragment-only links, and links with query strings are left alone. Markdown mirrors, `llms*.txt`, search `text`, and template links are never rewritten.
+In built HTML, redpen rewrites relative and root-relative `.md` `href` values to directory-style page URLs, resolving `.`/`../` against the current page and preserving `#fragment`. External URLs, `mailto:`, protocol-relative links, fragment-only links, and links with query strings are left alone. Template links and search `text` are never rewritten. Markdown mirrors and `llms*.txt` get the same page addresses, also for links with a query and for files next to the page. When `base_url` has a path, such as `https://example.com/team/`, these addresses start with it.
 
 ## Host headers and redirects
 
