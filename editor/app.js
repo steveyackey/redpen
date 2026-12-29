@@ -845,9 +845,13 @@ function chooseImage() {
 }
 
 async function addImages(files) {
+  const { doc } = app;
+  const left = [];
   for (const file of files) {
     const url = await app.upload(file);
     if (!url) continue;
+    // Another page may be open by now, and the picture was not meant for that one.
+    if (app.opening || app.mode !== 'visual' || !app.doc || (app.doc !== doc && app.doc.path !== doc?.path)) { left.push('static' + url); continue; }
     const alt = /^(image|img|screenshot|dsc|pasted)[\W_\d]*/i.test(file.name) ? '' : words(file.name.replace(/\.\w+$/, ''));
     const p = page.createElement('p');
     const image = page.createElement('img');
@@ -861,6 +865,7 @@ async function addImages(files) {
     writeAfter(image);
     drawDetails();
   }
+  if (left.length) toast('Saved as ' + left.join(', ') + ', but not put on a page: you left the page before the upload finished.');
 }
 
 canvas.onSlash = (block, range) => {
@@ -1090,6 +1095,8 @@ function shortcut(event) {
   if (pressed === 'z') return run(() => event.shiftKey ? redoLatest(event) : undoLatest(event));
   if (pressed === 'y') return run(() => redoLatest(event));
   const field = event.target.closest?.('[data-rp-field], [data-rp-text]');
+  // The browser would select the whole page, and the next key would replace it.
+  if (pressed === 'a' && field?.dataset.rpText) return run(() => selection().selectAllChildren(field));
   if (field || elementAt(caretRange()?.startContainer)?.closest('pre')) return false;
   if (pressed === 'b') return run(() => toggleMark('strong'));
   if (pressed === 'i') return run(() => toggleMark('em'));

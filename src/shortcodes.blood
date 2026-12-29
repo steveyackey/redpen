@@ -208,7 +208,9 @@ priv fn sc_expand(tag: ScTag, body: Option<str>, token: str, ts: TemplateSet) ->
         return .Some(ShortcodeReplacement { token: token.clone(), before: html, body: "", after: "", has_body: false, block: block })
     }
     if tag.name == "card" {
-        let .Some(before) = sc_render_card_before(tag.attrs) else {
+        let before = sc_render_card_before(tag.attrs)
+        // A card with nothing in it is left out of the site. The editor shows it, to fill or delete.
+        if before == "<article class=\"card\">" && (body ?? "").trim().is_empty() && !ts.marking {
             return .Some(ShortcodeReplacement { token: token.clone(), before: "", body: "", after: "", has_body: false, block: block })
         }
         return .Some(ShortcodeReplacement { token: token.clone(), before: before, body: (body ?? "").clone(), after: "</article>", has_body: body is .Some(_), block: block })
@@ -355,10 +357,9 @@ priv fn sc_render_link_card(attrs: Vec<(str, str)>) -> Option<str> {
     .Some(out)
 }
 
-/// Missing/blank title omits the card; an invalid href renders an unlinked title.
-priv fn sc_render_card_before(attrs: Vec<(str, str)>) -> Option<str> {
+/// An invalid href renders an unlinked title, and a blank title none.
+priv fn sc_render_card_before(attrs: Vec<(str, str)>) -> str {
     let title = sc_attr(attrs, "title").trim().clone()
-    if title.is_empty() { return .None }
     let href = sc_attr(attrs, "href").trim().clone()
     let description = sc_attr(attrs, "description").trim().clone()
     let icon = sc_attr(attrs, "icon").trim().clone()
@@ -368,7 +369,9 @@ priv fn sc_render_card_before(attrs: Vec<(str, str)>) -> Option<str> {
         out.push(escape_html(icon))
         out.push("</span>")
     }
-    if sc_safe_url(href) {
+    if title.is_empty() {
+        // Nothing to show or to click.
+    } else if sc_safe_url(href) {
         out.push("<a class=\"card-title\" href=\"")
         out.push(escape_html(href))
         out.push("\">")
@@ -384,7 +387,7 @@ priv fn sc_render_card_before(attrs: Vec<(str, str)>) -> Option<str> {
         out.push(escape_html(description))
         out.push("</p>")
     }
-    .Some(out)
+    out
 }
 
 priv fn on_own_lines(src: str, start: u64, end: u64) -> bool {

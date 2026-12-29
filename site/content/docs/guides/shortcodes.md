@@ -127,7 +127,7 @@ A single card can be written in self-closing form with a `description` attribute
 {{< card title="CLI reference" href="/docs/reference/cli/" description="Every command and flag." icon="▸" >}}
 ```
 
-- `title` is required; a card without a title is omitted.
+- `title` is optional. A card with no title, text, description, or icon is left out.
 - `href` is optional. Without a valid URL the title renders as plain text instead of a link.
 - `description` and `icon` are optional; card bodies are rendered recursively as Markdown.
 - Nested shortcodes inside `cards` and `card` bodies are rendered up to depth 8.

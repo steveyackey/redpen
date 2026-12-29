@@ -223,9 +223,14 @@ test "card supports self-closing form unlinked title and invalid href" {
     assert bad_href2.contains("<span class=\"card-title\">Bad</span>")
     assert !bad_href2.contains("href=")
     let missing_title = render_markdown("{{< card description=\"no title\" >}}\nBody\n{{< /card >}}")
-    assert !missing_title.contains("<article")
-    assert !missing_title.contains("no title")
-    assert !missing_title.contains("Body")
+    assert missing_title.contains("<article class=\"card\"><p class=\"card-description\">no title</p><p>Body</p></article>")
+    assert render_markdown("{{< card title=\"\" >}}\nBody\n{{< /card >}}").contains("<article class=\"card\"><p>Body</p></article>")
+    for empty in ["{{< card title=\"\" >}}", "{{< card >}}\n\n{{< /card >}}"] {
+        assert !render_markdown(empty).contains("<article")
+        let ts = TemplateSet.new()
+        ts.marking = true
+        assert render_markdown_with(empty, false, ts).contains("<article class=\"card\">")
+    }
 }
 
 test "card escapes attrs and preserves UTF-8" {

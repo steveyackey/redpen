@@ -214,6 +214,23 @@ End words
     await run('const i = document.querySelector("#details [data-attribute=description] input"); i.setSelectionRange(i.value.length, i.value.length)');
     await type(" too");
   }, swapped('title="Three" description="Set in the panel"', 'title="My own" description="Set in the panel too"'));
+  const selectAll = async () => {
+    // Headless Chrome only selects when the key brings the command along.
+    const key = { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: process.platform === "darwin" ? 4 : 2 };
+    await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key, commands: ["selectAll"] });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  };
+  await trying("selecting all in a title, and typing", async () => { await clickOwn("One"); await selectAll(); await type("My own"); }, swapped('title="One"', 'title="My own"'));
+  await trying("emptying a title", async () => {
+    await clickOwn("One");
+    await selectAll();
+    await press("Backspace", "Backspace", 8);
+    await becomes("the file with an empty title", swapped('card title="One"', 'card'));
+    for (const file of ["content/pages/about.md", "content/pages/sheet.md"]) { await run(`location.hash = "#${file}"`); await settled(file); }
+    expect("the text of a card without a title in the editor", await run(FRAME + 'return [...d.querySelectorAll("article.card")].some((e) => e.textContent.includes("Card words") && e.getBoundingClientRect().height > 20)'), true);
+    fs.writeFileSync(sheet, parts);
+    await sleep(900);
+  }, parts);
   await trying("Enter in a title", async () => { await clickOwn("Good to know"); await press("Enter", "Enter", 13); await type("New "); }, swapped("Inner words", "New Inner words"));
 
   // ---- Nothing typed is lost -------------------------------------------------
@@ -230,11 +247,14 @@ End words
   for (const [name, wanted] of [["link card", '{{< link-card title="Title" href="/" >}}\n\nNew'], ["card", '{{< card title="Title" >}}\nNew\n{{< /card >}}'], ["callout", '{{< callout type="note" >}}\nNew\n{{< /callout >}}'], ["steps", "{{< steps >}}\n1. New\n2. Second step\n{{< /steps >}}"], ["divider", "---\n\nNew"], ["code", "```\nNew\n```"], ["quote", "> New"]]) {
     await trying("typing right after inserting " + name, async () => { await insert(name); await type("New"); }, swapped("Plain words\n", "Plain words\n\n" + wanted + "\n"));
   }
-  const upload = async () => {
+  const paste = async () => {
     await caret("Plain words", true);
     await run(FRAME + `const c = document.createElement("canvas"); c.width = c.height = 40; c.getContext("2d").fillRect(0, 0, 30, 30);
       const data = new DataTransfer(); data.items.add(new File([await new Promise((done) => c.toBlob(done))], "harbour.png", { type: "image/png" }));
       d.querySelector("[data-rp-root]").dispatchEvent(new f.contentWindow.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))`);
+  };
+  const upload = async () => {
+    await paste();
     await until("the picture is there", FRAME + 'return d.querySelector("[data-rp-root] > p > img")');
     await sleep(150);
   };
@@ -254,6 +274,21 @@ End words
   expect("the description of a picture", /!\[(.*?)\]/.exec(fs.readFileSync(sheet, "utf8"))?.[1], "Harbour wall");
   fs.writeFileSync(sheet, parts);
   await sleep(900);
+
+  // An upload that ends on another page.
+  const other = path.join(blocks, "content/pages/about.md"), about = fs.readFileSync(other, "utf8");
+  await run(`const real = window.fetch; window.fetch = async (url, how) => { if (String(url).includes("upload?")) await new Promise((done) => { window.finishUpload = done; }); return real(url, how); }`);
+  await paste();
+  await until("the upload has started", "return !!window.finishUpload");
+  await run('location.hash = "#content/pages/about.md"');
+  await settled("content/pages/about.md");
+  await run("window.finishUpload()");
+  await until("where the picture is", 'return document.body.textContent.includes("you left the page before the upload finished")');
+  await sleep(1100);
+  expect("the other page after a late upload", [fs.readFileSync(other, "utf8") === about, await run(FRAME + 'return !!d.querySelector("[data-rp-root] img[src*=harbour]")')], [true, false]);
+  expect("the page of a late upload", fs.readFileSync(sheet, "utf8") === parts, true);
+  await run('location.hash = "#content/pages/sheet.md"');
+  await settled("content/pages/sheet.md");
 
   // ---- Leaving the text with the keyboard ---------------------------------------
   const where = () => run('const a = document.activeElement; return ["sidebar", "bar", "canvas", "details"].find((id) => document.querySelector("#" + id).contains(a)) ?? a.tagName');
