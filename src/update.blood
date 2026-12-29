@@ -250,7 +250,7 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
             m.insert("path", Value.Str(self_path))
             cli_print("${value_json(Value.Map(m))}\n")
         } else {
-            cli_print("updated redpen $current -> $latest at $self_path\n")
+            cli_print("updated redpen $current -> $latest at $self_path\nSites keep their own templates and styles; `redpen update-theme` shows what is new for them.\n")
         }
         0u8
     } catch {

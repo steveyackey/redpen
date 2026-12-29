@@ -203,6 +203,8 @@ On Windows, the replaced program stays next to the new one as `redpen.exe.old` u
 
 `redpen update` refuses to overwrite Nix-managed installs under `/nix/store`, `~/.nix-profile`, `/etc/profiles`, or `/run/current-system`; update those with Nix instead. See the [CLI reference](../reference/cli.md#update) and [Releases](../reference/releases.md).
 
+Sites keep their own templates and styles. After an update, run `redpen update-theme` in a site to see what is new for it. See [Updating the theme of a site](../guides/theming.md#updating-the-theme-of-a-site).
+
 ## Uninstall
 
 Delete the program. Your sites stay as they are.

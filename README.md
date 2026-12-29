@@ -150,6 +150,7 @@ Then, upload `my-site/public` to Cloudflare Pages, GitHub Pages, Netlify, or any
 | `redpen bench [N]` | Time a build of `N` made-up posts |
 | `redpen skill install [DIR]` | Add the redpen skill for coding agents to a site |
 | `redpen update` | Update redpen |
+| `redpen update-theme [DIR]` | Update the templates and styles that you have not edited |
 
 `DIR` is the current directory unless you name another. `redpen help` lists every option, and the [command reference](https://use-redpen.dev/docs/reference/cli/) explains them.
 

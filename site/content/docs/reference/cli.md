@@ -2,7 +2,7 @@
 title: "CLI reference"
 description: "Every redpen command, option, JSON result shape, and exit code."
 order: 2
-updated: "2026-12-27"
+updated: "2026-12-29"
 ---
 
 The `redpen` binary is a thin wrapper around the build library. Commands take an optional site directory argument (default `.`), print human-readable output, and accept `--json` for machine-readable results.
@@ -37,6 +37,8 @@ Commands:
   optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
                                               Shrink PNG and JPEG files in the static directory
   update [--check] [--force] [--json]         Update redpen from the latest GitHub release
+  update-theme [DIR] [--apply] [--diff] [-o OUT] [--all] [--json]
+                                              Show, and with --apply update, templates and styles you have not edited
   version | --version                         Print version
   help | -h | --help                          Show this help
 
@@ -378,6 +380,28 @@ JSON results:
 - Updated: `{ok, updated:true, from, to, tag, path}`.
 
 Failures (network error, unsupported platform, checksum mismatch, Nix-managed install) return `{"ok":false,"error":"…"}` with `--json` and exit `1`. Nix-managed installs are detected from the running executable path (`/nix/store/`, `/.nix-profile/`, `/etc/profiles/`, `/run/current-system/`) and refused. In the Docker image, update with `docker pull ghcr.io/steveyackey/redpen` instead. See [Releases](releases.md).
+
+## update-theme
+
+```text
+redpen update-theme [DIR] [--apply] [--json]
+redpen update-theme [DIR] --diff [--all] [--json]
+redpen update-theme [DIR] -o OUT [--all] [--json]
+```
+
+Compares the templates, `style.css`, and `favicon.svg` of a site with every version that a release of redpen had, and updates those that nobody edited. Without `--apply`, nothing in the site changes. [Updating the theme of a site](../guides/theming.md#updating-the-theme-of-a-site) explains how to use it.
+
+| Flag | Effect |
+| --- | --- |
+| `--apply` | Update files that are exactly as a release wrote them, and add files that are new since then. The old versions go to `.redpen-trash/theme-before-VERSION/` |
+| `--diff` | Show what redpen changed since your version of each file that stays |
+| `-o`, `--out OUT` | Write the new versions of these files to `OUT`, and `theme.patch` for `git apply`. `OUT` must be new or empty, and outside the site's content, templates, and static files |
+| `--all` | With `--diff` or `-o`: include the files that `--apply` would update |
+| `--json` | Print a JSON object |
+
+- It does not write through symbolic links, or to a read-only file.
+- With `--apply`, all files are written or none. It writes nothing and exits `1` when the site would not build or its audit would find a new problem.
+- With `--json`: `{ok, version, applied, own_theme, files, new_problems}`, with `diff`, `out` and `written`, or `old_versions` when they apply. Each file has `path`, `status`, `from`, `to`, `newer_version`, `lines_added`, `lines_removed`, and `changes`, and `waits_for` when it waits. The status is `current`, `update`, `new`, `edited`, `waits`, `removed`, or `own` for a file that has little in common with any version.
 
 ## version and help
 

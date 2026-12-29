@@ -103,4 +103,18 @@ expect 403 -X POST "${APP[@]}" --data-binary @many.json "$API/many"
 cmp "$SITE/$PAGE" page.before || fail "a read-only page changed"
 case "$(uname -s)" in MINGW*|MSYS*) (cd "$SITE/content/pages" && attrib -R about.md && cmd //c 'rmdir linked') ;; *) chmod u+w "$SITE/$PAGE"; rm "$SITE/content/pages/linked" ;; esac
 stop
+
+# The theme: a new site is up to date, and an older file is told from an edited one.
+"$BIN" update-theme "$SITE" | grep -q "up to date" || fail "a new site is not up to date"
+# The 404 page of the first releases had a plain link.
+sed 's/ class="button"//' "$SITE/templates/404.html" > 404.old
+cp 404.old "$SITE/templates/404.html"
+"$BIN" update-theme "$SITE" | grep -q "redpen update-theme --apply" || fail "the old 404 page was not found"
+"$BIN" update-theme "$SITE" --apply > theme.txt || fail "the theme was not updated: $(cat theme.txt)"
+grep -q 'class="button"' "$SITE/templates/404.html" || fail "the 404 page is not the new one"
+cmp 404.old "$SITE"/.redpen-trash/theme-before-*/templates/404.html || fail "the old 404 page is not in the trash"
+printf '<!-- mine -->' >> "$SITE/templates/404.html"
+cp "$SITE/templates/404.html" 404.mine
+"$BIN" update-theme "$SITE" --apply > /dev/null
+cmp "$SITE/templates/404.html" 404.mine || fail "an edited template changed"
 echo "smoke ok"

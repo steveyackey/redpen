@@ -79,6 +79,7 @@ All commands accept `DIR` (default `.`) and `--json`; JSON failures are `{"ok":f
 
 - Pushing Conventional Commits to `main` auto-releases via semantic-release (`CHANGELOG.md`, version files, tag, GitHub Release) and builds Linux x86_64/arm64 + macOS arm64 + Windows x86_64 binaries with checksums, `install.sh`, `install.ps1`, and a Docker image.
 - `redpen update --check|--force|--json` updates release-binary installs; Nix-managed installs must use `nix profile upgrade redpen` / `nix flake update`. See `docs/releasing.md`.
+- `redpen update-theme [DIR] [--json]` shows which templates and styles of a site have a newer version; `--apply` updates those that nobody edited, `--diff` and `-o OUT` are for the edited ones.
 
 ## Verification loop for agents
 

@@ -89,6 +89,7 @@
           } ''
             cd ${self}
             bash scripts/sync-theme.sh --check
+            bash scripts/sync-history.sh --check
             touch $out
           '';
           # Fail when src/editor_embed.blood drifts from editor/.

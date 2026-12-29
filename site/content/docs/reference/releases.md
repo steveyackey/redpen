@@ -95,6 +95,8 @@ redpen update [--check] [--force] [--json]
 
 `redpen update` downloads the matching asset and its `.sha256` from the latest GitHub Release, verifies the checksum, and replaces the running executable. It refuses to overwrite Nix-managed installs (paths under `/nix/store`, `/.nix-profile/`, `/etc/profiles/`, or `/run/current-system/`); update those with `nix profile upgrade redpen` or `nix flake update`. In the Docker image it changes nothing and names the `docker pull` command to use. The command requires `curl`, `sh`, and `tar` at runtime; on Windows, the `curl` and `tar` that come with it.
 
+Sites keep their own templates and styles. After an update, run `redpen update-theme` in a site to see what is new for it. See [Updating the theme of a site](../guides/theming.md#updating-the-theme-of-a-site).
+
 Illustrative JSON results:
 
 ```json

@@ -1,0 +1,244 @@
+/// The `update-theme` command: bring the starter's templates and styles in a site up to date.
+namespace redpen
+
+const THEME_USAGE: str = """
+Usage: redpen update-theme [DIR] [options]
+
+Show which templates and styles of a site have a newer version, and update those that you have not edited.
+
+Without options, nothing is written. With --apply, the old versions go to .redpen-trash first.
+A file that you edited always stays as it is.
+
+Options:
+  --apply         Update the files that you have not edited
+  --diff          Show what redpen changed since your version of each file that stays
+  -o, --out DIR   Write the new versions of these files, and a patch, to the new directory DIR
+  --all           With --diff or -o: include the files that --apply would update
+  --json          Print machine-readable JSON
+  -h, --help      Show this help
+"""
+
+priv struct ThemeArgs {
+    root: str
+    json: bool
+    help: bool
+    apply: bool
+    diff: bool
+    all: bool
+    out: Option<str>
+}
+
+priv fn cli_parse_theme_args(args: Vec<str>) -> ThemeArgs fails { CliUsageError } {
+    let parsed = ThemeArgs { root: ".", json: false, help: false, apply: false, diff: false, all: false, out: .None }
+    let have_root = false
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1u64
+        if a == "--json" {
+            parsed.json = true
+        } else if a == "--help" || a == "-h" {
+            parsed.help = true
+        } else if a == "--apply" {
+            parsed.apply = true
+        } else if a == "--diff" {
+            parsed.diff = true
+        } else if a == "--all" {
+            parsed.all = true
+        } else if a == "-o" || a == "--out" || a.starts_with("-o=") || a.starts_with("--out=") {
+            let eq = a.find("=") ?? a.len()
+            if eq == a.len() && i >= args.len() { fail CliUsageError { message: "missing value for `$a`" } }
+            parsed.out = .Some(if eq < a.len() { a[eq + 1u64..a.len()].clone() } else { args[i].clone() })
+            if eq == a.len() { i += 1u64 }
+            if parsed.out == .Some("") { fail CliUsageError { message: "empty output directory for `${a[0..eq]}`" } }
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            fail CliUsageError { message: "unknown option `$a` for update-theme" }
+        } else if have_root {
+            fail CliUsageError { message: "unexpected argument `$a` for update-theme" }
+        } else {
+            parsed.root = a
+            have_root = true
+        }
+    }
+    if parsed.apply && (parsed.diff || parsed.out is .Some(_)) { fail CliUsageError { message: "`--apply` changes the site; `--diff` and `-o` leave it as it is, so use them on their own" } }
+    if parsed.all && !parsed.diff && parsed.out is .None { fail CliUsageError { message: "`--all` goes with `--diff` or `-o`" } }
+    parsed
+}
+
+/// Files that `--diff` and `-o` are about: those that stay as they are, or all with a newer version.
+priv fn theme_chosen(i: ThemeItem, all: bool) -> bool { stays_behind(i) || (all && will_change(i)) }
+
+priv fn plural(n: u64, one: str) -> str { if n == 1u64 { "1 $one" } else { "$n ${one}s" } }
+
+priv fn theme_line(i: ThemeItem) -> str {
+    let versions = if i.since.is_empty() { "" } else if i.old == i.new { release_name(i.since) } else { "${release_name(i.since)} -> ${release_name(i.newest)}" }
+    let out = "  ${i.place}${if versions.is_empty() { "" } else { "  ($versions)" }}\n"
+    if !i.why.is_empty() { out.push("      Why: ${i.why}.\n") }
+    for note in i.notes { out.push("      $note\n") }
+    out
+}
+
+priv fn theme_group(title: str, items: Vec<ThemeItem>, want: fn(ThemeItem) -> bool) -> str {
+    let out = ""
+    for i in items { if want(i) { out.push(theme_line(i)) } }
+    if out.is_empty() { "" } else { "$title\n$out\n" }
+}
+
+priv fn theme_value(i: ThemeItem) -> Value {
+    let m: Map<str, Value> = Map.new()
+    let (gone, came) = if i.old == i.new { (0u64, 0u64) } else { count_changes(text_changes(theme_parts(i.path, i.old), theme_parts(i.path, i.new))) }
+    m.insert("path", Value.Str(i.place.clone()))
+    m.insert("status", Value.Str(state_word(i.state)))
+    m.insert("from", if i.since.is_empty() { .Null } else { Value.Str(release_name(i.since)) })
+    m.insert("to", Value.Str(release_name(i.newest)))
+    m.insert("newer_version", Value.Bool(will_change(i) || stays_behind(i)))
+    m.insert("lines_added", Value.UInt(came))
+    m.insert("lines_removed", Value.UInt(gone))
+    m.insert("changes", Value.List(strings_to_values(i.notes)))
+    if !i.why.is_empty() { m.insert("waits_for", Value.Str(i.why.clone())) }
+    Value.Map(m)
+}
+
+priv fn theme_diffs(items: Vec<ThemeItem>, all: bool) -> str {
+    let out = ""
+    for i in items {
+        if !theme_chosen(i, all) { continue }
+        if i.path.ends_with("partials/styles.html") {
+            out.push("${i.place}: static/style.css without its line breaks; see the changes there\n")
+            continue
+        }
+        let from = if i.since.is_empty() { "/dev/null" } else { "${i.place} (redpen ${release_name(i.since)})" }
+        out.push("--- $from\n+++ ${i.place} (redpen ${release_name(i.newest)})\n${unified_diff(theme_parts(i.path, i.old), theme_parts(i.path, i.new))}")
+    }
+    out
+}
+
+priv fn cmd_update_theme(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Random, std.tasks.Tasks } {
+    let opts = try { cli_parse_theme_args(args)? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    if opts.help {
+        cli_print("${THEME_USAGE}\n")
+        return 0u8
+    }
+    let json = opts.json
+    try {
+        let cfg = load_config(opts.root)?
+        for dir in [cfg.templates_dir.clone(), cfg.static_dir.clone()] {
+            if dir.starts_with("/") || safe_rel_path(dir) is .None { return cli_fail(json, "$dir is not a directory inside the site; nothing was changed") }
+        }
+        cfg.templates_dir = safe_rel_path(cfg.templates_dir) ?? ""
+        cfg.static_dir = safe_rel_path(cfg.static_dir) ?? ""
+        let templates_root = join_path(opts.root, cfg.templates_dir)
+        if !std.sys.Fs.exists(templates_root)? { return cli_fail(json, "no ${cfg.templates_dir} directory in ${opts.root}") }
+        if opts.out is .Some(out) && bad_theme_out(opts.root, cfg, out)? is .Some(why) { return cli_fail(json, "$why; nothing was written") }
+        let templates: Map<str, str> = Map.new()
+        template_texts(templates_root, "", mut templates)?
+        let items = theme_items(opts.root, cfg)?
+        keep_together(mut items, templates)
+        let updates: u64 = 0u64
+        let behind: u64 = 0u64
+        let waiting = false
+        for i in items {
+            if will_change(i) { updates += 1u64 }
+            if stays_behind(i) { behind += 1u64 }
+            if i.state == .Waits { waiting = true }
+        }
+        let problems = if updates > 0u64 { new_problems(opts.root, cfg, items, templates)? } else { Vec.new() }
+        let written: Vec<str> = Vec.new()
+        let trash = ""
+        let (patch, taken, left) = theme_patch(items)
+        if opts.apply && updates > 0u64 && problems.is_empty() {
+            trash = match apply_theme(opts.root, items)? {
+                .Ok(place) => place.clone(),
+                .Err(why) => return cli_fail(json, why),
+            }
+        }
+        if opts.out is .Some(out) {
+            for i in items {
+                if !theme_chosen(i, opts.all) { continue }
+                scaffold_write(out, i.place, i.new)?
+                written.push(i.place.clone())
+            }
+            if taken > 0u64 {
+                scaffold_write(out, "theme.patch", patch)?
+                written.push("theme.patch")
+            }
+        }
+        let failed = opts.apply && !problems.is_empty()
+        if json {
+            let m: Map<str, Value> = Map.new()
+            m.insert("ok", Value.Bool(!failed))
+            m.insert("version", Value.Str(CLI_VERSION.clone()))
+            m.insert("applied", Value.Bool(opts.apply && updates > 0u64 && !failed))
+            m.insert("own_theme", Value.Bool(items.is_empty()))
+            let files: Vec<Value> = Vec.new()
+            for i in items { files.push(theme_value(i)) }
+            m.insert("files", Value.List(files))
+            m.insert("new_problems", Value.List(strings_to_values(problems)))
+            if opts.diff { m.insert("diff", Value.Str(theme_diffs(items, opts.all))) }
+            if opts.out is .Some(out) { m.insert("out", Value.Str(out.clone())) }
+            if opts.out is .Some(_) { m.insert("written", Value.List(strings_to_values(written))) }
+            if !trash.is_empty() { m.insert("old_versions", Value.Str(trash)) }
+            cli_print("${value_json(Value.Map(m))}\n")
+            return if failed { 1u8 } else { 0u8 }
+        }
+        if items.is_empty() {
+            cli_print("This site has a theme of its own. There is nothing to update.\n")
+            return 0u8
+        }
+        if opts.diff {
+            let text = theme_diffs(items, opts.all)
+            cli_print(if text.is_empty() { "No file that you edited has a newer version.${if updates > 0u64 && !opts.all { " Add `--all` to see the files that would be updated." } else { "" }}\n" } else { text })
+            return 0u8
+        }
+        if opts.out is .Some(out) {
+            if written.is_empty() {
+                cli_print("No file that you edited has a newer version, so nothing was written.${if updates > 0u64 && !opts.all { " Add `--all` for the files that would be updated." } else { "" }}\n")
+                return 0u8
+            }
+            cli_print("Wrote the new versions to $out. Nothing in the site was changed.\n")
+            for w in written { cli_print("  $w\n") }
+            if taken > 0u64 { cli_print("theme.patch adds ${plural(taken, "change")} to the files you edited and keeps your edits. To use it, run this in the site:\n  git apply ${std.sys.Fs.resolve(join_path(out, "theme.patch"))?}\n") }
+            if taken > 0u64 && waiting { cli_print("Then run `redpen update-theme --apply`, because other files wait for these.\n") }
+            if left > 0u64 { cli_print("${plural(left, "change")} ${if left == 1u64 { "is" } else { "are" }} not in the patch, because you edited the same lines. Compare the files to add ${if left == 1u64 { "it" } else { "them" }} by hand.\n") }
+            return 0u8
+        }
+        if failed {
+            let list = ""
+            for p in problems { list.push("\n  - $p") }
+            return cli_fail(json, "nothing was changed, because of ${plural(problems.len(), "problem")} that the site would have:$list")
+        }
+        if updates == 0u64 && behind == 0u64 {
+            cli_print("The theme is up to date.\n")
+            return 0u8
+        }
+        let out = theme_group(if opts.apply { "Updated:" } else { "Will be updated, as you have not edited them:" }, items, { i => i.state == .Update })
+        out.push(theme_group(if opts.apply { "Added:" } else { "Will be added:" }, items, { i => i.state == .New }))
+        out.push(theme_group("Edited by you, so they stay as they are:", items, { i => i.state == .Edited && stays_behind(i) }))
+        out.push(theme_group("Not edited, but they have to wait:", items, { i => i.state == .Waits }))
+        let removed: Vec<str> = Vec.new()
+        for i in items { if i.state == .Removed { removed.push(i.place.clone()) } }
+        if !removed.is_empty() { out.push("Removed by you, so not added again: ${std.text.join(removed, ", ")}\n\n") }
+        if !opts.apply && !problems.is_empty() {
+            out.push("`--apply` will change nothing, because of ${plural(problems.len(), "problem")} that the site would have:\n")
+            for p in problems { out.push("  - $p\n") }
+            out.push("\n")
+        }
+        if behind > 0u64 {
+            out.push("For the files that stay:\n  redpen update-theme --diff    shows what redpen changed since your version\n  redpen update-theme -o DIR    writes the new versions to another directory\n\n")
+        }
+        if opts.apply && updates > 0u64 {
+            out.push("The site builds, and its audit has no new problem.\n")
+            if !trash.is_empty() { out.push("The old versions are in $trash. To go back, copy what is in there over the site.\n") }
+        } else if updates == 0u64 {
+            out.push("Nothing was changed.\n")
+        } else {
+            out.push("Nothing was changed.${if problems.is_empty() { " To update ${plural(updates, "file")}, run `redpen update-theme --apply`." } else { "" }}\n")
+        }
+        cli_print(out)
+        0u8
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+    }
+}

@@ -1,0 +1,180 @@
+/// Differences between two versions of a file, line by line, and taking the changes of one into the other.
+namespace redpen
+
+/// Lines `from..from_end` of the old text became lines `to..to_end` of the new one.
+priv struct TextChange {
+    from: u64
+    from_end: u64
+    to: u64
+    to_end: u64
+}
+
+/// The most cells the table of common lines may have; above it, two texts count as different throughout.
+const DIFF_CELLS: u64 = 30_000_000u64
+
+/// The lines of `text` with their ends. The minified stylesheet is one line, so it is cut after each rule.
+priv fn theme_parts(path: str, text: str) -> Vec<str> {
+    let end = if path.ends_with("partials/styles.html") { '}' } else { '\n' }
+    let out: Vec<str> = Vec.new()
+    let start: u64 = 0u64
+    for i in 0..text.len() {
+        if text.byte(i) == end {
+            out.push(text[start..i + 1u64].clone())
+            start = i + 1u64
+        }
+    }
+    if start < text.len() { out.push(text[start..text.len()].clone()) }
+    out
+}
+
+priv fn line_numbers(lines: Vec<str>, from: u64, n: u64, mut ids: Map<str, u32>) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(n)
+    for i in from..from + n {
+        let id = ids.lookup(lines[i]) ?? ids.len().to_u32()
+        ids.insert(lines[i].clone(), id)
+        out.push(id)
+    }
+    out
+}
+
+/// What changed from `old` to `new`, in order, with as many lines kept as possible.
+priv fn text_changes(old: Vec<str>, new: Vec<str>) -> Vec<TextChange> {
+    let head: u64 = 0u64
+    while head < old.len() && head < new.len() && old[head] == new[head] { head += 1u64 }
+    let tail: u64 = 0u64
+    while head + tail < old.len() && head + tail < new.len() && old[old.len() - 1u64 - tail] == new[new.len() - 1u64 - tail] { tail += 1u64 }
+    let rows = old.len() - head - tail
+    let columns = new.len() - head - tail
+    if rows == 0u64 && columns == 0u64 { return Vec.new() }
+    if rows == 0u64 || columns == 0u64 || (rows + 1u64) * (columns + 1u64) > DIFF_CELLS {
+        return [TextChange { from: head, from_end: head + rows, to: head, to_end: head + columns }]
+    }
+    // Numbers compare faster than lines.
+    let ids: Map<str, u32> = Map.new()
+    let a = line_numbers(old, head, rows, mut ids)
+    let b = line_numbers(new, head, columns, mut ids)
+    // How many lines the rest of both texts has in common, from each pair of lines on.
+    let width = columns + 1u64
+    let common: Vec<u32> = Vec.filled((rows + 1u64) * width, 0u32)
+    for r in 0..rows {
+        let i = rows - 1u64 - r
+        for c in 0..columns {
+            let j = columns - 1u64 - c
+            common[i * width + j] = if a[i] == b[j] { common[(i + 1u64) * width + j + 1u64] + 1u32 } else { std.num.max(common[(i + 1u64) * width + j], common[i * width + j + 1u64]) }
+        }
+    }
+    let out: Vec<TextChange> = Vec.new()
+    let i: u64 = 0u64
+    let j: u64 = 0u64
+    let from: u64 = 0u64
+    let to: u64 = 0u64
+    while i < rows || j < columns {
+        if i < rows && j < columns && a[i] == b[j] {
+            if from < i || to < j { out.push(TextChange { from: head + from, from_end: head + i, to: head + to, to_end: head + j }) }
+            i += 1u64
+            j += 1u64
+            from = i
+            to = j
+        } else if j == columns || (i < rows && common[(i + 1u64) * width + j] >= common[i * width + j + 1u64]) {
+            i += 1u64
+        } else {
+            j += 1u64
+        }
+    }
+    if from < i || to < j { out.push(TextChange { from: head + from, from_end: head + i, to: head + to, to_end: head + j }) }
+    out
+}
+
+/// Lines that are gone and lines that came.
+priv fn count_changes(changes: Vec<TextChange>) -> (u64, u64) {
+    let gone: u64 = 0u64
+    let came: u64 = 0u64
+    for c in changes {
+        gone += c.from_end - c.from
+        came += c.to_end - c.to
+    }
+    (gone, came)
+}
+
+/// How far a line start moved because of the changes before it.
+priv fn moved_line(changes: Vec<TextChange>, line: u64) -> u64 {
+    let at = line
+    for c in changes {
+        if c.from_end > line { break }
+        at = at + (c.to_end - c.to) - (c.from_end - c.from)
+    }
+    at
+}
+
+/// Take what changed from `old` to `new` into `mine`, which came from `old` too. A change that touches one
+/// in `mine` is left out. Gives the new text, and how many changes were taken and left out.
+priv fn merge_changes(old: Vec<str>, new: Vec<str>, mine: Vec<str>) -> (Vec<str>, u64, u64) {
+    let own = text_changes(old, mine)
+    let out: Vec<str> = Vec.new()
+    let at: u64 = 0u64
+    let taken: u64 = 0u64
+    let left: u64 = 0u64
+    for c in text_changes(old, new) {
+        let has_it = false
+        let touched = false
+        for o in own {
+            if o.from > c.from_end || o.from_end < c.from { continue }
+            touched = true
+            if o.from == c.from && o.from_end == c.from_end && same_lines(mine, o.to, o.to_end, new, c.to, c.to_end) { has_it = true }
+        }
+        if has_it { continue }
+        if touched {
+            left += 1u64
+            continue
+        }
+        let start = moved_line(own, c.from)
+        for i in at..start { out.push(mine[i].clone()) }
+        for i in c.to..c.to_end { out.push(new[i].clone()) }
+        at = start + c.from_end - c.from
+        taken += 1u64
+    }
+    for i in at..mine.len() { out.push(mine[i].clone()) }
+    (out, taken, left)
+}
+
+priv fn same_lines(a: Vec<str>, from: u64, end: u64, b: Vec<str>, to: u64, to_end: u64) -> bool {
+    if end - from != to_end - to { return false }
+    for i in 0..end - from { if a[from + i] != b[to + i] { return false } }
+    true
+}
+
+priv fn push_diff_line(mut out: str, mark: str, line: str) {
+    out.push(mark)
+    out.push(line)
+    if !line.ends_with("\n") { out.push("\n\\ No newline at end of file\n") }
+}
+
+/// `12,3`: the first line and how many. A place without lines is named by the line before it.
+priv fn diff_range(from: u64, end: u64) -> str { "${if end == from { from } else { from + 1u64 }},${end - from}" }
+
+/// The changes with three lines around each, as `diff -u` and git write them, without the names of the files.
+priv fn unified_diff(old: Vec<str>, new: Vec<str>) -> str {
+    let changes = text_changes(old, new)
+    let out = ""
+    let i: u64 = 0u64
+    while i < changes.len() {
+        let last = i
+        while last + 1u64 < changes.len() && changes[last + 1u64].from - changes[last].from_end <= 6u64 { last += 1u64 }
+        let from = changes[i].from - std.num.min(changes[i].from, 3u64)
+        let end = std.num.min(changes[last].from_end + 3u64, old.len())
+        let to = changes[i].to - (changes[i].from - from)
+        let to_end = changes[last].to_end + (end - changes[last].from_end)
+        out.push("@@ -${diff_range(from, end)} +${diff_range(to, to_end)} @@\n")
+        let at = from
+        for n in i..last + 1u64 {
+            let c = changes[n]
+            for l in at..c.from { push_diff_line(mut out, " ", old[l]) }
+            for l in c.from..c.from_end { push_diff_line(mut out, "-", old[l]) }
+            for l in c.to..c.to_end { push_diff_line(mut out, "+", new[l]) }
+            at = c.from_end
+        }
+        for l in at..end { push_diff_line(mut out, " ", old[l]) }
+        i = last + 1u64
+    }
+    out
+}

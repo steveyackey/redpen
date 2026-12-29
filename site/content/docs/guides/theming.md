@@ -2,7 +2,7 @@
 title: "Theming"
 description: "The default theme: template and CSS layout, design tokens, inline styles, and the sync script."
 order: 9
-updated: "2026-12-27"
+updated: "2026-12-29"
 ---
 
 A redpen theme is a `templates/` directory plus static assets in `static/`. There is no plugin system or theme registry. To use a theme, copy it into your site, edit it, and rebuild. The redpen repository ships a complete default theme in `theme/`; this documentation site uses a custom theme built on the same template and shortcode contract.
@@ -139,6 +139,38 @@ scripts/sync-theme.sh --check  # exit 1 on drift
 ```
 
 `scripts/sync-theme.sh` minifies `theme/static/style.css` into `partials/styles.html`, then copies `theme/templates` and `theme/static` (including `favicon.svg`) into `examples/blog` and `examples/docs`. `scripts/sync-theme.sh --check` and `scripts/check.sh` fail if the generated partial or example copies drift. Sites outside the repository own their templates directly and do not use the sync script.
+
+## Updating the theme of a site
+
+Your site has its own copy of the templates and styles, so a new version of redpen does not change how it looks. To get what is new, run this in the site:
+
+```sh title="terminal"
+redpen update-theme            # show what is new, and change nothing
+redpen update-theme --apply    # update the files that you have not edited
+```
+
+The first command lists each file with what changed, such as "Cards have a bold title and the icon on its own line". It works for sites from `redpen new` and for sites that use the default theme.
+
+**Your edits are safe.** redpen updates a file only when its text is exactly what a release of redpen wrote. Windows line ends make no difference, and they are kept. Your content, `site.yaml`, images, and other templates are never touched, and a template that you deleted stays deleted.
+
+**Files that belong together stay together.** A new template waits when it needs styles or blocks that a file you edited does not have, and the list says which. Before anything is written, redpen builds and audits the site with the new templates in a temporary directory. If that finds a new problem, nothing changes.
+
+**You can go back.** The old versions go to `.redpen-trash/theme-before-VERSION/`. To return to them, copy what is in there over the site.
+
+To see the new look first, copy the site's directory, run `redpen update-theme --apply` in the copy, and open it with `redpen serve`.
+
+### Files that you edited
+
+```sh title="terminal"
+redpen update-theme --diff          # what redpen changed since your version
+redpen update-theme -o ../new-theme # the new versions, in another directory
+git apply ../new-theme/theme.patch  # add the changes to your files
+redpen update-theme --apply         # update the files that waited for them
+```
+
+`theme.patch` has every change that does not touch a line you edited. For the rest, compare your file with the new version and copy what you want.
+
+To see or write the other files too, add `--all`.
 
 ## Accessibility checklist
 

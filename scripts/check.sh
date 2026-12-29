@@ -24,14 +24,15 @@ Fast gate for the redpen repository:
   1. scripts/sync-skill.sh --check
   2. scripts/sync-theme.sh --check
   3. scripts/sync-editor.sh --check
-  4. scripts/check-versions.sh
-  5. scripts/test-install.sh (what the installer does with arguments)
-  6. the stylesheets use their tokens (needs node)
-  7. blood check
-  8. blood test
-  9. blood lint
- 10. build + audit examples/blog, examples/docs, and site/ into temp dirs (unless --quick)
- 11. check that the search page and `redpen search` rank alike (needs node; unless --quick)
+  4. scripts/sync-history.sh --check
+  5. scripts/check-versions.sh
+  6. scripts/test-install.sh (what the installer does with arguments)
+  7. the stylesheets use their tokens (needs node)
+  8. blood check
+  9. blood test
+ 10. blood lint
+ 11. build + audit examples/blog, examples/docs, and site/ into temp dirs (unless --quick)
+ 12. check that the search page and `redpen search` rank alike (needs node; unless --quick)
 
 Options:
   --quick     skip the example builds/audits
@@ -65,6 +66,9 @@ scripts/sync-theme.sh --check
 
 step "sync-editor --check"
 scripts/sync-editor.sh --check
+
+step "sync-history --check"
+scripts/sync-history.sh --check
 
 step "versions"
 scripts/check-versions.sh

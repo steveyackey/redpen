@@ -33,6 +33,8 @@ Commands:
   optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
                                               Shrink PNG and JPEG files in the static directory
   update [--check] [--force] [--json]         Update redpen from the latest GitHub release
+  update-theme [DIR] [--apply] [--diff] [-o OUT] [--all] [--json]
+                                              Show, and with --apply update, templates and styles you have not edited
   version | --version                         Print version
   help | -h | --help                          Show this help
 
@@ -77,9 +79,9 @@ pub fn cli_command_help(cmd: str) -> str {
 }
 
 /// The commands with a help text of their own.
-priv fn cli_own_help(cmd: str, rest: Vec<str>) -> bool { cmd == "update" || (cmd == "skill" && rest.len() > 0u64 && rest[0] == "install") }
+priv fn cli_own_help(cmd: str, rest: Vec<str>) -> bool { cmd == "update" || cmd == "update-theme" || (cmd == "skill" && rest.len() > 0u64 && rest[0] == "install") }
 
-const CLI_COMMANDS: Vec<str> = ["build", "serve", "edit", "check", "audit", "search", "new", "list", "remove", "inspect", "skill", "bench", "optimize-images", "update", "version"]
+const CLI_COMMANDS: Vec<str> = ["build", "serve", "edit", "check", "audit", "search", "new", "list", "remove", "inspect", "skill", "bench", "optimize-images", "update", "update-theme", "version"]
 
 pub fn cli_print(s: str) needs { std.sys.Stdio } {
     std.sys.Stdio.write_out(s) ?? ()
@@ -233,6 +235,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env,
     if cmd == "bench" { return run_bench(rest) }
     if cmd == "optimize-images" { return cmd_optimize_images(rest) }
     if cmd == "update" { return cmd_update(rest) }
+    if cmd == "update-theme" { return cmd_update_theme(rest) }
     cli_eprintln("error: unknown command `$cmd`")
     cli_eprintln("")
     cli_eprintln(CLI_USAGE)

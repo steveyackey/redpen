@@ -1,0 +1,55 @@
+/// What changed in the starter's and the theme's files, for the people who update a site. Written by hand.
+namespace redpen
+
+/// Each line: the release, the files, and what changed for the site. `-` stands for the next release.
+/// A test asks for a line about every version that src/history_embed.blood holds.
+const THEME_NOTES: str = r#"
+0.2.0 templates/archive.html | The list of years is simpler.
+0.2.0 templates/partials/docs-sidebar.html | On large sites, only the section you are in lists its pages.
+0.2.0 templates/partials/pagination.html | Long page lists show only the pages around the current one.
+0.3.0 static/style.css templates/partials/styles.html | The title of "On this page" is text that screen readers read.
+0.3.1 static/style.css templates/partials/styles.html | On small screens, the docs menu is a button.
+0.3.1 templates/partials/docs-sidebar.html | On small screens, the docs menu is closed at first and shows the page you are on.
+0.3.1 templates/search.html | The search script is the one that redpen writes, and it ranks like `redpen search`.
+0.4.0 static/style.css | Styles for the new level of post titles.
+0.4.0 templates/base.html | Shared links have a picture, and search engines may show more of a page.
+0.4.0 templates/blog.html templates/tag.html | Post titles are headings right below the page title.
+0.4.0 templates/doc.html | The data about breadcrumbs is there only when a page has some.
+0.4.0 templates/post.html | Posts show their author.
+0.4.0 templates/topic.html | The description is shown once.
+0.5.0 static/style.css templates/partials/styles.html | Links and buttons are easier to tap, wide tables scroll, and labels have more contrast.
+0.5.0 templates/base.html | Loads the page script on sites with `page_script: true`.
+0.5.0 templates/partials/header.html | A search button on every page, on sites with `page_script: true`.
+0.5.0 templates/partials/page-script.html | Search and copy buttons on every page, on sites with `page_script: true`.
+0.5.0 templates/partials/search-panel.html | The search window, on sites with `page_script: true`.
+0.5.0 templates/search.html | A shorter introduction.
+0.7.1 static/style.css | Only comments changed.
+0.7.3 templates/base.html | The 404 page tells search engines once, not twice, to leave it out.
+0.7.6 static/style.css templates/partials/styles.html | Page titles, lists, and the header are spaced alike, and docs pages are as wide as their header.
+0.7.6 templates/404.html | The link to the home page is a button.
+0.7.6 templates/blog.html templates/tag.html templates/tags.html templates/search.html | The page title is spaced as on other pages.
+0.7.6 templates/doc.html | Breadcrumbs show only below the docs home.
+0.7.6 templates/docs.html | The docs home has the layout of the docs pages, with the menu.
+0.7.6 templates/page.html templates/post.html | "On this page" shows only when there are two headings or more.
+0.8.0 static/style.css templates/partials/styles.html | One set of text sizes, colors, and corners for the whole site, with clearer edges and focus.
+0.8.0 templates/doc.html | On small screens, "On this page" is a box that opens.
+0.8.1 static/style.css templates/partials/styles.html | Text, code, and tables in docs have the same two edges, and wide tables are easier to read.
+0.9.0 static/style.css | Styles for shorter page lists.
+0.9.0 templates/partials/pagination.html | Long page lists show only the pages around the current one.
+0.10.0 static/style.css templates/partials/styles.html | Cards have a bold title and the icon on its own line, and closed docs sections read as one list.
+0.10.0 templates/partials/docs-sidebar.html | On large sites, sections other than the one you are in are single links.
+0.10.0 templates/search.html | Past 200 pages, the list has only titles.
+"#
+
+/// The notes about `path` in `release`.
+priv fn theme_notes(path: str, release: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for line in THEME_NOTES.split("\n") {
+        let bar = line.find(" | ") ?? continue
+        let words = line[0..bar].clone().split(" ")
+        let named = false
+        for i in 1..words.len() { if words[i] == path { named = true } }
+        if named && words[0] == release { out.push(line[bar + 3u64..line.len()].clone()) }
+    }
+    out
+}

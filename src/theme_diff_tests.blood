@@ -1,0 +1,65 @@
+namespace redpen
+
+priv fn diff_test_lines(text: str) -> Vec<str> { theme_parts("x.html", text) }
+
+/// `old` with the changes made to it.
+priv fn diff_test_apply(old: Vec<str>, new: Vec<str>) -> str {
+    let out = ""
+    let at: u64 = 0u64
+    for c in text_changes(old, new) {
+        for i in at..c.from { out.push(old[i]) }
+        for i in c.to..c.to_end { out.push(new[i]) }
+        at = c.from_end
+    }
+    for i in at..old.len() { out.push(old[i]) }
+    out
+}
+
+test "theme diff: a patch as git reads it, with the end of a file that has no line break" {
+    let old = diff_test_lines("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl")
+    let new = diff_test_lines("a\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\n")
+    assert unified_diff(old, new) == "@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n e\n@@ -9,4 +9,5 @@\n i\n j\n k\n-l\n\\ No newline at end of file\n+l\n+m\n"
+    assert unified_diff(Vec.new(), diff_test_lines("x\n")) == "@@ -0,0 +1,1 @@\n+x\n"
+    assert unified_diff(old, old) == ""
+}
+
+test "theme diff: changes next to an edit are taken, and changes of the same lines are left out" {
+    let old = diff_test_lines("one\ntwo\nthree\nfour\nfive\nsix\nseven\n")
+    let new = diff_test_lines("ONE\ntwo\nthree\nfour\nfive\nSIX\nseven\neight\n")
+    let (text, taken, left) = merge_changes(old, new, diff_test_lines("one\ntwo\nmine\nfour\nfive\n6\nseven\n"))
+    assert std.text.join(text, "") == "ONE\ntwo\nmine\nfour\nfive\n6\nseven\neight\n"
+    assert taken == 2u64 && left == 1u64
+    // What is there already is neither taken nor left out.
+    let (same, none, nothing) = merge_changes(old, new, new)
+    assert std.text.join(same, "") == std.text.join(new, "") && none == 0u64 && nothing == 0u64
+}
+
+test "theme diff: any three texts, across seeds" (seed: u64) {
+    let words = ["a\n", "b\n", "c\n", "}\n", "\n", "é\n"]
+    let state = seed
+    for _ in 0..100 {
+        let texts: Vec<Vec<str>> = Vec.new()
+        for _ in 0..3 {
+            let lines: Vec<str> = Vec.new()
+            state = prop_next(state)
+            for _ in 0..(state >> 16u64) % 12u64 {
+                state = prop_next(state)
+                lines.push(words[(state >> 16u64) % words.len()].clone())
+            }
+            texts.push(lines)
+        }
+        let old = texts[0].clone()
+        let new = texts[1].clone()
+        let mine = texts[2].clone()
+        assert diff_test_apply(old, new) == std.text.join(new, "")
+        let (all, _, left) = merge_changes(old, new, old)
+        assert std.text.join(all, "") == std.text.join(new, "") && left == 0u64
+        // Nobody's edit is lost: with nothing new, the text stays as it is.
+        let (kept, taken, _) = merge_changes(old, old, mine)
+        assert std.text.join(kept, "") == std.text.join(mine, "") && taken == 0u64
+        // Every edited line that the old text did not have is still there.
+        let (merged, took, over) = merge_changes(old, new, mine)
+        assert took + over <= text_changes(old, new).len()
+        for c in text_changes(old, mine) { for i in c.to..c.to_end { assert merged.contains(mine[i]) } }
+    }
+}

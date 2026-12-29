@@ -12,7 +12,7 @@ description: Manage, write content for, theme, build, preview, and troubleshoot 
 - **Example sites:** `examples/blog/` (blog) and `examples/docs/` (docs site) — build and audit both to verify theme/content changes.
 - **Image pipeline:** `redpen optimize-images` (`src/optimize.blood`, pure Blood; no external tools).
 - **Editor:** `redpen edit` (`src/editor*.blood` + `editor/`, embedded by `scripts/sync-editor.sh`).
-- **Theme sync:** `scripts/sync-theme.sh` (or `--check`).
+- **Theme sync:** `scripts/sync-theme.sh` (or `--check`), then `scripts/sync-history.sh` and a line in `src/theme_notes.blood`, so `redpen update-theme` knows the new version.
 - **Language:** Blood 0.0.25. Read the `blood` skill before editing `.blood` files; run everything inside `nix develop -c …`.
 
 ## Golden rules
@@ -38,6 +38,7 @@ description: Manage, write content for, theme, build, preview, and troubleshoot 
 - **Do not hand-edit** `CHANGELOG.md` or version fields; `scripts/check-versions.sh` (in `scripts/check.sh`) enforces version consistency. Use `scripts/set-version.sh X.Y.Z` only for local tests.
 - Prebuilt install: `curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh` (installs to `~/.local/bin` or `$REDPEN_INSTALL_DIR`; supports Linux x86_64, Linux arm64, macOS arm64 from macOS 15). Windows x86_64, in PowerShell: `irm https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 | iex` (installs to `%LOCALAPPDATA%\Programs\redpen`).
 - Update binaries: `redpen update --check`, `redpen update`, `redpen update --force`, `redpen update --json`. It verifies SHA-256 and replaces the executable; Nix-managed installs are refused — use `nix profile upgrade redpen` / `nix flake update`.
+- Update the theme of a site: `redpen update-theme [DIR]` lists templates and styles with a newer version and writes nothing; `--apply` updates those nobody edited (old versions go to `.redpen-trash`). For edited files, show the user `--diff`, or use `-o NEW_DIR` and `git apply NEW_DIR/theme.patch`; never overwrite an edited template.
 - Details: `docs/releasing.md`.
 
 ## Running the CLI
@@ -74,6 +75,7 @@ nix develop -c blood run -- bench 100 --json
 | `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |
 | `redpen bench [N] [--json]` | Synthetic build benchmark (default 200 posts) |
 | `redpen optimize-images [DIR] [--max-width N] [--quality N] [-n\|--dry-run] [--json]` | Shrink PNG/JPEG files in `<DIR>/static/images` (or `<DIR>/static`) in place |
+| `redpen update-theme [DIR] [--apply] [--diff] [-o OUT] [--all] [--json]` | Show, and with `--apply` update, templates and styles that nobody edited |
 | `redpen version` / `redpen help` | Version / usage text |
 
 Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--json`, failures print `{"ok":false,"error":"…"}` on stdout. `redpen context`/`redpen docs` are optional roadmap ideas, not required commands.

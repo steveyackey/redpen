@@ -1,0 +1,1940 @@
+/// Every version of the starter's and the theme's files that a release had. Written by scripts/sync-history.sh; do not edit.
+namespace redpen
+
+/// The different lines of all versions.
+const HISTORY_PARTS: str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Site icon">
+  <rect width="64" height="64" rx="14" fill="#0b5fff"/>
+  <path d="M20 18h13c7 0 12 4 12 10 0 4-2 7-5 8 4 1 7 5 7 10 0 7-6 11-14 11H20V18zm11 16c4 0 6-2 6-5s-2-5-6-5h-3v10h3zm1 17c4 0 7-2 7-6s-3-6-7-6h-4v12h4z" fill="#fff"/>
+</svg>
+:root {
+  color-scheme: light dark;
+  --bg: #fdfdfc;
+  --fg: #1c1c1e;
+  --muted: #5c5f66;
+  --accent: #0b5fff;
+  --card: #f3f4f6;
+  --border: #e2e4e8;
+  --focus: #0b5fff;
+  --tok-keyword: #7c3aed;
+  --tok-string: #0f6b3f;
+  --tok-comment: #5c5f66;
+  --tok-number: #a04a00;
+  --tok-type: #0b5cad;
+  --tok-function: #1d4ed8;
+  --tok-property: #0b5cad;
+  --tok-parameter: #8a4b00;
+  --tok-variable: #1c1c1e;
+  --tok-constant: #b3261e;
+  --tok-operator: #5c5f66;
+  --tok-punctuation: #4a4a44;
+  --tok-addition: #0f6b3f;
+  --tok-deletion: #b3261e;
+  --tok-info: #0b5cad;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101215;
+    --fg: #e8eaed;
+    --muted: #a1a7b3;
+    --accent: #7aa7ff;
+    --card: #181b20;
+    --border: #2a2f37;
+    --focus: #7aa7ff;
+    --tok-keyword: #d2a8ff;
+    --tok-string: #7ee787;
+    --tok-comment: #9ca3af;
+    --tok-number: #ffa657;
+    --tok-type: #79c0ff;
+    --tok-function: #ffd580;
+    --tok-property: #79c0ff;
+    --tok-parameter: #ffa657;
+    --tok-variable: #e8eaed;
+    --tok-constant: #ff7b72;
+    --tok-operator: #c9d1d9;
+    --tok-punctuation: #b1b5bd;
+    --tok-addition: #7ee787;
+    --tok-deletion: #ff7b72;
+    --tok-info: #79c0ff;
+  }
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+.wrap { width: min(100% - 2rem, 44rem); margin-inline: auto; }
+a { color: var(--accent); text-underline-offset: 0.15em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: -4rem;
+  z-index: 10;
+  background: var(--fg);
+  color: var(--bg);
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.375rem;
+.skip-link:focus { top: 0.75rem; }
+.site-header { border-bottom: 1px solid var(--border); padding: 1rem 0; margin-bottom: 2.5rem; }
+.header-inner { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; justify-content: space-between; }
+.brand { font-weight: 700; font-size: 1.15rem; color: var(--fg); text-decoration: none; }
+.nav { list-style: none; display: flex; flex-wrap: wrap; gap: 1rem; margin: 0; padding: 0; }
+.nav a { color: var(--muted); text-decoration: none; font-size: 0.95rem; }
+.nav a:hover { color: var(--fg); text-decoration: underline; }
+main { padding-bottom: 3rem; }
+h1, h2, h3 { line-height: 1.2; letter-spacing: -0.015em; margin: 0 0 0.75rem; }
+h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
+h2 { font-size: 1.5rem; margin-top: 2rem; }
+h3 { font-size: 1.2rem; margin-bottom: 0.35rem; }
+h3 a { color: var(--fg); text-decoration: none; }
+h3 a:hover { color: var(--accent); text-decoration: underline; }
+p { margin: 0 0 1rem; }
+.hero { padding: 1rem 0 2.5rem; }
+.lead { font-size: 1.2rem; color: var(--muted); max-width: 38rem; }
+.meta { color: var(--muted); font-size: 0.9rem; margin-bottom: 0.5rem; }
+.mirror { margin-top: 2.5rem; font-size: 0.9rem; }
+.section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem 1rem; margin-bottom: 1rem; }
+.section-head h2, .section-head h1 { margin: 0 0 0.25rem; }
+.post-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.post-card { background: var(--card); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1.25rem; }
+.post-card:hover { border-color: var(--accent); }
+.tags { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tags a {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.1rem 0.65rem;
+  font-size: 0.8rem;
+  text-decoration: none;
+  color: var(--muted);
+.tags a:hover { color: var(--fg); border-color: var(--accent); }
+.tag-cloud { list-style: none; margin: 1.5rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.tag-cloud a {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  background: var(--card);
+  padding: 0.35rem 0.9rem;
+.tag-cloud a:hover { border-color: var(--accent); }
+.count { color: var(--muted); font-size: 0.8rem; }
+.post-header { margin-bottom: 1.75rem; }
+.badge { background: var(--accent); color: #fff; border-radius: 999px; padding: 0.05rem 0.5rem; font-size: 0.75rem; }
+.prose { max-width: 42rem; }
+.prose img { max-width: 100%; height: auto; border-radius: 0.5rem; }
+.prose pre { background: var(--card); border: 1px solid var(--border); border-radius: 0.5rem; padding: 1rem; overflow-x: auto; }
+.prose code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+.prose :not(pre) > code { background: var(--card); border: 1px solid var(--border); border-radius: 0.25rem; padding: 0.05rem 0.3rem; }
+.prose .tok-keyword { color: var(--tok-keyword); font-weight: 600; }
+.prose .tok-string { color: var(--tok-string); }
+.prose .tok-comment { color: var(--tok-comment); font-style: italic; }
+.prose .tok-number { color: var(--tok-number); }
+.prose .tok-type { color: var(--tok-type); }
+.prose .tok-function { color: var(--tok-function); }
+.prose .tok-property { color: var(--tok-property); }
+.prose .tok-parameter { color: var(--tok-parameter); }
+.prose .tok-variable { color: var(--tok-variable); }
+.prose .tok-constant { color: var(--tok-constant); }
+.prose .tok-operator { color: var(--tok-operator); }
+.prose .tok-punctuation { color: var(--tok-punctuation); }
+.prose .tok-addition { color: var(--tok-addition); }
+.prose .tok-deletion { color: var(--tok-deletion); }
+.prose .tok-info { color: var(--tok-info); }
+.prose blockquote { margin: 1.5rem 0; padding-left: 1rem; border-left: 3px solid var(--accent); color: var(--muted); }
+.prose table { border-collapse: collapse; width: 100%; }
+.prose th, .prose td { border: 1px solid var(--border); padding: 0.4rem 0.6rem; text-align: left; }
+.prose hr { border: 0; border-top: 1px solid var(--border); margin: 2rem 0; }
+.post-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
+.post-nav a { display: flex; flex-direction: column; text-decoration: none; max-width: 48%; }
+.post-nav a span { font-size: 0.8rem; color: var(--muted); }
+.nav-next { margin-left: auto; text-align: right; }
+.empty, .not-found { padding: 2rem 0; text-align: center; }
+.code { font-size: 4rem; font-weight: 700; line-height: 1; color: var(--muted); margin-bottom: 0.5rem; }
+.site-footer { border-top: 1px solid var(--border); padding: 1.5rem 0 2rem; color: var(--muted); font-size: 0.9rem; }
+.site-footer p { margin: 0; }
+@media (max-width: 40rem) {
+  .post-nav a { max-width: 100%; }
+  .nav-next { margin-left: 0; text-align: left; }
+/* v2: docs, TOC, pagination, shortcodes, related/series and search */
+.wrap-wide { width: min(100% - 2rem, 64rem); }
+.footer-links a { color: var(--muted); }
+.button { display: inline-block; padding: 0.45rem 0.9rem; border: 1px solid var(--accent); border-radius: 0.45rem; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; cursor: pointer; }
+.button:hover { text-decoration: none; filter: brightness(1.08); }
+.docs-layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 2rem; align-items: start; }
+.docs-sidebar { position: sticky; top: 1rem; font-size: 0.92rem; }
+.docs-nav-mobile summary { cursor: pointer; font-weight: 600; margin-bottom: 0.5rem; }
+.docs-nav-section { margin-bottom: 1rem; }
+.docs-nav-title { margin: 0 0 0.35rem; font-weight: 700; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.docs-nav-list { list-style: none; margin: 0; padding: 0; }
+.docs-nav-link { display: block; padding: 0.15rem 0.5rem; border-left: 2px solid var(--border); color: var(--fg); text-decoration: none; }
+.docs-nav-link:hover { border-color: var(--accent); color: var(--accent); }
+.docs-nav-link[aria-current="page"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.docs-main { min-width: 0; }
+.breadcrumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 1.25rem; padding: 0; font-size: 0.88rem; color: var(--muted); }
+.breadcrumbs li + li::before { content: "/"; margin-right: 0.35rem; color: var(--muted); }
+.doc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 2rem; align-items: start; }
+.toc { position: sticky; top: 1rem; border-left: 1px solid var(--border); padding-left: 1rem; font-size: 0.88rem; }
+.toc-title, .toc p { font-weight: 700; margin: 0 0 0.4rem; }
+.toc ul { list-style: none; margin: 0; padding: 0; }
+.toc ul ul { padding-left: 0.75rem; }
+.toc a { display: block; padding: 0.12rem 0; color: var(--muted); text-decoration: none; }
+.toc a:hover { color: var(--accent); text-decoration: underline; }
+.doc-pager, .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+.doc-pager a { display: flex; flex-direction: column; text-decoration: none; max-width: 48%; }
+.doc-pager a span { font-size: 0.78rem; color: var(--muted); }
+.doc-pager-next, .pagination-next { margin-left: auto; text-align: right; }
+.pagination-pages { list-style: none; display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; }
+.pagination-pages a { display: inline-block; min-width: 2rem; text-align: center; padding: 0.25rem 0.5rem; border: 1px solid var(--border); border-radius: 0.4rem; text-decoration: none; color: var(--fg); }
+.pagination-pages a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pagination-prev, .pagination-next { text-decoration: none; font-weight: 600; }
+.docs-cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); margin-top: 1.5rem; }
+.docs-card h2 { margin: 0 0 0.5rem; font-size: 1.15rem; }
+.docs-card h2 a { color: var(--fg); text-decoration: none; }
+.docs-card ul { margin: 0; padding-left: 1.1rem; }
+.docs-card li { margin-bottom: 0.35rem; }
+.docs-card li span { display: block; color: var(--muted); font-size: 0.88rem; }
+.callout { margin: 1.5rem 0; padding: 0.9rem 1rem; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 0.5rem; background: var(--card); }
+.callout-title { font-weight: 700; margin-bottom: 0.35rem; }
+.callout-tip, .callout-info { border-left-color: #0b7285; }
+.callout-warning, .callout-caution, .callout-important { border-left-color: #b45309; }
+.callout-danger { border-left-color: #b3261e; }
+.callout > :last-child { margin-bottom: 0; }
+.figure { margin: 1.5rem 0; }
+.figure img { display: block; max-width: 100%; height: auto; border-radius: 0.5rem; border: 1px solid var(--border); }
+.figure figcaption { margin-top: 0.45rem; color: var(--muted); font-size: 0.88rem; }
+.details { margin: 1.25rem 0; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--card); }
+.details summary { cursor: pointer; font-weight: 600; }
+.prose kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82em; background: var(--bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 0.3rem; padding: 0.05rem 0.35rem; }
+.related, .series { margin-top: 2.5rem; }
+.related h2, .series h2 { font-size: 1.2rem; }
+.post-footer { margin-top: 2rem; color: var(--muted); font-size: 0.88rem; }
+.search-form { margin: 1.5rem 0 0.75rem; }
+.search-form label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
+.search-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.search-row input { flex: 1 1 16rem; padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: 0.45rem; background: var(--bg); color: var(--fg); font: inherit; }
+.search-status { color: var(--muted); font-size: 0.9rem; }
+.search-results { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 0.75rem; }
+.search-result { display: block; }
+.post-card-title { font-weight: 700; color: var(--fg); text-decoration: none; margin-right: 0.5rem; }
+.post-card-title:hover { color: var(--accent); text-decoration: underline; }
+.tag { display: inline-block; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.5rem; font-size: 0.75rem; color: var(--muted); }
+.post-card-excerpt { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.92rem; }
+.search-noscript { margin-top: 1rem; color: var(--muted); font-size: 0.9rem; }
+/* v3: titled code frames, link cards, cards and steps */
+.code-frame { margin: 1.5rem 0; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--card); overflow: hidden; }
+.code-title { padding: 0.35rem 0.85rem; border-bottom: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; color: var(--muted); }
+.code-frame pre { margin: 0; border: 0; border-radius: 0; }
+.link-card { display: block; margin: 1.25rem 0; padding: 0.9rem 1rem; border: 1px solid var(--border); border-radius: 0.6rem; background: var(--card); color: var(--fg); text-decoration: none; }
+.link-card:hover { border-color: var(--accent); }
+.link-card-title { display: block; font-weight: 700; }
+.link-card-description { display: block; color: var(--muted); font-size: 0.9rem; }
+.cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); margin: 1.5rem 0; }
+.card { padding: 1rem; border: 1px solid var(--border); border-radius: 0.6rem; background: var(--card); }
+.card > :last-child { margin-bottom: 0; }
+.steps { margin: 1.5rem 0; padding-left: 1.35rem; }
+.steps li { margin-bottom: 0.5rem; }
+@media (max-width: 50rem) {
+  .docs-layout, .doc-grid { grid-template-columns: 1fr; gap: 1.5rem; }
+  .docs-sidebar, .toc { position: static; }
+  .toc { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 0.75rem; }
+/* The docs menu is closed on small screens; wide ones always show it. */
+.docs-nav-mobile > summary { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding: 0.4rem 0.8rem; border: 1px solid var(--border); border-radius: 0.45rem; cursor: pointer; list-style: none; }
+.docs-nav-mobile > summary::-webkit-details-marker { display: none; }
+.docs-nav-mobile[open] > summary { margin-bottom: 0.9rem; }
+.docs-menu-icon, .docs-menu-arrow { flex: none; }
+.docs-menu-label { font-weight: 700; }
+.docs-menu-page { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.docs-menu-arrow { margin-left: auto; }
+.docs-nav-mobile[open] .docs-menu-arrow { transform: rotate(180deg); }
+@supports selector(::details-content) {
+  @media (min-width: 50.01rem) {
+    .docs-nav-mobile > summary { display: none; }
+    .docs-nav-mobile::details-content { display: block; content-visibility: visible; }
+  .docs-nav-link { padding-block: 0.55rem; }
+  .docs-layout, .doc-grid { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+h3, .post-card h2 { font-size: 1.2rem; margin: 0 0 0.35rem; }
+h3 a, .post-card h2 a { color: var(--fg); text-decoration: none; }
+h3 a:hover, .post-card h2 a:hover { color: var(--accent); text-decoration: underline; }
+.site-header { border-bottom: 1px solid var(--border); padding: 0.4rem 0; margin-bottom: 2.5rem; }
+.brand { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; font-size: 1.15rem; color: var(--fg); text-decoration: none; }
+.nav { list-style: none; display: flex; flex-wrap: wrap; gap: 0 1rem; margin: 0; padding: 0; }
+.nav a, .nav button { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; color: var(--muted); text-decoration: none; font-size: 0.95rem; }
+.post-card h2 { margin: 0 0 0.35rem; font-size: 1.2rem; }
+.post-card h2 a { color: var(--fg); text-decoration: none; }
+.post-card h2 a:hover { color: var(--accent); text-decoration: underline; }
+.badge { background: var(--accent); color: var(--bg); border-radius: 999px; padding: 0.05rem 0.5rem; font-size: 0.75rem; }
+.table-scroll { margin: 0 0 1rem; overflow-x: auto; }
+.footer-links a { display: inline-block; padding: 0.15rem 0; color: var(--muted); }
+.button { display: inline-block; padding: 0.45rem 0.9rem; border: 1px solid var(--accent); border-radius: 0.45rem; background: var(--accent); color: var(--bg); font-weight: 600; text-decoration: none; cursor: pointer; }
+.docs-nav-link { display: block; padding: 0.25rem 0.5rem; border-left: 2px solid var(--border); color: var(--fg); text-decoration: none; }
+.toc a { display: block; padding: 0.2rem 0; color: var(--muted); text-decoration: none; }
+.pagination-pages a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+/* v2: docs, TOC, pagination, shortcodes, related/series, and search */
+/* v3: titled code frames, link cards, cards, and steps */
+/* The padding keeps the gaps even; the margin lines the text up with the page. */
+.nav { list-style: none; display: flex; flex-wrap: wrap; margin: 0 -0.5rem; padding: 0; }
+.nav a, .nav button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 0.5rem; color: var(--muted); text-decoration: none; font-size: 0.95rem; }
+.hero { padding-bottom: 1.5rem; }
+.section-head h2 { margin: 0 0 0.25rem; }
+.post-card > :last-child, .post-card article > :last-child { margin-bottom: 0; }
+.more { margin-top: 1.5rem; }
+.tag-cloud { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.page-header, .post-header { margin-bottom: 1.75rem; }
+.page-header h1, .post-header h1 { margin-bottom: 0.5rem; }
+.page-header .lead, .post-header .lead { margin-bottom: 0; }
+/* The header and footer of a docs page are as wide as the page. */
+.wrap-wide, body:has(> .wrap-wide) .wrap { width: min(100% - 2rem, 64rem); }
+.button { display: inline-block; padding: 0.45rem 0.9rem; border: 1px solid var(--accent); border-radius: 0.45rem; background: var(--accent); color: var(--bg); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.toc { margin-bottom: 2rem; border-left: 1px solid var(--border); padding-left: 1rem; font-size: 0.88rem; }
+.doc-grid > .toc { position: sticky; top: 1rem; margin-bottom: 0; }
+.toc :is(ol, ul) { list-style: none; margin: 0; padding: 0; }
+.toc :is(ol, ul) :is(ol, ul) { padding-left: 0.75rem; }
+.docs-card ul { list-style: none; margin: 0; padding: 0; }
+.docs-card li { margin-top: 0.6rem; }
+.docs-card li a { font-weight: 600; }
+.callout > :last-child, .details > :last-child { margin-bottom: 0; }
+.search-form { margin: 0 0 0.75rem; }
+  .docs-sidebar, .doc-grid > .toc { position: static; }
+  .doc-grid > .toc { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 0.75rem; }
+  /* The edge of a text field: 3 to 1 against the page. */
+  --field: #80848c;
+  --tip: #0b7285;
+  --warn: #b45309;
+  --danger: #b3261e;
+  /* Text sizes */
+  --t-xs: 0.8125rem;
+  --t-code: 0.875rem;
+  --t-s: 0.9375rem;
+  --t-m: 1.0625rem;
+  --t-l: 1.1875rem;
+  --t-xl: 1.5rem;
+  --t-2xl: clamp(1.875rem, 5vw, 2.625rem);
+  --t-404: 4rem;
+  /* Height of buttons and fields, and corners */
+  --control: 2.75rem;
+  --radius: 0.5rem;
+  --radius-s: 0.25rem;
+  --pill: 999px;
+  /* Width of the page, and of its text (about 75 characters) */
+  --wrap: 40rem;
+  --gutter: 1rem;
+  --measure: 33em;
+    --field: #70767f;
+    --tip: #66d9e8;
+    --warn: #ffa657;
+    --danger: #ff7b72;
+@media (prefers-contrast: more) {
+  :root { --muted: var(--fg); --border: var(--field); }
+  font-size: var(--t-m);
+.wrap { width: min(100% - 2 * var(--gutter), var(--wrap)); margin-inline: auto; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  padding: 0.5rem 0.875rem;
+  border-radius: var(--radius);
+.site-header { border-bottom: 1px solid var(--border); padding: 0.375rem 0; margin-bottom: 2.5rem; }
+.brand { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; font-size: var(--t-l); color: var(--fg); text-decoration: none; }
+.nav a, .nav button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 0.5rem; color: var(--muted); text-decoration: none; font-size: var(--t-s); }
+h1, h2, h3 { text-wrap: balance; line-height: 1.2; letter-spacing: -0.015em; margin: 0 0 0.75rem; }
+h1 { font-size: var(--t-2xl); }
+h2 { font-size: var(--t-xl); margin-top: 2rem; }
+h3, .post-card h2 { font-size: var(--t-l); margin: 0 0 0.375rem; }
+.lead { font-size: var(--t-l); color: var(--muted); max-width: var(--measure); }
+.meta { color: var(--muted); font-size: var(--t-s); margin-bottom: 0.5rem; }
+.mirror { margin-top: 2.5rem; font-size: var(--t-s); }
+.post-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.post-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; overflow-wrap: break-word; }
+.tags { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.375rem; }
+  border-radius: var(--pill);
+  padding: 0.125rem 0.625rem;
+  font-size: var(--t-xs);
+.tag-cloud { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.625rem; }
+  gap: 0.375rem;
+  padding: 0.375rem 0.875rem;
+.count { color: var(--muted); font-size: var(--t-xs); }
+.badge { background: var(--accent); color: var(--bg); border-radius: var(--pill); padding: 0.125rem 0.5rem; font-size: var(--t-xs); }
+.prose { overflow-wrap: break-word; }
+/* Text keeps a readable width; code, tables, and pictures may use the whole column. */
+.prose :is(p, ul, ol, blockquote) { max-width: var(--measure); }
+.prose img { max-width: 100%; height: auto; border-radius: var(--radius); }
+.prose pre { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; font-size: var(--t-code); overflow-x: auto; }
+.prose code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875em; }
+.prose pre code { font-size: inherit; }
+.prose :not(pre) > code { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-s); padding: 0.125rem 0.25rem; }
+.prose th, .prose td { border: 1px solid var(--border); padding: 0.375rem 0.625rem; text-align: left; }
+.post-nav a span { font-size: var(--t-xs); color: var(--muted); }
+.code { font-size: var(--t-404); font-weight: 700; line-height: 1; color: var(--muted); margin-bottom: 0.5rem; }
+.site-footer { border-top: 1px solid var(--border); padding: 1.5rem 0 2rem; color: var(--muted); font-size: var(--t-s); }
+.wrap-wide, body:has(> .wrap-wide) .wrap { width: min(100% - 2 * var(--gutter), 72rem); }
+.footer-links a { display: inline-block; padding: 0.125rem 0; color: var(--muted); }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); padding: 0.375rem 1rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--bg); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.docs-sidebar { font-size: var(--t-s); }
+.docs-nav-mobile > summary { display: flex; align-items: center; gap: 0.625rem; min-height: 2.75rem; padding: 0.375rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; list-style: none; }
+.docs-nav-mobile[open] > summary { margin-bottom: 0.875rem; }
+.docs-nav-title { margin: 0 0 0.375rem; font-weight: 700; font-size: var(--t-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.breadcrumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0 0 1.25rem; padding: 0; font-size: var(--t-s); color: var(--muted); }
+.breadcrumbs li + li::before { content: "/"; margin-right: 0.375rem; color: var(--muted); }
+.toc { margin-bottom: 2rem; border-left: 1px solid var(--border); padding-left: 1rem; font-size: var(--t-s); }
+.toc-title, .toc p { font-weight: 700; margin: 0 0 0.375rem; }
+.toc a { display: block; padding: 0.25rem 0; color: var(--muted); text-decoration: none; }
+/* The section being read, in browsers that can tell without a script. */
+.toc-list { scroll-target-group: auto; }
+.toc-box a:target-current { color: var(--fg); font-weight: 600; }
+/* On a docs page: a closed list under the title on small screens, a column beside the text on wide ones. */
+.toc-box { margin: 0 0 1.5rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.toc-box > summary { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); padding: 0.375rem 0.75rem; font-weight: 600; cursor: pointer; }
+.toc-box > summary::after { content: "+"; color: var(--accent); }
+.toc-box[open] > summary::after { content: "−"; }
+.toc-box .toc { margin: 0; padding: 0 0.75rem 0.75rem; border: 0; }
+.toc-box .toc-title { display: none; }
+.toc-box .toc a { padding-block: 0.375rem; }
+.doc-pager a span { font-size: var(--t-xs); color: var(--muted); }
+.pagination-pages { list-style: none; display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0; padding: 0; }
+.pagination-pages a { display: inline-block; min-width: 2rem; text-align: center; padding: 0.25rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius); text-decoration: none; color: var(--fg); }
+.docs-card li { margin-top: 0.625rem; }
+.docs-card li span { display: block; color: var(--muted); font-size: var(--t-s); }
+.callout { margin: 1.5rem 0; padding: 0.875rem 1rem; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius); background: var(--card); }
+.callout-title { font-weight: 700; margin-bottom: 0.375rem; }
+.callout-tip, .callout-info { border-left-color: var(--tip); }
+.callout-warning, .callout-caution, .callout-important { border-left-color: var(--warn); }
+.callout-danger { border-left-color: var(--danger); }
+.figure img { display: block; max-width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--border); }
+.figure figcaption { margin-top: 0.5rem; color: var(--muted); font-size: var(--t-s); }
+.details { margin: 1.25rem 0; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.prose kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875em; background: var(--bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-s); padding: 0.125rem 0.375rem; }
+.related h2, .series h2 { font-size: var(--t-l); }
+.post-footer { margin-top: 2rem; color: var(--muted); font-size: var(--t-s); }
+.search-form label { display: block; font-weight: 600; margin-bottom: 0.375rem; }
+.search-row input { flex: 1 1 16rem; min-width: 0; min-height: var(--control); padding: 0.375rem 0.75rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; }
+.search-status { color: var(--muted); font-size: var(--t-s); }
+.search-results { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+.tag { display: inline-block; background: var(--bg); border: 1px solid var(--border); border-radius: var(--pill); padding: 0.125rem 0.5rem; font-size: var(--t-xs); color: var(--muted); }
+.post-card-excerpt { margin: 0.375rem 0 0; color: var(--muted); font-size: var(--t-s); }
+.search-noscript { margin-top: 1rem; color: var(--muted); font-size: var(--t-s); }
+.code-frame { margin: 1.5rem 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow: hidden; }
+.code-title { padding: 0.375rem 0.875rem; border-bottom: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--t-xs); color: var(--muted); }
+.link-card { display: block; margin: 1.25rem 0; padding: 0.875rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--fg); text-decoration: none; }
+.link-card-description { display: block; color: var(--muted); font-size: var(--t-s); }
+.card { padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.steps { margin: 1.5rem 0; padding-left: 1.375rem; }
+  @media (min-width: 64rem) {
+    .doc-grid > .doc { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; column-gap: 2rem; }
+    .doc-grid > .doc > * { grid-column: 1; min-width: 0; }
+    .doc-grid > .doc > .toc-box { grid-column: 2; grid-row: 1 / span 20; align-self: start; margin: 0; padding-left: 1rem; border: 0; border-left: 1px solid var(--border); border-radius: 0; }
+    /* It stays in view when all of it fits; a longer list is part of the page. */
+    @media (min-height: 45rem) {
+      .doc-grid > .doc > .toc-box:not(.toc-long) { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
+    }
+    .toc-box > summary { display: none; }
+    .doc-grid + .doc-pager { margin-right: 15rem; }
+    .toc-box::details-content { display: block; content-visibility: visible; }
+    .toc-box .toc { padding: 0; }
+    .toc-box .toc-title { display: block; }
+    .toc-box .toc a { padding-block: 0.125rem; }
+  .docs-nav-link { padding-block: 0.5rem; }
+  .docs-layout { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+/* Forced colors drop backgrounds, so the current item needs its own mark. */
+@media (forced-colors: active) {
+  .docs-nav-link[aria-current="page"], .pagination-pages a[aria-current="page"] { outline: 2px solid Highlight; }
+  /* Width of the page, and of the text of docs (about 85 characters) */
+  --measure: 40rem;
+.prose :is(th, td):first-child { min-width: 6rem; }
+@media (min-width: 40rem) {
+  .prose :is(th, td):first-child { min-width: 7.5rem; }
+  /* Four columns and more fit when long paths may wrap. */
+  .prose tr:has(> :nth-child(4)) > :first-child { min-width: 9rem; }
+  .prose tr:has(> :nth-child(4)) > :last-child { min-width: 12rem; }
+  .prose tr:has(> :nth-child(4):last-child) > :nth-child(2) { min-width: 9rem; }
+  .prose tr:has(> :nth-child(4)) > :nth-child(-n + 2) code { overflow-wrap: anywhere; }
+@media (min-width: 50.01rem) { .wrap-wide, body:has(> .wrap-wide) .wrap { width: min(100% - 2 * var(--gutter), var(--measure) + 32rem); } }
+.docs-layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
+/* Everything in the column of text shares its width. */
+.docs-main > * { max-width: var(--measure); margin-inline: auto; }
+  @media (min-width: 70rem) {
+    .docs-main > * { max-width: min(var(--measure), 100% - 15.5rem); margin-inline: 0; }
+    .docs-main > .doc-grid { max-width: none; }
+    .doc-grid > .doc { display: grid; grid-template-columns: minmax(0, var(--measure)) 13rem; justify-content: space-between; column-gap: 2.5rem; }
+.pagination-gap { display: inline-block; padding: 0.25rem 0; color: var(--muted); }
+/* Closed sections in a row read as one list. */
+.docs-nav-closed:has(+ .docs-nav-closed) { margin-bottom: 0; }
+.details[open] > summary { margin-bottom: 0.375rem; }
+/* Past 200 pages the list has only titles. */
+.search-results:has(> li:not([class])) { gap: 0; }
+.search-results > li:not([class]) a { display: inline-block; padding: .25rem 0; }
+.card-icon, .link-card-icon { display: block; margin-bottom: 0.5rem; font-size: var(--t-l); line-height: 1; }
+.card-title, .link-card-title { display: block; margin: 0; font-weight: 700; }
+a.card-title { color: var(--accent); text-decoration: none; }
+a.card-title:hover { text-decoration: underline; }
+.card > p, .card-description, .link-card-description { display: block; margin: 0 0 0.5rem; color: var(--muted); font-size: var(--t-s); }
+.card { padding: 0.875rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.card > :last-child, .link-card > :last-child { margin-bottom: 0; }
+.steps { margin: 1.5rem 0; }
+.steps > ol { margin: 0; padding-left: 1.375rem; }
+{% extends "base.html" %}
+{% block title %}Page not found · {{ site.title }}{% endblock %}
+{% block content %}
+<section class="not-found">
+<p class="code">404</p>
+<h1>Page not found</h1>
+<p>{{ page.description }}</p>
+<p><a href="/">Go home</a></p>
+</section>
+{% endblock %}
+<p><a class="button" href="/">Go home</a></p>
+<!doctype html>
+<html lang="{{ site.language | default("en") }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ page.title }} · {{ site.title }}{% endblock %}</title>
+<meta name="description" content="{{ page.description | default(site.description) }}">
+<meta name="author" content="{{ site.author }}">
+<meta name="color-scheme" content="light dark">
+{% if page.url == "/404.html" %}<meta name="robots" content="noindex">
+{% else %}<link rel="canonical" href="{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}">
+{% endif %}<meta property="og:type" content="{% if page.is_post %}article{% else %}website{% endif %}">
+<meta property="og:title" content="{{ page.title }}">
+<meta property="og:description" content="{{ page.description | default(site.description) }}">
+<meta property="og:url" content="{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}">
+<meta property="og:site_name" content="{{ site.title }}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="{{ page.title }}">
+<meta name="twitter:description" content="{{ page.description | default(site.description) }}">
+{% if page.is_post %}
+<meta property="article:published_time" content="{{ page.date_rfc3339 }}">
+{% if page.updated %}<meta property="article:modified_time" content="{{ page.updated }}">{% endif %}
+{% for tag in page.tags %}<meta property="article:tag" content="{{ tag }}">
+{% endfor %}{% endif %}
+{% if site.feed_url %}<link rel="alternate" type="application/rss+xml" title="{{ site.title }} RSS" href="{{ site.feed_url }}">
+{% endif %}{% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">
+{% elif page.url == "/" %}<link rel="alternate" type="text/markdown" href="/index.md">
+{% endif %}<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{% if page.is_post %}{"@context":"https://schema.org","@type":"BlogPosting","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }},"dateModified":{{ page.updated | default(page.date_iso) | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}},"publisher":{"@type":"Organization","name":{{ site.title | json | replace("<", "\\u003c") | safe }}},"mainEntityOfPage":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}}{% elif page.is_doc %}{"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}}{% elif page.url == "/" %}{"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.base_url | json | replace("<", "\\u003c") | safe }}}{% else %}{"@context":"https://schema.org","@type":"WebPage","name":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}}{% endif %}</script>
+{% block head %}{% endblock %}
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<div class="wrap header-inner">
+<a class="brand" href="/">{{ site.title }}</a>
+<nav aria-label="Primary">
+<ul class="nav">
+<li><a href="/">Home</a></li>
+{% if site.blog_path %}<li><a href="/{{ site.blog_path }}/">Blog</a></li>{% endif %}
+{% if site.has_docs %}<li><a href="{{ site.docs_url }}">{{ site.docs_title | default("Docs") }}</a></li>{% endif %}
+<li><a href="/tags/">Tags</a></li>
+{% if site.search_ui %}<li><a href="/search/">Search</a></li>{% endif %}
+{% if site.feed_url %}<li><a href="{{ site.feed_url }}">RSS</a></li>{% endif %}
+</ul>
+</nav>
+</div>
+</header>
+<main id="main" class="{% block main_class %}wrap{% endblock %}">
+{% block content %}{% endblock %}
+</main>
+<footer class="site-footer">
+<div class="wrap">
+<p>© {{ site.title }}{% if site.author %} · {{ site.author }}{% endif %}</p>
+<p class="footer-links">{% if site.has_docs %}<a href="{{ site.docs_url }}">Docs</a> · {% endif %}{% if site.search_ui %}<a href="/search/">Search</a> · {% endif %}<a href="/sitemap.xml">Sitemap</a> · <a href="/llms.txt">llms.txt</a></p>
+</footer>
+</body>
+</html>
+<meta name="robots" content="{{ page.robots | default("max-snippet:-1, max-image-preview:large, max-video-preview:-1") }}">
+{% set social_image = page.image_url | default(site.image_url) %}{% if social_image %}<meta property="og:image" content="{{ social_image }}">
+{% if page.image_url and page.image_alt %}<meta property="og:image:alt" content="{{ page.image_alt }}">
+{% elif not page.image_url and site.image_alt %}<meta property="og:image:alt" content="{{ site.image_alt }}">
+{% endif %}<meta name="twitter:image" content="{{ social_image }}">
+{% endif %}<meta name="twitter:card" content="{% if social_image %}summary_large_image{% else %}summary{% endif %}">
+<script type="application/ld+json">{% if page.is_post %}{"@context":"https://schema.org","@type":"BlogPosting","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }},"dateModified":{{ page.updated | default(page.date_iso) | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ page.author | default(site.author) | default(site.title) | json | replace("<", "\\u003c") | safe }}},"publisher":{"@type":"Organization","name":{{ site.title | json | replace("<", "\\u003c") | safe }}},"mainEntityOfPage":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}{% if social_image %},"image":{{ social_image | json | replace("<", "\\u003c") | safe }}{% endif %}}{% elif page.is_doc %}{"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}}{% elif page.url == "/" %}{"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.home_url | json | replace("<", "\\u003c") | safe }}}{% else %}{"@context":"https://schema.org","@type":"WebPage","name":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}}{% endif %}</script>
+{% block head %}{% endblock %}{% if site.page_script %}{% include "partials/page-script.html" %}{% endif %}
+{% if site.search_ui %}<li>{% if site.page_script and site.search_ui and site.search_index and page.url != "/search/" %}<button type="button" class="search-open" popovertarget="search-panel">Search</button>{% endif %}<a href="/search/">Search</a></li>{% endif %}
+</footer>{% if site.page_script %}{% include "partials/search-panel.html" %}{% endif %}
+{% if page.url != "/404.html" %}<link rel="canonical" href="{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}">
+{% block title %}{{ page.title }} · {{ site.title }}{% endblock %}
+<section>
+<header class="section-head">
+<div>
+<h1>{{ page.title }}</h1>
+<p class="lead">{{ page.description | default("All posts, newest first.") }}</p>
+{% if posts %}
+<ul class="post-list">
+{% for post in posts %}
+<li class="post-card">
+<article>
+<h3><a href="{{ post.url }}">{{ post.title }}</a></h3>
+<p class="meta"><time datetime="{{ post.date }}">{{ post.date_human }}</time> · {{ post.reading_time }} min read</p>
+<p>{{ post.excerpt }}</p>
+{% if post.tag_links %}<ul class="tags" aria-label="Tags">{% for tag in post.tag_links %}<li><a href="{{ tag.url }}">{{ tag.name }}</a></li>{% endfor %}</ul>{% endif %}
+</article>
+</li>
+{% endfor %}
+{% else %}
+<p>No posts published yet.</p>
+{% endif %}
+{% include "partials/pagination.html" %}
+<h2><a href="{{ post.url }}">{{ post.title }}</a></h2>
+<header class="page-header">
+{% block main_class %}wrap wrap-wide{% endblock %}
+{% block head %}
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.url | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+</script>
+<div class="docs-layout">
+{% include "partials/docs-sidebar.html" %}
+<div class="docs-main">
+{% if page.breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+<ol>
+{% for b in page.breadcrumbs %}<li>{% if loop.last %}<span aria-current="page">{{ b.title }}</span>{% else %}<a href="{{ b.url }}">{{ b.title }}</a>{% endif %}</li>{% endfor %}
+</ol>
+<div class="{% if page.has_toc %}doc-grid{% endif %}">
+<article class="doc prose">
+<header class="post-header">
+{% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+{{ page.content }}
+{% if page.updated or page.markdown_url %}
+<footer class="post-footer">
+{% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+{% if page.markdown_url %}<p class="mirror"><a href="{{ page.markdown_url }}">Read this page as Markdown</a></p>{% endif %}
+{% include "partials/toc.html" %}
+{% if prev_doc or next_doc %}
+<nav class="doc-pager" aria-label="Docs navigation">
+{% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>Previous</span>{{ prev_doc.title }}</a>{% endif %}
+{% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>Next</span>{{ next_doc.title }}</a>{% endif %}
+{% if (page.breadcrumbs | length) > 1 %}<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.permalink | default(b.url) | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+</script>{% endif %}
+{% if (page.breadcrumbs | length) > 1 %}
+{% block doc_extra %}{% endblock %}
+{% if page.has_toc %}<details class="toc-box{% if (page.toc | length) > 24 %} toc-long{% endif %}">
+<summary>On this page</summary>
+{{ page.toc_html | safe }}
+</details>{% endif %}
+<div class="doc-body">
+{% block title %}{{ page.title | default(site.docs_title) | default("Docs") }} · {{ site.title }}{% endblock %}
+<header class="section-head docs-header">
+<h1>{{ page.title | default(site.docs_title) | default("Docs") }}</h1>
+<p class="lead">{{ page.description | default(site.docs_description) | default("Documentation") }}</p>
+{% if page.content %}<div class="prose docs-intro">{{ page.content }}</div>{% endif %}
+{% if docs_nav %}
+<div class="docs-cards">
+{% for section in docs_nav %}
+{% if section.pages %}
+<section class="post-card docs-card">
+<h2><a href="{{ section.url }}">{{ section.title | default("Overview") }}</a></h2>
+<ul>
+{% for item in section.pages %}
+<li><a href="{{ item.url }}">{{ item.label | default(item.title) }}</a>{% if item.description %}<span>{{ item.description }}</span>{% endif %}</li>
+{% extends "doc.html" %}
+{% block doc_extra %}
+{% block title %}{{ site.title }}{% endblock %}
+<section class="hero">
+<h1>{{ site.title }}</h1>
+<p class="lead">{{ site.description }}</p>
+<section aria-labelledby="latest-posts">
+<div class="section-head">
+<h2 id="latest-posts">Latest posts</h2>
+{% if site.blog_path %}<a href="/{{ site.blog_path }}/">All posts →</a>{% endif %}
+<section class="empty">
+<h2>No posts yet</h2>
+<p>Create your first post with <code>redpen new post "My First Post"</code>, then run <code>redpen build</code>.</p>
+<article class="page prose">
+{% if (page.toc | length) > 1 %}{% include "partials/toc.html" %}{% endif %}
+<aside class="docs-sidebar" aria-label="Documentation">
+<details class="docs-nav-mobile" open>
+<summary>Docs menu</summary>
+<nav class="docs-nav" aria-label="Docs">
+<div class="docs-nav-section">
+<p class="docs-nav-title">{{ section.title | default("Overview") }}</p>
+<ul class="docs-nav-list">
+<li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+</details>
+</aside>
+<details class="docs-nav-mobile">
+<summary>
+<svg class="docs-menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+<span class="docs-menu-label">Menu</span>
+{% if page.title %}<span class="docs-menu-page">{{ page.title }}</span>{% endif %}
+<svg class="docs-menu-arrow" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</summary>
+{% elif section.collapsed %}
+<div class="docs-nav-section docs-nav-closed"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default("Overview") }}</a></div>
+<style>
+.search-open, .search-panel { display: none; }
+@supports selector(:popover-open) {
+  .search-open { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: .95rem; cursor: pointer; }
+  .search-open:hover { color: inherit; text-decoration: underline; }
+  .search-open + a { display: none; }
+  .search-panel:popover-open { display: flex; }
+.search-panel { flex-direction: column; box-sizing: border-box; width: min(100% - 2rem, 40rem); max-height: 80vh; margin: 10vh auto auto; padding: 0; border: 1px solid var(--border); border-radius: .75rem; background: var(--bg); color: inherit; box-shadow: 0 1rem 3rem rgb(0 0 0 / .3); }
+/* While the panel is open the page behind it stays put, and a click outside only closes it. */
+html:has(.search-panel:popover-open) { overflow: hidden; scrollbar-gutter: stable; }
+body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: none; }
+.search-panel::backdrop { background: rgb(0 0 0 / .45); }
+.search-panel form { display: flex; gap: .5rem; padding: .75rem; border-bottom: 1px solid var(--border); }
+.search-panel input { flex: 1; min-width: 0; min-height: 44px; padding: 0 .75rem; border: 1px solid var(--muted); border-radius: .4rem; background: none; color: inherit; font: inherit; }
+.search-panel form button { min-height: 44px; padding: 0 .75rem; border: 0; background: none; color: inherit; font: inherit; font-size: .9rem; cursor: pointer; }
+.search-panel [role=status] { margin: 0; padding: .6rem 1rem; color: var(--muted); font-size: .9rem; }
+.search-panel [role=listbox] { margin: 0; padding: 0 .5rem .5rem; overflow-y: auto; overscroll-behavior: contain; }
+.search-panel [role=option] { display: block; padding: .6rem .5rem; border-radius: .4rem; color: inherit; text-decoration: none; }
+.search-panel [role=option]:hover, .search-panel [aria-selected=true] { background: rgb(128 128 128 / .16); }
+.search-panel small { margin-left: .5rem; color: var(--muted); }
+.search-panel span { display: block; overflow-wrap: anywhere; color: var(--muted); font-size: .9rem; line-height: 1.45; }
+  .search-panel { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+.code-box, .code-frame { position: relative; }
+.copy { position: absolute; top: .3rem; right: .3rem; min-width: 44px; min-height: 28px; padding: 0 .6rem; border: 1px solid var(--border); border-radius: .35rem; background: var(--bg); color: inherit; font: inherit; font-size: .8rem; cursor: pointer; }
+</style>
+{{ site.page_script_tag | safe }}
+
+{% if paginator and paginator.total_pages > 1 %}
+<nav class="pagination" aria-label="Pagination">
+{% if paginator.prev_url %}<a class="pagination-prev" href="{{ paginator.prev_url }}" rel="prev">← Previous</a>{% endif %}
+<ol class="pagination-pages">
+{% for p in paginator.pages %}
+<li><a href="{{ p.url }}"{% if p.current %} aria-current="page"{% endif %}>{{ p.page }}</a></li>
+{% if paginator.next_url %}<a class="pagination-next" href="{{ paginator.next_url }}" rel="next">Next →</a>{% endif %}
+{% for p in paginator.window %}
+<li>{% if p.gap %}<span class="pagination-gap">…</span>{% else %}<a href="{{ p.url }}"{% if p.current %} aria-current="page"{% endif %}>{{ p.page }}</a>{% endif %}</li>
+{% if site.page_script and site.search_ui and site.search_index and page.url != "/search/" %}
+<div id="search-panel" class="search-panel" popover role="dialog" aria-label="Search">
+  <form action="{{ site.search_url }}" role="search">
+    <input name="q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" enterkeyhint="search" autofocus>
+    <button type="button" popovertarget="search-panel" popovertargetaction="hide">Close</button>
+  </form>
+  <p role="status">Press Enter to search.</p>
+  <div id="search-results" aria-label="Results"></div>
+{% if page.has_toc %}{{ page.toc_html | safe }}{% endif %}
+<article class="post prose">
+<p class="meta"><time datetime="{{ page.date }}">{{ page.date_human }}</time> · {{ page.reading_time }} min read{% if page.draft %} · <span class="badge">Draft</span>{% endif %}</p>
+{% if page.tag_links %}<ul class="tags" aria-label="Tags">{% for tag in page.tag_links %}<li><a href="{{ tag.url }}">{{ tag.name }}</a></li>{% endfor %}</ul>{% endif %}
+{% if page.markdown_url %}<p class="mirror"><a href="{{ page.markdown_url }}">Read this post as Markdown</a></p>{% endif %}
+{% if related %}
+<section class="related" aria-labelledby="related-posts">
+<h2 id="related-posts">Related posts</h2>
+{% for post in related %}<li class="post-card"><h3><a href="{{ post.url }}">{{ post.title }}</a></h3><p>{{ post.excerpt }}</p></li>{% endfor %}
+{% if has_series and series %}
+<section class="series" aria-labelledby="series-posts">
+<h2 id="series-posts">Series: {{ series_name }}</h2>
+{% for post in series %}<li class="post-card"><h3><a href="{{ post.url }}">{{ post.title }}</a></h3></li>{% endfor %}
+{% if newer or older %}
+<nav class="post-nav" aria-label="More posts">
+{% if newer %}<a class="nav-prev" href="{{ newer.url }}"><span>Newer</span>{{ newer.title }}</a>{% endif %}
+{% if older %}<a class="nav-next" href="{{ older.url }}"><span>Older</span>{{ older.title }}</a>{% endif %}
+<p class="meta">{% if page.author or site.author %}By {{ page.author | default(site.author) }} · {% endif %}<time datetime="{{ page.date }}">{{ page.date_human }}</time>{% if page.updated %} · Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time>{% endif %} · {{ page.reading_time }} min read{% if page.draft %} · <span class="badge">Draft</span>{% endif %}</p>
+{% block title %}Search · {{ site.title }}{% endblock %}
+<h1>Search</h1>
+<p class="lead">Search posts, pages, and docs. The catalog below works without JavaScript; with scripts enabled it filters the full index as you type.</p>
+<form class="search-form" action="/search/" method="get" role="search">
+<label for="search-input">Search this site</label>
+<div class="search-row">
+<input id="search-input" name="q" type="search" placeholder="Search posts, pages, and docs" autocomplete="off">
+<button class="button" type="submit">Search</button>
+</form>
+<p id="search-status" class="search-status" role="status" aria-live="polite">{% if search_entries %}{{ search_entries | length }} indexed entries{% else %}No indexed entries{% endif %}</p>
+<ul id="search-results" class="search-results">
+{% for entry in search_entries %}
+<li class="post-card search-result">
+<a class="post-card-title" href="{{ entry.url }}">{{ entry.title }}</a>
+<span class="tag">{{ entry.kind | default("page") }}</span>
+{% if entry.section %}<span class="tag">{{ entry.section }}</span>{% endif %}
+{% if entry.description %}<p class="post-card-excerpt">{{ entry.description }}</p>{% endif %}
+<li class="empty">Nothing indexed yet.</li>
+<noscript><p class="search-noscript">JavaScript is off, so the full build-time catalog is shown above. You can also read the raw <a href="/search-index.json">search-index.json</a>.</p></noscript>
+<script>
+(function () {
+  var input = document.getElementById("search-input");
+  var list = document.getElementById("search-results");
+  var status = document.getElementById("search-status");
+  if (!input || !list || !status) return;
+  var entries = [];
+  var query = new URLSearchParams(window.location.search).get("q") || "";
+  input.value = query;
+  function add(parent, tag, cls, value) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (value !== undefined && value !== null) el.textContent = value;
+    parent.appendChild(el);
+    return el;
+  function render(q) {
+    var parts = q.toLowerCase().trim().split(" ");
+    var terms = parts.filter(function (t) { return t.length > 0; });
+    list.textContent = "";
+    if (terms.length === 0) {
+      status.textContent = "Type to filter " + entries.length + " indexed entries.";
+      return;
+    var count = 0;
+    entries.forEach(function (item) {
+      var hay = [item.title, item.description, item.section, (item.tags || []).join(" "), (item.headings || []).join(" "), item.text].join(" ").toLowerCase();
+      var match = terms.every(function (term) { return hay.indexOf(term) !== -1; });
+      if (!match) return;
+      count += 1;
+      var li = add(list, "li", "post-card search-result");
+      var a = add(li, "a", "post-card-title", item.title || item.url);
+      a.href = item.url || "/";
+      add(li, "span", "tag", item.kind || "page");
+      if (item.section) add(li, "span", "tag", item.section);
+      if (item.description) add(li, "p", "post-card-excerpt", item.description);
+    });
+    if (count === 0) add(list, "li", "empty", "No results for " + q.trim() + ".");
+    status.textContent = count + (count === 1 ? " result" : " results") + " for " + q.trim() + ".";
+  input.addEventListener("input", function () {
+    if (entries.length > 0) render(input.value);
+  });
+  fetch("/search-index.json").then(function (response) {
+    if (!response.ok) throw new Error("search index unavailable");
+    return response.json();
+  }).then(function (data) {
+    if (Array.isArray(data)) entries = data;
+    if (query.trim().length > 0) render(query);
+    else status.textContent = "Search " + entries.length + " entries as you type.";
+  }).catch(function () {
+    status.textContent = "Search index unavailable; showing the build-time catalog.";
+})();
+<p class="lead">Search posts, pages, and docs. Results appear as you type. Without JavaScript, the list below still links to every page.</p>
+<input id="search-input" name="q" type="search" placeholder="Search posts, pages, and docs" autocomplete="off" enterkeyhint="search" autofocus>
+<p id="search-status" class="search-status" role="status" aria-live="polite">{% if search_entries %}All {{ search_entries | length }} pages.{% else %}Nothing indexed yet.{% endif %}</p>
+<ul id="search-results" class="search-results" data-item="post-card search-result" data-title="post-card-title" data-tag="tag" data-text="post-card-excerpt">
+<script>{{ search_script | safe }}</script>
+<p class="lead">Search posts, pages, and docs. Type a word or two, or pick from the list below.</p>
+<noscript><p class="search-noscript">The list above has every page. The same data is in <a href="/search-index.json">search-index.json</a>.</p></noscript>
+{% if search_entries | length > 200 %}{% for entry in search_entries %}<li><a href="{{ entry.url }}">{{ entry.title }}</a></li>{% endfor %}{% else %}
+<header>
+<h1>Tag: {{ tag.name }}</h1>
+<p class="lead">{{ tag.count }} post{% if tag.count != 1 %}s{% endif %}</p>
+<p>No posts with this tag yet.</p>
+<p><a href="/tags/">← All tags</a></p>
+<p class="more"><a href="/tags/">← All tags</a></p>
+<h1>Tags</h1>
+<p class="lead">Browse posts by topic.</p>
+{% if tags %}
+<ul class="tag-cloud">
+{% for tag in tags %}
+<li><a href="{{ tag.url }}">{{ tag.name }} <span class="count">{{ tag.count }}</span></a></li>
+<p>No tags yet.</p>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="redpen">
+  <rect width="64" height="64" rx="14" fill="#1d4ed8"/>
+  <path d="M17 22h30M17 32h22M17 42h26" stroke="#fdfdfc" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="48" cy="42" r="5" fill="#8ab4ff"/>
+/* redpen default theme: zero JavaScript, system fonts, light/dark aware. */
+  --bg: #fdfdfc; --surface: #f4f4f0; --text: #1b1b18; --muted: #5a5a54;
+  --border: #e1e1da; --line: 1px solid var(--border); --accent: #1d4ed8; --accent-hover: #1e3a8a;
+  --code-bg: #f1f1ec; --radius: .55rem; --wrap: 44rem;
+  /* Syntax highlight tokens (short names keep the inline CSS small). */
+  --tk: #7c3aed; --ts: #0f6b3f; --tc: #5a5a54;
+  --tn: #a04a00; --ty: #0b5cad; --tf: #1d4ed8;
+  --tp: #0b5cad; --to: #b3261e; --td: #0f6b3f; --tx: #b3261e;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --bg: #111210; --surface: #1a1c19; --text: #e8e6e1; --muted: #a8a69f;
+    --border: #2e312c; --accent: #8ab4ff; --accent-hover: #b6d0ff; --code-bg: #1c1f1b;
+    --tk: #d2a8ff; --ts: #7ee787; --tc: #9ca3af;
+    --tn: #ffa657; --ty: #79c0ff; --tf: #ffd580;
+    --tp: #79c0ff; --to: #ff7b72; --td: #7ee787; --tx: #ff7b72;
+  margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text); font-family: var(--sans);
+  font-size: 1.0625rem; line-height: 1.65;
+a { color: var(--accent); text-decoration-thickness: .08em; text-underline-offset: .16em; }
+a:hover { color: var(--accent-hover); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3, h4 { line-height: 1.22; letter-spacing: -.012em; }
+img { max-width: 100%; height: auto; }
+.container { width: min(100% - 2.5rem, var(--wrap)); margin-inline: auto; }
+.skip-link { position: absolute; left: -9999px; top: 0; z-index: 10; padding: .6rem 1rem; background: var(--text); color: var(--bg); border-radius: 0 0 var(--radius) 0; font-weight: 600; }
+.skip-link:focus { left: 0; }
+/* Header and navigation */
+.site-header { border-bottom: var(--line); }
+.header-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1.5rem; padding-block: .95rem; }
+.brand { color: var(--text); font-size: 1.125rem; font-weight: 700; letter-spacing: -.015em; text-decoration: none; }
+.brand:hover { color: var(--accent); }
+.site-nav ul { display: flex; flex-wrap: wrap; gap: .15rem 1.25rem; margin: 0; padding: 0; list-style: none; }
+.site-nav a { color: var(--muted); font-size: .95rem; text-decoration: none; }
+.site-nav a:hover { color: var(--text); text-decoration: underline; }
+/* Page body */
+main { flex: 1 0 auto; padding-block: 2.25rem 3.5rem; }
+.hero { padding-bottom: 1.75rem; margin-bottom: 2rem; border-bottom: var(--line); }
+.hero h1, .page-header h1, .post-header h1 { margin: 0 0 .55rem; font-size: clamp(1.9rem, 5vw, 2.6rem); letter-spacing: -.022em; }
+.lead { max-width: 62ch; margin: 0 0 1rem; color: var(--muted); font-size: 1.15rem; line-height: 1.55; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.25rem; }
+.button { display: inline-block; padding: .5rem 1rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--bg); font-size: .95rem; font-weight: 600; text-decoration: none; }
+.button:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--bg); }
+.button.secondary { background: transparent; color: var(--accent); border-color: var(--border); }
+.button.secondary:hover { border-color: var(--accent); color: var(--accent-hover); }
+.page-header { margin-bottom: 2rem; }
+.page-header .lead { margin-bottom: 0; }
+.section { margin-top: 2.5rem; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.section-head h2 { margin: 0; font-size: 1.35rem; }
+.more { font-size: .95rem; white-space: nowrap; }
+.empty { color: var(--muted); }
+/* Post cards */
+.post-list { display: grid; gap: 1rem; }
+.post-card { padding: 1.2rem 1.35rem; background: var(--surface); border: var(--line); border-radius: var(--radius); }
+.post-card-title { margin: 0 0 .3rem; font-size: 1.25rem; }
+.post-card-title a { color: var(--text); text-decoration: none; }
+.post-card-title a:hover { color: var(--accent); text-decoration: underline; }
+.post-card-excerpt { margin: .5rem 0 .7rem; color: var(--muted); }
+.post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: 0; color: var(--muted); font-size: .9rem; }
+/* Tags */
+.tags { display: flex; flex-wrap: wrap; gap: .4rem; margin: .8rem 0 0; padding: 0; list-style: none; }
+.tag { display: inline-flex; align-items: center; gap: .35rem; padding: .12rem .65rem; border: var(--line); border-radius: 999px; background: var(--bg); color: var(--accent); font-size: .85rem; line-height: 1.6; text-decoration: none; }
+.tag:hover { border-color: var(--accent); background: var(--surface); color: var(--accent-hover); }
+.tag-count { color: var(--muted); font-size: .8rem; }
+.tag-cloud { display: flex; flex-wrap: wrap; gap: .6rem; margin: 0; padding: 0; list-style: none; }
+.tag-cloud .tag { padding: .3rem .9rem; font-size: .98rem; }
+/* Article */
+.post-header { padding-bottom: 1.5rem; margin-bottom: 2rem; border-bottom: var(--line); }
+.post-header .lead { margin-top: .75rem; }
+.prose { max-width: 68ch; }
+.prose p, .prose ul, .prose ol, .prose blockquote, .prose pre, .prose table, .prose figure { margin: 0 0 1.25rem; }
+.prose h2 { margin: 2.2rem 0 .75rem; font-size: 1.5rem; }
+.prose h3 { margin: 1.7rem 0 .5rem; font-size: 1.2rem; }
+.prose ul, .prose ol { padding-left: 1.4rem; }
+.prose li { margin-bottom: .35rem; }
+.prose li::marker { color: var(--muted); }
+.prose blockquote { margin-inline: 0; padding: .3rem 1.1rem; border-left: 3px solid var(--accent); color: var(--muted); font-style: italic; }
+.prose hr { margin: 2rem 0; border: 0; border-top: var(--line); }
+.prose code { padding: .15em .35em; border-radius: .3rem; background: var(--code-bg); font-family: var(--mono); font-size: .88em; }
+.prose pre { padding: 1rem 1.1rem; border: var(--line); border-radius: var(--radius); background: var(--code-bg); font-size: .88rem; line-height: 1.55; overflow-x: auto; }
+.prose pre code { padding: 0; background: none; font-size: inherit; }
+.tok-keyword { color: var(--tk); font-weight: 600; }
+.tok-string { color: var(--ts); }
+.tok-comment { color: var(--tc); font-style: italic; }
+.tok-number { color: var(--tn); }
+.tok-type { color: var(--ty); }
+.tok-function { color: var(--tf); }
+.tok-property { color: var(--tp); }
+.tok-constant { color: var(--to); }
+.tok-addition { color: var(--td); }
+.tok-deletion { color: var(--tx); }
+.prose table { display: block; max-width: 100%; border-collapse: collapse; font-size: .95rem; overflow-x: auto; }
+.prose th, .prose td { padding: .5rem .75rem; border: var(--line); text-align: left; }
+.prose th { background: var(--surface); font-weight: 600; }
+.prose input[type="checkbox"] { margin-right: .4rem; accent-color: var(--accent); }
+.prose li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.25rem; }
+.post-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; margin-top: 2.5rem; padding-top: 1.25rem; border-top: var(--line); color: var(--muted); font-size: .9rem; }
+.post-footer p { margin: 0; }
+.post-nav, .doc-pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-top: 2rem; }
+.post-nav a, .doc-pager a { display: flex; flex: 1 1 14rem; flex-direction: column; gap: .15rem; padding: .9rem 1.1rem; border: var(--line); border-radius: var(--radius); color: var(--text); font-weight: 600; text-decoration: none; }
+.post-nav a:hover, .doc-pager a:hover { border-color: var(--accent); color: var(--accent); }
+.post-nav a span, .doc-pager a span { color: var(--muted); font-size: .78rem; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; }
+.post-nav-next, .doc-pager-next { margin-left: auto; text-align: right; }
+/* 404 */
+.not-found { padding-block: 2rem; text-align: center; }
+.error-code { margin: 0 0 .25rem; color: var(--accent); font-size: clamp(3.5rem, 12vw, 5.5rem); font-weight: 800; letter-spacing: -.04em; line-height: 1; }
+/* Footer */
+.site-footer { padding-block: 1.5rem; border-top: var(--line); color: var(--muted); font-size: .9rem; }
+.footer-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1.5rem; }
+.footer-links { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin: 0; padding: 0; list-style: none; }
+/* Docs layout */
+.container-wide { width: min(100% - 2.5rem, 78rem); }
+.docs-layout { display: grid; gap: 1.5rem; }
+.docs-sidebar { font-size: .93rem; }
+.docs-nav-mobile > summary { margin-bottom: .7rem; padding: .45rem .7rem; border: var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.docs-nav-title { margin: 0 0 .25rem; font-size: .78rem; font-weight: 700; text-transform: uppercase; }
+.docs-nav-list { margin: 0; padding: 0; border-left: var(--line); list-style: none; }
+.docs-nav-link { display: block; padding: .25rem .7rem; border-left: 2px solid transparent; color: var(--muted); text-decoration: none; }
+.docs-nav-link[aria-current="page"] { border-left-color: var(--accent); color: var(--accent); font-weight: 600; }
+.breadcrumbs { margin-bottom: 1rem; color: var(--muted); font-size: .88rem; }
+.breadcrumbs ol { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.breadcrumbs li + li::before { content: "/"; }
+.breadcrumbs a { color: var(--muted); text-decoration: none; }
+.docs-cards, .related-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
+.docs-cards { margin-top: 1.25rem; }
+.related-list { margin: 0; padding: 0; list-style: none; }
+.docs-card ul { margin: .4rem 0 0; padding: 0; list-style: none; }
+.docs-card li span { display: block; color: var(--muted); font-size: .88rem; }
+.doc-pager { margin-top: 2rem; padding-top: 1.25rem; border-top: var(--line); }
+@media (min-width: 56rem) {
+  .docs-layout { grid-template-columns: 15rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
+  .docs-sidebar { position: sticky; top: 1.25rem; max-height: calc(100vh - 2.5rem); overflow: auto; }
+  .docs-nav-mobile > summary { display: none; }
+@media (min-width: 64rem) {
+  .doc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; gap: 2rem; align-items: start; }
+/* On this page and series */
+.toc, .series { margin: 0 0 1.5rem; padding: .85rem 1rem; border: var(--line); border-radius: var(--radius); background: var(--surface); font-size: .92rem; }
+.toc::before { content: "On this page"; display: block; margin-bottom: .3rem; font-size: .78rem; font-weight: 700; text-transform: uppercase; }
+.toc ol, .toc ul { margin: 0; padding: 0; list-style: none; }
+.toc ol ol, .toc ol ul, .toc ul ol, .toc ul ul { padding-left: .95rem; }
+.toc li { margin: .2rem 0; }
+.toc a { color: var(--muted); text-decoration: none; }
+.series-title { margin: 0 0 .4rem; font-weight: 700; }
+.series ol { margin: 0; padding-left: 1.25rem; }
+.related { margin-top: 2rem; }
+/* Pagination */
+.pagination { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: 2rem; }
+.pagination-pages { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.pagination a { padding: .3rem .65rem; border: var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.pagination a:hover { border-color: var(--accent); color: var(--accent); }
+.pagination a[aria-current="page"] { border-color: var(--accent); background: var(--accent); color: var(--bg); font-weight: 700; }
+/* Shortcodes: callouts, figures, details, kbd */
+.callout { --ca: var(--accent); margin: 1.25rem 0; padding: .8rem 1rem; border: var(--line); border-left: 4px solid var(--ca); border-radius: var(--radius); background: color-mix(in srgb, var(--ca) 10%, var(--bg)); }
+p.callout-title { margin: 0 0 .35rem; color: var(--ca); font-weight: 700; }
+.callout-note, .callout-info, .callout-important { --ca: #0b5cad; }
+.callout-tip { --ca: #0f6b3f; }
+.callout-warning, .callout-caution { --ca: #8a4b00; }
+.callout-danger { --ca: #b3261e; }
+  .callout-note, .callout-info, .callout-important { --ca: #79c0ff; }
+  .callout-tip { --ca: #7ee787; }
+  .callout-warning, .callout-caution { --ca: #ffd580; }
+  .callout-danger { --ca: #ff7b72; }
+.prose .figure { margin: 1.5rem 0; }
+.figure figcaption { margin-top: .4rem; color: var(--muted); font-size: .9rem; }
+.details { margin: 1.25rem 0; padding: .6rem .9rem; border: var(--line); border-radius: var(--radius); background: var(--surface); }
+.details > summary { cursor: pointer; font-weight: 600; }
+kbd { padding: .05em .4em; border: var(--line); border-bottom-width: 2px; border-radius: .3rem; background: var(--surface); font-family: var(--mono); font-size: .85em; }
+/* Titled code frames */
+.code-frame { margin: 0 0 1.25rem; border: var(--line); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; }
+.code-title { display: flex; padding: .4rem .9rem; border-bottom: var(--line); background: var(--surface); color: var(--muted); font: .8rem/1.5 var(--mono); overflow-wrap: anywhere; }
+/* Link cards, cards grid, and cards */
+.cards, .steps { margin: 1.25rem 0; }
+.card, .link-card { padding: 1rem 1.15rem; border: var(--line); border-radius: var(--radius); background: var(--surface); }
+.link-card { display: flex; flex-direction: column; gap: .2rem; color: var(--text); text-decoration: none; }
+.link-card:hover, .link-card:focus-visible { border-color: var(--accent); }
+.link-card:hover { background: var(--bg); color: var(--text); }
+.link-card-title { color: var(--accent); font-weight: 600; }
+.link-card-description, .card-description { color: var(--muted); font-size: .92rem; }
+.card-icon, .link-card-icon { font-size: 1.5rem; line-height: 1; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
+.card-title { display: block; margin: 0 0 .45rem; font-size: 1.12rem; }
+a.card-title, .card-title a { color: var(--text); text-decoration: none; }
+a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration: underline; }
+.card p { margin: 0 0 .6rem; }
+.card > :first-child, .steps > ol > li > :first-child { margin-top: 0; }
+.card > :last-child, .steps > ol > li > :last-child { margin-bottom: 0; }
+/* Ordered steps with CSS counters */
+.steps > ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps > ol > li { position: relative; margin: 0 0 1rem; padding-left: 2.4rem; counter-increment: step; }
+.steps > ol > li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border: var(--line); border-radius: 999px; background: var(--surface); color: var(--accent); font-size: .8rem; font-weight: 700; line-height: 1; }
+/* Archive by year */
+.archive-year { margin: 1.75rem 0 .4rem; font-size: 1.35rem; }
+.archive-year:first-child { margin-top: 0; }
+.archive-list { margin: 0; padding: 0; list-style: none; }
+.archive-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .85rem; padding: .55rem 0; border-bottom: var(--line); }
+.archive-list time { color: var(--muted); font-size: .9rem; }
+/* Search */
+.search-form { max-width: 42rem; margin: 0 0 1rem; }
+.search-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.search-row input { flex: 1 1 14rem; min-width: 0; padding: .5rem .75rem; border: var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; }
+.search-status, .search-noscript { margin: 0 0 1rem; color: var(--muted); font-size: .9rem; }
+.search-results { display: grid; gap: .75rem; max-width: 52rem; margin: 0; padding: 0; list-style: none; }
+.search-result .tag { margin-left: .35rem; }
+.toc-title { margin: 0 0 .3rem; font-size: .78rem; font-weight: 700; text-transform: uppercase; }
+.docs-nav-mobile > summary { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: .45rem .8rem; border: var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer; list-style: none; }
+.docs-nav-mobile[open] > summary { margin-bottom: .9rem; }
+  @media (min-width: 56rem) {
+@media (max-width: 55.99rem) {
+  .docs-nav-link { padding-block: .55rem; }
+/* redpen default theme: system fonts, light and dark. */
+.header-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .2rem 1.5rem; padding-block: .4rem; }
+.brand { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); font-size: 1.125rem; font-weight: 700; letter-spacing: -.015em; text-decoration: none; }
+.site-nav ul { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0; padding: 0; list-style: none; }
+.site-nav a, .site-nav button { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; color: var(--muted); font-size: .95rem; text-decoration: none; }
+.table-scroll { margin: 0 0 1.25rem; overflow-x: auto; }
+.prose table { max-width: 100%; border-collapse: collapse; font-size: .95rem; }
+.prose .table-scroll table { margin: 0; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding-block: .15rem; color: var(--muted); text-decoration: none; }
+.site-nav ul { display: flex; flex-wrap: wrap; margin: 0 -.625rem; padding: 0; list-style: none; }
+.site-nav a, .site-nav button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 .625rem; color: var(--muted); font-size: .95rem; text-decoration: none; }
+.post-card-title { margin: 0 0 .3rem; font-size: 1.25rem; font-weight: 700; }
+.post-card-title a, a.post-card-title { color: var(--text); text-decoration: none; }
+.post-card-title a:hover, a.post-card-title:hover { color: var(--accent); text-decoration: underline; }
+.post-card > :last-child { margin-bottom: 0; }
+.container-wide, body:has(> .container-wide) .container { width: min(100% - 2.5rem, 78rem); }
+.breadcrumbs li + li::before { content: "/"; margin-right: .35rem; }
+.docs-card li { margin-top: .6rem; }
+.search-form { margin: 0 0 1rem; }
+.search-form label { display: block; margin-bottom: .35rem; font-weight: 600; }
+.search-results { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
+/* redpen default theme: system fonts, light and dark. Change the look here: every rule below uses these. */
+  --code-bg: #f1f1ec; --radius: .5rem; --radius-s: .25rem; --pill: 999px;
+  --field: #85857c;
+  /* Text sizes, the height of buttons and fields, the width of the page, and of its text (about 75 characters). */
+  --t-xs: .8125rem; --t-code: .875rem; --t-s: .9375rem; --t-m: 1.0625rem; --t-l: 1.1875rem; --t-xl: 1.5rem;
+  --t-2xl: clamp(1.875rem, 5vw, 2.625rem); --t-404: clamp(3.5rem, 12vw, 5.5rem);
+  --control: 2.75rem; --wrap: 40rem; --gutter: 1.25rem; --measure: 33em;
+  /* Callouts */
+  --note: #0b5cad; --tip: #0f6b3f; --warn: #8a4b00; --danger: #b3261e;
+    --border: #2e312c; --field: #74776f; --note: #79c0ff; --tip: #7ee787; --warn: #ffd580; --danger: #ff7b72;
+    --accent: #8ab4ff; --accent-hover: #b6d0ff; --code-bg: #1c1f1b;
+  :root { --muted: var(--text); --border: var(--field); }
+  font-size: var(--t-m); line-height: 1.65;
+h1, h2, h3, h4 { line-height: 1.22; letter-spacing: -.012em; text-wrap: balance; }
+.container { width: min(100% - 2 * var(--gutter), var(--wrap)); margin-inline: auto; }
+.skip-link { position: absolute; left: -9999px; top: 0; z-index: 10; padding: .625rem 1rem; background: var(--text); color: var(--bg); border-radius: 0 0 var(--radius) 0; font-weight: 600; }
+.header-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1.5rem; padding-block: .375rem; }
+.brand { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); font-size: var(--t-m); font-weight: 700; letter-spacing: -.015em; text-decoration: none; }
+.site-nav a, .site-nav button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 .625rem; color: var(--muted); font-size: var(--t-s); text-decoration: none; }
+.hero h1, .page-header h1, .post-header h1 { margin: 0 0 .5rem; font-size: var(--t-2xl); letter-spacing: -.022em; }
+.lead { max-width: var(--measure); margin: 0 0 1rem; color: var(--muted); font-size: var(--t-l); line-height: 1.55; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); padding: .375rem 1rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--bg); font-size: var(--t-s); font-weight: 600; text-decoration: none; }
+.section-head h2 { margin: 0; font-size: var(--t-l); }
+.more { font-size: var(--t-s); white-space: nowrap; }
+.post-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.post-card { padding: 1.25rem 1.375rem; background: var(--surface); border: var(--line); border-radius: var(--radius); overflow-wrap: break-word; }
+.post-card-title { margin: 0 0 .25rem; font-size: var(--t-l); font-weight: 700; }
+.post-card-excerpt { margin: .5rem 0 .75rem; color: var(--muted); }
+.post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; margin: 0; color: var(--muted); font-size: var(--t-s); }
+.tags { display: flex; flex-wrap: wrap; gap: .375rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.tag { display: inline-flex; align-items: center; gap: .375rem; padding: .125rem .625rem; border: var(--line); border-radius: var(--pill); background: var(--bg); color: var(--accent); font-size: var(--t-xs); line-height: 1.6; text-decoration: none; }
+.tag-count { color: var(--muted); font-size: var(--t-xs); }
+.tag-cloud { display: flex; flex-wrap: wrap; gap: .625rem; margin: 0; padding: 0; list-style: none; }
+.tag-cloud .tag { padding: .25rem .875rem; font-size: var(--t-s); }
+.prose h2 { margin: 2.25rem 0 .75rem; font-size: var(--t-xl); }
+.prose h3 { margin: 1.75rem 0 .5rem; font-size: var(--t-l); }
+.prose ul, .prose ol { padding-left: 1.375rem; }
+.prose li { margin-bottom: .375rem; }
+.prose blockquote { margin-inline: 0; padding: .25rem 1.125rem; border-left: 3px solid var(--accent); color: var(--muted); font-style: italic; }
+.prose code { padding: .15em .35em; border-radius: var(--radius-s); background: var(--code-bg); font-family: var(--mono); font-size: .875em; }
+.prose pre { padding: 1rem 1.125rem; border: var(--line); border-radius: var(--radius); background: var(--code-bg); font-size: var(--t-code); line-height: 1.55; overflow-x: auto; }
+.prose table { max-width: 100%; border-collapse: collapse; font-size: var(--t-s); }
+.prose input[type="checkbox"] { margin-right: .375rem; accent-color: var(--accent); }
+.post-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; margin-top: 2.5rem; padding-top: 1.25rem; border-top: var(--line); color: var(--muted); font-size: var(--t-s); }
+.post-nav a, .doc-pager a { display: flex; flex: 1 1 14rem; flex-direction: column; gap: .125rem; padding: .875rem 1.125rem; border: var(--line); border-radius: var(--radius); color: var(--text); font-weight: 600; text-decoration: none; }
+.post-nav a span, .doc-pager a span { color: var(--muted); font-size: var(--t-xs); font-weight: 500; letter-spacing: .07em; text-transform: uppercase; }
+.error-code { margin: 0 0 .25rem; color: var(--accent); font-size: var(--t-404); font-weight: 800; letter-spacing: -.04em; line-height: 1; }
+.site-footer { padding-block: 1.5rem; border-top: var(--line); color: var(--muted); font-size: var(--t-s); }
+.footer-links { display: flex; flex-wrap: wrap; gap: .375rem 1.25rem; margin: 0; padding: 0; list-style: none; }
+.container-wide, body:has(> .container-wide) .container { width: min(100% - 2 * var(--gutter), 78rem); }
+.docs-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.docs-nav-mobile > summary { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; padding: .5rem .75rem; border: var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer; list-style: none; }
+.docs-nav-mobile[open] > summary { margin-bottom: .875rem; }
+.docs-nav-title { margin: 0 0 .25rem; font-size: var(--t-xs); font-weight: 700; text-transform: uppercase; }
+.docs-nav-link { display: block; padding: .25rem .75rem; border-left: 2px solid transparent; color: var(--muted); text-decoration: none; }
+.breadcrumbs { margin-bottom: 1rem; color: var(--muted); font-size: var(--t-s); }
+.breadcrumbs ol { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0; padding: 0; list-style: none; }
+.breadcrumbs li + li::before { content: "/"; margin-right: .375rem; }
+.docs-card ul { margin: .375rem 0 0; padding: 0; list-style: none; }
+.docs-card li { margin-top: .625rem; }
+  .docs-nav-link { padding-block: .5rem; }
+.toc, .series { margin: 0 0 1.5rem; padding: .875rem 1rem; border: var(--line); border-radius: var(--radius); background: var(--surface); font-size: var(--t-s); }
+.toc-title { margin: 0 0 .25rem; font-size: var(--t-xs); font-weight: 700; text-transform: uppercase; }
+.toc ol ol, .toc ol ul, .toc ul ol, .toc ul ul { padding-left: 1rem; }
+.toc a { display: block; padding-block: .125rem; color: var(--muted); text-decoration: none; }
+.toc-box a:target-current { color: var(--text); font-weight: 600; }
+.toc-box { margin: 0 0 1.5rem; border: var(--line); border-radius: var(--radius); }
+.toc-box > summary { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); padding: .375rem .75rem; font-weight: 600; cursor: pointer; }
+.toc-box .toc { margin: 0; padding: 0 .75rem .75rem; border: 0; background: none; }
+.toc-box .toc a { padding-block: .375rem; }
+    .doc-grid > .doc > .toc-box { grid-column: 2; grid-row: 1 / span 20; align-self: start; margin: 0; padding-left: 1rem; border: 0; border-left: var(--line); border-radius: 0; }
+      .doc-grid > .doc > .toc-box:not(.toc-long) { position: sticky; top: 1.25rem; max-height: calc(100vh - 2.5rem); overflow-y: auto; }
+    .toc-box .toc a { padding-block: .125rem; }
+.series-title { margin: 0 0 .375rem; font-weight: 700; }
+.pagination-pages { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0; padding: 0; list-style: none; }
+.pagination a { padding: .25rem .625rem; border: var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.callout { --ca: var(--accent); margin: 1.25rem 0; padding: .75rem 1rem; border: var(--line); border-left: 4px solid var(--ca); border-radius: var(--radius); background: color-mix(in srgb, var(--ca) 10%, var(--bg)); }
+p.callout-title { margin: 0 0 .375rem; color: var(--ca); font-weight: 700; }
+.callout-note, .callout-info, .callout-important { --ca: var(--note); }
+.callout-tip { --ca: var(--tip); }
+.callout-warning, .callout-caution { --ca: var(--warn); }
+.callout-danger { --ca: var(--danger); }
+.figure figcaption { margin-top: .375rem; color: var(--muted); font-size: var(--t-s); }
+.details { margin: 1.25rem 0; padding: .625rem .875rem; border: var(--line); border-radius: var(--radius); background: var(--surface); }
+kbd { padding: .05em .4em; border: var(--line); border-bottom-width: 2px; border-radius: var(--radius-s); background: var(--surface); font-family: var(--mono); font-size: .875em; }
+.code-title { display: flex; padding: .375rem .875rem; border-bottom: var(--line); background: var(--surface); color: var(--muted); font: var(--t-xs)/1.5 var(--mono); overflow-wrap: anywhere; }
+.card, .link-card { padding: 1rem 1.125rem; border: var(--line); border-radius: var(--radius); background: var(--surface); }
+.link-card { display: flex; flex-direction: column; gap: .25rem; color: var(--text); text-decoration: none; }
+.link-card-description, .card-description { color: var(--muted); font-size: var(--t-s); }
+.card-icon, .link-card-icon { font-size: var(--t-xl); line-height: 1; }
+.card-title { display: block; margin: 0 0 .5rem; font-size: var(--t-m); }
+.card p { margin: 0 0 .625rem; }
+.steps > ol > li { position: relative; margin: 0 0 1rem; padding-left: 2.5rem; counter-increment: step; }
+.steps > ol > li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border: var(--line); border-radius: var(--pill); background: var(--surface); color: var(--accent); font-size: var(--t-xs); font-weight: 700; line-height: 1; }
+.archive-year { margin: 1.75rem 0 .375rem; font-size: var(--t-l); }
+.archive-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .875rem; padding: .5rem 0; border-bottom: var(--line); }
+.archive-list time { color: var(--muted); font-size: var(--t-s); }
+.search-form label { display: block; margin-bottom: .375rem; font-weight: 600; }
+.search-row input { flex: 1 1 14rem; min-width: 0; min-height: var(--control); padding: .375rem .75rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; }
+.search-status, .search-noscript { margin: 0 0 1rem; color: var(--muted); font-size: var(--t-s); }
+.search-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.search-result .tag { margin-left: .375rem; }
+/* Forced colors drop backgrounds and show clear borders, so the current item needs its own mark. */
+  .docs-nav-link { border-left-color: Canvas; }
+  .docs-nav-link[aria-current="page"], .pagination a[aria-current="page"] { outline: 2px solid Highlight; }
+  /* Text sizes, the height of buttons and fields, the width of the page, and of the text of docs (about 85 characters). */
+  --control: 2.75rem; --wrap: 40rem; --gutter: 1.25rem; --measure: 40rem;
+.prose table { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
+  /* Page list, text, and headings; the header and footer are as wide as all three. */
+  .container-wide, body:has(> .container-wide) .container { width: min(100% - 2 * var(--gutter), var(--measure) + 33rem); }
+.link-card-description, .card > p { color: var(--muted); font-size: var(--t-s); }
+.card-icon { display: block; margin-bottom: .25rem; }
+.card-title { display: block; margin: 0 0 .25rem; font-weight: 600; }
+  <p class="error-code" aria-hidden="true">404</p>
+  <h1>{{ page.title }}</h1>
+  <p class="lead">{{ page.description | default(site.description) }}</p>
+  <p><a class="button" href="/">Go back home</a></p>
+  <p class="empty">Or browse the {% if site.blog_path %}<a href="/{{ site.blog_path }}/">blog</a> and {% endif %}<a href="/tags/">tags</a>.</p>
+  <h1>{{ page.title | default("Archive") }}</h1>
+  {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+{% set years = posts_by_year %}
+{% if not years %}{% set years = page.posts_by_year %}{% endif %}
+{% if years %}
+<div class="archive">
+  {% for group in years %}
+  <h2 class="archive-year">{{ group.year }}</h2>
+  <ul class="archive-list">
+    {% for post in group.posts %}
+    <li>
+      {% if post.date_human %}<time datetime="{{ post.date_iso }}">{{ post.date_human }}</time>{% endif %}
+      <a href="{{ post.url }}">{{ post.title }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+<p class="empty">No posts yet.</p>
+{% if posts_by_year %}
+  {% for group in posts_by_year %}
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if page.title and page.title != site.title %}{{ page.title }} · {{ site.title }}{% else %}{{ site.title }}{% endif %}</title>
+  <meta name="description" content="{{ page.description | default(site.description) }}">
+  {% if page.url == "/404.html" %}
+  <meta name="robots" content="noindex">
+  {% else %}
+  <link rel="canonical" href="{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}">
+  {% endif %}
+  <meta name="theme-color" content="#fdfdfc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111210" media="(prefers-color-scheme: dark)">
+  <meta name="generator" content="redpen">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  {% if site.feed_url %}<link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="{{ site.feed_url }}">{% endif %}
+  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}
+  <meta property="og:site_name" content="{{ site.title }}">
+  <meta property="og:title" content="{{ page.title | default(site.title) }}">
+  <meta property="og:description" content="{{ page.description | default(site.description) }}">
+  <meta property="og:type" content="{% if page.is_post %}article{% else %}website{% endif %}">
+  <meta property="og:url" content="{% if page.permalink %}{{ page.permalink }}{% else %}{{ site.base_url }}{{ page.url }}{% endif %}">
+  {% if page.image %}
+  <meta property="og:image" content="{{ page.image }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="{{ page.image }}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{ page.title | default(site.title) }}">
+  <meta name="twitter:description" content="{{ page.description | default(site.description) }}">
+  {% if page.is_post %}
+  <meta property="article:published_time" content="{{ page.date_rfc3339 }}">
+  {% if page.updated %}<meta property="article:modified_time" content="{{ page.updated }}">{% endif %}
+  {% for t in page.tags %}<meta property="article:tag" content="{{ t }}">
+  {% include "partials/styles.html" %}
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BlogPosting","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(page.excerpt) | json | replace("<", "\\u003c") | safe }},"datePublished":{{ page.date_rfc3339 | json | replace("<", "\\u003c") | safe }},"dateModified":{{ page.updated | default(page.date_rfc3339) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | json | replace("<", "\\u003c") | safe }}},"publisher":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }},"wordCount":{{ page.word_count }},"timeRequired":"PT{{ page.reading_time }}M"{% if page.author or site.author %},"author":{"@type":"Person","name":{{ page.author | default(site.author) | json | replace("<", "\\u003c") | safe }}}{% endif %}{% if page.tags %},"keywords":{{ page.tags | join(", ") | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.image %},"image":{{ page.image | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  </script>
+  {"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.base_url | json | replace("<", "\\u003c") | safe }},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }}{% if site.author %},"author":{"@type":"Person","name":{{ site.author | json | replace("<", "\\u003c") | safe }}}{% endif %}{% if page.permalink %},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | json | replace("<", "\\u003c") | safe }}}{% endif %}}
+  {% block head %}{% endblock %}
+  <a class="skip-link" href="#main">Skip to content</a>
+  {% include "partials/header.html" %}
+  <main id="main" class="{% block main_class %}container{% endblock %}">
+  </main>
+  {% include "partials/footer.html" %}
+  <meta name="robots" content="{{ page.robots | default("max-snippet:-1, max-image-preview:large, max-video-preview:-1") }}">
+  {% set social_image = page.image_url | default(site.image_url) %}
+  {% if social_image %}
+  <meta property="og:image" content="{{ social_image }}">
+  {% if page.image_url and page.image_alt %}<meta property="og:image:alt" content="{{ page.image_alt }}">{% elif not page.image_url and site.image_alt %}<meta property="og:image:alt" content="{{ site.image_alt }}">{% endif %}
+  <meta name="twitter:image" content="{{ social_image }}">
+  {"@context":"https://schema.org","@type":"BlogPosting","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(page.excerpt) | json | replace("<", "\\u003c") | safe }},"datePublished":{{ page.date_rfc3339 | json | replace("<", "\\u003c") | safe }},"dateModified":{{ page.updated | default(page.date_rfc3339) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | json | replace("<", "\\u003c") | safe }}},"publisher":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }},"wordCount":{{ page.word_count }},"timeRequired":"PT{{ page.reading_time }}M"{% if page.author or site.author %},"author":{"@type":"Person","name":{{ page.author | default(site.author) | json | replace("<", "\\u003c") | safe }}}{% endif %}{% if page.tags %},"keywords":{{ page.tags | join(", ") | json | replace("<", "\\u003c") | safe }}{% endif %}{% if social_image %},"image":{{ social_image | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  {% elif page.url == "/" %}
+  {"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.home_url | json | replace("<", "\\u003c") | safe }},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }}{% if site.author %},"author":{"@type":"Person","name":{{ site.author | json | replace("<", "\\u003c") | safe }}}{% endif %}}
+  {% block head %}{% endblock %}{% if site.page_script %}{% include "partials/page-script.html" %}{% endif %}
+  {% include "partials/footer.html" %}{% if site.page_script %}{% include "partials/search-panel.html" %}{% endif %}
+  {% if page.url != "/404.html" %}
+<div class="post-list">
+  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
+{% block main_class %}container container-wide{% endblock %}
+  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.url | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+  {% include "partials/docs-sidebar.html" %}
+  <div class="docs-main">
+    {% if page.breadcrumbs %}
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <ol>
+        {% for b in page.breadcrumbs %}<li>{% if loop.last %}<span aria-current="page">{{ b.title }}</span>{% else %}<a href="{{ b.url }}">{{ b.title }}</a>{% endif %}</li>{% endfor %}
+      </ol>
+    </nav>
+    {% endif %}
+    <div class="{% if page.has_toc %}doc-grid{% endif %}">
+      <article class="doc">
+        <header class="post-header">
+          <h1>{{ page.title }}</h1>
+          {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+        </header>
+        <div class="prose">{{ page.content | safe }}</div>
+        {% if page.updated or page.markdown_url %}
+        <footer class="post-footer">
+          {% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+          {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>{% endif %}
+        </footer>
+        {% endif %}
+      </article>
+      {% include "partials/toc.html" %}
+    </div>
+    {% if prev_doc or next_doc %}
+    <nav class="doc-pager" aria-label="Docs navigation">
+      {% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>Previous</span>{{ prev_doc.title }}</a>{% endif %}
+      {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>Next</span>{{ next_doc.title }}</a>{% endif %}
+  </div>
+  {% if (page.breadcrumbs | length) > 1 %}
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{% for b in page.breadcrumbs %}{"@type":"ListItem","position":{{ loop.index }},"name":{{ b.title | json | replace("<", "\\u003c") | safe }},"item":{{ b.permalink | default(b.url) | json | replace("<", "\\u003c") | safe }}}{% if not loop.last %},{% endif %}{% endfor %}]}
+    {% if (page.breadcrumbs | length) > 1 %}
+        {% if page.content %}<div class="prose">{{ page.content | safe }}</div>{% endif %}
+        {% block doc_extra %}{% endblock %}
+        {% if page.has_toc %}
+        <details class="toc-box{% if (page.toc | length) > 24 %} toc-long{% endif %}">
+          <summary>On this page</summary>
+          {{ page.toc_html | safe }}
+        </details>
+<header class="page-header docs-header">
+  <h1>{{ page.title | default(site.docs_title) | default("Docs") }}</h1>
+  {% if page.description %}<p class="lead">{{ page.description }}</p>{% elif site.docs_description %}<p class="lead">{{ site.docs_description }}</p>{% endif %}
+  {% if site.docs_url %}
+  <p class="doc-meta">
+    <a href="{{ site.docs_url }}">{{ site.docs_title | default("Docs") }} home</a>
+    {% if page.markdown_url %}<span aria-hidden="true">·</span> <a href="{{ page.markdown_url }}">Read as Markdown</a>{% endif %}
+  </p>
+{% if page.content %}<div class="prose docs-intro">{{ page.content | safe }}</div>{% endif %}
+  {% for section in docs_nav %}
+  {% if section.pages %}
+  <section class="post-card docs-card">
+    <h2 class="post-card-title"><a href="{{ section.url }}">{{ section.title | default("Overview") }}</a></h2>
+    <ul>
+      {% for item in section.pages %}
+      <li><a href="{{ item.url }}">{{ item.label | default(item.title) }}</a>{% if item.description %}<span>{{ item.description }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <h1>{{ page.title | default(site.title) }}</h1>
+  {% if page.description or site.description %}<p class="lead">{{ page.description | default(site.description) }}</p>{% endif %}
+  <div class="hero-actions">
+    {% if site.has_docs %}
+    <a class="button" href="{{ site.docs_url }}">Read the docs</a>
+    {% if site.blog_path %}<a class="button secondary" href="/{{ site.blog_path }}/">Blog</a>{% endif %}
+    {% if site.search_ui %}<a class="button secondary" href="{{ site.search_url | default("/search/") }}">Search</a>{% endif %}
+    {% else %}
+    {% if site.blog_path %}<a class="button" href="/{{ site.blog_path }}/">Read the blog</a>{% endif %}
+    <a class="button secondary" href="/tags/">Browse tags</a>
+    {% if site.feed_url %}<a class="button secondary" href="{{ site.feed_url }}">RSS feed</a>{% endif %}
+{% if page.content %}
+<div class="prose">{{ page.content }}</div>
+<section class="section" aria-labelledby="latest-posts">
+  <div class="section-head">
+    <h2 id="latest-posts">Latest posts</h2>
+    {% if site.blog_path %}<a class="more" href="/{{ site.blog_path }}/">All posts →</a>{% endif %}
+  <div class="post-list">
+    {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
+{% elif not site.has_docs %}
+  <div class="section-head"><h2 id="latest-posts">Latest posts</h2></div>
+  <p class="empty">No posts yet.</p>
+{% if topics %}
+<section class="section" aria-labelledby="topics">
+    <h2 id="topics">Topics</h2>
+    <a class="more" href="/topics/">All topics →</a>
+  <div class="cards">
+    {% for topic in topics %}
+    <a class="link-card" href="{{ topic.url }}">
+      <span class="link-card-title">{{ topic.name }}</span>
+      <span class="link-card-description">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</span>
+    </a>
+<article class="page">
+  <header class="post-header">
+    <h1>{{ page.title }}</h1>
+    {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+  </header>
+  {% include "partials/toc.html" %}
+  <div class="prose">{{ page.content }}</div>
+  {% if page.markdown_url %}
+  <footer class="post-footer">
+    <p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>
+  </footer>
+  {% if (page.toc | length) > 1 %}{% include "partials/toc.html" %}{% endif %}
+  <details class="docs-nav-mobile" open>
+    <summary>Docs menu</summary>
+    <nav class="docs-nav" aria-label="Docs">
+      {% for section in docs_nav %}
+      {% if section.pages %}
+      <div class="docs-nav-section">
+        <p class="docs-nav-title">{{ section.title | default("Overview") }}</p>
+        <ul class="docs-nav-list">
+          {% for item in section.pages %}
+          <li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+  </details>
+      {% elif section.collapsed %}
+      <div class="docs-nav-section"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default("Overview") }}</a></div>
+  <details class="docs-nav-mobile">
+    <summary>
+      <svg class="docs-menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span class="docs-menu-label">Menu</span>
+      {% if page.title %}<span class="docs-menu-page">{{ page.title }}</span>{% endif %}
+      <svg class="docs-menu-arrow" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </summary>
+      <div class="docs-nav-section docs-nav-closed"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default("Overview") }}</a></div>
+  <div class="container footer-inner">
+    <p>© {{ site.title }}{% if site.author %} · {{ site.author }}{% endif %}</p>
+    <nav aria-label="Footer">
+      <ul class="footer-links">
+        {% if site.blog_path %}<li><a href="/{{ site.blog_path }}/">Posts</a></li>{% endif %}
+        {% if site.has_docs %}<li><a href="{{ site.docs_url }}">Docs</a></li>{% endif %}
+        {% if site.search_ui %}<li><a href="{{ site.search_url | default("/search/") }}">Search</a></li>{% endif %}
+        {% if site.feed_url %}<li><a href="{{ site.feed_url }}">RSS</a></li>{% endif %}
+        <li><a href="/sitemap.xml">Sitemap</a></li>
+        <li><a href="/llms.txt">llms.txt</a></li>
+      </ul>
+  <div class="container header-inner">
+    <a class="brand" href="/"{% if page.url == "/" %} aria-current="page"{% endif %}>{{ site.title }}</a>
+    <nav class="site-nav" aria-label="Primary">
+      <ul>
+        {% if site.has_docs %}<li><a href="{{ site.docs_url }}"{% if page.url == site.docs_url %} aria-current="page"{% endif %}>Docs</a></li>{% endif %}
+        {% if site.blog_path %}<li><a href="/tags/">Tags</a></li>{% endif %}
+        {% if site.search_ui %}<li>{% if site.page_script and site.search_ui and site.search_index and page.url != "/search/" %}<button type="button" class="search-open" popovertarget="search-panel">Search</button>{% endif %}<a href="{{ site.search_url | default("/search/") }}">Search</a></li>{% endif %}
+  {% if paginator.prev_url %}<a class="pagination-prev" href="{{ paginator.prev_url }}" rel="prev"><span aria-hidden="true">←</span> Previous</a>{% endif %}
+  <ol class="pagination-pages">
+    {% for p in paginator.pages %}
+    <li><a href="{{ p.url }}"{% if p.current %} aria-current="page"{% endif %}>{{ p.page }}</a></li>
+  </ol>
+  {% if paginator.next_url %}<a class="pagination-next" href="{{ paginator.next_url }}" rel="next">Next <span aria-hidden="true">→</span></a>{% endif %}
+    {% for p in paginator.window %}
+    <li>{% if p.gap %}<span class="pagination-gap">…</span>{% else %}<a href="{{ p.url }}"{% if p.current %} aria-current="page"{% endif %}>{{ p.page }}</a>{% endif %}</li>
+<article class="post-card">
+  <h2 class="post-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>
+  <p class="post-meta">
+    {% if post.date_human %}<time datetime="{{ post.date_iso }}">{{ post.date_human }}</time>{% endif %}
+    {% if post.date_human and post.reading_time %}<span aria-hidden="true">·</span>{% endif %}
+    {% if post.reading_time %}<span>{{ post.reading_time }} min read</span>{% endif %}
+  {% if post.excerpt %}<p class="post-card-excerpt">{{ post.excerpt }}</p>{% endif %}
+  {% if post.tag_links %}
+  <ul class="tags" aria-label="Tags">
+    {% for t in post.tag_links %}<li><a class="tag" href="{{ t.url }}">{{ t.name }}</a></li>{% endfor %}
+<style>:root{color-scheme:light dark;--bg:#fdfdfc;--surface:#f4f4f0;--text:#1b1b18;--muted:#5a5a54;--border:#e1e1da;--line:1px solid var(--border);--accent:#1d4ed8;--accent-hover:#1e3a8a;--code-bg:#f1f1ec;--radius:.55rem;--wrap:44rem;--tk:#7c3aed;--ts:#0f6b3f;--tc:#5a5a54;--tn:#a04a00;--ty:#0b5cad;--tf:#1d4ed8;--tp:#0b5cad;--to:#b3261e;--td:#0f6b3f;--tx:#b3261e;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#111210;--surface:#1a1c19;--text:#e8e6e1;--muted:#a8a69f;--border:#2e312c;--accent:#8ab4ff;--accent-hover:#b6d0ff;--code-bg:#1c1f1b;--tk:#d2a8ff;--ts:#7ee787;--tc:#9ca3af;--tn:#ffa657;--ty:#79c0ff;--tf:#ffd580;--tp:#79c0ff;--to:#ff7b72;--td:#7ee787;--tx:#ff7b72}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:1.0625rem;line-height:1.65}
+a{color:var(--accent);text-decoration-thickness:.08em;text-underline-offset:.16em}
+a:hover{color:var(--accent-hover)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3,h4{line-height:1.22;letter-spacing:-.012em}
+img{max-width:100%;height:auto}
+.container{width:min(100% - 2.5rem,var(--wrap));margin-inline:auto}
+.skip-link{position:absolute;left:-9999px;top:0;z-index:10;padding:.6rem 1rem;background:var(--text);color:var(--bg);border-radius:0 0 var(--radius) 0;font-weight:600}
+.skip-link:focus{left:0}
+.site-header{border-bottom:var(--line)}
+.header-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem 1.5rem;padding-block:.95rem}
+.brand{color:var(--text);font-size:1.125rem;font-weight:700;letter-spacing:-.015em;text-decoration:none}
+.brand:hover{color:var(--accent)}
+.site-nav ul{display:flex;flex-wrap:wrap;gap:.15rem 1.25rem;margin:0;padding:0;list-style:none}
+.site-nav a{color:var(--muted);font-size:.95rem;text-decoration:none}
+.site-nav a:hover{color:var(--text);text-decoration:underline}
+main{flex:1 0 auto;padding-block:2.25rem 3.5rem}
+.hero{padding-bottom:1.75rem;margin-bottom:2rem;border-bottom:var(--line)}
+.hero h1,.page-header h1,.post-header h1{margin:0 0 .55rem;font-size:clamp(1.9rem,5vw,2.6rem);letter-spacing:-.022em}
+.lead{max-width:62ch;margin:0 0 1rem;color:var(--muted);font-size:1.15rem;line-height:1.55}
+.hero-actions{display:flex;flex-wrap:wrap;gap:.7rem;margin-top:1.25rem}
+.button{display:inline-block;padding:.5rem 1rem;border:1px solid var(--accent);border-radius:var(--radius);background:var(--accent);color:var(--bg);font-size:.95rem;font-weight:600;text-decoration:none}
+.button:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:var(--bg)}
+.button.secondary{background:transparent;color:var(--accent);border-color:var(--border)}
+.button.secondary:hover{border-color:var(--accent);color:var(--accent-hover)}
+.page-header{margin-bottom:2rem}
+.page-header .lead{margin-bottom:0}
+.section{margin-top:2.5rem}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin-bottom:1rem}
+.section-head h2{margin:0;font-size:1.35rem}
+.more{font-size:.95rem;white-space:nowrap}
+.empty{color:var(--muted)}
+.post-list{display:grid;gap:1rem}
+.post-card{padding:1.2rem 1.35rem;background:var(--surface);border:var(--line);border-radius:var(--radius)}
+.post-card-title{margin:0 0 .3rem;font-size:1.25rem}
+.post-card-title a{color:var(--text);text-decoration:none}
+.post-card-title a:hover{color:var(--accent);text-decoration:underline}
+.post-card-excerpt{margin:.5rem 0 .7rem;color:var(--muted)}
+.post-meta{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;margin:0;color:var(--muted);font-size:.9rem}
+.tags{display:flex;flex-wrap:wrap;gap:.4rem;margin:.8rem 0 0;padding:0;list-style:none}
+.tag{display:inline-flex;align-items:center;gap:.35rem;padding:.12rem .65rem;border:var(--line);border-radius:999px;background:var(--bg);color:var(--accent);font-size:.85rem;line-height:1.6;text-decoration:none}
+.tag:hover{border-color:var(--accent);background:var(--surface);color:var(--accent-hover)}
+.tag-count{color:var(--muted);font-size:.8rem}
+.tag-cloud{display:flex;flex-wrap:wrap;gap:.6rem;margin:0;padding:0;list-style:none}
+.tag-cloud .tag{padding:.3rem .9rem;font-size:.98rem}
+.post-header{padding-bottom:1.5rem;margin-bottom:2rem;border-bottom:var(--line)}
+.post-header .lead{margin-top:.75rem}
+.prose{max-width:68ch}
+.prose p,.prose ul,.prose ol,.prose blockquote,.prose pre,.prose table,.prose figure{margin:0 0 1.25rem}
+.prose h2{margin:2.2rem 0 .75rem;font-size:1.5rem}
+.prose h3{margin:1.7rem 0 .5rem;font-size:1.2rem}
+.prose ul,.prose ol{padding-left:1.4rem}
+.prose li{margin-bottom:.35rem}
+.prose li::marker{color:var(--muted)}
+.prose blockquote{margin-inline:0;padding:.3rem 1.1rem;border-left:3px solid var(--accent);color:var(--muted);font-style:italic}
+.prose hr{margin:2rem 0;border:0;border-top:var(--line)}
+.prose code{padding:.15em .35em;border-radius:.3rem;background:var(--code-bg);font-family:var(--mono);font-size:.88em}
+.prose pre{padding:1rem 1.1rem;border:var(--line);border-radius:var(--radius);background:var(--code-bg);font-size:.88rem;line-height:1.55;overflow-x:auto}
+.prose pre code{padding:0;background:none;font-size:inherit}
+.tok-keyword{color:var(--tk);font-weight:600}
+.tok-string{color:var(--ts)}
+.tok-comment{color:var(--tc);font-style:italic}
+.tok-number{color:var(--tn)}
+.tok-type{color:var(--ty)}
+.tok-function{color:var(--tf)}
+.tok-property{color:var(--tp)}
+.tok-constant{color:var(--to)}
+.tok-addition{color:var(--td)}
+.tok-deletion{color:var(--tx)}
+.prose table{display:block;max-width:100%;border-collapse:collapse;font-size:.95rem;overflow-x:auto}
+.prose th,.prose td{padding:.5rem .75rem;border:var(--line);text-align:left}
+.prose th{background:var(--surface);font-weight:600}
+.prose input[type="checkbox"]{margin-right:.4rem;accent-color:var(--accent)}
+.prose li:has(>input[type="checkbox"]){list-style:none;margin-left:-1.25rem}
+.post-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem 1.5rem;margin-top:2.5rem;padding-top:1.25rem;border-top:var(--line);color:var(--muted);font-size:.9rem}
+.post-footer p{margin:0}
+.post-nav,.doc-pager{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem;margin-top:2rem}
+.post-nav a,.doc-pager a{display:flex;flex:1 1 14rem;flex-direction:column;gap:.15rem;padding:.9rem 1.1rem;border:var(--line);border-radius:var(--radius);color:var(--text);font-weight:600;text-decoration:none}
+.post-nav a:hover,.doc-pager a:hover{border-color:var(--accent);color:var(--accent)}
+.post-nav a span,.doc-pager a span{color:var(--muted);font-size:.78rem;font-weight:500;letter-spacing:.07em;text-transform:uppercase}
+.post-nav-next,.doc-pager-next{margin-left:auto;text-align:right}
+.not-found{padding-block:2rem;text-align:center}
+.error-code{margin:0 0 .25rem;color:var(--accent);font-size:clamp(3.5rem,12vw,5.5rem);font-weight:800;letter-spacing:-.04em;line-height:1}
+.site-footer{padding-block:1.5rem;border-top:var(--line);color:var(--muted);font-size:.9rem}
+.footer-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1.5rem}
+.site-footer p{margin:0}
+.footer-links{display:flex;flex-wrap:wrap;gap:.4rem 1.25rem;margin:0;padding:0;list-style:none}
+.container-wide{width:min(100% - 2.5rem,78rem)}
+.docs-layout{display:grid;gap:1.5rem}
+.docs-main{min-width:0}
+.docs-sidebar{font-size:.93rem}
+.docs-nav-mobile>summary{margin-bottom:.7rem;padding:.45rem .7rem;border:var(--line);border-radius:var(--radius);background:var(--surface);cursor:pointer}
+.docs-nav-section{margin-bottom:1rem}
+.docs-nav-title{margin:0 0 .25rem;font-size:.78rem;font-weight:700;text-transform:uppercase}
+.docs-nav-list{margin:0;padding:0;border-left:var(--line);list-style:none}
+.docs-nav-link{display:block;padding:.25rem .7rem;border-left:2px solid transparent;color:var(--muted);text-decoration:none}
+.docs-nav-link[aria-current="page"]{border-left-color:var(--accent);color:var(--accent);font-weight:600}
+.breadcrumbs{margin-bottom:1rem;color:var(--muted);font-size:.88rem}
+.breadcrumbs ol{display:flex;flex-wrap:wrap;gap:.35rem;margin:0;padding:0;list-style:none}
+.breadcrumbs li + li::before{content:"/"}
+.breadcrumbs a{color:var(--muted);text-decoration:none}
+.docs-cards,.related-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem}
+.docs-cards{margin-top:1.25rem}
+.related-list{margin:0;padding:0;list-style:none}
+.docs-card ul{margin:.4rem 0 0;padding:0;list-style:none}
+.docs-card li a{font-weight:600}
+.docs-card li span{display:block;color:var(--muted);font-size:.88rem}
+.doc-pager{margin-top:2rem;padding-top:1.25rem;border-top:var(--line)}
+@media (min-width:56rem){.docs-layout{grid-template-columns:15rem minmax(0,1fr);gap:2.5rem;align-items:start}
+.docs-sidebar{position:sticky;top:1.25rem;max-height:calc(100vh - 2.5rem);overflow:auto}
+.docs-nav-mobile>summary{display:none}
+@media (min-width:64rem){.doc-grid{display:grid;grid-template-columns:minmax(0,1fr) 13rem;gap:2rem;align-items:start}
+.toc,.series{margin:0 0 1.5rem;padding:.85rem 1rem;border:var(--line);border-radius:var(--radius);background:var(--surface);font-size:.92rem}
+.toc::before{content:"On this page";display:block;margin-bottom:.3rem;font-size:.78rem;font-weight:700;text-transform:uppercase}
+.toc ol,.toc ul{margin:0;padding:0;list-style:none}
+.toc ol ol,.toc ol ul,.toc ul ol,.toc ul ul{padding-left:.95rem}
+.toc li{margin:.2rem 0}
+.toc a{color:var(--muted);text-decoration:none}
+.toc a:hover{color:var(--accent);text-decoration:underline}
+.series-title{margin:0 0 .4rem;font-weight:700}
+.series ol{margin:0;padding-left:1.25rem}
+.related{margin-top:2rem}
+.pagination{display:flex;flex-wrap:wrap;justify-content:center;gap:.5rem;margin-top:2rem}
+.pagination-pages{display:flex;flex-wrap:wrap;gap:.35rem;margin:0;padding:0;list-style:none}
+.pagination a{padding:.3rem .65rem;border:var(--line);border-radius:var(--radius);color:var(--text);text-decoration:none}
+.pagination a:hover{border-color:var(--accent);color:var(--accent)}
+.pagination a[aria-current="page"]{border-color:var(--accent);background:var(--accent);color:var(--bg);font-weight:700}
+.callout{--ca:var(--accent);margin:1.25rem 0;padding:.8rem 1rem;border:var(--line);border-left:4px solid var(--ca);border-radius:var(--radius);background:color-mix(in srgb,var(--ca) 10%,var(--bg))}
+.callout>:last-child,.details>:last-child{margin-bottom:0}
+p.callout-title{margin:0 0 .35rem;color:var(--ca);font-weight:700}
+.callout-note,.callout-info,.callout-important{--ca:#0b5cad}
+.callout-tip{--ca:#0f6b3f}
+.callout-warning,.callout-caution{--ca:#8a4b00}
+.callout-danger{--ca:#b3261e}
+@media (prefers-color-scheme:dark){.callout-note,.callout-info,.callout-important{--ca:#79c0ff}
+.callout-tip{--ca:#7ee787}
+.callout-warning,.callout-caution{--ca:#ffd580}
+.callout-danger{--ca:#ff7b72}
+.prose .figure{margin:1.5rem 0}
+.figure figcaption{margin-top:.4rem;color:var(--muted);font-size:.9rem}
+.details{margin:1.25rem 0;padding:.6rem .9rem;border:var(--line);border-radius:var(--radius);background:var(--surface)}
+.details>summary{cursor:pointer;font-weight:600}
+kbd{padding:.05em .4em;border:var(--line);border-bottom-width:2px;border-radius:.3rem;background:var(--surface);font-family:var(--mono);font-size:.85em}
+.code-frame{margin:0 0 1.25rem;border:var(--line);border-radius:var(--radius);background:var(--code-bg);overflow:hidden}
+.code-title{display:flex;padding:.4rem .9rem;border-bottom:var(--line);background:var(--surface);color:var(--muted);font:.8rem/1.5 var(--mono);overflow-wrap:anywhere}
+.code-frame pre{margin:0;border:0;border-radius:0}
+.cards,.steps{margin:1.25rem 0}
+.card,.link-card{padding:1rem 1.15rem;border:var(--line);border-radius:var(--radius);background:var(--surface)}
+.link-card{display:flex;flex-direction:column;gap:.2rem;color:var(--text);text-decoration:none}
+.link-card:hover,.link-card:focus-visible{border-color:var(--accent)}
+.link-card:hover{background:var(--bg);color:var(--text)}
+.link-card-title{color:var(--accent);font-weight:600}
+.link-card-description,.card-description{color:var(--muted);font-size:.92rem}
+.card-icon,.link-card-icon{font-size:1.5rem;line-height:1}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem}
+.card-title{display:block;margin:0 0 .45rem;font-size:1.12rem}
+a.card-title,.card-title a{color:var(--text);text-decoration:none}
+a.card-title:hover,.card-title a:hover{color:var(--accent);text-decoration:underline}
+.card p{margin:0 0 .6rem}
+.card>:first-child,.steps>ol>li>:first-child{margin-top:0}
+.card>:last-child,.steps>ol>li>:last-child{margin-bottom:0}
+.steps>ol{margin:0;padding:0;list-style:none;counter-reset:step}
+.steps>ol>li{position:relative;margin:0 0 1rem;padding-left:2.4rem;counter-increment:step}
+.steps>ol>li::before{content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;width:1.65rem;height:1.65rem;border:var(--line);border-radius:999px;background:var(--surface);color:var(--accent);font-size:.8rem;font-weight:700;line-height:1}
+.archive-year{margin:1.75rem 0 .4rem;font-size:1.35rem}
+.archive-year:first-child{margin-top:0}
+.archive-list{margin:0;padding:0;list-style:none}
+.archive-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .85rem;padding:.55rem 0;border-bottom:var(--line)}
+.archive-list time{color:var(--muted);font-size:.9rem}
+.search-form{max-width:42rem;margin:0 0 1rem}
+.search-row{display:flex;flex-wrap:wrap;gap:.5rem}
+.search-row input{flex:1 1 14rem;min-width:0;padding:.5rem .75rem;border:var(--line);border-radius:var(--radius);background:var(--bg);color:var(--text);font:inherit}
+.search-status,.search-noscript{margin:0 0 1rem;color:var(--muted);font-size:.9rem}
+.search-results{display:grid;gap:.75rem;max-width:52rem;margin:0;padding:0;list-style:none}
+.search-result .tag{margin-left:.35rem}
+.toc-title{margin:0 0 .3rem;font-size:.78rem;font-weight:700;text-transform:uppercase}
+.docs-nav-mobile>summary{display:flex;align-items:center;gap:.6rem;min-height:2.75rem;padding:.45rem .8rem;border:var(--line);border-radius:var(--radius);background:var(--surface);cursor:pointer;list-style:none}
+.docs-nav-mobile>summary::-webkit-details-marker{display:none}
+.docs-nav-mobile[open]>summary{margin-bottom:.9rem}
+.docs-menu-icon,.docs-menu-arrow{flex:none}
+.docs-menu-label{font-weight:700}
+.docs-menu-page{flex:1;min-width:0;overflow:hidden;color:var(--muted);text-overflow:ellipsis;white-space:nowrap}
+.docs-menu-arrow{margin-left:auto}
+.docs-nav-mobile[open] .docs-menu-arrow{transform:rotate(180deg)}
+@supports selector(::details-content){@media (min-width:56rem){.docs-nav-mobile>summary{display:none}
+.docs-nav-mobile::details-content{display:block;content-visibility:visible}
+@media (max-width:55.99rem){.docs-nav-link{padding-block:.55rem}
+.header-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.2rem 1.5rem;padding-block:.4rem}
+.brand{display:inline-flex;align-items:center;min-height:44px;color:var(--text);font-size:1.125rem;font-weight:700;letter-spacing:-.015em;text-decoration:none}
+.site-nav ul{display:flex;flex-wrap:wrap;gap:0 1.25rem;margin:0;padding:0;list-style:none}
+.site-nav a,.site-nav button{display:inline-flex;align-items:center;min-width:44px;min-height:44px;color:var(--muted);font-size:.95rem;text-decoration:none}
+.table-scroll{margin:0 0 1.25rem;overflow-x:auto}
+.prose table{max-width:100%;border-collapse:collapse;font-size:.95rem}
+.prose .table-scroll table{margin:0}
+.toc li{margin:0}
+.toc a{display:inline-block;padding-block:.15rem;color:var(--muted);text-decoration:none}
+.site-nav ul{display:flex;flex-wrap:wrap;margin:0 -.625rem;padding:0;list-style:none}
+.site-nav a,.site-nav button{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 .625rem;color:var(--muted);font-size:.95rem;text-decoration:none}
+.post-card-title{margin:0 0 .3rem;font-size:1.25rem;font-weight:700}
+.post-card-title a,a.post-card-title{color:var(--text);text-decoration:none}
+.post-card-title a:hover,a.post-card-title:hover{color:var(--accent);text-decoration:underline}
+.post-card>:last-child{margin-bottom:0}
+.container-wide,body:has(>.container-wide) .container{width:min(100% - 2.5rem,78rem)}
+.breadcrumbs li + li::before{content:"/";margin-right:.35rem}
+.docs-card li{margin-top:.6rem}
+.search-form{margin:0 0 1rem}
+.search-form label{display:block;margin-bottom:.35rem;font-weight:600}
+.search-results{display:grid;gap:.75rem;margin:0;padding:0;list-style:none}
+<style>:root{color-scheme:light dark;--bg:#fdfdfc;--surface:#f4f4f0;--text:#1b1b18;--muted:#5a5a54;--border:#e1e1da;--line:1px solid var(--border);--accent:#1d4ed8;--accent-hover:#1e3a8a;--code-bg:#f1f1ec;--radius:.5rem;--radius-s:.25rem;--pill:999px;--field:#85857c;--t-xs:.8125rem;--t-code:.875rem;--t-s:.9375rem;--t-m:1.0625rem;--t-l:1.1875rem;--t-xl:1.5rem;--t-2xl:clamp(1.875rem,5vw,2.625rem);--t-404:clamp(3.5rem,12vw,5.5rem);--control:2.75rem;--wrap:40rem;--gutter:1.25rem;--measure:33em;--note:#0b5cad;--tip:#0f6b3f;--warn:#8a4b00;--danger:#b3261e;--tk:#7c3aed;--ts:#0f6b3f;--tc:#5a5a54;--tn:#a04a00;--ty:#0b5cad;--tf:#1d4ed8;--tp:#0b5cad;--to:#b3261e;--td:#0f6b3f;--tx:#b3261e;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#111210;--surface:#1a1c19;--text:#e8e6e1;--muted:#a8a69f;--border:#2e312c;--field:#74776f;--note:#79c0ff;--tip:#7ee787;--warn:#ffd580;--danger:#ff7b72;--accent:#8ab4ff;--accent-hover:#b6d0ff;--code-bg:#1c1f1b;--tk:#d2a8ff;--ts:#7ee787;--tc:#9ca3af;--tn:#ffa657;--ty:#79c0ff;--tf:#ffd580;--tp:#79c0ff;--to:#ff7b72;--td:#7ee787;--tx:#ff7b72}
+@media (prefers-contrast:more){:root{--muted:var(--text);--border:var(--field)}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:var(--t-m);line-height:1.65}
+h1,h2,h3,h4{line-height:1.22;letter-spacing:-.012em;text-wrap:balance}
+.container{width:min(100% - 2 * var(--gutter),var(--wrap));margin-inline:auto}
+.skip-link{position:absolute;left:-9999px;top:0;z-index:10;padding:.625rem 1rem;background:var(--text);color:var(--bg);border-radius:0 0 var(--radius) 0;font-weight:600}
+.header-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1.5rem;padding-block:.375rem}
+.brand{display:inline-flex;align-items:center;min-height:44px;color:var(--text);font-size:var(--t-m);font-weight:700;letter-spacing:-.015em;text-decoration:none}
+.site-nav a,.site-nav button{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 .625rem;color:var(--muted);font-size:var(--t-s);text-decoration:none}
+.hero h1,.page-header h1,.post-header h1{margin:0 0 .5rem;font-size:var(--t-2xl);letter-spacing:-.022em}
+.lead{max-width:var(--measure);margin:0 0 1rem;color:var(--muted);font-size:var(--t-l);line-height:1.55}
+.hero-actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.25rem}
+.button{display:inline-flex;align-items:center;justify-content:center;min-height:var(--control);padding:.375rem 1rem;border:1px solid var(--accent);border-radius:var(--radius);background:var(--accent);color:var(--bg);font-size:var(--t-s);font-weight:600;text-decoration:none}
+.section-head h2{margin:0;font-size:var(--t-l)}
+.more{font-size:var(--t-s);white-space:nowrap}
+.post-list{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
+.post-card{padding:1.25rem 1.375rem;background:var(--surface);border:var(--line);border-radius:var(--radius);overflow-wrap:break-word}
+.post-card-title{margin:0 0 .25rem;font-size:var(--t-l);font-weight:700}
+.post-card-excerpt{margin:.5rem 0 .75rem;color:var(--muted)}
+.post-meta{display:flex;flex-wrap:wrap;align-items:center;gap:.375rem;margin:0;color:var(--muted);font-size:var(--t-s)}
+.tags{display:flex;flex-wrap:wrap;gap:.375rem;margin:.75rem 0 0;padding:0;list-style:none}
+.tag{display:inline-flex;align-items:center;gap:.375rem;padding:.125rem .625rem;border:var(--line);border-radius:var(--pill);background:var(--bg);color:var(--accent);font-size:var(--t-xs);line-height:1.6;text-decoration:none}
+.tag-count{color:var(--muted);font-size:var(--t-xs)}
+.tag-cloud{display:flex;flex-wrap:wrap;gap:.625rem;margin:0;padding:0;list-style:none}
+.tag-cloud .tag{padding:.25rem .875rem;font-size:var(--t-s)}
+.prose{overflow-wrap:break-word}
+.prose :is(p,ul,ol,blockquote){max-width:var(--measure)}
+.prose h2{margin:2.25rem 0 .75rem;font-size:var(--t-xl)}
+.prose h3{margin:1.75rem 0 .5rem;font-size:var(--t-l)}
+.prose ul,.prose ol{padding-left:1.375rem}
+.prose li{margin-bottom:.375rem}
+.prose blockquote{margin-inline:0;padding:.25rem 1.125rem;border-left:3px solid var(--accent);color:var(--muted);font-style:italic}
+.prose code{padding:.15em .35em;border-radius:var(--radius-s);background:var(--code-bg);font-family:var(--mono);font-size:.875em}
+.prose pre{padding:1rem 1.125rem;border:var(--line);border-radius:var(--radius);background:var(--code-bg);font-size:var(--t-code);line-height:1.55;overflow-x:auto}
+.prose table{max-width:100%;border-collapse:collapse;font-size:var(--t-s)}
+.prose input[type="checkbox"]{margin-right:.375rem;accent-color:var(--accent)}
+.post-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem 1.5rem;margin-top:2.5rem;padding-top:1.25rem;border-top:var(--line);color:var(--muted);font-size:var(--t-s)}
+.post-nav a,.doc-pager a{display:flex;flex:1 1 14rem;flex-direction:column;gap:.125rem;padding:.875rem 1.125rem;border:var(--line);border-radius:var(--radius);color:var(--text);font-weight:600;text-decoration:none}
+.post-nav a span,.doc-pager a span{color:var(--muted);font-size:var(--t-xs);font-weight:500;letter-spacing:.07em;text-transform:uppercase}
+.error-code{margin:0 0 .25rem;color:var(--accent);font-size:var(--t-404);font-weight:800;letter-spacing:-.04em;line-height:1}
+.site-footer{padding-block:1.5rem;border-top:var(--line);color:var(--muted);font-size:var(--t-s)}
+.footer-links{display:flex;flex-wrap:wrap;gap:.375rem 1.25rem;margin:0;padding:0;list-style:none}
+.container-wide,body:has(>.container-wide) .container{width:min(100% - 2 * var(--gutter),78rem)}
+.docs-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:1.5rem}
+.docs-sidebar{font-size:var(--t-s)}
+.docs-nav-mobile>summary{display:flex;align-items:center;gap:.625rem;min-height:2.75rem;padding:.5rem .75rem;border:var(--line);border-radius:var(--radius);background:var(--surface);cursor:pointer;list-style:none}
+.docs-nav-mobile[open]>summary{margin-bottom:.875rem}
+.docs-nav-title{margin:0 0 .25rem;font-size:var(--t-xs);font-weight:700;text-transform:uppercase}
+.docs-nav-link{display:block;padding:.25rem .75rem;border-left:2px solid transparent;color:var(--muted);text-decoration:none}
+.breadcrumbs{margin-bottom:1rem;color:var(--muted);font-size:var(--t-s)}
+.breadcrumbs ol{display:flex;flex-wrap:wrap;gap:.375rem;margin:0;padding:0;list-style:none}
+.breadcrumbs li + li::before{content:"/";margin-right:.375rem}
+.docs-card ul{margin:.375rem 0 0;padding:0;list-style:none}
+.docs-card li{margin-top:.625rem}
+.docs-card li span{display:block;color:var(--muted);font-size:var(--t-s)}
+@media (max-width:55.99rem){.docs-nav-link{padding-block:.5rem}
+.toc,.series{margin:0 0 1.5rem;padding:.875rem 1rem;border:var(--line);border-radius:var(--radius);background:var(--surface);font-size:var(--t-s)}
+.toc-title{margin:0 0 .25rem;font-size:var(--t-xs);font-weight:700;text-transform:uppercase}
+.toc ol ol,.toc ol ul,.toc ul ol,.toc ul ul{padding-left:1rem}
+.toc a{display:block;padding-block:.125rem;color:var(--muted);text-decoration:none}
+.toc-list{scroll-target-group:auto}
+.toc-box a:target-current{color:var(--text);font-weight:600}
+.toc-box{margin:0 0 1.5rem;border:var(--line);border-radius:var(--radius)}
+.toc-box>summary{display:flex;align-items:center;justify-content:space-between;min-height:var(--control);padding:.375rem .75rem;font-weight:600;cursor:pointer}
+.toc-box>summary::after{content:"+";color:var(--accent)}
+.toc-box[open]>summary::after{content:"−"}
+.toc-box .toc{margin:0;padding:0 .75rem .75rem;border:0;background:none}
+.toc-box .toc-title{display:none}
+.toc-box .toc a{padding-block:.375rem}
+@supports selector(::details-content){@media (min-width:64rem){.doc-grid>.doc{display:grid;grid-template-columns:minmax(0,1fr) 13rem;column-gap:2rem}
+.doc-grid>.doc>*{grid-column:1;min-width:0}
+.doc-grid>.doc>.toc-box{grid-column:2;grid-row:1 / span 20;align-self:start;margin:0;padding-left:1rem;border:0;border-left:var(--line);border-radius:0}
+@media (min-height:45rem){.doc-grid>.doc>.toc-box:not(.toc-long){position:sticky;top:1.25rem;max-height:calc(100vh - 2.5rem);overflow-y:auto}
+.toc-box>summary{display:none}
+.doc-grid + .doc-pager{margin-right:15rem}
+.toc-box::details-content{display:block;content-visibility:visible}
+.toc-box .toc{padding:0}
+.toc-box .toc-title{display:block}
+.toc-box .toc a{padding-block:.125rem}
+.series-title{margin:0 0 .375rem;font-weight:700}
+.pagination-pages{display:flex;flex-wrap:wrap;gap:.375rem;margin:0;padding:0;list-style:none}
+.pagination a{padding:.25rem .625rem;border:var(--line);border-radius:var(--radius);color:var(--text);text-decoration:none}
+.callout{--ca:var(--accent);margin:1.25rem 0;padding:.75rem 1rem;border:var(--line);border-left:4px solid var(--ca);border-radius:var(--radius);background:color-mix(in srgb,var(--ca) 10%,var(--bg))}
+p.callout-title{margin:0 0 .375rem;color:var(--ca);font-weight:700}
+.callout-note,.callout-info,.callout-important{--ca:var(--note)}
+.callout-tip{--ca:var(--tip)}
+.callout-warning,.callout-caution{--ca:var(--warn)}
+.callout-danger{--ca:var(--danger)}
+.figure figcaption{margin-top:.375rem;color:var(--muted);font-size:var(--t-s)}
+.details{margin:1.25rem 0;padding:.625rem .875rem;border:var(--line);border-radius:var(--radius);background:var(--surface)}
+kbd{padding:.05em .4em;border:var(--line);border-bottom-width:2px;border-radius:var(--radius-s);background:var(--surface);font-family:var(--mono);font-size:.875em}
+.code-title{display:flex;padding:.375rem .875rem;border-bottom:var(--line);background:var(--surface);color:var(--muted);font:var(--t-xs)/1.5 var(--mono);overflow-wrap:anywhere}
+.card,.link-card{padding:1rem 1.125rem;border:var(--line);border-radius:var(--radius);background:var(--surface)}
+.link-card{display:flex;flex-direction:column;gap:.25rem;color:var(--text);text-decoration:none}
+.link-card-description,.card-description{color:var(--muted);font-size:var(--t-s)}
+.card-icon,.link-card-icon{font-size:var(--t-xl);line-height:1}
+.card-title{display:block;margin:0 0 .5rem;font-size:var(--t-m)}
+.card p{margin:0 0 .625rem}
+.steps>ol>li{position:relative;margin:0 0 1rem;padding-left:2.5rem;counter-increment:step}
+.steps>ol>li::before{content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;width:1.65rem;height:1.65rem;border:var(--line);border-radius:var(--pill);background:var(--surface);color:var(--accent);font-size:var(--t-xs);font-weight:700;line-height:1}
+.archive-year{margin:1.75rem 0 .375rem;font-size:var(--t-l)}
+.archive-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .875rem;padding:.5rem 0;border-bottom:var(--line)}
+.archive-list time{color:var(--muted);font-size:var(--t-s)}
+.search-form label{display:block;margin-bottom:.375rem;font-weight:600}
+.search-row input{flex:1 1 14rem;min-width:0;min-height:var(--control);padding:.375rem .75rem;border:1px solid var(--field);border-radius:var(--radius);background:var(--bg);color:var(--text);font:inherit}
+.search-status,.search-noscript{margin:0 0 1rem;color:var(--muted);font-size:var(--t-s)}
+.search-results{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;margin:0;padding:0;list-style:none}
+.search-result .tag{margin-left:.375rem}
+@media (forced-colors:active){.docs-nav-link{border-left-color:Canvas}
+.docs-nav-link[aria-current="page"],.pagination a[aria-current="page"]{outline:2px solid Highlight}
+<style>:root{color-scheme:light dark;--bg:#fdfdfc;--surface:#f4f4f0;--text:#1b1b18;--muted:#5a5a54;--border:#e1e1da;--line:1px solid var(--border);--accent:#1d4ed8;--accent-hover:#1e3a8a;--code-bg:#f1f1ec;--radius:.5rem;--radius-s:.25rem;--pill:999px;--field:#85857c;--t-xs:.8125rem;--t-code:.875rem;--t-s:.9375rem;--t-m:1.0625rem;--t-l:1.1875rem;--t-xl:1.5rem;--t-2xl:clamp(1.875rem,5vw,2.625rem);--t-404:clamp(3.5rem,12vw,5.5rem);--control:2.75rem;--wrap:40rem;--gutter:1.25rem;--measure:40rem;--note:#0b5cad;--tip:#0f6b3f;--warn:#8a4b00;--danger:#b3261e;--tk:#7c3aed;--ts:#0f6b3f;--tc:#5a5a54;--tn:#a04a00;--ty:#0b5cad;--tf:#1d4ed8;--tp:#0b5cad;--to:#b3261e;--td:#0f6b3f;--tx:#b3261e;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+.prose table{width:100%;border-collapse:collapse;font-size:var(--t-s)}
+.prose :is(th,td):first-child{min-width:6rem}
+@media (min-width:40rem){.prose :is(th,td):first-child{min-width:7.5rem}
+.prose tr:has(>:nth-child(4))>:first-child{min-width:9rem}
+.prose tr:has(>:nth-child(4))>:last-child{min-width:12rem}
+.prose tr:has(>:nth-child(4):last-child)>:nth-child(2){min-width:9rem}
+.prose tr:has(>:nth-child(4))>:nth-child(-n + 2) code{overflow-wrap:anywhere}
+.docs-main>*{max-width:var(--measure);margin-inline:auto}
+@media (min-width:56rem){.container-wide,body:has(>.container-wide) .container{width:min(100% - 2 * var(--gutter),var(--measure) + 33rem)}
+.docs-layout{grid-template-columns:15rem minmax(0,1fr);gap:2.5rem;align-items:start}
+@supports selector(::details-content){@media (min-width:70rem){.docs-main>*{max-width:min(var(--measure),100% - 15.5rem);margin-inline:0}
+.docs-main>.doc-grid{max-width:none}
+.doc-grid>.doc{display:grid;grid-template-columns:minmax(0,var(--measure)) 13rem;justify-content:space-between;column-gap:2.5rem}
+.docs-nav-closed:has(+ .docs-nav-closed){margin-bottom:0}
+.link-card-description,.card>p{color:var(--muted);font-size:var(--t-s)}
+.card-icon{display:block;margin-bottom:.25rem}
+.card-title{display:block;margin:0 0 .25rem;font-weight:600}
+.search-results:has(>li:not([class])){gap:0}
+.search-results>li:not([class]) a{display:inline-block;padding:.25rem 0}
+<article class="post">
+    <p class="post-meta">
+      {% if page.date_human %}<time datetime="{{ page.date_iso }}">{{ page.date_human }}</time>{% endif %}
+      {% if page.date_human and page.reading_time %}<span aria-hidden="true">·</span>{% endif %}
+      {% if page.reading_time %}<span>{{ page.reading_time }} min read</span>{% endif %}
+      {% if page.reading_time and page.word_count %}<span aria-hidden="true">·</span>{% endif %}
+      {% if page.word_count %}<span>{{ page.word_count }} words</span>{% endif %}
+    </p>
+    {% if page.tag_links %}
+    <ul class="tags" aria-label="Tags">
+      {% for t in page.tag_links %}<li><a class="tag" href="{{ t.url }}">{{ t.name }}</a></li>{% endfor %}
+  {% if page.has_series %}
+  <aside class="series" aria-label="Series">
+    <p class="series-title">Series: {{ page.series_name }}</p>
+    <ol>
+      {% for item in page.series %}
+      <li>{% if item.url != page.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}<span aria-current="page">{{ item.title }}</span>{% endif %}</li>
+    </ol>
+  </aside>
+  {% if page.updated or page.markdown_url %}
+    {% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+    {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>{% endif %}
+<nav class="post-nav" aria-label="Post navigation">
+  {% if newer %}<a class="post-nav-prev" href="{{ newer.url }}" rel="prev"><span>Newer</span>{{ newer.title }}</a>{% endif %}
+  {% if older %}<a class="post-nav-next" href="{{ older.url }}" rel="next"><span>Older</span>{{ older.title }}</a>{% endif %}
+{% if page.related %}
+<section class="related" aria-labelledby="related-title">
+  <h2 id="related-title">Related posts</h2>
+  <ul class="related-list">
+    {% for item in page.related %}
+    <li class="post-card related-card">
+      <h3 class="post-card-title"><a href="{{ item.url }}">{{ item.title }}</a></h3>
+      {% if item.description %}<p class="post-card-excerpt">{{ item.description }}</p>{% elif item.excerpt %}<p class="post-card-excerpt">{{ item.excerpt }}</p>{% endif %}
+      {% if page.author or site.author %}<span>By {{ page.author | default(site.author) }}</span><span aria-hidden="true">·</span>{% endif %}
+  <h1>Search</h1>
+  <p class="lead">Find posts, pages, and documentation. The catalog below is rendered at build time and works without JavaScript; when scripts are enabled it filters the full index as you type.</p>
+  <label for="search-input">Search this site</label>
+  <div class="search-row">
+    <input id="search-input" name="q" type="search" placeholder="Search posts, pages, and docs" autocomplete="off">
+    <button class="button" type="submit">Search</button>
+  {% for entry in search_entries %}
+  <li class="post-card search-result">
+    <a class="post-card-title" href="{{ entry.url }}">{{ entry.title }}</a>
+    <span class="tag">{{ entry.kind | default("page") }}</span>
+    {% if entry.section %}<span class="tag">{{ entry.section }}</span>{% endif %}
+    {% if entry.description %}<p class="post-card-excerpt">{{ entry.description }}</p>{% endif %}
+  </li>
+  <li class="empty">Nothing indexed yet.</li>
+    var terms = q.toLowerCase().split(/\s+/).filter(function (t) { return t.length > 0; });
+    if (count === 0) add(list, "li", "empty", "No results for \u201c" + q.trim() + "\u201d.");
+    status.textContent = count + (count === 1 ? " result" : " results") + " for \u201c" + q.trim() + "\u201d.";
+  <p class="lead">Find posts, pages, and documentation. Results appear as you type. Without JavaScript, the list below still links to every page.</p>
+    <input id="search-input" name="q" type="search" placeholder="Search posts, pages, and docs" autocomplete="off" enterkeyhint="search" autofocus>
+  <p class="lead">Find posts, pages, and documentation. Type a word or two, or pick from the list below.</p>
+  {% if search_entries | length > 200 %}{% for entry in search_entries %}<li><a href="{{ entry.url }}">{{ entry.title }}</a></li>{% endfor %}{% else %}
+  <p class="lead">{% if paginator and paginator.total_items %}{% if paginator.total_items == 1 %}1 post{% else %}{{ paginator.total_items }} posts{% endif %}{% else %}{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}{% endif %} tagged “{{ tag.name }}” · <a href="/tags/">All tags</a></p>
+  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts with this tag yet.</p>{% endfor %}
+  {% for t in tags %}<li><a class="tag" href="{{ t.url }}">{{ t.name }} <span class="tag-count">{{ t.count }}</span></a></li>{% endfor %}
+<p class="empty">No tags yet.</p>
+  <p class="lead">{% if page.description %}{{ page.description }} · {% endif %}{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}</p>
+  <p class="post-meta"><a href="/topics/">← All topics</a></p>
+  {% for post in posts %}{% include "partials/post-card.html" with post=post %}{% else %}<p class="empty">No posts in this topic yet.</p>{% endfor %}
+  <p class="lead">{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}</p>
+  <h1>{{ page.title | default("Topics") }}</h1>
+<div class="cards">
+  {% for topic in topics %}
+  <article class="card">
+    <h2 class="card-title"><a href="{{ topic.url }}">{{ topic.name }}</a></h2>
+    <p class="post-meta">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</p>
+    {% if topic.tags %}
+      {% for t in topic.tags %}<li><span class="tag">{{ t }}</span></li>{% endfor %}
+  </article>
+<p class="empty">No topics yet.</p>"##
+
+/// One version of a file on each line, oldest first: kind, path, first release ("-" when it has none yet), how its parts are joined, and which parts.
+const HISTORY_FILES: str = r##"starter static/favicon.svg 0.1.0 lines 0-3
+starter static/style.css 0.1.0 lines 4-53,28,54-63,28,64-76,28,77-103,59,104-109,28,110-116,104-105,117,108,28,118-156,28,157-238,28
+starter static/style.css 0.3.1 lines 4-53,28,54-63,28,64-76,28,77-103,59,104-109,28,110-116,104-105,117,108,28,118-156,28,157-163,239-247,165-234,248-251,53,28,235,252-253,237-238,28
+starter static/style.css 0.4.0 lines 4-53,28,54-63,28,64-76,28,77-87,254-256,91-103,59,104-109,28,110-116,104-105,117,108,28,118-156,28,157-163,239-247,165-234,248-251,53,28,235,252-253,237-238,28
+starter static/style.css 0.5.0 lines 4-53,28,54-63,28,64-76,28,77,257,79,258-260,83-87,254-256,91-99,261-263,100-103,59,104-109,28,110-116,104-105,117,108,28,118-120,264,122-142,265,143-156,28,157-158,266-267,161-163,239-247,165-167,268,169-178,269,180-186,270,188-234,248-251,53,28,235,252-253,237-238,28
+starter static/style.css 0.7.1 lines 4-53,28,54-63,28,64-76,28,77,257,79,258-260,83-87,254-256,91-99,261-263,100-103,59,104-109,28,110-116,104-105,117,108,28,118-120,264,122-142,265,143-156,28,271,158,266-267,161-163,239-247,165-167,268,169-178,269,180-186,270,188-221,272,223-234,248-251,53,28,235,252-253,237-238,28
+starter static/style.css 0.7.6 lines 4-53,28,54-63,28,64-76,28,77,257,79,258,273-275,83-87,254-256,91,276,93-96,277,98-99,261-263,100,278-279,101-103,59,104-109,28,110,280,112-116,104-105,117,108,28,118-119,281-283,264,122-142,265,143-156,28,271,284-285,266,286,161-163,239-247,165-167,268,169-174,287-288,176,289-290,269,180-186,270,188-189,291-293,194-199,294,201-209,295,211-221,272,223-234,248-251,53,28,235,252-253,296-297,28
+starter static/style.css 0.8.0 lines 4-12,298-320,13-37,321-324,38-53,28,325-326,28,54-61,327,63,28,328,65-66,329,68-74,330-331,28,77,332,79,333,273-274,334,83-84,335-338,255-256,91,276,339-341,96,277,342-343,278-279,344,102-103,59,104,345-347,108-109,28,110,348,112-113,349,115-116,104,345,350,108,28,118,351,281-283,352-360,127-142,265,143,361,145-147,362,149-150,363-364,153-156,28,271,284,365-367,161-162,368,239,369,241,370,243-247,165,371,167,268,169-171,372-375,289-290,376,180,377-387,181-182,388,184,389-390,270,188-189,291,391,293,392-397,294,201,398-400,205,401,207,402-403,295,404,212,405-407,216-218,408-410,272,411-412,225,413,227-228,414,230,415,232,416,234,248-251,53,417-430,53,28,235,431-432,28,433-435,28
+starter static/style.css 0.8.1 lines 4-12,298-316,436,318-319,437,13-37,321-324,38-53,28,325-326,28,54-61,327,63,28,328,65-66,329,68-74,330-331,28,77,332,79,333,273-274,334,83-84,335-338,255-256,91,276,339-341,96,277,342-343,278-279,344,102-103,59,104,345-347,108-109,28,110,348,112-113,349,115-116,104,345,350,108,28,118,351,281-283,352-353,356-360,127-142,265,143,361,438-445,28,145-147,362,149-150,363-364,153-156,28,271,284,446,366-367,161,447,368,239,369,241,370,243-247,165,371,167,268,169-171,448-449,372-375,289-290,376,180,377-387,181-182,388,184,389-390,270,188-189,291,391,293,392-397,294,201,398-400,205,401,207,402-403,295,404,212,405-407,216-218,408-410,272,411-412,225,413,227-228,414,230,415,232,416,234,248-251,53,450-453,419-425,427-430,53,28,235,431-432,28,433-435,28
+starter static/style.css 0.9.0 lines 4-12,298-316,436,318-319,437,13-37,321-324,38-53,28,325-326,28,54-61,327,63,28,328,65-66,329,68-74,330-331,28,77,332,79,333,273-274,334,83-84,335-338,255-256,91,276,339-341,96,277,342-343,278-279,344,102-103,59,104,345-347,108-109,28,110,348,112-113,349,115-116,104,345,350,108,28,118,351,281-283,352-353,356-360,127-142,265,143,361,438-445,28,145-147,362,149-150,363-364,153-156,28,271,284,446,366-367,161,447,368,239,369,241,370,243-247,165,371,167,268,169-171,448-449,372-375,289-290,376,180,377-387,181-182,388,184,389-390,270,454,188-189,291,391,293,392-397,294,201,398-400,205,401,207,402-403,295,404,212,405-407,216-218,408-410,272,411-412,225,413,227-228,414,230,415,232,416,234,248-251,53,450-453,419-425,427-430,53,28,235,431-432,28,433-435,28
+starter static/style.css 0.10.0 lines 4-12,298-316,436,318-319,437,13-37,321-324,38-53,28,325-326,28,54-61,327,63,28,328,65-66,329,68-74,330-331,28,77,332,79,333,273-274,334,83-84,335-338,255-256,91,276,339-341,96,277,342-343,278-279,344,102-103,59,104,345-347,108-109,28,110,348,112-113,349,115-116,104,345,350,108,28,118,351,281-283,352-353,356-360,127-142,265,143,361,438-445,28,145-147,362,149-150,363-364,153-156,28,271,284,446,366-367,161,447,368,239,369,241,370,243-247,165,455-456,371,167,268,169-171,448-449,372-375,289-290,376,180,377-387,181-182,388,184,389-390,270,454,188-189,291,391,293,392-397,294,201,398-400,205,457,401,207,402-403,295,404,212,405-407,216,458-460,217-218,408-410,272,411-412,225,413,227,461-465,230,466-469,234,248-251,53,450-453,419-425,427-430,53,28,235,431-432,28,433-435,28
+starter templates/404.html 0.1.0 lines 470-479
+starter templates/404.html 0.7.6 lines 470-476,480,478-479
+starter templates/base.html 0.1.0 lines 481-536,528,537-539
+starter templates/base.html 0.4.0 lines 481-487,540,488-496,541-545,498-509,546,511-536,528,537-539
+starter templates/base.html 0.5.0 lines 481-487,540,488-496,541-545,498-509,546-547,512-523,548,525-536,528,549,538-539
+starter templates/base.html 0.7.3 lines 481-487,540,488-489,550,492-496,541-545,498-509,546-547,512-523,548,525-536,528,549,538-539
+starter templates/blog.html 0.1.0 lines 470,551,472,552-556,528-529,557-568,526,569-572,478-479
+starter templates/blog.html 0.4.0 lines 470,551,472,552-556,528-529,557-561,573,563-568,526,569-572,478-479
+starter templates/blog.html 0.7.6 lines 470,551,472,552,574,555-556,529,557-561,573,563-568,526,569-572,478-479
+starter templates/doc.html 0.1.0 lines 470,575-579,479,472,580-587,527,571,588-590,555,591,529,592-596,537,571,566,597,528,598-601,527,571,528,528,479
+starter templates/doc.html 0.4.0 lines 470,575-576,602-604,479,472,580-587,527,571,588-590,555,591,529,592-596,537,571,566,597,528,598-601,527,571,528,528,479
+starter templates/doc.html 0.7.6 lines 470,575-576,602-604,479,472,580-582,605,584-587,527,571,588-590,555,591,529,592,606,593-596,537,571,566,597,528,598-601,527,571,528,528,479
+starter templates/doc.html 0.8.0 lines 470,575-576,602-604,479,472,580-582,605,584-587,527,571,588-590,555,591,529,607-611,592,528,606,593-596,537,571,566,528,598-601,527,571,528,528,479
+starter templates/docs.html 0.1.0 lines 470,612,575,472,613,554,614-615,528-529,616-625,568,526,478,571,568,528,571,479
+starter templates/docs.html 0.7.6 lines 626-627,617-625,568,526,478,571,568,528,571,479
+starter templates/index.html 0.1.0 lines 470,628,472,629-631,478,557,632-635,528,558-568,526,478,569,636-638,478,571,479
+starter templates/page.html 0.1.0 lines 470,472,639,555,592,597,596,566,479
+starter templates/page.html 0.7.6 lines 470,472,639,590,555,591,529,640,592,596,566,479
+starter templates/partials/docs-sidebar.html 0.1.0 lines 617,641-644,619-620,645-647,624,648,568,526,528,571,568,527,649-650,571
+starter templates/partials/docs-sidebar.html 0.3.1 lines 617,641,651-657,644,619-620,645-647,624,648,568,526,528,571,568,527,649-650,571
+starter templates/partials/docs-sidebar.html 0.10.0 lines 617,641,651-657,644,619-620,645-647,624,648,568,526,528,658-659,571,568,527,649-650,571
+starter templates/partials/page-script.html 0.5.0 lines 660-666,28,667-680,154,681,28,682-686
+starter templates/partials/pagination.html 0.1.0 lines 687-692,568,587,693,527,571
+starter templates/partials/pagination.html 0.9.0 lines 687-690,694-695,568,587,693,527,571
+starter templates/partials/search-panel.html 0.5.0 lines 696-703,528,571,686
+starter templates/partials/toc.html 0.1.0 lines 704
+starter templates/post.html 0.1.0 lines 470,472,705,590,555,706-707,529,592,597,708,566,709-711,558,712,526,478,571,713-715,558,716,526,478,571,717-720,527,571,479
+starter templates/post.html 0.4.0 lines 470,472,705,590,555,721,707,529,592,597,708,566,709-711,558,712,526,478,571,713-715,558,716,526,478,571,717-720,527,571,479
+starter templates/post.html 0.7.6 lines 470,472,705,590,555,721,707,529,640,592,708,566,709-711,558,712,526,478,571,713-715,558,716,526,478,571,717-720,527,571,479
+starter templates/search.html 0.1.0 lines 470,722,575,472,553-554,723-724,528-529,725-729,528,730-738,567,569,739,568,526,740-749,686,750-755,53,686,756-762,424,763-777,53,686,778-780,686,781-789,780,790,579,479
+starter templates/search.html 0.3.1 lines 470,722,575,472,553-554,723,791,528-529,725-727,792,729,528,730,793-794,733-738,567,569,739,568,526,740,795,479
+starter templates/search.html 0.5.0 lines 470,722,575,472,553-554,723,796,528-529,725-727,792,729,528,730,793-794,733-738,567,569,739,568,526,797,795,479
+starter templates/search.html 0.7.6 lines 470,722,472,574,723,796,529,725-727,792,729,528,730,793-794,733-738,567,569,739,568,526,797,795,479
+starter templates/search.html 0.10.0 lines 470,722,472,574,723,796,529,725-727,792,729,528,730,793-794,798,733-738,567,569,739,568,571,526,797,795,479
+starter templates/tag.html 0.1.0 lines 470,551,472,552,799-801,529,557-564,566-568,526,569,802,571-572,803,478-479
+starter templates/tag.html 0.4.0 lines 470,551,472,552,799-801,529,557-561,573,563-564,566-568,526,569,802,571-572,803,478-479
+starter templates/tag.html 0.7.6 lines 470,551,472,552,574,800-801,529,557-561,573,563-564,566-568,526,569,802,571-572,804,478-479
+starter templates/tags.html 0.1.0 lines 470,551,472,552,799,805-806,529,807-810,568,526,569,811,571,478-479
+starter templates/tags.html 0.7.6 lines 470,551,472,552,574,805-806,529,807-810,568,526,569,811,571,478-479
+theme static/favicon.svg 0.1.0 lines 812-815,3,686
+theme static/style.css 0.1.0 lines 816,4-5,817-825,28-30,826-830,53,28,54,57,831-833,28,834-841,686,842-849,686,850-866,686,867-874,686,875-881,686,882-918,686,919-921,686,922-924,153,925,686,926-928,171,929-930,165,931-942,293,943-948,28,949-950,28,686,951-957,180,958-960,686,961-966,686,967-968,294,969-973,29,974-977,28,978-982,686,983-985,225,686,986-1001,686,1002-1005,686,1006-1011,686,1012-1018,686
+theme static/style.css 0.3.0 lines 816,4-5,817-825,28-30,826-830,53,28,54,57,831-833,28,834-841,686,842-849,686,850-866,686,867-874,686,875-881,686,882-918,686,919-921,686,922-924,153,925,686,926-928,171,929-930,165,931-942,293,943-948,28,949-950,28,686,951-952,1019,954-957,180,958-960,686,961-966,686,967-968,294,969-973,29,974-977,28,978-982,686,983-985,225,686,986-1001,686,1002-1005,686,1006-1011,686,1012-1018,686
+theme static/style.css 0.3.1 lines 816,4-5,817-825,28-30,826-830,53,28,54,57,831-833,28,834-841,686,842-849,686,850-866,686,867-874,686,875-881,686,882-918,686,919-921,686,922-924,153,925,686,926-928,171,929,239,1020,241,1021,243-247,165,931-942,293,943-947,28,248,1022,250-251,53,28,1023-1024,28,949-950,28,686,951-952,1019,954-957,180,958-960,686,961-966,686,967-968,294,969-973,29,974-977,28,978-982,686,983-985,225,686,986-1001,686,1002-1005,686,1006-1011,686,1012-1018,686
+theme static/style.css 0.5.0 lines 1025,4-5,817-825,28-30,826-830,53,28,54,57,831-833,28,834-841,686,842-843,1026-1027,846,1028-1029,849,686,850-866,686,867-874,686,875-881,686,882-906,1030-1032,908-918,686,919-921,686,922-924,153,925,686,926-928,171,929,239,1020,241,1021,243-247,165,931-942,293,943-947,28,248,1022,250-251,53,28,1023-1024,28,949-950,28,686,951-952,1019,954-955,1033-1034,180,958-960,686,961-966,686,967-968,294,969-973,29,974-977,28,978-982,686,983-985,225,686,986-1001,686,1002-1005,686,1006-1011,686,1012-1018,686
+theme static/style.css 0.7.6 lines 1025,4-5,817-825,28-30,826-830,53,28,54,57,831-833,28,834-841,686,842-843,1026-1027,846,273,1035-1036,849,686,850-866,686,867-869,1037-1040,873-874,686,875-881,686,882-906,1030-1032,908-918,686,919-921,686,922-924,153,925,686,926,284,1041,928,171,929,239,1020,241,1021,243-247,165,931-936,1042,938-942,1043,293,943-947,28,248,1022,250-251,53,28,1023-1024,28,949-950,28,686,951-952,1019,954-955,1033-1034,180,958-960,686,961-966,686,967-968,294,969-973,29,974-977,28,978-982,686,983-985,225,686,986-1001,686,1002-1005,686,1006-1011,686,1012,1044-1045,1014-1016,1046,1018,686
+theme static/style.css 0.8.0 lines 1047,4-5,817-818,1048,298,1049-1055,820-825,28-30,826,1056-1057,828-830,53,28,325,1058,28,54,57,831-832,1059,28,834-836,1060,838,1061-1062,841,686,842-843,1063-1064,846,273,1035,1065,849,686,850-852,1066-1069,857-863,1070-1071,866,686,867,1072-1074,1038-1040,1075-1076,686,875,1077-1078,878,1079-1081,686,882-884,353-355,886,1082-1085,891,1086,893,1087-1088,896-906,1030,1089,1032,908-909,1090,911,1091,913-914,1092,916,1093,918,686,919-920,1094,686,922,1095,924,153,1096,686,926,284,1097-1098,171,368,239,1099,241,1100,243-247,165,1101,932,1102,934,1103-1105,938-941,1106-1107,293,392,944-946,28,248,1022,250-251,53,28,1023,1108,28,686,951,1109-1110,954,1111,1033,1112,180,377-378,1113,380,1114-1115,383-384,1116,386,1117,248,417-419,1118,421-422,1119,424-429,1120,53,28,1121,959-960,686,961-962,1122-1123,965-966,686,967,1124,294,1125-1129,978,1130-1131,981,1132,686,983-984,1133,225,686,986-987,1134-1135,990-992,1136-1137,995,1138,997-998,1139,1000-1001,686,1002-1003,1140-1141,686,1006,1142,1008-1009,1143-1144,686,1012,1044,1145,1014,1146-1149,686,1150,434,1151-1152,28,686
+theme static/style.css 0.8.1 lines 1047,4-5,817-818,1048,298,1049,1153,1051-1052,1154,1054-1055,820-825,28-30,826,1056-1057,828-830,53,28,325,1058,28,54,57,831-832,1059,28,834-836,1060,838,1061-1062,841,686,842-843,1063-1064,846,273,1035,1065,849,686,850-852,1066-1069,857-863,1070-1071,866,686,867,1072-1074,1038-1040,1075-1076,686,875,1077-1078,878,1079-1081,686,882-884,353,886,1082-1085,891,1086,893,1087-1088,896-906,1030,1155,1032,908,438-445,28,909,1090,911,1091,913-914,1092,916,1093,918,686,919-920,1094,686,922,1095,924,153,1096,686,926,1098,171,448-449,368,239,1099,241,1100,243-247,165,1101,932,1102,934,1103-1105,938-941,1106-1107,293,392,944-945,1156-1157,946,28,248,1022,250-251,53,28,1023,1108,28,686,951,1109-1110,954,1111,1033,1112,180,377-378,1113,380,1114-1115,383-384,1116,386,1117,248,450-453,419,1118,421-422,1119,424-425,427-429,1120,53,28,1121,959-960,686,961-962,1122-1123,965-966,686,967,1124,294,1125-1129,978,1130-1131,981,1132,686,983-984,1133,225,686,986-987,1134-1135,990-992,1136-1137,995,1138,997-998,1139,1000-1001,686,1002-1003,1140-1141,686,1006,1142,1008-1009,1143-1144,686,1012,1044,1145,1014,1146-1149,686,1150,434,1151-1152,28,686
+theme static/style.css 0.10.0 lines 1047,4-5,817-818,1048,298,1049,1153,1051-1052,1154,1054-1055,820-825,28-30,826,1056-1057,828-830,53,28,325,1058,28,54,57,831-832,1059,28,834-836,1060,838,1061-1062,841,686,842-843,1063-1064,846,273,1035,1065,849,686,850-852,1066-1069,857-863,1070-1071,866,686,867,1072-1074,1038-1040,1075-1076,686,875,1077-1078,878,1079-1081,686,882-884,353,886,1082-1085,891,1086,893,1087-1088,896-906,1030,1155,1032,908,438-445,28,909,1090,911,1091,913-914,1092,916,1093,918,686,919-920,1094,686,922,1095,924,153,1096,686,926,1098,171,448-449,368,239,1099,241,1100,243-247,165,455-456,1101,932,1102,934,1103-1105,938-941,1106-1107,293,392,944-945,1156-1157,946,28,248,1022,250-251,53,28,1023,1108,28,686,951,1109-1110,954,1111,1033,1112,180,377-378,1113,380,1114-1115,383-384,1116,386,1117,248,450-453,419,1118,421-422,1119,424-425,427-429,1120,53,28,1121,959-960,686,961-962,1122-1123,965-966,686,967,1124,294,1125-1129,978,1130-1131,981,1132,686,983-984,1133,225,686,986-987,1134-1135,990-992,1158,1137,1159,995,1160,997-998,1139,1000-1001,686,1002-1003,1140-1141,686,1006,1142,1008-1009,1143-1144,686,1012,1044,1145,1014,1146-1149,458-460,686,1150,434,1151-1152,28,686
+theme templates/404.html 0.1.0 lines 470,472-473,1161-1165,478-479,686
+theme templates/archive.html 0.1.0 lines 470,472,574,1166-1167,529,1168-1182,528,569,1183,571,479,686
+theme templates/archive.html 0.2.0 lines 470,472,574,1166-1167,529,1184,1171,1185,1173-1182,528,569,1183,571,479,686
+theme templates/base.html 0.1.0 lines 481-483,1186-1209,1192,1210,1194,1211-1216,1182,1194,1217,1213,1218-1220,1192,1218,1221,1220,1194,1222,512-513,1223-1225,531,1226-1227,538-539,686
+theme templates/base.html 0.4.0 lines 481-483,1186-1189,1228,1190-1205,1229-1232,1208,1233,1192,1210,1194,1211-1216,1182,1194,1217,1213,1218,1234,1220,1235,1218,1236,1220,1194,1222,512-513,1223-1225,531,1226-1227,538-539,686
+theme templates/base.html 0.5.0 lines 481-483,1186-1189,1228,1190-1205,1229-1232,1208,1233,1192,1210,1194,1211-1216,1182,1194,1217,1213,1218,1234,1220,1235,1218,1236,1220,1194,1237,512-513,1223-1225,531,1226,1238,538-539,686
+theme templates/base.html 0.7.3 lines 481-483,1186-1189,1228,1239,1193-1205,1229-1232,1208,1233,1192,1210,1194,1211-1216,1182,1194,1217,1213,1218,1234,1220,1235,1218,1236,1220,1194,1237,512-513,1223-1225,531,1226,1238,538-539,686
+theme templates/blog.html 0.1.0 lines 470,472,574,1162,1167,529,1240-1241,528,572,479,686
+theme templates/doc.html 0.1.0 lines 470,1242,576,1218,1243,1220,1218,1244,1220,479,472,580,1245-1273,1252-1253,1274,528,479,686
+theme templates/doc.html 0.4.0 lines 470,1242,576,1218,1243,1220,1275,1218,1276,1220,1194,479,472,580,1245-1273,1252-1253,1274,528,479,686
+theme templates/doc.html 0.7.6 lines 470,1242,576,1218,1243,1220,1275,1218,1276,1220,1194,479,472,580,1245-1246,1277,1248-1259,1278-1279,1261-1273,1252-1253,1274,528,479,686
+theme templates/doc.html 0.8.0 lines 470,1242,576,1218,1243,1220,1275,1218,1276,1220,1194,479,472,580,1245-1246,1277,1248-1259,1280-1284,1266,1278-1279,1261-1267,1269-1273,1252-1253,1274,528,479,686
+theme templates/docs.html 0.1.0 lines 470,1242,472,1285-1292,1194,529,1293,617-618,1294-1303,1194,1182,528,571,479,686
+theme templates/docs.html 0.7.6 lines 626-627,617-618,1294-1303,1194,1182,528,571,479,686
+theme templates/index.html 0.1.0 lines 470,472,629,1304-1314,1253,1274,478,1315-1316,571,557,1317-1320,1274,1321-1322,1274,478,1323,1317,1324-1325,478,571,1326-1327,1318,1328-1329,1274,1330-1335,1180,1274,478,571,479,686
+theme templates/page.html 0.1.0 lines 470,472,1336-1346,1194,566,479,686
+theme templates/page.html 0.7.6 lines 470,472,1336-1340,1347,1342-1346,1194,566,479,686
+theme templates/partials/docs-sidebar.html 0.1.0 lines 617,641,1348-1361,1301,1252,1362,650,571,686
+theme templates/partials/docs-sidebar.html 0.2.0 lines 617,641,1348-1360,1363-1364,1361,1301,1252,1362,650,571,686
+theme templates/partials/docs-sidebar.html 0.3.1 lines 617,641,1365-1371,1350-1360,1363-1364,1361,1301,1252,1362,650,571,686
+theme templates/partials/docs-sidebar.html 0.10.0 lines 617,641,1365-1371,1350-1360,1363,1372,1361,1301,1252,1362,650,571,686
+theme templates/partials/footer.html 0.1.0 lines 533,1373-1383,1252,1274,537,686
+theme templates/partials/header.html 0.1.0 lines 515,1384-1387,1377,1388-1389,1379-1380,1383,1252,1274,529,686
+theme templates/partials/header.html 0.5.0 lines 515,1384-1387,1377,1388-1390,1380,1383,1252,1274,529,686
+theme templates/partials/page-script.html 0.5.0 lines 660-666,28,667-680,154,681,28,682-686
+theme templates/partials/pagination.html 0.1.0 lines 687-688,1391-1394,1180,1395-1396,527,571,686
+theme templates/partials/pagination.html 0.2.0 lines 687-688,1391-1392,1397-1398,1180,1395-1396,527,571,686
+theme templates/partials/post-card.html 0.1.0 lines 1399-1404,1292,1405-1408,1181,1194,566,686
+theme templates/partials/search-panel.html 0.5.0 lines 696-703,528,571,686
+theme templates/partials/styles.html 0.1.0 rules 1409-1410,28,1411-1522,28,1523,28,1524-1549,28,1550-1586,684
+theme templates/partials/styles.html 0.3.0 rules 1409-1410,28,1411-1522,28,1523,28,1524,1587,1526-1549,28,1550-1586,684
+theme templates/partials/styles.html 0.3.1 rules 1409-1410,28,1411-1502,1588-1595,1504-1521,28,1596-1597,28,28,1598,28,1523,28,1524,1587,1526-1549,28,1550-1586,684
+theme templates/partials/styles.html 0.5.0 rules 1409-1410,28,1411-1421,1599-1600,1424,1601-1602,1427-1480,1603-1605,1482-1502,1588-1595,1504-1521,28,1596-1597,28,28,1598,28,1523,28,1524,1587,1526-1527,1606-1607,1530-1549,28,1550-1586,684
+theme templates/partials/styles.html 0.7.6 rules 1409-1410,28,1411-1421,1599-1600,1424,1608-1609,1427-1445,1610-1613,1449-1480,1603-1605,1482-1498,1614,1500-1502,1588-1595,1504-1510,1615,1512-1516,1616,1517-1521,28,1596-1597,28,28,1598,28,1523,28,1524,1587,1526-1527,1606-1607,1530-1549,28,1550-1580,1617-1618,1582-1584,1619,1586,684
+theme templates/partials/styles.html 0.8.0 rules 1620-1621,28,1622,28,1411,1623,1413-1415,1624,1417,1625-1626,1420-1421,1627-1628,1424,1608,1629,1427-1429,1630-1633,1434-1440,1634-1635,1443,1636-1638,1611-1613,1639-1642,1453,1643-1645,1457-1458,1646-1647,1460,1648-1651,1465,1652,1467,1653-1654,1470-1480,1603,1655,1605,1482-1483,1656,1485,1657,1487-1488,1658,1490,1659,1492-1493,1660-1661,1496-1497,1662-1664,1501,1665-1666,1589,1667,1591-1595,1504,1668,1506,1669,1508,1670-1672,1512-1515,1673-1674,1517,1675,1519-1520,28,1596-1597,28,28,1676,28,1677-1678,1526,1679,1606,1680,1530,1681-1693,28,1694-1699,28,28,1700,1532-1534,1701-1702,1537-1538,1703,1540,1704-1708,1550,1709-1710,1553,1711,1555,1712,1557-1558,1713-1714,1561-1563,1715-1716,1566,1717,1568-1569,1718,1571-1573,1719-1721,1577-1578,1722-1723,1617,1724,1582,1725-1730,28,684
+theme templates/partials/styles.html 0.8.1 rules 1731,1621,28,1622,28,1411,1623,1413-1415,1624,1417,1625-1626,1420-1421,1627-1628,1424,1608,1629,1427-1429,1630-1633,1434-1440,1634-1635,1443,1636-1638,1611-1613,1639-1642,1453,1643-1645,1457-1458,1646,1460,1648-1651,1465,1652,1467,1653-1654,1470-1480,1603,1732,1605,1482,1733-1738,28,1483,1656,1485,1657,1487-1488,1658,1490,1659,1492-1493,1660-1661,1496-1497,1662,1664,1501,1739,1665-1666,1589,1667,1591-1595,1504,1668,1506,1669,1508,1670-1672,1512-1515,1673-1674,1517,1675,1519,1740-1741,28,1596-1597,28,28,1676,28,1677-1678,1526,1679,1606,1680,1530,1681-1689,1742-1744,1691-1693,28,1694,1696-1699,28,28,1700,1532-1534,1701-1702,1537-1538,1703,1540,1704-1708,1550,1709-1710,1553,1711,1555,1712,1557-1558,1713-1714,1561-1563,1715-1716,1566,1717,1568-1569,1718,1571-1573,1719-1721,1577-1578,1722-1723,1617,1724,1582,1725-1730,28,684
+theme templates/partials/styles.html 0.10.0 rules 1731,1621,28,1622,28,1411,1623,1413-1415,1624,1417,1625-1626,1420-1421,1627-1628,1424,1608,1629,1427-1429,1630-1633,1434-1440,1634-1635,1443,1636-1638,1611-1613,1639-1642,1453,1643-1645,1457-1458,1646,1460,1648-1651,1465,1652,1467,1653-1654,1470-1480,1603,1732,1605,1482,1733-1738,28,1483,1656,1485,1657,1487-1488,1658,1490,1659,1492-1493,1660-1661,1496-1497,1662,1664,1501,1739,1665-1666,1589,1667,1591-1595,1504,1745,1668,1506,1669,1508,1670-1672,1512-1515,1673-1674,1517,1675,1519,1740-1741,28,1596-1597,28,28,1676,28,1677-1678,1526,1679,1606,1680,1530,1681-1689,1742-1744,1691-1693,28,1694,1696-1699,28,28,1700,1532-1534,1701-1702,1537-1538,1703,1540,1704-1708,1550,1709-1710,1553,1711,1555,1712,1557-1558,1713-1714,1561-1563,1746,1716,1747,1566,1748,1568-1569,1718,1571-1573,1719-1721,1577-1578,1722-1723,1617,1724,1582,1725-1728,1749-1750,1729-1730,28,684
+theme templates/partials/toc.html 0.1.0 lines 704,686
+theme templates/post.html 0.1.0 lines 470,472,1751,1337-1338,1752-1758,1339,1759-1761,1302,1253,1340,1762-1767,1301,1768-1769,1194,1341-1342,1770,1344,1771-1772,1346,1194,566,717,1773-1775,527,571,1776-1783,1179-1181,478,571,479,686
+theme templates/post.html 0.4.0 lines 470,472,1751,1337-1338,1752,1784,1753-1758,1339,1759-1761,1302,1253,1340,1762-1767,1301,1768-1769,1194,1341-1342,1770,1344,1771-1772,1346,1194,566,717,1773-1775,527,571,1776-1783,1179-1181,478,571,479,686
+theme templates/post.html 0.7.6 lines 470,472,1751,1337-1338,1752,1784,1753-1758,1339,1759-1761,1302,1253,1340,1762-1767,1301,1768-1769,1194,1347,1342,1770,1344,1771-1772,1346,1194,566,717,1773-1775,527,571,1776-1783,1179-1181,478,571,479,686
+theme templates/search.html 0.1.0 lines 470,1242,472,574,1785-1786,529,725,1787-1790,1274,730-732,1791-1797,1192,1798,1182,526,740-749,686,750-755,53,686,756,1799,759-762,424,763-775,1800-1801,53,686,778-780,686,781-789,780,790,579,479,686
+theme templates/search.html 0.3.1 lines 470,1242,472,574,1785,1802,529,725,1787-1788,1803,1790,1274,730,793-794,1791-1797,1192,1798,1182,526,740,795,479,686
+theme templates/search.html 0.5.0 lines 470,1242,472,574,1785,1804,529,725,1787-1788,1803,1790,1274,730,793-794,1791-1797,1192,1798,1182,526,797,795,479,686
+theme templates/search.html 0.7.6 lines 470,472,574,1785,1804,529,725,1787-1788,1803,1790,1274,730,793-794,1791-1797,1192,1798,1182,526,797,795,479,686
+theme templates/search.html 0.10.0 lines 470,472,574,1785,1804,529,725,1787-1788,1803,1790,1274,730,793-794,1805,1791-1797,1192,1798,1182,1194,526,797,795,479,686
+theme templates/tag.html 0.1.0 lines 470,472,574,1162,1806,529,1240,1807,528,572,479,686
+theme templates/tags.html 0.1.0 lines 470,472,574,1162,1167,529,807-808,1808,526,569,1809,571,479,686
+theme templates/topic.html 0.1.0 lines 470,472,574,1162,1810-1811,529,1240,1812,528,479,686
+theme templates/topic.html 0.4.0 lines 470,472,574,1162,1813,1811,529,1240,1812,528,479,686
+theme templates/topics.html 0.1.0 lines 470,472,574,1814,1167,529,1326,1815-1820,1760,1821,1302,1253,1822,1182,528,569,1823,571,479,686"##

@@ -77,8 +77,13 @@ pub fn filter_published(move docs: Vec<Doc>, include_drafts: bool) -> Vec<Doc> {
 
 /// Render a full site from `root` into its configured output directory (or `output_override`).
 pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -> BuildStats needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+    write_site(root, output_override, force_drafts, .None)?
+}
+
+/// Build with the site's templates, or try it with those in the directory `trial` and without the static files.
+priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, trial: Option<str>) -> BuildStats needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let t0 = std.perf.now_ns()
-    let b = load_site(root, force_drafts)?
+    let b = load_site_with(root, force_drafts, trial)?
     let problems = site_problems(b)
     if problems.len() > 0u64 { fail TemplateError { message: std.text.join(problems, "; "), line: 0 } }
 
@@ -95,6 +100,8 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
 
     run_jobs(b, build_jobs(b), mut out)?
     write_fingerprinted(b, "$root/${b.cfg.static_dir}", mut out)?
+
+    if trial is .Some(_) { return BuildStats { pages: 0u64, posts: 0u64, tags: 0u64, files: out.files, bytes: out.bytes, duration_ns: std.perf.now_ns() - t0 } }
 
     let (static_files, static_bytes) = copy_static_stats_tracked("$root/${b.cfg.static_dir}", "", out_root, mut out.written)?
     merge_redirects("$root/${b.cfg.static_dir}/_redirects", site_redirects(b), out_root)?
@@ -178,10 +185,12 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
 
 priv fn copy_path_of(cfg: SiteConfig) -> Option<str> { if cfg.markdown_mirrors || cfg.llms { .Some(site_path(cfg.base_url)) } else { .None } }
 
-priv fn load_site(root: str, force_drafts: bool) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+priv fn load_site(root: str, force_drafts: bool) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } { load_site_with(root, force_drafts, .None)? }
+
+priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let cfg = load_config(root)?
     let drafts = force_drafts || cfg.include_drafts
-    let ts = load_templates("$root/${cfg.templates_dir}")?
+    let ts = load_templates(templates ?? "$root/${cfg.templates_dir}")?
     ts.copy_path = copy_path_of(cfg)
     let posts = filter_published(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
     let pages = filter_published(load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)

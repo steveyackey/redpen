@@ -269,6 +269,8 @@ redpen update --force     # reinstall the latest release
 
 For Nix-managed installs, use `nix profile upgrade redpen` or `nix flake update`; `redpen update` refuses to overwrite Nix-managed paths. See [Install](../start/install.md) and [Releases](../reference/releases.md).
 
+Sites keep their own templates and styles. After an update, run `redpen update-theme` in a site to see what is new for it. See [Updating the theme of a site](theming.md#updating-the-theme-of-a-site).
+
 ## Deployment checklist
 
 1. `base_url` matches the deployed origin; `title` and `description` are set.
