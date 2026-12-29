@@ -38,7 +38,7 @@ function copied(range) {
   const from = { ...NO_EDGES, page: app.doc?.path };
   if (picked) {
     const markdown = blockMarkdown(picked);
-    return { markdown, plain: markdown, words: bareWords(picked), html: picked.outerHTML, edges: from };
+    return { markdown, plain: markdown, words: bareWords(picked), html: picked.outerHTML.replaceAll(KEPT, ''), edges: from };
   }
   const box = selectedParts(range);
   const raw = range.toString().replace(HOLDERS, '');
@@ -59,6 +59,9 @@ function copied(range) {
   // The marks around a few words do harm in a terminal or a search field.
   const line = lineAt(range.startContainer);
   const plain = line && line === lineAt(range.endContainer) && words.trim() ? words : markdown;
+  // Only the editor knows about its hard spaces.
+  const walker = page.createTreeWalker(box, 4);
+  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('pre')) walker.currentNode.data = plainSpaces(walker.currentNode.data);
   return { markdown, plain, words, html: box.innerHTML, edges };
 }
 

@@ -526,7 +526,7 @@ try {
       ["one arrow key goes over one", async () => { await select(["5", 1]); await press("ArrowRight", "ArrowRight", 39); await type("X"); }, "5&nbsp;Xkm far"],
       ["one Backspace deletes one", async () => { await select(["km", 0]); await back(); }, "5km far"],
       ["a space in place of one", async () => { await select(["km", 0]); await back(); await type(" "); }, "5 km far"],
-      ["one that is typed", async () => { await select(["far", 3]); await send("Input.insertText", { text: String.fromCharCode(160) }); await type("x"); }, "5&nbsp;km far&nbsp;x"],
+      ["one that is typed", async () => { await select(["far", 3]); await type(String.fromCharCode(160) + "x"); }, "5&nbsp;km far&nbsp;x"],
       ["one that is copied", async () => { await select(["5", 0], ["far", 0]); await copy(); await select(["End", 3]); await paste(); }, "5&nbsp;km far\n\nEnd5&nbsp;km"],
     ]) {
       await show(sheet);
@@ -534,6 +534,13 @@ try {
       same("hard spaces, " + what, (await text()).trim(), wanted.includes("End") ? wanted : wanted + "\n\nEnd");
       await reset();
     }
+    // What other programs get has no marks of the editor.
+    await show("5&nbsp;km far away\n\nEnd");
+    await run(FRAME + "d.addEventListener('copy', (event) => { window.put = event.clipboardData.getData('text/html'); }, { once: true });");
+    await select(["far", 0], ["far", 3]); await back();
+    await select(["5", 0], ["away", 4]); await copy();
+    same("hard spaces of the copied HTML", (await run("return window.put;")).replace(/<[^>]*>/g, ""), "5&nbsp;km  away");
+    await reset();
     // Saved before the next part writes the file.
     await show(sheet + "s");
   }
