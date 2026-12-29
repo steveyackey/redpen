@@ -85,6 +85,16 @@ try {
   await until("the text is back after the frame loads again", 'return document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]")?.textContent.includes("KEPT")');
   expect("the file has what was typed before the frame loaded again", fs.readFileSync(path.join(site, "content/docs/part-1/page-2.md"), "utf8").includes("KEPT"), true);
 
+  // Back right after typing saves the text and goes there.
+  await click(row("Chapter 1.3"));
+  await settled("content/docs/part-1/page-3.md");
+  await until("a place to write in the next page", 'const f = document.querySelector("#page"), r = f.contentDocument.querySelector("[data-rp-root]"); if (!r) return false; f.contentWindow.focus(); r.focus(); f.contentDocument.getSelection().selectAllChildren(r); f.contentDocument.getSelection().collapseToEnd(); return true');
+  await send("Input.insertText", { text: " LEAVING" });
+  await run("history.back()");
+  await sleep(1200);
+  expect("after typing and going back", await shown(), chapter(2));
+  expect("the text that was typed right before going back", fs.readFileSync(path.join(site, "content/docs/part-1/page-3.md"), "utf8").includes("LEAVING"), true);
+
   // What is thrown away is the page on the screen.
   const before = await shown();
   await click(button("Move to trash", "#details"));

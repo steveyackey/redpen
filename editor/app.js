@@ -408,7 +408,8 @@ const app = {
   async revive() {
     const { doc } = this;
     if (!doc || this.mode !== 'visual' || this.blocked || (this.dirty && !await this.save())) return;
-    if (this.doc === doc && page !== frame.contentDocument) await this.open(doc.path, true);
+    // Going to another page loads the frame too. That page is not to be held back.
+    if (this.doc === doc && !this.opening && addressed() === doc.path && page !== frame.contentDocument) await this.open(doc.path, true);
   },
 
   /** The latest change to several files, for as long as the editor is open: `{ message, run, at }`. */
