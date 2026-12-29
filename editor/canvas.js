@@ -828,16 +828,18 @@ function newTable(columns = 3, rows = 2) {
   return table;
 }
 
-/** Insert elements at the caret: in place of an empty paragraph, else after the current block. */
-function insertBlocks(elements, near = caretBlock() ?? picked) {
+/** Insert elements at the caret: in place of an empty paragraph, else after the current block. The caret goes along, or stays. */
+function insertBlocks(elements, near = caretBlock() ?? picked, stay = false) {
   if (!elements.length) return;
-  if (near && isEmpty(near)) near.replaceWith(...elements);
+  if (near && isEmpty(near) && !(stay && near.contains(caretRange()?.startContainer))) near.replaceWith(...elements);
   else if (near) near.after(...elements);
   else root.append(...elements);
   for (const element of elements) element.classList.add('rp-new');
   settle();
-  enterBlock(elements[0]);
-  elements[0].scrollIntoView({ block: 'nearest' });
+  if (!stay) {
+    enterBlock(elements[0]);
+    elements[0].scrollIntoView({ block: 'nearest' });
+  }
   changed();
   setTimeout(() => {
     for (const element of elements) {
@@ -899,13 +901,17 @@ function splitItem(item, range) {
     const lead = [...side.childNodes].filter((node) => !(node.nodeType === 1 && /^[UO]L$/.test(node.tagName)));
     if (!lead.some((node) => node.textContent.replace(HOLDERS, '').trim() || node.nodeType === 1 && node.tagName !== 'INPUT')) {
       const last = lead.at(-1);
-      if (last) last.after(page.createElement('br'));
+      const inner = side.querySelector(':scope > ul, :scope > ol');
+      // The empty line has to be above a list inside.
+      if (inner) inner.before(page.createElement('br'));
+      else if (last) last.after(page.createElement('br'));
       else side.prepend(page.createElement('br'));
     }
   }
   item.after(next);
   const first = next.querySelector(':scope > p') ?? next;
-  const spot = [...first.childNodes].find((node) => node.nodeType === 3 && node.data !== ' ' || node.nodeType === 1 && node.tagName !== 'INPUT');
+  // Not the empty text before a list inside: the browser would write into that list.
+  const spot = [...first.childNodes].find((node) => node.nodeType === 3 ? node.data.replace(HOLDERS, '').trim() : node.nodeType === 1 && node.tagName !== 'INPUT');
   if (spot?.nodeType === 3) selection().collapse(spot, 0);
   else if (spot && spot.tagName !== 'BR') placeCaret(spot);
   else selection().collapse(first, spot ? [...first.childNodes].indexOf(spot) : 0);

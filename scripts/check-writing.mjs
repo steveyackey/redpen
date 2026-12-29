@@ -275,9 +275,34 @@ End words
   fs.writeFileSync(sheet, parts);
   await sleep(900);
 
-  // An upload that ends on another page.
+  await trying("Enter at the end of an item with a list inside", async () => {
+    fs.writeFileSync(sheet, parts + "\n- Outer item\n  - Inner item\n");
+    await sleep(900);
+    await caret("Outer item", true);
+    await press("Enter", "Enter", 13);
+    await type("New");
+    await becomes("the list after Enter", parts + "\n- Outer item\n- New\n  - Inner item\n");
+    // Let the save end first, or the change below counts as one made at the same time.
+    await sleep(400);
+    fs.writeFileSync(sheet, parts);
+    await sleep(900);
+  }, parts);
+
+  // An upload that takes a while.
   const other = path.join(blocks, "content/pages/about.md"), about = fs.readFileSync(other, "utf8");
   await run(`const real = window.fetch; window.fetch = async (url, how) => { if (String(url).includes("upload?")) await new Promise((done) => { window.finishUpload = done; }); return real(url, how); }`);
+  await paste();
+  await until("the upload has started", "return !!window.finishUpload");
+  await type(" and mo");
+  await run("window.finishUpload(); window.finishUpload = null");
+  await until("the picture is there", FRAME + 'return d.querySelector("[data-rp-root] > p > img")');
+  await type("re");
+  await sleep(1000);
+  await becomes("typing on while a picture uploads", swapped("Plain words\n", "Plain words and more\n\n" + picture() + "\n"));
+  fs.writeFileSync(sheet, parts);
+  await sleep(900);
+
+  // One that ends on another page.
   await paste();
   await until("the upload has started", "return !!window.finishUpload");
   await run('location.hash = "#content/pages/about.md"');
@@ -380,6 +405,17 @@ End words
   await sleep(600);
   expect("a file that changed since the change", fs.readFileSync(page("two/page-2.md"), "utf8").includes("Written elsewhere."), true);
   expect("what the message says", await run('return /changed since/.test(document.querySelector("#toasts").textContent)'), true);
+  // The changes before it stay too.
+  const stopped = JSON.stringify(all());
+  await click('document.querySelector("#undo")');
+  await sleep(600);
+  expect("Undo again after a file changed", JSON.stringify(all()) === stopped, true);
+  // The button says what it is about, also after typing in a field of the page.
+  expect("the Undo button after a change to pages", await run('return document.querySelector("#undo").title.startsWith("Undo: ")'), true);
+  await click('document.querySelector("#details label input")');
+  await type("x");
+  await sleep(100);
+  expect("the Undo button after typing in the title", await run('return document.querySelector("#undo").title'), "Undo");
 } catch (error) {
   failures.push(error.message);
 }

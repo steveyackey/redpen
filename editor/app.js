@@ -216,6 +216,7 @@ const app = {
     if (name === 'title' || name === 'description') showField(name, String(value ?? ''));
     this.change();
     if (this.mode === 'visual' && root) remember('typing');
+    drawUndo();
   },
 
   setDraft(draft) {
@@ -363,14 +364,14 @@ const app = {
    * Put back what a change to several files did, and open a page. Returns the files as they were until now,
    * which is what doing it again takes; false when it can be tried again; or null when it never will work.
    */
-  async revert({ files, path }, message) {
+  async revert({ files, path }, message, again = false) {
     // Cleared first, so that a second "Undone" is read out too.
     say('');
     const open = this.doc?.path;
     let done;
     try { done = await this.send('revert', { files }); } catch (error) {
-      toast(error.message);
-      return error.status === 409 ? null : false;
+      toast(again ? error.message.replace('Nothing was undone', 'Nothing was done again') : error.message);
+      return false;
     }
     if (!done) return false;
     if (path && this.doc?.path !== path) await this.open(path, true);
@@ -436,10 +437,10 @@ const app = {
     const change = from.pop();
     change.note?.remove();
     drawUndo();
-    const done = await this.revert(change, from === this.changes ? 'Undone' : 'Done again');
-    // Kept when it could not be done for now.
-    if (done === false) from.push(change);
-    else if (done) to.push({ ...change, ...done, note: null, at: Date.now() });
+    const done = await this.revert(change, from === this.changes ? 'Undone' : 'Done again', from === this.undone);
+    // Kept when it could not be done: the changes before it are not to be undone without it.
+    if (!done) from.push(change);
+    else to.push({ ...change, ...done, note: null, at: Date.now() });
     change.after?.();
     drawUndo();
   },
@@ -844,9 +845,17 @@ function chooseImage() {
   input.click();
 }
 
+/** Where the caret is, and in which text, to see later whether someone went on writing. */
+function caretSpot() {
+  const range = root && caretRange();
+  return range ? [blocksIn(root).indexOf(blockAt(range.startContainer)), range.startOffset, elementAt(range.startContainer).textContent].join('|') : '';
+}
+
 async function addImages(files) {
   const { doc } = app;
   const left = [];
+  let near = caretBlock() ?? picked;
+  let spot = caretSpot();
   for (const file of files) {
     const url = await app.upload(file);
     if (!url) continue;
@@ -859,11 +868,21 @@ async function addImages(files) {
     image.alt = alt;
     image.draggable = false;
     p.append(image);
+    if (caretSpot() !== spot) {
+      // Someone went on writing. The picture goes where it was meant to be, and the caret stays.
+      insertBlocks([p], near?.isConnected ? near : undefined, true);
+      say('The picture was added.');
+      near = p;
+      spot = null;
+      continue;
+    }
     insertBlocks([p]);
     // Typing goes on below the picture, while the details show its settings.
     freshImage = image;
     writeAfter(image);
     drawDetails();
+    near = p;
+    spot = caretSpot();
   }
   if (left.length) toast('Saved as ' + left.join(', ') + ', but not put on a page: you left the page before the upload finished.');
 }

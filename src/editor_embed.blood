@@ -1652,16 +1652,18 @@ function newTable(columns = 3, rows = 2) {
   return table;
 }
 
-/** Insert elements at the caret: in place of an empty paragraph, else after the current block. */
-function insertBlocks(elements, near = caretBlock() ?? picked) {
+/** Insert elements at the caret: in place of an empty paragraph, else after the current block. The caret goes along, or stays. */
+function insertBlocks(elements, near = caretBlock() ?? picked, stay = false) {
   if (!elements.length) return;
-  if (near && isEmpty(near)) near.replaceWith(...elements);
+  if (near && isEmpty(near) && !(stay && near.contains(caretRange()?.startContainer))) near.replaceWith(...elements);
   else if (near) near.after(...elements);
   else root.append(...elements);
   for (const element of elements) element.classList.add('rp-new');
   settle();
-  enterBlock(elements[0]);
-  elements[0].scrollIntoView({ block: 'nearest' });
+  if (!stay) {
+    enterBlock(elements[0]);
+    elements[0].scrollIntoView({ block: 'nearest' });
+  }
   changed();
   setTimeout(() => {
     for (const element of elements) {
@@ -1723,13 +1725,17 @@ function splitItem(item, range) {
     const lead = [...side.childNodes].filter((node) => !(node.nodeType === 1 && /^[UO]L$/.test(node.tagName)));
     if (!lead.some((node) => node.textContent.replace(HOLDERS, '').trim() || node.nodeType === 1 && node.tagName !== 'INPUT')) {
       const last = lead.at(-1);
-      if (last) last.after(page.createElement('br'));
+      const inner = side.querySelector(':scope > ul, :scope > ol');
+      // The empty line has to be above a list inside.
+      if (inner) inner.before(page.createElement('br'));
+      else if (last) last.after(page.createElement('br'));
       else side.prepend(page.createElement('br'));
     }
   }
   item.after(next);
   const first = next.querySelector(':scope > p') ?? next;
-  const spot = [...first.childNodes].find((node) => node.nodeType === 3 && node.data !== ' ' || node.nodeType === 1 && node.tagName !== 'INPUT');
+  // Not the empty text before a list inside: the browser would write into that list.
+  const spot = [...first.childNodes].find((node) => node.nodeType === 3 ? node.data.replace(HOLDERS, '').trim() : node.nodeType === 1 && node.tagName !== 'INPUT');
   if (spot?.nodeType === 3) selection().collapse(spot, 0);
   else if (spot && spot.tagName !== 'BR') placeCaret(spot);
   else selection().collapse(first, spot ? [...first.childNodes].indexOf(spot) : 0);
@@ -4267,6 +4273,7 @@ const app = {
     if (name === 'title' || name === 'description') showField(name, String(value ?? ''));
     this.change();
     if (this.mode === 'visual' && root) remember('typing');
+    drawUndo();
   },
 
   setDraft(draft) {
@@ -4414,14 +4421,14 @@ const app = {
    * Put back what a change to several files did, and open a page. Returns the files as they were until now,
    * which is what doing it again takes; false when it can be tried again; or null when it never will work.
    */
-  async revert({ files, path }, message) {
+  async revert({ files, path }, message, again = false) {
     // Cleared first, so that a second "Undone" is read out too.
     say('');
     const open = this.doc?.path;
     let done;
     try { done = await this.send('revert', { files }); } catch (error) {
-      toast(error.message);
-      return error.status === 409 ? null : false;
+      toast(again ? error.message.replace('Nothing was undone', 'Nothing was done again') : error.message);
+      return false;
     }
     if (!done) return false;
     if (path && this.doc?.path !== path) await this.open(path, true);
@@ -4487,10 +4494,10 @@ const app = {
     const change = from.pop();
     change.note?.remove();
     drawUndo();
-    const done = await this.revert(change, from === this.changes ? 'Undone' : 'Done again');
-    // Kept when it could not be done for now.
-    if (done === false) from.push(change);
-    else if (done) to.push({ ...change, ...done, note: null, at: Date.now() });
+    const done = await this.revert(change, from === this.changes ? 'Undone' : 'Done again', from === this.undone);
+    // Kept when it could not be done: the changes before it are not to be undone without it.
+    if (!done) from.push(change);
+    else to.push({ ...change, ...done, note: null, at: Date.now() });
     change.after?.();
     drawUndo();
   },
@@ -4895,9 +4902,17 @@ function chooseImage() {
   input.click();
 }
 
+/** Where the caret is, and in which text, to see later whether someone went on writing. */
+function caretSpot() {
+  const range = root && caretRange();
+  return range ? [blocksIn(root).indexOf(blockAt(range.startContainer)), range.startOffset, elementAt(range.startContainer).textContent].join('|') : '';
+}
+
 async function addImages(files) {
   const { doc } = app;
   const left = [];
+  let near = caretBlock() ?? picked;
+  let spot = caretSpot();
   for (const file of files) {
     const url = await app.upload(file);
     if (!url) continue;
@@ -4910,11 +4925,21 @@ async function addImages(files) {
     image.alt = alt;
     image.draggable = false;
     p.append(image);
+    if (caretSpot() !== spot) {
+      // Someone went on writing. The picture goes where it was meant to be, and the caret stays.
+      insertBlocks([p], near?.isConnected ? near : undefined, true);
+      say('The picture was added.');
+      near = p;
+      spot = null;
+      continue;
+    }
     insertBlocks([p]);
     // Typing goes on below the picture, while the details show its settings.
     freshImage = image;
     writeAfter(image);
     drawDetails();
+    near = p;
+    spot = caretSpot();
   }
   if (left.length) toast('Saved as ' + left.join(', ') + ', but not put on a page: you left the page before the upload finished.');
 }
