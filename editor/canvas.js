@@ -198,7 +198,18 @@ function buildBlock(block) {
     element.contentEditable = 'false';
   }
   prepare(element);
+  markSpaces(element);
   return element;
+}
+
+/** Mark the hard spaces that the file has, as browsers make others. */
+function markSpaces(element) {
+  if (!element.textContent.includes(NBSP)) return;
+  const walker = page.createTreeWalker(element, 4);
+  while (walker.nextNode()) {
+    const text = walker.currentNode;
+    if (text.data.includes(NBSP) && !text.parentElement?.closest('pre, [data-rp-md], [data-rp-chrome], [data-rp-text]')) text.data = text.data.replace(/\xa0\u{fe0d}?/gu, NBSP + KEPT);
+  }
 }
 
 /** Let people type the title and the like of a component where they see them. */
@@ -514,13 +525,28 @@ let typing = 0;
 /** Reads and writes what else an undo step covers. */
 const memory = { read: () => null, write: () => {}, fresh: () => {} };
 
-function pathTo(node) {
+function pathTo(node, offset) {
+  // The page is written out as text and read again, which joins texts next to each other and drops empty ones.
+  const spots = (parent, end) => {
+    let count = 0;
+    let length = 0;
+    for (const child of [...parent.childNodes].slice(0, end)) {
+      if (child.nodeType !== 3) { count += 1; length = 0; } else if (child.length) { if (!length) count += 1; length += child.length; }
+    }
+    return { count, length };
+  };
   const path = [];
-  while (node && node !== root) {
-    path.unshift([...node.parentNode.childNodes].indexOf(node));
-    node = node.parentNode;
-  }
-  return path;
+  let at = offset;
+  if (node.nodeType === 3 || node.childNodes[offset - 1]?.nodeType === 3) {
+    const text = node.nodeType === 3 ? node : node.childNodes[offset - 1];
+    const parent = text.parentNode;
+    const { count, length } = spots(parent, [...parent.childNodes].indexOf(text));
+    const inside = text === node ? offset : text.length;
+    if (length + inside || text.length) { path.unshift(length ? count - 1 : count); at = length + inside; } else at = count;
+    node = parent;
+  } else at = spots(node, offset).count;
+  for (; node !== root; node = node.parentNode) path.unshift(spots(node.parentNode, [...node.parentNode.childNodes].indexOf(node)).count);
+  return [path, at];
 }
 
 const nodeAt = (path) => path.reduce((node, index) => node?.childNodes[index], root);
@@ -531,7 +557,7 @@ function snapshot() {
     at: Date.now(),
     html: root.innerHTML,
     extra: memory.read(),
-    caret: range && { start: pathTo(range.startContainer), startAt: range.startOffset, end: pathTo(range.endContainer), endAt: range.endOffset },
+    caret: range && [pathTo(range.startContainer, range.startOffset), pathTo(range.endContainer, range.endOffset)],
   };
 }
 
@@ -561,11 +587,11 @@ function restore(step) {
   memory.write(step.extra);
   typing = 0;
   if (step.caret) {
-    const start = nodeAt(step.caret.start);
-    const end = nodeAt(step.caret.end);
+    const [[from, startAt], [to, endAt]] = step.caret;
+    const [start, end] = [nodeAt(from), nodeAt(to)];
     if (start && end) {
       elementAt(start).closest('[contenteditable="true"], [contenteditable="plaintext-only"]')?.focus({ preventScroll: true });
-      try { selection().setBaseAndExtent(start, step.caret.startAt, end, step.caret.endAt); } catch { /* the caret is lost, the text is not */ }
+      try { selection().setBaseAndExtent(start, startAt, end, endAt); } catch { /* the caret is lost, the text is not */ }
     }
   }
   canvas.onSelect(null);
@@ -602,7 +628,8 @@ const originOf = (list) => { while (cutFrom.has(list)) list = cutFrom.get(list);
 function tidy() {
   for (const span of root.querySelectorAll('span[style], font')) {
     if (span.closest('[data-rp-md], [data-rp-chrome], pre')) continue;
-    span.replaceWith(...span.childNodes);
+    // Chrome puts text in one where a whole code word was deleted, with the caret in it.
+    keepCaret(() => span.replaceWith(...span.childNodes));
   }
   for (const node of root.querySelectorAll('p[style], li[style], h2[style], h3[style], h4[style], strong[style], em[style], code[style], a[style]')) {
     if (!node.closest('[data-rp-md], [data-rp-chrome]')) node.removeAttribute('style');
@@ -1089,7 +1116,7 @@ function onInput(event) {
   if (own) return onOwnText(own);
   const range = caretRange();
   if (!range) return changed('typing');
-  if (event.inputType === 'insertText') easeSpace();
+  if (event.inputType === 'insertText') easeSpaces();
   const block = blockAt(range.startContainer);
   if (event.inputType === 'insertText' && block && !isCode(block)) {
     const before = event.data === ' ' && blockShortcut(block, range);
@@ -1599,6 +1626,12 @@ function listen() {
   page.addEventListener('keydown', onPasteKey, true);
   page.addEventListener('paste', onPaste);
   page.addEventListener('beforeinput', (event) => {
+    // A hard space that someone types is meant.
+    if (event.inputType === 'insertText' && event.data === NBSP && event.cancelable && !elementAt(caretRange()?.startContainer)?.closest('pre, [data-rp-field], [data-rp-text]')) {
+      event.preventDefault();
+      page.execCommand('insertText', false, NBSP + KEPT);
+      return;
+    }
     if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && (clearParted() || beginsWithCode(caretRange()) && clearSelection(true))) {
       event.preventDefault();
       changed();
@@ -1607,6 +1640,7 @@ function listen() {
       event.preventDefault();
       changed();
     }
+    if (event.inputType.startsWith('delete') && !event.defaultPrevented) showSpacesBeside(event.getTargetRanges()[0]);
     if (event.inputType === 'historyUndo') { event.preventDefault(); undoLatest(); }
     if (event.inputType === 'historyRedo') { event.preventDefault(); redo(); }
   });

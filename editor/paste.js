@@ -426,7 +426,7 @@ function insertText(text) {
 /** Insert text as it is, each line as a paragraph of its own. */
 function insertPlain(text) {
   if (!text) return;
-  const lines = text.replace(/\n$/, '').split('\n');
+  const lines = text.replace(/\n$/, '').replaceAll(NBSP, NBSP + KEPT).split('\n');
   placeBlocks(lines.map((line) => { const p = page.createElement('p'); p.append(line || page.createElement('br')); return p; }), NO_EDGES);
 }
 
@@ -441,7 +441,7 @@ function putBlocks(elements, edges) {
   if (!elements.length) return;
   // Plain words in place of all the words of a link go on being the link, and the same for bold and code.
   const plain = elements.length === 1 && isText(elements[0]) && !elements[0].firstElementChild;
-  if (clearSelection(false, plain ? TYPED_MARKS + ', a[href]' : '')) easeSpace(true); else easeTyped();
+  clearSelection(false, plain ? TYPED_MARKS + ', a[href]' : '');
   const range = caretRange();
   if (!range) {
     // A picture or a component is selected.
@@ -472,23 +472,9 @@ function putBlocks(elements, edges) {
   else if (inside) placeInText(elements, inside, range, edges, caret);
   else placeBetween(elements, range);
   if (caret.isConnected) collapseTo(caret);
+  easeSpaces();
   settle();
   elementAt(caretRange()?.startContainer)?.scrollIntoView({ block: 'nearest' });
-}
-
-/** A browser makes a typed space hard at the end of a line and next to another space. Make it one again before a paste. */
-function easeTyped() {
-  easeSpace(true);
-  const range = caretRange();
-  const { startContainer: node, startOffset: at } = range ?? {};
-  if (node?.nodeType !== 3) return;
-  const { data } = node;
-  let text = data;
-  if (data[at - 1] === NBSP && at > 1 && !/\s/.test(data[at - 2]) && (at === data.length ? !node.nextSibling : /\s/.test(data[at]))) text = text.slice(0, at - 1) + ' ' + text.slice(at);
-  if (data[at] === NBSP && data[at + 1] && !/\s/.test(data[at + 1]) && (at ? /\s/.test(data[at - 1]) : !node.previousSibling)) text = text.slice(0, at) + ' ' + text.slice(at + 1);
-  if (text === data) return;
-  node.data = text;
-  selection().collapse(node, at);
 }
 
 // ---- Drag ----------------------------------------------------------------

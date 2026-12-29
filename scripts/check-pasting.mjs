@@ -93,9 +93,11 @@ try {
   fs.writeFileSync(path.join(site, "templates/components/dot.html"), '<span class="dot"></span>');
   fs.writeFileSync(path.join(site, "templates/components/said.html"), "<blockquote><p>Bare words</p></blockquote>");
   fs.writeFileSync(path.join(site, "templates/components/top.html"), "<h2>Bare head</h2>");
-  await reach(["text: () => regionMarkdown(root, region.first, region.tail).trim()", "reset: () => { while (past.length > 1) undo(); }", "idle: () => !app.dirty", "outline: () => { const out = [], lines = new Map(), w = page.createTreeWalker(root, 4); while (w.nextNode()) { const at = w.currentNode.parentElement; if (at.closest('[data-rp-md], [data-rp-chrome]')) continue; const line = at.closest('p, li, h1, h2, h3, h4, h5, h6, td, th, pre') ?? at; lines.set(line, (lines.get(line) ?? '') + w.currentNode.data); } for (const [line, text] of lines) { let depth = 0; for (let li = line.closest('li'); li && root.contains(li); li = li.parentElement.closest('li')) depth++; for (const word of text.match(/[a-z\\d]+/gi) ?? []) out.push([word, depth]); } return out; }"]);
+  await reach(["text: () => regionMarkdown(root, region.first, region.tail).trim()", "reset: () => { while (past.length > 1) undo(); }", "idle: () => !app.dirty", "back: () => undo()", "forth: () => redo()", "outline: () => { const out = [], lines = new Map(), w = page.createTreeWalker(root, 4); while (w.nextNode()) { const at = w.currentNode.parentElement; if (at.closest('[data-rp-md], [data-rp-chrome]')) continue; const line = at.closest('p, li, h1, h2, h3, h4, h5, h6, td, th, pre') ?? at; lines.set(line, (lines.get(line) ?? '') + w.currentNode.data); } for (const [line, text] of lines) { let depth = 0; for (let li = line.closest('li'); li && root.contains(li); li = li.parentElement.closest('li')) depth++; for (const word of text.match(/[a-z\\d]+/gi) ?? []) out.push([word, depth]); } return out; }"]);
   await open(site, "content/pages/sheet.md");
   await settled("content/pages/sheet.md");
+  // Save sooner than for a person, so that the check does not wait for that after each case.
+  await run('const later = window.setTimeout; window.setTimeout = (does, wait, ...rest) => later(does, wait === 800 ? 100 : wait, ...rest);');
   await run('window.rendering = 0; const was = window.fetch; window.fetch = (...all) => { if (!String(all[0]?.url ?? all[0]).includes("render")) return was(...all); window.rendering++; return new Promise((go) => setTimeout(go, window.slow ?? 0)).then(() => window.failing ? Promise.reject(new TypeError("offline")) : was(...all)).finally(() => setTimeout(() => window.rendering--, 5)); };');
   same("the page as it is", await text(), BODY);
   const only = process.env.ONLY ?? "";
@@ -103,11 +105,11 @@ try {
   /** Another text for the page, as if another program had saved it. */
   const show = async (body, head = "title: Sheet") => {
     // What was undone last has to be saved first.
-    for (let i = 0; i < 200 && !(await run("return inside.idle()") && fs.readFileSync(sheet, "utf8") === shown); i++) await sleep(50);
-    await sleep(150);
+    for (let i = 0; i < 500 && !(await run("return inside.idle()") && fs.readFileSync(sheet, "utf8") === shown); i++) await sleep(20);
+    await sleep(40);
     shown = `---\n${head}\n---\n\n${body}\n`;
     fs.writeFileSync(sheet, shown);
-    for (let i = 0; i < 100 && await text().catch(() => null) !== body; i++) await sleep(50);
+    for (let i = 0; i < 250 && await text().catch(() => null) !== body; i++) await sleep(20);
     if (await text() !== body) throw new Error("not open: " + body.slice(0, 40) + "\n" + await run('return document.querySelector("#notice").textContent + "\\n" + inside.text()'));
     await sleep(150);
   };
@@ -190,9 +192,9 @@ try {
   const trying = async (what, page, does, wanted, head = "title: Sheet") => {
     const whole = `---\n${head}\n---\n\n${page}\n`;
     fs.writeFileSync(sheet, whole);
-    for (let i = 0; i < 100 && await text().catch(() => null) !== page; i++) await sleep(50);
+    for (let i = 0; i < 250 && await text().catch(() => null) !== page; i++) await sleep(20);
     if (await text() !== page) { failures.push("--- not open: " + what); return; }
-    await sleep(150);
+    await sleep(60);
     try {
       const did = await does();
       if (typeof wanted === "function") { wanted(await text()); wanted = await text(); }
@@ -200,7 +202,7 @@ try {
       const goal = wanted.replace("|here|", "Zy");
       same(what, await text(), goal);
       let saved;
-      for (let i = 0; i < 60; i++) { saved = fs.readFileSync(sheet, "utf8"); if (saved.trim().endsWith(goal)) break; await sleep(50); }
+      for (let i = 0; i < 150; i++) { saved = fs.readFileSync(sheet, "utf8"); if (saved.trim().endsWith(goal)) break; await sleep(20); }
       if (!saved.trim().endsWith(goal)) failures.push("--- not saved: " + what + "\n" + saved);
       if (!page.includes("&nbsp;")) same("hard spaces after " + what, (await text()).match(/.{0,20}&nbsp;.{0,20}/)?.[0] ?? null, null);
       if (!goal.includes("Zy") && did !== "title") {
@@ -211,8 +213,8 @@ try {
       same("undo of " + what, await text(), page);
     } catch (error) { failures.push(what + ": " + error.message); await reset(); }
     // The next page is written when this one is saved.
-    for (let i = 0; i < 60 && fs.readFileSync(sheet, "utf8") !== whole; i++) await sleep(50);
-    await sleep(100);
+    for (let i = 0; i < 150 && fs.readFileSync(sheet, "utf8") !== whole; i++) await sleep(20);
+    await sleep(40);
   };
   const over = (from, to) => async () => { await select(from, to); await copy(); await paste(); };
   const THREE = "- Item One\n- Item Two\n- Item Three";
@@ -238,7 +240,7 @@ try {
   }
   if (part("marks")) {
     await trying("Enter at the start of a bold paragraph", "**bold words**", async () => { await select(["bold", 0]); await press("Enter", "Enter", 13); }, "**|here|bold words**");
-    await trying("Enter over a bold word in a heading", "## One **two** three", async () => { await select(["two", 0], ["two", 3]); await press("Enter", "Enter", 13); }, "## One\n\n|here|three");
+    await trying("Enter over a bold word in a heading", "## One **two** three", async () => { await select(["two", 0], ["two", 3]); await press("Enter", "Enter", 13); }, "## One\n\n|here| three");
     await trying("Enter over all of a bold heading", "## **two**\n\nEnd", async () => { await select(["two", 0], ["two", 3]); await press("Enter", "Enter", 13); }, "|here|\n\nEnd");
     await trying("bold into bold", "**aaa bbb**\n\n**Pst**", async () => { await select(["Pst", 0], ["Pst", 3]); await copy(); await select(["bbb", 0]); await paste(); }, "**aaa Pst|here|bbb**\n\n**Pst**");
     await trying("a link into a link", "[aaa bbb](https://a.com/)\n\n[Pst](https://b.com/)", async () => { await select(["Pst", 0], ["Pst", 3]); await copy(); await select(["bbb", 0]); await paste(); }, "[aaa Pstbbb](https://a.com/)\n\n[Pst](https://b.com/)");
@@ -473,6 +475,67 @@ try {
     }
     await run("window.slow = 0;");
     await go("content/pages/sheet.md");
+  }
+
+  // ---- A deleted word leaves the spaces around it, wherever typing goes on -----
+  if (part("words")) {
+    const lines = ["Gone two words", "one Gone words", "one two Gone", "Gone **two** words", "one **two** Gone", "one **two** Gone **three** four", "one [two](/x/) Gone [three](/x/) four"];
+    for (const [a, b] of [["**", "**"], ["*", "*"], ["[", "](/x/)"], ["`", "`"]]) lines.push(a + "Gone" + b + " two words", a + "Gone two" + b + " words", "one " + a + "Gone two" + b + " words", "one " + a + "two Gone" + b + " words", "one " + a + "Gone" + b + " words", "one two " + a + "Gone" + b);
+    const places = {
+      paragraph: (line) => line + "\n\n", "line after a break": (line) => "First\\\n" + line + "\n\n", heading: (line) => "## " + line + "\n\n",
+      item: (line) => "- " + line + "\n", "item after a break": (line) => "- First\\\n  " + line + "\n", "nested item": (line) => "- Outer\n  - " + line + "\n",
+      quote: (line) => "> " + line + "\n>\n", "quote after a break": (line) => "> First\\\n> " + line + "\n>\n", cell: (line) => "| " + line + " | side |\n",
+    };
+    const bare = (markdown) => markdown.replace(/\]\(\/x\/\)|[[*_`]/g, "");
+    const words = (markdown) => bare(markdown).split(/[\s>#|\\-]+/).join(" ").trim();
+    const wordBack = async () => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, modifiers: MOD === 4 ? 1 : 2, commands: MOD === 4 && type === "keyDown" ? ["deleteWordBackward"] : [] }); };
+    const keep = "window.kept = [d.getSelection().focusNode, d.getSelection().focusOffset];";
+    for (const [place, make] of Object.entries(places)) {
+      const gone = (i) => "Gone" + String.fromCharCode(97 + i / 26, 97 + i % 26);
+      const page = (place === "cell" ? "| head | side |\n| --- | --- |\n" : "") + lines.map((line, i) => make(line.replace("Gone", gone(i)))).join("").replace(/[\n>]+$/, "") + "\n\nEnd";
+      await show(page);
+      const start = await text();
+      for (let i = 0; i < lines.length; i++) for (const [way, remove] of [["Backspace", () => press("Backspace", "Backspace", 8)], ["Delete", () => press("Delete", "Delete", 46)], ["cut", cut], ["word deletion", wordBack]]) {
+        for (const then of way === "Backspace" ? ["at once", "Enter", "away and back", "Undo and Redo", "twice"] : ["at once", "away and back", "Undo and Redo"]) {
+          if (then === "Enter" && place === "cell") continue;
+          await select([gone(i), way === "word deletion" ? 6 : 0], [gone(i), 6]);
+          await remove();
+          const what = way + " on a word in a " + place + ", " + lines[i] + ", then typing " + then;
+          same(what + ", before it", words(await text()), words(start.replace(gone(i), "")));
+          if (then === "Enter") await press("Enter", "Enter", 13, "\r");
+          if (then === "away and back") { await run(FRAME + keep); await select(["End", 3]); await type("z"); await run(FRAME + "d.getSelection().collapse(...window.kept);"); }
+          if (then === "Undo and Redo") await run("inside.back(); inside.forth();");
+          if (then === "twice") { await type("q"); await press("Backspace", "Backspace", 8); }
+          await type("Xy");
+          const seen = await text(), wanted = start.replace(gone(i), "Xy").replace(/End$/, then === "away and back" ? "Endz" : "End");
+          const plain = then === "Enter" ? words : bare;
+          same(what, plain(seen), plain(wanted));
+          if (/&nbsp;|\xa0|\u{fe0d}/u.test(seen)) failures.push("--- a hard space after " + what + "\n" + seen);
+          await reset();
+        }
+      }
+      same("all as before in a " + place, await text(), start);
+    }
+  }
+
+  // ---- Hard spaces: those of the file stay, and no others are saved --------------
+  if (part("words")) {
+    const back = () => press("Backspace", "Backspace", 8), sheet = "5&nbsp;km far\n\nEnd";
+    for (const [what, does, wanted] of [
+      ["typing beside one", async () => { await select(["5", 1]); await back(); await type("7"); }, "7&nbsp;km far"],
+      ["one arrow key goes over one", async () => { await select(["5", 1]); await press("ArrowRight", "ArrowRight", 39); await type("X"); }, "5&nbsp;Xkm far"],
+      ["one Backspace deletes one", async () => { await select(["km", 0]); await back(); }, "5km far"],
+      ["a space in place of one", async () => { await select(["km", 0]); await back(); await type(" "); }, "5 km far"],
+      ["one that is typed", async () => { await select(["far", 3]); await send("Input.insertText", { text: String.fromCharCode(160) }); await type("x"); }, "5&nbsp;km far&nbsp;x"],
+      ["one that is copied", async () => { await select(["5", 0], ["far", 0]); await copy(); await select(["End", 3]); await paste(); }, "5&nbsp;km far\n\nEnd5&nbsp;km"],
+    ]) {
+      await show(sheet);
+      await does();
+      same("hard spaces, " + what, (await text()).trim(), wanted.includes("End") ? wanted : wanted + "\n\nEnd");
+      await reset();
+    }
+    // Saved before the next part writes the file.
+    await show(sheet + "s");
   }
 
   // Last, as the page has another title after it.

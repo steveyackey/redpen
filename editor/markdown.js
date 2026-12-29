@@ -9,9 +9,16 @@ const blocksById = new Map();
 const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR',
   'FIGURE', 'DIV', 'DETAILS', 'SECTION', 'ASIDE', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'DL', 'FORM', 'ADDRESS']);
 
-/** Zero-width spaces only hold the caret in empty marks. */
-const HOLDERS = /\u{200b}/gu;
+/**
+ * Browsers do not show a space at the edge of a line, or next to another one, so they and the editor put a hard one
+ * there. All of those are saved as spaces. A hard space of the file, or one that was typed, has this mark after it: a
+ * variation selector that nothing uses, which the caret and Backspace take as a part of the space.
+ */
+const KEPT = '\u{fe0d}';
 const NBSP = '\xa0';
+const plainSpaces = (text) => text.replace(/\xa0\u{fe0d}?| \u{fe0d}/gu, (space) => space.length > 1 ? NBSP : ' ');
+/** What is in the text only for the editor: that mark, and zero-width spaces that hold the caret in empty marks. */
+const HOLDERS = /[\u{200b}\u{fe0d}]/gu;
 
 const isBlock = (node) => node.nodeType === 1 && (BLOCK_TAGS.has(node.tagName) || (node.dataset?.rpId !== undefined && node.tagName !== 'RP-INLINE'));
 const isWord = (char) => /[\p{L}\p{N}]/u.test(char);
@@ -22,7 +29,7 @@ const firstChar = (text) => [...text.slice(0, 2)][0] ?? '';
 const entity = (char) => '&#' + char.codePointAt(0) + ';';
 
 function codeSpan(text, cell) {
-  text = text.replace(HOLDERS, '').replace(/\s*\n\s*/g, ' ');
+  text = plainSpaces(text).replace(HOLDERS, '').replace(/\s*\n\s*/g, ' ');
   if (!text) return '';
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longest + 1);
@@ -89,7 +96,7 @@ function inlineTokens(nodes, context) {
   const out = [];
   for (const node of nodes) {
     if (node.nodeType === 3) {
-      const text = softened(node).replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
+      const text = (context.paste ? node.data : plainSpaces(node.data)).replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
       if (text) out.push({ type: 'text', text });
       continue;
     }

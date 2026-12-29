@@ -387,9 +387,16 @@ const blocksById = new Map();
 const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR',
   'FIGURE', 'DIV', 'DETAILS', 'SECTION', 'ASIDE', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'DL', 'FORM', 'ADDRESS']);
 
-/** Zero-width spaces only hold the caret in empty marks. */
-const HOLDERS = /\u{200b}/gu;
+/**
+ * Browsers do not show a space at the edge of a line, or next to another one, so they and the editor put a hard one
+ * there. All of those are saved as spaces. A hard space of the file, or one that was typed, has this mark after it: a
+ * variation selector that nothing uses, which the caret and Backspace take as a part of the space.
+ */
+const KEPT = '\u{fe0d}';
 const NBSP = '\xa0';
+const plainSpaces = (text) => text.replace(/\xa0\u{fe0d}?| \u{fe0d}/gu, (space) => space.length > 1 ? NBSP : ' ');
+/** What is in the text only for the editor: that mark, and zero-width spaces that hold the caret in empty marks. */
+const HOLDERS = /[\u{200b}\u{fe0d}]/gu;
 
 const isBlock = (node) => node.nodeType === 1 && (BLOCK_TAGS.has(node.tagName) || (node.dataset?.rpId !== undefined && node.tagName !== 'RP-INLINE'));
 const isWord = (char) => /[\p{L}\p{N}]/u.test(char);
@@ -400,7 +407,7 @@ const firstChar = (text) => [...text.slice(0, 2)][0] ?? '';
 const entity = (char) => '&#' + char.codePointAt(0) + ';';
 
 function codeSpan(text, cell) {
-  text = text.replace(HOLDERS, '').replace(/\s*\n\s*/g, ' ');
+  text = plainSpaces(text).replace(HOLDERS, '').replace(/\s*\n\s*/g, ' ');
   if (!text) return '';
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longest + 1);
@@ -467,7 +474,7 @@ function inlineTokens(nodes, context) {
   const out = [];
   for (const node of nodes) {
     if (node.nodeType === 3) {
-      const text = softened(node).replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
+      const text = (context.paste ? node.data : plainSpaces(node.data)).replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
       if (text) out.push({ type: 'text', text });
       continue;
     }
@@ -1031,7 +1038,18 @@ function buildBlock(block) {
     element.contentEditable = 'false';
   }
   prepare(element);
+  markSpaces(element);
   return element;
+}
+
+/** Mark the hard spaces that the file has, as browsers make others. */
+function markSpaces(element) {
+  if (!element.textContent.includes(NBSP)) return;
+  const walker = page.createTreeWalker(element, 4);
+  while (walker.nextNode()) {
+    const text = walker.currentNode;
+    if (text.data.includes(NBSP) && !text.parentElement?.closest('pre, [data-rp-md], [data-rp-chrome], [data-rp-text]')) text.data = text.data.replace(/\xa0\u{fe0d}?/gu, NBSP + KEPT);
+  }
 }
 
 /** Let people type the title and the like of a component where they see them. */
@@ -1347,13 +1365,28 @@ let typing = 0;
 /** Reads and writes what else an undo step covers. */
 const memory = { read: () => null, write: () => {}, fresh: () => {} };
 
-function pathTo(node) {
+function pathTo(node, offset) {
+  // The page is written out as text and read again, which joins texts next to each other and drops empty ones.
+  const spots = (parent, end) => {
+    let count = 0;
+    let length = 0;
+    for (const child of [...parent.childNodes].slice(0, end)) {
+      if (child.nodeType !== 3) { count += 1; length = 0; } else if (child.length) { if (!length) count += 1; length += child.length; }
+    }
+    return { count, length };
+  };
   const path = [];
-  while (node && node !== root) {
-    path.unshift([...node.parentNode.childNodes].indexOf(node));
-    node = node.parentNode;
-  }
-  return path;
+  let at = offset;
+  if (node.nodeType === 3 || node.childNodes[offset - 1]?.nodeType === 3) {
+    const text = node.nodeType === 3 ? node : node.childNodes[offset - 1];
+    const parent = text.parentNode;
+    const { count, length } = spots(parent, [...parent.childNodes].indexOf(text));
+    const inside = text === node ? offset : text.length;
+    if (length + inside || text.length) { path.unshift(length ? count - 1 : count); at = length + inside; } else at = count;
+    node = parent;
+  } else at = spots(node, offset).count;
+  for (; node !== root; node = node.parentNode) path.unshift(spots(node.parentNode, [...node.parentNode.childNodes].indexOf(node)).count);
+  return [path, at];
 }
 
 const nodeAt = (path) => path.reduce((node, index) => node?.childNodes[index], root);
@@ -1364,7 +1397,7 @@ function snapshot() {
     at: Date.now(),
     html: root.innerHTML,
     extra: memory.read(),
-    caret: range && { start: pathTo(range.startContainer), startAt: range.startOffset, end: pathTo(range.endContainer), endAt: range.endOffset },
+    caret: range && [pathTo(range.startContainer, range.startOffset), pathTo(range.endContainer, range.endOffset)],
   };
 }
 
@@ -1394,11 +1427,11 @@ function restore(step) {
   memory.write(step.extra);
   typing = 0;
   if (step.caret) {
-    const start = nodeAt(step.caret.start);
-    const end = nodeAt(step.caret.end);
+    const [[from, startAt], [to, endAt]] = step.caret;
+    const [start, end] = [nodeAt(from), nodeAt(to)];
     if (start && end) {
       elementAt(start).closest('[contenteditable="true"], [contenteditable="plaintext-only"]')?.focus({ preventScroll: true });
-      try { selection().setBaseAndExtent(start, step.caret.startAt, end, step.caret.endAt); } catch { /* the caret is lost, the text is not */ }
+      try { selection().setBaseAndExtent(start, startAt, end, endAt); } catch { /* the caret is lost, the text is not */ }
     }
   }
   canvas.onSelect(null);
@@ -1435,7 +1468,8 @@ const originOf = (list) => { while (cutFrom.has(list)) list = cutFrom.get(list);
 function tidy() {
   for (const span of root.querySelectorAll('span[style], font')) {
     if (span.closest('[data-rp-md], [data-rp-chrome], pre')) continue;
-    span.replaceWith(...span.childNodes);
+    // Chrome puts text in one where a whole code word was deleted, with the caret in it.
+    keepCaret(() => span.replaceWith(...span.childNodes));
   }
   for (const node of root.querySelectorAll('p[style], li[style], h2[style], h3[style], h4[style], strong[style], em[style], code[style], a[style]')) {
     if (!node.closest('[data-rp-md], [data-rp-chrome]')) node.removeAttribute('style');
@@ -1922,7 +1956,7 @@ function onInput(event) {
   if (own) return onOwnText(own);
   const range = caretRange();
   if (!range) return changed('typing');
-  if (event.inputType === 'insertText') easeSpace();
+  if (event.inputType === 'insertText') easeSpaces();
   const block = blockAt(range.startContainer);
   if (event.inputType === 'insertText' && block && !isCode(block)) {
     const before = event.data === ' ' && blockShortcut(block, range);
@@ -2432,6 +2466,12 @@ function listen() {
   page.addEventListener('keydown', onPasteKey, true);
   page.addEventListener('paste', onPaste);
   page.addEventListener('beforeinput', (event) => {
+    // A hard space that someone types is meant.
+    if (event.inputType === 'insertText' && event.data === NBSP && event.cancelable && !elementAt(caretRange()?.startContainer)?.closest('pre, [data-rp-field], [data-rp-text]')) {
+      event.preventDefault();
+      page.execCommand('insertText', false, NBSP + KEPT);
+      return;
+    }
     if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && (clearParted() || beginsWithCode(caretRange()) && clearSelection(true))) {
       event.preventDefault();
       changed();
@@ -2440,6 +2480,7 @@ function listen() {
       event.preventDefault();
       changed();
     }
+    if (event.inputType.startsWith('delete') && !event.defaultPrevented) showSpacesBeside(event.getTargetRanges()[0]);
     if (event.inputType === 'historyUndo') { event.preventDefault(); undoLatest(); }
     if (event.inputType === 'historyRedo') { event.preventDefault(); redo(); }
   });
@@ -2598,33 +2639,81 @@ function clearSelection(writing = false, marks = writing ? TYPED_MARKS : '') {
   return true;
 }
 
-/** The space at the caret that had to be a hard one, as browsers do not show it otherwise. It is saved as a space. */
-let hardSpace = null;
-
-/** Where the space is now, also after more was written before it, or -1. */
-function hardAt(node) {
-  if (!node || hardSpace?.node !== node) return -1;
-  return [hardSpace.at, hardSpace.at + node.length - hardSpace.length].find((at) => node.data[at] === NBSP) ?? -1;
+/** The texts of a line in order, with breaks and pictures between them. */
+function piecesOf(line) {
+  const pieces = [];
+  const visit = (parent) => {
+    for (const node of parent.childNodes) {
+      if (node.nodeType === 3) { if (node.length) pieces.push(node); continue; }
+      if (node.nodeType !== 1 || isBlock(node) || node.matches('[data-rp-chrome]')) continue;
+      if (node.matches('br, img, rp-inline, [data-rp-md]')) pieces.push(node); else visit(node);
+    }
+  };
+  visit(line);
+  return pieces;
 }
-const holdSpace = (node, at) => { hardSpace = { node, at, length: node.length }; };
-const softened = (node) => { const at = hardAt(node); return at < 0 ? node.data : node.data.slice(0, at) + ' ' + node.data.slice(at + 1); };
 
-/** Make it a space again once something stands after it, or in any case when the caret goes elsewhere. */
-function easeSpace(always = false) {
-  const node = hardSpace?.node;
-  const at = node?.isConnected ? hardAt(node) : -1;
-  if (at < 0) { hardSpace = null; return; }
-  if (!always && (!node.data[at + 1] || /\s/.test(node.data[at + 1]))) return;
+/** Make the spaces on both sides of a caret visible, so that they are there when typing goes on, at once or later. */
+function showSpaces(at, offset, side = 'both') {
+  const line = lineAt(at);
+  if (!line || line.tagName === 'PRE') return;
+  const pieces = piecesOf(line);
+  const range = page.createRange();
+  range.setStart(at, offset);
+  const own = pieces.indexOf(at);
+  const isAfter = (node) => range.comparePoint(node.parentNode, [...node.parentNode.childNodes].indexOf(node)) >= 0;
+  const next = own >= 0 ? own + (offset === at.length ? 1 : 0) : pieces.findIndex(isAfter);
+  const last = own >= 0 ? (offset ? own : own - 1) : (next < 0 ? pieces.length : next) - 1;
+  const after = pieces[next];
+  if (after?.nodeType === 3 && side !== 'before') {
+    const from = after === at ? offset : 0;
+    const gap = /^[ \t\r\n]+/.exec(after.data.slice(from))?.[0];
+    if (gap) after.replaceData(from, gap.length, NBSP);
+  }
+  const before = pieces[last];
+  if (before?.nodeType !== 3 || side === 'after') return;
+  const to = before === at ? offset : before.length;
+  // The line feed after a break, or at the start, is not a space.
+  const above = pieces[last - 1];
+  const starts = !before.data.slice(0, to).trim() && (!above || above.nodeName === 'BR');
+  if (!starts && /[ \n]/.test(before.data[to - 1])) before.replaceData(to - 1, 1, NBSP);
+}
+
+/** The same before the browser deletes a part of a text. */
+function showSpacesBeside(range) {
+  const node = range?.startContainer;
+  if (node?.nodeType !== 3 || node !== range.endContainer || range.collapsed || !root.contains(node)) return;
+  const { startOffset, endOffset } = range;
+  const caret = selection();
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = caret;
+  const length = node.length;
+  showSpaces(node, endOffset, 'after');
+  showSpaces(node, startOffset, 'before');
+  if (node.length === length) caret.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+}
+
+/** Hard spaces between two words can be plain ones again, so that the line breaks there. */
+function easeSpaces() {
   const range = caretRange();
-  const spot = range && [range.startContainer, range.startOffset];
-  node.replaceData(at, 1, ' ');
-  hardSpace = null;
-  if (spot) selection().collapse(...spot);
+  const line = range && lineAt(range.startContainer);
+  if (!line || line.tagName === 'PRE' || !line.textContent.includes(NBSP)) return;
+  const pieces = piecesOf(line);
+  const text = pieces.map((node) => node.nodeType === 3 ? node.data : node.nodeName === 'BR' ? '\n' : 'x').join('');
+  const caret = [range.startContainer, range.startOffset];
+  let start = 0;
+  for (const node of pieces) {
+    if (node.nodeType !== 3) { start += 1; continue; }
+    for (let i = 0; i < node.length; i += 1) {
+      const [left, right] = [text[start + i - 1], text[start + i + 1]];
+      if (node.data[i] === NBSP && left && right && right !== KEPT && /\S/.test(left) && /\S/.test(right)) node.replaceData(i, 1, ' ');
+    }
+    start += node.length;
+  }
+  if (range.collapsed) selection().collapse(...caret);
 }
 
 /** Put the caret where a text node stands that marks its place, and take that out again. */
 function collapseTo(marker, line) {
-  easeSpace(true);
   if (marker.data) { selection().collapse(marker, marker.length); return; }
   const spot = page.createRange();
   const parent = marker.parentNode;
@@ -2659,38 +2748,9 @@ function collapseTo(marker, line) {
     }
   }
   const before = at.nodeType === 1 ? at.childNodes[offset - 1] : at;
-  if (before?.nodeType === 3) {
-    if (before !== at) [at, offset] = [before, before.length];
-    // A space at the end of a line, or next to another one, is not shown, and gets lost.
-    if (before.data[offset - 1] === ' ' && (offset === before.length ? !before.nextSibling || before.nextSibling.nodeName === 'BR' || isBlock(before.nextSibling) : /\s/.test(before.data[offset]))) {
-      before.replaceData(offset - 1, 1, NBSP);
-      holdSpace(before, offset - 1);
-    }
-  }
-  holdNext(at, offset);
+  if (before?.nodeType === 3 && before !== at) [at, offset] = [before, before.length];
+  showSpaces(at, offset);
   selection().collapse(at, offset);
-}
-
-/** Hold the space after a caret that is at the start of a line, where it is not shown until something stands before it. */
-function holdNext(at, offset) {
-  const line = lineAt(at);
-  if (!line || line.tagName === 'PRE') return;
-  const before = at.nodeType === 1 ? at.childNodes[offset - 1] : offset === 0 ? at.previousSibling : null;
-  if (before?.nodeName !== 'BR' && !caretAtEdge({ startContainer: at, startOffset: offset }, line)) return;
-  const rest = page.createRange();
-  rest.setStart(at, offset);
-  rest.setEnd(line, line.childNodes.length);
-  const walker = page.createTreeWalker(line, 4);
-  while (walker.nextNode()) {
-    const text = walker.currentNode;
-    const from = text === at ? offset : 0;
-    if (!rest.intersectsNode(text) || from >= text.length) continue;
-    if (text.data[from] === ' ' && lineAt(text) === line) {
-      text.replaceData(from, 1, NBSP);
-      holdSpace(text, from);
-    }
-    return;
-  }
 }
 
 /** Take off what is not seen at the end of a line: the space between tags, and the line break that keeps it open. */
@@ -3191,7 +3251,7 @@ function insertText(text) {
 /** Insert text as it is, each line as a paragraph of its own. */
 function insertPlain(text) {
   if (!text) return;
-  const lines = text.replace(/\n$/, '').split('\n');
+  const lines = text.replace(/\n$/, '').replaceAll(NBSP, NBSP + KEPT).split('\n');
   placeBlocks(lines.map((line) => { const p = page.createElement('p'); p.append(line || page.createElement('br')); return p; }), NO_EDGES);
 }
 
@@ -3206,7 +3266,7 @@ function putBlocks(elements, edges) {
   if (!elements.length) return;
   // Plain words in place of all the words of a link go on being the link, and the same for bold and code.
   const plain = elements.length === 1 && isText(elements[0]) && !elements[0].firstElementChild;
-  if (clearSelection(false, plain ? TYPED_MARKS + ', a[href]' : '')) easeSpace(true); else easeTyped();
+  clearSelection(false, plain ? TYPED_MARKS + ', a[href]' : '');
   const range = caretRange();
   if (!range) {
     // A picture or a component is selected.
@@ -3237,23 +3297,9 @@ function putBlocks(elements, edges) {
   else if (inside) placeInText(elements, inside, range, edges, caret);
   else placeBetween(elements, range);
   if (caret.isConnected) collapseTo(caret);
+  easeSpaces();
   settle();
   elementAt(caretRange()?.startContainer)?.scrollIntoView({ block: 'nearest' });
-}
-
-/** A browser makes a typed space hard at the end of a line and next to another space. Make it one again before a paste. */
-function easeTyped() {
-  easeSpace(true);
-  const range = caretRange();
-  const { startContainer: node, startOffset: at } = range ?? {};
-  if (node?.nodeType !== 3) return;
-  const { data } = node;
-  let text = data;
-  if (data[at - 1] === NBSP && at > 1 && !/\s/.test(data[at - 2]) && (at === data.length ? !node.nextSibling : /\s/.test(data[at]))) text = text.slice(0, at - 1) + ' ' + text.slice(at);
-  if (data[at] === NBSP && data[at + 1] && !/\s/.test(data[at + 1]) && (at ? /\s/.test(data[at - 1]) : !node.previousSibling)) text = text.slice(0, at) + ' ' + text.slice(at + 1);
-  if (text === data) return;
-  node.data = text;
-  selection().collapse(node, at);
 }
 
 // ---- Drag ----------------------------------------------------------------
