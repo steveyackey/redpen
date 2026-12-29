@@ -89,17 +89,34 @@ priv fn theme_test_update(at: str, kind: str, release: str) needs { std.sys.Fs, 
     assert cli_test_run(["audit", root.clone()]).0 == 0u8
 }
 
+priv fn theme_case_path(at: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let root = "$at/s"
+    theme_test_site(root, "starter", "0.8.0")?
+    let config = std.sys.Fs.read_text("$root/site.yaml")?.replace("https://example.com", "https://example.com/team")
+    std.sys.write_text("$root/site.yaml", config)?
+    assert site_path(load_config(root)?.base_url) == "/team"
+    let done = cli_test_run(["update-theme", root.clone(), "--apply"])
+    assert done.0 == 0u8 && done.1.contains("The site builds, and its audit has no new problem.")
+    assert cli_test_run(["build", root.clone()]).0 == 0u8 && cli_test_run(["audit", root.clone()]).0 == 0u8
+    assert std.sys.Fs.read_text("$root/public/index.html")?.contains("href=\"/team/\"")
+}
+
 test "update-theme: a site under a path updates, and has the path in the new templates too" {
-    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
-        theme_test_temp("")?
-        theme_test_site("/s", "starter", "0.8.0")?
-        let config = std.sys.Fs.read_text("/s/site.yaml")?.replace("https://example.com", "https://example.com/team")
-        std.sys.write_text("/s/site.yaml", config)?
-        assert site_path(load_config("/s")?.base_url) == "/team"
-        let done = cli_test_run(["update-theme", "/s", "--apply"])
-        assert done.0 == 0u8 && done.1.contains("The site builds, and its audit has no new problem.")
-        assert cli_test_run(["build", "/s"]).0 == 0u8 && cli_test_run(["audit", "/s"]).0 == 0u8
-        assert std.sys.Fs.read_text("/s/public/index.html")?.contains("href=\"/team/\"")
+    if !std.os.windows() {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+            theme_test_temp("")?
+            theme_case_path("")?
+        }
+        return
+    }
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let disk = std.r#test.TempDir.with_prefix("redpen-theme-test")?
+        defer std.r#test.TempDir.close_quiet(move disk)
+        let at = disk.path().clone()
+        provide { std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
+            theme_test_temp(at)?
+            theme_case_path(at)?
+        }
     }
 }
 
