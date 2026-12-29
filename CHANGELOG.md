@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.1](https://github.com/steveyackey/redpen/compare/v0.11.0...v0.11.1) (2026-12-29)
+
+### Bug Fixes
+
+* change only real links in Markdown copies, and read any text once ([f75b27c](https://github.com/steveyackey/redpen/commit/f75b27c5ed4ec77d83f88ab6099b66587eb67b40))
+* **editor:** start a new item in bold, spaced, and longer list items too ([58c30a7](https://github.com/steveyackey/redpen/commit/58c30a73538e74ddbd0982a73611ce626edb199f))
+* give links in Markdown copies the address of the page ([2558e40](https://github.com/steveyackey/redpen/commit/2558e40a64ab773a684948914416a3470ac33408))
+* keep links working in components inside HTML, and in nested lists and quotes ([8db1862](https://github.com/steveyackey/redpen/commit/8db1862f4acfb3e3151fc73eb1bf55c1ae57d109))
+
 ## [0.11.0](https://github.com/steveyackey/redpen/compare/v0.10.1...v0.11.0) (2026-12-29)
 
 ### Features
