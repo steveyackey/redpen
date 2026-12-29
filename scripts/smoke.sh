@@ -101,6 +101,6 @@ expect 403 -X POST "${APP[@]}" --data-binary @linked.json "$API/move"
 printf '{"action":"unpublish","paths":["content/pages/second.md","%s"]}' "$PAGE" > many.json
 expect 403 -X POST "${APP[@]}" --data-binary @many.json "$API/many"
 cmp "$SITE/$PAGE" page.before || fail "a read-only page changed"
-case "$(uname -s)" in MINGW*|MSYS*) (cd "$SITE/content/pages" && attrib -R about.md && rmdir linked) ;; *) chmod u+w "$SITE/$PAGE"; rm "$SITE/content/pages/linked" ;; esac
+case "$(uname -s)" in MINGW*|MSYS*) (cd "$SITE/content/pages" && attrib -R about.md && cmd //c 'rmdir linked') ;; *) chmod u+w "$SITE/$PAGE"; rm "$SITE/content/pages/linked" ;; esac
 stop
 echo "smoke ok"
