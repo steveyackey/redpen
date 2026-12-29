@@ -32,8 +32,8 @@ On a push:
    - `flake.nix`
    - `src/cli.blood` (`CLI_VERSION`)
 3. It commits `chore(release): <version>`, creates and pushes tag `v<version>`, and creates the GitHub Release as a draft with generated notes, `scripts/install.sh`, and `scripts/install.ps1`. If there are no releasable commits, nothing is released and no binaries are built.
-4. The macOS and Linux programs are built and uploaded to the draft. When GitHub has no Mac free, that build is tried once more on a newer kind.
-5. A **publish** job downloads the files of the draft, verifies their checksums, and runs the program. Then, it makes the release the latest one and installs it from the public addresses. If a build failed, the release stays a draft, and the previous release stays the latest.
+4. The macOS and Linux programs are built, all on Linux, and uploaded to the draft. The macOS program then runs on a Mac, when GitHub has one free.
+5. A **publish** job downloads the files of the draft, verifies their checksums, and runs the Linux program. It waits up to five minutes for the check on a Mac: a failure there stops the release, and a missing Mac does not. Then, it makes the release the latest one and installs it from the public addresses. If a build failed, the release stays a draft, and the previous release stays the latest.
 6. The Windows zip can follow a little later, and the Docker image is built from the published release.
 
 ### Version consistency
@@ -48,15 +48,15 @@ The release workflow builds and uploads these files:
 | --- | --- | --- |
 | Linux x86_64 | `ubuntu-24.04` | `redpen-linux-x86_64.tar.gz` |
 | Linux arm64 | `ubuntu-24.04-arm` | `redpen-linux-aarch64.tar.gz` |
-| macOS arm64 | `macos-15` | `redpen-macos-arm64.tar.gz` |
+| macOS arm64 | `ubuntu-24.04` | `redpen-macos-arm64.tar.gz` |
 | Windows x86_64 | `windows-2025` | `redpen-windows-x86_64.zip` |
 
-Windows has its own job, without Nix: it downloads the Blood release for Windows, checks that the program needs only libraries that Windows ships, and uploads a zip and its checksum. After the release is published, another job installs it with `install.ps1` in both PowerShell versions. For each other platform the job:
+Windows has its own job, without Nix: it downloads the Blood release for Windows, checks that the program needs only libraries that Windows ships, and uploads a zip and its checksum. After the release is published, another job installs it with `install.ps1` in both PowerShell versions. The macOS program is built on Linux too, by `scripts/build-mac.sh`: Clang compiles it, and Zig links it. The script checks that the program is signed, needs macOS 15 or later, and uses only the system library. For Linux, the job:
 
 1. Checks out the release tag, installs Nix, and configures the Cachix cache.
 2. Builds the Nix package (`nix build .#packages.<system>.default`).
 3. Builds a portable release binary with system Clang (`blood build redpen.main --release`).
-4. Verifies the binary does not link `/nix/store` libraries (`ldd` on Linux, `otool -L` on macOS).
+4. Verifies the binary does not link `/nix/store` libraries (`ldd`).
 5. Writes `<asset>.sha256`, packages `redpen` in a `.tar.gz`, and uploads the tarball and checksum to the GitHub Release.
 
 `install.sh` and `install.ps1` are attached to the release too. `https://github.com/steveyackey/redpen/releases/latest/download/install.sh` always leads to the latest one.

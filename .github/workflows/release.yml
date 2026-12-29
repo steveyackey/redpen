@@ -75,11 +75,8 @@ jobs:
           - runner: ubuntu-24.04-arm
             system: aarch64-linux
             asset: redpen-linux-aarch64.tar.gz
-          - runner: macos-15
-            system: aarch64-darwin
-            asset: redpen-macos-arm64.tar.gz
     runs-on: ${{ matrix.runner }}
-    steps: &binary-steps
+    steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release.outputs.tag }}
@@ -97,12 +94,10 @@ jobs:
           name: redpen
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-      - name: Enable bubblewrap user namespaces (Linux)
-        if: runner.os == 'Linux'
+      - name: Enable bubblewrap user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Install system Clang (Linux)
-        if: runner.os == 'Linux'
+      - name: Install system Clang
         run: |
           sudo apt-get update
           sudo apt-get install -y clang libstdc++6 build-essential
@@ -118,12 +113,9 @@ jobs:
           nix develop --accept-flake-config ".#devShells.${{ matrix.system }}.release" -c sh -c '
             set -eu
             blood pkg fetch
-            blood=$(command -v blood)
-            if [ "$(uname)" = Linux ]; then
-              # The wrapper runs blood in a sandbox with the loader of Nix, where the system clang
-              # cannot start. These runners have the usual loader, so skip it.
-              blood=$(grep -o "/nix/store/[^ ]*/libexec/blood/blood" "$blood" | tail -n 1)
-            fi
+            # The wrapper runs blood in a sandbox with the loader of Nix, where the system clang
+            # cannot start. These runners have the usual loader, so skip it.
+            blood=$(grep -o "/nix/store/[^ ]*/libexec/blood/blood" "$(command -v blood)" | tail -n 1)
             # No apostrophes here: this script is single-quoted.
             # Drop the compiler/linker search paths of the Nix shell so the system
             # clang uses the system C/C++ runtime instead of Nix store paths.
@@ -135,18 +127,10 @@ jobs:
           '
           chmod 755 dist/redpen
           dist/redpen --version
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            if ldd dist/redpen | grep -q '/nix/store/'; then
-              echo "portable binary unexpectedly links Nix store libraries" >&2
-              ldd dist/redpen >&2
-              exit 1
-            fi
-          else
-            if otool -L dist/redpen | grep -q '/nix/store/'; then
-              echo "portable binary unexpectedly links Nix store libraries" >&2
-              otool -L dist/redpen >&2
-              exit 1
-            fi
+          if ldd dist/redpen | grep -q '/nix/store/'; then
+            echo "portable binary unexpectedly links Nix store libraries" >&2
+            ldd dist/redpen >&2
+            exit 1
           fi
           tar -czf "${{ matrix.asset }}" -C dist redpen
           if command -v sha256sum >/dev/null 2>&1; then
@@ -162,25 +146,81 @@ jobs:
           gh release upload "${{ needs.release.outputs.tag }}" \
             "${{ matrix.asset }}" "${{ matrix.asset }}.sha256" --clobber
 
-  # GitHub drops a job that finds no Mac within 15 minutes. Ask once more, for a newer kind of Mac.
-  binaries-again:
-    needs: [release, binaries]
-    if: always() && needs.release.outputs.tag != '' && needs.binaries.result != 'success'
-    strategy:
-      matrix:
-        include:
-          - runner: macos-26
-            system: aarch64-darwin
-            asset: redpen-macos-arm64.tar.gz
-    runs-on: ${{ matrix.runner }}
-    steps: *binary-steps
+  # Built on Linux: GitHub often has no Mac for hours, and drops a job that waits 15 minutes for one.
+  mac:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            sandbox = false
+      - name: Set up Cachix
+        uses: cachix/cachix-action@v18
+        with:
+          name: redpen
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Enable bubblewrap user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: nix develop --accept-flake-config .#mac -c scripts/build-mac.sh
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ needs.release.outputs.tag }}" redpen-macos-arm64.tar.gz redpen-macos-arm64.tar.gz.sha256 --clobber
+
+  # Run that program on a real Mac when GitHub has one, and fill the Nix cache for Macs. No Mac is no
+  # reason to stop; a program that fails on one is, see publish.
+  mac-check:
+    needs: [release, mac]
+    runs-on: macos-26
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - name: Run the program
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -p 'redpen-macos-arm64.tar.gz*'
+          shasum -a 256 -c redpen-macos-arm64.tar.gz.sha256
+          tar -xzf redpen-macos-arm64.tar.gz
+          codesign --verify --strict redpen
+          [ "$(./redpen --version)" = "redpen ${TAG#v}" ]
+          scripts/smoke.sh ./redpen
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            sandbox = false
+      - name: Set up Cachix
+        uses: cachix/cachix-action@v18
+        with:
+          name: redpen
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build Nix package
+        run: nix build .#packages.aarch64-darwin.default -L --accept-flake-config --no-link
 
   # The release is a draft until every file that install.sh needs is there and checked, so the
   # latest release always installs. Windows comes later and does not hold it back.
   publish:
-    needs: [release, binaries, binaries-again]
-    if: always() && needs.release.outputs.tag != ''
+    needs: [release, binaries, mac]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -196,6 +236,20 @@ jobs:
           for asset in $ASSETS; do sha256sum -c "$asset.sha256"; done
           tar -xzf redpen-linux-x86_64.tar.gz
           [ "$(./redpen --version)" = "redpen ${TAG#v}" ]
+      # Wait a little for the check on a Mac. Only its first step counts here.
+      - name: See what the check on a Mac says
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 20); do
+            said=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name == "mac-check") | .steps[]? | select(.name == "Run the program") | .conclusion // empty')
+            case "$said" in
+              success) echo "The program runs on a Mac."; exit 0 ;;
+              failure) echo "::error::The program fails on a Mac."; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::warning::No Mac after five minutes: published without running the program on one."
       - name: Publish
         id: publish
         run: |
@@ -255,8 +309,6 @@ jobs:
   # Install what was just published, the way a user does.
   windows-install:
     needs: [release, publish, windows]
-    # Without always(), a Mac job that had to be tried twice would skip this.
-    if: always() && needs.publish.result == 'success' && needs.windows.result == 'success'
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
@@ -288,7 +340,6 @@ jobs:
   # never marks a release as failed.
   image:
     needs: [release, publish]
-    if: always() && needs.publish.result == 'success'
     runs-on: ubuntu-24.04
     continue-on-error: true
     permissions:

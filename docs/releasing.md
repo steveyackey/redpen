@@ -26,14 +26,22 @@ Commit messages are the release input: **use Conventional Commits**
    | --- | --- | --- |
    | Linux x86_64 | `ubuntu-24.04` | `redpen-linux-x86_64.tar.gz` |
    | Linux arm64 | `ubuntu-24.04-arm` | `redpen-linux-aarch64.tar.gz` |
-   | macOS arm64 | `macos-15` | `redpen-macos-arm64.tar.gz` |
+   | macOS arm64 | `ubuntu-24.04` | `redpen-macos-arm64.tar.gz` |
 
-   Each job builds the Nix package (cached on Cachix `redpen`), builds a
+   Each Linux job builds the Nix package (cached on Cachix `redpen`), builds a
    portable release binary with system Clang, verifies it does not link
    `/nix/store`, writes a `.sha256` checksum, and uploads the tarball +
    checksum to the GitHub Release.
-   When GitHub finds no Mac within 15 minutes it drops the job, so the Mac build
-   is tried once more on `macos-26`.
+
+   The Mac program is built on Linux by `scripts/build-mac.sh`, because GitHub
+   is often short of Macs and drops a job that finds none within 15 minutes
+   ([runner-images#15291](https://github.com/actions/runner-images/issues/15291)).
+   Clang compiles, and zig links: it brings a list of what the Mac system library
+   offers. The script checks the signature, the oldest macOS, and the libraries.
+   To run it on Linux: `nix develop .#mac -c scripts/build-mac.sh`.
+   `mac-check` then runs the program on `macos-26`, and builds the Nix package
+   there for the cache. **Publish** waits up to five minutes for it. A program
+   that fails on a Mac keeps the release a draft; a missing Mac does not.
 3. **Publish** downloads the draft's files, verifies the checksums, and runs the
    program, then publishes the release as the latest. Until then the previous
    release stays the latest one. It then downloads everything again through the

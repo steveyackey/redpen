@@ -56,7 +56,7 @@
 - `scripts/hero/shoot.sh` scaffolds a demo site with the current redpen, takes real screenshots of the editor and a finished page, and writes `site/static/hero/` and `site/static/redpen-share-2.jpg`. Run it when the editor changes its look, and check the result by eye.
 - `scripts/check-versions.sh` verifies `package.blood`, `flake.nix`, and `src/cli.blood` versions agree (run in `scripts/check.sh`).
 - `scripts/set-version.sh` is tested by setting a temporary version and restoring it; semantic-release config is dry-run validated.
-- Release workflow builds portable binaries on Linux x86_64/arm64 and macOS arm64 and checks they do not link `/nix/store`.
+- Release workflow builds portable binaries for Linux x86_64/arm64 and macOS arm64, checks they do not link `/nix/store`, and runs `scripts/smoke.sh` with the macOS one on a Mac when GitHub has one free.
 - `.github/workflows/windows.yml` runs on pull requests and pushes to `main`: the test suite, both example sites, `site/`, and a new site compared byte for byte with a Linux build, `scripts/smoke.sh`, and `scripts/test-install.ps1` in both PowerShells. The program then runs on Windows on ARM.
 - `scripts/smoke.sh BIN` serves and edits a site over HTTP with a built program, on any system.
 - Windows path rules take the system as an argument (`safe_rel_path_on`, `sanitize_request_path_on`), so `src/windows_tests.blood` checks them everywhere.

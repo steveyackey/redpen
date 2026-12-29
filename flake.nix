@@ -112,6 +112,12 @@
             wasm = false;
             installSkill = false;
           };
+          # The release shell with zig, which links programs for macOS on Linux (scripts/build-mac.sh).
+          mac = blood-nix.lib.${system}.mkShell {
+            wasm = false;
+            installSkill = false;
+            packages = [ pkgs.zig ];
+          };
           default = blood-nix.lib.${system}.mkShell {
             # Link the version-matched Blood agent skill into .claude/skills
             # and .agents/skills on shell entry.
