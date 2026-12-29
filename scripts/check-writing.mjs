@@ -58,6 +58,8 @@ Other words
 
 End words
 `;
+  fs.mkdirSync(path.join(blocks, "templates/components"), { recursive: true });
+  fs.writeFileSync(path.join(blocks, "templates/components/dot.html"), '<span class="dot"></span>');
   fs.writeFileSync(sheet, text);
   await open(blocks, "content/pages/sheet.md");
   await settled("content/pages/sheet.md");
@@ -328,6 +330,51 @@ End words
     await caret("Outer item", true);
     for (const one of keys) await (one === "right" ? press("ArrowRight", "ArrowRight", 39) : one === "enter" ? press("Enter", "Enter", 13) : one === "back" ? press("Backspace", "Backspace", 8) : one());
     await type("New");
+    await becomes("the page after " + what, parts + "\n" + after);
+    await sleep(400);
+    fs.writeFileSync(sheet, parts);
+    await sleep(900);
+  }, parts);
+
+  // Changing the text next to a picture, a component without text, or a line break leaves those alone.
+  const choose = async (words) => {
+    await caret(words);
+    await run(FRAME + `const w = d.createTreeWalker(${holder(words)}, 4); let t; while ((t = w.nextNode())) { const at = t.data.indexOf(${JSON.stringify(words)}); if (at >= 0) { d.getSelection().setBaseAndExtent(t, at, t, at + ${words.length}); break; } }`);
+    await sleep(60);
+  };
+  const dot = "{{< dot >}}", enter = () => press("Enter", "Enter", 13), backspace = () => press("Backspace", "Backspace", 8);
+  const unbold = async () => { await choose("Outer item"); await chord("b"); };
+  const lines = async () => { await caret("Outer item"); await run(FRAME + `const e = ${holder("Outer item")}; d.getSelection().selectAllChildren(e)`); await chord("b"); };
+  const into = (label) => async () => {
+    await caret("Outer item", true);
+    await mouse("mouseMoved", await spotOf("Outer item", 0.5));
+    await until("the button of the block", 'return !document.querySelector("#handle").hidden');
+    await click('document.querySelector("#grip")');
+    await click(`[...document.querySelectorAll("#menu [role=menuitem], #menu button")].find((e) => e.textContent.trim() === ${JSON.stringify(label)})`);
+  };
+  const over = (typed) => async () => { await choose("Outer item"); await type(typed); await enter(); await type("New"); };
+  const split = (end) => async () => { await caret("Outer item", end); await enter(); await type("New"); };
+  for (const [what, before, does, after] of [
+    ["bold taken from the text after a picture", `**${pic}Outer item** end\n`, unbold, `**${pic}**&#79;uter item end\n`],
+    ["bold taken from the text after a component", `**${dot}Outer item** end\n`, unbold, `**${dot}**&#79;uter item end\n`],
+    ["bold taken from the text before a component", `**Outer item${dot}** end\n`, unbold, `Outer ite&#109;**${dot}** end\n`],
+    ["bold taken from two lines", "**Outer item\\\nmore**\n", lines, "Outer item\\\nmore\n"],
+    ["Enter in an item before a bold component", `- Outer item**${dot}**\n- Last\n`, split(true), `- Outer item\n- Ne&#119;**${dot}**\n- Last\n`],
+    ["Enter in a heading before a picture", `## Outer item${pic}\n`, split(true), `## Outer item\n\nNew${pic}\n`],
+    ["Enter in a heading after a picture", `## ${pic}Outer item\n`, split(false), `## ${pic}\n\nNewOuter item\n`],
+    ["a list marker after a picture", `${pic}Outer item\n`, async () => { await caret("Outer item"); await type("- "); }, `${pic}- Outer item\n`],
+    ["a line of dashes after a picture", `${pic}Outer item\n`, over("---"), `${pic}---\n\nNew\n`],
+    ["a code fence after a picture", `${pic}Outer item\n`, over("```"), `${pic}\\\`\\\`\\\`\n\nNew\n`],
+    ["turning a line with a picture into code", `Outer item ${pic}\\\nmore\n`, into("Code"), `\`\`\`\nOuter item ${pic}\nmore\n\`\`\`\n`],
+    ["turning a list with a component into a quote", `- Outer item\n- **${dot}**\n`, into("Quote"), `> Outer item\n>\n> **${dot}**\n`],
+    // A list that was cut in two is a single one again when nothing is between.
+    ["Enter and Backspace twice in a list", "- Outer item\n- Last\n", async () => { await caret("Outer item", true); await enter(); await backspace(); await backspace(); await type(" New"); }, "- Outer item New\n- Last\n"],
+    ["Backspace twice in an empty item", "1. Outer item\n2.\n3. Last\n", async () => { await caret("Outer item", true); await press("ArrowRight", "ArrowRight", 39); await backspace(); await backspace(); await type(" New"); }, "1. Outer item New\n2. Last\n"],
+    ["Backspace in an empty line between two lists", "- Outer item\n\nMiddle\n\n* Last\n", async () => { await choose("Middle"); await backspace(); await backspace(); await type(" New"); }, "- Outer item New\n\n* Last\n"],
+  ]) await trying(what, async () => {
+    fs.writeFileSync(sheet, parts + "\n" + before);
+    await sleep(900);
+    await does();
     await becomes("the page after " + what, parts + "\n" + after);
     await sleep(400);
     fs.writeFileSync(sheet, parts);

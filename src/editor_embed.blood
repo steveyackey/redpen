@@ -1083,7 +1083,12 @@ function settle() {
   if (last && takesNoText(last)) root.append(emptyParagraph());
 }
 
-const isEmpty = (element) => element.tagName === 'P' && !element.textContent.replace(HOLDERS, '').trim() && !element.querySelector('img, rp-inline, input');
+/** What counts although it has no text. */
+const THINGS = 'img, video, audio, iframe, svg, hr, [data-rp-md], [data-rp-open]';
+const hasThings = (node) => node.nodeType !== 3 && node.querySelector(THINGS) !== null;
+/** Whether there is nothing to see here but line breaks. */
+const isBare = (node) => !node.textContent.replace(HOLDERS, '').trim() && !hasThings(node);
+const isEmpty = (element) => element.tagName === 'P' && isBare(element) && !element.querySelector('input');
 
 function hint() {
   const block = caretBlock();
@@ -1265,7 +1270,7 @@ function clearAcross(range = caretRange()) {
         if (range.compareBoundaryPoints(Range.START_TO_START, whole) > 0) whole.setStart(range.startContainer, range.startOffset);
         if (range.compareBoundaryPoints(Range.END_TO_END, whole) < 0) whole.setEnd(range.endContainer, range.endOffset);
         whole.deleteContents();
-        if (!part.childNodes.length || !part.textContent && !part.querySelector('img, br, rp-inline')) part.append(page.createElement('br'));
+        if (!part.textContent && !hasThings(part) && !part.querySelector('br')) part.append(page.createElement('br'));
       }
     }
   };
@@ -1434,6 +1439,9 @@ function changed(kind) {
   canvas.onChange();
 }
 
+/** Lists that began as the end of another one: they join it again when what came between is gone. */
+const cutFrom = new WeakMap();
+
 /** Undo what browsers add on their own when lines are joined. */
 function tidy() {
   for (const span of root.querySelectorAll('span[style], font')) {
@@ -1443,7 +1451,11 @@ function tidy() {
   for (const node of root.querySelectorAll('p[style], li[style], h2[style], h3[style], h4[style], strong[style], em[style], code[style], a[style]')) {
     if (!node.closest('[data-rp-md], [data-rp-chrome]')) node.removeAttribute('style');
   }
-  for (const list of root.querySelectorAll('ul, ol')) if (!list.closest('[data-rp-md]') && !listItems(list).length) list.remove();
+  for (const list of root.querySelectorAll('ul, ol')) if (!list.closest('[data-rp-md]') && !listItems(list).length) list.replaceWith(...(isBare(list) ? [] : list.childNodes));
+  for (const list of root.querySelectorAll('ul, ol')) {
+    const above = list.previousElementSibling;
+    if (above && cutFrom.get(list) === above) keepCaret(() => { above.append(...list.childNodes); list.remove(); });
+  }
   for (const div of root.querySelectorAll(':scope > div:not([data-rp-id]):not([data-rp-md]):not([data-rp-open])')) {
     if ([...div.childNodes].some(isBlock)) div.replaceWith(...div.childNodes);
     else rename(div, 'p');
@@ -1508,13 +1520,13 @@ function liftOut(node, wrapper) {
   const range = page.createRange();
   range.setStartBefore(wrapper);
   range.setEndBefore(node);
-  const before = range.extractContents();
+  const before = range.extractContents().firstChild;
   wrapper.before(before);
-  for (const side of [wrapper.previousSibling]) if (side?.nodeType === 1 && !side.textContent) side.remove();
   let inner = node;
   while (inner.parentNode !== wrapper) inner = inner.parentNode;
   wrapper.before(inner);
-  if (!wrapper.textContent && !wrapper.querySelector('img')) wrapper.remove();
+  // A mark around nothing goes; line breaks in it stay.
+  for (const side of [before, wrapper]) if (!side.textContent && !hasThings(side)) side.replaceWith(...side.querySelectorAll('br'));
 }
 
 function toggleMark(tag, attributes = {}) {
@@ -1590,19 +1602,27 @@ function linesOf(element) {
   return [take(element)];
 }
 
+/** A line as the text of a code block, with pictures and components as their Markdown. */
+function asCode(line) {
+  if (line.nodeType === 3) return line.data;
+  for (const thing of line.querySelectorAll(THINGS)) thing.replaceWith(inlineMarkdown([thing]));
+  for (const gap of line.querySelectorAll('br')) gap.replaceWith(gap.nextSibling?.data?.startsWith('\n') ? '' : '\n');
+  return line.textContent.replace(/\n$/, '');
+}
+
 const TURNABLE = 'p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, figure.code-frame';
 
 /** Change what kind of block this is, keeping its text. */
 function turnInto(element, kind) {
   if (!element?.matches(TURNABLE)) return element;
-  const inline = (line) => line.textContent || line.querySelector?.('img, br') ? [line] : [page.createElement('br')];
+  const inline = (line) => line.textContent || hasThings(line) || line.querySelector?.('br') ? [line] : [page.createElement('br')];
   const make = (tag, ...content) => {
     const node = page.createElement(tag);
     node.append(...content);
     return node;
   };
   if (kind === 'code') {
-    const text = linesOf(element).map((line) => line.textContent).join('\n');
+    const text = linesOf(element).map(asCode).join('\n');
     const code = newCode('', text);
     element.replaceWith(code);
     placeCaret(codeOf(code), true);
@@ -1722,7 +1742,7 @@ function splitItem(item, range) {
   const next = page.createElement('li');
   next.append(rest.extractContents());
   if (checkboxOf(item)) next.prepend(checkbox(), ' ');
-  const bare = (node) => !node.textContent.replace(HOLDERS, '').trim() && !node.querySelector('img, br, input, [data-rp-open]');
+  const bare = (node) => isBare(node) && !node.querySelector('br, input');
   for (const side of [item, next]) {
     // The split leaves empty bold and links behind, which would count as text.
     for (const mark of [...side.querySelectorAll('strong, b, em, i, a, code, del, s, mark, sub, sup')].reverse()) if (mark.closest('li') === side && !mark.closest('pre') && bare(mark)) mark.remove();
@@ -1793,6 +1813,7 @@ function outdentItem(item) {
         const rest = list.cloneNode(false);
         rest.append(...after);
         made.push(rest);
+        cutFrom.set(rest, list);
       }
       list.after(...made);
       item.remove();
@@ -1826,6 +1847,11 @@ function textBefore(block, range) {
 /** Turn "## " and the like at the start of a paragraph into what they mean. */
 function blockShortcut(block, range) {
   const typed = textBefore(block, range).replaceAll(NBSP, ' ');
+  // After a picture it is no marker.
+  const probe = page.createRange();
+  probe.setStart(elementAt(range.startContainer).closest('li') ?? block, 0);
+  probe.setEnd(range.startContainer, range.startOffset);
+  if (hasThings(probe.cloneContents())) return false;
   const item = elementAt(range.startContainer).closest('li');
   if (item && block.contains(item)) {
     // The list goes on by itself, so a marker typed out of habit is dropped.
@@ -2079,11 +2105,11 @@ function onKey(event) {
     if (inside(item)) {
       event.preventDefault();
       const own = [...item.childNodes].filter((node) => !(node.nodeType === 1 && /^[UO]L$/.test(node.tagName)));
-      if (!own.some((node) => node.textContent.replace(HOLDERS, '').trim() || node.nodeType === 1 && (node.tagName === 'IMG' || node.querySelector('img'))) && !item.querySelector(':scope > ul, :scope > ol')) outdentItem(item);
+      if (!own.some((node) => !isBare(node) || node.nodeType === 1 && node.matches(THINGS)) && !item.querySelector(':scope > ul, :scope > ol')) outdentItem(item);
       else splitItem(item, range);
       return changed();
     }
-    if (block.tagName === 'P') {
+    if (block.tagName === 'P' && !hasThings(block)) {
       const text = block.textContent.replace(HOLDERS, '').trim();
       const fence = /^(?:`{3}|~{3})\s*([\w+#.-]*)$/.exec(text);
       if (fence) {
@@ -2121,8 +2147,8 @@ function onKey(event) {
       const p = page.createElement('p');
       const tail = rest.extractContents();
       p.append(tail);
-      if (!p.textContent) p.replaceChildren(page.createElement('br'));
-      if (!block.textContent) {
+      if (isBare(p)) p.replaceChildren(page.createElement('br'));
+      if (isBare(block)) {
         // Enter before a heading makes room above it.
         block.append(...p.childNodes);
         block.before(emptyParagraph());
