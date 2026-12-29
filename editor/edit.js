@@ -128,12 +128,20 @@ function clearSelection(writing = false, marks = writing ? TYPED_MARKS : '') {
 
 /** The space at the caret that had to be a hard one, as browsers do not show it otherwise. It is saved as a space. */
 let hardSpace = null;
-const softened = (node) => hardSpace?.node === node && node.data[hardSpace.at] === NBSP ? node.data.slice(0, hardSpace.at) + ' ' + node.data.slice(hardSpace.at + 1) : node.data;
+
+/** Where the space is now, also after more was written before it, or -1. */
+function hardAt(node) {
+  if (!node || hardSpace?.node !== node) return -1;
+  return [hardSpace.at, hardSpace.at + node.length - hardSpace.length].find((at) => node.data[at] === NBSP) ?? -1;
+}
+const holdSpace = (node, at) => { hardSpace = { node, at, length: node.length }; };
+const softened = (node) => { const at = hardAt(node); return at < 0 ? node.data : node.data.slice(0, at) + ' ' + node.data.slice(at + 1); };
 
 /** Make it a space again once something stands after it, or in any case when the caret goes elsewhere. */
 function easeSpace(always = false) {
-  const { node, at } = hardSpace ?? {};
-  if (!node?.isConnected || node.data[at] !== NBSP) { hardSpace = null; return; }
+  const node = hardSpace?.node;
+  const at = node?.isConnected ? hardAt(node) : -1;
+  if (at < 0) { hardSpace = null; return; }
   if (!always && (!node.data[at + 1] || /\s/.test(node.data[at + 1]))) return;
   const range = caretRange();
   const spot = range && [range.startContainer, range.startOffset];
@@ -184,10 +192,33 @@ function collapseTo(marker, line) {
     // A space at the end of a line, or next to another one, is not shown, and gets lost.
     if (before.data[offset - 1] === ' ' && (offset === before.length ? !before.nextSibling || before.nextSibling.nodeName === 'BR' || isBlock(before.nextSibling) : /\s/.test(before.data[offset]))) {
       before.replaceData(offset - 1, 1, NBSP);
-      hardSpace = { node: before, at: offset - 1 };
+      holdSpace(before, offset - 1);
     }
   }
+  holdNext(at, offset);
   selection().collapse(at, offset);
+}
+
+/** Hold the space after a caret that is at the start of a line, where it is not shown until something stands before it. */
+function holdNext(at, offset) {
+  const line = lineAt(at);
+  if (!line || line.tagName === 'PRE') return;
+  const before = at.nodeType === 1 ? at.childNodes[offset - 1] : offset === 0 ? at.previousSibling : null;
+  if (before?.nodeName !== 'BR' && !caretAtEdge({ startContainer: at, startOffset: offset }, line)) return;
+  const rest = page.createRange();
+  rest.setStart(at, offset);
+  rest.setEnd(line, line.childNodes.length);
+  const walker = page.createTreeWalker(line, 4);
+  while (walker.nextNode()) {
+    const text = walker.currentNode;
+    const from = text === at ? offset : 0;
+    if (!rest.intersectsNode(text) || from >= text.length) continue;
+    if (text.data[from] === ' ' && lineAt(text) === line) {
+      text.replaceData(from, 1, NBSP);
+      holdSpace(text, from);
+    }
+    return;
+  }
 }
 
 /** Take off what is not seen at the end of a line: the space between tags, and the line break that keeps it open. */

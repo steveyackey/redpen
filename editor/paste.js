@@ -341,25 +341,30 @@ const waiting = [];
  * Put Markdown where the caret is now, or at a place, once the server has made blocks of it. Someone may have gone
  * on writing by then, and the caret stays with them. `taken` is the place that it was dragged from.
  */
-async function placeMarkdown(markdown, edges, { taken = null, place = null } = {}) {
-  const { doc } = app;
+async function placeMarkdown(markdown, edges, { taken = null, place = null, doc = app.doc } = {}) {
+  // It belongs to the page where it was pasted, also when another one has the same text at that place.
+  const here = () => !app.opening && app.mode === 'visual' && app.doc && doc && (app.doc === doc || app.doc.path === doc.path);
+  if (!here()) {
+    toast(['What you pasted was not added: it is for the page “', doc?.fields.title || doc?.path, '”. Open that to try again.'], { label: 'Try again', run: () => placeMarkdown(markdown, edges, { taken, place, doc }) });
+    return;
+  }
   const range = caretRange();
   const turn = { place: place ?? (range && caretPlace(range)), picked };
   const before = waiting.at(-1)?.done;
   turn.done = new Promise((done) => { turn.end = done; });
   waiting.push(turn);
   try {
-    const raw = doc?.fields.raw_html === true;
+    const raw = app.doc.fields.raw_html === true;
     let blocks;
     try { ({ blocks } = await api('render', { markdown, raw_html: raw, from: edges.page ?? '', path: doc?.path ?? '' })); } finally { await before; }
-    if (app.opening || app.mode !== 'visual' || !app.doc || app.doc !== doc && app.doc.path !== doc?.path) {
+    if (!here()) {
       toast('What you pasted was not added: you left the page before it was ready.');
       return;
     }
     const there = turn.place && findPlace(turn.place);
     const from = taken && findPlace(taken);
     if (turn.place && !there || taken && !from || turn.picked && !turn.picked.isConnected) {
-      toast('What you pasted was not added: its place is gone.', { label: 'Paste here', run: () => placeMarkdown(markdown, edges) });
+      toast('What you pasted was not added: its place is gone.', { label: 'Paste here', run: () => placeMarkdown(markdown, edges, { doc }) });
       return;
     }
     const elements = buildBlocks(blocks);
@@ -385,7 +390,7 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null } = {
     changed();
   } catch (error) {
     // Nothing was taken out yet, and the text is still there for another try.
-    toast('Nothing was pasted. ' + error.message, { label: 'Try again', run: () => placeMarkdown(markdown, edges, { taken, place: turn.place }) });
+    toast('Nothing was pasted. ' + error.message, { label: 'Try again', run: () => placeMarkdown(markdown, edges, { taken, place: turn.place, doc }) });
   } finally {
     waiting.splice(waiting.indexOf(turn), 1);
     turn.end();

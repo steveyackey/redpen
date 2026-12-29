@@ -302,8 +302,8 @@ try {
       await select(["End", 3]); await paste();
     }, "Pst here\n\nEnd[Pst](https://c.com/)|here|");
 
-    // With Shift, only the words.
-    const words = async () => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "V", code: "KeyV", windowsVirtualKeyCode: 86, modifiers: MOD | 8, commands: type === "keyDown" ? ["pasteAndMatchStyle"] : [] }); await sleep(60); };
+    // With Shift, only the words. Chrome on a Mac needs the command, and elsewhere it would paste a second time.
+    const words = async () => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "V", code: "KeyV", windowsVirtualKeyCode: 86, modifiers: MOD | 8, commands: type === "keyDown" && MOD === 4 ? ["pasteAndMatchStyle"] : [] }); await sleep(60); };
     await trying("only the words of bold and a link", "**bold** and [linked](/x/)\n\nEnd", async () => { await copyWords(["bold", 0], ["linked", 6]); await select(["End", 3]); await words(); }, "**bold** and [linked](/x/)\n\nEndbold and linked|here|");
     await trying("only the words of two blocks", "## Head\n\n- **bold**\n\nEnd", async () => { await copyWords(["Head", 0], ["bold", 4]); await select(["End", 3]); await words(); }, "## Head\n\n- **bold**\n\nEndHead\n\nbold|here|");
     await trying("only the words of another program", "End", async () => { await other({ "text/plain": "# Not a head", "text/html": "<h1>Not a head</h1>" }); await select(["End", 3]); await words(); }, "End# Not a head|here|");
@@ -320,6 +320,23 @@ try {
       await until("a button to try again", "return Boolean(" + again + ")");
       await run(again + ".click()"); await sleep(150);
     }, "Start Start|here|");
+    // Typing straight over a selection that begins with formatted text.
+    for (const [mark, page] of Object.entries({ code: "Aa `code` bb", bold: "Aa **code** bb", link: "Aa [code](/x/) bb", "code in bold": "Aa **`code` dd** bb" })) {
+      const full = page + "\n\n- next one\n- two", begin = "Aa ";
+      for (const [where, from] of [["at", ["code", 0]], ["before", ["Aa ", 3]]]) for (const [what, to, wanted] of [["into a list", ["next", 2], "help|here|xt one\n\n- two"], ["in the paragraph", ["bb", 1], "help|here|b\n\n- next one\n- two"], ["right after it", [" bb", 0], null]]) {
+        // Chrome goes on in bold.
+        const kept = mark === "bold" ? "**" : "";
+        if (!wanted && mark !== "code") continue;
+        await trying("fast typing from " + where + " the start of " + mark + " to a place " + what, full, async () => { await select(from, to); await type("help"); }, begin + (wanted ? wanted.replace("help|here|", kept + "help|here|" + kept) : '`help|here|` bb\n\n- next one\n- two'));
+      }
+    }
+    // The space after the first word of a line is not seen without that word, and has to come back with the next one.
+    for (const [kind, begin] of [["a paragraph", ""], ["an item", "- "], ["a heading", "## "], ["a quote", "> "]]) for (const key of ["Backspace", "Delete", "typing", "cutting"]) {
+      await trying(key + " over the first word of " + kind, begin + "Alpha one more", async () => {
+        await select(["Alpha", 0], ["Alpha", 5]);
+        if (key === "cutting") await cut(); else if (key !== "typing") await press(key, key, key === "Delete" ? 46 : 8);
+      }, begin + "|here| one more");
+    }
     // The server takes its time.
     await run("window.slow = 400;");
     await trying("typing while a paste is on its way", "Start here", async () => { await copyWords(["Start", 0], ["Start", 5]); await select(["here", 4]); await chord("v", "paste"); await type("Qq"); await sleep(700); }, "Start hereStartQq|here|");
@@ -426,6 +443,34 @@ try {
     await go("content/posts/other.md");
     await sleep(3000);
     same("a paste after coming back", (await text()).startsWith("Post wordsSee [near]("), true);
+    // A paste that failed belongs to its own page, also where another one has the same text.
+    const button = (words) => "[...document.querySelectorAll('button')].find((b) => b.checkVisibility() && b.textContent.trim() === " + JSON.stringify(words) + ")";
+    const twin = "content/pages/twin.md", twinFile = path.join(site, twin), sheetFile = path.join(site, "content/pages/sheet.md");
+    for (const [what, label, body] of [["with the same text", "Try again", "Same words"], ["also empty", "Try again", ""], ["when its place is gone", "Paste here", "Same words"]]) {
+      await go("content/posts/other.md");
+      for (const file of [twinFile, sheetFile]) fs.writeFileSync(file, "---\ntitle: Twin\n---\n\n" + body + "\n");
+      await run("window.slow = 0;"); await sleep(500);
+      await go("content/pages/sheet.md");
+      await other({ "text/plain": "**stray** words", "text/html": "<b>stray</b> words" });
+      if (body) await select(["words", 5]); else await run(FRAME + "const e = root.querySelector('p'); e.closest('[contenteditable=\"true\"]').focus(); d.getSelection().collapse(e, 0);");
+      if (label === "Try again") { await run("window.failing = true;"); await paste(); await run("window.failing = false;"); }
+      else { await type("q"); await run("window.slow = 600;"); await chord("v", "paste"); await run('document.querySelector("#undo").click()'); await sleep(900); await run("window.slow = 0;"); }
+      await until("the button " + label + " " + what, "return Boolean(" + button(label) + ")");
+      const before = fs.readFileSync(twinFile, "utf8");
+      await go(twin);
+      if (body) await select(["words", 5]); else await run(FRAME + "const e = root.querySelector('p'); e.closest('[contenteditable=\"true\"]').focus(); d.getSelection().collapse(e, 0);");
+      if (await run("return Boolean(" + button(label) + ")")) { await run(button(label) + ".click()"); await sleep(1200); }
+      else failures.push("--- the message is gone on the other page " + what);
+      same("another page " + what, await text(), body);
+      same("the file of another page " + what, fs.readFileSync(twinFile, "utf8"), before);
+      // Back on its own page, it still works.
+      await go("content/pages/sheet.md");
+      if (body) await select(["words", 5]);
+      await until("the button again " + what, "return Boolean(" + button("Try again") + ")");
+      await run(button("Try again") + ".click()"); await sleep(400);
+      same("its own page " + what, (await text()).includes("**stray** words"), true);
+      await until("the page is saved " + what, "return inside.idle()");
+    }
     await run("window.slow = 0;");
     await go("content/pages/sheet.md");
   }

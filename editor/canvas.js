@@ -427,6 +427,22 @@ const hostAround = (node) => elementAt(node).closest('[data-rp-host]') ?? root;
 /** Empty a selection whose ends do not join: one of them is in a cell, in code, or in a component of its own. */
 const clearParted = () => { const range = caretRange(); return Boolean(range && staysInParts(range)) && clearSelection(true); };
 
+/** Whether a selection begins with code in a line and goes on after it. Chrome puts the letters typed over it in the wrong order. */
+function beginsWithCode(range) {
+  if (!range || range.collapsed) return false;
+  const line = lineAt(range.startContainer);
+  if (!line || line.tagName === 'PRE') return false;
+  const walker = page.createTreeWalker(line, 4);
+  while (walker.nextNode()) {
+    const text = walker.currentNode;
+    const from = text === range.startContainer ? range.startOffset : 0;
+    if (!range.intersectsNode(text) || from === text.length) continue;
+    const code = text.parentElement.closest('code');
+    return Boolean(code) && !code.contains(range.endContainer) && from === 0 && !text.previousSibling;
+  }
+  return false;
+}
+
 function placeCaret(node, atEnd = false) {
   const host = elementAt(node)?.closest('[contenteditable="true"], [contenteditable="plaintext-only"]');
   host?.focus({ preventScroll: true });
@@ -1583,7 +1599,7 @@ function listen() {
   page.addEventListener('keydown', onPasteKey, true);
   page.addEventListener('paste', onPaste);
   page.addEventListener('beforeinput', (event) => {
-    if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && clearParted()) {
+    if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && (clearParted() || beginsWithCode(caretRange()) && clearSelection(true))) {
       event.preventDefault();
       changed();
       if (event.data) page.execCommand('insertText', false, event.data);
