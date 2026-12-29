@@ -66,6 +66,7 @@ test "reader Markdown: text around the content keeps its order" {
     assert reader_markdown("{{< wrap href=\"/x/\" >}}\nOne\n\nTwo\n{{< /wrap >}}\n", ts, true) == "One\n\nTwo\n\n[/x/](/x/)\n"
     assert reader_markdown("See {{< wrap href=\"/x/\" >}}this{{< /wrap >}}.\n", ts, true) == "See [this](/x/).\n"
     assert reader_markdown("See {{< wrap href=\"/x/\" >}}this{{< /wrap >}}.\n", ts, false) == "See this.\n"
+    assert reader_markdown("See {{< wrap href=\"/x/\" >}}C:\\{{< /wrap >}}.\n", ts, true) == "See [C:\\\\](/x/).\n"
     assert reader_markdown("A {{< button text=\"b\" href=\"/b/\" >}}, c.\n", ts, true) == "A [b](/b/), c.\n"
 }
 
@@ -135,6 +136,9 @@ test "reader Markdown: marks close in the right order, and no words are lost" {
         ("<p style=\"display: none\">No</p>Caf&eacute;", "", "Café"),
         ("<video poster=\"/p.png\" src=\"/v.mp4\" title=\"Tour\">Old? <a href=\"/dl/\">Get it</a></video>", "", "![Tour](/p.png) [Tour](/v.mp4) [Get it](/dl/)"),
         ("[Note]: read", "", "\\[Note]: read"),
+        ("<a href=\"/x/\">C:\\</a> <b>D:\\ </b>", "", "[C:\\\\](/x/) **D:\\\\**"),
+        ("<ol start=\"18446744073709551615\"><li>One<li>Two</ol>", "", "1. One\n2. Two"),
+        ("<ol start=\"-4\"><li>One<li>Two</ol>", "", "1. One\n2. Two"),
         ("</b></a></li></ol><b><a href=\"/x/\">", "T", "[/x/](/x/)"),
     ] { assert rd_shown(html, title, "")? == "$copy\n" }
     assert rd_shown("<a href=\"/x/\">Our <b>best {{ content }}</b></a>", "", "offer")? == "[Our **best**](/x/)\n\noffer\n"

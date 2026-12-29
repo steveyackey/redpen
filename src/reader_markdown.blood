@@ -54,6 +54,12 @@ pub fn reader_markdown(body: str, ts: TemplateSet, addresses: bool) -> str {
                 gap = false
             }
             out.push(body[from..start])
+            if tags[i].closing && !around.is_empty() {
+                // A backslash at the end would take the bracket away.
+                let k = out.len()
+                while k > 0u64 && out.byte(k - 1u64) == '\\' { k -= 1u64 }
+                if (out.len() - k) % 2u64 == 1u64 { out.push("\\") }
+            }
             if tags[i].closing && !around.is_empty() { out.push("](${address_text(around)})") }
             if tags[i].closing && !texts.is_empty() && !out.is_empty() && !is_ws(out.byte(out.len() - 1u64)) { out.push(" ") }
             for k in 0..texts.len() {
@@ -106,7 +112,7 @@ pub fn reader_markdown(body: str, ts: TemplateSet, addresses: bool) -> str {
 
 /// Whether Markdown is a single line of text that can be the text of a link.
 priv fn is_plain_line(text: str) -> bool {
-    if text.is_empty() || text.contains("\n") || text.contains("{{<") || text.contains("[") || text.contains("]") || text.contains("`") { return false }
+    if text.is_empty() || text.contains("\n") || text.contains("{{<") || text.contains("[") || text.contains("]") || text.contains("`") || text.ends_with("\\") { return false }
     let first = text.byte(0)
     !is_ascii_digit(first) && first != '#' && first != '>' && first != '-' && first != '+' && first != '|' && first != '*' && first != '<' && first != '~'
 }
@@ -173,7 +179,7 @@ priv fn picture_text(alt: str, src: str, addresses: bool) -> str {
 }
 
 priv fn address_text(url: str) -> str {
-    let u = url.replace("\n", "").replace("\r", "").replace("<", "%3C").replace(">", "%3E")
+    let u = url.replace("\n", "").replace("\r", "").replace("\\", "\\\\").replace("<", "%3C").replace(">", "%3E")
     if u.contains(" ") || u.contains("(") || u.contains(")") { "<$u>" } else { u }
 }
 
@@ -195,7 +201,7 @@ priv fn escaped_text(text: str, in_link: bool, marked: bool) -> str {
         let next = if i + 1u64 < n { text.byte(i + 1u64) } else { ' ' }
         let mark = b == '`' || b == '*' || (brackets && (b == '[' || b == ']'))
             || (b == '<' && (is_ascii_alpha(next) || next == '/' || next == '!' || next == '?'))
-            || (b == '\\' && !is_ascii_alpha(next) && !is_ascii_digit(next) && next != ' ' && next < 0x80u8)
+            || (b == '\\' && !is_ascii_alpha(next) && !is_ascii_digit(next) && next < 0x80u8)
         if mark {
             out.push(text[from..i])
             out.push("\\")
@@ -312,6 +318,12 @@ priv fn is_block_tag(name: str) -> bool {
 }
 
 priv fn is_void_tag(name: str) -> bool { " area base br col embed hr img input link meta source track wbr ".contains(" $name ") }
+
+/// The first number of a list. Markdown allows nine digits.
+priv fn list_start(text: str) -> u64 {
+    let start = std.num.parse_u64(text) ?? 1u64
+    if start > 999_999_999u64 { 1u64 } else { start }
+}
 
 priv fn HtmlShown.is_open(s: HtmlShown, kind: str) -> bool {
     for part in s.parts { if part.kind == kind { return true } }
@@ -638,7 +650,7 @@ priv fn read_html(html: str, marked: bool, inline: bool) -> HtmlShown {
                 s.mark = "**"
             } else if (name == "ul" || name == "ol") && s.lists.len() < 16u64 {
                 // An item that only holds a list keeps its own line.
-                s.lists.push(OpenList { ordered: name == "ol", next: std.num.parse_u64(sc_attr(tag.attrs, "start")) ?? 1u64 })
+                s.lists.push(OpenList { ordered: name == "ol", next: list_start(sc_attr(tag.attrs, "start")) })
             }
             if name == "pre" {
                 let end = end_tag_at(html, pos, "pre") ?? (n, n)

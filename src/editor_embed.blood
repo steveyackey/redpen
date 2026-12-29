@@ -4904,6 +4904,9 @@ function chooseImage() {
 
 /** Where the caret is, and in which text, to see later whether someone went on writing. */
 function caretSpot() {
+  // The page keeps its caret while someone types in a field next to it.
+  const field = document.activeElement;
+  if (field && field !== $('page') && field !== document.body) return [field.id || field.name || field.tagName, field.value].join('|');
   const range = root && caretRange();
   return range ? [blocksIn(root).indexOf(blockAt(range.startContainer)), range.startOffset, elementAt(range.startContainer).textContent].join('|') : '';
 }

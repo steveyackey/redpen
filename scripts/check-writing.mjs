@@ -302,6 +302,22 @@ End words
   fs.writeFileSync(sheet, parts);
   await sleep(900);
 
+  // The caret can be outside the page by then.
+  await paste();
+  await until("the upload has started", "return !!window.finishUpload");
+  await click('document.querySelector("#filter")');
+  await type("zz");
+  await run("window.finishUpload(); window.finishUpload = null");
+  await until("the picture is there", FRAME + 'return d.querySelector("[data-rp-root] > p > img")');
+  await type("yy");
+  await sleep(1000);
+  expect("typing in the filter while a picture uploads", await run('return [document.querySelector("#filter").value, document.activeElement.id]'), ["zzyy", "filter"]);
+  await becomes("the page after an upload without the caret", swapped("Plain words\n", "Plain words\n\n" + picture() + "\n"));
+  await press("Escape", "Escape", 27);
+  await sleep(400);
+  fs.writeFileSync(sheet, parts);
+  await sleep(900);
+
   // One that ends on another page.
   await paste();
   await until("the upload has started", "return !!window.finishUpload");
