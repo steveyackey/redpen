@@ -617,6 +617,7 @@ function changed(kind) {
 
 /** Lists that began as the end of another one: they join it again when what came between is gone. */
 const cutFrom = new WeakMap();
+const originOf = (list) => { while (cutFrom.has(list)) list = cutFrom.get(list); return list; };
 
 /** Undo what browsers add on their own when lines are joined. */
 function tidy() {
@@ -630,7 +631,7 @@ function tidy() {
   for (const list of root.querySelectorAll('ul, ol')) if (!list.closest('[data-rp-md]') && !listItems(list).length) list.replaceWith(...(isBare(list) ? [] : list.childNodes));
   for (const list of root.querySelectorAll('ul, ol')) {
     const above = list.previousElementSibling;
-    if (above && cutFrom.get(list) === above) keepCaret(() => { above.append(...list.childNodes); list.remove(); });
+    if (above && cutFrom.has(list) && above.tagName === list.tagName && originOf(list) === originOf(above)) keepCaret(() => { above.append(...list.childNodes); list.remove(); });
   }
   for (const div of root.querySelectorAll(':scope > div:not([data-rp-id]):not([data-rp-md]):not([data-rp-open])')) {
     if ([...div.childNodes].some(isBlock)) div.replaceWith(...div.childNodes);
@@ -1102,6 +1103,7 @@ function inlineShortcut(range) {
 }
 
 function onInput(event) {
+  if (clearing) return;
   const field = event.target.closest?.('[data-rp-field]');
   if (field) return canvas.onTitle(field.dataset.rpField, field.textContent.replace(/\s*\n\s*/g, ' '));
   const own = event.target.closest?.('[data-rp-text]');
@@ -1239,7 +1241,7 @@ function onKey(event) {
   if (event.isComposing) return;
   const own = event.target.closest?.('[data-rp-text]');
   if (own) return onOwnTextKey(event, own);
-  const range = caretRange();
+  let range = caretRange();
   if (!range) return;
   if (/^(Enter|Backspace|Delete)$/.test(event.key) && clearAcross(range)) {
     event.preventDefault();
@@ -1257,7 +1259,14 @@ function onKey(event) {
     leaving = true;
     return canvas.onLeaving();
   }
-  if ((event.key === 'Backspace' || event.key === 'Delete') && staysApart(event, range)) return;
+  if (/^(Backspace|Delete)$/.test(event.key)) {
+    if (!range.collapsed) {
+      event.preventDefault();
+      clearSelection();
+      return changed();
+    }
+    if (staysApart(event, range)) return;
+  }
   if (event.key === 'Tab') {
     event.preventDefault();
     if (inside(cell)) return moveCell(cell, event.shiftKey ? -1 : 1);
@@ -1315,14 +1324,26 @@ function onKey(event) {
       placeCaret(line);
       return changed();
     }
-    if (/^H[1-6]$/.test(block.tagName) && range.collapsed) {
+    if (/^H[1-6]$/.test(block.tagName)) {
       event.preventDefault();
+      const cleared = clearSelection();
+      if (cleared) range = caretRange();
+      if (!root.contains(block) || !block.contains(range.startContainer)) return changed();
+      if (cleared && isBare(block)) {
+        // Nothing of the heading is left to begin a new line after.
+        const line = emptyParagraph();
+        block.replaceWith(line);
+        placeCaret(line);
+        return changed();
+      }
       const rest = page.createRange();
       rest.selectNodeContents(block);
       rest.setStart(range.startContainer, range.startOffset);
       const p = page.createElement('p');
       const tail = rest.extractContents();
       p.append(tail);
+      dropMarks(p);
+      dropMarks(block);
       if (isBare(p)) p.replaceChildren(page.createElement('br'));
       if (isBare(block)) {
         // Enter before a heading makes room above it.
@@ -1509,89 +1530,6 @@ function changeTable(table, action, cell) {
   }
   placeCaret(focus, true);
   changed();
-}
-
-// ---- Clipboard and files -------------------------------------------------
-
-function onCopy(event) {
-  let markdown;
-  let html;
-  if (picked) {
-    markdown = blockMarkdown(picked);
-    html = picked.outerHTML;
-  } else {
-    const range = caretRange();
-    if (!range || range.collapsed || elementAt(range.commonAncestorContainer).closest('pre')) return;
-    const box = page.createElement('div');
-    box.append(range.cloneContents());
-    markdown = regionMarkdown(box, '', '').trim();
-    html = box.innerHTML;
-  }
-  event.preventDefault();
-  event.clipboardData.setData('text/plain', markdown);
-  event.clipboardData.setData('text/html', html);
-  event.clipboardData.setData('text/x-redpen', markdown);
-  if (event.type === 'cut') {
-    if (picked) removeBlock(picked);
-    else if (clearAcross()) changed();
-    else page.execCommand('delete');
-  }
-}
-
-/** Markdown for HTML copied from somewhere else. */
-function markdownFromHtml(html) {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  for (const junk of doc.querySelectorAll('script, style, meta, link, title, noscript, template')) junk.remove();
-  // Google Docs wraps everything in a bold tag that is not bold.
-  for (const wrap of doc.querySelectorAll('b[style*="font-weight:normal"], b[style*="font-weight: normal"]')) wrap.replaceWith(...wrap.childNodes);
-  return regionMarkdown(doc.body, '', '', { paste: true }).trim();
-}
-
-const looksLikeMarkdown = (text) => /(^|\n)(#{1,6} |[-*+] |\d+\. |> |`{3}|\|.*\|\s*\n\|?\s*:?-)/.test(text) || /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\n]+\)/.test(text) || /\{\{<\s*[\w-]+/.test(text) || /\n\s*\n/.test(text.trim());
-
-async function onPaste(event) {
-  if (event.target.closest?.('[data-rp-field], [data-rp-text]')) return;
-  const data = event.clipboardData;
-  const files = [...data.files].filter((file) => file.type.startsWith('image/'));
-  const own = data.getData('text/x-redpen');
-  const html = data.getData('text/html');
-  const plain = data.getData('text/plain').replace(/\r\n?/g, '\n');
-  if (files.length && !own && !plain) {
-    event.preventDefault();
-    return canvas.onFiles(files);
-  }
-  const range = caretRange();
-  if (range && elementAt(range.startContainer).closest('pre')) return;
-  event.preventDefault();
-  if (range && !range.collapsed && /^https?:\/\/\S+$/.test(plain.trim())) return toggleMark('a', { href: plain.trim() });
-  if (clearAcross(range)) changed();
-  const markdown = own || (html && !/^\s*<meta[^>]*>\s*<(pre|span|div)[^>]*(vscode|monospace)/i.test(html) ? markdownFromHtml(html) : '') || (looksLikeMarkdown(plain) ? plain : '');
-  if (!markdown) return page.execCommand('insertText', false, plain);
-  await insertMarkdown(markdown, true);
-}
-
-/** Insert Markdown at the caret. A single paragraph joins the text around it. */
-async function insertMarkdown(markdown, inline = false) {
-  const body = await api('render', { markdown });
-  const elements = buildBlocks(body.blocks);
-  const range = caretRange();
-  if (range && !range.collapsed) range.deleteContents();
-  if (inline && range && elements.length === 1 && elements[0].tagName === 'P') {
-    const last = elements[0].lastChild;
-    const piece = page.createDocumentFragment();
-    piece.append(...elements[0].childNodes);
-    const block = blockAt(range.startContainer);
-    if (block && isEmpty(block)) block.replaceChildren(piece);
-    else range.insertNode(piece);
-    if (last) {
-      const after = page.createRange();
-      after.setStartAfter(last);
-      selection().removeAllRanges();
-      selection().addRange(after);
-    }
-    return changed();
-  }
-  insertBlocks(elements);
 }
 
 /** Replace a block by new Markdown for it. */

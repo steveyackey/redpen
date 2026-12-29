@@ -17,6 +17,7 @@ redpen edit my-site -p 9000 --no-open
 - Click any text and type. Markdown shortcuts work: `#` for a heading, `-` for a list, `>` for a quote.
 - Press {{< kbd >}}/{{< /kbd >}} to insert a heading, list, table, code block, image, callout, or one of [your own components](components.md).
 - Type the title of a card, callout, or other component right where you see it. The side panel has the rest of its settings.
+- Paste from another page, a website, Google Docs, or Word: headings, lists, tables, links, bold, and italic come along, while colors and fonts stay behind. Code from VS Code becomes a code block. In the title, what you paste becomes a single line of plain text.
 - Drag a block by its handle to move it.
 - Use **Markdown** in the top bar to edit the source, and **Visual** to come back.
 - A draft shows **Publish** in the top bar, which removes the draft mark. The page goes online the next time you build and deploy the site.

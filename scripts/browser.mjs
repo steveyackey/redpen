@@ -35,8 +35,8 @@ export async function openBrowser({ work, start }) {
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((done) => { socket.onopen = done; });
   let id = 0;
-  const waiting = new Map();
-  socket.onmessage = (event) => { const m = JSON.parse(event.data); waiting.get(m.id)?.(m.result ?? m); waiting.delete(m.id); };
+  const waiting = new Map(), hearing = new Map();
+  socket.onmessage = (event) => { const m = JSON.parse(event.data); hearing.get(m.method)?.(m.params); waiting.get(m.id)?.(m.result ?? m); waiting.delete(m.id); };
   // Chrome can lose the answer of a page that is just being replaced.
   const send = (method, params = {}) => new Promise((done) => {
     const mine = ++id, late = setTimeout(() => { waiting.delete(mine); done({ exceptionDetails: { text: "no answer to " + method } }); }, 2000);
@@ -52,5 +52,7 @@ export async function openBrowser({ work, start }) {
   const press = async (key, code = key, keyCode = 0, modifiers = 0) => {
     for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(key === "Enter" && type === "keyDown" && { text: "\r" }) });
   };
-  return { send, run, size, press };
+  /** Call `does` with every event of a kind that the browser reports. */
+  const on = (event, does) => hearing.set(event, does);
+  return { send, run, size, press, on };
 }

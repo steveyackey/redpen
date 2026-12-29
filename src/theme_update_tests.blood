@@ -490,6 +490,9 @@ priv fn theme_case_words(at: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Std
 test "update-theme: a path is one word for the shell" {
     assert shell_word(false, "/a/b-c_d.patch") == "/a/b-c_d.patch" && shell_word(false, "/my site/it's") == "'/my site/it'\\''s'" && shell_word(false, "") == "''"
     assert shell_word(true, "C:/a/b") == "C:/a/b" && shell_word(true, "C:\\a\\b") == "\"C:\\a\\b\"" && shell_word(true, "C:\\my site") == "\"C:\\my site\""
+    // A backslash at the end would take the quote after it into the path.
+    assert shell_word(true, "C:\\site\\") == "\"C:\\site\"" && shell_word(true, "my site\\\\") == "\"my site\"" && shell_word(true, "site\\") == "site"
+    assert shell_word(true, "C:\\") == "C:/" && shell_word(true, "\\") == "/" && shell_word(false, "/a\\") == "'/a\\'"
     if !std.os.windows() {
         provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
             theme_test_temp("")?

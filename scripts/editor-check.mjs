@@ -8,7 +8,16 @@ export async function editorCheck(name, minutes) {
   const space = workspace(name, minutes);
   const { work, start, finish } = space;
   const failures = [];
-  const { send, run, size, press } = await openBrowser(space);
+  const { send, run, size, press, on } = await openBrowser(space);
+
+  /** Make names of the editor's script reachable for `run`, as `inside.name`. Call it before `open`. */
+  async function reach(names) {
+    on("Fetch.requestPaused", async ({ requestId, request }) => {
+      const script = await (await fetch(request.url)).text() + `\nwindow.inside = { ${names.join(", ")} };`;
+      send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/javascript" }], body: Buffer.from(script).toString("base64") });
+    });
+    await send("Fetch.enable", { patterns: [{ urlPattern: "*/_redpen/edit/app.js*" }] });
+  }
 
   async function open(site, hash = "") {
     const port = await freePort();
@@ -51,5 +60,5 @@ export async function editorCheck(name, minutes) {
     else console.log(ok);
     await finish(failures.length ? 1 : 0);
   };
-  return { redpen, work, failures, send, run, size, press, open, until, expect, click, row, button, shown, settled, end };
+  return { redpen, work, failures, send, run, size, press, open, reach, until, expect, click, row, button, shown, settled, end };
 }

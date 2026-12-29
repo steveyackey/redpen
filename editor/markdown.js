@@ -115,8 +115,8 @@ function inlineTokens(nodes, context) {
         const alt = (node.getAttribute('alt') ?? '').replace(/[[\]\\]/g, '\\$&').replace(/\s*\n\s*/g, ' ');
         out.push({ type: 'raw', text: '![' + alt + '](' + linkTarget(source, node.getAttribute('title')) + ')' });
       }
-    } else if (tag === 'A' && node.hasAttribute('href')) {
-      const inner = trimmed(inlineTokens(node.childNodes, context));
+    } else if (tag === 'A' && node.hasAttribute('href') && !context.link) {
+      const inner = trimmed(inlineTokens(node.childNodes, { ...context, link: true }));
       const url = node.getAttribute('href');
       const text = node.textContent;
       if (!inner.tokens.length) continue;
@@ -129,7 +129,13 @@ function inlineTokens(nodes, context) {
       if (inner.after) out.push({ type: 'text', text: inner.after });
     } else if (MARKS[tag] || (context.paste && pastedMark(node))) {
       const mark = MARKS[tag] ?? pastedMark(node);
-      const inner = trimmed(inlineTokens(node.childNodes, context));
+      const inside = context.marks ?? [];
+      const inner = trimmed(inlineTokens(node.childNodes, { ...context, marks: [...inside, mark] }));
+      // Bold in bold is bold, and bold around a line break is only a line break.
+      if (inside.includes(mark) || inner.tokens.every((token) => token.type === 'break')) {
+        for (const text of [inner.before, inner.tokens, inner.after]) if (text.length) out.push(...(typeof text === 'string' ? [{ type: 'text', text }] : text));
+        continue;
+      }
       if (inner.before) out.push({ type: 'text', text: inner.before });
       if (inner.tokens.length) {
         const last = out.at(-1);
@@ -141,7 +147,7 @@ function inlineTokens(nodes, context) {
       if (inner.after) out.push({ type: 'text', text: inner.after });
     } else if (tag === 'INPUT' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE') {
       continue;
-    } else if (context.paste || tag === 'SPAN' || tag === 'FONT' || tag === 'LABEL' || isBlock(node)) {
+    } else if (context.paste || tag === 'SPAN' || tag === 'FONT' || tag === 'LABEL' || tag === 'A' && context.link || isBlock(node)) {
       if (isBlock(node) && out.length) out.push({ type: 'text', text: '\n' });
       out.push(...inlineTokens(node.childNodes, context));
     } else {

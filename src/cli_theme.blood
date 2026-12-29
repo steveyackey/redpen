@@ -69,8 +69,15 @@ priv fn cli_parse_theme_args(args: Vec<str>) -> ThemeArgs fails { CliUsageError 
 /// Files that `--diff` and `-o` are about: those that stay as they are, or all that differ from the newest version.
 priv fn theme_chosen(i: ThemeItem, all: bool) -> bool { stays_behind(i) || (all && (will_change(i) || is_theirs(i))) }
 
-/// `text` as one word for the shell. On Windows that is cmd, PowerShell, or Git Bash, which drops bare backslashes.
-priv fn shell_word(windows: bool, text: str) -> str {
+/// `path` as one word for the shell. On Windows that is cmd, PowerShell, or Git Bash, which drops bare backslashes.
+priv fn shell_word(windows: bool, path: str) -> str {
+    let text = path.clone()
+    if windows && text.ends_with("\\") {
+        // A backslash before the last quote would make it a part of the path.
+        while text.ends_with("\\") { text = text[0..text.len() - 1u64].clone() }
+        // The top of a drive is not the same as the drive.
+        if text.is_empty() || text.ends_with(":") { text.push("/") }
+    }
     let plain = !text.is_empty()
     for i in 0..text.len() {
         let b = text.byte(i)
