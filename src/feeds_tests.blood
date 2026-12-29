@@ -10,3 +10,18 @@ test "redirects leave files that exist alone and have no spaces in addresses" {
     assert !text.contains("%C3%BCber") && !text.contains("a.pdf")
     assert text.contains("/old%20page/ ")
 }
+
+test "an alias leaves the page of a static folder alone" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-alias")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        std.sys.Fs.make_dir_all("$root/static/tool")?
+        std.sys.write_text("$root/static/tool/index.html", "<h1>Tool</h1>")?
+        std.sys.write_text("$root/content/pages/old.md", "---\ntitle: Old\naliases: [/tool/, /before/]\n---\n\nText.\n")?
+        let _ = build_site(root, .Some("$root/public"), false)?
+        let redirects = std.sys.Fs.read_text("$root/public/_redirects")?
+        assert redirects.contains("/before/ ") && !redirects.contains("/tool/")
+    }
+}

@@ -16,6 +16,7 @@ redpen edit my-site -p 9000 --no-open
 
 - Click any text and type. Markdown shortcuts work: `#` for a heading, `-` for a list, `>` for a quote.
 - Press {{< kbd >}}/{{< /kbd >}} to insert a heading, list, table, code block, image, callout, or one of [your own components](components.md).
+- Type the title of a card, callout, or other component right where you see it. The side panel has the rest of its settings.
 - Drag a block by its handle to move it.
 - Use **Markdown** in the top bar to edit the source, and **Visual** to come back.
 - A draft shows **Publish** in the top bar, which removes the draft mark. The page goes online the next time you build and deploy the site.
@@ -44,7 +45,8 @@ On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}
 | {{< kbd >}}/{{< /kbd >}} | Insert a block or component |
 | {{< kbd >}}Ctrl+B{{< /kbd >}}, {{< kbd >}}Ctrl+I{{< /kbd >}}, {{< kbd >}}Ctrl+E{{< /kbd >}} | Bold, italic, and code |
 | {{< kbd >}}Ctrl+K{{< /kbd >}} | Add or change a link; type to find a page of your site |
-| {{< kbd >}}Ctrl+Z{{< /kbd >}}, {{< kbd >}}Ctrl+Shift+Z{{< /kbd >}} | Undo and redo. Undo takes back the latest change first, whether it is text in the page or a change to several pages, such as a move |
+| {{< kbd >}}Ctrl+Z{{< /kbd >}}, {{< kbd >}}Ctrl+Shift+Z{{< /kbd >}} | Undo and redo, starting with the latest change. That is text in the open page, or a change to other pages, such as a move. The last 20 of those are kept until you close the editor |
+| {{< kbd >}}Escape{{< /kbd >}}, then {{< kbd >}}Tab{{< /kbd >}} or {{< kbd >}}Shift+Tab{{< /kbd >}} | Leave the text for the side panel or the page list. In the text, {{< kbd >}}Tab{{< /kbd >}} alone indents list items and goes through the cells of a table |
 | {{< kbd >}}Alt+Shift+↑{{< /kbd >}}, {{< kbd >}}Alt+Shift+↓{{< /kbd >}} | Move the block up or down; in the page list, the page or section |
 | {{< kbd >}}↑{{< /kbd >}}, {{< kbd >}}↓{{< /kbd >}}, {{< kbd >}}→{{< /kbd >}}, {{< kbd >}}←{{< /kbd >}} | In the page list: go through it, open a section or its menu, and close the section |
 | {{< kbd >}}Ctrl+D{{< /kbd >}} | Duplicate the block |
@@ -65,7 +67,7 @@ Hold {{< kbd >}}Shift{{< /kbd >}} and click a page in the list to select it, the
 
 You can add tags, remove tags, publish, unpublish, and move the pages to the trash. **Undo** puts all of them back.
 
-- Selected pages stay selected when you filter or search. The editor says how many of them are not in the list, and names them before it changes them.
+- Selected pages stay selected when you filter or search. The editor says how many of them the list does not show, also in a closed group, and names them before it changes them.
 - The selection ends with each change.
 
 - Publishing gives a post without a date today's date.
@@ -79,7 +81,7 @@ The **⋯** button next to a section's name has the rest: a new page in it, anot
 
 - The order is saved as `order` in the pages and `section_order` in the section's `index.md`. redpen changes as few files as it can. A section without an `index.md` gets a [hidden one](docs-sites.md#sections-ordering-and-labels) for its name or its order.
 - A new section starts as a draft with a first page. Until you publish that page, the published site uses the folder's name for the section and puts it last.
-- If a page has the same name as one in its new section, it gets a number: `setup-2`.
+- If a page has the same address as one in its new section, it gets a number: `setup-2`. When you move the page back, it has its old address again.
 
 When you move a page to another section or change its address, redpen updates the links in it and the links to it from your other pages. A published page also gets a redirect from its old address. **Undo** puts every file back. If one of the files changes on disk in the meantime, nothing is written.
 

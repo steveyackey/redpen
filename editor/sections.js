@@ -6,6 +6,8 @@ const isIndex = (path) => /(^|\/)index\.md$/.test(path);
 const movableIn = (slug) => docsIn(slug).filter((doc) => !isIndex(doc.path)).map((doc) => doc.path);
 /** Sections that can change places. The pages at the top level always come first. */
 const movableSections = () => app.site.sections.map((section) => section.slug).filter(Boolean);
+/** The place outside of every section, by the name it has in the page list. */
+const topLevel = () => sectionName('') + ' (top level)';
 const titleOf = (path) => app.site.docs.find((doc) => doc.path === path)?.title || 'Untitled';
 
 /** Send a change to several files, show the result, and offer to undo it. */
@@ -23,7 +25,7 @@ async function arrange(action, body, message) {
     welcome();
   }
   if (done.error) app.notice(done.error);
-  toast(message(done), done.files.length ? { label: 'Undo', keep: true, run: () => app.undoChange(done.files, own ? open : null) } : null);
+  toast(message(done), done.files.length ? { label: 'Undo', files: done.files, path: own ? open : null } : null);
   return done;
 }
 
@@ -41,7 +43,7 @@ async function placePage(path, slug, before) {
   const first = docsIn(slug).length - movableIn(slug).length;
   const done = await arrange('place', { path, section: slug, pages }, (result) => from === slug
     ? '“' + title + '” is now ' + (pages.indexOf(path) + 1 + first) + ' of ' + (pages.length + first) + '.'
-    : 'Moved “' + title + '” to ' + sectionName(slug) + '.' + (result.renamed ? ' Its address is new, because the name was taken.' : '') + linksNote(result));
+    : 'Moved “' + title + '” to ' + sectionName(slug) + '.' + (result.renamed ? ' Its address got a number, because a page there has the same one.' : result.returned ? ' It has its old address again.' : '') + linksNote(result));
   return done?.path ?? null;
 }
 
@@ -192,8 +194,8 @@ function sectionMenu(slug, button) {
     { label: 'New page here', run: () => newDialog('doc', slug) },
     { label: 'Rename…', run: () => renameSection(slug) },
     ...(slug ? [
-      at > 0 ? { label: 'Move up', hint: key('Alt+Shift+↑'), run: () => stepSection(slug, -1) } : null,
-      at < movableSections().length - 1 ? { label: 'Move down', hint: key('Alt+Shift+↓'), run: () => stepSection(slug, 1) } : null,
+      at > 0 ? { label: 'Move up', hint: hintKey('Alt+Shift+↑'), run: () => stepSection(slug, -1) } : null,
+      at < movableSections().length - 1 ? { label: 'Move down', hint: hintKey('Alt+Shift+↓'), run: () => stepSection(slug, 1) } : null,
       { label: 'Change address…', run: () => moveSection(slug) },
       others.length ? { label: 'Merge into…', run: () => mergeSection(slug) } : null,
       { label: 'Delete section…', danger: true, run: () => deleteSection(slug) },
@@ -231,7 +233,7 @@ const CHOOSE = 'Choose where the pages go.';
 function targetChoice(slug) {
   const others = [...new Set(['', ...app.site.sections.map((section) => section.slug)])].filter((other) => other !== slug);
   const parent = slug.split('/').slice(0, -1).join('/');
-  const select = h('select', { 'aria-label': 'Section', required: true }, parent ? null : h('option', { value: ' ', selected: true, disabled: true }, 'Choose a section'), others.map((other) => h('option', { value: other, selected: !!parent && other === parent }, other ? sectionName(other) : sectionName('') + ' (top level)')));
+  const select = h('select', { 'aria-label': 'Section', required: true }, parent ? null : h('option', { value: ' ', selected: true, disabled: true }, 'Choose a section'), others.map((other) => h('option', { value: other, selected: !!parent && other === parent }, other ? sectionName(other) : topLevel())));
   const note = h('p', { className: 'muted', role: 'status' });
   const name = (path) => isIndex(path) ? slug.split('/').at(-1) + '.md' : path.split('/').at(-1);
   const describe = () => {
@@ -241,7 +243,7 @@ function targetChoice(slug) {
     const clashes = docsIn(slug).filter((doc) => taken.has(name(doc.path))).length;
     const inside = app.site.sections.filter((section) => section.slug.startsWith(slug + '/')).map((section) => '“' + section.title + '”');
     note.textContent = 'The pages come after the ones that are already in ' + (select.value ? '“' + sectionName(select.value) + '”' : 'the top level') + '. Links are updated, and the old addresses lead to the new ones.'
-      + (clashes ? ' ' + (clashes === 1 ? '1 page has a name that is taken there and gets' : clashes + ' pages have names that are taken there and get') + ' a number behind it.' : '')
+      + (clashes ? ' ' + (clashes === 1 ? '1 page has the same address as a page there and gets a number at the end of it.' : clashes + ' pages have the same address as pages there. Each gets a number at the end of its address.') : '')
       + (inside.length ? ' ' + inside.join(', ') + (inside.length === 1 ? ' stays' : ' stay') + ' where ' + (inside.length === 1 ? 'it is.' : 'they are.') : '');
   };
   select.addEventListener('change', describe);

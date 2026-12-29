@@ -164,9 +164,15 @@ test "editor: an app that got no answer can ask whether its change was made" {
         let (_, made) = ed_call(mut p, "POST", "/_redpen/api/many", "{\"id\":\"first\",\"action\":\"unpublish\",\"paths\":[\"content/docs/guide/one.md\"]}")
         assert value_len(value_get(made, "files")) == 1
         assert value_json(ed_call(mut p, "GET", last, "").1) == value_json(made)
-        // One that was refused was not made, and other requests do not answer for it.
-        assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"id\":\"second\",\"action\":\"trash\",\"paths\":[\"site.yaml\"]}").0 == 403u16
-        assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/last?id=second", "").1, "files")) == 0
+        // One that was refused was not made, which is known. A later change, as from another tab, hides neither.
+        let (_, refused) = ed_call(mut p, "POST", "/_redpen/api/many", "{\"id\":\"second\",\"action\":\"trash\",\"paths\":[\"site.yaml\"]}")
+        let known = ed_call(mut p, "GET", "/_redpen/api/last?id=second", "").1
+        assert value_json(value_get(known, "failed")) == value_json(refused) && value_json(value_get(known, "status")) == "403"
+        assert value_json(ed_call(mut p, "GET", last, "").1) == value_json(made)
+        // Of any other change it says nothing.
+        assert value_json(ed_call(mut p, "GET", "/_redpen/api/last?id=third", "").1) == "{}"
+        for i in 0..8 { let _ = ed_call(mut p, "POST", "/_redpen/api/many", "{\"id\":\"next-$i\",\"action\":\"trash\",\"paths\":[\"site.yaml\"]}") }
+        assert value_json(ed_call(mut p, "GET", last, "").1) == "{}"
         assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/last?id=", "").1, "files")) == 0
     }
 }

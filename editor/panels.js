@@ -43,28 +43,35 @@ function icon(name) {
 const words = (name) => name.charAt(0).toUpperCase() + name.slice(1).replace(/[_-]+/g, ' ');
 const plural = (count, one, many = one + 's') => count + ' ' + (count === 1 ? one : many);
 
-function toast(message, action) {
-  const note = h('div', { className: 'toast' }, h('span', {}, message));
+/** A message under the page. One that `stays` is there until it is removed. */
+/** Changes to several files that Undo can go back through. */
+const CHANGES_KEPT = 20;
+
+function toast(message, action, stays = false) {
+  const note = h('div', { className: 'toast' }, h('span', {}, ...[message].flat()));
   // Only the last change offers to be undone; an older one may rest on what it changed.
   if (action) for (const other of [...$('toasts').children]) if (other.querySelector('button')) other.remove();
   let latest = null;
-  if (action?.keep) {
+  if (action?.files) {
     // The Undo above the page keeps it after the message is gone.
-    app.latest = latest = { message, run: action.run, at: Date.now() };
+    latest = { message: note.textContent.replace(/\.$/, ''), files: action.files, path: action.path, after: action.after, note, at: Date.now() };
+    app.changes.push(latest);
+    if (app.changes.length > CHANGES_KEPT) app.changes.shift();
+    app.undone.length = 0;
     drawUndo();
   }
   if (action) note.append(h('button', { onclick: () => {
     note.remove();
-    if (latest && app.latest === latest) app.undoChanges(); else action.run();
+    if (!latest) action.run(); else if (app.changes.at(-1) === latest && !app.blocked) app.goBack();
   } }, action.label));
-  if (latest) latest.note = note;
   $('toasts').append(note);
   // It stays while someone reads it or is about to press the button.
   let timer;
-  const wait = () => { clearTimeout(timer); timer = setTimeout(() => note.remove(), action ? 9000 : 4000); };
+  const wait = () => { clearTimeout(timer); if (!stays) timer = setTimeout(() => note.remove(), action ? 9000 : 4000); };
   for (const type of ['pointerenter', 'focusin']) note.addEventListener(type, () => clearTimeout(timer));
   for (const type of ['pointerleave', 'focusout']) note.addEventListener(type, wait);
   wait();
+  return note;
 }
 
 // ---- Menu ----------------------------------------------------------------
@@ -97,6 +104,7 @@ function filterMenu(query) {
   const wanted = query.toLowerCase();
   const score = (item) => {
     const label = item.label.toLowerCase();
+    if (label === wanted) return -1;
     if (label.startsWith(wanted)) return 0;
     if (label.split(/\s+/).some((word) => word.startsWith(wanted))) return 1;
     return (label + ' ' + (item.words ?? '') + ' ' + (item.hint ?? '')).toLowerCase().includes(wanted) ? 2 : 3;
@@ -278,18 +286,18 @@ function drawDetails() {
     const base = app.collection('doc');
     const here = doc.path.slice(base.length + 1).split('/').slice(0, -1).join('/');
     const folders = [...new Set(['', ...app.site.sections.map((section) => section.slug), here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])];
-    const name = (folder) => folder ? app.site.sections.find((section) => section.slug === folder)?.title || words(folder.split('/').at(-1)) : 'Top level';
+    const name = (folder) => folder ? app.site.sections.find((section) => section.slug === folder)?.title || words(folder.split('/').at(-1)) : topLevel();
     if (!/(^|\/)index\.md$/.test(doc.path)) {
       main.push(labelled('Section', h('select', { onchange: (event) => placePage(doc.path, event.target.value, null).then((moved) => { if (!moved) drawDetails(); }) },
         folders.map((folder) => h('option', { value: folder, selected: folder === here }, name(folder))))));
     }
-    main.push(h('div', { className: 'pair' },
-      labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) })),
-      number('order', 'Order')));
+    main.push(labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) })));
     const there = movableIn(here);
     const at = there.indexOf(doc.path);
     if (at >= 0 && there.length > 1) main.push(h('div', { className: 'moves', role: 'group', 'aria-label': 'Place in the section' },
       h('button', { disabled: at === 0, title: key('Alt+Shift+↑') + ' in the page list', onclick: () => stepPage(doc.path, -1) }, 'Move up'), h('button', { disabled: at === there.length - 1, title: key('Alt+Shift+↓') + ' in the page list', onclick: () => stepPage(doc.path, 1) }, 'Move down')));
+    // Moving sets it, so only few people ever need the number itself.
+    main.push(h('details', { className: 'fold' }, h('summary', {}, 'Order number'), h('input', { type: 'number', min: 0, 'aria-label': 'Order number', value: text('order'), onchange: (event) => app.set('order', event.target.value === '' ? null : Number(event.target.value)) })));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
     main.push(labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url)));
@@ -395,14 +403,24 @@ function imageInput(value, onChange) {
 /** What the block section describes: a picked block, or the code or container around the caret. */
 let settingsFor = null;
 
+/** What the form of a component holds, also what was typed on the page. */
+let settingsValues = {};
+/** The picture that was just added. The details show it until someone writes below it. */
+let freshImage = null;
+
 function settingsTarget() {
   if (picked) return picked;
+  const below = root?.isConnected && freshImage?.isConnected && caretBlock();
+  if (below) {
+    if (isEmpty(below) && sibling(below, -1)?.contains(freshImage)) return freshImage;
+    freshImage = null;
+  }
   const range = root?.isConnected && caretRange();
   if (!range) return null;
   const element = elementAt(range.startContainer);
   const code = element.closest('pre')?.closest('figure.code-frame, pre');
   if (code && root.contains(code)) return code;
-  const container = element.closest('[data-rp-open]');
+  const container = element.closest('[data-rp-open]:not(rp-inline), [data-rp-name]:has([data-rp-text])');
   return container && root.contains(container) ? container : null;
 }
 
@@ -522,11 +540,14 @@ function componentForm(component, attributes, onChange) {
 
 function shortcodeSettings(element, section) {
   const component = componentOf(element.dataset.rpName);
-  const attributes = attributesOf(element);
+  const attributes = settingsValues = attributesOf(element);
   const form = componentForm(component, attributes, (name, value) => {
     attributes[name] = value;
     applyAttributes(attributes);
   });
+  // A card with text on the page needs no second place for it.
+  const second = element.dataset.rpName === 'card' && !attributes.description && blocksIn(hostOf(element)).some((block) => !isEmpty(block)) ? form.findIndex((control) => control.dataset.attribute === 'description') : -1;
+  if (second >= 0) form.splice(second, 1);
   return section(component?.label ?? words(element.dataset.rpName), component?.description ? h('p', { className: 'muted' }, component.description) : null, ...form,
     form.length ? null : h('p', { className: 'muted' }, 'This block has no settings.'));
 }
@@ -586,7 +607,8 @@ function markdownSettings(element) {
 function ask(title, content, action, submit, options = {}) {
   const dialog = $('dialog');
   const problem = h('p', { className: 'problem', role: 'alert', hidden: true });
-  const form = h('form', { method: 'dialog', onsubmit: async (event) => {
+  // What was wrong is being put right.
+  const form = h('form', { method: 'dialog', oninput: () => { problem.hidden = true; }, onsubmit: async (event) => {
     event.preventDefault();
     const message = await submit();
     if (typeof message === 'string') {
@@ -611,7 +633,7 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
   const hasPosts = app.site.docs.some((doc) => doc.kind === 'post');
   if (kind === 'post' && !hasPosts && hasDocs) kind = 'doc';
   const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
-  const section = h('select', {}, h('option', { value: '' }, 'Top level'), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
+  const section = h('select', {}, h('option', { value: '' }, topLevel()), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
   const sections = labelled('Section', section);
   const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
     kind = value;
@@ -621,7 +643,7 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
     title.focus();
   } }, label)));
   sections.hidden = kind !== 'doc';
-  const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Publish that page to publish the name and the place of the section.');
+  const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.');
   ask('New page', [kinds, labelled('Title', title), sections, about], 'Create', async () => {
     try {
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
@@ -649,11 +671,7 @@ function labelsDialog(field = 'tags') {
       if (!done) return labelsDialog(field);
       if (done.error) app.notice(done.error);
       const count = plural(done.files.filter((file) => file.path !== 'site.yaml').length, 'page');
-      toast(to ? 'Renamed “' + from + '” to “' + to + '” on ' + count : 'Removed “' + from + '” from ' + count, done.files.length ? { label: 'Undo', keep: true, run: async () => {
-        const undone = await app.undoChange(done.files);
-        if (dialog.open) labelsDialog(field);
-        return undone;
-      } } : null);
+      toast(to ? 'Renamed “' + from + '” to “' + to + '” on ' + count : 'Removed “' + from + '” from ' + count, done.files.length ? { label: 'Undo', files: done.files, after: () => { if (dialog.open && dialog.querySelector('.labels.tags')) labelsDialog(field); } } : null);
     } catch (error) { toast(error.message); }
     return labelsDialog(field);
   };
@@ -685,7 +703,7 @@ function labelsDialog(field = 'tags') {
     chips('Tags in this topic', topic.tags, valuesOf('tags'), (next) => { topic.tags = next; if (topic.name) saveTopics(); }),
     h('button', { className: 'quiet danger', onclick: async () => { topics.splice(i, 1); await saveTopics(); labelsDialog(field); } }, 'Remove')));
   dialog.className = 'wide';
-  dialog.replaceChildren(h('div', { className: 'labels' },
+  dialog.replaceChildren(h('div', { className: 'labels tags' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Tags and categories'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
     h('div', { className: 'tabs', role: 'group', 'aria-label': 'Kind of label' }, names.map((name) => h('button', { 'aria-pressed': String(name === field), onclick: () => labelsDialog(name) }, words(name)))),
     rows.length ? h('ul', { className: 'rows' }, rows) : h('p', { className: 'muted' }, 'No page has any yet. Add them in the details of a page.'),

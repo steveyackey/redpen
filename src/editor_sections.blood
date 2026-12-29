@@ -128,6 +128,24 @@ priv fn same_paths(seen: Vec<str>, there: Vec<str>) -> bool {
 
 const SECTION_CHANGED: str = "The section changed in the meantime. Nothing was changed; try again."
 
+/// The name a page had in `folder` when it was there before, if its old address is free. A page that got a
+/// number in another section loses it on the way back.
+priv fn name_from_before(p: Preview, folder: str, path: str, data: Value) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let base = docs_prefix(p).len() + 1u64
+    for old in value_string_list(data, "aliases") {
+        let stem = base_name(trim_slashes(old))
+        let to = "$folder/$stem.md"
+        // The name comes from a file someone can edit, so it has to lead to this very address, inside the docs.
+        if stem.is_empty() || stem == "index" || stem.starts_with(".") || stem.contains("\\") || !in_reach(p, to) { continue }
+        if doc_url(DocKind.Doc, to[base..to.len()], data, p.cfg.docs_path) != old || to == path { continue }
+        if std.sys.Fs.exists("${p.root}/$to")? { continue }
+        let taken = false
+        for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] { for d in docs { if d.url == old { taken = true } } }
+        if !taken { return .Some(to) }
+    }
+    .None
+}
+
 /// Put a page at a place in a section, its own or another one. `pages` is the whole section as it
 /// should be, without its `index.md`, and names the page by the path it has now.
 priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
@@ -150,8 +168,17 @@ priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, st
     if !same_paths(wanted, expected) { return edit_error(409u16, SECTION_CHANGED) }
     let plan = new_plan()
     let to = path.clone()
+    let returned = false
     if !stays {
-        to = free_name(p.root, if slug.is_empty() { dir.clone() } else { "$dir/$slug" }, file_stem(path), ".md")?
+        let folder = if slug.is_empty() { dir.clone() } else { "$dir/$slug" }
+        let i = plan_file(mut plan, p.root, path)?
+        let data = try { split_frontmatter(plan.changes[i].after)?.data } catch { yaml.Error { .. } => return edit_error(422u16, unsafe_frontmatter(path)) }
+        if name_from_before(p, folder, path, data)? is .Some(old) {
+            to = old
+            returned = base_name(to) != base_name(path)
+        } else {
+            to = free_name(p.root, folder, file_stem(path), ".md")?
+        }
         if plan_moves(p, mut plan, [(path.clone(), to.clone(), .None)])? is .Some(problem) { return edit_error(422u16, problem) }
         if doc_at(p, path) is .Some(d) { there.insert(path.clone(), Place { path: path.clone(), order: doc_page_order(d), title: d.title.clone(), source: to[dir.len() + 1u64..to.len()].clone() }) }
     }
@@ -167,7 +194,8 @@ priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, st
     }
     let m: Map<str, Value> = Map.new()
     m.insert("path", Value.Str(to.clone()))
-    m.insert("renamed", Value.Bool(base_name(to) != base_name(path)))
+    m.insert("renamed", Value.Bool(base_name(to) != base_name(path) && !returned))
+    m.insert("returned", Value.Bool(returned))
     carry_out(mut p, plan, m)?
 }
 

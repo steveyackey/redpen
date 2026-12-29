@@ -21,7 +21,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
   </header>
   <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row"><button id="show" class="quiet wide" aria-haspopup="menu" aria-label="Show" hidden><span></span><small></small></button><button id="select" class="quiet" aria-pressed="false" title="Select pages to change them together" hidden>Select</button></div></div>
   <div id="tree" role="group" aria-label="Pages" aria-describedby="tree-keys"></div>
-  <p id="tree-keys" hidden>The arrow keys move through the list. In the docs, Alt, Shift, and an arrow key move a page or a section.</p>
+  <p id="tree-keys" hidden>The arrow keys move through the list. The right arrow opens a section, and then goes to its menu. In the docs, Alt, Shift, and an arrow key move a page or a section.</p>
   <div id="selection" role="group" aria-label="Selected pages" hidden></div>
   <footer><button id="labels" class="quiet wide">Tags and categories</button><button id="trash" class="quiet wide" hidden><span>Trash</span><small></small></button></footer>
 </nav>
@@ -146,13 +146,15 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 #sidebar > header { display: flex; align-items: center; gap: .5rem; height: 3rem; padding: 0 .75rem 0 1rem; }
 #site-title { flex: 1; padding: .25rem 0; min-width: 0; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #site-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* A list that scrolls cuts off what stands outside of its rows. */
+#tree :focus-visible, #menu :focus-visible, .rows :focus-visible { outline-offset: -2px; }
 .search { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: 0 .75rem .25rem; }
 .search .row { gap: 0; }
 .search .row #show { flex: 1; min-width: 0; width: auto; }
 #select { padding: 0 .5rem; }
 #select[aria-pressed="true"] { color: var(--red); }
 #show { padding: 0 .5rem 0 calc(.25rem - 1px); }
-#show::after { content: ''; width: .375rem; height: .375rem; margin: -.125rem .125rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+#show::after { content: ''; flex: none; width: .375rem; height: .375rem; margin: -.125rem .25rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 #tree { flex: 1; overflow-y: auto; padding: 0 .5rem 1rem; scrollbar-width: thin; }
 #tree section { margin-top: .5rem; }
 #tree .muted { padding: .5rem; }
@@ -197,7 +199,7 @@ button.group[aria-expanded="true"]::before { transform: translateY(-1px) rotate(
 #selection .quiet { padding: 0 calc(.5rem - 1px); }
 label.page { cursor: pointer; user-select: none; }
 label.page input { flex: none; }
-.in-text h2 { padding: .5rem; color: var(--muted); font-weight: 600; }
+#tree section > h2 { padding: .5rem; color: var(--muted); font-weight: 600; }
 
 #stage { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border-inline: 1px solid var(--line); }
 #bar { display: flex; align-items: center; gap: .375rem; height: 3rem; padding: 0 .5rem; border-bottom: 1px solid var(--line); }
@@ -282,6 +284,7 @@ label.page input { flex: none; }
 #menu p { padding: .5rem; color: var(--muted); }
 #toasts { position: fixed; z-index: 40; bottom: 1rem; left: 50%; display: grid; gap: .5rem; justify-items: center; transform: translateX(-50%); }
 .toast { display: flex; align-items: center; gap: .75rem; padding: .5rem .875rem; border-radius: var(--radius-l); background: var(--note); color: var(--on-note); box-shadow: var(--shadow); }
+.toast a { color: inherit; text-underline-offset: 3px; }
 .toast button { min-height: 1.5rem; padding: 0 .25rem; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
 dialog { width: min(26rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); color: var(--text); box-shadow: var(--shadow); }
@@ -303,6 +306,11 @@ dialog h2 { font-size: var(--t-l); }
 .in-text small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .restored { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .moves { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.fold summary { display: flex; align-items: center; gap: .5rem; min-height: 1.5rem; color: var(--muted); cursor: pointer; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::before { content: ''; flex: none; width: .375rem; height: .375rem; margin-left: .125rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.fold[open] summary::before { transform: translateY(-1px) rotate(45deg); }
+.fold[open] summary { margin-bottom: .25rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: .25rem; }
 .tabs button { border-color: transparent; background: none; color: var(--muted); }
 .tabs button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
@@ -330,6 +338,7 @@ dialog h2 { font-size: var(--t-l); }
   #welcome { padding: 2rem 1.25rem; }
   #sidebar { position: fixed; z-index: 15; inset: 3rem auto 0 0; width: 17rem; background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
   #where, #redo, #publish.over, #bar:has(#publish:not([hidden], .over)) #view { display: none; }
+  #toasts { width: calc(100vw - 1rem); bottom: .5rem; }
   body:not(.no-sidebar) #toasts { bottom: calc(var(--foot, 0px) + .5rem); }
 }
 @media (max-width: 380px) { #undo { display: none; } }
@@ -353,6 +362,8 @@ dialog h2 { font-size: var(--t-l); }
   .page, button.small, button.group, #tools button { min-height: var(--control); }
   .segments button { min-height: 2.5rem; }
   button.icon, #tools button { min-width: var(--control); }
+  #handle:not(.narrow) button, #tree .options { width: var(--control); min-height: var(--control); }
+  .toast button { min-width: var(--control); min-height: var(--control); }
   /* Safari zooms in on smaller text fields. */
   input:not([type="checkbox"], [type="radio"], [type="color"]), textarea, select, #source { font-size: var(--t-l); }
 }
@@ -827,6 +838,9 @@ const canvas = {
   onSlash: () => {},
   onFiles: () => {},
   onOpenLink: () => {},
+  onOwnText: () => {},
+  onLeave: () => {},
+  onLeaving: () => {},
 };
 
 const PAGE_STYLE = `
@@ -834,6 +848,8 @@ const PAGE_STYLE = `
   [data-rp-root] [contenteditable] { outline: none; }
   [data-rp-title] { outline: none; caret-color: #d3202f; }
   [data-rp-title]:empty::before { content: attr(data-rp-title); opacity: .4; }
+  [data-rp-text] { cursor: text; caret-color: #d3202f; -webkit-user-drag: none; }
+  [data-rp-text]:empty::before { content: attr(aria-label); opacity: .4; }
   [data-rp-root] ::selection { background: #d3202f2e; }
   .rp-picked { outline: 2px solid #d3202f !important; outline-offset: 4px; border-radius: 2px; }
   p.rp-hint { position: relative; }
@@ -881,8 +897,7 @@ async function openPage(path, body, titles) {
     page.body.firstChild.append(mark);
   }
   const holder = mark.parentElement;
-  const alone = [...holder.childNodes].every((node) => node === mark || (node.nodeType === 3 && !node.data.trim()));
-  if (alone && holder !== page.body) {
+  if (isAlone(mark) && holder !== page.body) {
     root = holder;
     root.textContent = '';
   } else {
@@ -895,6 +910,7 @@ async function openPage(path, body, titles) {
   root.setAttribute('role', 'textbox');
   root.setAttribute('aria-multiline', 'true');
   root.setAttribute('aria-label', 'Page content');
+  root.setAttribute('aria-description', 'Press Escape, then Tab, to leave the text.');
   const style = page.createElement('style');
   style.textContent = PAGE_STYLE;
   page.head.append(style);
@@ -919,6 +935,9 @@ function fillPage(body) {
   root.replaceChildren(...buildBlocks(body.blocks));
   settle();
 }
+
+/** Whether an element holds nothing but the mark for the content. */
+const isAlone = (mark) => [...mark.parentElement.childNodes].every((node) => node === mark || (node.nodeType === 3 && !node.data.trim()));
 
 /** Elements for blocks from the server. */
 function buildBlocks(blocks) {
@@ -952,6 +971,7 @@ function buildBlock(block) {
     element.dataset.rpName = block.name;
     element.dataset.rpAttrs = JSON.stringify(block.attrs);
     element.contentEditable = 'false';
+    bindTexts(element, block);
     const slot = element.querySelector('rp-slot');
     if (block.open !== undefined && slot) {
       const host = slot.parentElement;
@@ -1005,6 +1025,28 @@ function buildBlock(block) {
   return element;
 }
 
+/** Let people type the title and the like of a component where they see them. */
+function bindTexts(element, block) {
+  const fields = componentOf(block.name)?.fields ?? [];
+  const leaves = [element, ...element.querySelectorAll('*')].filter((node) => !node.children.length && node.textContent.trim() && node.namespaceURI === page.documentElement.namespaceURI);
+  for (const [name, value] of Object.entries(block.attrs)) {
+    const field = fields.find((one) => one.name === name);
+    if (field?.kind !== 'text' || typeof value !== 'string' || !value.trim()) continue;
+    // Words that show up twice could be either field.
+    const found = leaves.filter((node) => node.textContent === value);
+    if (found.length !== 1 || found[0] === element || found[0].closest('button, script, style, pre') || Object.values(block.attrs).filter((other) => other === value).length > 1) continue;
+    // A text of its own only starts inside something that cannot be edited.
+    const text = page.createElement('span');
+    text.append(...found[0].childNodes);
+    found[0].append(text);
+    found[0].contentEditable = 'false';
+    text.dataset.rpText = name;
+    text.setAttribute('contenteditable', 'plaintext-only');
+    text.setAttribute('role', 'textbox');
+    text.setAttribute('aria-label', field.label);
+  }
+}
+
 /** Make the parts of a rendered block that need it editable. */
 function prepare(element) {
   const codes = isCode(element) ? [element] : [...element.querySelectorAll('pre, figure.code-frame')].filter((code) => !code.parentElement.closest('figure.code-frame'));
@@ -1037,8 +1079,8 @@ function settle() {
     if (![...host.children].some((child) => child.dataset.rpChrome === undefined)) host.append(emptyParagraph());
   }
   const last = root.lastElementChild;
-  // Something to click on below a block that takes no text.
-  if (last && (last.contentEditable === 'false' || last.tagName === 'TABLE' || last.tagName === 'HR')) root.append(emptyParagraph());
+  // Somewhere to write below a block that takes no text, or keeps its own.
+  if (last && takesNoText(last)) root.append(emptyParagraph());
 }
 
 const isEmpty = (element) => element.tagName === 'P' && !element.textContent.replace(HOLDERS, '').trim() && !element.querySelector('img, rp-inline, input');
@@ -1084,7 +1126,8 @@ async function refreshAround(path, titles) {
   let there = findMark(fresh);
   let here = root;
   if (!there) return;
-  if (there.parentElement.childNodes.length === 1) there = there.parentElement;
+  // The same element that `openPage` took for the content.
+  if (there.parentElement !== fresh.body && isAlone(there)) there = there.parentElement;
   while (here !== page.body && there && there !== fresh.body) {
     const mine = here.parentElement;
     const theirs = there.parentElement;
@@ -1129,7 +1172,115 @@ function caretBlock() {
 function caretRange() {
   const current = page?.getSelection();
   if (!current?.rangeCount || !root.contains(current.anchorNode)) return null;
-  return current.getRangeAt(0);
+  return withinBlock(current.getRangeAt(0));
+}
+
+const TEXT_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, td, th, pre';
+
+/**
+ * A triple click selects up to the start of the next block, and so can dragging and Shift+Down. Nothing of that
+ * block is selected, so nothing should happen to it: end the range where the last selected thing ends.
+ */
+function withinBlock(range) {
+  if (range.collapsed) return range;
+  const { startContainer, endContainer, endOffset } = range;
+  const walker = page.createTreeWalker(root, 5);
+  let node = endContainer;
+  let to = endOffset;
+  if (node.nodeType === 1) {
+    const next = node.childNodes[endOffset];
+    if (!next) while (node.lastChild) node = node.lastChild;
+    walker.currentNode = node = next ?? node;
+    to = next ? 0 : Infinity;
+  } else walker.currentNode = node;
+  const block = elementAt(node === root ? null : node)?.closest(TEXT_BLOCKS);
+  const start = page.createRange();
+  start.setStart(startContainer, range.startOffset);
+  for (; node && node !== root; node = walker.previousNode(), to = Infinity) {
+    const first = node === startContainer ? range.startOffset : 0;
+    if (start.comparePoint(node, node.nodeType === 3 ? Math.min(to, node.length) : 0) < 0) break;
+    const parent = elementAt(node);
+    if (!root.contains(parent) || parent.closest('[data-rp-chrome]')) continue;
+    if (node.nodeType === 3 ? !node.data.slice(first, to).replace(HOLDERS, '').trim() : !to || !node.matches('img, br, hr, rp-inline, [contenteditable="false"]')) continue;
+    if (block && parent.closest(TEXT_BLOCKS) === block) return range;
+    const own = range.cloneRange();
+    if (node.nodeType === 3) own.setEnd(node, Math.min(to, node.length));
+    else if (node.tagName === 'BR') own.setEndBefore(node);
+    else own.setEndAfter(node);
+    return own;
+  }
+  // Only the line break after a text is selected, or an empty block.
+  const from = elementAt(startContainer).closest(TEXT_BLOCKS);
+  if (from && from !== block && isEmpty(from)) { const own = range.cloneRange(); own.collapse(true); return own; }
+  return range;
+}
+
+/** Make the selection what `caretRange` says, before the browser itself changes what is selected. */
+function trimSelection() {
+  const range = caretRange();
+  if (!range || range.collapsed && selection().isCollapsed) return;
+  const real = selection().getRangeAt(0);
+  if (real.endContainer === range.endContainer && real.endOffset === range.endOffset) return;
+  const ends = [range.startContainer, range.startOffset, range.endContainer, range.endOffset];
+  const backward = selection().anchorNode === real.endContainer && selection().anchorOffset === real.endOffset;
+  selection().setBaseAndExtent(...(backward ? [ends[2], ends[3], ends[0], ends[1]] : ends));
+}
+
+/** A triple click takes the text it was on, and nothing of the block after it. */
+function keepToBlock(event) {
+  const block = event.detail >= 3 && root.contains(event.target) && event.target.closest(TEXT_BLOCKS);
+  const current = selection();
+  if (!block || !current.rangeCount || event.target.closest('[data-rp-text]')) return;
+  const range = current.getRangeAt(0);
+  if (!block.contains(range.startContainer)) return;
+  const list = [...block.children].find((child) => /^[UO]L$/.test(child.tagName));
+  const end = list ? [...block.childNodes].indexOf(list) : block.childNodes.length;
+  // Before a component that has a title, Chrome selects nothing at all.
+  if (range.collapsed) { if (!block.matches('pre') && !isEmpty(block)) current.setBaseAndExtent(block, 0, block, end); return; }
+  if (!block.contains(range.endContainer)) current.setBaseAndExtent(range.startContainer, range.startOffset, block, end);
+}
+
+/** The component whose text a node is in, or the page. */
+const hostAround = (node) => elementAt(node).closest('[data-rp-host]') ?? root;
+
+/**
+ * Empty a selection that begins in one component and ends in another place. What is left of either text
+ * stays where it is; browsers would join the two. Returns false for any other selection.
+ */
+function clearAcross(range = caretRange()) {
+  if (!range || range.collapsed || !root.contains(range.endContainer) || hostAround(range.startContainer) === hostAround(range.endContainer)) return false;
+  const first = elementAt(range.startContainer).closest(TEXT_BLOCKS);
+  const whole = page.createRange();
+  const clear = (parent) => {
+    for (const block of blocksIn(parent)) {
+      if (!range.intersectsNode(block)) continue;
+      whole.selectNode(block);
+      const inside = range.compareBoundaryPoints(Range.START_TO_START, whole) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, whole) >= 0;
+      if (inside) { block.remove(); continue; }
+      if (block.dataset.rpOpen !== undefined) { clear(hostOf(block)); continue; }
+      if (block.dataset.rpMd !== undefined) continue;
+      for (const part of block.tagName === 'TABLE' ? block.querySelectorAll('th, td') : [isCode(block) ? codeOf(block) : block]) {
+        if (!range.intersectsNode(part)) continue;
+        whole.selectNodeContents(part);
+        if (range.compareBoundaryPoints(Range.START_TO_START, whole) > 0) whole.setStart(range.startContainer, range.startOffset);
+        if (range.compareBoundaryPoints(Range.END_TO_END, whole) < 0) whole.setEnd(range.endContainer, range.endOffset);
+        whole.deleteContents();
+        if (!part.childNodes.length || !part.textContent && !part.querySelector('img, br, rp-inline')) part.append(page.createElement('br'));
+      }
+    }
+  };
+  const start = page.createRange();
+  start.setStart(range.startContainer, range.startOffset);
+  clear(root);
+  settle();
+  if (first?.isConnected && !first.textContent) placeCaret(first);
+  else if (first?.isConnected) {
+    const { startContainer: text, startOffset: at } = start;
+    // Browsers drop a space at the end of a line when typing goes on there.
+    if (text.nodeType === 3 && at && text.data[at - 1] === ' ') text.replaceData(at - 1, 1, NBSP);
+    selection().setBaseAndExtent(text, at, text, at);
+  } else enterBlock(blocksIn(root)[0]);
+  return true;
 }
 
 function placeCaret(node, atEnd = false) {
@@ -1201,7 +1352,7 @@ const past = [];
 const future = [];
 let typing = 0;
 /** Reads and writes what else an undo step covers. */
-const memory = { read: () => null, write: () => {} };
+const memory = { read: () => null, write: () => {}, fresh: () => {} };
 
 function pathTo(node) {
   const path = [];
@@ -1236,6 +1387,7 @@ function remember(kind = 'change') {
   const step = snapshot();
   const merge = kind === 'typing' && typing > now - 700 && past.length > 1;
   typing = kind === 'typing' ? (merge ? typing : now) : 0;
+  memory.fresh();
   if (merge) past[past.length - 1] = step;
   else past.push(step);
   if (past.length > 300) past.shift();
@@ -1262,14 +1414,14 @@ function restore(step) {
 
 function undo() {
   if (past.length < 2) return;
-  future.push(past.pop());
+  future.push({ ...past.pop(), undone: Date.now() });
   restore(past.at(-1));
 }
 
 function redo() {
   if (!future.length) return;
   const step = future.pop();
-  past.push(step);
+  past.push({ ...step, at: Date.now() });
   restore(step);
 }
 
@@ -1728,6 +1880,8 @@ function inlineShortcut(range) {
 function onInput(event) {
   const field = event.target.closest?.('[data-rp-field]');
   if (field) return canvas.onTitle(field.dataset.rpField, field.textContent.replace(/\s*\n\s*/g, ' '));
+  const own = event.target.closest?.('[data-rp-text]');
+  if (own) return onOwnText(own);
   const range = caretRange();
   if (!range) return changed('typing');
   const block = blockAt(range.startContainer);
@@ -1743,6 +1897,108 @@ function onInput(event) {
   changed(event.inputType?.startsWith('insertText') || event.inputType?.startsWith('deleteContent') || event.inputType === 'insertCompositionText' ? 'typing' : 'change');
 }
 
+/** The title and the like of a component changed on the page: its tag says so too. */
+function onOwnText(node) {
+  const element = node.closest('[data-rp-name]');
+  // Browsers leave a line break behind in an emptied line.
+  if (!node.textContent) node.replaceChildren();
+  const attributes = { ...attributesOf(element), [node.dataset.rpText]: node.textContent.replace(/\s*\n\s*/g, ' ').trim() };
+  element.dataset.rpAttrs = JSON.stringify(attributes);
+  element.dataset[element.dataset.rpOpen === undefined ? 'rpMd' : 'rpOpen'] = openTag(element.dataset.rpName, attributes);
+  canvas.onOwnText(element, node.dataset.rpText, attributes[node.dataset.rpText]);
+  changed('typing');
+}
+
+function onOwnTextKey(event, node) {
+  const element = node.closest('[data-rp-name]');
+  const range = caretRange();
+  if (event.key === 'Enter' || event.key === 'ArrowDown' && !event.shiftKey && !event.metaKey && caretAtEdge(range, node, true)) {
+    event.preventDefault();
+    // On to the text of the component, or to what stands below it.
+    if (element.dataset.rpOpen !== undefined && blocksIn(hostOf(element))[0].compareDocumentPosition(node) & 2) return enterBlock(element);
+    if (event.key === 'ArrowDown' && sibling(element, 1)) return enterBlock(sibling(element, 1));
+    return writeAfter(element);
+  }
+  if (event.key === 'ArrowUp' && !event.shiftKey && !event.metaKey && caretAtEdge(range, node)) {
+    const previous = sibling(element, -1);
+    if (previous) { event.preventDefault(); enterBlock(previous, true); }
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    pick(element);
+  } else if (event.key === ' ' && node.closest('summary')) {
+    // A space would open and close it.
+    event.preventDefault();
+    page.execCommand('insertText', false, ' ');
+  }
+  return undefined;
+}
+
+/** Put the caret behind a block that takes no text: in the empty paragraph there, or in a new one. */
+function writeAfter(element) {
+  const block = blockAt(element) ?? element;
+  if (picked) pick(null);
+  if (block !== element && block.textContent.replace(HOLDERS, '').trim()) {
+    // It stands in the middle of a text.
+    const range = page.createRange();
+    range.setStartAfter(element);
+    elementAt(range.startContainer).closest('[contenteditable="true"]').focus({ preventScroll: true });
+    selection().removeAllRanges();
+    selection().addRange(range);
+    return;
+  }
+  const next = sibling(block, 1);
+  const p = next && isEmpty(next) ? next : emptyParagraph();
+  if (p !== next) { block.after(p); placeCaret(p); changed(); } else placeCaret(p);
+}
+
+/** Whether the next Tab leaves the text, after Escape. */
+let leaving = false;
+
+/** Tab belongs to lists, tables, and code, so Escape first tells it to go to the next part of the window. */
+function onLeave(event) {
+  if (leaving && event.key === 'Tab') {
+    leaving = false;
+    event.preventDefault();
+    canvas.onLeave(event.shiftKey);
+    return true;
+  }
+  if (event.key !== 'Shift') leaving = false;
+  return false;
+}
+
+/**
+ * At the edge of a text: Backspace and Delete take the next thing as a whole when it is a component, a picture,
+ * or a table, and never move text into a component or out of it. Returns whether that was the case.
+ */
+function staysApart(event, range) {
+  const forward = event.key === 'Delete';
+  const text = elementAt(range.startContainer).closest(TEXT_BLOCKS);
+  if (!range.collapsed || !text || text.matches('td, th, pre') || !root.contains(text) || !caretAtEdge(range, text, forward)) return false;
+  // Backspace first takes an item out of its list.
+  if (!forward && text.closest('li')) return false;
+  let node = text;
+  while (!sibling(node, forward ? 1 : -1)) {
+    const parent = node.parentElement;
+    if (parent === root) return false;
+    if (parent.dataset.rpHost !== undefined) {
+      event.preventDefault();
+      if (isEmpty(text) && blocksIn(parent).length === 1) pick(parent.closest('[data-rp-open]'));
+      return true;
+    }
+    if (!forward) return false;
+    node = parent;
+  }
+  const near = sibling(node, forward ? 1 : -1);
+  if (!takesNoText(near)) return false;
+  event.preventDefault();
+  if (isEmpty(text) && node === text && sibling(text, forward ? -1 : 1)) {
+    text.remove();
+    changed();
+  }
+  pick(near);
+  return true;
+}
+
 function onKey(event) {
   const field = event.target.closest?.('[data-rp-field]');
   if (field) {
@@ -1754,10 +2010,17 @@ function onKey(event) {
     }
     return;
   }
-  if (event.isComposing) return;
+  if (onLeave(event)) return;
   if (picked) return onPickedKey(event);
+  if (event.isComposing) return;
+  const own = event.target.closest?.('[data-rp-text]');
+  if (own) return onOwnTextKey(event, own);
   const range = caretRange();
   if (!range) return;
+  if (/^(Enter|Backspace|Delete)$/.test(event.key) && clearAcross(range)) {
+    event.preventDefault();
+    return changed();
+  }
   const block = blockAt(range.startContainer);
   if (!block) return;
   const item = elementAt(range.startContainer).closest('li');
@@ -1766,6 +2029,11 @@ function onKey(event) {
 
   if (isCode(block) || elementAt(range.startContainer).closest('pre')) return onCodeKey(event, block, range);
 
+  if (event.key === 'Escape') {
+    leaving = true;
+    return canvas.onLeaving();
+  }
+  if ((event.key === 'Backspace' || event.key === 'Delete') && staysApart(event, range)) return;
   if (event.key === 'Tab') {
     event.preventDefault();
     if (inside(cell)) return moveCell(cell, event.shiftKey ? -1 : 1);
@@ -1869,25 +2137,6 @@ function onKey(event) {
       rename(block, 'p');
       return changed();
     }
-    const previous = sibling(line, -1);
-    if (previous && takesNoText(previous)) {
-      event.preventDefault();
-      if (isEmpty(line) && sibling(line, 1)) line.remove();
-      pick(previous);
-      return;
-    }
-    if (!previous && line.parentElement.dataset.rpHost !== undefined) {
-      event.preventDefault();
-      const container = line.closest('[data-rp-open]');
-      if (isEmpty(line) && blocksIn(line.parentElement).length === 1) pick(container);
-    }
-  }
-  if (event.key === 'Delete' && range.collapsed) {
-    const next = sibling(block, 1);
-    if (next && takesNoText(next) && caretAtEdge(range, block, true)) {
-      event.preventDefault();
-      pick(next);
-    }
   }
   if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && range.collapsed && !event.shiftKey && !event.altKey) {
     const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -1899,14 +2148,18 @@ function onKey(event) {
   }
 }
 
-const takesNoText = (element) => element.contentEditable === 'false' || element.tagName === 'HR' || element.tagName === 'TABLE';
+/** Text from outside never joins these: pictures, rules, tables, and components, which have a text of their own. */
+const takesNoText = (element) => element.contentEditable === 'false' || element.dataset.rpOpen !== undefined || element.tagName === 'HR' || element.tagName === 'TABLE';
 
 function onCodeKey(event, block, range) {
   const code = elementAt(range.startContainer).closest('pre')?.querySelector('code') ?? codeOf(block);
   if (event.key === 'Tab') {
     event.preventDefault();
     page.execCommand('insertText', false, '  ');
-  } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) || event.key === 'Escape') {
+  } else if (event.key === 'Escape') {
+    leaving = true;
+    canvas.onLeaving();
+  } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
     leaveCode(block);
   } else if (event.key === 'ArrowDown' && range.collapsed && caretAtEdge(range, code, true) && !textAfter(code, range).includes('\n\n')) {
@@ -1946,13 +2199,21 @@ function leaveCode(block) {
 function onPickedKey(event) {
   const element = picked;
   if (event.metaKey || event.ctrlKey) return;
+  // Typing goes on after it, so that nothing typed is lost.
+  if (event.key.length === 1 || event.key === 'Process' || event.key === 'Dead') return writeAfter(element);
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    return canvas.onLeave(event.shiftKey);
+  }
   if (event.key === 'Backspace' || event.key === 'Delete') {
     event.preventDefault();
     removeBlock(element);
   } else if (event.key === 'Enter') {
     event.preventDefault();
+    const block = blockAt(element) ?? element;
+    if (block !== element && block.textContent.replace(HOLDERS, '').trim()) return writeAfter(element);
     const p = emptyParagraph();
-    element.after(p);
+    block.after(p);
     pick(null);
     placeCaret(p);
     changed();
@@ -1966,7 +2227,8 @@ function onPickedKey(event) {
       enterBlock(next, step < 0);
     }
   } else if (event.key === 'Escape') {
-    pick(null);
+    leaving = true;
+    canvas.onLeaving();
   }
 }
 
@@ -2047,6 +2309,7 @@ function onCopy(event) {
   event.clipboardData.setData('text/x-redpen', markdown);
   if (event.type === 'cut') {
     if (picked) removeBlock(picked);
+    else if (clearAcross()) changed();
     else page.execCommand('delete');
   }
 }
@@ -2063,7 +2326,7 @@ function markdownFromHtml(html) {
 const looksLikeMarkdown = (text) => /(^|\n)(#{1,6} |[-*+] |\d+\. |> |`{3}|\|.*\|\s*\n\|?\s*:?-)/.test(text) || /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\n]+\)/.test(text) || /\{\{<\s*[\w-]+/.test(text) || /\n\s*\n/.test(text.trim());
 
 async function onPaste(event) {
-  if (event.target.closest?.('[data-rp-field]')) return;
+  if (event.target.closest?.('[data-rp-field], [data-rp-text]')) return;
   const data = event.clipboardData;
   const files = [...data.files].filter((file) => file.type.startsWith('image/'));
   const own = data.getData('text/x-redpen');
@@ -2077,6 +2340,7 @@ async function onPaste(event) {
   if (range && elementAt(range.startContainer).closest('pre')) return;
   event.preventDefault();
   if (range && !range.collapsed && /^https?:\/\/\S+$/.test(plain.trim())) return toggleMark('a', { href: plain.trim() });
+  if (clearAcross(range)) changed();
   const markdown = own || (html && !/^\s*<meta[^>]*>\s*<(pre|span|div)[^>]*(vscode|monospace)/i.test(html) ? markdownFromHtml(html) : '') || (looksLikeMarkdown(plain) ? plain : '');
   if (!markdown) return page.execCommand('insertText', false, plain);
   await insertMarkdown(markdown, true);
@@ -2131,6 +2395,10 @@ function onClick(event) {
       return;
     }
   }
+  if (target.closest('[data-rp-text]')) {
+    event.preventDefault();
+    return pick(null);
+  }
   if (!root.contains(target)) {
     if (!target.closest?.('[data-rp-field], a, button, input, select, summary')) pick(null);
     return;
@@ -2170,6 +2438,14 @@ function listen() {
       if (type !== 'keydown') event.preventDefault();
     }, true);
   }
+  for (const type of ['keydown', 'beforeinput', 'copy', 'cut', 'paste', 'mouseup']) {
+    page.addEventListener(type, (event) => {
+      if (root?.isConnected && !(type === 'keydown' && /^(Shift|Control|Alt|Meta|CapsLock|Escape|Arrow.*|Home|End|Page.*)$/.test(event.key))) trimSelection();
+    }, true);
+  }
+  page.addEventListener('mouseup', keepToBlock, true);
+  // Typing over a selection that crosses the edge of a component.
+  page.addEventListener('compositionstart', () => { if (clearAcross()) changed(); }, true);
   page.addEventListener('input', onInput);
   page.addEventListener('keydown', (event) => {
     if (!canvas.onShortcut(event)) onKey(event);
@@ -2179,6 +2455,14 @@ function listen() {
   page.addEventListener('cut', onCopy);
   page.addEventListener('paste', onPaste);
   page.addEventListener('beforeinput', (event) => {
+    if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && clearAcross()) {
+      event.preventDefault();
+      changed();
+      if (event.data) page.execCommand('insertText', false, event.data);
+    } else if (event.inputType.startsWith('delete') && event.cancelable && clearAcross()) {
+      event.preventDefault();
+      changed();
+    }
     if (event.inputType === 'historyUndo') { event.preventDefault(); undoLatest(); }
     if (event.inputType === 'historyRedo') { event.preventDefault(); redo(); }
   });
@@ -2252,28 +2536,35 @@ function icon(name) {
 const words = (name) => name.charAt(0).toUpperCase() + name.slice(1).replace(/[_-]+/g, ' ');
 const plural = (count, one, many = one + 's') => count + ' ' + (count === 1 ? one : many);
 
-function toast(message, action) {
-  const note = h('div', { className: 'toast' }, h('span', {}, message));
+/** A message under the page. One that `stays` is there until it is removed. */
+/** Changes to several files that Undo can go back through. */
+const CHANGES_KEPT = 20;
+
+function toast(message, action, stays = false) {
+  const note = h('div', { className: 'toast' }, h('span', {}, ...[message].flat()));
   // Only the last change offers to be undone; an older one may rest on what it changed.
   if (action) for (const other of [...$('toasts').children]) if (other.querySelector('button')) other.remove();
   let latest = null;
-  if (action?.keep) {
+  if (action?.files) {
     // The Undo above the page keeps it after the message is gone.
-    app.latest = latest = { message, run: action.run, at: Date.now() };
+    latest = { message: note.textContent.replace(/\.$/, ''), files: action.files, path: action.path, after: action.after, note, at: Date.now() };
+    app.changes.push(latest);
+    if (app.changes.length > CHANGES_KEPT) app.changes.shift();
+    app.undone.length = 0;
     drawUndo();
   }
   if (action) note.append(h('button', { onclick: () => {
     note.remove();
-    if (latest && app.latest === latest) app.undoChanges(); else action.run();
+    if (!latest) action.run(); else if (app.changes.at(-1) === latest && !app.blocked) app.goBack();
   } }, action.label));
-  if (latest) latest.note = note;
   $('toasts').append(note);
   // It stays while someone reads it or is about to press the button.
   let timer;
-  const wait = () => { clearTimeout(timer); timer = setTimeout(() => note.remove(), action ? 9000 : 4000); };
+  const wait = () => { clearTimeout(timer); if (!stays) timer = setTimeout(() => note.remove(), action ? 9000 : 4000); };
   for (const type of ['pointerenter', 'focusin']) note.addEventListener(type, () => clearTimeout(timer));
   for (const type of ['pointerleave', 'focusout']) note.addEventListener(type, wait);
   wait();
+  return note;
 }
 
 // ---- Menu ----------------------------------------------------------------
@@ -2306,6 +2597,7 @@ function filterMenu(query) {
   const wanted = query.toLowerCase();
   const score = (item) => {
     const label = item.label.toLowerCase();
+    if (label === wanted) return -1;
     if (label.startsWith(wanted)) return 0;
     if (label.split(/\s+/).some((word) => word.startsWith(wanted))) return 1;
     return (label + ' ' + (item.words ?? '') + ' ' + (item.hint ?? '')).toLowerCase().includes(wanted) ? 2 : 3;
@@ -2487,18 +2779,18 @@ function drawDetails() {
     const base = app.collection('doc');
     const here = doc.path.slice(base.length + 1).split('/').slice(0, -1).join('/');
     const folders = [...new Set(['', ...app.site.sections.map((section) => section.slug), here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])];
-    const name = (folder) => folder ? app.site.sections.find((section) => section.slug === folder)?.title || words(folder.split('/').at(-1)) : 'Top level';
+    const name = (folder) => folder ? app.site.sections.find((section) => section.slug === folder)?.title || words(folder.split('/').at(-1)) : topLevel();
     if (!/(^|\/)index\.md$/.test(doc.path)) {
       main.push(labelled('Section', h('select', { onchange: (event) => placePage(doc.path, event.target.value, null).then((moved) => { if (!moved) drawDetails(); }) },
         folders.map((folder) => h('option', { value: folder, selected: folder === here }, name(folder))))));
     }
-    main.push(h('div', { className: 'pair' },
-      labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) })),
-      number('order', 'Order')));
+    main.push(labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) })));
     const there = movableIn(here);
     const at = there.indexOf(doc.path);
     if (at >= 0 && there.length > 1) main.push(h('div', { className: 'moves', role: 'group', 'aria-label': 'Place in the section' },
       h('button', { disabled: at === 0, title: key('Alt+Shift+↑') + ' in the page list', onclick: () => stepPage(doc.path, -1) }, 'Move up'), h('button', { disabled: at === there.length - 1, title: key('Alt+Shift+↓') + ' in the page list', onclick: () => stepPage(doc.path, 1) }, 'Move down')));
+    // Moving sets it, so only few people ever need the number itself.
+    main.push(h('details', { className: 'fold' }, h('summary', {}, 'Order number'), h('input', { type: 'number', min: 0, 'aria-label': 'Order number', value: text('order'), onchange: (event) => app.set('order', event.target.value === '' ? null : Number(event.target.value)) })));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
     main.push(labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url)));
@@ -2604,14 +2896,24 @@ function imageInput(value, onChange) {
 /** What the block section describes: a picked block, or the code or container around the caret. */
 let settingsFor = null;
 
+/** What the form of a component holds, also what was typed on the page. */
+let settingsValues = {};
+/** The picture that was just added. The details show it until someone writes below it. */
+let freshImage = null;
+
 function settingsTarget() {
   if (picked) return picked;
+  const below = root?.isConnected && freshImage?.isConnected && caretBlock();
+  if (below) {
+    if (isEmpty(below) && sibling(below, -1)?.contains(freshImage)) return freshImage;
+    freshImage = null;
+  }
   const range = root?.isConnected && caretRange();
   if (!range) return null;
   const element = elementAt(range.startContainer);
   const code = element.closest('pre')?.closest('figure.code-frame, pre');
   if (code && root.contains(code)) return code;
-  const container = element.closest('[data-rp-open]');
+  const container = element.closest('[data-rp-open]:not(rp-inline), [data-rp-name]:has([data-rp-text])');
   return container && root.contains(container) ? container : null;
 }
 
@@ -2731,11 +3033,14 @@ function componentForm(component, attributes, onChange) {
 
 function shortcodeSettings(element, section) {
   const component = componentOf(element.dataset.rpName);
-  const attributes = attributesOf(element);
+  const attributes = settingsValues = attributesOf(element);
   const form = componentForm(component, attributes, (name, value) => {
     attributes[name] = value;
     applyAttributes(attributes);
   });
+  // A card with text on the page needs no second place for it.
+  const second = element.dataset.rpName === 'card' && !attributes.description && blocksIn(hostOf(element)).some((block) => !isEmpty(block)) ? form.findIndex((control) => control.dataset.attribute === 'description') : -1;
+  if (second >= 0) form.splice(second, 1);
   return section(component?.label ?? words(element.dataset.rpName), component?.description ? h('p', { className: 'muted' }, component.description) : null, ...form,
     form.length ? null : h('p', { className: 'muted' }, 'This block has no settings.'));
 }
@@ -2795,7 +3100,8 @@ function markdownSettings(element) {
 function ask(title, content, action, submit, options = {}) {
   const dialog = $('dialog');
   const problem = h('p', { className: 'problem', role: 'alert', hidden: true });
-  const form = h('form', { method: 'dialog', onsubmit: async (event) => {
+  // What was wrong is being put right.
+  const form = h('form', { method: 'dialog', oninput: () => { problem.hidden = true; }, onsubmit: async (event) => {
     event.preventDefault();
     const message = await submit();
     if (typeof message === 'string') {
@@ -2820,7 +3126,7 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
   const hasPosts = app.site.docs.some((doc) => doc.kind === 'post');
   if (kind === 'post' && !hasPosts && hasDocs) kind = 'doc';
   const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
-  const section = h('select', {}, h('option', { value: '' }, 'Top level'), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
+  const section = h('select', {}, h('option', { value: '' }, topLevel()), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
   const sections = labelled('Section', section);
   const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
     kind = value;
@@ -2830,7 +3136,7 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
     title.focus();
   } }, label)));
   sections.hidden = kind !== 'doc';
-  const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Publish that page to publish the name and the place of the section.');
+  const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.');
   ask('New page', [kinds, labelled('Title', title), sections, about], 'Create', async () => {
     try {
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
@@ -2858,11 +3164,7 @@ function labelsDialog(field = 'tags') {
       if (!done) return labelsDialog(field);
       if (done.error) app.notice(done.error);
       const count = plural(done.files.filter((file) => file.path !== 'site.yaml').length, 'page');
-      toast(to ? 'Renamed “' + from + '” to “' + to + '” on ' + count : 'Removed “' + from + '” from ' + count, done.files.length ? { label: 'Undo', keep: true, run: async () => {
-        const undone = await app.undoChange(done.files);
-        if (dialog.open) labelsDialog(field);
-        return undone;
-      } } : null);
+      toast(to ? 'Renamed “' + from + '” to “' + to + '” on ' + count : 'Removed “' + from + '” from ' + count, done.files.length ? { label: 'Undo', files: done.files, after: () => { if (dialog.open && dialog.querySelector('.labels.tags')) labelsDialog(field); } } : null);
     } catch (error) { toast(error.message); }
     return labelsDialog(field);
   };
@@ -2894,7 +3196,7 @@ function labelsDialog(field = 'tags') {
     chips('Tags in this topic', topic.tags, valuesOf('tags'), (next) => { topic.tags = next; if (topic.name) saveTopics(); }),
     h('button', { className: 'quiet danger', onclick: async () => { topics.splice(i, 1); await saveTopics(); labelsDialog(field); } }, 'Remove')));
   dialog.className = 'wide';
-  dialog.replaceChildren(h('div', { className: 'labels' },
+  dialog.replaceChildren(h('div', { className: 'labels tags' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Tags and categories'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
     h('div', { className: 'tabs', role: 'group', 'aria-label': 'Kind of label' }, names.map((name) => h('button', { 'aria-pressed': String(name === field), onclick: () => labelsDialog(name) }, words(name)))),
     rows.length ? h('ul', { className: 'rows' }, rows) : h('p', { className: 'muted' }, 'No page has any yet. Add them in the details of a page.'),
@@ -3058,7 +3360,7 @@ const groupOf = (doc) => doc.kind === 'doc' ? 'doc/' + doc.section : doc.kind;
 
 function pageRow(doc, similar) {
   // A section has the name of its first page, which would else seem to be in there twice.
-  const notes = [doc.kind === 'doc' && doc.section && isIndex(doc.path) ? 'First page' : '', doc.draft ? 'Draft' : ''].filter(Boolean);
+  const notes = [doc.kind === 'doc' && doc.section && isIndex(doc.path) ? 'First page' : '', doc.draft && filter !== 'Drafts' ? 'Draft' : ''].filter(Boolean);
   const content = [h('span', {}, doc.title || 'Untitled', similar && doc.date ? h('small', {}, dayOf(doc.date)) : null), notes.length ? h('small', {}, notes.join(' · ')) : null];
   if (chosenPages) return choiceRow(doc, 'page' + (similar ? ' full' : ''), ...content);
   return h('a', {
@@ -3076,10 +3378,10 @@ function marked(text, query) {
 }
 
 /** What the filter says about a search: how much it found. */
-const showFound = (count) => { $('show').lastElementChild.textContent = count + ' found'; };
+const showFound = (count, how = 'found') => { $('show').lastElementChild.textContent = count + ' ' + how; };
 
 function resultRow(doc, text) {
-  const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? placeOf(doc) + (doc.draft ? ' · Draft' : '')));
+  const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? placeOf(doc) + (doc.draft && filter !== 'Drafts' ? ' · Draft' : '')));
   if (chosenPages) return choiceRow(doc, 'page full', content);
   return h('a', { href: linkOf(doc.path), className: 'page full', 'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path }, content);
 }
@@ -3093,6 +3395,14 @@ const TEXT_MOST = 50;
 let inText = { site: null, query: '', items: [] };
 let textTimer = 0;
 
+/** Empty the search field once the pages it found are gone. */
+function endSearch() {
+  const query = $('filter').value.trim();
+  if (!query || findPages(query).length || inText.query === query && inText.items.some((item) => app.site.docs.some((doc) => doc.path === item.path))) return;
+  $('filter').value = '';
+  drawTree();
+}
+
 /** Pages with the query in their text, under those that have it in the title. */
 function searchText(query, found, keep, box, empty) {
   clearTimeout(textTimer);
@@ -3102,8 +3412,9 @@ function searchText(query, found, keep, box, empty) {
     const items = inText.items.filter((item) => docs.has(item.path) && !titles.has(item.path) && (!keep || keep(docs.get(item.path))));
     empty.hidden = found.length > 0 || items.length > 0;
     const more = inText.items.length >= TEXT_MOST;
-    showFound(found.length + items.length + (more ? '+' : ''));
     if (!items.length) return;
+    // Those with the words in their title count first.
+    if (!found.length) showFound(items.length + (more ? '+' : ''), 'in text');
     inList = [...found, ...items.map((item) => docs.get(item.path))];
     box.replaceChildren(h('h2', {}, 'In the text'), ...items.map((item) => resultRow(docs.get(item.path), marked(item.text, query))),
       more ? h('p', { className: 'muted' }, 'These are the first ' + TEXT_MOST + '. Another word narrows them down.') : '');
@@ -3144,7 +3455,7 @@ function firstOf(key, entries, draw) {
 function pageGroup(key, label, entries, open, draw) {
   const shown = visited.has(key) || (chosenGroups[key] ?? open);
   const slug = key.startsWith('doc/') ? key.slice(4) : null;
-  const more = slug === null ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section', 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
+  const more = slug === null ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section' + (hintKey('x') ? ' (→ from its name)' : ''), 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
   // The first page speaks for the section: without it only the pages are published.
   const draft = slug && entries.some((doc) => isIndex(doc.path) && doc.draft);
   return h('section', { className: shown ? '' : 'closed' }, h('div', { className: 'head' }, h('button', { className: 'group', 'aria-expanded': String(shown), onclick: () => {
@@ -3196,6 +3507,7 @@ function drawTree() {
     const elsewhere = chosen && !found.length ? findPages(query).length : 0;
     showFound(found.length);
     const near = found.length ? [] : nearPages(query, chosen?.keep);
+    if (near.length) showFound(near.length, 'similar');
     const empty = h('div', { hidden: true }, h('p', { className: 'muted' }, 'No page matches “' + query + '”' + (chosen ? ' in ' + chosen.label + '.' : '.')),
       near.length ? h('section', {}, h('h2', {}, 'Similar titles'), ...near.map((doc) => resultRow(doc))) : null,
       elsewhere ? h('button', { className: 'quiet', onclick: () => { filter = null; drawTree(); $('filter').focus(); } }, 'Show ' + plural(elsewhere, 'other match', 'other matches')) : null);
@@ -3304,6 +3616,7 @@ async function trashDialog(restored = null) {
   const restore = async (item) => {
     try {
       const back = await api('restore', { path: item.from, from: item.path });
+      app.forgetTrashed(item.path);
       await app.loadSite();
       return trashDialog({ title: item.title, path: back.path });
     } catch (error) { toast(error.message); }
@@ -3327,6 +3640,8 @@ const isIndex = (path) => /(^|\/)index\.md$/.test(path);
 const movableIn = (slug) => docsIn(slug).filter((doc) => !isIndex(doc.path)).map((doc) => doc.path);
 /** Sections that can change places. The pages at the top level always come first. */
 const movableSections = () => app.site.sections.map((section) => section.slug).filter(Boolean);
+/** The place outside of every section, by the name it has in the page list. */
+const topLevel = () => sectionName('') + ' (top level)';
 const titleOf = (path) => app.site.docs.find((doc) => doc.path === path)?.title || 'Untitled';
 
 /** Send a change to several files, show the result, and offer to undo it. */
@@ -3344,7 +3659,7 @@ async function arrange(action, body, message) {
     welcome();
   }
   if (done.error) app.notice(done.error);
-  toast(message(done), done.files.length ? { label: 'Undo', keep: true, run: () => app.undoChange(done.files, own ? open : null) } : null);
+  toast(message(done), done.files.length ? { label: 'Undo', files: done.files, path: own ? open : null } : null);
   return done;
 }
 
@@ -3362,7 +3677,7 @@ async function placePage(path, slug, before) {
   const first = docsIn(slug).length - movableIn(slug).length;
   const done = await arrange('place', { path, section: slug, pages }, (result) => from === slug
     ? '“' + title + '” is now ' + (pages.indexOf(path) + 1 + first) + ' of ' + (pages.length + first) + '.'
-    : 'Moved “' + title + '” to ' + sectionName(slug) + '.' + (result.renamed ? ' Its address is new, because the name was taken.' : '') + linksNote(result));
+    : 'Moved “' + title + '” to ' + sectionName(slug) + '.' + (result.renamed ? ' Its address got a number, because a page there has the same one.' : result.returned ? ' It has its old address again.' : '') + linksNote(result));
   return done?.path ?? null;
 }
 
@@ -3513,8 +3828,8 @@ function sectionMenu(slug, button) {
     { label: 'New page here', run: () => newDialog('doc', slug) },
     { label: 'Rename…', run: () => renameSection(slug) },
     ...(slug ? [
-      at > 0 ? { label: 'Move up', hint: key('Alt+Shift+↑'), run: () => stepSection(slug, -1) } : null,
-      at < movableSections().length - 1 ? { label: 'Move down', hint: key('Alt+Shift+↓'), run: () => stepSection(slug, 1) } : null,
+      at > 0 ? { label: 'Move up', hint: hintKey('Alt+Shift+↑'), run: () => stepSection(slug, -1) } : null,
+      at < movableSections().length - 1 ? { label: 'Move down', hint: hintKey('Alt+Shift+↓'), run: () => stepSection(slug, 1) } : null,
       { label: 'Change address…', run: () => moveSection(slug) },
       others.length ? { label: 'Merge into…', run: () => mergeSection(slug) } : null,
       { label: 'Delete section…', danger: true, run: () => deleteSection(slug) },
@@ -3552,7 +3867,7 @@ const CHOOSE = 'Choose where the pages go.';
 function targetChoice(slug) {
   const others = [...new Set(['', ...app.site.sections.map((section) => section.slug)])].filter((other) => other !== slug);
   const parent = slug.split('/').slice(0, -1).join('/');
-  const select = h('select', { 'aria-label': 'Section', required: true }, parent ? null : h('option', { value: ' ', selected: true, disabled: true }, 'Choose a section'), others.map((other) => h('option', { value: other, selected: !!parent && other === parent }, other ? sectionName(other) : sectionName('') + ' (top level)')));
+  const select = h('select', { 'aria-label': 'Section', required: true }, parent ? null : h('option', { value: ' ', selected: true, disabled: true }, 'Choose a section'), others.map((other) => h('option', { value: other, selected: !!parent && other === parent }, other ? sectionName(other) : topLevel())));
   const note = h('p', { className: 'muted', role: 'status' });
   const name = (path) => isIndex(path) ? slug.split('/').at(-1) + '.md' : path.split('/').at(-1);
   const describe = () => {
@@ -3562,7 +3877,7 @@ function targetChoice(slug) {
     const clashes = docsIn(slug).filter((doc) => taken.has(name(doc.path))).length;
     const inside = app.site.sections.filter((section) => section.slug.startsWith(slug + '/')).map((section) => '“' + section.title + '”');
     note.textContent = 'The pages come after the ones that are already in ' + (select.value ? '“' + sectionName(select.value) + '”' : 'the top level') + '. Links are updated, and the old addresses lead to the new ones.'
-      + (clashes ? ' ' + (clashes === 1 ? '1 page has a name that is taken there and gets' : clashes + ' pages have names that are taken there and get') + ' a number behind it.' : '')
+      + (clashes ? ' ' + (clashes === 1 ? '1 page has the same address as a page there and gets a number at the end of it.' : clashes + ' pages have the same address as pages there. Each gets a number at the end of its address.') : '')
       + (inside.length ? ' ' + inside.join(', ') + (inside.length === 1 ? ' stays' : ' stay') + ' where ' + (inside.length === 1 ? 'it is.' : 'they are.') : '');
   };
   select.addEventListener('change', describe);
@@ -3648,8 +3963,8 @@ function choiceRow(doc, className, ...content) {
   } }), ...content);
 }
 
-/** Selected pages that the list does not show now, because of a filter or a search. */
-const awayFrom = (docs) => { const shown = new Set(inList.map((doc) => doc.path)); return docs.filter((doc) => !shown.has(doc.path)); };
+/** Selected pages without a row in the list now: because of a filter or a search, in a closed group, or behind "Show more". */
+const awayFrom = (docs) => { const shown = new Set([...$('tree').querySelectorAll('input')].map((box) => box.value)); return docs.filter((doc) => !shown.has(doc.path)); };
 
 /** What can be done with the selection, in the place of the buttons under the list. */
 function drawChoice() {
@@ -3669,7 +3984,7 @@ function drawChoice() {
   // A search in the text ends with the best results, so there can be more pages than these.
   const some = !!$('filter').value.trim();
   bar.replaceChildren(
-    h('div', { className: 'row' }, h('div', { role: 'status' }, h('strong', {}, docs.length ? docs.length + ' selected' : 'Select pages'), away ? h('small', {}, away + ' not in this list') : null), h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Done')),
+    h('div', { className: 'row' }, h('div', { role: 'status' }, h('strong', {}, docs.length ? docs.length + ' selected' : 'Select pages'), away ? h('small', {}, away + ' not shown in the list') : docs.length === 1 && inList.length > 2 && matchMedia('(hover: hover)').matches ? h('small', {}, 'Shift+click selects a range') : null), h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Done')),
     h('button', { type: 'button', name: 'all', className: 'quiet wide', disabled: !inList.length, onclick: () => {
       if (rest) for (const doc of inList) chosenPages.add(doc.path); else chosenPages.clear();
       for (const box of $('tree').querySelectorAll('input')) box.checked = chosenPages.has(box.value);
@@ -3685,7 +4000,7 @@ function drawChoice() {
 const CHANGED = {
   tags: (count) => 'Changed the tags of ' + count + '.',
   trash: (count) => 'Moved ' + count + ' to the trash.',
-  publish: (count) => 'Published ' + count + '. ' + ONLINE(count.startsWith('1 ') ? 'It goes' : 'They go'),
+  publish: (count) => ['Published ' + count + '. ', ...ONLINE(count.startsWith('1 ') ? 'It goes' : 'They go')],
   unpublish: (count) => 'Made drafts of ' + count + '.',
 };
 
@@ -3695,7 +4010,7 @@ function awayNote(docs) {
   if (!away.length) return null;
   const names = away.slice(0, 8).map((doc) => h('li', {}, doc.title || 'Untitled'));
   if (away.length > names.length) names.push(h('li', {}, 'and ' + (away.length - names.length) + ' more'));
-  return h('div', { className: 'muted' }, h('p', {}, (away.length === 1 ? '1 of the pages is' : away.length + ' of the pages are') + ' not in the list now:'), h('ul', {}, names));
+  return h('div', { className: 'muted' }, h('p', {}, (away.length === 1 ? '1 of the pages is' : away.length + ' of the pages are') + ' not shown in the list now:'), h('ul', {}, names));
 }
 
 function confirmMany(action, docs) {
@@ -3714,6 +4029,7 @@ async function changeMany(action, docs, more = {}) {
   clearTimeout(waiting);
   note?.remove();
   // The list may show other pages after this, so what comes next starts with a new selection.
+  if (done?.files.length && action === 'trash') endSearch();
   if (done?.files.length && chosenPages) stopChoosing();
 }
 
@@ -3961,7 +4277,7 @@ const app = {
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
       const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
       const { path } = this.doc;
-      toast('Published. ' + ONLINE('It goes') + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: async () => {
+      toast(['Published. ', ...ONLINE('It goes'), first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''], { label: 'Undo', run: async () => {
         if (this.doc?.path !== path) await this.open(path);
         if (this.doc?.path !== path) return;
         this.setDraft(true);
@@ -4035,7 +4351,9 @@ const app = {
         done = await this.settle(() => request('last?id=' + id));
         if (!done?.files) {
           await this.settle(() => this.reload());
-          throw new Error(done ? 'The change was not made. Try it again.' : 'There was no answer to the last change. See whether it was made before you try again.');
+          // Without a word from the server it may still have been made.
+          if (done?.failed) throw Object.assign(new Error(done.failed.error), { status: done.status });
+          throw new Error('There was no answer to the last change. See whether it was made before you try again.');
         }
       }
       const own = this.follow(done.files);
@@ -4092,19 +4410,28 @@ const app = {
     return own;
   },
 
-  /** Put back what a change to several files did, and open a page. */
-  async undoChange(files, path) {
+  /**
+   * Put back what a change to several files did, and open a page. Returns the files as they were until now,
+   * which is what doing it again takes; false when it can be tried again; or null when it never will work.
+   */
+  async revert({ files, path }, message) {
     // Cleared first, so that a second "Undone" is read out too.
     say('');
+    const open = this.doc?.path;
     let done;
     try { done = await this.send('revert', { files }); } catch (error) {
       toast(error.message);
-      return error.status === 409;
+      return error.status === 409 ? null : false;
     }
     if (!done) return false;
     if (path && this.doc?.path !== path) await this.open(path, true);
+    if (!this.doc) {
+      drawDetails();
+      welcome();
+    }
     if (done.error) this.notice(done.error);
-    return say('Undone');
+    say(message);
+    return { files: done.files, path: done.own ? open : null };
   },
 
   async trash() {
@@ -4121,15 +4448,8 @@ const app = {
       drawDetails();
       welcome();
     }
-    return toast('Moved “' + title + '” to the trash', { label: 'Undo', keep: true, run: async () => {
-      try { await api('restore', { path, from: gone.path }); } catch (error) {
-        toast(error.message);
-        // Taken, or no longer in the trash: that does not change by trying again.
-        return error.status === 409 || error.status === 404;
-      }
-      await this.loadSite().catch((error) => toast(error.message));
-      return this.open(path);
-    } });
+    endSearch();
+    return toast('Moved “' + title + '” to the trash', { label: 'Undo', files: gone.files, path });
   },
 
   async upload(file) {
@@ -4158,16 +4478,28 @@ const app = {
     if (this.doc === doc && !this.opening && addressed() === doc.path && page !== frame.contentDocument) await this.open(doc.path, true);
   },
 
-  /** The latest change to several files, for as long as the editor is open: `{ message, run, at }`. */
-  latest: null,
+  /** Changes to several files that can be undone, and undone ones that can be made again, for as long as the editor is open: `{ message, files, path, after, at }`. */
+  changes: [],
+  undone: [],
 
-  async undoChanges() {
-    const { latest } = this;
-    this.latest = null;
-    latest.note.remove();
+  /** Undo the last of those changes, or make the last undone one again. */
+  async goBack(from = this.changes, to = this.undone) {
+    const change = from.pop();
+    change.note?.remove();
     drawUndo();
-    // Kept when it could not be undone for now.
-    if (await latest.run() === false) this.latest ??= latest;
+    const done = await this.revert(change, from === this.changes ? 'Undone' : 'Done again');
+    // Kept when it could not be done for now.
+    if (done === false) from.push(change);
+    else if (done) to.push({ ...change, ...done, note: null, at: Date.now() });
+    change.after?.();
+    drawUndo();
+  },
+
+  /** A page came back from the trash another way, so undoing what put it there has nothing to do. */
+  forgetTrashed(path) {
+    const had = (change) => change.files.some((file) => file.path === path);
+    for (const change of this.changes) if (had(change)) change.note?.remove();
+    this.changes = this.changes.filter((change) => !had(change));
     drawUndo();
   },
 
@@ -4321,7 +4653,7 @@ const emptyHash = async () => (await request('hash')).hash;
 /** The page that the address bar names. */
 const addressed = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
 /** What is left to do after publishing. */
-const ONLINE = (start) => start + ' online the next time you build and deploy the site.';
+const ONLINE = (start) => [start + ' online the next time you ', h('a', { href: 'https://use-redpen.dev/docs/guides/deploying/', target: '_blank', rel: 'noopener' }, 'build and deploy the site'), '.'];
 const today = () => { const now = new Date(); return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
 
 function drawBar() {
@@ -4342,23 +4674,34 @@ function drawBar() {
 }
 
 /** Whether Undo is about the text of the page, and not about an earlier change to several files. */
-const undoesText = () => app.doc && app.mode === 'visual' && root && past.length > 1 && !(app.latest?.at > past.at(-1).at);
+const undoesText = () => app.doc && app.mode === 'visual' && root && past.length > 1 && !(app.changes.at(-1)?.at > past.at(-1).at);
+/** The other way round: what was undone last is made again first. */
+const redoesText = () => app.doc && app.mode === 'visual' && root && future.length > 0 && !(app.undone.at(-1)?.at > future.at(-1).undone);
 
 /** The one Undo: whichever came last, a change to the text or one to several files. */
 function undoLatest(event) {
   // A key that is held down goes through the text, and stops before a change to several files.
-  if (undoesText()) undo(); else if (app.latest && !event?.repeat) app.undoChanges();
+  if (undoesText()) undo(); else if (app.changes.length && !app.blocked && !event?.repeat) app.goBack();
 }
+
+function redoLatest(event) {
+  if (redoesText()) redo(); else if (app.undone.length && !app.blocked && !event?.repeat) app.goBack(app.undone, app.changes);
+}
+
+/** The field someone typed in last, and when. Its own Undo comes first until pages change after that. */
+let typed = { field: null, at: 0 };
+document.addEventListener('input', (event) => { typed = { field: event.target, at: Date.now() }; }, true);
+const undoesItself = (field) => typed.field === field && typed.at > Math.max(app.changes.at(-1)?.at ?? 0, app.undone.at(-1)?.at ?? 0);
 
 function drawUndo() {
   const visual = !!app.doc && app.mode === 'visual';
-  const what = app.latest && !undoesText() ? 'Undo: ' + app.latest.message : 'Undo';
-  $('undo').title = what;
-  $('undo').setAttribute('aria-label', what);
-  $('undo').hidden = !visual && !app.latest;
-  $('undo').disabled = !undoesText() && !app.latest;
-  $('redo').hidden = !visual;
-  $('redo').disabled = !future.length;
+  for (const [id, word, list, text] of [['undo', 'Undo', app.changes, undoesText()], ['redo', 'Redo', app.undone, redoesText()]]) {
+    const what = list.length && !text ? word + ': ' + list.at(-1).message : word;
+    $(id).title = what;
+    $(id).setAttribute('aria-label', what);
+    $(id).hidden = !visual && !list.length;
+    $(id).disabled = !text && !list.length;
+  }
 }
 
 function drawCount() {
@@ -4379,6 +4722,8 @@ function inWindow(box) {
 
 const mac = /Mac|iP/.test(navigator.platform);
 const key = (keys) => mac ? keys.replace('Mod+', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧') : keys.replace('Mod', 'Ctrl');
+/** The same as a hint in a menu. Phones have no such keys. */
+const hintKey = (keys) => matchMedia('(max-width: 760px), (pointer: coarse)').matches ? '' : key(keys);
 
 function hideTools() { $('tools').hidden = true; }
 
@@ -4505,7 +4850,7 @@ function insertItems() {
     block('Quote', '> ', turn('quote'), 'blockquote'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
     { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
-    { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); const after = sibling(rule, 1); if (after) { pick(null); enterBlock(after); } } },
+    { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },
     ...app.site.components.filter((component) => component.name !== 'figure').map(shortcode).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Blocks' ? -1 : 1)),
   ];
 }
@@ -4521,7 +4866,9 @@ async function insertComponent(component) {
   const open = openTag(component.name, attributes);
   const body = await api('render', { markdown: component.content ? open + ((!component.custom && BUILTIN_BODY[component.name]) || '\n\n') + '{{< /' + component.name + ' >}}' : open });
   insertBlocks(buildBlocks(body.blocks), near?.isConnected ? near : undefined);
-  if (!component.content || !component.custom) return drawDetails();
+  // The words that stand for text are there to be typed over.
+  const at = !component.custom && BUILTIN_BODY[component.name]?.trim() && caretRange();
+  if (at) selection().selectAllChildren(elementAt(at.startContainer).closest(TEXT_BLOCKS));
   drawDetails();
 }
 
@@ -4560,7 +4907,10 @@ async function addImages(files) {
     image.draggable = false;
     p.append(image);
     insertBlocks([p]);
-    pick(image);
+    // Typing goes on below the picture, while the details show its settings.
+    freshImage = image;
+    writeAfter(image);
+    drawDetails();
   }
 }
 
@@ -4627,8 +4977,8 @@ function blockMenu(block) {
     .map(([kind, label]) => ({ label, group: 'Turn into', run: () => turnInto(block, kind) })) : [];
   openMenu([
     { label: 'Edit as Markdown', hint: '', run: () => editMarkdown(block) },
-    { label: 'Duplicate', hint: key('Mod+D'), run: () => duplicateBlock(block) },
-    { label: 'Move up', hint: '⌥⇧↑', run: () => moveBlock(block, -1) }, { label: 'Move down', hint: '⌥⇧↓', run: () => moveBlock(block, 1) },
+    { label: 'Duplicate', hint: hintKey('Mod+D'), run: () => duplicateBlock(block) },
+    { label: 'Move up', hint: hintKey('Alt+Shift+↑'), run: () => moveBlock(block, -1) }, { label: 'Move down', hint: hintKey('Alt+Shift+↓'), run: () => moveBlock(block, 1) },
     { label: 'Delete', danger: true, run: () => removeBlock(block) },
     ...turns,
   ], $('grip').getBoundingClientRect());
@@ -4730,6 +5080,26 @@ canvas.onTitle = (field, text) => {
   const input = [...$('details').querySelectorAll('label.field')].find((label) => label.firstChild.textContent === words(field))?.querySelector('input, textarea');
   if (input) input.value = text;
 };
+canvas.onOwnText = (element, name, value) => {
+  if (settingsFor !== element) return;
+  settingsValues[name] = value;
+  const input = $('details').querySelector('[data-attribute="' + CSS.escape(name) + '"] input');
+  if (input) input.value = value;
+};
+/** Go from the text to what comes after it in the window, or before it. */
+canvas.onLeave = (back) => {
+  const visible = (element) => element?.checkVisibility() && element.getBoundingClientRect().width > 0;
+  if (back) [stops().find((one) => one.tabIndex === 0), $('filter'), $('toggle-sidebar')].find(visible)?.focus();
+  else [...$('details').querySelectorAll('button:not(:disabled), input, textarea, select'), $('toggle-details')].find(visible)?.focus();
+};
+let toldToLeave = false;
+canvas.onLeaving = () => {
+  const how = 'Press Tab to go to the details, or Shift+Tab to go to the page list.';
+  // Shown once. After that it is only read out.
+  if (toldToLeave) { say(''); say(how); } else toast(how);
+  toldToLeave = true;
+};
+memory.fresh = () => { app.undone.length = 0; };
 canvas.onFiles = addImages;
 canvas.onOpenLink = (url) => {
   const { origin, pathname } = new URL(url, location.href);
@@ -4762,12 +5132,15 @@ function shortcut(event) {
   if (!mod || event.altKey) return false;
   if (pressed === 's') return run(() => app.save().then((done) => { if (done) toast('Saved'); }));
   if (pressed === 'p' && !event.shiftKey) return run(() => { document.body.classList.remove('no-sidebar'); $('filter').focus(); $('filter').select(); });
-  // Text fields have an Undo of their own.
-  if (pressed === 'z' && !event.shiftKey && !inPage && !event.target.closest?.('input, textarea, dialog') && !$('undo').hidden) return run(() => undoLatest(event));
+  // Text fields have an Undo of their own, for what was typed in them.
+  if ((pressed === 'z' || pressed === 'y') && !(inPage && app.mode === 'visual')) {
+    if (event.target.closest?.('#source, dialog') || event.target.closest?.('input, textarea') && undoesItself(event.target)) return false;
+    return run(() => event.shiftKey || pressed === 'y' ? redoLatest(event) : undoLatest(event));
+  }
   if (!inPage || app.mode !== 'visual') return false;
-  if (pressed === 'z') return run(() => event.shiftKey ? redo() : undoLatest(event));
-  if (pressed === 'y') return run(redo);
-  const field = event.target.closest?.('[data-rp-field]');
+  if (pressed === 'z') return run(() => event.shiftKey ? redoLatest(event) : undoLatest(event));
+  if (pressed === 'y') return run(() => redoLatest(event));
+  const field = event.target.closest?.('[data-rp-field], [data-rp-text]');
   if (field || elementAt(caretRange()?.startContainer)?.closest('pre')) return false;
   if (pressed === 'b') return run(() => toggleMark('strong'));
   if (pressed === 'i') return run(() => toggleMark('em'));
@@ -4797,7 +5170,7 @@ panels();
 $('toggle-sidebar').onclick = () => document.body.classList.toggle('no-sidebar');
 $('toggle-details').onclick = () => document.body.classList.toggle('no-details');
 $('undo').onclick = undoLatest;
-$('redo').onclick = redo;
+$('redo').onclick = redoLatest;
 $('visual').onclick = () => app.setMode('visual');
 $('markdown').onclick = () => app.setMode('markdown');
 $('publish').onclick = () => {
@@ -4845,14 +5218,19 @@ $('add-block').onclick = () => {
   page.execCommand('insertText', false, '/');
 };
 $('source').oninput = () => { app.change(); $('visual').disabled = false; };
+let leavingSource = false;
 $('source').onkeydown = (event) => {
-  if (event.key !== 'Tab' || event.shiftKey) return;
+  const leaves = leavingSource && event.key === 'Tab';
+  if (event.key !== 'Shift') leavingSource = event.key === 'Escape';
+  if (leavingSource) canvas.onLeaving();
+  if (leaves) { event.preventDefault(); canvas.onLeave(event.shiftKey); }
+  if (leaves || event.key !== 'Tab' || event.shiftKey) return;
   event.preventDefault();
   document.execCommand('insertText', false, '  ');
 };
 $('status').onclick = () => openMenu([
   // Narrow windows have no room for the buttons.
-  ...[['undo', undoLatest], ['redo', redo]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
+  ...[['undo', undoLatest], ['redo', redoLatest]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
   { label: 'Save now', hint: key('Mod+S'), run: () => app.save() },
   { label: app.autosave ? 'Turn autosave off' : 'Turn autosave on', run: () => {
     app.autosave = !app.autosave;

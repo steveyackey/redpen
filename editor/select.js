@@ -39,8 +39,8 @@ function choiceRow(doc, className, ...content) {
   } }), ...content);
 }
 
-/** Selected pages that the list does not show now, because of a filter or a search. */
-const awayFrom = (docs) => { const shown = new Set(inList.map((doc) => doc.path)); return docs.filter((doc) => !shown.has(doc.path)); };
+/** Selected pages without a row in the list now: because of a filter or a search, in a closed group, or behind "Show more". */
+const awayFrom = (docs) => { const shown = new Set([...$('tree').querySelectorAll('input')].map((box) => box.value)); return docs.filter((doc) => !shown.has(doc.path)); };
 
 /** What can be done with the selection, in the place of the buttons under the list. */
 function drawChoice() {
@@ -60,7 +60,7 @@ function drawChoice() {
   // A search in the text ends with the best results, so there can be more pages than these.
   const some = !!$('filter').value.trim();
   bar.replaceChildren(
-    h('div', { className: 'row' }, h('div', { role: 'status' }, h('strong', {}, docs.length ? docs.length + ' selected' : 'Select pages'), away ? h('small', {}, away + ' not in this list') : null), h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Done')),
+    h('div', { className: 'row' }, h('div', { role: 'status' }, h('strong', {}, docs.length ? docs.length + ' selected' : 'Select pages'), away ? h('small', {}, away + ' not shown in the list') : docs.length === 1 && inList.length > 2 && matchMedia('(hover: hover)').matches ? h('small', {}, 'Shift+click selects a range') : null), h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Done')),
     h('button', { type: 'button', name: 'all', className: 'quiet wide', disabled: !inList.length, onclick: () => {
       if (rest) for (const doc of inList) chosenPages.add(doc.path); else chosenPages.clear();
       for (const box of $('tree').querySelectorAll('input')) box.checked = chosenPages.has(box.value);
@@ -76,7 +76,7 @@ function drawChoice() {
 const CHANGED = {
   tags: (count) => 'Changed the tags of ' + count + '.',
   trash: (count) => 'Moved ' + count + ' to the trash.',
-  publish: (count) => 'Published ' + count + '. ' + ONLINE(count.startsWith('1 ') ? 'It goes' : 'They go'),
+  publish: (count) => ['Published ' + count + '. ', ...ONLINE(count.startsWith('1 ') ? 'It goes' : 'They go')],
   unpublish: (count) => 'Made drafts of ' + count + '.',
 };
 
@@ -86,7 +86,7 @@ function awayNote(docs) {
   if (!away.length) return null;
   const names = away.slice(0, 8).map((doc) => h('li', {}, doc.title || 'Untitled'));
   if (away.length > names.length) names.push(h('li', {}, 'and ' + (away.length - names.length) + ' more'));
-  return h('div', { className: 'muted' }, h('p', {}, (away.length === 1 ? '1 of the pages is' : away.length + ' of the pages are') + ' not in the list now:'), h('ul', {}, names));
+  return h('div', { className: 'muted' }, h('p', {}, (away.length === 1 ? '1 of the pages is' : away.length + ' of the pages are') + ' not shown in the list now:'), h('ul', {}, names));
 }
 
 function confirmMany(action, docs) {
@@ -105,6 +105,7 @@ async function changeMany(action, docs, more = {}) {
   clearTimeout(waiting);
   note?.remove();
   // The list may show other pages after this, so what comes next starts with a new selection.
+  if (done?.files.length && action === 'trash') endSearch();
   if (done?.files.length && chosenPages) stopChoosing();
 }
 

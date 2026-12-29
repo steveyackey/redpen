@@ -503,7 +503,10 @@ priv fn aliased_files(b: SiteBuild, dir: str) -> Set<str> needs { std.sys.Fs } {
         for d in docs {
             for a in d.aliases {
                 let .Some(rel) = safe_rel_path(percent_decode(a)) else { continue }
-                if stat_or_none("$dir/$rel") is .Some(s) && s.kind is .File { let _ = out.insert(rel) }
+                // A folder answers with the page in it.
+                for file in [rel.clone(), "$rel/index.html"] {
+                    if stat_or_none("$dir/$file") is .Some(s) && s.kind is .File { let _ = out.insert(file.clone()) }
+                }
             }
         }
     }

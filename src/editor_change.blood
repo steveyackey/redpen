@@ -225,9 +225,7 @@ priv fn carry_out(mut p: Preview, planned: Plan, move m: Map<str, Value>) -> Rep
     m.insert("files", Value.List(files))
     m.insert("links", Value.UInt(planned.links))
     m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })
-    p.made = p.asking.clone()
-    p.made_answer = value_json(Value.Map(m.clone()))
-    text_reply(200u16, "application/json; charset=utf-8", p.made_answer)
+    json_reply(200u16, m)
 }
 
 /// Undo a change: put its files back, unless one was edited since.
@@ -282,11 +280,15 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         // Only an address that follows from the file name can be written as a path to it.
         let natural = doc_url(kind, to[base..to.len()], value_empty_map(), prefix) == now && kind is .Doc
         going.moved.insert(address_key(old), MovedPage { url: now.clone(), md: if natural { md_path(now, base_name(to) == "index.md") } else { "" } })
-        if old == now || value_bool_or(data, "draft", false) { continue }
-        // The old address keeps working once the page has been public.
+        if old == now { continue }
+        // The old address keeps working once the page has been public. A page that is back at one of its
+        // old addresses needs no redirect from there.
+        let draft = value_bool_or(data, "draft", false)
+        let aliases = value_string_list(data, "aliases")
+        if draft && !aliases.contains(now) { continue }
         let kept: Vec<Value> = Vec.new()
-        for a in value_string_list(data, "aliases") { if a != now && a != old { kept.push(Value.Str(a.clone())) } }
-        kept.push(Value.Str(old.clone()))
+        for a in aliases { if a != now && a != old { kept.push(Value.Str(a.clone())) } }
+        if !draft { kept.push(Value.Str(old.clone())) }
         let set: Map<str, Value> = Map.new()
         set.insert("aliases", Value.List(kept))
         if plan_fields(mut plan, i, set) is .Some(problem) { return .Some(problem) }

@@ -129,6 +129,53 @@ test "editor: pages are placed in their section and in another one, with undo" {
     }
 }
 
+test "editor: a page that comes back gets its old address back" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-section-back")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        sec_site(root)?
+        let p = Preview.open(root, true)
+        let before = sec_files(root)?
+        let at = "/_redpen/api/place"
+        let a = "content/docs/alpha"
+        let b = "content/docs/beta"
+        let (_, away) = ed_call(mut p, "POST", at, "{\"path\":\"$a/a1.md\",\"section\":\"beta\",\"pages\":${json_paths(["$a/a1.md", "$b/b1.md", "$b/b2.md", "$b/a1.md"])}}")
+        assert value_str_or(away, "path", "") == "$b/a1-2.md"
+        assert value_bool_or(away, "renamed", false)
+        let home = json_paths(["$b/a1-2.md", "$a/a2.md", "$a/a3.md"])
+        let (status, back) = ed_call(mut p, "POST", at, "{\"path\":\"$b/a1-2.md\",\"section\":\"alpha\",\"pages\":$home}")
+        assert status == 200u16
+        assert value_str_or(back, "path", "") == "$a/a1.md"
+        assert value_bool_or(back, "returned", false) && !value_bool_or(back, "renamed", true)
+        // Only the address it had in between leads to it now.
+        assert std.sys.Fs.read_text("$root/$a/a1.md")?.contains("aliases: [\"/docs/beta/a1-2/\"]")
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")? == (before.lookup("posts/p2.md") ?? "")
+
+        // Undo goes back through both, and what it returns does the change again.
+        let after = sec_files(root)?
+        let undo: Map<str, Value> = Map.new()
+        undo.insert("files", value_get(back, "files"))
+        let (undone, again) = ed_call(mut p, "POST", "/_redpen/api/revert", value_json(Value.Map(undo)))
+        assert undone == 200u16
+        assert undo_all(mut p, again) == 200u16
+        assert same_files(sec_files(root)?, after)
+        assert undo_all(mut p, back) == 200u16
+        assert undo_all(mut p, away) == 200u16
+        assert same_files(sec_files(root)?, before)
+
+        // Someone took the name, or an old address points out of the section: the page keeps its own name.
+        for aliases in ["[/docs/alpha/b1/]", "[/docs/alpha/../../../b9/, /docs/beta/b9/, /docs/alpha/.b9/, /docs/alpha/index/, /docs/alpha/deep/b9/]"] {
+            pv_write(root, "docs/alpha/b1.md", "title: Taken", "x")?
+            pv_write(root, "docs/beta/b2.md", "title: B2\naliases: $aliases", "x")?
+            let _ = Preview.refresh(mut p)
+            let (_, moved) = ed_call(mut p, "POST", at, "{\"path\":\"$b/b2.md\",\"section\":\"alpha\",\"pages\":${json_paths(["$a/a1.md", "$a/a2.md", "$a/a3.md", "$a/b1.md", "$b/b2.md"])}}")
+            assert value_str_or(moved, "path", "") == "$a/b2.md"
+            assert undo_all(mut p, moved) == 200u16
+        }
+    }
+}
+
 test "editor: sections are placed, named and given another address, with undo" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-section-change")?

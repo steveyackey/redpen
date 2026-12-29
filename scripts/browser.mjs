@@ -50,7 +50,7 @@ export async function openBrowser({ work, start }) {
   };
   const size = (width, height = 800) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   const press = async (key, code = key, keyCode = 0, modifiers = 0) => {
-    for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, modifiers });
+    for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(key === "Enter" && type === "keyDown" && { text: "\r" }) });
   };
   return { send, run, size, press };
 }

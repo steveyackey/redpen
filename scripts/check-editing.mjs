@@ -4,12 +4,10 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { freePort, openBrowser, sleep, workspace } from "./browser.mjs";
+import { sleep } from "./browser.mjs";
+import { editorCheck } from "./editor-check.mjs";
 
-const redpen = path.resolve(process.argv[2] ?? "result/bin/redpen");
-const space = workspace("check-editing", 4);
-const { work, start, finish } = space;
-const failures = [];
+const { redpen, work, failures, send, run, size, press, open, until, expect, click, row, button, shown, settled, end } = await editorCheck("editing", 4);
 
 /** A site with posts and docs sections on top of what `redpen new` makes. */
 function makeSite(name, posts, sections) {
@@ -26,43 +24,6 @@ function makeSite(name, posts, sections) {
   }
   return site;
 }
-
-const { send, run, size, press } = await openBrowser(space);
-
-async function open(site, hash = "") {
-  const port = await freePort();
-  start(redpen, ["edit", site, "--no-open", "-p", String(port)]);
-  for (let i = 0; i < 100; i++) { if (await fetch(`http://127.0.0.1:${port}/`).catch(() => null)) break; await sleep(50); }
-  await send("Page.navigate", { url: `http://127.0.0.1:${port}/_redpen/edit${hash ? "#" + hash : ""}` });
-  await until("the editor opens", 'return document.querySelector("#tree a, #tree p") && (!document.querySelector("#welcome").hidden || document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]"))');
-  return port;
-}
-
-/** Wait until code in the page returns something true. */
-async function until(what, body, ms = 5000) {
-  for (let waited = 0; waited < ms; waited += 50) {
-    const value = await run(body).catch(() => null);
-    if (value) return value;
-    await sleep(50);
-  }
-  throw new Error("this never happened: " + what);
-}
-
-const expect = (what, seen, wanted) => { if (JSON.stringify(seen) !== JSON.stringify(wanted)) failures.push(`${what}: ${JSON.stringify(seen)}, not ${JSON.stringify(wanted)}`); };
-
-/** Click the middle of an element with the mouse. */
-async function click(find, modifiers = 0) {
-  const at = await until(find, `const e = ${find}; if (!e) return null; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };`);
-  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1, modifiers });
-}
-const row = (title) => `[...document.querySelectorAll("#tree a")].find((a) => a.textContent.includes(${JSON.stringify(title)}))`;
-const button = (text, inside = "body") => `[...document.querySelectorAll("${inside} button")].find((b) => b.checkVisibility() && b.textContent.trim().startsWith(${JSON.stringify(text)}))`;
-
-/** The page that each part of the window shows. All of them have to agree. */
-const shown = () => run(`
-  const inFrame = document.querySelector("#page").contentWindow.location.search;
-  return { address: decodeURIComponent(location.hash.slice(1)), view: new URLSearchParams(inFrame).get("path"), title: document.querySelector("#details label input")?.value, list: document.querySelector("#tree a[aria-current]")?.getAttribute("title")?.split(" · ")[0] ?? null };`);
-const settled = (file) => until(file + " is open", `return document.querySelector("#where").title === ${JSON.stringify(file)} && new URLSearchParams(document.querySelector("#page").contentWindow.location.search).get("path") === ${JSON.stringify(file)} && document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]") && !document.querySelector("#canvas").inert`);
 
 try {
   // ---- Back and Forward --------------------------------------------------
@@ -233,7 +194,7 @@ try {
   // ---- A request that fails right after a change -----------------------------
   await open(site, "content/docs/part-1/page-3.md");
   await settled("content/docs/part-1/page-3.md");
-  const third = path.join(site, "content/docs/part-1/page-3-2.md"), moved = path.join(site, "content/docs/part-2/page-3-2.md");
+  const third = path.join(site, "content/docs/part-1/page-3.md"), moved = path.join(site, "content/docs/part-2/page-3-2.md");
   /** Fail (or never answer) the requests to `target` that come after one to `action`, until `window.healed`. */
   const failAfter = (action, target, hang = false) => run(`window.realFetch ??= window.fetch; let armed = false; window.healed = false; window.fetch = async (...a) => {
     if (armed && !healed && a[0].includes("/api/${target}")) { if (!${hang}) throw new TypeError("failed"); return new Promise((_, no) => a[1].signal.addEventListener("abort", () => no(a[1].signal.reason))); }
@@ -277,14 +238,14 @@ try {
     await click(row("Chapter 1.3"));
     await settled("content/docs/part-2/page-3-2.md");
     await drag(row("Chapter 1.3"), row("Chapter 1.5"), false);
-    await settled("content/docs/part-1/page-3-2.md");
+    await settled("content/docs/part-1/page-3.md");
     await failAfter("revert", "site");
     await click(button("Undo", "#toasts"));
     await closed("an undo");
     await settled("content/docs/part-2/page-3-2.md");
     await run("window.fetch = realFetch");
     await drag(row("Chapter 1.3"), row("Chapter 1.5"), false);
-    await settled("content/docs/part-1/page-3-2.md");
+    await settled("content/docs/part-1/page-3.md");
   }
   await run("window.fetch = realFetch");
   await click(row("Chapter 1.4"));
@@ -318,7 +279,7 @@ try {
   expect("Undo says what it undoes", /^Undo: “Chapter 2.2” is now/.test(await undoLabel()), true);
   await click('document.querySelector("#undo")');
   await until("the move is undone", 'return document.querySelector("#said").textContent === "Undone"');
-  expect("nothing is left to undo", await undoLabel(), null);
+  expect("Undo goes on with the change before that", /^Undo: Moved “Chapter 1.4” to the trash/.test(await undoLabel()), true);
 
   // Holding the keys for Undo goes back through the text, and not into a change to other pages.
   await click(row("Chapter 2.1"));
@@ -452,7 +413,7 @@ try {
   await four();
   await click('document.querySelector("#show")');
   await click(button("Drafts", "#menu"));
-  expect("selected pages that are out of sight are counted", await run('return document.querySelector("#selection small").textContent'), "4 not in this list");
+  expect("selected pages that are out of sight are counted", await run('return document.querySelector("#selection small").textContent'), "4 not shown in the list");
   await click(button("Move to trash", "#selection"));
   expect("the window names them", await run('return [...document.querySelectorAll("#dialog li")].map((l) => l.textContent)'), ["Chapter 1.2", "Chapter 1.3", "Chapter 1.4", "Chapter 1.5"]);
   await click(button("Cancel", "#dialog"));
@@ -463,6 +424,23 @@ try {
   await until("the pages are gone", 'return /Moved 4 pages to the trash/.test(document.querySelector("#toasts").textContent) && document.querySelector("#selection").hidden');
   expect("pages left", Object.keys(pages()).length, 3);
   await undoAll("the trash");
+
+  // Those in a closed group are out of sight too.
+  await four();
+  await click(group("part-1"));
+  expect("selected pages in a closed group are counted", await until("the count", 'return document.querySelector("#selection small")?.textContent'), "4 not shown in the list");
+  await click(button("Move to trash", "#selection"));
+  expect("the window names pages in a closed group", await run('return [...document.querySelectorAll("#dialog li")].map((l) => l.textContent)'), ["Chapter 1.2", "Chapter 1.3", "Chapter 1.4", "Chapter 1.5"]);
+  await click(button("Cancel", "#dialog"));
+  await click(group("part-1"));
+
+  // A long change says so until it is done. Without an answer, and without a word from the server, nobody claims to know what came of it.
+  await run('document.querySelector("#toasts").replaceChildren(); const real = window.fetch; window.fetch = async (url, options) => { if (!String(url).endsWith("/many")) return real(url, options); await new Promise((done) => setTimeout(done, 5200)); window.fetch = real; throw new TypeError("lost"); }');
+  await click(button("Move to trash", "#selection"));
+  await sleep(4800);
+  expect("the message during a long change", await run('return document.querySelector("#toasts").textContent'), "Changing 4 pages…");
+  await until("what is said about a change without an answer", 'const said = document.querySelector("#toasts").textContent; return said.startsWith("There was no answer to the last change.") && !said.includes("Changing")');
+  await press("Escape", "Escape", 27);
 
   await click('document.querySelector("#show")');
   await click(button("Drafts", "#menu"));
@@ -481,7 +459,7 @@ try {
   await run('document.querySelector("#filter").select()');
   await send("Input.insertText", { text: "text of post 150" });
   await until("the words that were found stand out", 'return document.querySelector(".in-text b")?.textContent.toLowerCase() === "text"');
-  expect("the filter says how much was found", /^\d+ found$/.test(await run('return document.querySelector("#show small").textContent')), true);
+  expect("the filter says how much was found", /^\d+\+? in text$/.test(await run('return document.querySelector("#show small").textContent')), true);
   await press("Escape", "Escape", 27);
 
   // ---- Keys in the list ------------------------------------------------------
@@ -500,7 +478,7 @@ try {
   // ---- What stands beside the page ---------------------------------------------
   await click(row("Chapter 1.2"));
   await settled("content/docs/part-1/page-2.md");
-  const orderField = () => run('return [...document.querySelectorAll("#details label")].find((l) => l.textContent.startsWith("Order")).querySelector("input").value');
+  const orderField = () => run('return document.querySelector(\'#details [aria-label="Order number"]\').value');
   await click(button("Move up", "#details"));
   await until("the page moved", 'return /“Chapter 1.2” is now/.test(document.querySelector("#toasts").textContent)');
   expect("the details after a move", [await orderField(), await run(`return ${button("Move up", "#details")}.disabled`)], [/^order: (\d+)/m.exec(fs.readFileSync(path.join(large, "content/docs/part-1/page-2.md"), "utf8"))[1], true]);
@@ -540,6 +518,4 @@ try {
 } catch (error) {
   failures.push(error.message);
 }
-if (failures.length) console.error(failures.join("\n") + `\n${failures.length} problems`);
-else console.log("editing ok");
-await finish(failures.length ? 1 : 0);
+await end("editing ok");

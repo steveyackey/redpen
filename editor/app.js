@@ -226,7 +226,7 @@ const app = {
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
       const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
       const { path } = this.doc;
-      toast('Published. ' + ONLINE('It goes') + (first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''), { label: 'Undo', run: async () => {
+      toast(['Published. ', ...ONLINE('It goes'), first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''], { label: 'Undo', run: async () => {
         if (this.doc?.path !== path) await this.open(path);
         if (this.doc?.path !== path) return;
         this.setDraft(true);
@@ -300,7 +300,9 @@ const app = {
         done = await this.settle(() => request('last?id=' + id));
         if (!done?.files) {
           await this.settle(() => this.reload());
-          throw new Error(done ? 'The change was not made. Try it again.' : 'There was no answer to the last change. See whether it was made before you try again.');
+          // Without a word from the server it may still have been made.
+          if (done?.failed) throw Object.assign(new Error(done.failed.error), { status: done.status });
+          throw new Error('There was no answer to the last change. See whether it was made before you try again.');
         }
       }
       const own = this.follow(done.files);
@@ -357,19 +359,28 @@ const app = {
     return own;
   },
 
-  /** Put back what a change to several files did, and open a page. */
-  async undoChange(files, path) {
+  /**
+   * Put back what a change to several files did, and open a page. Returns the files as they were until now,
+   * which is what doing it again takes; false when it can be tried again; or null when it never will work.
+   */
+  async revert({ files, path }, message) {
     // Cleared first, so that a second "Undone" is read out too.
     say('');
+    const open = this.doc?.path;
     let done;
     try { done = await this.send('revert', { files }); } catch (error) {
       toast(error.message);
-      return error.status === 409;
+      return error.status === 409 ? null : false;
     }
     if (!done) return false;
     if (path && this.doc?.path !== path) await this.open(path, true);
+    if (!this.doc) {
+      drawDetails();
+      welcome();
+    }
     if (done.error) this.notice(done.error);
-    return say('Undone');
+    say(message);
+    return { files: done.files, path: done.own ? open : null };
   },
 
   async trash() {
@@ -386,15 +397,8 @@ const app = {
       drawDetails();
       welcome();
     }
-    return toast('Moved “' + title + '” to the trash', { label: 'Undo', keep: true, run: async () => {
-      try { await api('restore', { path, from: gone.path }); } catch (error) {
-        toast(error.message);
-        // Taken, or no longer in the trash: that does not change by trying again.
-        return error.status === 409 || error.status === 404;
-      }
-      await this.loadSite().catch((error) => toast(error.message));
-      return this.open(path);
-    } });
+    endSearch();
+    return toast('Moved “' + title + '” to the trash', { label: 'Undo', files: gone.files, path });
   },
 
   async upload(file) {
@@ -423,16 +427,28 @@ const app = {
     if (this.doc === doc && !this.opening && addressed() === doc.path && page !== frame.contentDocument) await this.open(doc.path, true);
   },
 
-  /** The latest change to several files, for as long as the editor is open: `{ message, run, at }`. */
-  latest: null,
+  /** Changes to several files that can be undone, and undone ones that can be made again, for as long as the editor is open: `{ message, files, path, after, at }`. */
+  changes: [],
+  undone: [],
 
-  async undoChanges() {
-    const { latest } = this;
-    this.latest = null;
-    latest.note.remove();
+  /** Undo the last of those changes, or make the last undone one again. */
+  async goBack(from = this.changes, to = this.undone) {
+    const change = from.pop();
+    change.note?.remove();
     drawUndo();
-    // Kept when it could not be undone for now.
-    if (await latest.run() === false) this.latest ??= latest;
+    const done = await this.revert(change, from === this.changes ? 'Undone' : 'Done again');
+    // Kept when it could not be done for now.
+    if (done === false) from.push(change);
+    else if (done) to.push({ ...change, ...done, note: null, at: Date.now() });
+    change.after?.();
+    drawUndo();
+  },
+
+  /** A page came back from the trash another way, so undoing what put it there has nothing to do. */
+  forgetTrashed(path) {
+    const had = (change) => change.files.some((file) => file.path === path);
+    for (const change of this.changes) if (had(change)) change.note?.remove();
+    this.changes = this.changes.filter((change) => !had(change));
     drawUndo();
   },
 
@@ -586,7 +602,7 @@ const emptyHash = async () => (await request('hash')).hash;
 /** The page that the address bar names. */
 const addressed = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
 /** What is left to do after publishing. */
-const ONLINE = (start) => start + ' online the next time you build and deploy the site.';
+const ONLINE = (start) => [start + ' online the next time you ', h('a', { href: 'https://use-redpen.dev/docs/guides/deploying/', target: '_blank', rel: 'noopener' }, 'build and deploy the site'), '.'];
 const today = () => { const now = new Date(); return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
 
 function drawBar() {
@@ -607,23 +623,34 @@ function drawBar() {
 }
 
 /** Whether Undo is about the text of the page, and not about an earlier change to several files. */
-const undoesText = () => app.doc && app.mode === 'visual' && root && past.length > 1 && !(app.latest?.at > past.at(-1).at);
+const undoesText = () => app.doc && app.mode === 'visual' && root && past.length > 1 && !(app.changes.at(-1)?.at > past.at(-1).at);
+/** The other way round: what was undone last is made again first. */
+const redoesText = () => app.doc && app.mode === 'visual' && root && future.length > 0 && !(app.undone.at(-1)?.at > future.at(-1).undone);
 
 /** The one Undo: whichever came last, a change to the text or one to several files. */
 function undoLatest(event) {
   // A key that is held down goes through the text, and stops before a change to several files.
-  if (undoesText()) undo(); else if (app.latest && !event?.repeat) app.undoChanges();
+  if (undoesText()) undo(); else if (app.changes.length && !app.blocked && !event?.repeat) app.goBack();
 }
+
+function redoLatest(event) {
+  if (redoesText()) redo(); else if (app.undone.length && !app.blocked && !event?.repeat) app.goBack(app.undone, app.changes);
+}
+
+/** The field someone typed in last, and when. Its own Undo comes first until pages change after that. */
+let typed = { field: null, at: 0 };
+document.addEventListener('input', (event) => { typed = { field: event.target, at: Date.now() }; }, true);
+const undoesItself = (field) => typed.field === field && typed.at > Math.max(app.changes.at(-1)?.at ?? 0, app.undone.at(-1)?.at ?? 0);
 
 function drawUndo() {
   const visual = !!app.doc && app.mode === 'visual';
-  const what = app.latest && !undoesText() ? 'Undo: ' + app.latest.message : 'Undo';
-  $('undo').title = what;
-  $('undo').setAttribute('aria-label', what);
-  $('undo').hidden = !visual && !app.latest;
-  $('undo').disabled = !undoesText() && !app.latest;
-  $('redo').hidden = !visual;
-  $('redo').disabled = !future.length;
+  for (const [id, word, list, text] of [['undo', 'Undo', app.changes, undoesText()], ['redo', 'Redo', app.undone, redoesText()]]) {
+    const what = list.length && !text ? word + ': ' + list.at(-1).message : word;
+    $(id).title = what;
+    $(id).setAttribute('aria-label', what);
+    $(id).hidden = !visual && !list.length;
+    $(id).disabled = !text && !list.length;
+  }
 }
 
 function drawCount() {
@@ -644,6 +671,8 @@ function inWindow(box) {
 
 const mac = /Mac|iP/.test(navigator.platform);
 const key = (keys) => mac ? keys.replace('Mod+', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧') : keys.replace('Mod', 'Ctrl');
+/** The same as a hint in a menu. Phones have no such keys. */
+const hintKey = (keys) => matchMedia('(max-width: 760px), (pointer: coarse)').matches ? '' : key(keys);
 
 function hideTools() { $('tools').hidden = true; }
 
@@ -770,7 +799,7 @@ function insertItems() {
     block('Quote', '> ', turn('quote'), 'blockquote'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
     { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
-    { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); const after = sibling(rule, 1); if (after) { pick(null); enterBlock(after); } } },
+    { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },
     ...app.site.components.filter((component) => component.name !== 'figure').map(shortcode).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Blocks' ? -1 : 1)),
   ];
 }
@@ -786,7 +815,9 @@ async function insertComponent(component) {
   const open = openTag(component.name, attributes);
   const body = await api('render', { markdown: component.content ? open + ((!component.custom && BUILTIN_BODY[component.name]) || '\n\n') + '{{< /' + component.name + ' >}}' : open });
   insertBlocks(buildBlocks(body.blocks), near?.isConnected ? near : undefined);
-  if (!component.content || !component.custom) return drawDetails();
+  // The words that stand for text are there to be typed over.
+  const at = !component.custom && BUILTIN_BODY[component.name]?.trim() && caretRange();
+  if (at) selection().selectAllChildren(elementAt(at.startContainer).closest(TEXT_BLOCKS));
   drawDetails();
 }
 
@@ -825,7 +856,10 @@ async function addImages(files) {
     image.draggable = false;
     p.append(image);
     insertBlocks([p]);
-    pick(image);
+    // Typing goes on below the picture, while the details show its settings.
+    freshImage = image;
+    writeAfter(image);
+    drawDetails();
   }
 }
 
@@ -892,8 +926,8 @@ function blockMenu(block) {
     .map(([kind, label]) => ({ label, group: 'Turn into', run: () => turnInto(block, kind) })) : [];
   openMenu([
     { label: 'Edit as Markdown', hint: '', run: () => editMarkdown(block) },
-    { label: 'Duplicate', hint: key('Mod+D'), run: () => duplicateBlock(block) },
-    { label: 'Move up', hint: '⌥⇧↑', run: () => moveBlock(block, -1) }, { label: 'Move down', hint: '⌥⇧↓', run: () => moveBlock(block, 1) },
+    { label: 'Duplicate', hint: hintKey('Mod+D'), run: () => duplicateBlock(block) },
+    { label: 'Move up', hint: hintKey('Alt+Shift+↑'), run: () => moveBlock(block, -1) }, { label: 'Move down', hint: hintKey('Alt+Shift+↓'), run: () => moveBlock(block, 1) },
     { label: 'Delete', danger: true, run: () => removeBlock(block) },
     ...turns,
   ], $('grip').getBoundingClientRect());
@@ -995,6 +1029,26 @@ canvas.onTitle = (field, text) => {
   const input = [...$('details').querySelectorAll('label.field')].find((label) => label.firstChild.textContent === words(field))?.querySelector('input, textarea');
   if (input) input.value = text;
 };
+canvas.onOwnText = (element, name, value) => {
+  if (settingsFor !== element) return;
+  settingsValues[name] = value;
+  const input = $('details').querySelector('[data-attribute="' + CSS.escape(name) + '"] input');
+  if (input) input.value = value;
+};
+/** Go from the text to what comes after it in the window, or before it. */
+canvas.onLeave = (back) => {
+  const visible = (element) => element?.checkVisibility() && element.getBoundingClientRect().width > 0;
+  if (back) [stops().find((one) => one.tabIndex === 0), $('filter'), $('toggle-sidebar')].find(visible)?.focus();
+  else [...$('details').querySelectorAll('button:not(:disabled), input, textarea, select'), $('toggle-details')].find(visible)?.focus();
+};
+let toldToLeave = false;
+canvas.onLeaving = () => {
+  const how = 'Press Tab to go to the details, or Shift+Tab to go to the page list.';
+  // Shown once. After that it is only read out.
+  if (toldToLeave) { say(''); say(how); } else toast(how);
+  toldToLeave = true;
+};
+memory.fresh = () => { app.undone.length = 0; };
 canvas.onFiles = addImages;
 canvas.onOpenLink = (url) => {
   const { origin, pathname } = new URL(url, location.href);
@@ -1027,12 +1081,15 @@ function shortcut(event) {
   if (!mod || event.altKey) return false;
   if (pressed === 's') return run(() => app.save().then((done) => { if (done) toast('Saved'); }));
   if (pressed === 'p' && !event.shiftKey) return run(() => { document.body.classList.remove('no-sidebar'); $('filter').focus(); $('filter').select(); });
-  // Text fields have an Undo of their own.
-  if (pressed === 'z' && !event.shiftKey && !inPage && !event.target.closest?.('input, textarea, dialog') && !$('undo').hidden) return run(() => undoLatest(event));
+  // Text fields have an Undo of their own, for what was typed in them.
+  if ((pressed === 'z' || pressed === 'y') && !(inPage && app.mode === 'visual')) {
+    if (event.target.closest?.('#source, dialog') || event.target.closest?.('input, textarea') && undoesItself(event.target)) return false;
+    return run(() => event.shiftKey || pressed === 'y' ? redoLatest(event) : undoLatest(event));
+  }
   if (!inPage || app.mode !== 'visual') return false;
-  if (pressed === 'z') return run(() => event.shiftKey ? redo() : undoLatest(event));
-  if (pressed === 'y') return run(redo);
-  const field = event.target.closest?.('[data-rp-field]');
+  if (pressed === 'z') return run(() => event.shiftKey ? redoLatest(event) : undoLatest(event));
+  if (pressed === 'y') return run(() => redoLatest(event));
+  const field = event.target.closest?.('[data-rp-field], [data-rp-text]');
   if (field || elementAt(caretRange()?.startContainer)?.closest('pre')) return false;
   if (pressed === 'b') return run(() => toggleMark('strong'));
   if (pressed === 'i') return run(() => toggleMark('em'));
@@ -1062,7 +1119,7 @@ panels();
 $('toggle-sidebar').onclick = () => document.body.classList.toggle('no-sidebar');
 $('toggle-details').onclick = () => document.body.classList.toggle('no-details');
 $('undo').onclick = undoLatest;
-$('redo').onclick = redo;
+$('redo').onclick = redoLatest;
 $('visual').onclick = () => app.setMode('visual');
 $('markdown').onclick = () => app.setMode('markdown');
 $('publish').onclick = () => {
@@ -1110,14 +1167,19 @@ $('add-block').onclick = () => {
   page.execCommand('insertText', false, '/');
 };
 $('source').oninput = () => { app.change(); $('visual').disabled = false; };
+let leavingSource = false;
 $('source').onkeydown = (event) => {
-  if (event.key !== 'Tab' || event.shiftKey) return;
+  const leaves = leavingSource && event.key === 'Tab';
+  if (event.key !== 'Shift') leavingSource = event.key === 'Escape';
+  if (leavingSource) canvas.onLeaving();
+  if (leaves) { event.preventDefault(); canvas.onLeave(event.shiftKey); }
+  if (leaves || event.key !== 'Tab' || event.shiftKey) return;
   event.preventDefault();
   document.execCommand('insertText', false, '  ');
 };
 $('status').onclick = () => openMenu([
   // Narrow windows have no room for the buttons.
-  ...[['undo', undoLatest], ['redo', redo]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
+  ...[['undo', undoLatest], ['redo', redoLatest]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
   { label: 'Save now', hint: key('Mod+S'), run: () => app.save() },
   { label: app.autosave ? 'Turn autosave off' : 'Turn autosave on', run: () => {
     app.autosave = !app.autosave;

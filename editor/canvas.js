@@ -14,6 +14,9 @@ const canvas = {
   onSlash: () => {},
   onFiles: () => {},
   onOpenLink: () => {},
+  onOwnText: () => {},
+  onLeave: () => {},
+  onLeaving: () => {},
 };
 
 const PAGE_STYLE = `
@@ -21,6 +24,8 @@ const PAGE_STYLE = `
   [data-rp-root] [contenteditable] { outline: none; }
   [data-rp-title] { outline: none; caret-color: #d3202f; }
   [data-rp-title]:empty::before { content: attr(data-rp-title); opacity: .4; }
+  [data-rp-text] { cursor: text; caret-color: #d3202f; -webkit-user-drag: none; }
+  [data-rp-text]:empty::before { content: attr(aria-label); opacity: .4; }
   [data-rp-root] ::selection { background: #d3202f2e; }
   .rp-picked { outline: 2px solid #d3202f !important; outline-offset: 4px; border-radius: 2px; }
   p.rp-hint { position: relative; }
@@ -68,8 +73,7 @@ async function openPage(path, body, titles) {
     page.body.firstChild.append(mark);
   }
   const holder = mark.parentElement;
-  const alone = [...holder.childNodes].every((node) => node === mark || (node.nodeType === 3 && !node.data.trim()));
-  if (alone && holder !== page.body) {
+  if (isAlone(mark) && holder !== page.body) {
     root = holder;
     root.textContent = '';
   } else {
@@ -82,6 +86,7 @@ async function openPage(path, body, titles) {
   root.setAttribute('role', 'textbox');
   root.setAttribute('aria-multiline', 'true');
   root.setAttribute('aria-label', 'Page content');
+  root.setAttribute('aria-description', 'Press Escape, then Tab, to leave the text.');
   const style = page.createElement('style');
   style.textContent = PAGE_STYLE;
   page.head.append(style);
@@ -106,6 +111,9 @@ function fillPage(body) {
   root.replaceChildren(...buildBlocks(body.blocks));
   settle();
 }
+
+/** Whether an element holds nothing but the mark for the content. */
+const isAlone = (mark) => [...mark.parentElement.childNodes].every((node) => node === mark || (node.nodeType === 3 && !node.data.trim()));
 
 /** Elements for blocks from the server. */
 function buildBlocks(blocks) {
@@ -139,6 +147,7 @@ function buildBlock(block) {
     element.dataset.rpName = block.name;
     element.dataset.rpAttrs = JSON.stringify(block.attrs);
     element.contentEditable = 'false';
+    bindTexts(element, block);
     const slot = element.querySelector('rp-slot');
     if (block.open !== undefined && slot) {
       const host = slot.parentElement;
@@ -192,6 +201,28 @@ function buildBlock(block) {
   return element;
 }
 
+/** Let people type the title and the like of a component where they see them. */
+function bindTexts(element, block) {
+  const fields = componentOf(block.name)?.fields ?? [];
+  const leaves = [element, ...element.querySelectorAll('*')].filter((node) => !node.children.length && node.textContent.trim() && node.namespaceURI === page.documentElement.namespaceURI);
+  for (const [name, value] of Object.entries(block.attrs)) {
+    const field = fields.find((one) => one.name === name);
+    if (field?.kind !== 'text' || typeof value !== 'string' || !value.trim()) continue;
+    // Words that show up twice could be either field.
+    const found = leaves.filter((node) => node.textContent === value);
+    if (found.length !== 1 || found[0] === element || found[0].closest('button, script, style, pre') || Object.values(block.attrs).filter((other) => other === value).length > 1) continue;
+    // A text of its own only starts inside something that cannot be edited.
+    const text = page.createElement('span');
+    text.append(...found[0].childNodes);
+    found[0].append(text);
+    found[0].contentEditable = 'false';
+    text.dataset.rpText = name;
+    text.setAttribute('contenteditable', 'plaintext-only');
+    text.setAttribute('role', 'textbox');
+    text.setAttribute('aria-label', field.label);
+  }
+}
+
 /** Make the parts of a rendered block that need it editable. */
 function prepare(element) {
   const codes = isCode(element) ? [element] : [...element.querySelectorAll('pre, figure.code-frame')].filter((code) => !code.parentElement.closest('figure.code-frame'));
@@ -224,8 +255,8 @@ function settle() {
     if (![...host.children].some((child) => child.dataset.rpChrome === undefined)) host.append(emptyParagraph());
   }
   const last = root.lastElementChild;
-  // Something to click on below a block that takes no text.
-  if (last && (last.contentEditable === 'false' || last.tagName === 'TABLE' || last.tagName === 'HR')) root.append(emptyParagraph());
+  // Somewhere to write below a block that takes no text, or keeps its own.
+  if (last && takesNoText(last)) root.append(emptyParagraph());
 }
 
 const isEmpty = (element) => element.tagName === 'P' && !element.textContent.replace(HOLDERS, '').trim() && !element.querySelector('img, rp-inline, input');
@@ -271,7 +302,8 @@ async function refreshAround(path, titles) {
   let there = findMark(fresh);
   let here = root;
   if (!there) return;
-  if (there.parentElement.childNodes.length === 1) there = there.parentElement;
+  // The same element that `openPage` took for the content.
+  if (there.parentElement !== fresh.body && isAlone(there)) there = there.parentElement;
   while (here !== page.body && there && there !== fresh.body) {
     const mine = here.parentElement;
     const theirs = there.parentElement;
@@ -316,7 +348,115 @@ function caretBlock() {
 function caretRange() {
   const current = page?.getSelection();
   if (!current?.rangeCount || !root.contains(current.anchorNode)) return null;
-  return current.getRangeAt(0);
+  return withinBlock(current.getRangeAt(0));
+}
+
+const TEXT_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, td, th, pre';
+
+/**
+ * A triple click selects up to the start of the next block, and so can dragging and Shift+Down. Nothing of that
+ * block is selected, so nothing should happen to it: end the range where the last selected thing ends.
+ */
+function withinBlock(range) {
+  if (range.collapsed) return range;
+  const { startContainer, endContainer, endOffset } = range;
+  const walker = page.createTreeWalker(root, 5);
+  let node = endContainer;
+  let to = endOffset;
+  if (node.nodeType === 1) {
+    const next = node.childNodes[endOffset];
+    if (!next) while (node.lastChild) node = node.lastChild;
+    walker.currentNode = node = next ?? node;
+    to = next ? 0 : Infinity;
+  } else walker.currentNode = node;
+  const block = elementAt(node === root ? null : node)?.closest(TEXT_BLOCKS);
+  const start = page.createRange();
+  start.setStart(startContainer, range.startOffset);
+  for (; node && node !== root; node = walker.previousNode(), to = Infinity) {
+    const first = node === startContainer ? range.startOffset : 0;
+    if (start.comparePoint(node, node.nodeType === 3 ? Math.min(to, node.length) : 0) < 0) break;
+    const parent = elementAt(node);
+    if (!root.contains(parent) || parent.closest('[data-rp-chrome]')) continue;
+    if (node.nodeType === 3 ? !node.data.slice(first, to).replace(HOLDERS, '').trim() : !to || !node.matches('img, br, hr, rp-inline, [contenteditable="false"]')) continue;
+    if (block && parent.closest(TEXT_BLOCKS) === block) return range;
+    const own = range.cloneRange();
+    if (node.nodeType === 3) own.setEnd(node, Math.min(to, node.length));
+    else if (node.tagName === 'BR') own.setEndBefore(node);
+    else own.setEndAfter(node);
+    return own;
+  }
+  // Only the line break after a text is selected, or an empty block.
+  const from = elementAt(startContainer).closest(TEXT_BLOCKS);
+  if (from && from !== block && isEmpty(from)) { const own = range.cloneRange(); own.collapse(true); return own; }
+  return range;
+}
+
+/** Make the selection what `caretRange` says, before the browser itself changes what is selected. */
+function trimSelection() {
+  const range = caretRange();
+  if (!range || range.collapsed && selection().isCollapsed) return;
+  const real = selection().getRangeAt(0);
+  if (real.endContainer === range.endContainer && real.endOffset === range.endOffset) return;
+  const ends = [range.startContainer, range.startOffset, range.endContainer, range.endOffset];
+  const backward = selection().anchorNode === real.endContainer && selection().anchorOffset === real.endOffset;
+  selection().setBaseAndExtent(...(backward ? [ends[2], ends[3], ends[0], ends[1]] : ends));
+}
+
+/** A triple click takes the text it was on, and nothing of the block after it. */
+function keepToBlock(event) {
+  const block = event.detail >= 3 && root.contains(event.target) && event.target.closest(TEXT_BLOCKS);
+  const current = selection();
+  if (!block || !current.rangeCount || event.target.closest('[data-rp-text]')) return;
+  const range = current.getRangeAt(0);
+  if (!block.contains(range.startContainer)) return;
+  const list = [...block.children].find((child) => /^[UO]L$/.test(child.tagName));
+  const end = list ? [...block.childNodes].indexOf(list) : block.childNodes.length;
+  // Before a component that has a title, Chrome selects nothing at all.
+  if (range.collapsed) { if (!block.matches('pre') && !isEmpty(block)) current.setBaseAndExtent(block, 0, block, end); return; }
+  if (!block.contains(range.endContainer)) current.setBaseAndExtent(range.startContainer, range.startOffset, block, end);
+}
+
+/** The component whose text a node is in, or the page. */
+const hostAround = (node) => elementAt(node).closest('[data-rp-host]') ?? root;
+
+/**
+ * Empty a selection that begins in one component and ends in another place. What is left of either text
+ * stays where it is; browsers would join the two. Returns false for any other selection.
+ */
+function clearAcross(range = caretRange()) {
+  if (!range || range.collapsed || !root.contains(range.endContainer) || hostAround(range.startContainer) === hostAround(range.endContainer)) return false;
+  const first = elementAt(range.startContainer).closest(TEXT_BLOCKS);
+  const whole = page.createRange();
+  const clear = (parent) => {
+    for (const block of blocksIn(parent)) {
+      if (!range.intersectsNode(block)) continue;
+      whole.selectNode(block);
+      const inside = range.compareBoundaryPoints(Range.START_TO_START, whole) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, whole) >= 0;
+      if (inside) { block.remove(); continue; }
+      if (block.dataset.rpOpen !== undefined) { clear(hostOf(block)); continue; }
+      if (block.dataset.rpMd !== undefined) continue;
+      for (const part of block.tagName === 'TABLE' ? block.querySelectorAll('th, td') : [isCode(block) ? codeOf(block) : block]) {
+        if (!range.intersectsNode(part)) continue;
+        whole.selectNodeContents(part);
+        if (range.compareBoundaryPoints(Range.START_TO_START, whole) > 0) whole.setStart(range.startContainer, range.startOffset);
+        if (range.compareBoundaryPoints(Range.END_TO_END, whole) < 0) whole.setEnd(range.endContainer, range.endOffset);
+        whole.deleteContents();
+        if (!part.childNodes.length || !part.textContent && !part.querySelector('img, br, rp-inline')) part.append(page.createElement('br'));
+      }
+    }
+  };
+  const start = page.createRange();
+  start.setStart(range.startContainer, range.startOffset);
+  clear(root);
+  settle();
+  if (first?.isConnected && !first.textContent) placeCaret(first);
+  else if (first?.isConnected) {
+    const { startContainer: text, startOffset: at } = start;
+    // Browsers drop a space at the end of a line when typing goes on there.
+    if (text.nodeType === 3 && at && text.data[at - 1] === ' ') text.replaceData(at - 1, 1, NBSP);
+    selection().setBaseAndExtent(text, at, text, at);
+  } else enterBlock(blocksIn(root)[0]);
+  return true;
 }
 
 function placeCaret(node, atEnd = false) {
@@ -388,7 +528,7 @@ const past = [];
 const future = [];
 let typing = 0;
 /** Reads and writes what else an undo step covers. */
-const memory = { read: () => null, write: () => {} };
+const memory = { read: () => null, write: () => {}, fresh: () => {} };
 
 function pathTo(node) {
   const path = [];
@@ -423,6 +563,7 @@ function remember(kind = 'change') {
   const step = snapshot();
   const merge = kind === 'typing' && typing > now - 700 && past.length > 1;
   typing = kind === 'typing' ? (merge ? typing : now) : 0;
+  memory.fresh();
   if (merge) past[past.length - 1] = step;
   else past.push(step);
   if (past.length > 300) past.shift();
@@ -449,14 +590,14 @@ function restore(step) {
 
 function undo() {
   if (past.length < 2) return;
-  future.push(past.pop());
+  future.push({ ...past.pop(), undone: Date.now() });
   restore(past.at(-1));
 }
 
 function redo() {
   if (!future.length) return;
   const step = future.pop();
-  past.push(step);
+  past.push({ ...step, at: Date.now() });
   restore(step);
 }
 
@@ -915,6 +1056,8 @@ function inlineShortcut(range) {
 function onInput(event) {
   const field = event.target.closest?.('[data-rp-field]');
   if (field) return canvas.onTitle(field.dataset.rpField, field.textContent.replace(/\s*\n\s*/g, ' '));
+  const own = event.target.closest?.('[data-rp-text]');
+  if (own) return onOwnText(own);
   const range = caretRange();
   if (!range) return changed('typing');
   const block = blockAt(range.startContainer);
@@ -930,6 +1073,108 @@ function onInput(event) {
   changed(event.inputType?.startsWith('insertText') || event.inputType?.startsWith('deleteContent') || event.inputType === 'insertCompositionText' ? 'typing' : 'change');
 }
 
+/** The title and the like of a component changed on the page: its tag says so too. */
+function onOwnText(node) {
+  const element = node.closest('[data-rp-name]');
+  // Browsers leave a line break behind in an emptied line.
+  if (!node.textContent) node.replaceChildren();
+  const attributes = { ...attributesOf(element), [node.dataset.rpText]: node.textContent.replace(/\s*\n\s*/g, ' ').trim() };
+  element.dataset.rpAttrs = JSON.stringify(attributes);
+  element.dataset[element.dataset.rpOpen === undefined ? 'rpMd' : 'rpOpen'] = openTag(element.dataset.rpName, attributes);
+  canvas.onOwnText(element, node.dataset.rpText, attributes[node.dataset.rpText]);
+  changed('typing');
+}
+
+function onOwnTextKey(event, node) {
+  const element = node.closest('[data-rp-name]');
+  const range = caretRange();
+  if (event.key === 'Enter' || event.key === 'ArrowDown' && !event.shiftKey && !event.metaKey && caretAtEdge(range, node, true)) {
+    event.preventDefault();
+    // On to the text of the component, or to what stands below it.
+    if (element.dataset.rpOpen !== undefined && blocksIn(hostOf(element))[0].compareDocumentPosition(node) & 2) return enterBlock(element);
+    if (event.key === 'ArrowDown' && sibling(element, 1)) return enterBlock(sibling(element, 1));
+    return writeAfter(element);
+  }
+  if (event.key === 'ArrowUp' && !event.shiftKey && !event.metaKey && caretAtEdge(range, node)) {
+    const previous = sibling(element, -1);
+    if (previous) { event.preventDefault(); enterBlock(previous, true); }
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    pick(element);
+  } else if (event.key === ' ' && node.closest('summary')) {
+    // A space would open and close it.
+    event.preventDefault();
+    page.execCommand('insertText', false, ' ');
+  }
+  return undefined;
+}
+
+/** Put the caret behind a block that takes no text: in the empty paragraph there, or in a new one. */
+function writeAfter(element) {
+  const block = blockAt(element) ?? element;
+  if (picked) pick(null);
+  if (block !== element && block.textContent.replace(HOLDERS, '').trim()) {
+    // It stands in the middle of a text.
+    const range = page.createRange();
+    range.setStartAfter(element);
+    elementAt(range.startContainer).closest('[contenteditable="true"]').focus({ preventScroll: true });
+    selection().removeAllRanges();
+    selection().addRange(range);
+    return;
+  }
+  const next = sibling(block, 1);
+  const p = next && isEmpty(next) ? next : emptyParagraph();
+  if (p !== next) { block.after(p); placeCaret(p); changed(); } else placeCaret(p);
+}
+
+/** Whether the next Tab leaves the text, after Escape. */
+let leaving = false;
+
+/** Tab belongs to lists, tables, and code, so Escape first tells it to go to the next part of the window. */
+function onLeave(event) {
+  if (leaving && event.key === 'Tab') {
+    leaving = false;
+    event.preventDefault();
+    canvas.onLeave(event.shiftKey);
+    return true;
+  }
+  if (event.key !== 'Shift') leaving = false;
+  return false;
+}
+
+/**
+ * At the edge of a text: Backspace and Delete take the next thing as a whole when it is a component, a picture,
+ * or a table, and never move text into a component or out of it. Returns whether that was the case.
+ */
+function staysApart(event, range) {
+  const forward = event.key === 'Delete';
+  const text = elementAt(range.startContainer).closest(TEXT_BLOCKS);
+  if (!range.collapsed || !text || text.matches('td, th, pre') || !root.contains(text) || !caretAtEdge(range, text, forward)) return false;
+  // Backspace first takes an item out of its list.
+  if (!forward && text.closest('li')) return false;
+  let node = text;
+  while (!sibling(node, forward ? 1 : -1)) {
+    const parent = node.parentElement;
+    if (parent === root) return false;
+    if (parent.dataset.rpHost !== undefined) {
+      event.preventDefault();
+      if (isEmpty(text) && blocksIn(parent).length === 1) pick(parent.closest('[data-rp-open]'));
+      return true;
+    }
+    if (!forward) return false;
+    node = parent;
+  }
+  const near = sibling(node, forward ? 1 : -1);
+  if (!takesNoText(near)) return false;
+  event.preventDefault();
+  if (isEmpty(text) && node === text && sibling(text, forward ? -1 : 1)) {
+    text.remove();
+    changed();
+  }
+  pick(near);
+  return true;
+}
+
 function onKey(event) {
   const field = event.target.closest?.('[data-rp-field]');
   if (field) {
@@ -941,10 +1186,17 @@ function onKey(event) {
     }
     return;
   }
-  if (event.isComposing) return;
+  if (onLeave(event)) return;
   if (picked) return onPickedKey(event);
+  if (event.isComposing) return;
+  const own = event.target.closest?.('[data-rp-text]');
+  if (own) return onOwnTextKey(event, own);
   const range = caretRange();
   if (!range) return;
+  if (/^(Enter|Backspace|Delete)$/.test(event.key) && clearAcross(range)) {
+    event.preventDefault();
+    return changed();
+  }
   const block = blockAt(range.startContainer);
   if (!block) return;
   const item = elementAt(range.startContainer).closest('li');
@@ -953,6 +1205,11 @@ function onKey(event) {
 
   if (isCode(block) || elementAt(range.startContainer).closest('pre')) return onCodeKey(event, block, range);
 
+  if (event.key === 'Escape') {
+    leaving = true;
+    return canvas.onLeaving();
+  }
+  if ((event.key === 'Backspace' || event.key === 'Delete') && staysApart(event, range)) return;
   if (event.key === 'Tab') {
     event.preventDefault();
     if (inside(cell)) return moveCell(cell, event.shiftKey ? -1 : 1);
@@ -1056,25 +1313,6 @@ function onKey(event) {
       rename(block, 'p');
       return changed();
     }
-    const previous = sibling(line, -1);
-    if (previous && takesNoText(previous)) {
-      event.preventDefault();
-      if (isEmpty(line) && sibling(line, 1)) line.remove();
-      pick(previous);
-      return;
-    }
-    if (!previous && line.parentElement.dataset.rpHost !== undefined) {
-      event.preventDefault();
-      const container = line.closest('[data-rp-open]');
-      if (isEmpty(line) && blocksIn(line.parentElement).length === 1) pick(container);
-    }
-  }
-  if (event.key === 'Delete' && range.collapsed) {
-    const next = sibling(block, 1);
-    if (next && takesNoText(next) && caretAtEdge(range, block, true)) {
-      event.preventDefault();
-      pick(next);
-    }
   }
   if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && range.collapsed && !event.shiftKey && !event.altKey) {
     const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -1086,14 +1324,18 @@ function onKey(event) {
   }
 }
 
-const takesNoText = (element) => element.contentEditable === 'false' || element.tagName === 'HR' || element.tagName === 'TABLE';
+/** Text from outside never joins these: pictures, rules, tables, and components, which have a text of their own. */
+const takesNoText = (element) => element.contentEditable === 'false' || element.dataset.rpOpen !== undefined || element.tagName === 'HR' || element.tagName === 'TABLE';
 
 function onCodeKey(event, block, range) {
   const code = elementAt(range.startContainer).closest('pre')?.querySelector('code') ?? codeOf(block);
   if (event.key === 'Tab') {
     event.preventDefault();
     page.execCommand('insertText', false, '  ');
-  } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) || event.key === 'Escape') {
+  } else if (event.key === 'Escape') {
+    leaving = true;
+    canvas.onLeaving();
+  } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
     leaveCode(block);
   } else if (event.key === 'ArrowDown' && range.collapsed && caretAtEdge(range, code, true) && !textAfter(code, range).includes('\n\n')) {
@@ -1133,13 +1375,21 @@ function leaveCode(block) {
 function onPickedKey(event) {
   const element = picked;
   if (event.metaKey || event.ctrlKey) return;
+  // Typing goes on after it, so that nothing typed is lost.
+  if (event.key.length === 1 || event.key === 'Process' || event.key === 'Dead') return writeAfter(element);
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    return canvas.onLeave(event.shiftKey);
+  }
   if (event.key === 'Backspace' || event.key === 'Delete') {
     event.preventDefault();
     removeBlock(element);
   } else if (event.key === 'Enter') {
     event.preventDefault();
+    const block = blockAt(element) ?? element;
+    if (block !== element && block.textContent.replace(HOLDERS, '').trim()) return writeAfter(element);
     const p = emptyParagraph();
-    element.after(p);
+    block.after(p);
     pick(null);
     placeCaret(p);
     changed();
@@ -1153,7 +1403,8 @@ function onPickedKey(event) {
       enterBlock(next, step < 0);
     }
   } else if (event.key === 'Escape') {
-    pick(null);
+    leaving = true;
+    canvas.onLeaving();
   }
 }
 
@@ -1234,6 +1485,7 @@ function onCopy(event) {
   event.clipboardData.setData('text/x-redpen', markdown);
   if (event.type === 'cut') {
     if (picked) removeBlock(picked);
+    else if (clearAcross()) changed();
     else page.execCommand('delete');
   }
 }
@@ -1250,7 +1502,7 @@ function markdownFromHtml(html) {
 const looksLikeMarkdown = (text) => /(^|\n)(#{1,6} |[-*+] |\d+\. |> |`{3}|\|.*\|\s*\n\|?\s*:?-)/.test(text) || /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\n]+\)/.test(text) || /\{\{<\s*[\w-]+/.test(text) || /\n\s*\n/.test(text.trim());
 
 async function onPaste(event) {
-  if (event.target.closest?.('[data-rp-field]')) return;
+  if (event.target.closest?.('[data-rp-field], [data-rp-text]')) return;
   const data = event.clipboardData;
   const files = [...data.files].filter((file) => file.type.startsWith('image/'));
   const own = data.getData('text/x-redpen');
@@ -1264,6 +1516,7 @@ async function onPaste(event) {
   if (range && elementAt(range.startContainer).closest('pre')) return;
   event.preventDefault();
   if (range && !range.collapsed && /^https?:\/\/\S+$/.test(plain.trim())) return toggleMark('a', { href: plain.trim() });
+  if (clearAcross(range)) changed();
   const markdown = own || (html && !/^\s*<meta[^>]*>\s*<(pre|span|div)[^>]*(vscode|monospace)/i.test(html) ? markdownFromHtml(html) : '') || (looksLikeMarkdown(plain) ? plain : '');
   if (!markdown) return page.execCommand('insertText', false, plain);
   await insertMarkdown(markdown, true);
@@ -1318,6 +1571,10 @@ function onClick(event) {
       return;
     }
   }
+  if (target.closest('[data-rp-text]')) {
+    event.preventDefault();
+    return pick(null);
+  }
   if (!root.contains(target)) {
     if (!target.closest?.('[data-rp-field], a, button, input, select, summary')) pick(null);
     return;
@@ -1357,6 +1614,14 @@ function listen() {
       if (type !== 'keydown') event.preventDefault();
     }, true);
   }
+  for (const type of ['keydown', 'beforeinput', 'copy', 'cut', 'paste', 'mouseup']) {
+    page.addEventListener(type, (event) => {
+      if (root?.isConnected && !(type === 'keydown' && /^(Shift|Control|Alt|Meta|CapsLock|Escape|Arrow.*|Home|End|Page.*)$/.test(event.key))) trimSelection();
+    }, true);
+  }
+  page.addEventListener('mouseup', keepToBlock, true);
+  // Typing over a selection that crosses the edge of a component.
+  page.addEventListener('compositionstart', () => { if (clearAcross()) changed(); }, true);
   page.addEventListener('input', onInput);
   page.addEventListener('keydown', (event) => {
     if (!canvas.onShortcut(event)) onKey(event);
@@ -1366,6 +1631,14 @@ function listen() {
   page.addEventListener('cut', onCopy);
   page.addEventListener('paste', onPaste);
   page.addEventListener('beforeinput', (event) => {
+    if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && clearAcross()) {
+      event.preventDefault();
+      changed();
+      if (event.data) page.execCommand('insertText', false, event.data);
+    } else if (event.inputType.startsWith('delete') && event.cancelable && clearAcross()) {
+      event.preventDefault();
+      changed();
+    }
     if (event.inputType === 'historyUndo') { event.preventDefault(); undoLatest(); }
     if (event.inputType === 'historyRedo') { event.preventDefault(); redo(); }
   });

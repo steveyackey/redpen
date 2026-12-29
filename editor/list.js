@@ -147,7 +147,7 @@ const groupOf = (doc) => doc.kind === 'doc' ? 'doc/' + doc.section : doc.kind;
 
 function pageRow(doc, similar) {
   // A section has the name of its first page, which would else seem to be in there twice.
-  const notes = [doc.kind === 'doc' && doc.section && isIndex(doc.path) ? 'First page' : '', doc.draft ? 'Draft' : ''].filter(Boolean);
+  const notes = [doc.kind === 'doc' && doc.section && isIndex(doc.path) ? 'First page' : '', doc.draft && filter !== 'Drafts' ? 'Draft' : ''].filter(Boolean);
   const content = [h('span', {}, doc.title || 'Untitled', similar && doc.date ? h('small', {}, dayOf(doc.date)) : null), notes.length ? h('small', {}, notes.join(' · ')) : null];
   if (chosenPages) return choiceRow(doc, 'page' + (similar ? ' full' : ''), ...content);
   return h('a', {
@@ -165,10 +165,10 @@ function marked(text, query) {
 }
 
 /** What the filter says about a search: how much it found. */
-const showFound = (count) => { $('show').lastElementChild.textContent = count + ' found'; };
+const showFound = (count, how = 'found') => { $('show').lastElementChild.textContent = count + ' ' + how; };
 
 function resultRow(doc, text) {
-  const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? placeOf(doc) + (doc.draft ? ' · Draft' : '')));
+  const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? placeOf(doc) + (doc.draft && filter !== 'Drafts' ? ' · Draft' : '')));
   if (chosenPages) return choiceRow(doc, 'page full', content);
   return h('a', { href: linkOf(doc.path), className: 'page full', 'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path }, content);
 }
@@ -182,6 +182,14 @@ const TEXT_MOST = 50;
 let inText = { site: null, query: '', items: [] };
 let textTimer = 0;
 
+/** Empty the search field once the pages it found are gone. */
+function endSearch() {
+  const query = $('filter').value.trim();
+  if (!query || findPages(query).length || inText.query === query && inText.items.some((item) => app.site.docs.some((doc) => doc.path === item.path))) return;
+  $('filter').value = '';
+  drawTree();
+}
+
 /** Pages with the query in their text, under those that have it in the title. */
 function searchText(query, found, keep, box, empty) {
   clearTimeout(textTimer);
@@ -191,8 +199,9 @@ function searchText(query, found, keep, box, empty) {
     const items = inText.items.filter((item) => docs.has(item.path) && !titles.has(item.path) && (!keep || keep(docs.get(item.path))));
     empty.hidden = found.length > 0 || items.length > 0;
     const more = inText.items.length >= TEXT_MOST;
-    showFound(found.length + items.length + (more ? '+' : ''));
     if (!items.length) return;
+    // Those with the words in their title count first.
+    if (!found.length) showFound(items.length + (more ? '+' : ''), 'in text');
     inList = [...found, ...items.map((item) => docs.get(item.path))];
     box.replaceChildren(h('h2', {}, 'In the text'), ...items.map((item) => resultRow(docs.get(item.path), marked(item.text, query))),
       more ? h('p', { className: 'muted' }, 'These are the first ' + TEXT_MOST + '. Another word narrows them down.') : '');
@@ -233,7 +242,7 @@ function firstOf(key, entries, draw) {
 function pageGroup(key, label, entries, open, draw) {
   const shown = visited.has(key) || (chosenGroups[key] ?? open);
   const slug = key.startsWith('doc/') ? key.slice(4) : null;
-  const more = slug === null ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section', 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
+  const more = slug === null ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section' + (hintKey('x') ? ' (→ from its name)' : ''), 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
   // The first page speaks for the section: without it only the pages are published.
   const draft = slug && entries.some((doc) => isIndex(doc.path) && doc.draft);
   return h('section', { className: shown ? '' : 'closed' }, h('div', { className: 'head' }, h('button', { className: 'group', 'aria-expanded': String(shown), onclick: () => {
@@ -285,6 +294,7 @@ function drawTree() {
     const elsewhere = chosen && !found.length ? findPages(query).length : 0;
     showFound(found.length);
     const near = found.length ? [] : nearPages(query, chosen?.keep);
+    if (near.length) showFound(near.length, 'similar');
     const empty = h('div', { hidden: true }, h('p', { className: 'muted' }, 'No page matches “' + query + '”' + (chosen ? ' in ' + chosen.label + '.' : '.')),
       near.length ? h('section', {}, h('h2', {}, 'Similar titles'), ...near.map((doc) => resultRow(doc))) : null,
       elsewhere ? h('button', { className: 'quiet', onclick: () => { filter = null; drawTree(); $('filter').focus(); } }, 'Show ' + plural(elsewhere, 'other match', 'other matches')) : null);
@@ -393,6 +403,7 @@ async function trashDialog(restored = null) {
   const restore = async (item) => {
     try {
       const back = await api('restore', { path: item.from, from: item.path });
+      app.forgetTrashed(item.path);
       await app.loadSite();
       return trashDialog({ title: item.title, path: back.path });
     } catch (error) { toast(error.message); }

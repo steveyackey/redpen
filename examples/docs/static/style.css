@@ -275,10 +275,11 @@ kbd { padding: .05em .4em; border: var(--line); border-bottom-width: 2px; border
 .link-card:hover, .link-card:focus-visible { border-color: var(--accent); }
 .link-card:hover { background: var(--bg); color: var(--text); }
 .link-card-title { color: var(--accent); font-weight: 600; }
-.link-card-description, .card-description { color: var(--muted); font-size: var(--t-s); }
+.link-card-description, .card > p { color: var(--muted); font-size: var(--t-s); }
 .card-icon, .link-card-icon { font-size: var(--t-xl); line-height: 1; }
+.card-icon { display: block; margin-bottom: .25rem; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
-.card-title { display: block; margin: 0 0 .5rem; font-size: var(--t-m); }
+.card-title { display: block; margin: 0 0 .25rem; font-weight: 600; }
 a.card-title, .card-title a { color: var(--text); text-decoration: none; }
 a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration: underline; }
 .card p { margin: 0 0 .625rem; }

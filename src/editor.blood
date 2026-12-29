@@ -414,8 +414,46 @@ pub fn editor_reply(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs,
     reply
 }
 
+/// What came of a change, for an app that got no answer.
+struct ChangeAnswer {
+    id: str
+    status: u16
+    body: Vec<u8>
+}
+
+/// Several tabs can change things at the same time.
+const EDIT_ANSWERS: u64 = 8
+
+priv fn remember_answer(mut p: Preview, reply: Reply) {
+    if p.asking.is_empty() { return }
+    let kept: Vec<ChangeAnswer> = [ChangeAnswer { id: p.asking.clone(), status: reply.status, body: reply.body.clone() }]
+    let bytes = reply.body.len()
+    for a in p.answers {
+        bytes += a.body.len()
+        if kept.len() == EDIT_ANSWERS || bytes > EDIT_UNDO_BYTES { break }
+        kept.push(a.clone())
+    }
+    p.answers = kept
+}
+
+/// The answer to the change with this name. It is empty when the server does not know what came of it.
+priv fn answer_to(p: Preview, id: str) -> Reply {
+    for a in p.answers {
+        if a.id != id { continue }
+        let reply = json_reply(200u16, Map.new())
+        reply.body = if a.status == 200u16 { a.body.clone() } else { std.bytes.of_str("{\"status\":${a.status},\"failed\":${std.text.from_utf8_lossy(a.body)}}") }
+        return reply
+    }
+    json_reply(200u16, Map.new())
+}
+
 priv fn editor_answer(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
-    try { editor_route(mut p, r)? } catch {
+    p.asking = ""
+    try {
+        let reply = editor_route(mut p, r)?
+        remember_answer(mut p, reply)
+        reply
+    } catch {
         std.sys.IoError { kind, path } => edit_error(500u16, cli_io_message(kind, path)),
         std.Malformed { .. } => edit_error(422u16, "This file is not valid UTF-8 text."),
         TemplateError { message, line } => edit_error(500u16, cli_template_message(message, line)),
@@ -442,11 +480,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
             return edit_doc(mut p, kind, asked)?
         }
         if action == "trash" { return trash_list(p) }
-        if action == "last" {
-            // An app that got no answer asks whether its change was made. Changes are made one after the other, so by now it is known.
-            if !p.made.is_empty() && query_value(r.query, "id") == p.made { return text_reply(200u16, "application/json; charset=utf-8", p.made_answer) }
-            return json_reply(200u16, Map.new())
-        }
+        if action == "last" { return answer_to(p, query_value(r.query, "id")) }
         if action == "text" { return find_text(p, query_value(r.query, "q")) }
         if action == "image" { return image_info(p, query_value(r.query, "url")) }
         if action == "hash" {
