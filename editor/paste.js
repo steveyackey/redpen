@@ -83,10 +83,11 @@ const plainOf = (data) => data.getData('text/plain').replace(/\r\n?/g, '\n');
 const bareHtml = (html) => html.replace(/\r\n?/g, '\n').replace(/<!--(?:Start|End)Fragment-->|<\/?(?:html|head|body)\b[^>]*>|<meta\b[^>]*>/gi, '').trim();
 
 /** What was copied from a page here, as Markdown and its edges, or null. */
-function ownCopy(data) {
+function ownCopy(data, dropped = false) {
   const markdown = data.getData('text/x-redpen');
   if (markdown) {
-    keepsTypes = true;
+    // A drag keeps them in every browser.
+    if (!dropped) keepsTypes = true;
     let edges = {};
     try { edges = JSON.parse(data.getData(EDGES)); } catch { /* copied by an older version */ }
     return { markdown, edges: { ...NO_EDGES, ...edges } };
@@ -312,7 +313,7 @@ function caretPlace(range) {
     before.setEnd(node, offset);
     return { at: linesIn().indexOf(line), text: line.textContent, offset: before.toString().length };
   });
-  return { range: range.cloneRange(), ends };
+  return { range: copyOf(range), ends };
 }
 
 /** The range of a place, or null when its text is gone. */
@@ -371,7 +372,8 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
       return;
     }
     const elements = buildBlocks(blocks);
-    const now = caretRange()?.cloneRange();
+    const live = caretRange();
+    const now = live && copyOf(live);
     const sameStart = (other) => there && other && root.contains(other.startContainer) && !other.compareBoundaryPoints(Range.START_TO_START, there);
     const next = waiting.filter((other) => other !== turn && other.place && sameStart(findPlace(other.place)));
     const marker = page.createElement('span');
@@ -490,7 +492,7 @@ function onDragStart(event) {
   dragged = null;
   if (picked || !isCopied(range) || isOwnText(event)) return;
   putOn(event.dataTransfer, copied(range));
-  dragged = range.cloneRange();
+  dragged = copyOf(range);
 }
 
 /** Move what was dragged, as cutting and pasting it does. Text from elsewhere is left to the browser. */
@@ -505,7 +507,7 @@ function onDropText(event) {
   if (!root.contains(node) || elementAt(node).closest('[data-rp-md], [data-rp-chrome]') || taken.isPointInRange(node, offset)) return;
   const data = event.dataTransfer;
   const copies = event.altKey || event.ctrlKey;
-  const own = ownCopy(data);
+  const own = ownCopy(data, true);
   if (!own) return;
   pick(null);
   elementAt(node).closest('[contenteditable="true"]')?.focus({ preventScroll: true });

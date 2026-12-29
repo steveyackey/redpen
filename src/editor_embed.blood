@@ -1201,6 +1201,14 @@ function caretBlock() {
   return range ? blockAt(range.startContainer) : null;
 }
 
+/** A range of its own. In Firefox, one from cloneRange can still delete up to where the selection ended. */
+function copyOf({ startContainer, startOffset, endContainer, endOffset }) {
+  const range = page.createRange();
+  range.setStart(startContainer, startOffset);
+  range.setEnd(endContainer, endOffset);
+  return range;
+}
+
 function caretRange() {
   const current = page?.getSelection();
   if (!current?.rangeCount || !root.contains(current.anchorNode)) return null;
@@ -1235,7 +1243,7 @@ function withinBlock(range) {
     if (!root.contains(parent) || parent.closest('[data-rp-chrome]')) continue;
     if (node.nodeType === 3 ? !node.data.slice(first, to).replace(HOLDERS, '').trim() : !to || !node.matches('img, br, hr, rp-inline, [contenteditable="false"]')) continue;
     if (block && parent.closest(TEXT_BLOCKS) === block) return range;
-    const own = range.cloneRange();
+    const own = copyOf(range);
     if (node.nodeType === 3) own.setEnd(node, Math.min(to, node.length));
     else if (node.tagName === 'BR') own.setEndBefore(node);
     else own.setEndAfter(node);
@@ -1243,7 +1251,7 @@ function withinBlock(range) {
   }
   // Only the line break after a text is selected, or an empty block.
   const from = elementAt(startContainer).closest(TEXT_BLOCKS);
-  if (from && from !== block && isEmpty(from)) { const own = range.cloneRange(); own.collapse(true); return own; }
+  if (from && from !== block && isEmpty(from)) { const own = copyOf(range); own.collapse(true); return own; }
   return range;
 }
 
@@ -2602,7 +2610,7 @@ function clearSelection(writing = false, marks = writing ? TYPED_MARKS : '') {
   const range = caretRange();
   if (!range || range.collapsed) return false;
   trimSelection();
-  const real = caretRange().cloneRange();
+  const real = copyOf(caretRange());
   const first = lineAt(real.startContainer);
   const last = lineAt(real.endContainer);
   if (first && first === last && first.tagName === 'PRE') {
@@ -2908,10 +2916,11 @@ const plainOf = (data) => data.getData('text/plain').replace(/\r\n?/g, '\n');
 const bareHtml = (html) => html.replace(/\r\n?/g, '\n').replace(/<!--(?:Start|End)Fragment-->|<\/?(?:html|head|body)\b[^>]*>|<meta\b[^>]*>/gi, '').trim();
 
 /** What was copied from a page here, as Markdown and its edges, or null. */
-function ownCopy(data) {
+function ownCopy(data, dropped = false) {
   const markdown = data.getData('text/x-redpen');
   if (markdown) {
-    keepsTypes = true;
+    // A drag keeps them in every browser.
+    if (!dropped) keepsTypes = true;
     let edges = {};
     try { edges = JSON.parse(data.getData(EDGES)); } catch { /* copied by an older version */ }
     return { markdown, edges: { ...NO_EDGES, ...edges } };
@@ -3137,7 +3146,7 @@ function caretPlace(range) {
     before.setEnd(node, offset);
     return { at: linesIn().indexOf(line), text: line.textContent, offset: before.toString().length };
   });
-  return { range: range.cloneRange(), ends };
+  return { range: copyOf(range), ends };
 }
 
 /** The range of a place, or null when its text is gone. */
@@ -3196,7 +3205,8 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
       return;
     }
     const elements = buildBlocks(blocks);
-    const now = caretRange()?.cloneRange();
+    const live = caretRange();
+    const now = live && copyOf(live);
     const sameStart = (other) => there && other && root.contains(other.startContainer) && !other.compareBoundaryPoints(Range.START_TO_START, there);
     const next = waiting.filter((other) => other !== turn && other.place && sameStart(findPlace(other.place)));
     const marker = page.createElement('span');
@@ -3315,7 +3325,7 @@ function onDragStart(event) {
   dragged = null;
   if (picked || !isCopied(range) || isOwnText(event)) return;
   putOn(event.dataTransfer, copied(range));
-  dragged = range.cloneRange();
+  dragged = copyOf(range);
 }
 
 /** Move what was dragged, as cutting and pasting it does. Text from elsewhere is left to the browser. */
@@ -3330,7 +3340,7 @@ function onDropText(event) {
   if (!root.contains(node) || elementAt(node).closest('[data-rp-md], [data-rp-chrome]') || taken.isPointInRange(node, offset)) return;
   const data = event.dataTransfer;
   const copies = event.altKey || event.ctrlKey;
-  const own = ownCopy(data);
+  const own = ownCopy(data, true);
   if (!own) return;
   pick(null);
   elementAt(node).closest('[contenteditable="true"]')?.focus({ preventScroll: true });

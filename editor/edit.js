@@ -89,7 +89,7 @@ function clearSelection(writing = false, marks = writing ? TYPED_MARKS : '') {
   const range = caretRange();
   if (!range || range.collapsed) return false;
   trimSelection();
-  const real = caretRange().cloneRange();
+  const real = copyOf(caretRange());
   const first = lineAt(real.startContainer);
   const last = lineAt(real.endContainer);
   if (first && first === last && first.tagName === 'PRE') {

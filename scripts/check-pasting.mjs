@@ -332,6 +332,10 @@ try {
         await trying("fast typing from " + where + " the start of " + mark + " to a place " + what, full, async () => { await select(from, to); await type("help"); }, begin + (wanted ? wanted.replace("help|here|", kept + "help|here|" + kept) : '`help|here|` bb\n\n- next one\n- two'));
       }
     }
+    // The end of the selection is right after the code, in the text that stays.
+    for (const [key, code] of [["Backspace", 8], ["Delete", 46], ["cutting", 0]]) {
+      await trying(key + " over code to a place right after it", "Aa `code` bb", async () => { await select(["code", 0], [" bb", 0]); if (code) await press(key, key, code); else await cut(); }, code ? "Aa `|here|` bb" : "Aa |here| bb");
+    }
     // The space after the first word of a line is not seen without that word, and has to come back with the next one.
     for (const [kind, begin] of [["a paragraph", ""], ["an item", "- "], ["a heading", "## "], ["a quote", "> "]]) for (const key of ["Backspace", "Delete", "typing", "cutting"]) {
       await trying(key + " over the first word of " + kind, begin + "Alpha one more", async () => {
@@ -371,6 +375,13 @@ try {
     await trying("drag a word", "alpha beta gamma\n\nEnd here", async () => { await select(["beta", 0], ["beta", 4]); await drag("beta", ["End", 3]); }, "alpha gamma\n\nEndbeta|here| here");
     await trying("drag from a paragraph into a list", "alpha **beta** gamma\n\n" + THREE, async () => { await select(["beta", 0], ["beta", 4]); await drag("beta", ["Two", 1]); }, "alpha gamma\n\n- Item One\n- Item T**beta|here|**wo\n- Item Three");
     await send("Input.setInterceptDrags", { enabled: false });
+    // A drag keeps types that the clipboard of Firefox does not, and a copy has to be known there after it.
+    const titled = (title) => '**bold**\n\ntwo\n\n{{< callout type="note" title="' + title + '" >}}\nInner\n{{< /callout >}}';
+    await trying("a copy after a drag, into the title of a component", titled("Note"), async () => {
+      await copyWords(["bold", 0], ["two", 3]);
+      await run(FRAME + "const e = d.querySelector('[data-rp-text]'); e.focus(); d.getSelection().selectAllChildren(e);");
+      await paste();
+    }, titled("bold two|here|"));
   }
 
   // ---- From other programs --------------------------------------------------------

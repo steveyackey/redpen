@@ -361,6 +361,14 @@ function caretBlock() {
   return range ? blockAt(range.startContainer) : null;
 }
 
+/** A range of its own. In Firefox, one from cloneRange can still delete up to where the selection ended. */
+function copyOf({ startContainer, startOffset, endContainer, endOffset }) {
+  const range = page.createRange();
+  range.setStart(startContainer, startOffset);
+  range.setEnd(endContainer, endOffset);
+  return range;
+}
+
 function caretRange() {
   const current = page?.getSelection();
   if (!current?.rangeCount || !root.contains(current.anchorNode)) return null;
@@ -395,7 +403,7 @@ function withinBlock(range) {
     if (!root.contains(parent) || parent.closest('[data-rp-chrome]')) continue;
     if (node.nodeType === 3 ? !node.data.slice(first, to).replace(HOLDERS, '').trim() : !to || !node.matches('img, br, hr, rp-inline, [contenteditable="false"]')) continue;
     if (block && parent.closest(TEXT_BLOCKS) === block) return range;
-    const own = range.cloneRange();
+    const own = copyOf(range);
     if (node.nodeType === 3) own.setEnd(node, Math.min(to, node.length));
     else if (node.tagName === 'BR') own.setEndBefore(node);
     else own.setEndAfter(node);
@@ -403,7 +411,7 @@ function withinBlock(range) {
   }
   // Only the line break after a text is selected, or an empty block.
   const from = elementAt(startContainer).closest(TEXT_BLOCKS);
-  if (from && from !== block && isEmpty(from)) { const own = range.cloneRange(); own.collapse(true); return own; }
+  if (from && from !== block && isEmpty(from)) { const own = copyOf(range); own.collapse(true); return own; }
   return range;
 }
 
