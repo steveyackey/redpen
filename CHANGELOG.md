@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/steveyackey/redpen/compare/v0.9.0...v0.10.0) (2026-12-29)
+
+### Features
+
+* **editor:** search the text of pages, and change several pages at once ([3520389](https://github.com/steveyackey/redpen/commit/352038969bb38d29cac7b67f21e53a15337d2eb5))
+* keep docs sidebars and the search page short on large sites ([ace2dfc](https://github.com/steveyackey/redpen/commit/ace2dfc602c608aeb0729430b9f1f1e6d4377e4e))
+
+### Bug Fixes
+
+* **editor:** act only on pages that are in sight, and make the page list quicker to use ([dff13d9](https://github.com/steveyackey/redpen/commit/dff13d931b958a1ba27488fa35eeeec1836cdb32))
+* **editor:** keep every text in its component, and nothing typed is lost ([b800bf3](https://github.com/steveyackey/redpen/commit/b800bf3d19bf4ed7bfe117f03e4ab6740facb6bb))
+* **editor:** select all inside a title, keep cards without one, and keep late uploads off other pages ([72f26eb](https://github.com/steveyackey/redpen/commit/72f26eb82489337eb0c5d89c36ed0a72703e8249))
+
 ## [0.9.0](https://github.com/steveyackey/redpen/compare/v0.8.1...v0.9.0) (2026-12-29)
 
 ### Features
