@@ -571,6 +571,17 @@ test "cli: new doc and section create docs content seen by list, inspect, search
         assert human.1.contains("Install Guide")
         assert human.1.contains("SCORE  KIND  TITLE  URL")
 
+        // Under a path, the text has the address on the site, and JSON has `url` as the search index has it.
+        let config = std.sys.Fs.read_text("/site/site.yaml")?
+        std.sys.write_text("/site/site.yaml", "${config}\nbase_url: https://example.com/team/\n")?
+        assert cli_test_run(["search", "setup install", "/site"]).1.contains("  /team/")
+        assert !cli_test_run(["search", "setup install", "/site", "--json"]).1.contains("/team/")
+        std.sys.write_text("/site/site.yaml", "${config}\nbase_url: https://example.com/team?x\n")?
+        for command in ["check", "build"] {
+            let stopped = cli_test_run([command.clone(), "/site"])
+            assert stopped.0 == 1u8 && "${stopped.1}${stopped.2}".contains("Write `https://example.com/team`")
+        }
+        std.sys.write_text("/site/site.yaml", config)?
         let bad_kind = cli_test_run(["search", "setup install", "/site", "--kind", "bogus"])
         assert bad_kind.0 == 2u8
         let bad_limit = cli_test_run(["search", "setup install", "/site", "--limit", "nope"])

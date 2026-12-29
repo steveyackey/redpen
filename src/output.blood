@@ -54,6 +54,7 @@ pub fn OutputCheck.new_on(windows: bool, cfg: SiteConfig) -> OutputCheck {
             problems.push("`$key` is `$path`, ${path_trouble(windows, path)}")
         }
     }
+    if base_url_problem(cfg.base_url) is .Some(why) { problems.push(why) }
     OutputCheck { windows: windows, problems: problems, owners: Map.new() }
 }
 

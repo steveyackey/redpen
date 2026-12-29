@@ -97,7 +97,7 @@ async function crawl(site) {
   // Feeds, the sitemap, and the search index.
   for (const file of files.filter((file) => /\.xml$|^search-index\.json$/.test(file))) {
     const text = fs.readFileSync(path.join(site.out, file), "utf8");
-    const urls = file.endsWith(".json") ? JSON.parse(text).flatMap((page) => [page.url, page.permalink]) : [...text.matchAll(/<(?:loc|link|guid[^>]*)>([^<]+)<|(?:href|src)="([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+    const urls = file.endsWith(".json") ? JSON.parse(text).flatMap((page) => [AT + page.url, page.permalink]) : [...text.matchAll(/<(?:loc|link|guid[^>]*)>([^<]+)<|(?:href|src)="([^"]+)"/g)].map((m) => m[1] ?? m[2]);
     for (const url of urls) { count += 1; if (!url.startsWith("#") && !await leads(new URL(url, PUBLIC).href)) fail(`${site.name}: ${file}: ${url} leads nowhere`); }
   }
   if (missed.length) fail(`${site.name}: the browser asked for ${[...new Set(missed)].slice(0, 5).join(", ")}`);
@@ -149,6 +149,28 @@ try {
       fs.cpSync(path.join(theme, "theme/templates"), path.join(root, "templates"), { recursive: true });
     });
     await crawl(site);
+  }
+
+  // A search page of 0.3.0, whose script asks for the index at the top of the domain. The audit says so, and
+  // with the path typed by hand it works: `url` in the index is an address from the top of the site.
+  for (const typed of [false, true]) {
+    const site = build("search-0.3.0-" + typed, path.join(repo, "examples/blog"), (root) => {
+      const old = execFileSync("git", ["show", "v0.3.0:theme/templates/search.html"], { cwd: repo, encoding: "utf8" });
+      const mine = old.replace('fetch("/search-index.json")', `fetch("${AT}/search-index.json")`).replace('a.href = item.url || "/"', `a.href = "${AT}" + item.url`);
+      if (mine.split(AT).length !== 3) fail("the search page of 0.3.0 is not what this check knows");
+      fs.writeFileSync(path.join(root, "templates/search.html"), typed ? mine : old);
+    });
+    const said = execFileSync(redpen, ["audit", site.root, "-o", site.out], { encoding: "utf8" });
+    if (said.includes("asks for /search-index.json") === typed) fail("the audit of a search page of 0.3.0 " + (typed ? "with" : "without") + " the path says: " + said.slice(0, 600));
+    if (!typed) continue;
+    top = site.top;
+    await visit(origin + AT + "/search/");
+    await until("index for the search page of 0.3.0", 'return /entries as you type/.test(document.querySelector("#search-status").textContent)');
+    await run('document.querySelector("#search-input").focus()');
+    await send("Input.insertText", { text: "kitchen" });
+    const found = await until("result on the search page of 0.3.0", 'return /result/.test(document.querySelector("#search-status").textContent) && document.querySelector("#search-results a")?.href');
+    if (found && !await leads(found)) fail("the search page of 0.3.0 leads to " + found);
+    console.log("the search page of 0.3.0, with the path typed by hand, works");
   }
 
   // ---- The same reading as the browser -----------------------------------------

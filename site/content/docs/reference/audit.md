@@ -71,7 +71,7 @@ Everything else is treated as an internal output path:
 
 Failure message: `<file>: broken link "raw value"`.
 
-When `base_url` has a path, such as `https://example.com/team/`, an address that starts with `/` has to start with `/team/` in the output. redpen adds the path to the addresses of your pages and files, so one without it leads to nothing in your site. The audit reports each such address once: `link "/gone/" leads to nothing in this site, which is at /team/: <files>`. To link to another part of the domain, use the full address.
+When `base_url` has a path, such as `https://example.com/team/`, an address that starts with `/` has to start with `/team/` in the output. redpen adds the path to the addresses of your pages and files, so one without it leads to nothing in your site. The audit reports each such address once: `link "/gone/" leads to nothing in this site, which is at /team/. For another part of the domain, use the full address: <files>`.
 
 ## Warnings
 
@@ -80,7 +80,8 @@ Warnings do not change the exit code unless you pass `--strict`. Each names the 
 | Area | Warns about |
 | --- | --- |
 | Accessibility | `<html>` without `lang`, images without an `alt` attribute (`alt=""` is fine for decoration), links and buttons without a name, form fields without a label, skipped heading levels |
-| Links | Text such as "here" or "read more" that says nothing on its own (Lighthouse's English list), and a web address as text. With a path in `base_url`, a link in Markdown that [can mean two pages](../guides/deploying.md#under-a-path) |
+| Links | Text such as "here" or "read more" that says nothing on its own (Lighthouse's English list), and a web address as text. With a path in `base_url`, a link in Markdown, a template, or `site.yaml` that [can mean two pages](../guides/deploying.md#under-a-path) until you write its full address |
+| Search | With a path in `base_url`, a template whose script looks for `/search-index.json` at the top of the domain, as themes before 0.3.1 do |
 | Metadata | Missing `<title>` or viewport, the same title or description on several pages, relative addresses in `og:image`, `og:url`, `twitter:image`, or the canonical link |
 | Structured data | No `WebSite` on the home page, `BreadcrumbList` with relative addresses or fewer than two steps |
 | Sitemap | An address without a page, twice, outside the site, or different from the page's canonical link; a `noindex` page in it; an indexable page missing from it; a date that is invalid or in the future in every time zone |

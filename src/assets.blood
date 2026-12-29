@@ -28,8 +28,12 @@ priv fn preview_script_urls(cfg: SiteConfig) -> ScriptUrls {
     ScriptUrls { page: "/$ASSETS_DIR/page.js", search: "/$ASSETS_DIR/search.js", index: if cfg.search_index { "/search-index.json" } else { "" } }
 }
 
-/// A script for a site published at `at`. It names the index from the top of the domain.
-priv fn at_path(script: str, at: str) -> str { if at.is_empty() { script.clone() } else { script.replace("\"/search-index.json\"", "\"$at/search-index.json\"") } }
+/// A search script for a site published at `at`: where it finds the index, and what comes before the
+/// `url` of an entry, which is an address from the top of the site.
+priv fn at_path(script: str, at: str) -> str {
+    if at.is_empty() { return script.clone() }
+    script.replace("\"/search-index.json\"", "\"$at/search-index.json\"").replace("href: item.url +", "href: \"$at\" + item.url +")
+}
 
 priv fn hashed_script_urls(index_json: str, at: str) -> ScriptUrls {
     ScriptUrls {

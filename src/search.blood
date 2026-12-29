@@ -226,10 +226,10 @@ pub fn search_section_of(d: Doc) -> str {
     std.text.join(mid, "/")
 }
 
-priv fn search_entry_value(d: Doc, base_url: str, at: str) -> Value {
+priv fn search_entry_value(d: Doc, base_url: str) -> Value {
     let m = Map.new()
     m.insert("title", Value.Str(d.title.clone()))
-    m.insert("url", Value.Str("$at${d.url}"))
+    m.insert("url", Value.Str(d.url.clone()))
     m.insert("permalink", Value.Str(join_url(base_url, d.url)))
     m.insert("kind", Value.Str(kind_of(d)))
     m.insert("section", Value.Str(search_section_of(d)))
@@ -256,13 +256,12 @@ priv fn search_entry_value(d: Doc, base_url: str, at: str) -> Value {
 
 pub fn search_index_json(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, base_url: str) -> str {
     let out = std.bytes.Bytes.with_capacity(65536)
-    let at = site_path(base_url)
     out.push_byte('[')
     for group in [posts.view_of(), pages.view_of(), docs.view_of()] {
         for d in group {
             if !search_is_indexable(d) { continue }
             if out.len() > 1u64 { out.push_byte(',') }
-            value_json_into(search_entry_value(d, base_url, at), mut out)
+            value_json_into(search_entry_value(d, base_url), mut out)
         }
     }
     out.push_byte(']')

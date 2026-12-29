@@ -418,8 +418,9 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
             out.push("${hits.len()} result(s) for \"$query\"\n")
             if hits.len() > 0u64 {
                 out.push("SCORE  KIND  TITLE  URL\n")
+                let top = site_path(cfg.base_url)
                 for h in hits {
-                    let at = if h.anchor.is_empty() { h.url.clone() } else { "${h.url}#${h.anchor}" }
+                    let at = if h.anchor.is_empty() { "$top${h.url}" } else { "$top${h.url}#${h.anchor}" }
                     out.push("${h.score}  ${h.kind}  ${h.title}  $at\n")
                     if !h.snippet.is_empty() { out.push("  ${h.snippet}\n") }
                 }

@@ -515,7 +515,7 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
         let pages = outside.lookup(raw) ?? Vec.new()
         let shown = std.num.min(pages.len(), 3u64)
         let more = if pages.len() > shown { " and ${pages.len() - shown} more" } else { "" }
-        problems.push("link \"$raw\" leads to nothing in this site, which is at $at/: ${std.text.join(pages.slice(0u64, shown), ", ")}$more")
+        problems.push("link \"$raw\" leads to nothing in this site, which is at $at/. For another part of the domain, use the full address: ${std.text.join(pages.slice(0u64, shown), ", ")}$more")
     }
 
     let ok = problems.is_empty()

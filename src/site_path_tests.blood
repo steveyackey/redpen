@@ -166,7 +166,8 @@ test "site path: a build has the path everywhere, and the files stay where they 
         let markdown = std.sys.Fs.read_text("$read/links/index.md")?
         for part in ["[a](/docs-site/about/)", "[b](/docs-site/about/)", "[c](/docs-site/about/)", "[d](/docs-site/me/)", "[e](/gone/)", "![p](/docs-site/images/p.png)", "<a href=/about/>raw</a>"] { assert markdown.contains(part) }
         assert std.sys.Fs.read_text("$read/llms-full.txt")?.contains("[a](/docs-site/about/)")
-        assert std.sys.Fs.read_text("$read/search-index.json")?.contains("\"url\":\"/docs-site/about/\"")
+        assert std.sys.Fs.read_text("$read/search-index.json")?.contains("\"url\":\"/about/\",\"permalink\":\"https://example.com/docs-site/about/\"")
+        assert std.sys.Fs.read_text("$read/search/index.html")?.contains("href: \"/docs-site\" + item.url")
         assert std.sys.Fs.read_text("$read/search/index.html")?.contains("\"/docs-site/search-index.json\"")
         assert std.sys.Fs.read_text("$read/_redirects")? == "/me/ /docs-site/about/ 301\n/docs-site/me/ /docs-site/about/ 301\n"
         assert std.sys.Fs.read_text("$read/_headers")?.contains("\n/_assets/*\n")
@@ -179,7 +180,7 @@ test "site path: a build has the path everywhere, and the files stay where they 
         // The one address that leads nowhere is named once, with where the site is.
         std.sys.Fs.remove("$read/old.html")?
         let problems = audit_site(read, true, true, "", "https://example.com/docs-site/")?.problems
-        assert problems == ["link \"/gone/\" leads to nothing in this site, which is at /docs-site/: links/index.html"]
+        assert problems == ["link \"/gone/\" leads to nothing in this site, which is at /docs-site/. For another part of the domain, use the full address: links/index.html"]
         // The same output at the top of a domain: every address with the path is broken there.
         assert audit_site(read, true, true, "")?.problems.len() > 10u64
     }
@@ -195,13 +196,69 @@ test "site path: a link that can mean two pages is the site's own page, and the 
         let _ = build_site("/s", .None, false)?
         let html = std.sys.Fs.read_text("/s/public/docs/index.html")?
         assert html.contains("<a href=\"/docs/docs/setup/\">one</a> <a href=\"/docs/docs/setup/\">two</a> <a href=\"/docs/setup/\">three</a>")
-        let found = doubtful_links("/s", load_config("/s")?, "/s/public")?
+        let found = path_warnings("/s", load_config("/s")?, "/s/public")?
         assert found.len() == 1u64 && found[0].pages == ["docs/index.html"]
-        assert found[0].message == "\"/docs/setup/\" is read as the page at https://example.com/docs/docs/setup/, not https://example.com/docs/setup/. Use a full address for the other one"
+        assert found[0].message == "\"/docs/setup/\" is read as the page at https://example.com/docs/docs/setup/, not https://example.com/docs/setup/. Write the full address of the one you mean, or link to its .md file"
         // Without the other page there is nothing to doubt.
         std.sys.Fs.remove("/s/content/pages/setup.md")?
         let _ = build_site("/s", .None, false)?
-        assert doubtful_links("/s", load_config("/s")?, "/s/public")?.is_empty()
+        assert path_warnings("/s", load_config("/s")?, "/s/public")?.is_empty()
+    }
+}
+
+test "site path: menus and templates that can mean two pages, and old search pages, are named" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        let config = "title: T\nbase_url: https://example.com/docs\ndocs_path: /docs\n"
+        write_text_file("/s", "site.yaml", "${config}menu:\n  - title: Home\n    url: /docs/\n  - title: Other\n    url: /about/\n")?
+        write_text_file("/s", "content/docs/index.md", "---\ntitle: Docs\n---\nText.")?
+        let base = std.sys.Fs.read_text("/s/templates/base.html")?
+        // Only the first link is an address that is written out: the rest are parts, notes, and text.
+        let links = "<a href='/docs/'>x</a><a href=\"/docs/{{ page.slug }}\">y</a>{# '/docs/' #}<!-- '/docs/' --><p>/docs/</p><a href=\"/docsé/\">z</a>"
+        write_text_file("/s", "templates/base.html", base.replace("</body>", "$links</body>"))?
+        let _ = build_site("/s", .None, false)?
+        let found = path_warnings("/s", load_config("/s")?, "/s/public")?
+        assert found.len() == 1u64 && found[0].pages == ["site.yaml", "templates/base.html"]
+        assert found[0].message == "\"/docs/\" is read as the page at https://example.com/docs/docs/, not https://example.com/docs/. Write the full address of the one you mean"
+        // With the full address, the link is what it says and there is nothing to warn about.
+        write_text_file("/s", "site.yaml", "${config}menu:\n  - title: Home\n    url: https://example.com/docs/\n")?
+        write_text_file("/s", "templates/base.html", base.replace("</body>", "<a href='https://example.com/docs/'>x</a></body>"))?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.read_text("/s/public/index.html")?.contains("<a href='https://example.com/docs/'>x</a>")
+        assert path_warnings("/s", load_config("/s")?, "/s/public")?.is_empty()
+        for (script, old) in [("fetch(\"/search-index.json\")", true), ("fetch( '/search-index.json' )", true), ("fetch(top + '/search-index.json')", false), ("fetch('/docs/search-index.json')", false), ("fetch('{{ top }}/search-index.json')", false)] {
+            write_text_file("/s", "templates/search.html", "<a href=\"/search-index.json\">x</a><script>$script</script>")?
+            let warned = path_warnings("/s", load_config("/s")?, "/s/public")?
+            assert warned.len() == (if old { 1u64 } else { 0u64 })
+            if old { assert warned[0].pages == ["templates/search.html"] && warned[0].message.contains("/docs/search-index.json") && warned[0].message.contains("redpen update-theme") }
+        }
+        // At the top of a domain, none of this is said.
+        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://example.com\n")?
+        assert path_warnings("/s", load_config("/s")?, "/s/public")?.is_empty()
+    }
+}
+
+/// What `check` and `build` say about the settings alone.
+priv fn site_problems_of(root: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } { std.text.join(OutputCheck.new(load_config(root)?).problems, "; ") }
+
+test "site path: a base_url that cannot come before an address is an error, and the rest still builds" {
+    for (bad, better) in [
+        ("https://e.com/?x=1", "https://e.com/"), ("https://e.com/docs?x", "https://e.com/docs"), ("https://e.com/#a", "https://e.com/"),
+        ("https://e.com/a/../b", "https://e.com/b"), ("https://e.com/a/b/..", "https://e.com/a/"), ("https://e.com/./b", "https://e.com/b"),
+        ("https://e.com//docs", "https://e.com/docs"), ("https://e.com/docs//x", "https://e.com/docs/x"),
+    ] {
+        let why = base_url_problem(bad) ?? ""
+        assert why.starts_with("`base_url` is `$bad`") && why.ends_with("Write `$better`")
+    }
+    for fine in ["", "/", "https://e.com", "https://e.com/", "https://e.com//", "https://e.com/docs//", "https://e.com/docs", "https://e.com/a/../", "https://e.com/./", "https://e.com/a..b/.x/", "https://é.com/ü/", "localhost:3000"] { assert base_url_problem(fine) is .None }
+    assert site_path("https://e.com/a/../") == "" && site_path("https://e.com/./") == "" && site_path("https://e.com//") == ""
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://e.com/docs?x\n")?
+        assert site_problems_of("/s")?.contains("cannot come after `?`")
+        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://e.com/a/../\n")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.read_text("/s/public/index.html")?.contains("href=\"/\"")
     }
 }
 

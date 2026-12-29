@@ -210,13 +210,15 @@ To publish a site in a folder of a domain, put the folder in `base_url`:
 base_url: "https://example.com/handbook/"
 ```
 
-Keep writing addresses from the top of your site, such as `/guides/setup/` and `/images/plan.png`. redpen adds `/handbook` when it writes the output: in Markdown, menus, templates, and components, for pages, pictures, styles, search, feeds, and the Markdown copies. This works with templates from any version and with your own. The files in `public/` stay where they are, so upload the content of `public/` to the folder.
+Keep writing addresses from the top of your site, such as `/guides/setup/` and `/images/plan.png`. redpen adds `/handbook` when it writes the output: in Markdown, menus, templates, and components, for pages, pictures, styles, search, feeds, and the Markdown copies. This works with templates from any version and with your own. The exception is the search page of themes before 0.3.1, whose script looks for the search index at the top of the domain. Run [`redpen update-theme`](theming.md#updating-the-theme-of-a-site) for a new one. `redpen audit` tells you when a site needs it. The files in `public/` stay where they are, so upload the content of `public/` to the folder.
 
 `redpen serve` and `redpen edit` show the site under the same path, at `http://127.0.0.1:8080/handbook/`.
 
 **Which addresses get the path.** An address gets the path when your site has that page or file. Any other address stays as you typed it, and so does one that has the path already. `redpen audit` names each address that leads to nothing in the site. To link to another part of the domain, use its full address: `https://example.com/shop/`.
 
-**When an address can mean two pages.** With `base_url: https://example.com/docs/` and a page at `/docs/setup/` in your site, the address `/docs/setup/` always means that page, which is published at `/docs/docs/setup/`. When your site has `/setup/` as well, `redpen audit` warns about each such link in your Markdown. Link to a page by its `.md` file to be clear about it.
+**When an address can mean two pages.** With `base_url: https://example.com/docs/` and a page at `/docs/setup/` in your site, the address `/docs/setup/` always means that page, which is published at `/docs/docs/setup/`. When your site has `/setup/` as well, `redpen audit` warns about each such link in your Markdown, templates, and `site.yaml`. The same goes for a home link typed as `/docs/` when the site has a docs section at `/docs/`. To say which page you mean, write its full address, such as `https://example.com/docs/`. In Markdown, you can also link to the `.md` file. The warning is then gone.
+
+**Attributes that stay as you typed them.** redpen reads `href`, `src`, `srcset`, `imagesrcset`, `poster`, `action`, `formaction`, `cite`, `xlink:href`, `style`, `data` of `<object>`, and the Open Graph, Twitter, and refresh `<meta>` tags. Type the path yourself in others, such as `background`, `ping`, `longdesc`, and `content` of `<meta itemprop>`.
 
 **Your own scripts.** redpen leaves scripts and `data-` attributes alone. In a script, use an address relative to the page, or read the path from a link in the page:
 
@@ -224,6 +226,8 @@ Keep writing addresses from the top of your site, such as `/guides/setup/` and `
 const home = new URL(document.querySelector("a.brand").href);
 fetch(new URL("data.json", home));
 ```
+
+A script that reads `search-index.json` can use `permalink`, the full address of a page. `url` starts at the top of your site, without the path.
 
 **robots.txt.** Crawlers read `robots.txt` only at the top of a domain. Add your rules and the line `Sitemap: https://example.com/handbook/sitemap.xml` to the file there.
 
