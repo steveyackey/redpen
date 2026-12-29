@@ -339,3 +339,12 @@ test "self-closing card inside callout does not swallow close tag" {
     assert html.contains("</aside>")
     assert !html.contains("{{&lt; /callout")
 }
+
+test "many tags that match nothing are read in time, and the others still match" {
+    let ts = TemplateSet.new()
+    let tags = sc_scan_tags("${"{{< card >}}".repeat(40000)}${"{{< /cards >}}".repeat(40000)}{{< /card >}}{{< steps >}}{{< callout >}}{{< /steps >}}{{< /callout >}}")
+    let closes = sc_match_tags(tags, ts, false)
+    assert tags.len() == 80005u64 && closes[39999] == 80000u64 && closes[39998] == u64.MAX
+    // A close ends what is open inside it, so the last one has nothing to end.
+    assert closes[80001] == 80003u64 && closes[80002] == u64.MAX
+}

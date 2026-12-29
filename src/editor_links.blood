@@ -473,6 +473,8 @@ priv fn push_text_links(body: str, mut out: Vec<(u64, u64)>) {
                 close_items(count, if blank || listed || heading || open || !starts.is_empty() { indent } else { u64.MAX }, mut items)
                 if listed { open_items(line, start, edge, count, mut items) }
             }
+            // Anything new ends the footnote, and only an empty line gives it another paragraph.
+            if listed || heading || open || !starts.is_empty() || count != quoted { note = 0u64 }
             if own.trim_start().starts_with("[^") && own.contains("]:") { note = indent + 4u64 }
             // A list item, a heading, and a deeper quote start a text of their own.
             if listed || count > quoted || heading {

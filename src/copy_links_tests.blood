@@ -49,7 +49,7 @@ test "copy links: what a component holds is a text of its own" {
 
 test "copy links: a link is not missed where Markdown is hard to read" {
     for text in [">\t[a](b.md)", "para\n    <br> [a](b.md)", "- item\n      <div>\n      [a](b.md)", "=\n    [a](b.md)", "-- \n    [a](b.md)",
-        "-\ta\n\n\t[a](b.md)", "- a\n  > b\n\n    [a](b.md)", "- a\n  - b\n\n     [a](b.md)", "[^1]: note\n\n    [a](b.md)",
+        "-\ta\n\n\t[a](b.md)", "- a\n  > b\n\n    [a](b.md)", "- a\n  - b\n\n     [a](b.md)", "[^1]: note\n\n    [a](b.md)", "[^1]: x\n1. a\n   1. b\n      1. c\n\n         [a](b.md)",
         "| a |\n|---|\n| b |\n9. c\n\n    [a](b.md)", "a <!-- b\n[a](b.md) --> c", "text\n10. more\n        <pre>\n        [a](b.md)",
         "- a\n<pre>\nx\n\n</pre>\n[a](b.md)", "> <!-- x\n>\n\n[a](b.md)", "> 1) a\n>    ```\n> 2) [a](b.md)"] {
         assert cl_copy(text) == text.replace("(b.md)", "(/docs/guides/b/)")

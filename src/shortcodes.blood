@@ -176,17 +176,24 @@ priv fn sc_scan_tags(src: str) -> Vec<ScTag> {
 priv fn sc_match_tags(tags: Vec<ScTag>, ts: TemplateSet, any: bool) -> Vec<u64> {
     let closes = Vec.filled(tags.len(), u64.MAX)
     let open: Vec<u64> = Vec.new()
+    // How many tags of each name are open, so that a close without one does not look through them all.
+    let counts: Map<str, u64> = Map.new()
     for i in 0..tags.len() {
         if !tags[i].closing {
-            if any || tags[i].name == "kbd" || sc_is_block_name(tags[i].name, ts) { open.push(i) }
+            if any || tags[i].name == "kbd" || sc_is_block_name(tags[i].name, ts) {
+                open.push(i)
+                counts.insert(tags[i].name.clone(), (counts.lookup(tags[i].name) ?? 0u64) + 1u64)
+            }
             continue
         }
+        if (counts.lookup(tags[i].name) ?? 0u64) == 0u64 { continue }
         let inline = if any { tags[i].name == "kbd" } else { !sc_is_block_name(tags[i].name, ts) }
         let depth = open.len()
         while depth > 0u64 {
             let candidate = open[depth - 1u64]
             if tags[candidate].name == tags[i].name {
                 closes[candidate] = i
+                for j in depth - 1u64..open.len() { counts.insert(tags[open[j]].name.clone(), (counts.lookup(tags[open[j]].name) ?? 1u64) - 1u64) }
                 open.truncate(depth - 1u64)
                 break
             }
