@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/steveyackey/redpen/compare/v0.12.0...v0.12.1) (2026-12-29)
+
+### Bug Fixes
+
+* **editor:** keep pictures and the caret when an item leaves its list ([9ab372d](https://github.com/steveyackey/redpen/commit/9ab372d9926e7f7fdf94e44d0b998593336e0101))
+* keep the caret when Enter leaves a list, and let update-theme name what it cannot use ([3decd3c](https://github.com/steveyackey/redpen/commit/3decd3c03bb373c5e2a6c227d6e20aee04b6b262))
+
 ## [0.12.0](https://github.com/steveyackey/redpen/compare/v0.11.1...v0.12.0) (2026-12-29)
 
 ### Features
