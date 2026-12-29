@@ -18,7 +18,7 @@ These guides go beyond the first build. Each page focuses on one part of a real 
 {{< figure src="/images/build-pipeline.svg" alt="Diagram: Markdown content, HTML templates, and site.yaml feed into redpen build, which outputs HTML pages, RSS, sitemap, llms.txt, Markdown mirrors, and search-index.json." caption="One source tree, many outputs. Every build writes the HTML site and the agent-facing files from the same content." width="720" height="260" loading="lazy" >}}
 
 {{< callout type="note" title="Every guide has a Markdown mirror" >}}
-The `Read as Markdown` link at the bottom of each page points to a raw `.md` copy. Links written as relative `.md` paths stay as Markdown in mirrors and `llms*.txt`, and are rewritten to page URLs only in built HTML.
+The `Read as Markdown` link at the bottom of each page points to a raw `.md` copy. Links written as relative `.md` paths become the address of the page, in the HTML, the mirrors, and `llms*.txt`.
 {{< /callout >}}
 
 ## How to read a guide

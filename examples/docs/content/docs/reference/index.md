@@ -22,7 +22,7 @@ Use this section while you build. The [CLI reference](cli.md) lists commands and
 | `--json` | Print a machine-readable JSON result on stdout |
 | `-o OUT` | Write output to `OUT` instead of the configured `output_dir` |
 | Quoted ISO dates | `date: "2026-12-27"` is parsed as a calendar date |
-| Relative `.md` links | Rewritten to page URLs in HTML only |
+| Relative `.md` links | Become the address of the page in HTML, Markdown mirrors, and `llms-full.txt` |
 
 {{< callout type="tip" title="Inspect before you guess" >}}
 `redpen inspect --json` prints the route graph, configuration, content list, and generated outputs without writing any files. It is the quickest way to see how a change to frontmatter or docs folders affects URLs.

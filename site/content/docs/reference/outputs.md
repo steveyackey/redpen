@@ -162,7 +162,7 @@ Every build writes `<output>/.redpen-manifest.json`: a compact, deterministic, s
 - A missing or malformed previous manifest is treated as empty (no pruning); the new manifest is still written.
 - A generated file that already has the same content is not written again. Pruning runs after all writes, and the new manifest is written last.
 
-## HTML-only Markdown link rewriting
+## Links between pages
 
 During rendering of a Markdown body, redpen rewrites `href` values in the rendered HTML that end in `.md` (optionally followed by `#fragment`):
 
@@ -184,7 +184,7 @@ Markdown mirrors, `llms-full.txt`, and the docs bundles hold the same text in di
 
 - When `base_url` has a path, such as `https://example.com/team/`, these addresses start with `/team`.
 - Links to other websites, to headings of the same page, and to addresses that already start with `/` stay as written, except `/….md` links to pages.
-- Code blocks and inline code stay as written.
+- Code blocks, inline code, and HTML comments stay as written.
 
 ## Determinism
 

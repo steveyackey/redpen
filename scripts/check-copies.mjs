@@ -13,12 +13,16 @@ for (const out of process.argv.slice(2)) {
   for (const file of files) {
     let fence = "";
     const lines = readFileSync(path.join(out, file), "utf8").split("\n").filter((line) => {
-      const run = /^[\s>]*(?:[-*+] |\d+\. )?\s*(`{3,}|~{3,})/.exec(line)?.[1];
-      if (!fence && run) { fence = run; return false; }
-      if (fence && run?.startsWith(fence)) { fence = ""; return false; }
+      // Only a line of nothing but the mark ends the code; "```js" inside it is part of it.
+      if (fence) {
+        if (/^[\s>]*(`{3,}|~{3,})\s*$/.exec(line)?.[1].startsWith(fence)) fence = "";
+        return false;
+      }
+      fence = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1] ?? "";
       return !fence;
     });
-    const text = lines.join("\n").replace(/(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g, "");
+    // Inline code ends in its own paragraph, so a stray ` cannot hide the pages after it.
+    const text = lines.join("\n").split(/\n[\s>]*\n/).map((part) => part.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, "")).join("\n\n");
     const found = [...text.matchAll(/\]\(\s*<([^>\n]*)>|\]\(\s*([^\s)]+)/g), ...text.matchAll(/^ {0,3}\[[^\]^][^\]]*\]:\s*<?([^\s>]+)>?\s*(?:"[^"]*")?$/gm)].map((m) => m[1] ?? m[2]);
     for (const link of found) {
       if (/^(#|\/\/|[a-z][a-z0-9+.-]*:)/i.test(link)) continue;

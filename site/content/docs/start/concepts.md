@@ -49,7 +49,7 @@ redpen is a file-to-file site generator. It reads a site directory, parses every
 ```
 
 1. **Load config.** `site.yaml` is optional; missing keys fall back to defaults. Unknown keys are preserved and exposed as `site.<key>`.
-2. **Load content.** Each Markdown file is split into YAML frontmatter and a body. The body is rendered once with GitHub-flavored Markdown, shortcodes, build-time syntax highlighting, heading anchors, and TOC extraction. Relative `.md` links are rewritten in the rendered HTML only.
+2. **Load content.** Each Markdown file is split into YAML frontmatter and a body. The body is rendered once with GitHub-flavored Markdown, shortcodes, build-time syntax highlighting, heading anchors, and TOC extraction. Relative `.md` links become the address of the page, in the HTML and in the Markdown copies.
 3. **Derive site data.** Posts are sorted newest first; summaries, tag buckets, topic groups, `posts_by_year`, related posts, series lists, and docs sections/navigation are computed once and reused by templates and output writers.
 4. **Render pages.** Templates are parsed once into a cached AST. Each page renders with a context of `site`, `page`, and page-specific keys such as `posts`, `docs_nav`, or `paginator`.
 5. **Write outputs.** Each generated file is written once, and not at all when the file on disk already has the same content.

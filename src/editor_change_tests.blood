@@ -54,7 +54,7 @@ test "editor: links are found in text and not in code" {
     assert spots("~~~\n[a](x.md)\n~~~\n[b](y.md)") == "y.md"
     assert spots("- item\n\n    [a](x.md)\n\ntext\n\n    [code](y.md)\n") == "x.md"
     assert spots("> ```\n> [a](x.md)\n> ```\n> [b](y.md)") == "y.md"
-    assert spots("[a](x_(1).md) \\[b](z.md)") == "x_(1).md z.md"
+    assert spots("[a](x_(1).md) \\[b](z.md)") == "x_(1).md"
     assert spots("[n]: one.md\n[^1]: note [q](two.md)") == "one.md two.md"
     assert spots("{{< link-card href=\"/docs/a/\" title=\"b\" >}}") == "/docs/a/"
     assert spots("[broken](") == ""

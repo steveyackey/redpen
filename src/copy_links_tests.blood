@@ -17,9 +17,38 @@ test "copy links: pages, sections, posts, and files get the address of the page"
 }
 
 test "copy links: code, other websites, headings, and text that only looks like a link stay" {
-    for text in ["`[a](b.md)`", "```md\n[a](b.md)\n```\n", "    [a](b.md)\n", "[a](#x) [b](https://a.example/b.md) [c](mailto:a@b.md) [d](//c.example/x.md) [e](/images/a.png) [f](/docs/)", "\\[a](b.md\\)", "[Note]: read this first", "f[i](not a link)", "<a href=\"b.md\">", "[a](?x=1)", "[", "]", "[a](", "[a]:", "[a](<b.md", "[a](b.md x)"] {
+    for text in ["`[a](b.md)`", "```md\n[a](b.md)\n```\n", "    [a](b.md)\n", "[a](#x) [b](https://a.example/b.md) [c](mailto:a@b.md) [d](//c.example/x.md) [e](/images/a.png) [f](/docs/)", "\\[a](b.md\\)", "[Note]: read this first", "f[i](not a link)", "<a href=\"b.md\">", "[a](?x=1)", "[", "]", "[a](", "[a]:", "[a](<b.md", "[a](b.md x)",
+        "\\[Install](b.md)", "a stray a](b.md) here", "<!-- [a](b.md) -->", "<!-- one\n\n[a](b.md)\n-->\n", "text <!-- [a](b.md) --> more", "<pre>\n[a](b.md)\n\n[b](b.md)\n</pre>\n",
+        "- item\n\n      [a](b.md)\n", "1. item\n   - [x](#y)\n\n         [a](b.md)\n", "# Title\n    [a](b.md)\n", "> - item\n>\n>       [a](b.md)\n"] {
         assert cl_copy(text) == text
     }
+}
+
+test "copy links: links right after code, comments, and lists still count" {
+    for (written, copy) in [
+        ("- item\n\n      [a](b.md)\n\n    [c](b.md)\n", "- item\n\n      [a](b.md)\n\n    [c](/docs/guides/b/)\n"),
+        ("- one\n  - two\n\n    [a](b.md)\n", "- one\n  - two\n\n    [a](/docs/guides/b/)\n"),
+        ("text\n    [a](b.md)\n", "text\n    [a](/docs/guides/b/)\n"),
+        ("<!-- [a](b.md) -->\n\n[c](b.md)\n", "<!-- [a](b.md) -->\n\n[c](/docs/guides/b/)\n"),
+        ("<pre>\n[a](b.md)\n</pre>\n[c](b.md)\n", "<pre>\n[a](b.md)\n</pre>\n[c](/docs/guides/b/)\n"),
+        ("[`a]`](b.md) ] [c [d]](b.md) <!-- [e](b.md)", "[`a]`](/docs/guides/b/) ] [c [d]](/docs/guides/b/) <!-- [e](/docs/guides/b/)"),
+    ] { assert cl_copy(written) == copy }
+    assert copy_links("<pre><a href=\"b.md\">b</a> [a](b.md)</pre>", "/", true, true, "") == .Some("<pre><a href=\"/b/\">b</a> [a](b.md)</pre>")
+}
+
+test "copy links: no part of a text is read twice to look for links" {
+    for piece in ["](#", "](https://", "](/a", "]:/a", "](", "]: ", "](/a](", "](<", "[a](http://x"] {
+        let text = ""
+        for _ in 0..500 { text.push(piece) }
+        let pos: u64 = 0u64
+        let last: u64 = 0u64
+        while next_destination(text, pos) is .Some(found) {
+            assert found.0 >= last && found.1 > found.0
+            last = found.1
+            pos = found.1
+        }
+    }
+    assert has_site_link("](/a](b.md)", false) && has_site_link("[a](/x]y.md)", false) && !has_site_link("[a](#b) [c](https://d.example/e.md) [f](/g)", false)
 }
 
 test "copy links: an index page, HTML, and a site under a path" {

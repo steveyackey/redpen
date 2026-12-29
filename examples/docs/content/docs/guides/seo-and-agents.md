@@ -45,12 +45,12 @@ Every content page also has a Markdown mirror at its own URL with `.md` appended
 ```
 
 {{< callout type="info" title="Absolute URLs in bundles" >}}
-Links inside `llms.txt` and the per-section bundles use `site.yaml`'s `base_url`, so an agent given only the file can still resolve every URL. Markdown mirrors keep relative `.md` links so they work inside a cloned repository.
+Links inside `llms.txt` and the per-section bundles use `site.yaml`'s `base_url`, so an agent given only the file can still resolve every URL. Links in the text of a page are addresses from the top of the site, such as `/docs/guides/shortcodes/`.
 {{< /callout >}}
 
 ## Markdown mirrors and link rewriting
 
-Each page has a mirror with frontmatter stripped: a heading, the description, and the raw Markdown body. Links written as relative `.md` paths such as `[Shortcodes](shortcodes.md)` stay as `.md` in mirrors and bundles. In built HTML, redpen rewrites them to the rendered page URL (`/docs/guides/shortcodes/`) and keeps any `#fragment`.
+Each page has a mirror with frontmatter stripped: a heading, the description, and the raw Markdown body. Links written as relative `.md` paths such as `[Shortcodes](shortcodes.md)` become the address of the page (`/docs/guides/shortcodes/`) in the HTML, the mirrors, and the bundles. Any `#fragment` stays.
 
 This happens only in HTML. The rendered page, the mirror, `llms*.txt`, and the search index stay consistent without duplicating content.
 

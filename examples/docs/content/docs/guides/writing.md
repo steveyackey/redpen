@@ -89,7 +89,7 @@ Write links to other content pages as relative `.md` paths:
 See [Shortcodes](shortcodes.md) and the [CLI reference](../reference/cli.md).
 ```
 
-In the built HTML those links become `/docs/guides/shortcodes/` and `/docs/reference/cli/`. In Markdown mirrors, `llms.txt`, and `llms-full.txt` the original `.md` links stay intact so tools can follow them through the source tree. Run `redpen audit` to catch broken links or fragments.
+Those links become `/docs/guides/shortcodes/` and `/docs/reference/cli/`, in the HTML, the Markdown mirrors, and `llms-full.txt`. Run `redpen audit` to catch broken links or fragments.
 
 ### External links
 

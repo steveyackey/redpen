@@ -632,8 +632,8 @@ redpen new section "Guides" --order 20
   description; docs use `order`, `section_title`/`section_order`, and
   `hidden`/`sidebar: false` to control navigation.
 - Start body headings at `##`; the page title renders as the single `<h1>`.
-- Link between docs with relative `.md` links; HTML output rewrites them to
-  page URLs while Markdown mirrors keep the `.md` links.
+- Link between docs with relative `.md` links. The HTML and the Markdown copies
+  get the address of the page.
 - JavaScript is opt-in (`page_script: true`). Otherwise the only `<script>` on ordinary pages is
   `<script type="application/ld+json">` data; the optional `/search/` page may
   include its small inline search enhancement.

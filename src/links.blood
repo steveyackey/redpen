@@ -1,4 +1,4 @@
-/// HTML-only rewriting of Markdown links to their rendered page URLs.
+/// Gives the Markdown links in rendered HTML the addresses of their pages.
 namespace redpen
 
 /// Find the opening quote of the next `href="..."` / `href='...'` attribute.

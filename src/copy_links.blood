@@ -33,21 +33,33 @@ priv fn copy_links(body: str, url: str, index_page: bool, tags: bool, top: str) 
     .Some(out)
 }
 
+/// The next stretch of `body` from `pos` on that could be the destination of a link, as much of it as
+/// tells whether it needs another address. Stretches never overlap, however the text is made.
+priv fn next_destination(body: str, pos: u64) -> Option<(u64, u64)> {
+    let from = pos
+    while find_from(body, from, "]") is .Some(at) {
+        from = at + 1u64
+        if from >= body.len() { return .None }
+        if body.byte(from) != '(' && body.byte(from) != ':' { continue }
+        let i = from + 1u64
+        while i < body.len() && (is_ws(body.byte(i)) || body.byte(i) == '<') { i += 1u64 }
+        from = i
+        let rest = body[i..body.len()]
+        if rest.starts_with("#") || rest.starts_with("https://") || rest.starts_with("http://") { continue }
+        let end = i
+        while end < body.len() && !is_ws(body.byte(end)) && body.byte(end) != ')' && !(body.byte(end) == ']' && end + 1u64 < body.len() && (body.byte(end + 1u64) == '(' || body.byte(end + 1u64) == ':')) { end += 1u64 }
+        if end > i { return .Some((i, end)) }
+    }
+    .None
+}
+
 /// Whether a link could need another address, without reading the text as Markdown.
 priv fn has_site_link(body: str, tags: bool) -> bool {
     if tags && (body.contains("href=") || body.contains("src=")) { return true }
     let pos: u64 = 0u64
-    while find_from(body, pos, "]") is .Some(at) {
-        pos = at + 1u64
-        if pos >= body.len() { return false }
-        if body.byte(pos) != '(' && body.byte(pos) != ':' { continue }
-        let i = pos + 1u64
-        while i < body.len() && (is_ws(body.byte(i)) || body.byte(i) == '<') { i += 1u64 }
-        let end = i
-        while end < body.len() && !is_ws(body.byte(end)) && body.byte(end) != ')' { end += 1u64 }
-        let value = body[i..end]
-        if value.is_empty() || value.byte(0) == '#' || value.starts_with("https://") || value.starts_with("http://") { continue }
-        if value.byte(0) != '/' || value.contains(".md") { return true }
+    while next_destination(body, pos) is .Some(found) {
+        if body.byte(found.0) != '/' || body[found.0..found.1].contains(".md") { return true }
+        pos = found.1
     }
     false
 }

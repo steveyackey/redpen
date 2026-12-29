@@ -93,15 +93,20 @@ priv fn path_end(value: str) -> u64 {
     value.len()
 }
 
-/// Links in one run of lines without code blocks.
-priv fn push_inline_links(s: str, from: u64, end: u64, mut out: Vec<(u64, u64)>) {
+/// Links in one run of lines without code blocks. In `raw` HTML, only the attributes of tags are links.
+priv fn push_inline_links(s: str, from: u64, end: u64, raw: bool, mut out: Vec<(u64, u64)>) {
     let i = from
+    // The brackets that are open here, and whether each belongs to a picture. A `]` without one ends no
+    // link, and a link holds no other, so the brackets before one, up to `spent`, are only text.
+    let open: Vec<bool> = Vec.new()
+    let spent: u64 = 0u64
+    let comment_ends = true
     let line_start = true
     // Inside a shortcode or an HTML tag, the only places where `name="value"` can be a link.
     let tag = false
     while i < end {
         let b = s.byte(i)
-        if line_start && b == '[' && !(i + 1u64 < end && s.byte(i + 1u64) == '^') {
+        if !raw && line_start && b == '[' && !(i + 1u64 < end && s.byte(i + 1u64) == '^') {
             // [name]: destination
             let close = i + 1u64
             while close < end && s.byte(close) != ']' && s.byte(close) != '\n' { close += 1u64 }
@@ -122,12 +127,29 @@ priv fn push_inline_links(s: str, from: u64, end: u64, mut out: Vec<(u64, u64)>)
         if (b == '<' || b == '%') && s[from..i].ends_with("{{") { tag = true }
         if b == '<' && i + 1u64 < end && is_ascii_alpha(s.byte(i + 1u64)) { tag = true }
         if (b == '>' && !line_start) || (b == '%' && s[i..end].starts_with("%}}")) { tag = false }
-        if b == '\\' {
+        if b == '<' && comment_ends && s[i..end].starts_with("<!--") {
+            let close = find_from(s, i + 4u64, "-->") ?? end
+            comment_ends = close < end
+            if comment_ends {
+                i = close + 3u64
+                tag = false
+                continue
+            }
+        }
+        if b == '\\' && !raw {
             i += 2u64
-        } else if b == '`' {
+        } else if b == '`' && !raw {
             i = code_span_end(s, i, end)
-        } else if b == ']' && i + 1u64 < end && s.byte(i + 1u64) == '(' {
-            i = push_destination(s, i + 2u64, end, mut out)
+        } else if b == '[' {
+            open.push(i > from && s.byte(i - 1u64) == '!')
+            i += 1u64
+        } else if b == ']' {
+            let level = open.len()
+            let picture = level > 0u64 && open[level - 1u64]
+            let link = level > 0u64 && !raw && (picture || level > spent) && i + 1u64 < end && s.byte(i + 1u64) == '('
+            if level > 0u64 { open.truncate(level - 1u64) }
+            spent = std.num.min(if link && !picture { open.len() } else { spent }, open.len())
+            i = if link { push_destination(s, i + 2u64, end, mut out) } else { i + 1u64 }
         } else if b == '=' && tag {
             i = push_attribute(s, i, end, mut out)
         } else {
@@ -179,6 +201,55 @@ priv fn fence_run(line: str) -> u64 {
     if n < 3u64 || (line.byte(0) == '`' && line[n..line.len()].contains("`")) { 0u64 } else { n }
 }
 
+/// Tags that start a block of raw HTML, which goes on to the next empty line.
+const HTML_BLOCKS: str = " address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul "
+
+/// What ends the raw HTML that starts on this line: a tag, a line break for the next empty line, or
+/// nothing when it is text. `inside` tells whether the line goes on with a paragraph.
+priv fn raw_html_end(text: str, inside: bool) -> str {
+    if !text.starts_with("<") { return "" }
+    if text.starts_with("<!--") { return "-->" }
+    let name = text[1u64..text.floor_char_boundary(std.num.min(text.len(), 10u64))].lower()
+    for tag in ["pre", "script", "style", "textarea"] {
+        if name.starts_with(tag) && (name.len() == tag.len() || is_ws(name.byte(tag.len())) || name.byte(tag.len()) == '>') { return "</$tag>" }
+    }
+    let start = if text.starts_with("</") { 2u64 } else { 1u64 }
+    let end = start
+    while end < text.len() && (is_ascii_alpha(text.byte(end)) || (end > start && (is_ascii_digit(text.byte(end)) || text.byte(end) == '-'))) { end += 1u64 }
+    if end == start { return "" }
+    let ended = end == text.len() || is_ws(text.byte(end)) || text.byte(end) == '>' || text[end..text.len()].starts_with("/>")
+    if ended && HTML_BLOCKS.contains(" ${text[start..end].lower()} ") { return "\n" }
+    // Any other tag, when it is all there is on the line.
+    if ended && !inside && find_from(text, 0u64, ">") == .Some(text.len() - 1u64) { "\n" } else { "" }
+}
+
+/// How many times `b` stands at the start of `text`.
+priv fn same_run(text: str, b: u8) -> u64 {
+    let n: u64 = 0u64
+    while n < text.len() && text.byte(n) == b { n += 1u64 }
+    n
+}
+
+/// Whether indented code can follow this line without an empty line between them.
+priv fn is_heading_line(text: str) -> bool {
+    let level = same_run(text, '#')
+    if level > 0u64 { return level < 7u64 && (level == text.len() || text.byte(level) == ' ') }
+    !text.is_empty() && (same_run(text, '=') == text.len() || same_run(text, '-') == text.len())
+}
+
+/// How many quote marks a line starts with, and where the text after them begins.
+priv fn quote_marks(line: str) -> (u64, u64) {
+    let count: u64 = 0u64
+    let at: u64 = 0u64
+    loop {
+        let i = at
+        while i < line.len() && i < at + 3u64 && line.byte(i) == ' ' { i += 1u64 }
+        if i >= line.len() || line.byte(i) != '>' { return (count, at) }
+        at = if i + 1u64 < line.len() && line.byte(i + 1u64) == ' ' { i + 2u64 } else { i + 1u64 }
+        count += 1u64
+    }
+}
+
 /// Byte ranges of the link destinations in Markdown text, not of those in code.
 priv fn link_spots(body: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = Vec.new()
@@ -187,44 +258,107 @@ priv fn link_spots(body: str) -> Vec<(u64, u64)> {
     // How many quotes the open fence stands in, and how far from their edge.
     let quotes: u64 = 0u64
     let column: u64 = 0u64
-    let listed = false
+    // What ends the open raw HTML.
+    let html = ""
+    // Where the text of the open list item starts, and how many quotes the line before stood in.
+    let item: u64 = 0u64
+    let quoted: u64 = 0u64
     let blank = true
+    // Where the text starts of the item that holds the open code or raw HTML. A line before that place ends both.
+    let holder: u64 = 0u64
     let pos: u64 = 0u64
     while pos < body.len() {
         let next = (find_from(body, pos, "\n") ?? (body.len() - 1u64)) + 1u64
         let line = body[pos..next]
+        let (count, start) = quote_marks(line)
+        let own = line[start..line.len()].clone()
+        let indent = if own.starts_with("\t") { 4u64 } else { indent_of(own) }
+        let empty = own.trim().is_empty()
+        if !html.is_empty() && ((!empty && (indent < holder || count < quoted)) || (html == "\n" && empty)) {
+            push_inline_links(body, run, pos, true, mut out)
+            run = u64.MAX
+            html = ""
+            blank = true
+        }
+        if !html.is_empty() {
+            if line.lower().contains(html) && html != "\n" {
+                push_inline_links(body, run, next, true, mut out)
+                run = u64.MAX
+                html = ""
+            }
+            blank = true
+            pos = next
+            continue
+        }
+        if !fence.is_empty() && quotes == 0u64 && !empty && indent < holder { fence = "" }
         let text = inside_containers(line).trim_end().clone()
         let code = false
         // The end of a quote ends the code in it.
-        if !fence.is_empty() && quotes > 0u64 && inside_quotes(line, quotes) is .None { fence = "" }
+        if !fence.is_empty() && quotes > 0u64 && inside_quotes(line, quotes) is .None {
+            fence = ""
+            blank = true
+        }
         if !fence.is_empty() {
             code = true
             // Marks of lists and quotes in code are part of the code.
-            let own = inside_quotes(line, quotes) ?? ""
-            let end = own.trim()
-            if indent_of(own) <= column + 3u64 && fence_run(end) >= fence.len() && end.byte(0) == fence.byte(0) && fence_run(end) == end.len() { fence = "" }
-        } else if fence_run(text) > 0u64 {
+            let quoted_text = inside_quotes(line, quotes) ?? ""
+            let end = quoted_text.trim()
+            if indent_of(quoted_text) <= column + 3u64 && fence_run(end) >= fence.len() && end.byte(0) == fence.byte(0) && fence_run(end) == end.len() { fence = "" }
+        } else if (blank || count > quoted) && !empty && indent >= (if count == quoted { item } else { 0u64 }) + 4u64 {
             code = true
+        } else if fence_run(text) > 0u64 && indent < (if count == quoted { item } else { 0u64 }) + 4u64 {
+            code = true
+            let inside = inside_containers(own)
+            holder = if own.trim_start() != inside { own.len() - inside.len() } else { std.num.min(item, indent) }
+            if holder < item || own.trim_start() != inside { item = holder }
+            quoted = count
             fence = text[0..fence_run(text)].clone()
             let marks = line[0..line.find(fence) ?? 0u64].clone()
             quotes = marks.split(">").len() - 1u64
             column = marks.len() - (if quotes == 0u64 { 0u64 } else { (marks.rfind(">") ?? 0u64) + 1u64 })
         } else if !text.is_empty() {
-            let indented = line.starts_with("    ") || line.starts_with("\t")
-            if !indented { listed = line.trim_start() != inside_containers(line) }
-            code = blank && indented && !listed
+            let inside = inside_containers(own)
+            let listed = own.trim_start() != inside
+            // A paragraph in a quote may go on without the marks.
+            if count < quoted && run != u64.MAX && !listed && !is_heading_line(text) { count = quoted }
+            if count != quoted { item = 0u64 }
+            // A list item, a heading, and a deeper quote start a text of their own.
+            if run != u64.MAX && (listed || count > quoted || is_heading_line(text)) {
+                push_inline_links(body, run, pos, false, mut out)
+                run = u64.MAX
+            }
+            quoted = count
+            if listed { item = own.len() - inside.len() } else if indent < item && (blank || is_heading_line(text)) { item = indent }
+            html = raw_html_end(text, run != u64.MAX)
+            holder = item
+        }
+        if !html.is_empty() {
+            if run != u64.MAX { push_inline_links(body, run, pos, false, mut out) }
+            run = pos
+            if html != "\n" && line.lower().contains(html) {
+                push_inline_links(body, run, next, true, mut out)
+                run = u64.MAX
+                html = ""
+            }
+            blank = true
+            pos = next
+            continue
         }
         // Text never runs on over an empty line.
         if (code || text.is_empty()) && run != u64.MAX {
-            push_inline_links(body, run, pos, mut out)
+            push_inline_links(body, run, pos, false, mut out)
             run = u64.MAX
         }
         if !code && !text.is_empty() && run == u64.MAX { run = pos }
         // The lines of one block of indented code stay code.
-        blank = text.is_empty() || (code && fence.is_empty())
+        blank = text.is_empty() || (code && fence.is_empty()) || is_heading_line(text)
+        if is_heading_line(text) && run != u64.MAX {
+            push_inline_links(body, run, next, false, mut out)
+            run = u64.MAX
+        }
         pos = next
     }
-    if run != u64.MAX { push_inline_links(body, run, body.len(), mut out) }
+    if run != u64.MAX { push_inline_links(body, run, body.len(), !html.is_empty(), mut out) }
     out
 }
 
