@@ -212,17 +212,19 @@ pub struct ServeSource {
     /// A finished build to serve as it is. Without one, `site` is rendered in memory with hot reload.
     pub files: Option<str>
     pub site: Preview
+    /// The path of the site in `files`, as in `base_url`.
+    pub at: str
     /// Whether the editor is available.
     pub editing: bool
     pub access: Access
     told: bool
 }
 
-pub fn ServeSource.files(out_root: str) -> ServeSource needs { std.tasks.Tasks } { ServeSource { files: .Some(out_root.clone()), site: empty_preview("", false), editing: false, access: Access.local("serve"), told: false } }
+pub fn ServeSource.files(out_root: str) -> ServeSource needs { std.tasks.Tasks } { ServeSource { files: .Some(out_root.clone()), site: empty_preview("", false), at: "", editing: false, access: Access.local("serve"), told: false } }
 
-pub fn ServeSource.live(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, editing: false, access: Access.local("serve"), told: false } }
+pub fn ServeSource.live(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, at: "", editing: false, access: Access.local("serve"), told: false } }
 
-pub fn ServeSource.editor(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, editing: true, access: Access.local("edit"), told: false } }
+pub fn ServeSource.editor(move site: Preview) -> ServeSource { ServeSource { files: .None, site: site, at: "", editing: true, access: Access.local("edit"), told: false } }
 
 /// How often files being worked on are checked while a page is open.
 const TOUCHED_EVERY_NS: u64 = 50000000
@@ -326,6 +328,13 @@ priv fn redirect_reply(decoded: str, target: str) -> Reply {
     reply
 }
 
+/// On to an address that may change with `base_url`, so browsers must not remember it.
+priv fn moved_reply(address: str) -> Reply {
+    let reply = text_reply(302u16, "text/plain; charset=utf-8", "")
+    reply.headers = "Location: ${encode_path(address)}\r\n"
+    reply
+}
+
 priv fn not_found_reply() -> Reply { text_reply(404u16, "text/plain; charset=utf-8", "Not Found\n") }
 
 priv fn file_reply(status: u16, full: str) -> Reply needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -351,28 +360,31 @@ priv fn tag_around(html: str, at: u64) -> str {
 
 /// Links to the site's own public address, made to work wherever the preview is opened. What names
 /// the public address on purpose (canonical and alternate links, `<meta>`, JSON-LD) stays as built.
-pub fn with_own_links(html: str, base_url: str) -> str {
+///
+/// `at` is the path that the preview shows the site under.
+pub fn with_own_links(html: str, base_url: str, at: str = "") -> str {
     let base = if base_url.ends_with("/") { base_url[0..base_url.len() - 1u64].clone() } else { base_url.clone() }
     if base.is_empty() || !html.contains(base) { return html.clone() }
     let out = ""
     let done: u64 = 0u64
     let from: u64 = 0u64
     loop () {
-        let at = html.find_from(base, from) ?? u64.MAX
-        if at == u64.MAX { break }
-        let end = at + base.len()
+        let start = html.find_from(base, from) ?? u64.MAX
+        if start == u64.MAX { break }
+        let end = start + base.len()
         from = end
         let next = if end < html.len() { html.byte(end) } else { ' ' }
         if next != '/' && next != '"' && next != '\'' && next != '?' && next != '#' { continue() }
         // The attribute the address is in: `name="` right before it, or further back in a srcset.
-        let tag = tag_around(html, at)
-        let open = html[0..at].rfind("=\"") ?? 0u64
-        let is_first = open + 2u64 == at
-        let in_set = !is_first && html[0..open].ends_with("srcset") && !html[open + 2u64..at].contains("\"")
+        let tag = tag_around(html, start)
+        let open = html[0..start].rfind("=\"") ?? 0u64
+        let is_first = open + 2u64 == start
+        let in_set = !is_first && html[0..open].ends_with("srcset") && !html[open + 2u64..start].contains("\"")
         let named = html[0..open].ends_with("href") || html[0..open].ends_with("src") || html[0..open].ends_with("action") || html[0..open].ends_with("poster") || html[0..open].ends_with("srcset")
         if !(is_first && named) && !in_set { continue() }
         if tag.starts_with("<link") && (tag.contains("canonical") || tag.contains("alternate")) { continue() }
-        out.push(html[done..at])
+        out.push(html[done..start])
+        out.push(at)
         if next != '/' { out.push("/") }
         done = end
         continue()
@@ -387,6 +399,7 @@ priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: st
     let version = "$boot-${p.version}"
     if Preview.static_file(p, rel) is .Some(full) {
         let reply = file_reply(200u16, full)?
+        reply.body = p.site.path.file(rel, std.mem.take(mut reply.body))
         if rel.ends_with(".html") { reply.body = std.bytes.of_str(with_live_script(std.text.from_utf8_slice(reply.body) ?? "", version)) }
         return reply
     }
@@ -410,7 +423,7 @@ priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: st
     }
     let .Some(body) = rendered else { return not_found_reply() }
     let content_type = content_type_for(shown)
-    let reply = text_reply(status, content_type, if shown.ends_with(".html") { with_live_script(with_own_links(body, p.cfg.base_url), version) } else { body })
+    let reply = text_reply(status, content_type, if shown.ends_with(".html") { with_live_script(with_own_links(body, p.cfg.base_url, p.site.path.at), version) } else { body })
     if Preview.source_of(p, shown) is .Some(source) {
         let parts: Vec<str> = Vec.new()
         for seg in source.split("/") { parts.push(url_encode(seg)) }
@@ -521,6 +534,20 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
     if method != "GET" && !head_only { return (reply_bytes(text_reply(405u16, "text/plain; charset=utf-8", "Method Not Allowed\n"), false), false) }
     let .Some(path) = sanitize_request_path(target) else { return (reply_bytes(text_reply(400u16, "text/plain; charset=utf-8", "Bad Request\n"), head_only), false) }
     let rel = request_path_to_file(target) ?? "index.html"
+    let at = percent_decode(if source.files is .Some(_) { source.at.clone() } else { source.site.site.path.at.clone() })
+    if !at.is_empty() && !path.starts_with("/_redpen/") {
+        if below_path(at, path) is .Some(rest) {
+            if path == at { return (reply_bytes(redirect_reply(path, target), head_only), false) }
+            rel = if rest.ends_with("/") { "${rest[1..rest.len()]}index.html" } else { rest[1..rest.len()].clone() }
+        } else if path == "/" {
+            return (reply_bytes(moved_reply("$at/"), head_only), false)
+        } else if source.editing && Preview.has_page(source.site, rel) {
+            // Pages in the editor have addresses from the top, without the path.
+            return (reply_bytes(moved_reply("$at$path"), head_only), false)
+        } else if !source.editing || Preview.static_file(source.site, rel) is .None {
+            return (reply_bytes(text_reply(404u16, "text/plain; charset=utf-8", "Not Found\nThis site is at $at/, as `base_url` says.\n"), head_only), false)
+        }
+    }
     if source.files is .Some(root) { return (reply_bytes(files_reply(root, path, rel, target)?, head_only), false) }
     let now = "$boot-${source.site.version}"
     if path == LIVE_VERSION_PATH { return (reply_bytes(text_reply(200u16, "text/plain; charset=utf-8", now), head_only), false) }

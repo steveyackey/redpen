@@ -611,7 +611,7 @@ function drawBar() {
   const entry = doc && app.site.docs.find((one) => one.path === doc.path);
   document.title = (entry?.title ?? 'Editor') + ' · ' + app.site.title;
   $('view').hidden = !doc?.url;
-  if (doc?.url) $('view').href = doc.url;
+  if (doc?.url) $('view').href = app.site.at + doc.url;
   const button = $('publish');
   if (app.published !== doc?.path || doc?.fields.draft) app.published = null;
   // The button stays where it is until another page is opened. Else a second click would land on what moves there.
@@ -1080,7 +1080,9 @@ canvas.onFiles = addImages;
 canvas.onOpenLink = (url) => {
   const { origin, pathname } = new URL(url, location.href);
   const path = pathname.replace(/\.md$/, '/').replace(/index\/$/, '');
-  const doc = origin === location.origin && app.site.docs.find((one) => one.url === path || one.url === path + '/');
+  const find = (path) => app.site.docs.find((one) => one.url === path || one.url === path + '/');
+  // A link may be typed with the path that the site is published under.
+  const doc = origin === location.origin && (find(path) ?? (app.site.at && path.startsWith(app.site.at + '/') && find(path.slice(app.site.at.length))));
   if (doc) app.open(doc.path); else window.open(url, '_blank', 'noopener');
 };
 canvas.onScroll = () => { placeHandle(); if (!linking) drawTools(); };

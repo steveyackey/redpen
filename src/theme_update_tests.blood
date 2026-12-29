@@ -89,6 +89,20 @@ priv fn theme_test_update(at: str, kind: str, release: str) needs { std.sys.Fs, 
     assert cli_test_run(["audit", root.clone()]).0 == 0u8
 }
 
+test "update-theme: a site under a path updates, and has the path in the new templates too" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_temp("")?
+        theme_test_site("/s", "starter", "0.8.0")?
+        let config = std.sys.Fs.read_text("/s/site.yaml")?.replace("https://example.com", "https://example.com/team")
+        std.sys.write_text("/s/site.yaml", config)?
+        assert site_path(load_config("/s")?.base_url) == "/team"
+        let done = cli_test_run(["update-theme", "/s", "--apply"])
+        assert done.0 == 0u8 && done.1.contains("The site builds, and its audit has no new problem.")
+        assert cli_test_run(["build", "/s"]).0 == 0u8 && cli_test_run(["audit", "/s"]).0 == 0u8
+        assert std.sys.Fs.read_text("/s/public/index.html")?.contains("href=\"/team/\"")
+    }
+}
+
 test "update-theme: a site from any release shows first, then gets every new file, and can go back" {
     // Every release in memory, which takes a tenth of the time, and some of them on the disk of the system.
     if !std.os.windows() {

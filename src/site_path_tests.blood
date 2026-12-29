@@ -1,0 +1,270 @@
+namespace redpen
+
+/// A site at `/docs-site` with a few pages and files.
+priv fn sp_site(base_url: str = "https://example.com/docs-site/") -> SitePath {
+    let site = SitePath.of(base_url)
+    for rel in ["index.html", "x/index.html", "my page/index.html", "a.html", "s.css", "i.png", "j.png", "rss.xml", "docs/index.html", "docs/x/index.html"] { site.add_file(rel) }
+    site.add_address("/old/")
+    site
+}
+
+priv fn sp_same(html: str) -> bool { sp_site().html(html.clone()) == html }
+
+test "site path: taken from base_url, safe to write anywhere" {
+    for (address, path) in [("https://example.com", ""), ("https://example.com/", ""), ("https://example.com/team/site/", "/team/site"), ("https://example.com/a?q=/b", "/a"), ("https://example.com/a b/'(&)", "/a%20b/%27%28%26%29"), ("https://example.com/日", "/%E6%97%A5"), ("", ""), ("/x", "")] { assert site_path(address) == path }
+}
+
+test "site path: an address gets the path when the site has that page or file, and only once" {
+    let site = sp_site()
+    for (from, to) in [
+        ("/", "/docs-site/"), ("/x/", "/docs-site/x/"), ("/x", "/docs-site/x"), ("/x/index.html", "/docs-site/x/index.html"), ("/a", "/docs-site/a"), ("/old", "/docs-site/old"),
+        ("/x/?q=1#top", "/docs-site/x/?q=1#top"), ("/?q", "/docs-site/?q"), ("/#top", "/docs-site/#top"), (" /x/ ", " /docs-site/x/ "), ("\n/x/", "\n/docs-site/x/"),
+        ("/my%20page/", "/docs-site/my%20page/"), ("/my page/", "/docs-site/my page/"), ("/%78/", "/docs-site/%78/"), ("/x\\", "/docs-site/x\\"), ("/./x/", "/docs-site/./x/"), ("/../x/?q", "/docs-site/x/?q"), ("/x/../x/", "/docs-site/x/"),
+        ("&#47;x/", "/docs-site&#47;x/"), ("&#x2F;x/?a&amp;b", "/docs-site&#x2F;x/?a&amp;b"), ("/x/?a&copy=1", "/docs-site/x/?a&copy=1"), ("/\nx/", "/docs-site/\nx/"),
+    ] {
+        assert site.address(from.clone(), true) == .Some(to.clone())
+        assert site.address(to, true) == .None
+    }
+    // Other websites, other pages of the domain, places in the page, and what has the path already.
+    for other in ["", " ", "x/", "../x/", "#x", "?q", "#", "?", "//x/", "/\\x/", "/\n/x/", "https://example.com/x/", "mailto:a@b.c", "data:image/png,/x/", "/gone/", "/docs-site/x/", "/docs-site/", "/docs-site/gone/", "/X/", "&#47;&#47;x/", "&amp;/x/", "\\x"] { assert site.address(other, true) == .None }
+}
+
+test "site path: when an address can be read in two ways, the site's own page wins" {
+    let site = sp_site("https://example.com/docs")
+    // The site has /docs/x/ and /x/.
+    assert site.address("/docs/x/", true) == .Some("/docs/docs/x/")
+    assert site.address("/docs/", true) == .Some("/docs/docs/")
+    assert site.address("/x/", true) == .Some("/docs/x/")
+    assert site.address("/docs/docs/x/", true) == .None
+    assert site.address("/docs/s.css", true) == .None
+}
+
+test "site path: every attribute that browsers follow or load, however it is written" {
+    let site = sp_site()
+    for (from, to) in [
+        ("<a href=\"/x/\">", "<a href=\"/docs-site/x/\">"),
+        ("<A HREF='/x/'>", "<A HREF='/docs-site/x/'>"),
+        ("<a class=b href=/x/>", "<a class=b href=/docs-site/x/>"),
+        ("<a href = /x/ id=c>", "<a href = /docs-site/x/ id=c>"),
+        ("<a\nhref\n=\n\"/x/\"\n>", "<a\nhref\n=\n\"/docs-site/x/\"\n>"),
+        ("<a title='>' href='/x/'>", "<a title='>' href='/docs-site/x/'>"),
+        ("<a/href='/x/'>", "<a/href='/docs-site/x/'>"),
+        ("<a a='b'href='/x/'>", "<a a='b'href='/docs-site/x/'>"),
+        ("<area href='/x/'><img src='/i.png'><link href='/s.css'>", "<area href='/docs-site/x/'><img src='/docs-site/i.png'><link href='/docs-site/s.css'>"),
+        ("<video poster=/i.png src=/a.html></video>", "<video poster=/docs-site/i.png src=/docs-site/a.html></video>"),
+        ("<form action='/x/'><button formaction='/x/'>", "<form action='/docs-site/x/'><button formaction='/docs-site/x/'>"),
+        ("<object data='/i.png'></object>", "<object data='/docs-site/i.png'></object>"),
+        ("<blockquote cite='/x/'>", "<blockquote cite='/docs-site/x/'>"),
+        ("<svg><use xlink:href='/i.png#a'/><use href='/i.png#a'/><title/><a href='/x/'></svg>", "<svg><use xlink:href='/docs-site/i.png#a'/><use href='/docs-site/i.png#a'/><title/><a href='/docs-site/x/'></svg>"),
+        ("<img srcset='/i.png 1x, /j.png 2x'>", "<img srcset='/docs-site/i.png 1x, /docs-site/j.png 2x'>"),
+        ("<img srcset='/i.png,/gone.png 2x,data:image/png;base64,/i.png 3x, /j.png'>", "<img srcset='/i.png,/gone.png 2x,data:image/png;base64,/i.png 3x, /docs-site/j.png'>"),
+        ("<img srcset='/i.png, /j.png 2x'>", "<img srcset='/docs-site/i.png, /docs-site/j.png 2x'>"),
+        ("<link imagesrcset='/i.png 100w'>", "<link imagesrcset='/docs-site/i.png 100w'>"),
+        ("<p style='background: url(/i.png)'>", "<p style='background: url(/docs-site/i.png)'>"),
+        ("<p style=\"background: url(&quot;/i.png&quot;)\">", "<p style=\"background: url(&quot;/docs-site/i.png&quot;)\">"),
+        ("<meta http-equiv=Refresh content='0; URL=/x/'>", "<meta http-equiv=Refresh content='0; URL=/docs-site/x/'>"),
+        ("<meta content=\"3;url='/x/'\" http-equiv=refresh>", "<meta content=\"3;url='/docs-site/x/'\" http-equiv=refresh>"),
+        ("<meta property='og:image' content='/i.png'><meta name='twitter:image' content='/i.png'>", "<meta property='og:image' content='/docs-site/i.png'><meta name='twitter:image' content='/docs-site/i.png'>"),
+        ("<script defer src=\"/a.html\" data-search=\"/i.png\" data-index=\"/j.png\"></script>", "<script defer src=\"/docs-site/a.html\" data-search=\"/docs-site/i.png\" data-index=\"/docs-site/j.png\"></script>"),
+        ("<style>p{background:url(/i.png)}</style><a href='/x/'>", "<style>p{background:url(/docs-site/i.png)}</style><a href='/docs-site/x/'>"),
+        ("<noscript><img src='/i.png'></noscript><template><a href='/x/'></template>", "<noscript><img src='/docs-site/i.png'></noscript><template><a href='/docs-site/x/'></template>"),
+        ("<base href='/'><a href='/x/'>", "<base href='/docs-site/'><a href='/docs-site/x/'>"),
+        ("<base href='https://example.com/a/'><a href='/x/'>", "<base href='https://example.com/a/'><a href='/docs-site/x/'>"),
+        ("<!--> <a href='/x/'> -->", "<!--> <a href='/docs-site/x/'> -->"),
+        ("a < b <a href='/x/'>", "a < b <a href='/docs-site/x/'>"),
+        ("</p/><a href='/x/'>", "</p/><a href='/docs-site/x/'>"),
+    ] { assert site.html(from.clone()) == to }
+}
+
+test "site path: text, code, comments, scripts, and data stay" {
+    for html in [
+        "<p>/x/ href=\"/x/\"</p>", "<pre><code>&lt;a href=\"/x/\"&gt;</code></pre>", "<!-- <a href=\"/x/\"> -->", "<!-- -- <a href=\"/x/\"> --!>",
+        "<script>location = '/x/'; '<a href=\"/x/\">'</script>", "<script type=\"application/ld+json\">{\"url\":\"/x/\",\"a\":\"<a href='/x/'>\"}</script>",
+        "<script><!-- <script></script><a href='/x/'></script>", "<textarea><a href='/x/'></textarea>", "<title><a href='/x/'></title>", "<iframe><a href='/x/'></iframe>",
+        "<a title=\"/x/\" data-href=\"/x/\" alt=\"href='/x/'\">", "<meta name=\"description\" content=\"/x/\">", "<meta property=\"og:title\" content=\"/x/\">", "<meta property=\"og:image:alt\" content=\"/x/\">",
+        "<p data=\"/x/\">", "<base href=\"https://other.example/\"><a href=\"/x/\">", "<base href=\"//other.example\"><a href=\"/x/\">", "<svg><![CDATA[ > <a href='/x/'> ]]></svg>", "<plaintext><a href='/x/'>",
+        "<a href=\"/x/", "<a href='/x/'", "<", "<a", "</", "<!", "<!--", "<a href", "<a href=", "", "<style>/* url(/i.png) */ p::after { content: \"url(/i.png) /x/\" }</style>",
+    ] { assert sp_same(html) }
+    // At the top of a domain nothing is even read.
+    assert sp_site("https://example.com").html("<a href=\"/x/\">") == "<a href=\"/x/\">"
+}
+
+test "site path: css" {
+    let site = sp_site()
+    for (from, to) in [
+        ("a{b:url(/i.png)}", "a{b:url(/docs-site/i.png)}"), ("a{b:URL( '/i.png' )}", "a{b:URL( '/docs-site/i.png' )}"), ("a{b:url(\"/i.png\"),url(/j.png)}", "a{b:url(\"/docs-site/i.png\"),url(/docs-site/j.png)}"),
+        ("@import \"/s.css\";", "@import \"/docs-site/s.css\";"), ("@import url(/s.css) print;", "@import url(/docs-site/s.css) print;"),
+        ("a{b:image-set(\"/i.png\" 1x, url(/j.png) 2x)}c{content:\"/i.png\"}", "a{b:image-set(\"/docs-site/i.png\" 1x, url(/docs-site/j.png) 2x)}c{content:\"/i.png\"}"),
+        ("/* ' */a{b:url(/i.png)}", "/* ' */a{b:url(/docs-site/i.png)}"), ("a{b:calc((1px) + 2px);c:url(/i.png)}", "a{b:calc((1px) + 2px);c:url(/docs-site/i.png)}"),
+    ] { assert site.css(from.clone()) == .Some(to.clone()) && site.css(to.clone()) == .None }
+    for css in ["a{b:url(i.png)}", "a{b:url(data:image/svg+xml,/i.png)}", "a{b:url(//x/i.png)}", "/* url(/i.png) */", "a{b:my-url(/i.png)}", "a{content:\"/i.png\"}", "a{b:url(/gone.png)}", "a{b:url(", "@import", "/*", "\\", "'"] { assert site.css(css.clone()) == .None }
+}
+
+test "site path: web app manifests and Markdown" {
+    let site = sp_site()
+    assert site.manifest("{ \"id\": \"/\", \"start_url\" : \"/\", \"name\": \"/x/\", \"icons\": [{ \"src\": \"/i.png\", \"type\": \"/i.png\" }] }") == .Some("{ \"id\": \"/\", \"start_url\" : \"/docs-site/\", \"name\": \"/x/\", \"icons\": [{ \"src\": \"/docs-site/i.png\", \"type\": \"/i.png\" }] }")
+    assert site.markdown("[a](/x/) ![b](</my page/> \"t\") `[c](/x/)` [d](/gone/)\n\n[e]: /x/#a\n\n    [f](/x/)\n", false) == .Some("[a](/docs-site/x/) ![b](</docs-site/my page/> \"t\") `[c](/x/)` [d](/gone/)\n\n[e]: /docs-site/x/#a\n\n    [f](/x/)\n")
+    assert site.markdown("<a href=\"/x/\">x</a>", false) == .None && site.markdown("<a href=\"/x/\">x</a>", true) == .Some("<a href=\"/docs-site/x/\">x</a>")
+}
+
+test "site path: any page is safe, quick, and done once, across seeds" (seed: u64) {
+    let pieces = ["<", ">", "</", "<a ", "<img ", "<!--", "-->", "--", "!", "<script>", "</script>", "<style>", "</style>", "<svg>", "</svg>", "<title>", "<base ", "<meta ", "href=", "src=", "srcset=", "style=", "content=", "\"", "'", "=", " ", "\n", "/", "/x/", "/i.png", " 2x,", "url(", ")", "@import ", "image-set(", "&#47;", "&amp;", "&", ";", "é", "日", "\\", "/*", "*/", "http-equiv=refresh ", "5;url=", "]]>", "<![CDATA["]
+    let site = sp_site()
+    let state = seed
+    for _ in 0..200 {
+        let html = ""
+        state = prop_next(state)
+        for _ in 0..(state >> 16u64) % 24u64 {
+            state = prop_next(state)
+            html.push(pieces[(state >> 16u64) % pieces.len()])
+        }
+        let next = site.html(html.clone())
+        assert site.html(next.clone()) == next
+        // Nothing but the path is added; inside `style` a quote may get another form.
+        if !html.contains("style=") && !html.contains("&") { assert next.replace("/docs-site", "") == html }
+        let _ = site.css(html)
+        let _ = site.manifest(html)
+        let _ = site.markdown(html, true)
+    }
+}
+
+test "site path: hostile pages take no longer than their size" {
+    let site = sp_site()
+    for piece in ["<", "<a ", "<!--", "<script>", "</script", "<style>", "'", "<a href='", "url(", "<![CDATA[", "<svg>", "--", "/../", "<a href=&", "<img srcset=\"(", "[a](", "@import '"] {
+        let text = piece.repeat(100000u64)
+        assert site.html(text.clone()).len() >= text.len() && (site.css(text) ?? text).len() >= text.len()
+        for html in ["<style>$text", "<p style=\"$text\">", "<img srcset=\"$text\">", "<a href=\"/$text\">"] { assert site.html(html.clone()) != "" }
+    }
+}
+
+// ---- Whole sites -----------------------------------------------------------
+
+priv fn sp_build(root: str, base: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+    let _ = scaffold_site(root)?
+    write_text_file(root, "site.yaml", "title: T\nbase_url: $base\nsearch_index: true\nsearch_ui: true\npage_script: true\nfingerprint: true\nallow_raw_html: true\nimage: /docs-site/images/p.png\n")?
+    let base = std.sys.Fs.read_text("$root/templates/base.html")?
+    write_text_file(root, "templates/base.html", base.replace("</body>", "<a href='/docs-site/about/'>typed</a><a href=/about/>menu</a></body>"))?
+    write_text_file(root, "content/pages/about.md", "---\ntitle: About\naliases: [/me/]\n---\nAbout.\n")?
+    write_text_file(root, "content/pages/links.md", "---\ntitle: Links\n---\n[a](/about/) [b](about.md) [c](/docs-site/about/) [d](/me/) [e](/gone/) `/about/`\n\n![p](/images/p.png)\n\n<a href=/about/>raw</a>\n\n{{< link-card title=\"Card\" href=\"/about/\" >}}\n")?
+    write_text_file(root, "static/images/p.png", "png")?
+    write_text_file(root, "static/extra.css", "a { background: url(/images/p.png) }\n")?
+    write_text_file(root, "static/old.html", "<!doctype html><a href=\"/about/\">x</a>")?
+    write_text_file(root, "static/site.webmanifest", "{\"start_url\":\"/\",\"icons\":[{\"src\":\"/images/p.png\"}]}")?
+    let _ = build_site(root, .None, false)?
+}
+
+test "site path: a build has the path everywhere, and the files stay where they were" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        sp_build("/s", "https://example.com/docs-site/")?
+        let read = "/s/public"
+        let html = std.sys.Fs.read_text("$read/links/index.html")?
+        for part in [">a</a>", ">b</a>", ">c</a>"] { assert html.contains("href=\"/docs-site/about/\"$part") }
+        assert html.contains("href=\"/docs-site/me/\">d</a>") && html.contains("href=\"/gone/\">e</a>") && html.contains("<code>/about/</code>")
+        assert html.contains("<a href=/docs-site/about/>raw</a>") && !html.contains("/docs-site/docs-site")
+        assert html.contains("content=\"https://example.com/docs-site/images/p.png\"")
+        assert html.contains("<a href='/docs-site/about/'>typed</a><a href=/docs-site/about/>menu</a>") && html.contains("href=\"/docs-site/about/\"")
+        let markdown = std.sys.Fs.read_text("$read/links/index.md")?
+        for part in ["[a](/docs-site/about/)", "[b](/docs-site/about/)", "[c](/docs-site/about/)", "[d](/docs-site/me/)", "[e](/gone/)", "![p](/docs-site/images/p.png)", "<a href=/about/>raw</a>"] { assert markdown.contains(part) }
+        assert std.sys.Fs.read_text("$read/llms-full.txt")?.contains("[a](/docs-site/about/)")
+        assert std.sys.Fs.read_text("$read/search-index.json")?.contains("\"url\":\"/docs-site/about/\"")
+        assert std.sys.Fs.read_text("$read/search/index.html")?.contains("\"/docs-site/search-index.json\"")
+        assert std.sys.Fs.read_text("$read/_redirects")? == "/me/ /docs-site/about/ 301\n/docs-site/me/ /docs-site/about/ 301\n"
+        assert std.sys.Fs.read_text("$read/_headers")?.contains("\n/_assets/*\n")
+        assert std.sys.Fs.read_text("$read/extra.css")?.contains("url(/docs-site/images/p.png)")
+        assert std.sys.Fs.read_text("$read/old.html")?.contains("href=\"/docs-site/about/\"")
+        assert std.sys.Fs.read_text("$read/site.webmanifest")? == "{\"start_url\":\"/docs-site/\",\"icons\":[{\"src\":\"/docs-site/images/p.png\"}]}"
+        assert std.sys.Fs.read_text("$read/_assets/${asset_named("/s", "search")?}")?.contains("\"/docs-site/search-index.json\"")
+        assert !std.sys.Fs.exists("$read/docs-site")?
+
+        // The one address that leads nowhere is named once, with where the site is.
+        std.sys.Fs.remove("$read/old.html")?
+        let problems = audit_site(read, true, true, "", "https://example.com/docs-site/")?.problems
+        assert problems == ["link \"/gone/\" leads to nothing in this site, which is at /docs-site/: links/index.html"]
+        // The same output at the top of a domain: every address with the path is broken there.
+        assert audit_site(read, true, true, "")?.problems.len() > 10u64
+    }
+}
+
+test "site path: a link that can mean two pages is the site's own page, and the audit says so" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://example.com/docs\n")?
+        write_text_file("/s", "content/docs/index.md", "---\ntitle: Docs\n---\n[one](/docs/setup/) [two](setup.md) [three](/setup/) [four](/docs/setup/#x)")?
+        write_text_file("/s", "content/docs/setup.md", "---\ntitle: Setup\n---\n## x")?
+        write_text_file("/s", "content/pages/setup.md", "---\ntitle: Setup too\n---\nText.")?
+        let _ = build_site("/s", .None, false)?
+        let html = std.sys.Fs.read_text("/s/public/docs/index.html")?
+        assert html.contains("<a href=\"/docs/docs/setup/\">one</a> <a href=\"/docs/docs/setup/\">two</a> <a href=\"/docs/setup/\">three</a>")
+        let found = doubtful_links("/s", load_config("/s")?, "/s/public")?
+        assert found.len() == 1u64 && found[0].pages == ["docs/index.html"]
+        assert found[0].message == "\"/docs/setup/\" is read as the page at https://example.com/docs/docs/setup/, not https://example.com/docs/setup/. Use a full address for the other one"
+        // Without the other page there is nothing to doubt.
+        std.sys.Fs.remove("/s/content/pages/setup.md")?
+        let _ = build_site("/s", .None, false)?
+        assert doubtful_links("/s", load_config("/s")?, "/s/public")?.is_empty()
+    }
+}
+
+test "site path: the preview gives what a build writes" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        std.sys.write_text("/s/site.yaml", "title: T\nbase_url: https://t.example/docs-site\nposts_per_page: 2\npaginate_tags: true\nsearch_ui: true\n")?
+        pv_write("/s", "pages/links.md", "title: Links", "[a](/about/) [b](about.md) [c](/docs-site/about/)")?
+        let p = Preview.open("/s", false)
+        let outputs = pv_outputs(mut p)?
+        let _ = build_site("/s", .None, false)?
+        for rel in read_manifest_paths("/s/public") { if outputs.lookup(rel) is .Some(text) { assert text == std.sys.Fs.read_text("/s/public/$rel")? } }
+        assert (outputs.lookup("links/index.md") ?? "").contains("[a](/docs-site/about/) [b](/docs-site/about/) [c](/docs-site/about/)")
+        // A link to a page that comes later gets the path once the page is there.
+        pv_write("/s", "pages/links.md", "title: Links", "[a](/new/)")?
+        let _ = Preview.refresh(mut p)
+        assert (Preview.render(mut p, "links/index.md")? ?? "").contains("[a](/new/)")
+        pv_write("/s", "pages/new.md", "title: New", "New.")?
+        let _ = Preview.refresh(mut p)
+        assert (Preview.render(mut p, "links/index.md")? ?? "").contains("[a](/docs-site/new/)")
+        assert pv_drift(mut p)?.is_empty()
+    }
+}
+
+/// Status, `Location`, and body of a GET.
+priv fn sp_get(mut source: ServeSource, target: str) -> (u16, str, str) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let reply = std.text.from_utf8_lossy(answer(mut source, "b", "GET $target HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n", std.bytes.Bytes.new())?.0)
+    let status = std.num.parse_u64(reply[9..12]) ?? 0u64
+    (status.to_u16(), header_value(reply, "location"), reply[(reply.find("\r\n\r\n") ?? 0u64)..reply.len()].clone())
+}
+
+test "site path: the preview shows the site under its path" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        sp_build("/s", "https://example.com/docs-site/")?
+        let built = ServeSource.files("/s/public")
+        built.at = "/docs-site"
+        let sources = [built, ServeSource.live(Preview.open("/s", false)), ServeSource.editor(Preview.open("/s", true))]
+        for i in 0..sources.len() {
+            assert sp_get(mut sources[i], "/")?.1 == "/docs-site/"
+            assert sp_get(mut sources[i], "/docs-site")?.1 == "/docs-site/"
+            assert sp_get(mut sources[i], "/docs-site/about?q=1")?.1 == "/docs-site/about/?q=1"
+            assert sp_get(mut sources[i], "/docs-site/about/")?.0 == 200u16
+            assert sp_get(mut sources[i], "/docs-site/links/")?.2.contains("href=\"/docs-site/about/\"")
+            assert sp_get(mut sources[i], "/docs-site/extra.css")?.2.contains("url(/docs-site/images/p.png)")
+            assert sp_get(mut sources[i], "/docs-site/images/p.png")?.2.ends_with("png")
+            assert sp_get(mut sources[i], "/docs-site/nothing/")?.0 == 404u16
+            assert sp_get(mut sources[i], "/docs-sites/")?.0 == 404u16
+            assert sp_get(mut sources[i], "/nothing/")?.0 == 404u16
+            if sources[i].editing {
+                // Addresses in the editor are the typed ones.
+                assert sp_get(mut sources[i], "/images/p.png")?.2.ends_with("png")
+                assert sp_get(mut sources[i], "/about/")?.1 == "/docs-site/about/"
+            } else {
+                assert sp_get(mut sources[i], "/images/p.png")?.0 == 404u16
+                assert sp_get(mut sources[i], "/about/")?.0 == 404u16
+            }
+        }
+    }
+}
+
+test "site path: moving a page in the editor keeps links that were typed with the path" {
+    let moves = LinkMoves { moved: Map.new(), known: Set.new(), at: "/docs-site" }
+    moves.moved.insert("/old/", MovedPage { url: "/new/", md: "" })
+    for a in ["/old/", "/other/"] { moves.known.insert(a.clone()) }
+    assert follow_links("[a](/docs-site/old/#x) [b](/old/) [c](/docs-site/other/)", ("/p/", false), ("/p/", false), moves) == .Some(("[a](/docs-site/new/#x) [b](/new/) [c](/docs-site/other/)", 2u64))
+}

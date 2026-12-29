@@ -316,7 +316,7 @@ Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a
 | Key | Default | Notes |
 | --- | --- | --- |
 | `title`, `description`, `author`, `language` | `"My Site"`, `""`, `""`, `"en"` | Site metadata and `<html lang>` |
-| `base_url` (or `url`) | `""` | Absolute site origin, e.g. `https://example.com` (no trailing slash) |
+| `base_url` (or `url`) | `""` | Absolute address of the site, e.g. `https://example.com`, or `https://example.com/team/` for a site under a path (GitHub project pages). Write addresses from the top of the site (`/about/`); the build adds the path to those that lead to a page or file, also in old and custom templates. Scripts are left alone |
 | `posts_dir` / `pages_dir` | `content/posts` / `content/pages` | Markdown collections |
 | `docs_dir` | `content/docs` | Docs collection root; docs mode activates when it has Markdown |
 | `templates_dir` / `static_dir` / `output_dir` | `templates` / `static` / `public` | Paths relative to site root |

@@ -13,6 +13,8 @@ priv struct LinkMoves {
     moved: Map<str, MovedPage>
     /// Addresses of all pages and files of the site, as they were.
     known: Set<str>
+    /// The path of the site. An address may be typed with it.
+    at: str
 }
 
 priv struct LinkTarget {
@@ -578,8 +580,17 @@ priv fn follow_links(body: str, was: (str, bool), now: (str, bool), moves: LinkM
     let last: u64 = 0u64
     let count: u64 = 0u64
     for (start, end) in link_spots(body) {
-        let value = body[start..end]
+        let value = body[start..end].clone()
         let .Some(t) = link_target(value, was.0, was.1) else { continue }
+        // Typed with the path of the site: the rest is the address, unless the site has the whole.
+        let at = ""
+        if !moves.known.contains(t.url) && !moves.at.is_empty() && value.starts_with("${moves.at}/") {
+            let own = value[moves.at.len()..value.len()].clone()
+            let .Some(typed) = link_target(own, was.0, was.1) else { continue }
+            at = moves.at.clone()
+            value = own
+            t = typed
+        }
         let hit = moves.moved.get_view(t.url)
         if hit is .None {
             if (was.0 == now.0 && was.1 == now.1) || value.starts_with("/") || !(t.md || moves.known.contains(t.url)) { continue }
@@ -601,6 +612,7 @@ priv fn follow_links(body: str, was: (str, bool), now: (str, bool), moves: LinkM
         let text = "${link_text(next)}${t.frag}"
         if text == value { continue }
         out.push(body[last..start])
+        out.push(at)
         out.push(text)
         last = end
         count += 1u64

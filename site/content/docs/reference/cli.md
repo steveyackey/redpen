@@ -114,6 +114,7 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [-
 | `--json` | off | Print a JSON object before serving |
 
 - Listens on `127.0.0.1` unless you pass `--host`, and prints the address. With `--host`, anyone who can reach it can read the site.
+- When `base_url` has a path, the site is under that path here too, as in `http://127.0.0.1:8080/team/`. The top of the server leads there.
 - Renders each page when it is requested. Responses match what `redpen build` writes, plus one reload script on HTML pages. Built output never contains that script.
 - Watches content, templates, static files, and `site.yaml`. Only changed documents are read again. Open pages reload after an edit; CSS files from `static/` are swapped without a reload.
 - Shows build errors in the browser with the file and line, and reloads once they are fixed. If the first load fails, the command exits `1`.
@@ -140,6 +141,7 @@ redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] 
 
 - Listens on `127.0.0.1` without a sign-in, and always includes drafts.
 - With `--host` or `--allowed-hosts`, in the Docker image, and in GitHub Codespaces, every request needs a sign-in. See [Who can use the editor](../guides/editor.md#who-can-use-the-editor). `--json` then needs a token in `REDPEN_TOKEN` or `REDPEN_TOKEN_FILE`.
+- When `base_url` has a path, **Open page** opens the site under that path.
 - Saves to the Markdown files in `DIR`. Runs until you press {{< kbd >}}Ctrl+C{{< /kbd >}}.
 
 ## check

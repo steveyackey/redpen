@@ -209,7 +209,7 @@ priv fn audit_collect_srcset(rel: str, raw: str, mut links: Vec<(str, str)>, mut
     }
 }
 
-priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, mut problems: Vec<str>, mut ids_by_page: Map<str, Vec<str>>, mut links: Vec<(str, str)>) -> (u64, bool, bool) {
+priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, at: str, mut problems: Vec<str>, mut ids_by_page: Map<str, Vec<str>>, mut links: Vec<(str, str)>) -> (u64, bool, bool) {
     let n = html.len()
     let i: u64 = 0
     let h1: u64 = 0
@@ -273,7 +273,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     i = if k < n { k + 1 } else { n }
                 }
             } else {
-                if !(allow_search_script && rel == "search/index.html") && !(page_script && is_page_script_at(html, lt)) {
+                if !(allow_search_script && rel == "search/index.html") && !(page_script && is_page_script_at(html, lt, at)) {
                     problems.push("$rel: executable <script> is not allowed")
                 }
                 if !tag.self_closing {
@@ -411,8 +411,14 @@ priv fn audit_walk(dir: str, prefix: str, mut files: Vec<str>, mut html_files: V
 }
 
 /// `page_script` accepts the script of `page_script: true` sites, by its exact tag and content.
-/// `today` is an ISO date to compare sitemap dates with, or empty.
-pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str) -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } {
+/// `today` is an ISO date to compare sitemap dates with, or empty. The path of `base_url` is where the
+/// site is published: links from the top of the domain have to start with it.
+pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "") -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = site_path(base_url)
+    let decoded_at = percent_decode(at)
+    // Pages by address, for links from the top of the domain that miss the site.
+    let outside: Map<str, Vec<str>> = Map.new()
+    let outside_order: Vec<str> = Vec.new()
     let files: Vec<str> = Vec.new()
     let html_files: Vec<str> = Vec.new()
     audit_walk(out_root, "", mut files, mut html_files)?
@@ -423,7 +429,7 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
 
     let problems: Vec<str> = Vec.new()
     if page_script {
-        for rel in foreign_scripts(out_root, files)? { problems.push("$rel: the script is not the one redpen writes") }
+        for rel in foreign_scripts(out_root, files, at)? { problems.push("$rel: the script is not the one redpen writes") }
     }
     let ids_by_page: Map<str, Vec<str>> = Map.new()
     let links: Vec<(str, str)> = Vec.new()
@@ -431,7 +437,7 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     for hi in 0..html_files.len() {
         let rel = html_files[hi].clone()
         let html = audit_read_text(join_path(out_root, rel))?
-        let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, mut problems, mut ids_by_page, mut links)
+        let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, at, mut problems, mut ids_by_page, mut links)
         if h1 != 1 {
             problems.push("$rel: expected exactly one <h1>, found $h1")
         }
@@ -469,6 +475,17 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
             }
         }
         let path_part = percent_decode(before_hash[0..if qm == u64.MAX { before_hash.len() } else { qm }].clone())
+        if !at.is_empty() && path_part.starts_with("/") {
+            let .Some(own) = below_path(decoded_at, path_part) else {
+                links_checked += 1
+                let pages = outside.lookup(raw) ?? Vec.new()
+                if pages.is_empty() { outside_order.push(raw.clone()) }
+                if !pages.contains(src_rel) { pages.push(src_rel) }
+                outside.insert(raw, pages)
+                continue
+            }
+            path_part = own
+        }
         let target_rel = if path_part.is_empty() {
             src_rel.clone()
         } else {
@@ -492,6 +509,13 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
                 problems.push("$src_rel: missing fragment \"#$frag\" in \"$target_rel\"")
             }
         }
+    }
+
+    for raw in outside_order {
+        let pages = outside.lookup(raw) ?? Vec.new()
+        let shown = std.num.min(pages.len(), 3u64)
+        let more = if pages.len() > shown { " and ${pages.len() - shown} more" } else { "" }
+        problems.push("link \"$raw\" leads to nothing in this site, which is at $at/: ${std.text.join(pages.slice(0u64, shown), ", ")}$more")
     }
 
     let ok = problems.is_empty()

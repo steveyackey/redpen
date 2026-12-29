@@ -18,6 +18,7 @@ node scripts/check-editor.mjs BIN   # the editor at window widths from 320 to 12
 node scripts/check-editing.mjs BIN  # work in the editor with real clicks and keys (needs Node and Chrome)
 node scripts/check-writing.mjs BIN  # write in the editor: selections, components, undo (needs Node and Chrome)
 node scripts/check-design.mjs BIN   # contrast, target size, focus, overflow, and token use in sites and editor (Node and Chrome)
+node scripts/check-subfolder.mjs BIN # sites published under a path: links, search, previews (needs Node and Chrome)
 scripts/lighthouse.sh               # Lighthouse on every page of the site, examples and a new site (needs Node and Chrome)
 scripts/hero/shoot.sh               # remake the home page picture and share image from the current editor
 blood bench                         # hot-path micro-benchmarks

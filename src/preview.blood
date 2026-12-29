@@ -74,6 +74,8 @@ pub struct Preview {
     conflict: Option<str>
     /// Whether body edits have made `site.listing` outdated.
     listing_stale: bool
+    /// Whether the Markdown copies have the path of the site, which only they need.
+    copies_placed: bool
     /// Files at the last scan, and files the current `site` was made from. They differ while
     /// there is an error.
     seen: SiteFiles
@@ -117,6 +119,7 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         unsaved: Map.new(),
         conflict: .None,
         listing_stale: false,
+        copies_placed: true,
         seen: no_files(),
         loaded: no_files(),
         recent: Vec.new(),
@@ -181,6 +184,10 @@ priv fn show_pictures(mut p: Preview) {
     let files: Vec<(str, u64)> = Vec.new()
     for m in p.seen.assets { files.push((m.rel.clone(), if m.stat is .Some(s) { s.len } else { 0u64 })) }
     p.site.pictures = picture_sources(files)
+    if p.site.path.at.is_empty() { return }
+    p.site.path = SitePath.of(p.site.cfg.base_url)
+    learn_addresses(mut p.site, p.assets.items())
+    p.copies_placed = false
 }
 
 /// Whether a file someone is likely working on changed: configuration, templates, stylesheets, and
@@ -294,6 +301,10 @@ pub fn Preview.render(mut p: Preview, rel: str) -> Option<str> needs { std.sys.F
         p.site.listing = site_listing(p.site.ts, p.site.shared, p.site.summaries, p.site.topics)
         p.listing_stale = false
     }
+    if !p.copies_placed && (rel.ends_with(".md") || job is .LlmsFull || job is .LlmsSmall || job is .Bundles) {
+        place_copies_here(mut p.site)
+        p.copies_placed = true
+    }
     let text = render_output(p.site, job, rel)?
     if text is .Some(t) {
         if p.cache_bytes + t.len() > PREVIEW_CACHE_BYTES {
@@ -305,6 +316,9 @@ pub fn Preview.render(mut p: Preview, rel: str) -> Option<str> needs { std.sys.F
     }
     text
 }
+
+/// Whether the site has a page at `rel`, which may name its folder.
+pub fn Preview.has_page(p: Preview, rel: str) -> bool { (rel.ends_with(".html") || rel.ends_with(".md")) && p.routes.contains(rel) || p.routes.contains("$rel/index.html") }
 
 /// Whether the site generates `rel`.
 pub fn Preview.has_output(p: Preview, rel: str) -> bool { p.routes.contains(rel) }
@@ -496,7 +510,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
         match move read {
             .Ok(loaded) => {
                 ts = loaded
-                ts.copy_path = copy_path_of(p.cfg)
+                ts.copies = has_copies(p.cfg)
             },
             .Err(message) => { problem = .Some(message) },
         }
@@ -508,6 +522,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
         if problem is .None { problem = parse_changed(p, kind, ts, doc_marks(old, kind), doc_marks(p.seen, kind), mut parsed) }
     }
+    settle_images(site_path(p.cfg.base_url), p.assets, mut parsed)
     if problem is .Some(message) {
         if reuse_templates { p.site.ts = ts }
         if keep { p.loaded = base }
@@ -536,7 +551,9 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     let posts = published_from(mut p, mut pool, .Post, p.seen.posts.clone())
     let pages = published_from(mut p, mut pool, .Page, p.seen.pages.clone())
     let docs = published_from(mut p, mut pool, .Doc, p.seen.docs.clone())
-    p.site = derive_site(p.cfg.clone(), ts, posts, pages, docs)
+    let cfg = p.cfg.clone()
+    cfg.raw = settled_image(site_path(cfg.base_url), p.assets, cfg.raw) ?? cfg.raw
+    p.site = derive_site(cfg, ts, posts, pages, docs)
     p.has_site = true
     p.listing_stale = false
     p.loaded = p.seen.clone()

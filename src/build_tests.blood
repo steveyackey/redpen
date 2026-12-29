@@ -471,10 +471,9 @@ test "escapers and rss preserve non-ASCII" {
     let cfg = default_config()
     cfg.title = "Café Site"
     cfg.description = "Description — “café” & <x>"
-    let site = site_value_with_docs(cfg, "https://example.com/feed.xml", false)
     let docs = Vec.new()
     docs.push(d)
-    let feed = rss_xml(cfg, site, docs)
+    let feed = rss_xml(cfg, docs, SitePath.of(""))
     assert feed.contains("Café Site")
     assert feed.contains("Café — “quotes”")
     assert feed.contains("Résumé &amp; &lt;tag&gt;")

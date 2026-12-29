@@ -1,0 +1,580 @@
+/// Addresses of a site that is published under a path, such as https://example.com/docs-site/.
+///
+/// Everything in redpen names a page from the top of the site: `/blog/hello/`. This file adds the path
+/// of `base_url` when an output is written, whether the address came from Markdown, a menu, a template,
+/// or a component. One rule decides: an address gets the path when the site has that page or file.
+/// Any other address stays as written, and so does one that was typed with the path.
+namespace redpen
+
+struct SitePath {
+    /// `/docs-site`, or empty for a site at the top of its domain, where nothing here has any effect.
+    at: str
+    /// `https://example.com`
+    origin: str
+    /// Addresses of pages, files, and aliases from the top of the site.
+    known: Set<str>
+}
+
+/// The path of `base_url` in a form that is safe in HTML, CSS, Markdown, and `_redirects`.
+priv fn site_path(base_url: str) -> str {
+    let start = path_start(base_url)
+    if start == u64.MAX { return "" }
+    let path = trim_slashes(base_url[start..start + path_end(base_url[start..base_url.len()])])
+    if path.is_empty() { return "" }
+    "/${encode_path(path).replace("&", "%26").replace("'", "%27").replace("(", "%28").replace(")", "%29")}"
+}
+
+/// Where the path of a full address starts, or `u64.MAX`.
+priv fn path_start(base_url: str) -> u64 {
+    let from = base_url.find("://") ?? u64.MAX
+    if from == u64.MAX { u64.MAX } else { find_from(base_url, from + 3u64, "/") ?? u64.MAX }
+}
+
+pub fn SitePath.of(base_url: str) -> SitePath {
+    let start = path_start(base_url)
+    SitePath { at: site_path(base_url), origin: if start == u64.MAX { base_url.clone() } else { base_url[0..start].clone() }, known: Set.new() }
+}
+
+/// Take in the output or static file at `rel`, under each address a host answers for it.
+pub fn SitePath.add_file(mut site: SitePath, rel: str) {
+    site.known.insert("/$rel")
+    if rel == "index.html" || rel.ends_with("/index.html") {
+        site.add_address("/${rel[0..rel.len() - 10u64]}")
+    } else if rel.ends_with(".html") { let _ = site.known.insert("/${rel[0..rel.len() - 5u64]}") }
+}
+
+/// Take in a folder's address, with and without its last slash.
+pub fn SitePath.add_address(mut site: SitePath, address: str) {
+    site.known.insert(address.clone())
+    if address.len() > 1u64 && address.ends_with("/") { let _ = site.known.insert(address[0..address.len() - 1u64].clone()) }
+}
+
+/// `address` without the path, or `None` when it is not under it.
+priv fn below_path(at: str, address: str) -> Option<str> {
+    if !address.starts_with(at) { return .None }
+    let rest = address[at.len()..address.len()]
+    if rest.is_empty() { .Some("/") } else if rest.starts_with("/") { .Some(rest.clone()) } else { .None }
+}
+
+/// `path` as browsers read it: decoded, with `\` as `/` and without `.` and `..`.
+priv fn plain_path(path: str) -> str {
+    let parts: Vec<str> = Vec.new()
+    let open = true
+    for part in percent_decode(path).replace("\\", "/").split("/") {
+        open = part.is_empty() || part == "." || part == ".."
+        if part == ".." {
+            if parts.len() > 0u64 { parts.truncate(parts.len() - 1u64) }
+        } else if !open { parts.push(part.clone()) }
+    }
+    if parts.is_empty() { "/" } else { "/${std.text.join(parts, "/")}${if open { "/" } else { "" }}" }
+}
+
+/// Whether `path` is written so that its plain form could differ.
+priv fn is_odd_path(path: str) -> bool {
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if b == '%' || b == '\\' || (b == '/' && i + 1u64 < path.len() && (path.byte(i + 1u64) == '.' || path.byte(i + 1u64) == '/')) { return true }
+    }
+    false
+}
+
+/// Space that browsers drop around an address.
+priv fn is_address_space(b: u8) -> bool { b <= ' ' }
+
+/// `raw` with the path of the site, or `None` when it stays. `entities` tells whether it is an
+/// attribute of HTML, where `/` may be written as `&#47;`.
+fn SitePath.address(site: SitePath, raw: str, entities: bool) -> Option<str> {
+    let start: u64 = 0u64
+    while start < raw.len() && is_address_space(raw.byte(start)) { start += 1u64 }
+    if start == raw.len() { return .None }
+    let first = raw.byte(start)
+    let encoded = entities && raw.contains("&")
+    if first != '/' && !(encoded && first == '&') { return .None }
+    let value = raw[start..raw.len()].clone()
+    let read = if encoded { decode_entities(value).trim().clone() } else { value.trim().clone() }
+    // Browsers drop line breaks and tabs wherever they are.
+    let broken = read.contains("\n") || read.contains("\t") || read.contains("\r")
+    if broken { read = read.replace("\n", "").replace("\t", "").replace("\r", "") }
+    if !read.starts_with("/") || (read.len() > 1u64 && (read.byte(1u64) == '/' || read.byte(1u64) == '\\')) { return .None }
+    let path = read[0..path_end(read)].clone()
+    if !site.known.contains(path) {
+        if !is_odd_path(path) { return .None }
+        let plain = plain_path(path)
+        if !site.known.contains(plain) { return .None }
+        if path.contains("..") {
+            // A step above the top would leave the path of the site.
+            if encoded || broken { return .None }
+            return .Some("${raw[0..start]}${site.at}${encode_path(plain)}${value[path.len()..value.len()]}")
+        }
+    }
+    .Some("${raw[0..start]}${site.at}$value")
+}
+
+/// Collects a text with some parts exchanged.
+priv struct Rewrite {
+    out: str
+    done: u64
+}
+
+priv fn Rewrite.put(mut r: Rewrite, text: str, start: u64, end: u64, next: str) {
+    if r.done == 0u64 && r.out.is_empty() { r.out = std.text.with_capacity(text.len() + text.len() / 16u64 + 256u64) }
+    r.out.push(text[r.done..start])
+    r.out.push(next)
+    r.done = end
+}
+
+/// The result, or `None` when nothing was exchanged.
+priv fn Rewrite.finish(move r: Rewrite, text: str) -> Option<str> {
+    if r.done == 0u64 { return .None }
+    r.out.push(text[r.done..text.len()])
+    .Some(r.out)
+}
+
+// ---- CSS -------------------------------------------------------------------
+
+priv fn is_css_name(b: u8) -> bool { is_ascii_alpha(b) || is_ascii_digit(b) || b == '-' || b == '_' || b >= 0x80u8 }
+
+/// The end of the CSS string that opens at `at`: its quote, a line break, or the end.
+priv fn css_string_end(css: str, at: u64) -> u64 {
+    let quote = css.byte(at)
+    let i = at + 1u64
+    while i < css.len() && css.byte(i) != quote && css.byte(i) != '\n' { i += if css.byte(i) == '\\' { 2u64 } else { 1u64 } }
+    std.num.min(i, css.len())
+}
+
+/// `css` with the path in `url()`, `@import`, and `image-set()`, or `None` when nothing changes.
+pub fn SitePath.css(site: SitePath, css: str) -> Option<str> {
+    if site.at.is_empty() || !css.contains("/") { return .None }
+    let r = Rewrite { out: "", done: 0u64 }
+    let i: u64 = 0u64
+    let n = css.len()
+    let depth: u64 = 0u64
+    // The depth inside `image-set(`, where a plain string is an address too.
+    let set: u64 = 0u64
+    let import = false
+    while i < n {
+        let b = css.byte(i)
+        if b == '/' && i + 1u64 < n && css.byte(i + 1u64) == '*' {
+            i = (css.find_from("*/", i + 2u64) ?? n - 2u64) + 2u64
+        } else if b == '"' || b == '\'' {
+            let end = css_string_end(css, i)
+            if (import || set > 0u64) && site.address(css[i + 1u64..end], false) is .Some(next) { r.put(css, i + 1u64, end, next) }
+            import = false
+            i = end + 1u64
+        } else if b == '\\' {
+            i += if i + 1u64 < n && css.byte(i + 1u64) < 0x80u8 { 2u64 } else { 1u64 }
+        } else if is_css_name(b) || b == '@' {
+            let start = i
+            i += 1u64
+            while i < n && is_css_name(css.byte(i)) { i += 1u64 }
+            let name = css[start..i]
+            if b == '@' { import = audit_str_eq_ci(name, "@import") }
+            if i < n && css.byte(i) == '(' {
+                if audit_str_eq_ci(name, "url") {
+                    i += 1u64
+                    while i < n && is_ws(css.byte(i)) { i += 1u64 }
+                    if i >= n { break }
+                    let quoted = css.byte(i) == '"' || css.byte(i) == '\''
+                    let from = if quoted { i + 1u64 } else { i }
+                    let end = if quoted { css_string_end(css, i) } else { css.find_from(")", i) ?? n }
+                    if site.address(css[from..end], false) is .Some(next) { r.put(css, from, end, next) }
+                    import = false
+                    i = if quoted { end + 1u64 } else { end }
+                    // What is left up to the bracket.
+                    while i < n && css.byte(i) != ')' { i += 1u64 }
+                    i += 1u64
+                } else {
+                    depth += 1u64
+                    if set == 0u64 && (audit_str_eq_ci(name, "image-set") || audit_str_eq_ci(name, "-webkit-image-set")) { set = depth }
+                    i += 1u64
+                }
+            }
+        } else {
+            if b == '(' { depth += 1u64 }
+            if b == ')' && depth > 0u64 {
+                if depth == set { set = 0u64 }
+                depth -= 1u64
+            }
+            if b == ';' || b == '{' { import = false }
+            i += 1u64
+        }
+    }
+    r.finish(css)
+}
+
+// ---- HTML ------------------------------------------------------------------
+
+/// Name and value of an attribute, as positions in the page.
+@derive(Copy)
+priv struct AttributeSpot {
+    name: u64
+    name_end: u64
+    value: u64
+    end: u64
+}
+
+priv fn is_html_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == 0x0cu8 }
+
+/// Read the attributes of a tag from `at` on, as browsers do. Gives the position after its `>`, or
+/// `u64.MAX` when the page ends first, and whether the tag closes itself.
+priv fn read_attributes(html: str, at: u64, mut out: Vec<AttributeSpot>) -> (u64, bool) {
+    out.clear()
+    let n = html.len()
+    let i = at
+    let slash = false
+    while i < n {
+        let b = html.byte(i)
+        if b == '>' { return (i + 1u64, slash) }
+        slash = b == '/'
+        if slash || is_html_space(b) {
+            i += 1u64
+            continue
+        }
+        let name = i
+        i += 1u64
+        while i < n && html.byte(i) != '=' && html.byte(i) != '>' && html.byte(i) != '/' && !is_html_space(html.byte(i)) { i += 1u64 }
+        let name_end = i
+        while i < n && is_html_space(html.byte(i)) { i += 1u64 }
+        if i >= n { break }
+        if html.byte(i) != '=' { continue }
+        i += 1u64
+        while i < n && is_html_space(html.byte(i)) { i += 1u64 }
+        if i >= n { break }
+        let quote = html.byte(i)
+        if quote == '"' || quote == '\'' {
+            let value = i + 1u64
+            i = html.find_from(if quote == '"' { "\"" } else { "'" }, value) ?? n
+            if i == n { break }
+            out.push(AttributeSpot { name: name, name_end: name_end, value: value, end: i })
+            i += 1u64
+        } else {
+            let value = i
+            while i < n && html.byte(i) != '>' && !is_html_space(html.byte(i)) { i += 1u64 }
+            out.push(AttributeSpot { name: name, name_end: name_end, value: value, end: i })
+        }
+    }
+    (u64.MAX, false)
+}
+
+/// Whether the name from `start` to `end` is `word`, in any case.
+priv fn is_named(html: str, start: u64, end: u64, word: str) -> bool { end - start == word.len() && matches_ci_at(html, start, word) }
+
+priv fn AttributeSpot.is(a: AttributeSpot, html: str, word: str) -> bool { is_named(html, a.name, a.name_end, word) }
+
+priv fn is_one_of(html: str, start: u64, end: u64, words: [str]) -> bool {
+    for w in words { if is_named(html, start, end, w) { return true } }
+    false
+}
+
+/// `srcset` with the path in each address. An address runs to the next space, so the commas in a
+/// `data:` address do not end it.
+priv fn SitePath.srcset(site: SitePath, value: str) -> Option<str> {
+    let r = Rewrite { out: "", done: 0u64 }
+    let i: u64 = 0u64
+    let n = value.len()
+    while i < n {
+        while i < n && (is_html_space(value.byte(i)) || value.byte(i) == ',') { i += 1u64 }
+        let start = i
+        while i < n && !is_html_space(value.byte(i)) { i += 1u64 }
+        let end = i
+        while end > start && value.byte(end - 1u64) == ',' { end -= 1u64 }
+        if end == i {
+            // The size, whose brackets may hold commas.
+            let deep = false
+            while i < n && (deep || value.byte(i) != ',') {
+                if value.byte(i) == '(' { deep = true }
+                if value.byte(i) == ')' { deep = false }
+                i += 1u64
+            }
+        }
+        if site.address(value[start..end], true) is .Some(next) { r.put(value, start, end, next) }
+    }
+    r.finish(value)
+}
+
+/// The `content` of `<meta http-equiv="refresh">`: `5; url=/there/`.
+priv fn SitePath.refresh(site: SitePath, value: str) -> Option<str> {
+    let i: u64 = 0u64
+    let n = value.len()
+    while i < n && (is_ascii_digit(value.byte(i)) || value.byte(i) == '.' || is_html_space(value.byte(i))) { i += 1u64 }
+    while i < n && (value.byte(i) == ';' || value.byte(i) == ',' || is_html_space(value.byte(i))) { i += 1u64 }
+    if matches_ci_at(value, i, "url") {
+        let k = i + 3u64
+        while k < n && is_html_space(value.byte(k)) { k += 1u64 }
+        if k < n && value.byte(k) == '=' {
+            i = k + 1u64
+            while i < n && is_html_space(value.byte(i)) { i += 1u64 }
+        }
+    }
+    let end = n
+    if i < n && (value.byte(i) == '"' || value.byte(i) == '\'') {
+        i += 1u64
+        end = value.find_from(if value.byte(i - 1u64) == '"' { "\"" } else { "'" }, i) ?? n
+    }
+    if i >= n { return .None }
+    let .Some(next) = site.address(value[i..end], true) else { return .None }
+    .Some("${value[0..i]}$next${value[end..n]}")
+}
+
+/// Whether a `<meta>` with this name holds an address, as `og:image` and `twitter:player` do.
+priv fn is_address_meta(name: str) -> bool {
+    let low = ascii_lower(name.trim())
+    let cut = low.rfind(":") ?? low.rfind("-") ?? u64.MAX
+    if cut == u64.MAX { return false }
+    let last = low[cut + 1u64..low.len()]
+    if low.starts_with("msapplication-") { return last == "tileimage" || last == "config" || last.ends_with("logo") }
+    if !low.starts_with("og:") && !low.starts_with("twitter:") { return false }
+    for w in ["image", "url", "secure_url", "video", "audio", "src", "player", "stream"] { if last == w { return true } }
+    false
+}
+
+priv fn attribute_value(html: str, spots: [AttributeSpot], word: str) -> str {
+    for a in spots { if is_named(html, a.name, a.name_end, word) { return html[a.value..a.end].clone() } }
+    ""
+}
+
+/// The value of one attribute with the path, or `None` when it stays.
+priv fn SitePath.attribute(site: SitePath, html: str, tag: (u64, u64), a: AttributeSpot) -> Option<str> {
+    let size = a.name_end - a.name
+    if size < 3u64 || size > 11u64 || a.end == a.value { return .None }
+    let value = html[a.value..a.end].clone()
+    let first = lower_byte(html.byte(a.name))
+    let plain = match first {
+        'h' => a.is(html, "href"),
+        's' => a.is(html, "src"),
+        'x' => a.is(html, "xlink:href"),
+        'p' => a.is(html, "poster"),
+        'a' => a.is(html, "action"),
+        'f' => a.is(html, "formaction"),
+        'c' => a.is(html, "cite"),
+        'd' => (a.is(html, "data") && is_named(html, tag.0, tag.1, "object")) || ((a.is(html, "data-search") || a.is(html, "data-index")) && is_named(html, tag.0, tag.1, "script")),
+        _ => false,
+    }
+    if plain { return site.address(value, true) }
+    if first == 's' && a.is(html, "srcset") || first == 'i' && a.is(html, "imagesrcset") { return site.srcset(value) }
+    if first == 's' && a.is(html, "style") {
+        if !value.contains("&") { return site.css(value) }
+        let .Some(next) = site.css(decode_entities(value.clone())) else { return .None }
+        return .Some(escape_html(next))
+    }
+    .None
+}
+
+/// The `content` of a `<meta>` with the path, when it is an address.
+priv fn SitePath.meta(site: SitePath, html: str, spots: [AttributeSpot]) -> Option<(AttributeSpot, str)> {
+    for a in spots {
+        if !a.is(html, "content") { continue }
+        let value = html[a.value..a.end].clone()
+        let next: Option<str> = if audit_str_eq_ci(attribute_value(html, spots, "http-equiv").trim(), "refresh") {
+            site.refresh(value)
+        } else if is_address_meta(attribute_value(html, spots, "property")) || is_address_meta(attribute_value(html, spots, "name")) {
+            site.address(value, true)
+        } else { .None }
+        // A second `content` would not count.
+        return if next is .Some(text) { .Some((a, text.clone())) } else { .None }
+    }
+    .None
+}
+
+/// Where the text of a `<script>` ends. After `<!--`, an inner `<script>` has an end tag of its own.
+priv fn script_end(html: str, from: u64, name: str) -> u64 {
+    let i = from
+    let hidden = false
+    let inner = false
+    let script = audit_str_eq_ci(name, "script")
+    while i < html.len() {
+        let b = html.byte(i)
+        if script && b == '-' && html.matches_at(i, "-->") {
+            hidden = false
+            inner = false
+        } else if b == '<' {
+            if script && html.matches_at(i, "<!--") { hidden = true }
+            let close = i + 1u64 < html.len() && html.byte(i + 1u64) == '/'
+            let word = if close { i + 2u64 } else { i + 1u64 }
+            let after = word + name.len()
+            if (close || hidden) && matches_ci_at(html, word, name) && after < html.len() && (is_html_space(html.byte(after)) || html.byte(after) == '/' || html.byte(after) == '>') {
+                if close && !inner { return i }
+                inner = !close
+            }
+        }
+        i += 1u64
+    }
+    html.len()
+}
+
+/// Where the comment or declaration at `at` (`<!`, `<?`) ends.
+priv fn comment_end(html: str, at: u64, foreign: bool) -> u64 {
+    if html.matches_at(at, "<!--") {
+        if html.matches_at(at + 4u64, ">") { return at + 5u64 }
+        if html.matches_at(at + 4u64, "->") { return at + 6u64 }
+        let i = at + 4u64
+        loop () {
+            let found = html.find_from("--", i) ?? u64.MAX
+            if found == u64.MAX { return html.len() }
+            if html.matches_at(found + 2u64, ">") { return found + 3u64 }
+            if html.matches_at(found + 2u64, "!>") { return found + 4u64 }
+            i = found + 1u64
+            continue()
+        }
+    }
+    if foreign && html.matches_at(at, "<![CDATA[") { return (html.find_from("]]>", at) ?? html.len()) + 3u64 }
+    (html.find_from(">", at) ?? html.len()) + 1u64
+}
+
+/// Whether this tag ends any SVG around it, as in `<svg><p>`.
+priv fn leaves_svg(html: str, start: u64, end: u64) -> bool {
+    if end - start == 2u64 && lower_byte(html.byte(start)) == 'h' && html.byte(start + 1u64) >= '1' && html.byte(start + 1u64) <= '6' { return true }
+    is_one_of(html, start, end, ["p", "div", "span", "img", "br", "b", "i", "em", "strong", "ul", "ol", "li", "dl", "dt", "dd", "pre", "code", "table", "hr", "meta", "body", "head", "blockquote", "center", "big", "small", "sub", "sup", "s", "u", "tt", "var", "strike", "embed", "listing", "menu", "nobr", "ruby"])
+}
+
+/// Follow an end tag out of SVG, or out of the HTML in it.
+priv fn leave_element(html: str, start: u64, end: u64, mut inside: Vec<bool>) {
+    let svg = is_one_of(html, start, end, ["svg", "math"])
+    let last = inside[inside.len() - 1u64]
+    if svg {
+        // Up to the innermost SVG.
+        while !inside.is_empty() {
+            let found = inside[inside.len() - 1u64]
+            inside.truncate(inside.len() - 1u64)
+            if found { return }
+        }
+    } else if !last && is_one_of(html, start, end, ["foreignObject", "desc", "title", "mi", "mo", "mn", "ms", "mtext"]) {
+        inside.truncate(inside.len() - 1u64)
+    } else if last && is_one_of(html, start, end, ["p", "br"]) {
+        while !inside.is_empty() && inside[inside.len() - 1u64] { inside.truncate(inside.len() - 1u64) }
+    }
+}
+
+/// `html` with the path of the site in the addresses that browsers follow or load. Text, code, comments,
+/// and scripts stay as they are.
+pub fn SitePath.html(site: SitePath, move html: str) -> str {
+    if site.at.is_empty() { return html }
+    let r = Rewrite { out: "", done: 0u64 }
+    let spots: Vec<AttributeSpot> = Vec.new()
+    let n = html.len()
+    let i: u64 = 0u64
+    // Where the page is in SVG or MathML (`true`) and in HTML inside of them (`false`), innermost last. In
+    // SVG a tag may close itself, and `<title>` and `<script>` hold markup like any other element.
+    let inside: Vec<bool> = Vec.new()
+    let based = false
+    while i < n {
+        let foreign = !inside.is_empty() && inside[inside.len() - 1u64]
+        let at = html.find_from("<", i) ?? n
+        if at + 1u64 >= n { break }
+        let b = html.byte(at + 1u64)
+        let closing = b == '/' && at + 2u64 < n && is_ascii_alpha(html.byte(at + 2u64))
+        if !closing && !is_ascii_alpha(b) {
+            i = if b == '!' || b == '?' { comment_end(html, at, foreign) } else if b == '/' { (html.find_from(">", at) ?? n) + 1u64 } else { at + 1u64 }
+            continue
+        }
+        let start = if closing { at + 2u64 } else { at + 1u64 }
+        let end = start
+        while end < n && html.byte(end) != '>' && html.byte(end) != '/' && !is_html_space(html.byte(end)) { end += 1u64 }
+        let (next, closed) = read_attributes(html, end, mut spots)
+        if next == u64.MAX { break }
+        i = next
+        if closing {
+            if !inside.is_empty() { leave_element(html, start, end, mut inside) }
+            continue
+        }
+        if foreign && leaves_svg(html, start, end) {
+            while !inside.is_empty() && inside[inside.len() - 1u64] { inside.truncate(inside.len() - 1u64) }
+            foreign = false
+        }
+        if !based && is_named(html, start, end, "base") {
+            let base = decode_entities(attribute_value(html, spots, "href")).trim().clone()
+            if !base.is_empty() {
+                based = true
+                // Then every address of the page is on another website.
+                let origin = site.origin
+                if (has_url_scheme(base) || base.starts_with("//")) && !(base == origin || base.starts_with("$origin/")) { return html }
+            }
+        }
+        if is_named(html, start, end, "meta") {
+            if site.meta(html, spots) is .Some((a, text)) { r.put(html, a.value, a.end, text) }
+            continue
+        }
+        for a in spots {
+            if site.attribute(html, (start, end), a) is .Some(text) { r.put(html, a.value, a.end, text) }
+        }
+        if foreign {
+            if closed { continue }
+            if is_one_of(html, start, end, ["foreignObject", "desc", "title", "mi", "mo", "mn", "ms", "mtext"]) { inside.push(false) }
+            // Its text ends at the next tag.
+            if is_named(html, start, end, "style") {
+                let stop = html.find_from("<", i) ?? n
+                if site.css(html[i..stop]) is .Some(css) { r.put(html, i, stop, css) }
+                i = stop
+            }
+        }
+        if !closed && is_one_of(html, start, end, ["svg", "math"]) { inside.push(true) }
+        if foreign { continue }
+        if is_named(html, start, end, "plaintext") { break }
+        if is_one_of(html, start, end, ["script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes"]) {
+            let stop = script_end(html, i, html[start..end])
+            if is_named(html, start, end, "style") && site.css(html[i..stop]) is .Some(css) { r.put(html, i, stop, css) }
+            i = stop
+        }
+    }
+    match r.finish(html) { .Some(done) => done, .None => html }
+}
+
+// ---- Files and copies ------------------------------------------------------
+
+/// A web app manifest with the path in the addresses it names. Its `id` stays: it is a name.
+fn SitePath.manifest(site: SitePath, json: str) -> Option<str> {
+    let r = Rewrite { out: "", done: 0u64 }
+    let i: u64 = 0u64
+    let n = json.len()
+    let key = ""
+    while i < n {
+        let b = json.byte(i)
+        if b != '"' {
+            if b == ',' || b == '{' || b == '[' { key = "" }
+            i += 1u64
+            continue
+        }
+        let end = css_string_end(json, i)
+        let text = json[i + 1u64..end]
+        let k = end + 1u64
+        while k < n && is_ws(json.byte(k)) { k += 1u64 }
+        if k < n && json.byte(k) == ':' {
+            key = text.clone()
+            i = k + 1u64
+            continue
+        }
+        for name in ["src", "start_url", "scope", "url", "action"] {
+            if key == name && site.address(text, false) is .Some(next) { r.put(json, i + 1u64, end, next) }
+        }
+        i = end + 1u64
+    }
+    r.finish(json)
+}
+
+/// Whether the static file `rel` can hold addresses of the site.
+priv fn names_addresses(rel: str) -> bool {
+    let name = ascii_lower(base_name(rel))
+    name.ends_with(".html") || name.ends_with(".htm") || name.ends_with(".css") || name.ends_with(".webmanifest") || name == "manifest.json"
+}
+
+/// The bytes of a static file as they are published.
+pub fn SitePath.file(site: SitePath, rel: str, move bytes: Vec<u8>) -> Vec<u8> {
+    if site.at.is_empty() || !names_addresses(rel) { return bytes }
+    let read: Option<str> = try std.text.from_utf8_slice(bytes)
+    let .Some(text) = read else { return bytes }
+    let name = ascii_lower(rel)
+    let next: Option<str> = if name.ends_with(".css") { site.css(text) } else if name.ends_with(".html") || name.ends_with(".htm") { Option.Some(site.html(text.clone())) } else { site.manifest(text) }
+    match next { .Some(done) => std.bytes.of_str(done).view_of().to_vec(), .None => bytes }
+}
+
+/// Markdown with the path in its links and pictures, or `None` when nothing changes. `tags` tells
+/// whether HTML in it counts.
+pub fn SitePath.markdown(site: SitePath, body: str, tags: bool) -> Option<str> {
+    if site.at.is_empty() || !(body.contains("](") || body.contains("]:") || (tags && body.contains("<"))) { return .None }
+    let r = Rewrite { out: "", done: 0u64 }
+    for (start, end) in link_spots(body) {
+        if start < r.done || !is_whole_link(body, start, end, tags) { continue }
+        if site.address(body[start..end], true) is .Some(next) { r.put(body, start, end, next) }
+    }
+    r.finish(body)
+}

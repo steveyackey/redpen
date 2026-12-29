@@ -51,6 +51,8 @@ struct SiteBuild {
     index_json: str
     /// Hashed URL by URL, for `with_fingerprints`.
     fingerprints: Map<str, str>
+    /// Where the site is published on its domain.
+    path: SitePath
 }
 
 /// Files written so far, plus the URL lists later outputs need.
@@ -65,6 +67,8 @@ struct SiteOutput {
     captured: Option<str>
     /// Static files that pages load by a hashed name.
     used: Set<str>
+    /// Leave the path of the site out, for the editor.
+    at_top: bool
 }
 
 pub fn filter_published(move docs: Vec<Doc>, include_drafts: bool) -> Vec<Doc> {
@@ -91,7 +95,17 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
 
     b.kept_files = aliased_files(b, "$root/${b.cfg.static_dir}")
     if b.cfg.page_script { name_scripts(mut b) }
-    if b.cfg.fingerprint { b.fingerprints = static_fingerprints("$root/${b.cfg.static_dir}")? }
+    if !b.path.at.is_empty() {
+        let names: Vec<str> = Vec.new()
+        list_tree("$root/${b.cfg.static_dir}", "", mut names)
+        for rule in redirect_sources("$root/${b.cfg.static_dir}") { b.path.known.insert(rule.clone()) }
+        learn_addresses(mut b, names)
+        place_copies(mut b)
+    }
+    if b.cfg.fingerprint {
+        b.fingerprints = static_fingerprints("$root/${b.cfg.static_dir}", b.path)?
+        for hashed in b.fingerprints.values() { b.path.known.insert(hashed.clone()) }
+    }
 
     let out_root = output_override ?? "$root/${b.cfg.output_dir}"
     std.sys.Fs.make_dir_all(out_root)?
@@ -103,7 +117,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
 
     if trial is .Some(_) { return BuildStats { pages: 0u64, posts: 0u64, tags: 0u64, files: out.files, bytes: out.bytes, duration_ns: std.perf.now_ns() - t0 } }
 
-    let (static_files, static_bytes) = copy_static_stats_tracked("$root/${b.cfg.static_dir}", "", out_root, mut out.written)?
+    let (static_files, static_bytes) = copy_static_stats_tracked("$root/${b.cfg.static_dir}", "", out_root, b.path, mut out.written)?
     merge_redirects("$root/${b.cfg.static_dir}/_redirects", site_redirects(b), out_root)?
     prune_manifest_paths(out_root, old_manifest, out.written)?
     let manifest_bytes = write_manifest(out_root, out.written)?
@@ -128,7 +142,7 @@ priv fn merge_redirects(own: str, aliases: str, out_root: str) needs { std.sys.F
 /// Give the page script and the index names that change with their content.
 priv fn name_scripts(mut b: SiteBuild) {
     if b.cfg.search_index { b.index_json = site_index_json(b) }
-    b.script = hashed_script_urls(b.index_json)
+    b.script = hashed_script_urls(b.index_json, b.path.at)
     let site = map_value_put(b.shared.lookup("site") ?? .Null, "page_script_tag", Value.Str(page_script_tag(b.script)))
     b.shared.insert("site", site.clone())
     b.listing.insert("site", site)
@@ -145,7 +159,7 @@ priv fn write_fingerprinted(b: SiteBuild, static_dir: str, mut out: SiteOutput) 
         let hashed = b.fingerprints.lookup(url) ?? ""
         let rel = hashed[1u64..hashed.len()].clone()
         if !out.used.contains(url) || !out.paths.insert(rel.clone()) { continue }
-        let bytes = std.sys.Fs.read("$static_dir$url")?
+        let bytes = b.path.file(url, std.sys.Fs.read("$static_dir$url")?)
         out.files += 1u64
         out.bytes += bytes.len()
         write_file_vec(out.root, rel, bytes)?
@@ -157,7 +171,7 @@ priv fn write_fingerprinted(b: SiteBuild, static_dir: str, mut out: SiteOutput) 
 priv fn script_files(b: SiteBuild) -> Vec<(str, str)> {
     let files: Vec<(str, str)> = [(b.script.page[1u64..b.script.page.len()].clone(), PAGE_JS.clone())]
     if b.script.index.is_empty() { return files }
-    files.push((b.script.search[1u64..b.script.search.len()].clone(), SEARCH_PANEL_JS.clone()))
+    files.push((b.script.search[1u64..b.script.search.len()].clone(), at_path(SEARCH_PANEL_JS, b.path.at)))
     if !b.index_json.is_empty() { files.push((b.script.index[1u64..b.script.index.len()].clone(), b.index_json.clone())) }
     files
 }
@@ -183,7 +197,7 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
     problems
 }
 
-priv fn copy_path_of(cfg: SiteConfig) -> Option<str> { if cfg.markdown_mirrors || cfg.llms { .Some(site_path(cfg.base_url)) } else { .None } }
+priv fn has_copies(cfg: SiteConfig) -> bool { cfg.markdown_mirrors || cfg.llms }
 
 priv fn load_site(root: str, force_drafts: bool) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } { load_site_with(root, force_drafts, .None)? }
 
@@ -191,10 +205,21 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>) ->
     let cfg = load_config(root)?
     let drafts = force_drafts || cfg.include_drafts
     let ts = load_templates(templates ?? "$root/${cfg.templates_dir}")?
-    ts.copy_path = copy_path_of(cfg)
+    ts.copies = has_copies(cfg)
     let posts = filter_published(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
     let pages = filter_published(load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
     let docs = filter_published(load_docs_with(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
+    let at = site_path(cfg.base_url)
+    if !at.is_empty() {
+        let names: Vec<str> = Vec.new()
+        list_tree("$root/${cfg.static_dir}", "", mut names)
+        let files: Set<str> = Set.new()
+        for name in move names { files.insert(name) }
+        settle_images(at, files, mut posts)
+        settle_images(at, files, mut pages)
+        settle_images(at, files, mut docs)
+        cfg.raw = settled_image(at, files, cfg.raw) ?? cfg.raw
+    }
     derive_site(cfg, ts, posts, pages, docs)
 }
 
@@ -236,6 +261,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
     let topics = collect_topics(cfg.raw, posts)
     let listing = site_listing(ts, shared, summaries, topics)
     let script = preview_script_urls(cfg)
+    let path = SitePath.of(cfg.base_url)
     SiteBuild {
         cfg: cfg,
         ts: ts,
@@ -262,7 +288,89 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         script: script,
         index_json: "",
         fingerprints: Map.new(),
+        path: path,
     }
+}
+
+/// Take in every address the site answers: its outputs, the `static_files`, and the aliases.
+priv fn learn_addresses(mut b: SiteBuild, static_files: [str]) {
+    for job in output_jobs(b) { for rel in job_paths(b, job) { b.path.add_file(rel) } }
+    for rel in static_files { b.path.add_file(rel) }
+    b.path.known.insert("/_redirects")
+    let landing: Vec<Doc> = if b.landing is .Some(d) { [d.clone()] } else { Vec.new() }
+    for docs in [b.posts.view_of(), b.pages.view_of(), landing.view_of(), b.docs.view_of()] {
+        for d in docs { for a in d.aliases { b.path.add_address(percent_decode(normalize_url(a))) } }
+    }
+}
+
+/// Put the path of the site into the Markdown copies.
+priv fn place_copies(mut b: SiteBuild) needs { std.tasks.Tasks } {
+    if !has_copies(b.cfg) { return }
+    let at = b.path.clone()
+    let raw = b.cfg.allow_raw_html
+    let placed: Map<str, ReaderCopy> = Map.new()
+    for docs in copied_docs(b) {
+        for found in move std.tasks.par_map_dynamic(docs, PAR_TILE, { d => copy_at(d, at, raw) }) { if found is .Some((key, copy)) { placed.insert(key, copy) } }
+    }
+    put_copies(mut b, placed)
+}
+
+/// The same on one thread, for the preview.
+priv fn place_copies_here(mut b: SiteBuild) {
+    if !has_copies(b.cfg) { return }
+    let placed: Map<str, ReaderCopy> = Map.new()
+    for docs in copied_docs(b) { for d in docs { if copy_at(d, b.path, b.cfg.allow_raw_html) is .Some((key, copy)) { placed.insert(key, copy) } } }
+    put_copies(mut b, placed)
+}
+
+priv fn copied_docs(b: SiteBuild) -> Vec<Vec<Doc>> { [b.posts.clone(), b.pages.clone(), b.docs.clone(), if b.landing is .Some(d) { [d.clone()] } else { Vec.new() }] }
+
+priv fn put_copies(mut b: SiteBuild, placed: Map<str, ReaderCopy>) {
+    if placed.is_empty() { return }
+    for i in 0..b.posts.len() { put_copy(mut b.posts[i], placed) }
+    for i in 0..b.pages.len() { put_copy(mut b.pages[i], placed) }
+    for i in 0..b.docs.len() { put_copy(mut b.docs[i], placed) }
+    for i in 0..b.visible_docs.len() { put_copy(mut b.visible_docs[i], placed) }
+    for i in 0..b.sections.len() { for k in 0..b.sections[i].pages.len() { put_copy(mut b.sections[i].pages[k], placed) } }
+    if b.home is .Some(d) {
+        let home = d.clone()
+        put_copy(mut home, placed)
+        b.home = .Some(home)
+    }
+    if b.landing is .Some(d) {
+        let first = d.clone()
+        put_copy(mut first, placed)
+        b.landing = .Some(first)
+    }
+}
+
+priv fn copy_key(d: Doc) -> str { "${kind_label(d.kind)}:${d.source}" }
+
+priv fn put_copy(mut d: Doc, placed: Map<str, ReaderCopy>) {
+    if placed.lookup(copy_key(d)) is .Some(copy) { d.reader_copy = .Some(copy) }
+}
+
+/// The copy of `d` with the path of the site, by its key, or `None` when it stays.
+priv fn copy_at(d: Doc, site: SitePath, raw: bool) -> Option<(str, ReaderCopy)> {
+    let before = if d.reader_copy is .Some(c) && c.before is .Some(text) { text.clone() } else { doc_markdown(d) }
+    let next = site.markdown(before, raw || value_bool_or(d.extra, "raw_html", false)) ?? before
+    if next == doc_markdown(d) { return .None }
+    let words: Option<str> = if d.reader_copy is .Some(c) { c.words.clone() } else { .None }
+    .Some((copy_key(d), ReaderCopy { markdown: next, words: words, before: .Some(before) }))
+}
+
+/// Pictures for link previews are written as full addresses, which would hold the path twice when
+/// `image` was typed with it.
+priv fn settle_images(at: str, static_files: Set<str>, mut docs: Vec<Doc>) {
+    for i in 0..docs.len() { if settled_image(at, static_files, docs[i].extra) is .Some(extra) { docs[i].extra = extra } }
+}
+
+/// `fields` with an `image` from the top of the site, or `None` when it is one already.
+priv fn settled_image(at: str, static_files: Set<str>, fields: Value) -> Option<Value> {
+    let image = value_str_or(fields, "image", "")
+    if at.is_empty() || !image.starts_with("$at/") || static_files.contains(image[1..image.len()].clone()) { return .None }
+    let own = image[at.len()..image.len()].clone()
+    if static_files.contains(own[1..own.len()].clone()) { .Some(map_value_put(fields.clone(), "image", Value.Str(own))) } else { .None }
 }
 
 priv fn site_listing(ts: TemplateSet, shared: Map<str, Value>, summaries: Vec<Value>, topics: Vec<TopicBucket>) -> Map<str, Value> {
@@ -343,7 +451,7 @@ priv fn emit(b: SiteBuild, mut out: SiteOutput, rel: str, text: str) needs { std
 }
 
 priv fn empty_output(root: str) -> SiteOutput {
-    SiteOutput { root: root.clone(), written: Vec.new(), paths: Set.new(), files: 0, bytes: 0, capture: .None, captured: .None, used: Set.new() }
+    SiteOutput { root: root.clone(), written: Vec.new(), paths: Set.new(), files: 0, bytes: 0, capture: .None, captured: .None, used: Set.new(), at_top: false }
 }
 
 /// One independent unit of output.
@@ -402,7 +510,7 @@ priv fn run_job(b: SiteBuild, job: Job, mut out: SiteOutput) needs { std.sys.Fs 
         .Scripts => {
             for f in script_files(b) { emit(b, mut out, f.0, f.1)? }
         },
-        .Feed => emit(b, mut out, b.cfg.feed_path, rss_xml(b.cfg, b.shared.lookup("site") ?? .Null, b.posts))?,
+        .Feed => emit(b, mut out, b.cfg.feed_path, rss_xml(b.cfg, b.posts, b.path))?,
         .Sitemap => for (rel, text) in sitemap_files(b.cfg.base_url, sitemap_entries(b)) { emit(b, mut out, rel, text)? },
         .Headers => emit(b, mut out, "_headers", headers_text(b.cfg, mirror_paths(b), bundle_paths(b)))?,
         .Redirects => emit(b, mut out, "_redirects", site_redirects(b))?,
@@ -431,10 +539,11 @@ priv fn page_paths(b: SiteBuild, html: str, markdown: str) -> Vec<str> {
     if b.cfg.markdown_mirrors { [html.clone(), markdown.clone()] } else { [html.clone()] }
 }
 
-/// Render the one output of `job` at `rel` without writing it.
-priv fn render_output(b: SiteBuild, job: Job, rel: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+/// Render the one output of `job` at `rel` without writing it. `at_top` leaves out the path of the site.
+priv fn render_output(b: SiteBuild, job: Job, rel: str, at_top: bool = false) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let out = empty_output("")
     out.capture = .Some(rel.clone())
+    out.at_top = at_top
     run_job(b, job, mut out)?
     std.mem.replace(mut out.captured, .None)
 }
@@ -533,7 +642,7 @@ priv fn site_redirects(b: SiteBuild) -> str {
     let live: Set<str> = b.kept_files.clone()
     for job in output_jobs(b) { for path in job_paths(b, job) { live.insert(path.clone()) } }
     let out = ""
-    for docs in groups { out.push(redirects_text(docs, live)) }
+    for docs in groups { out.push(redirects_text_at(docs, live, b.path.at)) }
     out
 }
 
@@ -573,6 +682,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
     html = with_reachable_content(with_pictures(html, b.pictures))
     if b.cfg.page_script { html = with_code_boxes(html) }
     if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used) }
+    if !out.at_top { html = b.path.html(html) }
     emit(b, mut out, rel, html)?
 }
 
@@ -805,7 +915,7 @@ priv fn render_search(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fa
     let ctx = page_ctx(synthetic_page(b.cfg.base_url, "Search", "Search this site", "/search/"))
     ctx.insert("search_entries", search_entries_value(b.posts, b.pages, docs_search_order(b.landing, b.sections, b.docs)))
     // A function scope keeps the names of the script off the page.
-    ctx.insert("search_script", Value.Str("(() => {\n${SEARCH_PAGE_JS}})();"))
+    ctx.insert("search_script", Value.Str("(() => {\n${at_path(SEARCH_PAGE_JS, b.path.at)}})();"))
     emit_page(b, mut out, "search.html", "search/index.html", ctx)?
 }
 

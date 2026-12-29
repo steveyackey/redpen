@@ -268,15 +268,13 @@ pub fn decode_entities(s: str) -> str {
     while i < s.len() {
         let b = s.byte(i)
         if b == '&' {
-            if find_from(s, i + 1u64, ";") is .Some(semi) {
-                if semi > i + 1u64 && semi - i <= 12u64 {
-                    let ent = s[i + 1u64..semi]
-                    if entity_value(ent) is .Some(decoded) {
-                        out.push(decoded)
-                        i = semi + 1u64
-                        continue
-                    }
-                }
+            // No name is longer. A search to the end from every `&` would take too long.
+            let semi = i + 1u64
+            while semi < s.len() && semi - i <= 12u64 && s.byte(semi) != ';' { semi += 1u64 }
+            if semi < s.len() && semi - i <= 12u64 && semi > i + 1u64 && entity_value(s[i + 1u64..semi]) is .Some(decoded) {
+                out.push(decoded)
+                i = semi + 1u64
+                continue
             }
         }
         if b < 0x80u8 {

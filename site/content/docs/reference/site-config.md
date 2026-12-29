@@ -13,7 +13,7 @@ updated: "2026-12-27"
 | --- | --- | --- |
 | `title` | `"My Site"` | Site name used in titles, header, feeds, JSON-LD |
 | `description` | `""` | Site tagline, fallback meta description, feed description |
-| `base_url` | `""` | Absolute site origin without trailing slash, for example `https://use-redpen.dev`. Used for canonical URLs, feeds, sitemap, `llms*.txt`, and absolute `page.permalink` |
+| `base_url` | `""` | Absolute address of the site, for example `https://use-redpen.dev`, or `https://example.com/team/` for a site [under a path](../guides/deploying.md#under-a-path). Used for canonical URLs, feeds, sitemap, `llms*.txt`, and absolute `page.permalink` |
 | `url` | none | Alias for `base_url`; used only when `base_url` is absent |
 | `author` | `""` | Feed managing editor and default author/publisher in JSON-LD |
 | `language` | `"en"` | `<html lang>` and JSON-LD `inLanguage` |

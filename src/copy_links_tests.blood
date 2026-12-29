@@ -1,6 +1,6 @@
 namespace redpen
 
-priv fn cl_copy(body: str) -> str { copy_links(body, "/docs/guides/a/", false, false, "") ?? body.clone() }
+priv fn cl_copy(body: str) -> str { copy_links(body, "/docs/guides/a/", false, false) ?? body.clone() }
 
 test "copy links: pages, sections, posts, and files get the address of the page" {
     for (written, copy) in [
@@ -33,7 +33,7 @@ test "copy links: links right after code, comments, and lists still count" {
         ("<pre>\n[a](b.md)\n</pre>\n[c](b.md)\n", "<pre>\n[a](b.md)\n</pre>\n[c](/docs/guides/b/)\n"),
         ("[`a]`](b.md) ] [c [d]](b.md) <!-- [e](b.md)", "[`a]`](/docs/guides/b/) ] [c [d]](/docs/guides/b/) <!-- [e](/docs/guides/b/)"),
     ] { assert cl_copy(written) == copy }
-    assert copy_links("<pre><a href=\"b.md\">b</a> [a](b.md)</pre>", "/", true, true, "") == .Some("<pre><a href=\"/b/\">b</a> [a](b.md)</pre>")
+    assert copy_links("<pre><a href=\"b.md\">b</a> [a](b.md)</pre>", "/", true, true) == .Some("<pre><a href=\"/b/\">b</a> [a](b.md)</pre>")
 }
 
 test "copy links: what a component holds is a text of its own" {
@@ -78,19 +78,18 @@ test "copy links: no part of a text is read twice to look for links" {
     assert has_site_link("](/a](b.md)", false) && has_site_link("[a](/x]y.md)", false) && !has_site_link("[a](#b) [c](https://d.example/e.md) [f](/g)", false)
 }
 
-test "copy links: an index page, HTML, and a site under a path" {
-    assert copy_links("[a](b.md) [c](pic.png)", "/docs/guides/", true, false, "/team/site") == .Some("[a](/team/site/docs/guides/b/) [c](/team/site/docs/guides/pic.png)")
-    assert copy_links("[a](b.md)", "/", true, false, "") == .Some("[a](/b/)")
-    assert copy_links("<a class=\"x\" href=\"b.md\">b</a> <img src='p.png' alt=\"c.md\">", "/docs/a/", false, true, "") == .Some("<a class=\"x\" href=\"/docs/b/\">b</a> <img src='/docs/a/p.png' alt=\"c.md\">")
+test "copy links: an index page and HTML" {
+    assert copy_links("[a](b.md) [c](pic.png)", "/docs/guides/", true, false) == .Some("[a](/docs/guides/b/) [c](/docs/guides/pic.png)")
+    assert copy_links("[a](b.md)", "/", true, false) == .Some("[a](/b/)")
+    assert copy_links("<a class=\"x\" href=\"b.md\">b</a> <img src='p.png' alt=\"c.md\">", "/docs/a/", false, true) == .Some("<a class=\"x\" href=\"/docs/b/\">b</a> <img src='/docs/a/p.png' alt=\"c.md\">")
     // Letters of several bytes right before a value, and names that only end like one of these.
-    assert copy_links("<a é=\"/日.md\" data-href=\"b.md\"\nhref=\"b.md\">", "/", true, true, "") == .Some("<a é=\"/日.md\" data-href=\"b.md\"\nhref=\"/b/\">")
-    assert copy_links("<a href=\"\nb.md\">", "/", true, true, "") == .None
-    for (address, path) in [("https://example.com", ""), ("https://example.com/", ""), ("https://example.com/team/site/", "/team/site"), ("", ""), ("/x", "")] { assert site_path(address) == path }
+    assert copy_links("<a é=\"/日.md\" data-href=\"b.md\"\nhref=\"b.md\">", "/", true, true) == .Some("<a é=\"/日.md\" data-href=\"b.md\"\nhref=\"/b/\">")
+    assert copy_links("<a href=\"\nb.md\">", "/", true, true) == .None
 }
 
 test "copy links: the copy and the llms files hold them, and search keeps the words" {
     let ts = TemplateSet.new()
-    ts.copy_path = .Some("")
+    ts.copies = true
     let d = doc_from_source_with(.Doc, "guides/a.md", "---\ntitle: A\n---\n\nSee [b](b.md) and {{< kbd >}}Esc{{< /kbd >}}.\n", "docs", 160u64, false, ts)?
     assert doc_markdown(d) == "\nSee [b](/docs/guides/b/) and Esc.\n"
     let plain = doc_from_source_with(.Doc, "guides/a.md", "See [b](b.md).\n", "docs", 160u64, false, ts)?
@@ -110,7 +109,7 @@ test "copy links: any text is safe, across seeds" (seed: u64) {
             text.push(pieces[(state >> 16u64) % pieces.len()])
         }
         // Only addresses change, so every line stays.
-        let copy = copy_links(text, "/é/a/", false, true, "/日") ?? text
+        let copy = copy_links(text, "/é/a/", false, true) ?? text
         assert copy.split("\n").len() == text.split("\n").len()
     }
 }

@@ -146,7 +146,7 @@ test "regression: non-finite numbers are valid JSON" {
 test "regression: feeds rewrite Markdown links and skip invalid dates" {
     let cfg = default_config()
     let d = reg_post("a.md", "---\ndate: someday\n---\nSee [about](/about.md).")?
-    let xml = rss_xml(cfg, site_value_with_docs(cfg, "", false), [d.clone()])
+    let xml = rss_xml(cfg, [d.clone()], SitePath.of(""))
     assert xml.contains("href=\"/about/\"")
     assert !xml.contains("pubDate")
     assert !xml.contains("lastBuildDate")

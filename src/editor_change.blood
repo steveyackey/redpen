@@ -258,7 +258,7 @@ priv fn revert_files(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, 
 /// item is a path, its new path, and its new `slug` field if that changes. Returns what is wrong when
 /// that is not possible.
 priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>)>) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let going = LinkMoves { moved: Map.new(), known: Set.new() }
+    let going = LinkMoves { moved: Map.new(), known: Set.new(), at: p.site.path.at.clone() }
     let places: Map<str, (str, str, bool)> = Map.new()
     for (path, to, slug) in moves {
         let .Some(kind) = edit_kind(p, path) else { return .Some("$path is not a content file.") }

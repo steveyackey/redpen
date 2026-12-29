@@ -173,10 +173,10 @@ pub fn copy_static_dir(src_dir: str, rel_prefix: str, out_root: str) -> u64 need
 
 priv fn copy_static_stats(src_dir: str, rel_prefix: str, out_root: str) -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let written: Vec<str> = Vec.new()
-    copy_static_stats_tracked(src_dir, rel_prefix, out_root, mut written)?
+    copy_static_stats_tracked(src_dir, rel_prefix, out_root, SitePath.of(""), mut written)?
 }
 
-priv fn copy_static_stats_tracked(src_dir: str, rel_prefix: str, out_root: str, mut written: Vec<str>) -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn copy_static_stats_tracked(src_dir: str, rel_prefix: str, out_root: str, site: SitePath, mut written: Vec<str>) -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(src_dir)? { return (0u64, 0u64) }
     let entries = std.sys.Fs.list(src_dir)?
     let count: u64 = 0u64
@@ -185,11 +185,11 @@ priv fn copy_static_stats_tracked(src_dir: str, rel_prefix: str, out_root: str, 
         if entry.hidden || entry.name.starts_with(".") { continue }
         let rel = if rel_prefix.is_empty() { entry.name.clone() } else { "$rel_prefix/${entry.name}" }
         if entry.kind is .Dir {
-            let (c, b) = copy_static_stats_tracked("$src_dir/${entry.name}", rel, out_root, mut written)?
+            let (c, b) = copy_static_stats_tracked("$src_dir/${entry.name}", rel, out_root, site, mut written)?
             count += c
             total += b
         } else if entry.kind is .File {
-            let bytes = std.sys.Fs.read("$src_dir/${entry.name}")?
+            let bytes = site.file(rel, std.sys.Fs.read("$src_dir/${entry.name}")?)
             let n = bytes.len()
             write_file_vec(out_root, rel, bytes)?
             manifest_record(mut written, rel)

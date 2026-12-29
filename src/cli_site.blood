@@ -40,10 +40,12 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std
         let start = std.perf.now_ns()
         let source: ServeSource = ServeSource.files("")
         let counts = (0u64, 0u64, 0u64)
+        let at = site_path(load_config(root)?.base_url)
         if opts.out is .Some(out) {
             let stats = build_site(root, opts.out, opts.drafts)?
             counts = (stats.pages, stats.posts, stats.files)
             source = ServeSource.files(out)
+            source.at = at.clone()
         } else {
             let site = Preview.open(root, opts.drafts)
             if site.error is .Some(message) { return cli_fail(json, message) }
@@ -53,7 +55,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std
         let ready_ns = std.perf.now_ns() - start
         let plan = plan_listening("serve", opts.host, opts.names, opts.port)?
         let listener = std.sys.Net.listen(plan.address, std.sys.ListenOptions {})?
-        let url = "${plan.url}/"
+        let url = "${plan.url}$at/"
         source.access = plan.access.clone()
         let (pages, posts, files) = counts
         if json {
@@ -273,6 +275,36 @@ priv fn refused_in_site(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.
     out
 }
 
+priv fn has_file_at(out_root: str, path: str) -> bool needs { std.sys.Fs } { serve_path_kind(join_path(out_root, audit_resolve_target("", path))) == 1u8 }
+
+/// Links typed from the top that name one page with the path of the site and another one without it.
+/// The site's own page wins, which its author may not expect.
+priv fn doubtful_links(root: str, cfg: SiteConfig, out_root: str) -> Vec<AuditWarning> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let out: Vec<AuditWarning> = Vec.new()
+    let at = percent_decode(site_path(cfg.base_url))
+    // Only a site with a folder or file of that name can have both.
+    if at.is_empty() || !(std.sys.Fs.exists("$out_root$at")? || std.sys.Fs.exists("$out_root$at.html")?) { return out }
+    let content: Option<SiteContent> = try load_site_content(root, cfg, TemplateSet.new())
+    let .Some(found) = content else { return out }
+    for d in filter_published(found.all(), cfg.include_drafts) {
+        for (start, end) in link_spots(d.body) {
+            let value = d.body[start..end].clone()
+            let path = percent_decode(value[0..path_end(value)].clone())
+            let .Some(own) = below_path(at, path) else { continue }
+            if !has_file_at(out_root, path) || !has_file_at(out_root, own) { continue }
+            let message = "\"$path\" is read as the page at ${join_url(cfg.base_url, path)}, not ${join_url(cfg.base_url, own)}. Use a full address for the other one"
+            let known = false
+            for i in 0..out.len() {
+                if out[i].message != message { continue }
+                known = true
+                if !out[i].pages.contains(d.output_path) { out[i].pages.push(d.output_path.clone()) }
+            }
+            if !known { out.push(AuditWarning { message: message, pages: [d.output_path.clone()] }) }
+        }
+    }
+    out
+}
+
 priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "audit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = opts.root
@@ -284,7 +316,8 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
             return cli_fail(json, "output directory not found: $out_path (run `redpen build` first)")
         }
         let allow_search = cfg.search_ui
-        let report = audit_site(out_path, allow_search, cfg.page_script, latest_today())?
+        let report = audit_site(out_path, allow_search, cfg.page_script, latest_today(), cfg.base_url)?
+        report.warnings.append_move(doubtful_links(root, cfg, out_path)?)
         let refused = refused_in_site(root, cfg)
         if !refused.is_empty() {
             report.ok = false

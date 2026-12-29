@@ -139,6 +139,8 @@ Rules for aliases are written when a published document has non-empty `aliases`.
 <normalized alias> <document url> 301
 ```
 
+When `base_url` has a path, such as `/team`, the document address starts with it, and each alias gets a second line for its address with the path: `/team/old/ /team/new/ 301`.
+
 Aliases from posts, pages, docs landing, and docs pages are included. Drafts are excluded. An alias that is the address of a page or a static file that exists gets no rule, because some hosts would send readers away from that page. If all aliases are removed, the next build prunes the previously written `_redirects` because it is no longer in the manifest.
 
 ## Static files
@@ -182,8 +184,8 @@ Markdown mirrors, `llms-full.txt`, and the docs bundles hold the same text in di
 | `![Plan](plan.png)` | `![Plan](/docs/guides/a/plan.png)` |
 | `[name]: b.md "Title"` | `[name]: /docs/guides/b/ "Title"` |
 
-- When `base_url` has a path, such as `https://example.com/team/`, these addresses start with `/team`.
-- Links to other websites, to headings of the same page, and to addresses that already start with `/` stay as written, except `/….md` links to pages.
+- When `base_url` has a path, such as `https://example.com/team/`, these addresses start with `/team`, and so do addresses that start with `/` and lead to a page or file of the site. See [under a path](../guides/deploying.md#under-a-path).
+- Links to other websites, to headings of the same page, and other addresses that start with `/` stay as written, except `/….md` links to pages.
 - Code blocks, inline code, and HTML comments stay as written.
 
 ## Determinism

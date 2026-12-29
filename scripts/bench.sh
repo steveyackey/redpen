@@ -4,6 +4,7 @@
 #   scripts/bench.sh                          time the working tree
 #   scripts/bench.sh --base-ref main          compare it with a git ref
 #   scripts/bench.sh --base OLD --bin NEW     compare two existing binaries
+#   scripts/bench.sh --path /docs-site        compare a site at the top of its domain with one under a path
 #
 # Options: --sizes "100 400 1600", --profiles "blog docs cards", --samples N, --json
 #
@@ -14,19 +15,19 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-bin="" base="" base_ref="" samples=7 sizes="100 400 1600" profiles="blog docs cards" json=0
+bin="" base="" base_ref="" samples=7 sizes="100 400 1600" profiles="blog docs cards" path="" json=0
 
 die() { echo "error: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --json) json=1; shift; continue ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    --bin|--base|--base-ref|--sizes|--profiles|--samples) [ $# -ge 2 ] || die "missing value for $1" ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --bin|--base|--base-ref|--sizes|--profiles|--samples|--path) [ $# -ge 2 ] || die "missing value for $1" ;;
     *) die "unknown option $1" ;;
   esac
   case "$1" in
     --bin) bin="$2" ;; --base) base="$2" ;; --base-ref) base_ref="$2" ;;
-    --sizes) sizes="$2" ;; --profiles) profiles="$2" ;; --samples) samples="$2" ;;
+    --sizes) sizes="$2" ;; --profiles) profiles="$2" ;; --samples) samples="$2" ;; --path) path="$2" ;;
   esac
   shift 2
 done
@@ -34,7 +35,7 @@ case "$samples" in ''|*[!0-9]*|0) die "--samples must be a positive integer" ;; 
 
 if { [ -z "$bin" ] || [ -n "$base_ref" ]; } && ! command -v blood >/dev/null 2>&1; then
   exec nix develop "$repo" -c "$0" ${bin:+--bin "$bin"} ${base:+--base "$base"} ${base_ref:+--base-ref "$base_ref"} \
-    --sizes "$sizes" --profiles "$profiles" --samples "$samples" $([ "$json" = 1 ] && echo --json)
+    ${path:+--path "$path"} --sizes "$sizes" --profiles "$profiles" --samples "$samples" $([ "$json" = 1 ] && echo --json)
 fi
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/redpen-bench.XXXXXX")"
@@ -50,6 +51,11 @@ if [ -n "$base_ref" ]; then
   base="$work/redpen-base"
   (cd "$work/base-src" && blood build redpen.main -o "$base" >/dev/null)
 fi
+
+[ -z "$path" ] || base="${base:-$bin}"
+
+# address PATH SITE: publish the fixture under PATH
+address() { sed "s|^base_url:.*|base_url: https://example.com$1|" "$2/site.yaml" > "$work/site.yaml" && cp "$work/site.yaml" "$2/site.yaml"; }
 
 # generate PROFILE SIZE DIR
 generate() {
@@ -117,7 +123,9 @@ for profile in $profiles; do
     : > "$work/a"; : > "$work/b"
     build_ns "$bin" "$site" "$work/out-b" > /dev/null
     for _ in $(seq "$samples"); do
+      [ -z "$path" ] || address "" "$site"
       [ -z "$base" ] || build_ns "$base" "$site" "$work/out-a" >> "$work/a"
+      [ -z "$path" ] || address "$path" "$site"
       build_ns "$bin" "$site" "$work/out-b" >> "$work/b"
     done
     read -r bm bl bh <<< "$(summarize "$work/b")"

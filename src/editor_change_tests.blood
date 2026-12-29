@@ -224,7 +224,7 @@ test "editor: links in quotes, with a query, and around fences follow a move" {
     assert spots("> ```\n> [a](x.md)\n\n[b](y.md)") == "y.md"
     assert spots("> [ref]: x.md\n> [a](y.md)") == "x.md y.md"
     assert spots("The setting path=\"/docs/a/\" is text. <a class=\"x\" href=\"/b/\">b</a> path=\"/c/\"") == "/b/"
-    let moves = LinkMoves { moved: Map.new(), known: Set.new() }
+    let moves = LinkMoves { moved: Map.new(), known: Set.new(), at: "" }
     moves.moved.insert("/docs/a/x/", MovedPage { url: "/docs/b/x/", md: "docs/b/x.md" })
     assert follow_links("[a](x.md?v=1#top) [b](../x/?v=1)", ("/docs/a/y/", false), ("/docs/a/y/", false), moves) == .Some(("[a](../b/x.md?v=1#top) [b](/docs/b/x/?v=1)", 2u64))
 }

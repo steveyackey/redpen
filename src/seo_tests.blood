@@ -19,7 +19,7 @@ priv fn seo_config(yaml: str) -> SiteConfig fails { yaml.Error } {
     cfg
 }
 
-priv fn seo_audit() -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } { audit_site("out", true, false, "2030-01-01")? }
+priv fn seo_audit() -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } { audit_site("out", true, false, "2030-01-01", load_config("site")?.base_url)? }
 
 priv fn seo_warns(report: AuditReport, message: str) -> bool {
     for w in report.warnings { if w.message.starts_with(message) { return true } }

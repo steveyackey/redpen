@@ -39,7 +39,7 @@ Each entry has this shape:
 
 | Field | Meaning |
 | --- | --- |
-| `title`, `url`, `permalink` | Page title, root-relative URL, and absolute URL built from `base_url` |
+| `title`, `url`, `permalink` | Page title, root-relative URL (with the path of `base_url`, if it has one), and absolute URL built from `base_url` |
 | `kind` | `"post"`, `"page"`, or `"doc"` |
 | `section` | For docs, the section path relative to `docs_dir`; otherwise `""` |
 | `lang` | Reserved language field; currently empty in generated entries |

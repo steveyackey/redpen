@@ -9,7 +9,7 @@ A build produces a directory of static files, so any host that serves files will
 
 ## Before you deploy
 
-1. Set `base_url` in `site.yaml` to your absolute origin, for example `https://use-redpen.dev` (no trailing slash). Canonical URLs, feeds, the sitemap, Open Graph, and `llms*.txt` links depend on it.
+1. Set `base_url` in `site.yaml` to the address of your site, for example `https://use-redpen.dev`. For a site in a folder of a domain, include the folder: `https://example.com/docs/`. See [under a path](#under-a-path). Canonical URLs, feeds, the sitemap, Open Graph, and `llms*.txt` links depend on it.
 2. Set a real `title` and `description`; they feed metadata and feeds.
 3. Build and audit the exact output you will upload:
 
@@ -198,10 +198,45 @@ The workflow expects the site in the directory `site/`. When `site.yaml` is at t
 
 Notes for GitHub Pages:
 
-- Links start at the root of the domain. Use a custom domain, or a repository named `<user>.github.io`. A project site at `<user>.github.io/<repository>/` needs a custom domain.
+- Set `base_url` to the final address of the site. For a project site, that is `https://<user>.github.io/<repository>/`, and every link in the site gets `/<repository>`. For a repository named `<user>.github.io`, it is `https://<user>.github.io`. With a custom domain, it is that domain.
 - If you use a custom domain, add a `CNAME` file to `static/`. redpen copies it to the output root, and manifest pruning never deletes unknown files such as `CNAME`.
-- Set `base_url` to the final site URL (custom domain if configured, otherwise the `github.io` URL).
 - GitHub Pages does not read `_headers` or `_redirects`. Configure redirects through your own mechanism if you rely on `aliases`, and set content types in your host/CDN settings.
+
+## Under a path
+
+To publish a site in a folder of a domain, put the folder in `base_url`:
+
+```yaml title="site.yaml"
+base_url: "https://example.com/handbook/"
+```
+
+Keep writing addresses from the top of your site, such as `/guides/setup/` and `/images/plan.png`. redpen adds `/handbook` when it writes the output: in Markdown, menus, templates, and components, for pages, pictures, styles, search, feeds, and the Markdown copies. This works with templates from any version and with your own. The files in `public/` stay where they are, so upload the content of `public/` to the folder.
+
+`redpen serve` and `redpen edit` show the site under the same path, at `http://127.0.0.1:8080/handbook/`.
+
+**Which addresses get the path.** An address gets the path when your site has that page or file. Any other address stays as you typed it, and so does one that has the path already. `redpen audit` names each address that leads to nothing in the site. To link to another part of the domain, use its full address: `https://example.com/shop/`.
+
+**When an address can mean two pages.** With `base_url: https://example.com/docs/` and a page at `/docs/setup/` in your site, the address `/docs/setup/` always means that page, which is published at `/docs/docs/setup/`. When your site has `/setup/` as well, `redpen audit` warns about each such link in your Markdown. Link to a page by its `.md` file to be clear about it.
+
+**Your own scripts.** redpen leaves scripts and `data-` attributes alone. In a script, use an address relative to the page, or read the path from a link in the page:
+
+```js
+const home = new URL(document.querySelector("a.brand").href);
+fetch(new URL("data.json", home));
+```
+
+**robots.txt.** Crawlers read `robots.txt` only at the top of a domain. Add your rules and the line `Sitemap: https://example.com/handbook/sitemap.xml` to the file there.
+
+**Headers and redirects.** Which files count depends on how the site gets its path:
+
+| Host | `_headers` and `_redirects` |
+| --- | --- |
+| GitHub Pages and GitLab Pages project sites | GitHub Pages reads neither, so `aliases` do not redirect there. GitLab Pages reads `_redirects` |
+| Cloudflare Pages or Netlify, with a proxy that maps `/handbook/` to the top of the project | Both work as written |
+| Cloudflare Pages or Netlify, with `public/` copied into a folder of a larger project | The host reads only the files at the top of the project. Copy the redirects there, and the header rules with `/handbook` in front of their addresses |
+| nginx, Caddy, or a storage bucket | Neither is read. Set the same rules in the configuration of the server |
+
+Each alias gets a redirect from its address with the path and from the one without it, since some proxies take the path off. Rules in your own `static/_redirects` are copied as they are.
 
 ## With the Docker image
 
@@ -273,7 +308,7 @@ Sites keep their own templates and styles. After an update, run `redpen update-t
 
 ## Deployment checklist
 
-1. `base_url` matches the deployed origin; `title` and `description` are set.
+1. `base_url` matches the deployed address, with its path if there is one; `title` and `description` are set.
 2. `redpen build site` and `redpen audit site` pass locally or in CI.
 3. Output directory (including `_headers`, `_redirects`, `404.html`, `robots.txt`, and `sitemap.xml`) is uploaded as-is.
 4. Custom domain DNS points to the host; HTTPS is enabled.
