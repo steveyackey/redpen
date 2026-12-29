@@ -41,8 +41,10 @@ Before anything is released, `scripts/sync-history.sh --check` compares `src/his
    Clang compiles, and zig links: it brings a list of what the Mac system library
    offers. The script checks the signature, the oldest macOS, and the libraries.
    To run it on Linux: `nix develop .#mac -c scripts/build-mac.sh`.
-   `mac-check` then runs the program on `macos-26`, and builds the Nix package
-   there for the cache. **Publish** waits up to five minutes for it. A program
+   [`mac-check.yml`](../.github/workflows/mac-check.yml) then runs the program on
+   `macos-26`, and builds the Nix package there for the cache. It is a workflow of
+   its own, so a Mac that never comes does not mark the release as failed; repeat
+   it with `gh workflow run mac-check.yml -f tag=vX.Y.Z`. **Publish** waits up to five minutes for it. A program
    that fails on a Mac keeps the release a draft; a missing Mac does not.
 3. **Publish** downloads the draft's files, verifies the checksums, and runs the
    program, then publishes the release as the latest. Until then the previous

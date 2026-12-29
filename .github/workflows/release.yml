@@ -181,47 +181,24 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ needs.release.outputs.tag }}" redpen-macos-arm64.tar.gz redpen-macos-arm64.tar.gz.sha256 --clobber
 
-  # Run that program on a real Mac when GitHub has one, and fill the Nix cache for Macs. No Mac is no
-  # reason to stop; a program that fails on one is, see publish.
+  # Runs that program on a real Mac when GitHub has one. It has its own workflow, so a Mac that never
+  # comes does not mark a release as failed.
   mac-check:
     needs: [release, mac]
-    runs-on: macos-26
-    timeout-minutes: 45
-    continue-on-error: true
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-      - name: Run the program
+      - name: Start the check on a Mac
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release.outputs.tag }}
-        run: |
-          set -euo pipefail
-          gh release download "$TAG" -p 'redpen-macos-arm64.tar.gz*'
-          shasum -a 256 -c redpen-macos-arm64.tar.gz.sha256
-          tar -xzf redpen-macos-arm64.tar.gz
-          codesign --verify --strict redpen
-          [ "$(./redpen --version)" = "redpen ${TAG#v}" ]
-          scripts/smoke.sh ./redpen
-      - name: Install Nix
-        uses: cachix/install-nix-action@v32
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            sandbox = false
-      - name: Set up Cachix
-        uses: cachix/cachix-action@v18
-        with:
-          name: redpen
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - name: Build Nix package
-        run: nix build .#packages.aarch64-darwin.default -L --accept-flake-config --no-link
+        run: gh workflow run mac-check.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG" || echo "::warning::The check on a Mac did not start."
 
   # The release is a draft until every file that install.sh needs is there and checked, so the
   # latest release always installs. Windows comes later and does not hold it back.
   publish:
-    needs: [release, binaries, mac]
+    needs: [release, binaries, mac, mac-check]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -241,13 +218,18 @@ jobs:
           for asset in $ASSETS; do sha256sum -c "$asset.sha256"; done
           tar -xzf redpen-linux-x86_64.tar.gz
           [ "$(./redpen --version)" = "redpen ${TAG#v}" ]
-      # Wait a little for the check on a Mac. Only its first step counts here.
+      # Wait a little for mac-check.yml. Only its step "Run the program" counts here.
       - name: See what the check on a Mac says
         run: |
           set -euo pipefail
           for _ in $(seq 1 20); do
-            said=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-              --jq '.jobs[] | select(.name == "mac-check") | .steps[]? | select(.name == "Run the program") | .conclusion // empty')
+            run=$(gh api "repos/$GH_REPO/actions/workflows/mac-check.yml/runs?per_page=20" \
+              --jq "[.workflow_runs[] | select(.display_title == \"mac-check $TAG\") | .id][0] // empty" || true)
+            said=""
+            if [ -n "$run" ]; then
+              said=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" \
+                --jq '.jobs[].steps[]? | select(.name == "Run the program") | .conclusion // empty' || true)
+            fi
             case "$said" in
               success) echo "The program runs on a Mac."; exit 0 ;;
               failure) echo "::error::The program fails on a Mac."; exit 1 ;;
