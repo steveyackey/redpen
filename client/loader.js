@@ -42,7 +42,7 @@
     if (last) say(last, "Copy", "Copy code");
     last = copy;
     try {
-      await navigator.clipboard.writeText(copy.parentNode.querySelector("code").textContent);
+      await navigator.clipboard.writeText(copy.parentNode.querySelector("code").textContent.trimEnd());
       say(copy, "Copied", "Copied");
     } catch {
       say(copy, "Not copied", "Not copied");
