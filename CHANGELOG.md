@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/steveyackey/redpen/compare/v0.10.1...v0.11.0) (2026-12-29)
+
+### Features
+
+* edit the use-redpen.dev home page in the editor, and give Markdown copies the page itself ([15a2a1c](https://github.com/steveyackey/redpen/commit/15a2a1cc0f8e298e73ae1a20cf598a24da1cbcfb))
+
+### Bug Fixes
+
+* **editor:** keep the caret while a picture uploads, and never skip a refused undo ([2a8ce9d](https://github.com/steveyackey/redpen/commit/2a8ce9d246e4c25efcb493b2abfaef3c965efa8a))
+* **editor:** leave the caret in a field next to the page when a picture arrives ([f606bd6](https://github.com/steveyackey/redpen/commit/f606bd69f33edbc33a0f94dc11e83de81f92de7b))
+* **theme:** copy code without the line break at its end ([db50956](https://github.com/steveyackey/redpen/commit/db50956bda50416de391cc35e6e2b1129b9d3ede))
+
 ## [0.10.1](https://github.com/steveyackey/redpen/compare/v0.10.0...v0.10.1) (2026-12-29)
 
 ### Bug Fixes
