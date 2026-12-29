@@ -144,7 +144,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 #sidebar > header { display: flex; align-items: center; gap: .5rem; height: 3rem; padding: 0 .75rem 0 1rem; }
-#site-title { flex: 1; padding: .1875rem 0; min-width: 0; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#site-title { flex: 1; padding: .25rem 0; min-width: 0; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #site-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .search { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: 0 .75rem .25rem; }
 .search .row { gap: 0; }
