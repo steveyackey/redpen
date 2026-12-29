@@ -275,13 +275,18 @@ End words
   fs.writeFileSync(sheet, parts);
   await sleep(900);
 
-  await trying("Enter at the end of an item with a list inside", async () => {
-    fs.writeFileSync(sheet, parts + "\n- Outer item\n  - Inner item\n");
+  for (const [what, before, after] of [
+    ["a list inside", "- Outer item\n  - Inner item\n", "- Outer item\n- New\n  - Inner item\n"],
+    ["bold and a list inside", "- **Outer item**\n  - Inner item\n", "- **Outer item**\n- New\n  - Inner item\n"],
+    ["blank lines and a list inside", "- Outer item\n\n  - Inner item\n\n- Last\n", "- Outer item\n\n- New\n\n  - Inner item\n\n- Last\n"],
+    ["a second paragraph", "- Outer item\n\n  Its second text\n\n- Last\n", "- Outer item\n\n- New\n\n  Its second text\n\n- Last\n"],
+  ]) await trying("Enter at the end of an item with " + what, async () => {
+    fs.writeFileSync(sheet, parts + "\n" + before);
     await sleep(900);
     await caret("Outer item", true);
     await press("Enter", "Enter", 13);
     await type("New");
-    await becomes("the list after Enter", parts + "\n- Outer item\n- New\n  - Inner item\n");
+    await becomes("the list after Enter in an item with " + what, parts + "\n" + after);
     // Let the save end first, or the change below counts as one made at the same time.
     await sleep(400);
     fs.writeFileSync(sheet, parts);

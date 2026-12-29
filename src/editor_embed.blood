@@ -1720,8 +1720,11 @@ function splitItem(item, range) {
   const next = page.createElement('li');
   next.append(rest.extractContents());
   if (checkboxOf(item)) next.prepend(checkbox(), ' ');
+  const bare = (node) => !node.textContent.replace(HOLDERS, '').trim() && !node.querySelector('img, br, input, [data-rp-open]');
   for (const side of [item, next]) {
-    for (const p of side.querySelectorAll(':scope > p')) if (!p.childNodes.length) p.append(page.createElement('br'));
+    // The split leaves empty bold and links behind, which would count as text.
+    for (const mark of [...side.querySelectorAll('strong, b, em, i, a, code, del, s, mark, sub, sup')].reverse()) if (mark.closest('li') === side && !mark.closest('pre') && bare(mark)) mark.remove();
+    for (const p of side.querySelectorAll(':scope > p')) if (bare(p)) p.replaceChildren(page.createElement('br'));
     const lead = [...side.childNodes].filter((node) => !(node.nodeType === 1 && /^[UO]L$/.test(node.tagName)));
     if (!lead.some((node) => node.textContent.replace(HOLDERS, '').trim() || node.nodeType === 1 && node.tagName !== 'INPUT')) {
       const last = lead.at(-1);

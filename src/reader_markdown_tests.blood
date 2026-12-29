@@ -65,6 +65,11 @@ test "reader Markdown: text around the content keeps its order" {
     assert reader_markdown("{{< wrap href=\"/x/\" >}}\nInner\n{{< /wrap >}}\n", ts, true) == "[Inner](/x/)\n"
     assert reader_markdown("{{< wrap href=\"/x/\" >}}\nOne\n\nTwo\n{{< /wrap >}}\n", ts, true) == "One\n\nTwo\n\n[/x/](/x/)\n"
     assert reader_markdown("See {{< wrap href=\"/x/\" >}}this{{< /wrap >}}.\n", ts, true) == "See [this](/x/).\n"
+    // Tags on different lines still give a whole link.
+    assert reader_markdown("Go {{< wrap href=\"/w/\" >}}\nhalf{{< /wrap >}} on\n", ts, true) == "Go [\nhalf](/w/) on\n"
+    assert reader_markdown("{{< wrap href=\"/w/\" >}}\nand half{{< /wrap >}} on\n", ts, true) == "and half [/w/](/w/) on\n"
+    assert reader_markdown("Go {{< wrap href=\"/w/\" >}}this\n{{< /wrap >}}\nOn\n", ts, true) == "Go this\n\n[/w/](/w/)\n\nOn\n"
+    assert reader_markdown("Go {{< wrap href=\"/w/\" >}}one\n\ntwo{{< /wrap >}} on\n", ts, true) == "Go one\n\ntwo [/w/](/w/) on\n"
     assert reader_markdown("See {{< wrap href=\"/x/\" >}}this{{< /wrap >}}.\n", ts, false) == "See this.\n"
     assert reader_markdown("See {{< wrap href=\"/x/\" >}}C:\\{{< /wrap >}}.\n", ts, true) == "See [C:\\\\](/x/).\n"
     assert reader_markdown("A {{< button text=\"b\" href=\"/b/\" >}}, c.\n", ts, true) == "A [b](/b/), c.\n"

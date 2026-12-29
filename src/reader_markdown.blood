@@ -8,6 +8,8 @@ priv struct TagShown {
     /// The address of a link around the text inside.
     pub around: str
     pub label: str
+    /// Whether the link is written around the text, in the middle of a line.
+    pub wraps: bool
 }
 
 /// The body without the tags of shortcodes and components. The text inside them stays, their titles
@@ -32,23 +34,35 @@ pub fn reader_markdown(body: str, ts: TemplateSet, addresses: bool) -> str {
         let texts: Vec<str> = Vec.new()
         let around = ""
         let label = ""
+        let wraps = false
         let closed = closes[i] != u64.MAX
         if tags[i].closing {
             let .Some(shown) = ends.lookup(i) else { continue }
             texts = shown.after
             around = shown.around
             label = shown.label
+            wraps = shown.wraps
+            if !alone && !around.is_empty() && !wraps {
+                // The two tags are on different lines, so the address comes after the text.
+                let more: Vec<str> = Vec.new()
+                more.push(file_text(label, around, true))
+                for text in texts { more.push(text.clone()) }
+                texts = more
+                around = ""
+            }
         } else {
             let .Some(shown) = tag_shown(tags[i], closed, ts, addresses, !alone) else { continue }
             texts = shown.before.clone()
             around = shown.around.clone()
             if closed {
                 link_alone = alone
+                wraps = !alone && !around.is_empty() && wraps_line(body, end, tags[closes[i]])
+                shown.wraps = wraps
                 ends.insert(closes[i], shown)
             }
         }
         if !alone {
-            let opens_link = !around.is_empty() && !tags[i].closing
+            let opens_link = wraps && !tags[i].closing
             if gap && (start > from || !texts.is_empty() || opens_link) {
                 if !out.is_empty() { out.push("\n\n") }
                 gap = false
@@ -110,6 +124,20 @@ pub fn reader_markdown(body: str, ts: TemplateSet, addresses: bool) -> str {
     out
 }
 
+/// Whether the text from `from` to a closing tag is part of a paragraph, so a link can go around it.
+priv fn wraps_line(body: str, from: u64, close: ScTag) -> bool {
+    if on_own_lines(body, close.start, close.end) { return false }
+    let pos = from
+    while find_from(body, pos, "\n") is .Some(at) {
+        if at >= close.start { return true }
+        pos = at + 1u64
+        let next = pos
+        while next < close.start && is_ws(body.byte(next)) && body.byte(next) != '\n' { next += 1u64 }
+        if next < close.start && body.byte(next) == '\n' { return false }
+    }
+    true
+}
+
 /// Whether Markdown is a single line of text that can be the text of a link.
 priv fn is_plain_line(text: str) -> bool {
     if text.is_empty() || text.contains("\n") || text.contains("{{<") || text.contains("[") || text.contains("]") || text.contains("`") || text.ends_with("\\") { return false }
@@ -129,7 +157,7 @@ priv fn tag_shown(tag: ScTag, closed: bool, ts: TemplateSet, addresses: bool, in
             if !text.is_empty() { first.push(text) }
             href = ""
         }
-        return .Some(TagShown { before: first, after: rest, around: href, label: label })
+        return .Some(TagShown { before: first, after: rest, around: href, label: label, wraps: false })
     }
     let out: Vec<str> = Vec.new()
     let title = sc_attr(tag.attrs, "title").trim().clone()
@@ -161,7 +189,7 @@ priv fn tag_shown(tag: ScTag, closed: bool, ts: TemplateSet, addresses: bool, in
     }
     let before: Vec<str> = Vec.new()
     for text in out { if !text.is_empty() { before.push(text.clone()) } }
-    .Some(TagShown { before: before, after: Vec.new(), around: "", label: "" })
+    .Some(TagShown { before: before, after: Vec.new(), around: "", label: "", wraps: false })
 }
 
 priv fn strong_text(text: str, marked: bool) -> str {
