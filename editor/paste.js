@@ -7,35 +7,59 @@
 const EDGES = 'text/x-redpen-edges';
 const NO_EDGES = { start: false, end: false, before: '', after: '' };
 
-const isList = (node) => /^[UO]L$/.test(node.tagName);
-const isLine = (node) => /^(P|H[1-6])$/.test(node.tagName);
+// A component or raw HTML can be any element, and is none of these.
+const isPlain = (node) => node.dataset?.rpMd === undefined && node.dataset?.rpOpen === undefined;
+const isList = (node) => /^[UO]L$/.test(node.tagName) && isPlain(node);
+const isLine = (node) => /^(P|H[1-6])$/.test(node.tagName) && isPlain(node);
+const isText = (node) => node.tagName === 'P' && isPlain(node);
+const isQuote = (node) => node.tagName === 'BLOCKQUOTE' && isPlain(node);
+
+/** What the clipboard gets for a selection, or for the picked block. */
+function copied(range) {
+  const from = { ...NO_EDGES, page: app.doc?.path };
+  if (picked) return { markdown: blockMarkdown(picked), html: picked.outerHTML, edges: from };
+  const box = selectedParts(range);
+  const raw = range.toString().replace(HOLDERS, '');
+  const edges = {
+    ...from,
+    item: elementAt(range.commonAncestorContainer).tagName === 'LI',
+    start: !caretAtEdge(range, elementAt(range.startContainer).closest(TEXT_BLOCKS) ?? root),
+    end: !caretAtEdge(range, elementAt(range.endContainer).closest(TEXT_BLOCKS) ?? root, true),
+    before: /^\s/.test(raw) ? ' ' : '',
+    after: /\s$/.test(raw) ? ' ' : '',
+  };
+  return { markdown: regionMarkdown(box, '', '').trim(), html: box.innerHTML, edges };
+}
+
+/** The last copy from here. Some browsers leave out types that they do not know, and then its text tells. */
+let lastCopy = null;
+
+function putOn(data, { markdown, html, edges }) {
+  lastCopy = { markdown, edges };
+  data.setData('text/plain', markdown);
+  data.setData('text/html', html);
+  data.setData('text/x-redpen', markdown);
+  data.setData(EDGES, JSON.stringify(edges));
+}
+
+/** What was copied from a page here, as Markdown and its edges, or null. */
+function ownCopy(data) {
+  const markdown = data.getData('text/x-redpen');
+  const plain = data.getData('text/plain').replace(/\r\n?/g, '\n');
+  if (!markdown) return plain && lastCopy?.markdown === plain ? lastCopy : null;
+  let edges = {};
+  try { edges = JSON.parse(data.getData(EDGES)); } catch { /* copied by an older version */ }
+  return { markdown, edges: { ...NO_EDGES, ...edges } };
+}
+
+/** Whether a selection is text of the page that is copied as Markdown. Browsers copy code and titles well. */
+const isCopied = (range) => range && !range.collapsed && !elementAt(range.commonAncestorContainer).closest('pre, [data-rp-text]');
 
 function onCopy(event) {
-  let markdown;
-  let html;
-  let edges = NO_EDGES;
-  if (picked) {
-    markdown = blockMarkdown(picked);
-    html = picked.outerHTML;
-  } else {
-    const range = caretRange();
-    if (!range || range.collapsed || elementAt(range.commonAncestorContainer).closest('pre')) return;
-    const box = selectedParts(range);
-    const raw = range.toString().replace(HOLDERS, '');
-    edges = {
-      start: !caretAtEdge(range, elementAt(range.startContainer).closest(TEXT_BLOCKS) ?? root),
-      end: !caretAtEdge(range, elementAt(range.endContainer).closest(TEXT_BLOCKS) ?? root, true),
-      before: /^\s/.test(raw) ? ' ' : '',
-      after: /\s$/.test(raw) ? ' ' : '',
-    };
-    markdown = regionMarkdown(box, '', '').trim();
-    html = box.innerHTML;
-  }
+  const range = caretRange();
+  if (!picked && !isCopied(range)) return;
   event.preventDefault();
-  event.clipboardData.setData('text/plain', markdown);
-  event.clipboardData.setData('text/html', html);
-  event.clipboardData.setData('text/x-redpen', markdown);
-  event.clipboardData.setData(EDGES, JSON.stringify(edges));
+  putOn(event.clipboardData, copied(range));
   if (event.type === 'cut') {
     if (picked) removeBlock(picked);
     else if (clearSelection()) changed();
@@ -49,6 +73,9 @@ function selectedParts(range) {
   const top = elementAt(range.commonAncestorContainer);
   if (top === root || !root.contains(top)) return box;
   const wrap = (element) => { element.append(...box.childNodes); box.append(element); };
+  // Words that were selected inside a link or bold text take that along.
+  const line = lineAt(top);
+  for (let mark = top; line && mark !== line; mark = mark.parentElement) if (mark.matches(TYPED_MARKS + ', a[href]')) wrap(mark.cloneNode());
   if (top.matches('table, thead, tbody, tfoot, tr')) {
     if (top.tagName === 'TR') wrap(page.createElement('tr'));
     const rows = box.querySelectorAll('tr');
@@ -75,52 +102,17 @@ function selectedParts(range) {
   return box;
 }
 
-/** While a selection is emptied as a part of something else, which is one step to undo. */
-let clearing = false;
-
-/** Empty the selection, as Backspace does. Returns whether there was one. */
-function clearSelection() {
-  const range = caretRange();
-  if (!range || range.collapsed) return false;
-  if (clearAcross(range)) return true;
-  trimSelection();
-  // Browsers do not join a line to one with a checkbox.
-  const real = caretRange();
-  for (const box of root.querySelectorAll('li input[type="checkbox"]')) if (!box.closest('[data-rp-md]') && real.comparePoint(box, 0) === 0 && !box.closest('li').contains(real.startContainer)) box.remove();
-  clearing = true;
-  const [line, end] = [real.startContainer, real.endContainer].map((node) => elementAt(node).closest(TEXT_BLOCKS));
-  if (line && line === end && real.cloneContents().querySelector(THINGS)) {
-    // Browsers can take the whole line along with a picture, or leave an empty link around the caret.
-    clearing = false;
-    real.deleteContents();
-    dropMarks(line);
-    const caret = page.createTextNode('');
-    if (line.contains(real.startContainer)) real.insertNode(caret); else line.prepend(caret);
-    if (!filled(line)) { dropBreaks(line); caret.after(page.createElement('br')); }
-    const spot = [caret.parentNode, [...caret.parentNode.childNodes].indexOf(caret)];
-    caret.remove();
-    selection().collapse(...spot);
-    tidy();
-    return true;
-  }
-  try { page.execCommand('delete'); } finally { clearing = false; }
-  // They do not join the items of two lists either.
-  const joinable = (one) => one && one !== root && one.isConnected && (isLine(one) || one.tagName === 'LI');
-  if (line !== end && joinable(line) && joinable(end) && filled(end) && !line.contains(end) && !end.contains(line)) keepCaret(() => {
-    addToLine(line, takeText(end));
-    const { below } = end.tagName === 'LI' ? itemParts(end) : { below: [] };
-    if (below.length === 1 && isList(below[0])) end.replaceWith(...below[0].childNodes); else if (!below.length) prune(end, hostAround(end));
-  });
-  tidy();
-  return true;
-}
-
 // ---- What other programs copy --------------------------------------------
 
 /** Markdown for HTML copied from somewhere else. */
 function markdownFromHtml(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   for (const junk of doc.querySelectorAll('script, style, meta, link, title, noscript, template')) junk.remove();
+  // Google Sheets puts its table in an element of its own.
+  for (const wrap of [...doc.body.querySelectorAll('*')].reverse()) {
+    if ((wrap.localName.includes('-') || /^(SPAN|FONT|CENTER)$/.test(wrap.tagName)) && !wrap.closest('pre') && [...wrap.children].some(isBlock)) wrap.replaceWith(...wrap.childNodes);
+  }
+  for (const pre of doc.querySelectorAll('pre')) plainCode(pre);
   // Safari and Word mark the spaces that they made hard.
   for (const space of doc.querySelectorAll('span.Apple-converted-space, span[style*="mso-spacerun"]')) space.replaceWith(' ');
   // Google Docs wraps everything in a bold tag that is not bold.
@@ -136,11 +128,26 @@ function markdownFromHtml(html) {
   return regionMarkdown(doc.body, '', '', { paste: true }).trim();
 }
 
+/** The code of a web page as text. Its lines can be elements, and its colors are left out. */
+function plainCode(pre) {
+  const [, language] = /\blang(?:uage)?-([\w+#.-]+)/.exec([pre, ...pre.querySelectorAll('code')].map((node) => node.className).join(' ')) ?? [];
+  for (const gap of pre.querySelectorAll('br')) gap.replaceWith('\n');
+  for (const line of [...pre.querySelectorAll('div, p, li, tr')].reverse()) if (line.nextElementSibling && !line.textContent.endsWith('\n')) line.append('\n');
+  pre.textContent = pre.textContent.replace(/\xa0/g, ' ');
+  pre.dataset.rpInfo = language ?? '';
+}
+
 /** Take the paragraphs out of items, unless one of them has several. */
 function tighten(lists) {
   for (const list of lists) {
-    const lines = listItems(list).map((item) => [...item.children].filter((child) => child.tagName === 'P'));
-    if (lines.every((ps) => ps.length <= 1)) for (const [p] of lines) p?.replaceWith(...p.childNodes);
+    const lines = listItems(list).map((item) => [...item.children].filter(isText));
+    if (!lines.every((ps) => ps.length <= 1)) continue;
+    for (const [p] of lines) {
+      if (!p) continue;
+      // The space between tags would become one between words.
+      for (const gap of [p.previousSibling, p.nextSibling]) if (gap?.nodeType === 3 && !gap.data.trim()) gap.remove();
+      p.replaceWith(...p.childNodes);
+    }
   }
 }
 
@@ -177,8 +184,11 @@ function wordLists(doc) {
 
 const looksLikeMarkdown = (text) => /(^|\n)(#{1,6} |[-*+] |\d+\. |> |`{3}|\|.*\|\s*\n\|?\s*:?-)/.test(text) || /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\n]+\)/.test(text) || /\{\{<\s*[\w-]+/.test(text) || /\n\s*\n/.test(text.trim());
 
-/** Whether the HTML is colored code, which reads better as plain text. */
-const isCodeHtml = (html) => /^\s*(<html[^>]*>|<body[^>]*>|<!--StartFragment-->|<meta[^>]*>|\s)*<(pre|span|div)[^>]*(vscode|monospace)/i.test(html);
+/** The first element of HTML that is colored code, which reads better as plain text, or null. */
+const codeTag = (html) => /^\s*(?:<html[^>]*>|<body[^>]*>|<!--StartFragment-->|<meta[^>]*>|\s)*<(pre|span|div)[^>]*(?:vscode|monospace)/i.exec(html)?.[1].toLowerCase() ?? null;
+
+/** Whether a text that was shown in a code font is more than words: some of its lines are indented. */
+const isIndented = (text) => /\n[ \t]+\S/.test(text) && !/(^|\n)\s*([-*+]|\d+\.|>|#{1,6}) /.test(text);
 
 /** Names that VS Code has for a language, where Markdown uses another one. */
 const LANGUAGES = { shellscript: 'sh', javascriptreact: 'jsx', typescriptreact: 'tsx', javascript: 'js', typescript: 'ts', dockercompose: 'yaml', jsonc: 'json' };
@@ -193,7 +203,7 @@ function editorMode(data) {
 /** What is on the clipboard as one line without any formatting, for titles. */
 function lineFrom(data) {
   let text = data.getData('text/plain');
-  if (data.getData('text/x-redpen')) {
+  if (ownCopy(data)) {
     const doc = new DOMParser().parseFromString(data.getData('text/html'), 'text/html');
     for (const block of doc.querySelectorAll(TEXT_BLOCKS)) block.append(' ');
     text = doc.body.textContent;
@@ -209,7 +219,7 @@ async function onPaste(event) {
     return;
   }
   const files = [...data.files].filter((file) => file.type.startsWith('image/'));
-  const own = data.getData('text/x-redpen');
+  const { markdown: own = '', edges = NO_EDGES } = ownCopy(data) ?? {};
   const html = data.getData('text/html');
   const plain = data.getData('text/plain').replace(/\r\n?/g, '\n');
   if (files.length && !own && !plain) {
@@ -222,22 +232,92 @@ async function onPaste(event) {
   event.preventDefault();
   if (code) {
     clearSelection();
-    page.execCommand('insertText', false, plain);
+    insertText(plain);
     return changed();
   }
   if (range && !range.collapsed && /^https?:\/\/\S+$/.test(plain.trim())) return toggleMark('a', { href: plain.trim() });
-  let edges = NO_EDGES;
-  try { if (own) edges = { ...NO_EDGES, ...JSON.parse(data.getData(EDGES)) }; } catch { /* copied by an older version */ }
   const mode = editorMode(data);
   if (!own && mode && !/^(markdown|mdx|plaintext)$/.test(mode)) {
     const text = plain.replace(/\n$/, '');
     if (text.includes('\n')) return placeBlocks([newCode(/^[\w+#.-]+$/.test(mode) ? LANGUAGES[mode] ?? mode : '', text)], edges);
     return insertPlain(text);
   }
-  const markdown = own || (html && !isCodeHtml(html) ? markdownFromHtml(html) : '') || (looksLikeMarkdown(plain) ? plain : '');
+  // Several lines of a web page's code stay a block of code.
+  const colored = codeTag(html) && !(codeTag(html) === 'pre' && plain.trimEnd().includes('\n'));
+  if (!own && colored && isIndented(plain)) return placeBlocks([newCode('', plain.replace(/\n$/, ''))], edges);
+  const markdown = own || (html && !colored ? markdownFromHtml(html) : '') || (looksLikeMarkdown(plain) ? plain : '');
   if (!markdown) return insertPlain(plain);
-  const body = await api('render', { markdown });
-  return placeBlocks(buildBlocks(body.blocks), edges);
+  return placeMarkdown(markdown, edges);
+}
+
+/** What is still on its way to the page, in the order in which it was pasted. */
+const waiting = [];
+
+/**
+ * Put Markdown where the caret is now, once the server has made blocks of it. Someone may have gone on writing by
+ * then, and the caret stays with them. `taken` is a selection that it was dragged from.
+ */
+async function placeMarkdown(markdown, edges, taken = null) {
+  const { doc } = app;
+  const turn = { range: caretRange()?.cloneRange() ?? null };
+  const before = waiting.at(-1)?.done;
+  turn.done = new Promise((done) => { turn.end = done; });
+  waiting.push(turn);
+  try {
+    const raw = doc?.fields.raw_html === true;
+    const { blocks } = await api('render', { markdown, raw_html: raw, from: edges.page ?? '', path: doc?.path ?? '' });
+    await before;
+    if (app.opening || app.mode !== 'visual' || !app.doc || app.doc !== doc && app.doc.path !== doc?.path) {
+      toast('What you pasted was not added: you left the page before it was ready.');
+      return;
+    }
+    const elements = buildBlocks(blocks);
+    const now = caretRange()?.cloneRange();
+    const there = turn.range && root.contains(turn.range.startContainer) && root.contains(turn.range.endContainer) ? turn.range : null;
+    const sameStart = (range) => there && range && root.contains(range.startContainer) && !range.compareBoundaryPoints(Range.START_TO_START, there);
+    const next = waiting.filter((other) => other !== turn && sameStart(other.range));
+    const marker = page.createElement('span');
+    if (now && there && !(sameStart(now) && !now.compareBoundaryPoints(Range.END_TO_END, there))) {
+      now.collapse(true);
+      now.insertNode(marker);
+      selection().setBaseAndExtent(there.startContainer, there.startOffset, there.endContainer, there.endOffset);
+    }
+    if (taken) moveOut(taken);
+    putBlocks(elements, edges);
+    // A second paste at the same place goes after this one.
+    for (const other of next) other.range = caretRange()?.cloneRange() ?? null;
+    if (marker.isConnected) backTo(marker);
+    changed();
+  } finally {
+    waiting.splice(waiting.indexOf(turn), 1);
+    turn.end();
+  }
+}
+
+/** Put the caret back where an element marks its place. */
+function backTo(marker) {
+  const caret = page.createTextNode('');
+  const line = lineAt(marker);
+  marker.replaceWith(caret);
+  collapseTo(caret, line);
+}
+
+/** Take out what was dragged somewhere else. The caret stays at the place where it was dropped. */
+function moveOut(taken) {
+  const marker = page.createElement('span');
+  caretRange().insertNode(marker);
+  selection().setBaseAndExtent(taken.startContainer, taken.startOffset, taken.endContainer, taken.endOffset);
+  clearSelection();
+  if (marker.isConnected) backTo(marker);
+}
+
+/** Put text where the caret is in code. */
+function insertText(text) {
+  const range = caretRange();
+  if (!range) return;
+  const node = page.createTextNode(text);
+  range.insertNode(node);
+  selection().collapse(node, node.length);
 }
 
 /** Insert text as it is, each line as a paragraph of its own. */
@@ -250,7 +330,15 @@ function insertPlain(text) {
 /** Put blocks in place of the selection, or at the caret. One step to undo. */
 function placeBlocks(elements, edges) {
   if (!elements.length) return;
-  clearSelection();
+  putBlocks(elements, edges);
+  changed();
+}
+
+function putBlocks(elements, edges) {
+  if (!elements.length) return;
+  // Plain words in place of all the words of a link go on being the link, and the same for bold and code.
+  const plain = elements.length === 1 && isText(elements[0]) && !elements[0].firstElementChild;
+  if (clearSelection(false, plain ? TYPED_MARKS + ', a[href]' : '')) easeSpace(true); else easeTyped();
   const range = caretRange();
   if (!range) {
     // A picture or a component is selected.
@@ -260,36 +348,77 @@ function placeBlocks(elements, edges) {
   const line = elementAt(range.startContainer).closest(TEXT_BLOCKS);
   const inside = line && line !== root && root.contains(line) ? line : null;
   const caret = page.createTextNode('');
-  if (elements.length === 1 && elements[0].tagName === 'P' && inside) {
-    const nodes = [...(edges.before ? [' '] : []), ...elements[0].childNodes, ...(edges.after ? [' '] : [])];
+  if (elements.length === 1 && isText(elements[0]) && inside) {
+    const [left, right] = [textBefore(inside, range), textAfter(inside, range)];
+    const nodes = [...(edges.before && !/\s$/.test(left) ? [' '] : []), ...elements[0].childNodes, ...(edges.after && !/^\s/.test(right) ? [' '] : [])];
     dropFiller(inside);
     const piece = page.createDocumentFragment();
     piece.append(...nodes, caret);
-    (caretRange() ?? range).insertNode(piece);
+    const spot = caretRange() ?? range;
+    const code = elementAt(spot.startContainer).closest('code');
+    if (code && inside.contains(code) && piece.querySelector(THINGS + ', a[href]')) {
+      // Code has only text in it, so it ends before a picture and goes on after it.
+      const tail = page.createRange();
+      tail.setStart(spot.startContainer, spot.startOffset);
+      tail.setEndAfter(code);
+      const rest = tail.extractContents();
+      code.after(piece, rest);
+      dropMarks(inside);
+    } else spot.insertNode(piece);
   } else if (inside?.matches('td, th')) placeInCell(elements, inside, range, caret);
   else if (inside) placeInText(elements, inside, range, edges, caret);
   else placeBetween(elements, range);
-  if (caret.isConnected) {
-    const parent = caret.parentNode;
-    const spot = page.createRange();
-    spot.setStartBefore(caret);
-    caret.remove();
-    // Text in one piece: browsers lose spaces between pieces when typing goes on there.
-    parent.normalize();
-    if (!parent.childNodes.length) parent.append(page.createElement('br'));
-    elementAt(parent).closest('[contenteditable="true"]')?.focus({ preventScroll: true });
-    let { startContainer: at, startOffset: offset } = spot;
-    const before = at.nodeType === 1 ? at.childNodes[offset - 1] : at;
-    if (before?.nodeType === 3) {
-      if (before !== at) [at, offset] = [before, before.length];
-      // A space at the end of a line is not shown, and gets lost.
-      if (offset === before.length && !before.nextSibling && before.data.endsWith(' ')) before.replaceData(offset - 1, 1, NBSP);
-    }
-    selection().collapse(at, offset);
-  }
+  if (caret.isConnected) collapseTo(caret);
   settle();
   elementAt(caretRange()?.startContainer)?.scrollIntoView({ block: 'nearest' });
-  changed();
+}
+
+/** A browser makes a typed space hard at the end of a line and next to another space. Make it one again before a paste. */
+function easeTyped() {
+  easeSpace(true);
+  const range = caretRange();
+  const { startContainer: node, startOffset: at } = range ?? {};
+  if (node?.nodeType !== 3) return;
+  const { data } = node;
+  let text = data;
+  if (data[at - 1] === NBSP && at > 1 && !/\s/.test(data[at - 2]) && (at === data.length ? !node.nextSibling : /\s/.test(data[at]))) text = text.slice(0, at - 1) + ' ' + text.slice(at);
+  if (data[at] === NBSP && data[at + 1] && !/\s/.test(data[at + 1]) && (at ? /\s/.test(data[at - 1]) : !node.previousSibling)) text = text.slice(0, at) + ' ' + text.slice(at + 1);
+  if (text === data) return;
+  node.data = text;
+  selection().collapse(node, at);
+}
+
+// ---- Drag ----------------------------------------------------------------
+
+/** The selection that is being dragged. */
+let dragged = null;
+
+function onDragStart(event) {
+  const range = caretRange();
+  dragged = null;
+  if (picked || !isCopied(range) || isOwnText(event)) return;
+  putOn(event.dataTransfer, copied(range));
+  dragged = range.cloneRange();
+}
+
+/** Move what was dragged, as cutting and pasting it does. Text from elsewhere is left to the browser. */
+function onDropText(event) {
+  const taken = dragged;
+  dragged = null;
+  const at = page.caretPositionFromPoint?.(event.clientX, event.clientY) ?? page.caretRangeFromPoint?.(event.clientX, event.clientY);
+  if (!taken || !at || isOwnText(event) || !root.contains(taken.startContainer)) return;
+  const [node, offset] = at.offsetNode ? [at.offsetNode, at.offset] : [at.startContainer, at.startOffset];
+  if (elementAt(node).closest('pre')) return;
+  event.preventDefault();
+  if (!root.contains(node) || elementAt(node).closest('[data-rp-md], [data-rp-chrome]') || taken.isPointInRange(node, offset)) return;
+  const data = event.dataTransfer;
+  const copies = event.altKey || event.ctrlKey;
+  const own = ownCopy(data);
+  if (!own) return;
+  pick(null);
+  elementAt(node).closest('[contenteditable="true"]')?.focus({ preventScroll: true });
+  selection().collapse(node, offset);
+  placeMarkdown(own.markdown, own.edges, copies ? null : taken).catch((error) => toast(error.message));
 }
 
 /** Remove the line break that keeps an empty line open. */
@@ -320,8 +449,8 @@ function takeRest(line, range) {
 }
 
 /** Take out marks that are left around nothing. */
-function dropMarks(line) {
-  for (const mark of [...line.querySelectorAll('strong, b, em, i, a, code, del, s, mark, sub, sup')].reverse()) if (!mark.closest('[data-rp-md], pre') && !mark.textContent.replace(HOLDERS, '') && !hasThings(mark)) mark.remove();
+function dropMarks(line, keep = null) {
+  for (const mark of [...line.querySelectorAll('strong, b, em, i, a, code, del, s, mark, sub, sup')].reverse()) if (!mark.closest('[data-rp-md], pre') && !mark.textContent.replace(HOLDERS, '') && !hasThings(mark)) { if (keep && mark.contains(keep)) mark.before(keep); mark.remove(); }
 }
 
 /** Whether these nodes are more than line breaks and space. */
@@ -340,7 +469,7 @@ function placeInCell(elements, cell, range, caret) {
     return;
   }
   let rest = elements;
-  if (elements[0].tagName === 'TABLE') {
+  if (elements[0].tagName === 'TABLE' && isPlain(elements[0])) {
     const pairs = [...elements[0].rows].flatMap((row, y) => [...row.cells].map((from, x) => [from, table.rows[cell.parentElement.rowIndex + y]?.cells[cell.cellIndex + x]]));
     if (pairs.every(([from, to]) => isBare(from) || to && isBare(to))) {
       let last = cell;
@@ -368,17 +497,17 @@ function placeBetween(elements, { startContainer: parent, startOffset: at }) {
 const partsOf = (element) => [...element.childNodes].filter((node) => node.nodeType === 1 ? node.tagName !== 'INPUT' : node.data?.trim());
 
 /** What holds the text of an item: its last paragraph, or the item itself. */
-const lineOf = (item) => [...item.children].findLast((child) => child.tagName === 'P') ?? item;
+const lineOf = (item) => [...item.children].findLast(isText) ?? item;
 
 /** The line that a block ends with, or null when it is no text. */
 function endOf(element) {
   if (isLine(element)) return element;
-  if (element.tagName === 'BLOCKQUOTE') return blocksIn(element).length ? endOf(blocksIn(element).at(-1)) : null;
+  if (isQuote(element)) return blocksIn(element).length ? endOf(blocksIn(element).at(-1)) : null;
   if (!isList(element)) return null;
   const item = listItems(element).at(-1);
   if (!item) return null;
   const last = partsOf(item).at(-1);
-  if (last && last.nodeType === 1 && isBlock(last) && last.tagName !== 'P') return endOf(last);
+  if (last && last.nodeType === 1 && isBlock(last) && !isText(last)) return endOf(last);
   return lineOf(item);
 }
 
@@ -393,7 +522,7 @@ function itemParts(item) {
   const nodes = [...item.childNodes].filter((node) => node.nodeName !== 'INPUT');
   const at = nodes.findIndex((node) => isBlock(node));
   if (at < 0) return { text: nodes, below: [] };
-  const alone = nodes[at].tagName === 'P' && !hasOwn(nodes.slice(0, at));
+  const alone = isText(nodes[at]) && !hasOwn(nodes.slice(0, at));
   return { text: alone ? [...nodes[at].childNodes] : nodes.slice(0, at), below: nodes.slice(alone ? at + 1 : at).filter((node) => node.nodeType === 1) };
 }
 
@@ -483,10 +612,10 @@ function placeInText(elements, line, range, edges, caret) {
   const inItem = item && root.contains(item);
   const quote = line.parentElement.closest('blockquote');
   const inQuote = quote && root.contains(quote);
-  const paragraphs = elements.every((element) => element.tagName === 'P');
+  const paragraphs = elements.every(isText);
   let { start, end } = edges;
   let host = hostAround(line) ?? root;
-  if (inItem && paragraphs && line !== item && item.querySelectorAll(':scope > p').length > 1) host = item;
+  if (inItem && paragraphs && line !== item && (edges.item || item.querySelectorAll(':scope > p').length > 1)) host = item;
   else if (inItem && paragraphs) {
     // Paragraphs are items there.
     const list = page.createElement('ul');
@@ -495,8 +624,12 @@ function placeInText(elements, line, range, edges, caret) {
     start = end = true;
   }
   // A component needs lines of its own, and a quote that comes along goes on with this one.
-  const leaves = elements.some((element) => element.dataset.rpName !== undefined || element.tagName === 'BLOCKQUOTE');
+  const leaves = elements.some((element) => !isPlain(element) || element.tagName === 'BLOCKQUOTE');
   if (inQuote && !leaves && !(inItem && item.contains(quote))) host = quote;
+
+  // Spaces at the ends of what was copied, where words are next to them.
+  if (edges.before && /\S$/.test(textBefore(line, range))) spaceAt(elements[0], false);
+  if (edges.after && /^\S/.test(textAfter(line, range))) spaceAt(elements.at(-1), true);
 
   const { rest, first: next } = splitBlock(line, range, host);
   let left = line;
@@ -507,11 +640,14 @@ function placeInText(elements, line, range, edges, caret) {
 
   // The start.
   const [first] = elements;
-  const opening = first.tagName === 'BLOCKQUOTE' && left.tagName === 'BLOCKQUOTE' ? blocksIn(first)[0] : first;
+  const opening = isQuote(first) && left.tagName === 'BLOCKQUOTE' ? blocksIn(first)[0] : first;
   let used = true;
   if (opening && isList(opening) && line.closest('li') && left.contains(line.closest('li'))) {
-    if (joinItems(line, opening, start || !filled(line)) === (endLine?.closest('li') ?? 0)) endLine = line;
-  } else if (opening && (opening.tagName === 'P' || start && isLine(opening)) && (filled(line) || line.tagName === 'LI')) {
+    const endItem = endLine?.closest('li');
+    if (joinItems(line, opening, start || !filled(line)) === (endItem ?? 0)) endLine = line;
+    // The paragraphs of the items are gone when the list has none.
+    else if (endLine && !endLine.isConnected) endLine = endItem;
+  } else if (opening && (isText(opening) || start && isLine(opening)) && (filled(line) || line.tagName === 'LI')) {
     addToLine(line, [...opening.childNodes]);
     if (endLine === opening) endLine = line;
     opening.remove();
@@ -520,15 +656,15 @@ function placeInText(elements, line, range, edges, caret) {
   if (!used) prune(line, host);
 
   // The end.
-  const quoted = last.tagName === 'BLOCKQUOTE' && left.tagName === 'BLOCKQUOTE';
-  const joins = endLine && (end || endLine.tagName === 'P' && (last === endLine || quoted || endLine === line));
+  const quoted = isQuote(last) && left.tagName === 'BLOCKQUOTE';
+  const joins = endLine && (end || isText(endLine) && (last === endLine || quoted || endLine === line));
   const closing = endLine ? blockIn(host, endLine) : last;
   if (joins || !filled(next)) {
     const text = next.tagName === 'LI' ? takeText(next) : [...next.childNodes];
-    const below = next.tagName === 'LI' ? itemParts(next).below : [];
+    const into = endLine?.closest('li');
+    const below = next.tagName === 'LI' ? itemParts(next).below : into && root.contains(into) ? blocksAfter(next) : [];
     if (joins) addToLine(endLine, [caret, ...text]);
     else text.forEach((node) => node.remove());
-    const into = endLine?.closest('li');
     if (below.length && into && root.contains(into)) {
       for (const block of below) {
         const same = [...into.children].at(-1);
@@ -539,7 +675,7 @@ function placeInText(elements, line, range, edges, caret) {
       if (below.length === 1 && isList(below[0])) next.replaceWith(...below[0].childNodes);
     } else prune(next, host);
   }
-  const goesOn = (block, after) => block && after && block !== after && block.tagName === after.tagName && (isList(block) || block.tagName === 'BLOCKQUOTE');
+  const goesOn = (block, after) => block && after && block !== after && block.tagName === after.tagName && (isList(block) && isList(after) || isQuote(block) && isQuote(after));
   const follow = (block, after) => { if (isList(block)) joinLists(block, after); else { block.append(...after.childNodes); after.remove(); } };
   if (rest.isConnected) {
     if (goesOn(closing, rest) && (isList(rest) || joins || closing === left)) follow(closing, rest);
@@ -550,11 +686,29 @@ function placeInText(elements, line, range, edges, caret) {
       }
       cutFrom.set(rest, left);
     }
-  } else if (joins && end && goesOn(closing, closing.nextElementSibling)) follow(closing, closing.nextElementSibling);
+  } else if ((isList(closing) || joins && end) && goesOn(closing, closing.nextElementSibling)) follow(closing, closing.nextElementSibling);
   // A list right after the one that the text went into.
   if (left.isConnected && left !== closing && goesOn(left, left.nextElementSibling) && isList(left) && elements.includes(left.nextElementSibling)) follow(left, left.nextElementSibling);
+  if (madeLines.has(line) && line.isConnected && [...line.parentElement.children].filter(isText).length === 1) line.replaceWith(...line.childNodes);
   if (caret.isConnected) return;
   if (endLine) addToLine(endLine, [caret]); else enterBlock(last, true);
+}
+
+/** Add a space to the first or the last words of a block. */
+function spaceAt(element, atEnd) {
+  if (!isLine(element) && !isList(element) && !isQuote(element)) return;
+  const walker = page.createTreeWalker(element, 4);
+  const texts = [];
+  while (walker.nextNode()) if (walker.currentNode.data.trim()) texts.push(walker.currentNode);
+  const text = texts.at(atEnd ? -1 : 0);
+  if (text && !text.parentElement.closest('pre, [data-rp-md]')) text.data = atEnd ? text.data.trimEnd() + ' ' : ' ' + text.data.trimStart();
+}
+
+/** What comes after the first paragraph of an item. */
+function blocksAfter(line) {
+  const item = line.parentElement;
+  if (item?.tagName !== 'LI' || !isText(line)) return [];
+  return [...item.children].slice([...item.children].indexOf(line) + 1);
 }
 
 function blockIn(host, node) {

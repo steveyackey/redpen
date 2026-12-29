@@ -424,45 +424,8 @@ function keepToBlock(event) {
 /** The component whose text a node is in, or the page. */
 const hostAround = (node) => elementAt(node).closest('[data-rp-host]') ?? root;
 
-/**
- * Empty a selection that begins in one component and ends in another place. What is left of either text
- * stays where it is; browsers would join the two. Returns false for any other selection.
- */
-function clearAcross(range = caretRange()) {
-  if (!range || range.collapsed || !root.contains(range.endContainer) || hostAround(range.startContainer) === hostAround(range.endContainer)) return false;
-  const first = elementAt(range.startContainer).closest(TEXT_BLOCKS);
-  const whole = page.createRange();
-  const clear = (parent) => {
-    for (const block of blocksIn(parent)) {
-      if (!range.intersectsNode(block)) continue;
-      whole.selectNode(block);
-      const inside = range.compareBoundaryPoints(Range.START_TO_START, whole) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, whole) >= 0;
-      if (inside) { block.remove(); continue; }
-      if (block.dataset.rpOpen !== undefined) { clear(hostOf(block)); continue; }
-      if (block.dataset.rpMd !== undefined) continue;
-      for (const part of block.tagName === 'TABLE' ? block.querySelectorAll('th, td') : [isCode(block) ? codeOf(block) : block]) {
-        if (!range.intersectsNode(part)) continue;
-        whole.selectNodeContents(part);
-        if (range.compareBoundaryPoints(Range.START_TO_START, whole) > 0) whole.setStart(range.startContainer, range.startOffset);
-        if (range.compareBoundaryPoints(Range.END_TO_END, whole) < 0) whole.setEnd(range.endContainer, range.endOffset);
-        whole.deleteContents();
-        if (!part.textContent && !hasThings(part) && !part.querySelector('br')) part.append(page.createElement('br'));
-      }
-    }
-  };
-  const start = page.createRange();
-  start.setStart(range.startContainer, range.startOffset);
-  clear(root);
-  settle();
-  if (first?.isConnected && !first.textContent) placeCaret(first);
-  else if (first?.isConnected) {
-    const { startContainer: text, startOffset: at } = start;
-    // Browsers drop a space at the end of a line when typing goes on there.
-    if (text.nodeType === 3 && at && text.data[at - 1] === ' ') text.replaceData(at - 1, 1, NBSP);
-    selection().setBaseAndExtent(text, at, text, at);
-  } else enterBlock(blocksIn(root)[0]);
-  return true;
-}
+/** Empty a selection whose ends do not join: one of them is in a cell, in code, or in a component of its own. */
+const clearParted = () => { const range = caretRange(); return Boolean(range && staysInParts(range)) && clearSelection(true); };
 
 function placeCaret(node, atEnd = false) {
   const host = elementAt(node)?.closest('[contenteditable="true"], [contenteditable="plaintext-only"]');
@@ -1110,6 +1073,7 @@ function onInput(event) {
   if (own) return onOwnText(own);
   const range = caretRange();
   if (!range) return changed('typing');
+  if (event.inputType === 'insertText') easeSpace();
   const block = blockAt(range.startContainer);
   if (event.inputType === 'insertText' && block && !isCode(block)) {
     const before = event.data === ' ' && blockShortcut(block, range);
@@ -1243,8 +1207,9 @@ function onKey(event) {
   if (own) return onOwnTextKey(event, own);
   let range = caretRange();
   if (!range) return;
-  if (/^(Enter|Backspace|Delete)$/.test(event.key) && clearAcross(range)) {
+  if (/^(Enter|Backspace|Delete)$/.test(event.key) && staysInParts(range)) {
     event.preventDefault();
+    clearSelection(true);
     return changed();
   }
   const block = blockAt(range.startContainer);
@@ -1262,7 +1227,7 @@ function onKey(event) {
   if (/^(Backspace|Delete)$/.test(event.key)) {
     if (!range.collapsed) {
       event.preventDefault();
-      clearSelection();
+      clearSelection(true);
       return changed();
     }
     if (staysApart(event, range)) return;
@@ -1607,7 +1572,7 @@ function listen() {
   }
   page.addEventListener('mouseup', keepToBlock, true);
   // Typing over a selection that crosses the edge of a component.
-  page.addEventListener('compositionstart', () => { if (clearAcross()) changed(); }, true);
+  page.addEventListener('compositionstart', () => { if (clearParted()) changed(); }, true);
   page.addEventListener('input', onInput);
   page.addEventListener('keydown', (event) => {
     if (!canvas.onShortcut(event)) onKey(event);
@@ -1617,11 +1582,11 @@ function listen() {
   page.addEventListener('cut', onCopy);
   page.addEventListener('paste', onPaste);
   page.addEventListener('beforeinput', (event) => {
-    if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && clearAcross()) {
+    if (event.inputType.startsWith('insertText') && !event.target.closest?.('[data-rp-field], [data-rp-text]') && clearParted()) {
       event.preventDefault();
       changed();
       if (event.data) page.execCommand('insertText', false, event.data);
-    } else if (event.inputType.startsWith('delete') && event.cancelable && clearAcross()) {
+    } else if (event.inputType.startsWith('delete') && event.cancelable && clearParted()) {
       event.preventDefault();
       changed();
     }
@@ -1634,10 +1599,12 @@ function listen() {
     hint();
     canvas.onCaret();
   });
+  page.addEventListener('dragstart', onDragStart);
+  page.addEventListener('dragend', () => { dragged = null; });
   page.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
   page.addEventListener('drop', (event) => {
     const files = [...event.dataTransfer.files].filter((file) => file.type.startsWith('image/'));
-    if (!files.length) return;
+    if (!files.length) return onDropText(event);
     event.preventDefault();
     const spot = page.caretPositionFromPoint?.(event.clientX, event.clientY)?.offsetNode ?? page.elementFromPoint(event.clientX, event.clientY);
     const block = blockAt(spot);

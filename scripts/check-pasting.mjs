@@ -8,7 +8,7 @@ import { sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
 const window = {};
-const { redpen, work, failures, send, run, size, press, open, reach, settled, expect, end } = await editorCheck("pasting", 15);
+const { redpen, work, failures, send, on, run, size, press, open, reach, until, settled, end } = await editorCheck("pasting", 15);
 
 const PAGE = `---
 title: Sheet
@@ -71,12 +71,13 @@ const other = async (types) => {
   await run('document.querySelector("#other").remove()');
 };
 /** The letters of a text, whatever they are in now. */
-const letters = (markdown) => (markdown.replace(/\{\{<.*?>\}\}/g, "").replace(/\[x\]/g, "").match(/[a-zäöü]/gi) ?? []).sort().join("");
-const litter = (markdown) => /\\<|<\/?(li|ul|ol|p|span|div|table|td|tr|br)\b|\*{3,}|\*\* \*\*|^#+ *$/m.exec(markdown)?.[0] ?? null;
+const letters = (markdown) => (markdown.replace(/\{\{<.*?>\}\}|`{3,}(js)?/g, "").replace(/\[x\]/g, "").match(/[a-zäöü]/gi) ?? []).sort().join("");
+const litter = (markdown) => /\\<|<\/?(li|ul|ol|p|span|div|table|td|tr|br)\b|&nbsp;|\*{3,}|\*\* \*\*|^#+ *$/m.exec(markdown)?.[0] ?? null;
 let count = 0;
 const same = (what, seen, wanted) => { count++; if (seen !== wanted) failures.push(`--- ${what}\n${seen}\n--- wanted\n${wanted}\n`); };
 
 // Places in the middle of a text, in the order of the page.
+const MORE = "- [linked](https://b.com/)\n- **boldly**\n- Mixed [tail](https://c.com/)\n\nWords\n\n1. Loose uno\n\n   Second dos\n\n2. Loose tres\n\n{{< bare >}}\n\n```js\ncode quatro\n  deeper cinco\n```\n\nAfter seis words\n\nEnd";
 const spots = [["alpha", 2], ["beta", 2], ["gamma", 2], ["delta", 2], ["epsilon", 2], ["zeta", 2], ["eta three", 2], ["theta", 2], ["iota", 2], ["kappa", 2], ["lambda", 2], ["Quote mu", 7], ["Quote nu", 7], ["Left xi", 2], ["Right pi", 2], ["Last sigma", 7], ["tau", 2], ["upsilon", 2], ["Inner phi", 7], ["omega", 2]];
 const inTable = (i) => i >= 13 && i <= 15, inNote = (i) => i === 17 || i === 18;
 
@@ -85,29 +86,53 @@ try {
   const site = path.join(work, "site"), sheet = path.join(site, "content/pages/sheet.md");
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
   fs.writeFileSync(sheet, PAGE);
-  await reach(["text: () => regionMarkdown(root, region.first, region.tail).trim()", "reset: () => { while (past.length > 1) undo(); }"]);
+  fs.mkdirSync(path.join(site, "templates/components"), { recursive: true });
+  fs.writeFileSync(path.join(site, "templates/components/bare.html"), "<ul><li>Bare item</li></ul>");
+  fs.writeFileSync(path.join(site, "templates/components/said.html"), "<blockquote><p>Bare words</p></blockquote>");
+  fs.writeFileSync(path.join(site, "templates/components/top.html"), "<h2>Bare head</h2>");
+  await reach(["text: () => regionMarkdown(root, region.first, region.tail).trim()", "reset: () => { while (past.length > 1) undo(); }", "idle: () => !app.dirty"]);
   await open(site, "content/pages/sheet.md");
   await settled("content/pages/sheet.md");
-  await run('window.rendering = 0; const was = window.fetch; window.fetch = (...all) => { if (!String(all[0]?.url ?? all[0]).includes("render")) return was(...all); window.rendering++; return was(...all).finally(() => setTimeout(() => window.rendering--, 5)); };');
+  await run('window.rendering = 0; const was = window.fetch; window.fetch = (...all) => { if (!String(all[0]?.url ?? all[0]).includes("render")) return was(...all); window.rendering++; return new Promise((go) => setTimeout(go, window.slow ?? 0)).then(() => was(...all)).finally(() => setTimeout(() => window.rendering--, 5)); };');
   same("the page as it is", await text(), BODY);
   const only = process.env.ONLY ?? "";
+  let shown = PAGE;
+  /** Another text for the page, as if another program had saved it. */
+  const show = async (body, head = "title: Sheet") => {
+    // What was undone last has to be saved first.
+    for (let i = 0; i < 200 && !(await run("return inside.idle()") && fs.readFileSync(sheet, "utf8") === shown); i++) await sleep(50);
+    await sleep(150);
+    shown = `---\n${head}\n---\n\n${body}\n`;
+    fs.writeFileSync(sheet, shown);
+    for (let i = 0; i < 100 && await text().catch(() => null) !== body; i++) await sleep(50);
+    if (await text() !== body) throw new Error("not open: " + body.slice(0, 40) + "\n" + await run('return document.querySelector("#notice").textContent + "\\n" + inside.text()'));
+    await sleep(150);
+  };
   const part = (name) => !only || only.split(",").includes(name);
 
   // ---- Every selection, over itself and back again ---------------------------
-  if (part("pairs")) for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) {
-    const what = `from ${spots[i][0]} to ${spots[j][0]}`;
-    // Cells and components keep their shape when a part of them is deleted, so what is pasted cannot be put back as it was.
-    const whole = !inTable(i) && !inTable(j) && inNote(i) === inNote(j);
-    await select(spots[i], spots[j]);
-    await copy(); await paste();
-    let seen = await text();
-    if (whole) same("copy and paste " + what, seen, BODY); else { same("letters after paste " + what, letters(seen), letters(BODY)); same("litter after paste " + what, litter(seen), null); }
-    await reset();
-    await select(spots[i], spots[j]);
-    await cut(); await paste();
-    seen = await text();
-    if (whole) same("cut and paste " + what, seen, BODY); else { same("letters after cut " + what, letters(seen), letters(BODY)); same("litter after cut " + what, litter(seen), null); }
-    await reset();
+  /** `whole` tells whether a cut from one place to another can be put back as it was. */
+  const pairs = async (spots, body, whole) => {
+    for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) for (const [way, take] of [["copy", copy], ["cut", cut]]) {
+      const what = `${way} and paste from ${spots[i][0]} to ${spots[j][0]}`;
+      await select(spots[i], spots[j]);
+      await take(); await paste();
+      const seen = await text();
+      if (whole(i, j)) same(what, seen, body);
+      else { same("letters after " + what, letters(seen), letters(body)); same("litter after " + what, litter(seen), null); }
+      await type("Zz");
+      const typed = await text();
+      if (typed.split("Zz").length !== 2) failures.push("--- typing goes nowhere after " + what + "\n" + typed);
+      if (litter(typed)) failures.push("--- litter after typing after " + what + "\n" + typed);
+      await reset();
+    }
+  };
+  // Cells and components keep their shape when a part of them is deleted, so what is pasted cannot be put back as it was.
+  if (part("pairs")) await pairs(spots, BODY, (i, j) => !inTable(i) && !inTable(j) && inNote(i) === inNote(j));
+  if (part("more")) {
+    await show(MORE);
+    await pairs([["linked", 0], ["linked", 6], ["boldly", 0], ["boldly", 6], ["Mixed", 2], ["tail", 4], ["uno", 1], ["Second", 7], ["dos", 3], ["tres", 2], ["quatro", 2], ["cinco", 2], ["seis", 2], ["End", 3]], MORE, (i, j) => (i < 10 || i > 11) && (j < 10 || j > 11));
+    await show(BODY);
   }
 
   // ---- Every kind of content in every kind of place ----------------------------
@@ -136,14 +161,14 @@ try {
 
   // ---- One thing at a time ------------------------------------------------------
   /** Do something on a page of its own, and compare what is saved. In the wanted text, | is where typing goes on. */
-  const trying = async (what, page, does, wanted) => {
-    const whole = "---\ntitle: Sheet\n---\n\n" + page + "\n";
+  const trying = async (what, page, does, wanted, head = "title: Sheet") => {
+    const whole = `---\n${head}\n---\n\n${page}\n`;
     fs.writeFileSync(sheet, whole);
     for (let i = 0; i < 100 && await text().catch(() => null) !== page; i++) await sleep(50);
     if (await text() !== page) { failures.push("--- not open: " + what); return; }
     await sleep(150);
     try {
-      await does();
+      const did = await does();
       if (typeof wanted === "function") { wanted(await text()); wanted = await text(); }
       if (wanted.includes("|here|")) await type("Zz");
       const goal = wanted.replace("|here|", "Zz");
@@ -151,6 +176,11 @@ try {
       let saved;
       for (let i = 0; i < 60; i++) { saved = fs.readFileSync(sheet, "utf8"); if (saved.trim().endsWith(goal)) break; await sleep(50); }
       if (!saved.trim().endsWith(goal)) failures.push("--- not saved: " + what + "\n" + saved);
+      if (!page.includes("&nbsp;")) same("hard spaces after " + what, (await text()).match(/.{0,20}&nbsp;.{0,20}/)?.[0] ?? null, null);
+      if (!goal.includes("Zz") && did !== "title") {
+        await type("Zz");
+        same("typing after " + what, (await text()).split("Zz").length, 2);
+      }
       await reset();
       same("undo of " + what, await text(), page);
     } catch (error) { failures.push(what + ": " + error.message); await reset(); }
@@ -182,10 +212,69 @@ try {
   }
   if (part("marks")) {
     await trying("Enter at the start of a bold paragraph", "**bold words**", async () => { await select(["bold", 0]); await press("Enter", "Enter", 13); }, "**|here|bold words**");
-    await trying("Enter over a bold word in a heading", "## One **two** three", async () => { await select(["two", 0], ["two", 3]); await press("Enter", "Enter", 13); }, "## One\n\n|here| three");
+    await trying("Enter over a bold word in a heading", "## One **two** three", async () => { await select(["two", 0], ["two", 3]); await press("Enter", "Enter", 13); }, "## One\n\n|here|three");
     await trying("Enter over all of a bold heading", "## **two**\n\nEnd", async () => { await select(["two", 0], ["two", 3]); await press("Enter", "Enter", 13); }, "|here|\n\nEnd");
     await trying("bold into bold", "**aaa bbb**\n\n**Pst**", async () => { await select(["Pst", 0], ["Pst", 3]); await copy(); await select(["bbb", 0]); await paste(); }, "**aaa Pst|here|bbb**\n\n**Pst**");
     await trying("a link into a link", "[aaa bbb](https://a.com/)\n\n[Pst](https://b.com/)", async () => { await select(["Pst", 0], ["Pst", 3]); await copy(); await select(["bbb", 0]); await paste(); }, "[aaa Pstbbb](https://a.com/)\n\n[Pst](https://b.com/)");
+  }
+
+  // ---- What the first version of this lost ------------------------------------------
+  const LINKS = "- [linked](https://b.com/)\n- **boldly**\n- Three";
+  const copyWords = async (from, to = from) => { await select(from, to); await copy(); };
+  if (part("lost")) {
+    const over = async (words, offsets = [0, words.length]) => select([words, offsets[0]], [words, offsets[1]]);
+    await trying("words over an item that is a link", LINKS + "\n\nPst", async () => { await copyWords(["Pst", 0], ["Pst", 3]); await over("linked"); await paste(); }, "- [Pst](https://b.com/)|here|\n- **boldly**\n- Three\n\nPst");
+    await trying("words over an item that is bold", LINKS + "\n\nPst", async () => { await copyWords(["Pst", 0], ["Pst", 3]); await over("boldly"); await paste(); }, "- [linked](https://b.com/)\n- **Pst|here|**\n- Three\n\nPst");
+    await trying("bold over an item that is a link", LINKS, async () => { await copyWords(["boldly", 0], ["boldly", 6]); await over("linked"); await paste(); }, "- **boldly|here|**\n- **boldly**\n- Three");
+    await trying("cut an item that is a link, and type", LINKS, async () => { await over("linked"); await cut(); }, "- |here|\n- **boldly**\n- Three");
+    await trying("Backspace over an item that is a link, and type", LINKS, async () => { await over("linked"); await press("Backspace", "Backspace", 8); }, "- |here|\n- **boldly**\n- Three");
+    await trying("words over a heading", "## Gamma\n\nPst", async () => { await copyWords(["Pst", 0], ["Pst", 3]); await over("Gamma"); await paste(); }, "## Pst|here|\n\nPst");
+    await trying("words over inline code", "one `two` three\n\nPst", async () => { await copyWords(["Pst", 0], ["Pst", 3]); await over("two"); await paste(); }, "one `Pst|here|` three\n\nPst");
+    await trying("words over a word", "alpha beta gamma\n\nPst", async () => { await copyWords(["Pst", 0], ["Pst", 3]); await over("beta"); await paste(); }, "alpha Pst|here| gamma\n\nPst");
+    await trying("words over a word with its spaces", "alpha beta gamma\n\none Pst two", async () => { await copyWords(["Pst", -1], ["Pst", 4]); await over("beta"); await paste(); }, "alpha Pst|here| gamma\n\none Pst two");
+    await trying("cut a word, and go on elsewhere", "alpha beta gamma\n\nEnd", async () => { await over("beta"); await cut(); await select(["End", 3]); await paste(); }, "alpha gamma\n\nEndbeta|here|");
+    await trying("a hard space of the author", "10&nbsp;kg more\n\nPst", async () => { await copyWords(["Pst", 0], ["Pst", 3]); await over("kg", [0, 2]); await paste(); }, "10&nbsp;Pst|here| more\n\nPst");
+    await trying("a picture into inline code", "one `twothree` four\n\n![Pic](/favicon.svg) end", async () => { await run(FRAME + "const e = root.querySelectorAll('p')[1]; e.closest('[contenteditable]').focus(); d.getSelection().setBaseAndExtent(e, 0, e, 1)"); await copy(); await select(["twothree", 3]); await paste(); }, "one `two`![Pic](/favicon.svg)|here|`three` four\n\n![Pic](/favicon.svg) end");
+    await trying("from the second paragraph of an item", "- One one\n\n  Second para\n\n- Two two\n\nWords\n\n1. Fx fy", async () => { await copyWords(["para", 1], ["Two two", 2]); await select(["Fx fy", 4]); await paste(); }, "- One one\n\n  Second para\n\n- Two two\n\nWords\n\n1. Fx fara\n2. Tw|here|y");
+    const CODE = "Before words\n\n```js\nfirst\n  second\nthird\n```\n\nAfter";
+    const LEFT = "Befo|here|\n\n```js\ncond\nthird\n```\n\nAfter";
+    const into = () => select(["Before", 4], ["second", 2]);
+    for (const [way, key] of [["Backspace", 8], ["Delete", 46], ["Enter", 13]]) await trying(way + " over a part of code", CODE, async () => { await into(); await press(way, way, key); }, LEFT);
+    await trying("cut a part of code with what is above", CODE, async () => { await into(); await cut(); }, LEFT);
+    await trying("typing over a part of code", CODE, into, LEFT);
+    await trying("paste over a part of code", CODE, async () => { await copyWords(["After", 0], ["After", 5]); await into(); await paste(); }, LEFT.replace("|here|", "After|here|"));
+    for (const [name, words] of [["bare", "a list"], ["said", "a quote"], ["top", "a heading"]]) {
+      const tag = "{{< " + name + " >}}";
+      const grab = async () => { await run(FRAME + "root.querySelector('[data-rp-name=" + name + "]').click()"); await copy(); };
+      await trying("a component that is " + words + ", into a list", THREE + "\n\n" + tag + "\n\nEnd", async () => { await grab(); await select(["Two", 3]); await paste(); }, "- Item One\n- Item Two\n\n" + tag + "\n\n|here|\n\n- Item Three\n\n" + tag + "\n\nEnd");
+      await trying("a component that is " + words + ", at the end", tag + "\n\nEnd", async () => { await grab(); await select(["End", 3]); await paste(); }, tag + "\n\nEnd\n\n" + tag + "\n\n|here|");
+    }
+    await trying("raw HTML into a list", THREE + "\n\nAbove\n\n<ul><li>Raw</li></ul>\n\nBelow", async () => { await copyWords(["Above", 0], ["Below", 5]); await select(["Two", 3]); await paste(); }, "- Item One\n- Item TwoAbove\n\n<ul><li>Raw</li></ul>\n\nBelow|here|\n\n- Item Three\n\nAbove\n\n<ul><li>Raw</li></ul>\n\nBelow", "title: Sheet\nraw_html: true");
+    // The server takes its time.
+    await run("window.slow = 400;");
+    await trying("typing while a paste is on its way", "Start here", async () => { await copyWords(["Start", 0], ["Start", 5]); await select(["here", 4]); await chord("v", "paste"); await type("Qq"); await sleep(700); }, "Start hereStartQq|here|");
+    await trying("two pastes at once", "Start here", async () => { await copyWords(["Start", 0], ["Start", 5]); await select(["here", 4]); await chord("v", "paste"); await chord("v", "paste"); await sleep(1100); }, "Start hereStartStart|here|");
+    await trying("a paste over words, and typing elsewhere", "Start here\n\nEnd", async () => { await copyWords(["Start", 0], ["Start", 5]); await select(["here", 0], ["here", 4]); await chord("v", "paste"); await select(["End", 3]); await type("Qq"); await sleep(700); }, "Start Start\n\nEndQq|here|");
+    await run("window.slow = 0;");
+  }
+  if (part("drag")) {
+    const spot = (words, by) => run(FRAME + "const r = d.createRange(); r.setStart(...at(" + JSON.stringify(words) + ", " + by + ")); r.collapse(true); const b = r.getBoundingClientRect(), a = document.querySelector('#page').getBoundingClientRect(); return { x: a.x + b.x, y: a.y + b.y + b.height / 2 };");
+    let data = null;
+    on("Input.dragIntercepted", (event) => { data = event.data; });
+    await send("Input.setInterceptDrags", { enabled: true });
+    /** Drag the selection by some words in it, and drop it at a place. */
+    const drag = async (words, to) => {
+      const from = await spot(words, 1), there = await spot(...to), mouse = (type, at) => send("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: 1, clickCount: 1 });
+      data = null;
+      await mouse("mousePressed", from); await sleep(300);
+      await mouse("mouseMoved", { x: from.x + 6, y: from.y }); await mouse("mouseMoved", { x: from.x + 12, y: from.y }); await sleep(100);
+      if (data) for (const type of ["dragEnter", "dragOver", "drop"]) await send("Input.dispatchDragEvent", { type, ...there, data });
+      else await mouse("mouseMoved", there);
+      await mouse("mouseReleased", there); await sleep(150);
+    };
+    await trying("drag a word", "alpha beta gamma\n\nEnd here", async () => { await select(["beta", 0], ["beta", 4]); await drag("beta", ["End", 3]); }, "alpha gamma\n\nEndbeta|here| here");
+    await trying("drag from a paragraph into a list", "alpha **beta** gamma\n\n" + THREE, async () => { await select(["beta", 0], ["beta", 4]); await drag("beta", ["Two", 1]); }, "alpha gamma\n\n- Item One\n- Item T**beta|here|**wo\n- Item Three");
+    await send("Input.setInterceptDrags", { enabled: false });
   }
 
   // ---- From other programs --------------------------------------------------------
@@ -209,6 +298,10 @@ try {
       ["VS Code, a word", { "text/html": colored(["*name*"]), "text/plain": "*name*", "vscode-editor-data": '{"version":1,"mode":"javascript"}' }, "\\*name\\*"],
       ["VS Code, Markdown", { "text/html": colored(["## Head", "", "- One", "- **Two**"]), "text/plain": "## Head\n\n- One\n- **Two**", "vscode-editor-data": '{"version":1,"mode":"markdown"}' }, "## Head\n\n- One\n- **Two**"],
       ["Safari, hard spaces", { "text/html": '<span style="caret-color: rgb(0, 0, 0);">one<span class="Apple-converted-space">&nbsp;</span></span><b>two</b><span class="Apple-converted-space">&nbsp;</span>three', "text/plain": "one two three" }, "one **two** three"],
+      ["Google Sheets", { "text/html": '<meta charset="utf-8"><google-sheets-html-origin><style type="text/css"><!--td {border: 1px solid #cccccc;}--></style><table xmlns="http://www.w3.org/1999/xhtml" cellspacing="0" cellpadding="0" dir="ltr" border="1" data-sheets-root="1"><colgroup><col width="100"/><col width="100"/></colgroup><tbody><tr style="height:21px;"><td data-sheets-value="{&quot;1&quot;:2,&quot;2&quot;:&quot;Name&quot;}">Name</td><td>Sum</td></tr><tr><td>Ann</td><td style="text-align:right;">12</td></tr></tbody></table></google-sheets-html-origin>', "text/plain": "Name\tSum\nAnn\t12" }, "| Name | Sum |\n| --- | --- |\n| Ann | 12 |"],
+      ["code of a web page", { "text/html": '<meta charset="utf-8"><pre style="font-family: ui-monospace, monospace; white-space: pre;"><code class="hljs language-py"><span>def</span> a():\n    <span>return</span> b\n</code></pre>', "text/plain": "def a():\n    return b\n" }, "```py\ndef a():\n    return b\n```"],
+      ["code with a line in each element", { "text/html": '<pre><div>if a:</div><div>    b()</div></pre><p>After</p>', "text/plain": "if a:\n    b()\nAfter" }, "```\nif a:\n    b()\n```\n\nAfter"],
+      ["a part of the code of a web page", { "text/html": '<meta charset="utf-8"><span style="font-family: monospace; white-space: pre;">if a:\n    b()</span>', "text/plain": "if a:\n    b()" }, "```\nif a:\n    b()\n```"],
       ["plain lines", { "text/plain": "One line\nTwo line" }, "One line\n\nTwo line"],
       ["plain Markdown", { "text/plain": "# Head\r\n\r\n1. One\r\n2. Two" }, "# Head\n\n1. One\n2. Two"],
     ];
@@ -216,6 +309,39 @@ try {
       await trying(what, "Start here\n\nEnd", async () => { await other(types); await select(["Start", 0], ["here", 4]); await paste(); }, wanted + "\n\nEnd");
       await trying(what + ", in a list", THREE, async () => { await other(types); await select(["Two", 3]); await paste(); const seen = await text(); return seen; }, (seen) => { same("litter of " + what, litter(seen), null); same("letters of " + what + "\n" + seen, letters(seen), letters(THREE + wanted)); });
     }
+  }
+
+  if (part("pages")) {
+    // Pages in different folders, and a paste that is on its way when another page opens.
+    const post = path.join(site, "content/posts/other.md"), POST = "---\ntitle: Other\ndate: 2026-01-02\n---\n\nPost words\n";
+    fs.writeFileSync(post, POST);
+    fs.writeFileSync(path.join(site, "content/pages/near.md"), "---\ntitle: Near\n---\n\nNear words\n");
+    const BOTH = "See [near](../near/), [file](near.md), and ![Pic](../favicon.svg) here";
+    await show(BOTH);
+    await until("the list has the new page", 'return document.querySelector("#tree a[title^=\'content/posts/other.md\']")');
+    const go = async (file) => { await run("location.hash = " + JSON.stringify(file)); await settled(file); await sleep(200); };
+    await copyWords(["See", 0], ["here", 4]);
+    await go("content/posts/other.md");
+    await select(["words", 5]);
+    await paste();
+    const seen = await text();
+    const url = await run("return document.querySelector('#page').contentWindow.location.origin");
+    same("the link to a page on another page", new URL(seen.match(/\[near\]\(([^)]*)\)/)?.[1] ?? "none", url + "/blog/other/").pathname, "/near/");
+    // It begins at the folder that the page is in.
+    same("the link to a file on another page", new URL(seen.match(/\[file\]\(([^)]*)\)/)?.[1] ?? "none", url + "/blog/").pathname, "/near.md");
+    same("the picture on another page", new URL(seen.match(/!\[Pic\]\(([^)]*)\)/)?.[1] ?? "none", url + "/blog/other/").pathname, "/favicon.svg");
+    await reset();
+    for (let i = 0; i < 60 && fs.readFileSync(post, "utf8") !== POST; i++) await sleep(50);
+    await sleep(500);
+    await run("window.slow = 900;");
+    await select(["words", 5]);
+    await chord("v", "paste");
+    await go("content/pages/near.md");
+    await sleep(1500);
+    same("a late paste on the next page", await text(), "Near words");
+    same("a late paste on its own page", fs.readFileSync(post, "utf8"), POST);
+    await run("window.slow = 0;");
+    await go("content/pages/sheet.md");
   }
 
   // Last, as the page has another title after it.
@@ -227,6 +353,7 @@ try {
       await title("e.focus(); d.getSelection().selectAllChildren(e);");
       await paste();
       same("the title", await title("return e.textContent"), "bold two");
+      return "title";
     }, "**bold**\n\ntwo");
   }
 } catch (error) { failures.push(error.stack); }

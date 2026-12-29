@@ -60,5 +60,5 @@ export async function editorCheck(name, minutes) {
     else console.log(ok);
     await finish(failures.length ? 1 : 0);
   };
-  return { redpen, work, failures, send, run, size, press, open, reach, until, expect, click, row, button, shown, settled, end };
+  return { redpen, work, failures, send, on, run, size, press, open, reach, until, expect, click, row, button, shown, settled, end };
 }

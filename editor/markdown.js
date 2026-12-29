@@ -89,7 +89,7 @@ function inlineTokens(nodes, context) {
   const out = [];
   for (const node of nodes) {
     if (node.nodeType === 3) {
-      const text = node.data.replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
+      const text = softened(node).replace(HOLDERS, '').replace(/[ \t\r]*\n[ \t\r\n]*/g, '\n').replace(/[ \t]+/g, ' ');
       if (text) out.push({ type: 'text', text });
       continue;
     }

@@ -505,7 +505,8 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     p.asking = value_str_or(input, "id", "")
     if action == "render" {
         let raw = p.cfg.allow_raw_html || value_bool_or(input, "raw_html", false)
-        if marked_blocks(mut p, value_str_or(input, "markdown", ""), raw) is .Map(m) { return json_reply(200u16, m) }
+        let text = copied_links(p, value_str_or(input, "markdown", ""), value_str_or(input, "from", ""), value_str_or(input, "path", ""))
+        if marked_blocks(mut p, text, raw) is .Map(m) { return json_reply(200u16, m) }
     }
     if action == "optimize" {
         let url = value_str_or(input, "url", "")

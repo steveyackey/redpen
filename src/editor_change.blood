@@ -294,9 +294,7 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         if plan_fields(mut plan, i, set) is .Some(problem) { return .Some(problem) }
     }
     if going.moved.is_empty() { return .None }
-    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] { for d in docs { going.known.insert(address_key(d.url)) } }
-    if p.site.landing is .Some(d) { going.known.insert(address_key(d.url)) }
-    for rel in p.assets.items_view() { going.known.insert("/$rel") }
+    going.known = known_addresses(p)
     let taken: Set<str> = Set.new()
     for place in places.values_view() {
         let now = address_key(place.1)
@@ -308,6 +306,27 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         for d in docs { if follow_doc(p, mut plan, d, places, going)? is .Some(problem) { return .Some(problem) } }
     }
     .None
+}
+
+/// The addresses of all pages and files of the site.
+priv fn known_addresses(p: Preview) -> Set<str> {
+    let known: Set<str> = Set.new()
+    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] { for d in docs { known.insert(address_key(d.url)) } }
+    if p.site.landing is .Some(d) { known.insert(address_key(d.url)) }
+    for rel in p.assets.items_view() { known.insert("/$rel") }
+    known
+}
+
+/// Text that was copied from the page `from`, for the page `to`: its relative links lead where they did.
+priv fn copied_links(p: Preview, text: str, from: str, to: str) -> str needs { std.sys.Fs } {
+    if from.is_empty() || from == to || !in_reach(p, from) || !in_reach(p, to) { return text.clone() }
+    let .Some(from_kind) = edit_kind(p, from) else { return text.clone() }
+    let .Some(to_kind) = edit_kind(p, to) else { return text.clone() }
+    let was = site_doc_url(p, from_kind, from)
+    let now = site_doc_url(p, to_kind, to)
+    if was.is_empty() || now.is_empty() || link_spots(text).is_empty() { return text.clone() }
+    let moves = LinkMoves { moved: Map.new(), known: known_addresses(p), at: p.site.path.at.clone() }
+    if follow_links(text, (was, is_index_path(from)), (now, is_index_path(to)), moves) is .Some((followed, _)) { followed } else { text.clone() }
 }
 
 /// Update the links in one document.
