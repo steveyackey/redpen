@@ -305,6 +305,16 @@ test "search_content limits and deterministic tie order" {
     assert huge.len() == 25u64
 }
 
+test "search text leaves out shortcode tags and addresses, and keeps their words and code" {
+    let src = "---\ntitle: T\n---\n{{< card title=\"CI/CD\" href=\"/docs/speed/\" >}}\nLinux/macOS and TCP/IP.\n{{< /card >}}\n\n`{{< kbd >}}`\n"
+    let d = doc_from_source(.Page, "t.md", src, "blog", 240u64)?
+    let docs: Vec<Doc> = [d]
+    assert doc_words(docs[0]) == "CI/CD\n\nLinux/macOS and TCP/IP.\n\n`{{< kbd >}}`\n"
+    let found = search_content("CI/CD", Vec.new(), docs.clone(), Vec.new(), "", "", 0u64)
+    assert found.len() == 1u64
+    assert search_index_json(Vec.new(), docs, Vec.new(), "").contains("CI/CD")
+    assert !doc_words(docs[0]).contains("/docs/speed/")
+}
 
 test "search snippets of letters that change size in lowercase" {
     // Together these letters keep the length of the text, and move everything between them.

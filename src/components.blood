@@ -187,13 +187,43 @@ priv fn components_value(ts: TemplateSet) -> Value {
     Value.List(out)
 }
 
+/// Whether opening an address runs code or shows a document made from the address itself.
+/// Browsers skip spaces and control characters in the scheme, so they don't count here.
+priv fn runs_code(url: str) -> bool {
+    let scheme = ""
+    for i in 0..url.len() {
+        let b = url.byte(i)
+        if b == ':' { return scheme == "javascript" || scheme == "vbscript" || scheme == "data" }
+        if b <= 0x20u8 || b == 0x7fu8 { continue }
+        if !is_ascii_alpha(b) { return false }
+        scheme.push(byte_to_str(lower_byte(b)))
+    }
+    false
+}
+
+/// The links of components on a page that are left empty, by component and field.
+priv fn refused_links(body: str, ts: TemplateSet) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    if ts.components.len() == 0u64 || !body.contains("{{<") { return out }
+    for tag in sc_scan_tags(body) {
+        let .Some(c) = ts.components.get_view(tag.name) else { continue }
+        for f in c.fields {
+            if f.kind == "link" && runs_code(sc_attr(tag.attrs, f.name)) {
+                out.push("component ${c.name}: the address in `${f.name}` can run code, so the link is left empty: ${truncate_text(sc_attr(tag.attrs, f.name), 60u64)}")
+            }
+        }
+    }
+    out
+}
+
 /// HTML before and after the body of a component.
 priv fn expand_component(ts: TemplateSet, c: Component, attrs: Vec<(str, str)>, has_body: bool) -> (str, str) {
     let ctx: Map<str, Value> = Map.new()
     let given: Map<str, Value> = Map.new()
     for f in c.fields { if !(f.fallback is .Null) { ctx.insert(f.name.clone(), f.fallback.clone()) } }
     for (key, value) in attrs {
-        let v = if value == "true" || value == "false" { Value.Bool(value == "true") } else { Value.Str(value.clone()) }
+        let is_link = for f in c.fields { if f.name == key && f.kind == "link" { break true } } else { false }
+        let v = if is_link && runs_code(value) { Value.Str("") } else if value == "true" || value == "false" { Value.Bool(value == "true") } else { Value.Str(value.clone()) }
         given.insert(key.clone(), v.clone())
         ctx.insert(key.clone(), v)
     }

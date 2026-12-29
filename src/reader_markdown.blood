@@ -1,0 +1,747 @@
+/// Markdown as a reader gets it: what the Markdown copies, llms files, and search text hold.
+namespace redpen
+
+/// What a tag shows before and after the text inside it.
+priv struct TagShown {
+    pub before: Vec<str>
+    pub after: Vec<str>
+    /// The address of a link around the text inside.
+    pub around: str
+    pub label: str
+}
+
+/// The body without the tags of shortcodes and components. The text inside them stays, their titles
+/// and other words become lines, and links and pictures become Markdown. Code and unknown tags stay
+/// as written. Without `addresses`, only the words of links and pictures are left, for search.
+pub fn reader_markdown(body: str, ts: TemplateSet, addresses: bool) -> str {
+    if !body.contains("{{<") { return body.clone() }
+    let tags = sc_scan_tags(body)
+    let closes = sc_match_tags(tags, ts)
+    // What closing tags show, by their index.
+    let ends: Map<u64, TagShown> = Map.new()
+    let out = std.text.with_capacity(body.len())
+    let from: u64 = 0u64
+    // Whether a tag on lines of its own came last: what follows is a new paragraph.
+    let gap = false
+    // Whether the last opening tag was on lines of its own.
+    let link_alone = false
+    for i in 0..tags.len() {
+        let start = tags[i].start
+        let end = tags[i].end
+        let alone = on_own_lines(body, start, end)
+        let texts: Vec<str> = Vec.new()
+        let around = ""
+        let label = ""
+        let closed = closes[i] != u64.MAX
+        if tags[i].closing {
+            let .Some(shown) = ends.lookup(i) else { continue }
+            texts = shown.after
+            around = shown.around
+            label = shown.label
+        } else {
+            let .Some(shown) = tag_shown(tags[i], closed, ts, addresses, !alone) else { continue }
+            texts = shown.before.clone()
+            around = shown.around.clone()
+            if closed {
+                link_alone = alone
+                ends.insert(closes[i], shown)
+            }
+        }
+        if !alone {
+            let opens_link = !around.is_empty() && !tags[i].closing
+            if gap && (start > from || !texts.is_empty() || opens_link) {
+                if !out.is_empty() { out.push("\n\n") }
+                gap = false
+            }
+            out.push(body[from..start])
+            if tags[i].closing && !around.is_empty() { out.push("](${address_text(around)})") }
+            if tags[i].closing && !texts.is_empty() && !out.is_empty() && !is_ws(out.byte(out.len() - 1u64)) { out.push(" ") }
+            for k in 0..texts.len() {
+                if k > 0u64 { out.push(" ") }
+                out.push(texts[k])
+            }
+            if !tags[i].closing && !texts.is_empty() && closed && end < body.len() && !is_ws(body.byte(end)) { out.push(" ") }
+            if opens_link { out.push("[") }
+            from = end
+            continue
+        }
+        let line = start
+        while line > from && body.byte(line - 1u64) != '\n' { line -= 1u64 }
+        let indent = body[line..start].clone()
+        let before = body[from..line].trim_end().clone()
+        let is_line = link_alone && i > 0u64 && closes[i - 1u64] == i && is_plain_line(before.trim())
+        if tags[i].closing && !around.is_empty() && is_line {
+            let lead = before.len() - before.trim_start().len()
+            before = "${before[0..lead]}[${before.trim()}](${address_text(around)})"
+        } else if tags[i].closing && !around.is_empty() {
+            // The text of the link was a paragraph or more, so its address follows as a line.
+            let more: Vec<str> = Vec.new()
+            more.push(file_text(label, around, true))
+            for text in texts { more.push(text.clone()) }
+            texts = more
+        }
+        if !before.is_empty() {
+            if gap && !out.is_empty() { out.push("\n\n") }
+            out.push(before)
+        }
+        for text in texts {
+            if !out.is_empty() { out.push("\n\n") }
+            out.push(indent)
+            out.push(if indent.is_empty() { text.clone() } else { text.replace("\n", "\n$indent") })
+        }
+        gap = true
+        // The lines after the tag start a new paragraph, and keep their indent.
+        from = find_from(body, end, "\n") ?? body.len()
+        while from < body.len() {
+            let next = find_from(body, from + 1u64, "\n") ?? body.len()
+            if !body[from + 1u64..next].trim().is_empty() { break }
+            from = next
+        }
+        if from < body.len() { from += 1u64 }
+    }
+    if gap { out.push(if from < body.len() && !out.is_empty() { "\n\n" } else { "\n" }) }
+    out.push(body[from..body.len()])
+    out
+}
+
+/// Whether Markdown is a single line of text that can be the text of a link.
+priv fn is_plain_line(text: str) -> bool {
+    if text.is_empty() || text.contains("\n") || text.contains("{{<") || text.contains("[") || text.contains("]") || text.contains("`") { return false }
+    let first = text.byte(0)
+    !is_ascii_digit(first) && first != '#' && first != '>' && first != '-' && first != '+' && first != '|' && first != '*' && first != '<' && first != '~'
+}
+
+/// None for a tag that stays as written.
+priv fn tag_shown(tag: ScTag, closed: bool, ts: TemplateSet, addresses: bool, inline: bool) -> Option<TagShown> {
+    if ts.components.get_view(tag.name) is .Some(c) {
+        // The template decides what a reader sees, so its HTML is read, and not the fields.
+        let (before, after) = expand_component(ts, c, tag.attrs, closed)
+        let (first, href, label) = html_shown(before, addresses, inline)
+        let (rest, _, _) = html_shown(after, addresses, inline)
+        if !href.is_empty() && !(closed && addresses) {
+            let text = file_text(label, href, addresses)
+            if !text.is_empty() { first.push(text) }
+            href = ""
+        }
+        return .Some(TagShown { before: first, after: rest, around: href, label: label })
+    }
+    let out: Vec<str> = Vec.new()
+    let title = sc_attr(tag.attrs, "title").trim().clone()
+    let href = sc_attr(tag.attrs, "href").trim().clone()
+    let description = plain_line(sc_attr(tag.attrs, "description"), addresses)
+    if tag.name == "figure" {
+        let src = sc_attr(tag.attrs, "src").trim().clone()
+        if sc_safe_url(src) {
+            out.push(picture_text(sc_attr(tag.attrs, "alt"), src, addresses))
+            out.push(plain_line(sc_attr(tag.attrs, "caption"), addresses))
+        }
+    } else if tag.name == "link-card" || tag.name == "card" {
+        if tag.name == "card" || (!title.is_empty() && sc_safe_url(href)) {
+            if !title.is_empty() { out.push(strong_text(if sc_safe_url(href) { linked_text(title, href, addresses) } else { escaped_text(title, false, addresses) }, addresses)) }
+            out.push(description)
+        }
+    } else if !closed {
+        return .None
+    } else if tag.name == "callout" {
+        // Without a title, the color says what kind it is, which a copy can't show.
+        let kind = ascii_lower(sc_attr(tag.attrs, "type").trim())
+        let label = if !title.is_empty() { title } else if sc_allowed_callout(kind) && kind != "note" { title_from_stem(kind) } else { "" }
+        out.push(strong_text(escaped_text(label, false, addresses), addresses))
+    } else if tag.name == "details" {
+        let summary = sc_attr(tag.attrs, "summary").trim().clone()
+        out.push(strong_text(escaped_text(if summary.is_empty() { "Details" } else { summary }, false, addresses), addresses))
+    } else if tag.name != "cards" && tag.name != "steps" && tag.name != "kbd" {
+        return .None
+    }
+    let before: Vec<str> = Vec.new()
+    for text in out { if !text.is_empty() { before.push(text.clone()) } }
+    .Some(TagShown { before: before, after: Vec.new(), around: "", label: "" })
+}
+
+priv fn strong_text(text: str, marked: bool) -> str {
+    if text.is_empty() || !marked { text.clone() } else { "**$text**" }
+}
+
+priv fn linked_text(text: str, href: str, addresses: bool) -> str {
+    if href.is_empty() || !addresses { return escaped_text(text, false, addresses) }
+    "[${escaped_text(text, true, true)}](${address_text(href)})"
+}
+
+priv fn picture_text(alt: str, src: str, addresses: bool) -> str {
+    if !addresses || src.is_empty() { return escaped_text(alt, false, addresses).trim().clone() }
+    "![${escaped_text(alt.trim(), true, true)}](${address_text(src)})"
+}
+
+priv fn address_text(url: str) -> str {
+    let u = url.replace("\n", "").replace("\r", "").replace("<", "%3C").replace(">", "%3E")
+    if u.contains(" ") || u.contains("(") || u.contains(")") { "<$u>" } else { u }
+}
+
+/// Text on one line, with a backslash before what Markdown would take for a mark.
+priv fn escaped_text(text: str, in_link: bool, marked: bool) -> str {
+    let brackets = in_link || text.contains("](")
+    let out = std.text.with_capacity(text.len())
+    let n = text.len()
+    let from: u64 = 0u64
+    for i in 0..n {
+        let b = text.byte(i)
+        if b == '\n' || b == '\r' || b == '\t' {
+            out.push(text[from..i])
+            out.push(" ")
+            from = i + 1u64
+            continue
+        }
+        if !marked { continue }
+        let next = if i + 1u64 < n { text.byte(i + 1u64) } else { ' ' }
+        let mark = b == '`' || b == '*' || (brackets && (b == '[' || b == ']'))
+            || (b == '<' && (is_ascii_alpha(next) || next == '/' || next == '!' || next == '?'))
+            || (b == '\\' && !is_ascii_alpha(next) && !is_ascii_digit(next) && next != ' ' && next < 0x80u8)
+        if mark {
+            out.push(text[from..i])
+            out.push("\\")
+            from = i
+        }
+    }
+    out.push(text[from..n])
+    out
+}
+
+/// Text that starts a line, so its first letters could make a heading, a list, or a rule.
+priv fn plain_line(text: str, marked: bool) -> str { line_start(escaped_text(text.trim(), false, marked), marked) }
+
+priv fn line_start(line: str, marked: bool) -> str {
+    if !marked || line.is_empty() { return line.clone() }
+    let first = line.byte(0)
+    let next = if line.len() > 1u64 { line.byte(1) } else { ' ' }
+    // `[words]:` at the start of a line is the address of a link, which nobody sees.
+    let close = line.find("]") ?? u64.MAX
+    let mark = (first == '[' && close != u64.MAX && close + 1u64 < line.len() && line.byte(close + 1u64) == ':') || first == '>' || ((first == '#' || first == '-' || first == '+' || first == '=' || first == '~') && (next == ' ' || next == first))
+    if mark { "\\$line" } else { line.clone() }
+}
+
+/// The start of a tag in HTML, with its attributes decoded.
+priv struct HtmlTag {
+    pub name: str
+    pub closing: bool
+    pub attrs: Vec<(str, str)>
+    pub end: u64
+}
+
+priv fn read_html_tag(html: str, at: u64) -> Option<HtmlTag> {
+    let n = html.len()
+    let i = at + 1u64
+    let closing = i < n && html.byte(i) == '/'
+    if closing { i += 1u64 }
+    if i >= n || !is_ascii_alpha(html.byte(i)) { return .None }
+    let start = i
+    while i < n && !is_ws(html.byte(i)) && html.byte(i) != '>' && html.byte(i) != '/' { i += 1u64 }
+    let name = ascii_lower(html[start..i])
+    let attrs: Vec<(str, str)> = Vec.new()
+    while i < n && html.byte(i) != '>' {
+        if is_ws(html.byte(i)) || html.byte(i) == '/' || html.byte(i) == '=' {
+            i += 1u64
+            continue
+        }
+        let key_at = i
+        while i < n && !is_ws(html.byte(i)) && html.byte(i) != '=' && html.byte(i) != '>' && html.byte(i) != '/' { i += 1u64 }
+        let key = ascii_lower(html[key_at..i])
+        while i < n && is_ws(html.byte(i)) { i += 1u64 }
+        let value = ""
+        if i < n && html.byte(i) == '=' {
+            i += 1u64
+            while i < n && is_ws(html.byte(i)) { i += 1u64 }
+            let quote = if i < n && (html.byte(i) == '"' || html.byte(i) == '\'') { html.byte(i) } else { 0u8 }
+            if quote != 0u8 { i += 1u64 }
+            let value_at = i
+            while i < n && (if quote != 0u8 { html.byte(i) != quote } else { !is_ws(html.byte(i)) && html.byte(i) != '>' }) { i += 1u64 }
+            let raw = html[value_at..i].clone()
+            value = shown_entities(raw)
+            if quote != 0u8 && i < n { i += 1u64 }
+        }
+        attrs.push((key, value))
+    }
+    .Some(HtmlTag { name: name, closing: closing, attrs: attrs, end: if i < n { i + 1u64 } else { n } })
+}
+
+priv fn shown_entities(text: str) -> str { html.decode_entities(text) }
+
+/// An element that is still open on the line, with what it holds so far.
+priv struct OpenPart {
+    /// `a`, `b`, `code`, or nothing for the line itself and for elements that add no marks.
+    kind: str
+    text: str
+    href: str
+    label: str
+    /// Whether a link has shown a text already, on an earlier line.
+    used: bool
+}
+
+priv struct OpenList {
+    ordered: bool
+    next: u64
+}
+
+/// Reads HTML into Markdown, a block for each paragraph.
+///
+/// The open elements are a stack. Each of them collects its own text and gets its marks when it
+/// ends, so there are no positions to keep, whatever order a template opens and closes them in.
+priv struct HtmlShown {
+    pub blocks: Vec<str>
+    parts: Vec<OpenPart>
+    lists: Vec<OpenList>
+    /// What the next block starts with: `## `, `- `, or `**` around it.
+    mark: str
+    /// Whether the last block was an item or a table row, which the next one follows on the next line.
+    joined: bool
+    /// An element ended last, so the next one doesn't run into it.
+    ended: bool
+    marked: bool
+    inline: bool
+}
+
+priv fn OpenPart.new(kind: str) -> OpenPart { OpenPart { kind: kind.clone(), text: "", href: "", label: "", used: false } }
+
+priv fn HtmlShown.new(marked: bool, inline: bool) -> HtmlShown {
+    let parts: Vec<OpenPart> = Vec.new()
+    parts.push(OpenPart.new(""))
+    HtmlShown { blocks: Vec.new(), parts: parts, lists: Vec.new(), mark: "", joined: false, ended: false, marked: marked, inline: inline }
+}
+
+priv fn is_block_tag(name: str) -> bool {
+    !name.contains(" ") && " address article aside blockquote body caption center dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr legend li main menu nav ol option p pre search section summary table tbody tfoot thead tr ul ".contains(" $name ")
+}
+
+priv fn is_void_tag(name: str) -> bool { " area base br col embed hr img input link meta source track wbr ".contains(" $name ") }
+
+priv fn HtmlShown.is_open(s: HtmlShown, kind: str) -> bool {
+    for part in s.parts { if part.kind == kind { return true } }
+    false
+}
+
+priv fn HtmlShown.push(mut s: HtmlShown, text: str) {
+    if text.is_empty() { return }
+    let top = s.parts.len() - 1u64
+    let skip: u64 = if text.starts_with(" ") && s.parts[top].text.ends_with(" ") { 1u64 } else { 0u64 }
+    s.parts[top].text.push(text[skip..text.len()])
+}
+
+/// Add text as a browser shows it, with a single space for any run of them.
+priv fn HtmlShown.add(mut s: HtmlShown, text: str) {
+    let plain = if HtmlShown.is_open(s, "code") { text.clone() } else { escaped_text(text, HtmlShown.is_open(s, "a"), s.marked) }
+    let n = plain.len()
+    let i: u64 = 0u64
+    while i < n {
+        if is_ws(plain.byte(i)) {
+            HtmlShown.push(mut s, " ")
+            i += 1u64
+            continue
+        }
+        let start = i
+        while i < n && !is_ws(plain.byte(i)) { i += 1u64 }
+        HtmlShown.push(mut s, plain[start..i])
+    }
+    s.ended = false
+}
+
+/// A picture, a film, or a sign between texts.
+priv fn HtmlShown.add_marked(mut s: HtmlShown, text: str) {
+    if !text.is_empty() { HtmlShown.push(mut s, " $text ") }
+}
+
+/// At least `least` backticks, and more than any run of them in `text`.
+priv fn code_fence(text: str, least: u64) -> str {
+    let longest: u64 = 0u64
+    let run: u64 = 0u64
+    for i in 0..text.len() {
+        run = if text.byte(i) == '`' { run + 1u64 } else { 0u64 }
+        if run > longest { longest = run }
+    }
+    "`".repeat(if longest + 1u64 > least { longest + 1u64 } else { least })
+}
+
+priv fn code_text(text: str) -> str {
+    let fence = code_fence(text, 1u64)
+    if fence.len() > 1u64 || text.starts_with("`") || text.ends_with("`") { "$fence $text $fence" } else { "$fence$text$fence" }
+}
+
+/// End the element that was opened last: put its marks around its text, inside the spaces at the ends.
+priv fn HtmlShown.end_last(mut s: HtmlShown) {
+    if s.parts.len() < 2u64 { return }
+    let last = s.parts.len() - 1u64
+    let part = s.parts[last].clone()
+    s.parts.truncate(last)
+    let text = part.text.trim().clone()
+    let shown = text.clone()
+    if part.kind == "a" {
+        if !text.is_empty() {
+            // A link around several lines is on the first of them.
+            shown = if s.marked && !part.used { "[$text](${address_text(part.href)})" } else { text.clone() }
+        } else if !part.used {
+            shown = file_text(part.label, part.href, s.marked)
+            if !shown.is_empty() { shown = " $shown " }
+        }
+    } else if text.is_empty() {
+        shown = ""
+    } else if s.marked && part.kind == "b" && s.mark != "**" && !s.mark.starts_with("#") {
+        shown = "**$text**"
+    } else if s.marked && part.kind == "code" {
+        shown = code_text(text)
+    }
+    if part.text.starts_with(" ") { HtmlShown.push(mut s, " ") }
+    HtmlShown.push(mut s, shown)
+    if part.text.ends_with(" ") { HtmlShown.push(mut s, " ") }
+}
+
+/// End an element, and first the ones opened inside it. Without one that is open, nothing happens.
+priv fn HtmlShown.end_part(mut s: HtmlShown, kind: str) {
+    if !HtmlShown.is_open(s, kind) { return }
+    while s.parts.len() > 1u64 {
+        let found = s.parts[s.parts.len() - 1u64].kind == kind
+        HtmlShown.end_last(mut s)
+        if found { return }
+    }
+}
+
+/// End the line. Elements that go on after it are opened again.
+priv fn HtmlShown.end_block(mut s: HtmlShown) {
+    let again: Vec<OpenPart> = Vec.new()
+    let first = true
+    for part in s.parts {
+        if first {
+            first = false
+            continue
+        }
+        let next = OpenPart.new(part.kind)
+        next.href = part.href.clone()
+        next.label = part.label.clone()
+        next.used = part.used
+        again.push(next)
+    }
+    // Read from the inside out: whether a link has a text on this line.
+    let filled = false
+    let i = s.parts.len()
+    while i > 1u64 {
+        i -= 1u64
+        if !s.parts[i].text.trim().is_empty() { filled = true }
+        if s.parts[i].kind == "a" {
+            if filled { again[i - 1u64].used = true } else { s.parts[i].used = true }
+        }
+    }
+    while s.parts.len() > 1u64 { HtmlShown.end_last(mut s) }
+    let text = s.parts[0].text.trim().clone()
+    s.parts[0].text = ""
+    for part in again { s.parts.push(part.clone()) }
+    s.ended = false
+    if text.is_empty() { return }
+    if !s.marked || s.inline {
+        s.blocks.push(text)
+        s.mark = ""
+        return
+    }
+    let is_item = s.mark == "- "
+    let indent = ""
+    for k in 0..s.lists.len() {
+        // The text of an item stands below its own first letter.
+        if !is_item || k + 1u64 < s.lists.len() { indent.push(if s.lists[k].ordered { "   " } else { "  " }) }
+    }
+    let mark = s.mark.clone()
+    if is_item && s.lists.len() > 0u64 {
+        let last = s.lists.len() - 1u64
+        if s.lists[last].ordered {
+            mark = "${s.lists[last].next}. "
+            s.lists[last].next += 1u64
+        }
+    }
+    let block = if mark == "**" { "**$text**" } else if mark.is_empty() || mark == "| " { line_start(text, true) } else { "$mark$text" }
+    let joins = is_item || mark == "| "
+    HtmlShown.push_block(mut s, "$indent$block", joins)
+    s.mark = ""
+}
+
+priv fn HtmlShown.push_block(mut s: HtmlShown, block: str, joins: bool) {
+    if joins && s.joined && s.blocks.len() > 0u64 {
+        let last = s.blocks.len() - 1u64
+        s.blocks[last].push("\n")
+        s.blocks[last].push(block)
+    } else {
+        s.blocks.push(block.clone())
+    }
+    s.joined = joins
+}
+
+/// The end tag of `name` at or after `from`, in any letter case: where it starts, and where it ends.
+priv fn end_tag_at(html: str, from: u64, name: str) -> Option<(u64, u64)> {
+    let pos = from
+    while find_from(html, pos, "</") is .Some(at) {
+        let i = at + 2u64
+        let k: u64 = 0u64
+        while k < name.len() && i + k < html.len() && lower_byte(html.byte(i + k)) == name.byte(k) { k += 1u64 }
+        let after = i + k
+        if k == name.len() && (after >= html.len() || is_ws(html.byte(after)) || html.byte(after) == '>' || html.byte(after) == '/') {
+            return .Some((at, if find_from(html, after, ">") is .Some(end) { end + 1u64 } else { html.len() }))
+        }
+        pos = at + 2u64
+    }
+    .None
+}
+
+/// Whether an open `name` ends where `next` starts, for the elements whose end tag may be left out.
+priv fn ends_before(name: str, next: str) -> bool {
+    if name == "p" { return is_block_tag(next) }
+    if name == "li" || name == "option" || name == "tr" { return next == name }
+    if name == "dt" || name == "dd" { return next == "dt" || next == "dd" }
+    (name == "td" || name == "th") && (next == "td" || next == "th" || next == "tr")
+}
+
+/// Where a hidden element ends that starts at the tag before `from`.
+priv fn hidden_end(html: str, from: u64, name: str) -> u64 {
+    // The elements inside it that are open. Only the outermost can end early.
+    let open: Vec<str> = Vec.new()
+    let pos = from
+    while find_from(html, pos, "<") is .Some(at) {
+        if html.matches_at(at, "<!--") {
+            pos = if find_from(html, at + 4u64, "-->") is .Some(end) { end + 3u64 } else { html.len() }
+            continue
+        }
+        let .Some(tag) = read_html_tag(html, at) else {
+            pos = at + 1u64
+            continue
+        }
+        pos = tag.end
+        if tag.closing {
+            let k = open.len()
+            while k > 0u64 && open[k - 1u64] != tag.name { k -= 1u64 }
+            if k > 0u64 {
+                open.truncate(k - 1u64)
+            } else if tag.name == name {
+                return tag.end
+            } else if ends_before(name, name) || name == "p" {
+                // The end of what the element is in.
+                return at
+            }
+        } else if open.is_empty() && ends_before(name, tag.name) {
+            return at
+        } else if tag.name == "script" || tag.name == "style" {
+            pos = if end_tag_at(html, pos, tag.name) is .Some(end) { end.1 } else { html.len() }
+        } else if !is_void_tag(tag.name) && !html[at..tag.end].ends_with("/>") {
+            if open.len() < 256u64 { open.push(tag.name.clone()) }
+        }
+    }
+    html.len()
+}
+
+priv fn is_hidden_tag(tag: HtmlTag) -> bool {
+    if tag.name == "svg" || tag.name == "template" || tag.name == "noscript" { return true }
+    for attr in tag.attrs {
+        if attr.0 == "aria-hidden" && attr.1 == "true" { return true }
+        if attr.0 == "hidden" && attr.1 != "until-found" { return true }
+        if attr.0 == "style" && ascii_lower(attr.1).replace(" ", "").contains("display:none") { return true }
+    }
+    false
+}
+
+/// The addresses in HTML that is not shown as it is, such as code.
+priv fn links_in(html: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let pos: u64 = 0u64
+    while find_from(html, pos, "<") is .Some(at) {
+        pos = at + 1u64
+        let .Some(tag) = read_html_tag(html, at) else { continue }
+        pos = tag.end
+        if tag.closing || tag.name != "a" { continue }
+        let end = if end_tag_at(html, pos, "a") is .Some(found) { found.0 } else { html.len() }
+        let link = file_text(text_in(html[pos..end]), sc_attr(tag.attrs, "href"), true)
+        if !link.is_empty() { out.push(link) }
+        pos = end
+    }
+    out
+}
+
+/// The text of HTML with its lines as they are.
+priv fn text_in(html: str) -> str {
+    let out = std.text.with_capacity(html.len())
+    let pos: u64 = 0u64
+    while find_from(html, pos, "<") is .Some(at) {
+        out.push(html[pos..at])
+        if read_html_tag(html, at) is .Some(tag) {
+            if tag.name == "br" { out.push("\n") }
+            pos = tag.end
+        } else {
+            out.push("&lt;")
+            pos = at + 1u64
+        }
+    }
+    out.push(html[pos..html.len()])
+    shown_entities(out)
+}
+
+/// What a browser shows of `html`, without what it hides. What isn't understood is taken as text.
+priv fn read_html(html: str, marked: bool, inline: bool) -> HtmlShown {
+    let s = HtmlShown.new(marked, inline)
+    let n = html.len()
+    let pos: u64 = 0u64
+    while pos < n {
+        let at = find_from(html, pos, "<") ?? n
+        if at > pos {
+            let raw = html[pos..at].clone()
+            HtmlShown.add(mut s, shown_entities(raw))
+        }
+        if at >= n { break }
+        if html.matches_at(at, "<!") {
+            pos = if html.matches_at(at, "<!--") {
+                if find_from(html, at + 4u64, "-->") is .Some(end) { end + 3u64 } else { n }
+            } else if find_from(html, at, ">") is .Some(end) { end + 1u64 } else { n }
+            continue
+        }
+        let .Some(tag) = read_html_tag(html, at) else {
+            HtmlShown.add(mut s, "<")
+            pos = at + 1u64
+            continue
+        }
+        pos = tag.end
+        let name = tag.name.clone()
+        if tag.closing {
+            if name == "a" {
+                HtmlShown.end_part(mut s, "a")
+            } else if name == "b" || name == "strong" {
+                HtmlShown.end_part(mut s, "b")
+            } else if name == "code" {
+                HtmlShown.end_part(mut s, "code")
+            } else if is_block_tag(name) {
+                HtmlShown.end_block(mut s)
+                s.mark = ""
+                if name == "ul" || name == "ol" {
+                    if s.lists.len() > 0u64 { s.lists.truncate(s.lists.len() - 1u64) }
+                    if s.lists.is_empty() { s.joined = false }
+                } else if name == "table" { s.joined = false }
+            }
+            s.ended = true
+            continue
+        }
+        if name == "script" || name == "style" {
+            pos = if end_tag_at(html, pos, name) is .Some(end) { end.1 } else { n }
+            continue
+        }
+        if is_hidden_tag(tag) {
+            if !is_void_tag(name) && !html[at..tag.end].ends_with("/>") { pos = hidden_end(html, pos, name) }
+            continue
+        }
+        if is_block_tag(name) {
+            HtmlShown.end_block(mut s)
+            if name.len() == 2u64 && name.byte(0) == 'h' && is_ascii_digit(name.byte(1)) {
+                s.mark = "${"#".repeat((name.byte(1) - '0').to_u64())} "
+            } else if name == "li" {
+                s.mark = "- "
+            } else if name == "tr" {
+                s.mark = "| "
+            } else if name == "dt" || name == "summary" || name == "caption" || name == "legend" {
+                s.mark = "**"
+            } else if (name == "ul" || name == "ol") && s.lists.len() < 16u64 {
+                // An item that only holds a list keeps its own line.
+                s.lists.push(OpenList { ordered: name == "ol", next: std.num.parse_u64(sc_attr(tag.attrs, "start")) ?? 1u64 })
+            }
+            if name == "pre" {
+                let end = end_tag_at(html, pos, "pre") ?? (n, n)
+                HtmlShown.add_code(mut s, html[pos..end.0])
+                pos = end.1
+            }
+            continue
+        }
+        // Nobody nests this deep. What is in it still counts, without marks of its own.
+        let deep = s.parts.len() >= 64u64
+        if s.ended && name != "sup" && name != "sub" && name != "wbr" { HtmlShown.push(mut s, " ") }
+        s.ended = false
+        if name == "a" {
+            HtmlShown.end_part(mut s, "a")
+            let href = sc_attr(tag.attrs, "href").trim().clone()
+            if href.is_empty() || href == "#" || runs_code(href) || deep { continue }
+            // A link can't be in code, but code can be in a link.
+            let in_code = HtmlShown.is_open(s, "code")
+            if in_code { HtmlShown.end_part(mut s, "code") }
+            let part = OpenPart.new("a")
+            part.href = href
+            part.label = sc_attr(tag.attrs, if sc_attr(tag.attrs, "aria-label").trim().is_empty() { "title" } else { "aria-label" }).trim().clone()
+            s.parts.push(part)
+            if in_code { s.parts.push(OpenPart.new("code")) }
+        } else if name == "b" || name == "strong" || name == "code" {
+            if deep { continue }
+            // Marks inside the same marks, or inside code, would be seen as text.
+            let kind = if name == "code" { "code" } else { "b" }
+            if HtmlShown.is_open(s, kind) || HtmlShown.is_open(s, "code") { s.parts.push(OpenPart.new("")) } else { s.parts.push(OpenPart.new(kind)) }
+        } else if name == "img" {
+            let src = sc_attr(tag.attrs, "src").trim().clone()
+            HtmlShown.add_marked(mut s, picture_text(sc_attr(tag.attrs, "alt"), if runs_code(src) { "" } else { src }, marked))
+        } else if name == "area" {
+            HtmlShown.add_marked(mut s, file_text(sc_attr(tag.attrs, "alt"), sc_attr(tag.attrs, "href"), marked))
+        } else if name == "video" || name == "audio" || name == "iframe" || name == "embed" || name == "object" {
+            HtmlShown.add_media(mut s, tag)
+            if name != "embed" {
+                // The rest is for browsers that can't show it, but it holds addresses.
+                let end = end_tag_at(html, pos, name) ?? (n, n)
+                let inner = html[pos..end.0]
+                let from: u64 = 0u64
+                while find_from(inner, from, "<") is .Some(next) {
+                    from = next + 1u64
+                    if read_html_tag(inner, next) is .Some(source) {
+                        if source.name == "source" && !source.closing { HtmlShown.add_media(mut s, source) }
+                        from = source.end
+                    }
+                }
+                if marked { for link in links_in(inner) { HtmlShown.add_marked(mut s, link) } }
+                pos = end.1
+            }
+        } else if name == "br" || name == "cite" || name == "small" || name == "button" || name == "time" {
+            HtmlShown.push(mut s, " ")
+        } else if name == "td" || name == "th" {
+            if !s.parts[0].text.trim().is_empty() { HtmlShown.add_marked(mut s, "|") }
+        }
+    }
+    s
+}
+
+priv fn HtmlShown.add_media(mut s: HtmlShown, tag: HtmlTag) {
+    let title = sc_attr(tag.attrs, "title")
+    let poster = sc_attr(tag.attrs, "poster").trim().clone()
+    if s.marked && !poster.is_empty() && !runs_code(poster) { HtmlShown.add_marked(mut s, picture_text(title, poster, true)) }
+    HtmlShown.add_marked(mut s, file_text(title, sc_attr(tag.attrs, if tag.name == "object" { "data" } else { "src" }), s.marked))
+}
+
+/// The blocks of HTML that comes before or after the content of a component, and the address and
+/// the label of a link that is still open at its end and has shown nothing.
+priv fn html_shown(html: str, marked: bool, inline: bool) -> (Vec<str>, str, str) {
+    let s = read_html(html, marked, inline)
+    let href = ""
+    let label = ""
+    for part in s.parts {
+        if part.kind == "a" {
+            href = part.href.clone()
+            label = part.label.clone()
+        }
+    }
+    HtmlShown.end_block(mut s)
+    for part in s.parts { if part.kind == "a" && part.used { href = "" } }
+    (s.blocks.clone(), href, label)
+}
+
+priv fn file_text(title: str, address: str, marked: bool) -> str {
+    let url = address.trim().clone()
+    if !marked { return title.trim().clone() }
+    if url.is_empty() || url == "#" || runs_code(url) { return escaped_text(title.trim(), false, true) }
+    linked_text(if title.trim().is_empty() { url } else { title.trim() }, url, true)
+}
+
+/// Code keeps its lines, in a fence longer than any in it. Links in it follow it.
+priv fn HtmlShown.add_code(mut s: HtmlShown, html: str) {
+    let text = text_in(html).trim_end().clone()
+    if text.starts_with("\n") { text = text[1..text.len()].clone() }
+    if !text.trim().is_empty() {
+        if s.inline {
+            HtmlShown.add_marked(mut s, if s.marked { code_text(text.replace("\n", " ").trim()) } else { text.replace("\n", " ") })
+        } else {
+            let fence = code_fence(text, 3u64)
+            HtmlShown.push_block(mut s, if s.marked { "$fence\n$text\n$fence" } else { text }, false)
+        }
+    }
+    if !s.marked { return }
+    for link in links_in(html) { if s.inline { HtmlShown.add_marked(mut s, link) } else { HtmlShown.push_block(mut s, link, false) } }
+}

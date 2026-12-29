@@ -1,0 +1,13 @@
+{#
+label: "Home: two buttons"
+description: "A red button and a quiet one"
+fields:
+  first: {type: text, label: Red button}
+  first_link: {type: link, label: Red button link}
+  second: {type: text, label: Quiet button}
+  second_link: {type: link, label: Quiet button link}
+#}
+<div class="hero-actions">
+  {% if first and first_link %}<a class="btn btn-primary" href="{{ first_link }}">{{ first }} <span aria-hidden="true">→</span></a>{% endif %}
+  {% if second and second_link %}<a class="btn btn-ghost" href="{{ second_link }}">{{ second }}</a>{% endif %}
+</div>

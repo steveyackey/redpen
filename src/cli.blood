@@ -340,11 +340,12 @@ pub struct SiteContent {
     docs: Vec<Doc>
 }
 
-priv fn load_site_content(root: str, cfg: SiteConfig) -> SiteContent needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+/// `ts` holds the custom components, which search needs for the words on a page.
+priv fn load_site_content(root: str, cfg: SiteConfig, ts: TemplateSet) -> SiteContent needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     SiteContent {
-        posts: sort_posts(load_collection(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len)?),
-        pages: load_collection(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len)?,
-        docs: load_docs(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len)?,
+        posts: sort_posts(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, false, ts)?),
+        pages: load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, false, ts)?,
+        docs: load_docs_with(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len, false, ts)?,
     }
 }
 

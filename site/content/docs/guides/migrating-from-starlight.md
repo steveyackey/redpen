@@ -74,7 +74,7 @@ Heading anchor ids come from `pkg/md` and can differ from GitHub/Starlight slugs
 
 Starlight commonly uses Pagefind for client-side static search. redpen instead:
 
-- Writes `/search-index.json` with raw Markdown text, headings, tags, and metadata (default `search_index: true`).
+- Writes `/search-index.json` with Markdown text, headings, tags, and metadata (default `search_index: true`).
 - Optionally renders `/search/` when `search_ui: true` and `search.html` exists. The catalog is server-rendered and works without JavaScript; a small inline script shows results as you type and supports `?q=`.
 - Optionally opens search from any page with `page_script: true`, also with {{< kbd >}}/{{< /kbd >}} and {{< kbd >}}Ctrl K{{< /kbd >}}.
 - Provides `redpen search <query>` for terminal and agent use, with the same [ranking](search.md#ranking). It matches words and parts of words, and does not correct misspelled ones.

@@ -57,7 +57,7 @@ Without it, redpen writes `max-snippet:-1, max-image-preview:large, max-video-pr
 | `llms-small.txt` | `llms: true` | Abridged digest without full bodies |
 | `/_llms-txt/docs*.txt` | `llms: true` | Per-section docs bundles with full Markdown |
 | `search-index.json` | `search_index: true` | Structured entries for search and tooling |
-| `<url>index.md` | `markdown_mirrors: true` | Raw Markdown mirror beside every content page |
+| `<url>index.md` | `markdown_mirrors: true` | Markdown copy beside every content page |
 | `_headers` | `headers_file: true` | Security headers and content types for hosting |
 | `_redirects` | Always when aliases exist | 301 rules from frontmatter `aliases` |
 
@@ -172,7 +172,7 @@ All links in `llms.txt`, `llms-full.txt`, `llms-small.txt`, and bundles use abso
 
 ### llms-full.txt
 
-`llms-full.txt` contains the full raw Markdown body of every published post, page (including the home page when it has a source `index.md`), and docs page, each preceded by its title, canonical URL, and date/tags or description.
+`llms-full.txt` contains the full Markdown body of every published post, page (including the home page when it has a source `index.md`), and docs page, each preceded by its title, canonical URL, and date/tags or description.
 
 ### llms-small.txt
 
@@ -210,7 +210,8 @@ With `markdown_mirrors: true` (default), every content page gets a Markdown mirr
 | Docs page | `/docs/guides/install/index.html` | `/docs/guides/install/index.md` |
 | Docs landing | `/docs/index.html` | `/docs/index.md` when `content/docs/index.md` exists |
 
-- A mirror is the raw Markdown body with frontmatter stripped. Shortcodes, fence `title=` metadata, and relative `.md` links are preserved as written.
+- A mirror is the Markdown body without its frontmatter. Fence `title=` metadata and relative `.md` links stay as written.
+- The tags of [shortcodes](shortcodes.md) and [components](components.md) are left out, and what a reader sees of them stays: the text inside as you wrote it, titles as bold lines, and links and images as Markdown. Code samples that show a shortcode stay as they are.
 - The docs home mirror is the body of `content/docs/index.md`; a synthetic docs landing page has no mirror.
 - The home mirror is the body of `content/pages/index.md` when present and non-empty; otherwise it falls back to the site title and description.
 - Synthetic routes (`blog.html`, `tags.html`, tag pages, topic pages, `/search/`, `404.html`) have no mirrors.

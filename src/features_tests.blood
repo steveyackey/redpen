@@ -333,9 +333,10 @@ test "build pagination, related, series, shortcodes, toc, search ui, link rewrit
         // Link rewriting for post HTML.
         assert p1.contains("href=\"/blog/post-two/#more\"")
 
-        // Mirror stays raw Markdown: no shortcode expansion, no rewritten link.
+        // The Markdown copy keeps what a reader sees of a shortcode, and the links as written.
         let p1_md = features_read("out/blog/post-one/index.md")?
-        assert p1_md.contains("{{< callout type=\"tip\" title=\"Heads up\" >}}")
+        assert p1_md.contains("**Heads up**")
+        assert !p1_md.contains("{{<")
         assert p1_md.contains("(post-two.md#more)")
         assert !p1_md.contains("<aside class=\"callout")
         assert !p1_md.contains("/blog/post-two/#more")
@@ -365,7 +366,7 @@ test "build pagination, related, series, shortcodes, toc, search ui, link rewrit
         assert llms.contains("- [Search index (search-index.json)](https://example.com/search-index.json)")
         let lfull = features_read("out/llms-full.txt")?
         assert lfull.contains("UNIQUE_P1_BODY")
-        assert lfull.contains("{{< callout type=\"tip\"")
+        assert lfull.contains("**Heads up**") && !lfull.contains("{{<")
         assert !lfull.contains("<aside class=\"callout")
         let lsmall = features_read("out/llms-small.txt")?
         assert lsmall.contains("### [Post One](https://example.com/blog/post-one/)")

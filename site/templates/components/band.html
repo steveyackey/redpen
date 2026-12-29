@@ -1,0 +1,10 @@
+{#
+label: "Home: section"
+description: "A part of the home page across the whole width"
+content: true
+fields:
+  split: {type: toggle, label: Two columns}
+#}
+<section class="section">
+  <div class="container{% if split %} split{% endif %}">{{ content }}</div>
+</section>

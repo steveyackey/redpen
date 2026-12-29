@@ -146,7 +146,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
     try {
         let cfg = load_config(root)?
         let ts = load_templates(join_path(root, cfg.templates_dir))?
-        let content = load_site_content(root, cfg)?
+        let content = load_site_content(root, cfg, TemplateSet.new())?
         let include_drafts = cfg.include_drafts
         let posts_pub = filter_published(content.posts.clone(), include_drafts)
         let pages_pub = filter_published(content.pages.clone(), include_drafts)
@@ -159,6 +159,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         if ts.components.len() > 0u64 {
             for d in content.all() {
                 if component_problem(render_markdown_with(d.body, false, ts)) is .Some(why) { errors.push("${kind_label(d.kind)} `${d.source}`: $why") }
+                for why in refused_links(d.body, ts) { errors.push("${kind_label(d.kind)} `${d.source}`: $why") }
             }
         }
         let home_tpl = "index.html"
@@ -258,7 +259,21 @@ priv fn audit_warnings_value(warnings: Vec<AuditWarning>) -> Value {
     Value.List(list)
 }
 
-priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+/// The links that components of published pages were not given. Pages or templates that can't be read are for `redpen check` to report.
+priv fn refused_in_site(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } {
+    let out: Vec<str> = Vec.new()
+    let read: Option<TemplateSet> = try load_templates(join_path(root, cfg.templates_dir))
+    let .Some(ts) = read else { return out }
+    if ts.components.len() == 0u64 { return out }
+    let content: Option<SiteContent> = try load_site_content(root, cfg, TemplateSet.new())
+    let .Some(found) = content else { return out }
+    for d in filter_published(found.all(), cfg.include_drafts) {
+        for why in refused_links(d.body, ts) { out.push("${kind_label(d.kind)} `${d.source}`: $why") }
+    }
+    out
+}
+
+priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "audit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = opts.root
     let json = opts.json
@@ -270,6 +285,11 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
         }
         let allow_search = cfg.search_ui
         let report = audit_site(out_path, allow_search, cfg.page_script, latest_today())?
+        let refused = refused_in_site(root, cfg)
+        if !refused.is_empty() {
+            report.ok = false
+            for why in refused { report.problems.push(why.clone()) }
+        }
         let passed = report.ok && !(opts.strict && report.warnings.len() > 0u64)
         if json {
             let problems = Vec.with_capacity(report.problems.len())

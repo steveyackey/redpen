@@ -95,13 +95,13 @@ pub fn llms_full_txt_with_docs(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>
         out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
         if !d.date_iso.is_empty() { out.push("Date: ${d.date_iso}\n") }
         if d.tags.len() > 0 { out.push("Tags: ${std.text.join(d.tags, ", ")}\n") }
-        out.push("\n${d.body}\n\n---\n\n")
+        out.push("\n${doc_markdown(d)}\n\n---\n\n")
     }
     for d in pages {
         if !doc_llms_visible(d) { continue }
         out.push("# ${d.title}\n\n")
         out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
-        out.push("\n${d.body}\n\n---\n\n")
+        out.push("\n${doc_markdown(d)}\n\n---\n\n")
     }
     if landing is .Some(d) && doc_llms_visible(d) { push_full_doc(mut out, cfg, d) }
     for section in sections {
@@ -116,7 +116,7 @@ priv fn push_full_doc(mut out: str, cfg: SiteConfig, d: Doc) {
     out.push("# ${d.title}\n\n")
     out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
     if !d.description.is_empty() { out.push("Description: ${d.description}\n") }
-    out.push("\n${d.body}\n\n---\n\n")
+    out.push("\n${doc_markdown(d)}\n\n---\n\n")
 }
 
 priv fn llms_digest_item(d: Doc, base_url: str) -> str {
@@ -179,7 +179,7 @@ pub fn docs_bundle_text(cfg: SiteConfig, section: DocsSection, docs: Vec<Doc>) -
 pub fn home_markdown(cfg: SiteConfig, home_doc: Option<Doc>) -> str {
     if home_doc is .Some(hd) {
         let d = hd.clone()
-        if !d.body.trim().is_empty() { return d.body.clone() }
+        if !d.body.trim().is_empty() { return doc_markdown(d) }
     }
     let out = "# ${cfg.title}\n\n"
     if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }

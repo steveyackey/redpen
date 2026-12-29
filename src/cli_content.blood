@@ -234,7 +234,7 @@ priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.ta
     try {
         if !std.sys.Fs.exists(root)? { return cli_fail(json, "site directory not found: $root") }
         let cfg = load_config(root)?
-        let content = load_site_content(root, cfg)?
+        let content = load_site_content(root, cfg, TemplateSet.new())?
         let all = content.all()
         if json {
             let items = Vec.with_capacity(all.len())
@@ -290,7 +290,7 @@ priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     try {
         let cfg = load_config(root_path)?
         let found: Vec<Doc> = Vec.new()
-        for d in load_site_content(root_path, cfg)?.all() {
+        for d in load_site_content(root_path, cfg, TemplateSet.new())?.all() {
             if cli_doc_matches(d, target, cli_collection_dir(cfg, d.kind)) { found.push(d.clone()) }
         }
         if found.is_empty() { return cli_fail(json, "no content matches `$target`") }
@@ -389,7 +389,9 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         if !std.sys.Fs.exists(root)? { return cli_fail(json, "site directory not found: $root") }
         let cfg = load_config(root)?
         let include = drafts || cfg.include_drafts
-        let content = load_site_content(root, cfg)?
+        // A broken template is for `redpen check` to report: search goes on without components.
+        let read: Option<TemplateSet> = try load_templates(join_path(root, cfg.templates_dir))
+        let content = load_site_content(root, cfg, read ?? TemplateSet.new())?
         let posts = filter_published(content.posts.clone(), include)
         let pages = filter_published(content.pages.clone(), include)
         let docs = filter_published(content.docs.clone(), include)

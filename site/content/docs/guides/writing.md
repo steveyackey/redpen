@@ -94,7 +94,7 @@ Raw HTML in Markdown is escaped by default. Tags such as `<kbd>` or `<div>` appe
 Enable raw HTML per trusted document with `raw_html: true` in frontmatter, or per build with `allow_raw_html: true` in `site.yaml`. Both disable Markdown's safe HTML filtering and pass markup through without sanitizing. Never enable them for user-submitted or untrusted Markdown. Prefer [shortcodes](shortcodes.md) or template markup.
 {{< /callout >}}
 
-When raw HTML is enabled, shortcodes, syntax highlighting, and TOC extraction still run. Markdown mirrors, `llms*.txt`, and search `text` keep the raw source as written.
+When raw HTML is enabled, shortcodes, syntax highlighting, and TOC extraction still run. Markdown mirrors and `llms*.txt` keep the HTML as written, without shortcode tags. So does the search `text`.
 
 ```yaml
 ---
@@ -138,7 +138,7 @@ title: "My Site"
 ```
 ````
 
-Shortcodes add callouts, figures, details, keyboard keys, link cards, cards, and steps without raw HTML. They render in HTML only; Markdown mirrors and llms bundles keep the shortcode source. See [Shortcodes](shortcodes.md).
+Shortcodes add callouts, figures, details, keyboard keys, link cards, cards, and steps without raw HTML. Markdown mirrors and llms bundles get their text, links, and images as plain Markdown. See [Shortcodes](shortcodes.md).
 
 ## Before you publish
 

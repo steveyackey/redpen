@@ -5,7 +5,7 @@ order: 3
 updated: "2026-12-27"
 ---
 
-Shortcodes are small markers written in Markdown. At render time redpen expands them into accessible HTML. Markdown mirrors, `llms*.txt`, and the `text` field of `search-index.json` keep the original Markdown exactly as written.
+Shortcodes are small markers written in Markdown. At render time redpen expands them into accessible HTML. Markdown mirrors and `llms*.txt` leave out the tags and keep what a reader sees: the text inside, titles as bold lines, and links and images as Markdown. A callout without a title gets its type as a word, such as "Danger". The `text` field of `search-index.json` does the same, without the addresses.
 
 A few rules apply to every shortcode:
 

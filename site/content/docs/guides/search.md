@@ -48,7 +48,7 @@ Each entry has this shape:
 | `date` | ISO date or `""` |
 | `reading_time` | Minutes, rounded up from `word_count / 200` |
 | `headings`, `heading_ids` | Titles of the headings on the page and their ids, in the same order |
-| `text` | Raw Markdown body: shortcodes and `.md` links stay unexpanded |
+| `text` | Markdown body without its shortcode tags and their addresses: the words in them stay, and `.md` links are not changed |
 
 Entries are excluded when the document is a draft, has `hidden: true`, has `sidebar: false` (docs), or sets `search: false`. The home page is indexed only when `content/pages/index.md` exists; a synthetic home page is not. `search-index.json` is listed under `llms.txt` tools and served as `application/json; charset=utf-8` via `_headers`.
 

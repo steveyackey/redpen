@@ -40,6 +40,8 @@ pub struct Doc {
     pub draft: bool
     pub template: str
     pub body: str
+    /// The body as readers get it, and its words for search, when it has shortcodes.
+    pub reader_copy: Option<ReaderCopy>
     pub html: str
     pub toc: Vec<TocEntry>
     pub excerpt: str
@@ -251,7 +253,8 @@ priv fn render_markdown(body: str) -> str {
 
 /// Render Markdown with the custom components of `ts`.
 pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> str {
-    render_markdown_depth(body, 0u64, unsafe_html, ts)
+    let html = render_markdown_depth(body, 0u64, unsafe_html, ts)
+    if body.contains("{{<") { unique_heading_ids(html) } else { html }
 }
 
 /// Give the boxes of a task list a name for screen readers.
@@ -409,6 +412,22 @@ priv fn doc_from_source(kind: DocKind, rel: str, src: str, blog_path: str, excer
     doc_from_source_with(kind, rel, src, blog_path, excerpt_len, false, TemplateSet.new())?
 }
 
+pub struct ReaderCopy {
+    pub markdown: str
+    pub words: str
+}
+
+priv fn reader_copy_of(body: str, ts: TemplateSet) -> Option<ReaderCopy> {
+    if !body.contains("{{<") { return .None }
+    .Some(ReaderCopy { markdown: reader_markdown(body, ts, true), words: reader_markdown(body, ts, false) })
+}
+
+/// The Markdown of a page for its copy and the llms files.
+pub fn doc_markdown(d: Doc) -> str { if d.reader_copy is .Some(c) { c.markdown.clone() } else { d.body.clone() } }
+
+/// The text of a page for search.
+pub fn doc_words(d: Doc) -> str { if d.reader_copy is .Some(c) { c.words.clone() } else { d.body.clone() } }
+
 pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet) -> Doc fails { yaml.Error } {
     let fm = split_frontmatter(src)?
     let data = fm.data
@@ -473,6 +492,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
         categories: categories,
         draft: draft,
         template: template,
+        reader_copy: reader_copy_of(body, ts),
         body: body,
         html: html,
         toc: toc,
@@ -504,7 +524,7 @@ pub fn list_markdown(root: str, rel_dir: str, mut out: Vec<str>) -> () needs { s
     out.sort()
 }
 
-pub fn load_collection(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+priv fn load_collection(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     load_collection_with(root, rel_dir, kind, blog_path, excerpt_len, false, TemplateSet.new())?
 }
 
@@ -539,7 +559,7 @@ pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: s
 /// default). URLs are `/<docs_path>/<rel-without-.md>/`, except root
 /// `index.md` -> `/<docs_path>/` and nested `index.md` -> its directory URL.
 /// Documents default to the `doc.html` template and `.Doc` kind.
-pub fn load_docs(root: str, docs_dir: str, docs_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+priv fn load_docs(root: str, docs_dir: str, docs_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     load_docs_with(root, docs_dir, docs_path, excerpt_len, false, TemplateSet.new())?
 }
 

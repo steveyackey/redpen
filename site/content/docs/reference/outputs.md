@@ -50,7 +50,7 @@ When `markdown_mirrors: true` (default), each content page gets a mirror at its 
 
 Mirror contents:
 
-- **Posts, pages, docs pages, and docs landing:** the raw Markdown body with frontmatter stripped. Shortcodes, fence `title=` metadata, and relative `.md` links stay as written.
+- **Posts, pages, docs pages, and docs landing:** the Markdown body without its frontmatter. Fence `title=` metadata and relative `.md` links stay as written. The tags of shortcodes and components are left out: the text inside stays, titles become bold lines, and links and images become Markdown. The same goes for the llms files.
 - **Home:** the body of `content/pages/index.md` when present and non-empty; otherwise a generated `# <title>` and blockquote description.
 - **Not generated for:** synthetic blog, tags, tag, topics, topic, search, and 404 routes, and a synthetic docs landing without a source `index.md`.
 - Mirrors are advertised with `<link rel="alternate" type="text/markdown">` and the default theme's `Read as Markdown` link. Both point directly at the mirror URL; link rewriting never changes them.
@@ -74,9 +74,9 @@ Mirror contents:
 | Path | Toggle | Contents |
 | --- | --- | --- |
 | `llms.txt` | `llms: true` | H1 title, blockquote description, `## Posts`, `## Docs` (per-section bundle links + pages), `## Pages` (including the home page when `index.md` exists), `## Feeds & tools` |
-| `llms-full.txt` | `llms: true` | Full raw Markdown body of every included post, page (including home), and doc, with title, canonical URL, and metadata (date/tags for posts, description for docs) |
+| `llms-full.txt` | `llms: true` | Full Markdown body of every included post, page (including home), and doc, with title, canonical URL, and metadata (date/tags for posts, description for docs) |
 | `llms-small.txt` | `llms: true` | Abridged digest: linked headings and description/excerpt per post, doc, and page; no full bodies |
-| `_llms-txt/docs.txt` | `llms: true` | Full raw Markdown bundle for the root docs section, when it has included docs |
+| `_llms-txt/docs.txt` | `llms: true` | Full Markdown bundle for the root docs section, when it has included docs |
 | `_llms-txt/docs-<slug>.txt` | `llms: true` | Per-section bundle; nested `guides/advanced` becomes `docs-guides-advanced.txt`; sections with no included docs get no bundle |
 | `search-index.json` | `search_index: true` | Compact deterministic JSON array of indexed entries |
 | `search/index.html` | `search_ui: true` + `search.html` | Static catalog plus one inline script |

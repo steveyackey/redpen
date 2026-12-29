@@ -1,0 +1,12 @@
+{#
+label: "Home: headline"
+description: "The headline in two colors, with the words under it"
+content: true
+fields:
+  title: {type: text, label: First line}
+  accent: {type: text, label: "Second line, in red"}
+#}
+<div class="hero-copy">
+  <h1>{{ title }}<br><span class="hero-red">{{ accent }}</span></h1>
+  {{ content }}
+</div>

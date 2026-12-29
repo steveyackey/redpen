@@ -1,0 +1,165 @@
+namespace redpen
+
+test "reader Markdown: built-in shortcodes become titles, links, pictures, and their own text" {
+    let body = "Before.\n\n{{< cards >}}\n{{< card title=\"One [1]\" href=\"/one/\" icon=\"★\" >}}\nBody **one**\n{{< /card >}}\n{{< card title=\"Two\" href=\"javascript:x\" description=\"Short\" >}}\n{{< /cards >}}\n\n{{< callout type=\"tip\" title=\"Good\" >}}\nWords.\n{{< /callout >}}\n\n{{< details >}}\nHidden\n{{< /details >}}\n{{< figure src=\"/a (1).png\" alt=\"A picture\" caption=\"Said\" >}}\n{{< link-card title=\"Guide\" href=\"/g/\" description=\"Start\" >}}\n\nPress {{< kbd >}}Esc{{< /kbd >}} now.\n"
+    assert reader_markdown(body, TemplateSet.new(), true) == "Before.\n\n**[One \\[1\\]](/one/)**\n\nBody **one**\n\n**Two**\n\nShort\n\n**Good**\n\nWords.\n\n**Details**\n\nHidden\n\n![A picture](</a (1).png>)\n\nSaid\n\n**[Guide](/g/)**\n\nStart\n\nPress Esc now.\n"
+}
+
+test "reader Markdown: code, unknown tags, and text without tags stay as written" {
+    let ts = TemplateSet.new()
+    for body in ["Plain {{ here }}.\n", "```markdown\n{{< card title=\"C\" >}}\n\n\nx\n{{< /card >}}\n```\n", "Use `{{< kbd >}}` here.\n", "{{< missing a=\"b\" >}}\nx\n{{< /missing >}}\n", "{{< callout >}}\nnever closed\n"] {
+        assert reader_markdown(body, ts, true) == body
+    }
+    let mixed = "{{< steps >}}\n1. One\n\n   ```\n   {{< steps >}}\n   ```\n{{< /steps >}}\n"
+    assert reader_markdown(mixed, ts, true) == "1. One\n\n   ```\n   {{< steps >}}\n   ```\n"
+}
+
+priv fn rd_templates() -> TemplateSet fails { TemplateError } {
+    let ts = TemplateSet.new()
+    for (name, html) in [
+        ("button", "<a class=\"b\" href=\"{{ href }}\">{{ text }}</a>"),
+        ("cta", "<p>{{ text }} <a href=\"{{ url }}\">{{ button }}</a></p>"),
+        ("logos", "<a href=\"{{ first_link }}\"><img src=\"{{ first_image }}\" alt=\"{{ first_alt }}\"></a>"),
+        ("video", "<video src=\"{{ src }}\" poster=\"{{ cover }}\"></video><a href=\"{{ url }}\">Watch</a>"),
+        ("films", "<video><source src=\"{{ src }}\">Too old</video>"),
+        ("icon", "<a href=\"{{ href }}\" aria-label=\"{{ label }}\"><svg><path d=\"M0\"/></svg></a>"),
+        ("tile", "<a href=\"{{ href }}\"><h3>{{ title }}</h3><p>{{ text }}</p></a>"),
+        ("wrap", "<a href=\"{{ href }}\">{{ content }}</a>"),
+        ("box", "<section><h4>{{ title }}</h4>{{ content }}<footer>{{ note }}</footer></section>"),
+        ("any", "<p>{{ attrs.word }} {{ attrs.other }}</p>"),
+        ("stat", "{#\nfields:\n  value: number\n  size: [1, 2]\n  secret: text\n#}\n<div class=\"s{{ size }}\">{{ value }}</div>"),
+        ("note", "<p>{{ text }}</p>"),
+        ("lines", "<ul>{% for i in items | split(\",\") %}<li>{{ i }}</li>{% endfor %}</ul><pre><code>{{ code }}</code></pre>"),
+        ("hide", "<b aria-hidden=\"true\">x<b>y</b></b><p hidden>z</p><style>a{}</style><!-- c --><i>{{ text }}</i>"),
+    ] { ts.add("components/$name.html", html)? }
+    ts
+}
+
+test "reader Markdown: a component gives what its template shows, with every address" {
+    let ts = rd_templates()?
+    for (tag, copy, words) in [
+        ("button text=\"Buy now\" href=\"/buy/\"", "[Buy now](/buy/)", "Buy now"),
+        ("cta text=\"Try it\" button=\"Start\" url=\"/go/\"", "Try it [Start](/go/)", "Try it Start"),
+        ("logos first_image=\"/l.png\" first_alt=\"Acme\" first_link=\"https://a.example/\"", "[![Acme](/l.png)](https://a.example/)", "Acme"),
+        ("video src=\"/v.mp4\" url=\"/w/\"", "[/v.mp4](/v.mp4) [Watch](/w/)", "Watch"),
+        ("films src=\"/v.mp4\"", "[/v.mp4](/v.mp4)", ""),
+        ("icon href=\"/git/\" label=\"GitHub\"", "[GitHub](/git/)", "GitHub"),
+        ("icon href=\"/git/\"", "[/git/](/git/)", ""),
+        ("tile href=\"/t/\" title=\"One\" text=\"Two\"", "### [One](/t/)\n\nTwo", "One\n\nTwo"),
+        ("any word=\"Read\" other=\"me\"", "Read me", "Read me"),
+        ("stat value=\"42\" size=\"2\" secret=\"no\"", "42", "42"),
+        ("lines items=\"a,b\" code=\"x &lt; y\"", "- a\n- b\n\n```\nx &lt; y\n```", "a\n\nb\n\nx &lt; y"),
+        ("hide text=\"Seen\"", "Seen", "Seen"),
+        ("button text=\"Call\" href=\"whatsapp://send?a=1&b=2\"", "[Call](whatsapp://send?a=1&b=2)", "Call"),
+    ] {
+        let end = if copy.is_empty() { "" } else { "\n" }
+        assert reader_markdown("{{< $tag >}}\n", ts, true) == "$copy$end"
+        if !words.is_empty() { assert reader_markdown("{{< $tag >}}\n", ts, false) == "$words\n" }
+    }
+}
+
+test "reader Markdown: text around the content keeps its order" {
+    let ts = rd_templates()?
+    let boxed = "{{< box title=\"T\" note=\"Last\" >}}\nInner\n{{< /box >}}\nAfter\n"
+    assert reader_markdown(boxed, ts, true) == "#### T\n\nInner\n\nLast\n\nAfter\n"
+    assert reader_markdown("{{< wrap href=\"/x/\" >}}\nInner\n{{< /wrap >}}\n", ts, true) == "[Inner](/x/)\n"
+    assert reader_markdown("{{< wrap href=\"/x/\" >}}\nOne\n\nTwo\n{{< /wrap >}}\n", ts, true) == "One\n\nTwo\n\n[/x/](/x/)\n"
+    assert reader_markdown("See {{< wrap href=\"/x/\" >}}this{{< /wrap >}}.\n", ts, true) == "See [this](/x/).\n"
+    assert reader_markdown("See {{< wrap href=\"/x/\" >}}this{{< /wrap >}}.\n", ts, false) == "See this.\n"
+    assert reader_markdown("A {{< button text=\"b\" href=\"/b/\" >}}, c.\n", ts, true) == "A [b](/b/), c.\n"
+}
+
+test "reader Markdown: a text can't start code, a comment, a heading, or a list" {
+    let ts = rd_templates()?
+    for (text, copy) in [("```sh", "\\`\\`\\`sh"), ("<!-- x", "\\<!-- x"), ("# x", "\\# x"), ("- x", "\\- x"), ("~~~", "\\~~~"), ("a < b", "a < b"), ("snake_case", "snake_case"), ("*a*", "\\*a\\*"), ("[a](b)", "\\[a\\](b)")] {
+        assert reader_markdown("{{< note text='$text' >}}\n\nNext.\n", ts, true) == "$copy\n\nNext.\n"
+        assert reader_markdown("{{< card title=\"T\" description='$text' >}}\n\nNext.\n", ts, true) == "**T**\n\n$copy\n\nNext.\n"
+    }
+    let html = render_markdown(reader_markdown("{{< note text='```' >}}\n\nNext *one*.\n", ts, true))
+    assert html.contains("<em>one</em>")
+}
+
+test "reader Markdown: a callout without a title keeps its kind as a word" {
+    let ts = TemplateSet.new()
+    assert reader_markdown("{{< callout type=\"danger\" >}}\nHot.\n{{< /callout >}}\n", ts, true) == "**Danger**\n\nHot.\n"
+    assert reader_markdown("{{< callout >}}\nPlain.\n{{< /callout >}}\n", ts, true) == "Plain.\n"
+    assert reader_markdown("{{< card description=\"Only this\" >}}\n", ts, true) == "Only this\n"
+}
+
+test "components: a link field refuses only addresses that run code" {
+    let ts = rd_templates()?
+    for bad in ["javascript:alert(1)", " JaVaScRiPt:alert(1)", "java\tscript:alert(1)", "data:text/html,x", "vbscript:x"] {
+        let tag = "{{< button href=\"$bad\" text=\"Go\" >}}"
+        assert render_markdown_with(tag, false, ts).contains("href=\"\"")
+        assert reader_markdown(tag, ts, true) == "Go\n"
+        let told = refused_links(tag, ts)
+        assert told.len() == 1u64 && told[0].contains("component button") && told[0].contains("`href`")
+    }
+    for good in ["/a/", "../b.md", "#c", "//cdn.example/x", "https://example.com/", "mailto:a@example.com", "tel:+123", "whatsapp://send", "ftp://f.example/", "webcal://c.example/", "sip:a@b.example", "slack://open", "/data:x"] {
+        let tag = "{{< button href=\"$good\" text=\"Go\" >}}"
+        assert render_markdown_with(tag, false, ts).contains("href=\"$good\"")
+        assert reader_markdown(tag, ts, true) == "[Go]($good)\n"
+        assert refused_links(tag, ts).is_empty()
+    }
+}
+
+test "heading ids stay unique across shortcodes" {
+    let html = render_markdown("## Same\n\n{{< card title=\"A\" >}}\n## Same\n{{< /card >}}\n\n{{< card title=\"B\" >}}\n## Same\n{{< /card >}}\n\n## Same\n")
+    let ids: Vec<str> = Vec.new()
+    for entry in toc_from_html(html) { ids.push(entry.id.clone()) }
+    let seen: Set<str> = Set.new()
+    for id in ids { seen.insert(id.clone()) }
+    assert ids.len() == 4u64 && seen.len() == 4u64
+    assert ids[0] == "same"
+}
+
+priv fn rd_shown(html: str, title: str, inner: str) -> str fails { TemplateError } {
+    let ts = TemplateSet.new()
+    ts.add("components/one.html", html)?
+    if html.contains("{{ content }}") { return reader_markdown("{{< one title=\"$title\" >}}\n$inner\n{{< /one >}}\n", ts, true) }
+    reader_markdown("{{< one title=\"$title\" >}}\n", ts, true)
+}
+
+test "reader Markdown: marks close in the right order, and no words are lost" {
+    for (html, title, copy) in [
+        ("<b>{{ title }} <a href=\"/x/\"><b>go</b></a></b>", "Price —", "**Price — [go](/x/)**"),
+        ("<b>Save 20% <a href=\"/buy/\"><b>Buy</b></a></b>", "", "**Save 20% [Buy](/buy/)**"),
+        ("<STYLE>a{}</STYLE><P>One</P><Script>x</SCRIPT >Two", "", "One\n\nTwo"),
+        ("<ul><li hidden>No<li>Yes</ul><p hidden>No<p>Also</p><div><p hidden>No</div>Last", "", "- Yes\n\nAlso\n\nLast"),
+        ("<pre>if a < b<br>go <a href=\"/x/\">there</a></PRE>After", "", "```\nif a < b\ngo there\n```\n\n[there](/x/)\n\nAfter"),
+        ("Run <code>a_*b*</code> or <code>x`y</code>", "", "Run `a_*b*` or `` x`y ``"),
+        ("<span>42</span><span>Users</span> H<sub>2</sub>O <b>a</b>, b", "", "42 Users H2O **a**, b"),
+        ("<a href=\"/x/\"></a><a href=\"#\"></a>", "", "[/x/](/x/)"),
+        ("<ol start=\"3\"><li>One<ul><li>In</li></ul></li><li>Two</li></ol>", "", "3. One\n   - In\n4. Two"),
+        ("<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>", "", "A | B\n1 | 2"),
+        ("<p style=\"display: none\">No</p>Caf&eacute;", "", "Café"),
+        ("<video poster=\"/p.png\" src=\"/v.mp4\" title=\"Tour\">Old? <a href=\"/dl/\">Get it</a></video>", "", "![Tour](/p.png) [Tour](/v.mp4) [Get it](/dl/)"),
+        ("[Note]: read", "", "\\[Note]: read"),
+        ("</b></a></li></ol><b><a href=\"/x/\">", "T", "[/x/](/x/)"),
+    ] { assert rd_shown(html, title, "")? == "$copy\n" }
+    assert rd_shown("<a href=\"/x/\">Our <b>best {{ content }}</b></a>", "", "offer")? == "[Our **best**](/x/)\n\noffer\n"
+    assert rd_shown("<div hidden>{{ content }}</div>After", "", "Seen")? == "Seen\n\nAfter\n"
+}
+
+test "reader Markdown: any template gives a copy, across seeds" (seed: u64) {
+    let pieces = ["<b>", "</b>", "<strong>", "</STRONG>", "<a href=\"/é/\">", "<a>", "</a>", "<code>", "</code>", "<pre>", "</pre>", "<ul>", "<ol start=\"9\">", "<li>", "</li>", "</ul>", "</ol>", "<p hidden>", "<div aria-hidden=\"true\">", "</div>", "<h2>", "</h2>", "<br>", "<table><tr><td>", "</td>", "<style>", "</STYLE>", "<!--", "-->", "<", "</", "<img alt=\"—\" src=\"/日.png\">", "<video>", "</video>", "{{ title }}", "{{ content }}", "é — 日本", " ", "`", "**", "&eacute;", "&", "😀", "[x]:", "\n", "\\"]
+    let state = seed
+    for _ in 0..200 {
+        let html = ""
+        state = prop_next(state)
+        let count = (state >> 16u64) % 14u64
+        for _ in 0..count {
+            state = prop_next(state)
+            html.push(pieces[(state >> 16u64) % pieces.len()])
+        }
+        let ts = TemplateSet.new()
+        ts.add("components/one.html", html)?
+        for body in ["{{< one title=\"é —\" >}}\n日本\n{{< /one >}}\n", "a {{< one title=\"—\" >}}é{{< /one >}} b\n", "- x\n\n  {{< one title=\"日\" >}}\n"] {
+            for marked in [true, false] {
+                let copy = reader_markdown(body, ts, marked)
+                assert copy.is_empty() || copy.ends_with("\n")
+                assert !copy.contains("{{ title")
+            }
+        }
+    }
+}

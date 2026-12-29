@@ -832,3 +832,27 @@ test "cli regression: check reports output collisions and honours drafts config"
         assert failed.2.contains("both build to `same/index.html`")
     }
 }
+
+test "cli: search reads the words of custom components, and not their addresses" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        write_text_file("/c", "site.yaml", "title: C\nbase_url: https://example.com\n")?
+        write_text_file("/c", "templates/components/go.html", "<a href=\"{{ go_link }}\">{{ go }}</a>")?
+        write_text_file("/c", "content/pages/a.md", "---\ntitle: A\n---\n{{< go go=\"Linux/macOS\" go_link=\"/secretplace/\" >}}\n")?
+        assert cli_test_run(["search", "Linux/macOS", "/c", "--json"]).1.contains("\"/a/\"")
+        assert !cli_test_run(["search", "secretplace", "/c", "--json"]).1.contains("\"/a/\"")
+    }
+}
+
+test "cli: check and audit name the page and the field of a refused link" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        write_text_file("/c", "site.yaml", "title: C\nbase_url: https://example.com\n")?
+        write_text_file("/c", "templates/components/go.html", "<a href=\"{{ href }}\">Go</a>")?
+        write_text_file("/c", "content/pages/a.md", "---\ntitle: A\n---\n{{< go href=\"javascript:x\" >}}\n")?
+        write_text_file("/c", "public/index.html", "<h1>x</h1>")?
+        for command in ["check", "audit"] {
+            let told = cli_test_run([command.clone(), "/c"])
+            assert told.0 != 0u8
+            assert "${told.1}${told.2}".contains("page `a.md`: component go: the address in `href`")
+        }
+    }
+}

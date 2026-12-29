@@ -60,8 +60,39 @@ The comment at the top is optional. Without it the fields are read from the temp
 | `accent: color` | Color |
 | `plan: {type: text, label: Plan name, default: Free}` | With a label and a default |
 
+## A whole page
+
+A page can be made of components, so its layout stays in the templates and its words stay in one Markdown file. Give each part of the page a component, put them in the page in order, and let the page template print `{{ page.content }}`.
+
+```markdown
+{{< band >}}
+## What you can build
+
+{{< features >}}
+{{< feature >}}
+### [Blogs](../docs/guides/blogs.md)
+
+Posts with tags, series, and RSS.
+{{< /feature >}}
+{{< /features >}}
+{{< /band >}}
+```
+
+In `redpen edit`, click any text to change it, or select a part to change its fields. The home page of this site is made this way: see its [Markdown](https://github.com/steveyackey/redpen/blob/main/site/content/pages/index.md) and its [components](https://github.com/steveyackey/redpen/tree/main/site/templates/components).
+
+## In the Markdown copy
+
+The [Markdown copy](seo-and-agents.md) of a page, the `llms` files, and search leave out the tags of components and keep what a reader sees. The text between the tags stays as you wrote it. The rest comes from the HTML of your template:
+
+- Headings, lists, and code in the template become Markdown. Other text becomes plain paragraphs.
+- Links, images, videos, and frames keep their addresses. A link without text uses its `aria-label`.
+- Hidden parts are left out: `hidden`, `aria-hidden="true"`, inline SVG, and styles.
+
+Fields that the template uses only for a class or a style are not in the copy.
+
 ## Rules
 
+- A `link` field that holds a `javascript:`, `vbscript:`, or `data:` address is left empty. `redpen check` and `redpen audit` name the page and the field.
 - Components work in the middle of a sentence and inside other components.
 - A component with the name of a [built-in shortcode](shortcodes.md) replaces it.
 - A template error in a component stops `redpen check` and `redpen build` and names the template or the page that uses it.

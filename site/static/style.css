@@ -165,18 +165,18 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .hero-art img { display: block; width: 100%; height: auto; }
 .hero-copy h1 { margin: 0 0 1.375rem; font-size: var(--t-hero); line-height: .96; letter-spacing: -.055em; font-weight: 850; color: var(--strong); }
 .hero-red { color: var(--red); text-shadow: 0 0 48px rgba(255,46,67,.32); }
-.hero-lead { max-width: 54ch; margin: 0 0 1.75rem; color: var(--text-soft); font-size: var(--t-l); line-height: 1.6; }
-.hero-lead strong { color: var(--strong); white-space: nowrap; }
+.hero-copy > p { max-width: 54ch; margin: 0 0 1.75rem; color: var(--text-soft); font-size: var(--t-l); line-height: 1.6; }
+.hero-copy > p strong { color: var(--strong); white-space: nowrap; }
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; margin-bottom: 1.375rem; }
 .install { margin: 0 0 1.625rem; max-width: 36rem; }
 /* A long command wraps instead of running under its Copy button. */
 .install code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.install-label { margin: .75rem 0 .25rem; color: var(--text-soft); font-size: var(--t-s); font-weight: 600; }
+.install > p { margin: .75rem 0 .25rem; color: var(--text-soft); font-size: var(--t-s); font-weight: 600; }
 .install pre { margin: 0; padding: .75rem .875rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--code-bg); color: var(--code-text); font-size: var(--t-xs); line-height: 1.6; white-space: pre; overflow-x: auto; }
 .install pre code { font-size: inherit; }
 .install .code-box pre { padding-right: 4.75rem; }
-.install-note { margin: .75rem 0 0; color: var(--muted); font-size: var(--t-xs); }
-.install-note a { color: var(--text-soft); }
+.small-print > p { margin: .75rem 0 0; font-weight: 400; color: var(--muted); font-size: var(--t-xs); }
+.small-print a { color: var(--text-soft); }
 
 
 

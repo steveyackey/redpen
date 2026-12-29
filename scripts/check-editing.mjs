@@ -515,6 +515,25 @@ try {
   await click(button("Publish", "#selection"));
   await until("a draft is published from the list", 'return /Published 1 page/.test(document.querySelector("#toasts").textContent)');
   expect("the start page no longer lists it as a draft", await run('return document.querySelector("#welcome a").textContent') === first, false);
+
+  // ---- A page made of components: the home page of use-redpen.dev ------------
+  const home = path.join(work, "home"), words = path.join(home, "content/pages/index.md");
+  fs.cpSync(new URL("../site", import.meta.url), home, { recursive: true, filter: (from) => !/\/public$/.test(from) });
+  const written = fs.readFileSync(words, "utf8");
+  await size(1440, 900);
+  await open(home, "content/pages/index.md");
+  await settled("content/pages/index.md");
+  const inHome = (code) => run(`const f = document.querySelector("#page"), d = f.contentDocument; ${code}`);
+  await inHome(`const p = [...d.querySelectorAll("article p")].find((p) => p.textContent.startsWith("Build once")); p.scrollIntoView({ block: "center" }); f.contentWindow.focus(); (p.closest("[contenteditable=true]") ?? p).focus(); d.getSelection().selectAllChildren(p); d.getSelection().collapseToEnd()`);
+  await send("Input.insertText", { text: " FEATURE" });
+  const saved = async (word) => { for (let i = 0; i < 100 && !fs.readFileSync(words, "utf8").includes(word); i++) await sleep(50); return fs.readFileSync(words, "utf8"); };
+  expect("the home page after typing in a feature", await saved("FEATURE"), written.replace("series, drafts, and RSS.", "series, drafts, and RSS. FEATURE"));
+  await inHome('const h = d.querySelector("h1"); h.scrollIntoView({ block: "center", behavior: "instant" })');
+  const h1 = await inHome('const a = f.getBoundingClientRect(), r = d.querySelector("h1").getBoundingClientRect(); return { x: a.x + r.x + 40, y: a.y + r.y + r.height / 4 }');
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...h1, button: "left", clickCount: 1 });
+  await until("the form of the headline", 'const l = [...document.querySelectorAll("#details label")].find((l) => l.textContent.startsWith("First line")); const i = l?.querySelector("input") ?? document.getElementById(l?.htmlFor); if (!i) return false; i.focus(); i.select(); return true');
+  await send("Input.insertText", { text: "HEADLINE in." });
+  expect("the home page after a new headline", await saved("HEADLINE"), written.replace("series, drafts, and RSS.", "series, drafts, and RSS. FEATURE").replace('title="markdown in."', 'title="HEADLINE in."'));
 } catch (error) {
   failures.push(error.message);
 }

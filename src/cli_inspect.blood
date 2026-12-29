@@ -254,7 +254,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
     try {
         let cfg = load_config(root)?
         let ts = load_templates(join_path(root, cfg.templates_dir))?
-        let content = load_site_content(root, cfg)?
+        let content = load_site_content(root, cfg, TemplateSet.new())?
         let published = SiteContent {
             posts: filter_published(content.posts.clone(), cfg.include_drafts),
             pages: filter_published(content.pages.clone(), cfg.include_drafts),

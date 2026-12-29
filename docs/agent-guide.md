@@ -10,7 +10,7 @@ redpen v3 is designed to be driven by software agents without a browser or build
 | `/llms-full.txt` | Markdown | All post/page (including home)/doc bodies for full-context reading |
 | `/llms-small.txt` | Markdown | Abridged digest (H1, blockquote summary, heading + canonical URL + description/excerpt per item) for tight context budgets |
 | `/_llms-txt/docs*.txt` | Markdown | Per-section docs bundles: root docs is `/_llms-txt/docs.txt`; nested `guides/advanced` becomes `/_llms-txt/docs-guides-advanced.txt` |
-| `<url>/index.md` | Markdown | Raw Markdown mirror next to every page (frontmatter stripped; source `.md` links, shortcodes, and fence `title=` metadata preserved) |
+| `<url>/index.md` | Markdown | Markdown copy next to every page (without frontmatter; `.md` links and fence `title=` metadata as written; shortcodes and components as their text, links, and images) |
 | `/search-index.json` | JSON | Structured catalog for search/tooling (when `search_index: true`, default) |
 | `/feed.xml`, `/sitemap.xml`, `/robots.txt` | XML / text | Standard feed/sitemap/crawler files (sitemap includes docs, topics, and paginated routes) |
 | `_headers`, `_redirects`, `.redpen-manifest.json` | text / JSON | Hosting headers (incl. `text/markdown; charset=utf-8` for mirrors, `application/json` for `search-index.json`), alias redirects, and the deterministic list of output paths written by the build (drives stale-file pruning; unknown files like `CNAME` are preserved) |
@@ -38,17 +38,17 @@ Compact JSON array, deterministic order: posts newest first, then pages (home pa
   "reading_time": 3,
   "headings": ["Requirements", "Steps"],
   "heading_ids": ["requirements", "steps"],
-  "text": "raw markdown body…"
+  "text": "markdown body…"
 }
 ```
 
-`kind` is `"post"`, `"page"`, or `"doc"`; `section` is the docs section slug or `""`; `headings` is the TOC titles list and `heading_ids` holds their ids; `text` is the raw Markdown body (shortcodes and `.md` links unexpanded).
+`kind` is `"post"`, `"page"`, or `"doc"`; `section` is the docs section slug or `""`; `headings` is the TOC titles list and `heading_ids` holds their ids; `text` is the Markdown body without shortcode tags and their addresses (`.md` links as written).
 
 ## Link behavior
 
 - Markdown outputs (mirrors, `llms*.txt`, `search-index.json` `text`) keep links as written, so follow `.md` links directly.
 - Rendered Markdown body HTML rewrites relative/root-relative `.md` hrefs to page URLs (trailing slash, `./`/`../` resolved, `#fragment` kept). Template links (the "Read as Markdown" mirror link and `<link rel="alternate">`) are not rewritten; they keep the mirror `.md` URL. External `http(s)://`, `mailto:`, and `javascript:` links are untouched.
-- Raw HTML in Markdown is escaped by default (`raw_html: true` per trusted doc or `allow_raw_html: true` site-wide opt-in); Markdown mirrors and `llms*.txt` keep raw source (shortcodes, fence titles, and `.md` links unexpanded).
+- Raw HTML in Markdown is escaped by default (`raw_html: true` per trusted doc or `allow_raw_html: true` site-wide opt-in); Markdown mirrors and `llms*.txt` keep it as written, with fence titles and `.md` links, and hold the text of shortcodes without their tags.
 - Agents that prefer HTML can use the same page URLs already given in `llms.txt` and `search-index.json`.
 
 ## CLI for agents

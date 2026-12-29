@@ -60,7 +60,7 @@
 ## Agentic SEO / Markdown delivery
 
 - `/llms.txt` (llmstxt.org format: H1, blockquote summary, Posts/Docs/Pages/Feeds & tools sections with links and descriptions), `/llms-full.txt` (all content markdown), `/llms-small.txt` (abridged digest without full bodies), per-section `/_llms-txt/docs*.txt` bundles.
-- `/search-index.json` deterministic JSON (posts newest, pages with home first, docs nav order) with TOC `headings`, `section`, and raw Markdown `text`; drafts/hidden docs excluded.
+- `/search-index.json` deterministic JSON (posts newest, pages with home first, docs nav order) with TOC `headings`, `section`, and Markdown `text` without shortcode tags; drafts/hidden docs excluded.
 - Markdown mirrors next to HTML (`.../index.md`) and `<link rel="alternate" type="text/markdown">`; HTML-only `.md` link rewriting keeps mirrors/llms/search links valid for agents. Home page `index.md` is included in search and llms outputs.
 - `.redpen-manifest.json` gives hosts/agents the exact output path list; rebuilds prune stale generated files without touching unknown files.
 - `_headers` sets markdown content type explicitly per mirror for Cloudflare Pages/Netlify and lists `search-index.json` as JSON; `_redirects` emits 301s for frontmatter `aliases` (including docs).

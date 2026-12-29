@@ -250,7 +250,7 @@ priv fn search_entry_value(d: Doc, base_url: str) -> Value {
     }
     m.insert("headings", Value.List(heading_values))
     m.insert("heading_ids", Value.List(id_values))
-    m.insert("text", Value.Str(d.body.clone()))
+    m.insert("text", Value.Str(doc_words(d)))
     Value.Map(m)
 }
 
@@ -397,6 +397,7 @@ priv fn search_score_doc(d: Doc, terms: Vec<SearchTerm>, phrase: str, kf: str, t
         if !tag_ok { return .None }
     }
 
+    let body = doc_words(d)
     let title = search_fold(d.title)
     let headings = search_extract_headings(d.html)
     let heading_texts = Vec.with_capacity(headings.len())
@@ -408,7 +409,7 @@ priv fn search_score_doc(d: Doc, terms: Vec<SearchTerm>, phrase: str, kf: str, t
         (12u64, 100u64, heading_lines.clone()),
         (10u64, 40u64, search_lines(d.tags)),
         (6u64, 40u64, search_lines([d.description.clone(), d.excerpt.clone()])),
-        (2u64, 20u64, search_fold(d.body)),
+        (2u64, 20u64, search_fold(body)),
     ]
 
     let n = terms.len()
@@ -448,7 +449,7 @@ priv fn search_score_doc(d: Doc, terms: Vec<SearchTerm>, phrase: str, kf: str, t
         url: d.url.clone(),
         kind: kind,
         score: score,
-        snippet: search_make_snippet(words, d.body, d.description, d.excerpt),
+        snippet: search_make_snippet(words, body, d.description, d.excerpt),
         anchor: search_anchor(title, headings, terms, phrase),
         matched: matched,
     })
