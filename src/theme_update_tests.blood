@@ -2,7 +2,9 @@ namespace redpen
 
 /// A site as `release` made it, with the templates and styles it shipped.
 priv fn theme_test_site(root: str, kind: str, release: str) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    // The disk in memory starts empty, and an update is tried in the temporary directory.
+    // An update is tried in the temporary directory. The disk in memory starts without one, and on Windows it
+    // writes paths with "/" where the system joins them with "\\", so only a directory at the top works there.
+    if std.os.windows() { std.sys.Env.Test.set("TEMP", "C:/") }
     std.sys.Fs.make_dir_all(std.sys.temp_dir())?
     let _ = scaffold_site(root)?
     std.sys.Fs.remove_tree("$root/templates")?
