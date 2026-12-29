@@ -526,14 +526,16 @@ try {
   const inHome = (code) => run(`const f = document.querySelector("#page"), d = f.contentDocument; ${code}`);
   await inHome(`const p = [...d.querySelectorAll("article p")].find((p) => p.textContent.startsWith("Build once")); p.scrollIntoView({ block: "center" }); f.contentWindow.focus(); (p.closest("[contenteditable=true]") ?? p).focus(); d.getSelection().selectAllChildren(p); d.getSelection().collapseToEnd()`);
   await send("Input.insertText", { text: " FEATURE" });
-  const saved = async (word) => { for (let i = 0; i < 100 && !fs.readFileSync(words, "utf8").includes(word); i++) await sleep(50); return fs.readFileSync(words, "utf8"); };
-  expect("the home page after typing in a feature", await saved("FEATURE"), written.replace("series, drafts, and RSS.", "series, drafts, and RSS. FEATURE"));
+  // Saving puts today in `updated`, whatever day this runs.
+  const undated = (text) => text.replace(/^updated: .*$/m, "updated: today");
+  const saved = async (word) => { for (let i = 0; i < 100 && !fs.readFileSync(words, "utf8").includes(word); i++) await sleep(50); return undated(fs.readFileSync(words, "utf8")); };
+  expect("the home page after typing in a feature", await saved("FEATURE"), undated(written).replace("series, drafts, and RSS.", "series, drafts, and RSS. FEATURE"));
   await inHome('const h = d.querySelector("h1"); h.scrollIntoView({ block: "center", behavior: "instant" })');
   const h1 = await inHome('const a = f.getBoundingClientRect(), r = d.querySelector("h1").getBoundingClientRect(); return { x: a.x + r.x + 40, y: a.y + r.y + r.height / 4 }');
   for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...h1, button: "left", clickCount: 1 });
   await until("the form of the headline", 'const l = [...document.querySelectorAll("#details label")].find((l) => l.textContent.startsWith("First line")); const i = l?.querySelector("input") ?? document.getElementById(l?.htmlFor); if (!i) return false; i.focus(); i.select(); return true');
   await send("Input.insertText", { text: "HEADLINE in." });
-  expect("the home page after a new headline", await saved("HEADLINE"), written.replace("series, drafts, and RSS.", "series, drafts, and RSS. FEATURE").replace('title="markdown in."', 'title="HEADLINE in."'));
+  expect("the home page after a new headline", await saved("HEADLINE"), undated(written).replace("series, drafts, and RSS.", "series, drafts, and RSS. FEATURE").replace('title="markdown in."', 'title="HEADLINE in."'));
 } catch (error) {
   failures.push(error.message);
 }
