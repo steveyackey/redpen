@@ -130,6 +130,14 @@ priv fn leads_nowhere(path: str) -> bool needs { std.sys.Fs } {
     try {
         let _ = std.sys.Fs.read(path)?
         false
+    } catch { std.sys.IoError { kind, .. } => kind is .NotFound || lists_nothing(path) }
+}
+
+/// The same for a link to a directory on Windows, which does not read those as files.
+priv fn lists_nothing(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = std.sys.Fs.list(path)?
+        false
     } catch { std.sys.IoError { kind, .. } => kind is .NotFound }
 }
 
