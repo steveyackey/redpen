@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.12.0](https://github.com/steveyackey/redpen/compare/v0.11.1...v0.12.0) (2026-12-29)
+
+### Features
+
+* add update-theme, which brings the styles and templates of a site up to date ([2ea0e99](https://github.com/steveyackey/redpen/commit/2ea0e99dea7197a5c190b77a8bde2383ee2d375d))
+* say more clearly what update-theme does not update, and why ([e7e13d9](https://github.com/steveyackey/redpen/commit/e7e13d947daa98b9d21d35ce51f9e1d3db50263a))
+
+### Bug Fixes
+
+* read a list after a footnote as a list, and match many component tags quickly ([9f64813](https://github.com/steveyackey/redpen/commit/9f64813956f8cae06bab8cd7b56cadfbf4198699))
+
 ## [0.11.1](https://github.com/steveyackey/redpen/compare/v0.11.0...v0.11.1) (2026-12-29)
 
 ### Bug Fixes
