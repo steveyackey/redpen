@@ -52,7 +52,7 @@ Links inside `llms.txt` and the per-section bundles use `site.yaml`'s `base_url`
 
 Each page has a mirror with frontmatter stripped: a heading, the description, and the raw Markdown body. Links written as relative `.md` paths such as `[Shortcodes](shortcodes.md)` become the address of the page (`/docs/guides/shortcodes/`) in the HTML, the mirrors, and the bundles. Any `#fragment` stays.
 
-This happens only in HTML. The rendered page, the mirror, `llms*.txt`, and the search index stay consistent without duplicating content.
+The page, its mirror, and `llms*.txt` lead to the same places.
 
 ## The search index
 

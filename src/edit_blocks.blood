@@ -151,7 +151,7 @@ priv fn close_run(src: str, tags: Vec<ScTag>, mut run: Vec<(u64, u64)>, mut cuts
 priv fn edit_region(src: str, outer_defs: str, depth: u64, unsafe_html: bool, ts: TemplateSet) -> Value {
     let defs = "$outer_defs${link_definitions(src)}"
     let tags = sc_scan_tags(src)
-    let closes = sc_match_tags(tags, ts)
+    let closes = sc_match_tags(tags, ts, false)
     let cuts: Vec<u64> = Vec.new()
     let joined: Vec<(u64, u64)> = Vec.new()
     let pos: u64 = 0u64

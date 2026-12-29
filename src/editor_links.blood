@@ -100,7 +100,9 @@ priv fn push_inline_links(s: str, from: u64, end: u64, raw: bool, mut out: Vec<(
     // link, and a link holds no other, so the brackets before one, up to `spent`, are only text.
     let open: Vec<bool> = Vec.new()
     let spent: u64 = 0u64
-    let comment_ends = true
+    // The end of the line, and up to where no comment ends.
+    let line_end = from
+    let open_until = from
     let line_start = true
     // Inside a shortcode or an HTML tag, the only places where `name="value"` can be a link.
     let tag = false
@@ -127,11 +129,13 @@ priv fn push_inline_links(s: str, from: u64, end: u64, raw: bool, mut out: Vec<(
         if (b == '<' || b == '%') && s[from..i].ends_with("{{") { tag = true }
         if b == '<' && i + 1u64 < end && is_ascii_alpha(s.byte(i + 1u64)) { tag = true }
         if (b == '>' && !line_start) || (b == '%' && s[i..end].starts_with("%}}")) { tag = false }
-        if b == '<' && comment_ends && s[i..end].starts_with("<!--") {
-            let close = find_from(s, i + 4u64, "-->") ?? end
-            comment_ends = close < end
-            if comment_ends {
-                i = close + 3u64
+        if b == '<' && i >= open_until && s[i..end].starts_with("<!--") {
+            // On its own line only: rows of a table are texts of their own, and looking further would read
+            // a text again for each comment that stays open.
+            if i >= line_end { line_end = std.num.min(find_from(s, i, "\n") ?? end, end) }
+            let close = if i + 4u64 <= line_end { s[i + 4u64..line_end].find("-->") ?? u64.MAX } else { u64.MAX }
+            if close == u64.MAX { open_until = line_end } else {
+                i += close + 7u64
                 tag = false
                 continue
             }
@@ -166,14 +170,14 @@ priv fn inside_containers(line: str) -> str {
         while at < n && is_ws(line.byte(at)) { at += 1u64 }
         if at >= n { return "" }
         let b = line.byte(at)
-        let gap = at + 1u64 < n && line.byte(at + 1u64) == ' '
+        let gap = at + 1u64 >= n || is_ws(line.byte(at + 1u64))
         if b == '>' || (gap && (b == '-' || b == '*' || b == '+')) {
             at += 1u64
             continue
         }
         let digits = at
         while digits < n && is_ascii_digit(line.byte(digits)) { digits += 1u64 }
-        if digits > at && digits + 1u64 < n && (line.byte(digits) == '.' || line.byte(digits) == ')') && line.byte(digits + 1u64) == ' ' {
+        if digits > at && digits < n && (line.byte(digits) == '.' || line.byte(digits) == ')') && (digits + 1u64 >= n || is_ws(line.byte(digits + 1u64))) {
             at = digits + 1u64
             continue
         }
@@ -230,29 +234,160 @@ priv fn same_run(text: str, b: u8) -> u64 {
     n
 }
 
-/// Whether indented code can follow this line without an empty line between them.
-priv fn is_heading_line(text: str) -> bool {
+/// Whether indented code can follow this line without an empty line between them. `inside` tells whether
+/// it follows a line of the same paragraph, which `===` and `---` make a heading.
+priv fn is_heading_line(text: str, inside: bool) -> bool {
     let level = same_run(text, '#')
-    if level > 0u64 { return level < 7u64 && (level == text.len() || text.byte(level) == ' ') }
-    !text.is_empty() && (same_run(text, '=') == text.len() || same_run(text, '-') == text.len())
+    if level > 0u64 { return level < 7u64 && (level == text.len() || is_ws(text.byte(level))) }
+    let rule = same_run(text, '-')
+    !text.is_empty() && ((inside && same_run(text, '=') == text.len()) || (rule == text.len() && (inside || rule > 2u64)))
 }
 
-/// How many quote marks a line starts with, and where the text after them begins.
-priv fn quote_marks(line: str) -> (u64, u64) {
+/// Whether `text` starts with a list number other than 1, which cannot end a paragraph.
+priv fn is_later_number(text: str) -> bool {
+    !text.is_empty() && is_ascii_digit(text.byte(0)) && !text.starts_with("1.") && !text.starts_with("1)")
+}
+
+/// The column of the byte at `to`, where a tab goes on to the next multiple of four.
+priv fn column_at(line: str, to: u64) -> u64 {
+    let column: u64 = 0u64
+    for i in 0..to { column = if line.byte(i) == '\t' { column / 4u64 * 4u64 + 4u64 } else { column + 1u64 } }
+    column
+}
+
+/// How many quote marks a line starts with, where the text after them begins, and the column of that place.
+/// A quote may stand in one of the open list `items`.
+priv fn quote_marks(line: str, items: Vec<(u64, u64)>) -> (u64, u64, u64) {
     let count: u64 = 0u64
     let at: u64 = 0u64
+    let column: u64 = 0u64
+    let mark: u64 = 0u64
     loop {
         let i = at
-        while i < line.len() && i < at + 3u64 && line.byte(i) == ' ' { i += 1u64 }
-        if i >= line.len() || line.byte(i) != '>' { return (count, at) }
-        at = if i + 1u64 < line.len() && line.byte(i + 1u64) == ' ' { i + 2u64 } else { i + 1u64 }
+        while i < line.len() && (line.byte(i) == ' ' || line.byte(i) == '\t') {
+            mark = if line.byte(i) == '\t' { mark / 4u64 * 4u64 + 4u64 } else { mark + 1u64 }
+            i += 1u64
+        }
+        if i >= line.len() || line.byte(i) != '>' { return (count, at, column) }
+        if mark >= column + item_at(items, count) + 4u64 { return (count, at, column) }
+        // One space after the mark belongs to it, also as a part of a tab.
+        column = mark + 2u64
+        let spaced = i + 1u64 < line.len() && line.byte(i + 1u64) == ' '
+        at = if spaced { i + 2u64 } else { i + 1u64 }
+        mark += if spaced { 2u64 } else { 1u64 }
         count += 1u64
     }
 }
 
+/// Whether a line is the one under the head of a table.
+priv fn is_table_rule(text: str) -> bool {
+    if !text.contains("-") || !text.contains("|") { return false }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b != '|' && b != '-' && b != ':' && !is_ws(b) { return false }
+    }
+    true
+}
+
 /// Byte ranges of the link destinations in Markdown text, not of those in code.
+///
+/// What a component holds is a text of its own, as it is when the page is built. A link that is missed
+/// breaks, and an example that changes does little harm, so anything unclear counts as a link.
 priv fn link_spots(body: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = Vec.new()
+    push_link_spots(body, 0u64, 0u64, mut out)
+    out.sort_by { a, b => if a.0 < b.0 { .Less } else if b.0 < a.0 { .Greater } else { .Equal } }
+    let kept: Vec<(u64, u64)> = Vec.new()
+    let last: u64 = 0u64
+    for (start, end) in out {
+        if start < last { continue }
+        kept.push((start, end))
+        last = end
+    }
+    kept
+}
+
+/// The links of `body`, which starts at `offset` in the page and lies in `depth` components.
+priv fn push_link_spots(body: str, offset: u64, depth: u64, mut out: Vec<(u64, u64)>) {
+    let found: Vec<(u64, u64)> = Vec.new()
+    if depth >= SC_MAX_DEPTH || !body.contains("{{<") {
+        push_text_links(body, mut found)
+    } else {
+        let tags = sc_scan_tags(body)
+        let closes = sc_match_tags(tags, TemplateSet.new(), true)
+        // The text around the components. Each is a word of the same length here, on a line of its own
+        // unless it stands in running text, so that every place in the text stays the same.
+        let around = std.text.with_capacity(body.len())
+        let pos: u64 = 0u64
+        for i in 0..tags.len() {
+            let name = tags[i].name
+            let paired = closes[i] != u64.MAX
+            if tags[i].closing || tags[i].start < pos { continue }
+            if !paired && (name == "kbd" || name == "callout" || name == "details" || name == "cards" || name == "steps") { continue }
+            let end = if paired { tags[closes[i]].end } else { tags[i].end }
+            let known = name == "figure" || name == "link-card" || sc_is_block_name(name, TemplateSet.new())
+            around.push(body[pos..tags[i].start])
+            if name != "kbd" && (known || on_own_lines(body, tags[i].start, end)) {
+                around.push("\n")
+                around.push("x".repeat(end - tags[i].start - 2u64))
+                around.push("\n")
+            } else { around.push("x".repeat(end - tags[i].start)) }
+            push_inline_links(body, tags[i].start, tags[i].end, false, mut found)
+            if paired && name != "kbd" { push_link_spots(body[tags[i].end..tags[closes[i]].start].clone(), offset + tags[i].end, depth + 1u64, mut out) }
+            pos = end
+        }
+        around.push(body[pos..body.len()])
+        push_text_links(around, mut found)
+    }
+    for (start, end) in found { out.push((offset + start, offset + end)) }
+}
+
+/// The column where the text of the innermost open list item in `level` quotes starts, or 0. `within`
+/// leaves out the items that text in this column does not stand in.
+priv fn item_at(items: Vec<(u64, u64)>, level: u64, within: u64 = u64.MAX) -> u64 {
+    let i = items.len()
+    while i > 0u64 {
+        i -= 1u64
+        if items[i].0 == level && items[i].1 <= within { return items[i].1 }
+        if items[i].0 < level { return 0u64 }
+    }
+    0u64
+}
+
+/// Close the quotes past `level`, and in the last one the list items that text at `column` does not stand in.
+priv fn close_items(level: u64, column: u64, mut items: Vec<(u64, u64)>) {
+    while !items.is_empty() {
+        let open = items[items.len() - 1u64]
+        if open.0 < level || (open.0 == level && open.1 <= column) { return }
+        items.truncate(items.len() - 1u64)
+    }
+}
+
+/// Open the list items whose marks `line` starts with. The text in its quotes starts at `start`, in the column `edge`.
+priv fn open_items(line: str, start: u64, edge: u64, level: u64, mut items: Vec<(u64, u64)>) {
+    let at = start
+    let n = line.len()
+    // No page nests lists deeper, and a line of nothing but marks would take long.
+    while items.len() < 64u64 {
+        while at < n && is_ws(line.byte(at)) { at += 1u64 }
+        let mark = at
+        while at < n && is_ascii_digit(line.byte(at)) { at += 1u64 }
+        if at >= n { return }
+        let b = line.byte(at)
+        let numbered = at > mark && (b == '.' || b == ')')
+        let marked = at == mark && (b == '-' || b == '*' || b == '+')
+        if !(numbered || marked) || (at + 1u64 < n && !is_ws(line.byte(at + 1u64))) { return }
+        at += 1u64
+        let text = at
+        while text < n && is_ws(line.byte(text)) { text += 1u64 }
+        let after = column_at(line, at)
+        let column = if text < n { column_at(line, text) } else { after + 1u64 }
+        items.push((level, (if column > after + 4u64 { after + 1u64 } else { column }) - edge))
+    }
+}
+
+/// The links of a text without components.
+priv fn push_text_links(body: str, mut out: Vec<(u64, u64)>) {
     let run = u64.MAX
     let fence = ""
     // How many quotes the open fence stands in, and how far from their edge.
@@ -260,28 +395,46 @@ priv fn link_spots(body: str) -> Vec<(u64, u64)> {
     let column: u64 = 0u64
     // What ends the open raw HTML.
     let html = ""
-    // Where the text of the open list item starts, and how many quotes the line before stood in.
-    let item: u64 = 0u64
+    // The open list items and footnotes: how many quotes each stands in, and the column of its text.
+    let items: Vec<(u64, u64)> = Vec.new()
+    // How many quotes the line before stood in.
     let quoted: u64 = 0u64
+    let table = false
+    // Where more paragraphs of the footnote start whose first one is open, or 0.
+    let note: u64 = 0u64
     let blank = true
-    // Where the text starts of the item that holds the open code or raw HTML. A line before that place ends both.
+    // The column of the item that holds the open code or raw HTML. A line before that place ends both.
     let holder: u64 = 0u64
     let pos: u64 = 0u64
     while pos < body.len() {
         let next = (find_from(body, pos, "\n") ?? (body.len() - 1u64)) + 1u64
         let line = body[pos..next]
-        let (count, start) = quote_marks(line)
+        let (count, start, edge) = quote_marks(line, items)
         let own = line[start..line.len()].clone()
-        let indent = if own.starts_with("\t") { 4u64 } else { indent_of(own) }
+        let first = column_at(line, start + indent_of(own))
+        let indent = if first > edge { first - edge } else { 0u64 }
         let empty = own.trim().is_empty()
-        if !html.is_empty() && ((!empty && (indent < holder || count < quoted)) || (html == "\n" && empty)) {
+        // A quote that starts before the list item of the last one is another quote.
+        let apart = count > 0u64 && quoted > 0u64 && column_at(line, indent_of(line)) < item_at(items, 0u64)
+        if !html.is_empty() && (apart || count < quoted || (!empty && indent < holder) || (html == "\n" && empty && count <= quoted)) {
             push_inline_links(body, run, pos, true, mut out)
             run = u64.MAX
             html = ""
             blank = true
         }
+        // The end of a quote ends the code in it.
+        if !fence.is_empty() && ((!empty && indent < holder) || (quotes > 0u64 && (apart || inside_quotes(line, quotes) is .None))) {
+            fence = ""
+            blank = true
+        }
+        if apart || (empty && count < quoted) {
+            if run != u64.MAX { push_inline_links(body, run, pos, false, mut out) }
+            run = u64.MAX
+            if apart { close_items(0u64, column_at(line, indent_of(line)), mut items) } else { close_items(count, u64.MAX, mut items) }
+            quoted = if apart { 0u64 } else { count }
+        }
         if !html.is_empty() {
-            if line.lower().contains(html) && html != "\n" {
+            if html != "\n" && line.lower().contains(html) {
                 push_inline_links(body, run, next, true, mut out)
                 run = u64.MAX
                 html = ""
@@ -290,47 +443,52 @@ priv fn link_spots(body: str) -> Vec<(u64, u64)> {
             pos = next
             continue
         }
-        if !fence.is_empty() && quotes == 0u64 && !empty && indent < holder { fence = "" }
-        let text = inside_containers(line).trim_end().clone()
+        // Too far in to start anything: code after an empty line, and more of the paragraph after text.
+        let far = !empty && indent >= item_at(items, count, indent) + 4u64
+        let more = far && run != u64.MAX && count <= quoted
+        let text = if more { own.trim().clone() } else { inside_containers(line).trim_end().clone() }
         let code = false
-        // The end of a quote ends the code in it.
-        if !fence.is_empty() && quotes > 0u64 && inside_quotes(line, quotes) is .None {
-            fence = ""
-            blank = true
-        }
+        let heading = false
         if !fence.is_empty() {
             code = true
             // Marks of lists and quotes in code are part of the code.
             let quoted_text = inside_quotes(line, quotes) ?? ""
             let end = quoted_text.trim()
             if indent_of(quoted_text) <= column + 3u64 && fence_run(end) >= fence.len() && end.byte(0) == fence.byte(0) && fence_run(end) == end.len() { fence = "" }
-        } else if (blank || count > quoted) && !empty && indent >= (if count == quoted { item } else { 0u64 }) + 4u64 {
+        } else if far && (blank || count > quoted) {
             code = true
-        } else if fence_run(text) > 0u64 && indent < (if count == quoted { item } else { 0u64 }) + 4u64 {
-            code = true
-            let inside = inside_containers(own)
-            holder = if own.trim_start() != inside { own.len() - inside.len() } else { std.num.min(item, indent) }
-            if holder < item || own.trim_start() != inside { item = holder }
-            quoted = count
-            fence = text[0..fence_run(text)].clone()
-            let marks = line[0..line.find(fence) ?? 0u64].clone()
-            quotes = marks.split(">").len() - 1u64
-            column = marks.len() - (if quotes == 0u64 { 0u64 } else { (marks.rfind(">") ?? 0u64) + 1u64 })
-        } else if !text.is_empty() {
-            let inside = inside_containers(own)
-            let listed = own.trim_start() != inside
+        } else if !empty && !more {
+            // The next number of a list, but in a paragraph only the first starts one.
+            let later = run != u64.MAX && !table && count == quoted && indent >= item_at(items, count) && is_later_number(own.trim_start())
+            let listed = own.trim_start() != inside_containers(own) && !later
+            let content = if later { own.trim().clone() } else { text }
+            let within = run != u64.MAX && !table && !listed && count <= quoted
+            let open = fence_run(content) > 0u64
+            heading = is_heading_line(own.trim(), within && count == quoted && indent >= item_at(items, count)) || (listed && is_heading_line(content, false))
+            let starts = raw_html_end(content, within)
             // A paragraph in a quote may go on without the marks.
-            if count < quoted && run != u64.MAX && !listed && !is_heading_line(text) { count = quoted }
-            if count != quoted { item = 0u64 }
+            if count < quoted && within && !listed && !heading && !open && starts.is_empty() { count = quoted } else {
+                // What starts something new does not go on with the items around it, and neither does text after an empty line.
+                if count > quoted { close_items(quoted, if quoted == 0u64 { column_at(line, indent_of(line)) } else { u64.MAX }, mut items) }
+                close_items(count, if blank || listed || heading || open || !starts.is_empty() { indent } else { u64.MAX }, mut items)
+                if listed { open_items(line, start, edge, count, mut items) }
+            }
+            if own.trim_start().starts_with("[^") && own.contains("]:") { note = indent + 4u64 }
             // A list item, a heading, and a deeper quote start a text of their own.
-            if run != u64.MAX && (listed || count > quoted || is_heading_line(text)) {
-                push_inline_links(body, run, pos, false, mut out)
+            if listed || count > quoted || heading {
+                if run != u64.MAX { push_inline_links(body, run, pos, false, mut out) }
                 run = u64.MAX
+                table = false
             }
             quoted = count
-            if listed { item = own.len() - inside.len() } else if indent < item && (blank || is_heading_line(text)) { item = indent }
-            html = raw_html_end(text, run != u64.MAX)
-            holder = item
+            holder = item_at(items, count)
+            if open {
+                code = true
+                fence = content[0..fence_run(content)].clone()
+                let marks = line[0..line.find(fence) ?? 0u64].clone()
+                quotes = marks.split(">").len() - 1u64
+                column = marks.len() - (if quotes == 0u64 { 0u64 } else { (marks.rfind(">") ?? 0u64) + 1u64 })
+            } else { html = starts }
         }
         if !html.is_empty() {
             if run != u64.MAX { push_inline_links(body, run, pos, false, mut out) }
@@ -341,9 +499,15 @@ priv fn link_spots(body: str) -> Vec<(u64, u64)> {
                 html = ""
             }
             blank = true
+            table = false
             pos = next
             continue
         }
+        if empty && note > 0u64 {
+            items.push((count, note))
+            note = 0u64
+        }
+        table = !code && !empty && (table || (run != u64.MAX && !far && is_table_rule(own)))
         // Text never runs on over an empty line.
         if (code || text.is_empty()) && run != u64.MAX {
             push_inline_links(body, run, pos, false, mut out)
@@ -351,15 +515,14 @@ priv fn link_spots(body: str) -> Vec<(u64, u64)> {
         }
         if !code && !text.is_empty() && run == u64.MAX { run = pos }
         // The lines of one block of indented code stay code.
-        blank = text.is_empty() || (code && fence.is_empty()) || is_heading_line(text)
-        if is_heading_line(text) && run != u64.MAX {
+        blank = text.is_empty() || (code && fence.is_empty()) || heading
+        if heading && run != u64.MAX {
             push_inline_links(body, run, next, false, mut out)
             run = u64.MAX
         }
         pos = next
     }
     if run != u64.MAX { push_inline_links(body, run, body.len(), !html.is_empty(), mut out) }
-    out
 }
 
 /// One form for an address, however it was written.

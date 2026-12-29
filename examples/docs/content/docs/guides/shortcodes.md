@@ -4,7 +4,7 @@ description: "Add callouts, figures, collapsible details, link cards, cards, ste
 order: 4
 ---
 
-Shortcodes are small markers you write in Markdown. During rendering, redpen expands them into accessible HTML for the page; Markdown mirrors, `llms*.txt`, and the `text` field of `search-index.json` keep the original Markdown.
+Shortcodes are small markers you write in Markdown. During rendering, redpen expands them into accessible HTML for the page; Markdown mirrors and `llms*.txt` hold the same content as plain Markdown, and the `text` field of `search-index.json` keeps what you wrote.
 
 ## Titled code fences
 

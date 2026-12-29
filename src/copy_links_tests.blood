@@ -36,6 +36,33 @@ test "copy links: links right after code, comments, and lists still count" {
     assert copy_links("<pre><a href=\"b.md\">b</a> [a](b.md)</pre>", "/", true, true, "") == .Some("<pre><a href=\"/b/\">b</a> [a](b.md)</pre>")
 }
 
+test "copy links: what a component holds is a text of its own" {
+    let to = "(/docs/guides/b/)"
+    for (written, copy) in [
+        ("<div class=\"grid\">\n{{< card title=\"One\" >}}\nSee [a](b.md).\n{{< /card >}}\n</div>\n", "<div class=\"grid\">\n{{< card title=\"One\" >}}\nSee [a]$to.\n{{< /card >}}\n</div>\n"),
+        ("{{< callout type=\"note\" >}}\n<p>x</p>\n{{< /callout >}}\n[a](b.md)", "{{< callout type=\"note\" >}}\n<p>x</p>\n{{< /callout >}}\n[a]$to"),
+        ("{{< card title=\"a\" >}}\n<!-- x\n{{< /card >}}\n\n[a](b.md)", "{{< card title=\"a\" >}}\n<!-- x\n{{< /card >}}\n\n[a]$to"),
+        ("<pre>\n{{< own >}}\n[a](b.md)\n{{< /own >}}\n[b](b.md)\n</pre>", "<pre>\n{{< own >}}\n[a]$to\n{{< /own >}}\n[b](b.md)\n</pre>"),
+        ("{{< cards >}}\n{{< card title=\"a\" href=\"b.md\" >}}\n[a](b.md)\n{{< /card >}}\n{{< /cards >}} [b](b.md)", "{{< cards >}}\n{{< card title=\"a\" href=\"b.md\" >}}\n[a]$to\n{{< /card >}}\n{{< /cards >}} [b]$to"),
+    ] { assert cl_copy(written) == copy }
+}
+
+test "copy links: a link is not missed where Markdown is hard to read" {
+    for text in [">\t[a](b.md)", "para\n    <br> [a](b.md)", "- item\n      <div>\n      [a](b.md)", "=\n    [a](b.md)", "-- \n    [a](b.md)",
+        "-\ta\n\n\t[a](b.md)", "- a\n  > b\n\n    [a](b.md)", "- a\n  - b\n\n     [a](b.md)", "[^1]: note\n\n    [a](b.md)",
+        "| a |\n|---|\n| b |\n9. c\n\n    [a](b.md)", "a <!-- b\n[a](b.md) --> c", "text\n10. more\n        <pre>\n        [a](b.md)",
+        "- a\n<pre>\nx\n\n</pre>\n[a](b.md)", "> <!-- x\n>\n\n[a](b.md)", "> 1) a\n>    ```\n> 2) [a](b.md)"] {
+        assert cl_copy(text) == text.replace("(b.md)", "(/docs/guides/b/)")
+    }
+}
+
+test "copy links: long texts of open comments, brackets, and marks are read once" {
+    for piece in ["x <!--\n\n", "<!-- ", "<!---->", "> ", "- ", "> - ", "[a](b.md) <!-- ", "{{< card >}}", "{{< card >}}{{< /card >}}\n", "| - |\n", "1. "] {
+        let text = "[a](/b/) ${piece.repeat(1_000_000u64 / piece.len())}"
+        assert link_spots(text).len() > 0u64
+    }
+}
+
 test "copy links: no part of a text is read twice to look for links" {
     for piece in ["](#", "](https://", "](/a", "]:/a", "](", "]: ", "](/a](", "](<", "[a](http://x"] {
         let text = ""

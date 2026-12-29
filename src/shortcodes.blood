@@ -171,15 +171,17 @@ priv fn sc_scan_tags(src: str) -> Vec<ScTag> {
 /// One pass with a stack of open tags: a close matches the nearest open tag of
 /// the same name, and opens left above it (a self-closing `card`) stay
 /// unmatched. An inline close never reaches past an open block.
-priv fn sc_match_tags(tags: Vec<ScTag>, ts: TemplateSet) -> Vec<u64> {
+///
+/// With `any`, every name but `kbd` counts as a component, for when the templates are not at hand.
+priv fn sc_match_tags(tags: Vec<ScTag>, ts: TemplateSet, any: bool) -> Vec<u64> {
     let closes = Vec.filled(tags.len(), u64.MAX)
     let open: Vec<u64> = Vec.new()
     for i in 0..tags.len() {
         if !tags[i].closing {
-            if tags[i].name == "kbd" || sc_is_block_name(tags[i].name, ts) { open.push(i) }
+            if any || tags[i].name == "kbd" || sc_is_block_name(tags[i].name, ts) { open.push(i) }
             continue
         }
-        let inline = !sc_is_block_name(tags[i].name, ts)
+        let inline = if any { tags[i].name == "kbd" } else { !sc_is_block_name(tags[i].name, ts) }
         let depth = open.len()
         while depth > 0u64 {
             let candidate = open[depth - 1u64]
@@ -188,7 +190,7 @@ priv fn sc_match_tags(tags: Vec<ScTag>, ts: TemplateSet) -> Vec<u64> {
                 open.truncate(depth - 1u64)
                 break
             }
-            if inline && sc_is_block_name(tags[candidate].name, ts) { break }
+            if inline && tags[candidate].name != "kbd" { break }
             depth -= 1u64
         }
     }
@@ -410,7 +412,7 @@ priv fn shortcodes_prepare(src: str, depth: u64, ts: TemplateSet) -> ShortcodePr
     }
     let prefix = sc_token_prefix(src, depth)
     let tags = sc_scan_tags(src)
-    let closes = sc_match_tags(tags, ts)
+    let closes = sc_match_tags(tags, ts, false)
     let out = std.text.with_capacity(src.len() + 32u64)
     let pos: u64 = 0u64
     for i in 0..tags.len() {

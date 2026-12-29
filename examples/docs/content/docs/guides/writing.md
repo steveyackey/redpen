@@ -114,7 +114,7 @@ The highlighter is language-aware for common web and systems languages, includin
 
 ## Shortcodes in Markdown
 
-Shortcodes add callouts, figures, details, and keyboard keys without raw HTML. They expand only in rendered HTML; mirrors and search text keep the original Markdown. See [Shortcodes](shortcodes.md) for the full reference.
+Shortcodes add callouts, figures, details, and keyboard keys without raw HTML. The Markdown mirrors hold their content as plain Markdown. See [Shortcodes](shortcodes.md) for the full reference.
 
 ## Related posts and series
 

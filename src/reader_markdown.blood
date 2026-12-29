@@ -18,7 +18,7 @@ priv struct TagShown {
 pub fn reader_markdown(body: str, ts: TemplateSet, addresses: bool) -> str {
     if !body.contains("{{<") { return body.clone() }
     let tags = sc_scan_tags(body)
-    let closes = sc_match_tags(tags, ts)
+    let closes = sc_match_tags(tags, ts, false)
     // What closing tags show, by their index.
     let ends: Map<u64, TagShown> = Map.new()
     let out = std.text.with_capacity(body.len())
