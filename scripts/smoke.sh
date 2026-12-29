@@ -117,7 +117,69 @@ printf '<!-- mine -->' >> "$SITE/templates/404.html"
 cp "$SITE/templates/404.html" 404.mine
 "$BIN" update-theme "$SITE" --apply > /dev/null
 cmp "$SITE/templates/404.html" 404.mine || fail "an edited template changed"
-# What cannot be read or written is named, and the list still comes. Root may do everything, and Windows has other rules.
+windows_lines() { awk 'NR > 1 { printf "\r\n" } { printf "%s", $0 }' "$1"; }
+# The command for the patch works as it is printed, and the patch keeps the edit and Windows line ends.
+windows_lines 404.old > "$SITE/templates/404.html"
+printf '<!-- mine -->\r\n' >> "$SITE/templates/404.html"
+"$BIN" update-theme "$SITE" -o "new look" > theme.txt || fail "the new versions were not written: $(cat theme.txt)"
+apply=$(grep -o 'git apply .*' theme.txt | tr -d '\r') || fail "no command for the patch: $(cat theme.txt)"
+(cd "$SITE" && eval "$apply") || fail "this does not work: $apply"
+grep -q 'class="button"' "$SITE/templates/404.html" && grep -q 'mine' "$SITE/templates/404.html" || fail "the patch did not keep the edit"
+crlf() { [ "$(tr -cd '\r' < "$1" | wc -c)" -eq "$(tr -cd '\n' < "$1" | wc -c)" ]; }
+crlf "$SITE/templates/404.html" || fail "the patch mixed the line ends"
+# An update keeps them too, and tries itself in a temporary directory of any name, which it leaves empty.
+windows_lines 404.old > "$SITE/templates/404.html"
+mkdir "temp café dir"
+temp="$PWD/temp café dir"
+case "$(uname -s)" in MINGW*|MSYS*) temp=$(cygpath -w "$temp") ;; esac
+TEMP=$temp TMP=$temp TMPDIR=$temp "$BIN" update-theme "$SITE" --apply > theme.txt || fail "the theme was not updated: $(cat theme.txt)"
+grep -q 'class="button"' "$SITE/templates/404.html" && crlf "$SITE/templates/404.html" || fail "the 404 page is not the new one with its own line ends"
+[ -z "$(ls -A "temp café dir")" ] || fail "update-theme left files in the temporary directory"
+
+# Links are named and not followed, on Windows too, where a junction needs no rights.
+link() { case "$(uname -s)" in MINGW*|MSYS*) (cd "$SITE" && cmd //c "mklink /J $1 ..\\$2" > /dev/null) ;; *) ln -s "$PWD/$2" "$SITE/$1" ;; esac; }
+unlink() { case "$(uname -s)" in MINGW*|MSYS*) (cd "$SITE" && cmd //c "rmdir $1") ;; *) rm "$SITE/$1" ;; esac; }
+cp 404.old "$SITE/templates/404.html"
+mv "$SITE/templates" shared
+link templates shared
+"$BIN" update-theme "$SITE" --apply > theme.txt || fail "a link stops update-theme: $(cat theme.txt)"
+grep -q "templates is a link" theme.txt || fail "the link is not named: $(cat theme.txt)"
+cmp shared/404.html 404.old || fail "update-theme wrote through a link"
+unlink templates
+mv shared "$SITE/templates"
+mv "$SITE/.redpen-trash" trash.away
+mkdir elsewhere
+link .redpen-trash elsewhere
+"$BIN" update-theme "$SITE" --apply > theme.txt 2>&1 && fail "the old versions went through a link"
+[ -z "$(ls -A elsewhere)" ] && cmp "$SITE/templates/404.html" 404.old || fail "update-theme wrote although its trash is a link"
+unlink .redpen-trash
+mv trash.away "$SITE/.redpen-trash"
+mv "$SITE/static" static.away
+link static nowhere
+"$BIN" update-theme "$SITE" > theme.txt || fail "a link that leads nowhere stops update-theme: $(cat theme.txt)"
+grep -q "static is a link that leads nowhere" theme.txt || fail "the link that leads nowhere is not named: $(cat theme.txt)"
+unlink static
+mv static.away "$SITE/static"
+case "$(uname -s)" in MINGW*|MSYS*)
+  (cd "$SITE/templates" && attrib +R 404.html)
+  "$BIN" update-theme "$SITE" --apply > theme.txt && code=0 || code=$?
+  (cd "$SITE/templates" && attrib -R 404.html)
+  [ "$code" = 0 ] && grep -q "templates/404.html is read-only" theme.txt || fail "a read-only file is not named: $(cat theme.txt)"
+  cmp "$SITE/templates/404.html" 404.old || fail "a read-only file was changed"
+  # A program that has the file open lets others read it, not replace it.
+  powershell.exe -NoProfile -Command "\$f = [IO.File]::Open('$(cygpath -w "$SITE/templates/404.html")', 'Open', 'Read', 'Read'); New-Item held | Out-Null; while (Test-Path held) { Start-Sleep -Milliseconds 50 }; \$f.Close()" &
+  holder=$!
+  for _ in $(seq 1 100); do [ -e held ] && break; sleep 0.1; done
+  [ -e held ] || fail "the file was not held open"
+  "$BIN" update-theme "$SITE" --apply > theme.txt 2>&1 && code=0 || code=$?
+  rm held
+  wait "$holder"
+  cat theme.txt
+  [ "$code" = 1 ] && grep -q "nothing was changed" theme.txt || fail "an open file: $code"
+  cmp "$SITE/templates/404.html" 404.old || fail "an open file was changed" ;;
+esac
+
+# What cannot be read or written is named, and the list still comes. Root may do everything, and Windows has other rules, checked above.
 case "$(uname -s)-$(id -u)" in MINGW*|MSYS*|*-0) ;; *)
   cp 404.old "$SITE/templates/404.html"
   chmod 555 "$SITE/templates"

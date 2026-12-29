@@ -69,12 +69,12 @@ priv fn cli_parse_theme_args(args: Vec<str>) -> ThemeArgs fails { CliUsageError 
 /// Files that `--diff` and `-o` are about: those that stay as they are, or all that differ from the newest version.
 priv fn theme_chosen(i: ThemeItem, all: bool) -> bool { stays_behind(i) || (all && (will_change(i) || is_theirs(i))) }
 
-/// `text` as one word for the shell.
+/// `text` as one word for the shell. On Windows that is cmd, PowerShell, or Git Bash, which drops bare backslashes.
 priv fn shell_word(windows: bool, text: str) -> str {
     let plain = !text.is_empty()
     for i in 0..text.len() {
         let b = text.byte(i)
-        if !(is_ascii_alpha(b) || is_ascii_digit(b) || b == '/' || b == '.' || b == '-' || b == '_' || (windows && (b == '\\' || b == ':'))) { plain = false }
+        if !(is_ascii_alpha(b) || is_ascii_digit(b) || b == '/' || b == '.' || b == '-' || b == '_' || (windows && b == ':')) { plain = false }
     }
     if plain { text.clone() } else if windows { "\"$text\"" } else { "'${text.replace("'", "'\\''")}'" }
 }

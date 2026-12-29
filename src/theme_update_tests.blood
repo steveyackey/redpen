@@ -1,8 +1,9 @@
 namespace redpen
 
 /// A site as `release` made it, with the templates and styles it shipped.
-priv fn theme_test_site(root: str, kind: str, release: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all("/tmp")?
+priv fn theme_test_site(root: str, kind: str, release: str) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    // The disk in memory starts empty, and an update is tried in the temporary directory.
+    std.sys.Fs.make_dir_all(std.sys.temp_dir())?
     let _ = scaffold_site(root)?
     std.sys.Fs.remove_tree("$root/templates")?
     std.sys.Fs.remove_tree("$root/static")?
@@ -257,28 +258,36 @@ test "update-theme: styles that are someone's own or gone are named, with what t
     }
 }
 
+/// A site with a link, a directory, and a read-only file where files of the theme belong. Checks what is said about them.
+priv fn theme_test_odd(root: str, links: bool, modes: bool) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let _ = scaffold_site(root)?
+    for f in theme_history("starter") { if version_in(f, "0.4.0") is .Some(v) { scaffold_write(root, f.path, f.versions[v].text)? } }
+    for name in ["templates/tags.html", "templates/tag.html", "templates/partials/page-script.html"] { std.sys.Fs.remove("$root/$name")? }
+    if links { std.sys.Fs.symlink("nowhere.html", "$root/templates/tags.html")? }
+    std.sys.Fs.make_dir_all("$root/templates/tag.html")?
+    let old = std.sys.Fs.read_text("$root/templates/404.html")?
+    if modes { write_with_mode("$root/templates/404.html", old, 0o444u32)? }
+    let cfg = load_config(root)?
+    let why: Map<str, str> = Map.new()
+    for i in theme_items(root, cfg)? { if i.state == .Waits { why.insert(i.path.clone(), i.why.clone()) } }
+    assert !links || why.lookup("templates/tags.html") == .Some("templates/tags.html is a link that leads nowhere")
+    assert why.lookup("templates/tag.html") == .Some("templates/tag.html is a directory, not a file")
+    assert !modes || why.lookup("templates/404.html") == .Some("templates/404.html is read-only")
+    assert why.len() < 4u64 && std.sys.Fs.read_text("$root/templates/404.html")? == old
+    if !links { return }
+    std.sys.Fs.rename("$root/static", "$root/files")?
+    std.sys.Fs.symlink("nowhere", "$root/static")?
+    for i in theme_items(root, cfg)? { if i.path == "static/style.css" { assert i.state == .Waits && i.why == "static is a link that leads nowhere" } }
+}
+
 test "update-theme: what is not a file, or read-only, is named and does not stop the rest" {
+    // The disk in memory has links everywhere, and no permissions.
+    provide { std.sys.MemFs } { theme_test_odd("/odd", true, false)? }
+    // Windows lets few people make links; scripts/smoke.sh makes junctions and read-only files there.
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-theme-odd")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = tmp.path().clone()
-        let _ = scaffold_site(root)?
-        for f in theme_history("starter") { if version_in(f, "0.4.0") is .Some(v) { scaffold_write(root, f.path, f.versions[v].text)? } }
-        for name in ["templates/tags.html", "templates/tag.html", "templates/partials/page-script.html"] { std.sys.Fs.remove("$root/$name")? }
-        std.sys.Fs.symlink("nowhere.html", "$root/templates/tags.html")?
-        std.sys.Fs.make_dir_all("$root/templates/tag.html")?
-        let old = std.sys.Fs.read_text("$root/templates/404.html")?
-        if !std.os.windows() { write_with_mode("$root/templates/404.html", old, 0o444u32)? }
-        let cfg = load_config(root)?
-        let why: Map<str, str> = Map.new()
-        for i in theme_items(root, cfg)? { if i.state == .Waits { why.insert(i.path.clone(), i.why.clone()) } }
-        assert why.lookup("templates/tags.html") == .Some("templates/tags.html is a link that leads nowhere")
-        assert why.lookup("templates/tag.html") == .Some("templates/tag.html is a directory, not a file")
-        assert (std.os.windows() || why.lookup("templates/404.html") == .Some("templates/404.html is read-only")) && why.len() < 4u64
-        assert std.sys.Fs.read_text("$root/templates/404.html")? == old
-        std.sys.Fs.rename("$root/static", "$root/files")?
-        std.sys.Fs.symlink("nowhere", "$root/static")?
-        for i in theme_items(root, cfg)? { if i.path == "static/style.css" { assert i.state == .Waits && i.why == "static is a link that leads nowhere" } }
+        theme_test_odd(tmp.path(), !std.os.windows(), !std.os.windows())?
     }
 }
 
@@ -304,12 +313,12 @@ test "update-theme: going back names added files, and unfinished files go only w
 
 test "update-theme: a path is one word for the shell" {
     assert shell_word(false, "/a/b-c_d.patch") == "/a/b-c_d.patch" && shell_word(false, "/my site/it's") == "'/my site/it'\\''s'" && shell_word(false, "") == "''"
-    assert shell_word(true, "C:\\a\\b") == "C:\\a\\b" && shell_word(true, "C:\\my site") == "\"C:\\my site\""
+    assert shell_word(true, "C:/a/b") == "C:/a/b" && shell_word(true, "C:\\a\\b") == "\"C:\\a\\b\"" && shell_word(true, "C:\\my site") == "\"C:\\my site\""
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         theme_test_site("/my site", "starter", "0.5.0")?
         std.sys.write_text("/my site/static/style.css", std.sys.Fs.read_text("/my site/static/style.css")?.replace("#0b5fff", "#c2410c"))?
         let r = cli_test_run(["update-theme", "/my site", "-o", "/new look"])
-        assert r.1.contains("git apply ${shell_word(std.os.windows(), "/new look/theme.patch")}\n") && r.1.contains("redpen update-theme ${shell_word(std.os.windows(), "/my site")} --apply")
+        assert r.1.contains("git apply ${shell_word(std.os.windows(), std.sys.Fs.resolve("/new look/theme.patch")?)}\n") && r.1.contains("redpen update-theme ${shell_word(std.os.windows(), "/my site")} --apply")
     }
 }
 
