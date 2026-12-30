@@ -515,6 +515,7 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
     }
     // Start with an empty page rather than placeholder text.
     let full = "${p.root}/${doc.rel}"
+    set_aside(mut p.history, doc.rel)
     let made_head: Option<str> = try { .Some(split_source(std.sys.Fs.read_text(full)?)?.0) } catch {
         yaml.Error { .. } => .None,
         _ => ?,
@@ -612,12 +613,13 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         }
         if action == "versions" || action == "version" {
             if !in_reach(p, asked) || trash_kind(p, asked) is .Some(_) { return edit_error(403u16, "Not a content file.") }
+            if !std.sys.Fs.exists("${p.root}/$asked")? { return edit_error(404u16, "This file is gone.") }
             let m: Map<str, Value> = Map.new()
             if action == "versions" { m.insert("versions", versions_value(p.history, asked, std.sys.Fs.read_text("${p.root}/$asked")?)) } else {
                 let .Some(at) = version_time(query_value(r.query, "at")) else { return edit_error(400u16, "Malformed request.") }
-                let file = "${kept_dir(p.history, asked)}/$at.md"
-                if p.history.dir.is_empty() || !std.sys.Fs.exists(file)? { return edit_error(404u16, "This version is no longer kept.") }
-                m.insert("source", Value.Str(std.sys.Fs.read_text(file)?))
+                let dir = kept_dir(p.history, asked)
+                for v in versions_in(dir) { if v.at == at { m.insert("source", Value.Str(std.sys.Fs.read_text(kept_file(dir, v))?)) } }
+                if m.is_empty() { return edit_error(404u16, "This version is no longer kept.") }
             }
             return json_reply(200u16, m)
         }

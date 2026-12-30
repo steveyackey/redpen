@@ -420,6 +420,39 @@ try {
     await press("Escape", "Escape", 27);
     await until("the view is closed", `${inPage} return !view`);
   }
+
+  // ---- Earlier versions: who wrote them, and a page that nobody can read any more (H3, H5) -------------------------------------
+  const versions = async () => {
+    await click('document.querySelector("#status")');
+    await click(button("Earlier versions…", "#menu"));
+    await until("the versions are listed", 'return [...document.querySelectorAll("#menu button")].some((one) => one.textContent.startsWith("Today, "))');
+    return run('return [...document.querySelectorAll("#menu button")].map((one) => one.textContent.replace(/^.*(AM|PM|\\d\\d)(?=you|someone|$)/, ""))');
+  };
+  const good = "---\ntitle: Page\n---\n\nGOOD DRAFT by the agent.\n";
+  await sleep(11000);
+  write(good);
+  await until("the agent's text is on the page", `${inPage} return root.textContent.includes("GOOD DRAFT")`);
+  await sleep(11000);
+  await clickBlock(0);
+  await type(" Mine.");
+  await soon("that is saved", () => read().includes("agent. Mine."));
+  await sleep(500);
+  write("---\ntitle: [broken\n---\n\nRuined.\n");
+  await until("the page can only be read as Markdown", 'return !document.querySelector("#source").hidden && document.querySelector("#source").value.includes("Ruined.")');
+  expect("the last two, and who wrote them", (await versions()).slice(0, 2), ["you", "someone else"]);
+  expect("it says what a click does", await run('return document.querySelector("#menu .group").textContent'), "Put the page back as it was");
+  await click('document.querySelectorAll("#menu button")[1]');
+  await soon("the page is as it was", () => read() === good);
+  await until("in the field too, without the error", 'return document.querySelector("#source").value.includes("GOOD DRAFT by the agent.\\n") && document.querySelector("#notice").hidden');
+  expect("no Undo to a page that can't be read", await run('return [...document.querySelectorAll("#toasts button")].length'), 0);
+  // Now it can be shown, and going back has its Undo.
+  await sleep(500);
+  const list = await versions();
+  expect("what was ruined is in the list too", list.slice(0, 2), ["someone else", "you"]);
+  await click('document.querySelectorAll("#menu button")[1]');
+  await soon("the person's own text", () => read().includes("agent. Mine."));
+  await click(button("Undo", "#toasts"));
+  await soon("and back", () => read() === good);
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);
   expect(error.message, state, "");

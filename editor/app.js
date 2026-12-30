@@ -951,17 +951,31 @@ const app = {
     let found;
     try { found = (await request('versions?path=' + encodeURIComponent(doc.path))).versions; } catch (error) { return toast(error.message); }
     if (this.doc !== doc) return;
-    const items = found.map((at) => ({ label: whenOf(at), run: async () => {
+    // Two in one minute need the seconds.
+    const twice = (at, i) => [found[i - 1], found[i + 1]].some((other) => other && whenOf(other.at) === whenOf(at));
+    const items = found.map(({ at, mine }, i) => ({ label: whenOf(at, false, twice(at, i)), hint: mine === undefined ? '' : mine ? 'you' : 'someone else', group: this.mode === 'visual' ? undefined : 'Put the page back as it was', run: async () => {
       try {
         const { source } = await request('version?path=' + encodeURIComponent(doc.path) + '&at=' + at);
-        if (this.doc === doc) await this.showChanges(source, 'Changes since ' + whenOf(at, true), undefined, true);
+        if (this.doc !== doc) return;
+        if (this.mode === 'markdown') return this.goBackTo(source, at);
+        await this.showChanges(source, 'Changes since ' + whenOf(at, true), undefined, true);
       } catch (error) { toast(error.message); }
     } }));
     // Where none are kept, there is still the page as it was opened.
-    if (!items.length && this.opened !== doc.source) items.push({ label: 'When you opened it', run: () => this.showChanges(this.opened, 'Changes since you opened this page', undefined, true) });
+    if (!items.length && this.mode === 'visual' && this.opened !== doc.source) items.push({ label: 'When you opened it', run: () => this.showChanges(this.opened, 'Changes since you opened this page', undefined, true) });
     if (!items.length) return toast('There is no earlier version of this page yet.');
     $('status').focus();
     openMenu(items, $('status').getBoundingClientRect());
+  },
+
+  /** In Markdown there is no view of changes, and a page whose details have an error has only Markdown. */
+  async goBackTo(old, at) {
+    if (this.dirty && !await this.save()) return toast('What you typed can’t be saved yet, so nothing was put back. Load this page again to go on from the saved text.');
+    const { path, source: now, problem } = this.doc;
+    const { hash, source } = await this.writing(() => api('putback', { path, old, now, at: 'page' }));
+    // Nothing writes details with an error, so there is no Undo to them. They are in the list.
+    toast('The page is as it was ' + whenOf(at, true) + '.', problem ? undefined : { label: 'Undo', run: () => this.putBack(path, now, { hash, source }) });
+    await this.takeFile();
   },
 
   async drawChanges() {
@@ -996,7 +1010,7 @@ const app = {
     };
     showView(found, back);
     document.body.classList.add('viewing');
-    $('compare').replaceChildren(h('strong', {}, viewing.title), h('span', { className: 'muted' }, only ? '' : 'Everything stays unless you put it back.'), back && viewing.whole ? h('button', { onclick: () => back('page') }, 'Put the whole page back') : '', h('button', { className: 'primary', onclick: () => { this.closeChanges(); frame.focus(); } }, 'Done'));
+    $('compare').replaceChildren(h('strong', {}, viewing.title), h('span', { className: 'muted' }, this.conflict ? '' : only ? 'Save the page to put something back.' : 'Everything stays unless you put it back.'), back && viewing.whole ? h('button', { onclick: () => back('page') }, 'Put the whole page back') : '', h('button', { className: 'primary', onclick: () => { this.closeChanges(); frame.focus(); } }, 'Done'));
     $('compare').hidden = false;
     if (!frame.contains(document.activeElement)) $('compare').lastElementChild.focus({ preventScroll: true });
   },
@@ -1046,9 +1060,9 @@ const app = {
 
 let saving = null;
 /** A time as people say it, such as "Today, 14:05". */
-function whenOf(at, inside = false) {
+function whenOf(at, inside = false, seconds = false) {
   const day = new Date(at);
-  const time = day.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const time = day.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
   const ago = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
   const name = ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : day.toLocaleDateString([], { day: 'numeric', month: 'long', ...(day.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
   return (inside && ago < 2 ? name.toLowerCase() : name) + ', ' + time;
@@ -1722,7 +1736,7 @@ $('status').onclick = () => openMenu([
   // Narrow windows have no room for the buttons.
   ...[['undo', undoLatest], ['redo', redoLatest]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
   { label: 'Save now', hint: key('Mod+S'), run: () => app.save() },
-  ...(app.doc && app.mode === 'visual' ? [{ label: 'Earlier versions…', run: () => app.showVersions() }] : []),
+  ...(app.doc ? [{ label: 'Earlier versions…', run: () => app.showVersions() }] : []),
   { label: app.autosave ? 'Turn autosave off' : 'Turn autosave on', run: () => {
     app.autosave = !app.autosave;
     localStorage.setItem('redpen.autosave', app.autosave ? 'on' : 'off');

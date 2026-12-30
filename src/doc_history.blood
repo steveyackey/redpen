@@ -2,7 +2,8 @@
 ///
 /// They are kept in the user's own folder, one folder for each site and in it one for each page, and never in
 /// the site. A version is a file named after the millisecond it is from. The last one is the page as redpen
-/// saw it last. While someone writes, one version follows the text, so a session leaves one and not hundreds.
+/// saw it last. While someone writes, one version follows the text, so a session leaves one and not hundreds,
+/// unless much of the text goes.
 /// Nothing here may stop a save: a failure is noted in `problem`, and the editor says it once.
 namespace redpen
 
@@ -14,15 +15,19 @@ const HISTORY_ROOM: u64 = 45_000_000u64
 /// A version follows the text until writing pauses this long, and for this long at most.
 const HISTORY_PAUSE_MS: u64 = 600_000u64
 const HISTORY_SESSION_MS: u64 = 1_800_000u64
-/// Two sides that write in turns share a version for this long.
+/// Another program, or two sides that write in turns, share a version for this long.
 const HISTORY_TURNS_MS: u64 = 10_000u64
-/// How many versions the editor offers.
-const HISTORY_SHOWN: u64 = 40
+/// The most versions of a page that the editor lists.
+const HISTORY_SHOWN: u64 = 500
 
 /// The version that follows the text.
 struct LiveVersion {
     at: u64
+    /// When it began, and when the text changed last, by the clock at that time.
     started: u64
+    last: u64
+    /// How long the text was at its longest.
+    most: u64
     /// Whether the editor wrote it, and not another program.
     mine: bool
 }
@@ -63,11 +68,23 @@ priv fn kept_text(file: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(
 
 priv fn gone_now(file: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.remove(file)?; true } catch { std.sys.IoError { .. } => false } }
 
-/// The times of the versions in `dir`, oldest first.
-priv fn versions_in(dir: str) -> Vec<u64> needs { std.sys.Fs } {
-    let out: Vec<u64> = Vec.new()
+/// One version: when it is from, and whether someone wrote it in the editor.
+@derive(Eq, Ord)
+struct KeptVersion {
+    at: u64
+    mine: bool
+}
+
+priv fn kept_file(dir: str, v: KeptVersion) -> str { "$dir/${v.at}${if v.mine { "-here" } else { "" }}.md" }
+
+/// The versions in `dir`, oldest first.
+priv fn versions_in(dir: str) -> Vec<KeptVersion> needs { std.sys.Fs } {
+    let out: Vec<KeptVersion> = Vec.new()
     for e in std.sys.Fs.list(dir) ?? Vec.new() {
-        if e.name.ends_with(".md") && version_time(e.name[0..e.name.len() - 3u64]) is .Some(at) { out.push(at) }
+        if !e.name.ends_with(".md") { continue }
+        let name = e.name[0..e.name.len() - 3u64]
+        let mine = name.ends_with("-here")
+        if version_time(if mine { name[0..name.len() - 5u64] } else { name }) is .Some(at) { out.push(KeptVersion { at: at, mine: mine }) }
     }
     out.sort()
     out
@@ -85,30 +102,51 @@ priv fn version_time(name: str) -> Option<u64> {
     .Some(n)
 }
 
+/// How much of `old` is not in `new`, as one stretch from the first difference to the last.
+priv fn taken_out(old: str, new: str) -> u64 {
+    let least = std.num.min(old.len(), new.len())
+    let first: u64 = 0u64
+    while first < least && old.byte(first) == new.byte(first) { first += 1u64 }
+    let rest: u64 = 0u64
+    while rest < least - first && old.byte(old.len() - 1u64 - rest) == new.byte(new.len() - 1u64 - rest) { rest += 1u64 }
+    old.len() - first - rest
+}
+
+/// Whether so much of a text of `size` bytes went that someone may want it back.
+priv fn is_much(taken: u64, size: u64) -> bool { taken > std.num.min(200u64, std.num.max(40u64, size / 2u64)) }
+
 /// Note `text` as the newest version of the page, in place of the one that follows it where that goes on.
 priv fn add_version(mut h: DocHistory, path: str, text: str, mine: bool, now: u64) needs { std.sys.Fs } {
     if h.dir.is_empty() || text.trim().is_empty() { return }
     try {
         let dir = kept_dir(h, path)
         let there = versions_in(dir)
-        let last = if there.is_empty() { 0u64 } else { there[there.len() - 1u64] }
-        if last > 0u64 && kept_text("$dir/$last.md") == text { return }
+        let last = if there.is_empty() { KeptVersion { at: 0u64, mine: false } } else { there[there.len() - 1u64] }
+        let old = if last.at > 0u64 { kept_text(kept_file(dir, last)) } else { "" }
+        if last.at > 0u64 && old == text { return }
         if h.bytes is .None { h.bytes = .Some(tidy_history(h.dir, now, HISTORY_BYTES)) }
-        // The clock of a computer can be set back.
-        let at = std.num.max(now, last + 1u64)
+        // The clock of a computer can be set back. The order stays, and ages are never taken from the name.
+        let next = KeptVersion { at: std.num.max(now, last.at + 1u64), mine: mine }
         std.sys.Fs.make_dir_all(dir)?
-        std.sys.write_text("$dir/$at.md", text)?
+        std.sys.write_text(kept_file(dir, next), text)?
         let bytes = (h.bytes ?? 0u64) + text.len()
-        let started = at
-        if h.live.lookup(path) is .Some(live) && live.at == last {
-            let age = at - std.num.min(at, live.started)
-            if (live.mine == mine && age < HISTORY_SESSION_MS && at - last < HISTORY_PAUSE_MS) || age < HISTORY_TURNS_MS {
+        let (started, most) = (now, text.len())
+        if h.live.lookup(path) is .Some(live) && live.at == last.at && now >= live.last {
+            let age = now - live.started
+            let goes_on = if live.mine && mine { age < HISTORY_SESSION_MS && now - live.last < HISTORY_PAUSE_MS } else { age < HISTORY_TURNS_MS }
+            // Text that is deleted bit by bit counts as well.
+            let shrunk = live.most - std.num.min(live.most, text.len())
+            let taken = taken_out(old, text)
+            // Nobody else may make a person's words disappear, however few.
+            let theirs = live.mine && !mine && taken > 10u64
+            if goes_on && !theirs && !is_much(taken, old.len()) && !is_much(shrunk, live.most) {
                 started = live.started
-                if stat_or_none("$dir/$last.md") is .Some(s) { bytes -= std.num.min(bytes, s.len) }
-                std.sys.Fs.remove("$dir/$last.md")?
+                most = std.num.max(most, live.most)
+                std.sys.Fs.remove(kept_file(dir, last))?
+                bytes -= std.num.min(bytes, old.len())
             }
         }
-        h.live.insert(path.clone(), LiveVersion { at: at, started: started, mine: mine })
+        h.live.insert(path.clone(), LiveVersion { at: next.at, started: started, last: now, most: most, mine: mine })
         h.bytes = .Some(if bytes > HISTORY_BYTES { tidy_history(h.dir, now, HISTORY_ROOM) } else { bytes })
         h.problem = ""
     } catch { std.sys.IoError { kind, path } => { h.problem = cli_io_message(kind, path) } }
@@ -136,33 +174,44 @@ priv fn dropped_text(mut h: DocHistory, path: str, text: str, now: u64) needs { 
 priv fn move_versions(mut h: DocHistory, from: str, to: str) needs { std.sys.Fs } {
     if h.dir.is_empty() { return }
     end_version(mut h, from)
-    end_version(mut h, to)
+    set_aside(mut h, to)
     if h.seen.remove(from) { let _ = h.seen.insert(to.clone()) }
     try {
-        let (old, new) = (kept_dir(h, from), kept_dir(h, to))
-        let there = versions_in(old)
-        if there.is_empty() { return }
-        std.sys.Fs.make_dir_all(new)?
-        for at in there { std.sys.Fs.rename("$old/$at.md", "$new/$at.md")? }
-        std.sys.Fs.remove_tree(old)?
+        if std.sys.Fs.exists(kept_dir(h, from))? { std.sys.Fs.rename(kept_dir(h, from), kept_dir(h, to))? }
     } catch { std.sys.IoError { kind, path } => { h.problem = cli_io_message(kind, path) } }
+}
+
+/// Another page is at this address from now on. What an earlier one left there is not its history.
+priv fn set_aside(mut h: DocHistory, path: str) needs { std.sys.Fs } {
+    if h.dir.is_empty() { return }
+    end_version(mut h, path)
+    let _ = h.seen.remove(path)
+    let dir = kept_dir(h, path)
+    try {
+        if !std.sys.Fs.exists(dir)? { return }
+        let n: u64 = 1u64
+        while std.sys.Fs.exists("$dir-$n")? { n += 1u64 }
+        std.sys.Fs.rename(dir, "$dir-$n")?
+    } catch { std.sys.IoError { kind, path: file } => { h.problem = cli_io_message(kind, file) } }
 }
 
 /// Remove the versions that were replaced long ago, and the oldest ones while all of them take more than
 /// `limit`. The last version of a page goes only when nothing else is left to remove. Returns what is left.
 priv fn tidy_history(dir: str, now: u64, limit: u64) -> u64 needs { std.sys.Fs } {
     let total: u64 = 0u64
-    // The last version of each page, and then its time.
+    // Whether it is the last version of a page, its time, the file, and its size.
     let kept: Vec<(bool, u64, str, u64)> = Vec.new()
     for page in std.sys.Fs.list(dir) ?? Vec.new() {
         let there = versions_in("$dir/${page.name}")
         for i in 0..there.len() {
-            let file = "$dir/${page.name}/${there[i]}.md"
+            let file = kept_file("$dir/${page.name}", there[i])
             let size = if stat_or_none(file) is .Some(s) { s.len } else { 0u64 }
-            let newest = i + 1u64 == there.len()
-            if !newest && there[i + 1u64] + HISTORY_MS < now && gone_now(file) { continue }
+            // What was set aside has no last version that must stay.
+            let newest = i + 1u64 == there.len() && !page.name.contains("-")
+            let replaced = if i + 1u64 < there.len() { there[i + 1u64].at } else { there[i].at }
+            if !newest && replaced + HISTORY_MS < now && gone_now(file) { continue }
             total += size
-            kept.push((newest, there[i], file, size))
+            kept.push((newest, there[i].at, file, size))
         }
     }
     if total <= limit { return total }
@@ -174,17 +223,21 @@ priv fn tidy_history(dir: str, now: u64, limit: u64) -> u64 needs { std.sys.Fs }
     total
 }
 
-/// The times of the versions of a page that differ from what it is now, the newest first.
+/// The versions of a page that differ from what it is now, the newest first: `{at, mine}`.
 priv fn versions_value(h: DocHistory, path: str, now: str) -> Value needs { std.sys.Fs } {
     let out: Vec<Value> = Vec.new()
     if h.dir.is_empty() { return Value.List(out) }
     let dir = kept_dir(h, path)
     let there = versions_in(dir)
     for back in 1..there.len() + 1u64 {
-        let at = there[there.len() - back]
-        if back == 1u64 && kept_text("$dir/$at.md") == now { continue }
+        let v = there[there.len() - back]
+        if back == 1u64 && kept_text(kept_file(dir, v)) == now { continue }
         if out.len() == HISTORY_SHOWN { break }
-        out.push(Value.UInt(at))
+        let m: Map<str, Value> = Map.new()
+        m.insert("at", Value.UInt(v.at))
+        // Nobody knows who wrote the first one.
+        if back < there.len() { m.insert("mine", Value.Bool(v.mine)) }
+        out.push(Value.Map(m))
     }
     Value.List(out)
 }
