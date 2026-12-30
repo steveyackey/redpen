@@ -130,3 +130,88 @@ test "optimize: a second run over a directory changes nothing" {
         for f in optimize_dir("/s", options, false)? { assert !f.changed }
     }
 }
+
+/// `png` with `data` in a chunk `name` behind its header, or before its end.
+priv fn opt_with_chunk(png: Vec<u8>, name: str, data: Vec<u8>, last: bool) -> Vec<u8> {
+    let chunk = std.bytes.Bytes.new()
+    chunk.push_str(name)
+    chunk.push_bytes(data)
+    let at = if last { png.len() - 12u64 } else { 33u64 }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(png[0..at])
+    out.push_u32_be(data.len().to_u32())
+    out.push_bytes(chunk.view_of())
+    out.push_u32_be(std.hash.crc32(chunk.view_of()))
+    out.push_bytes(png[at..png.len()])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The EXIF block of `opt_with_exif`, without the marker of a JPEG.
+priv fn opt_exif(turn: u8) -> Vec<u8> {
+    let jpeg = opt_with_exif([0xFFu8, 0xD8u8], turn)
+    jpeg[12..jpeg.len()].to_vec()
+}
+
+test "optimize: a PNG that keeps its size loses its location, and nothing else" {
+    let png = image.png_encode(opt_picture(100u32, 60u32))?
+    let drawing = opt_with_chunk(png, "tEXt", std.bytes.of_str("mxfile\0the diagram, to edit again"), false)
+    for name in ["eXIf", "zTXt", "iTXt"] {
+        for last in [false, true] {
+            let notes = if name == "eXIf" { opt_exif(1u8) } else if name == "zTXt" { std.bytes.of_str("Raw profile type exif\0\0 51.5N") } else { std.bytes.of_str("XML:com.adobe.xmp\0\0\0\0\0 51.5N") }
+            provide { std.sys.MemFs, std.tasks.PoolTasks } {
+                std.sys.Fs.make_dir_all("/s")?
+                std.sys.Fs.write("/s/a.png", opt_with_chunk(drawing, name, notes, last))?
+                assert optimize_dir("/s", ShrinkOptions {}, true)?[0].changed
+                assert optimize_dir("/s", ShrinkOptions {}, false)?[0].changed
+                assert std.sys.Fs.read("/s/a.png")? == drawing
+                assert !opt_has(std.sys.Fs.read("/s/a.webp")?, "51.5N")
+                assert !optimize_dir("/s", ShrinkOptions {}, false)?[0].changed
+            }
+        }
+    }
+}
+
+test "optimize: a PNG with an EXIF orientation is turned, not only stripped" {
+    let photo = opt_with_chunk(image.png_encode(opt_picture(100u32, 60u32))?, "eXIf", opt_exif(6u8), true)
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/a.png", photo)?
+        let _ = optimize_dir("/s", ShrinkOptions {}, false)?
+        let out = std.sys.Fs.read("/s/a.png")?
+        let img = image.decode(out, IMAGE_CAPS)?
+        assert !opt_has(out, "51.5N") && img.w == 60u32 && opt_corner(img) == "right top"
+    }
+}
+
+test "optimize: pictures that are not written again still lose their location" {
+    let still = image.png_encode(opt_picture(100u32, 60u32))?
+    let moving = opt_with_chunk(still, "acTL", [0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8], false)
+    // The header of a JPEG in print colours: four components, and no picture behind it.
+    let print: Vec<u8> = [0xFFu8, 0xD8u8, 0xFFu8, 0xC0u8, 0u8, 20u8, 8u8, 0u8, 8u8, 0u8, 8u8, 4u8, 1u8, 17u8, 0u8, 2u8, 17u8, 0u8, 3u8, 17u8, 0u8, 4u8, 17u8, 0u8, 0xFFu8, 0xD9u8]
+    for c in [(opt_with_chunk(moving, "eXIf", opt_exif(1u8), true), moving.clone(), ".png"), (opt_with_exif(print, 1u8), print.clone(), ".jpg")] {
+        let .Some((out, kind)) = shrink_image(c.0, ShrinkOptions {}) else { fail std.NotFound {} }
+        assert out == c.1 && kind == c.2
+        // Without its note, a picture that lies on its side would be shown that way.
+        provide { std.sys.MemFs, std.tasks.PoolTasks } {
+            std.sys.Fs.make_dir_all("/s")?
+            std.sys.Fs.write("/s/a${c.2}", c.0)?
+            let _ = optimize_dir("/s", ShrinkOptions {}, false)?
+            assert std.sys.Fs.read("/s/a${c.2}")? == c.1
+        }
+    }
+    assert shrink_image(opt_with_exif(print, 6u8), ShrinkOptions {}).is_none()
+}
+
+test "optimize: any bytes behind a PNG header are read safely, across seeds" (seed: u64) {
+    let png = opt_with_chunk(image.png_encode(opt_picture(20u32, 20u32))?, "eXIf", opt_exif(1u8), false)
+    let state = seed + 1u64
+    for _ in 0..64 {
+        let bad = png.clone()
+        for _ in 0..3 {
+            state = (state * 48271u64) % 2147483647u64
+            bad[8u64 + state % (bad.len() - 8u64)] = (state >> 8u64 & 255u64).to_u8()
+        }
+        let _ = shrink_image(bad[0..8u64 + state % (bad.len() - 8u64)].to_vec(), ShrinkOptions {})
+        let _ = shrink_image(bad, ShrinkOptions {})
+    }
+}

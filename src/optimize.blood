@@ -69,6 +69,26 @@ priv fn jpeg_segments(d: [u8]) -> Vec<(u8, u64, u64)> {
     out
 }
 
+/// `(start, end)` of each PNG chunk, with its length and checksum.
+priv fn png_chunks(d: [u8]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = Vec.new()
+    let at: u64 = 8u64
+    while at + 12u64 <= d.len() {
+        let end = at + 12u64 + be32(d, at)
+        if end > d.len() { break }
+        out.push((at, end))
+        at = end
+    }
+    out
+}
+
+/// Whether the PNG chunk at `at` holds EXIF or XMP. Other text stays: drawing programs keep the drawing in it.
+priv fn is_png_note(d: [u8], at: u64) -> bool {
+    if has_at(d, at + 4u64, "eXIf") { return true }
+    let text = has_at(d, at + 4u64, "tEXt") || has_at(d, at + 4u64, "zTXt") || has_at(d, at + 4u64, "iTXt")
+    text && (has_at(d, at + 8u64, "XML:com.adobe.xmp") || has_at(d, at + 8u64, "Raw profile type "))
+}
+
 /// `(start, end)` of the data of a PNG chunk that comes before the pixels.
 priv fn png_chunk(d: [u8], name: str) -> Option<(u64, u64)> {
     let at: u64 = 8u64
@@ -91,6 +111,8 @@ priv fn image_notes(d: [u8], format: image.Format) -> ImageNotes {
             }
         }
     } else if format is .Png {
+        // EXIF may come behind the pixels, too.
+        for c in png_chunks(d) { if has_at(d, c.0 + 4u64, "eXIf") { notes.turn = tiff_turn(d[c.0 + 8u64..c.1 - 4u64]) } }
         if png_chunk(d, "iCCP") is .Some(chunk) {
             let at = chunk.0
             while at < chunk.1 && d[at] != 0u8 { at += 1u64 }
@@ -214,6 +236,33 @@ priv fn jpeg_without_notes(d: [u8]) -> Vec<u8> {
     out
 }
 
+/// A PNG without location and camera details, its picture and other text untouched.
+priv fn png_without_notes(d: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(d.len())
+    let done: u64 = 0u64
+    for c in png_chunks(d) {
+        if is_png_note(d, c.0) {
+            for b in d[done..c.0] { out.push(b) }
+            done = c.1
+        }
+    }
+    for b in d[done..d.len()] { out.push(b) }
+    out
+}
+
+/// `d` without its notes, for a PNG or JPEG whose picture stays as it is. `None` when it has none, and
+/// when they say how to turn a picture that is not written again: without them, it would lie on its side.
+priv fn without_notes(d: [u8]) -> Option<(Vec<u8>, str)> {
+    let format = try { image.inspect(d, IMAGE_CAPS)?.format } catch {
+        image.Error.Malformed => return .None,
+        image.Error.Unsupported => return .None,
+        image.Error.PixelLimit { .. } => return .None,
+    }
+    if image_notes(d, format).turn != 1u32 { return .None }
+    let (clean, kind) = if format is .Jpeg { (jpeg_without_notes(d), ".jpg") } else if format is .Png { (png_without_notes(d), ".png") } else { return .None }
+    if clean.len() < d.len() { .Some((move clean, kind.clone())) } else { .None }
+}
+
 /// Pixels ready to be written again: upright and at most `max_width` wide.
 priv struct Prepared {
     img: image.Image
@@ -259,7 +308,7 @@ priv fn smaller_jpeg(d: [u8], p: view Prepared, options: ShrinkOptions) -> Vec<u
 
 /// The best single file for a new image, with its extension. `None` keeps `d`.
 pub fn shrink_image(d: [u8], options: ShrinkOptions) -> Option<(Vec<u8>, str)> {
-    let .Some(p) = prepare_image(d, options) else { return .None }
+    let .Some(p) = prepare_image(d, options) else { return without_notes(d) }
     try {
         if p.format is .Jpeg {
             let jpeg = smaller_jpeg(d, p, options)?
@@ -271,7 +320,7 @@ pub fn shrink_image(d: [u8], options: ShrinkOptions) -> Option<(Vec<u8>, str)> {
             let jpeg = jpeg_with_profile(image.jpeg_encode_420(p.img, options.quality)?, p.profile)
             if jpeg.len() * 4u64 < webp.len() { return .Some((move jpeg, ".jpg")) }
         }
-        if p.altered || webp.len() < d.len() { .Some((move webp, ".webp")) } else { .None }
+        if p.altered || webp.len() < d.len() { .Some((move webp, ".webp")) } else { without_notes(d) }
     } catch {
         image.Error.Malformed => .None,
         image.Error.Unsupported => .None,
@@ -297,11 +346,19 @@ pub fn optimize_file(dir: str, name: str, options: ShrinkOptions, dry: bool) -> 
     let copy = "${without_extension(path)}.webp"
     let made = stat_or_none(copy)
     if made is .Some(s) { out.webp = .Some(s.len) }
-    let .Some(p) = prepare_image(d, options) else { return out }
+    let .Some(p) = prepare_image(d, options) else {
+        if without_notes(d) is .Some(clean) {
+            out.after = clean.0.len()
+            out.changed = true
+            if !dry { std.sys.Fs.write(path, clean.0)? }
+        }
+        return out
+    }
     let next: Option<(Vec<u8>, Vec<u8>)> = try {
         if p.format is .Jpeg { .Some((smaller_jpeg(d, p, options)?, Vec.new())) } else {
-            let png = if p.altered { png_with_profile(image.png_encode(p.img)?, p.profile) } else { Vec.new() }
-            let current = made is .Some(s) && stat_or_none(path) is .Some(o) && s.modified.ns >= o.modified.ns
+            let png = if p.altered { png_with_profile(image.png_encode(p.img)?, p.profile) } else if without_notes(d) is .Some(clean) { clean.0.clone() } else { Vec.new() }
+            // The copy has to stay the newer one.
+            let current = png.is_empty() && made is .Some(s) && stat_or_none(path) is .Some(o) && s.modified.ns >= o.modified.ns
             let webp = if p.altered || !current { webp_with_profile(image.webp_encode(p.img)?, p.profile, p.img, p.opaque) } else { Vec.new() }
             .Some((move png, move webp))
         }
