@@ -493,8 +493,9 @@ function swapFigure(element, made) {
   const old = element.querySelector('img');
   const fresh = made.querySelector('img');
   if (old && old.getAttribute('src') === fresh.getAttribute('src')) {
-    for (const { name } of [...old.attributes]) old.removeAttribute(name);
-    for (const { name, value } of [...fresh.attributes]) old.setAttribute(name, value);
+    // Setting the same address again would load it again.
+    for (const { name } of [...old.attributes]) if (!fresh.hasAttribute(name)) old.removeAttribute(name);
+    for (const { name, value } of [...fresh.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
     fresh.replaceWith(old);
   }
   element.replaceWith(made);
