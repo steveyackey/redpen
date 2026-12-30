@@ -546,7 +546,9 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
             return cli_fail(json, "output directory not found: $out_path (run `redpen build` first)")
         }
         let allow_search = cfg.search_ui
-        let report = audit_site(out_path, allow_search, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, [], version_places(cfg), cfg.docs_path, language_configs(cfg))?
+        let static_files: Vec<str> = Vec.new()
+        list_tree(join_path(root, cfg.static_dir), "", mut static_files)
+        let report = audit_site(out_path, allow_search, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, [], version_places(cfg), cfg.docs_path, language_configs(cfg), static_files)?
         report.warnings.append_move(config_warnings(cfg))
         report.warnings.append_move(path_warnings(root, cfg, out_path)?)
         let refused = refused_in_site(root, cfg)

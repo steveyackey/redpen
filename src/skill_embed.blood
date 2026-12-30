@@ -218,7 +218,7 @@ Contents:
 - `content/pages/index.md` → `/` and is rendered with `index.html` unless its frontmatter `template`/`layout` overrides it. Without `index.md`, the home page uses `site.title` + `site.description` and an empty `page.content` (a synthetic home without `index.md` is not indexed).
 - The standard home page shows, in this order: the hero (its text is the page's `description`; without `hero.actions` it gets buttons to the docs and the blog), `features`, the body, the latest posts, and topics.
 - Docs: `content/docs/**/*.md` → `/docs/...` (or `/<docs_path>/...`), template `doc.html`; see **Docs sites** below.
-- Next to each page's `index.html` is an `index.md`, its Markdown copy. `static/` is copied as it is. `redpen inspect` lists every route.
+- Next to each page's `index.html` is an `index.md`, its Markdown copy. `static/` is copied as it is. A page written wholly in HTML goes there: `static/launch/index.html` is at `/launch/`, without the theme, and not in the editor, sitemap, or search; `audit` checks only its links. `redpen inspect` lists every route.
 - Two pages with the same output path (or a URL outside the output directory) fail the build; change one `url`.
 - Posts are sorted newest first by `date` (including its time), then slug. Tag pages are sorted alphabetically by tag name.
 

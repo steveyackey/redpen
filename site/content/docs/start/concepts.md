@@ -17,7 +17,7 @@ redpen is a file-to-file site generator. It reads a site directory, parses every
 | Pages | `content/pages/` | Standalone pages; `index.md` becomes `/` |
 | Docs | `content/docs/` | Docs tree at `/<docs_path>/` when it contains Markdown |
 | Templates | `templates/` | `.html` files loaded recursively, names relative to the folder |
-| Static files | `static/` | Copied verbatim to the output root |
+| Static files | `static/` | Copied verbatim to the output root. An HTML file is a page as you wrote it: `static/launch/index.html` is at `/launch/`, without the theme, and in no menu, sitemap, or search |
 
 ## The build pipeline
 
