@@ -431,3 +431,22 @@ test "regression: everyone who can read a page can read the list of files" {
         }
     }
 }
+
+test "regression: a frontmatter integer past 64 bits stays a number" {
+    let v = parse_yaml_value("big: 123456789012345678901234567890\nneg: -99999999999999999999999\nplus: +99999999999999999999999\nquoted: \"99999999999999999999999\"\ntagged: !!str 99999999999999999999999\nhex: 0xFFFFFFFFFFFFFFFFFFFF\nsign: \"-\"\nmax: 18446744073709551615\n")?
+    assert value_get(v, "big") is .Float(n) && n == 123456789012345678901234567890.0
+    assert value_get(v, "neg") is .Float(n) && n == -99999999999999999999999.0
+    assert value_get(v, "plus") is .Float(n) && n == 99999999999999999999999.0
+    assert value_get(v, "max") is .UInt(n) && n == u64.MAX
+    for key in ["quoted", "tagged", "hex", "sign"] { assert value_get(v, key) is .Str(_) }
+}
+
+test "regression: list items that start with a link definition stay items" {
+    let html = render_markdown("1. [docs]: /docs\n\n   Install it.\n2. Run it.\n")
+    assert std.text.count(html, "<li>") == 2u64
+    assert !html.contains("2. Run it.")
+}
+
+test "regression: an email address in underscores is a link" {
+    assert render_markdown("_me@example.com_\n").contains("<em><a href=\"mailto:me@example.com\">me@example.com</a></em>")
+}
