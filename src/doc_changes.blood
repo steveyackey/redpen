@@ -80,18 +80,32 @@ priv fn field_parts(head: str) -> Vec<DocPart> {
     out
 }
 
-/// The day or time in a line such as `updated: "2026-12-30"`.
+/// The first line of a field, without the comments and blank lines below it.
+priv fn first_line(field: str) -> str { field[0..find_from(field, 0u64, "\n") ?? field.len()] }
+
+/// The day or time in a line such as `updated: "2026-12-30" # a comment`.
 priv fn updated_at(field: str) -> str {
-    let out = field["updated:".len()..field.len()].trim()
-    if out.len() > 1u64 && (out.starts_with("\"") || out.starts_with("'")) { out[1..out.len() - 1u64].clone() } else { out.clone() }
+    let line = first_line(field)
+    let out = line["updated:".len()..line.len()].trim()
+    for quote in ["\"", "'"] {
+        if out.starts_with(quote) { return out[1..find_from(out, 1u64, quote) ?? out.len()].clone() }
+    }
+    out[0..out.find(" #") ?? out.len()].trim().clone()
 }
 
-/// Both sides note when the page was updated. The later one is true for both, and nobody has to choose.
-priv fn agree_on_updated(mut mine: Vec<DocPart>, mut theirs: Vec<DocPart>) {
+/// Where both sides changed when the page was updated, the later one is true for both, and nobody has to
+/// choose. What only one side changed is that side's.
+priv fn agree_on_updated(base: [DocPart], mut mine: Vec<DocPart>, mut theirs: Vec<DocPart>) {
+    let before = ""
+    for f in base { if f.text.starts_with("updated:") { before = first_line(f.text).clone() } }
     for i in 0..mine.len() {
         for j in 0..theirs.len() {
             if !mine[i].text.starts_with("updated:") || !theirs[j].text.starts_with("updated:") { continue }
-            if updated_at(mine[i].text) > updated_at(theirs[j].text) { theirs[j].text = mine[i].text.clone() } else { mine[i].text = theirs[j].text.clone() }
+            let (a, b) = (first_line(mine[i].text).clone(), first_line(theirs[j].text).clone())
+            if a == before || b == before { continue }
+            if updated_at(a) > updated_at(b) {
+                theirs[j].text = "$a${theirs[j].text[b.len()..theirs[j].text.len()]}"
+            } else { mine[i].text = "$b${mine[i].text[a.len()..mine[i].text.len()]}" }
         }
     }
 }
@@ -185,6 +199,32 @@ priv fn doubled(out: [DocPart], mine: [DocPart], theirs: [DocPart]) -> bool {
         if text.len() > 20u64 && (count.lookup(text) ?? 0u64) > std.num.max(a.lookup(text) ?? 0u64, b.lookup(text) ?? 0u64) { return true }
     }
     false
+}
+
+/// Block `i` together with the one above it.
+priv fn with_above(parts: [DocPart], i: u64) -> str { "${if i == 0u64 { "" } else { parts[i - 1u64].text }}\n\n${parts[i].text}" }
+
+/// The blocks without the copies that `doubled` finds, where another copy stands after the same block as on
+/// the side that was chosen.
+priv fn without_doubles(blocks: [DocPart], chosen: [DocPart], other: [DocPart]) -> Vec<DocPart> {
+    let count = text_counts(blocks)
+    let (a, b) = (text_counts(chosen), text_counts(other))
+    let places: Set<str> = Set.new()
+    for i in 0..chosen.len() { let _ = places.insert(with_above(chosen, i)) }
+    let found: Set<str> = Set.new()
+    for i in 0..blocks.len() { if places.contains(with_above(blocks, i)) { let _ = found.insert(blocks[i].text.clone()) } }
+    let out: Vec<DocPart> = Vec.new()
+    for i in 0..blocks.len() {
+        let text = blocks[i].text
+        let there = count.lookup(text) ?? 0u64
+        let extra = text.len() > 20u64 && there > std.num.max(a.lookup(text) ?? 0u64, b.lookup(text) ?? 0u64)
+        if extra && found.contains(text) && !places.contains(with_above(blocks, i)) {
+            count.insert(text.clone(), there - 1u64)
+            continue
+        }
+        out.push(blocks[i].clone())
+    }
+    out
 }
 
 priv fn text_counts(parts: [DocPart]) -> Map<str, u64> {
@@ -376,11 +416,18 @@ priv fn merge_docs(base: str, mine: str, theirs: str, prefer: DocSide, raw: bool
 priv fn merged_docs(base: str, mine: str, theirs: str, prefer: DocSide, raw: bool, ts: TemplateSet) -> Option<str> {
     let (b, m, t) = try { (doc_parts(base, raw, ts)?, doc_parts(mine, raw, ts)?, doc_parts(theirs, raw, ts)?) } catch { yaml.Error { .. } => return .None }
     let .Some(blocks) = merge_parts(b.blocks, m.blocks, t.blocks, prefer) else { return .None }
-    if prefer is .Neither && doubled(blocks, m.blocks, t.blocks) { return .None }
+    if doubled(blocks, m.blocks, t.blocks) {
+        blocks = match prefer {
+            .Neither => return .None,
+            .Mine => without_doubles(blocks, m.blocks, t.blocks),
+            .Theirs => without_doubles(blocks, t.blocks, m.blocks),
+        }
+    }
+    let base_fields = field_parts(b.head)
     let mine_fields = field_parts(m.head)
     let their_fields = field_parts(t.head)
-    agree_on_updated(mut mine_fields, mut their_fields)
-    let .Some(fields) = merge_parts(field_parts(b.head), mine_fields, their_fields, prefer) else { return .None }
+    agree_on_updated(base_fields, mut mine_fields, mut their_fields)
+    let .Some(fields) = merge_parts(base_fields, mine_fields, their_fields, prefer) else { return .None }
     let head = joined_fields(fields)
     if !head_is_sound(head) {
         // Such as a field that both added.

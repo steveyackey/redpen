@@ -7,6 +7,8 @@ function h(tag, props = {}, ...children) {
   const element = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) {
     if (value === undefined || value === null || value === false) continue;
+    // Whether each letter is stored, and not only what is there on leaving the field.
+    if (name === 'oninput') element.stored = true;
     if (name.startsWith('on')) element.addEventListener(name.slice(2), value);
     else if (name in element && name !== 'list' && name !== 'form') element[name] = value;
     else element.setAttribute(name, value === true ? '' : value);

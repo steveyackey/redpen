@@ -768,7 +768,10 @@ const app = {
       if (there) {
         // It is there again, so both sides count.
         this.conflict = false;
-        return this.pending() ? this.save() : this.takeFile();
+        if (this.pending()) return this.save();
+        this.dirty = false;
+        $('notice').hidden = true;
+        return this.takeFile();
       }
       doc.hash = await emptyHash();
       const source = this.mode === 'markdown' ? $('source').value : doc.source;
@@ -793,8 +796,8 @@ const app = {
         $('notice').hidden = true;
         return this.takeFile();
       }
-      if (side === 'mine') undo = (await request('doc?path=' + encodeURIComponent(path))).source;
-      else undo = (await api('save', { path, base: this.doc.hash, was: this.doc.source, ...this.pending(), prefer: 'mine', dry: true })).source;
+      // Undo is the other answer. What only one side changed is in both.
+      undo = (await api('save', { path, base: this.doc.hash, was: this.doc.source, ...this.pending(), prefer: side === 'mine' ? 'theirs' : 'mine', dry: true })).source;
     } catch (error) { return toast(error.message); }
     this.conflict = false;
     if (!await this.save(side)) return;
@@ -841,14 +844,27 @@ const app = {
   /** Draw the details, and leave whoever is in them where they are. */
   showDetails() {
     const all = () => [...$('details').querySelectorAll('input, textarea, select, button')];
-    const at = all().indexOf(document.activeElement);
-    const { value, placeholder } = document.activeElement ?? {};
+    const name = (one) => one.ariaLabel || one.closest('label')?.firstElementChild?.textContent || one.placeholder || one.textContent;
+    const old = document.activeElement;
+    const at = all().indexOf(old);
+    const [label, value, start, end] = at < 0 ? [] : [name(old), old.value, old.selectionStart, old.selectionEnd];
+    // Some fields are stored on leaving them. What is typed there so far is in no file.
+    const half = at >= 0 && 'value' in old && old.type !== 'checkbox' && !old.stored && old === entered.field && value !== entered.value;
     drawDetails();
-    const field = all()[at];
+    if (at < 0) return;
+    const same = all().filter((one) => one.tagName === old.tagName && name(one) === label);
+    const field = same.find((one) => one === all()[at]) ?? same[0];
     if (!field) return;
-    // A tag that is half typed is in no file.
-    if (placeholder === 'Add' && field.placeholder === 'Add') field.value = value;
+    for (let fold = field.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
     field.focus({ preventScroll: true });
+    if (half) {
+      field.value = value;
+      // The browser doesn't count this as typed, so it would not tell when the field is left.
+      let told = false;
+      field.addEventListener('change', () => { told = true; });
+      field.addEventListener('blur', () => setTimeout(() => { if (!told && field.isConnected) field.dispatchEvent(new Event('change', { bubbles: true })); }), { once: true });
+    }
+    if (field.value === value && typeof start === 'number') field.setSelectionRange(start, end);
   },
 
   /** What the view of changes compares the page with, or nothing when it is closed. */
@@ -1559,6 +1575,9 @@ $('trash').onclick = () => trashDialog();
 $('broken').onclick = () => brokenDialog();
 $('show').onclick = () => openMenu(filterMenuItems(), $('show').getBoundingClientRect());
 $('filter').oninput = drawTree;
+// What a field of the details had when it was entered, or when it was last stored.
+let entered = {};
+for (const type of ['focusin', 'change']) $('details').addEventListener(type, ({ target }) => { entered = { field: target, value: target.value }; });
 $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }

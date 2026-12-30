@@ -117,6 +117,13 @@ function markWords(old, now, marks) {
   const same = pairs && pairs.filter(([i]) => a[i].text.trim()).length;
   // Text can also be the same while its formatting or a link in it isn't.
   if (!same || same * 2 < Math.min(real(a), real(b)) || (same === real(a) && same === real(b))) return;
+  // A picture, an address or formatting that changed too can't be marked, so the whole of both is shown.
+  const around = (element, list, side) => {
+    const tag = (one) => { const copy = one.cloneNode(false); copy.classList.remove('rp-gone', 'rp-come'); if (one === element) copy.removeAttribute('role'); return copy.outerHTML; };
+    const chain = (one) => { let out = ''; for (; one !== element.parentElement; one = one.parentElement) out = tag(one) + out; return out; };
+    return [...pairs.filter((pair) => list[pair[side]].text.trim()).map((pair) => chain(list[pair[side]].node.parentElement)), ...[...element.querySelectorAll('img, video, audio, iframe, svg, input, hr')].map(chain)].join('\n');
+  };
+  if (around(old, a, 0) !== around(now, b, 1)) return;
   for (const [list, side, name] of [[a, 0, 'gone'], [b, 1, 'come']]) {
     const kept = new Set(pairs.map((pair) => pair[side]));
     list.forEach((word, i) => {

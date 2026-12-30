@@ -166,6 +166,68 @@ try {
   await press("Backspace", "Backspace", 8);
   await click(button("Use theirs", "#notice"));
   await until("their text is on the page and the question is gone", `${inPage} return root.children[0].textContent.includes("STILL THERE") && document.querySelector("#notice").hidden`);
+
+  // ---- The same with nothing typed: the notice goes ---------------------------------------------------------
+  await fresh("Alpha one.\n\nBeta two.\n\nGamma three.");
+  const all = read();
+  fs.rmSync(file);
+  await until("it says so", 'return document.querySelector("#notice").textContent.startsWith("This file was deleted")');
+  write(all.replace("Gamma three.", "Gamma, new."));
+  await sleep(500);
+  await click(button("Keep my version", "#notice"));
+  await until("the page is as the file, and nothing is left to answer", `${inPage} return root.textContent.includes("Gamma, new.") && document.querySelector("#notice").hidden && document.querySelector("#status").textContent === "Saved"`);
+
+  // ---- Undo of an answer leaves what was written elsewhere while it asked -------------------------------------
+  for (const [answer, first, undone] of [["Keep mine", "Alpha one.XY", "Alpha, theirs."], ["Use theirs", "Alpha, theirs.", "Alpha one.XY"]]) {
+    await fresh("Alpha one.\n\nBeta two.\n\nGamma three.");
+    await clickBlock(0);
+    await type("XY");
+    write(read().replace(/Alpha one\.[XY]*/, "Alpha, theirs."));
+    await until("it asks", 'return !document.querySelector("#notice").hidden && document.querySelector("#notice").textContent.startsWith("Someone else changed the same text.")');
+    await clickBlock(2);
+    await type(" Written while it asked.");
+    await click(button(answer, "#notice"));
+    await soon(`${answer} is saved`, () => read().includes(`\n${first}\n`) && read().includes("Gamma three. Written while it asked."));
+    await click(button("Undo", "#toasts"));
+    await soon("the other answer, and the newer words", () => read().includes(`\n${undone}\n`) && read().includes("Gamma three. Written while it asked."));
+    await sleep(600);
+  }
+
+  // ---- A field that is stored on leaving it keeps its half-typed text and the caret ------------------------------
+  await fresh("Alpha one.\n\nBeta two.\n\nGamma three.");
+  const named = (label) => `[...document.querySelectorAll("#details label")].find((one) => one.textContent.startsWith("${label}")).querySelector("input, textarea")`;
+  await click(named("Sidebar name"));
+  await type("Half typed na");
+  write(read().replace("title: Page", "title: Page\ndescription: By an agent"));
+  await until("the new description is there", `return ${named("Description")}.value === "By an agent"`);
+  expect("the field still has its text", await run(`const one = ${named("Sidebar name")}; return [one.value, document.activeElement === one]`), ["Half typed na", true]);
+  await press("Tab", "Tab", 9);
+  await soon("all of it is saved, also without another letter", () => /sidebar_label: "?Half typed na"?\n/.test(read()));
+  await sleep(800);
+  await run(`const one = ${named("Description")}; one.focus(); one.setSelectionRange(2, 2); return 1`);
+  write(read().replace("title: Page", "title: Other"));
+  await until("the new title is there", `return ${named("Title")}.value === "Other"`);
+  await type("XY");
+  await soon("the caret stayed in the middle", () => read().includes("ByXY an agent"));
+
+  // ---- The view hides no picture, address or formatting that changed along with words ------------------------------
+  for (const [old, now, gone, come] of [
+    ["Some words with ![A dot](/images/dot.png) in them.", "Some words with in them, thanks.", 'img[src*="dot.png"]', ""],
+    ["Read [this page](https://old.example/) now.", "Read [this page](https://new.example/) now today.", 'a[href*="old.example"]', 'a[href*="new.example"]'],
+    ["These words are plain here.", "These **words** are plain here too.", "", "strong"],
+  ]) {
+    await write(`---\ntitle: Page\n---\n\n${old}\n`);
+    await until("the older text is on the page", `${inPage} return root.children.length === 1 && root.textContent.trim().startsWith(${JSON.stringify(old.slice(0, 5))})`);
+    await sleep(1500);
+    await write(`---\ntitle: Page\n---\n\n${now}\n`);
+    await until("the message comes", 'return document.querySelector("#toasts").textContent.includes("Show changes")');
+    await sleep(500);
+    await run('[...document.querySelectorAll("#toasts button")].filter((one) => one.textContent === "Show changes").at(-1).click(); return 1');
+    await until("the view opens", `${inPage} return !!view`);
+    expect(`both versions are shown of: ${now}`, await run(`${inPage} const has = (kind, what) => { const one = view.querySelector(kind); return !!one && (!what || !!one.querySelector(what)); }; return [has(".rp-gone", ${JSON.stringify(gone)}), has(".rp-come", ${JSON.stringify(come)})]`), [true, true]);
+    await press("Escape", "Escape", 27);
+    await until("the view is closed", `${inPage} return !view`);
+  }
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);
   expect(error.message, state, "");

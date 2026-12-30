@@ -181,6 +181,9 @@ test "changes: what counts as the same block, by example" {
     assert dc_merge(base, dc_doc("T", ["One.", "New for both.", "Two.", "Three."]), dc_doc("T", ["One.", "New for both.", "More.", "Two.", "Three."]), .Neither) == dc_doc("T", ["One.", "New for both.", "More.", "Two.", "Three."])
     let four = dc_doc("T", ["A paragraph that will move.", "Two.", "Three.", "Four."])
     assert dc_merge(four, dc_doc("T", ["Two.", "A paragraph that will move.", "Three.", "Four."]), dc_doc("T", ["Two.", "Three.", "Four.", "A paragraph that will move."]), .Neither) == "clash"
+    // The answer says where it goes, and it is there once.
+    assert dc_merge(four, dc_doc("T", ["Two.", "A paragraph that will move.", "Three.", "Four."]), dc_doc("T", ["Two.", "Three.", "Four.", "A paragraph that will move."]), .Mine) == dc_doc("T", ["Two.", "A paragraph that will move.", "Three.", "Four."])
+    assert dc_merge(four, dc_doc("T", ["Two.", "A paragraph that will move.", "Three.", "Four."]), dc_doc("T", ["Two.", "Three.", "Four.", "A paragraph that will move."]), .Theirs) == dc_doc("T", ["Two.", "Three.", "Four.", "A paragraph that will move."])
     // Lines of a field stay with it.
     let tags = "---\ndescription: Hello\ntags:\n  - a\nupdated: 2026-01-01\n---\n\nOne.\n"
     assert dc_merge(tags, tags.replace("tags:\n  - a\n", ""), tags.replace("  - a\n", "  - a\n  - b\n"), .Neither) == "clash"
@@ -188,6 +191,12 @@ test "changes: what counts as the same block, by example" {
     assert dc_merge(long_text, long_text.replace("|\n  one\n  two", "Hello"), long_text.replace("  two\n", "  two\n  three\n"), .Neither) == "clash"
     // Both note the day, and the later one wins.
     assert dc_merge(tags, tags.replace("2026-01-01", "2026-02-02").replace("One.", "One!"), tags.replace("2026-01-01", "\"2026-02-01\"").replace("Hello", "Hi"), .Neither) == tags.replace("2026-01-01", "2026-02-02").replace("One.", "One!").replace("Hello", "Hi")
+    // A comment behind the day, or below it, is no part of it, whatever letters it has.
+    let noted = tags.replace("updated: 2026-01-01", "updated: \"2026-01-01\" # von René\n# é")
+    assert dc_merge(noted, noted.replace("One.", "One!"), noted.replace("Hello", "Hi"), .Neither) == noted.replace("One.", "One!").replace("Hello", "Hi")
+    assert dc_merge(noted, noted.replace("2026-01-01", "2026-02-02"), noted.replace("2026-01-01", "2026-02-01"), .Neither) == noted.replace("2026-01-01", "2026-02-02")
+    // A day that only one side changed is that side's, also when it is earlier.
+    assert dc_merge(tags, tags.replace("One.", "One!"), tags.replace("2026-01-01", "2025-01-01"), .Neither) == tags.replace("One.", "One!").replace("2026-01-01", "2025-01-01")
     // Blocks that would run into each other are never written: here two lists, one from each side.
     let list = dc_doc("T", ["Above.", "Below."])
     assert dc_merge(list, dc_doc("T", ["Above.", "- mine", "Below."]), dc_doc("T", ["Above.", "- theirs", "Below."]), .Neither) == "clash"
