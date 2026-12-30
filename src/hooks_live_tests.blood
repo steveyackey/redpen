@@ -87,6 +87,8 @@ test "live hooks: ones that never settle stop after five runs, until the next ed
         let now = 1000000000u64
         hl_rest(mut p, mut now)
         assert hl_runs() == 5u64
+        // Five ends, and that they gave up (HA1).
+        assert p.hooks.news == 6u64
         assert p.hooks.message.contains("static/made.css") && std.sys.Stdio.Capture.stderr_text()?.contains("static/made.css. They run again")
         pv_write("/s", "posts/p1.md", "title: New", "Words.")?
         hl_rest(mut p, mut now)
@@ -144,6 +146,64 @@ test "live hooks: a failure is told, the site stays, and the next change tries a
         assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"content/posts/p1.md\",\"base\":${value_json(value_get(doc, "hash"))},\"body\":\"\\nText.\\n\"}").0 == 200u16
         hl_rest(mut p, mut now)
         assert hl_runs() == 4u64
+        // Asking for a run is enough, and what the editor hears then is about the last run (HF2).
+        let news = p.hooks.news
+        let (asked, before) = ed_call(mut p, "POST", "/_redpen/api/hooks", "{}")
+        assert asked == 200u16 && value_bool_or(before, "running", false)
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 6u64 && p.hooks.news == news + 1u64
+        assert !value_bool_or(ed_call(mut p, "GET", "/_redpen/api/hooks", "").1, "running", true)
+    }
+}
+
+test "live hooks: while a run that was asked for is still to come, the end of an earlier one is not its end (HF2)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("[gone]")?
+        let now = 1000000000u64
+        hl_tick(mut p, now)
+        assert p.hooks.pace.running && p.hooks.news == 0u64
+        assert ed_call(mut p, "POST", "/_redpen/api/hooks", "{}").0 == 200u16
+        hl_tick(mut p, now)
+        // The first one has ended.
+        assert p.hooks.news == 1u64 && !p.hooks.pace.running && !p.hooks.saved
+        assert value_bool_or(ed_call(mut p, "GET", "/_redpen/api/hooks", "").1, "running", false)
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 2u64 && p.hooks.news == 2u64
+        assert !value_bool_or(ed_call(mut p, "GET", "/_redpen/api/hooks", "").1, "running", true)
+    }
+}
+
+test "live hooks: a page stays the hook's when a run leaves it alone or fails, until someone writes it (A5)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("[once content/docs/made.md '# Made']")?
+        let now = 1000000000u64
+        hl_tick(mut p, now)
+        // Someone saves in another program during the run, which looks the same.
+        pv_write("/s", "posts/mine.md", "title: Mine", "By hand.")?
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 2u64 && p.hooks.made[0].contains("content/docs/made.md")
+        write_text_file("/", "broken", "")?
+        pv_write("/s", "posts/mine.md", "title: Mine", "More by hand.")?
+        hl_rest(mut p, mut now)
+        assert p.hooks.results[0] is .Some(r) && r.failed
+        assert p.hooks.made[0] == ["content/docs/made.md"]
+    }
+}
+
+test "live hooks: asking for a run starts none that nobody allowed, or that changed since (HN1)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("[say one]")?
+        let now = 1000000000u64
+        hl_rest(mut p, mut now)
+        let yaml = hk_text("/s/site.yaml")
+        write_text_file("/s", "site.yaml", yaml.replace("say one", "say other"))?
+        hl_rest(mut p, mut now)
+        assert ed_call(mut p, "POST", "/_redpen/api/hooks", "{\"command\":\"say other\"}").0 == 409u16
+        write_text_file("/s", "site.yaml", yaml)?
+        hl_rest(mut p, mut now)
+        assert hk_text("/ran") == "say one\nsay one\n"
+        p.hooks.on = false
+        assert ed_call(mut p, "POST", "/_redpen/api/hooks", "{}").0 == 409u16 && !p.hooks.saved
     }
 }
 
@@ -175,9 +235,10 @@ test "live hooks: other commands in site.yaml wait for a new start (N1)" {
         let now = 1000000000u64
         hl_rest(mut p, mut now)
         let yaml = hk_text("/s/site.yaml")
+        let news = p.hooks.news
         write_text_file("/s", "site.yaml", yaml.replace("say one", "say other"))?
         hl_rest(mut p, mut now)
-        assert hk_text("/ran") == "say one\n"
+        assert hk_text("/ran") == "say one\n" && p.hooks.news == news + 1u64
         assert p.hooks.message.contains("start redpen again")
         write_text_file("/s", "site.yaml", yaml)?
         hl_rest(mut p, mut now)

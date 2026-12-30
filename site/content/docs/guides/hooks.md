@@ -52,6 +52,7 @@ In `redpen serve` and `redpen edit`, all `before_build` hooks run again after a 
 - They start when files have not changed for a moment, and never run twice at the same time.
 - A program that writes the same content again starts nothing. When files keep changing after five runs in a row, redpen stops, names them, and waits for your next change.
 - When a hook fails, the terminal shows why. The site stays as it is, and the next change tries again.
+- The [editor](editor.md) says so too. **Show why** opens what the command printed, with **Run again** below it. A page that a hook wrote names the command, because the next run may replace what you change there.
 - Files that a command doesn't name are not watched. After a change to a script, or to a stylesheet that another one imports, save any page to start the hooks.
 - New commands in `site.yaml` need a new start of redpen, so that it can ask.
 
@@ -161,6 +162,6 @@ With `fingerprint: true` or `page_script: true`, some files have a hash of their
 | --- | --- |
 | A `before_build` hook | The build stops with exit code `1`, and the last output stays as it was |
 | An `after_build` hook | The build stops with exit code `1` and says that the output is not ready to publish |
-| A hook in `serve` or `edit` | The terminal says so, the site stays, and the next change tries again |
+| A hook in `serve` or `edit` | The terminal and the editor say so, the site stays, and the next change tries again |
 
 `redpen check`, `redpen audit`, `redpen inspect`, `redpen update`, and `redpen update-theme` never run hooks. `check` reports a mistake in the settings.

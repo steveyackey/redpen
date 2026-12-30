@@ -540,6 +540,12 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         return edit_error(404u16, "Not found.")
     }
     if r.method != "POST" { return edit_error(405u16, "Method not allowed.") }
+    if action == "hooks" {
+        // Ask for a run, as after a save. What runs is what somebody allowed at the start.
+        if !hooks_can_run(p.hooks) { return edit_error(409u16, "No hook can run. Start redpen again in a terminal.") }
+        p.hooks.saved = true
+        return json_reply(200u16, hooks_value(p.hooks))
+    }
     if action == "upload" { return upload_image(mut p, query_value(r.query, "name"), r.body)? }
     let input = json_value(std.json.Value.parse_bytes(r.body.view_of())?)
     p.asking = value_str_or(input, "id", "")

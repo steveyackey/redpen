@@ -95,7 +95,8 @@ struct LiveHooks {
     task: Option<HookTask>
     end: Option<HookEnd>
     results: Vec<Option<HookResult>>
-    /// By hook, the content files that it wrote.
+    /// By hook, the content files that it wrote, until someone else writes them. One that is saved
+    /// in another program during a run looks like the hook's, so this is likely, not certain.
     made: Vec<Vec<str>>
     /// Files that changed during the run.
     moved: Vec<str>
@@ -103,12 +104,14 @@ struct LiveHooks {
     saved: bool
     /// Whether `site.yaml` names other commands by now.
     held: bool
+    /// Goes up when the editor has something new to show about the hooks.
+    news: u64
 }
 
 priv fn no_live_hooks() -> LiveHooks {
     LiveHooks {
         commands: Vec.new(), allowed: "", on: false, message: "", refusal: "", host: HookHost { root: "", env: Vec.new(), path: "", cmd_exe: "" }, log: "",
-        pace: new_pace(), known: Map.new(), version: 0u64, at: 0u64, task: .None, end: .None, results: Vec.new(), made: Vec.new(), moved: Vec.new(), saved: false, held: false,
+        pace: new_pace(), known: Map.new(), version: 0u64, at: 0u64, task: .None, end: .None, results: Vec.new(), made: Vec.new(), moved: Vec.new(), saved: false, held: false, news: 0u64,
     }
 }
 
@@ -262,17 +265,20 @@ priv fn hooks_step(mut p: Preview, mut child: Vec<std.sys.IoChild>, now: u64) ne
             return
         }
         pace_ended(mut p.hooks.pace)
+        p.hooks.news += 1u64
     }
     if p.hooks.held { return }
     match pace_next(mut p.hooks.pace, now) {
         .Wait => {},
         .Start => {
+            if !p.hooks.message.is_empty() { p.hooks.news += 1u64 }
             p.hooks.message = ""
             p.hooks.moved = Vec.new()
             start_live_hook(mut p, mut child, 0u64)
         },
         .GiveUp => {
             p.hooks.message = "The hooks keep changing files that make them run again: ${std.text.join(p.hooks.moved, ", ")}. They run again after your next change."
+            p.hooks.news += 1u64
             cli_eprintln("error: ${p.hooks.message}")
         },
     }
@@ -286,6 +292,7 @@ priv fn hold_new_commands(mut p: Preview) needs { std.sys.Stdio } {
     let held = runs && p.config_error is .None && hook_commands(now) != p.hooks.allowed
     if held == p.hooks.held { return }
     p.hooks.held = held
+    p.hooks.news += 1u64
     p.hooks.message = if held { "`hooks` in site.yaml changed, so no hook runs until you start redpen again." } else { p.hooks.refusal.clone() }
     if held { cli_eprintln("note: ${p.hooks.message}") }
 }
@@ -306,6 +313,9 @@ priv fn start_live_hook(mut p: Preview, mut child: Vec<std.sys.IoChild>, at: u64
 
 // ---- For the editor --------------------------------------------------------
 
+/// Whether the hooks may run, as far as the settings of now go.
+priv fn hooks_can_run(h: LiveHooks) -> bool { h.on && !h.held }
+
 /// The hooks for `GET /_redpen/api/hooks`. The editor can look at them, but not change or allow them.
 priv fn hooks_value(h: LiveHooks) -> Map<str, Value> {
     let list: Vec<Value> = Vec.new()
@@ -320,5 +330,7 @@ priv fn hooks_value(h: LiveHooks) -> Map<str, Value> {
     let m: Map<str, Value> = Map.new()
     m.insert("hooks", Value.List(list))
     m.insert("message", Value.Str(h.message.clone()))
+    // A run that is still to come counts, so what the last one said may be out of date.
+    m.insert("running", Value.Bool(hooks_can_run(h) && (h.pace.running || h.pace.waiting || h.saved)))
     m
 }

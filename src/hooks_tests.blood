@@ -8,7 +8,8 @@ namespace redpen
 /// Programs for tests, which work in whatever file system the test has. Each start is added to `/ran`.
 ///
 /// `put PATH TEXT` writes a file below the folder it runs in, `more PATH` adds to one, so its content
-/// is never the same, `drop PATH` removes one, `say TEXT` prints, `fail` ends with exit code 3, and
+/// is never the same, `once PATH TEXT` writes only what differs, and fails first when there is a file
+/// `/broken`, `drop PATH` removes one, `say TEXT` prints, `fail` ends with exit code 3, and
 /// anything else is not there.
 priv layer HookPlay: std.sys.Process needs { std.sys.Fs } {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
@@ -20,6 +21,9 @@ priv layer HookPlay: std.sys.Process needs { std.sys.Fs } {
         if words[0] == "put" {
             std.sys.Fs.make_dir_all(parent_rel(path))?
             std.sys.write_text(path, words[2])?
+        } else if words[0] == "once" {
+            std.sys.Fs.make_dir_all(parent_rel(path))?
+            if std.sys.Fs.exists("/broken")? { code = 3u8 } else if hk_text(path) != words[2] { std.sys.write_text(path, words[2])? }
         } else if words[0] == "more" {
             std.sys.Fs.make_dir_all(parent_rel(path))?
             std.sys.write_text(path, "${hk_text(path)}+")?
