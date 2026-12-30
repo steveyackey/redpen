@@ -598,7 +598,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         if action == "hooks" { return json_reply(200u16, hooks_value(p.hooks)) }
         if action == "problems" {
             let m: Map<str, Value> = Map.new()
-            m.insert("problems", broken_value(broken_links(p.site, p.root, p.assets)))
+            m.insert("problems", broken_value(shown_broken_links(mut p)))
             return json_reply(200u16, m)
         }
         if action == "last" { return answer_to(p, query_value(r.query, "id")) }

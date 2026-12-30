@@ -10,6 +10,8 @@ priv struct BrokenLink {
     link: str
     /// What is missing: `page`, `heading`, or `draft`, for a page that is not published yet.
     kind: str
+    /// The output that has no such heading.
+    output: str
 }
 
 priv fn broken_reason(b: BrokenLink) -> str {
@@ -44,7 +46,7 @@ priv fn current_docs(b: SiteBuild) -> Vec<Doc> {
 }
 
 /// The broken links of all pages in `b`. `root` is the folder of the site and `files` are its static files.
-/// Published pages may not lead to a draft, also when drafts are shown.
+/// Published pages may not lead to a draft, also when drafts are shown. In a preview, ask `shown_broken_links`.
 priv fn broken_links(b: SiteBuild, root: str, files: Set<str>, others: Set<str> = Set.new()) -> Vec<BrokenLink> needs { std.sys.Fs } {
     let docs = site_docs(b)
     let goals = LinkGoals { routes: Map.new(), files: files.clone(), drafts: Set.new(), asked: Map.new() }
@@ -74,9 +76,9 @@ priv fn broken_links(b: SiteBuild, root: str, files: Set<str>, others: Set<str> 
         let told: Set<str> = Set.new()
         for raw in links {
             let value = file_href(raw, d.file_links) ?? encoded_href(raw, base) ?? raw.clone()
-            let kind = missing_part(b, mut goals, d, decode_entities(value).trim().clone())
+            let (kind, output) = missing_part(b, mut goals, d, decode_entities(value).trim().clone())
             if !kind.is_empty() && told.insert(raw.clone()) {
-                out.push(BrokenLink { path: doc_file(b.cfg, d), title: d.title.clone(), link: decode_entities(raw).trim().clone(), kind: kind })
+                out.push(BrokenLink { path: doc_file(b.cfg, d), title: d.title.clone(), link: decode_entities(raw).trim().clone(), kind: kind, output: "${b.prefix}$output" })
             }
         }
     }
@@ -84,9 +86,42 @@ priv fn broken_links(b: SiteBuild, root: str, files: Set<str>, others: Set<str> 
     out
 }
 
-/// What of the address `value` on the page of `d` is missing, or nothing.
-priv fn missing_part(b: SiteBuild, mut goals: LinkGoals, d: Doc, value: str) -> str needs { std.sys.Fs } {
-    if value.is_empty() || value == "#" || value.starts_with("//") || has_url_scheme(value) { return "" }
+/// The broken links of the site in a preview, the same as `broken_links` finds in a whole site. Without the
+/// text of a page, that one doesn't know the ids that the template adds to it, so those pages are made here.
+priv fn shown_broken_links(mut p: Preview) -> Vec<BrokenLink> needs { std.sys.Fs } {
+    let out: Vec<BrokenLink> = Vec.new()
+    let made: Map<str, Option<Set<str>>> = Map.new()
+    for l in broken_links(p.site, p.root, p.assets) {
+        if l.kind == "heading" && p.routes.lookup(l.output) is .Some(job) {
+            if !made.contains(l.output) {
+                let ids: Option<Set<str>> = try { .Some(output_ids(l.output, render_whole(mut p, job, l.output)? ?? "")) } catch {
+                    TemplateError { .. } => .None,
+                    std.sys.IoError { .. } => .None,
+                }
+                made.insert(l.output.clone(), ids)
+            }
+            let id = l.link[(l.link.find("#") ?? 0u64) + 1u64..l.link.len()].clone()
+            // Nobody knows the ids of a page that can't be made.
+            let there = if made.get_view(l.output) is .Some(.Some(ids)) { ids.contains(id) || ids.contains(percent_decode(id)) } else { true }
+            if there { continue }
+        }
+        out.push(l.clone())
+    }
+    out
+}
+
+/// The ids in a finished page. Those in raw HTML can be written in many ways, which the audit knows.
+priv fn output_ids(rel: str, html: str) -> Set<str> {
+    let ids: Set<str> = Set.new()
+    let problems: Vec<str> = Vec.new()
+    let links: Vec<str> = Vec.new()
+    let _ = audit_scan_page(rel, html, true, true, [], "", mut problems, mut ids, mut links)
+    ids
+}
+
+/// What of the address `value` on the page of `d` is missing, or nothing, and the output that it leads to.
+priv fn missing_part(b: SiteBuild, mut goals: LinkGoals, d: Doc, value: str) -> (str, str) needs { std.sys.Fs } {
+    if value.is_empty() || value == "#" || value.starts_with("//") || has_url_scheme(value) { return ("", "") }
     let hash = value.find("#") ?? value.len()
     let path = percent_decode(value[0u64..std.num.min(path_end(value), hash)].clone())
     let there = if path.is_empty() { d.output_path.clone() } else { audit_resolve_target(d.output_path, path) }
@@ -94,18 +129,18 @@ priv fn missing_part(b: SiteBuild, mut goals: LinkGoals, d: Doc, value: str) -> 
         // Typed with the path of the site.
         let own = if b.path.at.is_empty() { "" } else { below_path(percent_decode(b.path.at), path) ?? "" }
         there = if own.is_empty() { "" } else { audit_resolve_target("", own) }
-        if there.is_empty() || !(goals.routes.contains(there) || goals.files.contains(there)) { return "page" }
+        if there.is_empty() || !(goals.routes.contains(there) || goals.files.contains(there)) { return ("page", there) }
     }
-    if !d.draft && goals.drafts.contains(there) { return "draft" }
-    if hash + 1u64 >= value.len() || !there.ends_with(".html") { return "" }
+    if !d.draft && goals.drafts.contains(there) { return ("draft", there) }
+    if hash + 1u64 >= value.len() || !there.ends_with(".html") { return ("", there) }
     let frag = value[hash + 1u64..value.len()].clone()
-    if has_anchor(b, mut goals, there, frag) || has_anchor(b, mut goals, there, percent_decode(frag)) { "" } else { "heading" }
+    if has_anchor(b, mut goals, there, frag) || has_anchor(b, mut goals, there, percent_decode(frag)) { ("", there) } else { ("heading", there) }
 }
 
 /// Whether the text of `d` has the id `id`, which HTML writes as `mark`.
 priv fn text_has_id(d: Doc, id: str, mark: str) -> bool { if d.notes is .Some(n) { n.ids.contains(id) } else { d.html.contains(mark) } }
 
-/// Whether the output `rel` has the id `id`. Pages of the site are whole here, with what their template adds.
+/// Whether the output `rel` has the id `id`. With what the template adds, except in a preview.
 priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> bool needs { std.sys.Fs } {
     let .Some(job) = goals.routes.lookup(rel) else { return true }
     let key = "$rel#$id"
@@ -119,15 +154,8 @@ priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> boo
         .DocsLanding(s) => b.sets[s].landing is .Some(d) && text_has_id(d, id, mark),
         _ => false,
     }
-    if !found {
-        found = try {
-            // Ids in raw HTML can be written in other ways, which the audit knows.
-            let ids: Set<str> = Set.new()
-            let problems: Vec<str> = Vec.new()
-            let links: Vec<str> = Vec.new()
-            let _ = audit_scan_page(rel, render_output(b, job, rel)? ?? "", true, true, [], "", mut problems, mut ids, mut links)
-            ids.contains(id)
-        } catch {
+    if !found && !b.light {
+        found = try { output_ids(rel, render_output(b, job, rel)? ?? "").contains(id) } catch {
             TemplateError { .. } => true,
             std.sys.IoError { .. } => true,
         }
@@ -337,7 +365,7 @@ priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> needs { std.sys.Fs 
     for d in docs {
         if gone.contains("${docs_dir_of(p.cfg, d.kind)}/${d.source}") { continue }
         // A page that can't be read right now is not known to link anywhere.
-        let body = body_now(p, d) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        let body = body_now(p, d) catch { std.sys.IoError { .. } => continue }
         for (start, end) in link_spots(body) {
             let .Some(t) = link_target(body[start..end].clone(), d.url, doc_uses_index_dir_url(d), files, LinkFrom.of(d)) else { continue }
             let typed = if p.site.path.at.is_empty() { "" } else { address_key(below_path(p.site.path.at, t.url) ?? "") }

@@ -32,7 +32,9 @@ test "page text: a preview lets go of it, after every page was shown and after a
         let root = tmp.path().clone()
         let d = Dice { state: seed }
         pv_site(root)?
-        write_text_file(root, "templates/page.html", "<h1>{{ page.title }}</h1>{{ page.toc_html | safe }}{{ page.content }}{% for y in posts_by_year %}{{ y.year }}{{ y.posts | length }}{% endfor %}")?
+        write_text_file(root, "templates/page.html", "<h1>{{ page.title }}</h1>{{ page.toc_html | safe }}{{ page.content }}{% if page.toc %}<nav id=\"contents\"></nav>{% endif %}{% for y in posts_by_year %}<b id=\"y{{ y.year }}\">{{ y.posts | length }}</b>{% endfor %}{{ posts | limit(0) | json }}")?
+        write_text_file(root, "templates/index.html", "${std.sys.Fs.read_text("$root/templates/index.html")?}{% if posts %}<h2 id=\"latest\">Latest</h2>{% endif %}")?
+        pv_write(root, "pages/links.md", "title: Links", "[a](/#latest) [b](/all/#y2026) [c](/all/#contents) [d](/all/#every-post) [e](/all/#y1999) [f](/#nothing) [g](/links/#contents)")?
         pv_write(root, "pages/all.md", "title: All\nlist_posts: true", "## Every post\n\nHere.")?
         if d.roll(2u64) == 0u64 {
             let yaml = std.sys.Fs.read_text("$root/site.yaml")?
@@ -55,10 +57,32 @@ test "page text: a preview lets go of it, after every page was shown and after a
             preview_clear_text(mut p, "content/posts/p2.md")
             let _ = Preview.refresh(mut p)
         }
-        // A build keeps all text, so it shows what a page has to look like.
+        // A build keeps all text, so it shows what a page has to look like, and which links are broken (A5).
+        assert tx_broken(shown_broken_links(mut p)) == tx_broken(broken_links(load_site(root, p.force_drafts)?, root, p.assets))
+        assert tx_held(p) == Vec.new<str>()
         let _ = build_site(root, .None, p.force_drafts)?
         let shown = pv_outputs(mut p)?
         for rel in read_manifest_paths("$root/public") { assert "$rel ${shown.lookup(rel) ?? "missing"}" == "$rel ${std.sys.Fs.read_text("$root/public/$rel")?}" }
+    }
+}
+
+priv fn tx_broken(found: Vec<BrokenLink>) -> str { std.text.join(found.map(|l| "${l.path} ${l.kind} ${l.link}"), "\n") }
+
+test "page text: a broken file stands in nobody's way in the editor (F3)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-text")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, true)
+        // Files that changed right before: one is gone, one is no text, and one has broken frontmatter.
+        std.sys.Fs.remove("$root/content/posts/p2.md")?
+        std.sys.Fs.write("$root/content/posts/p3.md", [255u8, 254u8, 10u8])?
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/guide/first.md\"}").0 == 200u16
+        assert std.sys.Fs.exists("$root/content/docs/guide/first.md")?
+        write_text_file(root, "content/posts/p1.md", "---\ntitle: [oops\n---\nText.\n")?
+        assert (edit_page(mut p, .Post, "content/posts/p1.md")? ?? "").contains(EDIT_MARK)
+        assert tx_held(p) == Vec.new<str>()
     }
 }
 

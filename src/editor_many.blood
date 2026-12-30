@@ -53,10 +53,7 @@ priv fn texts_with(p: Preview, docs: [Doc], words: Vec<str>) -> Vec<Option<str>>
             let body = body_now(p, d)?
             let lower = std.text.lower(body)
             for word in words { if !lower.contains(word) { break .None } } else { .Some(body) }
-        } catch {
-            std.sys.IoError { .. } => .None,
-            std.Malformed { .. } => .None,
-        }
+        } catch { std.sys.IoError { .. } => .None }
         r
     })
 }
