@@ -361,7 +361,7 @@ redpen optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--jso
 Works on `<static_dir>/images` if it exists, otherwise `<static_dir>`. A missing static directory fails with exit `1`; a bad option exits `2`.
 
 - **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the color profile is kept.
-- **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
+- **PNG files** wider than the limit are scaled. Every PNG loses its location. One that isn't scaled or turned keeps its other text, such as the drawing that draw.io saves in it. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
 - A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP, and AVIF files are left alone.
 
 ## update

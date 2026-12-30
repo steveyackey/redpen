@@ -120,61 +120,74 @@ test "update-theme: a site under a path updates, and has the path in the new tem
     }
 }
 
-/// The releases of one kind whose place, divided by `every`, leaves `part`. The tests that share the
-/// releases run side by side.
-priv fn theme_test_part(at: str, kind: str, every: u64, part: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Env.TestControl, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
-    theme_test_temp(at)?
+/// Updates from every third release of `kind`, from the one at `first` on, in memory. Each release that
+/// changes the theme adds one, so they are split over several tests: a test may take 30 seconds, also on a slow machine.
+priv fn theme_test_third(kind: str, first: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Env.TestControl, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    theme_test_temp("")?
     let releases = theme_test_releases(kind)
-    for i in 0..releases.len() { if i % every == part { theme_test_update(at, kind, releases[i])? } }
+    for i in 0..releases.len() { if i % 3u64 == first { theme_test_update("", kind, releases[i])? } }
 }
 
-// Every release in memory, which takes a tenth of the time, and some of them on the disk of the system.
-test "update-theme: a site from any release shows first, then gets every new file, and can go back (starter, half 1)" {
+test "update-theme: a site from any release of the starter, first third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
     if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
-        theme_test_part("", "starter", 2, 0)?
+        theme_test_third("starter", 0u64)?
     }
 }
 
-test "update-theme: a site from any release shows first, then gets every new file, and can go back (starter, half 2)" {
+test "update-theme: a site from any release of the starter, second third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
     if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
-        theme_test_part("", "starter", 2, 1)?
+        theme_test_third("starter", 1u64)?
     }
 }
 
-test "update-theme: a site from any release shows first, then gets every new file, and can go back (theme, half 1)" {
+test "update-theme: a site from any release of the starter, last third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
     if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
-        theme_test_part("", "theme", 2, 0)?
+        theme_test_third("starter", 2u64)?
     }
 }
 
-test "update-theme: a site from any release shows first, then gets every new file, and can go back (theme, half 2)" {
+test "update-theme: a site from any release of the theme, first third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
     if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
-        theme_test_part("", "theme", 2, 1)?
+        theme_test_third("theme", 0u64)?
     }
 }
 
-test "update-theme: a site from an old release updates on the disk (starter)" {
+test "update-theme: a site from any release of the theme, second third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_third("theme", 1u64)?
+    }
+}
+
+test "update-theme: a site from any release of the theme, last third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_third("theme", 2u64)?
+    }
+}
+
+test "update-theme: a site from any release shows first, then gets every new file, and can go back" {
+    // Some of them on the disk of the system.
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let disk = std.r#test.TempDir.with_prefix("redpen-theme-test")?
         defer std.r#test.TempDir.close_quiet(move disk)
         let at = disk.path().clone()
         provide { std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
-            theme_test_part(at, "starter", 8, 0)?
-        }
-    }
-}
-
-test "update-theme: a site from an old release updates on the disk (theme)" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
-        let disk = std.r#test.TempDir.with_prefix("redpen-theme-test")?
-        defer std.r#test.TempDir.close_quiet(move disk)
-        let at = disk.path().clone()
-        provide { std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
-            theme_test_part(at, "theme", 8, 0)?
+            theme_test_temp(at)?
+            for kind in ["starter", "theme"] {
+                let releases = theme_test_releases(kind)
+                for i in 0..releases.len() { if i % 8u64 == 0u64 { theme_test_update(at, kind, releases[i])? } }
+            }
         }
     }
 }
