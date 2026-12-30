@@ -159,7 +159,7 @@ redpen check [DIR] [--json]
 - Missing `index.html` for the home page (home page template override is honored).
 - Missing `doc.html` when docs exist.
 - Missing `search.html` when `search_ui: true`.
-- Two content files with the same address, a content file with the address of a generated page or file, such as `/tags/` or `/feed.xml`, or an address outside the output directory.
+- Two content files with the same address, a content file with the address of a generated page or file, such as `/tags/` or `/feed.xml`, a file where another page needs a folder, such as `/feed.xml/`, or an address outside the output directory.
 - An error in a [component](../guides/components.md).
 
 It also counts drafts, tags, topics, and templates. It does **not** check internal links, fragments, or rendered HTML. For output checks, run `redpen audit` after building.

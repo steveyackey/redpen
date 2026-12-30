@@ -113,15 +113,19 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     let out_root = output_override ?? "$root/${b.cfg.output_dir}"
     let jobs = build_jobs(b)
     let planned = planned_paths(b, jobs)
+    let copied: Vec<str> = Vec.new()
+    if trial is .None { list_tree("$root/${b.cfg.static_dir}", "", mut copied) }
     // Before anything is written, so the last output stays whole.
-    if planned_conflict(planned) is .Some(why) { fail TemplateError { message: why, line: 0 } }
+    if planned_conflict(planned, copied) is .Some(why) { fail TemplateError { message: why, line: 0 } }
     std.sys.Fs.make_dir_all(out_root)?
     let old_manifest = read_manifest_paths(out_root)
+    let added: Vec<str> = Vec.new()
     if trial is .None {
-        list_tree("$root/${b.cfg.static_dir}", "", mut planned)
+        planned.append_move(move copied)
         for hashed in b.fingerprints.values() { planned.push(hashed[1u64..hashed.len()].clone()) }
-        announce_paths(out_root, old_manifest, planned)?
+        added = missing_paths(out_root, old_manifest, planned)?
     }
+    errdefer record_added(out_root, old_manifest, added)
     let out = empty_output(out_root)
 
     run_jobs(b, jobs, mut out)?
@@ -467,12 +471,27 @@ priv fn planned_paths(b: SiteBuild, jobs: [Job]) -> Vec<str> {
     paths
 }
 
-/// Why `paths` can't be built: two pages want the same one.
-priv fn planned_conflict(paths: [str]) -> Option<str> {
-    let taken: Set<str> = Set.new()
-    for rel in paths { if !taken.insert(rel.clone()) { return .Some(path_conflict(rel)) } }
+/// Why a build can't write `planned`, the paths of the pages, and `copied`, the static files: two
+/// pages want one path, or a file stands where another needs a folder.
+priv fn planned_conflict(planned: [str], copied: [str]) -> Option<str> {
+    let files: Set<str> = Set.new()
+    for rel in planned { if !files.insert(disk_name(rel)) { return .Some(path_conflict(rel)) } }
+    for rel in copied { let _ = files.insert(disk_name(rel)) }
+    let folders: Set<str> = Set.new()
+    for paths in [planned, copied] {
+        for rel in paths {
+            let folder = parent_rel(disk_name(rel))
+            while !folder.is_empty() && folders.insert(folder.clone()) {
+                if files.contains(folder) { return .Some("`$folder` can't be both a file and a folder, which `$rel` needs; change the `url` of one of the two pages, or rename the file in `static`") }
+                folder = parent_rel(folder)
+            }
+        }
+    }
     .None
 }
+
+/// Windows keeps one file for `/About/` and `/about/`.
+priv fn disk_name(rel: str) -> str { if std.os.windows() { ascii_lower(rel) } else { rel.clone() } }
 
 priv fn path_conflict(rel: str) -> str { "two pages build to `$rel`; change the `url` of the content page that uses it" }
 

@@ -318,6 +318,7 @@ pub fn title_from_stem(stem: str) -> str {
 pub fn normalize_url(raw: str) -> str {
     let p = raw.trim()
     let out = if p.starts_with("/") { p.clone() } else { "/$p" }
+    while out.contains("//") { out = out.replace("//", "/") }
     if out.ends_with("/") { return out }
     let base = base_name(out)
     let dot = base.rfind(".") ?? u64.MAX

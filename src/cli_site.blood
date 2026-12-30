@@ -207,7 +207,9 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         }
         if errors.is_empty() {
             let site = load_site(root, false)?
-            if planned_conflict(planned_paths(site, build_jobs(site))) is .Some(why) { errors.push(why) }
+            let copied: Vec<str> = Vec.new()
+            list_tree("$root/${cfg.static_dir}", "", mut copied)
+            if planned_conflict(planned_paths(site, build_jobs(site)), copied) is .Some(why) { errors.push(why) }
         }
         if errors.len() > 0u64 {
             let joined = std.text.join(errors, "; ")

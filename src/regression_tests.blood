@@ -315,7 +315,9 @@ test "regression: layout: wide keeps the template of a page" {
 
 test "regression: a page at the address of a generated file stops check, and a build before it writes" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
-        let taken = ["/feed.xml", "/sitemap.xml", "/robots.txt", "/llms.txt", "/search-index.json", "/404.html", "/tags/", "/blog/"]
+        let taken = ["/feed.xml", "/sitemap.xml", "/robots.txt", "/llms.txt", "/search-index.json", "/404.html", "/tags/", "/blog/", "//feed.xml",
+            // A file and a folder can't share a name either.
+            "/feed.xml/", "/llms.txt/more/", "/tags", "/style.css/"]
         for i in 0..taken.len() {
             let root = "/s$i"
             reg_site(root)?
@@ -326,7 +328,7 @@ test "regression: a page at the address of a generated file stops check, and a b
             for cmd in ["check", "build"] {
                 let r = cli_test_run([cmd.clone(), root.clone()])
                 assert "$cmd ${taken[i]} ${r.0}" == "$cmd ${taken[i]} 1"
-                assert r.2.contains("two pages build to")
+                assert r.2.contains("two pages build to") || r.2.contains("can't be both a file and a folder")
             }
             let after = theme_test_files("$root/public")?
             assert after.len() == before.len()
@@ -352,5 +354,64 @@ test "regression: what a build wrote before it failed goes away with its page" {
         assert !std.sys.Fs.exists("s/public/blog/new/index.html")?
         // redpen can't tell who wrote a file that was there and not in its list, so it stays.
         assert std.sys.Fs.exists("s/public/mine/index.html")?
+    }
+}
+
+test "regression: after a failed build, a file a person puts where it stopped stays theirs" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        reg_site("s")?
+        let _ = build_site("s", .None, false)?
+        let before = std.sys.Fs.read_text("s/public/.redpen-manifest.json")?
+        reg_write("s/static/CNAME", "generated.example")?
+        reg_write("s/content/posts/bad.md", "---\ntitle: Bad\ndate: 2026-01-04\ntemplate: none.html\n---\nBad.\n")?
+        let failed: Option<BuildStats> = try build_site("s", .None, false)
+        assert failed is .None
+        assert !std.sys.Fs.exists("s/public/CNAME")?
+        // Nothing that the last good build wrote drops out of the list.
+        let list = std.sys.Fs.read_text("s/public/.redpen-manifest.json")?
+        assert list.contains("blog/hello-redpen/index.html") == before.contains("blog/hello-redpen/index.html")
+        std.sys.Fs.remove("s/content/posts/bad.md")?
+        std.sys.Fs.remove("s/static/CNAME")?
+        reg_write("s/public/CNAME", "mine.example")?
+        let _ = build_site("s", .None, false)?
+        assert std.sys.Fs.read_text("s/public/CNAME")? == "mine.example"
+    }
+}
+
+test "regression: static files and hashed files of a build that failed go away" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        reg_site("s")?
+        let config = std.sys.Fs.read_text("s/site.yaml")?
+        let _ = build_site("s", .None, false)?
+        // The last file to copy is where a folder of the person's stands, so copying stops there.
+        reg_write("s/site.yaml", "$config\nfingerprint: true\n")?
+        reg_write("s/static/a.txt", "a")?
+        reg_write("s/static/zz.txt", "z")?
+        reg_write("s/public/zz.txt/keep.txt", "mine")?
+        let failed: Option<BuildStats> = try build_site("s", .None, false)
+        assert failed is .None
+        let hashed = std.sys.Fs.list("s/public/_assets")?
+        assert !hashed.is_empty()
+        assert std.sys.Fs.exists("s/public/a.txt")?
+        for name in ["a.txt", "zz.txt"] { std.sys.Fs.remove("s/static/$name")? }
+        reg_write("s/site.yaml", config)?
+        let _ = build_site("s", .None, false)?
+        assert !std.sys.Fs.exists("s/public/a.txt")?
+        for e in hashed { assert !std.sys.Fs.exists("s/public/_assets/${e.name}")? }
+        assert std.sys.Fs.read_text("s/public/zz.txt/keep.txt")? == "mine"
+    }
+}
+
+test "regression: trying a theme leaves no list of files, also when it fails" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        reg_site("s")?
+        let _ = write_site("s", .Some("/trial"), false, .Some("s/templates"))?
+        assert std.sys.Fs.exists("/trial/index.html")?
+        assert !std.sys.Fs.exists("/trial/.redpen-manifest.json")?
+        reg_write("s/content/posts/bad.md", "---\ntitle: Bad\ndate: 2026-01-04\ntemplate: none.html\n---\nBad.\n")?
+        let failed: Option<BuildStats> = try write_site("s", .Some("/failed"), false, .Some("s/templates"))
+        assert failed is .None
+        assert std.sys.Fs.exists("/failed/index.html")?
+        assert !std.sys.Fs.exists("/failed/.redpen-manifest.json")?
     }
 }
