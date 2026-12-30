@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.20.1](https://github.com/steveyackey/redpen/compare/v0.20.0...v0.20.1) (2026-12-30)
+
+### Bug Fixes
+
+* **nix:** build on a Mac again ([6af1c2c](https://github.com/steveyackey/redpen/commit/6af1c2ce88d129fd47693b08bf28ce35705c3fb2))
+
 ## [0.20.0](https://github.com/steveyackey/redpen/compare/v0.19.0...v0.20.0) (2026-12-30)
 
 ### Features
