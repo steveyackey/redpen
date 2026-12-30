@@ -1,0 +1,370 @@
+/// One sample for each language in `CODE_NAMES`, with its colors: `⟦keyword let⟧`. Look at them on a page
+/// before you change them: they are what people see.
+namespace redpen
+
+priv struct CodeSample { language: str, marked: str }
+
+priv fn code_samples() -> Vec<CodeSample> {
+    [
+        CodeSample { language: "css", marked: r##"⟦comment /* Base */⟧
+⟦keyword @import⟧ ⟦function url⟧(⟦string "reset.css"⟧) ⟦function layer⟧(base);
+⟦keyword :root⟧ { ⟦property --brand⟧: ⟦number #7c3aed⟧; ⟦property color-scheme⟧: light dark; }
+⟦type a⟧⟦keyword :hover⟧, ⟦type .card⟧ > ⟦type h2⟧⟦keyword ::before⟧, ⟦type #main⟧ [⟦type data-open⟧=⟦string "yes"⟧] {
+  ⟦property color⟧: ⟦function var⟧(--brand) ⟦keyword !important⟧;
+  ⟦property margin⟧: ⟦number -1.5rem⟧ auto ⟦number 0⟧;
+  ⟦property background⟧: ⟦function url⟧(⟦string /img/a.png⟧) no-repeat;
+}
+⟦keyword @media⟧ (min-width: ⟦number 40em⟧) and (hover) { ⟦type .card⟧ { ⟦property width⟧: ⟦function calc⟧(⟦number 100%⟧ - ⟦number 2px⟧) } }
+"## },
+        CodeSample { language: "scss", marked: r##"⟦comment // Colors⟧
+⟦property $gap⟧: ⟦number 1.5rem⟧;
+⟦keyword @use⟧ ⟦string "sass:math"⟧;
+⟦keyword @mixin⟧ ⟦function card⟧($pad: ⟦number 8px⟧) { ⟦property padding⟧: $pad; }
+⟦type .card⟧ {
+  ⟦keyword @include⟧ ⟦function card⟧(math.⟦function div⟧($gap, ⟦number 2⟧));
+  ⟦type &⟧⟦keyword :hover⟧ { ⟦property color⟧: ⟦function darken⟧(⟦number #fff⟧, ⟦number 10%⟧); }
+  ⟦type &__title-⟧#{⟦type $gap⟧} { ⟦type margin⟧⟦keyword :⟧ { ⟦property top⟧: ⟦number 1px⟧; } }
+  ⟦type .icon⟧ { ⟦property width⟧: $gap; }
+}
+"## },
+        CodeSample { language: "less", marked: r##"⟦property @brand⟧: ⟦number #1d4ed8⟧;
+⟦type .box⟧ { ⟦property color⟧: @brand; ⟦function .mixin⟧(⟦number 2px⟧); ⟦comment // hi⟧
+  ⟦type &⟧⟦keyword :hover⟧ { ⟦property width⟧: ~⟦string "calc(1px)"⟧; } }
+"## },
+        CodeSample { language: "html", marked: r##"⟦keyword <!doctype html>⟧
+⟦comment <!-- a page -->⟧
+<⟦keyword html⟧ ⟦property lang⟧=⟦string "en"⟧>
+  <⟦keyword head⟧>
+    <⟦keyword style⟧>
+      ⟦type p⟧ { ⟦property color⟧: ⟦number #333⟧; }
+    </⟦keyword style⟧>
+    <⟦keyword script⟧ ⟦property type⟧=⟦string "module"⟧>
+      ⟦keyword const⟧ ⟦variable x⟧ ⟦operator =⟧ ⟦string `a</b>`⟧⟦punctuation ;⟧ ⟦comment // hi⟧
+    </⟦keyword script⟧>
+    <⟦keyword script⟧ ⟦property type⟧=⟦string "application/ld+json"⟧>⟦punctuation {⟧⟦property "a"⟧⟦punctuation :⟧ ⟦number 1⟧⟦punctuation }⟧</⟦keyword script⟧>
+  </⟦keyword head⟧>
+  <⟦keyword body⟧ ⟦property class⟧=⟦string wide⟧ ⟦property data-n⟧=⟦string '1'⟧ ⟦property hidden⟧>
+    <⟦keyword p⟧>5 < 6 &amp; it's "fine"</⟦keyword p⟧>
+    <⟦keyword br⟧/><⟦keyword my-tag⟧ ⟦property @click⟧=⟦string "go()"⟧ ⟦property :a⟧=⟦string "b"⟧>x</⟦keyword my-tag⟧>
+  </⟦keyword body⟧>
+</⟦keyword html⟧>
+"## },
+        CodeSample { language: "xml", marked: r##"<?⟦keyword xml⟧ ⟦property version⟧=⟦string "1.0"⟧ ⟦property encoding⟧=⟦string "UTF-8"⟧?>
+<⟦keyword feed⟧ ⟦property xmlns:x⟧=⟦string "http://a.b/c"⟧>
+  <⟦keyword x:title⟧ ⟦property type⟧=⟦string "text"⟧>Tom &amp; "Jo"</⟦keyword x:title⟧>
+  ⟦string <![CDATA[ a < b ]]>⟧
+  <⟦keyword script⟧>if (a) b</⟦keyword script⟧>
+</⟦keyword feed⟧>
+"## },
+        CodeSample { language: "go", marked: r##"⟦keyword package⟧ main
+
+⟦keyword import⟧ ⟦string "fmt"⟧
+
+⟦comment // Point is a point.⟧
+⟦keyword type⟧ ⟦type Point⟧ ⟦keyword struct⟧{ ⟦type X⟧, ⟦type Y⟧ ⟦type int⟧ }
+
+⟦keyword func⟧ (p *⟦type Point⟧) ⟦function Move⟧(dx ⟦type int⟧) ⟦type error⟧ {
+	s := ⟦string `raw \ "x"⟧
+⟦string two`⟧
+	fmt.⟦function Println⟧(⟦string "hi\n"⟧, ⟦string 'a'⟧, ⟦number 0x1F⟧, ⟦number 1.5e3⟧, s)
+	q := ⟦type Point⟧{⟦property X⟧: ⟦number 1⟧, ⟦property Y⟧: dx}
+	⟦keyword if⟧ q == ⟦constant nil⟧ { ⟦keyword return⟧ ⟦type ErrNotFound⟧ }
+	⟦keyword return⟧ ⟦constant nil⟧
+}
+"## },
+        CodeSample { language: "java", marked: r##"⟦keyword package⟧ com.⟦property example⟧;
+
+⟦comment /** A greeter. */⟧
+⟦function @Service⟧
+⟦keyword public⟧ ⟦keyword final⟧ ⟦keyword class⟧ ⟦type Greeter⟧<⟦type T⟧ ⟦keyword extends⟧ ⟦type Comparable⟧<⟦type T⟧>> {
+    ⟦keyword private⟧ ⟦keyword static⟧ ⟦keyword final⟧ ⟦type int⟧ ⟦constant MAX_SIZE⟧ = ⟦number 10_000⟧;
+
+    ⟦function @Override⟧
+    ⟦keyword public⟧ ⟦type String⟧ ⟦function greet⟧(⟦type String⟧ name) {
+        ⟦keyword var⟧ text = ⟦string """⟧
+⟦string             Hello "there"⟧
+⟦string             """⟧;
+        ⟦type char⟧ c = ⟦string '\''⟧;
+        ⟦keyword return⟧ ⟦keyword this⟧.⟦function log⟧(name) ? text + name.⟦function length⟧() : ⟦constant null⟧; ⟦comment // done⟧
+    }
+}
+"## },
+        CodeSample { language: "csharp", marked: r##"⟦keyword #nullable⟧ enable
+⟦keyword using⟧ ⟦type System⟧.⟦property Linq⟧;
+
+[⟦function HttpGet⟧(⟦string "items/{id}"⟧)]
+⟦keyword public⟧ ⟦keyword async⟧ ⟦type Task⟧<⟦type string⟧?> ⟦function GetAsync⟧(⟦type int⟧ id, ⟦type CancellationToken⟧ ct = ⟦keyword default⟧)
+{
+    ⟦keyword var⟧ path = ⟦string @"C:\temp\"⟧;
+    ⟦keyword var⟧ text = ⟦string $"id {id:D2} {map["a"]} {{x}}"⟧;
+    ⟦keyword var⟧ raw = ⟦string """⟧
+⟦string         a "b"⟧
+⟦string         """⟧;
+    ⟦keyword await⟧ ⟦keyword foreach⟧ (⟦keyword var⟧ x ⟦keyword in⟧ items.⟦function Where⟧(i => i.⟦property Id⟧ > ⟦number 1.5f⟧)) { ⟦keyword yield⟧ ⟦keyword return⟧ x; }
+    ⟦comment /* end */⟧
+    ⟦keyword return⟧ ⟦constant null⟧;
+}
+"## },
+        CodeSample { language: "php", marked: r##"<⟦keyword h1⟧ ⟦property class⟧=⟦string "⟧⟦keyword <?=⟧ $class ⟦keyword ?>⟧⟦string  big"⟧>Hi</⟦keyword h1⟧>
+⟦keyword <?php⟧
+⟦keyword declare⟧(strict_types=⟦number 1⟧);
+⟦keyword namespace⟧ ⟦type App⟧\⟦type Models⟧;
+
+#[⟦function Route⟧(⟦string '/a'⟧)]
+⟦keyword final⟧ ⟦keyword class⟧ ⟦type User⟧ ⟦keyword extends⟧ ⟦type Model⟧ { ⟦comment // a ⟧⟦keyword ?>⟧ <⟦keyword b⟧>x</⟦keyword b⟧> ⟦keyword <?php⟧
+    ⟦keyword public⟧ ⟦keyword function⟧ ⟦function __construct⟧(⟦keyword private⟧ ?⟦type string⟧ $name = ⟦constant null⟧) {}
+    ⟦keyword public⟧ ⟦keyword function⟧ ⟦function hi⟧(): ⟦type string⟧ {
+        ⟦comment # comment⟧
+        $sql = ⟦string <<<SQL⟧
+⟦string             SELECT "x" FROM t⟧
+⟦string             SQL⟧;
+        ⟦keyword return⟧ ⟦string "Hi {$this->map["a"]} $name"⟧ . ⟦type User⟧::⟦constant MAX⟧ . ⟦function strlen⟧(⟦string 'it\'s'⟧);
+    }
+}
+⟦keyword ?>⟧
+<⟦keyword p⟧>done</⟦keyword p⟧>
+"## },
+        CodeSample { language: "ruby", marked: r##"⟦comment # frozen_string_literal: true⟧
+⟦keyword require⟧ ⟦string "json"⟧
+⟦comment =begin⟧
+⟦comment long⟧
+⟦comment =end⟧
+⟦keyword module⟧ ⟦type Shop⟧
+  ⟦keyword class⟧ ⟦type Cart⟧ < ⟦type Base⟧
+    ⟦keyword attr_reader⟧ ⟦constant :items⟧
+    ⟦constant MAX_ITEMS⟧ = ⟦number 10⟧
+    ⟦keyword def⟧ ⟦function total⟧(⟦property tax⟧: ⟦number 0.2⟧)
+      ⟦property @items⟧.⟦property map⟧ { |i| i[⟦constant :price⟧] / ⟦number 2⟧ }.⟦property sum⟧ ⟦keyword if⟧ name =~ ⟦string /it's\/x/i⟧
+      puts ⟦string "Total: #{map["a"]} #{x}"⟧, ⟦string 'single'⟧
+      list = ⟦string %w[a b c]⟧
+      text = ⟦string <<~SQL⟧.⟦property strip⟧
+⟦string         SELECT 'x⟧
+⟦string       SQL⟧
+      list << text
+      items.⟦property empty?⟧ ? ⟦constant nil⟧ : {⟦property a⟧: ⟦number 1⟧, ⟦string "b"⟧ => ⟦number 2⟧}
+    ⟦keyword end⟧
+  ⟦keyword end⟧
+⟦keyword end⟧
+"## },
+        CodeSample { language: "powershell", marked: r##"⟦comment # Install⟧
+⟦comment <# long⟧
+⟦comment #>⟧
+⟦keyword param⟧([⟦type string⟧]$Name = ⟦string "x"⟧, [⟦keyword switch⟧]$Force)
+⟦keyword function⟧ ⟦function Get-Thing⟧ {
+    ⟦function Get-ChildItem⟧ ⟦property -Path⟧ ⟦string "$env:TEMP\$($x["a"])"⟧ ⟦property -Recurse⟧ | ⟦function Where-Object⟧ { $_.⟦property Length⟧ ⟦keyword -gt⟧ ⟦number 10MB⟧ }
+    ⟦keyword if⟧ (⟦constant $null⟧ ⟦keyword -eq⟧ $Name) { ⟦keyword throw⟧ ⟦string 'It''s empty'⟧ }
+    $text = ⟦string @"⟧
+⟦string Hello "$Name"⟧
+⟦string "@⟧
+    [⟦type System⟧.⟦property IO⟧.⟦property File⟧]::⟦function ReadAllText⟧($path)
+}
+irm https://example.com/install.ps1 | iex
+"## },
+        CodeSample { language: "dockerfile", marked: r##"⟦comment # syntax=docker/dockerfile:1⟧
+⟦keyword FROM⟧ node:⟦number 22⟧-alpine ⟦keyword AS⟧ build
+⟦keyword WORKDIR⟧ /app
+⟦keyword ENV⟧ ⟦property NODE_ENV⟧=production
+⟦keyword COPY⟧ --⟦property from⟧=deps /app/node_modules ./node_modules
+⟦keyword RUN⟧ npm ci && \
+    npm run build ⟦comment # don't⟧
+⟦keyword EXPOSE⟧ ⟦number 8080⟧
+⟦keyword CMD⟧ [⟦string "node"⟧, ⟦string "server.js"⟧]
+"## },
+        CodeSample { language: "hcl", marked: r##"⟦comment # Bucket⟧
+⟦keyword terraform⟧ {
+  ⟦property required_version⟧ = ⟦string ">= 1.5"⟧
+}
+⟦keyword resource⟧ ⟦string "aws_s3_bucket"⟧ ⟦string "logs"⟧ {
+  ⟦property bucket⟧ = ⟦string "logs-${var.env["x"]}-${count.index}"⟧
+  ⟦property count⟧  = var.⟦property enabled⟧ ? ⟦number 1⟧ : ⟦number 0⟧
+  ⟦property tags⟧   = ⟦function merge⟧(local.⟦property tags⟧, { ⟦property Name⟧ = ⟦string "logs"⟧ }) ⟦comment // end⟧
+  ⟦property policy⟧ = ⟦string <<-EOF⟧
+⟦string     { "Version": "2012" }⟧
+⟦string   EOF⟧
+  ⟦property force_destroy⟧ = ⟦constant true⟧
+}
+"## },
+        CodeSample { language: "ini", marked: r##"⟦comment ; settings⟧
+⟦type [database]⟧
+⟦property host⟧ = localhost
+⟦property port⟧=⟦number 5432⟧
+⟦property url⟧ = http://a.b/?x=1;y#z
+⟦property debug⟧ = ⟦constant true⟧  ⟦comment # note⟧
+⟦property name⟧ = it's ⟦string "quoted"⟧
+"## },
+        CodeSample { language: "env", marked: r##"⟦comment # keys⟧
+⟦keyword export⟧ ⟦property API_KEY⟧=⟦string "abc 123"⟧
+⟦property PORT⟧=⟦number 3000⟧
+⟦property DATABASE_URL⟧=postgres://u:p@h/db?x=1
+⟦property GREETING⟧=⟦string 'it is'⟧
+"## },
+        CodeSample { language: "graphql", marked: r##"⟦string """⟧
+⟦string A user⟧
+⟦string """⟧
+⟦keyword type⟧ ⟦type User⟧ ⟦keyword implements⟧ ⟦type Node⟧ ⟦function @key⟧(⟦property fields⟧: ⟦string "id"⟧) {
+  ⟦property id⟧: ⟦type ID⟧!
+  ⟦function posts⟧(⟦property first⟧: ⟦type Int⟧ = ⟦number 10⟧): [⟦type Post⟧!]! ⟦comment # list⟧
+}
+⟦keyword query⟧ ⟦function Get⟧($id: ⟦type ID⟧!) {
+  ⟦function user⟧(⟦property id⟧: $id) { ...⟦type Parts⟧ name }
+}
+"## },
+        CodeSample { language: "lua", marked: r##"⟦comment -- greet⟧
+⟦comment --[[ long⟧
+⟦comment comment ]]⟧
+⟦keyword local⟧ M = {}
+⟦keyword function⟧ M.⟦function greet⟧(name)
+  ⟦keyword local⟧ text = ⟦string [[a "b"⟧
+⟦string c]]⟧
+  ⟦keyword if⟧ name ~= ⟦constant nil⟧ ⟦keyword and⟧ #name > ⟦number 0⟧ ⟦keyword then⟧
+    ⟦keyword return⟧ ⟦string "hi "⟧ .. name:⟦function upper⟧(), ⟦string 'x'⟧, ⟦number 0xFF⟧
+  ⟦keyword end⟧
+⟦keyword end⟧
+⟦keyword return⟧ M
+"## },
+        CodeSample { language: "elixir", marked: r##"⟦keyword defmodule⟧ ⟦type Shop⟧.⟦property Cart⟧ ⟦keyword do⟧
+  ⟦property @moduledoc⟧ ⟦string """⟧
+⟦string   A "cart" #{1 + 1}⟧
+⟦string   """⟧
+  ⟦keyword use⟧ ⟦type GenServer⟧
+  ⟦keyword def⟧ ⟦function total⟧(items, opts \\ [⟦property tax⟧: ⟦number 0.2⟧]) ⟦keyword do⟧
+    ⟦comment # sum⟧
+    items |> ⟦type Enum⟧.⟦function map⟧(&(&⟦number 1⟧.⟦property price⟧)) |> ⟦type Enum⟧.⟦function sum⟧()
+    ⟦keyword if⟧ name =~ ⟦string ~r/it's/i⟧, ⟦keyword do⟧: {⟦constant :ok⟧, ⟦string "x #{map["a"]}"⟧}, ⟦keyword else⟧: ⟦constant :error⟧
+  ⟦keyword end⟧
+  ⟦keyword defp⟧ ⟦function valid?⟧(⟦constant nil⟧), ⟦keyword do⟧: ⟦constant false⟧
+⟦keyword end⟧
+"## },
+        CodeSample { language: "scala", marked: r##"⟦keyword package⟧ shop
+⟦comment /* a /* nested */ b */⟧
+⟦keyword final⟧ ⟦keyword case⟧ ⟦keyword class⟧ ⟦function Item⟧(name: ⟦type String⟧, price: ⟦type Double⟧ = ⟦number 1.5⟧)
+⟦keyword object⟧ ⟦type Main⟧ ⟦keyword extends⟧ ⟦type App⟧ {
+  ⟦function @tailrec⟧ ⟦keyword def⟧ ⟦function sum⟧(xs: ⟦type List⟧[⟦type Int⟧]): ⟦type Int⟧ = xs ⟦keyword match⟧ {
+    ⟦keyword case⟧ ⟦type Nil⟧ => ⟦number 0⟧
+    ⟦keyword case⟧ x :: rest => x + ⟦function sum⟧(rest)
+  }
+  ⟦keyword val⟧ text = ⟦string s"Hi ${items.map(_.name).mkString(", ")}"⟧
+  ⟦function println⟧(text, ⟦string 'c'⟧, ⟦string """raw "x" """⟧) ⟦comment // out⟧
+}
+"## },
+        CodeSample { language: "dart", marked: r##"⟦keyword import⟧ ⟦string 'package:flutter/material.dart'⟧;
+
+⟦comment /// A page.⟧
+⟦keyword class⟧ ⟦type HomePage⟧ ⟦keyword extends⟧ ⟦type StatelessWidget⟧ {
+  ⟦keyword const⟧ ⟦function HomePage⟧({⟦keyword super⟧.⟦property key⟧, ⟦keyword required⟧ ⟦keyword this⟧.⟦property title⟧});
+  ⟦keyword final⟧ ⟦type String⟧ title;
+  ⟦function @override⟧
+  ⟦type Widget⟧ ⟦function build⟧(⟦type BuildContext⟧ context) {
+    ⟦keyword var⟧ r = ⟦string r'\d+$'⟧;
+    ⟦keyword return⟧ ⟦function Text⟧(⟦string 'Hi ${names['a']} $title'⟧, ⟦property maxLines⟧: ⟦number 2⟧);
+  }
+}
+"## },
+        CodeSample { language: "zig", marked: r##"⟦keyword const⟧ std = ⟦function @import⟧(⟦string "std"⟧);
+
+⟦comment /// Adds.⟧
+⟦keyword pub⟧ ⟦keyword fn⟧ ⟦function add⟧(a: ⟦type u32⟧, b: ⟦type u32⟧) !⟦type u32⟧ {
+    ⟦keyword const⟧ text =
+        ⟦string \\a "raw" line⟧
+    ;
+    ⟦keyword var⟧ list = std.⟦function ArrayList⟧(⟦type u8⟧).⟦function init⟧(allocator);
+    ⟦keyword defer⟧ list.⟦function deinit⟧();
+    ⟦keyword if⟧ (a == ⟦number 0xFF⟧) ⟦keyword return⟧ ⟦keyword error⟧.⟦property Overflow⟧;
+    ⟦keyword return⟧ a + b + ⟦string 'x'⟧; ⟦comment // sum⟧
+}
+"## },
+        CodeSample { language: "makefile", marked: r##"⟦comment # Build⟧
+⟦property CC⟧ := gcc
+⟦property CFLAGS⟧ ?= -O2 -Wall
+⟦keyword include⟧ common.mk
+⟦function .PHONY⟧: all clean
+⟦function all⟧: main.o
+	$(CC) $(CFLAGS) -o app main.o ⟦comment # don't⟧
+	@echo ⟦string "done"⟧
+⟦function %.o⟧: %.c
+	if [ -f x ]; then rm x; fi
+⟦keyword ifeq⟧ ($(OS),linux)
+⟦keyword endif⟧
+"## },
+        CodeSample { language: "nginx", marked: r##"⟦comment # site⟧
+⟦keyword server⟧ {
+    ⟦keyword listen⟧ ⟦number 443⟧ ssl;
+    ⟦keyword server_name⟧ example.com;
+    ⟦keyword location⟧ ~* \.(png|jpg)$ {
+        ⟦keyword proxy_set_header⟧ Host $host;
+        ⟦keyword add_header⟧ Cache-Control
+            ⟦string "public, max-age=3600"⟧;
+        ⟦keyword expires⟧ ⟦number 30d⟧;
+        ⟦keyword gzip⟧ ⟦constant on⟧;
+    }
+}
+"## },
+        CodeSample { language: "markdown", marked: r##"---
+⟦property title⟧⟦punctuation :⟧ ⟦string "Hi"⟧
+⟦property draft⟧⟦punctuation :⟧ ⟦constant true⟧
+---
+⟦keyword # Heading⟧
+Some ⟦string `code`⟧ and ⟦string ``a ` b``⟧ and [link](⟦string https://a.b/c⟧) **bold** `open
+⟦comment >⟧ quote with it's
+
+⟦keyword -⟧ item ⟦string `x`⟧
+⟦keyword 2.⟧ two
+
+⟦function {{< callout type="tip" >}}⟧
+Text ⟦comment <!-- note -->⟧
+⟦function {{< /callout >}}⟧
+
+⟦function ```js title="a.js"⟧
+⟦keyword const⟧ ⟦variable a⟧ ⟦operator =⟧ ⟦number 1⟧⟦punctuation ;⟧
+⟦function ```⟧
+
+⟦function ~~~markdown⟧
+# not again
+⟦function ~~~⟧
+"## },
+        CodeSample { language: "http", marked: r##"⟦comment ### Create⟧
+⟦keyword POST⟧ ⟦string /api/items⟧ HTTP/1.1
+⟦property Host⟧: example.com
+⟦property Content-Type⟧: application/json
+
+⟦punctuation {⟧⟦property "name"⟧⟦punctuation :⟧ ⟦string "x"⟧⟦punctuation ,⟧ ⟦property "n"⟧⟦punctuation :⟧ ⟦number 1⟧⟦punctuation }⟧
+
+⟦comment ### Answer⟧
+⟦keyword HTTP/1.1⟧ ⟦number 404⟧ Not Found
+⟦property Content-Type⟧: text/html
+
+<⟦keyword p⟧ ⟦property class⟧=⟦string "a"⟧>No</⟦keyword p⟧>
+"## },
+    ]
+}
+
+/// What a page shows for a block of `code`, with marks in place of its tags.
+priv fn marked_code(language: str, code: str) -> str {
+    let shown = highlight_code_blocks("<pre><code class=\"language-$language\">${escape_html(code)}</code></pre>")
+    let start = "<pre><code class=\"language-$language\">".len()
+    let inside = shown[start..shown.len() - CODE_CLOSE.len()].clone()
+    html.decode_entities(inside.replace("<span class=\"tok tok-", "⟦").replace("\">", " ").replace("</span>", "⟧"))
+}
+
+priv fn without_marks(marked: str) -> str {
+    let out = ""
+    let at: u64 = 0u64
+    while find_from(marked, at, "⟦") is .Some(open) {
+        out.push(marked[at..open])
+        let word = (find_from(marked, open, " ") ?? marked.len()) + 1u64
+        let close = find_from(marked, word, "⟧") ?? marked.len()
+        out.push(marked[word..close])
+        at = close + "⟧".len()
+    }
+    out.push(marked[at..marked.len()])
+    out
+}
+
+test "code samples: every language has the colors that were looked at" {
+    let seen: Vec<str> = Vec.new()
+    for sample in code_samples() {
+        std.test.assert_eq(sample.language, marked_code(sample.language, without_marks(sample.marked)), sample.marked)
+        seen.push(sample.language.clone())
+    }
+    for entry in CODE_NAMES.split("|") { assert seen.contains(entry.split(" ")[0].clone()) }
+}

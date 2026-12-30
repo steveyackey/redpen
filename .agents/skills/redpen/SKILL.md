@@ -62,6 +62,7 @@ These commands take the site's directory (default `.`), and most take `--json`. 
 - Link to other pages by their Markdown file, `[Install](../guides/install.md#verify)`, or `[Visit](../pages/visit.md)` in a post; the build turns it into the page address. `redpen check` warns about links in the content that lead nowhere; only `redpen audit` sees the links in templates and frontmatter. After you rename a heading by hand, run `check`: links to it still have the old address.
 - For more than Markdown, use a shortcode instead of raw HTML: `callout`, `details`, `steps`, `tabs`, `cards`, `card`, `link-card`, `figure`, or `kbd`. A file `templates/components/NAME.html` adds one of the site's own.
 - **Fenced code titles work:** ```` ```toml title="config.toml" ```` (single/double/unquoted `title=`) renders a `<figure class="code-frame"><figcaption class="code-title">…</figcaption><pre>…</pre></figure>` frame; the language still highlights. Untitled fences are unchanged.
+- Name the language of every code block. Most common ones get colors with nothing to set up, `html`, `css`, `powershell`, `dockerfile`, and `hcl` too; for output or anything else, write `text`. `redpen check` warns about a misspelled one.
 - Images go in `static/images/` and are written `![Alt](/images/hero.png)`. `redpen optimize-images --dry-run` shows what it can shrink.
 
 ## Change the look
