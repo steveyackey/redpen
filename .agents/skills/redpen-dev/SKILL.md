@@ -16,7 +16,7 @@ description: Changes redpen itself, the static site generator in this repository
 
 ## Easy to get wrong
 
-- `build` and `serve` make the same pages in two ways. An output or source type that is new in one needs the other, and a case in `pv_site` in `src/preview_tests.blood`.
+- `build` and `serve` make the same pages in two ways. An output or source type that is new in one needs the other, and a case in `pv_site` in `src/preview_tests.blood`; a new source type also needs a step there that edits, adds, and removes one.
 - After a release, the `-` entries in `src/theme_notes.blood` need that version's number before the next theme change, or the history test fails.
 - `examples/` are showcases that people read. When a check fails there, fix the link or the text; don't remove the content. No example shows `tabs`; `site/` does.
 - `redpen new` copies the theme into a site. Never link a site to this repository's files.
