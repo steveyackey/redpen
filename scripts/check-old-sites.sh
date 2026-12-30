@@ -25,6 +25,16 @@ for tag in $(cat "$WORK/tags"); do
   git ls-tree "$tag" examples/ site | awk -v tag="$tag" '$2 == "tree" { print $3, $4, tag }'
 done > "$WORK/sites"
 
+# addresses DIR: the files of a build, and the sources in its _redirects. Names with a hash change with the
+# content, and nobody links to them.
+addresses() {
+  (
+    cd "$1"
+    find . -type f | sed 's|^\./||' | grep -vE '\.[0-9a-f]{10}\.'
+    if [ -e _redirects ]; then awk '/^\// { print "_redirects:" $1 }' _redirects; fi
+  ) | sort -u
+}
+
 # Sites that did not change between releases are tried once.
 try() {
   local tree=$1 dir=$WORK/$1
@@ -34,17 +44,18 @@ try() {
     # shellcheck disable=SC2086
     "$BIN" $step "$dir/site" > "$dir/log" 2>&1 || { echo "${step%% *}: $(tail -n 5 "$dir/log")" > "$dir/failed"; return 0; }
   done
-  # Names with a hash change with the content, and nobody links to them.
-  (cd "$dir/out" && find . -type f | sed 's|^\./||' | grep -vE '\.[0-9a-f]{10}\.' | sort) > "$dir/addresses"
+  addresses "$dir/out" > "$dir/addresses"
   # Updated, it works too, and an address that is gone was named. There is no network here.
   HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 "$BIN" update "$dir/site" --yes --json > "$dir/log" 2>&1 &&
     "$BIN" build "$dir/site" -o "$dir/new" >> "$dir/log" 2>&1 && "$BIN" audit "$dir/site" -o "$dir/new" >> "$dir/log" 2>&1 ||
     { echo "update: $(tail -n 5 "$dir/log")" > "$dir/failed"; return 0; }
-  while read -r path; do
-    [ -e "$dir/new/$path" ] || grep -qF "\"/${path%index.html}\"" "$dir/log" || echo "update: /$path is gone, and it does not say so" > "$dir/failed"
-  done < "$dir/addresses"
+  addresses "$dir/new" > "$dir/after"
+  comm -23 "$dir/addresses" "$dir/after" | while read -r path; do
+    path=${path#_redirects:/}
+    grep -qF "\"/${path%index.html}\"" "$dir/log" || echo "update: /$path is gone, and it does not say so" > "$dir/failed"
+  done
 }
-export -f try
+export -f try addresses
 cut -d' ' -f1 "$WORK/sites" | sort -u | xargs -P 4 -I{} bash -c 'try {}'
 
 failed=0

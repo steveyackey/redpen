@@ -21,6 +21,7 @@ This site:
     templates/partials/header.html, because you edited it
     `redpen update-theme --diff` shows what is new in them
   site.yaml says redpen: 0.21.0 instead of 0.20.0
+  An older redpen may not build this site then. Update the one in your deploy workflow or on other computers too.
 Pages: 209 the same, 3 with the same text and a new look, no address lost
 Update redpen and this site? [y/N]
 ```
@@ -37,12 +38,12 @@ redpen itself stays at the new version, which builds the site as it is now.
 
 - **Your work stays.** An update changes only theme files that you have not edited, and the line `redpen:` in `site.yaml`. It never touches your content, other settings, images, or a template that you changed. [What to do with files that you edited](theming.md#files-that-you-edited) is in the theming guide.
 - **It tries first.** redpen builds your site twice in a temporary folder, as it is and as it would be, and compares every page. If the new one does not build, or its [audit](../reference/audit.md) finds a new problem, nothing is changed.
-- **No address disappears without a word.** Pages whose address would be gone are listed before the question.
+- **No address disappears without a word.** Pages, files, and redirects that would be gone are listed before the question.
 - **All or nothing.** When a file can't be written, all the others are put back, and so is redpen.
 - **Hooks do not run.** The programs in [`hooks`](hooks.md) are left out of the comparison, and redpen says so.
 - **Nothing updates by itself.** `redpen build` never looks for a new version.
 
-`--undo` takes back the last update. It stops when you have changed one of the theme files since, and names the file. The other settings in `site.yaml` stay as you changed them.
+`--undo` takes back the last update. It stops when you have changed one of the theme files since, and names the file. The other settings in `site.yaml` stay as you changed them. What it needs is in `.redpen-trash/` in your site, so it works on the computer that made the update, until you delete that folder.
 
 ## The version in `site.yaml`
 
@@ -64,6 +65,8 @@ A site without the line works with every version before 1.0. If you publish with
 ## The promise
 
 **A site that works with one release works with every later one until the next major version**, and all of 0.x counts as one major version. That covers the settings in `site.yaml`, frontmatter, commands and their options, the values that templates get, and the addresses of your pages. You can install a new redpen without changing your site.
+
+The one exception is a setting of your own that has the name of a new one. `redpen` is such a name: if your site used `redpen:` for something else, give it another name.
 
 Every change to redpen is tested against this: its own docs and examples, as they were in each release so far, have to build, pass the audit, and keep their addresses, before and after `redpen update`.
 

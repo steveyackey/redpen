@@ -62,10 +62,15 @@ priv fn plan_update_of(mut u: SiteUpdate, before: Option<str>, tmp: str) needs {
         return
     }
     let .Some(config) = with_version_line(u.config, u.to) else {
-        u.refusal = "redpen can't write to site.yaml, because of its layout. Add the line `redpen: ${u.to}` there yourself, then run this again"
+        u.refusal = "redpen can't write to site.yaml, because of its layout. See that it has the line `redpen: ${u.to}` once, then run this again"
         return
     }
     u.new_config = config
+    let blocked = no_writing(root, "site.yaml")
+    if u.config != u.new_config && blocked is .Some(why) {
+        u.refusal = why
+        return
+    }
     u.hooks = cfg.hooks != no_hooks()
     let templates: Map<str, str> = Map.new()
     match plan_theme(root)? {
@@ -82,8 +87,8 @@ priv fn plan_update_of(mut u: SiteUpdate, before: Option<str>, tmp: str) needs {
     }
     let own = "$root/${cfg.templates_dir}"
     let old = before ?? "$tmp/before"
-    let had: Vec<str> = if before is .Some(_) { trial_audit(cfg, old)? } else {
-        match trial_problems(root, cfg, own, old)? {
+    let had: Vec<str> = if before is .Some(_) { trial_audit(root, cfg, Vec.new(), old)? } else {
+        match trial_problems(root, cfg, Vec.new(), own, old)? {
             .Ok(problems) => problems.clone(),
             .Err(why) => {
                 u.refusal = "the site does not build now, so nobody could tell what an update breaks. Fix this first: $why${if u.hooks { ". If a program in `hooks` makes what is missing, run `redpen build` first" } else { "" }}"
@@ -98,7 +103,7 @@ priv fn plan_update_of(mut u: SiteUpdate, before: Option<str>, tmp: str) needs {
         return
     }
     if changed { stage_templates(root, cfg, u.items, templates, tmp)? }
-    match trial_problems(root, cfg, if changed { "$tmp/templates" } else { own }, "$tmp/after")? {
+    match trial_problems(root, cfg, u.items, if changed { "$tmp/templates" } else { own }, "$tmp/after")? {
         .Ok(problems) => for p in problems { if !had.contains(p) { u.problems.push(p.clone()) } },
         .Err(why) => {
             u.problems.push("the site would not build: $why")
@@ -128,21 +133,23 @@ priv fn apply_site_update(u: SiteUpdate) -> Result<(), str> needs { std.sys.Fs, 
     }
     if changes.is_empty() { return .Ok(()) }
     if trash_link(u.root) is .Some(why) { return .Err(why) }
+    let record = "${u.root}/$EDIT_TRASH/$UPDATE_RECORD"
+    let earlier = text_or_none(record)
+    let open = unfinished_update(u.root, earlier)
     let files: Vec<Value> = Vec.new()
+    let from = u.from.clone()
     for c in changes {
-        let f: Map<str, Value> = Map.new()
-        f.insert("path", Value.Str(c.to.clone()))
-        f.insert("before", if c.from.is_empty() { .Null } else { Value.Str(c.before.clone()) })
-        f.insert("hash", Value.Str(source_hash(c.after)))
-        files.push(Value.Map(f))
+        let before = if c.from.is_empty() { Value.Null } else { Value.Str(c.before.clone()) }
+        for i in 0..open.len() { if open[i].path == c.to { before = open[i].before.clone() } }
+        files.push(record_entry(c.to, before, source_hash(c.after)))
     }
+    for o in open { if !changes.any({ c => c.to == o.path }) { files.push(record_entry(o.path, o.before, o.hash)) } }
+    if !open.is_empty() { from = value_str_or(parse_yaml_or_null(earlier ?? ""), "from", "") }
     let m: Map<str, Value> = Map.new()
-    m.insert("from", Value.Str(u.from.clone()))
+    m.insert("from", Value.Str(from))
     m.insert("to", Value.Str(u.to.clone()))
     m.insert("files", Value.List(files))
     // Before the files, so that also an update that was killed half way can be taken back.
-    let record = "${u.root}/$EDIT_TRASH/$UPDATE_RECORD"
-    let earlier = text_or_none(record)
     try {
         scaffold_write(u.root, "$EDIT_TRASH/$UPDATE_RECORD", "${value_json(Value.Map(m))}\n")?
         write_changes(u.root, changes)?
@@ -155,6 +162,40 @@ priv fn apply_site_update(u: SiteUpdate) -> Result<(), str> needs { std.sys.Fs, 
         },
     }
     .Ok(())
+}
+
+/// A file of an update that was killed half way.
+priv struct OpenFile {
+    path: str
+    before: Value
+    hash: str
+}
+
+priv fn record_entry(path: str, before: Value, hash: str) -> Value {
+    let f: Map<str, Value> = Map.new()
+    f.insert("path", Value.Str(path.clone()))
+    f.insert("before", before.clone())
+    f.insert("hash", Value.Str(hash.clone()))
+    Value.Map(f)
+}
+
+/// The files that the update in this record has written, when it was killed before the last one. The
+/// update that finishes it takes them over, so that undoing it puts all of them back.
+priv fn unfinished_update(root: str, record: Option<str>) -> Vec<OpenFile> needs { std.sys.Fs } {
+    let out: Vec<OpenFile> = Vec.new()
+    let missing = false
+    if record is .Some(text) && value_get(parse_yaml_or_null(text), "files") is .List(files) {
+        for f in files {
+            let before = value_get(f, "before")
+            let path = value_str_or(f, "path", "")
+            let now = text_or_none("$root/$path")
+            let hash = value_str_or(f, "hash", "")
+            if now is .Some(text) && source_hash(text) == hash {
+                out.push(OpenFile { path: path, before: before, hash: hash })
+            } else if now == (if before is .Str(s) { .Some(s) } else { .None }) { missing = true }
+        }
+    }
+    if missing { out } else { Vec.new() }
 }
 
 /// Put back what the last update of the site at `root` changed. Gives the version it is at then, which

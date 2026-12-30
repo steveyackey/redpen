@@ -1,6 +1,6 @@
 namespace redpen
 
-// The table in site/content/docs/reference/site-config.md, written down a second time.
+// The table in site/content/docs/guides/updating.md, written down a second time.
 test "version line: every pair of versions builds or stops as the table says" {
     let parts: Vec<u64> = [0u64, 1u64, 2u64, 10u64]
     let kinds: Vec<u64> = [0u64, 0u64, 0u64]
@@ -35,6 +35,11 @@ test "version line: it is set, replaced, and taken out, and nothing else changes
     assert with_version_line("a: 1\nredpen: 0.1.0\nb: 2\n", "") == .Some("a: 1\nb: 2\n")
     assert with_version_line("a: 1\n", "") == .Some("a: 1\n")
     assert with_version_line("# nothing yet\n", "0.20.0") == .Some("# nothing yet\nredpen: 0.20.0\n")
+    assert with_version_line("\"redpen\": 0.1.0\n", "0.20.0") == .Some("\"redpen\": 0.20.0\n")
+    assert with_version_line("'redpen' : 0.1.0\nredpens: 1\n", "0.20.0") == .Some("'redpen' : 0.20.0\nredpens: 1\n")
+    assert with_version_line("redpen : 0.1.0\nb: 2\n", "") == .Some("b: 2\n")
+    // Twice, so nobody knows which one counts.
+    assert with_version_line("redpen: 0.1.0\nredpen: 0.2.0\n", "0.20.0") == .None
     // The text of another setting is not the line.
     assert with_version_line("about: |\n  redpen: 0.1.0\n", "0.20.0") == .Some("about: |\n  redpen: 0.1.0\nredpen: 0.20.0\n")
     // A layout with no place for the line is left alone.

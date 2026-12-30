@@ -122,6 +122,41 @@ test "update: what a person edited, removed, or wrote stays, and is named" {
     }
 }
 
+test "update: a new template that links to a file of the site is no problem, and one to no file is" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        // Its templates don't know these settings, and the new ones do.
+        theme_test_temp("")?
+        su_site("/s", "theme", "0.8.0")?
+        let config = std.sys.Fs.read_text("/s/site.yaml")?
+        std.sys.write_text("/s/site.yaml", "${config}logo: /me.svg\nicon: /me.svg\n")?
+        let without = cli_test_run(["update", "/s", "--yes"])
+        assert without.0 == 1u8 && without.2.contains("broken link \"/me.svg\"")
+        // Each problem once, and not all of them.
+        assert without.2.split("\n").filter({ l => l.trim() == "index.html: broken link \"/me.svg\"" }).len() == 1u64
+        std.sys.write_text("/s/static/me.svg", "<svg/>")?
+        assert cli_test_run(["update-theme", "/s"]).1.contains("broken link") == false
+        assert cli_test_run(["update", "/s", "--yes"]).0 == 0u8
+        assert cli_test_run(["build", "/s"]).0 == 0u8 && cli_test_run(["audit", "/s"]).0 == 0u8
+    }
+}
+
+test "update: a site.yaml that can't be written is named before the question" {
+    if std.os.windows() { return }
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-link")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        write_text_file(dir, "real.yaml", "title: A\n")?
+        write_text_file(dir, "s/templates/page.html", "x")?
+        let link = std.sys.command("ln")
+        for a in ["-s", "$dir/real.yaml", "$dir/s/site.yaml"] { std.sys.arg(mut link, a) }
+        assert std.sys.Process.run_status(link)?.status is .Code { code: 0 }
+        std.sys.Fs.make_dir_all("$dir/t")?
+        assert plan_site_update("$dir/s", .None, "$dir/t")?.refusal.contains("site.yaml is a link")
+    }
+}
+
 /// Run an update that has to be refused, with `says` as the reason, and see that nothing changed.
 priv fn su_refused(root: str, says: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
     let old = theme_test_files(root)?
@@ -156,7 +191,7 @@ test "update: a site that is broken, would break, or is from the future is not t
         std.sys.write_text("/s/site.yaml", "${config}redpen: soon\n")?
         su_refused("/s", "must be a full version")?
         std.sys.write_text("/s/site.yaml", "{title: A, base_url: \"https://example.com\"}\n")?
-        su_refused("/s", "Add the line `redpen: $CLI_VERSION`")?
+        su_refused("/s", "See that it has the line `redpen: $CLI_VERSION` once")?
         std.sys.write_text("/s/site.yaml", "title: [\n")?
         su_refused("/s", "yaml error")?
     }
@@ -278,6 +313,9 @@ test "update: one that was killed half way can be finished and can be undone" {
                 u.config = std.sys.Fs.read_text("/s/site.yaml")?
                 assert apply_site_update(u)? is .Ok(_)
                 assert su_same(theme_test_files("/s")?, new)
+                // What the first half wrote goes back too.
+                assert undo_site_update("/s")? is .Ok(_)
+                assert su_same(theme_test_files("/s")?, old)
             } else {
                 assert undo_site_update("/s")? is .Ok(_)
                 assert su_same(theme_test_files("/s")?, old)

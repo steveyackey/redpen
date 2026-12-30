@@ -52,6 +52,24 @@ test "page changes: every page is in the right group across seeds" (seed: u64) {
                 scaffold_write("/a", "feed.xml", "x")?
                 want.lost.push("/feed.xml")
             }
+            // Files of any kind, and addresses that led on: kept, or gone.
+            let had = ""
+            for i in 0u64..d.roll(5u64) {
+                let from = d.pick(["/old$i/", "/old$i", "/a/old$i.html"])
+                had.push("$from /p0/ 301\n")
+                match d.roll(3u64) {
+                    0 => rules.push("$from /p1/ 301\n"),
+                    1 => {
+                        scaffold_write("/b", audit_resolve_target("", from), "x")?
+                        // A page where a redirect was is a new page.
+                        if from != "/old$i" { want.added.push(from.clone()) }
+                    },
+                    _ => want.lost.push(from),
+                }
+                if d.roll(2u64) == 0u64 { scaffold_write("/a", "f$i.pdf", "x")? } else { continue }
+                if d.roll(2u64) == 0u64 { scaffold_write("/b", "f$i.pdf", "y")? } else { want.lost.push("/f$i.pdf") }
+            }
+            if !had.is_empty() { std.sys.write_text("/a/_redirects", had)? }
             if !rules.is_empty() { std.sys.write_text("/b/_redirects", rules)? }
             let got = page_changes("/a", "/b")?
             for list in [(got.restyled.view_of(), want.restyled.view_of()), (got.reworded.view_of(), want.reworded.view_of()), (got.added.view_of(), want.added.view_of()), (got.lost.view_of(), want.lost.view_of())] {

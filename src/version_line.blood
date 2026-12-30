@@ -35,14 +35,14 @@ priv fn with_version_line(text: str, to: str) -> Option<str> {
     while at < text.len() && !found {
         let next = (find_from(text, at, "\n") ?? text.len() - 1u64) + 1u64
         let line = text[at..next]
-        if line.starts_with("redpen:") {
+        if version_key(line) is .Some(key) {
             found = true
             // Spaces and a comment around the version stay.
-            let from: u64 = 7u64
+            let from = key
             while from < line.len() && is_blank_byte(line.byte(from)) { from += 1u64 }
             let end = from
             while end < line.len() && !is_blank_byte(line.byte(end)) && line.byte(end) != '\n' && line.byte(end) != '\r' { end += 1u64 }
-            out = if to.is_empty() { "${text[0..at]}${text[next..text.len()]}" } else { "${text[0..at]}${line[0..from]}${if from == 7u64 { " " } else { "" }}$to${line[end..line.len()]}${text[next..text.len()]}" }
+            out = if to.is_empty() { "${text[0..at]}${text[next..text.len()]}" } else { "${text[0..at]}${line[0..from]}${if from == key { " " } else { "" }}$to${line[end..line.len()]}${text[next..text.len()]}" }
         }
         at = next
     }
@@ -51,6 +51,17 @@ priv fn with_version_line(text: str, to: str) -> Option<str> {
         out = "$text${if text.is_empty() || text == "\u{feff}" || text.ends_with("\n") { "" } else { eol }}redpen: $to$eol"
     }
     if same_but_version(text, out, to) { .Some(out) } else { .None }
+}
+
+/// Where the value begins in a line with the setting `redpen`, which may be in quotes and have spaces behind it.
+priv fn version_key(line: str) -> Option<u64> {
+    for name in ["redpen", "\"redpen\"", "'redpen'"] {
+        if !line.starts_with(name) { continue }
+        let at = name.len()
+        while at < line.len() && is_blank_byte(line.byte(at)) { at += 1u64 }
+        if at < line.len() && line.byte(at) == ':' { return .Some(at + 1u64) }
+    }
+    .None
 }
 
 priv fn is_blank_byte(b: u8) -> bool { b == ' ' || b == '\t' }

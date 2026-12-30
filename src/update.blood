@@ -286,7 +286,7 @@ priv fn task_from_json(text: str) -> UpdateTask {
     }
 }
 
-pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } {
     if args.contains("-h") || args.contains("--help") {
         cli_print("${UPDATE_USAGE}\n")
         return 0u8
@@ -313,23 +313,43 @@ pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, 
     }
 }
 
-priv fn update_all(o: UpdateArgs, in_site: bool, with_site: bool) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+/// What is left to do after a look at the releases.
+priv enum UpdateStep {
+    /// Nothing, with this exit code.
+    Done(u8)
+    /// This redpen is the one to update the site to.
+    Settle(UpdateTask)
+}
+
+priv fn update_all(o: UpdateArgs, in_site: bool, with_site: bool) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
+    match update_program(o, in_site, with_site)? {
+        .Done(code) => code,
+        .Settle(task) => settle_update(task)?,
+    }
+}
+
+priv fn update_program(o: UpdateArgs, in_site: bool, with_site: bool) -> UpdateStep needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
+    // Ctrl+C ends the program that is working, and this one then removes what it downloaded.
+    let stop = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])?
+    defer std.sys.Signals.close(move stop) ?? ()
     let json = o.json
     let current = CLI_VERSION.clone()
     let task = UpdateTask { root: o.root.clone(), json: json, check: o.check, yes: o.yes, program: "", from: current.clone(), tag: "", before: "", nix: false, note: "" }
     if std.sys.Env.var("REDPEN_DOCKER") == .Some("1") {
-        if !with_site { return cli_fail(json, UPDATE_DOCKER) }
-        return settle_update(task)?
+        if !with_site { return .Done(cli_fail(json, UPDATE_DOCKER)) }
+        return .Settle(task)
     }
     let self_path = std.sys.Process.self_path() ?? ""
     task.nix = update_nix_managed(self_path)
-    let release = match latest_release()? {
+    let looked: Result<Release, str> = try { latest_release()? } catch { std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)) }
+    if told_to_stop(stop) { return .Done(130u8) }
+    let release = match looked {
         .Ok(found) => found,
         .Err(why) => {
             // This redpen may still have something new for the site.
-            if !with_site { return cli_fail(json, why) }
+            if !with_site { return .Done(cli_fail(json, why)) }
             task.note = "Could not look for a newer redpen: $why"
-            return settle_update(task)?
+            return .Settle(task)
         },
     }
     let tag = release.tag.clone()
@@ -343,10 +363,10 @@ priv fn update_all(o: UpdateArgs, in_site: bool, with_site: bool) -> u8 needs { 
             cli_print("current: $current\nlatest: $latest ($tag)\n")
             cli_print(if available { "update available: run `redpen update`\n" } else { "redpen is up to date\n" })
         }
-        return 0u8
+        return .Done(0u8)
     }
     if !available && (!o.force || o.check) {
-        if with_site { return settle_update(task)? }
+        if with_site { return .Settle(task) }
         if json {
             let m = Map.new()
             m.insert("ok", Value.Bool(true))
@@ -357,34 +377,43 @@ priv fn update_all(o: UpdateArgs, in_site: bool, with_site: bool) -> u8 needs { 
         } else {
             cli_print("redpen $current is up to date\n${if in_site { SITE_HINT } else { "" }}")
         }
-        return 0u8
+        return .Done(0u8)
     }
     if task.nix {
-        if !with_site { return cli_fail(json, UPDATE_NIX_MANAGED) }
+        if !with_site { return .Done(cli_fail(json, UPDATE_NIX_MANAGED)) }
         task.note = "redpen $latest is out. $UPDATE_NIX_MANAGED, then run `redpen update` again"
-        return settle_update(task)?
+        return .Settle(task)
     }
     let asset = match update_asset_name(std.os.target(), std.os.host_arch() ?? .X86_64) {
         .Some(a) => a.clone(),
-        .None => return cli_fail(json, "no redpen binary is published for this platform/architecture"),
+        .None => {
+            if !with_site { return .Done(cli_fail(json, "no redpen binary is published for this platform/architecture")) }
+            task.note = "redpen $latest is out, and has no program for this kind of computer"
+            return .Settle(task)
+        },
     }
-    if !update_has_asset(release.about, asset) { return cli_fail(json, "release $tag has no $asset yet; nothing was changed, try again later") }
-    if self_path.is_empty() { return cli_fail(json, "could not determine the current redpen executable path") }
+    if !update_has_asset(release.about, asset) && with_site {
+        task.note = "redpen $latest is out, but its $asset is not there yet; try again later"
+        return .Settle(task)
+    }
+    if !update_has_asset(release.about, asset) { return .Done(cli_fail(json, "release $tag has no $asset yet; nothing was changed, try again later")) }
+    if self_path.is_empty() { return .Done(cli_fail(json, "could not determine the current redpen executable path")) }
     let tmp = std.r#test.TempDir.with_prefix("redpen-update")?
     defer std.r#test.TempDir.close_quiet(move tmp)
     let dir = tmp.path()
-    if fetch_program(dir, asset, "${UPDATE_DOWNLOAD_BASE}$tag")? is .Some(why) { return cli_fail(json, why) }
+    if fetch_program(dir, asset, "${UPDATE_DOWNLOAD_BASE}$tag")? is .Some(why) { return .Done(if told_to_stop(stop) { 130u8 } else { cli_fail(json, why) }) }
     if with_site {
         task.program = self_path
         // The pages as this redpen makes them, for the new one to compare. It says itself what is wrong with a site that does not build.
         let cfg: Option<SiteConfig> = try { .Some(load_config(o.root)?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None, yaml.Error { .. } => .None }
-        if cfg is .Some(c) && trial_problems(o.root, c, "${o.root}/${c.templates_dir}", "$dir/before")? is .Ok(_) { task.before = "$dir/before" }
+        if cfg is .Some(c) && trial_problems(o.root, c, Vec.new(), "${o.root}/${c.templates_dir}", "$dir/before")? is .Ok(_) { task.before = "$dir/before" }
+        if told_to_stop(stop) { return .Done(130u8) }
         std.sys.write_text("$dir/task.json", task_json(task))?
-        return continue_update(fetched_program(dir), "$dir/task.json", json)
+        return .Done(continue_update(fetched_program(dir), "$dir/task.json", json))
     }
     match replace_program(fetched_program(dir), self_path) {
         .Ok(old) => { let _ = removed(old) },
-        .Err(why) => return cli_fail(json, why),
+        .Err(why) => return .Done(cli_fail(json, why)),
     }
     if json {
         let m = Map.new()
@@ -398,7 +427,7 @@ priv fn update_all(o: UpdateArgs, in_site: bool, with_site: bool) -> u8 needs { 
     } else {
         cli_print("updated redpen $current -> $latest at $self_path\n${if in_site { SITE_HINT } else { "To bring a site up to date with it, run `redpen update` in the site.\n" }}")
     }
-    0u8
+    .Done(0u8)
 }
 
 const SITE_HINT: str = "This site was left as it is. `redpen update --check` shows what is new for it, and `redpen update --yes` updates it.\n"
@@ -409,7 +438,7 @@ priv fn continue_update(program: str, task: str, json: bool) -> u8 needs { std.s
     for a in ["update", "--continue", task.clone()] { std.sys.arg(mut cmd, a) }
     try {
         let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })?
-        if std.sys.IoChild.wait(move child)? is .Code { code } { code } else { 1u8 }
+        if std.sys.IoChild.wait(move child)? is .Code { code } { code } else { 130u8 }
     } catch {
         std.sys.IoError { kind, .. } => cli_fail(json, "the new redpen does not start from $program: ${kind.message()}; nothing was changed. If programs can't run from there, set TMPDIR to another folder"),
     }
@@ -417,9 +446,12 @@ priv fn continue_update(program: str, task: str, json: bool) -> u8 needs { std.s
 
 /// Look at the site, show what would change, ask, and write it. This program is the one to update to.
 priv fn settle_update(t: UpdateTask) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
-    let tmp = std.r#test.TempDir.with_prefix("redpen-update")?
-    defer std.r#test.TempDir.close_quiet(move tmp)
-    let u = plan_site_update(t.root, if t.before.is_empty() { .None } else { .Some(t.before.clone()) }, tmp.path())?
+    // Without the folder from here on: many people answer the question with Ctrl+C.
+    let u = {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-update")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        plan_site_update(t.root, if t.before.is_empty() { .None } else { .Some(t.before.clone()) }, tmp.path())?
+    }
     let self_too = !t.program.is_empty()
     let to_do = self_too || u.changes()
     let about = if t.check { release_fields(t) } else { Map.new() }
@@ -436,7 +468,8 @@ priv fn settle_update(t: UpdateTask) -> u8 needs { std.sys.Stdio, std.sys.Proces
     }
     if !u.fits() {
         let only = if self_too { " To update only redpen, run `redpen update` outside the site." } else { "" }
-        return cli_fail(t.json, "nothing was changed. ${if u.refusal.is_empty() { "The site would have ${plural(u.problems.len(), "new problem")}: ${std.text.join(u.problems, "; ")}" } else { u.refusal }}.$only")
+        let why = if !u.refusal.is_empty() { "${u.refusal}." } else if t.json { "The site would have ${plural(u.problems.len(), "new problem")}; `redpen update --check --json` has them all." } else { "The site would have ${plural(u.problems.len(), "new problem")}:\n${update_list(u.problems, 20u64).trim_end()}\n" }
+        return cli_fail(t.json, "nothing was changed. $why$only")
     }
     if !to_do { return 0u8 }
     if !t.yes {
@@ -478,6 +511,9 @@ priv fn settle_update(t: UpdateTask) -> u8 needs { std.sys.Stdio, std.sys.Proces
     if u.changes() { cli_print("Updated this site. To put its files back, run `redpen update${update_dir(t.root)} --undo`.\n") }
     0u8
 }
+
+/// Whether a redpen that builds the site now may not build it after the update.
+priv fn moves_on(u: SiteUpdate) -> bool { u.config != u.new_config && !version_problem(Value.Str(u.to.clone()), if u.from.is_empty() { "0.0.0" } else { u.from.clone() }).is_empty() }
 
 /// The folder as an argument, when it is not the one redpen runs in.
 priv fn update_dir(root: str) -> str { if root == "." { "" } else { " ${shell_word(std.os.windows(), root)}" } }
@@ -562,6 +598,7 @@ priv fn update_text(t: UpdateTask, u: SiteUpdate) -> str {
     if !u.theme_note.is_empty() { out.push("  The theme stays as it is: ${u.theme_note}\n") }
     out.push(stay)
     if u.config != u.new_config { out.push("  site.yaml says redpen: ${u.to}${if u.from.is_empty() { "" } else { " instead of ${u.from}" }}\n") }
+    if moves_on(u) { out.push("  An older redpen may not build this site then. Update the one in your deploy workflow or on other computers too.\n") }
     if !news.is_empty() { out.push("  New in the theme:\n${update_list(news, 12u64)}") }
     let p = u.pages
     let parts: Vec<str> = ["${p.same} the same"]

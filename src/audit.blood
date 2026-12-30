@@ -516,8 +516,8 @@ priv fn audit_links(page: PageAudit, at: str, decoded_at: str, all_files: Set<st
 /// `page_script` accepts the script of `page_script: true` sites, by its exact tag and content.
 /// `today` is an ISO date to compare sitemap dates with, or empty. The path of `base_url` is where the
 /// site is published: links from the top of the domain have to start with it. `allowed` names the script
-/// files of the site's own that may run.
-pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "", allowed: Vec<str> = []) -> AuditReport needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+/// files of the site's own that may run. `elsewhere` names files that will be in the output and are not yet.
+pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "", allowed: Vec<str> = [], elsewhere: Vec<str> = []) -> AuditReport needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let at = site_path(base_url)
     let decoded_at = percent_decode(at)
     // Pages by address, for links from the top of the domain that miss the site.
@@ -528,6 +528,7 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     audit_walk(out_root, "", mut files, mut html_files)?
     let all_files: Set<str> = Set.new()
     for f in files { all_files.insert(f.clone()) }
+    for f in elsewhere { all_files.insert(f.clone()) }
     for source in redirect_sources(out_root) { all_files.insert(audit_resolve_target("", source)) }
     html_files.sort()
 

@@ -91,7 +91,7 @@ release "$WORK/new/redpen"
 fresh
 run "$SITE" --check
 [ "$code" = 0 ] || fail "--check exits with $code"
-says "redpen $FROM -> $TO"; says "site.yaml says redpen: $TO instead of $FROM"; says "$EDITED, because you edited it"
+says "redpen $FROM -> $TO"; says "site.yaml says redpen: $TO instead of $FROM"; says "An older redpen may not build this site then"; says "$EDITED, because you edited it"
 untouched "--check"
 run "$SITE" --check --json
 [ "$(wc -l < "$WORK/out")" = 1 ] && [ ! -s "$WORK/err" ] || fail "--json prints more than one line"
@@ -149,6 +149,33 @@ fresh; run "$SITE"
 [ "$code" = 1 ] || fail "without the network and a terminal, it exits with $code"
 untouched "offline without a terminal"
 rm "$WORK/offline"
+fresh; mv "$WORK/fake/curl" "$WORK/curl"
+code=0; mkdir -p "$WORK/none"; TMPDIR="$WORK/tmp" PATH="$WORK/none" "$BIN" update "$SITE" --yes > "$WORK/out" 2> "$WORK/err" || code=$?
+mv "$WORK/curl" "$WORK/fake/curl"
+[ "$code" = 0 ] || fail "without curl, it exits with $code"
+says "Could not look for a newer redpen"; says "Updated this site"
+cp "$WORK/release/latest" "$WORK/latest"
+printf '{"tag_name":"v%s","assets":[]}' "$TO" > "$WORK/release/latest"
+fresh; run "$SITE" --check --json
+[ "$code" = 0 ] || fail "--check of a release without its files exits with $code"
+says '"update_available":true'; untouched "a release without its files"
+run "$SITE" --yes
+[ "$code" = 0 ] || fail "a release without its files exits with $code"
+says "is not there yet"; says "Updated this site"; same_program "a release without its files"
+cp "$WORK/latest" "$WORK/release/latest"
+
+echo "== Ctrl+C at the question"
+fresh
+# A shell lets what it starts in the background ignore Ctrl+C, so perl switches that off.
+mkfifo "$WORK/keys"
+(TMPDIR="$WORK/tmp" PATH="$WORK/fake:$PATH" SHELL=/bin/sh perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' script -qec "'$BIN' update '$SITE'" /dev/null < "$WORK/keys" > "$WORK/out" 2> "$WORK/err") &
+terminal=$!
+exec 3> "$WORK/keys"
+for _ in $(seq 100); do grep -q 'y/N' "$WORK/out" 2> /dev/null && break; sleep 0.1; done
+printf '\003' >&3
+wait "$terminal" || true
+exec 3>&-
+says "[y/N]"; untouched "Ctrl+C"
 
 echo "== sites that can't be updated"
 fresh
