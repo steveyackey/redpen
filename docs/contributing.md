@@ -46,7 +46,9 @@ nix build && ./result/bin/redpen build examples/blog   # the release binary
 | `docs/` | Docs about the program itself, and guides for agents |
 | `scripts/` | Checks, benchmarks, installers, and release helpers |
 | `docker/` | The Docker image |
-| `.agents/skills/redpen/` | The agent skill. `.claude/skills/redpen` links to it |
+| `.agents/skills/redpen/` | The agent skill for building sites, which ships with redpen. `.claude/skills/redpen` links to it |
+| `.agents/skills/redpen-dev/` | The agent skill for working on redpen. `.claude/skills/redpen-dev` links to it |
+| `.claude/agents/redpen-reviewer.md` | The agent that reviews changes before they merge |
 | `research_notes/`, `reports/` | Background reading; not kept up to date |
 | `package.json` | Release tooling only |
 
@@ -60,7 +62,7 @@ Some files are made from others. Edit the source, then run its script. `scripts/
 | --- | --- | --- |
 | `theme/` | `scripts/sync-theme.sh` | `theme/templates/partials/styles.html`, `src/theme_embed.blood` for `redpen new`, and the copies in `examples/` |
 | `editor/`, `client/` | `scripts/sync-editor.sh` | `src/editor_embed.blood`, `src/client_embed.blood` |
-| `.agents/skills/redpen/SKILL.md` | `scripts/sync-skill.sh` | `src/skill_embed.blood` |
+| `.agents/skills/redpen/` | `scripts/sync-skill.sh` | `src/skill_embed.blood` |
 | `theme/`, `client/` | `scripts/sync-history.sh` | `src/history_embed.blood` |
 
 Run `scripts/sync-history.sh` last. It needs the release tags (`git fetch --tags`). It gives a changed file a new version, which has `-` for its release until the next run after a release. Then, add a line to `src/theme_notes.blood` that says what is new for the reader of a site; a test asks for it. The release job stops when the history lacks a file of the working tree or of a release; its message says what to run.

@@ -42,7 +42,7 @@
             pkgCacheHash = "sha256-n8lEHeAfXjjUgVvqgMhrSiYj1E+9l2AeUY6xy6tdzQM=";
           };
           # Version-matched agent skill for Nix/home-manager skill linking:
-          # $out/share/skills/redpen/redpen/SKILL.md
+          # $out/share/skills/redpen/redpen (SKILL.md and references/)
           redpen-skill = pkgs.runCommand "redpen-skill" {
             passthru = {
               skillDir = "${placeholder "out"}/share/skills/redpen/redpen";
@@ -63,7 +63,7 @@
             src = ./.;
             pkgCacheHash = "sha256-n8lEHeAfXjjUgVvqgMhrSiYj1E+9l2AeUY6xy6tdzQM=";
           };
-          # Fail when src/skill_embed.blood drifts from .agents/skills/redpen/SKILL.md.
+          # Fail when src/skill_embed.blood drifts from .agents/skills/redpen/.
           skill-sync = pkgs.runCommand "redpen-skill-sync" {
             nativeBuildInputs = [
               pkgs.bash

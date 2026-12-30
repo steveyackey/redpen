@@ -85,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           dist/redpen.exe skill install --link linked
-          diff linked/.claude/skills/redpen/SKILL.md .agents/skills/redpen/SKILL.md
+          diff -r linked/.claude/skills/redpen .agents/skills/redpen
           dist/redpen.exe optimize-images made-here
           dist/redpen.exe new doc Nested --section 'guides\deep' made-here
           dist/redpen.exe remove 'guides\deep\nested.md' made-here

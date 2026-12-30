@@ -20,4 +20,5 @@ Read the page that matches your task:
 | [`../site/`](../site/) | Official docs site source (use-redpen.dev); built by redpen, deployed to Cloudflare Pages via `.github/workflows/pages.yml` |
 | [`releasing.md`](releasing.md) | Release automation, version files, prebuilt binaries, installer, `redpen update`, Cachix |
 | [`../AGENTS.md`](../AGENTS.md) | Rules for coding agents in this repository |
-| [`../.agents/skills/redpen/SKILL.md`](../.agents/skills/redpen/SKILL.md) | Step-by-step agent playbook for redpen sites and repo work |
+| [`../.agents/skills/redpen/SKILL.md`](../.agents/skills/redpen/SKILL.md) | Agent skill for building sites with redpen; ships with the program |
+| [`../.agents/skills/redpen-dev/SKILL.md`](../.agents/skills/redpen-dev/SKILL.md) | Agent skill for working on redpen itself |

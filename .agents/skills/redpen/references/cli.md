@@ -1,0 +1,39 @@
+# Commands
+
+`redpen help COMMAND` prints the options of the installed version.
+
+| Command | Purpose |
+| --- | --- |
+| `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build a site (default `.`; output defaults to `<DIR>/public`) |
+| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Live preview from memory with hot reload; writes nothing. Edits show on save, build errors show in the browser, `X-Redpen-Source` names the Markdown file. `-o OUT` builds once and serves those exact files instead |
+| `redpen edit [DIR] [-p/--port 8080] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]` | Visual editor for people, on `127.0.0.1`; saves plain Markdown. Also arranges docs sections and changes several pages at once, with undo. In a sandbox whose port is forwarded to a web address, pass `--allowed-hosts <name>` (or `.suffix`) and give the user the printed sign-in link. Agents should edit the files directly: an open editor picks the change up |
+| `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output |
+| `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML output (`--strict` fails on warnings too): one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids; `{ok, files, links_checked, problems, warnings}`; non-zero exit on problems |
+| `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content locally without building; ranking title > headings > tags > description > body; `--json` → `{query, count, results}`; exits 0 on empty |
+| `redpen new DIR [--json]` | Scaffold a starter site (`search_ui: true`, starter docs section, `AGENTS.md`, `CLAUDE.md`, authoring notes) |
+| `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create a post/page/doc; `doc` writes docs frontmatter and honors `--section`/`--order`. The file gets today's date in the local time zone (`TZ`) |
+| `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md` |
+| `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) |
+| `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page, or doc (confirm before destructive use) |
+| `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |
+| `redpen bench [N] [--json]` | Synthetic build benchmark (default 200 posts) |
+| `redpen optimize-images [DIR] [--max-width N] [--quality N] [-n\|--dry-run] [--json]` | Shrink PNG/JPEG files in `<DIR>/static/images` (or `<DIR>/static`) in place |
+| `redpen update-theme [DIR] [--apply] [--diff] [-o OUT] [--all] [--json]` | Show, and with `--apply` update, templates and styles that nobody edited |
+| `redpen version` / `redpen help` | Version / usage text |
+
+`redpen edit --host [ADDR]` and `redpen serve --host [ADDR]` let other devices reach the preview. `redpen skill print [FILE]` prints this skill or one of its files, and `redpen skill install [DIR]` puts it into a site.
+
+Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--json`, failures print `{"ok":false,"error":"…"}` on stdout.
+
+## Install and update
+
+- Prebuilt install: `curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh` (installs to `~/.local/bin` or `$REDPEN_INSTALL_DIR`; supports Linux x86_64, Linux arm64, macOS arm64 from macOS 15). Windows x86_64, in PowerShell: `irm https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 | iex` (installs to `%LOCALAPPDATA%\Programs\redpen`).
+- Update binaries: `redpen update --check`, `redpen update`, `redpen update --force`, `redpen update --json`. It verifies SHA-256 and replaces the executable; Nix-managed installs are refused — use `nix profile upgrade redpen` / `nix flake update`.
+- Update the theme of a site: `redpen update-theme [DIR]` lists templates and styles with a newer version and writes nothing; `--apply` updates those nobody edited (old versions go to `.redpen-trash`). For edited files, show the user `--diff`, or use `-o NEW_DIR` and `git apply NEW_DIR/theme.patch`; never overwrite an edited template. If it says that `style.css` is the user's own or gone and others wait for it, write redpen's version with `-o` and add the missing rules to theirs. If it says that the site does not build now, fix that error first.
+
+## Check a site over HTTP
+
+1. Build the site and run `redpen audit`. It must report `ok` with zero problems: one `<h1>`, meta description, canonical (except 404), JSON-LD that parses, no executable scripts except those redpen writes or `allowed_scripts` names, internal links, assets, and fragments that resolve, no duplicate ids. It does not read mirrors, `llms*.txt`, or `search-index.json`; step 2 looks at those.
+2. Start `redpen serve [DIR] -p 8080` in the background and fetch pages: `/path/` addresses, `.md` mirrors served as `text/markdown; charset=utf-8`, `/search-index.json`, `/llms*.txt`, a missing page (404), and `/search/`, which works without JavaScript.
+3. With a browser, look at the sidebar, `aria-current`, table of contents, previous/next links, breadcrumbs, pagination, shortcodes, search, light and dark, focus styles, and the console.
+4. Stop the server.
