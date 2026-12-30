@@ -23,21 +23,33 @@ These files are next to this one. `redpen skill print references/content.md` pri
 
 | File | Read it when you |
 | --- | --- |
-| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, links, shortcodes, components, topics, series, images |
+| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, links, tags, topics, series, images |
+| [`references/shortcodes.md`](references/shortcodes.md) | want callouts, tabs, steps, cards, figures, or other things that Markdown can't do, or make a component of the site's own |
 | [`references/configuration.md`](references/configuration.md) | change `site.yaml` |
-| [`references/templates.md`](references/templates.md) | edit templates or styles: syntax, filters, the values each template gets, JSON-LD |
+| [`references/templates.md`](references/templates.md) | change the HTML: which template makes which page, overriding one part or all, partials, syntax, filters, the values each template gets |
 | [`references/outputs.md`](references/outputs.md) | work on search, RSS, the sitemap, `llms.txt`, headers, or redirects |
 | [`references/cli.md`](references/cli.md) | need a command's options, install or update redpen, or check a site over HTTP |
 | [`references/migrating.md`](references/migrating.md) | move a site from Astro, Starlight, or similar |
 
 The documentation for people is at <https://use-redpen.dev/docs/>.
 
+## Start a new site
+
+1. Ask the person what you don't know yet: what the site is for and who reads it; whether it needs a blog, docs, a home page, or a mix; its name and address; and the look they like (colors, fonts, a site they admire).
+2. `redpen new DIR`, then `redpen skill install DIR`. Keep this order: `new` refuses a directory that isn't empty, and an installed skill counts.
+3. Set `title`, `description`, `base_url`, `author` (a person; without one, delete the key and posts have no byline), and `nav` (it replaces the whole menu, Tags link included) in `site.yaml`, and replace `static/favicon.svg`, which is redpen's own.
+4. Replace the sample content: `content/posts/hello-world.md`, `content/pages/about.md`, and everything in `content/docs/`. In a site you just made, you can delete it without asking.
+   - **No docs:** delete `content/docs/`. The links to it go away with it.
+   - **No blog:** delete the post, `templates/tag.html`, and `templates/tags.html`, and set `blog_path: ""`.
+   - **Home page:** create `content/pages/index.md`; the starter has none.
+   - **Only a home page:** do all three, and give that page a template of its own (`template: "landing.html"`), because the standard one shows "No posts yet". Set `search_ui: false`, and your own `nav`.
+
 ## The way to work
 
 1. `redpen inspect --json` shows the settings, content, and routes. `redpen search "words"` finds a page.
 2. Change Markdown, `site.yaml`, templates, or static files. `redpen new post|page|doc "Title"` starts a page with today's date.
 3. `redpen serve` in the background previews the site from memory; errors show in the browser.
-4. Before you finish: `redpen check`, `redpen build`, then `redpen audit`, which must report zero problems.
+4. Before you finish: `redpen check`, `redpen build`, then `redpen audit --strict`, which must report no problems, and no warnings that your change caused.
 
 These commands take the site's directory (default `.`), and most take `--json`. If a person has `redpen edit` open, edit the files as usual: the editor picks the change up.
 
@@ -54,10 +66,10 @@ These commands take the site's directory (default `.`), and most take `--json`. 
 
 ## Writing content
 
-- Posts are `content/posts/*.md`, pages `content/pages/*.md` (`index.md` is the home page), docs `content/docs/**/*.md` (a folder is a section).
+- `content/pages/index.md` is the home page. Each folder in `content/docs/` is a section of the docs.
 - Frontmatter starts with `title`, a real one-sentence `description` (used in meta tags, cards, feeds, search, and `llms.txt`), and for posts a quoted `date`. The title is the page's `<h1>`, so headings in the body start at `##`.
-- Link to other pages by their Markdown file, `[Install](../guides/install.md#verify)`; the build turns it into the page address.
-- Built-in shortcodes: `callout`, `figure`, `details`, `kbd`, `link-card`, `card`, `cards`, `steps`, `tabs`. Write them as `{{< callout type="tip" >}}…{{< /callout >}}`. A file `templates/components/NAME.html` adds one of the site's own.
+- Within the docs, link to a page by its Markdown file, `[Install](../guides/install.md#verify)`; the build turns it into the page address. Between posts, pages, and docs, write the address: `[Visit](/visit/)`. `redpen check` doesn't look for broken links; `redpen audit` does.
+- For more than Markdown, use a shortcode instead of raw HTML: `callout`, `details`, `steps`, `tabs`, `cards`, `card`, `link-card`, `figure`, or `kbd`. A file `templates/components/NAME.html` adds one of the site's own.
 - **Fenced code titles work:** ```` ```toml title="config.toml" ```` (single/double/unquoted `title=`) renders a `<figure class="code-frame"><figcaption class="code-title">…</figcaption><pre>…</pre></figure>` frame; the language still highlights. Untitled fences are unchanged.
 - Images go in `static/images/` and are written `![Alt](/images/hero.png)`. `redpen optimize-images --dry-run` shows what it can shrink.
 
@@ -65,9 +77,9 @@ These commands take the site's directory (default `.`), and most take `--json`. 
 
 Go in this order, and stop at the first step that is enough:
 
-1. **`theme:` in `site.yaml`:** `scheme` (auto|light|dark), `accent`, `accent_dark`, `gray` (neutral|warm|cool), `font`/`heading_font` (sans|serif|rounded|mono|CSS list), `corners` (none|small|medium|large), `width` (narrow|normal|wide), `header` (sticky|static), `nav_align` (left|center|right), `menu` (icon|label), `hero` (left|center), `posts` (cards|list), `switch: true` (light/dark button, needs `page_script`), `tokens` (name: value), `css` (list of files). At the top level: `nav` (`title`, `url`), `links` (`title`, `url`, `icon`), `footer` (`text`, `links`), `logo`, `icon`. `redpen check` warns about unknown settings.
-2. **Frontmatter:** `hero` (`label`, `title`, `align`, `actions`, `image`, `image_alt`) and `features` (`title`, `text`, `icon`, `url`) on the home page, `layout: wide` on pages, `section_icon`/`section_hint`/`section_group` on a docs section's `index.md` for the menu on phones.
-3. **CSS of the site's own:** a file in `static/`, named in `theme.css`. It loads after the theme.
+1. **`theme:` in `site.yaml`:** `scheme` (auto|light|dark), `accent`, `accent_dark`, `gray` (neutral|warm|cool), `font`/`heading_font` (sans|serif|rounded|mono|CSS list), `corners` (none|small|medium|large), `width` (narrow|normal|wide), `header` (sticky|static), `nav_align` (left|center|right), `menu` (icon|label), `hero` (left|center), `posts` (cards|list), `switch: true` (light/dark button, needs `page_script`), `tokens` (name: value), `css` (list of files). At the top level: `nav` (`title`, `url`), `links` (`title`, `url`, `icon`), `footer` (`text`, `links`), `logo`, `icon`. With `accent` alone, redpen makes it readable in light and dark mode; once you set `accent_dark`, both are used as they are. `redpen check` warns about unknown settings under `theme`; other keys of your own in `site.yaml` are fine.
+2. **Frontmatter:** `hero` (`label`, `title`, `align`, `actions`, `image`, `image_alt`) and `features` (`title`, `text`, `icon`, `url`) on the home page, `template: "page.html"` together with `layout: wide` for a wide page (`layout` alone is read as the name of a template), `section_icon`/`section_hint`/`section_group` on a docs section's `index.md` for the menu on phones.
+3. **CSS of the site's own:** a file in `static/`, named in `theme.css`. It loads after the theme. Build on the theme's variables, listed in `:root` at the top of `static/style.css` (`--accent`, `--bg`, `--surface`, `--text`, `--muted`, `--border`, `--radius`, `--gutter`, `--t-s` to `--t-xl`), so that dark mode works. Text on the accent color is `var(--bg)`.
 4. **Empty partials for the site:** `partials/custom-head.html`, `custom-top.html`, `custom-bottom.html`.
 5. **Editing templates.** `redpen update-theme` then keeps the edited file and shows what is new in it.
 "#
@@ -160,14 +172,23 @@ The keys that set the look (`theme`, `nav`, `links`, `footer`, `logo`, `icon`) a
 "# })
     files.push(SkillFile { path: "references/content.md", text: r##"# Content
 
-## Files, addresses, and outputs
+Contents:
+
+- Addresses
+- Frontmatter
+- Docs sites
+- Blog: tags, archive, topics
+- Pagination, related posts, and series
+- Images
+
+## Addresses
 
 - Posts: `content/posts/*.md` → `/blog/<slug>/` (or `/<blog_path>/<slug>/`), template `post.html`.
 - Pages: `content/pages/*.md` → `/<stem>/` (nested directories keep their path), template `page.html`.
 - `content/pages/index.md` → `/` and is rendered with `index.html` unless its frontmatter `template`/`layout` overrides it. Without `index.md`, the home page uses `site.title` + `site.description` and an empty `page.content` (a synthetic home without `index.md` is not indexed).
+- The standard home page shows, in this order: the hero (its text is the page's `description`; without `hero.actions` it gets buttons to the docs and the blog), `features`, the body, the latest posts, and topics.
 - Docs: `content/docs/**/*.md` → `/docs/...` (or `/<docs_path>/...`), template `doc.html`; see **Docs sites** below.
-- Outputs: `public/index.html`, `public/<url>/index.html`, Markdown mirrors at `public/<url>/index.md`, `public/blog/index.html` (+ `page/N/` when paginated), `public/tags/index.html`, `public/tags/<slug>/index.html` (+ `page/N/`), optional `public/topics/index.html` + `public/topics/<slug>/index.html`, `public/docs/...`, `public/404.html`, `public/feed.xml`, `public/sitemap.xml`, `public/robots.txt`, `public/llms.txt`, `public/llms-full.txt`, `public/llms-small.txt`, `public/_llms-txt/docs*.txt`, `public/search-index.json`, optional `public/search/index.html`, `public/_headers`, optional `public/_redirects`, plus everything from `static/`. `.redpen-manifest.json` records written output paths and drives stale-file pruning on the next build.
-- Drafts (`draft: true`) are excluded from every output unless `drafts: true` in `site.yaml` or `--drafts` is passed.
+- Next to each page's `index.html` is an `index.md`, its Markdown copy. `static/` is copied as it is. `redpen inspect` lists every route.
 - Two pages with the same output path (or a URL outside the output directory) fail the build; change one `url`.
 - Posts are sorted newest first by `date` (including its time), then slug. Tag pages are sorted alphabetically by tag name.
 
@@ -208,15 +229,13 @@ sidebar_label: "Install"            # nav label; falls back to title
 hidden: true                        # or sidebar: false: builds route, omits from sidebar/llms index/search/sitemap
 section_title: "Guides"             # section index.md: override derived section title
 section_order: 20                   # section index.md or first doc in section: section order (root is always first)
-toc: false                          # disable TOC for this page (config toc defaults true)
+toc: false                          # no "On this page" list; works on posts and pages too
 llms: false                         # omit from llms outputs
 search: false                       # omit from search-index.json and /search/
 raw_html: true                      # opt-in raw HTML for this trusted doc (or site allow_raw_html: true)
 ```
 
-Arbitrary extra frontmatter keys are merged into `page` and usable as `page.<key>` (`readTime`, `tagColor`, etc.). Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Raw HTML in Markdown is escaped by default; for trusted content prefer shortcodes `{{< kbd >}}`, `{{< figure >}}`, `{{< callout >}}`, `{{< details >}}`, `{{< link-card >}}`, `{{< card >}}`, `{{< cards >}}`, `{{< steps >}}`, `{{< tabs >}}` or template markup, or opt in with `raw_html: true` / `allow_raw_html: true`. Fenced code titles use ` ```toml title="file.toml" ` and render a styled `.code-frame`. Write `<!-- more -->` to mark the end of the excerpt source.
-
-The home page (`content/pages/index.md` → `/`, mirror `/index.md`) is **included** in `search-index.json` (first in page order), `/search/`, and `llms.txt`/`llms-full.txt`/`llms-small.txt`. A synthetic home (no `index.md`) is not indexed. Every build writes `.redpen-manifest.json` and prunes stale generated files from the previous build; unknown files (e.g. `CNAME`) are preserved.
+Any other key is there for templates as `page.<key>`, lists and maps too. Text that a template prints, from there or its own, is not in search, the Markdown copies, or `llms*.txt`, so put what readers must find in the body or the `description`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Fenced code takes a title: ```` ```toml title="file.toml" ````. For anything that Markdown can't do, use [shortcodes and components](shortcodes.md), not raw HTML. Write `<!-- more -->` to mark the end of the excerpt source.
 
 ## Docs sites
 
@@ -226,40 +245,6 @@ The home page (`content/pages/index.md` → `/`, mirror `/index.md`) is **includ
 4. **Index page:** `/docs/` uses `templates/docs.html` if present, else `doc.html`; if `content/docs/index.md` is missing, a synthetic index uses `docs_title`/`docs_description`. Docs index context has `docs_nav` (same as `docs_sections`) and `docs` count; docs pages get `breadcrumbs` (`Docs → section → page`), `prev_doc`, `next_doc`, `doc_section`, `doc_section_title`, `is_doc`, `order`.
 5. **TOC:** headings `h2`–`h6` become `page.toc` (`{level, id, title, url}`), `page.toc_html` (trusted `<nav class="toc">`), `page.has_toc`. Include `partials/toc.html` in `post.html`/`page.html`; the theme's `doc.html` prints `page.toc_html` inside `<details class="toc-box">` under the title. Disable globally with `toc: false` or per page with frontmatter `toc: false`.
 6. **Links:** write relative `.md` links (`[Install](../guides/install.md#verify)`). HTML output rewrites `.md` hrefs in the rendered Markdown body to page URLs (trailing slash, `../`/`./` resolved, fragment kept); template links (including "Read as Markdown" mirror links and `<link rel="alternate">`) are not rewritten. Markdown mirrors and `llms*.txt` get the same page addresses, also for files next to the page; search `text` keeps links as written. External `http(s)://` and `mailto:` links are untouched; of a `javascript:` link only its text stays.
-
-## Shortcodes
-
-Use them outside fenced code in Markdown bodies:
-
-- `{{< callout type="note|tip|info|warning|danger" title="…" >}}Markdown{{< /callout >}}` → `<aside class="callout callout-…" role="note">`
-- `{{< figure src="/images/x.png" alt="…" caption="…" width="800" height="600" loading="lazy|eager" >}}` → `<figure class="figure">` (`src` relative/http/https only; lazy + decoding async by default)
-- `{{< details summary="…" >}}Markdown{{< /details >}}` → `<details class="details">`
-- `{{< kbd >}}Ctrl+K{{< /kbd >}}` → `<kbd>`
-- `{{< link-card href="…" title="…" description="…" icon="…" >}}` → `<a class="link-card" href="…">` (optional icon/title/description spans; `href` relative/http/https only)
-- `{{< card title="…" description="…" href="…" icon="…" >}}Markdown body{{< /card >}}` → `<article class="card">` (optional linked title, rendered body; self-closing allowed)
-- `{{< cards >}}…{{< /cards >}}` → `<div class="cards">` around recursively rendered body (nested `card`/`link-card`/other shortcodes)
-- `{{< steps >}}1. Step one\n2. Step two{{< /steps >}}` → `<div class="steps">` around rendered body (theme styles ordered-list steps)
-
-Unknown shortcodes stay literal/escaped; attributes are HTML-escaped; `href`/`src` allow relative/http/https only; nesting is depth-limited; fenced code is skipped. Mirrors/llms leave out the tags of shortcodes and components and keep what a reader sees (text inside, titles as bold lines, links and images as Markdown); search `text` is the same without addresses. For a component they follow the HTML of its template. A component `link` field with a `javascript:`, `vbscript:`, or `data:` address is left empty, and `check` and `audit` fail and name it.
-
-**Tabs:** `{{< tabs label="System" >}}{{< tab title="NixOS" >}}…{{< /tab >}}…{{< /tabs >}}`, each tag on its own line. No script is needed. Style `.tabs`, `.tab > label`, and `.tab-panel` to change them; use `steps` around an ordered list; use `cards`/`link-card` for navigation cards.
-
-## Custom components
-
-`templates/components/NAME.html` is the shortcode `NAME`. Attributes are variables, the Markdown between the tags is `content`; nothing else is passed in. An optional comment at the top describes the editor form:
-
-```html
-{#
-label: Pricing card
-fields:
-  plan: text
-  featured: {type: toggle, label: Highlight it}
-  period: [month, year]
-#}
-<section class="card"><h3>{{ plan }}</h3>{{ content }}</section>
-```
-
-Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a list of choices. Put styles in the stylesheet; no scripts.
 
 ## Blog: tags, archive, topics
 
@@ -327,24 +312,184 @@ The builder emits these automatically (toggle in `site.yaml`):
 - `sitemap.xml`, `robots.txt` (allows `*`; AI crawlers per `allow_ai_training` and `allow_ai_search`). Sitemap `lastmod` is `updated`, else `date`. It includes docs routes, topic routes, and paginated pages; excludes hidden docs, drafts, `/search/`, and `robots: "noindex"` pages. Set `updated:` when content really changes; never invent a date.
 - `llms.txt` — index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `content/pages/index.md` exists), `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`).
 - `llms-full.txt` — full Markdown bodies of posts/pages (including home)/docs; `llms-small.txt` — abridged digest (H1, blockquote summary, heading + canonical URL + description/excerpt; no full body); `_llms-txt/docs*.txt` — per-section docs bundles (nested `guides/advanced` → `docs-guides-advanced.txt`; root → `docs.txt`). Drafts and hidden docs excluded.
-- `search-index.json` — structured search entries (when `search_index: true`; home page first among pages when it has source `index.md`); `/search/` when `search_ui: true`.
 - Markdown mirror next to every page (`…/index.md`) plus `<link rel="alternate" type="text/markdown">`; the theme links "Read as Markdown" directly to the mirror. A mirror starts with the page title (`# …`) and description (`> …`). Mirrors/llms keep the Markdown without shortcode tags, with relative links as addresses from the top of the site (`/docs/start/install/`; add `index.md` for the Markdown of that page). The home page is included in `llms*.txt` when `content/pages/index.md` exists.
-- `_headers` for Cloudflare Pages/Netlify: security headers, `text/markdown; charset=utf-8` and a canonical `Link` for mirrors, `text/plain` for `.txt`, one-year caching for `/_assets/`, `application/json` for `search-index.json`; `_redirects` for frontmatter `aliases` (including docs aliases); `.redpen-manifest.json` records written outputs and drives stale-file pruning on rebuilds (unknown files like `CNAME` preserved).
+- `_headers` for Cloudflare Pages/Netlify: security headers, `text/markdown; charset=utf-8` and a canonical `Link` for mirrors, `text/plain` for `.txt`, one-year caching for `/_assets/`, `application/json` for `search-index.json`; `_redirects` for frontmatter `aliases` (including docs aliases).
 - JSON-LD (`BlogPosting` / docs `TechArticle` + `BreadcrumbList` / `WebSite`), Open Graph, Twitter cards, `article:published_time` / `article:modified_time` / `article:tag`.
+"# })
+    files.push(SkillFile { path: "references/shortcodes.md", text: r#"# Shortcodes and components
 
-When adding content, write a real `description` (used in meta, cards, feeds, `llms.txt`, `llms-small.txt`, search), quote dates, use `.md` links for internal docs links, and prefer absolute `image` URLs.
+Shortcodes put more than Markdown on a page without raw HTML. Some are built in; a component is one that the site adds itself.
 
-## The manifest
+## Rules for all of them
 
-- **Manifest prune:** `<output>/.redpen-manifest.json` is a deterministic JSON array of all generated paths; next build deletes prior manifest files not written again (stale posts/tags/templates/pages). Files only, unsafe paths rejected, missing ignored, manifest itself excluded, unknown files (e.g. `CNAME`) preserved.
+- They work in Markdown bodies, not in frontmatter, fenced code, or inline code.
+- A block goes with each tag on its own line and Markdown between the tags. Blocks can hold other shortcodes, up to 8 levels deep.
+- A name that doesn't exist, or a tag that is never closed, stays on the page as text, `{{< like this >}}`. An unclosed `card` or component comes out empty, with its text after it. Neither `check` nor `audit` reports any of this, so look at the built page; `{{&lt;` in it is a shortcode that failed.
+- Attribute values are plain text, and escaped. `href` and `src` take relative, `http`, and `https` addresses.
+- Markdown copies, `llms*.txt`, and search leave out the tags and keep what a reader sees, including what a component prints from its attributes.
+
+## Built in
+
+| Shortcode | Attributes | Use it for |
+| --- | --- | --- |
+| `callout` | `type` (`note`, `tip`, `info`, `warning`, `caution`, `important`, `danger`), `title` | A note beside the text |
+| `details` | `summary` | Detail that most readers skip |
+| `steps` | none | A numbered list of instructions |
+| `tabs`, `tab` | `tabs`: `label`; `tab`: `title` | One of several choices, such as an operating system |
+| `cards`, `card` | `card`: `title`, `href`, `icon`, `description` | A grid of boxes; `card` also works alone |
+| `link-card` | `href` and `title` (both needed), `description`, `icon` | One large link |
+| `figure` | `src` (needed), `alt`, `caption`, `width`, `height`, `loading` (`lazy`, `eager`) | A picture with a caption |
+| `kbd` | none | A key, inside a sentence |
+
+`link-card` and `figure` have no closing tag, and a `card` with a `description` needs none. A `link-card` without a title or a valid `href`, or a `figure` without a valid `src`, is left out without a message. `icon` is a character or a short text, not the name of an icon.
+
+````markdown
+{{< callout type="warning" title="Back up first" >}}
+This **replaces** the database.
+{{< /callout >}}
+
+{{< steps >}}
+1. Install it.
+2. Press {{< kbd >}}Ctrl+K{{< /kbd >}}.
+{{< /steps >}}
+
+{{< tabs label="Operating system" >}}
+{{< tab title="Debian" >}}
+```sh
+sudo apt install git
+```
+{{< /tab >}}
+{{< tab title="macOS" >}}
+Run `brew install git`.
+{{< /tab >}}
+{{< /tabs >}}
+
+{{< cards >}}
+{{< card title="Guides" href="/docs/guides/" >}}
+Learn it **step by step**.
+{{< /card >}}
+{{< link-card href="/docs/reference/" title="Reference" description="Every setting." >}}
+{{< /cards >}}
+
+{{< details summary="Why?" >}}
+The long answer.
+{{< /details >}}
+
+{{< figure src="/images/flow.png" alt="Three boxes in a row" caption="How it works." >}}
+````
+
+Tabs need no script and bring their own styles; rules of yours for `.tabs`, `.tab > label`, and `.tab-panel` win over them. The other shortcodes are styled by the theme's stylesheet.
+
+A title on a code block needs no shortcode: ```` ```toml title="site.yaml" ````.
+
+## Make a component
+
+A file `templates/components/NAME.html` is the shortcode `NAME`. There is nothing to register. Use one when the same HTML comes up twice, or when a page needs a layout that Markdown can't make.
+
+`templates/components/pricing.html`:
+
+```html
+{#
+label: Pricing card
+description: A plan with a price
+fields:
+  plan: text
+  price: text
+  period: [month, year]
+  featured: {type: toggle, label: Highlight it}
+  href: link
+#}
+<section class="pricing{% if featured %} is-featured{% endif %}">
+  <h3>{{ plan }}</h3>
+  <p>{{ price }} per {{ period | default("month") }}</p>
+  {{ content }}
+  {% if href %}<a href="{{ href }}">Choose {{ plan }}</a>{% endif %}
+</section>
+```
+
+```markdown
+{{< pricing plan="Team" price="$20" featured="true" href="/signup/" >}}
+Everything in **Free**, plus shared drafts.
+{{< /pricing >}}
+```
+
+- The template gets the attributes as variables, `content` (the rendered Markdown between the tags), and `attrs` (a map of all attributes). It does not get `site` or `page`: pass what it needs as an attribute.
+- `"true"` and `"false"` arrive as booleans. Everything else is text.
+- The comment at the top is for the form in `redpen edit`, and may be left out. Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a list of choices. The long form is `{type: text, label: Plan name, default: Free}`; a `default` also applies on the page.
+- A `link` field with a `javascript:`, `vbscript:`, or `data:` address is left empty, and `check` and `audit` name it.
+- Keep the order of headings on the page: an `<h3>` in a component needs an `<h2>` before it, or `audit` warns.
+- A component that never prints `content` needs no closing tag.
+- [Template syntax](templates.md) works as everywhere, `include` too. Styles go in the site's own CSS file. The theme's `.prose p` and the like win over a single class there, so write `.pricing p.price` rather than `.price`. No scripts.
+- For a grid, put your components between `{{< cards >}}` and `{{< /cards >}}`, or make an outer component that prints `content`.
+- **The same list on two pages:** a component can't read `site.yaml`. Either repeat the calls on both pages, which keeps the text in search and the Markdown copies, or keep the list in `site.yaml` and loop over it in a partial (`{% for class in site.classes %}`), which keeps it in one place but out of search and the copies. Ask which matters more if the person will edit the list.
+- A component with the name of a built-in shortcode replaces it, for every page of the site.
+- An error in a component stops `check` and `build`, which name it.
 "# })
     files.push(SkillFile { path: "references/templates.md", text: r#"# Templates and themes
 
 Before you edit a template, try the smaller steps in **Change the look** in `SKILL.md`.
 
-## Syntax
+Contents:
 
-Templates live in `templates/` (loaded recursively; names are relative paths like `base.html`, `partials/header.html`). Syntax:
+- How templates fit together
+- Override one part, or everything
+- Syntax
+- Values in templates
+- JSON-LD
+- Editing the theme
+
+## How templates fit together
+
+- The site holds its own copy of every template, in `templates/`. redpen has no hidden second copy to fall back to: `redpen check` names a missing `index`, `post`, `page`, `doc`, or `search` template. A missing `base.html`, or a missing partial that a page includes, stops the build. Without `blog.html`, `tag.html`, `tags.html`, or `404.html` those pages are left out without a message.
+- The kind of page picks the template: `post.html`, `page.html`, `doc.html`, `index.html` for the home page, `blog.html`, `tag.html`, and so on. A page picks another with `template: "landing.html"` in its frontmatter.
+- Those extend `base.html` and fill its blocks: `content` (the page), `head` (extra tags in `<head>`), and `main_class` (the classes of `<main>`). `doc.html` adds `doc_extra`, below the text.
+- Classes of the theme to reuse: `container-wide` (as wide as the top bar), `lead`, `prose` (styled Markdown), `button`, `button secondary`, `section`, `section-head`, `cards`.
+- Partials are pieces that templates `include`, such as `partials/header.html`. A new file in `partials/` can be included at once.
+- `redpen update-theme` updates the templates nobody edited, and leaves the others. So change as few files as you can, and prefer new files to edited ones.
+
+## Override one part, or everything
+
+| You want to change | Do this |
+| --- | --- |
+| Add something to `<head>`, above the header, or above the footer | Fill `partials/custom-head.html`, `custom-top.html`, or `custom-bottom.html`. They are empty for you |
+| One piece, such as the footer | Edit that partial alone |
+| A page of its own kind, such as a landing page | Add a template that extends `base.html`, and name it in the page's frontmatter |
+| Something on every page of one kind, such as a line under each post | Put it in a partial of your own, and add one `include` line to `post.html`, `page.html`, or `doc.html` |
+| Something below the text of one docs page | Add a template that extends `doc.html` and fills `doc_extra`, as `docs.html` does. `page.html` and `post.html` have no such block: filling `content` replaces the whole page |
+| Everything | Replace the templates with yours. See **Editing the theme** for what they must keep |
+
+A landing page with a partial of its own, `templates/landing.html`:
+
+```html
+{% extends "base.html" %}
+{% block main_class %}container container-wide{% endblock %}
+{% block content %}
+<h1>{{ page.title }}</h1>
+{% if page.lead %}<p class="lead">{{ page.lead }}</p>{% endif %}
+<ul>{% for row in page.hours %}<li>{{ row.days }}: {{ row.time }}</li>{% endfor %}</ul>
+<div class="prose">{{ page.content }}</div>
+{% include "partials/signup.html" with label=page.signup_label %}
+{% endblock %}
+```
+
+```html
+{# templates/partials/signup.html #}
+<p><a class="button" href="/signup/">{{ label | default("Sign up") }}</a></p>
+```
+
+```yaml
+---
+title: "Get started"
+description: "Start in five minutes."
+template: "landing.html"
+lead: "Any extra key here is `page.lead` in the template."
+signup_label: "Join"
+hours:
+  - {days: "Monday to Friday", time: "9 to 17"}
+---
+```
+
+## Syntax
 
 - `{{ expr }}` — HTML-escaped output. `{{ expr | safe }}` / `| raw` — unescaped. `Value.Raw` (e.g. `page.content`, `page.toc_html`, `| json` output) prints raw.
 - `{# comment #}`; `{% raw %}…{% endraw %}`; whitespace trim `{{-`, `-}}`, `{%-`, `-%}`.
@@ -365,7 +510,7 @@ Filters: `safe`, `raw`, `escape`, `default(x)`, `length`, `upper`, `lower`, `tri
 | `sort(key?)`, `sort_by(key?)` | `{{ posts \| sort("title") }}` | Stable ascending sort; no key compares text; with key path compares that field as text/number |
 | `limit(n)` | `{{ posts \| limit(5) }}` | First `n` list items or first `n` string chars |
 | `slice(start, len?)` | `{{ posts \| slice(1, 3) }}` | List/string slice |
-| `where(key, value?)` | `{{ pages \| where("draft") }}` | List of maps filtered by field `key` equals `value` (truthy when omitted) |
+| `where(key, value?)` | `{{ posts \| where("kind", "post") }}` | List of maps filtered by field `key` equals `value` (truthy when omitted) |
 | `unique` | `{{ tags \| unique }}` | De-duplicate list preserving order |
 | `items` | `{{ map \| items }}` | Map → list of `{key, value}` maps; list unchanged |
 
@@ -398,13 +543,14 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 
 `| json` produces a quoted, JSON-escaped Raw string; `replace` turns `<` into `\u003c` so `</script>` can never break out; `| safe` prints it unescaped. Never write `{{ value }}` (HTML-escaped) or `{{ value | json }}` without the `<` replacement inside JSON-LD. `base.html` emits `BlogPosting` for `page.is_post`, `TechArticle` + `BreadcrumbList` for docs, and `WebSite` on the home page.
 
-## Theme files
+## Editing the theme
 
-- `templates/`: `base.html`, `index.html`, `blog.html`, `post.html`, `page.html`, `doc.html`, `docs.html`, `archive.html`, `topics.html`, `topic.html`, `search.html`, `tag.html`, `tags.html`, `404.html`, partials `header.html`, `footer.html`, `post-card.html`, `toc.html`, `pagination.html`, `docs-sidebar.html`, `menu.html`, `menu-section.html`, `nav-links.html`, `icon-links.html`, `icon.html` (icons by name), `scheme-switch.html`, `look.html` (styles from `theme:`), `font.html`, `page-script.html`, `search-panel.html`, `custom-*.html`, `styles.html`. `archive.html` groups `posts_by_year` by year with `<time>` and post links; `topics.html`/`topic.html` render only when present and topics are configured.
-- A theme provides `doc.html`, `docs.html`, `partials/docs-sidebar.html`, `partials/toc.html`, `partials/pagination.html`, `partials/styles.html`, plus `search.html`. `base.html` header links Docs when `site.has_docs`; the header links Search when enabled. `docs.html` extends `doc.html` and fills its `doc_extra` block with the section cards. Docs pages emit `TechArticle` + `BreadcrumbList` JSON-LD (escaped like all JSON-LD).
-- **Theme templates:** optional `archive.html`, `topics.html`, `topic.html`; theme CSS + scaffold CSS style `.code-frame`/`.code-title`, `.link-card`, `.cards`, `.card`, `.steps`.
-- `base.html` owns the document head (title, description, canonical, favicon, RSS + Markdown alternates, Open Graph, Twitter card, article meta, JSON-LD), the skip link, header/footer includes, and `<main id="main">`. Each page template provides exactly one `<h1>` inside `{% block content %}`.
-- `static/style.css` is the stylesheet (system fonts, light/dark via `light-dark()`, focus-visible, post cards, tags, prose, docs sidebar/TOC layout, callouts, figures, details, kbd, code frames `.code-frame`/`.code-title`, link cards `.link-card`, card grids `.cards`/`.card`, `.steps` counters, pagination, related/series, archive/topics, search page). In a new site, `partials/styles.html` links `/style.css`.
+- `partials/styles.html` loads the stylesheet. In a new site it links `/style.css`. If it holds a `<style>` instead, a change to `static/style.css` does nothing there.
+- `topics.html` and `topic.html` render only when they exist and `topics` is configured. `archive.html` is for a page with `list_posts: true`.
+- `partials/icon.html` holds the icons by name; `partials/look.html` turns the `theme:` settings into styles.
+- A docs site needs `doc.html`. `docs.html` extends it and fills its `doc_extra` block with the section cards. Search needs `search.html`.
+- `base.html` owns the document head and `<main id="main">`. Each page template provides exactly one `<h1>` inside `{% block content %}`.
+- Shortcodes rely on these classes in the stylesheet: `.callout`, `.figure`, `.details`, `.code-frame`/`.code-title`, `.link-card`, `.cards`/`.card`, `.steps`. Keep them when you replace it.
 - `static/favicon.svg` is linked as `/favicon.svg`; every site needs it.
 - Accessibility/SEO checklist for template changes: `<html lang>`, charset, viewport, single `<h1>`, landmarks (`header`/`nav`/`main`/`footer`), skip link, `:focus-visible`, contrast in both schemes, `aria-label` on navs/tag lists, `aria-current="page"` in docs sidebar, `rel="prev"`/`rel="next"` on docs pager, `aria-hidden` on decorative separators, canonical + meta description on every page, `noindex` on 404, no executable JS except the single `/search/` exception when `search_ui: true`, no third-party requests.
 "# })

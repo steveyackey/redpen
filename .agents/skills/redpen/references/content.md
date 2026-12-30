@@ -1,13 +1,22 @@
 # Content
 
-## Files, addresses, and outputs
+Contents:
+
+- Addresses
+- Frontmatter
+- Docs sites
+- Blog: tags, archive, topics
+- Pagination, related posts, and series
+- Images
+
+## Addresses
 
 - Posts: `content/posts/*.md` → `/blog/<slug>/` (or `/<blog_path>/<slug>/`), template `post.html`.
 - Pages: `content/pages/*.md` → `/<stem>/` (nested directories keep their path), template `page.html`.
 - `content/pages/index.md` → `/` and is rendered with `index.html` unless its frontmatter `template`/`layout` overrides it. Without `index.md`, the home page uses `site.title` + `site.description` and an empty `page.content` (a synthetic home without `index.md` is not indexed).
+- The standard home page shows, in this order: the hero (its text is the page's `description`; without `hero.actions` it gets buttons to the docs and the blog), `features`, the body, the latest posts, and topics.
 - Docs: `content/docs/**/*.md` → `/docs/...` (or `/<docs_path>/...`), template `doc.html`; see **Docs sites** below.
-- Outputs: `public/index.html`, `public/<url>/index.html`, Markdown mirrors at `public/<url>/index.md`, `public/blog/index.html` (+ `page/N/` when paginated), `public/tags/index.html`, `public/tags/<slug>/index.html` (+ `page/N/`), optional `public/topics/index.html` + `public/topics/<slug>/index.html`, `public/docs/...`, `public/404.html`, `public/feed.xml`, `public/sitemap.xml`, `public/robots.txt`, `public/llms.txt`, `public/llms-full.txt`, `public/llms-small.txt`, `public/_llms-txt/docs*.txt`, `public/search-index.json`, optional `public/search/index.html`, `public/_headers`, optional `public/_redirects`, plus everything from `static/`. `.redpen-manifest.json` records written output paths and drives stale-file pruning on the next build.
-- Drafts (`draft: true`) are excluded from every output unless `drafts: true` in `site.yaml` or `--drafts` is passed.
+- Next to each page's `index.html` is an `index.md`, its Markdown copy. `static/` is copied as it is. `redpen inspect` lists every route.
 - Two pages with the same output path (or a URL outside the output directory) fail the build; change one `url`.
 - Posts are sorted newest first by `date` (including its time), then slug. Tag pages are sorted alphabetically by tag name.
 
@@ -48,15 +57,13 @@ sidebar_label: "Install"            # nav label; falls back to title
 hidden: true                        # or sidebar: false: builds route, omits from sidebar/llms index/search/sitemap
 section_title: "Guides"             # section index.md: override derived section title
 section_order: 20                   # section index.md or first doc in section: section order (root is always first)
-toc: false                          # disable TOC for this page (config toc defaults true)
+toc: false                          # no "On this page" list; works on posts and pages too
 llms: false                         # omit from llms outputs
 search: false                       # omit from search-index.json and /search/
 raw_html: true                      # opt-in raw HTML for this trusted doc (or site allow_raw_html: true)
 ```
 
-Arbitrary extra frontmatter keys are merged into `page` and usable as `page.<key>` (`readTime`, `tagColor`, etc.). Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Raw HTML in Markdown is escaped by default; for trusted content prefer shortcodes `{{< kbd >}}`, `{{< figure >}}`, `{{< callout >}}`, `{{< details >}}`, `{{< link-card >}}`, `{{< card >}}`, `{{< cards >}}`, `{{< steps >}}`, `{{< tabs >}}` or template markup, or opt in with `raw_html: true` / `allow_raw_html: true`. Fenced code titles use ` ```toml title="file.toml" ` and render a styled `.code-frame`. Write `<!-- more -->` to mark the end of the excerpt source.
-
-The home page (`content/pages/index.md` → `/`, mirror `/index.md`) is **included** in `search-index.json` (first in page order), `/search/`, and `llms.txt`/`llms-full.txt`/`llms-small.txt`. A synthetic home (no `index.md`) is not indexed. Every build writes `.redpen-manifest.json` and prunes stale generated files from the previous build; unknown files (e.g. `CNAME`) are preserved.
+Any other key is there for templates as `page.<key>`, lists and maps too. Text that a template prints, from there or its own, is not in search, the Markdown copies, or `llms*.txt`, so put what readers must find in the body or the `description`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Fenced code takes a title: ```` ```toml title="file.toml" ````. For anything that Markdown can't do, use [shortcodes and components](shortcodes.md), not raw HTML. Write `<!-- more -->` to mark the end of the excerpt source.
 
 ## Docs sites
 
@@ -66,40 +73,6 @@ The home page (`content/pages/index.md` → `/`, mirror `/index.md`) is **includ
 4. **Index page:** `/docs/` uses `templates/docs.html` if present, else `doc.html`; if `content/docs/index.md` is missing, a synthetic index uses `docs_title`/`docs_description`. Docs index context has `docs_nav` (same as `docs_sections`) and `docs` count; docs pages get `breadcrumbs` (`Docs → section → page`), `prev_doc`, `next_doc`, `doc_section`, `doc_section_title`, `is_doc`, `order`.
 5. **TOC:** headings `h2`–`h6` become `page.toc` (`{level, id, title, url}`), `page.toc_html` (trusted `<nav class="toc">`), `page.has_toc`. Include `partials/toc.html` in `post.html`/`page.html`; the theme's `doc.html` prints `page.toc_html` inside `<details class="toc-box">` under the title. Disable globally with `toc: false` or per page with frontmatter `toc: false`.
 6. **Links:** write relative `.md` links (`[Install](../guides/install.md#verify)`). HTML output rewrites `.md` hrefs in the rendered Markdown body to page URLs (trailing slash, `../`/`./` resolved, fragment kept); template links (including "Read as Markdown" mirror links and `<link rel="alternate">`) are not rewritten. Markdown mirrors and `llms*.txt` get the same page addresses, also for files next to the page; search `text` keeps links as written. External `http(s)://` and `mailto:` links are untouched; of a `javascript:` link only its text stays.
-
-## Shortcodes
-
-Use them outside fenced code in Markdown bodies:
-
-- `{{< callout type="note|tip|info|warning|danger" title="…" >}}Markdown{{< /callout >}}` → `<aside class="callout callout-…" role="note">`
-- `{{< figure src="/images/x.png" alt="…" caption="…" width="800" height="600" loading="lazy|eager" >}}` → `<figure class="figure">` (`src` relative/http/https only; lazy + decoding async by default)
-- `{{< details summary="…" >}}Markdown{{< /details >}}` → `<details class="details">`
-- `{{< kbd >}}Ctrl+K{{< /kbd >}}` → `<kbd>`
-- `{{< link-card href="…" title="…" description="…" icon="…" >}}` → `<a class="link-card" href="…">` (optional icon/title/description spans; `href` relative/http/https only)
-- `{{< card title="…" description="…" href="…" icon="…" >}}Markdown body{{< /card >}}` → `<article class="card">` (optional linked title, rendered body; self-closing allowed)
-- `{{< cards >}}…{{< /cards >}}` → `<div class="cards">` around recursively rendered body (nested `card`/`link-card`/other shortcodes)
-- `{{< steps >}}1. Step one\n2. Step two{{< /steps >}}` → `<div class="steps">` around rendered body (theme styles ordered-list steps)
-
-Unknown shortcodes stay literal/escaped; attributes are HTML-escaped; `href`/`src` allow relative/http/https only; nesting is depth-limited; fenced code is skipped. Mirrors/llms leave out the tags of shortcodes and components and keep what a reader sees (text inside, titles as bold lines, links and images as Markdown); search `text` is the same without addresses. For a component they follow the HTML of its template. A component `link` field with a `javascript:`, `vbscript:`, or `data:` address is left empty, and `check` and `audit` fail and name it.
-
-**Tabs:** `{{< tabs label="System" >}}{{< tab title="NixOS" >}}…{{< /tab >}}…{{< /tabs >}}`, each tag on its own line. No script is needed. Style `.tabs`, `.tab > label`, and `.tab-panel` to change them; use `steps` around an ordered list; use `cards`/`link-card` for navigation cards.
-
-## Custom components
-
-`templates/components/NAME.html` is the shortcode `NAME`. Attributes are variables, the Markdown between the tags is `content`; nothing else is passed in. An optional comment at the top describes the editor form:
-
-```html
-{#
-label: Pricing card
-fields:
-  plan: text
-  featured: {type: toggle, label: Highlight it}
-  period: [month, year]
-#}
-<section class="card"><h3>{{ plan }}</h3>{{ content }}</section>
-```
-
-Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a list of choices. Put styles in the stylesheet; no scripts.
 
 ## Blog: tags, archive, topics
 

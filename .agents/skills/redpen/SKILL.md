@@ -13,21 +13,33 @@ These files are next to this one. `redpen skill print references/content.md` pri
 
 | File | Read it when you |
 | --- | --- |
-| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, links, shortcodes, components, topics, series, images |
+| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, links, tags, topics, series, images |
+| [`references/shortcodes.md`](references/shortcodes.md) | want callouts, tabs, steps, cards, figures, or other things that Markdown can't do, or make a component of the site's own |
 | [`references/configuration.md`](references/configuration.md) | change `site.yaml` |
-| [`references/templates.md`](references/templates.md) | edit templates or styles: syntax, filters, the values each template gets, JSON-LD |
+| [`references/templates.md`](references/templates.md) | change the HTML: which template makes which page, overriding one part or all, partials, syntax, filters, the values each template gets |
 | [`references/outputs.md`](references/outputs.md) | work on search, RSS, the sitemap, `llms.txt`, headers, or redirects |
 | [`references/cli.md`](references/cli.md) | need a command's options, install or update redpen, or check a site over HTTP |
 | [`references/migrating.md`](references/migrating.md) | move a site from Astro, Starlight, or similar |
 
 The documentation for people is at <https://use-redpen.dev/docs/>.
 
+## Start a new site
+
+1. Ask the person what you don't know yet: what the site is for and who reads it; whether it needs a blog, docs, a home page, or a mix; its name and address; and the look they like (colors, fonts, a site they admire).
+2. `redpen new DIR`, then `redpen skill install DIR`. Keep this order: `new` refuses a directory that isn't empty, and an installed skill counts.
+3. Set `title`, `description`, `base_url`, `author` (a person; without one, delete the key and posts have no byline), and `nav` (it replaces the whole menu, Tags link included) in `site.yaml`, and replace `static/favicon.svg`, which is redpen's own.
+4. Replace the sample content: `content/posts/hello-world.md`, `content/pages/about.md`, and everything in `content/docs/`. In a site you just made, you can delete it without asking.
+   - **No docs:** delete `content/docs/`. The links to it go away with it.
+   - **No blog:** delete the post, `templates/tag.html`, and `templates/tags.html`, and set `blog_path: ""`.
+   - **Home page:** create `content/pages/index.md`; the starter has none.
+   - **Only a home page:** do all three, and give that page a template of its own (`template: "landing.html"`), because the standard one shows "No posts yet". Set `search_ui: false`, and your own `nav`.
+
 ## The way to work
 
 1. `redpen inspect --json` shows the settings, content, and routes. `redpen search "words"` finds a page.
 2. Change Markdown, `site.yaml`, templates, or static files. `redpen new post|page|doc "Title"` starts a page with today's date.
 3. `redpen serve` in the background previews the site from memory; errors show in the browser.
-4. Before you finish: `redpen check`, `redpen build`, then `redpen audit`, which must report zero problems.
+4. Before you finish: `redpen check`, `redpen build`, then `redpen audit --strict`, which must report no problems, and no warnings that your change caused.
 
 These commands take the site's directory (default `.`), and most take `--json`. If a person has `redpen edit` open, edit the files as usual: the editor picks the change up.
 
@@ -44,10 +56,10 @@ These commands take the site's directory (default `.`), and most take `--json`. 
 
 ## Writing content
 
-- Posts are `content/posts/*.md`, pages `content/pages/*.md` (`index.md` is the home page), docs `content/docs/**/*.md` (a folder is a section).
+- `content/pages/index.md` is the home page. Each folder in `content/docs/` is a section of the docs.
 - Frontmatter starts with `title`, a real one-sentence `description` (used in meta tags, cards, feeds, search, and `llms.txt`), and for posts a quoted `date`. The title is the page's `<h1>`, so headings in the body start at `##`.
-- Link to other pages by their Markdown file, `[Install](../guides/install.md#verify)`; the build turns it into the page address.
-- Built-in shortcodes: `callout`, `figure`, `details`, `kbd`, `link-card`, `card`, `cards`, `steps`, `tabs`. Write them as `{{< callout type="tip" >}}…{{< /callout >}}`. A file `templates/components/NAME.html` adds one of the site's own.
+- Within the docs, link to a page by its Markdown file, `[Install](../guides/install.md#verify)`; the build turns it into the page address. Between posts, pages, and docs, write the address: `[Visit](/visit/)`. `redpen check` doesn't look for broken links; `redpen audit` does.
+- For more than Markdown, use a shortcode instead of raw HTML: `callout`, `details`, `steps`, `tabs`, `cards`, `card`, `link-card`, `figure`, or `kbd`. A file `templates/components/NAME.html` adds one of the site's own.
 - **Fenced code titles work:** ```` ```toml title="config.toml" ```` (single/double/unquoted `title=`) renders a `<figure class="code-frame"><figcaption class="code-title">…</figcaption><pre>…</pre></figure>` frame; the language still highlights. Untitled fences are unchanged.
 - Images go in `static/images/` and are written `![Alt](/images/hero.png)`. `redpen optimize-images --dry-run` shows what it can shrink.
 
@@ -55,8 +67,8 @@ These commands take the site's directory (default `.`), and most take `--json`. 
 
 Go in this order, and stop at the first step that is enough:
 
-1. **`theme:` in `site.yaml`:** `scheme` (auto|light|dark), `accent`, `accent_dark`, `gray` (neutral|warm|cool), `font`/`heading_font` (sans|serif|rounded|mono|CSS list), `corners` (none|small|medium|large), `width` (narrow|normal|wide), `header` (sticky|static), `nav_align` (left|center|right), `menu` (icon|label), `hero` (left|center), `posts` (cards|list), `switch: true` (light/dark button, needs `page_script`), `tokens` (name: value), `css` (list of files). At the top level: `nav` (`title`, `url`), `links` (`title`, `url`, `icon`), `footer` (`text`, `links`), `logo`, `icon`. `redpen check` warns about unknown settings.
-2. **Frontmatter:** `hero` (`label`, `title`, `align`, `actions`, `image`, `image_alt`) and `features` (`title`, `text`, `icon`, `url`) on the home page, `layout: wide` on pages, `section_icon`/`section_hint`/`section_group` on a docs section's `index.md` for the menu on phones.
-3. **CSS of the site's own:** a file in `static/`, named in `theme.css`. It loads after the theme.
+1. **`theme:` in `site.yaml`:** `scheme` (auto|light|dark), `accent`, `accent_dark`, `gray` (neutral|warm|cool), `font`/`heading_font` (sans|serif|rounded|mono|CSS list), `corners` (none|small|medium|large), `width` (narrow|normal|wide), `header` (sticky|static), `nav_align` (left|center|right), `menu` (icon|label), `hero` (left|center), `posts` (cards|list), `switch: true` (light/dark button, needs `page_script`), `tokens` (name: value), `css` (list of files). At the top level: `nav` (`title`, `url`), `links` (`title`, `url`, `icon`), `footer` (`text`, `links`), `logo`, `icon`. With `accent` alone, redpen makes it readable in light and dark mode; once you set `accent_dark`, both are used as they are. `redpen check` warns about unknown settings under `theme`; other keys of your own in `site.yaml` are fine.
+2. **Frontmatter:** `hero` (`label`, `title`, `align`, `actions`, `image`, `image_alt`) and `features` (`title`, `text`, `icon`, `url`) on the home page, `template: "page.html"` together with `layout: wide` for a wide page (`layout` alone is read as the name of a template), `section_icon`/`section_hint`/`section_group` on a docs section's `index.md` for the menu on phones.
+3. **CSS of the site's own:** a file in `static/`, named in `theme.css`. It loads after the theme. Build on the theme's variables, listed in `:root` at the top of `static/style.css` (`--accent`, `--bg`, `--surface`, `--text`, `--muted`, `--border`, `--radius`, `--gutter`, `--t-s` to `--t-xl`), so that dark mode works. Text on the accent color is `var(--bg)`.
 4. **Empty partials for the site:** `partials/custom-head.html`, `custom-top.html`, `custom-bottom.html`.
 5. **Editing templates.** `redpen update-theme` then keeps the edited file and shows what is new in it.
