@@ -2,9 +2,67 @@
 
 Before you edit a template, try the smaller steps in **Change the look** in `SKILL.md`.
 
-## Syntax
+Contents:
 
-Templates live in `templates/` (loaded recursively; names are relative paths like `base.html`, `partials/header.html`). Syntax:
+- How templates fit together
+- Override one part, or everything
+- Syntax
+- Values in templates
+- JSON-LD
+- Editing the theme
+
+## How templates fit together
+
+- The site holds its own copy of every template, in `templates/`. redpen has no hidden second copy to fall back to: a template that is missing is missing, and `redpen check` names it.
+- The kind of page picks the template: `post.html`, `page.html`, `doc.html`, `index.html` for the home page, `blog.html`, `tag.html`, and so on. A page picks another with `template: "landing.html"` in its frontmatter.
+- Those extend `base.html` and fill its blocks: `content` (the page), `head` (extra tags in `<head>`), and `main_class` (the classes of `<main>`). `doc.html` adds `doc_extra`, below the text.
+- Classes of the theme to reuse: `container-wide` (as wide as the top bar), `lead`, `prose` (styled Markdown), `button`, `button secondary`, `section`, `section-head`, `cards`.
+- Partials are pieces that templates `include`, such as `partials/header.html`. A new file in `partials/` can be included at once.
+- `redpen update-theme` updates the templates nobody edited, and leaves the others. So change as few files as you can, and prefer new files to edited ones.
+
+## Override one part, or everything
+
+| You want to change | Do this |
+| --- | --- |
+| Add something to `<head>`, above the header, or below the footer | Fill `partials/custom-head.html`, `custom-top.html`, or `custom-bottom.html`. They are empty for you |
+| One piece, such as the footer | Edit that partial alone |
+| A page of its own kind, such as a landing page | Add a template that extends `base.html`, and name it in the page's frontmatter |
+| A small addition to one kind of page | Add a template that extends `page.html` or `doc.html` and fills one block, as `docs.html` does with `doc_extra` |
+| Every page of one kind | Edit `post.html`, `page.html`, or `doc.html` |
+| Everything | Replace the templates with yours. See **Editing the theme** for what they must keep |
+
+A landing page with a partial of its own, `templates/landing.html`:
+
+```html
+{% extends "base.html" %}
+{% block main_class %}container container-wide{% endblock %}
+{% block content %}
+<h1>{{ page.title }}</h1>
+{% if page.lead %}<p class="lead">{{ page.lead }}</p>{% endif %}
+<ul>{% for row in page.hours %}<li>{{ row.days }}: {{ row.time }}</li>{% endfor %}</ul>
+<div class="prose">{{ page.content }}</div>
+{% include "partials/signup.html" with label=page.signup_label %}
+{% endblock %}
+```
+
+```html
+{# templates/partials/signup.html #}
+<p><a class="button" href="/signup/">{{ label | default("Sign up") }}</a></p>
+```
+
+```yaml
+---
+title: "Get started"
+description: "Start in five minutes."
+template: "landing.html"
+lead: "Any extra key here is `page.lead` in the template."
+signup_label: "Join"
+hours:
+  - {days: "Monday to Friday", time: "9 to 17"}
+---
+```
+
+## Syntax
 
 - `{{ expr }}` — HTML-escaped output. `{{ expr | safe }}` / `| raw` — unescaped. `Value.Raw` (e.g. `page.content`, `page.toc_html`, `| json` output) prints raw.
 - `{# comment #}`; `{% raw %}…{% endraw %}`; whitespace trim `{{-`, `-}}`, `{%-`, `-%}`.
@@ -25,7 +83,7 @@ Filters: `safe`, `raw`, `escape`, `default(x)`, `length`, `upper`, `lower`, `tri
 | `sort(key?)`, `sort_by(key?)` | `{{ posts \| sort("title") }}` | Stable ascending sort; no key compares text; with key path compares that field as text/number |
 | `limit(n)` | `{{ posts \| limit(5) }}` | First `n` list items or first `n` string chars |
 | `slice(start, len?)` | `{{ posts \| slice(1, 3) }}` | List/string slice |
-| `where(key, value?)` | `{{ pages \| where("draft") }}` | List of maps filtered by field `key` equals `value` (truthy when omitted) |
+| `where(key, value?)` | `{{ posts \| where("kind", "post") }}` | List of maps filtered by field `key` equals `value` (truthy when omitted) |
 | `unique` | `{{ tags \| unique }}` | De-duplicate list preserving order |
 | `items` | `{{ map \| items }}` | Map → list of `{key, value}` maps; list unchanged |
 
@@ -60,6 +118,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 
 ## Editing the theme
 
+- `partials/styles.html` loads the stylesheet. In a new site it links `/style.css`. If it holds a `<style>` instead, a change to `static/style.css` does nothing there.
 - `topics.html` and `topic.html` render only when they exist and `topics` is configured. `archive.html` is for a page with `list_posts: true`.
 - `partials/icon.html` holds the icons by name; `partials/look.html` turns the `theme:` settings into styles.
 - A docs site needs `doc.html`. `docs.html` extends it and fills its `doc_extra` block with the section cards. Search needs `search.html`.

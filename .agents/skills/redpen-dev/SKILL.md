@@ -8,12 +8,10 @@ description: Changes redpen itself, the static site generator in this repository
 `AGENTS.md` has the commands and the rules that always hold. This is how to take a change through.
 
 1. For Blood code, read the `blood` skill or `blood guide` first. The language is newer than what you know of it.
-2. A bug fix gets a test in `src/regression_tests.blood` that you saw fail before the fix.
-3. When you change what a site can do, the `redpen` skill is part of the change: it ships inside the program and is what site builders' agents go by. A new template value belongs in its `references/templates.md`, a new setting in `references/configuration.md`.
+2. Every change in behavior gets a test in the sibling `*_tests.blood`. A bug fix gets one in `src/regression_tests.blood` that you saw fail before the fix.
+3. When you change what a site can do, the `redpen` skill is part of the change: it ships inside the program and is what site builders' agents go by. A new template value belongs in its `references/templates.md`, a new setting in `references/configuration.md`, a new shortcode in `references/shortcodes.md`.
 4. Run `bloodtest` while you work, and `scripts/check.sh` at the end.
 5. Look at the result (below), then get the review that `AGENTS.md` asks for.
-
-A theme or content task stays out of the Blood source, the package and flake files, and `docs/` unless it says otherwise.
 
 ## Easy to get wrong
 
@@ -24,7 +22,7 @@ A theme or content task stays out of the Blood source, the package and flake fil
 
 ## Look at the result
 
-`scripts/check.sh` audits the HTML only. For anything a visitor sees, also:
+`scripts/check.sh` opens no browser. For anything a visitor sees, also:
 
 1. Serve `examples/docs` in the background. Fetch a clean address, a Markdown copy (`text/markdown; charset=utf-8`), `/search-index.json`, `/llms.txt`, and a missing page (404).
 2. In a browser, look at the pages you touched in light and dark, at phone width and wide, with and without JavaScript, and check for an empty console. `docs/testing.md` says which `scripts/check-*.mjs` covers which part.

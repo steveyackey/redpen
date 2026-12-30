@@ -4,7 +4,7 @@ redpen is a static site generator written in Blood. Two skills go with it: `redp
 
 ## Commands
 
-Run them in the Nix dev shell: `nix develop -c <cmd>`. Where that fails because `bloodtest` can't be fetched, `nix develop --accept-flake-config .#release -c <cmd>` has everything else; run `blood pkg fetch` there once.
+Run them in the Nix dev shell: `nix develop -c <cmd>`. Where that fails because `bloodtest` can't be fetched, `nix develop --accept-flake-config .#release -c <cmd>` has everything else but `python3`, which the sync scripts need; run `blood pkg fetch` there once.
 
 ```sh
 scripts/check.sh           # the gate: sync checks, check, test, lint, builds and audits; --quick skips the sites
@@ -14,7 +14,7 @@ blood run -- <args>        # the CLI from the source, such as: blood run -- audi
 scripts/bench.sh --base-ref main   # compare full builds with another git ref
 ```
 
-Don't run `blood lint` and `blood test` at the same time in one checkout: one stops the other. The browser checks (`scripts/check-*.mjs`) and `scripts/lighthouse.sh` are not part of the gate; `docs/testing.md` says when to run which.
+The checks that need a browser (most of `scripts/check-*.mjs`) and `scripts/lighthouse.sh` are not part of the gate; `docs/testing.md` says when to run which.
 
 ## Generated files
 
@@ -27,7 +27,7 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 | `.agents/skills/redpen/` | `scripts/sync-skill.sh` | `src/skill_embed.blood` |
 | `theme/`, `client/`, and the release tags | `scripts/sync-history.sh`, always last | `src/history_embed.blood` |
 
-- `sync-history.sh` needs every release tag. In a shallow clone, run `git fetch --tags origin` first: without them it drops old theme versions without a word. Describe the change for site owners in `src/theme_notes.blood`.
+- `sync-history.sh` needs every release tag. Run `git fetch --tags origin` first: with only some of the tags, it drops old theme versions without a word. Describe the change for site owners in `src/theme_notes.blood`.
 - semantic-release writes `CHANGELOG.md` and every version number. Any `public/` is build output.
 - The dev shell owns the `blood` skill links in `.claude/skills/` and `.agents/skills/`.
 
@@ -39,7 +39,7 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 - **The `redpen` skill is for people who build sites.** Keep its `SKILL.md` short, with detail in a reference file that it links to. Write down only what an agent can't see in the site or would not think to look for. What concerns this repository goes in `redpen-dev`.
 - **Search ranking lives twice**, in `client/search.js` and `src/search.blood`. Change both. The rules are described once, in `site/content/docs/guides/search.md`.
 - **Looks** follow `docs/design.md`: values come from the tokens in `:root`.
-- **JavaScript is opt-in.** The only scripts are the inline one on `/search/` (`search_ui: true`), the page script (`page_script: true`), and files that a site names in `allowed_scripts`. With them off, the output has no trace of them. No inline handlers, no `javascript:` addresses, no `innerHTML`.
+- **JavaScript is opt-in.** Besides JSON-LD data, the only scripts are the inline one on `/search/` (`search_ui: true`), the page script (`page_script: true`), and files that a site names in `allowed_scripts`. With them off, the output has no trace of them. No inline handlers, no `javascript:` addresses, no `innerHTML`.
 - **Escaping holds.** Raw HTML in Markdown stays escaped unless the site opts in. JSON-LD values use `{{ value | json | replace("<", "\\u003c") | safe }}`. Every write route of the editor goes through its Host, Origin, and header check.
 - **People's files are safe.** Builds prune only what the manifest says redpen wrote. Keep unknown frontmatter fields. Never delete posts, images, or originals to make a build pass, and ask before `redpen remove` or a `--force` cleanup.
 - **Drafts** are in no output unless `--drafts` or `drafts: true` says so.

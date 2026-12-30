@@ -19,7 +19,3 @@ The builder emits these automatically (toggle in `site.yaml`):
 - Markdown mirror next to every page (`…/index.md`) plus `<link rel="alternate" type="text/markdown">`; the theme links "Read as Markdown" directly to the mirror. A mirror starts with the page title (`# …`) and description (`> …`). Mirrors/llms keep the Markdown without shortcode tags, with relative links as addresses from the top of the site (`/docs/start/install/`; add `index.md` for the Markdown of that page). The home page is included in `llms*.txt` when `content/pages/index.md` exists.
 - `_headers` for Cloudflare Pages/Netlify: security headers, `text/markdown; charset=utf-8` and a canonical `Link` for mirrors, `text/plain` for `.txt`, one-year caching for `/_assets/`, `application/json` for `search-index.json`; `_redirects` for frontmatter `aliases` (including docs aliases).
 - JSON-LD (`BlogPosting` / docs `TechArticle` + `BreadcrumbList` / `WebSite`), Open Graph, Twitter cards, `article:published_time` / `article:modified_time` / `article:tag`.
-
-## The manifest
-
-- **Manifest prune:** `<output>/.redpen-manifest.json` is a deterministic JSON array of all generated paths; next build deletes prior manifest files not written again (stale posts/tags/templates/pages). Files only, unsafe paths rejected, missing ignored, manifest itself excluded, unknown files (e.g. `CNAME`) preserved.
