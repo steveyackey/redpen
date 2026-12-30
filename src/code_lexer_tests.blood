@@ -93,6 +93,7 @@ test "code: a line has its colors before the next one is known" {
         ("svelte", "<p a={b ? '\"' : 'c'} d=\"e\">f</p>", "<⟦keyword p⟧ ⟦property a⟧=⟦string {b ? '\"' : 'c'}⟧ ⟦property d⟧=⟦string \"e\"⟧>f</⟦keyword p⟧>"),
         ("css", "a:-moz-focusring,\nb:global(.c),\nd { }", "⟦type a⟧⟦keyword :-moz-focusring⟧,\n⟦type b⟧⟦keyword :global⟧(⟦type .c⟧),\n⟦type d⟧ { }"),
         ("css", "a {\n  b:-moz-calc(1px),\n    c;\n}", "⟦type a⟧ {\n  ⟦property b⟧:-moz-calc(⟦number 1px⟧),\n    c;\n}"),
+        ("css", "a {\n  b:-moz-c 1s,\n    d;\n}", "⟦type a⟧ {\n  ⟦property b⟧:-moz-c ⟦number 1s⟧,\n    d;\n}"),
         ("http", "@a = b\n\nGET {{a}}/c", "⟦property @a⟧ = b\n\n⟦keyword GET⟧ ⟦string {{a}}/c⟧"),
         ("makefile", "A = b \\\n  c \\\n\nall: d", "⟦property A⟧ = b \\\n  c \\\n\n⟦function all⟧: d"),
         ("svelte", "<b c={() => { d > 1 }} e>f</b>", "<⟦keyword b⟧ ⟦property c⟧=⟦string {() => { d > 1 }}⟧ ⟦property e⟧>f</⟦keyword b⟧>"),
@@ -120,7 +121,7 @@ priv fn lex_in_step(language: str, code: str) -> u64 {
 }
 
 test "code: time grows with the length of the code" {
-    let pieces: Vec<str> = ["\"", "'", "`", "\\\"", "\"\\\"", "'\\\"", "/", "=/\\/", "<", "</", "<a \"", "<script>", "<!-", "<?", "<?=", "/*", "/* */", "(", "{", "$${\"", "\"#{", "\"$${", "$$(\"", "%w[", "~r/", "<<A\n", "<<~A\n", "<<<A\n", "#", "a:", "a : ", "a  ", "a=", "a.", "`` ` ", "\\``", "{", "<a b={", "<!D [", "](", "{{<", "```\n", "~~~\n", "- ", "---\n", "###\n", "\n", "\n\n", "\n\n{", "x", "é", "1", "1.", "-", "[", "&", ":", ";", "@", "$$", "://", "@media", "GET\n\n<"]
+    let pieces: Vec<str> = ["\"", "'", "`", "\\\"", "\"\\\"", "'\\\"", "/", "=/\\/", "<", "</", "<a \"", "<script>", "<!-", "<?", "<?=", "/*", "/* */", "(", "{", "$${\"", "\"#{", "\"$${", "$$(\"", "%w[", "~r/", "<<A\n", "<<~A\n", "<<<A\n", "#", "a:", "a : ", "a  ", "a=", "a.", "`` ` ", "\\``", "{", "<a b={", "<a b={\"\"", "<!D [", "](", "{{<", "```\n", "~~~\n", "- ", "---\n", "###\n", "\n", "\n\n", "\n\n{", "x", "é", "1", "1.", "-", "[", "&", ":", ";", "@", "$$", "://", "@media", "GET\n\n<"]
     for entry in CODE_NAMES.split("|") {
         let language = entry.split(" ")[0].clone()
         for piece in pieces {

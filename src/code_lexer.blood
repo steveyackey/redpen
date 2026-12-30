@@ -469,10 +469,10 @@ priv fn lex_markup(code: str, from: u64, to: u64, html: bool, php: bool, mut out
             let depth: u64 = 0u64
             while i < to {
                 if bytes[i] == '"' || bytes[i] == '\'' || bytes[i] == '`' {
-                    // A brace in a string does not count.
-                    let line_end = code_line_end(bytes, i, to)
-                    let close = std.bytes.find_byte(bytes, i + 1u64, line_end, bytes[i])
-                    if close < line_end { i = close }
+                    // A brace in a string does not count. Looks no further than the string, so many of them take no longer.
+                    let close = i + 1u64
+                    while close < to && bytes[close] != bytes[i] && bytes[close] != '\n' { close += 1u64 }
+                    if close < to && bytes[close] == bytes[i] { i = close }
                 } else if bytes[i] == '{' { depth += 1u64 } else if bytes[i] == '}' { depth -= 1u64 }
                 i += 1u64
                 if depth == 0u64 { break }
@@ -523,8 +523,8 @@ priv fn css_sets(code: str, bytes: [u8], end: u64, to: u64) -> bool {
     if i >= to || bytes[i] != ':' { return false }
     let word_end = code_name_end(bytes, i + 1u64, to, "-")
     let state = i + 1u64 < to && (bytes[i + 1u64] == ':' || (word_end > i + 1u64 && word_end - i < 24u64 && CSS_STATES.contains(" ${code[i + 1u64..word_end]} "))
-        // `:-moz-focusring`, but not the value `-moz-calc(…)`.
-        || (bytes[i + 1u64] == '-' && (word_end >= to || bytes[word_end] != '(') && (code.matches_at(i, ":-moz-") || code.matches_at(i, ":-ms-") || code.matches_at(i, ":-webkit-"))))
+        // `:-moz-focusring,`, but not the values `-moz-calc(…),` and `-webkit-transform 1s,`.
+        || (bytes[i + 1u64] == '-' && word_end < to && (bytes[word_end] == ',' || bytes[word_end] == ':') && (code.matches_at(i, ":-moz-") || code.matches_at(i, ":-ms-") || code.matches_at(i, ":-webkit-"))))
     let last: u8 = ' '
     while i < to && bytes[i] != '\n' && bytes[i] != ';' && bytes[i] != '}' {
         // `#{…}` is a value in SCSS.
