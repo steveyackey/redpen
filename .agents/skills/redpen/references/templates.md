@@ -13,7 +13,7 @@ Contents:
 
 ## How templates fit together
 
-- The site holds its own copy of every template, in `templates/`. redpen has no hidden second copy to fall back to: a page kind without its template is not built. `redpen check` names a missing `index`, `post`, `page`, `doc`, or `search` template. A missing `base.html` or partial stops the build. Without `blog.html`, `tag.html`, `tags.html`, or `404.html` those pages are left out without a message.
+- The site holds its own copy of every template, in `templates/`. redpen has no hidden second copy to fall back to: `redpen check` names a missing `index`, `post`, `page`, `doc`, or `search` template. A missing `base.html`, or a missing partial that a page includes, stops the build. Without `blog.html`, `tag.html`, `tags.html`, or `404.html` those pages are left out without a message.
 - The kind of page picks the template: `post.html`, `page.html`, `doc.html`, `index.html` for the home page, `blog.html`, `tag.html`, and so on. A page picks another with `template: "landing.html"` in its frontmatter.
 - Those extend `base.html` and fill its blocks: `content` (the page), `head` (extra tags in `<head>`), and `main_class` (the classes of `<main>`). `doc.html` adds `doc_extra`, below the text.
 - Classes of the theme to reuse: `container-wide` (as wide as the top bar), `lead`, `prose` (styled Markdown), `button`, `button secondary`, `section`, `section-head`, `cards`.

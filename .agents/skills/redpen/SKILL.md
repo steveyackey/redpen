@@ -39,7 +39,7 @@ The documentation for people is at <https://use-redpen.dev/docs/>.
 1. `redpen inspect --json` shows the settings, content, and routes. `redpen search "words"` finds a page.
 2. Change Markdown, `site.yaml`, templates, or static files. `redpen new post|page|doc "Title"` starts a page with today's date.
 3. `redpen serve` in the background previews the site from memory; errors show in the browser.
-4. Before you finish: `redpen check`, `redpen build`, then `redpen audit --strict`, which must report no problems and no warnings.
+4. Before you finish: `redpen check`, `redpen build`, then `redpen audit --strict`, which must report no problems, and no warnings that your change caused.
 
 These commands take the site's directory (default `.`), and most take `--json`. If a person has `redpen edit` open, edit the files as usual: the editor picks the change up.
 

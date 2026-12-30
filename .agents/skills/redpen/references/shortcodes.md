@@ -6,7 +6,7 @@ Shortcodes put more than Markdown on a page without raw HTML. Some are built in;
 
 - They work in Markdown bodies, not in frontmatter, fenced code, or inline code.
 - A block goes with each tag on its own line and Markdown between the tags. Blocks can hold other shortcodes, up to 8 levels deep.
-- A name that doesn't exist, or a tag that is never closed, stays on the page as text, `{{< like this >}}`. Neither `check` nor `audit` reports it, so search the built page for `{{&lt;` when you are not sure.
+- A name that doesn't exist, or a tag that is never closed, stays on the page as text, `{{< like this >}}`. An unclosed `card` or component comes out empty, with its text after it. Neither `check` nor `audit` reports any of this, so look at the built page; `{{&lt;` in it is a shortcode that failed.
 - Attribute values are plain text, and escaped. `href` and `src` take relative, `http`, and `https` addresses.
 - Markdown copies, `llms*.txt`, and search leave out the tags and keep what a reader sees, including what a component prints from its attributes.
 

@@ -49,7 +49,7 @@ The documentation for people is at <https://use-redpen.dev/docs/>.
 1. `redpen inspect --json` shows the settings, content, and routes. `redpen search "words"` finds a page.
 2. Change Markdown, `site.yaml`, templates, or static files. `redpen new post|page|doc "Title"` starts a page with today's date.
 3. `redpen serve` in the background previews the site from memory; errors show in the browser.
-4. Before you finish: `redpen check`, `redpen build`, then `redpen audit --strict`, which must report no problems and no warnings.
+4. Before you finish: `redpen check`, `redpen build`, then `redpen audit --strict`, which must report no problems, and no warnings that your change caused.
 
 These commands take the site's directory (default `.`), and most take `--json`. If a person has `redpen edit` open, edit the files as usual: the editor picks the change up.
 
@@ -324,7 +324,7 @@ Shortcodes put more than Markdown on a page without raw HTML. Some are built in;
 
 - They work in Markdown bodies, not in frontmatter, fenced code, or inline code.
 - A block goes with each tag on its own line and Markdown between the tags. Blocks can hold other shortcodes, up to 8 levels deep.
-- A name that doesn't exist, or a tag that is never closed, stays on the page as text, `{{< like this >}}`. Neither `check` nor `audit` reports it, so search the built page for `{{&lt;` when you are not sure.
+- A name that doesn't exist, or a tag that is never closed, stays on the page as text, `{{< like this >}}`. An unclosed `card` or component comes out empty, with its text after it. Neither `check` nor `audit` reports any of this, so look at the built page; `{{&lt;` in it is a shortcode that failed.
 - Attribute values are plain text, and escaped. `href` and `src` take relative, `http`, and `https` addresses.
 - Markdown copies, `llms*.txt`, and search leave out the tags and keep what a reader sees, including what a component prints from its attributes.
 
@@ -440,7 +440,7 @@ Contents:
 
 ## How templates fit together
 
-- The site holds its own copy of every template, in `templates/`. redpen has no hidden second copy to fall back to: a page kind without its template is not built. `redpen check` names a missing `index`, `post`, `page`, `doc`, or `search` template. A missing `base.html` or partial stops the build. Without `blog.html`, `tag.html`, `tags.html`, or `404.html` those pages are left out without a message.
+- The site holds its own copy of every template, in `templates/`. redpen has no hidden second copy to fall back to: `redpen check` names a missing `index`, `post`, `page`, `doc`, or `search` template. A missing `base.html`, or a missing partial that a page includes, stops the build. Without `blog.html`, `tag.html`, `tags.html`, or `404.html` those pages are left out without a message.
 - The kind of page picks the template: `post.html`, `page.html`, `doc.html`, `index.html` for the home page, `blog.html`, `tag.html`, and so on. A page picks another with `template: "landing.html"` in its frontmatter.
 - Those extend `base.html` and fill its blocks: `content` (the page), `head` (extra tags in `<head>`), and `main_class` (the classes of `<main>`). `doc.html` adds `doc_extra`, below the text.
 - Classes of the theme to reuse: `container-wide` (as wide as the top bar), `lead`, `prose` (styled Markdown), `button`, `button secondary`, `section`, `section-head`, `cards`.
