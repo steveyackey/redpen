@@ -29,17 +29,19 @@ priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslatio
         if !is_language_code(code) { return .Err("`$code` can't be a language. Use a code such as `de`, or `pt-BR`") }
         for why in setting_problems(cfg) { return .Err(why.clone()) }
         let known = cfg.languages.slice(std.num.min(1u64, cfg.languages.len()), cfg.languages.len()).any(|l| l.code == code)
+        // Someone may have written the list first, and then it has no effect yet. Its first entry is the main language.
+        let entries = language_entries(value_get(cfg.raw, "languages"))
+        let main = if value_get(cfg.raw, "language") is .Null && entries.len() > 1u64 { entries[0].0.clone() } else { cfg.language.clone() }
         let around = folder_around_translations(cfg)
         if !around.is_empty() { return .Err(around) }
-        // Someone may have written the list first, and then it has no effect yet.
         let name = language_name(code)
         let listed = false
-        for (entry, given) in language_entries(value_get(cfg.raw, "languages")) {
+        for (entry, given) in entries {
             if entry != code { continue }
             listed = true
             if !given.is_empty() { name = given.clone() }
         }
-        if ascii_lower(cfg.language) == ascii_lower(code) { return .Err("`$code` is the language of the site already") }
+        if ascii_lower(main) == ascii_lower(code) { return .Err("`$code` is the language of the site already") }
         if known && page.is_empty() { return .Err("the site has `$code` already. To translate a page, name it, such as `redpen new translation $code docs/install`") }
         if name.is_empty() { return .Err("redpen has no name for the language `$code`. Add `{code: $code, name: …}` to `languages` in site.yaml") }
 

@@ -211,15 +211,15 @@ fn SitePath.language_address(site: SitePath, l: LanguagePath, raw: str, entities
 
 /// The path before `path` and the address after it, or `None` when no language has the page.
 fn SitePath.language_place(site: SitePath, l: LanguagePath, path: str, id: str) -> Option<(str, str)> {
+    // Links that must not stay in the language. An alias or a file of the site at the same address doesn't change them.
+    if below_path("/${l.main_code}", path) is .Some(rest) && l.main.contains(rest) { return .Some((l.top.clone(), rest)) }
     let key = address_key(if path.ends_with("/index.html") { path[0u64..path.len() - 10u64].clone() } else { path.clone() })
     if site.known.contains(path) {
         if !id.is_empty() && l.ids.get_view(key) is .Some(t) && !t.ids.contains(id) && t.theirs.contains(id) { return .Some((l.top.clone(), t.url.clone())) }
         return .Some((site.at.clone(), path.clone()))
     }
     if l.moved.get_view(key) is .Some(url) && l.main.contains(path) { return site.language_place(l, url.to_owned(), id) }
-    if l.main.contains(path) { return .Some((l.top.clone(), path.clone())) }
-    let .Some(rest) = below_path("/${l.main_code}", path) else { return .None }
-    if l.main.contains(rest) { .Some((l.top.clone(), rest)) } else { .None }
+    if l.main.contains(path) { .Some((l.top.clone(), path.clone())) } else { .None }
 }
 
 /// Collects a text with some parts exchanged.

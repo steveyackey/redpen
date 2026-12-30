@@ -348,7 +348,10 @@ test "languages: the setting is read as it is written, and bad ones are refused"
             // What a site made for its own templates before there was this setting.
             ("languages:\n  - {label: English, url: /}", "|"),
             ("languages: English and German", "|"),
-            ("languages: [en, ..]", "en|can't be a language"),
+            ("languages: [en, .., de]", "en de|can't be a language"),
+            ("languages: [en, ..]", "|"),
+            // Two names that a site used for itself.
+            ("languages: [Rust, Go]", "|"),
             ("languages: [en, de, DE]", "en de DE|twice"),
             ("languages: [en, tlh]", "en tlh|has no name"),
             ("languages: [en, {code: tlh, name: tlhIngan Hol}]", "en tlh|"),
@@ -364,7 +367,7 @@ test "languages: the setting is read as it is written, and bad ones are refused"
             ("docs_dir: content\nlanguages: [en, de]", "|"),
             ("pages_dir: content/translations\nlanguages: [en, de]", "|"),
         ]
-        write_text_file("/s", "content/translations/note.txt", "")?
+        for code in ["de", "no", "en", "pt-BR", "tlh"] { write_text_file("/s", "content/translations/$code/note.txt", "")? }
         for (text, want) in read {
             write_text_file("/s", "site.yaml", "title: x\n$text\n")?
             let cfg = load_config("/s")?
@@ -380,6 +383,8 @@ test "languages: the setting is read as it is written, and bad ones are refused"
         write_text_file("/s", "site.yaml", "languages: [en, de]\n")?
         let idle = load_config("/s")?
         assert idle.languages.is_empty() && idle.languages_idle.contains("Start one with `redpen new translation de`") && idle.language_problems.is_empty()
+        write_text_file("/s", "site.yaml", "language: en\nlanguages: [de, en]\n")?
+        assert load_config("/s")?.languages_idle.contains("Correct one of them")
         write_text_file("/s", "site.yaml", "languages: [de]\n")?
         let one = load_config("/s")?
         assert one.language == "de" && ui_word(one.ui, "search") == "Suche" && one.docs_title == "Doku" || one.docs_title == ui_word(one.ui, "docs")
@@ -509,7 +514,18 @@ test "new translation: starts a language, copies a page, and whatever goes wrong
             assert dv_outputs("/s")?.contains("$code/index.html")
             std.sys.Fs.remove_tree("/s/content/translations")?
         }
-        write_text_file("/s", "site.yaml", was)?
+        write_text_file("/s", "site.yaml", "${was}languages: [de, en]\n")?
+        assert lt_refused("de", "")?.contains("is the language of the site already") && new_translation("/s", "en", "").is_ok()
+        // An alias or a file at `/de/` doesn't get in the way of links to the main language.
+        pv_write("/s", "pages/old.md", "title: O\naliases: [/de/]", "x")?
+        write_text_file("/s", "templates/docs.html", "{% for l in languages %}<a href=\"{{ l.url }}\">{{ l.code }}</a>{% endfor %}{{ page | json }}")?
+        let english = dv_outputs("/s")?.lookup("en/docs/index.html") ?? ""
+        assert english.contains("<a href=\"/docs/\">de</a>") && !english.contains("shown")
+        pv_write("/s", "translations/en/pages/about.md", "title: About", "[Start](/de/)")?
+        assert (dv_outputs("/s")?.lookup("en/about/index.html") ?? "").contains("href=\"/\"")
+        std.sys.Fs.remove_tree("/s/content/translations")?
+        std.sys.Fs.remove("/s/content/pages/old.md")?
+        pv_site("/s")?
 
         pv_write("/s", "docs/guide/one.md", "# mine\ntitle: One\norder: 1\naliases:\n  - /uno/", "First. [Two](two.md)")?
         let done = new_translation("/s", "de", "docs/guide/one")

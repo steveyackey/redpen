@@ -17,7 +17,7 @@ updated: "2026-12-30"
 | `url` | none | Alias for `base_url`; used only when `base_url` is absent |
 | `author` | `""` | Feed managing editor and default author/publisher in JSON-LD |
 | `language` | `"en"` | `<html lang>` and JSON-LD `inLanguage` |
-| `languages` | none | Languages of the site, the main one first, such as `[en, de]`. An entry is a code or `{code: de, name: Deutsch}`. `redpen new translation` writes it. The main one is also `language`. A list of several has no effect before there is a `content/translations/` folder, or when `posts_dir`, `pages_dir`, or `docs_dir` holds that folder. A list of one has none when `language` is another one. See [Translate your site](../guides/translations.md) |
+| `languages` | none | Languages of the site, the main one first, such as `[en, de]`. An entry is a code or `{code: de, name: Deutsch}`. `redpen new translation` writes it. The main one is also `language`. A list of several has no effect before one of them has its folder in `content/translations/`, or when `posts_dir`, `pages_dir`, or `docs_dir` holds `content/translations/`. A list of one has none when `language` is another one. See [Translate your site](../guides/translations.md) |
 | `ui` | none | On a site with `languages`: words of redpen that you want otherwise, such as `search: Find`. The [names](template-context.md#words) are in the template context reference |
 
 ## Directories and paths

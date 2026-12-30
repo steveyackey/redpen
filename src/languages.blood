@@ -75,8 +75,8 @@ priv fn language_entries(setting: Value) -> Vec<(str, str)> {
 }
 
 /// Why the entries of `languages` mean nothing yet, or an empty text. A site may have used the name for its own
-/// templates before there was this setting, and has to build as it did. So a list of several counts only with a
-/// folder of translations that is no part of another one, and a list of one when it can only be the language.
+/// templates before there was this setting, and has to build as it did. So a list of several counts only with the
+/// folder of one of its languages, and when that is no part of another one, and a list of one when it can only be the language.
 priv fn idle_languages(root: str, cfg: SiteConfig, entries: Vec<(str, str)>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     if entries.len() == 1u64 {
         let (code, name) = entries[0]
@@ -84,7 +84,12 @@ priv fn idle_languages(root: str, cfg: SiteConfig, entries: Vec<(str, str)>) -> 
         if known && (value_get(cfg.raw, "language") is .Null || cfg.language == code) { return "" }
         return "`languages` has no effect with one entry that is not the `language` of the site"
     }
-    if !std.sys.Fs.exists("$root/$TRANSLATIONS_DIR")? { return "`languages` has no effect before there is a translation. Start one with `redpen new translation ${entries[1].0}`" }
+    let begun = false
+    for i in 1u64..entries.len() { if is_language_code(entries[i].0) && std.sys.Fs.exists("$root/${translations_of(entries[i].0)}")? { begun = true } }
+    if !begun {
+        let start = "`languages` has no effect before there is a translation"
+        return if value_get(cfg.raw, "language") is .Null || cfg.language == entries[0].0 { "$start. Start one with `redpen new translation ${entries[1].0}`" } else { "$start, and its first entry has to be the main language of the site. `language` is `${cfg.language}`, and the first entry is `${entries[0].0}`. Correct one of them" }
+    }
     let around = folder_around_translations(cfg)
     if around.is_empty() { "" } else { "`languages` has no effect, because $around" }
 }
@@ -558,6 +563,10 @@ priv fn tell_languages(b: SiteBuild, mut ctx: Map<str, Value>) {
     if !shown.is_empty() {
         ctx.insert("shown_language", Value.Str(shown.clone()))
         ctx.insert("shown_dir", Value.Str(language_dir(shown)))
+        if ctx.remove("page") is .Some(page) && move page is .Map(fields) {
+            let _ = fields.remove(SHOWN)
+            ctx.insert("page", .Map(fields))
+        }
     }
     let key = b.peers[b.own].keys.lookup(url) ?? ""
     let menu: Vec<Value> = Vec.with_capacity(b.peers.len())
