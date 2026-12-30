@@ -103,7 +103,7 @@ Ordering rules:
 - Write relative `.md` links: `[Install](../guides/install.md#verify)`. Rendered HTML and Markdown mirrors/llms get the page URL instead.
 - Keep navigation editorial with `order`, `section_order`, `section_title`, and `sidebar_label` rather than moving files only for sort order.
 - Put task steps first, options in tables, and code fences with language tags (add `title="file.toml"` for a styled code frame).
-- Exercise the built output with `redpen audit` and `redpen serve` before finishing. Rebuilds prune stale generated files via `.redpen-manifest.json`; unknown files (for example `CNAME`) are preserved. On a docs-only site, remove `templates/tags.html` and rebuild to prune an old `/tags/` page.
+- Exercise the built output with `redpen audit` and `redpen serve` before finishing. Rebuilds prune stale generated files via `.redpen-manifest.json`; unknown files (for example `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags), remove `templates/tag.html` and `templates/tags.html`, and rebuild: the old `/tags/` pages go.
 
 ## TOC
 
@@ -179,7 +179,7 @@ The title is HTML-escaped, metadata is stripped before rendering so highlighting
 - **Fence titles are supported** (see above). A bold code label above the fence still works as plain Markdown.
 - **Heading slugs follow `pkg/md`.** Punctuation and repeated hyphens can differ from Starlight/GitHub; update migrated `#fragment` links and run `redpen audit`, which reports stale fragments.
 - **Home page is included in search/llms.** `/` (`content/pages/index.md`, mirror `/index.md`) is indexed first among pages in `search-index.json`/`/search/` and included in `llms.txt`/`llms-full.txt`/`llms-small.txt`. A synthetic home without `index.md` is not indexed.
-- **Stale output is pruned safely.** Every build writes `<output>/.redpen-manifest.json`; the next build removes prior manifest paths not written this time (stale posts/tags/templates/pages/mirrors/bundles). Deletion is files-only, rejects unsafe paths, ignores missing files, excludes the manifest, and never touches unknown files (for example `CNAME`). A docs-only site no longer needs manual `/tags/` cleanup: remove `templates/tags.html` and rebuild.
+- **Stale output is pruned safely.** Every build writes `<output>/.redpen-manifest.json`; the next build removes prior manifest paths not written this time (stale posts/tags/templates/pages/mirrors/bundles). Deletion is files-only, rejects unsafe paths, ignores missing files, excludes the manifest, and never touches unknown files (for example `CNAME`).
 - **Drafts are excluded everywhere** unless `--drafts` (use for local preview, for example `redpen serve --drafts`) or `drafts: true` in `site.yaml`.
 - **"Read as Markdown" mirrors work.** Link rewriting applies to `.md` links inside Markdown content, not template chrome, so the theme's mirror link and `<link rel="alternate">` keep pointing at `…/index.md`. You do not need a `?raw=1` query workaround.
 

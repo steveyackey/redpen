@@ -1,0 +1,36 @@
+# Configuration (`site.yaml`)
+
+| Key | Default | Notes |
+| --- | --- | --- |
+| `title`, `description`, `author`, `language` | `"My Site"`, `""`, `""`, `"en"` | Site metadata and `<html lang>` |
+| `base_url` (or `url`) | `""` | Absolute address of the site, e.g. `https://example.com`, or `https://example.com/team/` for a site under a path (GitHub project pages). Write addresses from the top of the site (`/about/`); the build adds the path to those that lead to a page or file, also in old and custom templates. Scripts are left alone |
+| `posts_dir` / `pages_dir` | `content/posts` / `content/pages` | Markdown collections |
+| `docs_dir` | `content/docs` | Docs collection root; docs mode activates when it has Markdown |
+| `templates_dir` / `static_dir` / `output_dir` | `templates` / `static` / `public` | Paths relative to site root |
+| `blog_path` | `blog` | URL prefix for posts and the blog index; empty disables the blog index |
+| `blog_title` | `Blog` | Synthetic blog index title |
+| `docs_path` | `docs` | URL prefix for docs pages |
+| `docs_title` | `Docs` | Docs index title / site docs label |
+| `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
+| `docs_description` | `Documentation` | Fallback docs index description |
+| `feed_path` | `feed.xml` | Empty disables the feed |
+| `excerpt_length` | `240` | Auto-excerpt length in bytes |
+| `drafts` | `false` | Include drafts in builds |
+| `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
+| `paginate_tags` | `true` | Paginate tag pages too |
+| `related_count` | `3` | Related posts shown on a post page |
+| `toc` | `true` | Build TOC from `h2`–`h6` headings |
+| `search_index` | `true` | Write `/search-index.json` |
+| `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page with one small inline enhancement |
+| `page_script` | `false` | One deferred script: search panel on every page and copy buttons |
+| `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or full `https://` addresses. Never inline code |
+| `fingerprint` | `false` | Pages load CSS, icons, and images from `/_assets/` under content-hashed names, cached for a year via `_headers` |
+| `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
+| `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; `allow_ai_training` and `allow_ai_search` override it for one kind |
+| `image`, `image_alt` | `""` | Social card for pages without their own |
+| `allow_raw_html` | `false` | Raw HTML in all Markdown for this build (security: trusted content only; prefer per-page `raw_html: true`/shortcodes) |
+| `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
+
+Unknown keys are preserved and exposed to templates as `site.<key>`.
+
+The keys that set the look (`theme`, `nav`, `links`, `footer`, `logo`, `icon`) are in **Change the look** in `SKILL.md`.

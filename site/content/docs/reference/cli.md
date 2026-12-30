@@ -30,7 +30,7 @@ Commands:
   list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan
-  skill print                                  Print the embedded redpen agent skill
+  skill print [FILE]                           Print the embedded redpen agent skill, or one of its files
   skill install [--copy|--link] [--force] [--json] [DIR]
                                                Install .agents/skills/redpen and .claude/skills/redpen
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
@@ -312,16 +312,16 @@ Prints the resolved site configuration, content metadata, tag graph, topic graph
 ## skill
 
 ```text
-redpen skill print
+redpen skill print [FILE]
 redpen skill install [--copy|--link] [--force] [--json] [DIR]
 ```
 
-- `skill print` prints the embedded redpen agent skill (`SKILL.md`) to stdout.
-- `skill install` installs the skill into the site repository:
-  - **Copy (default, or `--copy`):** writes `.agents/skills/redpen/SKILL.md` and `.claude/skills/redpen/SKILL.md`.
-  - **Link (`--link`):** writes `.agents/skills/redpen/SKILL.md` and creates a relative symlink `.claude/skills/redpen → ../../.agents/skills/redpen`.
+- `skill print` prints the embedded redpen agent skill (`SKILL.md`) to stdout. `skill print FILE` prints one of the files it refers to, such as `references/content.md`.
+- `skill install` installs the skill into the site repository: `SKILL.md`, and the files in `references/` that an agent reads when it needs them.
+  - **Copy (default, or `--copy`):** writes `.agents/skills/redpen/` and `.claude/skills/redpen/`.
+  - **Link (`--link`):** writes `.agents/skills/redpen/` and creates a relative symlink `.claude/skills/redpen → ../../.agents/skills/redpen`.
   - Existing skill files cause an error unless `--force` is passed.
-  - `--help` on `skill install` prints usage. `--json` returns `{ok, mode, root, installed:[agents_file, claude_file]}`.
+  - `--help` on `skill install` prints usage. `--json` returns `{ok, mode, root, installed:[agents_file, claude_file]}`, with the path of each `SKILL.md`.
 
 ## bench
 

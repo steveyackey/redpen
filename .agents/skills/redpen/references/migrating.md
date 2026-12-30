@@ -1,0 +1,12 @@
+# Moving a site from Astro, Starlight, or similar
+
+- **Raw HTML:** escaped by default. Convert `<kbd>` to `{{< kbd >}}`, `<Aside>`/`<aside>` to `{{< callout >}}`, `<details>` markup to `{{< details >}}`, `<LinkCard>`/card grids to `link-card`/`cards`/`card`; hero/terminal markup belongs in templates. Only for trusted content, opt in with frontmatter `raw_html: true` or site `allow_raw_html: true` — never for user-submitted Markdown.
+- **Tabs:** convert `Tabs`/`TabItem` to `{{< tabs >}}`/`{{< tab title="…" >}}`, each tag on its own line. No script is needed.
+- **Steps:** wrap the ordered list in `{{< steps >}}…{{< /steps >}}` or leave a plain ordered list; CSS styles numbered steps inside `.steps`.
+- **Cards:** `{{< cards >}}` wrapping `{{< link-card … >}}` and/or `{{< card … >}}…{{< /card >}}`; a Markdown link remains fine for simple lists.
+- **Fence titles:** Starlight/Expressive Code ` ```toml title="file.toml" ` works directly (`.code-frame`/`.code-title`); bold code labels above fences are no longer needed.
+- **Frontmatter:** singular `tag` merges into `tags`; extras like `readTime`/`tagColor` are available as `page.*`; set `list_posts: true` + `template: archive.html` for an archive; configure `topics` in `site.yaml` for topic hubs.
+- **Docs sections without `index.md`** now render in nav with a derived title and link their first visible doc (no broken `/docs/<section>/` breadcrumbs); add a hidden section `index.md` for a custom `section_title` or route. `section_order` may also be set on a doc.
+- **Homepage** is included in search/llms (no need to duplicate overview content). **Drafts** never leak into production outputs.
+- **Heading slugs** can differ from Starlight/GitHub; run `redpen audit` to find stale `#fragment` links and fix them.
+- **Stale outputs** are pruned via `.redpen-manifest.json`; removing templates/content takes effect on rebuild, and unknown files (e.g. `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags), remove `templates/tag.html` and `templates/tags.html`, and rebuild: the old `/tags/` pages go.

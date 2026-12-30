@@ -26,7 +26,7 @@ Commands:
   list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan
-  skill print                                  Print the embedded redpen agent skill
+  skill print [FILE]                           Print the embedded redpen agent skill, or one of its files
   skill install [--copy|--link] [--force] [--json] [DIR]
                                                Install .agents/skills/redpen and .claude/skills/redpen
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
