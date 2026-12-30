@@ -3,7 +3,7 @@ namespace redpen
 /// A site at `/docs-site` with a few pages and files.
 priv fn sp_site(base_url: str = "https://example.com/docs-site/") -> SitePath {
     let site = SitePath.of(base_url)
-    for rel in ["index.html", "x/index.html", "my page/index.html", "a.html", "s.css", "i.png", "j.png", "rss.xml", "docs/index.html", "docs/x/index.html"] { site.add_file(rel) }
+    for rel in ["index.html", "x/index.html", "my page/index.html", "a.html", "s.css", "i.png", "j.png", "rss.xml", "docs/index.html", "docs/x/index.html", "a#b%.png"] { site.add_file(rel) }
     site.add_address("/old/")
     site
 }
@@ -19,7 +19,7 @@ test "site path: an address gets the path when the site has that page or file, a
     for (from, to) in [
         ("/", "/docs-site/"), ("/x/", "/docs-site/x/"), ("/x", "/docs-site/x"), ("/x/index.html", "/docs-site/x/index.html"), ("/a", "/docs-site/a"), ("/old", "/docs-site/old"),
         ("/x/?q=1#top", "/docs-site/x/?q=1#top"), ("/?q", "/docs-site/?q"), ("/#top", "/docs-site/#top"), (" /x/ ", " /docs-site/x/ "), ("\n/x/", "\n/docs-site/x/"),
-        ("/my%20page/", "/docs-site/my%20page/"), ("/my page/", "/docs-site/my page/"), ("/%78/", "/docs-site/%78/"), ("/x\\", "/docs-site/x\\"), ("/./x/", "/docs-site/./x/"), ("/../x/?q", "/docs-site/x/?q"), ("/x/../x/", "/docs-site/x/"),
+        ("/my%20page/", "/docs-site/my%20page/"), ("/my page/", "/docs-site/my page/"), ("/%78/", "/docs-site/%78/"), ("/x\\", "/docs-site/x\\"), ("/./x/", "/docs-site/./x/"), ("/../x/?q", "/docs-site/x/?q"), ("/x/../x/", "/docs-site/x/"), ("/a%23b%25.png", "/docs-site/a%23b%25.png"), ("/x/../a%23b%25.png?q", "/docs-site/a%23b%25.png?q"),
         ("&#47;x/", "/docs-site&#47;x/"), ("&#x2F;x/?a&amp;b", "/docs-site&#x2F;x/?a&amp;b"), ("/x/?a&copy=1", "/docs-site/x/?a&copy=1"), ("/\nx/", "/docs-site/\nx/"),
     ] {
         assert site.address(from.clone(), true) == .Some(to.clone())

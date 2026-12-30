@@ -407,7 +407,7 @@ redpen update [DIR] --undo [--json]
 redpen update --help
 ```
 
-Updates a release-binary install from the latest GitHub Release (identified via the GitHub API), and the site in `DIR` or in the current directory. In a site, it shows what would change and asks. Where nobody can answer, and without `--yes`, it updates only redpen. [Updating](../guides/updating.md) explains what an update does to a site. Requires network access plus `curl`, `sh`, and `tar`; on Windows, the `curl` and `tar` that come with it.
+Updates a release-binary install from the latest GitHub Release, and the site in `DIR` or in the current directory. In a site, it shows what would change and asks. Where nobody can answer, and without `--yes`, it updates only redpen. [Updating](../guides/updating.md) explains what an update does to a site. Requires network access plus `curl`, `sh`, and `tar`; on Windows, the `curl` and `tar` that come with it.
 
 | Flag | Effect |
 | --- | --- |
