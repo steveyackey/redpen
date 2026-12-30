@@ -1,7 +1,7 @@
 /// Command-line entry point and shared CLI helpers.
 namespace redpen
 
-pub const CLI_VERSION: str = "0.21.0"
+pub const CLI_VERSION: str = "0.22.0"
 
 pub const CLI_USAGE: str = """
 Usage: redpen <command> [options]
