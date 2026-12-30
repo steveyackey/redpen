@@ -385,6 +385,13 @@ test "languages: the setting is read as it is written, and bad ones are refused"
         assert idle.languages.is_empty() && idle.languages_idle.contains("Start one with `redpen new translation de`") && idle.language_problems.is_empty()
         write_text_file("/s", "site.yaml", "language: en\nlanguages: [de, en]\n")?
         assert load_config("/s")?.languages_idle.contains("Correct one of them")
+        // A folder with another name than the language stops the build, unless the list is the site's own.
+        write_text_file("/s", "content/translations/pt-BR/x.txt", "")?
+        for (list, on) in [("[en, pt]", true), ("[Rust, Go]", false), ("[en, tlh]", false)] {
+            write_text_file("/s", "site.yaml", "languages: $list\n")?
+            assert "$list ${load_config("/s")?.languages_idle.is_empty()}" == "$list $on"
+        }
+        std.sys.Fs.remove_tree("/s/content")?
         write_text_file("/s", "site.yaml", "languages: [de]\n")?
         let one = load_config("/s")?
         assert one.language == "de" && ui_word(one.ui, "search") == "Suche" && one.docs_title == "Doku" || one.docs_title == ui_word(one.ui, "docs")
@@ -521,8 +528,11 @@ test "new translation: starts a language, copies a page, and whatever goes wrong
         write_text_file("/s", "templates/docs.html", "{% for l in languages %}<a href=\"{{ l.url }}\">{{ l.code }}</a>{% endfor %}{{ page | json }}")?
         let english = dv_outputs("/s")?.lookup("en/docs/index.html") ?? ""
         assert english.contains("<a href=\"/docs/\">de</a>") && !english.contains("shown")
-        pv_write("/s", "translations/en/pages/about.md", "title: About", "[Start](/de/)")?
-        assert (dv_outputs("/s")?.lookup("en/about/index.html") ?? "").contains("href=\"/\"")
+        pv_write("/s", "translations/en/pages/about.md", "title: About", "[Start](/de/) [File](/de/a.pdf) [Same](/de/b.pdf)")?
+        for f in ["a.pdf", "b.pdf", "de/a.pdf"] { write_text_file("/s", "static/$f", "x")? }
+        let about = dv_outputs("/s")?.lookup("en/about/index.html") ?? ""
+        assert about.contains("href=\"/\"") && about.contains("href=\"/de/a.pdf\"") && about.contains("href=\"/b.pdf\"")
+        std.sys.Fs.remove_tree("/s/static/de")?
         std.sys.Fs.remove_tree("/s/content/translations")?
         std.sys.Fs.remove("/s/content/pages/old.md")?
         pv_site("/s")?
