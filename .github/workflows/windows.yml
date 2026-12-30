@@ -58,7 +58,8 @@ jobs:
       - name: Test
         run: |
           blood check
-          blood test --release
+          # This test updates sites from old releases on the disk, which is slow on Windows. Its limit is 30 seconds otherwise.
+          blood test --release --timeout 'redpen.update-theme: a site from any release shows first, then gets every new file, and can go back=120'
       - uses: actions/download-artifact@v4
         with:
           name: reference
