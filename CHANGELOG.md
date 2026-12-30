@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.1](https://github.com/steveyackey/redpen/compare/v0.24.0...v0.24.1) (2026-12-30)
+
+### Bug Fixes
+
+* a busy GitHub doesn't read as a release without its files ([6765276](https://github.com/steveyackey/redpen/commit/676527631c45bb8b91536f8341707f6c2982820d))
+* installing and updating work when GitHub limits questions about releases ([3b631e2](https://github.com/steveyackey/redpen/commit/3b631e269dde6d69deb4ce5e614be40fcaaac457))
+
 ## [0.24.0](https://github.com/steveyackey/redpen/compare/v0.23.0...v0.24.0) (2026-12-30)
 
 ### Features
