@@ -14,6 +14,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | Key | Type | Value |
 | --- | --- | --- |
 | `title`, `description`, `author`, `language` | string | Normalized config values |
+| `text_dir` | string | `"ltr"` or `"rtl"`: how the language of the page is read. Only on a site with [`languages`](../guides/translations.md) |
 | `base_url`, `url` | string | Absolute origin; `url` mirrors `base_url` |
 | `home_url` | string | Absolute address of the home page, with a slash at the end |
 | `image_url` | string | `image` from `site.yaml` as an absolute URL, or `""` |
@@ -189,6 +190,132 @@ On docs pages of a site with [`docs_versions`](../guides/versions.md), `page` ha
 | `newer_docs` | map | The item of the current version, only on pages of older ones |
 
 An item is `{name, url, current, latest, same_page}`. `url` is the address of the same page in that version. When it doesn't have the page, `same_page` is `false` and `url` is that of its first page. `current` marks the version of this page, and `latest` the first in the list. On an old page, `page.permalink` is the address of the current page if there is one, so the canonical link is right.
+
+### Languages
+
+Every page of a site in [several languages](../guides/translations.md) has these values beside `page`, and `site` has the texts, `base_url`, and `language` of the language of the page. Without `base_url`, that of German is `/de`. On other sites the values are missing.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `languages` | list | One item for each language, the main one first |
+| `hreflang` | list | `{code, url}` for each language that has the page, with full addresses, and `x-default` for the main one. Empty when no other language has it, and without `base_url` |
+| `shown_language`, `shown_dir` | string | Only on a page that shows the original: its language and direction, for `lang` and `dir` on the title. `page.content` has them, with the note |
+
+An item of `languages` is `{code, name, dir, url, current, translated}`. `url` is the address of the same page in that language, or of its home page. `translated` is `false` when it shows the original there.
+
+Items of `docs_nav`, `prev_doc`, and `next_doc` have `lang` when their page shows the original, and entries of `search_entries` have `label`, their kind as a word.
+
+## Words
+
+`ui` has the words of redpen in the language of the page, in every template: `{{ ui.search }}`. On a site without [`languages`](../guides/translations.md), they are the English ones. `ui` in `site.yaml` changes them, by the same names. Parts such as `{n}` stand for a value: keep them.
+
+{{< details summary="All words" >}}
+
+| Name | English |
+| --- | --- |
+| `skip` | Skip to content |
+| `search` | Search |
+| `menu` | Menu |
+| `close_menu` | Close menu |
+| `main_menu` | Primary |
+| `footer` | Footer |
+| `overview` | Overview |
+| `docs` | Docs |
+| `documentation` | Documentation |
+| `blog` | Blog |
+| `tags` | Tags |
+| `topics` | Topics |
+| `archive` | Archive |
+| `language` | Language |
+| `pagination` | Pagination |
+| `previous` | Previous |
+| `next` | Next |
+| `docs_navigation` | Docs navigation |
+| `post_navigation` | Post navigation |
+| `newer` | Newer |
+| `older` | Older |
+| `breadcrumb` | Breadcrumb |
+| `min_read` | {n} min read |
+| `words` | {n} words |
+| `by` | By {name} |
+| `series` | Series |
+| `series_name` | Series: {name} |
+| `updated` | Updated |
+| `read_as_markdown` | Read as Markdown |
+| `on_this_page` | On this page |
+| `switch_scheme` | Switch between light and dark |
+| `to_dark` | Switch to dark mode |
+| `to_light` | Switch to light mode |
+| `close` | Close |
+| `press_enter` | Press Enter to search. |
+| `results` | Results |
+| `version` | Version {version} |
+| `version_latest` | {version} (latest) |
+| `old_version` | This page is about version {version}. |
+| `same_page_latest` | Read it for version {version}, the latest. |
+| `other_page_latest` | The latest is version {version}, without this page. |
+| `read_docs` | Read the docs |
+| `read_blog` | Read the blog |
+| `latest_posts` | Latest posts |
+| `all_posts` | All posts |
+| `no_posts` | No posts yet. |
+| `all_topics` | All topics |
+| `one_post` | 1 post |
+| `n_posts` | {n} posts |
+| `tagged` | {posts} tagged “{name}” |
+| `no_tagged_posts` | No posts with this tag yet. |
+| `all_tags` | All tags |
+| `no_tags` | No tags yet. |
+| `no_topic_posts` | No posts in this topic yet. |
+| `no_topics` | No topics yet. |
+| `related_posts` | Related posts |
+| `sitemap` | Sitemap |
+| `go_home` | Go back home |
+| `search_site` | Search this site |
+| `search_lead` | Type a word or two, or pick from the list below. |
+| `search_these_docs` | Search these docs |
+| `all_pages` | All {n} pages. |
+| `nothing_indexed` | Nothing indexed yet. |
+| `search_list_note` | The list above has every page. The same data is in |
+| `kind_post` | post |
+| `kind_page` | page |
+| `kind_doc` | doc |
+| `tags_description` | Browse posts by tag |
+| `tag_title` | Tag: {name} |
+| `tag_description` | {posts} tagged {name} |
+| `topics_description` | Browse posts by topic |
+| `topic_description` | Posts tagged {tags} |
+| `not_found` | Page not found |
+| `not_found_text` | The page you requested does not exist. |
+| `search_version` | Search {version} |
+| `search_version_description` | Search version {version} of the docs |
+| `page_n` | {title}, page {n} |
+| `done` | Done |
+| `to_do` | To do |
+| `copy` | Copy |
+| `copy_code` | Copy code |
+| `copied` | Copied |
+| `not_copied` | Not copied |
+| `results_failed` | Results did not load. Press Enter to open the search page. |
+| `loading` | Loading… |
+| `nothing_found` | Nothing found. Check the spelling or try another word. |
+| `corrected` | Showing results for “{query}”. |
+| `partial` | No page has every word. These have some of them. |
+| `best_results` | Best 12 of {n} results. |
+| `one_result` | 1 result |
+| `n_results` | {n} results |
+| `index_failed` | The full index did not load, so this searches the list of pages only. |
+| `loading_index` | Loading the search index… |
+| `nothing_found_for` | Nothing found for “{query}”. Check the spelling or try another word. |
+| `not_found_corrected` | No page has “{query}”. Showing results for “{corrected}”. |
+| `partial_for` | No page has every word of “{query}”. These have some of them. |
+| `results_for` | {n} results for “{query}”. |
+| `best_shown` | The best 50 are shown. |
+| `not_translated` | This page is not translated yet. Here it is in {language}. |
+| `date` | {month} {day}, {year} |
+| `months` | January / February / March / April / May / June / July / August / September / October / November / December |
+
+{{< /details >}}
 
 ### `breadcrumbs`
 

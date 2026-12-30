@@ -32,19 +32,22 @@ struct FileMark {
 
 @derive(Eq)
 struct SiteFiles {
-    config: Option<std.sys.Stat>
+    /// `site.yaml`, the one of each language, and the folder of the languages.
+    config: Vec<Option<std.sys.Stat>>
     templates: Vec<FileMark>
     posts: Vec<FileMark>
     pages: Vec<FileMark>
     docs: Vec<FileMark>
-    /// Older versions of the docs, in the order of `docs_versions`.
+    /// Every other folder of content: older versions of the docs, and translations.
     older: Vec<PlaceFiles>
     /// Folders beside them that have pages and that `docs_versions` does not name.
     unlisted: Vec<str>
+    /// The same for each language, after folders of translations that `languages` does not name.
+    unlisted_there: Vec<Vec<str>>
     assets: Vec<FileMark>
 }
 
-/// The files of one older version.
+/// The files of one folder of content.
 @derive(Eq)
 struct PlaceFiles {
     place: DocPlace
@@ -76,7 +79,7 @@ pub struct Preview {
     has_site: bool
     /// Parsed documents the site leaves out because they are drafts.
     drafts: Vec<Doc>
-    routes: Map<str, Job>
+    routes: Map<str, SiteJob>
     assets: Set<str>
     cache: Map<str, str>
     cache_bytes: u64
@@ -101,7 +104,7 @@ pub struct Preview {
 }
 
 priv fn no_files() -> SiteFiles {
-    SiteFiles { config: .None, templates: Vec.new(), posts: Vec.new(), pages: Vec.new(), docs: Vec.new(), older: Vec.new(), unlisted: Vec.new(), assets: Vec.new() }
+    SiteFiles { config: Vec.new(), templates: Vec.new(), posts: Vec.new(), pages: Vec.new(), docs: Vec.new(), older: Vec.new(), unlisted: Vec.new(), unlisted_there: Vec.new(), assets: Vec.new() }
 }
 
 /// Load the site at `root`. Problems in its sources are reported in `error`.
@@ -150,9 +153,13 @@ pub fn Preview.refresh_touched(mut p: Preview) -> PreviewChange needs { std.sys.
 
 priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.sys.Fs, std.tasks.Tasks } {
     let start = std.perf.now_ns()
-    let config = stat_or_none("${p.root}/site.yaml")
+    let config = config_marks(p)
     let everything = full || config != p.seen.config
-    if config != p.seen.config { read_config(mut p) }
+    if config != p.seen.config {
+        read_config(mut p)
+        // It may name other languages now.
+        config = config_marks(p)
+    }
     let files = if everything { scan_site(p, config) } else { scan_touched(p) }
     if everything { p.scan_ns = std.perf.now_ns() - start }
     if p.version > 0u64 && files == p.seen { return .Unchanged }
@@ -193,13 +200,24 @@ priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.s
     .Pages
 }
 
+/// How the files with settings stand now.
+priv fn config_marks(p: Preview) -> Vec<Option<std.sys.Stat>> needs { std.sys.Fs } {
+    let out = [stat_or_none("${p.root}/site.yaml")]
+    if p.cfg.languages.len() < 2u64 && p.cfg.languages_idle.is_empty() { return out }
+    out.push(stat_or_none("${p.root}/$TRANSLATIONS_DIR"))
+    for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { out.push(stat_or_none("${p.root}/${translations_of(p.cfg.languages[i].code)}/site.yaml")) }
+    out
+}
+
 priv fn show_pictures(mut p: Preview) {
     let files: Vec<(str, u64)> = Vec.new()
     for m in p.seen.assets { files.push((m.rel.clone(), if m.stat is .Some(s) { s.len } else { 0u64 })) }
     p.site.pictures = picture_sources(files)
-    if p.site.path.at.is_empty() { return }
+    share_with_languages(mut p.site)
+    if p.site.path.at.is_empty() && p.site.languages.is_empty() { return }
     p.site.path = SitePath.of(p.site.cfg.base_url)
     learn_addresses(mut p.site, p.assets.items())
+    share_with_languages(mut p.site)
     p.copies_placed = false
 }
 
@@ -207,7 +225,7 @@ priv fn show_pictures(mut p: Preview) {
 /// documents viewed or edited lately. Much cheaper than `refresh` on a large site, which has to
 /// look at every file.
 pub fn Preview.touched(p: Preview) -> bool needs { std.sys.Fs } {
-    if stat_or_none("${p.root}/site.yaml") != p.seen.config { return true }
+    if config_marks(p) != p.seen.config { return true }
     for m in p.seen.templates {
         if stat_or_none("${p.root}/${p.cfg.templates_dir}/${m.rel}") != m.stat { return true }
     }
@@ -229,7 +247,7 @@ priv fn doc_marks(files: SiteFiles, kind: DocKind) -> [FileMark] {
 }
 
 priv fn place_marks(files: SiteFiles, place: DocPlace) -> [FileMark] {
-    if place.version.is_empty() { return doc_marks(files, place.kind) }
+    if place.version.is_empty() && place.lang.is_empty() { return doc_marks(files, place.kind) }
     for i in 0..files.older.len() { if files.older[i].place == place { return files.older[i].marks.view_of() } }
     files.docs[0u64..0u64]
 }
@@ -272,7 +290,7 @@ priv fn scan_touched(p: Preview) -> SiteFiles needs { std.sys.Fs } {
         if i == u64.MAX && now is .None { continue }
         let .Some(mark) = now else { return scan_site(p, files.config) }
         if i == u64.MAX { return scan_site(p, files.config) }
-        if !f.place.version.is_empty() {
+        if !f.place.version.is_empty() || !f.place.lang.is_empty() {
             for k in 0..files.older.len() { if files.older[k].place == f.place { files.older[k].marks[i] = mark.clone() } }
             continue
         }
@@ -320,15 +338,17 @@ pub fn Preview.render(mut p: Preview, rel: str) -> Option<str> needs { std.sys.F
     let .Some(job) = p.routes.lookup(rel) else { return .None }
     if job_source(p.site, job) is .Some(f) { note_recent(mut p, f.place, f.rel) }
     if p.cache.get_view(rel) is .Some(text) { return .Some(text.to_owned()) }
-    if p.listing_stale && (job is .Home || job is .Page(_)) {
+    if p.listing_stale && (job.job is .Home || job.job is .Page(_)) {
         p.site.listing = site_listing(p.site.ts, p.site.shared, p.site.summaries, p.site.topics)
+        for i in 0..p.site.languages.len() { p.site.languages[i].listing = site_listing(p.site.languages[i].ts, p.site.languages[i].shared, p.site.languages[i].summaries, p.site.languages[i].topics) }
         p.listing_stale = false
     }
-    if !p.copies_placed && (rel.ends_with(".md") || job is .LlmsFull || job is .LlmsSmall || job is .Bundles) {
+    if !p.copies_placed && (rel.ends_with(".md") || job.job is .LlmsFull || job.job is .LlmsSmall || job.job is .Bundles) {
         place_copies_here(mut p.site)
+        for i in 0..p.site.languages.len() { place_copies_here(mut p.site.languages[i]) }
         p.copies_placed = true
     }
-    let text = render_output(p.site, job, rel)?
+    let text = render_site_job(p.site, job, rel)?
     if text is .Some(t) {
         if p.cache_bytes + t.len() > PREVIEW_CACHE_BYTES {
             p.cache.clear()
@@ -358,8 +378,9 @@ pub fn Preview.source_of(p: Preview, rel: str) -> Option<str> {
     .Some("${place_dir(p.cfg, f.place)}/${f.rel}")
 }
 
-priv fn job_source(b: SiteBuild, job: Job) -> Option<SourceFile> {
-    match job {
+priv fn job_source(site: SiteBuild, at: SiteJob) -> Option<SourceFile> {
+    let b = site_of(site, at)
+    match at.job {
         .Post(i) => .Some(source_file(b.posts[i])),
         .Page(i) => .Some(source_file(b.pages[i])),
         .Doc(s, i) => .Some(source_file(b.sets[s].docs[i])),
@@ -373,7 +394,7 @@ priv fn source_file(d: Doc) -> SourceFile { SourceFile { place: doc_place(d), re
 
 /// Counts for the startup message: standalone pages, posts, and files a build would write.
 pub fn Preview.counts(p: Preview) -> (u64, u64, u64) {
-    (p.site.pages.len() - first_page(p.site), p.site.posts.len(), p.routes.len() + p.assets.len() + 1u64)
+    (count_pages(p.site), p.site.posts.len(), p.routes.len() + p.assets.len() + 1u64)
 }
 
 priv fn read_config(mut p: Preview) needs { std.sys.Fs } {
@@ -396,7 +417,7 @@ priv fn stat_or_none(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
 }
 
 priv fn same_sources(a: SiteFiles, b: SiteFiles) -> bool {
-    a.config == b.config && a.templates == b.templates && a.posts == b.posts && a.pages == b.pages && a.docs == b.docs && a.older == b.older && a.unlisted == b.unlisted
+    a.config == b.config && a.templates == b.templates && a.posts == b.posts && a.pages == b.pages && a.docs == b.docs && a.older == b.older && a.unlisted == b.unlisted && a.unlisted_there == b.unlisted_there
 }
 
 /// Names that were added, removed or modified.
@@ -467,22 +488,26 @@ priv fn scan_tree(p: Preview, rel_dir: str, markdown: bool) -> Vec<FileMark> nee
     marks
 }
 
-priv fn scan_site(p: Preview, config: Option<std.sys.Stat>) -> SiteFiles needs { std.sys.Fs } {
+priv fn scan_site(p: Preview, config: Vec<Option<std.sys.Stat>>) -> SiteFiles needs { std.sys.Fs } {
     let older: Vec<PlaceFiles> = Vec.new()
-    for place in version_places(p.cfg) { older.push(PlaceFiles { place: place.clone(), marks: scan_tree(p, place_dir(p.cfg, place), true) }) }
+    for place in more_places(p.cfg) { older.push(PlaceFiles { place: place.clone(), marks: scan_tree(p, place_dir(p.cfg, place), true) }) }
+    let there: Vec<Vec<str>> = Vec.new()
+    if p.cfg.languages.len() > 1u64 { there.push(unlisted_languages(p.root, p.cfg)) }
+    for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { there.push(unlisted_versions(p.root, language_config(p.cfg, i))) }
     SiteFiles {
-        config: config,
+        config: config.clone(),
         templates: scan_tree(p, p.cfg.templates_dir, false),
         posts: scan_tree(p, p.cfg.posts_dir, true),
         pages: scan_tree(p, p.cfg.pages_dir, true),
         docs: scan_tree(p, p.cfg.docs_dir, true),
         older: older,
         unlisted: unlisted_versions(p.root, p.cfg),
+        unlisted_there: there,
         assets: scan_tree(p, p.cfg.static_dir, false),
     }
 }
 
-priv fn pool_key(place: DocPlace, rel: str) -> str { "${kind_label(place.kind)}:${place.version}:$rel" }
+priv fn pool_key(place: DocPlace, rel: str) -> str { "${place.lang}:${kind_label(place.kind)}:${place.version}:$rel" }
 
 /// Parse the documents of one directory that are new or modified since `loaded`. Fails with a
 /// message naming the file.
@@ -497,6 +522,8 @@ priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [Fil
         if present.contains(rel) { names.push(rel.clone()) }
     }
     let prefix = place_prefix(p.cfg, place)
+    let own = ts.clone()
+    for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { if p.cfg.languages[i].code == place.lang { own = templates_in(ts, language_config(p.cfg, i).ui) } }
     let excerpt_len = p.cfg.excerpt_len
     let raw_html = p.cfg.allow_raw_html
     let parsed = std.tasks.par_map_dynamic(names, PAR_TILE, { rel =>
@@ -506,7 +533,7 @@ priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [Fil
                 .Some(u) => u.text.clone(),
                 .None => std.sys.Fs.read_text("${p.root}/$path")?,
             }
-            .Ok(doc_from_source_with(kind, rel, source_text(src), prefix, excerpt_len, raw_html, ts, version)?)
+            .Ok(doc_from_source_with(kind, rel, source_text(src), prefix, excerpt_len, raw_html, own, version, place.lang)?)
         } catch {
             std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
             std.Malformed { at } => .Err("$path: malformed input at byte $at"),
@@ -543,6 +570,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
                 ts = loaded
                 ts.copies = has_copies(p.cfg)
                 ts.copy_top = written_path(p.cfg.base_url)
+                if !p.cfg.languages.is_empty() { ts.ui = p.cfg.ui.clone() }
             },
             .Err(message) => { problem = .Some(message) },
         }
@@ -571,7 +599,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
         p.cache_bytes = 0u64
         // The page of tags is the one output that depends on the text of pages.
         let had = Preview.has_output(p, "tags/index.html")
-        if (had || docs_link_tags(parsed)) && has_tags_page(p.site) != had { return site_error(mut p) }
+        if (had || docs_link_tags(parsed)) && has_tags_page(p.site) != had || tags_changed_there(p) { return site_error(mut p) }
         return p.conflict.clone()
     }
 
@@ -584,21 +612,38 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
             for d in move std.mem.take(mut p.site.sets[s].docs) { pool.insert(pool_key(doc_place(d), d.source), d) }
             if p.site.sets[s].landing is .Some(d) { pool.insert(pool_key(doc_place(d), d.source), d.clone()) }
         }
+        for i in 0..p.site.languages.len() {
+            for d in move language_docs(p.site.languages[i]) {
+                if !d.stand_in.is_empty() { continue }
+                if p.site.languages[i].inherited.lookup(copy_key(d)) is .Some(extra) { d.extra = extra }
+                pool.insert(pool_key(doc_place(d), d.source), d)
+            }
+        }
         for d in move drafts { pool.insert(pool_key(doc_place(d), d.source), d) }
     }
     for d in move parsed { pool.insert(pool_key(doc_place(d), d.source), d) }
     let posts: Vec<Doc> = Vec.new()
     let pages: Vec<Doc> = Vec.new()
     let docs: Vec<Doc> = Vec.new()
+    let translations: Vec<Vec<Doc>> = Vec.new()
+    for _ in 1u64..std.num.max(1u64, p.cfg.languages.len()) { translations.push(Vec.new()) }
     for place in site_places(p.cfg) {
         let found = published_from(mut p, mut pool, place, place_marks(p.seen, place).to_vec())
+        let there = for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { if p.cfg.languages[i].code == place.lang { break i } } else { 0u64 }
+        if there > 0u64 {
+            translations[there - 1u64].append_move(found)
+            continue
+        }
         match place.kind { .Post => posts.append_move(found), .Page => pages.append_move(found), .Doc => docs.append_move(found) }
     }
     link_collections(p.cfg, ts, mut posts, mut pages, mut docs)
     let cfg = p.cfg.clone()
-    cfg.raw = settled_image(site_path(cfg.base_url), p.assets, cfg.raw) ?? cfg.raw
+    settle_config(site_path(cfg.base_url), p.assets, mut cfg)
     p.site = derive_site(cfg, ts, posts, pages, docs)
     p.site.unlisted = p.seen.unlisted.clone()
+    if !p.seen.unlisted_there.is_empty() { p.site.unlisted_languages = p.seen.unlisted_there[0].clone() }
+    add_languages(mut p.site, translations)
+    for i in 0..p.site.languages.len() { p.site.languages[i].unlisted = p.seen.unlisted_there[i + 1u64].clone() }
     p.has_site = true
     p.listing_stale = false
     p.loaded = p.seen.clone()
@@ -607,18 +652,25 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     site_error(mut p)
 }
 
+/// Whether a language gained or lost its page of tags.
+priv fn tags_changed_there(p: Preview) -> bool {
+    for i in 0..p.site.languages.len() { if has_tags_page(p.site.languages[i]) != p.routes.contains("${p.site.languages[i].prefix}tags/index.html") { return true } }
+    false
+}
+
 priv fn swap_bodies(mut p: Preview, docs: Vec<Doc>) -> bool {
     for d in docs {
-        if component_problem(d.html) is .Some(_) || !swap_body(mut p.site, d) { return false }
+        if component_problem(d.html) is .Some(_) { return false }
+        if !(if d.lang.is_empty() { swap_body(mut p.site, d) && swap_stand_ins(mut p.site, d) } else { swap_translation(mut p.site, d) }) { return false }
     }
     true
 }
 
 /// Whether no document was added or removed.
 priv fn same_names(a: SiteFiles, b: SiteFiles) -> bool {
-    if a.unlisted != b.unlisted || a.older.len() != b.older.len() { return false }
+    if a.unlisted != b.unlisted || a.unlisted_there != b.unlisted_there || a.older.len() != b.older.len() { return false }
     let places: Vec<DocPlace> = Vec.new()
-    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] { places.push(DocPlace { kind: kind, version: "" }) }
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] { places.push(DocPlace { kind: kind, version: "", lang: "" }) }
     for f in b.older { places.push(f.place.clone()) }
     for place in places {
         let before = place_marks(a, place)
@@ -647,11 +699,9 @@ priv fn site_error(mut p: Preview) -> Option<str> {
     p.routes.clear()
     let problems = site_problems(p.site)
     let paths: Vec<str> = Vec.new()
-    for job in build_jobs(p.site) {
-        for rel in job_paths(p.site, job) {
-            p.routes.insert(rel.clone(), job)
-            paths.push(rel.clone())
-        }
+    for (rel, job) in site_jobs(p.site) {
+        p.routes.insert(rel.clone(), job)
+        paths.push(rel.clone())
     }
     if problems.is_empty() {
         if planned_conflict(paths, []) is .Some(why) { problems.push(why) }

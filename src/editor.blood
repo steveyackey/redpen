@@ -265,7 +265,8 @@ priv fn edit_page(mut p: Preview, kind: DocKind, path: str) -> Option<str> needs
     let url = site_doc_url(p, kind, path)
     if url.is_empty() { return .None }
     let out = url_to_output_path(url, "index.html")
-    let .Some(job) = p.routes.lookup(out) else { return .None }
+    let .Some(there) = p.routes.lookup(out) else { return .None }
+    let job = there.job
     let html: Option<str> = .None
     match job {
         .Post(i) => {

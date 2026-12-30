@@ -1,7 +1,7 @@
 /// Command-line entry point and shared CLI helpers.
 namespace redpen
 
-pub const CLI_VERSION: str = "0.23.0"
+pub const CLI_VERSION: str = "0.24.0"
 
 pub const CLI_USAGE: str = """
 Usage: redpen <command> [options]
@@ -18,7 +18,7 @@ Commands:
                                                Visual editor for posts, pages, and docs
   check [DIR] [--json]                        Validate config, templates, and content
   audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
-  search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
+  search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N] [--language CODE]
                                                Search content locally (no build needed)
   new DIR [--json]                            Create a new starter site
   new post|page|doc "Title" [--draft] [--description TEXT] [--tags a,b]
@@ -28,6 +28,8 @@ Commands:
                                                Create content/docs/<slug>/index.md
   new version NAME [--from OLD] [--json] [DIR]
                                                Keep the docs of now as version OLD, and start NAME
+  new translation CODE [PAGE] [--json] [DIR]
+                                               Start a language, or copy PAGE to translate it
   list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan
@@ -357,6 +359,8 @@ pub struct SiteContent {
     posts: Vec<Doc>
     pages: Vec<Doc>
     docs: Vec<Doc>
+    /// The pages of other languages, whose addresses start at the top of their language.
+    translations: Vec<Doc>
 }
 
 /// `ts` holds the custom components, which search needs for the words on a page.
@@ -365,7 +369,25 @@ priv fn load_site_content(root: str, cfg: SiteConfig, ts: TemplateSet) -> SiteCo
         posts: sort_posts(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?),
         pages: load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?,
         docs: load_all_docs(root, cfg, ts)?,
+        translations: all_translations(root, cfg, ts)?,
     }
+}
+
+/// The same with the pages of every language, at their addresses from the top of the site.
+pub fn SiteContent.every(c: SiteContent) -> Vec<Doc> {
+    let out = SiteContent.all(c)
+    out.append_move(SiteContent.translated(c))
+    out
+}
+
+pub fn SiteContent.translated(c: SiteContent) -> Vec<Doc> {
+    let out = c.translations.clone()
+    for i in 0..out.len() {
+        out[i].url = "/${out[i].lang}${out[i].url}"
+        out[i].output_path = "${out[i].lang}/${out[i].output_path}"
+        out[i].markdown_path = "${out[i].lang}/${out[i].markdown_path}"
+    }
+    out
 }
 
 pub fn SiteContent.all(c: SiteContent) -> Vec<Doc> {

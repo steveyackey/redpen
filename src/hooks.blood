@@ -486,7 +486,7 @@ priv fn is_within_on(windows: bool, path: str, dir: str) -> bool {
 /// Whatever is new in them can be a person's.
 priv fn sources_in(out: str, root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.Fs } {
     let found: Vec<str> = Vec.new()
-    for dir in [".", cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone(), versions_dir(cfg.docs_dir), cfg.templates_dir.clone(), cfg.static_dir.clone()] {
+    for dir in [".", cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone(), versions_dir(cfg.docs_dir), TRANSLATIONS_DIR.clone(), cfg.templates_dir.clone(), cfg.static_dir.clone()] {
         let path = std.sys.Fs.resolve("$root/$dir") catch { std.sys.IoError { .. } => continue }
         if is_within_on(std.os.windows(), path, out) { found.push(path) }
     }

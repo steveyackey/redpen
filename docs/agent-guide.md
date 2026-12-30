@@ -66,6 +66,7 @@ All commands accept `DIR` (default `.`) and `--json`; JSON failures are `{"ok":f
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create content non-interactively. `doc` writes docs frontmatter; `--section`/`--order` place and order docs. The file gets today's date in the local time zone (`TZ`) |
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md`. |
 | `redpen new version NAME [--from OLD] [DIR]` | Keep the present docs as version OLD, and go on with NAME. |
+| `redpen new translation CODE [PAGE] [DIR]` | Start a language, or copy PAGE to translate it. |
 | `redpen new DIR [--json]` | Scaffold a site with `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), starter docs section, `search_ui: true`, and authoring notes. |
 | `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build; `--json` reports `ok`, `pages`, `posts`, `docs`, `tags`, `files`, `bytes`, `duration_ns`, `output`. |
 | `redpen edit [DIR] [--no-open] [--json]` | Visual editor for people. It saves to the same Markdown files, so an agent and a person can work on one site. |

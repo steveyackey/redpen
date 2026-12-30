@@ -43,7 +43,7 @@ const report = () => {
 if (only.length && only.every((name) => name === "styles")) process.exit(report());
 
 const space = workspace("check-design", 10);
-const PAGES = ["docs/1.0/start/quickstart/", "search/1.0/", "", "docs/", "docs/reference/cli/", "docs/guides/editor/", "docs/guides/getting-started/", "docs/start/install/", "blog/", "blog/hello-world/", "blog/markdown-kitchen-sink/", "about/", "tags/", "archive/", "search/?q=page", "404.html"];
+const PAGES = ["ar/docs/start/quickstart/", "ar/docs/start/install/", "ar/docs/1.0/start/quickstart/", "ar/search/", "ar/", "docs/1.0/start/quickstart/", "search/1.0/", "", "docs/", "docs/reference/cli/", "docs/guides/editor/", "docs/guides/getting-started/", "docs/start/install/", "blog/", "blog/hello-world/", "blog/markdown-kitchen-sink/", "about/", "tags/", "archive/", "search/?q=page", "404.html"];
 try {
   const { send, run, size, press } = await openBrowser(space);
   const scheme = (dark, more = []) => send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "reduce" }, ...more] });
@@ -122,9 +122,9 @@ try {
       }
       if (docs) {
         same("the docs layout", box(docs).left, box(docs).right);
-        const title = one(".docs-nav-title"), toc = one(".toc-box"), side = one(".docs-sidebar");
-        if (title && !one(".docs-nav-mobile > summary")) same("the page list", box(title).left, null);
-        if (toc && !seen(toc.querySelector("summary"))) same("On this page", null, box(toc).right);
+        const rtl = document.documentElement.dir === "rtl", title = one(".docs-nav-title"), toc = one(".toc-box"), side = one(".docs-sidebar");
+        if (title && !one(".docs-nav-mobile > summary")) same("the page list", rtl ? null : box(title).left, rtl ? box(title).right : null);
+        if (toc && !seen(toc.querySelector("summary"))) same("On this page", rtl ? box(toc).left : null, rtl ? null : box(toc).right);
         if (side && box(side).bottom > box(foot).top + 1) problems.push("the page list runs into the footer");
         for (const e of docs.querySelectorAll("*")) if (/auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1 && !e.closest("pre, table")) problems.push("scrolls by itself: ." + (e.classList[0] ?? e.tagName));
       }
@@ -140,6 +140,10 @@ try {
   const versions = path.join(space.work, "versions");
   fs.cpSync(path.join(repo, "examples/docs"), versions, { recursive: true });
   execFileSync(redpen, ["new", "version", "2.0", "--from", "1.0", versions], { stdio: "ignore" });
+  // The same site in Arabic too: one page translated, the others with the note.
+  execFileSync(redpen, ["new", "translation", "ar", "docs/start/quickstart", versions], { stdio: "ignore" });
+  const quickstart = path.join(versions, "content/translations/ar/docs/start/quickstart.md");
+  fs.writeFileSync(quickstart, fs.readFileSync(quickstart, "utf8").replace("draft: true", "draft: false").replace(/^title: .*/m, "title: البداية السريعة").replace(/^description: .*/m, "description: أنشئ موقعك الأول في بضع دقائق."));
   for (const [name, folder] of Object.entries({ site: path.join(repo, "site"), blog: path.join(repo, "examples/blog"), docs: path.join(repo, "examples/docs"), new: fresh, "new-script": scripted, versions })) {
     if (!wanted(name.split("-")[0])) continue;
     const port = await freePort(), out = path.join(space.work, "out-" + name), base = `http://127.0.0.1:${port}/`;

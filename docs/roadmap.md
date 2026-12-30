@@ -6,7 +6,6 @@ What may come next. Nothing here has a date.
 - **Delivery:** precompressed files, and an optional step that minifies CSS.
 - **Docs in the program:** `redpen docs TOPIC` or `redpen context` for docs that match the installed version, and `--help --json`.
 - **Formats:** `feed.json`.
-- **Docs sites:** translations. They can use what versions of the docs use: one `DocsSet` for each version, and later for each language.
 - **A GitHub action** that builds a site with the redpen version from `redpen:` in its `site.yaml`, so that a deploy workflow never has another one than the site was updated to. It probably gets a repository of its own.
 
 ## Done

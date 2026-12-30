@@ -70,7 +70,7 @@ priv fn doc_section_order_opt(d: Doc) -> Option<u64> {
 }
 
 /// Group docs (excluding the root docs landing page) into ordered sections.
-pub fn build_docs_sections(docs: Vec<Doc>, docs_base: str, landing: Option<Doc>) -> Vec<DocsSection> {
+pub fn build_docs_sections(docs: Vec<Doc>, docs_base: str, landing: Option<Doc>, overview: str = "Overview") -> Vec<DocsSection> {
     let by_slug: Map<str, Vec<u64>> = Map.new()
     // Folders holding only hidden docs do not become sections.
     let slugs: Vec<str> = Vec.new()
@@ -90,15 +90,15 @@ pub fn build_docs_sections(docs: Vec<Doc>, docs_base: str, landing: Option<Doc>)
         let pages = Vec.new()
         for i in by_slug.lookup(slug) ?? Vec.new() { pages.push(docs[i].clone()) }
         pages.sort_by { a, b => if docs_page_precedes(a, b) { .Less } else if docs_page_precedes(b, a) { .Greater } else { .Equal } }
-        sections.push(docs_section(slug, pages, docs_base, landing))
+        sections.push(docs_section(slug, pages, docs_base, landing, overview))
     }
     sections.sort_by { a, b => if docs_section_precedes(a, b) { .Less } else if docs_section_precedes(b, a) { .Greater } else { .Equal } }
     sections
 }
 
-priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: Option<Doc>) -> DocsSection {
+priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: Option<Doc>, overview: str) -> DocsSection {
     let is_root = slug.is_empty()
-    let title = if is_root { "Overview" } else { title_from_stem(base_name(slug)) }
+    let title = if is_root { overview.clone() } else { title_from_stem(base_name(slug)) }
     let index_order: Option<u64> = .None
     let first_order: Option<u64> = .None
     // Without an `index.md` a section links to its first page, never to a missing directory URL.
@@ -135,11 +135,11 @@ priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: O
     DocsSection { slug: slug.clone(), title: title, order: order, url: url, icon: value_str_or(about, "section_icon", ""), hint: value_str_or(about, "section_hint", ""), group: value_str_or(about, "section_group", ""), pages: pages }
 }
 
-pub fn docs_section_title(sections: Vec<DocsSection>, slug: str) -> str {
+pub fn docs_section_title(sections: Vec<DocsSection>, slug: str, overview: str = "Overview") -> str {
     for s in sections {
         if s.slug == slug { return s.title.clone() }
     }
-    if slug.is_empty() { "Overview" } else { title_from_stem(base_name(slug)) }
+    if slug.is_empty() { overview.clone() } else { title_from_stem(base_name(slug)) }
 }
 
 pub fn docs_section_url(sections: Vec<DocsSection>, slug: str, docs_base: str) -> str {
@@ -170,6 +170,7 @@ pub fn docs_nav_value(sections: Vec<DocsSection>, current_url: str, only: Option
             m.insert("description", Value.Str(d.description.clone()))
             m.insert("order", Value.UInt(doc_page_order(d)))
             m.insert("current", Value.Bool(d.url == current_url))
+            if !d.stand_in.is_empty() { m.insert("lang", Value.Str(d.stand_in.clone())) }
             nav_pages.push(Value.Map(m))
         }
         if !listed { continue }

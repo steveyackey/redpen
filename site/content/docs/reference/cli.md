@@ -22,7 +22,7 @@ Commands:
                                                Visual editor for posts, pages, and docs
   check [DIR] [--json]                        Validate config, templates, and content
   audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
-  search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N]
+  search <query> [DIR] [--json] [--kind K] [--tag TAG] [--limit N] [--language CODE]
                                                Search content locally (no build needed)
   new DIR [--json]                            Create a new starter site
   new post|page|doc "Title" [--draft] [--description TEXT] [--tags a,b]
@@ -32,6 +32,8 @@ Commands:
                                                Create content/docs/<slug>/index.md
   new version NAME [--from OLD] [--json] [DIR]
                                                Keep the docs of now as version OLD, and start NAME
+  new translation CODE [PAGE] [--json] [DIR]
+                                               Start a language, or copy PAGE to translate it
   list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan
@@ -218,7 +220,7 @@ See the [audit reference](audit.md) for every check and example output.
 Search site content locally without building.
 
 ```text
-redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N] [--drafts]
+redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit N] [--language CODE] [--drafts]
 ```
 
 | Option | Default | Effect |
@@ -226,10 +228,11 @@ redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit
 | `--kind K` | all | Restrict to `post`, `page`, or `doc` |
 | `--tag TAG` | none | Require an exact tag, matched case-insensitively |
 | `--limit N` | `20` | Cap the number of results |
+| `--language CODE` | main language | Search the [translations](../guides/translations.md) to this language |
 | `--drafts` | off | Include drafts (also included when config `drafts: true`) |
 | `--json` | off | Print JSON instead of a table |
 
-`--kind=`, `--tag=`, and `--limit=` forms are also accepted. Results come in the same order as on the `/search/` page; see [Ranking](../guides/search.md#ranking). Hidden pages, docs with `sidebar: false`, and `search: false` pages are excluded.
+`--kind=`, `--tag=`, `--limit=`, and `--language=` forms are also accepted. Results come in the same order as on the `/search/` page; see [Ranking](../guides/search.md#ranking). Hidden pages, docs with `sidebar: false`, and `search: false` pages are excluded.
 
 JSON result:
 
@@ -293,6 +296,14 @@ redpen new version NAME [--from OLD] [--json] [DIR]
 
 Copies the docs as they are to `content/docs-versions/OLD/` and puts `NAME` first in `docs_versions` in `site.yaml`. `--from` says what the present docs are called; only the first version of a site needs it. If anything goes wrong, the site stays as it was, and the exit code is 1. `--json` prints `{ok, version, older, dir, files, shared_files, warnings}`; `shared_files` are the files in `static/` that both versions show. See [Versions of your docs](../guides/versions.md).
 
+### Start a translation
+
+```text
+redpen new translation CODE [PAGE] [--json] [DIR]
+```
+
+Without `PAGE`, adds the language `CODE` to `languages` in `site.yaml` and makes `content/translations/CODE/site.yaml` with the texts of the site. With it, copies that page as a draft to translate, and starts the language if the site doesn't have it. `PAGE` is a file, with or without `content/` and `.md`, or an address. If anything goes wrong, the site stays as it was, and the exit code is 1. `--json` prints `{ok, language, name, started, files, warnings}`. See [Translate your site](../guides/translations.md).
+
 ## list
 
 ```text
@@ -302,7 +313,7 @@ redpen list [DIR] [--json]
 Lists posts, pages, and docs (all of them, including drafts and hidden docs) with kind, title, slug, URL, source, section, order, hidden flag, date, draft flag, description, and tags.
 
 - Human output is a table (`KIND  DRAFT  DATE  URL  TITLE`) followed by counts such as `N posts, N pages (N drafts), N docs`.
-- `--json` returns a JSON array of items with fields: `kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `date`, `draft`, `description`, `tags`. Pages of an [older version of the docs](../guides/versions.md) also have `version`.
+- `--json` returns a JSON array of items with fields: `kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `date`, `draft`, `description`, `tags`. Pages of an [older version of the docs](../guides/versions.md) also have `version`, and [translations](../guides/translations.md) have `language`.
 
 ## remove
 

@@ -2,7 +2,7 @@
 {% block main_class %}container container-wide{% endblock %}
 {% block head %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ shown_language | default(site.language) | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
   </script>
   {% if (page.breadcrumbs | length) > 1 %}
   <script type="application/ld+json">
@@ -15,7 +15,7 @@
   {% include "partials/docs-sidebar.html" %}
   <div class="docs-main">{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}
     {% if (page.breadcrumbs | length) > 1 %}
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <nav class="breadcrumbs" aria-label="{{ ui.breadcrumb }}">
       <ol>
         {% for b in page.breadcrumbs %}<li>{% if loop.last %}<span aria-current="page">{{ b.title }}</span>{% else %}<a href="{{ b.url }}">{{ b.title }}</a>{% endif %}</li>{% endfor %}
       </ol>
@@ -24,12 +24,12 @@
     <div class="{% if page.has_toc %}doc-grid{% endif %}">
       <article class="doc">
         <header class="post-header">
-          <h1>{{ page.title }}</h1>
-          {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+          <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.title }}</h1>
+          {% if page.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description }}</p>{% endif %}
         </header>
         {% if page.has_toc %}
         <details class="toc-box{% if (page.toc | length) > 24 %} toc-long{% endif %}">
-          <summary>On this page</summary>
+          <summary>{{ ui.on_this_page }}</summary>
           {{ page.toc_html | safe }}
         </details>
         {% endif %}
@@ -37,16 +37,16 @@
         {% block doc_extra %}{% endblock %}
         {% if page.updated or page.markdown_url %}
         <footer class="post-footer">
-          {% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
-          {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>{% endif %}
+          {% if page.updated %}<p>{{ ui.updated }} <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+          {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>{% endif %}
         </footer>
         {% endif %}
       </article>
     </div>
     {% if prev_doc or next_doc %}
-    <nav class="doc-pager" aria-label="Docs navigation">
-      {% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>Previous</span>{{ prev_doc.title }}</a>{% endif %}
-      {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>Next</span>{{ next_doc.title }}</a>{% endif %}
+    <nav class="doc-pager" aria-label="{{ ui.docs_navigation }}">
+      {% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>{{ ui.previous }}</span>{% if prev_doc.lang %}<bdi lang="{{ prev_doc.lang }}">{{ prev_doc.title }}</bdi>{% else %}{{ prev_doc.title }}{% endif %}</a>{% endif %}
+      {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>{{ ui.next }}</span>{% if next_doc.lang %}<bdi lang="{{ next_doc.lang }}">{{ next_doc.title }}</bdi>{% else %}{{ next_doc.title }}{% endif %}</a>{% endif %}
     </nav>
     {% endif %}
   </div>

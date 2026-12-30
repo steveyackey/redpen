@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <header class="page-header">
-  <h1>{{ page.title | default("Archive") }}</h1>
+  <h1>{{ page.title | default(ui.archive) }}</h1>
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 </header>
 {% if posts_by_year %}
@@ -19,6 +19,6 @@
   {% endfor %}
 </div>
 {% else %}
-<p class="empty">No posts yet.</p>
+<p class="empty">{{ ui.no_posts }}</p>
 {% endif %}
 {% endblock %}
