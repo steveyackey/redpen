@@ -199,16 +199,70 @@ try {
   await click(named("Sidebar name"));
   await type("Half typed na");
   write(read().replace("title: Page", "title: Page\ndescription: By an agent"));
-  await until("the new description is there", `return ${named("Description")}.value === "By an agent"`);
+  await sleep(900);
   expect("the field still has its text", await run(`const one = ${named("Sidebar name")}; return [one.value, document.activeElement === one]`), ["Half typed na", true]);
+  expect("which is in no file yet", read().includes("Half typed"), false);
+  await type("me");
   await press("Tab", "Tab", 9);
-  await soon("all of it is saved, also without another letter", () => /sidebar_label: "?Half typed na"?\n/.test(read()));
+  await soon("all of it is saved, and what the agent wrote", () => /sidebar_label: "?Half typed name"?\n/.test(read()) && read().includes("By an agent"));
+  await until("the new description is there", `return ${named("Description")}.value === "By an agent"`);
   await sleep(800);
   await run(`const one = ${named("Description")}; one.focus(); one.setSelectionRange(2, 2); return 1`);
   write(read().replace("title: Page", "title: Other"));
   await until("the new title is there", `return ${named("Title")}.value === "Other"`);
   await type("XY");
   await soon("the caret stayed in the middle", () => read().includes("ByXY an agent"));
+
+  // ---- The same field on both sides asks, like the same paragraph -------------------------------------------------
+  await sleep(800);
+  await click(named("Sidebar name"));
+  await press("End", "End", 35);
+  await type(" mine");
+  write(read().replace(/sidebar_label: .*/, "sidebar_label: By the agent"));
+  await sleep(900);
+  await press("Tab", "Tab", 9);
+  await until("it asks", 'return !document.querySelector("#notice").hidden && document.querySelector("#notice").textContent.startsWith("Someone else changed the same text.")');
+  expect("the agent's name is still in the file", read().includes("sidebar_label: By the agent"), true);
+  await click(button("Use theirs", "#notice"));
+  await until("theirs is in the field", `return ${named("Sidebar name")}.value === "By the agent" && document.querySelector("#notice").hidden`);
+
+  // ---- Text for a code block never lands in another field with the same name ---------------------------------------
+  const codeField = '[...document.querySelectorAll("#details .block-settings label")].find((one) => one.textContent.startsWith("Title"))?.querySelector("input")';
+  for (const wait of [true, false]) {
+    write(`---\ntitle: Page\n---\n\nAlpha one.\n\n\`\`\`js\nold();\n\`\`\`\n`);
+    await until("the code is on the page", `${inPage} return !!root.children[1]?.textContent.includes("old();")`);
+    await sleep(1200);
+    const place = await run(`${inPage} const a = document.querySelector("#page").getBoundingClientRect(), r = root.querySelector("pre .tok").getBoundingClientRect(); return { x: a.x + r.x + 8, y: a.y + r.y + r.height / 2 }`);
+    for (const kind of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type: kind, ...place, button: "left", clickCount: 1 });
+    await until("its settings are there", `return !!${codeField}`);
+    await click(codeField);
+    if (wait) await type("main");
+    write(read().replace("old();", "agent();").replace("title: Page", "title: Page\ndescription: More"));
+    await sleep(900);
+    await type(".js");
+    await press("Tab", "Tab", 9);
+    if (wait) {
+      await until("it asks about the code", 'return !document.querySelector("#notice").hidden && document.querySelector("#notice").textContent.startsWith("Someone else changed the same text.")');
+      await click(button("Keep mine", "#notice"));
+      await soon("the title is at the code", () => read().includes('title="main.js"') && read().includes("description: More"));
+    } else {
+      await until("the agent's code is on the page", `${inPage} return root.children[1].textContent.includes("agent();")`);
+      expect("the form of the block that is gone is closed", await run(`return !!${codeField}`), false);
+    }
+    await sleep(900);
+    expect("the page keeps its title", /^title: Page$/m.test(read()), true);
+  }
+
+  // ---- A half-typed address is no address --------------------------------------------------------------------------
+  await click(named("Address"));
+  await press("End", "End", 35);
+  await type("-ne");
+  write(read().replace("description: More", "description: Even more"));
+  await sleep(1000);
+  expect("nothing is moved while it is typed", read().includes("slug"), false);
+  await type("w");
+  await press("Tab", "Tab", 9);
+  await soon("the whole address is stored, and the agent's words stay", () => /slug: "?[^\n]*-new"?\n/.test(read()) && read().includes("Even more"));
 
   // ---- The view hides no picture, address or formatting that changed along with words ------------------------------
   for (const [old, now, gone, come] of [

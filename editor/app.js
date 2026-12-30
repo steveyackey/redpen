@@ -232,6 +232,7 @@ const app = {
     }
     // Saving brings both together. Without autosave that waits until someone saves.
     if (this.dirty) { if (this.autosave && !this.conflict) await this.save(); return; }
+    if (this.half()) { this.waits = true; return; }
     const old = this.doc.source;
     await this.take(there);
     if (this.viewing) this.drawChanges(); else if (there.hash !== this.ours) this.tellChanged(old, there.source);
@@ -679,6 +680,7 @@ const app = {
       if (saved.doc && this.doc === doc) {
         // While someone writes on, the page takes in the rest with the next save.
         if (this.pending()) this.change();
+        else if (this.half()) this.waits = true;
         else {
           const mine = doc.source;
           this.dirty = false;
@@ -831,7 +833,7 @@ const app = {
     }
     if (!waiting) this.before = there.source;
     const { set } = doc;
-    const fresh = JSON.stringify(doc.fields) !== JSON.stringify(there.fields ?? {}) || !$('details').contains(document.activeElement);
+    const fresh = JSON.stringify(doc.fields) !== JSON.stringify(there.fields ?? {}) || !$('details').contains(document.activeElement) || (settingsFor && !settingsFor.isConnected);
     if (this.mode === 'visual') for (const name of ['title', 'description']) if (doc.fields[name] !== there.fields?.[name]) forceField(name, String(there.fields?.[name] ?? ''));
     Object.assign(doc, there, { fields: there.fields ?? {}, set });
     this.markBroken();
@@ -844,27 +846,35 @@ const app = {
   /** Draw the details, and leave whoever is in them where they are. */
   showDetails() {
     const all = () => [...$('details').querySelectorAll('input, textarea, select, button')];
-    const name = (one) => one.ariaLabel || one.closest('label')?.firstElementChild?.textContent || one.placeholder || one.textContent;
+    const name = (one) => [one.closest('section')?.querySelector('h2')?.textContent, one.tagName, one.ariaLabel || one.closest('label')?.firstElementChild?.textContent || one.placeholder || one.textContent].join('\n');
     const old = document.activeElement;
     const at = all().indexOf(old);
-    const [label, value, start, end] = at < 0 ? [] : [name(old), old.value, old.selectionStart, old.selectionEnd];
-    // Some fields are stored on leaving them. What is typed there so far is in no file.
-    const half = at >= 0 && 'value' in old && old.type !== 'checkbox' && !old.stored && old === entered.field && value !== entered.value;
+    const was = at < 0 ? null : name(old);
     drawDetails();
-    if (at < 0) return;
-    const same = all().filter((one) => one.tagName === old.tagName && name(one) === label);
+    if (!was) return;
+    const same = all().filter((one) => name(one) === was);
     const field = same.find((one) => one === all()[at]) ?? same[0];
     if (!field) return;
     for (let fold = field.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
     field.focus({ preventScroll: true });
-    if (half) {
-      field.value = value;
-      // The browser doesn't count this as typed, so it would not tell when the field is left.
-      let told = false;
-      field.addEventListener('change', () => { told = true; });
-      field.addEventListener('blur', () => setTimeout(() => { if (!told && field.isConnected) field.dispatchEvent(new Event('change', { bubbles: true })); }), { once: true });
-    }
-    if (field.value === value && typeof start === 'number') field.setSelectionRange(start, end);
+    if (field.value === old.value && typeof old.selectionStart === 'number') field.setSelectionRange(old.selectionStart, old.selectionEnd);
+  },
+
+  /** Whether someone is in a field of the details with text that is stored only when they leave it. */
+  half() {
+    const field = document.activeElement;
+    // The Markdown of a block is stored with its button.
+    const source = $('details').querySelector('.block-settings .mono');
+    if (source && settingsFor?.isConnected && source.value !== settingsFor.dataset.rpMd) return true;
+    return field === entered.field && field.isConnected && !field.stored && field.value !== entered.value;
+  },
+  /** A change from outside came meanwhile. It is taken in after that, so that it can't be written over unseen. */
+  waits: false,
+  left() {
+    if (!this.waits || this.half()) return;
+    this.waits = false;
+    if (this.pending()) this.dirty = true;
+    this.refresh().catch(() => {});
   },
 
   /** What the view of changes compares the page with, or nothing when it is closed. */
@@ -964,7 +974,7 @@ let savedBody = '';
 
 const BROKEN = { page: 'No such page', heading: 'No such heading', draft: 'Still a draft' };
 /** What can be a heading in a Markdown file. The server looks properly. */
-const headingLines = (source) => (source.match(/^.*#{1,6} .*$|^.*\n[ >]*(=+|-+)[ \t]*$|<h[1-6].*$/gm) ?? []).join('\n');
+const headingLines = (source) => (source.replace(/^---\r?\n[^]*?\n---\r?\n/, '').match(/^.*#{1,6} .*$|^.*\n[ >]*(=+|-+)[ \t]*$|<h[1-6].*$/gm) ?? []).join('\n');
 
 const emptyHash = async () => (await request('hash')).hash;
 /** The page that the address bar names. */
@@ -1578,6 +1588,7 @@ $('filter').oninput = drawTree;
 // What a field of the details had when it was entered, or when it was last stored.
 let entered = {};
 for (const type of ['focusin', 'change']) $('details').addEventListener(type, ({ target }) => { entered = { field: target, value: target.value }; });
+for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => app.left()));
 $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }

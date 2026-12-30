@@ -329,6 +329,7 @@ function drawDetails() {
   panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main),
     h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map(otherField), add),
     h('section', {}, h('button', { className: 'quiet danger', onclick: () => app.trash() }, 'Move to trash'))].filter(Boolean));
+  if (app.waits) setTimeout(() => app.left());
 }
 
 /** Fields that were just added and have no value yet. */
