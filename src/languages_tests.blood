@@ -650,7 +650,9 @@ test "languages: redpen's templates have no English left in any language that re
 
 test "languages: a file with any name is found from a translated page, as from the original" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
-        let names = ["plain", "a#b", "50%", "w?x", "s p", "é", "a&copy", "a&b", "it's", "(1)", "%23", "a%20b", "x#y%3F", "a+b=c;d"]
+        let names: Vec<str> = ["plain", "a#b", "50%", "s p", "é", "a&copy", "a&b", "it's", "(1)", "%23", "a%20b", "x#y%3F", "a+b=c;d"]
+        // Windows has no files with such a name.
+        if !std.os.windows() { names.push("w?x") }
         for setting in ["", "fingerprint: true\n"] {
             pv_site("/s")?
             let yaml = std.sys.Fs.read_text("/s/site.yaml")?
