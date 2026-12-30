@@ -109,7 +109,7 @@ tag: page tag posts paginator
 topics: page topics
 topic: page topic topics posts
 search: page search_entries
-404: page
+404: page ui
 mine: page
 """
 
@@ -145,6 +145,11 @@ priv fn promise_site(root: str, config: str) needs { std.sys.Fs } fails { std.sy
         write_text_file(root, "words/$path", "---\n$front\n---\n\n$body\n")?
     }
     if config.contains("docs_versions") { for name in ["a", "old"] { write_text_file(root, "words/docs-versions/1.0/use/$name.md", "---\ntitle: $name\n---\n\nOld.\n")? } }
+    if config.contains("languages: ") {
+        write_text_file(root, "$TRANSLATIONS_DIR/ar/site.yaml", "title: Arabic\nui:\n  search: Mine\n")?
+        write_text_file(root, "$TRANSLATIONS_DIR/ar/words/docs/use/a.md", "---\ntitle: Alif\nslug: alif\ntranslation_of: \"0\"\n---\n\nSee [b](b.md).\n")?
+        write_text_file(root, "$TRANSLATIONS_DIR/ar/words/posts/second.md", "---\ntitle: Two\ndate: 2026-01-03\n---\n\nMore.\n")?
+    }
     write_text_file(root, "looks/index.html", "${std.sys.Fs.read_text("$root/looks/index.html")?}<link rel=\"stylesheet\" href=\"/look.css\">\n")?
     write_text_file(root, "files/words.txt", "x\n")?
     write_text_file(root, "files/look.css", "a{}\n")?
@@ -254,6 +259,65 @@ const PROMISED_VERSIONS: str = r#"
   page.robots = "noindex"
   page.url = "/search/1.0/"
 /search/1.0/index.json
+"#
+
+test "promise: `languages` keeps its meaning, and what the pages get" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } { assert promise_broken("$PROMISE_CONFIG\nlanguages: [de, {code: ar, name: Arabi}]\nui: {search: Finden}\n", PROMISED_LANGUAGES)? == "" }
+}
+
+const PROMISED_LANGUAGES: str = r#"
+/404.html
+  ui.search = "Finden"
+  ui.next = "Weiter"
+/ar/404.html
+  ui.search = "Mine"
+/index.html
+  site.language = "de"
+  site.text_dir = "ltr"
+/ar/index.html
+  site.language = "ar"
+  site.text_dir = "rtl"
+  site.title = "Arabic"
+  site.base_url = "https://all.example/team/ar"
+/manual/use/a/index.html
+  page.permalink = "https://all.example/team/manual/use/a/"
+  page.languages[0].code = "de"
+  page.languages[0].name = "Deutsch"
+  page.languages[0].dir = "ltr"
+  page.languages[0].url = "/manual/use/a/"
+  page.languages[0].current = true
+  page.languages[0].translated = true
+  page.languages[1].code = "ar"
+  page.languages[1].name = "Arabi"
+  page.languages[1].dir = "rtl"
+  page.languages[1].url = "/ar/manual/use/alif/"
+  page.languages[1].current = false
+  page.languages[1].translated = true
+  page.hreflang[0].code = "de"
+  page.hreflang[0].url = "https://all.example/team/manual/use/a/"
+  page.hreflang[1].code = "x-default"
+  page.hreflang[2].code = "ar"
+  page.hreflang[2].url = "https://all.example/team/ar/manual/use/alif/"
+/ar/manual/use/alif/index.html
+  page.title = "Alif"
+  page.translation_of = "0"
+  page.permalink = "https://all.example/team/ar/manual/use/alif/"
+  page.languages[0].url = "/de/manual/use/a/"
+  prev_doc.lang = "de"
+/ar/manual/use/alif/index.md
+/ar/manual/use/b/index.html
+  page.title = "The letter B"
+  page.shown_language = "de"
+  page.shown_dir = "ltr"
+  page.permalink = "https://all.example/team/manual/use/b/"
+  page.languages[1].translated = false
+no /ar/manual/use/b/index.md
+no /ar/news/first/index.html
+/ar/news/second/index.html
+/ar/rss.xml
+/ar/search-index.json
+/ar/llms.txt
+/ar/tags/index.html
 "#
 
 const PROMISED_OFF: str = r#"

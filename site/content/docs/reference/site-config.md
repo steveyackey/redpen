@@ -17,6 +17,8 @@ updated: "2026-12-30"
 | `url` | none | Alias for `base_url`; used only when `base_url` is absent |
 | `author` | `""` | Feed managing editor and default author/publisher in JSON-LD |
 | `language` | `"en"` | `<html lang>` and JSON-LD `inLanguage` |
+| `languages` | none | Languages of the site, the main one first, such as `[en, de]`. An entry is a code or `{code: de, name: Deutsch}`. `redpen new translation` writes it. The main one is also `language`. A list of several has no effect before there is a `content/translations/` folder. See [Translate your site](../guides/translations.md) |
+| `ui` | none | On a site with `languages`: words of redpen that you want otherwise, such as `search: Find`. The [names](template-context.md#words) are in the template context reference |
 
 ## Directories and paths
 
@@ -115,6 +117,7 @@ All `site.yaml` keys are available on `site`, including unknown keys. redpen als
 | Context key | Value |
 | --- | --- |
 | `site.title`, `site.description`, `site.base_url`, `site.url`, `site.author`, `site.language` | Normalized core fields (`site.url` mirrors `base_url`) |
+| `site.text_dir` | `"ltr"` or `"rtl"`, on a site with `languages` |
 | `site.blog_path`, `site.blog_title`, `site.docs_path`, `site.docs_title`, `site.docs_description`, `site.docs_dir` | Path and label settings |
 | `site.feed_url` | Absolute feed URL, or `""` when `feed_path` is empty |
 | `site.has_docs` | `true` when docs mode is active (`docs_dir` contains Markdown) |

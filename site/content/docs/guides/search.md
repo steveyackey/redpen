@@ -42,7 +42,7 @@ Each entry has this shape:
 | `title`, `url`, `permalink` | Page title, address from the top of the site (without the path of `base_url`, if it has one), and full address built from `base_url` |
 | `kind` | `"post"`, `"page"`, or `"doc"` |
 | `section` | For docs, the section path relative to `docs_dir`; otherwise `""` |
-| `lang` | Reserved language field; currently empty in generated entries |
+| `lang` | Reserved; empty. On a site in [several languages](translations.md), each language has an index of its own, such as `/de/search-index.json` |
 | `description`, `excerpt` | Summary metadata |
 | `tags` | Frontmatter tags (after singular `tag` merge) |
 | `date` | ISO date or `""` |

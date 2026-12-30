@@ -268,7 +268,7 @@ To see or write the other files too, add `--all`. That includes files that are y
 
 ## Accessibility checklist
 
-- `<html lang>` from `site.language`, viewport meta, and one `<h1>` per page.
+- `<html lang>` from `site.language`, `dir="rtl"` for [languages](translations.md) that are read from right to left, viewport meta, and one `<h1>` per page.
 - Landmarks: header, nav, main, footer; a skip link to `#main`.
 - Visible `:focus-visible` styles and contrast-checked colors in both light and dark mode.
 - `aria-current="page"` in docs navigation and pagination; `rel="prev"`/`rel="next"` on pager and post navigation.

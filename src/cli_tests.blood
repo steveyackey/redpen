@@ -349,7 +349,7 @@ test "cli: check validates config, templates, and content" {
         assert c.field("ok")?.as_bool()? == true
         assert c.field("pages")?.as_u64()? == 1u64
         assert c.field("posts")?.as_u64()? == 1u64
-        assert c.field("templates")?.as_u64()? == 35u64
+        assert c.field("templates")?.as_u64()? == 36u64
         assert c.field("docs")?.as_u64()? == 3u64
         assert !std.sys.Fs.exists("/site/public")?
 
