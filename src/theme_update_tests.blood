@@ -120,14 +120,64 @@ test "update-theme: a site under a path updates, and has the path in the new tem
     }
 }
 
-test "update-theme: a site from any release shows first, then gets every new file, and can go back" {
-    // Every release in memory, which takes a tenth of the time, and some of them on the disk of the system.
-    if !std.os.windows() {
-        provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
-            theme_test_temp("")?
-            for kind in ["starter", "theme"] { for release in theme_test_releases(kind) { theme_test_update("", kind, release)? } }
-        }
+/// Updates from every third release of `kind`, from the one at `first` on, in memory. Each release that
+/// changes the theme adds one, so they are split over several tests: a test may take 30 seconds, also on a slow machine.
+priv fn theme_test_third(kind: str, first: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Env.TestControl, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    theme_test_temp("")?
+    let releases = theme_test_releases(kind)
+    for i in 0..releases.len() { if i % 3u64 == first { theme_test_update("", kind, releases[i])? } }
+}
+
+test "update-theme: a site from any release of the starter, first third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_third("starter", 0u64)?
     }
+}
+
+test "update-theme: a site from any release of the starter, second third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_third("starter", 1u64)?
+    }
+}
+
+test "update-theme: a site from any release of the starter, last third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_third("starter", 2u64)?
+    }
+}
+
+test "update-theme: a site from any release of the theme, first third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_third("theme", 0u64)?
+    }
+}
+
+test "update-theme: a site from any release of the theme, second third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_third("theme", 1u64)?
+    }
+}
+
+test "update-theme: a site from any release of the theme, last third" {
+    // On Windows, only the test on the disk of the system: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_third("theme", 2u64)?
+    }
+}
+
+test "update-theme: a site from any release shows first, then gets every new file, and can go back" {
+    // Some of them on the disk of the system.
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let disk = std.r#test.TempDir.with_prefix("redpen-theme-test")?
         defer std.r#test.TempDir.close_quiet(move disk)
