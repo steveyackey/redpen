@@ -284,7 +284,9 @@ test "hooks: a script that doesn't say what runs it, and a terminal that closes 
         defer std.sys.Signals.close(move stop) ?? ()
         let host = hook_host(at)?
         let plain = begin_hook("plain", ["./plain"], "$at/log")
-        assert run_hook(["./plain"], host, stop, mut plain) is .Failed(why) && why.contains("write `sh ./plain`")
+        let end = run_hook(["./plain"], host, stop, mut plain)
+        // A Mac runs such a file with `sh` by itself.
+        if std.os.macos() { assert end is .Finished && finish_hook(mut plain, .Finished) == "hi\n" } else { assert end is .Failed(why) && why.contains("write `sh ./plain`") }
         let lost = begin_hook("lost", ["./lost"], "$at/log")
         assert run_hook(["./lost"], host, stop, mut lost) is .Failed(why) && why.contains("first line")
         assert stop_signals(true).contains(std.sys.Signal.Hup) != ignored
