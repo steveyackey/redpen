@@ -55,7 +55,7 @@ priv fn find_text(p: Preview, query: str) -> Reply needs {} {
     let best: Vec<Value> = Vec.new()
     let rest: Vec<Value> = Vec.new()
     if !words.is_empty() {
-        for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] {
+        for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
             for d in docs {
                 if best.len() >= EDIT_FOUND { break }
                 // Cheap and nearly always enough to rule a page out.

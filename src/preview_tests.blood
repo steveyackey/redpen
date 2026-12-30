@@ -50,6 +50,15 @@ priv fn pv_drift(mut p: Preview) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks
 
 test "preview: every output equals the file a build writes, and nothing is written" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        pv_site("/v")?
+        assert new_version("/v", "2.0", "1.0").is_ok()
+        let versions = Preview.open("/v", false)
+        let old = pv_outputs(mut versions)?
+        let _ = build_site("/v", .None, false)?
+        assert old.contains("docs/1.0/guide/one/index.html") && old.contains("search/1.0/index.html")
+        assert read_manifest_paths("/v/public").len() == old.len()
+        for rel in read_manifest_paths("/v/public") { assert old.lookup(rel) == .Some(std.sys.Fs.read_text("/v/public/$rel")?) }
+
         pv_site("/s")?
         let p = Preview.open("/s", false)
         assert p.error == .None

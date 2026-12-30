@@ -39,7 +39,7 @@ priv fn json_paths(paths: Vec<str>) -> str { value_json(Value.List(strings_to_va
 /// The sidebar as text: `alpha: index a1 a2; beta: b1`.
 priv fn sidebar(p: Preview) -> str {
     let out: Vec<str> = Vec.new()
-    for s in p.site.sections {
+    for s in p.site.sets[0].sections {
         if s.slug.is_empty() || s.slug == "guide" { continue }
         let pages: Vec<str> = Vec.new()
         for d in s.pages { if !doc_is_hidden(d) { pages.push(file_stem(d.source).clone()) } }
@@ -195,7 +195,7 @@ test "editor: sections are placed, named and given another address, with undo" {
 
         let (named, renamed) = ed_call(mut p, "POST", at, "{\"action\":\"rename\",\"section\":\"alpha\",\"title\":\"First: steps\"}")
         assert named == 200u16
-        assert docs_section_title(p.site.sections, "alpha") == "First: steps"
+        assert docs_section_title(p.site.sets[0].sections, "alpha") == "First: steps"
         assert undo_all(mut p, renamed) == 200u16
         assert same_files(sec_files(root)?, before)
 

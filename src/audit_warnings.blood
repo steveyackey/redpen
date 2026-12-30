@@ -211,7 +211,7 @@ priv fn read_sitemap(out_root: str, path: str, base: str, nested: bool) -> Vec<(
 }
 
 /// The sitemap lists exactly the pages a search engine may show, at their canonical addresses.
-priv fn sitemap_warnings(mut found: Findings, out_root: str, canonicals: Vec<(str, str)>, noindex: Set<str>, today: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn sitemap_warnings(mut found: Findings, out_root: str, canonicals: Vec<(str, str)>, noindex: Set<str>, today: str, older: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(join_path(out_root, "sitemap.xml"))? { return }
     let base = ""
     let by_page: Map<str, str> = Map.new()
@@ -241,17 +241,20 @@ priv fn sitemap_warnings(mut found: Findings, out_root: str, canonicals: Vec<(st
     }
     for c in canonicals {
         // The search page has nothing to find, so the sitemap leaves it out.
-        if c.0 != "search/index.html" && !listed.contains(c.0) && !noindex.contains(c.0) { warn(mut found, "page missing from the sitemap (robots: noindex keeps it out of search)", c.0) }
+        if c.0 != "search/index.html" && !listed.contains(c.0) && !noindex.contains(c.0) && !older.any(|top| c.0.starts_with(top)) { warn(mut found, "page missing from the sitemap (robots: noindex keeps it out of search)", c.0) }
     }
 }
 
-/// Warnings for the HTML files of the built site in `out_root`, which `pages` has in order.
-priv fn audit_warnings(out_root: str, pages: Vec<PageAudit>, today: str) -> Vec<AuditWarning> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Warnings for the HTML files of the built site in `out_root`, which `pages` has in order. Pages of the versions
+/// `older` are not in the sitemap, and have the titles of the current pages.
+priv fn audit_warnings(out_root: str, pages: Vec<PageAudit>, today: str, older: Vec<DocPlace>, docs_path: str) -> Vec<AuditWarning> needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Findings = no_findings()
     let titles: Findings = no_findings()
     let descriptions: Findings = no_findings()
     let canonicals: Vec<(str, str)> = Vec.new()
     let noindex: Set<str> = Set.new()
+    let old: Vec<str> = Vec.new()
+    for v in older { old.push("$docs_path/${v.version}/") }
     for page in pages {
         let rel = page.rel
         let facts = page.facts
@@ -261,11 +264,11 @@ priv fn audit_warnings(out_root: str, pages: Vec<PageAudit>, today: str) -> Vec<
         if facts.robots.contains("noindex") || facts.robots.contains("none") { noindex.insert(rel.clone()) }
         canonicals.push((rel.clone(), facts.canonical.clone()))
         // The sitemap leaves the search page out, so its title competes with no other.
-        if rel == "search/index.html" { continue }
+        if is_search_page(rel, older) || old.any(|top| rel.starts_with(top)) { continue }
         if !facts.title.is_empty() { warn(mut titles, facts.title, rel) }
         if !facts.description.is_empty() { warn(mut descriptions, facts.description, rel) }
     }
-    sitemap_warnings(mut found, out_root, canonicals, noindex, today)?
+    sitemap_warnings(mut found, out_root, canonicals, noindex, today, old)?
     let out = found.list
     for t in titles.list { if t.pages.len() > 1u64 { out.push(AuditWarning { message: "same title \"${t.message}\"", pages: t.pages.clone() }) } }
     for d in descriptions.list { if d.pages.len() > 1u64 { out.push(AuditWarning { message: "same description \"${d.message}\"", pages: d.pages.clone() }) } }

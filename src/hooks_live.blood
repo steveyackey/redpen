@@ -146,6 +146,7 @@ priv fn hook_sources(p: Preview) -> Vec<(str, Option<std.sys.Stat>)> needs { std
     ] {
         for m in marks { if m.stat.is_some() { out.push(("$dir/${m.rel}", m.stat)) } }
     }
+    for f in p.seen.older { for m in f.marks { if m.stat.is_some() { out.push(("${place_dir(p.cfg, f.place)}/${m.rel}", m.stat)) } } }
     for (word, stat) in named_files(p.hooks) { out.push((word.clone(), stat)) }
     out
 }
@@ -214,7 +215,7 @@ priv fn note_made(mut p: Preview, written: [str], by_person: bool) {
             p.hooks.made[i] = kept
         }
         let content = false
-        for dir in [p.cfg.posts_dir.clone(), p.cfg.pages_dir.clone(), p.cfg.docs_dir.clone()] { if path.starts_with("$dir/") { content = true } }
+        for dir in [p.cfg.posts_dir.clone(), p.cfg.pages_dir.clone(), p.cfg.docs_dir.clone(), versions_dir(p.cfg.docs_dir)] { if path.starts_with("$dir/") { content = true } }
         if content && p.hooks.pace.running && !by_person { p.hooks.made[p.hooks.at].push(path.clone()) }
     }
 }

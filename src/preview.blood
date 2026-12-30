@@ -37,7 +37,18 @@ struct SiteFiles {
     posts: Vec<FileMark>
     pages: Vec<FileMark>
     docs: Vec<FileMark>
+    /// Older versions of the docs, in the order of `docs_versions`.
+    older: Vec<PlaceFiles>
+    /// Folders beside them that have pages and that `docs_versions` does not name.
+    unlisted: Vec<str>
     assets: Vec<FileMark>
+}
+
+/// The files of one older version.
+@derive(Eq)
+struct PlaceFiles {
+    place: DocPlace
+    marks: Vec<FileMark>
 }
 
 struct UnsavedText {
@@ -47,7 +58,7 @@ struct UnsavedText {
 
 @derive(Eq)
 struct SourceFile {
-    kind: DocKind
+    place: DocPlace
     rel: str
 }
 
@@ -90,7 +101,7 @@ pub struct Preview {
 }
 
 priv fn no_files() -> SiteFiles {
-    SiteFiles { config: .None, templates: Vec.new(), posts: Vec.new(), pages: Vec.new(), docs: Vec.new(), assets: Vec.new() }
+    SiteFiles { config: .None, templates: Vec.new(), posts: Vec.new(), pages: Vec.new(), docs: Vec.new(), older: Vec.new(), unlisted: Vec.new(), assets: Vec.new() }
 }
 
 /// Load the site at `root`. Problems in its sources are reported in `error`.
@@ -148,8 +159,8 @@ priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.s
     let before = std.mem.replace(mut p.seen, move files)
     p.version += 1u64
     if p.version > 1u64 {
-        for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
-            for rel in changed_files(doc_marks(before, kind), doc_marks(p.seen, kind)) { note_recent(mut p, kind, rel) }
+        for place in site_places(p.cfg) {
+            for rel in changed_files(place_marks(before, place), place_marks(p.seen, place)) { note_recent(mut p, place, rel) }
         }
     }
     p.assets.clear()
@@ -204,7 +215,7 @@ pub fn Preview.touched(p: Preview) -> bool needs { std.sys.Fs } {
         if m.rel.ends_with(".css") && stat_or_none("${p.root}/${p.cfg.static_dir}/${m.rel}") != m.stat { return true }
     }
     for f in p.recent {
-        if doc_mark(p, f) != seen_mark(doc_marks(p.seen, f.kind), f.rel) { return true }
+        if doc_mark(p, f) != seen_mark(place_marks(p.seen, f.place), f.rel) { return true }
     }
     false
 }
@@ -217,9 +228,15 @@ priv fn doc_marks(files: SiteFiles, kind: DocKind) -> [FileMark] {
     match kind { .Post => files.posts.view_of(), .Page => files.pages.view_of(), .Doc => files.docs.view_of() }
 }
 
+priv fn place_marks(files: SiteFiles, place: DocPlace) -> [FileMark] {
+    if place.version.is_empty() { return doc_marks(files, place.kind) }
+    for i in 0..files.older.len() { if files.older[i].place == place { return files.older[i].marks.view_of() } }
+    files.docs[0u64..0u64]
+}
+
 /// How a document stands now, or `None` when it is gone.
 priv fn doc_mark(p: Preview, f: SourceFile) -> Option<FileMark> needs { std.sys.Fs } {
-    let path = "${docs_dir_of(p.cfg, f.kind)}/${f.rel}"
+    let path = "${place_dir(p.cfg, f.place)}/${f.rel}"
     let stat = stat_or_none("${p.root}/$path")
     let edit = if p.unsaved.get_view(path) is .Some(u) { u.edit } else { 0u64 }
     if stat is .None && edit == 0u64 { .None } else { .Some(FileMark { rel: f.rel.clone(), stat: stat, edit: edit }) }
@@ -250,12 +267,16 @@ priv fn scan_touched(p: Preview) -> SiteFiles needs { std.sys.Fs } {
         if files.assets[i].rel.ends_with(".css") { files.assets[i].stat = stat_or_none("${p.root}/${p.cfg.static_dir}/${files.assets[i].rel}") }
     }
     for f in p.recent {
-        let i = mark_position(doc_marks(files, f.kind), f.rel)
+        let i = mark_position(place_marks(files, f.place), f.rel)
         let now = doc_mark(p, f)
         if i == u64.MAX && now is .None { continue }
         let .Some(mark) = now else { return scan_site(p, files.config) }
         if i == u64.MAX { return scan_site(p, files.config) }
-        match f.kind {
+        if !f.place.version.is_empty() {
+            for k in 0..files.older.len() { if files.older[k].place == f.place { files.older[k].marks[i] = mark.clone() } }
+            continue
+        }
+        match f.place.kind {
             .Post => { files.posts[i] = mark },
             .Page => { files.pages[i] = mark },
             .Doc => { files.docs[i] = mark },
@@ -264,8 +285,8 @@ priv fn scan_touched(p: Preview) -> SiteFiles needs { std.sys.Fs } {
     files
 }
 
-priv fn note_recent(mut p: Preview, kind: DocKind, rel: str) {
-    let file = SourceFile { kind: kind, rel: rel.clone() }
+priv fn note_recent(mut p: Preview, place: DocPlace, rel: str) {
+    let file = SourceFile { place: place.clone(), rel: rel.clone() }
     if p.recent.contains(file) { return }
     if p.recent.len() >= RECENT_FILES { let _ = try p.recent.remove(0u64) }
     p.recent.push(file)
@@ -287,9 +308,9 @@ priv fn preview_clear_text(mut p: Preview, path: str) {
 }
 
 priv fn note_path(mut p: Preview, path: str) {
-    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
-        let dir = "${docs_dir_of(p.cfg, kind)}/"
-        if path.starts_with(dir) { note_recent(mut p, kind, path[dir.len()..path.len()].clone()) }
+    for place in site_places(p.cfg) {
+        let dir = "${place_dir(p.cfg, place)}/"
+        if path.starts_with(dir) { note_recent(mut p, place, path[dir.len()..path.len()].clone()) }
     }
 }
 
@@ -297,7 +318,7 @@ priv fn note_path(mut p: Preview, path: str) {
 /// no such output. Text is the same as `redpen build` writes.
 pub fn Preview.render(mut p: Preview, rel: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let .Some(job) = p.routes.lookup(rel) else { return .None }
-    if job_source(p.site, job) is .Some(f) { note_recent(mut p, f.kind, f.rel) }
+    if job_source(p.site, job) is .Some(f) { note_recent(mut p, f.place, f.rel) }
     if p.cache.get_view(rel) is .Some(text) { return .Some(text.to_owned()) }
     if p.listing_stale && (job is .Home || job is .Page(_)) {
         p.site.listing = site_listing(p.site.ts, p.site.shared, p.site.summaries, p.site.topics)
@@ -334,19 +355,21 @@ pub fn Preview.static_file(p: Preview, rel: str) -> Option<str> {
 pub fn Preview.source_of(p: Preview, rel: str) -> Option<str> {
     let .Some(job) = p.routes.lookup(rel) else { return .None }
     let .Some(f) = job_source(p.site, job) else { return .None }
-    .Some("${docs_dir_of(p.cfg, f.kind)}/${f.rel}")
+    .Some("${place_dir(p.cfg, f.place)}/${f.rel}")
 }
 
 priv fn job_source(b: SiteBuild, job: Job) -> Option<SourceFile> {
     match job {
-        .Post(i) => .Some(SourceFile { kind: .Post, rel: b.posts[i].source.clone() }),
-        .Page(i) => .Some(SourceFile { kind: .Page, rel: b.pages[i].source.clone() }),
-        .Doc(i) => .Some(SourceFile { kind: .Doc, rel: b.docs[i].source.clone() }),
-        .Home => if b.has_home { .Some(SourceFile { kind: .Page, rel: b.pages[0].source.clone() }) } else { .None },
-        .DocsLanding => match b.landing { .Some(d) => .Some(SourceFile { kind: .Doc, rel: d.source.clone() }), .None => .None },
+        .Post(i) => .Some(source_file(b.posts[i])),
+        .Page(i) => .Some(source_file(b.pages[i])),
+        .Doc(s, i) => .Some(source_file(b.sets[s].docs[i])),
+        .Home => if b.has_home { .Some(source_file(b.pages[0])) } else { .None },
+        .DocsLanding(s) => match b.sets[s].landing { .Some(d) => .Some(source_file(d)), .None => .None },
         _ => .None,
     }
 }
+
+priv fn source_file(d: Doc) -> SourceFile { SourceFile { place: doc_place(d), rel: d.source.clone() } }
 
 /// Counts for the startup message: standalone pages, posts, and files a build would write.
 pub fn Preview.counts(p: Preview) -> (u64, u64, u64) {
@@ -373,7 +396,7 @@ priv fn stat_or_none(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
 }
 
 priv fn same_sources(a: SiteFiles, b: SiteFiles) -> bool {
-    a.config == b.config && a.templates == b.templates && a.posts == b.posts && a.pages == b.pages && a.docs == b.docs
+    a.config == b.config && a.templates == b.templates && a.posts == b.posts && a.pages == b.pages && a.docs == b.docs && a.older == b.older && a.unlisted == b.unlisted
 }
 
 /// Names that were added, removed or modified.
@@ -445,29 +468,35 @@ priv fn scan_tree(p: Preview, rel_dir: str, markdown: bool) -> Vec<FileMark> nee
 }
 
 priv fn scan_site(p: Preview, config: Option<std.sys.Stat>) -> SiteFiles needs { std.sys.Fs } {
+    let older: Vec<PlaceFiles> = Vec.new()
+    for place in version_places(p.cfg) { older.push(PlaceFiles { place: place.clone(), marks: scan_tree(p, place_dir(p.cfg, place), true) }) }
     SiteFiles {
         config: config,
         templates: scan_tree(p, p.cfg.templates_dir, false),
         posts: scan_tree(p, p.cfg.posts_dir, true),
         pages: scan_tree(p, p.cfg.pages_dir, true),
         docs: scan_tree(p, p.cfg.docs_dir, true),
+        older: older,
+        unlisted: unlisted_versions(p.root, p.cfg),
         assets: scan_tree(p, p.cfg.static_dir, false),
     }
 }
 
-priv fn pool_key(kind: DocKind, rel: str) -> str { "${kind_label(kind)}:$rel" }
+priv fn pool_key(place: DocPlace, rel: str) -> str { "${kind_label(place.kind)}:${place.version}:$rel" }
 
 /// Parse the documents of one directory that are new or modified since `loaded`. Fails with a
 /// message naming the file.
-priv fn parse_changed(p: Preview, kind: DocKind, ts: TemplateSet, loaded: [FileMark], now: [FileMark], mut out: Vec<Doc>) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
-    let rel_dir = docs_dir_of(p.cfg, kind)
+priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [FileMark], now: [FileMark], mut out: Vec<Doc>) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
+    let rel_dir = place_dir(p.cfg, place)
+    let kind = place.kind
+    let version = place.version.clone()
     let present: Set<str> = Set.new()
     for m in now { present.insert(m.rel.clone()) }
     let names: Vec<str> = Vec.new()
     for rel in changed_files(loaded, now) {
         if present.contains(rel) { names.push(rel.clone()) }
     }
-    let prefix = if kind is .Doc { p.cfg.docs_path.clone() } else { p.cfg.blog_path.clone() }
+    let prefix = place_prefix(p.cfg, place)
     let excerpt_len = p.cfg.excerpt_len
     let raw_html = p.cfg.allow_raw_html
     let parsed = std.tasks.par_map_dynamic(names, PAR_TILE, { rel =>
@@ -477,7 +506,7 @@ priv fn parse_changed(p: Preview, kind: DocKind, ts: TemplateSet, loaded: [FileM
                 .Some(u) => u.text.clone(),
                 .None => std.sys.Fs.read_text("${p.root}/$path")?,
             }
-            .Ok(doc_from_source_with(kind, rel, source_text(src), prefix, excerpt_len, raw_html, ts)?)
+            .Ok(doc_from_source_with(kind, rel, source_text(src), prefix, excerpt_len, raw_html, ts, version)?)
         } catch {
             std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
             std.Malformed { at } => .Err("$path: malformed input at byte $at"),
@@ -522,8 +551,8 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     let old = base.clone()
     for rel in changed_files(base.templates, p.seen.templates) { if rel.starts_with(COMPONENT_DIR) { old = no_files() } }
     let parsed: Vec<Doc> = Vec.new()
-    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
-        if problem is .None { problem = parse_changed(p, kind, ts, doc_marks(old, kind), doc_marks(p.seen, kind), mut parsed) }
+    for place in site_places(p.cfg) {
+        if problem is .None { problem = parse_changed(p, place, ts, place_marks(old, place), place_marks(p.seen, place), mut parsed) }
     }
     settle_images(site_path(p.cfg.base_url), p.assets, mut parsed)
     if problem is .Some(message) {
@@ -549,20 +578,27 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     let pool: Map<str, Doc> = Map.new()
     let drafts = std.mem.take(mut p.drafts)
     if keep {
-        for d in move std.mem.take(mut p.site.posts) { pool.insert(pool_key(.Post, d.source), d) }
-        for d in move std.mem.take(mut p.site.pages) { pool.insert(pool_key(.Page, d.source), d) }
-        for d in move std.mem.take(mut p.site.docs) { pool.insert(pool_key(.Doc, d.source), d) }
-        if p.site.landing is .Some(d) { pool.insert(pool_key(.Doc, d.source), d.clone()) }
-        for d in move drafts { pool.insert(pool_key(d.kind, d.source), d) }
+        for d in move std.mem.take(mut p.site.posts) { pool.insert(pool_key(doc_place(d), d.source), d) }
+        for d in move std.mem.take(mut p.site.pages) { pool.insert(pool_key(doc_place(d), d.source), d) }
+        for s in 0..p.site.sets.len() {
+            for d in move std.mem.take(mut p.site.sets[s].docs) { pool.insert(pool_key(doc_place(d), d.source), d) }
+            if p.site.sets[s].landing is .Some(d) { pool.insert(pool_key(doc_place(d), d.source), d.clone()) }
+        }
+        for d in move drafts { pool.insert(pool_key(doc_place(d), d.source), d) }
     }
-    for d in move parsed { pool.insert(pool_key(d.kind, d.source), d) }
-    let posts = published_from(mut p, mut pool, .Post, p.seen.posts.clone())
-    let pages = published_from(mut p, mut pool, .Page, p.seen.pages.clone())
-    let docs = published_from(mut p, mut pool, .Doc, p.seen.docs.clone())
+    for d in move parsed { pool.insert(pool_key(doc_place(d), d.source), d) }
+    let posts: Vec<Doc> = Vec.new()
+    let pages: Vec<Doc> = Vec.new()
+    let docs: Vec<Doc> = Vec.new()
+    for place in site_places(p.cfg) {
+        let found = published_from(mut p, mut pool, place, place_marks(p.seen, place).to_vec())
+        match place.kind { .Post => posts.append_move(found), .Page => pages.append_move(found), .Doc => docs.append_move(found) }
+    }
     link_collections(p.cfg, ts, mut posts, mut pages, mut docs)
     let cfg = p.cfg.clone()
     cfg.raw = settled_image(site_path(cfg.base_url), p.assets, cfg.raw) ?? cfg.raw
     p.site = derive_site(cfg, ts, posts, pages, docs)
+    p.site.unlisted = p.seen.unlisted.clone()
     p.has_site = true
     p.listing_stale = false
     p.loaded = p.seen.clone()
@@ -580,9 +616,13 @@ priv fn swap_bodies(mut p: Preview, docs: Vec<Doc>) -> bool {
 
 /// Whether no document was added or removed.
 priv fn same_names(a: SiteFiles, b: SiteFiles) -> bool {
-    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
-        let before = doc_marks(a, kind)
-        let after = doc_marks(b, kind)
+    if a.unlisted != b.unlisted || a.older.len() != b.older.len() { return false }
+    let places: Vec<DocPlace> = Vec.new()
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] { places.push(DocPlace { kind: kind, version: "" }) }
+    for f in b.older { places.push(f.place.clone()) }
+    for place in places {
+        let before = place_marks(a, place)
+        let after = place_marks(b, place)
         if before.len() != after.len() { return false }
         for i in 0..before.len() {
             if before[i].rel != after[i].rel { return false }
@@ -591,11 +631,11 @@ priv fn same_names(a: SiteFiles, b: SiteFiles) -> bool {
     true
 }
 
-priv fn published_from(mut p: Preview, mut pool: Map<str, Doc>, kind: DocKind, marks: Vec<FileMark>) -> Vec<Doc> {
+priv fn published_from(mut p: Preview, mut pool: Map<str, Doc>, place: DocPlace, marks: Vec<FileMark>) -> Vec<Doc> {
     let drafts = p.force_drafts || p.cfg.include_drafts
     let out: Vec<Doc> = Vec.with_capacity(marks.len())
     for m in marks {
-        if pool.remove(pool_key(kind, m.rel)) is .Some(d) {
+        if pool.remove(pool_key(place, m.rel)) is .Some(d) {
             if drafts || !d.draft { out.push(d) } else { p.drafts.push(d) }
         }
     }

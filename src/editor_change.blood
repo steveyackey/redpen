@@ -312,8 +312,8 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         if !now.is_empty() && !place.1.is_empty() && !taken.insert(now.clone()) { return .Some("Two of the pages would have the address $now. Nothing was changed.") }
         if address_key(place.0) != now && going.known.contains(now) && !going.moved.contains(now) { return .Some("Another page already has the address $now. Nothing was changed.") }
     }
-    if p.site.landing is .Some(d) { if follow_doc(p, mut plan, d, places, going)? is .Some(problem) { return .Some(problem) } }
-    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] {
+    if p.site.sets[0].landing is .Some(d) { if follow_doc(p, mut plan, d, places, going)? is .Some(problem) { return .Some(problem) } }
+    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
         for d in docs { if follow_doc(p, mut plan, d, places, going)? is .Some(problem) { return .Some(problem) } }
     }
     .None
@@ -322,8 +322,8 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
 /// The addresses of all pages and files of the site.
 priv fn known_addresses(p: Preview) -> Set<str> {
     let known: Set<str> = Set.new()
-    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] { for d in docs { known.insert(address_key(d.url)) } }
-    if p.site.landing is .Some(d) { known.insert(address_key(d.url)) }
+    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] { for d in docs { known.insert(address_key(d.url)) } }
+    if p.site.sets[0].landing is .Some(d) { known.insert(address_key(d.url)) }
     for rel in p.assets.items_view() { known.insert("/$rel") }
     known
 }
@@ -343,7 +343,7 @@ priv fn copied_links(p: Preview, text: str, from: str, to: str) -> str needs { s
 
 /// The file `path` of the collection `kind`, for the links in it.
 priv fn link_from(p: Preview, kind: DocKind, path: str) -> LinkFrom {
-    LinkFrom { kind: kind, rel: path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()].clone() }
+    LinkFrom { kind: kind, rel: path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()].clone(), version: "" }
 }
 
 /// Update the links in one document.

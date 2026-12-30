@@ -6,7 +6,7 @@
     </nav>
     <div class="header-tools">
       {% if site.search_ui %}
-      {% if site.page_script and site.search_index and page.url != "/search/" %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
+      {% if site.page_script and site.search_index and page.url != site.search_url %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
       <a class="search-button" href="{{ site.search_url | default("/search/") }}" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span></a>
       {% endif %}
       {% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}

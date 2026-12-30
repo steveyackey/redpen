@@ -35,7 +35,7 @@ priv fn with_version_line(text: str, to: str) -> Option<str> {
     while at < text.len() && !found {
         let next = (find_from(text, at, "\n") ?? text.len() - 1u64) + 1u64
         let line = text[at..next]
-        if version_key(line) is .Some(key) {
+        if setting_value(line, "redpen") is .Some(key) {
             found = true
             // Spaces and a comment around the version stay.
             let from = key
@@ -53,9 +53,9 @@ priv fn with_version_line(text: str, to: str) -> Option<str> {
     if same_but_version(text, out, to) { .Some(out) } else { .None }
 }
 
-/// Where the value begins in a line with the setting `redpen`, which may be in quotes and have spaces behind it.
-priv fn version_key(line: str) -> Option<u64> {
-    for name in ["redpen", "\"redpen\"", "'redpen'"] {
+/// Where the value begins in a line with the setting `key`, which may be in quotes and have spaces behind it.
+priv fn setting_value(line: str, key: str) -> Option<u64> {
+    for name in [key.clone(), "\"$key\"", "'$key'"] {
         if !line.starts_with(name) { continue }
         let at = name.len()
         while at < line.len() && is_blank_byte(line.byte(at)) { at += 1u64 }
@@ -72,17 +72,22 @@ priv fn same_but_version(before: str, after: str, to: str) -> bool {
         let old = parse_yaml_value(source_text(before.clone()))?
         let new = parse_yaml_value(source_text(after.clone()))?
         let has = if value_get(new, "redpen") is .Str(s) { s } else { "" }
-        has == to && (to.is_empty() || new is .Map(_)) && value_json(without_version(old)) == value_json(without_version(new))
+        has == to && (to.is_empty() || new is .Map(_)) && value_json(without_setting(old, "redpen")) == value_json(without_setting(new, "redpen"))
     } catch { yaml.Error { .. } => false }
 }
 
+/// Whether two versions of `site.yaml` say the same, whatever the setting `key` is.
+priv fn same_but_setting(before: str, after: str, key: str) -> bool fails { yaml.Error } {
+    value_json(without_setting(parse_yaml_value(source_text(before.clone()))?, key)) == value_json(without_setting(parse_yaml_value(source_text(after.clone()))?, key))
+}
+
 /// A file without any setting says the same as an empty map.
-priv fn without_version(v: Value) -> Value {
+priv fn without_setting(v: Value, key: str) -> Value {
     match v {
         .Null => value_empty_map(),
         .Map(settings) => {
             let m = settings.clone()
-            let _ = m.shift_remove("redpen")
+            let _ = m.shift_remove(key)
             Value.Map(m)
         },
         _ => v.clone(),

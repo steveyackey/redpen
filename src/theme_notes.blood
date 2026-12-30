@@ -53,8 +53,11 @@ const THEME_NOTES: str = r#"
 0.15.0 templates/partials/docs-sidebar.html | On small screens, the page list is in the menu of the top bar.
 0.15.0 templates/partials/toc.html templates/partials/pagination.html templates/partials/search-panel.html | The same part as in the default theme, with the new look.
 0.15.0 templates/partials/page-script.html | The search panel and the Copy buttons have the corners of the new look.
-- templates/partials/icon.html templates/partials/scheme-switch.html | The light and dark button shows the mode you are in, and its name and tooltip say what a press does.
-- static/style.css | Only comments changed.
+0.17.2 templates/partials/icon.html templates/partials/scheme-switch.html | The light and dark button shows the mode you are in, and its name and tooltip say what a press does.
+0.17.2 static/style.css | Only comments changed.
+- templates/partials/version-menu.html | A menu with the versions of the docs, and a note on pages of older ones, on sites with `docs_versions`.
+- templates/doc.html | Loads the version menu on sites with `docs_versions`.
+- templates/search.html templates/partials/header.html templates/partials/search-panel.html | Search in an older version of the docs stays in that version.
 "#
 
 /// The notes about `path` in `release`.

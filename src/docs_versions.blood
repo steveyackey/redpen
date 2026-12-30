@@ -1,0 +1,289 @@
+/// Versions of the docs. The current one is in `docs_dir`, at the addresses it always had. Older ones
+/// are folders beside it, such as `content/docs-versions/1.0/`, at `/docs/1.0/`.
+///
+/// A site has one `DocsSet` per version, with the current one first, and a site without versions has one
+/// set. A page belongs to one set, and its sidebar, pager, and search know nothing of the others.
+namespace redpen
+
+struct DocsSet {
+    /// As `docs_versions` names it, or empty on a site without versions.
+    version: str
+    /// Address of its start page.
+    base: str
+    /// `index.md`, when present.
+    landing: Option<Doc>
+    docs: Vec<Doc>
+    sections: Vec<DocsSection>
+    visible_docs: Vec<Doc>
+    /// URL to index in `visible_docs`, for previous/next links.
+    doc_positions: Map<str, u64>
+    /// Template variables of the pages of an older version. The current one uses those of the site.
+    shared: Map<str, Value>
+    script: ScriptUrls
+    /// The search index when it was needed before rendering, else empty.
+    index_json: str
+    /// The address of the page of each file, for sites with versions.
+    places: Map<str, str>
+}
+
+/// A folder of content: posts, pages, or the docs of one version, which is empty for the current one.
+@derive(Eq)
+struct DocPlace {
+    kind: DocKind
+    version: str
+}
+
+priv fn doc_place(d: Doc) -> DocPlace { DocPlace { kind: d.kind, version: d.version.clone() } }
+
+/// The folders of older versions.
+priv fn version_places(cfg: SiteConfig) -> Vec<DocPlace> {
+    let out: Vec<DocPlace> = Vec.new()
+    for i in 1u64..std.num.max(1u64, cfg.docs_versions.len()) { out.push(DocPlace { kind: .Doc, version: cfg.docs_versions[i].clone() }) }
+    out
+}
+
+/// Every folder of content.
+priv fn site_places(cfg: SiteConfig) -> Vec<DocPlace> {
+    let out: Vec<DocPlace> = Vec.new()
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] { out.push(DocPlace { kind: kind, version: "" }) }
+    out.append_move(version_places(cfg))
+    out
+}
+
+/// The folder that holds the older versions.
+priv fn versions_dir(docs_dir: str) -> str { "${if docs_dir.ends_with("/") { trim_slashes(docs_dir) } else { docs_dir.clone() }}-versions" }
+
+priv fn place_dir(cfg: SiteConfig, place: DocPlace) -> str {
+    if place.version.is_empty() { docs_dir_of(cfg, place.kind) } else { "${versions_dir(cfg.docs_dir)}/${place.version}" }
+}
+
+/// What the addresses of a place start with, without slashes around it.
+priv fn place_prefix(cfg: SiteConfig, place: DocPlace) -> str {
+    match place.kind {
+        .Doc => if place.version.is_empty() { cfg.docs_path.clone() } else { "${cfg.docs_path}/${place.version}" },
+        _ => cfg.blog_path.clone(),
+    }
+}
+
+/// The Markdown file of `d`, from the top of the site.
+priv fn doc_file(cfg: SiteConfig, d: Doc) -> str { "${place_dir(cfg, doc_place(d))}/${d.source}" }
+
+/// How messages name a page.
+priv fn doc_label(d: Doc) -> str {
+    if d.version.is_empty() { "${kind_label(d.kind)} `${d.source}`" } else { "${kind_label(d.kind)} `${d.source}` of version ${d.version}" }
+}
+
+/// The address that `url`, or an alias, from the frontmatter of a page has in an older version, whose
+/// addresses start with `prefix`. So a copy of a page never wants the address of the page it came from.
+priv fn version_address(url: str, prefix: str, version: str) -> str {
+    let own = normalize_url(url)
+    let docs = normalize_url(prefix[0u64..prefix.len() - version.len()].clone())
+    let rest = if own.starts_with(docs) { own[docs.len()..own.len()].clone() } else { own[1u64..own.len()].clone() }
+    if rest.is_empty() { "/$prefix/" } else { normalize_url("/$prefix/$rest") }
+}
+
+// ---- The setting -----------------------------------------------------------
+
+/// `docs_versions` of the file `text`, with each name as it is written: `1.10` is not 1.1.
+priv fn read_versions(text: str, mut problems: Vec<str>) -> Vec<str> fails { yaml.Error } {
+    let out: Vec<str> = Vec.new()
+    let doc = yaml.parse(text)?
+    let .Some(root) = doc.root_id() else { return out }
+    let found = root
+    let known = false
+    let cur = doc.first_child(root)
+    while cur is .Some(key) {
+        let .Some(value) = doc.next_child(root, key) else { break }
+        if (doc.as_str(key) ?? "") == "docs_versions" {
+            found = value
+            known = true
+        }
+        cur = doc.next_child(root, value)
+    }
+    if !known { return out }
+    if doc.kind(found) is .Seq {
+        let item = doc.first_child(found)
+        while item is .Some(id) {
+            out.push(written_name(doc, id))
+            item = doc.next_child(found, id)
+        }
+    } else if !doc.is_null(found) { out.push(written_name(doc, found)) }
+    let seen: Set<str> = Set.new()
+    for name in out {
+        if version_name_problem(name) is .Some(why) { problems.push("`docs_versions` $why") } else if !seen.insert(ascii_lower(name)) { problems.push("`docs_versions` has `$name` twice") }
+    }
+    // Nothing is looked for under a name that can't be one.
+    if problems.is_empty() { out } else { Vec.new() }
+}
+
+priv fn written_name(doc: yaml.Doc, id: yaml.NodeId) -> str {
+    match doc.kind(id) {
+        .Map | .Seq | .Alias => "",
+        _ => doc.as_str(id) ?? "",
+    }.clone()
+}
+
+/// Why `name` can't be a version: it is the name of a folder and a part of addresses.
+priv fn version_name_problem(name: str) -> Option<str> {
+    let ok = !name.is_empty() && !name.starts_with(".") && !name.starts_with("-") && !name.ends_with(".")
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !is_ascii_alpha(b) && !is_ascii_digit(b) && b != '.' && b != '-' && b != '_' { ok = false }
+    }
+    let low = ascii_lower(name)
+    if low.ends_with(".html") || low.ends_with(".htm") || low.ends_with(".md") { ok = false }
+    if ok { .None } else { .Some("has `$name`, which can't be a version. Use letters, digits, dots, and dashes, such as `[\"2.0\", \"1.0\"]`") }
+}
+
+// ---- Files -----------------------------------------------------------------
+
+/// Folders with pages that lie beside the older versions and are not in `docs_versions`.
+priv fn unlisted_versions(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = Vec.new()
+    if cfg.docs_versions.is_empty() { return out }
+    let dir = "$root/${versions_dir(cfg.docs_dir)}"
+    for entry in std.sys.Fs.list(dir) ?? Vec.new() {
+        if entry.hidden || entry.name.starts_with(".") || !(entry.kind is .Dir) { continue }
+        let known = for i in 1u64..cfg.docs_versions.len() { if cfg.docs_versions[i] == entry.name { break true } } else { false }
+        if known { continue }
+        let names: Vec<str> = Vec.new()
+        list_tree("$dir/${entry.name}", "", mut names)
+        if names.any(|n| n.ends_with(".md")) { out.push(entry.name.clone()) }
+    }
+    out.sort()
+    out
+}
+
+/// The docs of all versions, the current one first.
+priv fn load_all_docs(root: str, cfg: SiteConfig, ts: TemplateSet) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let docs = load_docs_with(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?
+    for place in version_places(cfg) {
+        docs.append_move(load_collection_with(root, place_dir(cfg, place), .Doc, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, ts, place.version)?)
+    }
+    docs
+}
+
+/// What is wrong with the versions of a site whose published docs are `docs`. `unlisted` are the folders that no
+/// entry names.
+priv fn version_problems(cfg: SiteConfig, docs: [Doc], unlisted: [str]) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    if cfg.docs_versions.is_empty() { return out }
+    let have: Set<str> = Set.new()
+    for d in docs { let _ = have.insert(d.version.clone()) }
+    if !have.contains("") { out.push("`docs_versions` calls the docs in `${cfg.docs_dir}` ${cfg.docs_versions[0]}, but there are none") }
+    for place in version_places(cfg) {
+        if !have.contains(place.version) { out.push("`docs_versions` has ${place.version}, but `${place_dir(cfg, place)}` has no published pages. Take it off the list, or bring the folder back") }
+        let top = ascii_lower("/${place_prefix(cfg, place)}/")
+        for d in docs {
+            if d.version.is_empty() && ascii_lower(d.url).starts_with(top) {
+                out.push("`${doc_file(cfg, d)}` has the address ${d.url}, which belongs to version ${place.version} of the docs. Rename one of the two")
+                break
+            }
+        }
+    }
+    for name in unlisted {
+        out.push(if name == cfg.docs_versions[0] { "`${versions_dir(cfg.docs_dir)}/$name` holds version $name, but the first entry of `docs_versions` is the version in `${cfg.docs_dir}`. Put the name of that one first" } else { "`${versions_dir(cfg.docs_dir)}/$name` is not in `docs_versions`. Add \"$name\" to the list, or move the folder away" })
+    }
+    out
+}
+
+// ---- What pages know about versions ----------------------------------------
+
+/// Take the documents of all versions apart.
+priv fn docs_sets(cfg: SiteConfig, ts: TemplateSet, move all: Vec<Doc>) -> Vec<DocsSet> {
+    let places = version_places(cfg)
+    let sets: Vec<DocsSet> = Vec.with_capacity(places.len() + 1u64)
+    let parts: Vec<Vec<Doc>> = Vec.new()
+    for _ in 0u64..places.len() + 1u64 { parts.push(Vec.new()) }
+    let at: Map<str, u64> = Map.new()
+    for i in 0..places.len() { at.insert(places[i].version.clone(), i + 1u64) }
+    for d in move all {
+        let i = if d.version.is_empty() { 0u64 } else { at.lookup(d.version) ?? 0u64 }
+        parts[i].push(d)
+    }
+    let i: u64 = 0u64
+    for docs in move parts {
+        let version = if i < cfg.docs_versions.len() { cfg.docs_versions[i].clone() } else { "" }
+        let base = if i == 0u64 { docs_url_base(cfg.docs_path) } else { "${docs_url_base(cfg.docs_path)}$version/" }
+        sets.push(docs_set(cfg, ts, version, base, i, docs))
+        i += 1u64
+    }
+    sets
+}
+
+priv fn docs_set(cfg: SiteConfig, ts: TemplateSet, version: str, base: str, at: u64, move all: Vec<Doc>) -> DocsSet {
+    let landing: Option<Doc> = .None
+    let docs = Vec.new()
+    for d in move all {
+        if docs_is_root_index(d) && landing is .None { landing = .Some(d) } else { docs.push(d) }
+    }
+    let sections = build_docs_sections(docs, base, landing)
+    let visible_docs = docs_visible_flat(sections)
+    let doc_positions: Map<str, u64> = Map.new()
+    for i in 0..visible_docs.len() { doc_positions.insert(visible_docs[i].url.clone(), i) }
+    let s = DocsSet {
+        version: version.clone(), base: base.clone(), landing: landing, docs: docs, sections: sections, visible_docs: visible_docs, doc_positions: doc_positions,
+        shared: Map.new(), script: preview_script_urls(cfg, if at == 0u64 { "" } else { version }), index_json: "", places: Map.new(),
+    }
+    if cfg.docs_versions.is_empty() { return s }
+    for d in s.docs { s.places.insert(d.source.clone(), d.url.clone()) }
+    if s.landing is .Some(d) { s.places.insert("index.md", d.url.clone()) } else if !docs_landing_template(ts, s).is_empty() { s.places.insert("index.md", s.base.clone()) }
+    s
+}
+
+/// Where a reader of `source` goes in the version `s`: to the same page, or to the first one there is.
+/// The answer says whether it is the same page. `None` when the version has no page to show.
+priv fn page_in(s: DocsSet, source: str) -> Option<(str, bool)> {
+    if s.places.lookup(source) is .Some(url) { return .Some((url, true)) }
+    if s.places.lookup("index.md") is .Some(url) { return .Some((url, false)) }
+    if s.visible_docs.is_empty() { .None } else { .Some((s.visible_docs[0].url.clone(), false)) }
+}
+
+/// Tell the page of `source` in version `at` about the others.
+priv fn with_versions(b: SiteBuild, at: u64, source: str, move page: Value) -> Value {
+    if b.cfg.docs_versions.is_empty() { return page }
+    let list: Vec<Value> = Vec.with_capacity(b.sets.len())
+    for i in 0..b.sets.len() {
+        let .Some((url, same)) = page_in(b.sets[i], source) else { continue }
+        let m = Map.new()
+        m.insert("name", Value.Str(b.sets[i].version.clone()))
+        m.insert("url", Value.Str(url.clone()))
+        m.insert("current", Value.Bool(i == at))
+        m.insert("latest", Value.Bool(i == 0u64))
+        m.insert("same_page", Value.Bool(same))
+        let entry = Value.Map(m)
+        if i == 0u64 && at > 0u64 {
+            page = map_value_put(page, "newer_docs", entry.clone())
+            // Search engines are to show the current page. Templates of any age print this address.
+            if same { page = map_value_put(page, "permalink", Value.Str(join_url(b.cfg.base_url, url))) }
+        }
+        list.push(entry)
+    }
+    page = map_value_put(page, "docs_version", Value.Str(b.sets[at].version.clone()))
+    map_value_put(page, "versions", Value.List(list))
+}
+
+/// What `check` says about versions besides mistakes that stop a build.
+priv fn version_warnings(b: SiteBuild) -> Vec<AuditWarning> {
+    let out: Vec<AuditWarning> = Vec.new()
+    if b.sets.len() < 2u64 { return out }
+    if !b.ts.mentions("page.versions") {
+        out.push(AuditWarning { message: "readers can't switch between versions, because the templates don't show `page.versions`. Run `redpen update`, or add `{% include \"partials/version-menu.html\" %}` to templates/doc.html", pages: ["${b.cfg.templates_dir}/doc.html"] })
+    }
+    let current: Set<str> = Set.new()
+    for d in b.sets[0].docs { current.insert(address_key(d.url)) }
+    current.insert(address_key(b.sets[0].base))
+    for i in 1u64..b.sets.len() {
+        for d in set_docs(b.sets[i]) {
+            for (start, end) in link_spots(d.body) {
+                let link = d.body[start..end].clone()
+                if !link.starts_with("/") { continue }
+                let path = percent_decode(link[0u64..path_end(link)].clone())
+                let own = if b.path.at.is_empty() { path.clone() } else { below_path(percent_decode(b.path.at), path) ?? path.clone() }
+                if own.ends_with(".md") { own = links_rewrite_href(own, d.url) ?? own }
+                if current.contains(address_key(own)) { warn_once(mut out, "`$link` leads from an old version to the current docs. Start it with ${b.sets[i].base} to stay in the version", doc_file(b.cfg, d)) }
+            }
+        }
+    }
+    out
+}

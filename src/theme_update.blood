@@ -574,7 +574,7 @@ priv fn trial_audit(root: str, cfg: SiteConfig, items: Vec<ThemeItem>, dir: str)
     for i in items { if will_change(i) && i.path.starts_with("static/") { files.push(i.path[7u64..i.path.len()].clone()) } }
     let out: Vec<str> = Vec.new()
     // A page may have the same link twice.
-    for p in audit_site(dir, cfg.search_ui, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, files)?.problems {
+    for p in audit_site(dir, cfg.search_ui, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, files, version_places(cfg), cfg.docs_path)?.problems {
         // What is inside these files is not read here.
         if p.contains(": missing fragment ") && files.any({ f => p.ends_with(" in \"$f\"") }) { continue }
         if !out.contains(p) { out.push(p.clone()) }
@@ -733,7 +733,7 @@ priv fn apply_theme(root: str, items: Vec<ThemeItem>) -> Result<str, str> needs 
 /// Why the new versions cannot go to `out`, if there is a reason.
 priv fn bad_theme_out(root: str, cfg: SiteConfig, out: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let to = std.sys.Fs.resolve(out)?
-    for dir in ["content", cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone(), cfg.templates_dir.clone(), cfg.static_dir.clone()] {
+    for dir in ["content", cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone(), versions_dir(cfg.docs_dir), cfg.templates_dir.clone(), cfg.static_dir.clone()] {
         let own = std.sys.Fs.resolve(join_path(root, dir))?
         if to == own || to.starts_with("$own/") || to.starts_with("$own\\") { return .Some("$out is inside ${join_path(root, dir)}, which is part of the site; choose another directory") }
     }
