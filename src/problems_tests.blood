@@ -188,6 +188,8 @@ test "problems: raw HTML has links and ids too (LA2)" {
 }
 
 test "headings: when one page cannot be written, no page changes and the reply names it (LF1)" {
+    // Blood cannot make a file read-only on Windows. The check is the same one there.
+    if std.os.windows() { return }
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-heading-stuck")?
         defer std.r#test.TempDir.close_quiet(move tmp)
