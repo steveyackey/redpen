@@ -308,7 +308,8 @@ priv fn script_in(script: str, ui: Map<str, str>) -> str {
 
 /// `word` as an expression of JavaScript, with the variables of `values` for its placeholders.
 priv fn script_text(word: str, values: str) -> str {
-    let out = script_string(word)
+    // JSON as redpen writes it has no `<`, so a word can't end the script.
+    let out = value_json(Value.Str(word.clone()))
     if values.is_empty() { return out }
     for pair in values.split(" ") {
         let at = pair.find("=") ?? continue
@@ -316,8 +317,6 @@ priv fn script_text(word: str, values: str) -> str {
     }
     out
 }
-
-priv fn script_string(text: str) -> str { value_json(Value.Str(text.clone())).replace("<", "\\u003c") }
 
 /// The scripts of a language, or those of redpen as they are.
 priv fn page_script_for(cfg: SiteConfig) -> str { script_for(cfg, PAGE_JS) }
@@ -422,6 +421,9 @@ priv fn language_site(b: SiteBuild, i: u64, move own: Vec<Doc>) -> SiteBuild nee
         cfg.blog_path = ""
         cfg.feed_path = ""
     }
+    keep_free_aliases(b, mut posts)
+    keep_free_aliases(b, mut pages)
+    keep_free_aliases(b, mut docs)
     let ts = templates_in(b.ts, cfg.ui)
     let files = translated_files(b, cfg, [posts.view_of(), pages.view_of(), docs.view_of()])
     link_files(files, cfg, ts, mut posts)
@@ -435,6 +437,16 @@ priv fn language_site(b: SiteBuild, i: u64, move own: Vec<Doc>) -> SiteBuild nee
     sub.path.language = .Some(LanguagePath { top: sub.path.at.clone(), main_code: b.cfg.language.clone(), main: Set.new(), moved: moved, ids: ids })
     sub.path.at = "${sub.path.at}/${sub.cfg.lang}"
     sub
+}
+
+/// Take out aliases that are the address of a page of the main site. Links to it lead there.
+priv fn keep_free_aliases(b: SiteBuild, mut docs: Vec<Doc>) {
+    if !has_aliases(docs) { return }
+    let live: Set<str> = Set.new()
+    for job in output_jobs(b) { for path in job_paths(b, job) { live.insert(path.clone()) } }
+    for i in 0..docs.len() {
+        if !docs[i].aliases.is_empty() { docs[i].aliases = docs[i].aliases.filter(|a| !live.contains(url_to_output_path(percent_decode(normalize_url(a)), "index.html"))) }
+    }
 }
 
 /// The fields of the translation `d` with the place in the menu that the original has, unless it has its own.
@@ -575,11 +587,12 @@ priv fn main_permalink(b: SiteBuild, url: str) -> str {
     if b.cfg.files_url.is_empty() { "/${b.cfg.languages[0].code}$url" } else { join_url(b.cfg.files_url, url) }
 }
 
-/// The address that search engines are to show for the page at `url`.
-priv fn page_permalink(b: SiteBuild, url: str) -> str {
+/// The address that search engines are to show for the page at `url`. The text of a page that shows another
+/// language, `shown`, is that of the main site.
+priv fn page_permalink(b: SiteBuild, url: str, shown: str) -> str {
     if b.own > 0u64 {
-        let p = b.peers[b.own]
-        if p.pages.get_view(p.keys.lookup(url) ?? "") is .Some(page) && !page.translated { return main_permalink(b, url) }
+        let key = b.peers[b.own].keys.lookup(url) ?? ""
+        if b.peers[b.own].pages.get_view(key) is .Some(page) && (!page.translated || !shown.is_empty()) && b.peers[0].pages.get_view(key) is .Some(first) { return main_permalink(b, first.url) }
     }
     join_url(b.cfg.base_url, url)
 }
@@ -604,6 +617,7 @@ priv fn swap_stand_ins(mut b: SiteBuild, d: Doc) -> bool {
             continue
         }
         let list: Vec<Doc> = [stand_in(d, b.cfg, b.languages[i].cfg)]
+        keep_free_aliases(b, mut list)
         link_files(files_of_language(b, i), b.languages[i].cfg, b.languages[i].ts, mut list)
         if !swap_body(mut b.languages[i], list[0]) { return false }
     }
@@ -616,6 +630,7 @@ priv fn swap_translation(mut b: SiteBuild, d: Doc) -> bool {
         if b.languages[i].cfg.lang != d.lang { continue }
         let list: Vec<Doc> = [d.clone()]
         for first in language_docs(b) { if copy_key(first) == copy_key(d) && inherited_order(d, first) is .Some(extra) { list[0].extra = extra } }
+        keep_free_aliases(b, mut list)
         link_files(files_of_language(b, i), b.languages[i].cfg, b.languages[i].ts, mut list)
         if !swap_body(mut b.languages[i], list[0]) { return false }
         note_ids(mut b.languages[i], d.url, .Some(heading_ids(d)), .None)

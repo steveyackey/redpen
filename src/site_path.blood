@@ -127,6 +127,18 @@ priv fn plain_path(path: str) -> str {
     if parts.is_empty() { "/" } else { "/${std.text.join(parts, "/")}${if open { "/" } else { "" }}" }
 }
 
+/// Whether `path` has a step above the top, which leaves the folder of a language.
+priv fn climbs_out(path: str) -> bool {
+    let depth: u64 = 0u64
+    for part in percent_decode(path).replace("\\", "/").split("/") {
+        if part == ".." {
+            if depth == 0u64 { return true }
+            depth -= 1u64
+        } else if !part.is_empty() && part != "." { depth += 1u64 }
+    }
+    false
+}
+
 /// Whether `path` is written so that its plain form could differ.
 priv fn is_odd_path(path: str) -> bool {
     for i in 0..path.len() {
@@ -189,7 +201,7 @@ fn SitePath.language_address(site: SitePath, l: LanguagePath, raw: str, entities
     }
     let .Some((at, there)) = place else { return .None }
     // The browser gets there by itself.
-    if relative && at == site.at && there == asked { return .None }
+    if relative && at == site.at && there == asked && !climbs_out("${from[0u64..(from.rfind("/") ?? 0u64) + 1u64]}$path") { return .None }
     if !relative && there == path { return .Some("$at${raw.trim()}") }
     let rest = read[end..read.len()].clone()
     .Some("$at${encode_path(there)}${if entities { escape_html(rest) } else { rest }}")
@@ -197,11 +209,12 @@ fn SitePath.language_address(site: SitePath, l: LanguagePath, raw: str, entities
 
 /// The path before `path` and the address after it, or `None` when no language has the page.
 fn SitePath.language_place(site: SitePath, l: LanguagePath, path: str, id: str) -> Option<(str, str)> {
+    let key = address_key(if path.ends_with("/index.html") { path[0u64..path.len() - 10u64].clone() } else { path.clone() })
     if site.known.contains(path) {
-        if !id.is_empty() && l.ids.get_view(address_key(path)) is .Some(t) && !t.ids.contains(id) && t.theirs.contains(id) { return .Some((l.top.clone(), t.url.clone())) }
+        if !id.is_empty() && l.ids.get_view(key) is .Some(t) && !t.ids.contains(id) && t.theirs.contains(id) { return .Some((l.top.clone(), t.url.clone())) }
         return .Some((site.at.clone(), path.clone()))
     }
-    if l.moved.get_view(address_key(path)) is .Some(url) && l.main.contains(path) { return site.language_place(l, url.to_owned(), id) }
+    if l.moved.get_view(key) is .Some(url) && l.main.contains(path) { return site.language_place(l, url.to_owned(), id) }
     if l.main.contains(path) { return .Some((l.top.clone(), path.clone())) }
     let .Some(rest) = below_path("/${l.main_code}", path) else { return .None }
     if l.main.contains(rest) { .Some((l.top.clone(), rest)) } else { .None }

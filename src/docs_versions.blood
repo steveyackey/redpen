@@ -291,7 +291,10 @@ priv fn with_versions(b: SiteBuild, at: u64, source: str, move page: Value) -> V
         if i == 0u64 && at > 0u64 {
             page = map_value_put(page, "newer_docs", entry.clone())
             // Search engines are to show the current page. Templates of any age print this address.
-            if same { page = map_value_put(page, "permalink", Value.Str(page_permalink(b, url))) }
+            if same {
+                let there = page_permalink(b, url, value_str_or(page, "shown_language", ""))
+                page = map_value_put(page, "permalink", Value.Str(there))
+            }
         }
         list.push(entry)
     }

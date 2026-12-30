@@ -218,6 +218,8 @@ priv fn language_warnings(root: str, b: SiteBuild) -> Vec<AuditWarning> needs { 
                 if d.kind is .Doc { out.push(AuditWarning { message: "no page of the main language has this file name, so languages don't link here. If the original was renamed, rename this one too", pages: [rel] }) }
                 continue
             }
+            // Docs of an older version stay as they were.
+            if !d.version.is_empty() { continue }
             let made_from = value_str_or(d.extra, "translation_of", "")
             let now = original_hash(first)
             if !made_from.is_empty() && made_from != now { out.push(AuditWarning { message: "the original changed after this translation. When the translation is up to date again, write `translation_of: \"$now\"` in it", pages: [rel] }) }
