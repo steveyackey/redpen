@@ -19,8 +19,8 @@ try {
   fs.writeFileSync(file("hook.mjs"), `import fs from "node:fs";
 fs.mkdirSync("content/docs", { recursive: true });
 fs.writeFileSync("content/docs/made.md", "---\\ntitle: Made\\n---\\n\\nBy a hook.\\n");
-fs.appendFileSync("runs", "x");
 const mode = fs.readFileSync("mode", "utf8");
+fs.appendFileSync("runs", "x");
 if (mode.startsWith("slow")) await new Promise((done) => setTimeout(done, 3000));
 if (mode.endsWith("fail") || mode === "fail other") { console.log("secret <b>words</b>"); console.error(mode === "fail other" ? "The disk is full" : "No such color: blurple " + Date.now()); process.exit(3); }
 `);
@@ -74,7 +74,7 @@ if (mode.endsWith("fail") || mode === "fail other") { console.log("secret <b>wor
   fs.writeFileSync(file("mode"), "slow fail");
   await again();
   fs.writeFileSync(file("mode"), "");
-  await run("window.said = []; new MutationObserver(() => said.push(document.querySelector('#toasts').textContent)).observe(document.querySelector('#toasts'), { childList: true, subtree: true }); return 1");
+  await run("window.said = []; new MutationObserver((all) => said.push(...all.flatMap((one) => [...one.addedNodes].map((node) => node.textContent)))).observe(document.querySelector('#toasts'), { childList: true, subtree: true }); return 1");
   await click(button("Show why", "#hooks"));
   await click(button("Run again", "#dialog"));
   await until("the run that was asked for worked", 'return said.some((one) => one.includes("The command worked."))', 9000);
