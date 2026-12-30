@@ -200,6 +200,7 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
         defer std.r#test.TempDir.close_quiet(move tmp)
         site.hooks.log = "${tmp.path()}/output"
         site.history = open_history(opts.root)
+        site.trial.dir = "${tmp.path()}/update"
         let plan = plan_listening("edit", opts.host, opts.names, opts.port)?
         let sign_in = plan.access.always
         if json && sign_in && !plan.own_token { return cli_fail(json, "with --json, set the sign-in token in REDPEN_TOKEN or REDPEN_TOKEN_FILE") }

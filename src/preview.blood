@@ -103,6 +103,8 @@ pub struct Preview {
     hooks: LiveHooks
     /// Earlier versions of pages, which only the editor keeps.
     history: DocHistory
+    /// What an update would make of the site, which only the editor shows.
+    trial: SiteTrial
 }
 
 priv fn no_files() -> SiteFiles {
@@ -144,6 +146,7 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         answers: Vec.new(),
         scan_ns: 0,
         history: no_history(),
+        trial: no_trial(),
         hooks: no_live_hooks(),
     }
 }

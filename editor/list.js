@@ -410,6 +410,7 @@ function welcome() {
   const edited = recent.map((path) => docs.find((doc) => doc.path === path)).filter((doc) => doc && !doc.draft).slice(0, 6);
   const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, doc.title || 'Untitled')), more) : null;
   box.replaceChildren(...[
+    updateLine(),
     h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length ? 'Write something new' : 'Write the first page'))),
     list('Drafts', drafts.slice(0, 6), drafts.length > 6 && docs.length >= FILTER_FROM ? h('button', { className: 'quiet', onclick: () => { document.body.classList.remove('no-sidebar'); setFilter('Drafts'); $('show').focus(); } }, 'All ' + drafts.length + ' drafts') : null),
     list('Last edited', edited)].filter(Boolean));

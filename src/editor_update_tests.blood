@@ -1,0 +1,108 @@
+namespace redpen
+
+/// A site with the theme of an older release, open in the editor.
+priv fn eu_open(root: str) -> Preview needs { std.sys.Fs, std.tasks.Tasks } {
+    let p = Preview.open(root, true)
+    p.trial.dir = "/trial$root"
+    p
+}
+
+priv fn eu_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    su_site(root, "starter", "0.4.0")?
+    scaffold_write(root, "content/pages/about.md", "---\ntitle: About\n---\n\nOne.\n")?
+}
+
+priv fn eu_files(mut p: Preview) -> u64 needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    if value_get(ed_call(mut p, "GET", "/_redpen/api/update", "").1, "files") is .UInt(n) { n } else { 999u64 }
+}
+
+test "editor update: it updates a site as the command does (UA1)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        if std.os.windows() { return }
+        theme_test_temp("")?
+        eu_site("/a")?
+        eu_site("/b")?
+        // One that somebody edited stays as it is in both.
+        for root in ["/a", "/b"] { std.sys.write_text("$root/templates/base.html", "${std.sys.Fs.read_text("$root/templates/base.html")?}<!-- mine -->\n")? }
+        assert cli_test_run(["update", "/a", "--yes"]).0 == 0u8
+        let p = eu_open("/b")
+        assert eu_files(mut p) > 0u64
+        assert ed_call(mut p, "POST", "/_redpen/api/update", "{}").0 == 200u16
+        assert su_same(theme_test_files("/a")?, theme_test_files("/b")?)
+    }
+}
+
+test "editor update: looking at it writes nothing, and undo gives every byte back (UA2, UA3, UN4, UF2)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        eu_site("/s")?
+        let old = theme_test_files("/s")?
+        let p = eu_open("/s")
+        let (status, seen) = ed_call(mut p, "POST", "/_redpen/api/trial", "{}")
+        assert status == 200u16 && value_get(seen, "error") is .Null
+        assert su_same(theme_test_files("/s")?, old) && !std.sys.Fs.exists("/s/$EDIT_TRASH")?
+        let look = value_get(value_get(seen, "pages"), "new_look")
+        let words = value_get(value_get(seen, "pages"), "new_words")
+        if look is .List(a) && words is .List(b) { assert a.len() + b.len() > 0u64 } else { assert false }
+        // Undo is for an update of this editor.
+        assert ed_call(mut p, "POST", "/_redpen/api/update", "{\"undo\":true}").0 == 409u16
+        assert ed_call(mut p, "POST", "/_redpen/api/update", "{}").0 == 200u16
+        assert !su_same(theme_test_files("/s")?, old) && eu_files(mut p) == 0u64
+        // A page that was written since stays, and a theme file that was edited stops the undo.
+        std.sys.write_text("/s/content/pages/about.md", "---\ntitle: About\n---\n\nTwo.\n")?
+        let base = std.sys.Fs.read_text("/s/templates/base.html")?
+        std.sys.write_text("/s/templates/base.html", "$base<!-- mine -->\n")?
+        let before = theme_test_files("/s")?
+        let refused = ed_call(mut p, "POST", "/_redpen/api/update", "{\"undo\":true}")
+        assert refused.0 == 409u16 && value_str_or(refused.1, "error", "").contains("templates/base.html changed since the update") && su_same(theme_test_files("/s")?, before)
+        std.sys.write_text("/s/templates/base.html", base)?
+        assert ed_call(mut p, "POST", "/_redpen/api/update", "{\"undo\":true}").0 == 200u16
+        old.insert("content/pages/about.md", "---\ntitle: About\n---\n\nTwo.\n")
+        assert su_same(theme_test_files("/s")?, old) && eu_files(mut p) > 0u64
+    }
+}
+
+test "editor update: a site with the newest theme gets no offer (UN2)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        std.sys.write_text("/s/site.yaml", with_version_line(std.sys.Fs.read_text("/s/site.yaml")?, "0.20.0") ?? "")?
+        let p = eu_open("/s")
+        assert eu_files(mut p) == 0u64
+    }
+}
+
+test "editor update: the trial gives out its own files only (UN3)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        eu_site("/s")?
+        let p = eu_open("/s")
+        std.sys.Fs.make_dir_all("/trial/s/1")?
+        std.sys.write_text("/trial/s/secret.html", "secret")?
+        assert ed_call(mut p, "GET", "/_redpen/edit/trial/now/", "").0 == 404u16
+        assert ed_call(mut p, "POST", "/_redpen/api/trial", "{}").0 == 200u16
+        for side in ["now", "after"] {
+            let page = editor_reply(mut p, ed_request("GET", "/_redpen/edit/trial/$side/about/", ""))
+            assert page.status == 200u16 && page.headers.contains("script-src 'none'") && std.text.from_utf8_lossy(page.body).contains("One.")
+            for bad in ["../secret.html", "../../secret.html", "%2e%2e/%2e%2e/secret.html", "..%2f..%2fsecret.html", "//trial/s/secret.html", "about", "nothing.html", "\\..\\..\\secret.html"] { assert "$bad ${ed_call(mut p, "GET", "/_redpen/edit/trial/$side/$bad", "").0}" == "$bad 404" }
+        }
+        for bad in ["", "now", "before/index.html", "s/index.html"] { assert ed_call(mut p, "GET", "/_redpen/edit/trial/$bad", "").0 == 404u16 }
+    }
+}
+
+test "editor update: an update that breaks the site is not written (UF1)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        eu_site("/s")?
+        // The new base.html loads this file, whose script is not redpen's.
+        scaffold_write("/s", "templates/partials/page-script.html", "<script>alert(1)</script>")?
+        std.sys.write_text("/s/site.yaml", "${std.sys.Fs.read_text("/s/site.yaml")?}page_script: true\n")?
+        let old = theme_test_files("/s")?
+        let p = eu_open("/s")
+        let (_, seen) = ed_call(mut p, "POST", "/_redpen/api/trial", "{}")
+        if value_get(seen, "new_problems") is .List(list) { assert !list.is_empty() } else { assert false }
+        let refused = ed_call(mut p, "POST", "/_redpen/api/update", "{}")
+        assert refused.0 == 409u16 && value_str_or(refused.1, "error", "").ends_with("nothing was changed.")
+        assert su_same(theme_test_files("/s")?, old) && !std.sys.Fs.exists("/s/$EDIT_TRASH")?
+        // One that does not build now.
+        scaffold_write("/s", "content/pages/bad.md", "---\ntitle: Bad\ntemplate: none.html\n---\n\nx\n")?
+        assert value_str_or(ed_call(mut p, "POST", "/_redpen/api/trial", "{}").1, "error", "").contains("none.html")
+        assert ed_call(mut p, "POST", "/_redpen/api/update", "{}").0 == 409u16
+    }
+}

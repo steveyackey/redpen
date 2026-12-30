@@ -1,0 +1,118 @@
+// A newer theme in the visual editor, in headless Chrome with real clicks: the line on the start page, every page
+// now and after, updating, and Undo, for a site with the theme of an older release.
+// Usage: node scripts/check-update.mjs path/to/redpen   (CHROME=path/to/chrome for another browser)
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { sleep } from "./browser.mjs";
+import { editorCheck } from "./editor-check.mjs";
+
+const { redpen, work, run, size, press, open, until, expect, click, row, button, end } = await editorCheck("update", 2);
+const site = path.join(work, "site");
+const files = () => {
+  const out = {};
+  for (const one of fs.readdirSync(site, { recursive: true, withFileTypes: true })) {
+    const file = path.join(one.parentPath, one.name);
+    if (one.isFile() && !file.includes(".redpen-trash")) out[path.relative(site, file)] = fs.readFileSync(file, "base64");
+  }
+  return out;
+};
+const same = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+const frame = 'document.querySelector("#dialog iframe")?.contentDocument';
+const line = 'document.querySelector("#offer span")?.textContent';
+
+try {
+  await size(1440, 900);
+  // The docs example as 0.21.0 had it.
+  const release = execFileSync("git", ["archive", "v0.21.0", "examples/docs"], { cwd: path.resolve(import.meta.dirname, ".."), maxBuffer: 1e8 });
+  fs.mkdirSync(path.join(work, "old"));
+  execFileSync("tar", ["-x", "-C", path.join(work, "old")], { input: release });
+  fs.renameSync(path.join(work, "old/examples/docs"), site);
+  const old = files();
+  const port = await open(site);
+  await until("the line is there", `return ${line} === "redpen has a newer theme for this site."`);
+  expect("before anybody looked, there is nothing to see", (await fetch(`http://127.0.0.1:${port}/_redpen/edit/trial/after/`)).status, 404);
+
+  // ---- While a page is open there is no line, and nothing asks ----------------------------------
+  await click(row("Getting Started") + ' ?? document.querySelector("#tree a")');
+  await until("a page is open", 'return document.querySelector("#welcome").hidden');
+  expect("no line in the page", await run('return !!document.querySelector("#offer")?.checkVisibility() || document.querySelector("#dialog").open'), false);
+  await run('location.hash = ""; return 1');
+  await until("the start page is back", `return !document.querySelector("#welcome").hidden && !!${line}`);
+
+  // ---- Now and after -----------------------------------------------------------------------------
+  await click(button("See what changes", "#offer"));
+  await until("the page after the update", `return ${frame}?.querySelector("main") && document.querySelector("#dialog [aria-pressed=true]").textContent === "After"`, 20000);
+  const html = () => run(`return ${frame}.documentElement.outerHTML`);
+  const looks = () => run(`const doc = ${frame}; const sheets = [...doc.styleSheets].length; return [sheets > 0, doc.defaultView.getComputedStyle(doc.body).fontFamily.length > 5]`);
+  const after = await html();
+  expect("it has its styles", await looks(), [true, true]);
+  await run(`const at = ${frame}.defaultView; at.scrollTo(0, 150); return 1`);
+  const down = await run(`return ${frame}.defaultView.scrollY`);
+  await click(button("Now", "#dialog"));
+  await until("the page as it is", `return document.querySelector("#dialog [aria-pressed=true]").textContent === "Now" && ${frame}?.readyState === "complete" && ${frame}.location.pathname.includes("/now/")`);
+  await sleep(300);
+  expect("both are different", (await html()) === after, false);
+  expect("it has its styles too", await looks(), [true, true]);
+  expect("at the same place", await run(`return ${frame}.defaultView.scrollY`), down);
+  expect("it says what is new", await run('return document.querySelector("#dialog details li")?.textContent.length > 10'), true);
+  // Another page, and a link that leads nowhere from here.
+  const count = await run('return document.querySelectorAll("#dialog option").length');
+  expect("there are pages to choose from", count > 3, true);
+  await run('const list = document.querySelector("#dialog select"); list.selectedIndex = 2; list.dispatchEvent(new Event("change")); return 1');
+  await until("the other page", `return ${frame}?.readyState === "complete" && ${frame}.location.pathname === "/_redpen/edit/trial/now" + document.querySelector("#dialog select").value`);
+  await sleep(300);
+  const there = await run(`return ${frame}.location.href`);
+  await run(`${frame}.querySelector("a[href^='/']").click(); return 1`);
+  await sleep(500);
+  expect("a link stays here", await run(`return ${frame}.location.href`), there);
+  expect("looking wrote nothing", same(files(), old), true);
+  expect("no script of the page can run", (await fetch(there)).headers.get("content-security-policy").includes("script-src 'none'"), true);
+  await press("Escape", "Escape", 27);
+  await until("Escape closes it", 'return !document.querySelector("#dialog").open');
+  expect("and nothing is written", same(files(), old), true);
+
+  // ---- Update, and Undo ----------------------------------------------------------------------------
+  await click(button("See what changes", "#offer"));
+  await until("it is there again", `return ${frame}?.querySelector("main")`, 20000);
+  await click(button("Update site", "#dialog"));
+  await until("the site is updated", `return ${line} === "This site has the newest theme now." && !document.querySelector("#dialog").open`, 20000);
+  const updated = files();
+  expect("the files are other ones", same(updated, old), false);
+  // As the command does it.
+  const twin = path.join(work, "twin");
+  fs.mkdirSync(twin);
+  execFileSync("tar", ["-x", "-C", twin], { input: release });
+  execFileSync(redpen, ["update", path.join(twin, "examples/docs"), "--yes"], { stdio: "ignore", env: { ...process.env, REDPEN_DOCKER: "1" } });
+  for (const [name, text] of Object.entries(updated)) if (fs.readFileSync(path.join(twin, "examples/docs", name), "base64") !== text) expect(name + " is as the command writes it", false, true);
+  await click(button("Undo the update", "#offer"));
+  await until("the offer is back", `return ${line} === "redpen has a newer theme for this site."`, 20000);
+  expect("every byte is back", same(files(), old), true);
+
+  // ---- A site below a path, with the hash in the names of its files ----------------------------------
+  const config = fs.readFileSync(path.join(site, "site.yaml"), "utf8");
+  fs.writeFileSync(path.join(site, "site.yaml"), config.replace(/base_url: .*/, 'base_url: "https://example.com/below"') + "\nfingerprint: true\n");
+  await sleep(700);
+  await click(button("See what changes", "#offer"));
+  await until("it is there below a path", `return ${frame}?.querySelector("main")`, 20000);
+  for (const side of ["Now", "After"]) {
+    await click(button(side, "#dialog"));
+    await until(side + " is loaded", `return ${frame}?.readyState === "complete" && ${frame}.location.pathname.includes("/${side.toLowerCase()}/")`);
+    const missing = await run(`const doc = ${frame}; const all = [...doc.querySelectorAll("link[rel~=stylesheet], link[rel~=icon], link[rel~=preload], img[src]")].map((one) => one.href ?? one.src).filter((one) => one.startsWith(location.origin)); const bad = []; for (const one of new Set(all)) if (!(await fetch(one)).ok) bad.push(one); return bad`);
+    expect("files that the page does not find, " + side, missing, []);
+  }
+  await press("Escape", "Escape", 27);
+  fs.writeFileSync(path.join(site, "site.yaml"), config);
+  await sleep(500);
+
+  // ---- One that would break the site -----------------------------------------------------------------
+  fs.writeFileSync(path.join(site, "content/docs/bad.md"), "---\ntitle: Bad\ntemplate: none.html\n---\n\nx\n");
+  await sleep(500);
+  await click(button("See what changes", "#offer"));
+  await until("it says why not", 'return document.querySelector("#dialog").textContent.includes("none.html") && document.querySelector("#dialog").textContent.includes("Nothing was changed.")', 20000);
+  expect("there is no way to do it", await run(`return !!${button("Update site", "#dialog")}`), false);
+  await click('document.querySelector("#dialog [aria-label=Close]")');
+} catch (error) {
+  expect(error.message, await run('return { welcome: document.querySelector("#welcome").innerText, dialog: document.querySelector("#dialog").innerText, toasts: document.querySelector("#toasts").textContent }').catch(() => null), "");
+}
+await end("A newer theme can be seen, applied, and taken back.");
