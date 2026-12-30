@@ -135,7 +135,8 @@ priv fn apply_site_update(u: SiteUpdate) -> Result<(), str> needs { std.sys.Fs, 
     if trash_link(u.root) is .Some(why) { return .Err(why) }
     let record = "${u.root}/$EDIT_TRASH/$UPDATE_RECORD"
     let earlier = text_or_none(record)
-    let open = unfinished_update(u.root, earlier)
+    let places = try { update_places(load_config(u.root)?) } catch { std.sys.IoError { .. } => Vec.new(), std.Malformed { .. } => Vec.new(), yaml.Error { .. } => Vec.new() }
+    let open = unfinished_update(u.root, earlier, places)
     let files: Vec<Value> = Vec.new()
     let from = u.from.clone()
     for c in changes {
@@ -151,7 +152,7 @@ priv fn apply_site_update(u: SiteUpdate) -> Result<(), str> needs { std.sys.Fs, 
     m.insert("files", Value.List(files))
     // Before the files, so that also an update that was killed half way can be taken back.
     try {
-        scaffold_write(u.root, "$EDIT_TRASH/$UPDATE_RECORD", "${value_json(Value.Map(m))}\n")?
+        scaffold_write(u.root, "$EDIT_TRASH/$UPDATE_RECORD", "${value_json(Value.Map(m.clone()))}\n")?
         write_changes(u.root, changes)?
     } catch {
         std.sys.IoError { kind, path } => {
@@ -161,7 +162,22 @@ priv fn apply_site_update(u: SiteUpdate) -> Result<(), str> needs { std.sys.Fs, 
             return .Err("$message; nothing was changed")
         },
     }
+    // Without this mark, the next update takes this one for one that was killed when a file is as before.
+    m.insert("done", Value.Bool(true))
+    replace_text(record, "${value_json(Value.Map(m))}\n") ?? ()
     .Ok(())
+}
+
+/// The folders of the site that an update writes to, with a slash at the end.
+priv fn update_places(cfg: SiteConfig) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for dir in [cfg.templates_dir.clone(), cfg.static_dir.clone()] { if !dir.starts_with("/") && safe_rel_path(dir) is .Some(clean) && !clean.is_empty() { out.push("$clean/") } }
+    out
+}
+
+/// Whether an update could have written `path`. A record comes with the site, so it may be from anyone.
+priv fn update_writes(places: Vec<str>, path: str) -> bool {
+    path == "site.yaml" || (safe_rel_path(path) == .Some(path.clone()) && places.any({ dir => path.starts_with(dir) }))
 }
 
 /// A file of an update that was killed half way.
@@ -181,13 +197,15 @@ priv fn record_entry(path: str, before: Value, hash: str) -> Value {
 
 /// The files that the update in this record has written, when it was killed before the last one. The
 /// update that finishes it takes them over, so that undoing it puts all of them back.
-priv fn unfinished_update(root: str, record: Option<str>) -> Vec<OpenFile> needs { std.sys.Fs } {
+priv fn unfinished_update(root: str, record: Option<str>, places: Vec<str>) -> Vec<OpenFile> needs { std.sys.Fs } {
     let out: Vec<OpenFile> = Vec.new()
     let missing = false
-    if record is .Some(text) && value_get(parse_yaml_or_null(text), "files") is .List(files) {
+    let said = parse_yaml_or_null(record ?? "")
+    if !value_bool_or(said, "done", false) && value_get(said, "files") is .List(files) {
         for f in files {
             let before = value_get(f, "before")
             let path = value_str_or(f, "path", "")
+            if !update_writes(places, path) || link_on_way(root, path) is .Some(_) { continue }
             let now = text_or_none("$root/$path")
             let hash = value_str_or(f, "hash", "")
             if now is .Some(text) && source_hash(text) == hash {
@@ -207,8 +225,7 @@ priv fn undo_site_update(root: str) -> Result<(str, u64), str> needs { std.sys.F
     let record = parse_yaml_value(text)?
     let from = value_str_or(record, "from", "")
     let cfg = load_config(root)?
-    let own: Vec<str> = Vec.new()
-    for dir in [cfg.templates_dir.clone(), cfg.static_dir.clone()] { if !dir.starts_with("/") && safe_rel_path(dir) is .Some(clean) && !clean.is_empty() { own.push("$clean/") } }
+    let places = update_places(cfg)
     let trash = "$EDIT_TRASH/undone-update"
     let n: u64 = 1u64
     while std.sys.Fs.exists("$root/$trash")? {
@@ -219,9 +236,7 @@ priv fn undo_site_update(root: str) -> Result<(str, u64), str> needs { std.sys.F
     let .List(files) = value_get(record, "files") else { return .Err("$place can't be read; nothing was changed") }
     for f in files {
         let path = value_str_or(f, "path", "")
-        // The record comes with the site, so it may be from anyone.
-        let ours = path == "site.yaml" || (safe_rel_path(path) == .Some(path.clone()) && own.any({ dir => path.starts_with(dir) }))
-        if !ours { return .Err("$place names $path, which no update changes; nothing was changed") }
+        if !update_writes(places, path) { return .Err("$place names $path, which no update changes; nothing was changed") }
         let before: Option<str> = if value_get(f, "before") is .Str(s) { .Some(s) } else { .None }
         let now = theme_text("$root/$path")?
         // An update that was stopped did not get to every file.

@@ -164,18 +164,23 @@ run "$SITE" --yes
 says "is not there yet"; says "Updated this site"; same_program "a release without its files"
 cp "$WORK/latest" "$WORK/release/latest"
 
-echo "== Ctrl+C at the question"
-fresh
-# A shell lets what it starts in the background ignore Ctrl+C, so perl switches that off.
+echo "== stopped at the question"
 mkfifo "$WORK/keys"
-(TMPDIR="$WORK/tmp" PATH="$WORK/fake:$PATH" SHELL=/bin/sh perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' script -qec "'$BIN' update '$SITE'" /dev/null < "$WORK/keys" > "$WORK/out" 2> "$WORK/err") &
-terminal=$!
-exec 3> "$WORK/keys"
-for _ in $(seq 100); do grep -q 'y/N' "$WORK/out" 2> /dev/null && break; sleep 0.1; done
-printf '\003' >&3
-wait "$terminal" || true
-exec 3>&-
-says "[y/N]"; untouched "Ctrl+C"
+# stopped HOW: ask in a terminal, and end redpen with Ctrl+C or with a signal to the first program alone.
+# A shell lets what it starts in the background ignore Ctrl+C, so perl switches that off.
+stopped() {
+  fresh
+  (TMPDIR="$WORK/tmp" PATH="$WORK/fake:$PATH" SHELL=/bin/sh perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' script -qec "'$BIN' update '$SITE'" /dev/null < "$WORK/keys" > "$WORK/out" 2> "$WORK/err") &
+  terminal=$!
+  exec 3> "$WORK/keys"
+  for _ in $(seq 100); do grep -q 'y/N' "$WORK/out" 2> /dev/null && break; sleep 0.1; done
+  says "[y/N]"
+  if [ "$1" = Ctrl+C ]; then printf '\003' >&3; else kill "-$1" "$(pgrep -xf "$BIN update $SITE")"; fi
+  wait "$terminal" || true
+  exec 3>&-
+  untouched "$1"
+}
+for how in Ctrl+C TERM HUP; do stopped "$how"; done
 
 echo "== sites that can't be updated"
 fresh

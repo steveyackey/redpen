@@ -330,7 +330,7 @@ priv fn update_all(o: UpdateArgs, in_site: bool, with_site: bool) -> u8 needs { 
 
 priv fn update_program(o: UpdateArgs, in_site: bool, with_site: bool) -> UpdateStep needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
     // Ctrl+C ends the program that is working, and this one then removes what it downloaded.
-    let stop = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])?
+    let stop = std.sys.Signals.open(stop_signals(true))?
     defer std.sys.Signals.close(move stop) ?? ()
     let json = o.json
     let current = CLI_VERSION.clone()
@@ -409,7 +409,7 @@ priv fn update_program(o: UpdateArgs, in_site: bool, with_site: bool) -> UpdateS
         if cfg is .Some(c) && trial_problems(o.root, c, Vec.new(), "${o.root}/${c.templates_dir}", "$dir/before")? is .Ok(_) { task.before = "$dir/before" }
         if told_to_stop(stop) { return .Done(130u8) }
         std.sys.write_text("$dir/task.json", task_json(task))?
-        return .Done(continue_update(fetched_program(dir), "$dir/task.json", json))
+        return .Done(continue_update(fetched_program(dir), "$dir/task.json", json, stop))
     }
     match replace_program(fetched_program(dir), self_path) {
         .Ok(old) => { let _ = removed(old) },
@@ -433,12 +433,27 @@ priv fn update_program(o: UpdateArgs, in_site: bool, with_site: bool) -> UpdateS
 const SITE_HINT: str = "This site was left as it is. `redpen update --check` shows what is new for it, and `redpen update --yes` updates it.\n"
 
 /// Let the new program do the rest, in this terminal.
-priv fn continue_update(program: str, task: str, json: bool) -> u8 needs { std.sys.Stdio, std.sys.Process } {
+priv fn continue_update(program: str, task: str, json: bool, stop: std.sys.SignalWatcher) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Signals } {
     let cmd = std.sys.command(program)
     for a in ["update", "--continue", task.clone()] { std.sys.arg(mut cmd, a) }
     try {
         let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })?
-        if std.sys.IoChild.wait(move child)? is .Code { code } { code } else { 130u8 }
+        // A signal may have been for this program alone. After the yes, the other one is done in a moment,
+        // so it gets two seconds.
+        let left: Option<u64> = .None
+        let code: u8 = 130u8
+        while left != .Some(0u64) {
+            let ended: Option<std.sys.Exit> = std.sys.IoChild.try_wait(mut child) catch { std.sys.IoError { .. } => .None }
+            if ended is .Some(status) {
+                if status is .Code { code: c } { code = c }
+                break
+            }
+            if left is .Some(n) { left = .Some(n - 1u64) }
+            let signal: Option<std.sys.Signal> = std.sys.Signals.wait(stop, .Some(20000000u64)) catch { std.sys.IoError { .. } => .None }
+            if signal is .Some(_) && left is .None { left = .Some(100u64) }
+        }
+        std.sys.IoChild.abort(move child)
+        code
     } catch {
         std.sys.IoError { kind, .. } => cli_fail(json, "the new redpen does not start from $program: ${kind.message()}; nothing was changed. If programs can't run from there, set TMPDIR to another folder"),
     }
