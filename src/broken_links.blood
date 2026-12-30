@@ -30,9 +30,16 @@ priv struct LinkGoals {
 }
 
 priv fn site_docs(b: SiteBuild) -> Vec<Doc> {
-    let out: Vec<Doc> = Vec.with_capacity(b.posts.len() + b.pages.len() + b.docs.len() + 1u64)
-    for list in [b.posts.view_of(), b.pages.view_of(), b.docs.view_of()] { for d in list { out.push(d.clone()) } }
-    if b.landing is .Some(d) { out.push(d.clone()) }
+    let out = current_docs(b)
+    for i in 1u64..b.sets.len() { out.append_move(set_docs(b.sets[i])) }
+    out
+}
+
+/// The same without older versions of the docs, which a change to another page leaves alone.
+priv fn current_docs(b: SiteBuild) -> Vec<Doc> {
+    let out: Vec<Doc> = Vec.with_capacity(b.posts.len() + b.pages.len() + b.sets[0].docs.len() + 1u64)
+    for list in [b.posts.view_of(), b.pages.view_of(), b.sets[0].docs.view_of()] { for d in list { out.push(d.clone()) } }
+    if b.sets[0].landing is .Some(d) { out.push(d.clone()) }
     out
 }
 
@@ -60,7 +67,7 @@ priv fn broken_links(b: SiteBuild, root: str, files: Set<str>) -> Vec<BrokenLink
             let value = file_href(raw, d.file_links) ?? encoded_href(raw, base) ?? raw.clone()
             let kind = missing_part(b, mut goals, d, decode_entities(value).trim().clone())
             if !kind.is_empty() && told.insert(raw.clone()) {
-                out.push(BrokenLink { path: "${docs_dir_of(b.cfg, d.kind)}/${d.source}", title: d.title.clone(), link: decode_entities(raw).trim().clone(), kind: kind })
+                out.push(BrokenLink { path: doc_file(b.cfg, d), title: d.title.clone(), link: decode_entities(raw).trim().clone(), kind: kind })
             }
         }
     }
@@ -94,7 +101,7 @@ priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> boo
     let found = match job {
         .Post(i) => b.posts[i].html.contains(mark),
         .Page(i) => b.pages[i].html.contains(mark),
-        .Doc(i) => b.docs[i].html.contains(mark),
+        .Doc(s, i) => b.sets[s].docs[i].html.contains(mark),
         _ => false,
     }
     if !found {
@@ -263,7 +270,7 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
     let plan = new_plan()
     let url = site_doc_url(p, kind, path)
     if !ids.is_empty() && !url.is_empty() {
-        let docs = site_docs(p.site)
+        let docs = current_docs(p.site)
         let files = loaded_files(p.site)
         let places: Set<str> = Set.new()
         places.insert(address_key(url))
@@ -303,7 +310,7 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
 priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> {
     let gone: Set<str> = Set.new()
     for path in paths { gone.insert(path.clone()) }
-    let docs = site_docs(p.site)
+    let docs = current_docs(p.site)
     let places: Set<str> = Set.new()
     for d in docs {
         if !gone.contains("${docs_dir_of(p.cfg, d.kind)}/${d.source}") || d.url.is_empty() { continue }

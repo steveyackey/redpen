@@ -26,6 +26,8 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 | `<docs_path>/<section>/index.html` | `content/docs/<section>/index.md` | `doc.html` or frontmatter template | Section landing pages |
 | `<docs_path>/<section>/<page>/index.html` | `content/docs/**/*.md` | `doc.html` | Every doc page, including hidden docs and section pages |
 | `search/index.html` | Synthetic | `search.html` | `search_ui: true` and `search.html` exists |
+| `<docs_path>/<version>/…` | `content/docs-versions/<version>/**/*.md` | As for the docs | Each [older version of the docs](../guides/versions.md) |
+| `search/<version>/index.html` | Synthetic | `search.html` | Each older version, as for `search/index.html`. Its index is `search/<version>/index.json` |
 | `404.html` | Synthetic | `404.html` | `404.html` exists |
 
 Notes:
@@ -35,6 +37,7 @@ Notes:
 - Drafts are filtered before any route is generated, so no draft HTML, listing entry, feed item, sitemap entry, search entry, llms entry, mirror, or redirect is written unless `--drafts` or `drafts: true`.
 - Hidden docs still produce their HTML page and Markdown mirror. They are omitted from navigation, pager, sitemap, search, and llms outputs.
 - `content/docs/index.md` is the docs landing page and is not repeated as a section page. Section `index.md` files appear first in their section.
+- Older versions of the docs have pages, Markdown mirrors, and redirects. They are not in the sitemap, the llms files, or `search-index.json`.
 - Titled code fences, shortcodes, and `page.content` link rewriting happen in rendered Markdown content only.
 
 ## Markdown mirrors

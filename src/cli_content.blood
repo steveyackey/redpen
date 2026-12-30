@@ -8,6 +8,7 @@ priv fn cli_doc_list_value(d: Doc) -> Value {
     m.insert("slug", Value.Str(d.slug.clone()))
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("source", Value.Str(d.source.clone()))
+    if !d.version.is_empty() { m.insert("version", Value.Str(d.version.clone())) }
     m.insert("section", Value.Str(cli_doc_section(d)))
     m.insert("order", Value.UInt(doc_page_order(d)))
     m.insert("hidden", Value.Bool(doc_is_hidden(d)))
@@ -36,18 +37,12 @@ priv fn cli_print_doc_json(c: CreatedDoc, json: bool) needs { std.sys.Stdio } {
     }
 }
 
-priv fn cli_collection_dir(cfg: SiteConfig, kind: DocKind) -> str {
-    match kind {
-        .Post => cfg.posts_dir.clone(),
-        .Page => cfg.pages_dir.clone(),
-        .Doc => cfg.docs_dir.clone(),
-    }
-}
-
 /// Match a slug, URL (leading and trailing slashes optional) or source path.
 priv fn cli_doc_matches(d: Doc, query: str, collection_dir: str) -> bool {
     let q = query.trim()
     if q.is_empty() { return false }
+    // An older version has the same names, so only the whole path or address means a page there.
+    if !d.version.is_empty() { return q == "$collection_dir/${d.source}" || (q.contains("/") && trim_slashes(q) == trim_slashes(d.url)) }
     q == d.slug || q == d.source || q == "$collection_dir/${d.source}"
         || (q.contains("/") && trim_slashes(q) == trim_slashes(d.url))
 }
@@ -66,7 +61,7 @@ priv fn cli_parse_order(raw: str) -> Option<u64> {
     if v == u64.MAX { .None } else { .Some(v) }
 }
 
-priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let json = false
     let draft = false
     let description = ""
@@ -77,6 +72,7 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
     let have_tags = false
     let have_section = false
     let have_order = false
+    let from = ""
     let pos: Vec<str> = Vec.new()
     let i: u64 = 0u64
     while i < args.len() {
@@ -87,7 +83,7 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
         } else if a == "--draft" {
             draft = true
             i += 1u64
-        } else if a == "--description" || a == "--tags" || a == "--section" || a == "--order" {
+        } else if a == "--description" || a == "--tags" || a == "--section" || a == "--order" || a == "--from" {
             if i + 1u64 >= args.len() { return cli_usage_error("missing value for `$a`") }
             let v = args[i + 1u64].clone()
             if a == "--description" {
@@ -99,6 +95,8 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
             } else if a == "--section" {
                 section = cli_slashes(std.os.windows(), v)
                 have_section = true
+            } else if a == "--from" {
+                from = v
             } else {
                 match cli_parse_order(v) {
                     .Some(n) => {
@@ -121,6 +119,9 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
             section = cli_slashes(std.os.windows(), a[10..a.len()].clone())
             have_section = true
             i += 1u64
+        } else if a.starts_with("--from=") {
+            from = a[7u64..a.len()].clone()
+            i += 1u64
         } else if a.starts_with("--order=") {
             let v = a[8..a.len()].clone()
             match cli_parse_order(v) {
@@ -139,9 +140,14 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
         }
     }
     if pos.len() == 0u64 {
-        return cli_usage_error("missing DIR (or `post`/`page`/`doc`/`section`) for new")
+        return cli_usage_error("missing DIR (or `post`/`page`/`doc`/`section`/`version`) for new")
     }
     let first = pos[0].clone()
+    if first == "version" {
+        if draft || have_desc || have_tags || have_section || have_order { return cli_usage_error("`new version` takes only `--from` and `--json`") }
+        return cmd_new_version(pos.slice(1u64, pos.len()), from, json)
+    }
+    if !from.is_empty() { return cli_usage_error("`--from` is only valid for `new version`") }
     if first == "post" || first == "page" || first == "doc" || first == "section" {
         if pos.len() < 2u64 {
             return cli_usage_error("missing title for `new $first`")
@@ -291,7 +297,7 @@ priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         let cfg = load_config(root_path)?
         let found: Vec<Doc> = Vec.new()
         for d in load_site_content(root_path, cfg, TemplateSet.new())?.all() {
-            if cli_doc_matches(d, target, cli_collection_dir(cfg, d.kind)) { found.push(d.clone()) }
+            if cli_doc_matches(d, target, place_dir(cfg, doc_place(d))) { found.push(d.clone()) }
         }
         if found.is_empty() { return cli_fail(json, "no content matches `$target`") }
         if found.len() > 1u64 {
@@ -301,7 +307,7 @@ priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         let .Some(safe_source) = safe_rel_path(doc.source) else {
             return cli_fail(json, "refusing to remove unsafe path `${doc.source}`")
         }
-        let rel = "${cli_collection_dir(cfg, doc.kind)}/$safe_source"
+        let rel = "${place_dir(cfg, doc_place(doc))}/$safe_source"
         std.sys.Fs.remove(join_path(root_path, rel))?
         if json {
             let m = Map.new()
@@ -394,7 +400,9 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         let content = load_site_content(root, cfg, read ?? TemplateSet.new())?
         let posts = filter_published(content.posts.clone(), include)
         let pages = filter_published(content.pages.clone(), include)
-        let docs = filter_published(content.docs.clone(), include)
+        // Like the search of the site, this finds the current docs.
+        let docs: Vec<Doc> = Vec.new()
+        for d in filter_published(content.docs.clone(), include) { if d.version.is_empty() { docs.push(d.clone()) } }
         let (hits, meant) = search_forgiving(query, posts, pages, docs, kind, tag, limit)
         if json {
             let results = Vec.with_capacity(hits.len())

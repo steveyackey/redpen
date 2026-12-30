@@ -13,7 +13,7 @@
 {% block content %}
 <div class="docs-layout">
   {% include "partials/docs-sidebar.html" %}
-  <div class="docs-main">
+  <div class="docs-main">{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}
     {% if (page.breadcrumbs | length) > 1 %}
     <nav class="breadcrumbs" aria-label="Breadcrumb">
       <ol>

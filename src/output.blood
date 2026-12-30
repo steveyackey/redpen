@@ -59,7 +59,7 @@ pub fn OutputCheck.new_on(windows: bool, cfg: SiteConfig) -> OutputCheck {
 
 pub fn OutputCheck.add(mut c: OutputCheck, docs: [Doc]) {
     for d in docs {
-        let label = "${kind_label(d.kind)} `${d.source}`"
+        let label = doc_label(d)
         match safe_rel_path_on(c.windows, d.output_path) {
             .None => c.problems.push("$label has URL `${d.url}`, ${path_trouble(c.windows, d.output_path)}"),
             .Some(rel) => {

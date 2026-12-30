@@ -1,7 +1,7 @@
 /// Command-line entry point and shared CLI helpers.
 namespace redpen
 
-pub const CLI_VERSION: str = "0.21.0"
+pub const CLI_VERSION: str = "0.22.0"
 
 pub const CLI_USAGE: str = """
 Usage: redpen <command> [options]
@@ -26,6 +26,8 @@ Commands:
                                                Create a Markdown document
   new section "Title" [--order N] [--description TEXT] [--json] [DIR]
                                                Create content/docs/<slug>/index.md
+  new version NAME [--from OLD] [--json] [DIR]
+                                               Keep the docs of now as version OLD, and start NAME
   list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan
@@ -350,7 +352,7 @@ priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsa
     parsed
 }
 
-/// Every document of a site, drafts included, in listing order.
+/// Every document of a site, drafts and older versions of the docs included, in listing order.
 pub struct SiteContent {
     posts: Vec<Doc>
     pages: Vec<Doc>
@@ -362,7 +364,7 @@ priv fn load_site_content(root: str, cfg: SiteConfig, ts: TemplateSet) -> SiteCo
     SiteContent {
         posts: sort_posts(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?),
         pages: load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?,
-        docs: load_docs_with(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?,
+        docs: load_all_docs(root, cfg, ts)?,
     }
 }
 

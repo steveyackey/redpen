@@ -30,14 +30,10 @@ struct SiteBuild {
     pages: Vec<Doc>
     has_home: bool
     home: Option<Doc>
-    /// `content/docs/index.md`, when present.
-    landing: Option<Doc>
-    docs: Vec<Doc>
-    docs_base: str
-    sections: Vec<DocsSection>
-    visible_docs: Vec<Doc>
-    /// URL to index in `visible_docs`, for previous/next links.
-    doc_positions: Map<str, u64>
+    /// The docs, one set per version, with the current one first.
+    sets: Vec<DocsSet>
+    /// Folders with pages beside the older versions that `docs_versions` does not name.
+    unlisted: Vec<str>
     blog_pages: Vec<PageSlice>
     summaries: Vec<Value>
     tags: Vec<TagBucket>
@@ -49,9 +45,6 @@ struct SiteBuild {
     sized: Set<str>
     /// Static files that an alias names. They stay reachable.
     kept_files: Set<str>
-    script: ScriptUrls
-    /// The search index when it was needed before rendering, else empty.
-    index_json: str
     /// Hashed URL by URL, for `with_fingerprints`.
     fingerprints: Map<str, str>
     /// Where the site is published on its domain.
@@ -158,7 +151,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     let stats = BuildStats {
         pages: b.pages.len() - first_page(b),
         posts: b.posts.len(),
-        docs: b.docs.len() + if b.landing is .Some(_) { 1u64 } else { 0u64 },
+        docs: count_docs(b),
         tags: b.tags.len(),
         files: out.files + static_files + 1u64,
         bytes: out.bytes + static_bytes + manifest_bytes,
@@ -185,16 +178,35 @@ priv fn merge_redirects(own: str, aliases: str, out_root: str) needs { std.sys.F
 
 /// Give the page script and the index names that change with their content.
 priv fn name_scripts(mut b: SiteBuild) {
-    if b.cfg.search_index { b.index_json = site_index_json(b) }
-    b.script = hashed_script_urls(b.index_json, b.path.at, has_scheme_switch(b.cfg))
-    let site = map_value_put(b.shared.lookup("site") ?? .Null, "page_script_tag", Value.Str(page_script_tag(b.script)))
-    b.shared.insert("site", site.clone())
-    b.listing.insert("site", site)
+    for s in 0..b.sets.len() {
+        if b.cfg.search_index { b.sets[s].index_json = site_index_json(b, s) }
+        b.sets[s].script = hashed_script_urls(b.sets[s].index_json, b.path.at, has_scheme_switch(b.cfg), if s == 0u64 { "" } else { b.sets[s].version.clone() })
+        let tag = Value.Str(page_script_tag(b.sets[s].script))
+        let site = map_value_put(set_shared(b, s).lookup("site") ?? .Null, "page_script_tag", tag)
+        if s > 0u64 {
+            b.sets[s].shared.insert("site", site)
+            continue
+        }
+        b.shared.insert("site", site.clone())
+        b.listing.insert("site", site)
+    }
 }
 
-priv fn site_index_json(b: SiteBuild) -> str {
-    if !b.index_json.is_empty() { return b.index_json.clone() }
-    search_index_json(b.posts, b.pages, docs_search_order(b.landing, b.sections, b.docs), b.cfg.base_url)
+/// Template variables for the pages of the docs `s`.
+priv fn set_shared(b: SiteBuild, s: u64) -> view Map<str, Value> from { b } { if s == 0u64 { b.shared } else { b.sets[s].shared } }
+
+/// The search index of the site, or of an older version of its docs.
+priv fn site_index_json(b: SiteBuild, s: u64) -> str {
+    let set = b.sets[s]
+    if !set.index_json.is_empty() { return set.index_json.clone() }
+    let docs = docs_search_order(set.landing, set.sections, set.docs)
+    if s == 0u64 { search_index_json(b.posts, b.pages, docs, b.cfg.base_url) } else { search_index_json([], [], docs, b.cfg.base_url) }
+}
+
+priv fn count_docs(b: SiteBuild) -> u64 {
+    let n: u64 = 0u64
+    for s in b.sets { n += s.docs.len() + if s.landing is .Some(_) { 1u64 } else { 0u64 } }
+    n
 }
 
 /// Write the static files that pages load under their hashed names, next to the originals.
@@ -213,17 +225,21 @@ priv fn write_fingerprinted(b: SiteBuild, static_dir: str, mut out: SiteOutput) 
 
 /// What the page script needs, as `(path, content)`.
 priv fn script_files(b: SiteBuild) -> Vec<(str, str)> {
-    let files: Vec<(str, str)> = [(b.script.page[1u64..b.script.page.len()].clone(), PAGE_JS.clone())]
-    if b.script.index.is_empty() { return files }
-    files.push((b.script.search[1u64..b.script.search.len()].clone(), at_path(SEARCH_PANEL_JS, b.path.at)))
-    if !b.index_json.is_empty() { files.push((b.script.index[1u64..b.script.index.len()].clone(), b.index_json.clone())) }
+    let page = b.sets[0].script.page.clone()
+    let files: Vec<(str, str)> = [(page[1u64..page.len()].clone(), PAGE_JS.clone())]
+    for s in 0..b.sets.len() {
+        let set = b.sets[s]
+        if set.script.index.is_empty() { continue }
+        files.push((set.script.search[1u64..set.script.search.len()].clone(), at_path(SEARCH_PANEL_JS, b.path.at, if s == 0u64 { "" } else { set.version.clone() })))
+        if !set.index_json.is_empty() { files.push((set.script.index[1u64..set.script.index.len()].clone(), set.index_json.clone())) }
+    }
     files
 }
 
 /// Components that failed, by the document that uses them.
 priv fn component_problems(docs: [Doc], mut problems: Vec<str>) {
     for d in docs {
-        if d.body.contains("{{<") && component_problem(d.html) is .Some(why) { problems.push("${kind_label(d.kind)} `${d.source}`: $why") }
+        if d.body.contains("{{<") && component_problem(d.html) is .Some(why) { problems.push("${doc_label(d)}: $why") }
     }
 }
 
@@ -231,13 +247,25 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
     let check = OutputCheck.new(b.cfg)
     check.add(b.posts)
     check.add(b.pages)
-    if b.landing is .Some(d) { check.add([d.clone()]) }
-    check.add(b.docs)
+    for s in b.sets {
+        if s.landing is .Some(d) { check.add([d.clone()]) }
+        check.add(s.docs)
+    }
     let problems = std.mem.take(mut check.problems)
+    if !b.cfg.docs_versions.is_empty() {
+        let docs: Vec<Doc> = Vec.new()
+        for s in b.sets { docs.append_move(set_docs(s)) }
+        let others = b.posts.clone()
+        others.append_move(b.pages.clone())
+        problems.append_move(version_problems(b.cfg, docs, others, b.unlisted))
+    }
     for why in setting_problems(b.cfg) { problems.push(why.clone()) }
     if b.ts.components.len() > 0u64 {
-        for docs in [b.posts.view_of(), b.pages.view_of(), b.docs.view_of()] { component_problems(docs, mut problems) }
-        if b.landing is .Some(d) { component_problems([d.clone()], mut problems) }
+        for docs in [b.posts.view_of(), b.pages.view_of()] { component_problems(docs, mut problems) }
+        for s in b.sets {
+            component_problems(s.docs, mut problems)
+            if s.landing is .Some(d) { component_problems([d.clone()], mut problems) }
+        }
     }
     problems
 }
@@ -255,7 +283,7 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, si
     ts.copy_top = written_path(cfg.base_url)
     let posts = filter_published(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
     let pages = filter_published(load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
-    let docs = filter_published(load_docs_with(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
+    let docs = filter_published(load_all_docs(root, cfg, ts)?, drafts)
     link_collections(cfg, ts, mut posts, mut pages, mut docs)
     let at = site_path(cfg.base_url)
     if !at.is_empty() {
@@ -278,6 +306,7 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, si
     }
     let b = derive_site(cfg, ts, posts, pages, docs)
     b.sized = sized
+    b.unlisted = unlisted_versions(root, b.cfg)
     b
 }
 
@@ -297,25 +326,22 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         }
     }
     for d in move others { pages.push(d) }
-    let landing: Option<Doc> = .None
-    let docs = Vec.new()
-    for d in move all_docs {
-        if docs_is_root_index(d) && landing is .None { landing = .Some(d) } else { docs.push(d) }
-    }
-
-    let docs_base = docs_url_base(cfg.docs_path)
-    let sections = build_docs_sections(docs, docs_base, landing)
-    let visible_docs = docs_visible_flat(sections)
-    let doc_positions: Map<str, u64> = Map.new()
-    for i in 0..visible_docs.len() { doc_positions.insert(visible_docs[i].url.clone(), i) }
+    let sets = docs_sets(cfg, ts, all_docs)
     let blog_pages = paginate(normalize_url(cfg.blog_path), posts.len(), cfg.posts_per_page)
-    let has_docs = landing is .Some(_) || docs.len() > 0u64
+    let has_docs = sets[0].landing is .Some(_) || sets[0].docs.len() > 0u64
     let feed_url = if cfg.feed_path.is_empty() { "" } else { join_url(cfg.base_url, "/${cfg.feed_path}") }
     let site = site_value_with_docs(cfg, feed_url, has_docs)
     // The docs for a menu on pages that are not docs. Large sites list only their sections there.
     if ts.mentions("site.docs_nav") {
-        let only: Option<str> = if shows_one_section(cfg, ts, visible_docs.len()) { .Some("") } else { .None }
-        site = map_value_put(site, "docs_nav", docs_nav_value(sections, "", only))
+        let only: Option<str> = if shows_one_section(cfg, ts, sets[0].visible_docs.len()) { .Some("") } else { .None }
+        site = map_value_put(site, "docs_nav", docs_nav_value(sets[0].sections, "", only))
+    }
+    for i in 1u64..sets.len() {
+        // Search stays in the version.
+        let own = map_value_put(site.clone(), "search_url", Value.Str("/search/${sets[i].version}/"))
+        own = map_value_put(own, "search_index_url", Value.Str(index_address(sets[i].version)))
+        if cfg.page_script { own = map_value_put(own, "page_script_tag", Value.Str(page_script_tag(sets[i].script))) }
+        sets[i].shared.insert("site", own)
     }
     let shared: Map<str, Value> = Map.new()
     shared.insert("site", site)
@@ -323,7 +349,6 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
     let tags = collect_tags(posts)
     let topics = collect_topics(cfg.raw, posts)
     let listing = site_listing(ts, shared, summaries, topics)
-    let script = preview_script_urls(cfg)
     let path = SitePath.of(cfg.base_url)
     SiteBuild {
         cfg: cfg,
@@ -335,12 +360,8 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         pages: pages,
         has_home: home is .Some(_),
         home: home,
-        landing: landing,
-        docs: docs,
-        docs_base: docs_base,
-        sections: sections,
-        visible_docs: visible_docs,
-        doc_positions: doc_positions,
+        sets: sets,
+        unlisted: Vec.new(),
         blog_pages: blog_pages,
         summaries: summaries,
         tags: tags,
@@ -349,8 +370,6 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         pictures: Map.new(),
         sized: Set.new(),
         kept_files: Set.new(),
-        script: script,
-        index_json: "",
         fingerprints: Map.new(),
         path: path,
     }
@@ -361,10 +380,10 @@ priv fn learn_addresses(mut b: SiteBuild, static_files: [str]) {
     for job in output_jobs(b) { for rel in job_paths(b, job) { b.path.add_file(rel) } }
     for rel in static_files { b.path.add_file(rel) }
     b.path.known.insert("/_redirects")
-    let landing: Vec<Doc> = if b.landing is .Some(d) { [d.clone()] } else { Vec.new() }
-    for docs in [b.posts.view_of(), b.pages.view_of(), landing.view_of(), b.docs.view_of()] {
-        for d in docs { for a in d.aliases { b.path.add_address(percent_decode(normalize_url(a))) } }
-    }
+    let known: Vec<str> = Vec.new()
+    for docs in [b.posts.view_of(), b.pages.view_of()] { for d in docs { for a in d.aliases { known.push(a.clone()) } } }
+    for s in b.sets { for d in set_docs(s) { for a in d.aliases { known.push(a.clone()) } } }
+    for a in known { b.path.add_address(percent_decode(normalize_url(a))) }
 }
 
 /// Put the path of the site into the Markdown copies.
@@ -387,28 +406,41 @@ priv fn place_copies_here(mut b: SiteBuild) {
     put_copies(mut b, placed)
 }
 
-priv fn copied_docs(b: SiteBuild) -> Vec<Vec<Doc>> { [b.posts.clone(), b.pages.clone(), b.docs.clone(), if b.landing is .Some(d) { [d.clone()] } else { Vec.new() }] }
+priv fn copied_docs(b: SiteBuild) -> Vec<Vec<Doc>> {
+    let out: Vec<Vec<Doc>> = [b.posts.clone(), b.pages.clone()]
+    for s in b.sets { out.push(set_docs(s)) }
+    out
+}
+
+/// All pages of one version, its start page last.
+priv fn set_docs(s: DocsSet) -> Vec<Doc> {
+    let out = s.docs.clone()
+    if s.landing is .Some(d) { out.push(d.clone()) }
+    out
+}
 
 priv fn put_copies(mut b: SiteBuild, placed: Map<str, ReaderCopy>) {
     if placed.is_empty() { return }
     for i in 0..b.posts.len() { put_copy(mut b.posts[i], placed) }
     for i in 0..b.pages.len() { put_copy(mut b.pages[i], placed) }
-    for i in 0..b.docs.len() { put_copy(mut b.docs[i], placed) }
-    for i in 0..b.visible_docs.len() { put_copy(mut b.visible_docs[i], placed) }
-    for i in 0..b.sections.len() { for k in 0..b.sections[i].pages.len() { put_copy(mut b.sections[i].pages[k], placed) } }
+    for s in 0..b.sets.len() {
+        for i in 0..b.sets[s].docs.len() { put_copy(mut b.sets[s].docs[i], placed) }
+        for i in 0..b.sets[s].visible_docs.len() { put_copy(mut b.sets[s].visible_docs[i], placed) }
+        for i in 0..b.sets[s].sections.len() { for k in 0..b.sets[s].sections[i].pages.len() { put_copy(mut b.sets[s].sections[i].pages[k], placed) } }
+        if b.sets[s].landing is .Some(d) {
+            let first = d.clone()
+            put_copy(mut first, placed)
+            b.sets[s].landing = .Some(first)
+        }
+    }
     if b.home is .Some(d) {
         let home = d.clone()
         put_copy(mut home, placed)
         b.home = .Some(home)
     }
-    if b.landing is .Some(d) {
-        let first = d.clone()
-        put_copy(mut first, placed)
-        b.landing = .Some(first)
-    }
 }
 
-priv fn copy_key(d: Doc) -> str { "${kind_label(d.kind)}:${d.source}" }
+priv fn copy_key(d: Doc) -> str { "${kind_label(d.kind)}:${d.version}:${d.source}" }
 
 priv fn put_copy(mut d: Doc, placed: Map<str, ReaderCopy>) {
     if placed.lookup(copy_key(d)) is .Some(copy) { d.reader_copy = .Some(copy) }
@@ -476,14 +508,16 @@ priv fn swap_body(mut b: SiteBuild, d: Doc) -> bool {
             if b.has_home && i == 0u64 { b.home = .Some(d.clone()) }
         },
         .Doc => {
-            if b.landing is .Some(old) && old.source == d.source {
+            let s: u64 = 0u64
+            if !d.version.is_empty() { for i in 1u64..b.sets.len() { if b.sets[i].version == d.version { s = i } } }
+            if b.sets[s].landing is .Some(old) && old.source == d.source {
                 if !same_outline(old, d) { return false }
-                b.landing = .Some(d.clone())
+                b.sets[s].landing = .Some(d.clone())
                 return true
             }
-            if swap_doc(mut b.docs, d) is .None { return false }
-            let _ = swap_doc(mut b.visible_docs, d)
-            for i in 0..b.sections.len() { let _ = swap_doc(mut b.sections[i].pages, d) }
+            if swap_doc(mut b.sets[s].docs, d) is .None { return false }
+            let _ = swap_doc(mut b.sets[s].visible_docs, d)
+            for i in 0..b.sets[s].sections.len() { let _ = swap_doc(mut b.sets[s].sections[i].pages, d) }
         },
     }
     true
@@ -547,11 +581,11 @@ priv fn empty_output(root: str) -> SiteOutput {
     SiteOutput { root: root.clone(), written: Vec.new(), paths: Set.new(), files: 0, bytes: 0, capture: .None, captured: .None, used: Set.new(), at_top: false, menu: .None }
 }
 
-/// One independent unit of output.
+/// One independent unit of output. Those of the docs name their set first.
 @derive(Copy)
 priv enum Job {
-    Scripts, Feed, Sitemap, Headers, Redirects, SearchIndex, LlmsIndex, LlmsFull, LlmsSmall, Bundles, Robots, NotFound, Search, Home,
-    TopicIndex, Topic(u64), TagIndex, Tag(u64), Blog(u64), Post(u64), Page(u64), DocsLanding, Doc(u64)
+    Scripts, Feed, Sitemap, Headers, Redirects, SearchIndex(u64), LlmsIndex, LlmsFull, LlmsSmall, Bundles, Robots, NotFound, Search(u64), Home,
+    TopicIndex, Topic(u64), TagIndex, Tag(u64), Blog(u64), Post(u64), Page(u64), DocsLanding(u64), Doc(u64, u64)
 }
 
 /// Large one-off files come first so they overlap with the pages instead of trailing them.
@@ -565,10 +599,10 @@ priv fn build_jobs(b: SiteBuild) -> Vec<Job> {
 priv fn output_jobs(b: SiteBuild) -> Vec<Job> {
     let jobs: Vec<Job> = [.Home]
     if b.cfg.page_script { jobs.push(.Scripts) }
-    if has_search_page(b) { jobs.push(.Search) }
+    if has_search_page(b) { for s in 0..b.sets.len() { jobs.push(.Search(s)) } }
     if b.cfg.robots { jobs.push(.Robots) }
     if b.ts.templates.contains("404.html") { jobs.push(.NotFound) }
-    if b.cfg.search_index { jobs.push(.SearchIndex) }
+    if b.cfg.search_index { for s in 0..b.sets.len() { jobs.push(.SearchIndex(s)) } }
     if b.cfg.llms {
         jobs.push(.LlmsFull)
         jobs.push(.LlmsSmall)
@@ -591,8 +625,10 @@ priv fn output_jobs(b: SiteBuild) -> Vec<Job> {
     }
     for i in 0..b.posts.len() { jobs.push(.Post(i)) }
     for i in first_page(b)..b.pages.len() { jobs.push(.Page(i)) }
-    jobs.push(.DocsLanding)
-    for i in 0..b.docs.len() { jobs.push(.Doc(i)) }
+    for s in 0..b.sets.len() {
+        jobs.push(.DocsLanding(s))
+        for i in 0..b.sets[s].docs.len() { jobs.push(.Doc(s, i)) }
+    }
     if b.cfg.sitemap { jobs.push(.Sitemap) }
     if b.cfg.headers_file { jobs.push(.Headers) }
     jobs
@@ -607,14 +643,14 @@ priv fn run_job(b: SiteBuild, job: Job, mut out: SiteOutput) needs { std.sys.Fs 
         .Sitemap => for (rel, text) in sitemap_files(b.cfg.base_url, sitemap_entries(b)) { emit(b, mut out, rel, text)? },
         .Headers => emit(b, mut out, "_headers", headers_text(b.cfg, mirror_paths(b), bundle_paths(b)))?,
         .Redirects => emit(b, mut out, "_redirects", site_redirects(b))?,
-        .SearchIndex => emit(b, mut out, "search-index.json", site_index_json(b))?,
-        .LlmsIndex => emit(b, mut out, "llms.txt", llms_txt_with_docs(b.cfg, b.posts, b.pages, b.sections, b.landing))?,
-        .LlmsFull => emit(b, mut out, "llms-full.txt", llms_full_txt_with_docs(b.cfg, b.posts, b.pages, b.sections, b.landing))?,
-        .LlmsSmall => emit(b, mut out, "llms-small.txt", llms_small_txt(b.cfg, b.posts, b.pages, b.sections, b.landing))?,
+        .SearchIndex(s) => emit(b, mut out, search_index_path(b, s), site_index_json(b, s))?,
+        .LlmsIndex => emit(b, mut out, "llms.txt", llms_txt_with_docs(b.cfg, b.posts, b.pages, b.sets[0].sections, b.sets[0].landing))?,
+        .LlmsFull => emit(b, mut out, "llms-full.txt", llms_full_txt_with_docs(b.cfg, b.posts, b.pages, b.sets[0].sections, b.sets[0].landing))?,
+        .LlmsSmall => emit(b, mut out, "llms-small.txt", llms_small_txt(b.cfg, b.posts, b.pages, b.sets[0].sections, b.sets[0].landing))?,
         .Bundles => write_bundles(b, mut out)?,
         .Robots => emit(b, mut out, "robots.txt", robots_txt(b.cfg))?,
         .NotFound => render_not_found(b, mut out)?,
-        .Search => render_search(b, mut out)?,
+        .Search(s) => render_search(b, s, mut out)?,
         .Home => render_home(b, mut out)?,
         .TopicIndex => render_topic_index(b, mut out)?,
         .Topic(i) => render_topic(b, b.topics[i], mut out)?,
@@ -623,8 +659,8 @@ priv fn run_job(b: SiteBuild, job: Job, mut out: SiteOutput) needs { std.sys.Fs 
         .Blog(i) => render_blog_page(b, b.blog_pages[i], mut out)?,
         .Post(i) => render_post(b, i, mut out)?,
         .Page(i) => render_page(b, b.pages[i], mut out)?,
-        .DocsLanding => render_docs_landing(b, mut out)?,
-        .Doc(i) => render_doc(b, b.docs[i], mut out)?,
+        .DocsLanding(s) => render_docs_landing(b, s, mut out)?,
+        .Doc(s, i) => render_doc(b, s, b.sets[s].docs[i], mut out)?,
     }
 }
 
@@ -658,14 +694,14 @@ priv fn job_paths(b: SiteBuild, job: Job) -> Vec<str> {
         .Sitemap => sitemap_paths(sitemap_entries(b)),
         .Headers => ["_headers"],
         .Redirects => ["_redirects"],
-        .SearchIndex => ["search-index.json"],
+        .SearchIndex(s) => [search_index_path(b, s)],
         .LlmsIndex => ["llms.txt"],
         .LlmsFull => ["llms-full.txt"],
         .LlmsSmall => ["llms-small.txt"],
         .Bundles => bundle_paths(b),
         .Robots => ["robots.txt"],
         .NotFound => ["404.html"],
-        .Search => ["search/index.html"],
+        .Search(s) => [url_to_output_path(search_page_url(b, s), "index.html")],
         .Home => page_paths(b, "index.html", "index.md"),
         .TopicIndex => ["topics/index.html"],
         .Topic(i) => [url_to_output_path("/topics/${b.topics[i].slug}/", "index.html")],
@@ -678,12 +714,17 @@ priv fn job_paths(b: SiteBuild, job: Job) -> Vec<str> {
         .Blog(i) => [url_to_output_path(b.blog_pages[i].url, "index.html")],
         .Post(i) => page_paths(b, b.posts[i].output_path, b.posts[i].markdown_path),
         .Page(i) => page_paths(b, b.pages[i].output_path, b.pages[i].markdown_path),
-        .DocsLanding => match b.landing {
-            .Some(d) => if docs_landing_template(b).is_empty() { Vec.new() } else { page_paths(b, d.output_path, d.markdown_path) },
-            .None => if docs_landing_template(b).is_empty() { Vec.new() } else { [url_to_output_path(b.docs_base, "index.html")] },
-        },
-        .Doc(i) => page_paths(b, b.docs[i].output_path, b.docs[i].markdown_path),
+        .DocsLanding(s) => if docs_landing_template(b.ts, b.sets[s]).is_empty() { Vec.new() } else if b.sets[s].landing is .Some(d) { page_paths(b, d.output_path, d.markdown_path) } else { [url_to_output_path(b.sets[s].base, "index.html")] },
+        .Doc(s, i) => page_paths(b, b.sets[s].docs[i].output_path, b.sets[s].docs[i].markdown_path),
     }
+}
+
+/// Address of the search page for the docs `s`.
+priv fn search_page_url(b: SiteBuild, s: u64) -> str { if s == 0u64 { "/search/" } else { "/search/${b.sets[s].version}/" } }
+
+priv fn search_index_path(b: SiteBuild, s: u64) -> str {
+    let url = index_address(if s == 0u64 { "" } else { b.sets[s].version.clone() })
+    url[1u64..url.len()].clone()
 }
 
 /// Markdown copies in output order.
@@ -693,8 +734,10 @@ priv fn mirror_paths(b: SiteBuild) -> Vec<str> {
     paths.push("index.md")
     for d in b.posts { paths.push(d.markdown_path.clone()) }
     for i in first_page(b)..b.pages.len() { paths.push(b.pages[i].markdown_path.clone()) }
-    if b.landing is .Some(d) && !docs_landing_template(b).is_empty() { paths.push(d.markdown_path.clone()) }
-    for d in b.docs { paths.push(d.markdown_path.clone()) }
+    for s in b.sets {
+        if s.landing is .Some(d) && !docs_landing_template(b.ts, s).is_empty() { paths.push(d.markdown_path.clone()) }
+        for d in s.docs { paths.push(d.markdown_path.clone()) }
+    }
     paths
 }
 
@@ -702,8 +745,8 @@ priv fn mirror_paths(b: SiteBuild) -> Vec<str> {
 priv fn bundle_paths(b: SiteBuild) -> Vec<str> {
     let paths: Vec<str> = Vec.new()
     if !b.cfg.llms { return paths }
-    for section in b.sections {
-        if !section_llms_docs(section, b.landing).is_empty() { paths.push(docs_bundle_rel(section.slug)) }
+    for section in b.sets[0].sections {
+        if !section_llms_docs(section, b.sets[0].landing).is_empty() { paths.push(docs_bundle_rel(section.slug)) }
     }
     paths
 }
@@ -713,7 +756,9 @@ priv fn has_aliases(docs: [Doc]) -> bool { for d in docs { if !d.aliases.is_empt
 /// The files in `dir` whose address is also an alias of a page.
 priv fn aliased_files(b: SiteBuild, dir: str) -> Set<str> needs { std.sys.Fs } {
     let out: Set<str> = Set.new()
-    for docs in [b.posts.view_of(), b.pages.view_of(), b.docs.view_of()] {
+    let groups: Vec<[Doc]> = [b.posts.view_of(), b.pages.view_of()]
+    for s in b.sets { groups.push(s.docs.view_of()) }
+    for docs in groups {
         for d in docs {
             for a in d.aliases {
                 let .Some(rel) = safe_rel_path(percent_decode(a)) else { continue }
@@ -728,8 +773,13 @@ priv fn aliased_files(b: SiteBuild, dir: str) -> Set<str> needs { std.sys.Fs } {
 }
 
 priv fn site_redirects(b: SiteBuild) -> str {
-    let landing: Vec<Doc> = if b.landing is .Some(d) { [d.clone()] } else { Vec.new() }
-    let groups = [b.posts.view_of(), b.pages.view_of(), landing.view_of(), b.docs.view_of()]
+    let landings: Vec<Vec<Doc>> = Vec.new()
+    for s in b.sets { landings.push(if s.landing is .Some(d) { [d.clone()] } else { Vec.new() }) }
+    let groups: Vec<[Doc]> = [b.posts.view_of(), b.pages.view_of()]
+    for s in 0..b.sets.len() {
+        groups.push(landings[s].view_of())
+        groups.push(b.sets[s].docs.view_of())
+    }
     let any = for docs in groups { if has_aliases(docs) { break true } } else { false }
     if !any { return "" }
     let live: Set<str> = b.kept_files.clone()
@@ -744,14 +794,15 @@ const MENU_PAGES: u64 = 16
 
 /// `jobs` in order, with neighbors together that show the same docs navigation.
 priv fn job_groups(b: SiteBuild, jobs: Vec<Job>) -> Vec<Vec<Job>> {
-    let collapses = collapses_sidebar(b)
+    let collapses: Vec<bool> = Vec.new()
+    for s in b.sets { collapses.push(collapses_sidebar(b, s)) }
     let groups: Vec<Vec<Job>> = Vec.with_capacity(jobs.len())
     let docs: Vec<Job> = Vec.new()
     let section = ""
     for job in jobs {
-        let own = if job is .Doc(i) && collapses { parent_rel(b.docs[i].source).clone() } else { "" }
-        if !docs.is_empty() && (!(job is .Doc(_)) || own != section || docs.len() == MENU_PAGES) { groups.push(std.mem.take(mut docs)) }
-        if job is .Doc(_) {
+        let own = if job is .Doc(s, i) { "$s:${if collapses[s] { parent_rel(b.sets[s].docs[i].source).clone() } else { "" }}" } else { "" }
+        if !docs.is_empty() && (!(job is .Doc(_, _)) || own != section || docs.len() == MENU_PAGES) { groups.push(std.mem.take(mut docs)) }
+        if job is .Doc(_, _) {
             docs.push(job)
             section = own
         } else {
@@ -883,76 +934,78 @@ priv fn docs_page(b: SiteBuild, d: Doc, section: str, section_title: str, breadc
 }
 
 /// Template for the docs index, or empty when the site renders none.
-priv fn docs_landing_template(b: SiteBuild) -> str {
-    if b.landing is .None && b.docs.is_empty() { return "" }
-    if b.ts.templates.contains("docs.html") { return "docs.html" }
-    if b.landing is .Some(d) { return d.template.clone() }
-    if b.ts.templates.contains("doc.html") { "doc.html" } else { "" }
+priv fn docs_landing_template(ts: TemplateSet, s: DocsSet) -> str {
+    if s.landing is .None && s.docs.is_empty() { return "" }
+    if ts.templates.contains("docs.html") { return "docs.html" }
+    if s.landing is .Some(d) { return d.template.clone() }
+    if ts.templates.contains("doc.html") { "doc.html" } else { "" }
 }
 
-priv fn render_docs_landing(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
-    let template = docs_landing_template(b)
+priv fn render_docs_landing(b: SiteBuild, at: u64, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+    let set = b.sets[at]
+    let template = docs_landing_template(b.ts, set)
     if template.is_empty() { return }
-    let count = b.visible_docs.len()
-    let path = url_to_output_path(b.docs_base, "index.html")
-    let page = synthetic_docs_page(b.cfg, b.docs_base)
-    if b.landing is .Some(d) {
+    let count = set.visible_docs.len()
+    let path = url_to_output_path(set.base, "index.html")
+    let page = synthetic_docs_page(b.cfg, set.base)
+    if set.landing is .Some(d) {
         if !doc_is_hidden(d) { count += 1u64 }
         path = d.output_path.clone()
         let crumb = Map.new()
         crumb.insert("title", Value.Str(b.cfg.docs_title.clone()))
-        crumb.insert("url", Value.Str(b.docs_base.clone()))
-        crumb.insert("permalink", Value.Str(join_url(b.cfg.base_url, b.docs_base)))
-        page = docs_page(b, d, "", docs_section_title(b.sections, ""), Value.List([Value.Map(crumb)]))
+        crumb.insert("url", Value.Str(set.base.clone()))
+        crumb.insert("permalink", Value.Str(join_url(b.cfg.base_url, set.base)))
+        page = docs_page(b, d, "", docs_section_title(set.sections, ""), Value.List([Value.Map(crumb)]))
     }
-    let nav = docs_nav_value(b.sections, "", .None)
-    let ctx = page_ctx(page)
-    ctx.insert("docs_nav", if collapses_sidebar(b) { docs_nav_value(b.sections, "", .Some("")) } else { nav.clone() })
+    let nav = docs_nav_value(set.sections, "", .None)
+    let ctx = page_ctx(with_versions(b, at, "index.md", page))
+    ctx.insert("docs_nav", if collapses_sidebar(b, set) { docs_nav_value(set.sections, "", .Some("")) } else { nav.clone() })
     ctx.insert("docs_sections", nav)
     ctx.insert("docs", Value.UInt(count))
     ctx.insert("docs_count", Value.UInt(count))
     ctx.insert("prev_doc", Value.Null)
     ctx.insert("next_doc", Value.Null)
-    emit_page(b, mut out, template, path, ctx)?
-    if b.landing is .Some(d) { emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))? }
+    if !skips(out, path) { emit_html(b, mut out, path, render_with(b.ts, template, set_shared(b, at), ctx)?)? }
+    if set.landing is .Some(d) { emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))? }
 }
 
 /// Listing every page on every page makes large docs sites grow quadratically, so `auto` stops
 /// doing it past this many pages when the templates can show a collapsed section.
 const FULL_SIDEBAR_PAGES: u64 = 60
 
-priv fn collapses_sidebar(b: SiteBuild) -> bool { shows_one_section(b.cfg, b.ts, b.visible_docs.len()) }
+priv fn collapses_sidebar(b: SiteBuild, s: DocsSet) -> bool { shows_one_section(b.cfg, b.ts, s.visible_docs.len()) }
 
 priv fn shows_one_section(cfg: SiteConfig, ts: TemplateSet, pages: u64) -> bool {
     if cfg.docs_sidebar == "section" { return true }
     cfg.docs_sidebar != "full" && pages > FULL_SIDEBAR_PAGES && ts.mentions("section.collapsed")
 }
 
-priv fn render_doc(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+priv fn render_doc(b: SiteBuild, at: u64, d: Doc, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+    let set = b.sets[at]
     let section = parent_rel(d.source).clone()
-    let title = docs_section_title(b.sections, section)
-    let section_url = docs_section_url(b.sections, section, b.docs_base)
+    let title = docs_section_title(set.sections, section)
+    let section_url = docs_section_url(set.sections, section, set.base)
     // A folder with only hidden pages is no section, and has an address only with an `index.md`.
-    let known = for s in b.sections { if s.slug == section { break true } } else { for one in b.docs { if one.url == section_url { break true } } else { false } }
-    let crumbs = docs_breadcrumbs(b.cfg, b.docs_base, if known { section.clone() } else { "" }, title, section_url, d)
-    let ctx = page_ctx(docs_page(b, d, section, title, crumbs))
+    let known = for s in set.sections { if s.slug == section { break true } } else { for one in set.docs { if one.url == section_url { break true } } else { false } }
+    let crumbs = docs_breadcrumbs(b.cfg, set.base, if known { section.clone() } else { "" }, title, section_url, d)
+    let ctx = page_ctx(with_versions(b, at, d.source, docs_page(b, d, section, title, crumbs)))
     ctx.insert("breadcrumbs", crumbs)
     let prev: Value = .Null
     let next: Value = .Null
-    if !doc_is_hidden(d) && b.doc_positions.lookup(d.url) is .Some(i) {
-        if i > 0u64 { prev = doc_summary_value(b.visible_docs[i - 1u64], b.cfg.base_url) }
-        if i + 1u64 < b.visible_docs.len() { next = doc_summary_value(b.visible_docs[i + 1u64], b.cfg.base_url) }
+    if !doc_is_hidden(d) && set.doc_positions.lookup(d.url) is .Some(i) {
+        if i > 0u64 { prev = doc_summary_value(set.visible_docs[i - 1u64], b.cfg.base_url) }
+        if i + 1u64 < set.visible_docs.len() { next = doc_summary_value(set.visible_docs[i + 1u64], b.cfg.base_url) }
     }
     ctx.insert("prev_doc", prev)
     ctx.insert("next_doc", next)
     if !skips(out, d.output_path) {
-        let only: Option<str> = if collapses_sidebar(b) { .Some(section.clone()) } else { .None }
+        let only: Option<str> = if collapses_sidebar(b, set) { .Some(section.clone()) } else { .None }
         let last = std.mem.replace(mut out.menu, .None)
-        let same = last is .Some(m) && m.only == only
-        let menu = if same && move last is .Some(m) { m } else { DocsMenu.new(b.sections, only) }
+        let same = last is .Some(m) && m.set == at && m.only == only
+        let menu = if same && move last is .Some(m) { m } else { DocsMenu.new(set.sections, only, at) }
         menu.mark(d.url, true)
         ctx.insert("docs_nav", std.mem.replace(mut menu.nav, .Null))
-        let html = render_with(b.ts, d.template, b.shared, ctx)?
+        let html = render_with(b.ts, d.template, set_shared(b, at), ctx)?
         menu.nav = ctx.remove("docs_nav") ?? .Null
         menu.mark(d.url, false)
         out.menu = .Some(menu)
@@ -986,7 +1039,7 @@ priv fn has_tag_index(cfg: SiteConfig, ts: TemplateSet, tags: Vec<TagBucket>, co
 }
 
 priv fn has_tags_page(b: SiteBuild) -> bool {
-    has_tag_index(b.cfg, b.ts, b.tags, { => docs_link_tags(b.posts) || docs_link_tags(b.pages) || docs_link_tags(b.docs) || doc_links_tags(b.home) || doc_links_tags(b.landing) })
+    has_tag_index(b.cfg, b.ts, b.tags, { => docs_link_tags(b.posts) || docs_link_tags(b.pages) || doc_links_tags(b.home) || b.sets.any(|s| docs_link_tags(s.docs) || doc_links_tags(s.landing)) })
 }
 
 priv fn docs_link_tags(docs: Vec<Doc>) -> bool { docs.any(|d| links_tags(d.body) || links_tags(value_json(d.extra))) }
@@ -1077,12 +1130,23 @@ priv fn render_not_found(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs }
     emit_page(b, mut out, "404.html", "404.html", page_ctx(page))?
 }
 
-priv fn render_search(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+priv fn render_search(b: SiteBuild, s: u64, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+    let set = b.sets[s]
+    let rel = url_to_output_path(search_page_url(b, s), "index.html")
+    if skips(out, rel) { return }
+    let docs = docs_search_order(set.landing, set.sections, set.docs)
     let ctx = page_ctx(synthetic_page(b.cfg.base_url, "Search", "Search this site", "/search/"))
-    ctx.insert("search_entries", search_entries_value(b.posts, b.pages, docs_search_order(b.landing, b.sections, b.docs)))
+    if s == 0u64 { ctx.insert("search_entries", search_entries_value(b.posts, b.pages, docs)) } else {
+        ctx = page_ctx(synthetic_page(b.cfg.base_url, "Search ${set.version}", "Search version ${set.version} of the docs", search_page_url(b, s)))
+        // The pages it finds are old, so the page has nothing for a search engine.
+        page_robots(mut ctx, "noindex")
+        ctx.insert("search_entries", search_entries_value([], [], docs))
+        // The page is the search, so it needs no panel. Templates leave the panel out at `/search/` alone, or without an index.
+        ctx.insert("site", map_value_put(set.shared.lookup("site") ?? .Null, "search_index", Value.Bool(false)))
+    }
     // A function scope keeps the names of the script off the page.
-    ctx.insert("search_script", Value.Str("(() => {\n${at_path(SEARCH_PAGE_JS, b.path.at)}})();"))
-    emit_page(b, mut out, "search.html", "search/index.html", ctx)?
+    ctx.insert("search_script", Value.Str("(() => {\n${at_path(SEARCH_PAGE_JS, b.path.at, if s == 0u64 { "" } else { set.version.clone() })}})();"))
+    emit_html(b, mut out, rel, render_with(b.ts, "search.html", set_shared(b, s), ctx)?)?
 }
 
 /// The page asks search engines to leave it out (`robots: "noindex"`), so the sitemap does too.
@@ -1123,13 +1187,15 @@ priv fn sitemap_entries(b: SiteBuild) -> Vec<(str, str)> {
             }
         }
     }
-    if !docs_landing_template(b).is_empty() {
-        match b.landing {
-            .Some(d) => if !doc_is_hidden(d) && !is_noindex(d) { entries.push((b.docs_base.clone(), doc_lastmod(d))) },
-            .None => entries.push((b.docs_base.clone(), "")),
+    // Older versions stay out: search engines are to show the current docs.
+    let docs = b.sets[0]
+    if !docs_landing_template(b.ts, docs).is_empty() {
+        match docs.landing {
+            .Some(d) => if !doc_is_hidden(d) && !is_noindex(d) { entries.push((docs.base.clone(), doc_lastmod(d))) },
+            .None => entries.push((docs.base.clone(), "")),
         }
     }
-    for d in b.visible_docs { push_entry(mut entries, d) }
+    for d in docs.visible_docs { push_entry(mut entries, d) }
     let absolute = Vec.with_capacity(entries.len())
     for (url, lastmod) in move entries { absolute.push((join_url(b.cfg.base_url, url), lastmod)) }
     absolute
@@ -1153,10 +1219,10 @@ priv fn newest_post(b: SiteBuild, start: u64, end: u64) -> str {
 }
 
 priv fn write_bundles(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
-    for section in b.sections {
+    for section in b.sets[0].sections {
         let rel = docs_bundle_rel(section.slug)
         if skips(out, rel) { continue }
-        let docs = section_llms_docs(section, b.landing)
+        let docs = section_llms_docs(section, b.sets[0].landing)
         if docs.is_empty() { continue }
         emit(b, mut out, rel, docs_bundle_text(b.cfg, section, docs))?
     }

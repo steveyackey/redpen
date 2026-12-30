@@ -35,6 +35,7 @@ updated: "2026-12-30"
 | `docs_path` | `docs` | URL prefix for docs pages (`/docs/...`) |
 | `docs_title` | `Docs` | Docs index title and site docs label |
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
+| `docs_versions` | none | Versions of the docs, the current one first, such as `["2.0", "1.0"]`. Older ones are in `<docs_dir>-versions/<name>/`. `redpen new version` writes it. See [Versions of your docs](../guides/versions.md) |
 | `docs_description` | `Documentation` | Fallback description for a synthetic docs landing page |
 | `feed_path` | `feed.xml` | RSS output path relative to the output root; `""` disables the feed and empties `site.feed_url` |
 | `excerpt_length` | `240` | Auto-excerpt maximum length in bytes; truncation happens on a word boundary |
@@ -123,7 +124,7 @@ All `site.yaml` keys are available on `site`, including unknown keys. redpen als
 | `site.page_script_tag` | The page script's `<script>` tag, when `page_script: true` |
 | `site.home_url` | Absolute address of the home page, with a slash at the end |
 | `site.image_url` | `image` as an absolute URL, or empty |
-| `site.search_url`, `site.search_index_url` | `"/search/"` and `"/search-index.json"` |
+| `site.search_url`, `site.search_index_url` | `"/search/"` and `"/search-index.json"`. On pages of an [older version of the docs](../guides/versions.md), those of that version |
 | `site.toc`, `site.allow_raw_html` | Booleans |
 | `site.posts_per_page`, `site.paginate_tags`, `site.related_count` | Numbers/boolean |
 

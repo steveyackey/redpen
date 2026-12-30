@@ -22,10 +22,10 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `feed_url` | string | Absolute RSS URL, or `""` when `feed_path` is empty |
 | `has_docs` | bool | `true` when docs mode is active |
 | `docs_url` | string | Docs base URL (`"/docs/"` by default) when `has_docs`, else `""` |
-| `search_index`, `search_ui`, `page_script` | bool | Search and script toggles |
+| `search_index`, `search_ui`, `page_script` | bool | Search and script toggles. `search_index` is `false` on the search page of an older version of the docs, which has its own index |
 | `page_script_tag` | string | The page script's tag, when `page_script: true`; print it with `\| safe` |
-| `search_url` | string | `"/search/"` |
-| `search_index_url` | string | `"/search-index.json"` |
+| `search_url` | string | `"/search/"`, or `"/search/1.0/"` on pages of an older version of the docs |
+| `search_index_url` | string | `"/search-index.json"`, or `"/search/1.0/index.json"` on pages of an older version |
 | `toc`, `allow_raw_html` | bool | TOC and raw-HTML switches |
 | `posts_per_page`, `paginate_tags`, `related_count` | number/bool | Content settings |
 
@@ -177,6 +177,18 @@ When `content/pages/index.md` exists, the home page uses that document's full `p
 ### `prev_doc` and `next_doc`
 
 On docs pages (`doc.html`), `prev_doc` and `next_doc` are the adjacent visible docs in flattened sidebar order, or `Null` at the ends. Both are `Null` on the docs landing page and on hidden pages. Their items have the summary shape with `kind: "doc"`.
+
+### Versions of the docs
+
+On docs pages of a site with [`docs_versions`](../guides/versions.md), `page` has three more values. Elsewhere they are missing.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `docs_version` | string | The version that the page belongs to |
+| `docs_versions` | list | One item for each version, the current one first |
+| `newer_docs` | map | The item of the current version, only on pages of older ones |
+
+An item is `{name, url, current, latest, same_page}`. `url` is the address of the same page in that version. When it doesn't have the page, `same_page` is `false` and `url` is that of its first page. `current` marks the version of this page, and `latest` the first in the list. On an old page, `page.permalink` is the address of the current page if there is one, so the canonical link is right.
 
 ### `breadcrumbs`
 

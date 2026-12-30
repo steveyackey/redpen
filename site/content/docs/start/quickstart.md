@@ -32,7 +32,7 @@ redpen new my-site
 cd my-site
 ```
 
-`redpen new` refuses to scaffold into a non-empty directory. The site has 45 files:
+`redpen new` refuses to scaffold into a non-empty directory. The site has 46 files:
 
 ```text
 my-site/

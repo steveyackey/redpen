@@ -563,8 +563,11 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
     let reply = live_reply(mut source.site, boot, path, rel, target)?
     if source.editing && reply.headers.starts_with("X-Redpen-Source: ") {
         let file = reply.headers["X-Redpen-Source: ".len()..reply.headers.len()].trim().clone()
-        let page = std.text.from_utf8_slice(reply.body) ?? ""
-        reply.body = std.bytes.of_str(page.replace("<script src=\"$LIVE_SCRIPT_PATH\"", "<script src=\"$LIVE_SCRIPT_PATH\" data-edit=\"$file\""))
+        // The editor doesn't open pages of older versions of the docs yet.
+        if edit_kind(source.site, percent_decode(file)) is .Some(_) {
+            let page = std.text.from_utf8_slice(reply.body) ?? ""
+            reply.body = std.bytes.of_str(page.replace("<script src=\"$LIVE_SCRIPT_PATH\"", "<script src=\"$LIVE_SCRIPT_PATH\" data-edit=\"$file\""))
+        }
     }
     (reply_bytes(reply, head_only), false)
 }

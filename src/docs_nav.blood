@@ -190,13 +190,15 @@ pub fn docs_nav_value(sections: Vec<DocsSection>, current_url: str, only: Option
 /// The docs navigation of one page after the other. Building it anew for each page costs more than
 /// the rest of the page once a site has hundreds of sections.
 struct DocsMenu {
+    /// The version of the docs, by its place in `sets`.
+    set: u64
     only: Option<str>
     nav: Value
     /// Section and page in `nav`, by address.
     places: Map<str, Vec<(u64, u64)>>
 }
 
-fn DocsMenu.new(sections: Vec<DocsSection>, only: Option<str>) -> DocsMenu {
+fn DocsMenu.new(sections: Vec<DocsSection>, only: Option<str>, set: u64 = 0u64) -> DocsMenu {
     let nav = docs_nav_value(sections, "", only)
     let places: Map<str, Vec<(u64, u64)>> = Map.new()
     if nav is .List(listed) {
@@ -211,7 +213,7 @@ fn DocsMenu.new(sections: Vec<DocsSection>, only: Option<str>) -> DocsMenu {
             }
         }
     }
-    DocsMenu { only: only.clone(), nav: nav, places: places }
+    DocsMenu { set: set, only: only.clone(), nav: nav, places: places }
 }
 
 /// Say whether the page at `url` is the current one.

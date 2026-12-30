@@ -30,6 +30,8 @@ Commands:
                                                Create a Markdown document
   new section "Title" [--order N] [--description TEXT] [--json] [DIR]
                                                Create content/docs/<slug>/index.md
+  new version NAME [--from OLD] [--json] [DIR]
+                                               Keep the docs of now as version OLD, and start NAME
   list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan
@@ -261,7 +263,7 @@ Human output prints a count and a `SCORE  KIND  TITLE  URL` table with snippets.
 redpen new DIR [--json]
 ```
 
-Creates a site of 45 files: `site.yaml` (`search_ui: true`), `content/posts/hello-world.md`, `content/pages/about.md`, a two-page docs section (`content/docs/index.md`, `content/docs/guides/index.md`, `content/docs/guides/getting-started.md`), the templates of the [default theme](../guides/theming.md), `static/style.css`, `static/favicon.svg`, `AGENTS.md`, and `CLAUDE.md` (which contains `@AGENTS.md`).
+Creates a site of 46 files: `site.yaml` (`search_ui: true`), `content/posts/hello-world.md`, `content/pages/about.md`, a two-page docs section (`content/docs/index.md`, `content/docs/guides/index.md`, `content/docs/guides/getting-started.md`), the templates of the [default theme](../guides/theming.md), `static/style.css`, `static/favicon.svg`, `AGENTS.md`, and `CLAUDE.md` (which contains `@AGENTS.md`).
 
 Refuses to scaffold into a non-empty directory. `--json` prints `{ok, dir, files}`; human output prints the file count, `next: redpen build DIR`, and an agent-skill hint.
 
@@ -283,6 +285,14 @@ redpen new section "Title" [--description TEXT] [--order N] [--json] [DIR]
 - Existing files are never overwritten (`file already exists: …`).
 - `--json` prints `{ok, path, file, title, slug, kind, draft, date, url}`; human output prints `created <path>`.
 
+### Start a version of the docs
+
+```text
+redpen new version NAME [--from OLD] [--json] [DIR]
+```
+
+Copies the docs as they are to `content/docs-versions/OLD/` and puts `NAME` first in `docs_versions` in `site.yaml`. `--from` says what the present docs are called; only the first version of a site needs it. If anything goes wrong, the site stays as it was, and the exit code is 1. `--json` prints `{ok, version, older, dir, files, shared_files, warnings}`; `shared_files` are the files in `static/` that both versions show. See [Versions of your docs](../guides/versions.md).
+
 ## list
 
 ```text
@@ -292,7 +302,7 @@ redpen list [DIR] [--json]
 Lists posts, pages, and docs (all of them, including drafts and hidden docs) with kind, title, slug, URL, source, section, order, hidden flag, date, draft flag, description, and tags.
 
 - Human output is a table (`KIND  DRAFT  DATE  URL  TITLE`) followed by counts such as `N posts, N pages (N drafts), N docs`.
-- `--json` returns a JSON array of items with fields: `kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `date`, `draft`, `description`, `tags`.
+- `--json` returns a JSON array of items with fields: `kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `date`, `draft`, `description`, `tags`. Pages of an [older version of the docs](../guides/versions.md) also have `version`.
 
 ## remove
 

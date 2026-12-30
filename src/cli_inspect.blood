@@ -8,6 +8,7 @@ priv fn cli_doc_inspect_value(d: Doc) -> Value {
     m.insert("slug", Value.Str(d.slug.clone()))
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("source", Value.Str(d.source.clone()))
+    if !d.version.is_empty() { m.insert("version", Value.Str(d.version.clone())) }
     m.insert("section", Value.Str(cli_doc_section(d)))
     m.insert("order", Value.UInt(doc_page_order(d)))
     m.insert("hidden", Value.Bool(doc_is_hidden(d)))
@@ -65,9 +66,12 @@ priv fn route_later_pages(mut routes: Vec<Route>, url: str, total: u64, per_page
     }
 }
 
-priv fn docs_routes(mut routes: Vec<Route>, cfg: SiteConfig, ts: TemplateSet, docs: Vec<Doc>) {
+/// The routes of one version of the docs, which is empty for the current one.
+priv fn docs_routes(mut routes: Vec<Route>, cfg: SiteConfig, ts: TemplateSet, all: Vec<Doc>, version: str) {
+    let docs: Vec<Doc> = Vec.new()
+    for d in all { if d.version == version { docs.push(d.clone()) } }
     if docs.is_empty() { return }
-    let base = normalize_url(cfg.docs_path)
+    let base = if version.is_empty() { normalize_url(cfg.docs_path) } else { "${normalize_url(cfg.docs_path)}$version/" }
     let index_found = false
     for d in docs {
         if d.url == base {
@@ -79,7 +83,7 @@ priv fn docs_routes(mut routes: Vec<Route>, cfg: SiteConfig, ts: TemplateSet, do
     for d in docs {
         if d.url != base { route_doc(mut routes, cfg, d, "doc") }
     }
-    if !cfg.llms { return }
+    if !cfg.llms || !version.is_empty() { return }
     let landing: Option<Doc> = .None
     let others = Vec.new()
     for d in docs {
@@ -98,7 +102,8 @@ priv fn site_routes(cfg: SiteConfig, ts: TemplateSet, content: SiteContent, tags
     for d in content.pages {
         if d.url != "/" { route_doc(mut routes, cfg, d, "page") }
     }
-    docs_routes(mut routes, cfg, ts, content.docs)
+    docs_routes(mut routes, cfg, ts, content.docs, "")
+    for place in version_places(cfg) { docs_routes(mut routes, cfg, ts, content.docs, place.version) }
     if !cfg.blog_path.is_empty() && ts.templates.contains("blog.html") {
         let url = normalize_url(cfg.blog_path)
         route_page(mut routes, url, "blog")
@@ -118,7 +123,10 @@ priv fn site_routes(cfg: SiteConfig, ts: TemplateSet, content: SiteContent, tags
             for t in topics { route_page(mut routes, "/topics/${t.slug}/", "topic") }
         }
     }
-    if cfg.search_ui && ts.templates.contains("search.html") { route_page(mut routes, "/search/", "search") }
+    if cfg.search_ui && ts.templates.contains("search.html") {
+        route_page(mut routes, "/search/", "search")
+        for place in version_places(cfg) { route_page(mut routes, "/search/${place.version}/", "search") }
+    }
     if ts.templates.contains("404.html") { route_file(mut routes, "404.html", "404") }
     if !cfg.feed_path.is_empty() { route_file(mut routes, cfg.feed_path, "feed") }
     if cfg.sitemap { route_file(mut routes, "sitemap.xml", "sitemap") }
@@ -128,7 +136,10 @@ priv fn site_routes(cfg: SiteConfig, ts: TemplateSet, content: SiteContent, tags
         route_file(mut routes, "llms-full.txt", "llms")
         route_file(mut routes, "llms-small.txt", "llms")
     }
-    if cfg.search_index { route_file(mut routes, "search-index.json", "search-index") }
+    if cfg.search_index {
+        route_file(mut routes, "search-index.json", "search-index")
+        for place in version_places(cfg) { route_file(mut routes, "search/${place.version}/index.json", "search-index") }
+    }
     if cfg.headers_file { route_file(mut routes, "_headers", "headers") }
     let live: Set<str> = Set.new()
     for r in routes { live.insert(r.path.clone()) }

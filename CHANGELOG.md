@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.22.0](https://github.com/steveyackey/redpen/compare/v0.21.0...v0.22.0) (2026-12-30)
+
+### Features
+
+* keep older versions of the docs beside the current ones ([8b3f996](https://github.com/steveyackey/redpen/commit/8b3f99658c29d316762bcf7d7cffe4635e9c6b6e))
+* menu, docs, and checks for versions of the docs ([38a7bff](https://github.com/steveyackey/redpen/commit/38a7bffacacca3916b87a75e8d32f9b36dea61c3))
+
+### Bug Fixes
+
+* a link in an old version follows an alias only where a build does ([0591743](https://github.com/steveyackey/redpen/commit/0591743e948e7c06f6f399def932458e736d5bf8))
+* of two pages with one alias, a copied link follows the first, as redirects do ([94e451b](https://github.com/steveyackey/redpen/commit/94e451bcd913968ebb904e001aa9a7aaeb07c403))
+* versions of the docs work with older and edited templates, and keep every kind of link ([39eeee9](https://github.com/steveyackey/redpen/commit/39eeee947c8089bf273d55609b3b485a8f238d63))
+
 ## [0.21.0](https://github.com/steveyackey/redpen/compare/v0.20.1...v0.21.0) (2026-12-30)
 
 ### Features

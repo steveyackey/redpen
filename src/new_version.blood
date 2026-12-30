@@ -1,0 +1,251 @@
+/// `redpen new version 2.0`: keep the docs as they are now as an older version, and go on with the new one.
+///
+/// The present docs stay in `docs_dir` at their addresses, and a copy of them becomes the older version. The
+/// setting changes last, so a site is never left with a version that isn't there.
+namespace redpen
+
+struct NewVersion {
+    name: str
+    /// The version that was kept, and its folder.
+    older: str
+    dir: str
+    files: u64
+    /// Files in the static folder that both versions show.
+    shared: Vec<str>
+    /// What readers would miss, as in `redpen check`.
+    warnings: Vec<AuditWarning>
+}
+
+/// Start version `name` of the docs of the site at `root`. `from` is what the present docs are called, which
+/// a site without versions has to say. Returns why nothing changed when that is so.
+priv fn new_version(root: str, name: str, from: str) -> Result<NewVersion, str> needs { std.sys.Fs, std.tasks.Tasks } {
+    try {
+        let cfg = load_config(root)?
+        if name.is_empty() || version_name_problem(name) is .Some(_) { return .Err("`$name` can't be the name of a version. Use letters, digits, dots, and dashes, such as 2.0") }
+        for why in setting_problems(cfg) { return .Err(why.clone()) }
+        let older = from.clone()
+        if !cfg.docs_versions.is_empty() {
+            older = cfg.docs_versions[0].clone()
+            if !from.is_empty() && from != older { return .Err("the present docs are called $older in `docs_versions`, not $from") }
+        }
+        if older.is_empty() { return .Err("what are the docs called that you have now? If they are for 1.0, run `redpen new version $name --from 1.0`") }
+        if version_name_problem(older) is .Some(_) { return .Err("`$older` can't be the name of a version. Use letters, digits, dots, and dashes, such as 1.0") }
+        let names: Vec<str> = [name.clone(), older.clone()]
+        for i in 1u64..std.num.max(1u64, cfg.docs_versions.len()) { names.push(cfg.docs_versions[i].clone()) }
+        for known in names.slice(1u64, names.len()) { if ascii_lower(known) == ascii_lower(name) { return .Err("there is a version $known already") } }
+
+        let file = "$root/site.yaml"
+        let text = if std.sys.Fs.exists(file)? { std.sys.Fs.read_text(file)? } else { "" }
+        let .Some(changed) = with_versions_line(text, names) else {
+            return .Err("redpen can't change `docs_versions` in site.yaml, because of how it is written. Write it on one line, such as `docs_versions: [\"$older\"]`, and try again")
+        }
+
+        let before = load_site(root, true)?
+        if versions_site_problem(root, before) is .Some(why) { return .Err("the site has a mistake to correct first: $why") }
+        if set_docs(before.sets[0]).is_empty() { return .Err("there are no docs in `${cfg.docs_dir}` yet") }
+        let place = DocPlace { kind: .Doc, version: older.clone() }
+        let dir = place_dir(cfg, place)
+        if std.sys.Fs.exists("$root/$dir")? { return .Err("`$dir` is there already. Move it away, or call the present docs something else") }
+
+        let above = versions_dir(cfg.docs_dir)
+        let had_above = std.sys.Fs.exists("$root/$above")?
+        let why = ""
+        let done = NewVersion { name: name.clone(), older: older.clone(), dir: dir.clone(), files: 0u64, shared: Vec.new(), warnings: Vec.new() }
+        try {
+            done.files = copy_docs(root, cfg, before, place)?
+            if text.is_empty() { std.sys.write_text(file, changed)? } else { replace_text(file, changed)? }
+            let after = load_site(root, true)?
+            if versions_site_problem(root, after) is .Some(found) { why = found } else {
+                done.shared = shared_files(root, after)
+                done.warnings = version_warnings(after)
+            }
+        } catch {
+            std.sys.IoError { kind, path } => { why = cli_io_message(kind, path) },
+            std.Malformed { at } => { why = "malformed input at byte $at" },
+            yaml.Error { msg, .. } => { why = msg },
+            TemplateError { message, line } => { why = cli_template_message(message, line) },
+        }
+        if why.is_empty() { return .Ok(done) }
+        // Back to how it was. The folder was not there before, so all of it is the copy.
+        let undone = try {
+            if (std.sys.Fs.read_text(file) ?? "") != text { if text.is_empty() { std.sys.Fs.remove(file)? } else { replace_text(file, text)? } }
+            let copy = if had_above { "$root/$dir" } else { "$root/$above" }
+            if std.sys.Fs.exists(copy)? { std.sys.Fs.remove_tree(copy)? }
+            true
+        } catch { std.sys.IoError { .. } => false }
+        .Err(if undone { "$why. Nothing changed" } else { "$why. Remove `$dir`, and take $name off `docs_versions` in site.yaml if it is there" })
+    } catch {
+        std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
+        std.Malformed { at } => .Err("malformed input at byte $at"),
+        yaml.Error { msg, .. } => .Err(msg),
+        TemplateError { message, line } => .Err(cli_template_message(message, line)),
+    }
+}
+
+/// The first mistake that would stop a build of `b`.
+priv fn versions_site_problem(root: str, b: SiteBuild) -> Option<str> needs { std.sys.Fs } {
+    for why in site_problems(b) { return .Some(why.clone()) }
+    let copied: Vec<str> = Vec.new()
+    list_tree("$root/${b.cfg.static_dir}", "", mut copied)
+    planned_conflict(planned_paths(b, build_jobs(b)), copied)
+}
+
+/// Copy the current docs of `before` to `place`, and let links between them stay in the copy. Returns how
+/// many files there are.
+priv fn copy_docs(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace) -> u64 needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let to = place_dir(cfg, place)
+    let names: Vec<str> = Vec.new()
+    list_tree("$root/${cfg.docs_dir}", "", mut names)
+    for name in names {
+        std.sys.Fs.make_dir_all(parent_rel("$root/$to/$name").clone())?
+        std.sys.Fs.write("$root/$to/$name", std.sys.Fs.read("$root/${cfg.docs_dir}/$name")?)?
+    }
+    let copies = load_collection_with(root, to, .Doc, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, before.ts, place.version)?
+    let files = loaded_files(before)
+    let moves = LinkMoves { moved: Map.new(), known: Set.new(), at: before.path.at.clone(), files: files.clone(), files_after: files }
+    let old: Map<str, Doc> = Map.new()
+    for d in set_docs(before.sets[0]) { old.insert(d.source.clone(), d.clone()) }
+    moves.moved.insert(address_key(before.sets[0].base), MovedPage { url: "/${place_prefix(cfg, place)}/", md: "" })
+    for d in copies {
+        moves.files_after.add(LinkFrom.of(d), d.url)
+        let .Some(was) = old.lookup(d.source) else { continue }
+        moves.moved.insert(address_key(was.url), MovedPage { url: d.url.clone(), md: "" })
+    }
+    for docs in copied_docs(before) { for d in docs { let _ = moves.known.insert(address_key(d.url)) } }
+    let pictures: Vec<str> = Vec.new()
+    list_tree("$root/${cfg.static_dir}", "", mut pictures)
+    for name in pictures { let _ = moves.known.insert(address_key("/$name")) }
+    // Tags, the feed, search, and whatever else a build writes.
+    for rel in planned_paths(before, build_jobs(before)) {
+        let short = if rel == "index.html" || rel.ends_with("/index.html") { rel[0u64..rel.len() - 10u64].clone() } else { rel.clone() }
+        let _ = moves.known.insert(address_key("/$short"))
+    }
+    // An alias leads to its page, unless something else has that address: then a build ignores the alias.
+    for d in copies {
+        let .Some(was) = old.lookup(d.source) else { continue }
+        for a in was.aliases {
+            for key in [address_key(a), address_key(site_link(before, a))] {
+                // Of two pages with one alias, the first has it, as in `_redirects`.
+                if !moves.known.contains(key) && !moves.moved.contains(key) { moves.moved.insert(key.clone(), MovedPage { url: d.url.clone(), md: "" }) }
+            }
+        }
+    }
+    for d in copies {
+        let .Some(was) = old.lookup(d.source) else { continue }
+        let path = "$root/$to/${d.source}"
+        let text = std.sys.Fs.read_text(path)?
+        let body = split_frontmatter(text)?.body
+        let now = (d.url.clone(), doc_uses_index_dir_url(d))
+        let short = plain_links(before, was, body, moves)
+        let next = if follow_links(short, (was.url.clone(), doc_uses_index_dir_url(was)), now, moves, LinkFrom.of(was), LinkFrom.of(d)) is .Some((followed, _)) { followed } else { short }
+        if next != body { std.sys.write_text(path, "${text[0u64..text.len() - body.len()]}$next")? }
+    }
+    names.len()
+}
+
+/// `body` with those links to pages that move written as plain addresses that have the address of the site or
+/// `index.html` in them. `follow_links` knows only plain ones.
+priv fn plain_links(b: SiteBuild, d: Doc, body: str, moves: LinkMoves) -> str {
+    let out = ""
+    let last: u64 = 0u64
+    for (start, end) in link_spots(body) {
+        let value = body[start..end].clone()
+        let own = site_link(b, value)
+        let cut = path_end(own)
+        let path = own[0u64..cut].clone()
+        if path.ends_with("/index.html") { path = path[0u64..path.len() - 10u64].clone() }
+        if "$path${own[cut..own.len()]}" == value { continue }
+        let .Some(t) = link_target(path, d.url, doc_uses_index_dir_url(d), LinkFiles.none(), LinkFrom.nowhere()) else { continue }
+        if !moves.moved.contains(t.url) { continue }
+        out.push(body[last..start])
+        out.push("$path${own[cut..own.len()]}")
+        last = end
+    }
+    out.push(body[last..body.len()])
+    out
+}
+
+/// Files in the static folder that the pages of older versions show, which change in all of them at once.
+priv fn shared_files(root: str, b: SiteBuild) -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = Vec.new()
+    list_tree("$root/${b.cfg.static_dir}", "", mut names)
+    let there: Map<str, str> = Map.new()
+    for name in names { there.insert(address_key("/$name"), name.clone()) }
+    let out: Vec<str> = Vec.new()
+    for i in 1u64..b.sets.len() {
+        for d in set_docs(b.sets[i]) {
+            for (start, end) in link_spots(d.body) {
+                let .Some(t) = link_target(d.body[start..end].clone(), d.url, doc_uses_index_dir_url(d), LinkFiles.none(), LinkFrom.nowhere()) else { continue }
+                if there.lookup(t.url) is .Some(name) && !out.contains(name) { out.push(name) }
+            }
+        }
+    }
+    out.sort()
+    out
+}
+
+/// `text`, a `site.yaml`, with the versions `names`, of which only the first is new, or none was there. No
+/// other setting changes. `None` when the file is written in a way that has no place for them.
+priv fn with_versions_line(text: str, names: Vec<str>) -> Option<str> {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" }
+    let list: Vec<str> = Vec.new()
+    for name in names { list.push("\"$name\"") }
+    let at: u64 = if text.starts_with("\u{feff}") { 3u64 } else { 0u64 }
+    let value: Option<u64> = .None
+    while at < text.len() && value is .None {
+        let next = (find_from(text, at, "\n") ?? text.len() - 1u64) + 1u64
+        if setting_value(text[at..next], "docs_versions") is .Some(from) { value = .Some(at + from) }
+        at = next
+    }
+    let out = if value is .Some(from) {
+        // Past spaces, line ends, and comments.
+        let i = from
+        while i < text.len() && is_ws(text.byte(i)) || (i < text.len() && text.byte(i) == '#') {
+            i = if text.byte(i) == '#' { find_from(text, i, "\n") ?? text.len() } else { i + 1u64 }
+        }
+        let rest = text[i..text.len()]
+        if rest.starts_with("[") {
+            let fresh = if rest[1u64..rest.len()].trim_start().starts_with("]") { std.text.join(list, ", ") } else { "${list[0]}, " }
+            "${text[0u64..i]}[$fresh${rest[1u64..rest.len()]}"
+        } else if rest.starts_with("- ") {
+            let line = i
+            while line > 0u64 && text.byte(line - 1u64) != '\n' { line -= 1u64 }
+            "${text[0u64..line]}${text[line..i]}- ${list[0]}$eol${text[line..text.len()]}"
+        } else { return .None }
+    } else {
+        "$text${if text.is_empty() || text == "\u{feff}" || text.ends_with("\n") { "" } else { eol }}docs_versions: [${std.text.join(list, ", ")}]$eol"
+    }
+    try {
+        let problems: Vec<str> = Vec.new()
+        let same = read_versions(source_text(out.clone()), mut problems)? == names && problems.is_empty()
+        if same && same_but_setting(text, out, "docs_versions")? { .Some(out) } else { .None }
+    } catch { yaml.Error { .. } => .None }
+}
+
+priv fn cmd_new_version(names: Vec<str>, from: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    if names.is_empty() { return cli_usage_error("missing the name for `new version`, such as `redpen new version 2.0`. For a site in a folder of that name, run `redpen new ./version`") }
+    if names.len() > 2u64 { return cli_usage_error("unexpected argument `${names[2]}` for `new version`") }
+    let done = match new_version(if names.len() == 2u64 { names[1].clone() } else { "." }, names[0], from) {
+        .Ok(v) => v,
+        .Err(why) => return cli_fail(json, why),
+    }
+    if json {
+        let m = Map.new()
+        m.insert("ok", Value.Bool(true))
+        m.insert("version", Value.Str(done.name.clone()))
+        m.insert("older", Value.Str(done.older.clone()))
+        m.insert("dir", Value.Str(done.dir.clone()))
+        m.insert("files", Value.UInt(done.files))
+        m.insert("shared_files", Value.List(strings_to_values(done.shared)))
+        m.insert("warnings", audit_warnings_value(done.warnings))
+        cli_print("${value_json(Value.Map(m))}\n")
+        return 0u8
+    }
+    cli_print("The docs are now version ${done.name}. Version ${done.older}, as they were, is in ${done.dir} (${done.files} files).\n")
+    if !done.shared.is_empty() {
+        let shown = std.num.min(3u64, done.shared.len())
+        cli_print("Both show the same pictures and files, such as ${std.text.join(done.shared.slice(0u64, shown), ", ")}. When one changes for ${done.name}, give it a new name.\n")
+    }
+    cli_print(audit_warnings_text(done.warnings))
+    0u8
+}
