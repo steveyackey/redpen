@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.27.0](https://github.com/steveyackey/redpen/compare/v0.26.0...v0.27.0) (2026-12-30)
+
+### Features
+
+* readers get a changed stylesheet, script, or image on their next visit ([760c8b7](https://github.com/steveyackey/redpen/commit/760c8b79d28067001188437fd8dcfeb5b788ab2a))
+
+### Bug Fixes
+
+* an image that a page preloads and shows loads once, however its address is written ([f05a3bc](https://github.com/steveyackey/redpen/commit/f05a3bc5253e72556b705e2b2ee8fae13538c60b))
+* files with any name keep working under a fingerprint, and review findings on versions ([bb0970a](https://github.com/steveyackey/redpen/commit/bb0970a6179b4bb8a1c59c2757165634ef4c3211))
+
 ## [0.26.0](https://github.com/steveyackey/redpen/compare/v0.25.1...v0.26.0) (2026-12-30)
 
 ### Features
