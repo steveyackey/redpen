@@ -7,6 +7,7 @@
 | `posts_dir` / `pages_dir` | `content/posts` / `content/pages` | Markdown collections |
 | `docs_dir` | `content/docs` | Docs collection root; docs mode activates when it has Markdown |
 | `templates_dir` / `static_dir` / `output_dir` | `templates` / `static` / `public` | Paths relative to site root |
+| `redpen` | none | The release the site was last updated to. Only `redpen update` changes it: don't raise or delete it to get a build through, update redpen instead. A deploy workflow needs this version or a newer one |
 | `hooks` | none | Programs to run before and after a build; see [Hooks](#hooks) |
 | `blog_path` | `blog` | URL prefix for posts and the blog index; empty disables the blog index |
 | `blog_title` | `Blog` | Synthetic blog index title |

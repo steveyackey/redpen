@@ -1,0 +1,85 @@
+namespace redpen
+
+test "page changes: the words of the main part, without markup, scripts, and styles" {
+    assert main_words("<body><nav>Menu</nav><main class=\"a\"><h1>Hi</h1><style>p{}</style>\n<p>a <b>b</b></p><script>x()</script></main><footer>F</footer>") == "Hi a b"
+    assert main_words("<body>one<p>two</p></body>") == "one two"
+    assert main_words("<main>open") == "open" && main_words("<main") == "" && main_words("") == ""
+}
+
+/// One page of a made-up build.
+priv fn pc_page(menu: u64, words: str) -> str { "<html><nav>$menu</nav><main><p>$words</p></main></html>" }
+
+// The pages are drawn first and written afterwards, so the counts are known without the code under test.
+test "page changes: every page is in the right group across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    let seen: Vec<u64> = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64]
+    for round in 0u64..12u64 {
+        provide { std.sys.MemFs, std.tasks.PoolTasks } {
+            std.sys.Fs.make_dir_all("/a")?
+            std.sys.Fs.make_dir_all("/b")?
+            let want = PageChanges { same: 0u64, restyled: Vec.new(), reworded: Vec.new(), added: Vec.new(), lost: Vec.new() }
+            let rules = ""
+            for i in 0u64..d.roll(12u64) + 1u64 {
+                let name = "${d.pick(["", "a b/", "docs/1.0/", "it's/"])}p$i"
+                let index = d.roll(3u64) > 0u64
+                let rel = if index { "$name/index.html" } else { "$name.html" }
+                let url = if index { "/$name/" } else { "/$name.html" }
+                let kind = d.roll(6u64)
+                seen[kind] += 1u64
+                // Words of one length: a comparison by size would miss them.
+                if kind != 3u64 { scaffold_write("/a", rel, pc_page(1u64, "one"))? }
+                if kind == 0u64 {
+                    scaffold_write("/b", rel, pc_page(1u64, "one"))?
+                    want.same += 1u64
+                } else if kind == 1u64 {
+                    scaffold_write("/b", rel, pc_page(2u64, "one"))?
+                    want.restyled.push(url)
+                } else if kind == 2u64 {
+                    scaffold_write("/b", rel, pc_page(1u64, "two"))?
+                    want.reworded.push(url)
+                } else if kind == 3u64 {
+                    scaffold_write("/b", rel, pc_page(1u64, "one"))?
+                    want.added.push(url)
+                } else if kind == 4u64 {
+                    want.lost.push(url)
+                } else if !url.contains(" ") {
+                    rules.push("$url /elsewhere/ 301\n")
+                } else { want.lost.push(url) }
+            }
+            // What a browser loads under a new name each time is no address, and files for programs are.
+            scaffold_write("/a", "_assets/search-index.0123456789.json", "{}")?
+            if round % 2u64 == 0u64 {
+                scaffold_write("/a", "feed.xml", "x")?
+                want.lost.push("/feed.xml")
+            }
+            // Files of any kind, and addresses that led on: kept, or gone.
+            let had = ""
+            for i in 0u64..d.roll(5u64) {
+                let from = d.pick(["/old$i/", "/old$i", "/a/old$i.html"])
+                had.push("$from /p0/ 301\n")
+                match d.roll(3u64) {
+                    0 => rules.push("$from /p1/ 301\n"),
+                    1 => {
+                        scaffold_write("/b", audit_resolve_target("", from), "x")?
+                        // A page where a redirect was is a new page.
+                        if from != "/old$i" { want.added.push(from.clone()) }
+                    },
+                    _ => want.lost.push(from),
+                }
+                if d.roll(2u64) == 0u64 { scaffold_write("/a", "f$i.pdf", "x")? } else { continue }
+                if d.roll(2u64) == 0u64 { scaffold_write("/b", "f$i.pdf", "y")? } else { want.lost.push("/f$i.pdf") }
+            }
+            if !had.is_empty() { std.sys.write_text("/a/_redirects", had)? }
+            if !rules.is_empty() { std.sys.write_text("/b/_redirects", rules)? }
+            let got = page_changes("/a", "/b")?
+            for list in [(got.restyled.view_of(), want.restyled.view_of()), (got.reworded.view_of(), want.reworded.view_of()), (got.added.view_of(), want.added.view_of()), (got.lost.view_of(), want.lost.view_of())] {
+                let (a, b) = (list.0.to_vec(), list.1.to_vec())
+                a.sort()
+                b.sort()
+                assert std.text.join(a, " ") == std.text.join(b, " ")
+            }
+            assert got.same == want.same
+        }
+    }
+    for n in seen { assert n > 0u64 }
+}

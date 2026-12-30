@@ -160,7 +160,7 @@ services:
 | `X.Y`, such as `0.7` | The newest patch release of that version |
 | `X.Y.Z`, such as `0.7.1` | One release. Use this in CI |
 
-Update with `docker pull ghcr.io/steveyackey/redpen`; `redpen update` does not work inside the image.
+Update with `docker pull ghcr.io/steveyackey/redpen`. Inside the image, `redpen update` updates only your site.
 
 ## Build from source with Blood
 
@@ -191,19 +191,17 @@ redpen help           # command summary
 
 ## Updating
 
-Release-binary installs can update themselves from GitHub Releases:
+`redpen update` downloads the latest release, checks its SHA-256, and replaces the program. In the folder of a site, it brings the site up to date too: it shows what would change and asks first. See [Updating](../guides/updating.md).
 
 ```sh title="terminal"
-redpen update --check      # compare current and latest versions
-redpen update              # download, verify SHA-256, replace this binary
+redpen update --check      # show what is new, and change nothing
+redpen update              # update redpen, and the site you are in
 redpen update --force      # reinstall the latest release
 ```
 
 On Windows, the replaced program stays next to the new one as `redpen.exe.old` until the next update.
 
 `redpen update` refuses to overwrite Nix-managed installs under `/nix/store`, `~/.nix-profile`, `/etc/profiles`, or `/run/current-system`; update those with Nix instead. See the [CLI reference](../reference/cli.md#update) and [Releases](../reference/releases.md).
-
-Sites keep their own templates and styles. After an update, run `redpen update-theme` in a site to see what is new for it. See [Updating the theme of a site](../guides/theming.md#updating-the-theme-of-a-site).
 
 ## Uninstall
 

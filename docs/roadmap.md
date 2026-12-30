@@ -7,6 +7,7 @@ What may come next. Nothing here has a date.
 - **Docs in the program:** `redpen docs TOPIC` or `redpen context` for docs that match the installed version, and `--help --json`.
 - **Formats:** `feed.json`.
 - **Docs sites:** versions and translations.
+- **A GitHub action** that builds a site with the redpen version from `redpen:` in its `site.yaml`, so that a deploy workflow never has another one than the site was updated to. It probably gets a repository of its own.
 
 ## Done
 

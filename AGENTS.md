@@ -43,6 +43,7 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 - **JavaScript is opt-in.** Besides JSON-LD data, the only scripts are the inline one on `/search/` (`search_ui: true`), the page script (`page_script: true`), and files that a site names in `allowed_scripts`. With them off, the output has no trace of them. No inline handlers, no `javascript:` addresses, no `innerHTML`.
 - **Escaping holds.** Raw HTML in Markdown stays escaped unless the site opts in. JSON-LD values use `{{ value | json | replace("<", "\\u003c") | safe }}`. Every write route of the editor goes through its Host, Origin, and header check.
 - **People's files are safe.** Builds prune only what the manifest says redpen wrote. Keep unknown frontmatter fields. Never delete posts, images, or originals to make a build pass, and ask before `redpen remove` or a `--force` cleanup.
+- **Sites keep working until 1.0.** What works in one 0.x release works in every later one: settings, fields, template values, commands, and addresses. Renaming something means that the old name stays. Don't mark a commit as breaking: that publishes 1.0.0. `docs/releasing.md` says more.
 - **Drafts** are in no output unless `--drafts` or `drafts: true` says so.
 - **Git:** Conventional Commits, because they decide the released version. Commit, force-push, rewrite history, or delete branches only when the user asks.
 - `docs/roadmap.md` is the plan. `docs/roadmap-v2.md`, `docs/roadmap-v3.md`, and `research_notes/` are history: don't work from them.

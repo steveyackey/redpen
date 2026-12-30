@@ -29,6 +29,9 @@ Fast gate for the redpen repository. First, side by side:
   - the stylesheets use their tokens (needs node)
   - blood check, lint, and test, one after another, then 200 fixed cases of each property test
 Then, unless --quick:
+  - scripts/smoke.sh (serve, edit, hooks, and updates in a built program)
+  - scripts/test-update.sh (redpen update with a second program)
+  - scripts/check-old-sites.sh (the sites of all release tags still work)
   - build + audit examples/blog, examples/docs, and site/ into temp dirs
   - check the links in the Markdown copies (needs node)
   - check that the search page and `redpen search` rank alike (needs node)
@@ -130,6 +133,8 @@ finish_steps
 if [ "$QUICK" -eq 0 ]; then
   # The blog shows every Markdown feature, bare links included, so warnings may stay there.
   start "smoke: serve, edit, and hooks over HTTP" scripts/smoke.sh "$TMP/redpen"
+  start "update: from the download to the undo" scripts/test-update.sh "$TMP/redpen"
+  start "sites of all earlier releases" scripts/check-old-sites.sh "$TMP/redpen"
   start "build + audit examples/blog" site blog examples/blog
   start "build + audit examples/docs" site docs examples/docs --strict
   start "build + audit site" site site site --strict

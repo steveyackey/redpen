@@ -1,0 +1,90 @@
+/// The line `redpen: 0.20.0` in `site.yaml`: the release that a site was made with or last updated to.
+/// A release builds the sites of all earlier ones with the same major version, and of later ones that
+/// differ only in the last number.
+namespace redpen
+
+/// The numbers of a full version such as `0.20.0`, with nothing before or after it.
+priv fn full_version(text: str) -> Option<(u64, u64, u64)> {
+    for i in 0..text.len() { if !is_ascii_digit(text.byte(i)) && text.byte(i) != '.' { return .None } }
+    update_parse_version(text)
+}
+
+/// Why the redpen of the version `installed` does not build a site with this `redpen` setting, or empty.
+priv fn version_problem(line: Value, installed: str) -> str {
+    let here = update_parse_version(installed) ?? (0u64, 0u64, 0u64)
+    // Before there was this line, all releases were 0.x.
+    let site = (0u64, 0u64, 0u64)
+    let said = ""
+    if !(line is .Null) {
+        said = if line is .Str(text) { text } else { "" }
+        let .Some(numbers) = full_version(said) else { return "`redpen` must be a full version, such as `redpen: $installed`. If this setting is one of your own, give it another name" }
+        site = numbers
+    }
+    if site.0 < here.0 { return "this site is made for redpen ${site.0}.x, and this is redpen $installed. Run `redpen update` in the site to bring it up to date" }
+    if site.0 > here.0 || site.1 > here.1 { return "this site is made for redpen $said, and this is redpen $installed. Run `redpen update` to get a newer redpen" }
+    ""
+}
+
+/// `text`, a `site.yaml`, with the version `to`, or without the line when `to` is empty. No other byte
+/// changes. None when the file is written in a way that has no place for the line.
+priv fn with_version_line(text: str, to: str) -> Option<str> {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" }
+    let out = ""
+    let at: u64 = if text.starts_with("\u{feff}") { 3u64 } else { 0u64 }
+    let found = false
+    while at < text.len() && !found {
+        let next = (find_from(text, at, "\n") ?? text.len() - 1u64) + 1u64
+        let line = text[at..next]
+        if version_key(line) is .Some(key) {
+            found = true
+            // Spaces and a comment around the version stay.
+            let from = key
+            while from < line.len() && is_blank_byte(line.byte(from)) { from += 1u64 }
+            let end = from
+            while end < line.len() && !is_blank_byte(line.byte(end)) && line.byte(end) != '\n' && line.byte(end) != '\r' { end += 1u64 }
+            out = if to.is_empty() { "${text[0..at]}${text[next..text.len()]}" } else { "${text[0..at]}${line[0..from]}${if from == key { " " } else { "" }}$to${line[end..line.len()]}${text[next..text.len()]}" }
+        }
+        at = next
+    }
+    if !found {
+        if to.is_empty() { return .Some(text.clone()) }
+        out = "$text${if text.is_empty() || text == "\u{feff}" || text.ends_with("\n") { "" } else { eol }}redpen: $to$eol"
+    }
+    if same_but_version(text, out, to) { .Some(out) } else { .None }
+}
+
+/// Where the value begins in a line with the setting `redpen`, which may be in quotes and have spaces behind it.
+priv fn version_key(line: str) -> Option<u64> {
+    for name in ["redpen", "\"redpen\"", "'redpen'"] {
+        if !line.starts_with(name) { continue }
+        let at = name.len()
+        while at < line.len() && is_blank_byte(line.byte(at)) { at += 1u64 }
+        if at < line.len() && line.byte(at) == ':' { return .Some(at + 1u64) }
+    }
+    .None
+}
+
+priv fn is_blank_byte(b: u8) -> bool { b == ' ' || b == '\t' }
+
+/// Whether two versions of `site.yaml` say the same, and `after` has the version `to`.
+priv fn same_but_version(before: str, after: str, to: str) -> bool {
+    try {
+        let old = parse_yaml_value(source_text(before.clone()))?
+        let new = parse_yaml_value(source_text(after.clone()))?
+        let has = if value_get(new, "redpen") is .Str(s) { s } else { "" }
+        has == to && (to.is_empty() || new is .Map(_)) && value_json(without_version(old)) == value_json(without_version(new))
+    } catch { yaml.Error { .. } => false }
+}
+
+/// A file without any setting says the same as an empty map.
+priv fn without_version(v: Value) -> Value {
+    match v {
+        .Null => value_empty_map(),
+        .Map(settings) => {
+            let m = settings.clone()
+            let _ = m.shift_remove("redpen")
+            Value.Map(m)
+        },
+        _ => v.clone(),
+    }
+}

@@ -40,7 +40,7 @@ Open the link it prints. Every other command, such as `new my-site` and `build`,
 
 On macOS and Linux, the installer puts `redpen` in `~/.local/bin`. If your shell cannot find it, run `export PATH="$HOME/.local/bin:$PATH"` and add that line to `~/.zshrc` or `~/.bashrc`.
 
-To update, run `redpen update`, or `nix profile upgrade redpen` for an install from Nix. The [install guide](https://use-redpen.dev/docs/start/install/) covers fixed versions, other directories, and Docker in more detail. You can also read the install script for [macOS and Linux](scripts/install.sh) or [Windows](scripts/install.ps1) first.
+To update redpen and your site, run `redpen update` in the site, or `nix profile upgrade redpen` for an install from Nix. The [install guide](https://use-redpen.dev/docs/start/install/) covers fixed versions, other directories, and Docker in more detail. You can also read the install script for [macOS and Linux](scripts/install.sh) or [Windows](scripts/install.ps1) first.
 
 ## Make your first site
 
@@ -149,7 +149,7 @@ Then, upload `my-site/public` to Cloudflare Pages, GitHub Pages, Netlify, or any
 | `redpen optimize-images [DIR]` | Shrink PNG and JPEG files |
 | `redpen bench [N]` | Time a build of `N` made-up posts |
 | `redpen skill install [DIR]` | Add the redpen skill for coding agents to a site |
-| `redpen update` | Update redpen |
+| `redpen update [DIR]` | Update redpen and the site. It shows what changes and asks; `--undo` puts the site back |
 | `redpen update-theme [DIR]` | Update the templates and styles that you have not edited |
 
 `DIR` is the current directory unless you name another. `redpen help` lists every option, and the [command reference](https://use-redpen.dev/docs/reference/cli/) explains them.

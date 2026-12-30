@@ -42,6 +42,8 @@ pub struct SiteConfig {
     pub toc: bool
     pub allow_raw_html: bool
     pub hooks: Hooks
+    /// Why this redpen does not build the site, from the version in `redpen`, or empty.
+    pub version_problem: str
     /// The settings as written, for templates. The commands of `hooks` are left out.
     pub raw: Value
 }
@@ -84,6 +86,7 @@ pub fn default_config() -> SiteConfig {
         toc: true,
         allow_raw_html: false,
         hooks: no_hooks(),
+        version_problem: "",
         raw: value_empty_map(),
     }
 }
@@ -95,6 +98,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     let text = source_text(std.sys.Fs.read_text(path)?)
     let raw = parse_yaml_value(text)?
     let .Map(settings) = raw.clone() else { return cfg }
+    cfg.version_problem = version_problem(value_get(raw, "redpen"), CLI_VERSION)
     cfg.hooks = read_hooks(value_get(raw, "hooks"))
     if settings.shift_remove("hooks") is .Some(_) { raw = Value.Map(settings) }
     cfg.title = value_str_or(raw, "title", "My Site")
@@ -135,6 +139,15 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.allow_raw_html = value_bool_or(raw, "allow_raw_html", false)
     cfg.raw = raw
     cfg
+}
+
+/// What keeps the site from being built, in the settings that name programs or a version.
+priv fn setting_problems(cfg: SiteConfig) -> Vec<str> {
+    // The version first: a later release may know hooks that this one doesn't.
+    if !cfg.version_problem.is_empty() { return ["site.yaml: ${cfg.version_problem}"] }
+    let out: Vec<str> = Vec.new()
+    for why in cfg.hooks.problems { out.push("site.yaml: $why") }
+    out
 }
 
 /// Root-relative docs base URL (`/docs/` by default).
