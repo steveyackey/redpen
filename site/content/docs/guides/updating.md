@@ -37,7 +37,7 @@ redpen itself stays at the new version, which builds the site as it is now.
 ## What is safe
 
 - **Your work stays.** An update changes only theme files that you have not edited, and the line `redpen:` in `site.yaml`. It never touches your content, other settings, images, or a template that you changed. [What to do with files that you edited](theming.md#files-that-you-edited) is in the theming guide.
-- **It tries first.** redpen builds your site twice in a temporary folder, as it is and as it would be, and compares every page. If the new one does not build, or its [audit](../reference/audit.md) finds a new problem, nothing is changed.
+- **It tries first.** redpen builds your site twice in a temporary folder, as it is and as it would be, and compares every page. If the new one does not build, or its [audit](../reference/audit.md) finds a new problem, nothing is changed. Only links to a place inside an HTML file of your own in `static/` are not looked at.
 - **No address disappears without a word.** Pages, files, and redirects that would be gone are listed before the question.
 - **All or nothing.** When a file can't be written, all the others are put back, and so is redpen.
 - **Hooks do not run.** The programs in [`hooks`](hooks.md) are left out of the comparison, and redpen says so.
