@@ -209,3 +209,37 @@ test "docs pages built in groups are the same as pages built alone" {
         }
     }
 }
+
+test "templates: a page is the same with only the items that it can show, across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    let page = twin_page()
+    page.remove("xs")
+    let shared: Map<str, Value> = Map.new()
+    let items: Vec<Value> = Vec.new()
+    for i in 0u64..6u64 { items.push(twin_item("i$i", ["$i"])) }
+    shared.insert("xs", Value.List(items.clone()))
+    for _ in 0..25 {
+        let ts = TemplateSet.new()
+        // Forms that a home page has, between random ones.
+        let form = d.pick(["", "{% for x in xs | limit(2) %}{{ x.t }}{{ loop.length }}{% endfor %}", "{% if xs %}some{% else %}none{% endif %}", "{% if not xs %}none{% endif %}", "{% block c %}{% for y in xs | limit(${d.roll(8u64)}) | reverse %}{{ y.t }}{% endfor %}{% endblock %}", "{% include \"part\" with v=(xs | limit(3)) %}"])
+        for name in ["fast0", "fast1", "part"] { ts.add(name, twin_body(mut d, 1u64, 0u64).fast)? }
+        ts.add("base", "<{% block b %}${if d.roll(3u64) == 0u64 { twin_body(mut d, 1u64, 2u64).fast } else { "" }}{% endblock %}>")?
+        let own = if d.roll(2u64) == 0u64 { twin_body(mut d, 2u64, 2u64).fast } else { "" }
+        let main = if d.roll(2u64) == 0u64 { "{% extends \"base\" %}{% block b %}$form$own{% endblock %}" } else { "$form$own" }
+        ts.add("main", main)?
+        let few = shared.clone()
+        few.insert("xs", Value.List(items.slice(0u64, std.num.min(most_used(ts, "main", "xs"), items.len()))))
+        assert "$main\n${render_with(ts, "main", few, page)?}" == "$main\n${render_with(ts, "main", shared, page)?}"
+    }
+}
+
+test "templates: the home page of the default theme needs six posts, and the archive all" {
+    provide { std.sys.MemFs } {
+        let _ = scaffold_site("/s")?
+        let ts = load_templates("/s/templates")?
+        assert most_used(ts, "index.html", "posts") == 6u64
+        assert most_used(ts, "index.html", "posts_by_year") == 0u64
+        assert most_used(ts, "archive.html", "posts_by_year") == u64.MAX
+        assert !ts.mentions("page.posts") && !ts.mentions("page.posts_by_year")
+    }
+}

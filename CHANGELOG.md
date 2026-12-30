@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.28.1](https://github.com/steveyackey/redpen/compare/v0.28.0...v0.28.1) (2026-12-30)
+
+### Bug Fixes
+
+* **editor:** a move waits when a page with links can't be found ([9401dd9](https://github.com/steveyackey/redpen/commit/9401dd91e9006d80ec3452292fb68004edd4b392))
+* **editor:** links to what a template adds are not listed as broken ([1482e3b](https://github.com/steveyackey/redpen/commit/1482e3b5530828e448df8c687edbd9aea6e64604))
+
+### Performance Improvements
+
+* **serve:** the preview no longer holds the text of every page ([d9bb455](https://github.com/steveyackey/redpen/commit/d9bb4555e24b65caf82b9e7cfa3d1f2f85f57b4d))
+
 ## [0.28.0](https://github.com/steveyackey/redpen/compare/v0.27.0...v0.28.0) (2026-12-30)
 
 ### Features

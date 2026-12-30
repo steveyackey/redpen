@@ -58,6 +58,8 @@ pub struct Doc {
     pub reading_minutes: u64
     pub aliases: Vec<str>
     pub extra: Value
+    /// What a page without its text still knows of it. None while `body`, `html`, `toc`, and `reader_copy` are there.
+    notes: Option<TextNotes>
 }
 
 /// Split optional YAML frontmatter (`---` delimiters) from a markdown body.
@@ -537,6 +539,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
         reading_minutes: reading_minutes,
         aliases: aliases,
         extra: data,
+        notes: .None,
     }
 }
 

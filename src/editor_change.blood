@@ -365,8 +365,8 @@ priv fn follow_doc(p: Preview, mut plan: Plan, d: Doc, places: Map<str, (str, st
     let now = (new, !(d.kind is .Post) && is_index_path(to))
     let was_from = LinkFrom.of(d)
     let now_from = link_from(p, d.kind, to)
-    // The parsed text says cheaply whether the file is worth reading.
-    if follow_links(d.body, was, now, going, was_from, now_from) is .None { return .None }
+    // The text says cheaply whether the file is worth reading.
+    if follow_links(body_now(p, d)?, was, now, going, was_from, now_from) is .None { return .None }
     let i = plan_file(mut plan, p.root, path)?
     let split: Option<(str, str)> = try { .Some(split_source(plan.changes[i].after)?) } catch { yaml.Error { .. } => .None }
     let .Some((head, body)) = split else { return .Some(unsafe_frontmatter(path)) }

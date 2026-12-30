@@ -270,53 +270,15 @@ priv fn put_back_doc(mut p: Preview, path: str, input: Value) -> Reply needs { s
     reply
 }
 
-/// One output, or `None` when its template fails.
-priv fn drawn(b: SiteBuild, job: Job, rel: str) -> Option<str> needs { std.sys.Fs } {
-    try { render_output(b, job, rel, true)? } catch {
-        TemplateError { .. } => .None,
-        std.sys.IoError { .. } => .None,
-    }
-}
-
 /// The document's own page, with addresses from the top of the site as they are typed, and with `EDIT_MARK` where its content goes, or `None` when no page shows it.
-priv fn edit_page(mut p: Preview, kind: DocKind, path: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+priv fn edit_page(mut p: Preview, kind: DocKind, path: str) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, TemplateError } {
     let url = site_doc_url(p, kind, path)
     if url.is_empty() { return .None }
     let out = url_to_output_path(url, "index.html")
     let .Some(there) = p.routes.lookup(out) else { return .None }
-    let job = there.job
-    let html: Option<str> = .None
-    match job {
-        .Post(i) => {
-            let kept = std.mem.replace(mut p.site.posts[i].html, EDIT_MARK.clone())
-            html = drawn(p.site, job, out)
-            p.site.posts[i].html = kept
-        },
-        .Page(i) => {
-            let kept = std.mem.replace(mut p.site.pages[i].html, EDIT_MARK.clone())
-            html = drawn(p.site, job, out)
-            p.site.pages[i].html = kept
-        },
-        .Doc(s, i) => {
-            let kept = std.mem.replace(mut p.site.sets[s].docs[i].html, EDIT_MARK.clone())
-            html = drawn(p.site, job, out)
-            p.site.sets[s].docs[i].html = kept
-        },
-        .Home => if p.site.home is .Some(d) {
-            let marked = d.clone()
-            marked.html = EDIT_MARK.clone()
-            let kept = std.mem.replace(mut p.site.home, .Some(marked))
-            html = drawn(p.site, job, out)
-            p.site.home = kept
-        },
-        .DocsLanding(s) => if p.site.sets[s].landing is .Some(d) {
-            let marked = d.clone()
-            marked.html = EDIT_MARK.clone()
-            let kept = std.mem.replace(mut p.site.sets[s].landing, .Some(marked))
-            html = drawn(p.site, job, out)
-            p.site.sets[s].landing = kept
-        },
-        _ => {},
+    let html = try { render_whole(mut p, there, out, .Some(EDIT_MARK.clone()), true)? } catch {
+        TemplateError { .. } => .None,
+        std.sys.IoError { .. } => .None,
     }
     let .Some(page) = html else {
         // Rendering it the usual way reports what is wrong with the template.
@@ -638,7 +600,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         if action == "hooks" { return json_reply(200u16, hooks_value(p.hooks)) }
         if action == "problems" {
             let m: Map<str, Value> = Map.new()
-            m.insert("problems", broken_value(broken_links(p.site, p.root, p.assets)))
+            m.insert("problems", broken_value(shown_broken_links(mut p)))
             return json_reply(200u16, m)
         }
         if action == "last" { return answer_to(p, query_value(r.query, "id")) }
