@@ -1,6 +1,7 @@
 # Moving a site from Astro, Starlight, or similar
 
 - **Raw HTML:** escaped by default. Convert `<kbd>` to `{{< kbd >}}`, `<Aside>`/`<aside>` to `{{< callout >}}`, `<details>` markup to `{{< details >}}`, `<LinkCard>`/card grids to `link-card`/`cards`/`card`; hero/terminal markup belongs in templates. Only for trusted content, opt in with frontmatter `raw_html: true` or site `allow_raw_html: true` — never for user-submitted Markdown.
+- **Pages with a layout of their own**, such as those a WordPress page builder made: put the HTML of the content, without header and footer, in `content/pages/<stem>.html` ([content.md](content.md)). HTML inside a Markdown page breaks where a line is indented after a blank one.
 - **Tabs:** convert `Tabs`/`TabItem` to `{{< tabs >}}`/`{{< tab title="…" >}}`, each tag on its own line. No script is needed.
 - **Steps:** wrap the ordered list in `{{< steps >}}…{{< /steps >}}` or leave a plain ordered list; CSS styles numbered steps inside `.steps`.
 - **Cards:** `{{< cards >}}` wrapping `{{< link-card … >}}` and/or `{{< card … >}}…{{< /card >}}`; a Markdown link remains fine for simple lists.

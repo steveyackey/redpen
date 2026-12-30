@@ -120,6 +120,33 @@ raw_html: true
 ---
 ```
 
+## Pages in HTML
+
+Some pages need a layout of their own, such as a price list or a page that comes from another site. Write such a page in HTML and put it in `content/pages/`, next to the Markdown pages. `content/pages/pricing.html` becomes `/pricing/`:
+
+```html title="content/pages/pricing.html"
+---
+title: "Pricing"
+description: "What each plan costs, side by side."
+---
+<style>
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; }
+</style>
+<div class="plans">
+  <div><h2 id="free">Free</h2><p>For one person.</p></div>
+  <div><h2 id="team">Team</h2><p>For everyone. <a href="about.md">Ask us</a>.</p></div>
+</div>
+```
+
+- **What stays the same:** the page has the header, footer, and title of your site, takes the same frontmatter, and is in the sitemap, search, and `llms.txt`.
+- **What is different:** the file is used as it is written. Markdown, shortcodes, and template tags mean nothing in it. Only addresses change, as on every page: a link to a `.md` file leads to its page.
+- **More room:** `layout: wide` in the frontmatter makes the page wider, and `toc: false` leaves out the box with its headings.
+- **The editor leaves it alone.** `redpen edit` doesn't list the page or change it, not even its links when you move another page. `redpen check` names links that lead nowhere.
+- **Scripts** need [`allowed_scripts`](../reference/audit.md#allow-your-own-scripts), as on every page.
+- **Only `content/pages/`** can hold HTML. With `pricing.md` beside it, `pricing.html` is not published, and `redpen check` says so.
+
+For a page without the design of your site, write the whole document, from `<!doctype html>` on, and put it in `static/`: `static/launch/index.html` is published at `/launch/`. It is in no menu, sitemap, or search.
+
 ## Linking between pages
 
 Write internal links to other Markdown sources as relative `.md` paths:

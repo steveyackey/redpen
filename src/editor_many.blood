@@ -58,6 +58,7 @@ priv fn find_text(p: Preview, query: str) -> Reply needs {} {
         for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
             for d in docs {
                 if best.len() >= EDIT_FOUND { break }
+                if is_html_doc(d) { continue }
                 // Cheap and nearly always enough to rule a page out.
                 let lower = std.text.lower(d.body)
                 let maybe = for word in words { if !lower.contains(word) { break false } } else { true }

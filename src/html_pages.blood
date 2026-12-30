@@ -1,0 +1,138 @@
+/// Pages written in HTML. `content/pages/pricing.html` is the content of the page `/pricing/`, in the
+/// design of the site, with the same frontmatter as a Markdown page. Nothing in it is Markdown.
+namespace redpen
+
+/// Whether the file `rel` of the collection `kind` is a page in HTML.
+priv fn is_html_page(kind: DocKind, rel: str) -> bool { kind is .Page && rel.ends_with(".html") }
+
+priv fn is_html_doc(d: Doc) -> bool { is_html_page(d.kind, d.source) }
+
+/// `names` without each HTML file that has a Markdown file of the same name beside it, which is the page.
+priv fn without_shadowed(names: Vec<str>) -> Vec<str> {
+    if !names.any(|n| n.ends_with(".html")) { return names.clone() }
+    let all: Set<str> = Set.new()
+    for n in names { all.insert(n.clone()) }
+    names.filter(|n| !(n.ends_with(".html") && all.contains("${n[0u64..n.len() - 5u64]}.md")))
+}
+
+/// Whether `src` is a document with a head of its own, which has no place inside the design of the site.
+priv fn is_whole_document(kind: DocKind, rel: str, src: str) -> bool {
+    if !is_html_page(kind, rel) { return false }
+    // An error in the frontmatter is reported when the page is read.
+    let body = try { split_frontmatter(src)?.body } catch { yaml.Error { .. } => return false }
+    let i: u64 = 0u64
+    loop {
+        while i < body.len() && is_ws(body.byte(i)) { i += 1u64 }
+        if !body.matches_at(i, "<!--") { break }
+        i = (find_from(body, i + 4u64, "-->") ?? return false) + 3u64
+    }
+    let start = ascii_lower(body[i..std.num.min(body.len(), i + 9u64)].clone())
+    start == "<!doctype" || (start.starts_with("<html") && (start.len() == 5u64 || !is_ascii_alpha(start.byte(5u64))))
+}
+
+/// The HTML without comments, styles, and scripts, and without the space at the start of lines, which
+/// Markdown would take for code. Lines in a `<pre>` stay as they are.
+priv fn readable_html(html: str) -> str {
+    let out = std.text.with_capacity(html.len())
+    let i: u64 = 0u64
+    let pre = false
+    let start = true
+    while i < html.len() {
+        if start && !pre { while i < html.len() && is_ws(html.byte(i)) { i += 1u64 } }
+        start = false
+        let next = i
+        while next < html.len() && html.byte(next) != '<' && html.byte(next) != '\n' { next += 1u64 }
+        out.push(html[i..next])
+        i = next
+        if i >= html.len() { break }
+        if html.byte(i) == '\n' {
+            out.push("\n")
+            i += 1u64
+            start = true
+            continue
+        }
+        if html.matches_at(i, "<!--") {
+            i = (find_from(html, i + 4u64, "-->") ?? break) + 3u64
+            continue
+        }
+        if i + 1u64 >= html.len() || !(is_ascii_alpha(html.byte(i + 1u64)) || html.byte(i + 1u64) == '/') {
+            out.push("<")
+            i += 1u64
+            continue
+        }
+        let closing = html.byte(i + 1u64) == '/'
+        let tag = audit_parse_tag(html, i)
+        let end = if closing { (find_from(html, i, ">") ?? html.len() - 1u64) + 1u64 } else { tag.next }
+        let name = if closing { ascii_lower(html[i + 2u64..std.num.max(i + 2u64, end - 1u64)].trim()) } else { ascii_lower(tag.name) }
+        if !closing && (name == "script" || name == "style") {
+            let close = audit_find_ci(html, end, "</$name")
+            if close == u64.MAX { break }
+            i = (find_from(html, close, ">") ?? break) + 1u64
+            continue
+        }
+        if name == "pre" { pre = !closing }
+        out.push(html[i..end])
+        i = end
+    }
+    out
+}
+
+/// Tags that a word can go on across. Any other starts a new line.
+const INLINE_TAGS: str = "|a|abbr|b|bdi|bdo|cite|code|del|dfn|em|i|ins|kbd|mark|q|s|small|span|strong|sub|sup|time|u|var|"
+
+/// The words that readers see, a line for each block.
+priv fn html_words(html: str) -> str {
+    let clean = readable_html(html)
+    let text = std.text.with_capacity(clean.len())
+    let i: u64 = 0u64
+    while i < clean.len() {
+        let open = find_from(clean, i, "<") ?? clean.len()
+        text.push(clean[i..open])
+        if open >= clean.len() { break }
+        let closing = open + 1u64 < clean.len() && clean.byte(open + 1u64) == '/'
+        if !closing && (open + 1u64 >= clean.len() || !is_ascii_alpha(clean.byte(open + 1u64))) {
+            text.push("<")
+            i = open + 1u64
+            continue
+        }
+        let end = if closing { (find_from(clean, open, ">") ?? clean.len() - 1u64) + 1u64 } else { audit_parse_tag(clean, open).next }
+        let name = if closing { clean[open + 2u64..std.num.max(open + 2u64, end - 1u64)].trim().clone() } else { audit_parse_tag(clean, open).name.clone() }
+        if !INLINE_TAGS.contains("|${ascii_lower(name)}|") { text.push("\n") }
+        i = end
+    }
+    let lines: Vec<str> = Vec.new()
+    for line in decode_entities(text).split("\n") {
+        let plain = search_collapse_ws(line.clone())
+        if !plain.is_empty() { lines.push(plain) }
+    }
+    std.text.join(lines, "\n")
+}
+
+/// What readers of the Markdown copy, the `llms` files, and search get of a page in HTML.
+priv fn html_copy_of(body: str, url: str, index_page: bool, ts: TemplateSet, file_links: Map<str, str>) -> Option<ReaderCopy> {
+    let clean = readable_html(body)
+    let linked: Option<str> = if ts.copies { copy_links(clean, url, index_page, true, ts.copy_top, file_links) } else { .None }
+    .Some(ReaderCopy { markdown: linked ?? clean, words: .Some(html_words(body)), before: .None })
+}
+
+/// The HTML files among the pages that are not published, with what to do.
+priv fn html_page_warnings(root: str, cfg: SiteConfig) -> Vec<AuditWarning> needs { std.sys.Fs } {
+    let out: Vec<AuditWarning> = Vec.new()
+    for place in site_places(cfg) {
+        if !(place.kind is .Page) { continue }
+        let dir = place_dir(cfg, place)
+        let names: Vec<str> = Vec.new()
+        list_tree("$root/$dir", "", mut names)
+        names = names.filter(|n| n.ends_with(".html") || n.ends_with(".md"))
+        names.sort()
+        let used: Set<str> = Set.new()
+        for n in without_shadowed(names) { used.insert(n.clone()) }
+        for n in names {
+            if !n.ends_with(".html") { continue }
+            if !used.contains(n) { warn_once(mut out, "not published, because a Markdown page of the same name is beside it", "$dir/$n") } else if is_whole_document(.Page, n, source_text(std.sys.Fs.read_text("$root/$dir/$n") ?? "")) {
+                warn_once(mut out, "not published, because it is a whole HTML document. Move it to `${cfg.static_dir}/`, or keep only what belongs inside the page", "$dir/$n")
+            }
+        }
+    }
+    out
+}

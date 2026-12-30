@@ -541,7 +541,7 @@ priv fn put_copy(mut d: Doc, placed: Map<str, ReaderCopy>) {
 /// The copy of `d` with the path of the site, by its key, or `None` when it stays.
 priv fn copy_at(d: Doc, site: SitePath, raw: bool) -> Option<(str, ReaderCopy)> {
     let before = if d.reader_copy is .Some(c) && c.before is .Some(text) { text.clone() } else { doc_markdown(d) }
-    let next = site.markdown(before, raw || value_bool_or(d.extra, "raw_html", false), d.url) ?? before
+    let next = site.markdown(before, raw || is_html_doc(d) || value_bool_or(d.extra, "raw_html", false), d.url) ?? before
     if next == doc_markdown(d) { return .None }
     let words: Option<str> = if d.reader_copy is .Some(c) { c.words.clone() } else { .None }
     .Some((copy_key(d), ReaderCopy { markdown: next, words: words, before: .Some(before) }))

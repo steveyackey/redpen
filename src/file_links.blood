@@ -115,7 +115,7 @@ priv fn link_files(files: LinkFiles, cfg: SiteConfig, ts: TemplateSet, mut docs:
         for path in docs[i].md_targets { if files.address(from, base, path) is .Some(url) { found.insert(path.clone(), url) } }
         if found == docs[i].file_links { continue }
         let raw = cfg.allow_raw_html || value_bool_or(docs[i].extra, "raw_html", false)
-        docs[i].reader_copy = reader_copy_of(docs[i].body, docs[i].url, doc_uses_index_dir_url(docs[i]), raw, ts, found)
+        docs[i].reader_copy = if is_html_doc(docs[i]) { html_copy_of(docs[i].body, docs[i].url, doc_uses_index_dir_url(docs[i]), ts, found) } else { reader_copy_of(docs[i].body, docs[i].url, doc_uses_index_dir_url(docs[i]), raw, ts, found) }
         docs[i].file_links = found
     }
 }

@@ -460,13 +460,13 @@ priv fn list_tree(dir: str, prefix: str, mut out: Vec<str>) needs { std.sys.Fs }
 
 /// One thread on purpose: threads statting one directory mostly wait for each other, and this runs
 /// for as long as a page is open.
-priv fn scan_tree(p: Preview, rel_dir: str, markdown: bool) -> Vec<FileMark> needs { std.sys.Fs } {
+priv fn scan_tree(p: Preview, rel_dir: str, markdown: bool, html: bool = false) -> Vec<FileMark> needs { std.sys.Fs } {
     let dir = "${p.root}/$rel_dir"
     let found: Vec<str> = Vec.new()
     list_tree(dir, "", mut found)
     let names: Vec<str> = Vec.with_capacity(found.len())
     for name in move found {
-        if !markdown || name.ends_with(".md") { names.push(name) }
+        if !markdown || name.ends_with(".md") || (html && name.ends_with(".html")) { names.push(name) }
     }
     if markdown {
         let known: Set<str> = Set.new()
@@ -481,6 +481,7 @@ priv fn scan_tree(p: Preview, rel_dir: str, markdown: bool) -> Vec<FileMark> nee
         }
     }
     names.sort()
+    if html { names = without_shadowed(names) }
     let stats: Vec<Option<std.sys.Stat>> = Vec.with_capacity(names.len())
     for name in names { stats.push(stat_or_none("$dir/$name")) }
     let marks: Vec<FileMark> = Vec.with_capacity(names.len())
@@ -493,7 +494,7 @@ priv fn scan_tree(p: Preview, rel_dir: str, markdown: bool) -> Vec<FileMark> nee
 
 priv fn scan_site(p: Preview, config: Vec<Option<std.sys.Stat>>) -> SiteFiles needs { std.sys.Fs } {
     let older: Vec<PlaceFiles> = Vec.new()
-    for place in more_places(p.cfg) { older.push(PlaceFiles { place: place.clone(), marks: scan_tree(p, place_dir(p.cfg, place), true) }) }
+    for place in more_places(p.cfg) { older.push(PlaceFiles { place: place.clone(), marks: scan_tree(p, place_dir(p.cfg, place), true, place.kind is .Page) }) }
     let there: Vec<Vec<str>> = Vec.new()
     if p.cfg.languages.len() > 1u64 { there.push(unlisted_languages(p.root, p.cfg)) }
     for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { there.push(unlisted_versions(p.root, language_config(p.cfg, i))) }
@@ -501,7 +502,7 @@ priv fn scan_site(p: Preview, config: Vec<Option<std.sys.Stat>>) -> SiteFiles ne
         config: config.clone(),
         templates: scan_tree(p, p.cfg.templates_dir, false),
         posts: scan_tree(p, p.cfg.posts_dir, true),
-        pages: scan_tree(p, p.cfg.pages_dir, true),
+        pages: scan_tree(p, p.cfg.pages_dir, true, true),
         docs: scan_tree(p, p.cfg.docs_dir, true),
         older: older,
         unlisted: unlisted_versions(p.root, p.cfg),
@@ -513,8 +514,8 @@ priv fn scan_site(p: Preview, config: Vec<Option<std.sys.Stat>>) -> SiteFiles ne
 priv fn pool_key(place: DocPlace, rel: str) -> str { "${place.lang}:${kind_label(place.kind)}:${place.version}:$rel" }
 
 /// Parse the documents of one directory that are new or modified since `loaded`. Fails with a
-/// message naming the file.
-priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [FileMark], now: [FileMark], mut out: Vec<Doc>) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
+/// message naming the file. `left_out` gets the keys of files that are no pages.
+priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [FileMark], now: [FileMark], mut out: Vec<Doc>, mut left_out: Vec<str>) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
     let rel_dir = place_dir(p.cfg, place)
     let kind = place.kind
     let version = place.version.clone()
@@ -531,12 +532,12 @@ priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [Fil
     let raw_html = p.cfg.allow_raw_html
     let parsed = std.tasks.par_map_dynamic(names, PAR_TILE, { rel =>
         let path = "$rel_dir/$rel"
-        let r: Result<Doc, str> = try {
-            let src = match p.unsaved.get_view(path) {
+        let r: Result<Option<Doc>, str> = try {
+            let src = source_text(match p.unsaved.get_view(path) {
                 .Some(u) => u.text.clone(),
                 .None => std.sys.Fs.read_text("${p.root}/$path")?,
-            }
-            .Ok(doc_from_source_with(kind, rel, source_text(src), prefix, excerpt_len, raw_html, own, version, place.lang)?)
+            })
+            .Ok(if is_whole_document(kind, rel, src) { .None } else { .Some(doc_from_source_with(kind, rel, src, prefix, excerpt_len, raw_html, own, version, place.lang)?) })
         } catch {
             std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
             std.Malformed { at } => .Err("$path: malformed input at byte $at"),
@@ -544,9 +545,11 @@ priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [Fil
         }
         r
     })
+    let i: u64 = 0u64
     for r in move parsed {
+        i += 1u64
         match move r {
-            .Ok(d) => out.push(d),
+            .Ok(d) => if move d is .Some(one) { out.push(one) } else { left_out.push(pool_key(place, names[i - 1u64])) },
             .Err(message) => return .Some(message),
         }
     }
@@ -582,8 +585,9 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     let old = base.clone()
     for rel in changed_files(base.templates, p.seen.templates) { if rel.starts_with(COMPONENT_DIR) { old = no_files() } }
     let parsed: Vec<Doc> = Vec.new()
+    let left_out: Vec<str> = Vec.new()
     for place in site_places(p.cfg) {
-        if problem is .None { problem = parse_changed(p, place, ts, place_marks(old, place), place_marks(p.seen, place), mut parsed) }
+        if problem is .None { problem = parse_changed(p, place, ts, place_marks(old, place), place_marks(p.seen, place), mut parsed, mut left_out) }
     }
     settle_images(site_path(p.cfg.base_url), p.assets, mut parsed)
     if problem is .Some(message) {
@@ -592,7 +596,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
         return .Some(message.clone())
     }
 
-    let same = reuse_templates && same_names(base, p.seen)
+    let same = reuse_templates && left_out.is_empty() && same_names(base, p.seen)
     if same { link_files(loaded_files(p.site), p.cfg, ts, mut parsed) }
     if same && swap_bodies(mut p, parsed) {
         p.site.ts = ts
@@ -625,6 +629,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
         for d in move drafts { pool.insert(pool_key(doc_place(d), d.source), d) }
     }
     for d in move parsed { pool.insert(pool_key(doc_place(d), d.source), d) }
+    for key in left_out { let _ = pool.remove(key) }
     let posts: Vec<Doc> = Vec.new()
     let pages: Vec<Doc> = Vec.new()
     let docs: Vec<Doc> = Vec.new()

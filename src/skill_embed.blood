@@ -215,6 +215,7 @@ Contents:
 
 - Posts: `content/posts/*.md` → `/blog/<slug>/` (or `/<blog_path>/<slug>/`), template `post.html`.
 - Pages: `content/pages/*.md` → `/<stem>/` (nested directories keep their path), template `page.html`.
+- A page with a layout of its own can be `content/pages/<stem>.html`: frontmatter, then plain HTML (its own `<style>` too) inside the site's design. No Markdown, shortcodes, or template tags; start headings at `<h2>`, with an `id` for the table of contents. The editor doesn't show it. `check` names an `.html` file that isn't published: one with a `.md` of the same name, or a whole document, which belongs in `static/`.
 - `content/pages/index.md` → `/` and is rendered with `index.html` unless its frontmatter `template`/`layout` overrides it. Without `index.md`, the home page uses `site.title` + `site.description` and an empty `page.content` (a synthetic home without `index.md` is not indexed).
 - The standard home page shows, in this order: the hero (its text is the page's `description`; without `hero.actions` it gets buttons to the docs and the blog), `features`, the body, the latest posts, and topics.
 - Docs: `content/docs/**/*.md` → `/docs/...` (or `/<docs_path>/...`), template `doc.html`; see **Docs sites** below.
@@ -340,6 +341,7 @@ A site can be in several languages. `languages: [en, de]` in `site.yaml` lists t
     files.push(SkillFile { path: "references/migrating.md", text: r#"# Moving a site from Astro, Starlight, or similar
 
 - **Raw HTML:** escaped by default. Convert `<kbd>` to `{{< kbd >}}`, `<Aside>`/`<aside>` to `{{< callout >}}`, `<details>` markup to `{{< details >}}`, `<LinkCard>`/card grids to `link-card`/`cards`/`card`; hero/terminal markup belongs in templates. Only for trusted content, opt in with frontmatter `raw_html: true` or site `allow_raw_html: true` — never for user-submitted Markdown.
+- **Pages with a layout of their own**, such as those a WordPress page builder made: put the HTML of the content, without header and footer, in `content/pages/<stem>.html` ([content.md](content.md)). HTML inside a Markdown page breaks where a line is indented after a blank one.
 - **Tabs:** convert `Tabs`/`TabItem` to `{{< tabs >}}`/`{{< tab title="…" >}}`, each tag on its own line. No script is needed.
 - **Steps:** wrap the ordered list in `{{< steps >}}…{{< /steps >}}` or leave a plain ordered list; CSS styles numbered steps inside `.steps`.
 - **Cards:** `{{< cards >}}` wrapping `{{< link-card … >}}` and/or `{{< card … >}}…{{< /card >}}`; a Markdown link remains fine for simple lists.

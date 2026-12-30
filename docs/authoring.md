@@ -177,6 +177,7 @@ The title is HTML-escaped, metadata is stripped before rendering so highlighting
 
 ## Markdown limits and migration notes
 
+- **`content/pages/*.html` is a page in HTML**, inside the site's design. See [Pages in HTML](../site/content/docs/guides/writing.md#pages-in-html).
 - **Raw HTML is escaped by default; it is opt-in for trusted content.** `pkg/md` safe defaults (`unsafe_html: false`) apply unless frontmatter has `raw_html: true` or `site.yaml` has `allow_raw_html: true` (security warning: only for trusted content, never user-submitted Markdown). Shortcodes/highlighting/TOC still work when unsafe HTML is enabled. Prefer shortcodes or markup in templates (`index.html`, `404.html`, custom templates). HTML anchors (`<a id>`) can become heading anchors (`### accessibility` becomes `#accessibility`).
 - **Fence titles are supported** (see above). A bold code label above the fence still works as plain Markdown.
 - **Heading slugs follow `pkg/md`.** Punctuation and repeated hyphens can differ from Starlight/GitHub; update migrated `#fragment` links and run `redpen audit`, which reports stale fragments.

@@ -129,7 +129,7 @@ priv fn named_pages(cfg: SiteConfig, docs: Vec<Doc>, name: str) -> Vec<Doc> {
     for d in docs {
         let file = doc_file(cfg, d)
         let short = if file.starts_with("content/") { file[8u64..file.len()].clone() } else { file }
-        if short == wanted || short == "$wanted.md" || short == "$wanted/index.md" || (wanted.contains("/") && trim_slashes(wanted) == trim_slashes(d.url)) { out.push(d.clone()) }
+        if short == wanted || short == "$wanted.md" || short == "$wanted/index.md" || short == "$wanted.html" || (wanted.contains("/") && trim_slashes(wanted) == trim_slashes(d.url)) { out.push(d.clone()) }
     }
     out
 }

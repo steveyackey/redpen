@@ -358,6 +358,7 @@ priv fn link_from(p: Preview, kind: DocKind, path: str) -> LinkFrom {
 
 /// Update the links in one document.
 priv fn follow_doc(p: Preview, mut plan: Plan, d: Doc, places: Map<str, (str, str, str)>, going: LinkMoves) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if is_html_doc(d) { return .None }
     let path = "${docs_dir_of(p.cfg, d.kind)}/${d.source}"
     let index = doc_uses_index_dir_url(d)
     let (old, new, to) = places.lookup(path) ?? (d.url.clone(), d.url.clone(), path.clone())

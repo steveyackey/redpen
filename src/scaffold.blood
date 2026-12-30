@@ -164,6 +164,12 @@ pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOption
             .Ok(b) => b,
             .Err(m) => return .Err(m),
         }
+        // A Markdown page would take the place of a page in HTML with the same name.
+        let html = join_path(root_owned, "$rel_dir/$stem.html")
+        if !e && !is_post && !is_doc && (std.sys.Fs.exists(html) ?? false) {
+            if !slug.is_empty() { return .Err("there is a page in HTML with this name: $html") }
+            e = true
+        }
         if !e {
             chosen = candidate_rel
             found = true
