@@ -49,14 +49,14 @@ priv fn broken_links(b: SiteBuild, root: str, files: Set<str>) -> Vec<BrokenLink
     }
     let out: Vec<BrokenLink> = Vec.new()
     for d in docs {
-        if !d.html.contains("=\"") { continue }
-        let links: Vec<(str, str)> = Vec.new()
-        let ids: Map<str, Vec<str>> = Map.new()
+        if !d.html.contains("=") { continue }
+        let links: Vec<str> = Vec.new()
+        let ids: Set<str> = Set.new()
         let ignored: Vec<str> = Vec.new()
         let _ = audit_scan_page(d.output_path, d.html, false, false, Vec.new(), "", mut ignored, mut ids, mut links)
         let base = link_rewrite_base(d.url, doc_uses_index_dir_url(d))
         let told: Set<str> = Set.new()
-        for (_, raw) in links {
+        for raw in links {
             let value = file_href(raw, d.file_links) ?? encoded_href(raw, base) ?? raw.clone()
             let kind = missing_part(b, mut goals, d, decode_entities(value).trim().clone())
             if !kind.is_empty() && told.insert(raw.clone()) {
@@ -100,13 +100,11 @@ priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> boo
     if !found {
         found = try {
             // Ids in raw HTML can be written in other ways, which the audit knows.
-            let ids: Map<str, Vec<str>> = Map.new()
+            let ids: Set<str> = Set.new()
             let problems: Vec<str> = Vec.new()
-            let links: Vec<(str, str)> = Vec.new()
+            let links: Vec<str> = Vec.new()
             let _ = audit_scan_page(rel, render_output(b, job, rel)? ?? "", true, true, [], "", mut problems, mut ids, mut links)
-            let there = false
-            if ids.lookup(rel) is .Some(list) { for one in list { if one == id { there = true } } }
-            there
+            ids.contains(id)
         } catch {
             TemplateError { .. } => true,
             std.sys.IoError { .. } => true,
@@ -181,19 +179,28 @@ priv fn heading_lines(lines: Vec<str>) -> Vec<u64> {
         }
         if !fence.is_empty() || line.is_empty() { continue }
         let next = if i + 1u64 < lines.len() { lines[i + 1u64].trim().clone() } else { "" }
-        if line.starts_with("#") || (!next.is_empty() && (next.replace("=", "").is_empty() || next.replace("-", "").is_empty())) { out.push(i) }
+        // Also in a quote or a list.
+        let start: u64 = 0u64
+        while start < line.len() && (line.byte(start) == '>' || line.byte(start) == '-' || line.byte(start) == '*' || line.byte(start) == '+' || line.byte(start) == ' ') { start += 1u64 }
+        if line[start..line.len()].starts_with("#") || (!next.is_empty() && (next.replace("=", "").is_empty() || next.replace("-", "").is_empty())) { out.push(i) }
     }
     out
 }
 
-/// The body `now` with its headings as they are in `before`, and everything else as it is.
-priv fn heading_back(before: str, now: str) -> str {
+/// The body `now` with its `renamed` headings as they are in `before`, and everything else as it is. When other
+/// lines that look like headings changed too, nothing is put back: they may hold what somebody wrote.
+priv fn heading_back(before: str, now: str, renamed: u64) -> str {
     let old = before.split("\n")
     let new = now.split("\n")
     let from = heading_lines(old)
     let to = heading_lines(new)
     if from.len() != to.len() { return now.clone() }
-    for i in 0..to.len() { new[to[i]] = old[from[i]].clone() }
+    let changed: u64 = 0u64
+    for i in 0..to.len() {
+        if new[to[i]] != old[from[i]] { changed += 1u64 }
+        new[to[i]] = old[from[i]].clone()
+    }
+    if changed != renamed { return now.clone() }
     std.text.join(new, "\n")
 }
 
@@ -239,10 +246,13 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
         let new = split_frontmatter(now)?
         let raw = p.cfg.allow_raw_html || value_bool_or(new.data, "raw_html", false)
         let was = heading_list(render_markdown_with(old.body, raw, p.site.ts))
-        let found = renamed_ids(was, heading_list(render_markdown_with(new.body, raw, p.site.ts)))
+        let is = heading_list(render_markdown_with(new.body, raw, p.site.ts))
+        let found = renamed_ids(was, is)
         if !found.is_empty() {
+            let renamed: u64 = 0u64
+            for i in 0..was.len() { if was[i].text != is[i].text { renamed += 1u64 } }
             let (head, body) = split_source(now)?
-            let back = heading_back(split_source(before)?.1, body)
+            let back = heading_back(split_source(before)?.1, body, renamed)
             let again = heading_list(render_markdown_with(back, raw, p.site.ts))
             let same = again.len() == was.len()
             if same { for i in 0..was.len() { if was[i].id != again[i].id || was[i].text != again[i].text { same = false } } }

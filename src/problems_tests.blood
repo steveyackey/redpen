@@ -117,6 +117,8 @@ test "headings: only a renamed heading takes its links along (LN3)" {
         // Added, alone and with a new name for another.
         assert hd_turns(three, "## New\n\nzero\n\n$three", "a")? == "a"
         assert hd_turns(three, "## New\n\nzero\n\n${three.replace("## C", "## Sea")}", "c")? == "c"
+        assert hd_turns("## A\n", "## New\n\n## A\n", "a")? == "a"
+        assert hd_turns("## A\n\n## B\n", "## B\n", "a")? == "a"
         // Another section in its place.
         assert hd_turns(three, three.replace("## B\n\ntwo", "## Imprint\n\nother"), "b")? == "b"
         // Two at once, and two that changed places.
@@ -139,6 +141,16 @@ test "headings: undoing a rename leaves everything else that was written" {
         assert hd_undo(mut p, done) == 200u16
         assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == written
         assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two
+    }
+}
+
+test "headings: what else changed in one go is never undone with a rename" {
+    let old = "## A\n\none\n\n> ## Q\n\n    # note\n\n#tag\n\n````md\n```sh\n# deep\n```\n````\n\n## B\n"
+    assert heading_back(old, old.replace("## A", "## Z"), 1u64) == old
+    assert heading_back(old, old.replace("> ## Q", "> ## Z"), 1u64) == old
+    for (from, to) in [("    # note", "    # new"), ("#tag", "#other"), ("# deep", "# new"), ("## B", "### B")] {
+        let now = old.replace("## A", "## Z").replace(from, to)
+        assert heading_back(old, now, 1u64) == now
     }
 }
 

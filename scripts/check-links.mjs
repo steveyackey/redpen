@@ -90,6 +90,14 @@ try {
   await send("Input.insertText", { text: " now" });
   await run('const field = [...document.querySelectorAll("#details label")].find((one) => one.textContent.startsWith("Address")).querySelector("input"); field.value = "goal"; field.dispatchEvent(new Event("change"));');
   await soon("the links follow the page and its heading", () => read("source.md").includes("(target.md#set-up-now)"));
+
+  // ---- Another program renames a heading: its links are its own business -----------------
+  await until("the links are done", 'return /Updated 1 link/.test(document.querySelector("#toasts").textContent)');
+  const linked = read("source.md");
+  fs.writeFileSync(file("target.md"), read("target.md").replace("## Set up now", "## Elsewhere"));
+  await until("the page shows the new heading", 'return document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]")?.textContent.includes("Elsewhere")');
+  await sleep(1500);
+  expect("the other page after a change from outside", read("source.md"), linked);
 } catch (error) {
   failures.push(error.message);
 }

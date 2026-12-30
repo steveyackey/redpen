@@ -124,8 +124,8 @@ const app = {
       if (error.status === 409 && this.doc?.path === doc.path) {
         // Another change to this page came first. What it brings back starts this again, if it has not already.
         this.before = before;
-        if (this.doc.hash !== body.base) this.followHeading();
-        return;
+        if (this.doc.hash !== body.base) return void this.followHeading();
+        if (changing) return;
       }
       this.findBroken();
       toast('The links to this heading still have its old address. ' + error.message);
@@ -244,10 +244,11 @@ const app = {
     closeMenu();
     hideTools();
     $('handle').hidden = true;
-    // A heading that was being renamed when the same page came back still has links to look after.
-    const same = this.doc?.path === doc.path;
+    // A heading that was renamed here when the same page came back still has links to look after. One that
+    // another program renames is that program's to follow.
+    const waiting = this.doc?.path === doc.path && headingLines(this.before) !== headingLines(this.doc.source);
     this.doc = { ...doc, fields: doc.fields ?? {}, set: {} };
-    if (!same) this.before = doc.source;
+    if (!waiting) this.before = doc.source;
     this.heading = null;
     this.dirty = false;
     this.conflict = false;
@@ -275,7 +276,7 @@ const app = {
     drawDetails();
     drawTree();
     this.status();
-    if (same) setTimeout(() => this.followHeading());
+    if (waiting) setTimeout(() => this.followHeading());
   },
 
   titles() {
