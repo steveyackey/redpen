@@ -343,9 +343,9 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
         known = value_str_or(input, "was", "")
         if value_get(input, "was") is .Null || !std.sys.Fs.exists(full)? || source_hash(known) != base { return edit_error(409u16, "This file changed on disk after you opened it.") }
     }
+    let whole = !(value_get(input, "source") is .Null)
     let next = value_str_or(input, "source", "")
     let built: Result<str, str> = try {
-        let whole = !(value_get(input, "source") is .Null)
         if !whole || value_get(input, "set") is .Map(_) {
             // Details that changed beside the Markdown go into it.
             let (head, kept) = split_source(if whole { next } else { known })?
@@ -377,9 +377,12 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
             .Clash => return edit_error(409u16, "This text also changed outside the editor."),
         }
     }
+    // What the Markdown says about the page, for the details beside it.
+    let fields: Value = if whole { try { split_frontmatter(mine)?.data } catch { yaml.Error { .. } => .Null } } else { .Null }
     if value_bool_or(input, "dry", false) {
         let m: Map<str, Value> = Map.new()
         m.insert("source", Value.Str(text))
+        if whole { m.insert("fields", fields) }
         return json_reply(200u16, m)
     }
     if text != current && read_only(full) { return edit_error(403u16, "This file is read-only.") }
@@ -389,6 +392,7 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
     let m: Map<str, Value> = Map.new()
     m.insert("hash", Value.Str(source_hash(text)))
     m.insert("source", Value.Str(text.clone()))
+    if whole { m.insert("fields", fields) }
     let kind = edit_kind(p, path) ?? DocKind.Page
     // What the editor has on the screen, and what the file has with the other side's changes.
     if text != mine {

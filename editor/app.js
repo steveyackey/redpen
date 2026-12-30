@@ -642,12 +642,40 @@ const app = {
     drawUndo();
   },
 
+  /** The Markdown field as it goes into the file. A field has only one kind of line end. */
+  written() {
+    const { source } = this.doc;
+    const { value } = $('source');
+    if (value === oneEnd(source)) return source;
+    return source.includes('\r\n') ? value.replaceAll('\n', '\r\n') : value;
+  },
+
+  /** The details say what the Markdown beside them says, and what was set there since. */
+  takeFields(fields) {
+    const { doc } = this;
+    if (!doc || fields === undefined) return;
+    const now = { ...fields };
+    for (const [name, value] of Object.entries(doc.set)) if (value === null) delete now[name]; else now[name] = value;
+    if (JSON.stringify(now) === JSON.stringify(doc.fields)) return;
+    doc.fields = now;
+    if (this.half()) this.waits = true; else this.showDetails();
+  },
+
+  /** Someone leaves the Markdown, maybe for the details. */
+  async sourceLeft() {
+    const { doc } = this;
+    if (this.mode !== 'markdown' || !doc || this.conflict || !this.pending()) return;
+    const { fields } = await this.dry().catch(() => ({}));
+    if (this.doc === doc && this.mode === 'markdown') this.takeFields(fields);
+  },
+
   /** What to send for the current text, or null when nothing changed. */
   pending() {
     const { doc } = this;
     if (!doc) return null;
     if (this.mode === 'markdown') {
-      const change = $('source').value === doc.source ? {} : { source: $('source').value };
+      const text = this.written();
+      const change = text === doc.source ? {} : { source: text };
       if (Object.keys(doc.set).length) change.set = { ...doc.set };
       return Object.keys(change).length ? change : null;
     }
@@ -693,6 +721,7 @@ const app = {
         if ($('source').value === text) this.fill(doc.source); else fields.length = 0;
       }
       for (const name of fields) if (doc.set[name] === change.set[name]) delete doc.set[name];
+      if (change.source !== undefined && this.doc === doc) this.takeFields(saved.fields);
       const moved = saved.url !== doc.url;
       doc.url = saved.url;
       if (saved.error) this.notice(saved.error); else if (!doc.problem) $('notice').hidden = true;
@@ -795,7 +824,7 @@ const app = {
         return this.takeFile();
       }
       doc.hash = await emptyHash();
-      const source = this.mode === 'markdown' ? $('source').value : doc.source;
+      const source = this.mode === 'markdown' ? this.written() : doc.source;
       const made = await api('save', { path: doc.path, base: doc.hash, source });
       doc.hash = made.hash;
       doc.source = made.source;
@@ -857,6 +886,7 @@ const app = {
 
   /** Put a newer version into the Markdown field. The caret stays before the text that it was before. */
   fill(now) {
+    now = oneEnd(now);
     const field = $('source');
     const [old, at] = [field.value, field.selectionStart];
     let same = 0;
@@ -889,7 +919,7 @@ const app = {
     const field = document.activeElement;
     // The Markdown of a block is stored with its button.
     const source = $('details').querySelector('.block-settings .mono');
-    if (source && settingsFor?.isConnected && source.value !== settingsFor.dataset.rpMd.replace(/\r\n?/g, '\n')) return true;
+    if (source && settingsFor?.isConnected && source.value !== oneEnd(settingsFor.dataset.rpMd)) return true;
     return field === entered.field && field.isConnected && !field.stored && field.value !== entered.value;
   },
   /** A change from outside came meanwhile. It is taken in after that, so that it can't be written over unseen. */
@@ -991,6 +1021,7 @@ const app = {
 };
 
 let saving = null;
+const oneEnd = (text) => text.replace(/\r\n?/g, '\n');
 /** Settled once a change to several files is written. */
 let changing = null;
 let saveTimer = 0;
@@ -1643,6 +1674,7 @@ $('add-block').onclick = () => {
   placeCaret(p);
   page.execCommand('insertText', false, '/');
 };
+$('source').onchange = () => app.sourceLeft();
 $('source').oninput = () => { app.change(); $('visual').disabled = false; };
 let leavingSource = false;
 $('source').onkeydown = (event) => {

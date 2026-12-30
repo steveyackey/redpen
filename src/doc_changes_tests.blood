@@ -255,7 +255,8 @@ test "changes: details that change beside the Markdown are saved with it" {
         std.sys.write_text("/s/$path", old)?
         let p = Preview.open("/s", true)
         let send = "{\"path\":\"$path\",\"base\":\"${source_hash(old)}\",\"source\":${value_json(Value.Str(old.replace("One.", "One!")))},\"set\":{\"description\":\"Hi\"}}"
-        assert ed_call(mut p, "POST", "/_redpen/api/save", send).0 == 200u16
+        let (status, saved) = ed_call(mut p, "POST", "/_redpen/api/save", send)
+        assert status == 200u16 && value_json(value_get(saved, "fields")) == "{\"title\":\"Two\",\"description\":\"Hi\"}"
         assert hk_text("/s/$path") == "---\ntitle: Two\ndescription: \"Hi\"\n---\n\nOne!\n"
     }
 }

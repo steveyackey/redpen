@@ -330,6 +330,41 @@ try {
   await run('const one = document.querySelector("#source"); one.focus(); one.setSelectionRange(one.value.length, one.value.length); return 1');
   await type("More text.");
   await soon("both are there", () => fs.readFileSync(third, "utf8").includes("More text.") && fs.readFileSync(third, "utf8").includes("Written beside it"));
+  // The details know what was written in the text, before it is saved and after.
+  const tags = () => run('return [...document.querySelectorAll("#details .chip")].slice(0, 2).map((one) => one.textContent)');
+  for (const [nth, pause] of [["y", 0], ["z", 1800]]) {
+    await run('const one = document.querySelector("#source"); one.focus(); const at = one.value.indexOf("\\n---", 4); one.setSelectionRange(at, at); return 1');
+    if (nth === "y") await send("Input.insertText", { text: "\ntags: [x, y]" });
+    else {
+      await run('const one = document.querySelector("#source"); const at = /tags:[^]*?(?=\\n[a-z-]|\\n---)/.exec(one.value); one.setSelectionRange(at.index, at.index + at[0].length); return 1');
+      await send("Input.insertText", { text: "tags: [x, z]" });
+    }
+    await sleep(pause);
+    await click('document.querySelector("#details [aria-label=\'Add to tags\']")');
+    await sleep(300);
+    expect("the details have the tags of the text", await tags(), ["x", nth]);
+    await type(nth + "2");
+    await press("Tab", "Tab", 9);
+    await soon("the tags of both are saved", () => new RegExp(`x[^]*\\b${nth}\\b[^]*${nth}2`).test(fs.readFileSync(third, "utf8").split("---")[1]));
+    await sleep(600);
+  }
+  // A file with other line ends that is only looked at, and one that is written in.
+  await click('document.querySelector("#visual")');
+  await sleep(600);
+  const ends = "---\r\ntitle: other.md\r\n---\r\n\r\nText.\r\n";
+  fs.writeFileSync(other, ends);
+  await sleep(600);
+  await go("other.md");
+  await click('document.querySelector("#markdown")');
+  await until("the Markdown is there", 'return !document.querySelector("#source").hidden && document.querySelector("#source").value.includes("Text.")');
+  await go("third.md");
+  await sleep(600);
+  expect("looking changes no line end", fs.readFileSync(other, "utf8"), ends);
+  await go("other.md");
+  await run('const one = document.querySelector("#source"); one.focus(); one.setSelectionRange(one.value.length, one.value.length); return 1');
+  await type("More.");
+  await soon("writing keeps them", () => fs.readFileSync(other, "utf8") === ends + "More.");
+  await go("third.md");
   await click('document.querySelector("#visual")');
   await until("the page is back", `${inPage} return !!root && root.textContent.includes("More text.")`);
   await click('[...document.querySelectorAll("#tree a")].find((a) => a.dataset.page === "content/docs/page.md" || a.textContent.trim() === "Page")');
