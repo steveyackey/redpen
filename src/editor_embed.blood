@@ -7096,9 +7096,23 @@ const app = {
 
   /** In Markdown there is no view of changes, and a page whose details have an error has only Markdown. */
   async goBackTo(old, at) {
-    if (this.dirty && !await this.save()) return toast('What you typed can’t be saved yet, so nothing was put back. Load this page again to go on from the saved text.');
+    const unsaved = this.dirty && !await this.save();
+    if (this.conflict) return toast('Answer the question above the page first.');
+    // Text with an error in its details can't be saved, but it goes into the list.
+    const typed = unsaved ? this.written() : undefined;
     const { path, source: now, problem } = this.doc;
-    const { hash, source } = await this.writing(() => api('putback', { path, old, now, at: 'page' }));
+    let done;
+    try { done = await this.writing(() => api('putback', { path, old, now, at: 'page', typed })); } catch (error) {
+      if (error.status !== 422 || unsaved) throw error;
+      // This version has such an error itself. It is there to be read and mended.
+      this.fill(old);
+      return this.change();
+    }
+    const { hash, source } = done;
+    if (unsaved) {
+      this.fill(now);
+      this.dirty = false;
+    }
     // Nothing writes details with an error, so there is no Undo to them. They are in the list.
     toast('The page is as it was ' + whenOf(at, true) + '.', problem ? undefined : { label: 'Undo', run: () => this.putBack(path, now, { hash, source }) });
     await this.takeFile();

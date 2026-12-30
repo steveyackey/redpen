@@ -453,6 +453,26 @@ try {
   await soon("the person's own text", () => read().includes("agent. Mine."));
   await click(button("Undo", "#toasts"));
   await soon("and back", () => read() === good);
+  // Who types into a page with an error first gets it back all the same, and the typed text is kept.
+  await sleep(500);
+  const ruined = "---\ntitle: [broken again\n---\n\nRuined.\n";
+  write(ruined);
+  await until("the page has an error again", 'return document.querySelector("#source").value.includes("broken again")');
+  await run('const one = document.querySelector("#source"); one.focus(); one.setSelectionRange(one.value.length, one.value.length); return 1');
+  await type("HELP");
+  await sleep(1500);
+  expect("it can't be saved", read(), ruined);
+  await versions();
+  await click('[...document.querySelectorAll("#menu button")][1]');
+  await soon("a page without an error is back", () => !read().includes("broken") && read().includes("GOOD DRAFT"));
+  await until("in the field too", 'return document.querySelector("#source").value.includes("GOOD DRAFT") && document.querySelector("#notice").hidden');
+  const kept2 = read();
+  await sleep(1000);
+  await versions();
+  await click('document.querySelector("#menu button")');
+  await until("a version with an error can be opened, with what was typed", 'return document.querySelector("#source").value.includes("broken again") && document.querySelector("#source").value.includes("HELP")');
+  await sleep(1500);
+  expect("and it is not written", read(), kept2);
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);
   expect(error.message, state, "");

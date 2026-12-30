@@ -26,10 +26,12 @@ struct LiveVersion {
     /// When it began, and when the text changed last, by the clock at that time.
     started: u64
     last: u64
-    /// How long the text was at its longest.
-    most: u64
-    /// Whether the editor wrote it, and not another program.
+    /// How much was taken out since then, and how much of that by other programs.
+    gone: u64
+    gone_elsewhere: u64
+    /// Whether the editor wrote it, and not another program, and whether it has something from the editor.
     mine: bool
+    has_mine: bool
 }
 
 struct DocHistory {
@@ -38,6 +40,8 @@ struct DocHistory {
     live: Map<str, LiveVersion>
     /// Pages that were looked at since the editor started.
     seen: Set<str>
+    /// The hash of what the editor wrote to a page in a change to several files.
+    wrote: Map<str, str>
     /// What all versions take, once that was looked up.
     bytes: Option<u64>
     /// Why the last version could not be kept, and whether the editor was told.
@@ -45,7 +49,7 @@ struct DocHistory {
     told: bool
 }
 
-priv fn no_history() -> DocHistory { DocHistory { dir: "", live: Map.new(), seen: Set.new(), bytes: .None, problem: "", told: false } }
+priv fn no_history() -> DocHistory { DocHistory { dir: "", live: Map.new(), seen: Set.new(), wrote: Map.new(), bytes: .None, problem: "", told: false } }
 
 /// The history of the site at `root`, in the user's folder for what programs keep.
 priv fn open_history(root: str) -> DocHistory needs { std.sys.Fs, std.sys.Env } {
@@ -130,23 +134,23 @@ priv fn add_version(mut h: DocHistory, path: str, text: str, mine: bool, now: u6
         std.sys.Fs.make_dir_all(dir)?
         std.sys.write_text(kept_file(dir, next), text)?
         let bytes = (h.bytes ?? 0u64) + text.len()
-        let (started, most) = (now, text.len())
+        let live_now = LiveVersion { at: next.at, started: now, last: now, gone: 0u64, gone_elsewhere: 0u64, mine: mine, has_mine: mine }
         if h.live.lookup(path) is .Some(live) && live.at == last.at && now >= live.last {
             let age = now - live.started
             let goes_on = if live.mine && mine { age < HISTORY_SESSION_MS && now - live.last < HISTORY_PAUSE_MS } else { age < HISTORY_TURNS_MS }
-            // Text that is deleted bit by bit counts as well.
-            let shrunk = live.most - std.num.min(live.most, text.len())
+            // Text that is deleted or rewritten bit by bit counts as well.
             let taken = taken_out(old, text)
+            let gone = live.gone + taken
+            let elsewhere = live.gone_elsewhere + if mine { 0u64 } else { taken }
             // Nobody else may make a person's words disappear, however few.
-            let theirs = live.mine && !mine && taken > 10u64
-            if goes_on && !theirs && !is_much(taken, old.len()) && !is_much(shrunk, live.most) {
-                started = live.started
-                most = std.num.max(most, live.most)
+            let theirs = live.has_mine && !mine && elsewhere > 10u64
+            if goes_on && !theirs && !is_much(gone, old.len()) {
+                live_now = LiveVersion { at: next.at, started: live.started, last: now, gone: gone, gone_elsewhere: elsewhere, mine: mine, has_mine: mine || live.has_mine }
                 std.sys.Fs.remove(kept_file(dir, last))?
                 bytes -= std.num.min(bytes, old.len())
             }
         }
-        h.live.insert(path.clone(), LiveVersion { at: next.at, started: started, last: now, most: most, mine: mine })
+        h.live.insert(path.clone(), live_now)
         h.bytes = .Some(if bytes > HISTORY_BYTES { tidy_history(h.dir, now, HISTORY_ROOM) } else { bytes })
         h.problem = ""
     } catch { std.sys.IoError { kind, path } => { h.problem = cli_io_message(kind, path) } }
@@ -159,14 +163,14 @@ priv fn end_version(mut h: DocHistory, path: str) { let _ = h.live.remove(path) 
 priv fn saw_text(mut h: DocHistory, path: str, text: str, now: u64) needs { std.sys.Fs } {
     if h.dir.is_empty() { return }
     let first = h.seen.insert(path.clone())
-    add_version(mut h, path, text, false, now)
+    add_version(mut h, path, text, (h.wrote.lookup(path) ?? "") == source_hash(text), now)
     if first { end_version(mut h, path) }
 }
 
 /// Text that is about to be in no file, because someone chose another one. It is a version of its own.
-priv fn dropped_text(mut h: DocHistory, path: str, text: str, now: u64) needs { std.sys.Fs } {
+priv fn dropped_text(mut h: DocHistory, path: str, text: str, mine: bool, now: u64) needs { std.sys.Fs } {
     end_version(mut h, path)
-    add_version(mut h, path, text, false, now)
+    add_version(mut h, path, text, mine, now)
     end_version(mut h, path)
 }
 

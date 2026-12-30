@@ -231,7 +231,7 @@ priv fn compare_doc(mut p: Preview, path: str, input: Value) -> Reply needs { st
     p.site.ts.marking = true
     let changes = doc_changes_value(value_str_or(input, "old", ""), now, raw, p.site.ts)
     p.site.ts.marking = false
-    let .Some(m) = changes else { return edit_error(422u16, "The frontmatter of one of the versions has an error, so they can't be compared here.") }
+    let .Some(m) = changes else { return edit_error(422u16, "The frontmatter of one of the versions has an error, so they can't be compared here. In Markdown you can open it.") }
     m.insert("source", Value.Str(now.clone()))
     json_reply(200u16, m)
 }
@@ -253,7 +253,13 @@ priv fn put_back_doc(mut p: Preview, path: str, input: Value) -> Reply needs { s
     m.insert("base", Value.Str(source_hash(now)))
     m.insert("was", Value.Str(now.clone()))
     m.insert("source", Value.Str(text.clone()))
-    if std.sys.Fs.exists("${p.root}/$path")? { dropped_text(mut p.history, path, std.sys.Fs.read_text("${p.root}/$path")?, history_now()) }
+    if std.sys.Fs.exists("${p.root}/$path")? {
+        // What is there has an author already, unless nobody saw it yet.
+        saw_text(mut p.history, path, std.sys.Fs.read_text("${p.root}/$path")?, history_now())
+        // Text that could not be saved, because its details have an error.
+        if value_get(input, "typed") is .Str(typed) { dropped_text(mut p.history, path, typed, true, history_now()) }
+        end_version(mut p.history, path)
+    }
     let reply = save_doc(mut p, path, Value.Map(m))?
     if reply.status == 409u16 { return edit_error(409u16, "This text changed again since then, so it stays as it is.") }
     reply
@@ -398,14 +404,14 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
         let at = history_now()
         if !p.history.seen.contains(path) { saw_text(mut p.history, path, current, at) }
         match value_str_or(input, "prefer", "") {
-            "mine" => dropped_text(mut p.history, path, current, at),
-            "theirs" => dropped_text(mut p.history, path, mine, at),
+            "mine" => dropped_text(mut p.history, path, current, false, at),
+            "theirs" => dropped_text(mut p.history, path, mine, true, at),
             _ => (),
         }
         std.sys.write_text(full, text)?
         add_version(mut p.history, path, text, true, at)
     } else if value_str_or(input, "prefer", "") == "theirs" {
-        dropped_text(mut p.history, path, mine, history_now())
+        dropped_text(mut p.history, path, mine, true, history_now())
         saw_text(mut p.history, path, text, history_now())
     }
     preview_clear_text(mut p, path)

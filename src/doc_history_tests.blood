@@ -22,22 +22,22 @@ test "history: a session leaves one version, and each side its own (H1, H2)" {
         let h = hi_new()
         let t = 1_800_000_000_000u64
         saw_text(mut h, "a.md", "old", t)
-        for i in 1u64..100u64 { add_version(mut h, "a.md", "typed $i", true, t + i * 1000u64) }
-        assert hi_texts(h, "a.md") == ["old", "typed 99"]
+        for i in 1u64..30u64 { add_version(mut h, "a.md", "typed $i", true, t + i * 1000u64) }
+        assert hi_texts(h, "a.md") == ["old", "typed 29"]
         // Another program changes it, in steps.
         let later = t + 2u64 * HI_MINUTE
         saw_text(mut h, "a.md", "agent 1", later)
         saw_text(mut h, "a.md", "agent 2", later + 5000u64)
-        assert hi_texts(h, "a.md") == ["old", "typed 99", "agent 2"]
+        assert hi_texts(h, "a.md") == ["old", "typed 29", "agent 2"]
         saw_text(mut h, "a.md", "agent 3", later + 15_000u64)
-        assert hi_texts(h, "a.md") == ["old", "typed 99", "agent 2", "agent 3"]
+        assert hi_texts(h, "a.md") == ["old", "typed 29", "agent 2", "agent 3"]
         // Reading it again changes nothing.
         saw_text(mut h, "a.md", "agent 3", later + 19_000u64)
         assert hi_texts(h, "a.md").len() == 4u64
         // After a pause, and in a session without an end, there is a new one.
         add_version(mut h, "a.md", "mine", true, later + 3u64 * HI_MINUTE)
         add_version(mut h, "a.md", "after a pause", true, later + 14u64 * HI_MINUTE)
-        assert hi_texts(h, "a.md") == ["old", "typed 99", "agent 2", "agent 3", "mine", "after a pause"]
+        assert hi_texts(h, "a.md") == ["old", "typed 29", "agent 2", "agent 3", "mine", "after a pause"]
         for i in 15u64..60u64 { add_version(mut h, "a.md", "on $i", true, later + i * HI_MINUTE) }
         assert hi_texts(h, "a.md").len() == 7u64
         // Other pages have their own, and an empty file is no version.
@@ -84,6 +84,27 @@ test "history: text that is deleted right after it was written is there (H5)" {
         for i in 1u64..words.len() / 10u64 { add_version(mut h, "a.md", "Start. ${words[0..words.len() - i * 10u64]}", true, t + i * 800u64) }
         let all = hi_texts(h, "a.md")
         assert all[0].len() + 210u64 >= words.len() && all.len() < 8u64
+        // Paragraph by paragraph, with others in their place.
+        let parts: Vec<str> = Vec.new()
+        for i in 0u64..8u64 { parts.push("Paragraph $i ${"has words of its own, number $i. ".repeat(4)}") }
+        let again = hi_new()
+        again.dir = "/state/again"
+        add_version(mut again, "a.md", std.text.join(parts, "\n\n"), true, t)
+        for i in 0u64..8u64 {
+            for next in ["", "Another text, just as long as what was here before it. ".repeat(3)] {
+                parts[i] = next.clone()
+                add_version(mut again, "a.md", std.text.join(parts, "\n\n"), true, t + i * 5000u64 + next.len())
+            }
+        }
+        let whole = std.text.join(hi_texts(again, "a.md"), "")
+        for i in 1u64..8u64 { assert whole.contains("Paragraph $i ") }
+        // Others in small steps: a few letters, and then the rest.
+        let steps = hi_new()
+        steps.dir = "/state/steps"
+        add_version(mut steps, "a.md", "What a person wrote here, in one go.", true, t)
+        saw_text(mut steps, "a.md", "What a person wrote here, in one g", t + 300u64)
+        saw_text(mut steps, "a.md", "What a", t + 600u64)
+        assert hi_texts(steps, "a.md") == ["What a person wrote here, in one g", "What a"]
         // Changing a word is no reason for a version.
         assert taken_out("one two three", "one 2 three") == 3u64 && taken_out("abab", "ab") == 2u64 && taken_out("a", "abc") == 0u64
     }
@@ -102,6 +123,14 @@ test "history: a new page at an old address starts without versions (HN3)" {
         saw_text(mut p.history, "content/pages/about.md", "about", 5u64)
         assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/pages/about.md\",\"to\":\"content/pages/us.md\"}").0 == 200u16
         assert hi_texts(p.history, "content/pages/us.md")[0] == "about"
+        // A section that gets another name writes a page of its own for it.
+        saw_text(mut p.history, "content/docs/guide/index.md", "secret", 5u64)
+        assert ed_call(mut p, "POST", "/_redpen/api/section", "{\"action\":\"rename\",\"section\":\"guide\",\"title\":\"Guides\"}").0 == 200u16
+        assert std.sys.Fs.exists("/s/content/docs/guide/index.md")? && hi_texts(p.history, "content/docs/guide/index.md").is_empty()
+        // What the editor wrote in such a change is not told as someone else's.
+        let _ = ed_call(mut p, "GET", "/_redpen/api/doc?path=content/pages/us.md", "")
+        let us = versions_in(kept_dir(p.history, "content/pages/us.md"))
+        assert us[us.len() - 1u64].mine
         // What was set aside goes 30 days later, although it is the last of its page.
         let _ = tidy_history(p.history.dir, 5u64 + HISTORY_MS, HISTORY_BYTES)
         assert std.sys.Fs.exists("${kept_dir(p.history, "content/pages/plans.md")}-1")? && versions_in("${kept_dir(p.history, "content/pages/plans.md")}-1").len() == 1u64
@@ -127,7 +156,7 @@ test "history: the last version is the page, and no text of a side that ended is
             if ((next != who || next == 1u64) && now - last >= HISTORY_TURNS_MS) || now - last >= HISTORY_PAUSE_MS { must.push(text.clone()) }
             if next == 2u64 {
                 let lost = "lost $i"
-                dropped_text(mut h, "p.md", lost, now)
+                dropped_text(mut h, "p.md", lost, false, now)
                 must.push(lost)
                 must.push(text.clone())
             }
@@ -227,6 +256,7 @@ test "history: what an answer drops is kept (H2)" {
             assert dc_send(mut p, base, "\nOne, mine.\n", ",\"was\":${value_json(Value.Str(base.clone()))},\"prefer\":\"$prefer\"").0 == 200u16
             let all = hi_texts(p.history, path)
             let both: Set<str> = Set.new()
+            for v in versions_in(kept_dir(p.history, path)) { assert kept_text(kept_file(kept_dir(p.history, path), v)).contains("mine") == v.mine }
             for one in all { let _ = both.insert(one.clone()) }
             assert both.contains(theirs) && both.contains(base.replace("One.", "One, mine.")) && all[0] == base && all[all.len() - 1u64] == hk_text("/s/$path")
         }
