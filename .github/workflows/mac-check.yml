@@ -1,15 +1,15 @@
 # Runs the Mac program of a release on a Mac, and fills the Nix cache for Macs. Started by release.yml,
-# which waits a few minutes for it, or by hand for an existing tag. GitHub drops it when it finds no
+# which waits a few minutes for it, or by hand for an existing tag or a branch. GitHub drops it when it finds no
 # Mac within 15 minutes; that says nothing about the program.
 name: mac-check
-run-name: mac-check ${{ inputs.tag }}
+run-name: mac-check ${{ inputs.tag || github.ref_name }}
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to check, such as v0.13.0"
-        required: true
+        description: "Release tag to check, such as v0.13.0. Empty: only build and test the chosen branch"
+        required: false
         type: string
 
 # Only a token that may write sees the files of a draft.
@@ -28,6 +28,7 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
       - name: Run the program
+        if: inputs.tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -49,5 +50,6 @@ jobs:
         with:
           name: redpen
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ !inputs.tag }}
       - name: Build Nix package
         run: nix build .#packages.aarch64-darwin.default -L --accept-flake-config --no-link
