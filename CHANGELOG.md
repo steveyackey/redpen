@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.13.2](https://github.com/steveyackey/redpen/compare/v0.13.1...v0.13.2) (2026-12-30)
+
+### Bug Fixes
+
+* **editor:** write, delete, and paste in Firefox and Safari's engine as in Chrome ([8d35baa](https://github.com/steveyackey/redpen/commit/8d35baa8619203f0493f4b4918a031c55b672be0))
+
 ## [0.13.1](https://github.com/steveyackey/redpen/compare/v0.13.0...v0.13.1) (2026-12-29)
 
 ### Bug Fixes
