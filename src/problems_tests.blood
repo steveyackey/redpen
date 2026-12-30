@@ -91,6 +91,90 @@ test "headings: a heading that is taken out changes no other file" {
     }
 }
 
+/// Rename in `one.md`, and say what the link `one.md#LINK` of another page became.
+priv fn hd_turns(before: str, after: str, link: str) -> str needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let tmp = std.r#test.TempDir.with_prefix("redpen-heading-turns")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    let root = tmp.path().clone()
+    pv_site(root)?
+    let head = "---\ntitle: One\n---\n\n"
+    write_text_file(root, "content/docs/guide/one.md", "$head$before")?
+    pv_write(root, "docs/guide/two.md", "title: Two", "[a](one.md#$link)")?
+    let p = Preview.open(root, true)
+    let (status, _) = hd_rename(mut p, "content/docs/guide/one.md", "$head$before", "$head$after")
+    if status != 200u16 { return "status $status" }
+    let two = std.sys.Fs.read_text("$root/content/docs/guide/two.md")?
+    two[(two.find("#") ?? 0u64) + 1u64..two.find(")") ?? 0u64].clone()
+}
+
+test "headings: only a renamed heading takes its links along (LN3)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let three = "## A\n\none\n\n## B\n\ntwo\n\n## C\n\nthree\n"
+        assert hd_turns(three, three.replace("## B", "## Bee"), "b")? == "bee"
+        // Taken out: the first, and one in the middle.
+        assert hd_turns(three, "## B\n\ntwo\n\n## C\n\nthree\n", "a")? == "a"
+        assert hd_turns(three, "## A\n\none\n\n## C\n\nthree\n", "b")? == "b"
+        // Added, alone and with a new name for another.
+        assert hd_turns(three, "## New\n\nzero\n\n$three", "a")? == "a"
+        assert hd_turns(three, "## New\n\nzero\n\n${three.replace("## C", "## Sea")}", "c")? == "c"
+        // Another section in its place.
+        assert hd_turns(three, three.replace("## B\n\ntwo", "## Imprint\n\nother"), "b")? == "b"
+        // Two at once, and two that changed places.
+        assert hd_turns(three, three.replace("## B", "## Bee").replace("## C", "## Sea"), "b")? == "bee"
+        assert hd_turns("## A\n\n## B\n", "## B\n\n## A\n", "a")? == "a"
+    }
+}
+
+test "headings: undoing a rename leaves everything else that was written" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-heading-rest")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        hd_site(root)?
+        let two = std.sys.Fs.read_text("$root/content/docs/guide/two.md")?
+        let p = Preview.open(root, true)
+        let written = HD_ONE.replace("order: 1", "description: New\norder: 1").replace("## Set up\n\nmark a", "New words.\n\n```sh\n# Set up\n```\n\n## Set up\n\nmark a")
+        let (status, done) = hd_rename(mut p, "content/docs/guide/one.md", HD_ONE, written.replace("## Set up\n\nmark a", "## Install\n\nmark a"))
+        assert status == 200u16
+        assert hd_undo(mut p, done) == 200u16
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == written
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two
+    }
+}
+
+test "links: the pages that link to others are named, old addresses included" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-linked-from")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        pv_write(root, "docs/guide/one.md", "title: One\naliases: [\"/legacy/\"]", "[self](one.md)")?
+        pv_write(root, "docs/guide/two.md", "title: Two", "[a](/legacy/#x)")?
+        pv_write(root, "docs/guide/three.md", "title: Three", "[a](one.md)")?
+        let p = Preview.open(root, true)
+        let (_, one) = ed_call(mut p, "POST", "/_redpen/api/links", "{\"paths\":[\"content/docs/guide/one.md\"]}")
+        assert value_json(value_get(one, "from")).contains("Two") && value_json(value_get(one, "from")).contains("Three") && !value_json(value_get(one, "from")).contains("One")
+        // What goes along with it is not told.
+        let (_, both) = ed_call(mut p, "POST", "/_redpen/api/links", "{\"paths\":[\"content/docs/guide/one.md\",\"content/docs/guide/two.md\"]}")
+        assert value_json(value_get(both, "from")) == "[\"Three\"]"
+    }
+}
+
+test "problems: raw HTML has links and ids too (LA2)" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-problems-raw")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        write_text_file(root, "site.yaml", "${std.sys.Fs.read_text("$root/site.yaml")?}allow_raw_html: true\n")?
+        pv_write(root, "docs/guide/one.md", "title: One", "<h2 id=\"install\">Install</h2>\n\n<a name=\"old\"></a><b id='single'>x</b>\n\n[x](#install) [y](#old) [z](#single)\n\n<a href=\"gone.md\">y</a>")?
+        let checked = cli_test_run(["check", "--json", root.clone()])
+        assert problem_lines(parse_yaml_value(checked.1)?) == "content/docs/guide/one.md page gone.md"
+        let p = Preview.open(root, true)
+        assert problem_lines(ed_call(mut p, "GET", "/_redpen/api/problems", "").1) == "content/docs/guide/one.md page gone.md"
+    }
+}
+
 test "headings: when one page cannot be written, no page changes and the reply names it (LF1)" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-heading-stuck")?
@@ -247,17 +331,5 @@ test "problems: the editor, check, and audit name the same broken links (LA2)" {
         let all = Preview.open(root, true)
         let shown = problem_lines(ed_call(mut all, "GET", "/_redpen/api/problems", "").1)
         assert shown.contains("content/posts/p2.md draft hidden.md") && shown.contains("content/posts/hidden.md page gone.md") && shown.contains(wanted)
-    }
-}
-
-test "problems: the pages that link to a page are named before it goes to the trash" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
-        let tmp = std.r#test.TempDir.with_prefix("redpen-linked-from")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = tmp.path().clone()
-        hd_site(root)?
-        let p = Preview.open(root, true)
-        assert value_json(value_get(ed_call(mut p, "GET", "/_redpen/api/links?path=content/docs/guide/one.md", "").1, "from")) == "[\"Post 2\",\"Two\"]"
-        assert value_json(value_get(ed_call(mut p, "GET", "/_redpen/api/links?path=content/docs/guide/two.md", "").1, "from")) == "[]"
     }
 }

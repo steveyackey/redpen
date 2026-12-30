@@ -83,6 +83,13 @@ try {
     await size(width, 900);
     expect("nothing is wider than the window at " + width, await run("return document.documentElement.scrollWidth <= innerWidth"), true);
   }
+  await click(button("Cancel", "#dialog"));
+
+  // ---- The page gets another address while the caret is still in the heading -------------
+  await caretAfter("Set up");
+  await send("Input.insertText", { text: " now" });
+  await run('const field = [...document.querySelectorAll("#details label")].find((one) => one.textContent.startsWith("Address")).querySelector("input"); field.value = "goal"; field.dispatchEvent(new Event("change"));');
+  await soon("the links follow the page and its heading", () => read("source.md").includes("(target.md#set-up-now)"));
 } catch (error) {
   failures.push(error.message);
 }

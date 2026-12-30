@@ -98,7 +98,16 @@ priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> boo
         _ => false,
     }
     if !found {
-        found = try { (render_output(b, job, rel)? ?? "").contains(mark) } catch {
+        found = try {
+            // Ids in raw HTML can be written in other ways, which the audit knows.
+            let ids: Map<str, Vec<str>> = Map.new()
+            let problems: Vec<str> = Vec.new()
+            let links: Vec<(str, str)> = Vec.new()
+            let _ = audit_scan_page(rel, render_output(b, job, rel)? ?? "", true, true, [], "", mut problems, mut ids, mut links)
+            let there = false
+            if ids.lookup(rel) is .Some(list) { for one in list { if one == id { there = true } } }
+            there
+        } catch {
             TemplateError { .. } => true,
             std.sys.IoError { .. } => true,
         }
@@ -109,10 +118,18 @@ priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> boo
 
 // ---- Headings ------------------------------------------------------------
 
-/// The id and the text of each heading in rendered Markdown.
-priv fn heading_list(html: str) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = Vec.new()
+priv struct Heading {
+    id: str
+    text: str
+    /// What follows it, up to the next heading.
+    below: str
+}
+
+/// The headings in rendered Markdown.
+priv fn heading_list(html: str) -> Vec<Heading> {
+    let out: Vec<Heading> = Vec.new()
     let at: u64 = 0u64
+    let ended: u64 = 0u64
     while find_from(html, at, "<h") is .Some(start) {
         at = start + 2u64
         if at >= html.len() || html.byte(at) < '1' || html.byte(at) > '6' { continue }
@@ -121,25 +138,63 @@ priv fn heading_list(html: str) -> Vec<(str, str)> {
         let id_end = if named { find_from(html, at + 6u64, "\"") ?? html.len() } else { at }
         let id = if named { decode_entities(html[at + 6u64..id_end].clone()) } else { "" }
         let text_end = find_from(html, id_end, "</h${html[at..at + 1u64]}>") ?? html.len()
-        out.push((id, html[std.num.min(id_end + 2u64, text_end)..text_end].clone()))
+        if !out.is_empty() { out[out.len() - 1u64].below = html[ended..start].clone() }
+        out.push(Heading { id: id, text: html[std.num.min(id_end + 2u64, text_end)..text_end].clone(), below: "" })
         at = text_end
+        ended = text_end
+    }
+    if !out.is_empty() { out[out.len() - 1u64].below = html[ended..html.len()].clone() }
+    out
+}
+
+/// The ids that changed because headings were renamed. Empty when anything else happened to them: when one was
+/// added, taken out, or moved, or has other text below it, nobody can tell which heading a link meant.
+priv fn renamed_ids(before: Vec<Heading>, after: Vec<Heading>) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    if before.len() != after.len() { return out }
+    let renamed: u64 = 0u64
+    let names: Set<str> = Set.new()
+    for h in before { names.insert(h.text.clone()) }
+    let moved = false
+    // Raw HTML can use an id twice. A link leads to the first.
+    let seen: Set<str> = Set.new()
+    for i in 0..before.len() {
+        if before[i].text != after[i].text {
+            if before[i].below != after[i].below { return Map.new() }
+            renamed += 1u64
+            if names.contains(after[i].text) { moved = true }
+        }
+        if seen.insert(before[i].id.clone()) && before[i].id != after[i].id && !after[i].id.is_empty() { out.insert(before[i].id.clone(), after[i].id.clone()) }
+    }
+    if renamed == 0u64 || (moved && renamed > 1u64) { Map.new() } else { out }
+}
+
+/// The numbers of the lines that are headings in Markdown, without those in code.
+priv fn heading_lines(lines: Vec<str>) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new()
+    let fence = ""
+    for i in 0..lines.len() {
+        let line = lines[i].trim().clone()
+        if line.starts_with("```") || line.starts_with("~~~") {
+            if fence.is_empty() { fence = line[0..3].clone() } else if line.starts_with(fence) { fence = "" }
+            continue
+        }
+        if !fence.is_empty() || line.is_empty() { continue }
+        let next = if i + 1u64 < lines.len() { lines[i + 1u64].trim().clone() } else { "" }
+        if line.starts_with("#") || (!next.is_empty() && (next.replace("=", "").is_empty() || next.replace("-", "").is_empty())) { out.push(i) }
     }
     out
 }
 
-/// The ids that changed because one heading was renamed. Empty when anything else happened to the
-/// headings: then nobody can tell which one a link meant.
-priv fn renamed_ids(before: Vec<(str, str)>, after: Vec<(str, str)>) -> Map<str, str> {
-    let out: Map<str, str> = Map.new()
-    if before.len() != after.len() { return out }
-    let renamed: u64 = 0u64
-    // Raw HTML can use an id twice. A link leads to the first.
-    let seen: Set<str> = Set.new()
-    for i in 0..before.len() {
-        if before[i].1 != after[i].1 { renamed += 1u64 }
-        if seen.insert(before[i].0.clone()) && before[i].0 != after[i].0 && !after[i].0.is_empty() { out.insert(before[i].0.clone(), after[i].0.clone()) }
-    }
-    if renamed == 1u64 { out } else { Map.new() }
+/// The body `now` with its headings as they are in `before`, and everything else as it is.
+priv fn heading_back(before: str, now: str) -> str {
+    let old = before.split("\n")
+    let new = now.split("\n")
+    let from = heading_lines(old)
+    let to = heading_lines(new)
+    if from.len() != to.len() { return now.clone() }
+    for i in 0..to.len() { new[to[i]] = old[from[i]].clone() }
+    std.text.join(new, "\n")
 }
 
 /// `body` with its links to the renamed headings of one page, whose addresses are `places`, and how many changed.
@@ -171,17 +226,29 @@ priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set
 }
 
 /// A heading of `path` got another text, and the caret has left it: links to it follow, in all files or in none.
-/// `before` is the text of the file as it was then, which undoing this brings back too.
+/// `before` is the text of the file as it was then. Undoing this brings its headings back too.
 priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let .Some(kind) = edit_kind(p, path) else { return edit_error(403u16, "Not a content file.") }
     let now = std.sys.Fs.read_text("${p.root}/$path")?
     if source_hash(now) != value_str_or(input, "base", "") { return edit_error(409u16, "This file changed on disk after you opened it.") }
     let before = value_str_or(input, "before", "")
+    // The text of the file with the old headings, when that can be told.
+    let earlier: Option<str> = .None
     let ids: Map<str, str> = try {
         let old = split_frontmatter(before)?
         let new = split_frontmatter(now)?
         let raw = p.cfg.allow_raw_html || value_bool_or(new.data, "raw_html", false)
-        renamed_ids(heading_list(render_markdown_with(old.body, raw, p.site.ts)), heading_list(render_markdown_with(new.body, raw, p.site.ts)))
+        let was = heading_list(render_markdown_with(old.body, raw, p.site.ts))
+        let found = renamed_ids(was, heading_list(render_markdown_with(new.body, raw, p.site.ts)))
+        if !found.is_empty() {
+            let (head, body) = split_source(now)?
+            let back = heading_back(split_source(before)?.1, body)
+            let again = heading_list(render_markdown_with(back, raw, p.site.ts))
+            let same = again.len() == was.len()
+            if same { for i in 0..was.len() { if was[i].id != again[i].id || was[i].text != again[i].text { same = false } } }
+            if same { earlier = .Some("$head$back") }
+        }
+        found
     } catch { yaml.Error { .. } => Map.new() }
     let plan = new_plan()
     let url = site_doc_url(p, kind, path)
@@ -214,24 +281,33 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
         return json_reply(200u16, m)
     }
     // Undoing this undoes the new text of the heading as well, or the links would lead nowhere.
-    let _ = plan_file(mut plan, p.root, path)?
-    plan.earlier = .Some((path.clone(), before))
+    m.insert("undo", Value.Bool(earlier is .Some(_)))
+    if earlier is .Some(text) {
+        let _ = plan_file(mut plan, p.root, path)?
+        plan.earlier = .Some((path.clone(), text.clone()))
+    }
     carry_out(mut p, plan, m)?
 }
 
-/// The pages that link to the page `path`, by title.
-priv fn linked_from(p: Preview, path: str) -> Vec<str> {
+/// The pages that link to one of the pages `paths` and are not among them, by title.
+priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> {
+    let gone: Set<str> = Set.new()
+    for path in paths { gone.insert(path.clone()) }
+    let docs = site_docs(p.site)
+    let places: Set<str> = Set.new()
+    for d in docs {
+        if !gone.contains("${docs_dir_of(p.cfg, d.kind)}/${d.source}") || d.url.is_empty() { continue }
+        places.insert(address_key(d.url))
+        for a in d.aliases { places.insert(address_key(a)) }
+    }
     let out: Vec<str> = Vec.new()
-    let .Some(kind) = edit_kind(p, path) else { return out }
-    let url = site_doc_url(p, kind, path)
-    if url.is_empty() { return out }
     let files = loaded_files(p.site)
-    for d in site_docs(p.site) {
-        if d.url == url { continue }
+    for d in docs {
+        if gone.contains("${docs_dir_of(p.cfg, d.kind)}/${d.source}") { continue }
         for (start, end) in link_spots(d.body) {
             let .Some(t) = link_target(d.body[start..end].clone(), d.url, doc_uses_index_dir_url(d), files, LinkFrom.of(d)) else { continue }
             let typed = if p.site.path.at.is_empty() { "" } else { address_key(below_path(p.site.path.at, t.url) ?? "") }
-            if t.url == address_key(url) || typed == address_key(url) {
+            if places.contains(address_key(t.url)) || (!typed.is_empty() && places.contains(typed)) {
                 out.push(d.title.clone())
                 break
             }

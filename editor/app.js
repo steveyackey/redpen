@@ -101,7 +101,12 @@ const app = {
     const body = { path: doc.path, base: doc.hash, before };
     try {
       const { links, own } = await api('headings', { ...body, dry: true });
-      if (!links || this.doc !== doc) return;
+      if (!links) return;
+      if (this.doc !== doc) {
+        // The page came back in the meantime. Look again.
+        if (this.doc?.path === doc.path) { this.before = before; this.followHeading(); }
+        return;
+      }
       let done;
       if (own) {
         // This page changes too, so nobody can write in it until it is back.
@@ -114,8 +119,14 @@ const app = {
         done = await api('headings', { ...body, base: doc.hash });
         await this.loadSite();
       }
-      if (done?.files.length) toast('Updated ' + plural(done.links, 'link') + ' to this heading.', { label: 'Undo', files: done.files, path: doc.path });
+      if (done?.files.length) toast('Updated ' + plural(done.links, 'link') + ' to this heading.', done.undo ? { label: 'Undo', files: done.files, path: doc.path } : null);
     } catch (error) {
+      if (error.status === 409 && this.doc?.path === doc.path) {
+        // Another change to this page came first. What it brings back starts this again, if it has not already.
+        this.before = before;
+        if (this.doc.hash !== body.base) this.followHeading();
+        return;
+      }
       this.findBroken();
       toast('The links to this heading still have its old address. ' + error.message);
     }
@@ -233,8 +244,10 @@ const app = {
     closeMenu();
     hideTools();
     $('handle').hidden = true;
+    // A heading that was being renamed when the same page came back still has links to look after.
+    const same = this.doc?.path === doc.path;
     this.doc = { ...doc, fields: doc.fields ?? {}, set: {} };
-    this.before = doc.source;
+    if (!same) this.before = doc.source;
     this.heading = null;
     this.dirty = false;
     this.conflict = false;
@@ -262,6 +275,7 @@ const app = {
     drawDetails();
     drawTree();
     this.status();
+    if (same) setTimeout(() => this.followHeading());
   },
 
   titles() {
@@ -479,9 +493,9 @@ const app = {
       return toast('Another page was on the screen. This is the page to move to the trash; try again.');
     }
     const title = titleOf(path);
-    let from = [];
-    try { ({ from } = await request('links?path=' + encodeURIComponent(path))); } catch (error) { return toast(error.message); }
-    if (from.length && !await confirmBreaking(title, from)) return null;
+    let links;
+    try { links = await linksLost([path]); } catch (error) { return toast(error.message); }
+    if (links && !await confirmBreaking(title, links)) return null;
     if (this.doc?.path !== path) return null;
     let gone;
     try { gone = await this.send('trash', { path }); } catch (error) { return toast(error.message); }

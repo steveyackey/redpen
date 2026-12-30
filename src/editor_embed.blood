@@ -5251,11 +5251,18 @@ async function goToLink({ path, link }) {
   selection().collapseToStart();
 }
 
-/** Say which pages link to one that is about to go. Resolves to whether it may. */
-function confirmBreaking(title, from) {
+/** A sentence about the pages that link to those at `paths`, or nothing when no page does. */
+async function linksLost(paths) {
+  const { from } = await api('links', { paths });
+  if (!from.length) return '';
+  const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
+  return from.length === 1 ? names + ' has a link that will lead nowhere.' : 'These pages have links that will lead nowhere: ' + names + '.';
+}
+
+/** Say what trashing a page breaks. Resolves to whether it may. */
+function confirmBreaking(title, links) {
   return new Promise((done) => {
-    const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
-    ask('Move “' + title + '” to the trash?', [h('p', {}, (from.length === 1 ? 'This page links to it: ' : 'These pages link to it: ') + names + '. ' + (from.length === 1 ? 'Its link' : 'Their links') + ' will lead nowhere.')], 'Move to trash', () => done(true));
+    ask('Move “' + title + '” to the trash?', [h('p', {}, links)], 'Move to trash', () => done(true));
     $('dialog').addEventListener('close', () => done(false), { once: true });
   });
 }
@@ -5561,13 +5568,15 @@ function deleteSection(slug) {
   const { select, note } = targetChoice(slug);
   const keep = h('input', { type: 'radio', name: 'pages', checked: true });
   const drop = h('input', { type: 'radio', name: 'pages' });
-  const show = () => { select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
+  const links = h('p', { className: 'muted', hidden: true });
+  linksLost(pages).then((text) => { links.textContent = text; show(); }, () => {});
+  const show = () => { links.hidden = !drop.checked || !links.textContent; select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
   keep.addEventListener('change', show);
   drop.addEventListener('change', show);
   ask('Delete “' + old + '”', [
     h('div', { className: 'choices', role: 'radiogroup', 'aria-label': 'Its pages' },
       h('label', {}, keep, h('span', {}, 'Move its ' + plural(pages.length, 'page') + ' to')), select, note,
-      h('label', {}, drop, h('span', {}, 'Move ' + (pages.length === 1 ? 'its page' : 'all ' + pages.length + ' pages') + ' to the trash'))),
+      h('label', {}, drop, h('span', {}, 'Move ' + (pages.length === 1 ? 'its page' : 'all ' + pages.length + ' pages') + ' to the trash')), links),
   ], 'Delete section', () => {
     if (keep.checked && (select.value === ' ' || !select.selectedOptions[0])) return CHOOSE;
     if (keep.checked) mergeInto(slug, select.value, 'Deleted');
@@ -5667,12 +5676,14 @@ function awayNote(docs) {
   return h('div', { className: 'muted' }, h('p', {}, (away.length === 1 ? '1 of the pages is' : away.length + ' of the pages are') + ' not shown in the list now:'), h('ul', {}, names));
 }
 
-function confirmMany(action, docs) {
+async function confirmMany(action, docs) {
   const note = awayNote(docs);
-  if (!note) return changeMany(action, docs);
+  let links = '';
+  if (action === 'trash') try { links = await linksLost(docs.map((doc) => doc.path)); } catch (error) { return toast(error.message); }
+  if (!note && !links) return changeMany(action, docs);
   const count = plural(docs.length, 'page');
   const label = { trash: 'Move ' + count + ' to the trash', publish: 'Publish ' + count, unpublish: 'Unpublish ' + count }[action];
-  return ask(label + '?', [note], label, () => () => { changeMany(action, docs); }, { danger: action === 'trash' });
+  return ask(label + '?', [links && h('p', {}, links), note].filter(Boolean), label, () => () => { changeMany(action, docs); }, { danger: action === 'trash' });
 }
 
 async function changeMany(action, docs, more = {}) {
@@ -5806,7 +5817,12 @@ const app = {
     const body = { path: doc.path, base: doc.hash, before };
     try {
       const { links, own } = await api('headings', { ...body, dry: true });
-      if (!links || this.doc !== doc) return;
+      if (!links) return;
+      if (this.doc !== doc) {
+        // The page came back in the meantime. Look again.
+        if (this.doc?.path === doc.path) { this.before = before; this.followHeading(); }
+        return;
+      }
       let done;
       if (own) {
         // This page changes too, so nobody can write in it until it is back.
@@ -5819,8 +5835,14 @@ const app = {
         done = await api('headings', { ...body, base: doc.hash });
         await this.loadSite();
       }
-      if (done?.files.length) toast('Updated ' + plural(done.links, 'link') + ' to this heading.', { label: 'Undo', files: done.files, path: doc.path });
+      if (done?.files.length) toast('Updated ' + plural(done.links, 'link') + ' to this heading.', done.undo ? { label: 'Undo', files: done.files, path: doc.path } : null);
     } catch (error) {
+      if (error.status === 409 && this.doc?.path === doc.path) {
+        // Another change to this page came first. What it brings back starts this again, if it has not already.
+        this.before = before;
+        if (this.doc.hash !== body.base) this.followHeading();
+        return;
+      }
       this.findBroken();
       toast('The links to this heading still have its old address. ' + error.message);
     }
@@ -5938,8 +5960,10 @@ const app = {
     closeMenu();
     hideTools();
     $('handle').hidden = true;
+    // A heading that was being renamed when the same page came back still has links to look after.
+    const same = this.doc?.path === doc.path;
     this.doc = { ...doc, fields: doc.fields ?? {}, set: {} };
-    this.before = doc.source;
+    if (!same) this.before = doc.source;
     this.heading = null;
     this.dirty = false;
     this.conflict = false;
@@ -5967,6 +5991,7 @@ const app = {
     drawDetails();
     drawTree();
     this.status();
+    if (same) setTimeout(() => this.followHeading());
   },
 
   titles() {
@@ -6184,9 +6209,9 @@ const app = {
       return toast('Another page was on the screen. This is the page to move to the trash; try again.');
     }
     const title = titleOf(path);
-    let from = [];
-    try { ({ from } = await request('links?path=' + encodeURIComponent(path))); } catch (error) { return toast(error.message); }
-    if (from.length && !await confirmBreaking(title, from)) return null;
+    let links;
+    try { links = await linksLost([path]); } catch (error) { return toast(error.message); }
+    if (links && !await confirmBreaking(title, links)) return null;
     if (this.doc?.path !== path) return null;
     let gone;
     try { gone = await this.send('trash', { path }); } catch (error) { return toast(error.message); }

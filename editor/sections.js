@@ -273,13 +273,15 @@ function deleteSection(slug) {
   const { select, note } = targetChoice(slug);
   const keep = h('input', { type: 'radio', name: 'pages', checked: true });
   const drop = h('input', { type: 'radio', name: 'pages' });
-  const show = () => { select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
+  const links = h('p', { className: 'muted', hidden: true });
+  linksLost(pages).then((text) => { links.textContent = text; show(); }, () => {});
+  const show = () => { links.hidden = !drop.checked || !links.textContent; select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
   keep.addEventListener('change', show);
   drop.addEventListener('change', show);
   ask('Delete “' + old + '”', [
     h('div', { className: 'choices', role: 'radiogroup', 'aria-label': 'Its pages' },
       h('label', {}, keep, h('span', {}, 'Move its ' + plural(pages.length, 'page') + ' to')), select, note,
-      h('label', {}, drop, h('span', {}, 'Move ' + (pages.length === 1 ? 'its page' : 'all ' + pages.length + ' pages') + ' to the trash'))),
+      h('label', {}, drop, h('span', {}, 'Move ' + (pages.length === 1 ? 'its page' : 'all ' + pages.length + ' pages') + ' to the trash')), links),
   ], 'Delete section', () => {
     if (keep.checked && (select.value === ' ' || !select.selectedOptions[0])) return CHOOSE;
     if (keep.checked) mergeInto(slug, select.value, 'Deleted');

@@ -423,11 +423,18 @@ async function goToLink({ path, link }) {
   selection().collapseToStart();
 }
 
-/** Say which pages link to one that is about to go. Resolves to whether it may. */
-function confirmBreaking(title, from) {
+/** A sentence about the pages that link to those at `paths`, or nothing when no page does. */
+async function linksLost(paths) {
+  const { from } = await api('links', { paths });
+  if (!from.length) return '';
+  const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
+  return from.length === 1 ? names + ' has a link that will lead nowhere.' : 'These pages have links that will lead nowhere: ' + names + '.';
+}
+
+/** Say what trashing a page breaks. Resolves to whether it may. */
+function confirmBreaking(title, links) {
   return new Promise((done) => {
-    const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
-    ask('Move “' + title + '” to the trash?', [h('p', {}, (from.length === 1 ? 'This page links to it: ' : 'These pages link to it: ') + names + '. ' + (from.length === 1 ? 'Its link' : 'Their links') + ' will lead nowhere.')], 'Move to trash', () => done(true));
+    ask('Move “' + title + '” to the trash?', [h('p', {}, links)], 'Move to trash', () => done(true));
     $('dialog').addEventListener('close', () => done(false), { once: true });
   });
 }
