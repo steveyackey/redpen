@@ -363,7 +363,7 @@ test "versions: a file with any name keeps working, in every form of the setting
                 let body = ""
                 for name in names {
                     std.sys.write_text("$root/static/$name", name)?
-                    body.push("<img alt=\"x\" src='${copy_url("/$name")}'>\n")
+                    body.push("<img alt=\"x\" src='${encode_file_path("/$name")}'>\n")
                 }
                 std.sys.write_text("$root/content/pages/odd.md", "---\ntitle: Odd\n---\n$body")?
                 let _ = build_site(root, .None, false)?

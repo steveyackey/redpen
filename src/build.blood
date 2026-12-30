@@ -126,7 +126,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     }
     if !b.cfg.plain_addresses {
         b.fingerprints = static_fingerprints("$root/${b.cfg.static_dir}", b.path, b.cfg.fingerprint)?
-        for mark in b.fingerprints.values() { if is_copy(mark) { b.path.known.insert(copy_url(mark)) } }
+        for mark in b.fingerprints.values() { if is_copy(mark) { b.path.known.insert(encode_file_path(mark)) } }
     }
     share_with_languages(mut b)
     if placed {

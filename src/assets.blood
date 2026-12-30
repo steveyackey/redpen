@@ -187,11 +187,6 @@ priv fn static_fingerprints(dir: str, site: SitePath, copies: bool) -> Map<str, 
 /// Whether a fingerprint is the address of a copy.
 priv fn is_copy(fingerprint: str) -> bool { fingerprint.starts_with("/") }
 
-/// The address of the copy at `path`, for an attribute. A name may hold what means something else there.
-priv fn copy_url(path: str) -> str {
-    encode_path(path.replace("%", "%25").replace("#", "%23").replace("?", "%3F").replace("&", "%26").replace("'", "%27").replace("\"", "%22"))
-}
-
 /// A page whose addresses get fingerprints.
 struct LoadingPage {
     /// Its file from the top of its language, or empty when a relative address could lead anywhere.
@@ -228,7 +223,7 @@ priv fn fingerprinted(urls: Map<str, str>, address: str, page: LoadingPage, mut 
     let .Some(file) = loaded_file(urls, path, page) else { return .None }
     let mark = urls.lookup(file) ?? ""
     used.insert(file)
-    .Some("${if is_copy(mark) { copy_url(mark) } else { "$path$mark" }}${address[hash..address.len()]}")
+    .Some("${if is_copy(mark) { encode_file_path(mark) } else { "$path$mark" }}${address[hash..address.len()]}")
 }
 
 /// `base` loads nothing, and changes what relative addresses mean.
