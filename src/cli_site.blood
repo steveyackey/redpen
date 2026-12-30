@@ -190,7 +190,8 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
         // After the question, so that Ctrl+C answers it too.
         let early = Vec.new_linear<std.sys.SignalWatcher>()
         defer early.drain_with { move w => std.sys.Signals.close(move w) ?? () }
-        watch_early(hooks.on, mut early)?
+        // Also without hooks: what is in the temporary folder goes when somebody stops the editor.
+        watch_early(true, mut early)?
         let site = Preview.open(opts.root, true)
         if site.config_error is .Some(message) { return cli_fail(json, message) }
         let error = site.error.clone()
@@ -200,6 +201,7 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
         defer std.r#test.TempDir.close_quiet(move tmp)
         site.hooks.log = "${tmp.path()}/output"
         site.history = open_history(opts.root)
+        site.trial.dir = "${tmp.path()}/update"
         let plan = plan_listening("edit", opts.host, opts.names, opts.port)?
         let sign_in = plan.access.always
         if json && sign_in && !plan.own_token { return cli_fail(json, "with --json, set the sign-in token in REDPEN_TOKEN or REDPEN_TOKEN_FILE") }

@@ -505,7 +505,7 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
 /// stays in memory, and some requests only ask.
 priv fn asks_for_hooks(r: EditRequest, reply: Reply) -> bool {
     if r.method != "POST" || reply.status != 200u16 { return false }
-    for asking in ["render", "stash", "links", "compare"] { if r.path == "$EDIT_API$asking" { return false } }
+    for asking in ["render", "stash", "links", "compare", "trial"] { if r.path == "$EDIT_API$asking" { return false } }
     r.path != "${EDIT_API}headings" || !std.text.from_utf8_lossy(reply.body).contains("\"files\":[]")
 }
 
@@ -576,6 +576,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         let page = edit_page(mut p, kind, asked)?
         return if page is .Some(html) { guarded(with_own_links(html, p.cfg.base_url), "script-src 'none'; object-src 'none'") } else { edit_error(404u16, p.error ?? "No page shows this document.") }
     }
+    if r.path.starts_with(TRIAL_PATH) { return trial_reply(p, r.path[TRIAL_PATH.len()..r.path.len()].clone()) }
     let action = if r.path.starts_with(EDIT_API) { r.path[EDIT_API.len()..r.path.len()].clone() } else { "" }
     if r.method == "GET" {
         if action == "site" { return edit_site(p) }
@@ -597,6 +598,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
             return json_reply(200u16, m)
         }
         if action == "trash" { return trash_list(p) }
+        if action == "update" { return update_offer(mut p)? }
         if action == "hooks" { return json_reply(200u16, hooks_value(p.hooks)) }
         if action == "problems" {
             let m: Map<str, Value> = Map.new()
@@ -647,6 +649,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         return image_info(p, url)
     }
     if action == "new" { return new_doc(mut p, input)? }
+    if action == "trial" || action == "update" { return change_site(mut p, action, input)? }
     if action == "relabel" { return relabel(mut p, input)? }
     if action == "topics" { return save_topics(mut p, input)? }
     if action == "revert" { return revert_files(mut p, input)? }

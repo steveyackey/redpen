@@ -122,6 +122,12 @@ While you edit, redpen keeps earlier versions of each page: one for each stretch
 
 The versions are in your own folder on this computer (`~/.local/state/redpen`, or `%LOCALAPPDATA%\redpen` on Windows), and not in the site. A version goes 30 days after a newer one replaced it, or sooner when the versions of a site take more than 50 MB. They are no backup: only pages that you opened in the editor have some.
 
+## Get a newer theme
+
+When your site would look different with the theme of your redpen, the start page of the editor says so. **See what changes** opens your own pages, with a switch between **Now** and **After**, and **What is new** says it in words. **Update site** writes it, and **Undo the update** on the start page puts every file back until you close the editor. After that, `redpen update --undo` does.
+
+If something else builds your site too, such as a deploy workflow, update redpen there as well: an older one [may refuse the site](updating.md#the-version-in-siteyaml) after this. Theme files that you edited stay as they are, and so does everything you wrote. When the newer theme would break something, the editor says what and changes nothing. redpen itself is updated in the terminal, with [`redpen update`](updating.md).
+
 ## Commands of the site
 
 When a site has [hooks](hooks.md) and one fails, a line above the page says so. **Show why** opens what it printed, with **Run again** below it. The editor can't add, change, or allow a hook.

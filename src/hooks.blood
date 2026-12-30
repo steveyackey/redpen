@@ -218,14 +218,14 @@ enum HookEnd {
     Interrupted
 }
 
-/// Watch for the signals that end redpen, if hooks run. Call it before anything starts a thread, and
+/// Watch for the signals that end redpen, if there is something to clean up. Call it before anything starts a thread, and
 /// keep it open: the system gives a signal to any thread that doesn't hold it back, and only threads
 /// that start later do as this one does.
 priv fn watch_early(on: bool, mut early: Vec<std.sys.SignalWatcher>) needs { std.sys.Process, std.sys.Signals } fails { std.sys.IoError } {
     if on { early.push_linear(std.sys.Signals.open(stop_signals(true))?) }
 }
 
-/// The signals that end redpen. `hooks` says whether one may run then: a hook is in a group of its own,
+/// The signals that end redpen. `hooks` says whether one may run then, or the editor: a hook is in a group of its own,
 /// so a terminal that closes doesn't reach it. `nohup redpen serve` keeps running, as without hooks.
 priv fn stop_signals(hooks: bool) -> Vec<std.sys.Signal> needs { std.sys.Process } {
     let out: Vec<std.sys.Signal> = [std.sys.Signal.Int, std.sys.Signal.Term]

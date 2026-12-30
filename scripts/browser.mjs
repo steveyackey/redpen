@@ -18,7 +18,7 @@ export function workspace(name, minutes) {
   process.env.XDG_STATE_HOME = path.join(work, "state");
   const children = [];
   const finish = async (code) => {
-    await Promise.all(children.map((child) => new Promise((done) => { if (child.exitCode !== null) return done(); child.on("exit", done); child.kill(); })));
+    await Promise.all(children.map((child) => new Promise((done) => { if (child.exitCode !== null || child.signalCode) return done(); child.on("exit", done); child.kill(); })));
     // A browser that is slow to stop may still write there. That says nothing about the check.
     try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 }); } catch { /* the system empties this folder */ }
     process.exit(code);
