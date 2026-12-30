@@ -51,7 +51,6 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `is_post`, `is_doc` | bool | Convenience flags |
 | `tags` | list of string | Tags after singular `tag` merge |
 | `tag_links` | list of `{name, slug, url}` | Tag name, URL slug, and `/tags/<slug>/` URL |
-| `author_links` | list of `{name, url, image, permalink}` | Who wrote the page, or else the `author` of the site. `url` and `image` come from [`authors`](site-config.md#authors), with any other keys there, and are empty for a name that isn't in it. `permalink` is `url` with the domain. A field of this name in your frontmatter is used instead |
 | `categories` | list of string | Frontmatter categories |
 | `markdown_url` | string | Mirror URL such as `/blog/hello/index.md`, or `""` when mirrors are off |
 | `source` | string | Source path relative to the collection directory (for example `guides/install.md`) |
@@ -192,6 +191,14 @@ On docs pages of a site with [`docs_versions`](../guides/versions.md), `page` ha
 | `newer_docs` | map | The item of the current version, only on pages of older ones |
 
 An item is `{name, url, current, latest, same_page}`. `url` is the address of the same page in that version. When it doesn't have the page, `same_page` is `false` and `url` is that of its first page. `current` marks the version of this page, and `latest` the first in the list. On an old page, `page.permalink` is the address of the current page if there is one, so the canonical link is right.
+
+### Authors
+
+`author_links` stands beside `page` on every page from a Markdown file, and each item of a post list has its own as `post.author_links`: a list of `{name, url, image, permalink}` with who wrote it, or else the `author` of the site. `url` and `image` come from [`authors`](site-config.md#authors), with any other keys there, and are empty for a name that isn't in it. `permalink` is `url` with the domain.
+
+```html
+{% for a in author_links %}<a href="{{ a.url }}">{{ a.name }}</a>{% endfor %}
+```
 
 ### Languages
 

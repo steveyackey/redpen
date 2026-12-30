@@ -90,21 +90,21 @@ test "authors: any name shows as text in the theme, and the structured data can 
     }
 }
 
-test "authors: pages, lists, and the preview agree, and a field of the site's own stays" {
+test "authors: pages, lists, and the preview agree, and a field of the site's own stays its own" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-authors")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root = tmp.path().clone()
         pv_site(root)?
         write_text_file(root, "site.yaml", AU_CONFIG)?
-        write_text_file(root, "templates/post.html", "{{ page.author_links | json }}")?
+        write_text_file(root, "templates/post.html", "{{ page.author_links | json }}{% for a in author_links %}{{ a.name }};{% endfor %}")?
         write_text_file(root, "templates/blog.html", "{% for p in posts %}{% for a in p.author_links %}{{ p.title }}={{ a.name }}{{ a.image }};{% endfor %}{% endfor %}")?
         pv_write(root, "posts/p1.md", "title: Own\ndate: 2026-01-01\nauthor: Ann\nauthor_links: [mine]", "Text.")?
         pv_write(root, "posts/p2.md", "title: Two\ndate: 2026-01-02\nauthor: [Ann, Bob]", "Text.")?
         let p = Preview.open(root, false)
         let list = Preview.render(mut p, "blog/index.html")? ?? ""
         assert list.contains("Two=Ann/images/ann.jpg;Two=Bob;") && list.contains("Post 3=Site;")
-        assert (Preview.render(mut p, "blog/p1/index.html")? ?? "").contains("[\"mine\"]")
+        assert (Preview.render(mut p, "blog/p1/index.html")? ?? "").contains("[\"mine\"]Ann;")
         let _ = build_site(root, .None, false)?
         assert std.sys.Fs.read_text("$root/public/blog/index.html")? == list
 
@@ -132,7 +132,7 @@ test "authors: a language can have its own texts about them, and links lead to i
     }
 }
 
-test "authors: the words around a byline can be the site's own, and so can the list of a page" {
+test "authors: the words around a byline can be the site's own" {
     provide { std.sys.MemFs, std.tasks.PoolTasks, std.sys.Clock.Fixed } {
         let _ = scaffold_site("/s")?
         for (by, own, wanted) in [
@@ -140,14 +140,32 @@ test "authors: the words around a byline can be the site's own, and so can the l
             ("{name}, {name}", "author: Ann", "<span>Ann, Ann</span>"),
             ("{name} wrote this", "author: Ann", "<span>Ann wrote this</span>"),
             ("Guest post", "author: Ann", "<span>Guest post</span>"),
-            ("By {name}", "author_links: [Cy, {name: Di}]", "<span>By Cy, Di</span>"),
+            // A field of that name is the site's own, whatever it holds.
+            ("By {name}", "author: Ann\nauthor_links: {twitter: x}", "<span>By Ann</span>"),
+            ("By {name}", "author: Ann\nauthor_links: true", "<span>By Ann</span>"),
+            ("By {name}", "author: Ann\nauthor_links: [{name: Eve, url: \"javascript:x\"}]", "<span>By Ann</span>"),
         ] {
-            write_text_file("/s", "site.yaml", "title: T\nbase_url: https://t.example\nlanguages: [en]\nui:\n  by: ${scaffold_yaml_quote(by)}\n")?
+            write_text_file("/s", "site.yaml", "title: T\nbase_url: https://t.example\nsearch_ui: true\nlanguages: [en]\nui:\n  by: ${scaffold_yaml_quote(by)}\n")?
             pv_write("/s", "posts/hello-world.md", "title: T\ndescription: D\ndate: 2026-01-01\n$own", "Text.")?
             let _ = build_site("/s", .None, false)?
             let html = std.sys.Fs.read_text("/s/public/blog/hello-world/index.html")?
             assert html.contains(wanted)
-            assert !html.contains("\"Person\",\"name\":null")
+            assert html.contains("\"author\":") && !html.contains("javascript")
+            assert audit_site("/s/public", true, false, "", "https://t.example", [])?.problems == Vec.new<str>()
         }
+    }
+}
+
+test "authors: lists have them for every way a template asks" {
+    for (src, wanted) in [
+        ("{% for p in posts %}{{ p.author_links[0].name }}{% endfor %}", true),
+        ("{% for page in posts %}{{ page.author_links | length }}{% endfor %}", true),
+        ("{{ posts[0]['author_links'] | json }}", true),
+        ("{% for a in author_links %}{{ a.name }}{% endfor %}", false),
+        ("{{ page.author }}", false),
+    ] {
+        let ts = TemplateSet.new()
+        ts.add("blog.html", src)?
+        assert ts.lists_authors == wanted
     }
 }

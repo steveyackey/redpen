@@ -220,3 +220,15 @@ test "post fields: the editor gets them with their values, and an empty line say
         assert value_str_or(value_get(value_get(site, "fields"), "size"), "kind", "") == "number"
     }
 }
+
+test "post fields: a number counts as such, and text as it is written" {
+    let cfg = default_config()
+    cfg.post_fields.push(PostField { name: "n", required: false, values: ["7", "1.0", "2.50", "-3", "0x10", "true", " "] })
+    for (given, fine) in [
+        ("7", true), ("7.0", true), ("[7.0]", true), ("1", true), ("1.0", true), ("[1.0]", true), ("{name: 1.0}", true), ("2.5", true), ("2.50", true), ("-3.0", true), ("true", true), ("\"7\"", true),
+        ("8", false), ("16", false), ("0", false), ("\"7.0\"", false), ("\"2.5\"", false), ("false", false), ("[7, 8]", false),
+    ] {
+        let d = doc_from_source(.Post, "a.md", "---\nn: $given\n---\n", "blog", 240u64)?
+        assert post_field_problems(cfg, [d]).is_empty() == fine
+    }
+}

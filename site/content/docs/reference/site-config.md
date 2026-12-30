@@ -131,7 +131,7 @@ author: Ann Lee                # or [Ann Lee, Bob Ray]
 - `image` and `url` are optional: a path from the top of the site, or a full `https://` address. The default theme shows the photo and links the name.
 - The name in the post has to be the same as in the list. One that isn't there shows without a photo and link.
 - A post without `author` shows the `author` of the site.
-- Other keys of an entry, such as `role`, are there for your templates: `page.author_links` has the authors of a page, and `site.authors` the whole list.
+- Other keys of an entry, such as `role`, are there for your templates: `author_links` has the authors of a page, and `site.authors` the whole list.
 - redpen makes no page for an author. Write one in `content/pages/`, and link to it with `url`.
 
 ## Fields of your posts

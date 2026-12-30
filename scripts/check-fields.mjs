@@ -21,7 +21,7 @@ const saved = (name, text) => until(`${name} has ${text}`, "return 1").then(asyn
 });
 
 /** Ways to write a field. The editor and `redpen check` have to agree about each. */
-const WAYS = ["", "KEY:", 'KEY: "  "', "KEY: []", 'KEY: [""]', "KEY: News", 'KEY: " News "', "KEY: news", "KEY: [News, Guides]", "KEY: [News, Odd]", "KEY: 7", "KEY: 0", "KEY: 1.0", "KEY: 2", "KEY: false", "KEY: {}", "KEY: {name: News}", "KEY: {a: b}"];
+const WAYS = ["", "KEY:", 'KEY: "  "', "KEY: []", 'KEY: [""]', "KEY: News", 'KEY: " News "', "KEY: news", "KEY: [News, Guides]", "KEY: [News, Odd]", "KEY: 7", "KEY: 0", "KEY: 1.0", "KEY: 1", "KEY: [1.0]", "KEY: {name: 1.0}", "KEY: 2.5", "KEY: 2.50", 'KEY: "2.5"', "KEY: 2", "KEY: false", "KEY: {}", "KEY: {name: News}", "KEY: {a: b}"];
 
 try {
   await size(1440, 1000);
@@ -36,10 +36,12 @@ post_fields:
     required: true
   category:
     required: true
-    values: [News, Guides, "1.0", "true"]
+    values: [News, Guides, "1.0", "2.50", "true"]
   reviewed_by:
   tags:
     required: true
+  topics_covered:
+    values: ["Food, drink", Music]
   slug:
   aliases:
   series_order:
@@ -48,7 +50,7 @@ post_fields:
   WAYS.forEach((way, i) => write(`way-${i}`, `author: Ann Lee\ntags: [x]\n${way && way.replace("KEY", "category") + "\n"}`));
   write("bare", "draft: true\n");
   write("mood-a", "author: Ann Lee\ncategory: News\ntags: [x]\nmood: Calm\n");
-  write("mood-b", "author: Ann Lee\ncategory: News\ntags: [x]\nmood: Wild\n");
+  write("mood-b", "author: Ann Lee\ncategory: News\ntags: [x]\nmood: Wild\ntopics_covered: [Music]\n");
   await open(site, "content/posts/bare.md");
   await settled("content/posts/bare.md");
 
@@ -109,6 +111,14 @@ post_fields:
   expect("a number in the way", await run(`const i = ${field("category", " input")}; return [i.type, i.value, i.getAttribute("list") !== null]`), ["text", "7", true]);
   expect("one control for each field", await run(`return ["slug", "aliases", "series_order"].map((n) => document.querySelectorAll('#details [data-field="' + n + '"]').length)`), [1, 1, 1]);
   expect("and one label", await run(`return ["Slug", "Aliases", "Series order"].filter((n) => [...document.querySelectorAll("#details label, #details .label")].some((l) => l.textContent.trim().startsWith(n)))`), []);
+  // A choice with a comma in it, typed and in other capitals.
+  await go("mood-b");
+  await click(field("topics_covered", " input"));
+  await type("food");
+  await press(",");
+  await type(", drink");
+  await press("Enter");
+  await saved("mood-b", 'topics_covered: [Music, "Food, drink"]');
   // Without choices, the writer decides about capitals, whatever others wrote.
   await go("mood-b");
   await click(field("mood", " input"));
@@ -152,6 +162,22 @@ post_fields:
     await until(name + " is stored", `return document.querySelector("#status").textContent.startsWith("Saved")`);
     expect(name + " and the text from outside", [/category: .*Guides/.test(read("content/posts/fresh.md")) || name !== "category", /reviewed_by: Bob/.test(read("content/posts/fresh.md")) || name !== "reviewed_by", read("content/posts/fresh.md").includes(now)], [true, true, true]);
   }
+
+  // ---- A site without the two settings: one name for each post, as text ------------------------------
+  const plain = path.join(work, "plain");
+  execFileSync(redpen, ["new", plain], { stdio: "ignore" });
+  const post = (name) => path.join(plain, `content/posts/${name}.md`);
+  for (const [name, front] of [["one", "author: Ann Lee\nfeatured: true\n"], ["two", "author: Bob\nfeatured:\n"]]) fs.writeFileSync(post(name), `---\ntitle: ${name}\ndescription: D\ndate: 2026-01-01\n${front}---\n\nWords.\n`);
+  await open(plain, "content/posts/two.md");
+  await settled("content/posts/two.md");
+  await click(field("author", " input"));
+  await run(`${field("author", " input")}.select(); return 1`);
+  await type("ann lee");
+  await press("Tab");
+  for (let i = 0; i < 100 && !fs.readFileSync(post("two"), "utf8").includes("ann lee"); i++) await sleep(50);
+  expect("the name as typed, in place of the other", fs.readFileSync(post("two"), "utf8").split("\n").filter((line) => /^(author|featured)/.test(line)), ["author: ann lee", "featured:"]);
+  expect("an empty field stays text", await run(`return ${field("featured", " input")}.type`), "text");
+  expect("no marks", await run('return document.querySelectorAll(".needs, .fixed").length'), 0);
 } catch (error) {
   expect("the check", error.message, "no error");
 }

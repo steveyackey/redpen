@@ -54,8 +54,18 @@ priv fn add_author(cfg: SiteConfig, v: Value, mut seen: Set<str>, mut out: Vec<V
     out.push(Value.Map(m))
 }
 
-/// `page`, or a summary, with the authors of `d`. A field of that name in the frontmatter stays.
-priv fn with_authors(cfg: SiteConfig, d: Doc, move page: Value) -> Value {
-    if !(value_get(d.extra, "author_links") is .Null) { return map_value_put(page, "author_links", value_get(d.extra, "author_links")) }
-    map_value_put(page, "author_links", author_links(cfg, d.extra))
+/// What lists show of the post `d`, with its authors when a template asks for those of a post in a list.
+priv fn summary_with_authors(cfg: SiteConfig, ts: TemplateSet, d: Doc) -> Value {
+    let summary = doc_summary_value(d, cfg.base_url)
+    if !ts.lists_authors { return summary }
+    map_value_put(summary, "author_links", author_links(cfg, d.extra))
+}
+
+/// Tell a template who wrote its page. That is not in `page`, where the frontmatter of a site may have the name.
+priv fn tell_authors(b: SiteBuild, mut ctx: Map<str, Value>) {
+    if !b.ts.mentions("author_links") { return }
+    let page = ctx.lookup("page") ?? .Null
+    // A page that redpen makes up, such as that of a tag, has no source and no author.
+    if value_get(page, "source") is .Null { return }
+    ctx.insert("author_links", author_links(b.cfg, page))
 }

@@ -204,23 +204,27 @@ function suggestInput(props, values) {
   return [h('input', { type: 'text', autocomplete: 'off', list: id, ...props }), h('datalist', { id }, values.map((value) => h('option', { value })))];
 }
 
-/** Chips for a list of labels. A comma ends one, unless names can have one in them. */
-function chips(label, values, known, onChange, commas = true) {
+/** Chips for a list of labels. A comma ends one, unless one of `allowed` goes on after it, or they are `names`. */
+function chips(label, values, known, onChange, allowed = [], names = false) {
   const box = h('div', { className: 'chips' });
+  const same = (one, other) => one.toLowerCase() === other.toLowerCase();
+  const goesOn = (text) => names || allowed.some((one) => one.toLowerCase().startsWith(text.trimStart().toLowerCase() + ','));
   const draw = (focus) => {
     const [input, list] = suggestInput({ 'aria-label': 'Add to ' + label.toLowerCase(), placeholder: values.length ? '' : 'Add' }, known.filter((name) => !values.includes(name)));
     const add = (stay) => {
-      const names = (commas ? input.value.split(',') : [input.value]).map((name) => name.trim()).filter(Boolean);
-      if (!names.length) return;
-      // Take the spelling the site already uses.
-      const fresh = names.map((name) => known.find((other) => other.toLowerCase() === name.toLowerCase()) ?? name).filter((name) => !values.includes(name));
+      const typed = input.value.trim();
+      const whole = names || allowed.some((one) => same(one, typed));
+      const added = (whole ? [typed] : typed.split(',')).map((name) => name.trim()).filter(Boolean);
+      if (!added.length) return;
+      // Take the spelling the site already uses. How a person writes their name is up to the writer.
+      const fresh = added.map((name) => (names ? allowed : known).find((other) => same(other, name)) ?? name).filter((name) => !values.includes(name));
       values = [...values, ...fresh];
       onChange(values);
       draw(stay);
     };
     const remove = (at) => { values = values.filter((_, i) => i !== at); onChange(values); draw(true); };
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || (commas && event.key === ',')) { event.preventDefault(); add(true); }
+      if (event.key === 'Enter' || (event.key === ',' && !goesOn(input.value))) { event.preventDefault(); add(true); }
       if (event.key === 'Backspace' && !input.value && values.length) remove(values.length - 1);
     });
     input.addEventListener('input', (event) => { if (!event.inputType || event.inputType === 'insertReplacementText') add(true); });
@@ -259,9 +263,10 @@ function fieldProblems() {
   const there = (value) => Array.isArray(value) ? value.some(there) : value !== null && typeof value === 'object' ? Object.keys(value).length > 0 : value !== undefined && value !== null && String(value).trim() !== '';
   return postFields().map(({ name, required, values }) => {
     const value = name === 'tags' ? [fields.tags, fields.tag].flat() : name === 'description' ? fields.description || fields.summary : fields[name];
-    const given = [value].flat().map((one) => String((one !== null && typeof one === 'object' ? one.name : one) ?? '').trim()).filter(Boolean);
-    // A number arrives without the zeros at its end.
-    const wrong = values.length ? given.filter((one) => !values.includes(one) && !(typeof value === 'number' && values.some((other) => other.trim() && Number(other) === value))) : [];
+    const given = [value].flat().map((one) => (one !== null && typeof one === 'object' ? one.name : one) ?? '');
+    // The same rule as `is_allowed` in post_fields.blood: a number counts as such, so 2.5 is 2.50.
+    const fits = (one) => values.includes(String(one).trim()) || (typeof one === 'number' && values.some((other) => /^-?\d+(\.\d+)?$/.test(other) && Number(other) === one));
+    const wrong = values.length ? given.filter((one) => String(one).trim() && !fits(one)) : [];
     return { name, missing: required && !there(value), wrong };
   });
 }
@@ -311,7 +316,7 @@ function drawAll(panel, doc) {
   const { fields, kind } = doc;
   const text = (name) => typeof fields[name] === 'string' ? fields[name] : fields[name] === undefined || fields[name] === null ? '' : String(fields[name]);
   const number = (name, label) => labelled(label, h('input', { type: 'number', min: 0, value: text(name), onchange: (event) => app.set(name, event.target.value === '' ? null : Number(event.target.value)) }));
-  const list = (name, label) => grouped(label, chips(label, asList(name), valuesOf(name), (values) => app.set(name, values.length ? values : null)));
+  const list = (name, label) => grouped(label, chips(label, asList(name), valuesOf(name), (values) => app.set(name, values.length ? values : null), allowedOf(name)));
   const asList = (name) => {
     const values = Array.isArray(fields[name]) ? fields[name].map(String) : text(name) ? [text(name)] : [];
     return name === 'tags' && text('tag') && !values.includes(text('tag')) ? [...values, text('tag')] : values;
@@ -378,7 +383,7 @@ function drawAll(panel, doc) {
   } }, 'Add a field');
 
   panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main),
-    h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map(otherField), add),
+    h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map((name) => otherField(name)), add),
     h('section', {}, h('button', { className: 'quiet danger', onclick: () => app.trash() }, 'Move to trash'))].filter(Boolean));
   markFields();
 }
@@ -401,6 +406,8 @@ function newField() {
 /** A field the details have no fixed place for. One that every post has is `fixed`: it can be empty, but not go away. */
 function otherField(name, fixed = false) {
   const allowed = allowedOf(name);
+  // Without a list of authors, a site has one name for each post, as text.
+  const people = allowed.length ? allowed : app.site.authors;
   let value = app.doc.fields[name];
   let type = app.site.fields[name]?.kind ?? KNOWN_FIELDS[name];
   // With values to pick from, what other posts hold does not matter.
@@ -410,14 +417,14 @@ function otherField(name, fixed = false) {
   let control;
   // The spelling that site.yaml has, whatever the writer's capitals. Without one, the writer decides.
   const pick = ({ target }) => { target.value = allowed.find((one) => one.toLowerCase() === target.value.trim().toLowerCase()) ?? target.value; set(target.value || null); };
-  if (typeof value === 'boolean' || ((value ?? null) === null && type === 'toggle')) {
+  if (typeof value === 'boolean' || (fixed && (value ?? null) === null && type === 'toggle')) {
     control = toggle(words(name), !!value, set);
-  } else if (name === 'author' && (Array.isArray(value) ? value.every((item) => typeof item !== 'object') : typeof (value ?? '') !== 'object')) {
-    control = grouped('Author', chips('Author', [value ?? []].flat().map(String).filter(Boolean), valuesOf(name), (values) => set(values.length > 1 ? values : values[0] ?? null), false));
+  } else if (name === 'author' && people.length && (Array.isArray(value) ? value.every((item) => typeof item !== 'object') : typeof (value ?? '') !== 'object')) {
+    control = grouped('Author', chips('Author', [value ?? []].flat().map(String).filter(Boolean), valuesOf(name), (values) => set(values.length > 1 ? values : values[0] ?? null), people, true));
   } else if ((value ?? null) === null && type === 'list') {
-    control = grouped(words(name), chips(words(name), [], valuesOf(name), (values) => set(values.length ? values : null)));
+    control = grouped(words(name), chips(words(name), [], valuesOf(name), (values) => set(values.length ? values : null), allowed));
   } else if (Array.isArray(value) && value.every((item) => typeof item !== 'object')) {
-    control = grouped(words(name), chips(words(name), value.map(String), valuesOf(name), (values) => set(values.length ? values : null)));
+    control = grouped(words(name), chips(words(name), value.map(String), valuesOf(name), (values) => set(values.length ? values : null), allowed));
   } else if (value !== null && typeof value === 'object') {
     control = h('p', { className: 'field muted' }, words(name) + ' has nested values. Edit it in Markdown.');
   } else if (typeof value === 'number' || type === 'number') {

@@ -416,7 +416,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
     let ui = ui_value(cfg.ui)
     for i in 1u64..sets.len() { sets[i].shared.insert("ui", ui.clone()) }
     shared.insert("ui", ui)
-    let summaries: Vec<Value> = if light { Vec.new() } else { std.tasks.par_map_dynamic(posts, 64u64, { d => with_authors(cfg, d, doc_summary_value(d, cfg.base_url)) }) }
+    let summaries: Vec<Value> = if light { Vec.new() } else { std.tasks.par_map_dynamic(posts, 64u64, { d => summary_with_authors(cfg, ts, d) }) }
     let tags = collect_tags(posts)
     let topics = collect_topics(cfg.raw, posts)
     let listing = if light { shared.clone() } else { site_listing(ts, shared, summaries, topics) }
@@ -1006,6 +1006,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
 /// Render a page, which gets to know the languages it is in.
 priv fn render_page_of(b: SiteBuild, template: str, shared: Map<str, Value>, mut ctx: Map<str, Value>) -> str fails { TemplateError } {
     tell_languages(b, mut ctx)
+    tell_authors(b, mut ctx)
     render_with(b.ts, template, shared, ctx)?
 }
 
@@ -1034,7 +1035,7 @@ priv fn emit_markdown(b: SiteBuild, mut out: SiteOutput, path: str, body: str) n
 }
 
 priv fn doc_page(b: SiteBuild, d: Doc) -> Value {
-    in_language(b, d, with_authors(b.cfg, d, doc_page_value_with_toc(d, b.cfg.base_url, b.cfg.markdown_mirrors, b.cfg.toc)))
+    in_language(b, d, doc_page_value_with_toc(d, b.cfg.base_url, b.cfg.markdown_mirrors, b.cfg.toc))
 }
 
 priv fn home_template(b: SiteBuild) -> str { if b.home is .Some(d) && !d.template.is_empty() && d.template != "page.html" { d.template.clone() } else { "index.html" } }
@@ -1046,7 +1047,7 @@ priv fn render_home(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fail
 }
 
 /// What lists show of the post `i`.
-priv fn post_summary(b: SiteBuild, i: u64) -> Value { if b.light { with_authors(b.cfg, b.posts[i], doc_summary_value(b.posts[i], b.cfg.base_url)) } else { b.summaries[i].clone() } }
+priv fn post_summary(b: SiteBuild, i: u64) -> Value { if b.light { summary_with_authors(b.cfg, b.ts, b.posts[i]) } else { b.summaries[i].clone() } }
 
 priv fn post_summaries(b: SiteBuild, indices: [u64]) -> Value {
     let out: Vec<Value> = Vec.with_capacity(indices.len())
