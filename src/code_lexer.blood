@@ -468,10 +468,10 @@ priv fn lex_markup(code: str, from: u64, to: u64, html: bool, php: bool, mut out
             // Code in Svelte and other templates, such as `{() => go()}`.
             let depth: u64 = 0u64
             while i < to {
-                if bytes[i] == '"' {
+                if bytes[i] == '"' || bytes[i] == '\'' || bytes[i] == '`' {
                     // A brace in a string does not count.
                     let line_end = code_line_end(bytes, i, to)
-                    let close = std.bytes.find_byte(bytes, i + 1u64, line_end, '"')
+                    let close = std.bytes.find_byte(bytes, i + 1u64, line_end, bytes[i])
                     if close < line_end { i = close }
                 } else if bytes[i] == '{' { depth += 1u64 } else if bytes[i] == '}' { depth -= 1u64 }
                 i += 1u64
@@ -514,7 +514,7 @@ priv fn lex_php(code: str, from: u64, to: u64, mut out: Vec<(u64, syntax.Tone)>)
 // ---- Stylesheets ---------------------------------------------------------
 
 /// What can follow the `:` in a selector. A line that ends in `,` is a selector only after one of these.
-priv const CSS_STATES: str = " active any-link autofill checked default defined dir disabled empty enabled first-child first-of-type focus focus-visible focus-within has host host-context hover in-range indeterminate invalid is lang last-child last-of-type link not nth-child nth-last-child nth-last-of-type nth-of-type only-child only-of-type open optional out-of-range placeholder-shown popover-open read-only read-write required root target user-invalid user-valid valid visited where after before first-letter first-line "
+priv const CSS_STATES: str = " active any-link autofill checked default defined dir disabled empty enabled first-child first-of-type focus focus-visible focus-within has host host-context hover in-range indeterminate invalid is lang last-child last-of-type link not nth-child nth-last-child nth-last-of-type nth-of-type only-child only-of-type open optional out-of-range placeholder-shown popover-open read-only read-write required root target user-invalid user-valid valid visited where after before first-letter first-line deep fullscreen global local modal scope slotted state "
 
 /// Whether the name that ends at `end` in a stylesheet gets a value: a `:` follows it, and no `{` comes before the end
 /// of the line or `;`. `a:hover,` is the first line of a longer list of selectors, and `font-family:serif,` is not.
@@ -522,7 +522,9 @@ priv fn css_sets(code: str, bytes: [u8], end: u64, to: u64) -> bool {
     let i = skip_blanks(bytes, end, to)
     if i >= to || bytes[i] != ':' { return false }
     let word_end = code_name_end(bytes, i + 1u64, to, "-")
-    let state = i + 1u64 < to && (bytes[i + 1u64] == ':' || (word_end > i + 1u64 && word_end - i < 24u64 && CSS_STATES.contains(" ${code[i + 1u64..word_end]} ")))
+    let state = i + 1u64 < to && (bytes[i + 1u64] == ':' || (word_end > i + 1u64 && word_end - i < 24u64 && CSS_STATES.contains(" ${code[i + 1u64..word_end]} "))
+        // `:-moz-focusring`, but not the value `-moz-calc(…)`.
+        || (bytes[i + 1u64] == '-' && (word_end >= to || bytes[word_end] != '(') && (code.matches_at(i, ":-moz-") || code.matches_at(i, ":-ms-") || code.matches_at(i, ":-webkit-"))))
     let last: u8 = ' '
     while i < to && bytes[i] != '\n' && bytes[i] != ';' && bytes[i] != '}' {
         // `#{…}` is a value in SCSS.
