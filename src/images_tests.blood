@@ -32,8 +32,21 @@ test "images: a build offers copies that sit next to the original" {
 
 priv fn img_png(w: u32, h: u32) -> Vec<u8> fails { image.Error } { image.png_encode(image.Image { w: w, h: h, pixels: Vec.filled<u8>(w.to_u64() * h.to_u64() * 4u64, 200u8) })? }
 
+/// `png` with an EXIF block that asks for `turn`, right after its header.
+priv fn img_with_exif(png: Vec<u8>, turn: u8) -> Vec<u8> {
+    let out: Vec<u8> = Vec.new()
+    for b in png[0u64..33u64] { out.push(b) }
+    // Its length, its name, one entry in big-endian order, and a checksum nobody reads.
+    for b in [0u8, 0u8, 0u8, 26u8, 'e', 'X', 'I', 'f', 'M', 'M', 0u8, 42u8, 0u8, 0u8, 0u8, 8u8, 0u8, 1u8, 1u8, 0x12u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, turn, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8] { out.push(b) }
+    for b in png[33u64..png.len()] { out.push(b) }
+    out
+}
+
 test "image sizes: files say how large they are shown" {
     assert shown_size("a.png", img_png(30u32, 20u32)?) == .Some((30u64, 20u64))
+    for turn in [0u8, 1u8, 3u8] { assert shown_size("a.png", img_with_exif(img_png(30u32, 20u32)?, turn)) == .Some((30u64, 20u64)) }
+    // Browsers do not agree on the size of this one.
+    assert shown_size("a.png", img_with_exif(img_png(30u32, 20u32)?, 6u8)) is .None
     // A photo that was taken sideways is shown upright.
     let photo = image.jpeg_encode_420(opt_picture(40u32, 16u32), 90u32)?
     assert shown_size("a.jpg", photo) == .Some((40u64, 16u64))

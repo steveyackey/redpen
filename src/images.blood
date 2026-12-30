@@ -112,8 +112,8 @@ priv fn shown_size(name: str, bytes: [u8]) -> Option<(u64, u64)> {
     try {
         let header = image.inspect(bytes, IMAGE_CAPS)?
         let turn = image_notes(bytes, header.format).turn
-        // Not every browser turns a PNG that asks for it.
-        if header.format is .Png && png_chunk(bytes, "eXIf").is_some() { return .None }
+        // Not every browser turns a PNG that asks for it, so one on its side has no certain size.
+        if header.format is .Png && png_chunk(bytes, "eXIf") is .Some((from, to)) && tiff_turn(bytes[from..to]) >= 5u32 { return .None }
         let (w, h) = if turn >= 5u32 { (header.h, header.w) } else { (header.w, header.h) }
         if w == 0u32 || h == 0u32 { .None } else { .Some((w.to_u64(), h.to_u64())) }
     } catch {
