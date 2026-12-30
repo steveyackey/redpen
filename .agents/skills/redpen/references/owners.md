@@ -40,5 +40,5 @@ redpen makes the files; a host shows them to the world. redpen has no command fo
 1. Suggest GitHub with GitHub Pages: after the setup, every push updates the site. Some steps only the person can do, such as making an account or a token: give them one at a time, and do the rest.
 2. On a free GitHub account, GitHub Pages needs a public repository, where anyone can read drafts, removed posts, and original photos. Say so before you make it. If they don't want that, use a private repository and Cloudflare Pages, which needs an account and a token there too.
 3. Set `base_url` to the final address, and put `public/` in `.gitignore`.
-4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>. The Cloudflare example is redpen's own: change its names and folders, and use the release installer in place of Nix.
+4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>. The Cloudflare example is redpen's own: change its names and folders, and use the release installer in place of Nix. Create the Pages project once first: `npx wrangler pages project create NAME --production-branch=main`.
 5. Write in the site's `AGENTS.md` how it goes online and at which address, so that nobody has to find out again.
