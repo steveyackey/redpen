@@ -7,11 +7,12 @@ description: Changes redpen itself, the static site generator in this repository
 
 `AGENTS.md` has the commands and the rules that always hold. This is how to take a change through.
 
-1. For Blood code, read the `blood` skill or `blood guide` first. The language is newer than what you know of it.
-2. Every change in behavior gets a test in the sibling `*_tests.blood`. A bug fix gets one in `src/regression_tests.blood` that you saw fail before the fix.
-3. When you change what a site can do, the `redpen` skill is part of the change: it ships inside the program and is what site builders' agents go by. A new template value belongs in its `references/templates.md`, a new setting in `references/configuration.md`, a new shortcode in `references/shortcodes.md`.
-4. Run `bloodtest` while you work, and `scripts/check.sh` at the end.
-5. Look at the result (below), then get the review that `AGENTS.md` asks for.
+1. For a new feature, or a change to how sites build, preview, or update, make the plan in the `redpen-plan` skill first.
+2. For Blood code, read the `blood` skill or `blood guide` first. The language is newer than what you know of it.
+3. Every change in behavior gets a test in the sibling `*_tests.blood`. A bug fix gets one in `src/regression_tests.blood` that you saw fail before the fix.
+4. When you change what a site can do, the `redpen` skill is part of the change: it ships inside the program and is what site builders' agents go by. A new template value belongs in its `references/templates.md`, a new setting in `references/configuration.md`, a new shortcode in `references/shortcodes.md`.
+5. Run `bloodtest` while you work, and `scripts/check.sh` at the end.
+6. Look at the result (below), then get the review that `AGENTS.md` asks for.
 
 ## Easy to get wrong
 
