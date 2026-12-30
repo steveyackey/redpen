@@ -68,23 +68,47 @@ What to expect:
 
 ## Caching
 
+When you change a stylesheet, a script, an icon, or an image and keep its name, readers get the new one on their next visit. There is nothing to set up: a build writes a version after the address of each file that a page loads.
+
+```html
+<link rel="stylesheet" href="/style.css?v=726a6ec954">
+```
+
+The version is a hash of the content. It changes when the file does, and only then, so everything else stays in the browser's cache. The files keep their names, and `/style.css` works without a version too.
+
+- This covers files in `static/` that end in `.css`, `.js`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`, or `.ico`, including those that a [`before_build` hook](hooks.md) writes there.
+- An address with a `?` of its own stays as you wrote it. So do links, feeds, `og:image`, and the Markdown copies.
+- The search page and the search box always use the index of the last build.
+- `redpen serve` and `redpen edit` use plain addresses, since they cache nothing.
+
+Three kinds of files have no version. When you change one, give it a new name, or put a version of your own in the address:
+
+- fonts, images, and `@import` files that a **stylesheet** names, such as `url("/fonts/text.woff2")`
+- **JavaScript modules** (`type="module"`), because a module under two addresses runs twice
+- other types, such as videos and PDF files
+
+HTML pages have no version either, so the host decides how soon readers see a new page. Cloudflare Pages asks on every visit. GitHub Pages lets browsers keep a page for ten minutes. On your own server, let browsers ask each time: `Cache-Control: no-cache` for `.html`.
+
+### Keep files for a year
+
 ```yaml title="site.yaml"
 fingerprint: true
 ```
 
-With `fingerprint: true`, pages load stylesheets, icons, and images from `/_assets/` under names that contain a hash of the content, such as `/_assets/style.726a6ec954.css`. When a file changes, so does its name. `_headers` lets browsers keep that folder for a year without asking again:
+With `fingerprint: true`, the hash is part of the file's name: pages load stylesheets, icons, and images from `/_assets/`, such as `/_assets/style.726a6ec954.css`. `_headers` lets browsers keep that folder for a year without asking again:
 
 ```text title="_headers"
 /_assets/*
   Cache-Control: public, max-age=31536000, immutable
 ```
 
+Use it when repeat visits should load nothing twice, or when a CDN in front of your site ignores what comes after `?`, as Amazon CloudFront does with its recommended settings.
+
 - The page script and the search index that the search box reads always get such names.
 - The original files stay where they were, so `/style.css`, `/search-index.json`, and links from other sites keep working. Only files that pages load are written twice.
-- HTML keeps the host's default, which on Cloudflare Pages is to check for a new version on every visit.
-- Markdown mirrors, llms files, feeds, `og:image`, and canonical links use the plain addresses.
-- A stylesheet that refers to other files by a relative `url()` or `@import` keeps its own name, because it would not work from another folder. Use root-relative URLs (`url("/img/a.png")`).
-- `redpen serve` and `redpen edit` use plain names, since they cache nothing.
+- Scripts of your own keep their names and get a version after the address. So does a stylesheet that refers to other files by a relative `url()` or `@import`, because it would not work from another folder. Use root-relative URLs (`url("/img/a.png")`).
+
+`fingerprint: false` turns versions off, and pages load every file by its plain address. You need that only when something looks for the exact address, such as a style for `img[src$="logo.svg"]`.
 
 ## Images
 

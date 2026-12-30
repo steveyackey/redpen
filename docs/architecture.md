@@ -59,6 +59,7 @@
    - The editor never deletes a page. It moves files to `.redpen-trash/`, and never writes through a symbolic link inside a content directory.
    - The API checks `Host` and `Origin` and needs the `X-Redpen-Edit: 1` header, so other websites cannot reach it. Beyond loopback every request needs a session; see [Who may reach the server](#who-may-reach-the-server).
 9. **Components and images:** `src/components.blood` (`templates/components/NAME.html` as shortcodes, with a field description for the editor), `src/images.blood` (`<picture>` around images with smaller copies; `width` and `height` from the files, on images in content, in builds only), `src/optimize.blood` (turn, scale, recompress)
+   - `src/assets.blood` puts a version after the address of each static file that a page loads (`/style.css?v=HASH`), or with `fingerprint: true` names a copy in `_assets/`. Only `emit_html` of a build does this, so previews, feeds, and Markdown copies have plain addresses. Static files are never changed for it: a page may name their hash in `integrity`. `page_changes` ignores versions, or every update would list all pages.
 
 Module file names reflect the v2/v3 contracts (`roadmap-v2.md`, `roadmap-v3.md`); see `src/` for the exact current layout.
 

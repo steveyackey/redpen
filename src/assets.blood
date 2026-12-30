@@ -1,6 +1,7 @@
-/// The opt-in page script, and copies of static files that browsers may keep for good.
+/// The opt-in page script, and the fingerprints that make browsers load a static file again when it changes.
 ///
-/// Both go to `_assets/` under a name that holds a hash of the content, so `_headers` can mark
+/// Pages load `/style.css?v=0123456789`. With `fingerprint: true` they load a copy that browsers may keep
+/// for good. The page script and the copies go to `_assets/` under a name that holds a hash of the content, so `_headers` can mark
 /// the whole folder as immutable.
 namespace redpen
 
@@ -141,72 +142,150 @@ priv fn can_move_css(content: str) -> bool {
     true
 }
 
-/// Hashed URL by URL for the static files in `dir` that pages load.
-priv fn static_fingerprints(dir: str, site: SitePath) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// What pages write for each static file that they load, by its URL: `?v=` and a hash of the content, to
+/// go after the URL, or with `copies` the URL of a copy with the hash in its name. A script keeps its URL
+/// even then, because `allowed_scripts` names it, and so does a stylesheet that would not work elsewhere.
+priv fn static_fingerprints(dir: str, site: SitePath, copies: bool) -> Map<str, str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let all: Vec<str> = Vec.new()
+    list_tree(dir, "", mut all)
     let names: Vec<str> = Vec.new()
-    list_tree(dir, "", mut names)
-    let out: Map<str, str> = Map.new()
-    for name in names {
-        let wanted = false
-        for ext in [".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico"] {
-            if name.ends_with(ext) { wanted = true }
-        }
-        if !wanted { continue }
-        if name.ends_with(".css") && !can_move_css(std.sys.Fs.read_text("$dir/$name") ?? "@import") { continue }
-        out.insert("/$name", hashed_url(name, site.file(name, std.sys.Fs.read("$dir/$name")?)))
-    }
-    out
-}
-
-/// Name of the attribute that ends right before `at` when it loads a file, else empty. Text that
-/// only looks like an attribute, as in a code sample, does not count.
-priv fn loading_attribute(html: str, at: u64) -> str {
-    let start = at
-    while start > 0u64 && (is_ascii_alpha(html.byte(start - 1u64)) || html.byte(start - 1u64) == '-') { start -= 1u64 }
-    let name = html[start..at].clone()
-    if name != "src" && name != "srcset" && name != "href" { return "" }
-    let i = start
-    while i > 0u64 {
-        i -= 1u64
-        if html.byte(i) == '>' { return "" }
-        if html.byte(i) == '<' { return if name == "href" && !html.matches_at(i, "<link ") { "" } else { name } }
-    }
-    ""
-}
-
-/// Point what a page loads at the hashed copies, and note in `used` which ones it needs.
-priv fn with_fingerprints(move html: str, urls: Map<str, str>, mut used: Set<str>) -> str {
-    let out = ""
-    let done: u64 = 0u64
-    let at: u64 = 0u64
-    while find_from(html, at, "=\"/") is .Some(eq) {
-        let start = eq + 2u64
-        let .Some(end) = find_from(html, start, "\"") else { break }
-        at = end
-        let name = loading_attribute(html, eq)
-        if name.is_empty() { continue }
-        let changed = ""
-        let value = html[start..end].clone()
-        for candidate in value.split(",") {
-            let part = candidate.trim()
-            // A candidate of `srcset` is a URL and a size.
-            let space = part.find(" ") ?? part.len()
-            let url = part[0..space].clone()
-            if !changed.is_empty() { changed.push(", ") }
-            if urls.lookup(url) is .Some(hashed) {
-                used.insert(url)
-                changed.push(hashed)
-                changed.push(part[space..part.len()])
-            } else {
-                changed.push(part)
+    for name in all {
+        for ext in [".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico"] {
+            if name.ends_with(ext) {
+                names.push(name.clone())
+                break
             }
         }
-        if name != "srcset" && urls.lookup(value) is .None { continue }
-        out.push(html[done..start])
-        out.push(changed)
-        done = end
     }
-    if done == 0u64 { return html }
-    out.push(html[done..html.len()])
+    let found = std.tasks.par_map_dynamic(names, 8u64, { name =>
+        let r: Result<str, std.sys.IoError> = try {
+            let content = site.file(name, std.sys.Fs.read("$dir/$name")?)
+            let moves = copies && !name.ends_with(".js") && (!name.ends_with(".css") || can_move_css(std.text.from_utf8_lossy(content)))
+            if moves { hashed_url(name, content) } else { "?v=${std.enc.hex_32(std.hash.blake3(content))[0..10]}" }
+        }
+        r
+    })
+    let out: Map<str, str> = Map.new()
+    for i in 0..names.len() {
+        match found[i] {
+            .Ok(address) => out.insert("/${names[i]}", address.clone()),
+            .Err(e) => fail std.sys.IoError { kind: e.kind, path: e.path.clone() },
+        }
+    }
     out
+}
+
+/// Whether a fingerprint is the address of a copy.
+priv fn is_copy(fingerprint: str) -> bool { fingerprint.starts_with("/") }
+
+/// The static file in `urls` that `path` leads to from the page `rel` of a site published at `at`.
+priv fn loaded_file(urls: Map<str, str>, path: str, rel: str, at: str) -> Option<str> {
+    if path.is_empty() || path.contains("?") { return .None }
+    if urls.contains(path) { return .Some(path.clone()) }
+    if path.starts_with("//") || has_url_scheme(path) { return .None }
+    let read = if path.contains("&") || path.contains("%") { percent_decode(decode_entities(path.clone())) } else { path.clone() }
+    let key = if read.starts_with("/") {
+        // Browsers take out `..` and what it goes back over.
+        let whole = "/${audit_resolve_target("", read)}"
+        if urls.contains(whole) { whole } else { below_path(percent_decode(at), whole) ?? "" }
+    } else if rel.is_empty() || rel == "404.html" {
+        // Hosts show this page at any address, so nothing can be said about a relative one.
+        ""
+    } else { "/${audit_resolve_target(rel, read)}" }
+    if urls.contains(key) { .Some(key) } else { .None }
+}
+
+/// `address` with its fingerprint, or `None` when it stays as it is, as one with a `?` of its own does.
+priv fn fingerprinted(urls: Map<str, str>, address: str, rel: str, at: str, mut used: Set<str>) -> Option<str> {
+    let hash = address.find("#") ?? address.len()
+    // `&#47;` is no fragment.
+    if hash > 0u64 && address.byte(hash - 1u64) == '&' { hash = address.len() }
+    let path = address[0..hash].clone()
+    let .Some(file) = loaded_file(urls, path, rel, at) else { return .None }
+    let mark = urls.lookup(file) ?? ""
+    used.insert(file)
+    .Some("${if is_copy(mark) { encode_path(mark) } else { "$path$mark" }}${address[hash..address.len()]}")
+}
+
+/// `base` loads nothing, and changes what relative addresses mean.
+priv fn is_loading_tag(html: str, start: u64, end: u64) -> bool { is_one_of(html, start, end, ["img", "link", "script", "source", "use", "image", "video", "input", "feImage", "embed", "object", "base"]) }
+
+priv fn is_raw_text_tag(html: str, start: u64, end: u64) -> bool { is_one_of(html, start, end, ["script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes"]) }
+
+/// Mark what the page `rel` loads with a fingerprint, and note in `used` which files it needs. Links,
+/// text, code, and scripts stay as they are.
+priv fn with_fingerprints(move html: str, urls: Map<str, str>, mut used: Set<str>, rel: str = "", at: str = "") -> str {
+    let r = Rewrite { out: "", done: 0u64 }
+    let spots: Vec<AttributeSpot> = Vec.new()
+    let n = html.len()
+    let i: u64 = 0u64
+    let page = rel.clone()
+    while find_from(html, i, "<") is .Some(open) {
+        if open + 1u64 >= n { break }
+        let b = html.byte(open + 1u64)
+        if !is_ascii_alpha(b) {
+            i = if b == '!' || b == '?' { comment_end(html, open, false) } else { open + 2u64 }
+            continue
+        }
+        // Most tags of a page load nothing and hold no raw text, so their attributes are not read. A `<` in
+        // one, which templates write as `&lt;`, looks like a tag here.
+        let first = lower_byte(b)
+        if first == 'a' || first == 'd' || first == 'p' || first == 'h' || first == 'c' {
+            i = open + 2u64
+            continue
+        }
+        let start = open + 1u64
+        let end = start
+        while end < n && html.byte(end) != '>' && html.byte(end) != '/' && !is_html_space(html.byte(end)) { end += 1u64 }
+        if end - start < 3u64 || html.matches_at(start, "span") || !(is_loading_tag(html, start, end) || is_raw_text_tag(html, start, end)) {
+            i = end
+            continue
+        }
+        let (next, closed) = read_attributes(html, end, mut spots)
+        if next == u64.MAX { break }
+        i = next
+        // Then a relative address starts somewhere else.
+        if is_named(html, start, end, "base") { page = "" }
+        if is_loading_tag(html, start, end) && !loads_module(html, (start, end), spots) {
+            let link = is_one_of(html, start, end, ["link", "image", "use", "feImage"])
+            for a in spots {
+                let text: Option<str> = if a.is(html, "srcset") || a.is(html, "imagesrcset") {
+                    fingerprinted_srcset(urls, html[a.value..a.end].clone(), page, at, mut used)
+                } else if a.is(html, "src") || a.is(html, "poster") || (link && (a.is(html, "href") || a.is(html, "xlink:href"))) || (a.is(html, "data") && is_named(html, start, end, "object")) {
+                    fingerprinted(urls, html[a.value..a.end].clone(), page, at, mut used)
+                } else { .None }
+                if text is .Some(next_text) { r.put(html, a.value, a.end, next_text) }
+            }
+        }
+        if !closed && is_raw_text_tag(html, start, end) { i = script_end(html, i, html[start..end]) }
+    }
+    match r.finish(html) { .Some(done) => done, .None => html }
+}
+
+priv fn fingerprinted_srcset(urls: Map<str, str>, value: str, rel: str, at: str, mut used: Set<str>) -> Option<str> {
+    let r = Rewrite { out: "", done: 0u64 }
+    for (start, end) in srcset_spots(value) {
+        if fingerprinted(urls, value[start..end].clone(), rel, at, mut used) is .Some(next) { r.put(value, start, end, next) }
+    }
+    r.finish(value)
+}
+
+/// Whether a tag loads a JavaScript module. Another module may import it by its plain address, and under
+/// a second address the browser would run it twice.
+priv fn loads_module(html: str, tag: (u64, u64), spots: [AttributeSpot]) -> bool {
+    if is_named(html, tag.0, tag.1, "script") { return audit_str_eq_ci(attribute_value(html, spots, "type").trim(), "module") }
+    is_named(html, tag.0, tag.1, "link") && ascii_lower(attribute_value(html, spots, "rel")).contains("modulepreload")
+}
+
+/// `html` without the versions that `with_fingerprints` put after addresses, to compare two builds.
+priv fn without_versions(html: str) -> str {
+    let r = Rewrite { out: "", done: 0u64 }
+    let i: u64 = 0u64
+    while find_from(html, i, "?v=") is .Some(at) {
+        let end = at + 3u64
+        while end < html.len() && end < at + 13u64 && (is_ascii_digit(html.byte(end)) || (html.byte(end) >= 'a' && html.byte(end) <= 'f')) { end += 1u64 }
+        if end == at + 13u64 { r.put(html, at, end, "") }
+        i = end
+    }
+    r.finish(html) ?? html.clone()
 }

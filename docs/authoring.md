@@ -63,7 +63,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page |
 | `page_script` | `false` | Search panel on every page and copy buttons (one deferred script) |
 | `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or `https://` addresses |
-| `fingerprint` | `false` | Load static files under content-hashed names in `/_assets/` |
+| `fingerprint` | not set | Pages load static files with a version (`/style.css?v=HASH`); `true` loads them under content-hashed names in `/_assets/`, `false` by plain addresses |
 | `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
 | `paginate_tags` | `true` | Paginate tag pages too |
 | `related_count` | `3` | Related posts per post page |

@@ -122,8 +122,8 @@ if (words.every((word, i) => word === found.terms[i].text)) return found;
 const corrected = words.join(" ");
 return { ...exact(pages, corrected), corrected };
 }
-const readIndex = async (url) => {
-const response = await fetch(url);
+const readIndex = async (url, options) => {
+const response = await fetch(url, options);
 if (!response.ok) throw new Error(url + ": " + response.status);
 return (await response.json()).map(prepare);
 };
@@ -171,7 +171,7 @@ let reading = false;
 function read() {
 if (reading) return;
 reading = true;
-readIndex("/search-index.json").then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
+readIndex("/search-index.json", { cache: "no-cache" }).then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
 }
 function show(hit, result) {
 const { href, name, label, text } = describe(hit, result);
@@ -351,8 +351,8 @@ if (words.every((word, i) => word === found.terms[i].text)) return found;
 const corrected = words.join(" ");
 return { ...exact(pages, corrected), corrected };
 }
-const readIndex = async (url) => {
-const response = await fetch(url);
+const readIndex = async (url, options) => {
+const response = await fetch(url, options);
 if (!response.ok) throw new Error(url + ": " + response.status);
 return (await response.json()).map(prepare);
 };
@@ -448,7 +448,7 @@ event.preventDefault();
 list.addEventListener("click", (event) => {
 if (event.target.closest("a")) panel.hidePopover();
 });
-readIndex(index).catch(() => readIndex("/search-index.json"))
+readIndex(index).catch(() => readIndex("/search-index.json", { cache: "no-cache" }))
 .then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
 };
 "##

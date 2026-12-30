@@ -146,12 +146,12 @@ fn SitePath.address(site: SitePath, raw: str, entities: bool) -> Option<str> {
 }
 
 /// Collects a text with some parts exchanged.
-priv struct Rewrite {
+struct Rewrite {
     out: str
     done: u64
 }
 
-priv fn Rewrite.put(mut r: Rewrite, text: str, start: u64, end: u64, next: str) {
+fn Rewrite.put(mut r: Rewrite, text: str, start: u64, end: u64, next: str) {
     if r.done == 0u64 && r.out.is_empty() { r.out = std.text.with_capacity(text.len() + text.len() / 16u64 + 256u64) }
     r.out.push(text[r.done..start])
     r.out.push(next)
@@ -159,7 +159,7 @@ priv fn Rewrite.put(mut r: Rewrite, text: str, start: u64, end: u64, next: str) 
 }
 
 /// The result, or `None` when nothing was exchanged.
-priv fn Rewrite.finish(move r: Rewrite, text: str) -> Option<str> {
+fn Rewrite.finish(move r: Rewrite, text: str) -> Option<str> {
     if r.done == 0u64 { return .None }
     r.out.push(text[r.done..text.len()])
     .Some(r.out)
@@ -241,7 +241,7 @@ pub fn SitePath.css(site: SitePath, css: str) -> Option<str> {
 
 /// Name and value of an attribute, as positions in the page.
 @derive(Copy)
-priv struct AttributeSpot {
+struct AttributeSpot {
     name: u64
     name_end: u64
     value: u64
@@ -294,17 +294,17 @@ priv fn read_attributes(html: str, at: u64, mut out: Vec<AttributeSpot>) -> (u64
 /// Whether the name from `start` to `end` is `word`, in any case.
 priv fn is_named(html: str, start: u64, end: u64, word: str) -> bool { end - start == word.len() && matches_ci_at(html, start, word) }
 
-priv fn AttributeSpot.is(a: AttributeSpot, html: str, word: str) -> bool { is_named(html, a.name, a.name_end, word) }
+fn AttributeSpot.is(a: AttributeSpot, html: str, word: str) -> bool { is_named(html, a.name, a.name_end, word) }
 
 priv fn is_one_of(html: str, start: u64, end: u64, words: [str]) -> bool {
     for w in words { if is_named(html, start, end, w) { return true } }
     false
 }
 
-/// `srcset` with the path in each address. An address runs to the next space, so the commas in a
+/// Where the addresses in a `srcset` are. An address runs to the next space, so the commas in a
 /// `data:` address do not end it.
-priv fn SitePath.srcset(site: SitePath, value: str) -> Option<str> {
-    let r = Rewrite { out: "", done: 0u64 }
+priv fn srcset_spots(value: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = Vec.new()
     let i: u64 = 0u64
     let n = value.len()
     while i < n {
@@ -322,6 +322,15 @@ priv fn SitePath.srcset(site: SitePath, value: str) -> Option<str> {
                 i += 1u64
             }
         }
+        out.push((start, end))
+    }
+    out
+}
+
+/// `srcset` with the path in each address.
+priv fn SitePath.srcset(site: SitePath, value: str) -> Option<str> {
+    let r = Rewrite { out: "", done: 0u64 }
+    for (start, end) in srcset_spots(value) {
         if site.address(value[start..end], true) is .Some(next) { r.put(value, start, end, next) }
     }
     r.finish(value)
@@ -418,6 +427,11 @@ priv fn script_end(html: str, from: u64, name: str) -> u64 {
     let inner = false
     let script = audit_str_eq_ci(name, "script")
     while i < html.len() {
+        // Only a script has more to look for than its end. A page can have all of its styles in it.
+        if !script {
+            i = html.find_from("</", i) ?? html.len()
+            if i == html.len() { break }
+        }
         let b = html.byte(i)
         if script && b == '-' && html.matches_at(i, "-->") {
             hidden = false

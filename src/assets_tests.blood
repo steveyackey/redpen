@@ -140,3 +140,171 @@ test "headers: a large site stays below the rule limit of Cloudflare Pages" {
     assert rules == 6u64
     assert text.contains("Link: <https://x.y/base/:splat>; rel=\"canonical\"")
 }
+
+/// The version that pages give the static file `rel` of the site in `root`.
+priv fn address_version(root: str, rel: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    "?v=${std.enc.hex_32(std.hash.blake3(std.sys.Fs.read("$root/public/$rel")?))[0..10]}"
+}
+
+test "versions: without any setting, a changed file has a new address and the rest of the output is the same (A1, N1, N4)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        std.sys.write_text("/s/site.yaml", SCRIPT_SITE)?
+        std.sys.write_text("/s/static/my pic.png", "one")?
+        std.sys.write_text("/s/content/pages/pic.md", "---\ntitle: Pic\n---\n![A](</my pic.png>) [file](/style.css)\n\n    src=\"/style.css\"\n")?
+        let _ = build_site("/s", .None, false)?
+        let html = std.sys.Fs.read_text("/s/public/pic/index.html")?
+        let css = address_version("/s", "style.css")?
+        assert html.contains("<link rel=\"stylesheet\" href=\"/style.css$css\">")
+        assert html.contains("/my%20pic.png${address_version("/s", "my pic.png")?}\"")
+        // A link and a code sample are not loaded.
+        assert html.contains("<a href=\"/style.css\">file</a>")
+        assert std.text.count(html, "/style.css$css") == 1u64
+        assert audit_site("/s/public", true, false, "")?.problems.is_empty()
+
+        // Only the pages know about versions: with `fingerprint: false`, everything else has the same bytes.
+        std.sys.write_text("/s/site.yaml", "${SCRIPT_SITE}fingerprint: false\n")?
+        let _ = build_site("/s", .Some("/plain"), false)?
+        let names: Vec<str> = Vec.new()
+        let plain: Vec<str> = Vec.new()
+        list_tree("/s/public", "", mut names)
+        list_tree("/plain", "", mut plain)
+        names.sort()
+        plain.sort()
+        assert std.text.join(names, "|") == std.text.join(plain, "|")
+        for name in names {
+            let (with, without) = (std.sys.Fs.read_text("/s/public/$name")?, std.sys.Fs.read_text("/plain/$name")?)
+            assert !without.contains("?v=")
+            assert (if name.ends_with(".html") { without_versions(with) } else { with }) == without
+        }
+        let same = page_changes("/plain", "/s/public")?
+        assert same.restyled.is_empty() && same.reworded.is_empty()
+
+        // The same files give the same addresses, and a changed one another.
+        std.sys.write_text("/s/site.yaml", SCRIPT_SITE)?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.read_text("/s/public/pic/index.html")? == html
+        std.sys.write_text("/s/static/my pic.png", "two")?
+        let _ = build_site("/s", .None, false)?
+        let after = std.sys.Fs.read_text("/s/public/pic/index.html")?
+        assert after != html && after.contains("/style.css$css") && after.contains(address_version("/s", "my pic.png")?)
+    }
+}
+
+test "versions: under a path, addresses get both (A3)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        for (i, config) in [(0u64, ""), (1u64, "fingerprint: true\n")] {
+            let root = "/s$i"
+            let _ = scaffold_site(root)?
+            std.sys.write_text("$root/site.yaml", "title: T\nbase_url: https://x.y/team/\nsearch_ui: true\nallow_raw_html: true\n$config")?
+            std.sys.write_text("$root/static/a b.png", "x")?
+            std.sys.write_text("$root/content/pages/pic.md", "---\ntitle: Pic\n---\n<img alt=\"1\" src=\"/a%20b.png\"><img alt=\"2\" src=\"/team/a%20b.png\"><img alt=\"3\" src=\"../a%20b.png\">\n")?
+            let _ = build_site(root, .None, false)?
+            let html = std.sys.Fs.read_text("$root/public/pic/index.html")?
+            if i == 0u64 {
+                let v = address_version(root, "a b.png")?
+                assert html.contains("href=\"/team/style.css${address_version(root, "style.css")?}\"")
+                assert html.contains("alt=\"1\" src=\"/team/a%20b.png$v\"") && html.contains("alt=\"2\" src=\"/team/a%20b.png$v\"") && html.contains("alt=\"3\" src=\"../a%20b.png$v\"")
+            } else {
+                assert std.text.count(html, "src=\"/team/_assets/a%20b.") == 3u64
+            }
+            assert audit_site("$root/public", true, false, "", "https://x.y/team/")?.problems.is_empty()
+        }
+    }
+}
+
+test "versions: what a page loads, in every form, and nothing else (A1, N2, N3)" {
+    let urls: Map<str, str> = Map.new()
+    for name in ["a.png", "b c.png", "s.css", "x.js", "i.svg", "d/e.png"] { urls.insert("/$name", "?v=1") }
+    for (html, want) in [
+        ("<img src='/a.png'>", "<img src='/a.png?v=1'>"),
+        ("<IMG alt=\"a > b\" SRC=/a.png>", "<IMG alt=\"a > b\" SRC=/a.png?v=1>"),
+        ("<img src=\"/b%20c.png\" srcset=\"/a.png, /b%20c.png 2x\">", "<img src=\"/b%20c.png?v=1\" srcset=\"/a.png?v=1, /b%20c.png?v=1 2x\">"),
+        ("<img src=\"../../d/e.png\"><img src=\"e.png\">", "<img src=\"../../d/e.png?v=1\"><img src=\"e.png\">"),
+        ("<svg><use href=\"/i.svg#pen\"/></svg><video poster=\"/a.png\">", "<svg><use href=\"/i.svg?v=1#pen\"/></svg><video poster=\"/a.png?v=1\">"),
+        ("<script src=\"/x.js\"></script>", "<script src=\"/x.js?v=1\"></script>"),
+        // A module may be imported by its plain address, and would run twice.
+        ("<script type=\"module\" src=\"/x.js\"></script><link rel=\"modulepreload\" href=\"/x.js\">", ""),
+        ("<img src=\"/a.png?v=7\"><img src=\"/a.png?w=1#x\"><img src=\"//h/a.png\"><img src=\"https://h/a.png\"><img src=\"/none.png\">", ""),
+        ("<a href=\"/a.png\">x</a><meta content=\"/a.png\"><img data-src=\"/a.png\">", ""),
+        ("<!-- <img src=\"/a.png\"> --><script>'<img src=\"/a.png\">'</script><textarea><img src=\"/a.png\"></textarea>&lt;img src=\"/a.png\">", ""),
+        ("<img src=\"/a.png", ""), ("<", ""), ("<img src=\"\">", ""),
+    ] {
+        let used: Set<str> = Set.new()
+        assert with_fingerprints(html.clone(), urls, mut used, "x/y/index.html") == if want.is_empty() { html.clone() } else { want.clone() }
+    }
+    // The 404 page is shown at any address, and `<base>` moves relative ones.
+    let used: Set<str> = Set.new()
+    assert with_fingerprints("<img src=\"a.png\">", urls, mut used, "404.html") == "<img src=\"a.png\">"
+    assert with_fingerprints("<base href=\"/z/\"><img src=\"a.png\">", urls, mut used, "index.html") == "<base href=\"/z/\"><img src=\"a.png\">"
+}
+
+test "versions: only addresses that load a file change, across seeds (A1, N2)" (seed: u64) {
+    let d = Dice { state: seed + 1u64 }
+    let urls: Map<str, str> = Map.new()
+    for name in ["a.png", "b c.png", "s.css", "x.js"] { urls.insert("/$name", "?v=0123456789") }
+    let html = ""
+    let want: u64 = 0u64
+    for _ in 0u64..1u64 + d.roll(12u64) {
+        let known = d.roll(3u64) != 0u64
+        let address = if known { d.pick(["/a.png", "/b%20c.png", "../a.png", "/s.css", "/x.js", "/x/../a.png"]) } else { d.pick(["/n.png", "a.png", "/a.png?x", "//h/a.png", "data:,/a.png", "", "#a"]) }
+        let q = d.pick(["\"", "'"])
+        let space = d.pick([" ", "\n", " alt=\"é > <\" "])
+        match d.roll(6u64) {
+            0 => {
+                html.push("<img${space}src=$q$address$q>")
+                if known { want += 1u64 }
+            },
+            1 => {
+                html.push("<source${space}srcset=$q$address 1x, $address 2x$q>")
+                if known { want += 2u64 }
+            },
+            2 => html.push("<a${space}href=$q$address$q>é</a>"),
+            3 => html.push("<script>\"<img src=$q$address$q>\"</script>"),
+            4 => html.push(d.pick(["<", "< img", "<!-- <img src=\"/a.png\"> -->", "</p>", "text &amp; ", "é>"])),
+            _ => {
+                html.push("<link${space}href=$q$address$q/>")
+                if known { want += 1u64 }
+            },
+        }
+        // Closes a tag that a lone `<` may have opened.
+        html.push(" >\n")
+    }
+    let used: Set<str> = Set.new()
+    let out = with_fingerprints(html.clone(), urls, mut used, "p/index.html")
+    assert without_versions(out) == html
+    assert std.text.count(out, "?v=0123456789") == want
+    // A second time changes nothing.
+    assert with_fingerprints(out.clone(), urls, mut used, "p/index.html") == out
+}
+
+test "versions: with copies, scripts and stylesheets that can't move still get a version (A2)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        script_site("/s", "fingerprint: true\nallowed_scripts: [/js/a.js]\n")?
+        std.sys.write_text("/s/static/style.css", "@import \"base.css\";")?
+        write_text_file("/s", "static/js/a.js", "a()")?
+        write_text_file("/s", "templates/partials/custom-head.html", "<script defer src=\"/js/a.js\"></script>")?
+        let built = write_site("/s", .None, false, .None)?
+        let html = std.sys.Fs.read_text("/s/public/code/index.html")?
+        assert html.contains("href=\"/style.css${address_version("/s", "style.css")?}\"") && html.contains("src=\"/js/a.js${address_version("/s", "js/a.js")?}\"")
+        for rel in built.hashed { assert std.sys.Fs.exists("/s/public/$rel")? && rel.starts_with("_assets/") }
+        assert audit_site("/s/public", true, false, "", "", ["/js/a.js"])?.problems.is_empty()
+    }
+}
+
+test "versions: the search page asks whether the index changed (A4)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        script_site("/s", "")?
+        let html = std.sys.Fs.read_text("/s/public/search/index.html")?
+        assert html.contains("readIndex(\"/search-index.json\",") && html.contains("\"no-cache\"")
+    }
+}
+
+test "versions: a preview has plain addresses (N5)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        script_site("/s", "")?
+        let p = Preview.open("/s", false)
+        let html = Preview.render(mut p, "code/index.html")? ?? ""
+        assert html.contains("href=\"/style.css\"") && !html.contains("?v=")
+    }
+}

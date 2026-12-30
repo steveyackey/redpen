@@ -292,7 +292,7 @@ redpen output works on Netlify, S3/CloudFront, object storage behind a CDN, ngin
 - **404 page:** upload `404.html` and configure it as the not-found document. Do not add a SPA fallback that serves `index.html` for unknown paths; the site is static.
 - **Headers and redirects:** Netlify reads `_headers` and `_redirects` directly. For other hosts, configure equivalent `Content-Type` rules for `.md`, `.json`, and `.txt` files and map `aliases` to 301 redirects.
 - **Everything is a file:** functions, image resizing, and rewrites are up to your host. Shrink images before building with `redpen optimize-images`.
-- **Static assets:** everything in `static/` is copied to the output root on every build. Set `fingerprint: true` to load them under names that change with their content, which are safe to cache for a year. See [caching](performance.md#caching).
+- **Static assets:** everything in `static/` is copied to the output root on every build. Pages load styles, scripts, and images with a version that changes with the file, so readers never keep an old one. HTML has none: let browsers ask for it each time (`Cache-Control: no-cache`). See [caching](performance.md#caching).
 
 ## Updating
 

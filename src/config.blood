@@ -38,7 +38,10 @@ pub struct SiteConfig {
     /// Script files that `redpen audit` accepts besides redpen's own: addresses from the top of the site, or `https://` ones.
     pub allowed_scripts: Vec<str>
     /// Load static files under names that change with their content.
+    /// Pages load copies of the static files with a hash in their names.
     pub fingerprint: bool
+    /// Pages load static files by their plain addresses, because `fingerprint: false` is written down.
+    pub plain_addresses: bool
     pub toc: bool
     pub allow_raw_html: bool
     pub hooks: Hooks
@@ -87,6 +90,7 @@ pub fn default_config() -> SiteConfig {
         page_script: false,
         allowed_scripts: Vec.new(),
         fingerprint: false,
+        plain_addresses: false,
         toc: true,
         allow_raw_html: false,
         hooks: no_hooks(),
@@ -148,6 +152,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.page_script = value_bool_or(raw, "page_script", false)
     cfg.allowed_scripts = value_string_list(raw, "allowed_scripts")
     cfg.fingerprint = value_bool_or(raw, "fingerprint", false)
+    cfg.plain_addresses = !value_bool_or(raw, "fingerprint", true)
     cfg.toc = value_bool_or(raw, "toc", true)
     cfg.allow_raw_html = value_bool_or(raw, "allow_raw_html", false)
     cfg.raw = raw

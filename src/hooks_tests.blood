@@ -409,3 +409,15 @@ test "hooks: batch files on Windows go through cmd.exe, with arguments it can't 
     for w in ["a&b", "%PATH%", "a\"b", "a|b", "a^b", "a!b", "a<b", "a>b", "a\nb"] { assert "$w ${hk_ask(["npx", w.clone()]) is .Err(_)}" == "$w true" }
     assert hk_ask(["gone"]) is .Err(why) && why.contains("gone")
 }
+
+test "versions: a file that a before hook writes has the version of what it wrote, and an after hook may change any file (A5, F1)" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        hk_site("/s", "hooks:\n  before_build: ['put static/tail.css new']\n  after_build: ['put {output}/tail.css later']\n")?
+        write_text_file("/s", "static/tail.css", "old")?
+        write_text_file("/s", "templates/page.html", "<link rel=\"stylesheet\" href=\"/tail.css\">${PV_BASE}")?
+        assert hk_run("build /s --hooks").0 == 0u8
+        assert hk_text("/s/public/about/index.html").contains("/tail.css?v=${std.enc.hex_32(std.hash.blake3("new"))[0..10]}")
+        assert hk_text("/s/public/tail.css") == "later"
+    }
+}
