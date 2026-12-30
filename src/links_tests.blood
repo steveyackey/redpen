@@ -52,3 +52,9 @@ test "rewrite_md_links fast path returns identical html" {
     let text_only = "<p>café a.md is text</p>"
     assert rewrite_md_links(text_only, page) == text_only
 }
+
+test "rewrite_md_links reads names with an apostrophe or an ampersand" {
+    assert rewrite_md_links("<a href=\"it&#x27;s.md#a\">a</a> <a href=\"q&amp;a.md\">b</a>", "/docs/x/") == "<a href=\"/docs/it&#39;s/#a\">a</a> <a href=\"/docs/q&amp;a/\">b</a>"
+    let quoted = rewrite_md_links("<a href=\"a&quot;&gt;b.md\">a</a>", "/docs/x/")
+    assert quoted.contains("&quot;&gt;") && !quoted.contains("\">b")
+}

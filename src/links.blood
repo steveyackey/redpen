@@ -91,7 +91,8 @@ priv fn links_rewrite_href(value: str, page_url: str) -> Option<str> {
 /// Only `href="..."` / `href='...'` values ending in `.md` (optionally followed
 /// by `#fragment`) are changed. External URLs, query strings, and fragment-only
 /// links are preserved verbatim.
-pub fn rewrite_md_links(html: str, page_url: str) -> str {
+/// `file_links` has the addresses of links that are paths between files.
+pub fn rewrite_md_links(html: str, page_url: str, file_links: Map<str, str> = Map.new()) -> str {
     if !html.contains(".md") { return html.clone() }
     let out = ""
     let last: u64 = 0
@@ -107,7 +108,7 @@ pub fn rewrite_md_links(html: str, page_url: str) -> str {
         while k < n && html.byte(k) != quote { k += 1 }
         if k >= n { break }
         let value = html[vstart..k].clone()
-        let rewritten = links_rewrite_href(value, page_url)
+        let rewritten: Option<str> = if file_href(value, file_links) is .Some(url) { .Some(url) } else { encoded_href(value, page_url) }
         if rewritten is .Some(new_value) {
             if !changed {
                 out.push(html[0..q + 1])
@@ -123,4 +124,20 @@ pub fn rewrite_md_links(html: str, page_url: str) -> str {
     if !changed { return html.clone() }
     if last < n { out.push(html[last..n]) }
     out
+}
+
+/// The address in `file_links` for one `href` value as it stands in HTML.
+priv fn file_href(value: str, file_links: Map<str, str>) -> Option<str> {
+    if file_links.is_empty() || !value.contains(".md") { return .None }
+    let plain = decode_entities(value.trim())
+    let cut = path_end(plain)
+    let .Some(url) = file_links.lookup(percent_decode(plain[0..cut].clone())) else { return .None }
+    .Some(escape_html("${link_text(url)}${plain[cut..plain.len()]}"))
+}
+
+/// `links_rewrite_href` for a value as it stands in HTML, where `it's.md` is `it&#x27;s.md`.
+priv fn encoded_href(value: str, page_url: str) -> Option<str> {
+    if !value.contains("&") { return links_rewrite_href(value, page_url) }
+    let .Some(url) = links_rewrite_href(decode_entities(value), page_url) else { return .None }
+    .Some(escape_html(url))
 }

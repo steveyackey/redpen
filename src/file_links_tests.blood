@@ -1,0 +1,52 @@
+namespace redpen
+
+priv fn fl_files(posts: str, pages: str, docs: str) -> LinkFiles {
+    let cfg = default_config()
+    cfg.posts_dir = posts.clone()
+    cfg.pages_dir = pages.clone()
+    cfg.docs_dir = docs.clone()
+    LinkFiles.of(cfg)
+}
+
+priv fn fl_from(kind: DocKind, rel: str) -> LinkFrom { LinkFrom { kind: kind, rel: rel.clone() } }
+
+test "file links: a path between files counts when the address of the page leads nowhere" {
+    let files = fl_files("content/posts", "./content/pages/", "content/docs")
+    files.add(fl_from(.Post, "hello.md"), "/blog/hello/")
+    files.add(fl_from(.Page, "visit.md"), "/visit/")
+    files.add(fl_from(.Page, "team/index.md"), "/team/")
+    files.add(fl_from(.Doc, "start/install.md"), "/docs/start/install/")
+    let post = fl_from(.Post, "hello.md")
+    assert files.address(post, "/blog/hello/", "../pages/visit.md") == .Some("/visit/")
+    assert files.address(post, "/blog/hello/", "../pages/team/index.md") == .Some("/team/")
+    assert files.address(fl_from(.Page, "team/index.md"), "/team/index/", "../../posts/hello.md") == .Some("/blog/hello/")
+    // Right from the address of the page already.
+    assert files.address(post, "/blog/hello/", "../docs/start/install.md") is .None
+    for path in ["gone.md", "../pages/gone.md", "/pages/visit.md", "../../../../../pages/visit.md", "../pages/visit"] { assert files.address(post, "/blog/hello/", path) is .None }
+    assert LinkFiles.none().address(post, "/blog/hello/", "../pages/visit.md") is .None
+}
+
+test "file links: collections in one directory or inside each other" {
+    let one = fl_files("content/posts", "content", "content")
+    one.add(fl_from(.Page, "a.md"), "/a/")
+    one.add(fl_from(.Doc, "a.md"), "/docs/a/")
+    assert one.address(fl_from(.Doc, "sub/b.md"), "/docs/sub/b/", "../a.md") is .None
+    let inside = fl_files("content/posts", "content", "content/docs")
+    inside.add(fl_from(.Post, "a.md"), "/blog/a/")
+    assert inside.address(fl_from(.Page, "about.md"), "/about/", "posts/a.md") == .Some("/blog/a/")
+}
+
+test "file links: directories with spaces and other letters" {
+    let files = fl_files("content/posts", "content/my página", "content/docs")
+    files.add(fl_from(.Page, "visit.md"), "/visit/")
+    let from = fl_from(.Post, "a.md")
+    let targets = md_targets("[a](<../my página/visit.md>) [b](../my%20p%C3%A1gina/visit.md#x) `[c](d.md)` [e](https://e.example/f.md)")
+    assert targets == ["../my página/visit.md"]
+    assert files.address(from, "/blog/a/", targets[0]) == .Some("/visit/")
+    let links: Map<str, str> = Map.new()
+    links.insert(targets[0].clone(), "/visit/")
+    assert rewrite_md_links("<a href=\"../my%20p%C3%A1gina/visit.md#x\">b</a>", "/blog/a/", links) == "<a href=\"/visit/#x\">b</a>"
+    // Nothing in an address can end the attribute.
+    links.insert("q.md", "/\"><b>/")
+    assert !rewrite_md_links("<a href=\"q.md\">b</a>", "/blog/a/", links).contains("<b>")
+}

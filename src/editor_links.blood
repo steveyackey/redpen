@@ -15,6 +15,9 @@ priv struct LinkMoves {
     known: Set<str>
     /// The path of the site. An address may be typed with it.
     at: str
+    /// The Markdown files, before and after the move.
+    files: LinkFiles = LinkFiles.none()
+    files_after: LinkFiles = LinkFiles.none()
 }
 
 priv struct LinkTarget {
@@ -533,13 +536,15 @@ priv fn push_text_links(body: str, mut out: Vec<(u64, u64)>) {
 priv fn address_key(url: str) -> str { normalize_url(percent_decode(url)) }
 
 /// What a link on the page at `url` leads to, or `None` for other websites and anything unclear.
-priv fn link_target(value: str, url: str, index: bool) -> Option<LinkTarget> {
+priv fn link_target(value: str, url: str, index: bool, files: LinkFiles, from: LinkFrom) -> Option<LinkTarget> {
     if value.is_empty() || value.starts_with("#") || value.starts_with("//") || has_url_scheme(value) || value.contains("{") { return .None }
     let cut = path_end(value)
     if cut == 0u64 { return .None }
     let path = value[0..cut].clone()
     let frag = value[cut..value.len()].clone()
     if path.ends_with(".md") {
+        // Not `md`: if this has to change, it gets the address, which works from everywhere.
+        if files.address(from, link_rewrite_base(url, index), percent_decode(path)) is .Some(there) { return .Some(LinkTarget { url: address_key(there), frag: frag, md: false, index: false }) }
         let .Some(there) = links_rewrite_href(path, link_rewrite_base(url, index)) else { return .None }
         return .Some(LinkTarget { url: address_key(there), frag: frag, md: true, index: base_name(path) == "index.md" })
     }
@@ -574,29 +579,29 @@ priv fn md_path(url: str, index: bool) -> str {
 }
 
 /// `body` of the page that was at `was` and is now at `now`, each with whether it is an `index.md`, with its links leading where they did, and
-/// how many of them had to change. `None` when none did.
-priv fn follow_links(body: str, was: (str, bool), now: (str, bool), moves: LinkMoves) -> Option<(str, u64)> {
+/// how many of them had to change. `None` when none did. `was_from` and `now_from` are its file, before and after.
+priv fn follow_links(body: str, was: (str, bool), now: (str, bool), moves: LinkMoves, was_from: LinkFrom = LinkFrom.nowhere(), now_from: LinkFrom = LinkFrom.nowhere()) -> Option<(str, u64)> {
     let out = ""
     let last: u64 = 0u64
     let count: u64 = 0u64
     for (start, end) in link_spots(body) {
         let value = body[start..end].clone()
-        let .Some(t) = link_target(value, was.0, was.1) else { continue }
+        let .Some(t) = link_target(value, was.0, was.1, moves.files, was_from) else { continue }
         // Typed with the path of the site: the rest is the address, unless the site has the whole.
         let at = ""
         if !moves.known.contains(t.url) && !moves.at.is_empty() && value.starts_with("${moves.at}/") {
             let own = value[moves.at.len()..value.len()].clone()
-            let .Some(typed) = link_target(own, was.0, was.1) else { continue }
+            let .Some(typed) = link_target(own, was.0, was.1, moves.files, was_from) else { continue }
             at = moves.at.clone()
             value = own
             t = typed
         }
         let hit = moves.moved.get_view(t.url)
-        if hit is .None {
-            if (was.0 == now.0 && was.1 == now.1) || value.starts_with("/") || !(t.md || moves.known.contains(t.url)) { continue }
-            // The same words may still lead there.
-            if link_target(value, now.0, now.1) is .Some(after) && after.url == t.url { continue }
-        }
+        // The same words may still lead there.
+        let want = if hit is .Some(m) { address_key(m.url) } else { t.url.clone() }
+        let by_name = if hit is .Some(m) { !m.md.is_empty() } else { false }
+        if !by_name && link_target(value, now.0, now.1, moves.files_after, now_from) is .Some(after) && after.url == want { continue }
+        if hit is .None && (value.starts_with("/") || !(t.md || moves.known.contains(t.url))) { continue }
         let (url, md) = match hit {
             .Some(m) => (m.url.clone(), if t.md { m.md.clone() } else { "" }),
             .None => (t.url.clone(), if t.md { md_path(t.url, t.index) } else { "" }),

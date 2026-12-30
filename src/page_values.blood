@@ -131,7 +131,7 @@ pub fn doc_uses_index_dir_url(d: Doc) -> bool {
 
 /// Rendered Markdown with `.md` links pointing at built pages.
 pub fn doc_content_html(d: Doc) -> str {
-    rewrite_md_links(d.html, link_rewrite_base(d.url, doc_uses_index_dir_url(d)))
+    rewrite_md_links(d.html, link_rewrite_base(d.url, doc_uses_index_dir_url(d)), d.file_links)
 }
 
 /// Insert into a map-shaped `Value` and return it (a non-map becomes a new map).

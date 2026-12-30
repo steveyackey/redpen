@@ -47,7 +47,7 @@ Compact JSON array, deterministic order: posts newest first, then pages (home pa
 ## Link behavior
 
 - Links in mirrors and `llms*.txt` are addresses from the top of the site, such as `/docs/start/install/`; add `index.md` to get the Markdown of that page. `search-index.json` `text` keeps links as written.
-- Rendered Markdown body HTML rewrites relative/root-relative `.md` hrefs to page URLs (trailing slash, `./`/`../` resolved, `#fragment` kept). Template links (the "Read as Markdown" mirror link and `<link rel="alternate">`) are not rewritten; they keep the mirror `.md` URL. External `http(s)://`, `mailto:`, and `javascript:` links are untouched.
+- Rendered Markdown body HTML rewrites relative/root-relative `.md` hrefs to page URLs (trailing slash, `./`/`../` resolved, `#fragment` kept), or, when that is not the address of a Markdown file's page, reads them as paths between the files. Template links (the "Read as Markdown" mirror link and `<link rel="alternate">`) are not rewritten; they keep the mirror `.md` URL. External `http(s)://`, `mailto:`, and `javascript:` links are untouched.
 - Raw HTML in Markdown is escaped by default (`raw_html: true` per trusted doc or `allow_raw_html: true` site-wide opt-in); Markdown mirrors and `llms*.txt` keep it with fence titles, and hold the text of shortcodes without their tags.
 - Agents that prefer HTML can use the same page URLs already given in `llms.txt` and `search-index.json`.
 

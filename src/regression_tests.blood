@@ -271,3 +271,44 @@ test "regression: a page never silently loses its path to a generated page" {
 test "regression: an integer literal past i64 keeps its magnitude" {
     assert reg_render("{{ 99999999999999999999 > 5 }}")? == "true"
 }
+
+test "regression: links by file lead from posts to pages and docs, in the HTML and the copies" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        reg_site("s")?
+        reg_write("s/content/pages/visit.md", "---\ntitle: Visit\n---\nSee [the news](../posts/open-day.md#when) and [the docs](../docs/index.md).\n")?
+        reg_write("s/content/posts/open-day.md", "---\ntitle: Open day\ndate: 2026-01-02\n---\nCome and [visit](../pages/visit.md), or read [how](../docs/guides/getting-started.md?v=1).\n\n{{< link-card href=\"../pages/visit.md\" title=\"Visit\" >}}\n")?
+        let _ = build_site("s", .None, false)?
+        let post = std.sys.Fs.read_text("s/public/blog/open-day/index.html")?
+        assert post.contains("<a href=\"/visit/\">visit</a>")
+        assert post.contains("class=\"link-card\" href=\"/visit/\"")
+        let copy = std.sys.Fs.read_text("s/public/blog/open-day/index.md")?
+        assert copy.contains("[visit](/visit/), or read [how](/docs/guides/getting-started/?v=1)")
+        assert std.sys.Fs.read_text("s/public/visit/index.html")?.contains("<a href=\"/blog/open-day/#when\">the news</a> and <a href=\"/docs/\">the docs</a>")
+        assert std.sys.Fs.read_text("s/public/feed.xml")?.contains("/visit/")
+    }
+}
+
+test "regression: a link by file finds a page with an address of its own, and a link by address stays" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        reg_site("s")?
+        reg_write("s/content/posts/2026-a.md", "---\ntitle: A\ndate: 2026-01-02\nslug: a\n---\n[b](b.md) [v](../pages/v.md) [i](<../pages/it's here.md>)\n")?
+        reg_write("s/content/posts/b.md", "---\ntitle: B\ndate: 2026-01-01\nurl: /posts/b/\n---\n[a](2026-a.md)\n")?
+        reg_write("s/content/pages/v.md", "---\ntitle: V\nurl: /come-by/\n---\n[b](../posts/b.md)\n")?
+        reg_write("s/content/pages/it's here.md", "---\ntitle: I\n---\nHere.\n")?
+        let _ = build_site("s", .None, false)?
+        let a = std.sys.Fs.read_text("s/public/blog/a/index.html")?
+        assert a.contains("<a href=\"/posts/b/\">b</a> <a href=\"/come-by/\">v</a> <a href=\"/it&#39;s%20here/\">i</a>")
+        assert std.sys.Fs.read_text("s/public/blog/a/index.md")?.contains("[b](/posts/b/) [v](/come-by/) [i](</it's%20here/>)")
+        assert std.sys.Fs.read_text("s/public/posts/b/index.html")?.contains("<a href=\"/blog/a/\">a</a>")
+        assert std.sys.Fs.read_text("s/public/come-by/index.html")?.contains("<a href=\"/posts/b/\">b</a>")
+    }
+}
+
+test "regression: layout: wide keeps the template of a page" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        reg_site("s")?
+        reg_write("s/content/pages/visit.md", "---\ntitle: Visit\nlayout: wide\n---\nCome.\n")?
+        let _ = build_site("s", .None, false)?
+        assert std.sys.Fs.read_text("s/public/visit/index.html")?.contains("class=\"container container-wide\"")
+    }
+}
