@@ -3,7 +3,7 @@
 /// A link such as `../start/install.md` is first read from the address of its page, which is right
 /// within the docs. That fails between posts, pages, and docs, whose addresses don't follow from their
 /// directories, and for a page with an address of its own. If no page is there, the link is read as a
-/// path between the files.
+/// path between the files. Generated pages, such as the list of posts, do not count as pages here.
 namespace redpen
 
 /// The Markdown files of a site and the addresses of their pages.

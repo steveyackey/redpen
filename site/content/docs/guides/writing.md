@@ -117,7 +117,7 @@ In built HTML, each relative or root-relative `.md` `href` (with optional `#frag
 - `./` and `../` resolve against the current page URL, including `index.md` pages resolved from their directory URL.
 - If that is not the address of one of your files, the link is read as a path from one file to the other. So `[Visit](../pages/visit.md)` in a post leads to `/visit/`, and links to files with a `slug` or `url` of their own work too.
 - Fragments are preserved.
-- External `http(s)://`, `mailto:`, protocol-relative, fragment-only, and query-string links are left alone.
+- External `http(s)://`, `mailto:`, protocol-relative, and fragment-only links are left alone. So are links with a query string, unless they are read as a path between files.
 
 Template links (including the `Read as Markdown` mirror link and `<link rel="alternate" type="text/markdown">`) are never rewritten. Markdown mirrors and `llms*.txt` get the address of the page too, so agents can follow the links from any copy. `search-index.json` `text` keeps them as written.
 

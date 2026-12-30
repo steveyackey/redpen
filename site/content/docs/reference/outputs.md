@@ -172,7 +172,7 @@ During rendering of a Markdown body, redpen rewrites `href` values in the render
 - Relative and root-relative paths are resolved: `./` and `../` are normalized against the page URL (with `index.md` pages resolved relative to their directory), a trailing `index` segment is dropped, and a trailing slash is added.
 - If the result is not the address of one of your Markdown files, a relative path is read as a path between the files, and becomes the address of that file's page: `../pages/visit.md` in a post becomes `/visit/`, also when `visit.md` sets a `slug` or `url`. Such a link may end in a query, `visit.md?from=post`.
 - Fragments are preserved: `../reference/cli.md#update` becomes `/docs/reference/cli/#update`.
-- Links with an external scheme (`http:`, `https:`, `mailto:`, `javascript:`, and any other scheme), protocol-relative `//` links, fragment-only links, and links containing `?` are untouched.
+- Links with an external scheme (`http:`, `https:`, `mailto:`, `javascript:`, and any other scheme), protocol-relative `//` links, and fragment-only links are untouched. So are links containing `?`, unless they are read as a path between the files.
 - Rewriting applies only to rendered Markdown content HTML. Template output (including mirror links and `<link rel="alternate">`), `search-index.json` `text`, and static files are never rewritten.
 
 ### Links in Markdown mirrors
