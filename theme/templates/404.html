@@ -4,7 +4,7 @@
   <p class="error-code" aria-hidden="true">404</p>
   <h1>{{ page.title }}</h1>
   <p class="lead">{{ page.description | default(site.description) }}</p>
-  <p><a class="button" href="/">Go back home</a></p>
-  {% if site.search_ui %}<p class="empty">Or <a href="{{ site.search_url | default("/search/") }}">search the site</a>.</p>{% endif %}
+  <p><a class="button" href="/">{{ ui.go_home }}</a></p>
+  {% if site.search_ui %}<p class="empty"><a href="{{ site.search_url | default("/search/") }}">{{ ui.search_site }}</a></p>{% endif %}
 </section>
 {% endblock %}

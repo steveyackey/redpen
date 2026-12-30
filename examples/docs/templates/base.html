@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ site.language | default("en") }}">
+<html lang="{{ site.language | default("en") }}"{% if site.text_dir == "rtl" %} dir="rtl"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,7 +12,7 @@
   <meta name="generator" content="redpen">
   <link rel="icon" href="{{ site.icon | default("/favicon.svg") }}">
   {% if site.feed_url %}<link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="{{ site.feed_url }}">{% endif %}
-  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}
+  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}{% for l in page.hreflang %}<link rel="alternate" hreflang="{{ l.code }}" href="{{ l.url }}">{% endfor %}
   <meta property="og:site_name" content="{{ site.title }}">
   <meta property="og:title" content="{{ page.title | default(site.title) }}">
   <meta property="og:description" content="{{ page.description | default(site.description) }}">
@@ -50,7 +50,7 @@
   {% include "partials/custom-head.html" %}
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">{{ ui.skip }}</a>
   {% include "partials/custom-top.html" %}
   {% include "partials/header.html" %}
   <main id="main" class="{% block main_class %}container{% endblock %}">

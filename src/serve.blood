@@ -347,7 +347,9 @@ priv fn files_reply(out_root: str, decoded: str, rel: str, target: str) -> Reply
     let kind = serve_path_kind(full)
     if kind == 1u8 { return file_reply(200u16, full)? }
     if kind == 2u8 && !decoded.ends_with("/") { return redirect_reply(decoded, target) }
-    let not_found = join_path(out_root, "404.html")
+    // The page of the language, if the address starts with one.
+    let own = join_path(out_root, "${rel[0u64..rel.find("/") ?? 0u64]}/404.html")
+    let not_found = if rel.contains("/") && serve_path_kind(own) == 1u8 { own } else { join_path(out_root, "404.html") }
     if serve_path_kind(not_found) == 1u8 { file_reply(404u16, not_found)? } else { not_found_reply() }
 }
 
@@ -413,7 +415,8 @@ priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: st
         if Preview.has_output(p, index) || Preview.static_file(p, index).is_some() { return redirect_reply(decoded, target) }
     }
     let status: u16 = if Preview.has_output(p, rel) { 200u16 } else { 404u16 }
-    let shown = if status == 200u16 { rel.clone() } else { "404.html" }
+    let own = "${rel[0u64..rel.find("/") ?? rel.len()]}/404.html"
+    let shown = if status == 200u16 { rel.clone() } else if Preview.has_output(p, own) { own } else { "404.html" }
     let rendered = try { Preview.render(mut p, shown)? } catch {
         TemplateError { message, line } => {
             let text = "$rel: ${cli_template_message(message, line)}"

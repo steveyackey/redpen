@@ -113,6 +113,10 @@ priv fn read_languages(root: str, mut cfg: SiteConfig) needs { std.sys.Fs } fail
             if WHOLE_SITE_SETTINGS.contains("|$key|") { problems.push("`$file` has `$key`, which holds for the whole site. It belongs in the `site.yaml` at the top") }
         }
     }
+    for dir in [cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone()] {
+        let plain = path_from("", dir) ?? ""
+        if found.len() > 1u64 && (plain.is_empty() || TRANSLATIONS_DIR == plain || TRANSLATIONS_DIR.starts_with("$plain/")) { problems.push("the folder `$dir` holds `$TRANSLATIONS_DIR` too, so translations would be pages of the main language. Give posts, pages, and docs folders of their own") }
+    }
     cfg.language_problems = problems
     // The words of the main language, with those that the site changes.
     let own = if found.is_empty() { value_empty_map() } else { value_get(cfg.raw, "ui") }
@@ -143,6 +147,13 @@ priv fn language_config(main: SiteConfig, i: u64) -> SiteConfig {
     cfg.raw = map_value_put(cfg.raw, "language", Value.Str(l.code.clone()))
     read_texts(mut cfg)
     cfg
+}
+
+/// The settings of every language, or nothing on a site without `languages`.
+priv fn language_configs(cfg: SiteConfig) -> Vec<SiteConfig> {
+    let out: Vec<SiteConfig> = Vec.new()
+    for i in 0..cfg.languages.len() { out.push(if i == 0u64 { cfg.clone() } else { language_config(cfg, i) }) }
+    out
 }
 
 /// The settings that are texts, which a language may have its own of.
@@ -350,6 +361,13 @@ priv fn load_translations(root: str, cfg: SiteConfig, i: u64, ts: TemplateSet, d
     for place in language_places(cfg, cfg.languages[i].code) {
         out.append_move(filter_published(load_collection_with(root, place_dir(cfg, place), place.kind, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, own, place.version, place.lang)?, drafts))
     }
+    out
+}
+
+/// The pages of all other languages, drafts too.
+priv fn all_translations(root: str, cfg: SiteConfig, ts: TemplateSet) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let out: Vec<Doc> = Vec.new()
+    for i in 1u64..std.num.max(1u64, cfg.languages.len()) { out.append_move(load_translations(root, cfg, i, ts, true)?) }
     out
 }
 

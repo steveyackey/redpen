@@ -1,1 +1,1 @@
-<button type="button" class="icon-button scheme-switch" aria-label="Switch between light and dark" data-light="Switch to dark mode" data-dark="Switch to light mode">{% include "partials/icon.html" with name="moon" %}{% include "partials/icon.html" with name="sun" %}</button>
+<button type="button" class="icon-button scheme-switch" aria-label="{{ ui.switch_scheme }}" data-light="{{ ui.to_dark }}" data-dark="{{ ui.to_light }}">{% include "partials/icon.html" with name="moon" %}{% include "partials/icon.html" with name="sun" %}</button>

@@ -2,7 +2,7 @@
 {% block main_class %}container{% if site.theme.posts != "list" %} container-wide{% endif %}{% endblock %}
 {% block content %}
 <header class="page-header">
-  <h1>{{ page.title | default("Topics") }}</h1>
+  <h1>{{ page.title | default(ui.topics) }}</h1>
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 </header>
 {% if topics %}
@@ -10,9 +10,9 @@
   {% for topic in topics %}
   <article class="card">
     <h2 class="card-title"><a href="{{ topic.url }}">{{ topic.name }}</a></h2>
-    <p class="post-meta">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</p>
+    <p class="post-meta">{% if topic.count == 1 %}{{ ui.one_post }}{% else %}{{ ui.n_posts | replace("{n}", topic.count) }}{% endif %}</p>
     {% if topic.tags %}
-    <ul class="tags" aria-label="Tags">
+    <ul class="tags" aria-label="{{ ui.tags }}">
       {% for t in topic.tags %}<li><span class="tag">{{ t }}</span></li>{% endfor %}
     </ul>
     {% endif %}
@@ -20,6 +20,6 @@
   {% endfor %}
 </div>
 {% else %}
-<p class="empty">No topics yet.</p>
+<p class="empty">{{ ui.no_topics }}</p>
 {% endif %}
 {% endblock %}

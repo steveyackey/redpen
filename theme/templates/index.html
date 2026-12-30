@@ -4,15 +4,15 @@
 {% set hero = page.hero %}
 <section class="hero{% if hero.align == "center" or (not hero.align and site.theme.hero == "center") %} hero-center{% endif %}">
   {% if hero.label %}<p class="hero-label">{{ hero.label }}</p>{% endif %}
-  <h1>{{ hero.title | default(page.title) | default(site.title) }}</h1>
-  {% if page.description or site.description %}<p class="lead">{{ page.description | default(site.description) }}</p>{% endif %}
+  <h1{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ hero.title | default(page.title) | default(site.title) }}</h1>
+  {% if page.description or site.description %}<p class="lead"{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ page.description | default(site.description) }}</p>{% endif %}
   <div class="hero-actions">
     {% if hero.actions %}
     {% for item in hero.actions %}<a class="button{% if not loop.first %} secondary{% endif %}" href="{{ item.url }}">{{ item.title }}</a>
     {% endfor %}
     {% else %}
-    {% if site.has_docs %}<a class="button" href="{{ site.docs_url }}">Read the docs</a>{% endif %}
-    {% if site.blog_path %}<a class="button{% if site.has_docs %} secondary{% endif %}" href="/{{ site.blog_path }}/">Read the blog</a>{% endif %}
+    {% if site.has_docs %}<a class="button" href="{{ site.docs_url }}">{{ ui.read_docs }}</a>{% endif %}
+    {% if site.blog_path %}<a class="button{% if site.has_docs %} secondary{% endif %}" href="/{{ site.blog_path }}/">{{ ui.read_blog }}</a>{% endif %}
     {% endif %}
   </div>
   {% if hero.image %}<img class="hero-image" src="{{ hero.image }}" alt="{{ hero.image_alt }}"{% if hero.image_width and hero.image_height %} width="{{ hero.image_width }}" height="{{ hero.image_height }}"{% endif %}>{% endif %}
@@ -35,30 +35,30 @@
 {% if posts %}
 <section class="section" aria-labelledby="latest-posts">
   <div class="section-head">
-    <h2 id="latest-posts">Latest posts</h2>
-    {% if site.blog_path %}<a class="more" href="/{{ site.blog_path }}/">All posts →</a>{% endif %}
+    <h2 id="latest-posts">{{ ui.latest_posts }}</h2>
+    {% if site.blog_path %}<a class="more" href="/{{ site.blog_path }}/">{{ ui.all_posts }} {% if site.text_dir == "rtl" %}←{% else %}→{% endif %}</a>{% endif %}
   </div>
   <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
-    {% for post in posts | limit(6) %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
+    {% for post in posts | limit(6) %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_posts }}</p>{% endfor %}
   </div>
 </section>
 {% elif not site.has_docs %}
 <section class="section" aria-labelledby="latest-posts">
-  <div class="section-head"><h2 id="latest-posts">Latest posts</h2></div>
-  <p class="empty">No posts yet.</p>
+  <div class="section-head"><h2 id="latest-posts">{{ ui.latest_posts }}</h2></div>
+  <p class="empty">{{ ui.no_posts }}</p>
 </section>
 {% endif %}
 {% if topics %}
 <section class="section" aria-labelledby="topics">
   <div class="section-head">
-    <h2 id="topics">Topics</h2>
-    <a class="more" href="/topics/">All topics →</a>
+    <h2 id="topics">{{ ui.topics }}</h2>
+    <a class="more" href="/topics/">{{ ui.all_topics }} {% if site.text_dir == "rtl" %}←{% else %}→{% endif %}</a>
   </div>
   <div class="cards">
     {% for topic in topics %}
     <a class="link-card" href="{{ topic.url }}">
       <span class="link-card-title">{{ topic.name }}</span>
-      <span class="link-card-description">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</span>
+      <span class="link-card-description">{% if topic.count == 1 %}{{ ui.one_post }}{% else %}{{ ui.n_posts | replace("{n}", topic.count) }}{% endif %}</span>
     </a>
     {% endfor %}
   </div>

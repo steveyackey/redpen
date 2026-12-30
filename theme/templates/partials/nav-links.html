@@ -2,7 +2,7 @@
 {% for item in site.nav %}<li><a href="{{ item.url }}"{% if page.url == item.url %} aria-current="page"{% elif item.url != "/" and page.url and item.url in page.url %} aria-current="true"{% endif %}>{{ item.title }}</a></li>
 {% endfor %}
 {% else %}
-{% if site.has_docs %}<li><a href="{{ site.docs_url }}"{% if page.url == site.docs_url %} aria-current="page"{% elif page.is_doc %} aria-current="true"{% endif %}>{{ site.docs_title | default("Docs") }}</a></li>{% endif %}
-{% if site.blog_path %}<li><a href="/{{ site.blog_path }}/"{% if page.url == "/" ~ site.blog_path ~ "/" %} aria-current="page"{% elif page.is_post %} aria-current="true"{% endif %}>{{ site.blog_title | default("Blog") }}</a></li>
-<li><a href="/tags/"{% if page.url == "/tags/" %} aria-current="page"{% endif %}>Tags</a></li>{% endif %}
+{% if site.has_docs %}<li><a href="{{ site.docs_url }}"{% if page.url == site.docs_url %} aria-current="page"{% elif page.is_doc %} aria-current="true"{% endif %}>{{ site.docs_title | default(ui.docs) }}</a></li>{% endif %}
+{% if site.blog_path %}<li><a href="/{{ site.blog_path }}/"{% if page.url == "/" ~ site.blog_path ~ "/" %} aria-current="page"{% elif page.is_post %} aria-current="true"{% endif %}>{{ site.blog_title | default(ui.blog) }}</a></li>
+<li><a href="/tags/"{% if page.url == "/tags/" %} aria-current="page"{% endif %}>{{ ui.tags }}</a></li>{% endif %}
 {% endif %}

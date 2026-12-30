@@ -1293,11 +1293,11 @@ priv fn render_search(b: SiteBuild, s: u64, mut out: SiteOutput) needs { std.sys
     if skips(out, rel) { return }
     let docs = docs_search_order(set.landing, set.sections, set.docs)
     let ctx = page_ctx(synthetic_page(b.cfg.base_url, ui_word(b.cfg.ui, "search"), ui_word(b.cfg.ui, "search_site"), "/search/"))
-    if s == 0u64 { ctx.insert("search_entries", search_entries_value(b.posts, b.pages, docs)) } else {
+    if s == 0u64 { ctx.insert("search_entries", search_entries_value(b.posts, b.pages, docs, b.cfg.ui)) } else {
         ctx = page_ctx(synthetic_page(b.cfg.base_url, ui_with(b.cfg.ui, "search_version", "version", set.version), ui_with(b.cfg.ui, "search_version_description", "version", set.version), search_page_url(b, s)))
         // The pages it finds are old, so the page has nothing for a search engine.
         page_robots(mut ctx, "noindex")
-        ctx.insert("search_entries", search_entries_value([], [], docs))
+        ctx.insert("search_entries", search_entries_value([], [], docs, b.cfg.ui))
         // The page is the search, so it needs no panel. Templates leave the panel out at `/search/` alone, or without an index.
         ctx.insert("site", map_value_put(set.shared.lookup("site") ?? .Null, "search_index", Value.Bool(false)))
     }

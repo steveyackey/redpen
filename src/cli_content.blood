@@ -9,6 +9,7 @@ priv fn cli_doc_list_value(d: Doc) -> Value {
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("source", Value.Str(d.source.clone()))
     if !d.version.is_empty() { m.insert("version", Value.Str(d.version.clone())) }
+    if !d.lang.is_empty() { m.insert("language", Value.Str(d.lang.clone())) }
     m.insert("section", Value.Str(cli_doc_section(d)))
     m.insert("order", Value.UInt(doc_page_order(d)))
     m.insert("hidden", Value.Bool(doc_is_hidden(d)))
@@ -41,8 +42,8 @@ priv fn cli_print_doc_json(c: CreatedDoc, json: bool) needs { std.sys.Stdio } {
 priv fn cli_doc_matches(d: Doc, query: str, collection_dir: str) -> bool {
     let q = query.trim()
     if q.is_empty() { return false }
-    // An older version has the same names, so only the whole path or address means a page there.
-    if !d.version.is_empty() { return q == "$collection_dir/${d.source}" || (q.contains("/") && trim_slashes(q) == trim_slashes(d.url)) }
+    // An older version or a translation has the same names, so only the whole path or address means a page there.
+    if !d.version.is_empty() || !d.lang.is_empty() { return q == "$collection_dir/${d.source}" || (q.contains("/") && trim_slashes(q) == trim_slashes(d.url)) }
     q == d.slug || q == d.source || q == "$collection_dir/${d.source}"
         || (q.contains("/") && trim_slashes(q) == trim_slashes(d.url))
 }
@@ -140,12 +141,16 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
         }
     }
     if pos.len() == 0u64 {
-        return cli_usage_error("missing DIR (or `post`/`page`/`doc`/`section`/`version`) for new")
+        return cli_usage_error("missing DIR (or `post`/`page`/`doc`/`section`/`version`/`translation`) for new")
     }
     let first = pos[0].clone()
     if first == "version" {
         if draft || have_desc || have_tags || have_section || have_order { return cli_usage_error("`new version` takes only `--from` and `--json`") }
         return cmd_new_version(pos.slice(1u64, pos.len()), from, json)
+    }
+    if first == "translation" {
+        if draft || have_desc || have_tags || have_section || have_order || !from.is_empty() { return cli_usage_error("`new translation` takes only `--json`") }
+        return cmd_new_translation(pos.slice(1u64, pos.len()), json)
     }
     if !from.is_empty() { return cli_usage_error("`--from` is only valid for `new version`") }
     if first == "post" || first == "page" || first == "doc" || first == "section" {
@@ -241,7 +246,7 @@ priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.ta
         if !std.sys.Fs.exists(root)? { return cli_fail(json, "site directory not found: $root") }
         let cfg = load_config(root)?
         let content = load_site_content(root, cfg, TemplateSet.new())?
-        let all = content.all()
+        let all = content.every()
         if json {
             let items = Vec.with_capacity(all.len())
             for d in all { items.push(cli_doc_list_value(d)) }
@@ -255,7 +260,7 @@ priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.ta
             }
             let out = "KIND  DRAFT  DATE        ${cli_pad_right("URL", max_url)}  TITLE\n"
             for d in all { out.push(cli_list_row(d, max_url)) }
-            out.push("\n${content.posts.len()} posts, ${content.pages.len()} pages ($drafts drafts), ${content.docs.len()} docs\n")
+            out.push("\n${content.posts.len()} posts, ${content.pages.len()} pages ($drafts drafts), ${content.docs.len()} docs${if content.translations.is_empty() { "" } else { ", ${content.translations.len()} translations" }}\n")
             cli_print(out)
         }
         0u8
@@ -296,7 +301,7 @@ priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     try {
         let cfg = load_config(root_path)?
         let found: Vec<Doc> = Vec.new()
-        for d in load_site_content(root_path, cfg, TemplateSet.new())?.all() {
+        for d in load_site_content(root_path, cfg, TemplateSet.new())?.every() {
             if cli_doc_matches(d, target, place_dir(cfg, doc_place(d))) { found.push(d.clone()) }
         }
         if found.is_empty() { return cli_fail(json, "no content matches `$target`") }
@@ -334,6 +339,7 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     let tag = ""
     let limit: u64 = 20u64
     let drafts = false
+    let language = ""
     let pos: Vec<str> = Vec.new()
     let i: u64 = 0u64
     while i < args.len() {
@@ -344,7 +350,7 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         } else if a == "--drafts" {
             drafts = true
             i += 1u64
-        } else if a == "--kind" || a == "--tag" || a == "--limit" {
+        } else if a == "--kind" || a == "--tag" || a == "--limit" || a == "--language" {
             if i + 1u64 >= args.len() { return cli_usage_error("missing value for `$a` for search") }
             let v = args[i + 1u64].clone()
             if a == "--kind" {
@@ -354,6 +360,8 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
                 kind = v
             } else if a == "--tag" {
                 tag = v
+            } else if a == "--language" {
+                language = v
             } else {
                 let n = std.num.parse_u64(v) ?? u64.MAX
                 if n == u64.MAX { return cli_usage_error("invalid --limit `$v` (expected a non-negative integer)") }
@@ -369,6 +377,9 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
             i += 1u64
         } else if a.starts_with("--tag=") {
             tag = a[6..a.len()].clone()
+            i += 1u64
+        } else if a.starts_with("--language=") {
+            language = a[11..a.len()].clone()
             i += 1u64
         } else if a.starts_with("--limit=") {
             let v = a[8..a.len()].clone()
@@ -398,6 +409,16 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         // A broken template is for `redpen check` to report: search goes on without components.
         let read: Option<TemplateSet> = try load_templates(join_path(root, cfg.templates_dir))
         let content = load_site_content(root, cfg, read ?? TemplateSet.new())?
+        let top = ""
+        if !language.is_empty() && language != cfg.language {
+            if !cfg.languages.any(|l| l.code == language) { return cli_fail(json, "the site has no language `$language`") }
+            // Like its own search page, this finds what is translated.
+            top = "/$language"
+            let own = content.translations.clone()
+            content.posts = sort_posts(own.filter(|d| d.lang == language && d.kind is .Post))
+            content.pages = own.filter(|d| d.lang == language && d.kind is .Page)
+            content.docs = own.filter(|d| d.lang == language && d.kind is .Doc)
+        }
         let posts = filter_published(content.posts.clone(), include)
         let pages = filter_published(content.pages.clone(), include)
         // Like the search of the site, this finds the current docs.
@@ -409,7 +430,7 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
             for h in hits.clone() {
                 let hm = Map.new()
                 hm.insert("title", Value.Str(h.title.clone()))
-                hm.insert("url", Value.Str(h.url.clone()))
+                hm.insert("url", Value.Str("$top${h.url}"))
                 hm.insert("anchor", Value.Str(h.anchor.clone()))
                 hm.insert("kind", Value.Str(h.kind.clone()))
                 hm.insert("score", Value.UInt(h.score))
@@ -427,9 +448,9 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
             out.push(if meant.is_empty() { "${hits.len()} result(s) for \"$query\"\n" } else { "${hits.len()} result(s) for \"$meant\", as no page has \"$query\"\n" })
             if hits.len() > 0u64 {
                 out.push("SCORE  KIND  TITLE  URL\n")
-                let top = site_path(cfg.base_url)
+                let whole = "${site_path(cfg.base_url)}$top"
                 for h in hits {
-                    let at = if h.anchor.is_empty() { "$top${h.url}" } else { "$top${h.url}#${h.anchor}" }
+                    let at = if h.anchor.is_empty() { "$whole${h.url}" } else { "$whole${h.url}#${h.anchor}" }
                     out.push("${h.score}  ${h.kind}  ${h.title}  $at\n")
                     if !h.snippet.is_empty() { out.push("  ${h.snippet}\n") }
                 }

@@ -1,9 +1,9 @@
-<div id="site-menu" class="site-menu" popover role="dialog" aria-label="Menu">
+<div id="site-menu" class="site-menu" popover role="dialog" aria-label="{{ ui.menu }}">
   <div class="menu-head">
     <p class="menu-title">{{ site.title }}</p>
-    <button type="button" class="icon-button" popovertarget="site-menu" popovertargetaction="hide" aria-label="Close menu" autofocus>{% include "partials/icon.html" with name="close" %}</button>
+    <button type="button" class="icon-button" popovertarget="site-menu" popovertargetaction="hide" aria-label="{{ ui.close_menu }}" autofocus>{% include "partials/icon.html" with name="close" %}</button>
   </div>
-  <nav class="menu-body" aria-label="Menu">
+  <nav class="menu-body" aria-label="{{ ui.menu }}">
     <ul>{% include "partials/nav-links.html" %}</ul>
     {% set menu_docs = docs_nav | default(site.docs_nav) %}
     {% if menu_docs %}
@@ -14,7 +14,7 @@
       <details{% if section.pages | where("current") %} open{% endif %}>
         <summary>{% include "partials/menu-section.html" %}{% include "partials/icon.html" with name="down" %}</summary>
         <ul>
-          {% for item in section.pages %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+          {% for item in section.pages %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.lang %} lang="{{ item.lang }}"{% endif %}>{{ item.label | default(item.title) }}</a></li>
           {% endfor %}
         </ul>
       </details>

@@ -1,0 +1,17 @@
+<style>
+.language-menu { position: relative; }
+.language-menu summary { list-style: none; }
+.language-menu summary::-webkit-details-marker { display: none; }
+.language-menu ul { position: absolute; z-index: 5; top: calc(100% + 4px); inset-inline-end: 0; min-width: 11rem; max-height: 70vh; overflow-y: auto; box-sizing: border-box; margin: 0; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius-s, .4rem); background: var(--bg); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .2); list-style: none; }
+.language-menu a { display: flex; align-items: center; min-height: var(--control, 44px); padding: 0 .75rem; border-radius: var(--radius-s, .4rem); color: var(--text, inherit); font-size: var(--t-s, .9rem); text-decoration: none; white-space: nowrap; }
+.language-menu a:hover { background: rgb(128 128 128 / .14); }
+.language-menu [aria-current] { font-weight: 700; }
+.language-menu [aria-current]::after { content: "\2713" / ""; margin-inline-start: .6rem; }
+</style>
+<details class="language-menu">
+  <summary class="icon-button" aria-label="{{ ui.language }}">{% include "partials/icon.html" with name="language" %}</summary>
+  <ul>
+    {% for l in page.languages %}<li><a href="{{ l.url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.current %} aria-current="true"{% endif %}><bdi>{{ l.name }}</bdi></a></li>
+    {% endfor %}
+  </ul>
+</details>

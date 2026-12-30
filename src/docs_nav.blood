@@ -170,6 +170,7 @@ pub fn docs_nav_value(sections: Vec<DocsSection>, current_url: str, only: Option
             m.insert("description", Value.Str(d.description.clone()))
             m.insert("order", Value.UInt(doc_page_order(d)))
             m.insert("current", Value.Bool(d.url == current_url))
+            if !d.stand_in.is_empty() { m.insert("lang", Value.Str(d.stand_in.clone())) }
             nav_pages.push(Value.Map(m))
         }
         if !listed { continue }
