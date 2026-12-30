@@ -96,21 +96,26 @@ const app = {
 
   /** The line about a hook that failed or can't run, and the one about a page that a hook writes. */
   drawHooks() {
-    const { hooks, message } = this.hooks;
+    const { hooks, message, running } = this.hooks;
     const failed = !message && hooks.find((one) => one.failed);
-    const wrong = message ? message[0].toUpperCase() + message.split('\n')[0].slice(1).replace(/:$/, '.') : failed ? 'The command “' + failed.command + '” failed, so the site may be out of date.' : '';
-    if (!wrong) this.hidden = '';
+    const named = ({ command }) => '“' + (command.length > 60 ? command.slice(0, 59) + '…' : command) + '”';
+    const wrong = message ? plainWords(message[0].toUpperCase() + message.split('\n')[0].slice(1).replace(/:$/, '.')) : failed ? 'The command ' + named(failed) + ' failed, so the site may be out of date.' : '';
+    // The same trouble at each run, but for times and other numbers.
+    const trouble = wrong && (wrong + (failed ? failed.output : '')).replace(/\d+/g, '');
+    if (!wrong && !running) this.hidden = '';
     const maker = this.doc && hooks.find((one) => one.files.includes(this.doc.path));
     const lines = [
-      wrong && wrong !== this.hidden && h('p', { className: 'wrong' }, h('span', {}, wrong),
+      wrong && trouble !== this.hidden && h('p', { className: 'wrong' }, h('span', {}, wrong),
         failed || message.includes('\n') ? h('button', { onclick: hookDialog }, 'Show why') : null,
-        h('button', { onclick: () => { this.hidden = wrong; this.drawHooks(); } }, 'Hide')),
-      maker && h('p', {}, h('span', {}, 'The command “' + maker.command + '” writes this page. Its next run replaces what you change here.')),
+        h('button', { onclick: () => { this.hidden = trouble; this.drawHooks(); } }, 'Hide')),
+      maker && h('p', {}, h('span', {}, 'The command ' + named(maker) + ' wrote this page. Its next run may replace what you change here.')),
     ].filter(Boolean);
     // The same words are not read out again.
     if (lines.map((line) => line.textContent).join('\n') === [...$('hooks').children].map((line) => line.textContent).join('\n')) return;
+    const focused = $('hooks').contains(document.activeElement);
     $('hooks').replaceChildren(...lines);
     $('hooks').hidden = !lines.length;
+    if (focused) ($('hooks').querySelector('button') ?? $('status')).focus();
   },
 
   /** The text of the open file when its headings were last looked at. */

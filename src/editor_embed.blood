@@ -265,6 +265,7 @@ label.page input { flex: none; }
 #handle.narrow button { width: 1.125rem; min-height: 1.5rem; }
 #grip { cursor: grab; touch-action: none; }
 #grip:active { cursor: grabbing; }
+.pressing #page { pointer-events: none; }
 #drop-line { position: fixed; z-index: 11; height: 3px; border-radius: var(--radius-s); background: var(--red-fill); pointer-events: none; }
 #tools { position: fixed; z-index: 20; display: flex; align-items: center; gap: 1px; max-width: calc(100vw - 1rem); padding: .25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); box-shadow: var(--shadow); }
 #tools button { min-width: 1.875rem; padding: 0 .5rem; border: 0; background: none; }
@@ -297,6 +298,7 @@ dialog::backdrop { background: var(--shade); }
 dialog form, .labels { display: grid; gap: 1rem; }
 dialog h2 { font-size: var(--t-l); }
 .output { max-height: 50vh; margin: 0; padding: .75rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
+.labels code { overflow-wrap: anywhere; }
 .labels header { display: flex; align-items: center; justify-content: space-between; }
 .labels section { display: grid; gap: .5rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
 .actions { display: flex; justify-content: flex-end; gap: .5rem; }
@@ -5279,11 +5281,18 @@ function drawTreeNow() {
 /** The mouse button or a finger is down on the list, and whether the list waits for its release. */
 let pressing = false;
 let drawWaits = false;
-$('tree').addEventListener('pointerdown', () => { pressing = true; });
-const release = () => { pressing = false; if (drawWaits) drawTree(); };
+const press = (on) => {
+  pressing = on;
+  // The page in its frame would keep a release over it to itself.
+  document.body.classList.toggle('pressing', on);
+};
+const release = () => { press(false); if (drawWaits) drawTree(); };
+$('tree').addEventListener('pointerdown', (event) => { if (event.button === 0) press(true); });
 // The click follows the release. What it does finds the list free again.
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (pressing) setTimeout(release, 50); });
-addEventListener('click', () => { pressing = false; }, true);
+addEventListener('click', () => { if (pressing) press(false); }, true);
+// A release that nobody heard of.
+addEventListener('pointermove', (event) => { if (pressing && !event.buttons) release(); });
 
 /** Draw the list, but not under a press: a row that is replaced then never gets its click. */
 function drawTree() {
@@ -5364,6 +5373,9 @@ function brokenDialog() {
   return dialog;
 }
 
+/** A message of the server without the marks for code. */
+const plainWords = (text) => text.replace(/`([^`]*)`/g, '“$1”');
+
 /** Why a hook failed or can't run, in its own words. */
 function hookDialog() {
   const dialog = $('dialog');
@@ -5374,7 +5386,7 @@ function hookDialog() {
   dialog.replaceChildren(h('div', { className: 'labels' },
     h('header', {}, h('h2', { id: 'dialog-title' }, message ? 'Commands of this site' : 'A command failed'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
     message ? null : h('p', {}, h('code', {}, failed.command)),
-    h('pre', { className: 'output', tabIndex: 0 }, message || failed.output.trim() || 'It printed nothing.'),
+    h('pre', { className: 'output', tabIndex: 0 }, plainWords(message) || failed.output.trim() || 'It printed nothing.'),
     message ? null : h('footer', {}, h('button', { className: 'primary', onclick: rerunHooks }, 'Run again'))));
   if (!dialog.open) dialog.showModal();
   const output = dialog.querySelector('.output');
@@ -5963,21 +5975,26 @@ const app = {
 
   /** The line about a hook that failed or can't run, and the one about a page that a hook writes. */
   drawHooks() {
-    const { hooks, message } = this.hooks;
+    const { hooks, message, running } = this.hooks;
     const failed = !message && hooks.find((one) => one.failed);
-    const wrong = message ? message[0].toUpperCase() + message.split('\n')[0].slice(1).replace(/:$/, '.') : failed ? 'The command “' + failed.command + '” failed, so the site may be out of date.' : '';
-    if (!wrong) this.hidden = '';
+    const named = ({ command }) => '“' + (command.length > 60 ? command.slice(0, 59) + '…' : command) + '”';
+    const wrong = message ? plainWords(message[0].toUpperCase() + message.split('\n')[0].slice(1).replace(/:$/, '.')) : failed ? 'The command ' + named(failed) + ' failed, so the site may be out of date.' : '';
+    // The same trouble at each run, but for times and other numbers.
+    const trouble = wrong && (wrong + (failed ? failed.output : '')).replace(/\d+/g, '');
+    if (!wrong && !running) this.hidden = '';
     const maker = this.doc && hooks.find((one) => one.files.includes(this.doc.path));
     const lines = [
-      wrong && wrong !== this.hidden && h('p', { className: 'wrong' }, h('span', {}, wrong),
+      wrong && trouble !== this.hidden && h('p', { className: 'wrong' }, h('span', {}, wrong),
         failed || message.includes('\n') ? h('button', { onclick: hookDialog }, 'Show why') : null,
-        h('button', { onclick: () => { this.hidden = wrong; this.drawHooks(); } }, 'Hide')),
-      maker && h('p', {}, h('span', {}, 'The command “' + maker.command + '” writes this page. Its next run replaces what you change here.')),
+        h('button', { onclick: () => { this.hidden = trouble; this.drawHooks(); } }, 'Hide')),
+      maker && h('p', {}, h('span', {}, 'The command ' + named(maker) + ' wrote this page. Its next run may replace what you change here.')),
     ].filter(Boolean);
     // The same words are not read out again.
     if (lines.map((line) => line.textContent).join('\n') === [...$('hooks').children].map((line) => line.textContent).join('\n')) return;
+    const focused = $('hooks').contains(document.activeElement);
     $('hooks').replaceChildren(...lines);
     $('hooks').hidden = !lines.length;
+    if (focused) ($('hooks').querySelector('button') ?? $('status')).focus();
   },
 
   /** The text of the open file when its headings were last looked at. */

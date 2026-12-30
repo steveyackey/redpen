@@ -338,11 +338,18 @@ function drawTreeNow() {
 /** The mouse button or a finger is down on the list, and whether the list waits for its release. */
 let pressing = false;
 let drawWaits = false;
-$('tree').addEventListener('pointerdown', () => { pressing = true; });
-const release = () => { pressing = false; if (drawWaits) drawTree(); };
+const press = (on) => {
+  pressing = on;
+  // The page in its frame would keep a release over it to itself.
+  document.body.classList.toggle('pressing', on);
+};
+const release = () => { press(false); if (drawWaits) drawTree(); };
+$('tree').addEventListener('pointerdown', (event) => { if (event.button === 0) press(true); });
 // The click follows the release. What it does finds the list free again.
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (pressing) setTimeout(release, 50); });
-addEventListener('click', () => { pressing = false; }, true);
+addEventListener('click', () => { if (pressing) press(false); }, true);
+// A release that nobody heard of.
+addEventListener('pointermove', (event) => { if (pressing && !event.buttons) release(); });
 
 /** Draw the list, but not under a press: a row that is replaced then never gets its click. */
 function drawTree() {
@@ -423,6 +430,9 @@ function brokenDialog() {
   return dialog;
 }
 
+/** A message of the server without the marks for code. */
+const plainWords = (text) => text.replace(/`([^`]*)`/g, '“$1”');
+
 /** Why a hook failed or can't run, in its own words. */
 function hookDialog() {
   const dialog = $('dialog');
@@ -433,7 +443,7 @@ function hookDialog() {
   dialog.replaceChildren(h('div', { className: 'labels' },
     h('header', {}, h('h2', { id: 'dialog-title' }, message ? 'Commands of this site' : 'A command failed'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
     message ? null : h('p', {}, h('code', {}, failed.command)),
-    h('pre', { className: 'output', tabIndex: 0 }, message || failed.output.trim() || 'It printed nothing.'),
+    h('pre', { className: 'output', tabIndex: 0 }, plainWords(message) || failed.output.trim() || 'It printed nothing.'),
     message ? null : h('footer', {}, h('button', { className: 'primary', onclick: rerunHooks }, 'Run again'))));
   if (!dialog.open) dialog.showModal();
   const output = dialog.querySelector('.output');
