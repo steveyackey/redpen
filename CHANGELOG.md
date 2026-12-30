@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.26.0](https://github.com/steveyackey/redpen/compare/v0.25.1...v0.26.0) (2026-12-30)
+
+### Features
+
+* colors for 25 more languages in code blocks ([f0464f2](https://github.com/steveyackey/redpen/commit/f0464f21db11d6030e910e7aa02a5f7f98e64368))
+
+### Bug Fixes
+
+* colors for lists of selectors, code in Svelte tags, headers, and more, and no hints about correct names ([7ad1b6c](https://github.com/steveyackey/redpen/commit/7ad1b6cbe667b2e654c6cac3be2504a79904bf7a))
+* colors for selectors of browser makers, and quotes in the code of Svelte tags ([98caed1](https://github.com/steveyackey/redpen/commit/98caed1abdd7c14e5a077f5fb7945cd39aeef61c))
+* colors for values over several lines in CSS, answers in HTTP blocks, and statements after an empty line ([1b99791](https://github.com/steveyackey/redpen/commit/1b99791a681d5a02d74ec72c46636e60aee00ae0))
+* many strings in one tag take no longer to color, and values with the prefix of a browser maker stay values ([7c391af](https://github.com/steveyackey/redpen/commit/7c391af85af856125df0443c425800dbbf58a6af))
+
+## [0.25.1](https://github.com/steveyackey/redpen/compare/v0.25.0...v0.25.1) (2026-12-30)
+
+### Bug Fixes
+
+* links and images with any file name work on translated pages ([1ef8af2](https://github.com/steveyackey/redpen/commit/1ef8af209a12d1d4d2a0a9112cda99fa9ead847d))
+
 ## [0.25.0](https://github.com/steveyackey/redpen/compare/v0.24.1...v0.25.0) (2026-12-30)
 
 ### Features
