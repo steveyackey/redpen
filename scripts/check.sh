@@ -27,7 +27,7 @@ Fast gate for the redpen repository. Side by side:
   - scripts/check-versions.sh
   - scripts/test-install.sh (what the installer does with arguments)
   - the stylesheets use their tokens (needs node)
-  - blood check, blood lint, and blood test, then 200 fixed cases of each property test
+  - blood check, lint, and test, then 200 fixed cases of each property test
 Then, unless --quick:
   - build + audit examples/blog, examples/docs, and site/ into temp dirs
   - check the links in the Markdown copies (needs node)
@@ -97,9 +97,14 @@ finish_steps() {
 }
 
 # `set -e` is off in the functions that start runs, so join their commands with &&.
-blood_tests() {
-  # The second run has the same cases every time. The nightly workflow looks at new ones.
-  blood test && blood test --seeds 1:200
+
+# One Blood command after another: two that read changed sources at once can stop each other with
+# "source was superseded by a newer owner".
+blood_steps() {
+  blood check && blood lint &&
+    { [ "$QUICK" -eq 1 ] || blood build -o "$TMP/redpen"; } &&
+    # The second run has the same cases every time. The nightly workflow looks at new ones.
+    blood test && blood test --seeds 1:200
 }
 
 # site NAME DIR [--strict]
@@ -119,10 +124,7 @@ start "sync-history: the check fails when it has to" scripts/test-history.sh
 start "versions" scripts/check-versions.sh
 start "installer arguments" scripts/test-install.sh
 if [ "$NODE" -eq 1 ]; then start "design tokens" node scripts/check-design.mjs - styles; fi
-start "blood check" blood check
-start "blood test" blood_tests
-start "blood lint" blood lint
-if [ "$QUICK" -eq 0 ]; then start "blood build" blood build -o "$TMP/redpen"; fi
+start "blood check, lint, build, and test" blood_steps
 finish_steps
 
 if [ "$QUICK" -eq 0 ]; then
