@@ -18,9 +18,11 @@ priv struct Plan {
     links: u64
     /// Whether this puts an earlier change back.
     undoing: bool
+    /// A file whose change began before this one, with its text from then.
+    earlier: Option<(str, str)>
 }
 
-priv fn new_plan() -> Plan { Plan { changes: Vec.new(), at: Map.new(), links: 0u64, undoing: false } }
+priv fn new_plan() -> Plan { Plan { changes: Vec.new(), at: Map.new(), links: 0u64, undoing: false, earlier: .None } }
 
 /// The most text a change may replace. To undo it, the app sends all of it back, and a request ends at 64 MB.
 const EDIT_UNDO_BYTES: u64 = 56_000_000u64
@@ -187,12 +189,15 @@ priv fn drop_empty_folders(p: Preview, changes: Vec<Change>) needs { std.sys.Fs 
     }
 }
 
+/// What undoing the plan puts into `path`, when that is not the text from right before it.
+priv fn earlier_text(plan: Plan, path: str) -> Option<str> { if plan.earlier is .Some((file, text)) && file == path { .Some(text.clone()) } else { .None } }
+
 /// Carry a plan out. The reply holds what each file was before, so the app can undo it.
 priv fn carry_out(mut p: Preview, planned: Plan, move m: Map<str, Value>) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let changes: Vec<Change> = Vec.new()
     let targets: Set<str> = Set.new()
     for c in planned.changes {
-        if c.from == c.to && c.before == c.after { continue }
+        if c.from == c.to && c.before == c.after && earlier_text(planned, c.to) is .None { continue }
         if c.from != c.to && !c.from.is_empty() && (c.from == "site.yaml" || c.to == "site.yaml") { return edit_error(403u16, "site.yaml stays where it is.") }
         for path in [c.from.clone(), c.to.clone()] { if !path.is_empty() && path != "site.yaml" && !in_reach(p, path) { return edit_error(403u16, "$path is not a content file of this site.") } }
         if c.from != c.to && (std.sys.Fs.exists("${p.root}/${c.to}")? || !targets.insert(c.to.clone())) { return edit_error(409u16, "There is already a file named ${c.to}. Nothing was changed.") }
@@ -218,7 +223,7 @@ priv fn carry_out(mut p: Preview, planned: Plan, move m: Map<str, Value>) -> Rep
         let f: Map<str, Value> = Map.new()
         f.insert("path", Value.Str(c.to.clone()))
         if c.from != c.to { f.insert("was", Value.Str(c.from.clone())) }
-        if c.before != c.after && !c.from.is_empty() { f.insert("before", Value.Str(c.before.clone())) }
+        if earlier_text(planned, c.to) is .Some(text) { f.insert("before", Value.Str(text)) } else if c.before != c.after && !c.from.is_empty() { f.insert("before", Value.Str(c.before.clone())) }
         f.insert("hash", Value.Str(source_hash(c.after)))
         files.push(Value.Map(f))
     }

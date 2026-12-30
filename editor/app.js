@@ -42,6 +42,96 @@ const app = {
   autosave: localStorage.getItem('redpen.autosave') !== 'off',
   conflict: false,
 
+  /** Links that lead nowhere: `{ path, title, link, kind }`. */
+  broken: [],
+
+  /** Look for broken links in the whole site. The list and the marks on the page follow when they are found. */
+  async findBroken() {
+    const turn = this.looking = {};
+    let found;
+    // Only a hint. Saving says so when the server is gone.
+    try { found = (await request('problems')).problems; } catch { return; }
+    if (this.looking !== turn) return;
+    const same = JSON.stringify(found) === JSON.stringify(this.broken);
+    this.broken = found;
+    $('broken').hidden = !found.length;
+    $('broken').lastElementChild.textContent = String(found.length);
+    $('labels').parentElement.hidden = $('trash').hidden && $('labels').hidden && $('broken').hidden;
+    this.markBroken();
+    if (!same && $('dialog').open && $('dialog').querySelector('[data-broken]')) brokenDialog();
+  },
+
+  /** Why a link on the open page leads nowhere, or nothing. */
+  whyBroken(link) {
+    const one = this.broken.find((one) => one.path === this.doc?.path && one.link === link);
+    return one && BROKEN[one.kind];
+  },
+
+  markBroken() {
+    if (this.doc && this.mode === 'visual' && root) markLinks(this.broken.filter((one) => one.path === this.doc.path).map((one) => one.link));
+  },
+
+  /** The text of the open file when its headings were last looked at. */
+  before: '',
+  /** The heading that the caret is in. */
+  heading: null,
+
+  /** Note that the caret moved. */
+  caretMoved() {
+    const at = caretBlock();
+    const heading = at?.matches('h1, h2, h3, h4, h5, h6') ? at : null;
+    if (heading === this.heading) return;
+    this.heading = heading;
+    // On the way in too, so that only what is written in this heading counts when the caret leaves it.
+    this.headingLeft();
+  },
+
+  /** Let the links to a heading follow once nobody is writing in it. */
+  async headingLeft() {
+    if (!this.doc || this.conflict || this.blocked) return;
+    if (this.dirty && (!this.autosave || !await this.save())) return;
+    await this.followHeading();
+  },
+
+  async followHeading() {
+    const { doc, before } = this;
+    if (!doc || doc.source === before) return;
+    this.before = doc.source;
+    if (headingLines(before) === headingLines(doc.source)) return;
+    const body = { path: doc.path, base: doc.hash, before };
+    try {
+      const { links, own } = await api('headings', { ...body, dry: true });
+      if (!links) return;
+      if (this.doc !== doc) {
+        // The page came back in the meantime. Look again.
+        if (this.doc?.path === doc.path) { this.before = before; this.followHeading(); }
+        return;
+      }
+      let done;
+      if (own) {
+        // This page changes too, so nobody can write in it until it is back.
+        const place = this.mode === 'visual' && root ? snapshot().caret : null;
+        done = await this.send('headings', body);
+        if (this.doc?.path === doc.path) putCaret(place);
+      } else {
+        while (saving || changing) await (saving ?? changing);
+        if (this.doc !== doc) return;
+        done = await api('headings', { ...body, base: doc.hash });
+        await this.loadSite();
+      }
+      if (done?.files.length) toast('Updated ' + plural(done.links, 'link') + ' to this heading.', done.undo ? { label: 'Undo', files: done.files, path: doc.path } : null);
+    } catch (error) {
+      if (error.status === 409 && this.doc?.path === doc.path) {
+        // Another change to this page came first. What it brings back starts this again, if it has not already.
+        this.before = before;
+        if (this.doc.hash !== body.base) return void this.followHeading();
+        if (changing) return;
+      }
+      this.findBroken();
+      toast('The links to this heading still have its old address. ' + error.message);
+    }
+  },
+
   collection(kind) {
     const path = this.site.dirs[kind];
     return path;
@@ -49,6 +139,7 @@ const app = {
 
   async loadSite() {
     this.site = await request('site');
+    this.findBroken();
     $('site-title').textContent = this.site.title;
     $('trash').hidden = !this.site.trash;
     $('trash').lastElementChild.textContent = String(this.site.trash);
@@ -92,6 +183,7 @@ const app = {
     try {
       while (changing) await changing;
       if (this.doc && this.dirty && !await this.save()) throw null;
+      await this.followHeading();
       doc = await request('doc?path=' + encodeURIComponent(path));
     } catch (error) {
       if (turn !== this.turn) return;
@@ -112,6 +204,7 @@ const app = {
     const turn = ++this.turn;
     this.opening = false;
     if (this.doc && this.dirty && !await this.save()) return this.address();
+    await this.followHeading();
     if (turn !== this.turn) return;
     this.forget();
     drawTree();
@@ -151,7 +244,12 @@ const app = {
     closeMenu();
     hideTools();
     $('handle').hidden = true;
+    // A heading that was renamed here when the same page came back still has links to look after. One that
+    // another program renames is that program's to follow.
+    const waiting = this.doc?.path === doc.path && headingLines(this.before) !== headingLines(this.doc.source);
     this.doc = { ...doc, fields: doc.fields ?? {}, set: {} };
+    if (!waiting) this.before = doc.source;
+    this.heading = null;
     this.dirty = false;
     this.conflict = false;
     $('notice').hidden = true;
@@ -171,12 +269,14 @@ const app = {
       if (keepPlace) $('source').setSelectionRange(at, at);
     }
     this.arrived?.();
+    this.markBroken();
     if (doc.problem) this.notice(doc.problem);
     this.drawMode();
     drawBar();
     drawDetails();
     drawTree();
     this.status();
+    if (waiting) setTimeout(() => this.followHeading());
   },
 
   titles() {
@@ -197,6 +297,7 @@ const app = {
   async setMode(mode) {
     if (mode === this.mode || !this.doc) return;
     if (this.dirty && !await this.save()) return;
+    await this.followHeading();
     this.mode = mode;
     const doc = await request('doc?path=' + encodeURIComponent(this.doc.path));
     await this.show(doc);
@@ -393,6 +494,10 @@ const app = {
       return toast('Another page was on the screen. This is the page to move to the trash; try again.');
     }
     const title = titleOf(path);
+    let links;
+    try { links = await linksLost([path]); } catch (error) { return toast(error.message); }
+    if (links && !await confirmBreaking(title, links)) return null;
+    if (this.doc?.path !== path) return null;
     let gone;
     try { gone = await this.send('trash', { path }); } catch (error) { return toast(error.message); }
     if (!gone) return null;
@@ -502,6 +607,8 @@ const app = {
         if (moved) drawDetails();
       }
       if (this.doc === doc) this.refreshPage();
+      if (!fields.length && change.source === undefined) this.findBroken();
+      if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
     } catch (error) {
       this.dirty = true;
@@ -601,6 +708,10 @@ let changing = null;
 let saveTimer = 0;
 let savedBody = '';
 
+const BROKEN = { page: 'No such page', heading: 'No such heading', draft: 'Still a draft' };
+/** What can be a heading in a Markdown file. The server looks properly. */
+const headingLines = (source) => (source.match(/^.*#{1,6} .*$|^.*\n[ >]*(=+|-+)[ \t]*$|<h[1-6].*$/gm) ?? []).join('\n');
+
 const emptyHash = async () => (await request('hash')).hash;
 /** The page that the address bar names. */
 const addressed = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
@@ -681,7 +792,7 @@ function hideTools() { $('tools').hidden = true; }
 
 function placeTools(box, content, alongLeft = false) {
   const tools = $('tools');
-  tools.replaceChildren(...content);
+  tools.replaceChildren(...content.filter(Boolean));
   tools.hidden = false;
   const { width, height } = tools.getBoundingClientRect();
   const area = $('canvas').getBoundingClientRect();
@@ -720,7 +831,8 @@ function drawTools() {
   }
   if (link && root.contains(link)) {
     const url = link.getAttribute('href');
-    return placeTools(inWindow(link.getBoundingClientRect()), [h('span', { className: 'address' }, url), tool('Edit link', 'Edit', editLink), tool('Open link', 'Open', () => canvas.onOpenLink(link.href)), tool('Remove link', 'Remove', () => { selection().selectAllChildren(link); toggleMark('a'); drawTools(); })]);
+    const why = app.whyBroken(url);
+    return placeTools(inWindow(link.getBoundingClientRect()), [h('span', { className: 'address' }, url), why ? h('strong', { className: 'broken' }, why) : null, tool('Edit link', 'Edit', editLink), tool('Open link', 'Open', () => canvas.onOpenLink(link.href)), tool('Remove link', 'Remove', () => { selection().selectAllChildren(link); toggleMark('a'); drawTools(); })]);
   }
   if (cell && root.contains(cell)) {
     const table = cell.closest('table');
@@ -1089,6 +1201,7 @@ canvas.onOpenLink = (url) => {
 };
 canvas.onScroll = () => { placeHandle(); if (!linking) drawTools(); };
 canvas.onCaret = () => {
+  app.caretMoved();
   if (menu?.typed && menu.typed() === null) closeMenu();
   drawTools();
   const target = settingsTarget();
@@ -1167,6 +1280,7 @@ $('select').onclick = () => { if (chosenPages) stopChoosing(); else startChoosin
 $('new').onclick = () => newDialog(app.doc?.kind);
 $('labels').onclick = () => labelsDialog();
 $('trash').onclick = () => trashDialog();
+$('broken').onclick = () => brokenDialog();
 $('show').onclick = () => openMenu(filterMenuItems(), $('show').getBoundingClientRect());
 $('filter').oninput = drawTree;
 $('filter').onkeydown = (event) => {
@@ -1226,7 +1340,7 @@ addEventListener('hashchange', () => {
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && app.dirty && app.autosave) app.save();
+  if (document.hidden && app.autosave) app.headingLeft();
   if (document.hidden) stopListening(); else listenOutside();
 });
 addEventListener('beforeunload', (event) => { if (app.dirty) { if (app.autosave) app.save(); event.preventDefault(); } });

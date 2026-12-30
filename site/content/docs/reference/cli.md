@@ -161,8 +161,9 @@ redpen check [DIR] [--json]
 - Missing `search.html` when `search_ui: true`.
 - Two content files with the same address, a content file with the address of a generated page or file, such as `/tags/` or `/feed.xml`, a file where another page needs a folder, such as `/feed.xml/`, or an address outside the output directory.
 - An error in a [component](../guides/components.md).
+- Links in the text of posts, pages, and docs that lead to no page, file, or heading of the site. These are warnings: `check` names the file and the link, and still exits with `0`.
 
-It also counts drafts, tags, topics, and templates. It does **not** check internal links, fragments, or rendered HTML. For output checks, run `redpen audit` after building.
+It also counts drafts, tags, topics, and templates. It does **not** check rendered HTML, or the links in templates and frontmatter. For output checks, run `redpen audit` after building.
 
 ```json
 {
@@ -175,9 +176,12 @@ It also counts drafts, tags, topics, and templates. It does **not** check intern
   "topics": 0,
   "allow_raw_html": false,
   "templates": 18,
-  "warnings": []
+  "warnings": [],
+  "problems": [{"path": "content/docs/start.md", "title": "Start", "link": "gone.md", "kind": "page"}]
 }
 ```
+
+Each broken link is in `problems`, with the file, its title, the link, and a `kind`: `page` or `heading`, whichever is missing.
 
 Human output: `check ok: N pages, N posts, N docs (N drafts), N tags, N templates`. Failures return `check failed: <details>` with exit `1`. Warnings, such as a `base_url` that the address of a page cannot follow, come after it and leave the exit code at `0`.
 

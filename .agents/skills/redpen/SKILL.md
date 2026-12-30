@@ -59,7 +59,7 @@ These commands take the site's directory (default `.`), and most take `--json`. 
 
 - `content/pages/index.md` is the home page. Each folder in `content/docs/` is a section of the docs.
 - Frontmatter starts with `title`, a real one-sentence `description` (used in meta tags, cards, feeds, search, and `llms.txt`), and for posts a quoted `date`. The title is the page's `<h1>`, so headings in the body start at `##`.
-- Link to other pages by their Markdown file, `[Install](../guides/install.md#verify)`, or `[Visit](../pages/visit.md)` in a post; the build turns it into the page address. `redpen check` doesn't look for broken links; `redpen audit` does.
+- Link to other pages by their Markdown file, `[Install](../guides/install.md#verify)`, or `[Visit](../pages/visit.md)` in a post; the build turns it into the page address. `redpen check` warns about links in the content that lead nowhere; only `redpen audit` sees the links in templates and frontmatter. After you rename a heading by hand, run `check`: links to it still have the old address.
 - For more than Markdown, use a shortcode instead of raw HTML: `callout`, `details`, `steps`, `tabs`, `cards`, `card`, `link-card`, `figure`, or `kbd`. A file `templates/components/NAME.html` adds one of the site's own.
 - **Fenced code titles work:** ```` ```toml title="config.toml" ```` (single/double/unquoted `title=`) renders a `<figure class="code-frame"><figcaption class="code-title">…</figcaption><pre>…</pre></figure>` frame; the language still highlights. Untitled fences are unchanged.
 - Images go in `static/images/` and are written `![Alt](/images/hero.png)`. `redpen optimize-images --dry-run` shows what it can shrink.

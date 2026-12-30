@@ -89,12 +89,14 @@ function awayNote(docs) {
   return h('div', { className: 'muted' }, h('p', {}, (away.length === 1 ? '1 of the pages is' : away.length + ' of the pages are') + ' not shown in the list now:'), h('ul', {}, names));
 }
 
-function confirmMany(action, docs) {
+async function confirmMany(action, docs) {
   const note = awayNote(docs);
-  if (!note) return changeMany(action, docs);
+  let links = '';
+  if (action === 'trash') try { links = await linksLost(docs.map((doc) => doc.path)); } catch (error) { return toast(error.message); }
+  if (!note && !links) return changeMany(action, docs);
   const count = plural(docs.length, 'page');
   const label = { trash: 'Move ' + count + ' to the trash', publish: 'Publish ' + count, unpublish: 'Unpublish ' + count }[action];
-  return ask(label + '?', [note], label, () => () => { changeMany(action, docs); }, { danger: action === 'trash' });
+  return ask(label + '?', [links && h('p', {}, links), note].filter(Boolean), label, () => () => { changeMany(action, docs); }, { danger: action === 'trash' });
 }
 
 async function changeMany(action, docs, more = {}) {
