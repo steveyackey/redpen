@@ -63,6 +63,12 @@ pub fn encode_path(path: str) -> str {
     out
 }
 
+/// The address of the file at `path`, whose name may hold what means something else in an address or in
+/// the HTML or CSS around it. Unlike `encode_path`, it takes a `%` as a part of the name.
+pub fn encode_file_path(path: str) -> str {
+    encode_path(path.replace("%", "%25").replace("#", "%23").replace("?", "%3F").replace("&", "%26").replace("'", "%27").replace("(", "%28").replace(")", "%29"))
+}
+
 priv fn is_url_byte(b: u8) -> bool {
     b > 0x20u8 && b < 0x7fu8 && b != '"' && b != '<' && b != '>' && b != '\\' && b != '^' && b != '`' && b != '{' && b != '|' && b != '}'
 }
