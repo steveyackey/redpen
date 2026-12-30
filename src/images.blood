@@ -111,6 +111,8 @@ priv fn shown_size(name: str, bytes: [u8]) -> Option<(u64, u64)> {
     if ascii_lower(name).ends_with(".svg") { return svg_size(std.text.from_utf8_lossy(bytes)) }
     try {
         let header = image.inspect(bytes, IMAGE_CAPS)?
+        // Browsers that show these may turn them, and `image_notes` does not read their turn.
+        if header.format is .Tiff || header.format is .Tga { return .None }
         let turn = image_notes(bytes, header.format).turn
         // Not every browser turns a PNG that asks for it, so one on its side has no certain size.
         if header.format is .Png && png_chunk(bytes, "eXIf") is .Some((from, to)) && tiff_turn(bytes[from..to]) >= 5u32 { return .None }

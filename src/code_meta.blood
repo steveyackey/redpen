@@ -121,7 +121,7 @@ priv fn code_parse_info(info: str) -> CodeInfoMeta {
                 } else {
                     let j = v_start
                     while j < n && !code_is_ws(info.byte(j)) { j += 1u64 }
-                    val = info[v_start..j]
+                    val = info[v_start..j].clone()
                     i = j
                 }
             }
