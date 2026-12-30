@@ -13,6 +13,29 @@ struct SitePath {
     origin: str
     /// Addresses of pages, files, and aliases from the top of the site.
     known: Set<str>
+    /// On the site of another language than the main one, whose pages it leads to as well.
+    language: Option<LanguagePath>
+}
+
+/// What the site of a language knows about the main one. Its own `at` ends in `/de`.
+struct LanguagePath {
+    /// The path of the main site.
+    top: str
+    /// `en`: an address under `/en/` is one of the main site, for links that must not stay in the language.
+    main_code: str
+    /// Every address of the main site, with those of all languages.
+    main: Set<str>
+    /// Pages with another address in this language, by the key of the address in the main one.
+    moved: Map<str, str>
+    /// The headings of translated pages, by the key of their address.
+    ids: Map<str, TranslatedIds>
+}
+
+struct TranslatedIds {
+    ids: Set<str>
+    /// The address and the headings of the original.
+    url: str
+    theirs: Set<str>
 }
 
 /// The path of `base_url` in a form that is safe in HTML, CSS, Markdown, and `_redirects`.
@@ -67,7 +90,7 @@ priv fn path_start(base_url: str) -> u64 {
 
 pub fn SitePath.of(base_url: str) -> SitePath {
     let start = path_start(base_url)
-    SitePath { at: site_path(base_url), origin: if start == u64.MAX { base_url.clone() } else { base_url[0..start].clone() }, known: Set.new() }
+    SitePath { at: site_path(base_url), origin: if start == u64.MAX { base_url.clone() } else { base_url[0..start].clone() }, known: Set.new(), language: .None }
 }
 
 /// Take in the output or static file at `rel`, under each address a host answers for it.
@@ -104,6 +127,18 @@ priv fn plain_path(path: str) -> str {
     if parts.is_empty() { "/" } else { "/${std.text.join(parts, "/")}${if open { "/" } else { "" }}" }
 }
 
+/// Whether `path` has a step above the top, which leaves the folder of a language.
+priv fn climbs_out(path: str) -> bool {
+    let depth: u64 = 0u64
+    for part in percent_decode(path).replace("\\", "/").split("/") {
+        if part == ".." {
+            if depth == 0u64 { return true }
+            depth -= 1u64
+        } else if !part.is_empty() && part != "." { depth += 1u64 }
+    }
+    false
+}
+
 /// Whether `path` is written so that its plain form could differ.
 priv fn is_odd_path(path: str) -> bool {
     for i in 0..path.len() {
@@ -118,7 +153,8 @@ priv fn is_address_space(b: u8) -> bool { b <= ' ' }
 
 /// `raw` with the path of the site, or `None` when it stays. `entities` tells whether it is an
 /// attribute of HTML, where `/` may be written as `&#47;`.
-fn SitePath.address(site: SitePath, raw: str, entities: bool) -> Option<str> {
+fn SitePath.address(site: SitePath, raw: str, entities: bool, from: str = "") -> Option<str> {
+    if site.language is .Some(l) { return site.language_address(l, raw, entities, from) }
     let start: u64 = 0u64
     while start < raw.len() && is_address_space(raw.byte(start)) { start += 1u64 }
     if start == raw.len() { return .None }
@@ -143,6 +179,48 @@ fn SitePath.address(site: SitePath, raw: str, entities: bool) -> Option<str> {
         }
     }
     .Some("${raw[0..start]}${site.at}$value")
+}
+
+/// The same on the site of a language. A page that the language has stays in it, and any other one that the
+/// main site has leads there. `from` is the address of the page, for links that start from it.
+fn SitePath.language_address(site: SitePath, l: LanguagePath, raw: str, entities: bool, from: str) -> Option<str> {
+    // Most links, such as those of a menu, are the plain address of a page that the language has.
+    if site.known.contains(raw) { return .Some("${site.at}$raw") }
+    let read = (if entities && raw.contains("&") { decode_entities(raw) } else { raw.clone() }).replace("\n", "").replace("\t", "").replace("\r", "").trim().clone()
+    if read.is_empty() || read.starts_with("#") || read.starts_with("?") || has_url_scheme(read) { return .None }
+    if read.len() > 1u64 && (read.byte(0u64) == '/' || read.byte(0u64) == '\\') && (read.byte(1u64) == '/' || read.byte(1u64) == '\\') { return .None }
+    let end = path_end(read)
+    let path = read[0u64..end].clone()
+    let relative = !path.starts_with("/")
+    if relative && from.is_empty() { return .None }
+    let hash = read.find("#") ?? read.len()
+    let id = if hash < read.len() { percent_decode(read[hash + 1u64..read.len()].clone()) } else { "" }
+    let asked = if relative { plain_path("${from[0u64..(from.rfind("/") ?? 0u64) + 1u64]}$path") } else { path.clone() }
+    let place = site.language_place(l, asked, id)
+    if place is .None && is_odd_path(asked) {
+        asked = plain_path(asked)
+        place = site.language_place(l, asked, id)
+    }
+    let .Some((at, there)) = place else { return .None }
+    // The browser gets there by itself.
+    if relative && at == site.at && there == asked && !climbs_out("${from[0u64..(from.rfind("/") ?? 0u64) + 1u64]}$path") { return .None }
+    if !relative && there == path { return .Some("$at${raw.trim()}") }
+    let rest = read[end..read.len()].clone()
+    .Some("$at${encode_path(there)}${if entities { escape_html(rest) } else { rest }}")
+}
+
+/// The path before `path` and the address after it, or `None` when no language has the page.
+fn SitePath.language_place(site: SitePath, l: LanguagePath, path: str, id: str) -> Option<(str, str)> {
+    // Links that must not stay in the language. An alias of the site at the same address doesn't change them, and
+    // a file such as `/en/guide.pdf` is itself.
+    if below_path("/${l.main_code}", path) is .Some(rest) && l.main.contains(rest) && (rest.ends_with("/") || !l.main.contains(path)) { return .Some((l.top.clone(), rest)) }
+    let key = address_key(if path.ends_with("/index.html") { path[0u64..path.len() - 10u64].clone() } else { path.clone() })
+    if site.known.contains(path) {
+        if !id.is_empty() && l.ids.get_view(key) is .Some(t) && !t.ids.contains(id) && t.theirs.contains(id) { return .Some((l.top.clone(), t.url.clone())) }
+        return .Some((site.at.clone(), path.clone()))
+    }
+    if l.moved.get_view(key) is .Some(url) && l.main.contains(path) { return site.language_place(l, url.to_owned(), id) }
+    if l.main.contains(path) { .Some((l.top.clone(), path.clone())) } else { .None }
 }
 
 /// Collects a text with some parts exchanged.
@@ -178,7 +256,7 @@ priv fn css_string_end(css: str, at: u64) -> u64 {
 }
 
 /// `css` with the path in `url()`, `@import`, and `image-set()`, or `None` when nothing changes.
-pub fn SitePath.css(site: SitePath, css: str) -> Option<str> {
+pub fn SitePath.css(site: SitePath, css: str, from: str = "") -> Option<str> {
     if site.at.is_empty() || !css.contains("/") { return .None }
     let r = Rewrite { out: "", done: 0u64 }
     let i: u64 = 0u64
@@ -193,7 +271,7 @@ pub fn SitePath.css(site: SitePath, css: str) -> Option<str> {
             i = (css.find_from("*/", i + 2u64) ?? n - 2u64) + 2u64
         } else if b == '"' || b == '\'' {
             let end = css_string_end(css, i)
-            if (import || set > 0u64) && site.address(css[i + 1u64..end], false) is .Some(next) { r.put(css, i + 1u64, end, next) }
+            if (import || set > 0u64) && site.address(css[i + 1u64..end], false, from) is .Some(next) { r.put(css, i + 1u64, end, next) }
             import = false
             i = end + 1u64
         } else if b == '\\' {
@@ -210,9 +288,9 @@ pub fn SitePath.css(site: SitePath, css: str) -> Option<str> {
                     while i < n && is_ws(css.byte(i)) { i += 1u64 }
                     if i >= n { break }
                     let quoted = css.byte(i) == '"' || css.byte(i) == '\''
-                    let from = if quoted { i + 1u64 } else { i }
+                    let open = if quoted { i + 1u64 } else { i }
                     let end = if quoted { css_string_end(css, i) } else { css.find_from(")", i) ?? n }
-                    if site.address(css[from..end], false) is .Some(next) { r.put(css, from, end, next) }
+                    if site.address(css[open..end], false, from) is .Some(next) { r.put(css, open, end, next) }
                     import = false
                     i = if quoted { end + 1u64 } else { end }
                     // What is left up to the bracket.
@@ -328,16 +406,16 @@ priv fn srcset_spots(value: str) -> Vec<(u64, u64)> {
 }
 
 /// `srcset` with the path in each address.
-priv fn SitePath.srcset(site: SitePath, value: str) -> Option<str> {
+priv fn SitePath.srcset(site: SitePath, value: str, from: str = "") -> Option<str> {
     let r = Rewrite { out: "", done: 0u64 }
     for (start, end) in srcset_spots(value) {
-        if site.address(value[start..end], true) is .Some(next) { r.put(value, start, end, next) }
+        if site.address(value[start..end], true, from) is .Some(next) { r.put(value, start, end, next) }
     }
     r.finish(value)
 }
 
 /// The `content` of `<meta http-equiv="refresh">`: `5; url=/there/`.
-priv fn SitePath.refresh(site: SitePath, value: str) -> Option<str> {
+priv fn SitePath.refresh(site: SitePath, value: str, from: str = "") -> Option<str> {
     let i: u64 = 0u64
     let n = value.len()
     while i < n && (is_ascii_digit(value.byte(i)) || value.byte(i) == '.' || is_html_space(value.byte(i))) { i += 1u64 }
@@ -356,7 +434,7 @@ priv fn SitePath.refresh(site: SitePath, value: str) -> Option<str> {
         end = value.find_from(if value.byte(i - 1u64) == '"' { "\"" } else { "'" }, i) ?? n
     }
     if i >= n { return .None }
-    let .Some(next) = site.address(value[i..end], true) else { return .None }
+    let .Some(next) = site.address(value[i..end], true, from) else { return .None }
     .Some("${value[0..i]}$next${value[end..n]}")
 }
 
@@ -378,7 +456,7 @@ priv fn attribute_value(html: str, spots: [AttributeSpot], word: str) -> str {
 }
 
 /// The value of one attribute with the path, or `None` when it stays.
-priv fn SitePath.attribute(site: SitePath, html: str, tag: (u64, u64), a: AttributeSpot) -> Option<str> {
+priv fn SitePath.attribute(site: SitePath, html: str, tag: (u64, u64), a: AttributeSpot, from: str = "") -> Option<str> {
     let size = a.name_end - a.name
     if size < 3u64 || size > 11u64 || a.end == a.value { return .None }
     let value = html[a.value..a.end].clone()
@@ -394,25 +472,25 @@ priv fn SitePath.attribute(site: SitePath, html: str, tag: (u64, u64), a: Attrib
         'd' => (a.is(html, "data") && is_named(html, tag.0, tag.1, "object")) || ((a.is(html, "data-search") || a.is(html, "data-index")) && is_named(html, tag.0, tag.1, "script")),
         _ => false,
     }
-    if plain { return site.address(value, true) }
-    if first == 's' && a.is(html, "srcset") || first == 'i' && a.is(html, "imagesrcset") { return site.srcset(value) }
+    if plain { return site.address(value, true, from) }
+    if first == 's' && a.is(html, "srcset") || first == 'i' && a.is(html, "imagesrcset") { return site.srcset(value, from) }
     if first == 's' && a.is(html, "style") {
-        if !value.contains("&") { return site.css(value) }
-        let .Some(next) = site.css(decode_entities(value.clone())) else { return .None }
+        if !value.contains("&") { return site.css(value, from) }
+        let .Some(next) = site.css(decode_entities(value.clone()), from) else { return .None }
         return .Some(escape_html(next))
     }
     .None
 }
 
 /// The `content` of a `<meta>` with the path, when it is an address.
-priv fn SitePath.meta(site: SitePath, html: str, spots: [AttributeSpot]) -> Option<(AttributeSpot, str)> {
+priv fn SitePath.meta(site: SitePath, html: str, spots: [AttributeSpot], from: str = "") -> Option<(AttributeSpot, str)> {
     for a in spots {
         if !a.is(html, "content") { continue }
         let value = html[a.value..a.end].clone()
         let next: Option<str> = if audit_str_eq_ci(attribute_value(html, spots, "http-equiv").trim(), "refresh") {
-            site.refresh(value)
+            site.refresh(value, from)
         } else if is_address_meta(attribute_value(html, spots, "property")) || is_address_meta(attribute_value(html, spots, "name")) {
-            site.address(value, true)
+            site.address(value, true, from)
         } else { .None }
         // A second `content` would not count.
         return if next is .Some(text) { .Some((a, text.clone())) } else { .None }
@@ -496,7 +574,7 @@ priv fn leave_element(html: str, start: u64, end: u64, mut inside: Vec<bool>) {
 
 /// `html` with the path of the site in the addresses that browsers follow or load. Text, code, comments,
 /// and scripts stay as they are.
-pub fn SitePath.html(site: SitePath, move html: str) -> str {
+pub fn SitePath.html(site: SitePath, move html: str, from: str = "") -> str {
     if site.at.is_empty() { return html }
     let r = Rewrite { out: "", done: 0u64 }
     let spots: Vec<AttributeSpot> = Vec.new()
@@ -540,11 +618,11 @@ pub fn SitePath.html(site: SitePath, move html: str) -> str {
             }
         }
         if is_named(html, start, end, "meta") {
-            if site.meta(html, spots) is .Some((a, text)) { r.put(html, a.value, a.end, text) }
+            if site.meta(html, spots, from) is .Some((a, text)) { r.put(html, a.value, a.end, text) }
             continue
         }
         for a in spots {
-            if site.attribute(html, (start, end), a) is .Some(text) { r.put(html, a.value, a.end, text) }
+            if site.attribute(html, (start, end), a, from) is .Some(text) { r.put(html, a.value, a.end, text) }
         }
         if foreign {
             if closed { continue }
@@ -552,7 +630,7 @@ pub fn SitePath.html(site: SitePath, move html: str) -> str {
             // Its text ends at the next tag.
             if is_named(html, start, end, "style") {
                 let stop = html.find_from("<", i) ?? n
-                if site.css(html[i..stop]) is .Some(css) { r.put(html, i, stop, css) }
+                if site.css(html[i..stop], from) is .Some(css) { r.put(html, i, stop, css) }
                 i = stop
             }
         }
@@ -561,7 +639,7 @@ pub fn SitePath.html(site: SitePath, move html: str) -> str {
         if is_named(html, start, end, "plaintext") { break }
         if is_one_of(html, start, end, ["script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes"]) {
             let stop = script_end(html, i, html[start..end])
-            if is_named(html, start, end, "style") && site.css(html[i..stop]) is .Some(css) { r.put(html, i, stop, css) }
+            if is_named(html, start, end, "style") && site.css(html[i..stop], from) is .Some(css) { r.put(html, i, stop, css) }
             i = stop
         }
     }
@@ -618,12 +696,12 @@ pub fn SitePath.file(site: SitePath, rel: str, move bytes: Vec<u8>) -> Vec<u8> {
 
 /// Markdown with the path in its links and pictures, or `None` when nothing changes. `tags` tells
 /// whether HTML in it counts.
-pub fn SitePath.markdown(site: SitePath, body: str, tags: bool) -> Option<str> {
+pub fn SitePath.markdown(site: SitePath, body: str, tags: bool, from: str = "") -> Option<str> {
     if site.at.is_empty() || !(body.contains("](") || body.contains("]:") || (tags && body.contains("<"))) { return .None }
     let r = Rewrite { out: "", done: 0u64 }
     for (start, end) in link_spots(body) {
         if start < r.done || !is_whole_link(body, start, end, tags) { continue }
-        if site.address(body[start..end], true) is .Some(next) { r.put(body, start, end, next) }
+        if site.address(body[start..end], true, from) is .Some(next) { r.put(body, start, end, next) }
     }
     r.finish(body)
 }

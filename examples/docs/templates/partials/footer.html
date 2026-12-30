@@ -1,14 +1,14 @@
 <footer class="site-footer">
   <div class="container footer-inner">
     <p>{% if site.footer.text %}{{ site.footer.text }}{% else %}© {{ site.title }}{% if site.author %} · {{ site.author }}{% endif %}{% endif %}</p>
-    <nav aria-label="Footer">
+    <nav aria-label="{{ ui.footer }}">
       <ul class="footer-links">
         {% if site.footer.links %}
         {% for item in site.footer.links %}<li><a href="{{ item.url }}">{{ item.title }}</a></li>
         {% endfor %}
         {% else %}
         {% if site.feed_url %}<li><a href="{{ site.feed_url }}">RSS</a></li>{% endif %}
-        <li><a href="/sitemap.xml">Sitemap</a></li>
+        <li><a href="/sitemap.xml">{{ ui.sitemap }}</a></li>
         <li><a href="/llms.txt">llms.txt</a></li>
         {% endif %}
       </ul>

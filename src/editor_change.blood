@@ -351,7 +351,7 @@ priv fn copied_links(p: Preview, text: str, from: str, to: str) -> str needs { s
 
 /// The file `path` of the collection `kind`, for the links in it.
 priv fn link_from(p: Preview, kind: DocKind, path: str) -> LinkFrom {
-    LinkFrom { kind: kind, rel: path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()].clone(), version: "" }
+    LinkFrom { kind: kind, rel: path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()].clone(), version: "", lang: "" }
 }
 
 /// Update the links in one document.

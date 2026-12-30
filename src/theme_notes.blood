@@ -58,6 +58,12 @@ const THEME_NOTES: str = r#"
 0.22.0 templates/partials/version-menu.html | A menu with the versions of the docs, and a note on pages of older ones, on sites with `docs_versions`.
 0.22.0 templates/doc.html | Loads the version menu on sites with `docs_versions`.
 0.22.0 templates/search.html | Search in an older version of the docs stays in that version.
+0.24.0 templates/partials/language-menu.html templates/partials/header.html templates/partials/icon.html | A menu with the languages of the site, on sites with `languages`.
+0.24.0 static/style.css templates/partials/styles.html templates/partials/look.html | Works from right to left too, for languages such as Arabic and Hebrew.
+0.24.0 templates/base.html | Says the direction of the text, and tells search engines about the same page in other languages. Words such as "Skip to content" come from redpen in the language of the site.
+0.24.0 templates/doc.html | Words such as "Next" and "On this page" come from redpen in the language of the page, which `ui` in site.yaml can change.
+0.24.0 templates/404.html | The words come from redpen in the language of the site, and the link to search is shorter.
+0.24.0 templates/partials/nav-links.html templates/archive.html templates/blog.html templates/docs.html templates/index.html templates/page.html templates/partials/docs-sidebar.html templates/partials/footer.html templates/partials/menu-section.html templates/partials/menu.html templates/partials/page-script.html templates/partials/pagination.html templates/partials/post-card.html templates/partials/scheme-switch.html templates/partials/search-panel.html templates/partials/version-menu.html templates/post.html templates/search.html templates/tag.html templates/tags.html templates/topic.html templates/topics.html | Fixed words such as "Search" come from redpen in the language of the site, which `ui` in site.yaml can change.
 "#
 
 /// The notes about `path` in `release`.

@@ -5,10 +5,10 @@
   {% for section in docs_nav %}
   {% if section.pages %}
   <section class="post-card docs-card">
-    <h2 class="post-card-title"><a href="{{ section.url }}">{{ section.title | default("Overview") }}</a></h2>
+    <h2 class="post-card-title"><a href="{{ section.url }}">{{ section.title | default(ui.overview) }}</a></h2>
     <ul>
       {% for item in section.pages %}
-      <li><a href="{{ item.url }}">{{ item.label | default(item.title) }}</a>{% if item.description %}<span>{{ item.description }}</span>{% endif %}</li>
+      <li{% if item.lang %} lang="{{ item.lang }}"{% endif %}><a href="{{ item.url }}">{{ item.label | default(item.title) }}</a>{% if item.description %}<span>{% if item.lang %}<bdi>{{ item.description }}</bdi>{% else %}{{ item.description }}{% endif %}</span>{% endif %}</li>
       {% endfor %}
     </ul>
   </section>

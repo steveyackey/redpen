@@ -45,17 +45,29 @@ priv fn current_docs(b: SiteBuild) -> Vec<Doc> {
 
 /// The broken links of all pages in `b`. `root` is the folder of the site and `files` are its static files.
 /// Published pages may not lead to a draft, also when drafts are shown.
-priv fn broken_links(b: SiteBuild, root: str, files: Set<str>) -> Vec<BrokenLink> needs { std.sys.Fs } {
+priv fn broken_links(b: SiteBuild, root: str, files: Set<str>, others: Set<str> = Set.new()) -> Vec<BrokenLink> needs { std.sys.Fs } {
     let docs = site_docs(b)
     let goals = LinkGoals { routes: Map.new(), files: files.clone(), drafts: Set.new(), asked: Map.new() }
+    // From the site of a language, links lead to the whole main site as well.
+    for rel in others.items_view() { goals.files.insert(rel.clone()) }
     for job in build_jobs(b) { for rel in job_paths(b, job) { goals.routes.insert(rel.clone(), job) } }
+    for i in 0..b.languages.len() { for rel in planned_paths(b.languages[i], build_jobs(b.languages[i])) { goals.files.insert(rel.clone()) } }
     for rule in redirect_sources("$root/${b.cfg.static_dir}") { goals.files.insert(audit_resolve_target("", rule)) }
     for d in docs {
         for a in d.aliases { goals.files.insert(audit_resolve_target("", percent_decode(normalize_url(a)))) }
         if d.draft && !b.cfg.include_drafts { goals.drafts.insert(d.output_path.clone()) }
     }
     let out: Vec<BrokenLink> = Vec.new()
+    let everything: Set<str> = Set.new()
+    if !b.languages.is_empty() {
+        for rel in goals.files.items_view() { everything.insert(rel.clone()) }
+        for rel in goals.routes.keys_view() {
+            everything.insert(rel.clone())
+            everything.insert("${b.cfg.language}/$rel")
+        }
+    }
     for d in docs {
+        if !d.stand_in.is_empty() { continue }
         if !d.html.contains("=") { continue }
         let links: Vec<str> = Vec.new()
         let ids: Set<str> = Set.new()
@@ -71,6 +83,7 @@ priv fn broken_links(b: SiteBuild, root: str, files: Set<str>) -> Vec<BrokenLink
             }
         }
     }
+    for i in 0..b.languages.len() { out.append_move(broken_links(b.languages[i], "$root/-", files, everything)) }
     out
 }
 

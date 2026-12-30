@@ -23,7 +23,7 @@ These files are next to this one. `redpen skill print references/content.md` pri
 
 | File | Read it when you |
 | --- | --- |
-| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, versions of the docs, links, tags, topics, series, images |
+| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, versions of the docs, translations, links, tags, topics, series, images |
 | [`references/shortcodes.md`](references/shortcodes.md) | want callouts, tabs, steps, cards, figures, or other things that Markdown can't do, or make a component of the site's own |
 | [`references/owners.md`](references/owners.md) | work for someone who doesn't write code, or put a site online: how to talk about it, what common requests need, publishing |
 | [`references/configuration.md`](references/configuration.md) | change `site.yaml`, or run a program such as Tailwind at each build (`hooks`) |
@@ -110,6 +110,7 @@ pub fn embedded_skill_files() -> Vec<SkillFile> {
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create a post/page/doc; `doc` writes docs frontmatter and honors `--section`/`--order`. The file gets today's date in the local time zone (`TZ`) |
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md` |
 | `redpen new version NAME [--from OLD] [--json] [DIR]` | Keep the present docs as version OLD and go on with NAME; see [Versions](content.md#versions-of-the-docs) |
+| `redpen new translation CODE [PAGE] [--json] [DIR]` | Start a language, or copy PAGE as a draft to translate; see [Translations](content.md#translations) |
 | `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) |
 | `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page, or doc (confirm before destructive use) |
 | `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |
@@ -147,6 +148,7 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--jso
 | `posts_dir` / `pages_dir` | `content/posts` / `content/pages` | Markdown collections |
 | `docs_dir` | `content/docs` | Docs collection root; docs mode activates when it has Markdown |
 | `templates_dir` / `static_dir` / `output_dir` | `templates` / `static` / `public` | Paths relative to site root |
+| `languages`, `ui` | none | Languages of the site, the main one first: `[en, de]`, or `{code: de, name: Deutsch}`. Let `redpen new translation` write it; see [Translations](content.md#translations). `ui` changes words of the theme on such a site; for one language, `languages: [de]` turns them on |
 | `redpen` | none | The release the site was last updated to. Only `redpen update` changes it: don't raise or delete it to get a build through, update redpen instead. A deploy workflow needs this version or a newer one |
 | `hooks` | none | Programs to run before and after a build; see [Hooks](#hooks) |
 | `blog_path` | `blog` | URL prefix for posts and the blog index; empty disables the blog index |
@@ -286,6 +288,19 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 - Never build a version by hand: the command also keeps the links of the copy in the copy. `redpen search` and the search index have only the current docs; look for old text with `grep` in `content/docs-versions/`.
 - `redpen remove` takes a page of an old version only by its full path or address.
 
+## Translations
+
+A site can be in several languages. `languages: [en, de]` in `site.yaml` lists them, the main one first; it keeps its addresses, and German is at `/de/`.
+
+1. `redpen new translation de` starts a language. Translate the texts in `content/translations/de/site.yaml` (title, menu, footer). Settings other than texts stay in the main `site.yaml`.
+2. `redpen new translation de docs/install` copies a page to `content/translations/de/docs/install.md` as a draft. Translate `title`, `description`, `sidebar_label`, and the body, then remove `draft: true`. Keep the file name, `translation_of`, code, and links as they are: a link to an original leads to the translation if there is one.
+3. `redpen check` lists docs that are missing, and translations whose original changed. After you brought one up to date, set `translation_of` to the value in the message. Don't set it without reading what changed.
+
+- Docs that are not translated show the original with a note; posts and pages are left out. So translate the pages that matter first, and don't copy pages without translating them.
+- When you rename an original, rename its translations in the same way. When you change its text, tell the person which translations are now behind, or update them too.
+- `ui` in either `site.yaml` changes a word of the theme, such as `ui: {search: Find}`, and gives the words of a language that redpen has none for; `check` says when it has none.
+- `redpen search --language de` and `redpen remove` with the full path work on translations. The visual editor does not edit them yet.
+
 ## Blog: tags, archive, topics
 
 - **Singular `tag`:** frontmatter `tag: "AI"` is appended to `tags` when non-empty and not already present; `tags` order is preserved. Each tag gets `/tags/<slug>/` (+ pagination). Extras like `readTime` and `tagColor` are arbitrary frontmatter exposed as `page.readTime`/`page.tagColor`.
@@ -380,6 +395,7 @@ The first two parts are for a person who asks for a post or a change and doesn't
 | "Change the address" | Rename the file or set `slug`, and add the old address to `aliases`, so that old links still work where the host reads `_redirects` |
 | "Use this photo" | Put it in `static/images/` and describe the picture in the alt text. `redpen optimize-images` shrinks **every** picture of the site in place, so run it with `--dry-run` first, and keep copies outside the site of what it lists. A phone photo says where it was taken: the command removes that from JPEG and PNG, but not from WebP, so save such a photo as JPEG first. Most browsers can't show an iPhone's HEIC file: convert it to JPEG too |
 | "I don't like how it looks" | Change `theme` in `site.yaml` first; see **Change the look** in `SKILL.md`. Show one or two choices rather than asking for colors in numbers |
+| "Can we have it in Spanish too?" | See **Translations** in `content.md`. Ask which pages matter, translate those, and have someone who speaks the language read them before they go online. Say that the other docs show the original with a note |
 | "Undo that" | Reverse your own edit by hand when it isn't committed: restoring the whole file also loses other changes in it. Before a change to many files, keep a copy |
 | "Is it up to date?" | `redpen update --check`, tell them what it says, then `--yes` after their yes; see **Install and update** in `cli.md`. Show them the site after the update, before it goes online |
 
@@ -613,6 +629,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 - `paginator`: on paginated blog/tag pages — see below.
 - `related`, `series`, `series_name`, `has_series`: on `post.html`.
 - `docs_nav` / `docs_sections`: sections `{title, slug, url, collapsed, pages: [{title, label, url, description, order, current}]}`; `prev_doc` / `next_doc` on docs pages; `docs` count on the docs index. Section `url` is the section `index.md` URL when present, else its first visible doc URL.
+- The fixed words of the theme are `{{ ui.search }}`, `{{ ui.next }}`, and so on; all names are at <https://use-redpen.dev/docs/reference/template-context/#words>. Use them in a template of a site with `languages`, so that they change with the language. Such a site also has `site.text_dir` (`ltr`/`rtl`), `languages` (`[{code, name, dir, url, current, translated}]`), and `hreflang` (`[{code, url}]`). The theme shows the menu with `{% if languages %}{% include "partials/language-menu.html" %}{% endif %}` in `partials/header.html`. In CSS, write `margin-inline-start` rather than `margin-left`, so that right-to-left languages work.
 - With `docs_versions`, docs pages have `page.docs_version`, `page.docs_versions` (`[{name, url, current, latest, same_page}]`, current docs first), and on old pages `page.newer_docs` (one such item). The theme shows them with `{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}` in `doc.html`. Use `site.search_url` instead of `/search/`, so that search stays in the version.
 - `tags` (`tags.html`): list of `{name, slug, url, count}`; `tag` (`tag.html`): current `{name, slug, url, count}`.
 - `newer` / `older` (`post.html`): adjacent post summaries or `Null`.

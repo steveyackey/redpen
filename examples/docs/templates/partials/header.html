@@ -1,17 +1,17 @@
 <header class="site-header">
   <div class="container header-inner">
     <a class="brand" href="/"{% if page.url == "/" %} aria-current="page"{% endif %}>{% if site.logo %}<img src="{{ site.logo }}" alt="">{% endif %}<span>{{ site.title }}</span></a>
-    <nav class="site-nav" aria-label="Primary">
+    <nav class="site-nav" aria-label="{{ ui.main_menu }}">
       <ul>{% include "partials/nav-links.html" %}</ul>
     </nav>
     <div class="header-tools">
       {% if site.search_ui %}
-      {% if site.page_script and site.search_index and page.url != "/search/" %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
-      <a class="search-button" href="{{ site.search_url | default("/search/") }}" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span></a>
+      {% if site.page_script and site.search_index and page.url != "/search/" %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
+      <a class="search-button" href="{{ site.search_url | default("/search/") }}" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span></a>
       {% endif %}
-      {% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
+      {% if languages %}{% include "partials/language-menu.html" %}{% endif %}{% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
       {% if site.page_script and site.theme.switch %}{% include "partials/scheme-switch.html" %}{% endif %}
-      {% if site.theme.menu == "label" %}<button type="button" class="menu-button menu-label" popovertarget="site-menu">{% include "partials/icon.html" with name="menu" %}Menu</button>{% else %}<button type="button" class="icon-button menu-button" popovertarget="site-menu" aria-label="Menu">{% include "partials/icon.html" with name="menu" %}</button>{% endif %}
+      {% if site.theme.menu == "label" %}<button type="button" class="menu-button menu-label" popovertarget="site-menu">{% include "partials/icon.html" with name="menu" %}{{ ui.menu }}</button>{% else %}<button type="button" class="icon-button menu-button" popovertarget="site-menu" aria-label="{{ ui.menu }}">{% include "partials/icon.html" with name="menu" %}</button>{% endif %}
     </div>
   </div>
   {% include "partials/menu.html" %}

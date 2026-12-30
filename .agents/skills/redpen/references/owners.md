@@ -22,6 +22,7 @@ The first two parts are for a person who asks for a post or a change and doesn't
 | "Change the address" | Rename the file or set `slug`, and add the old address to `aliases`, so that old links still work where the host reads `_redirects` |
 | "Use this photo" | Put it in `static/images/` and describe the picture in the alt text. `redpen optimize-images` shrinks **every** picture of the site in place, so run it with `--dry-run` first, and keep copies outside the site of what it lists. A phone photo says where it was taken: the command removes that from JPEG and PNG, but not from WebP, so save such a photo as JPEG first. Most browsers can't show an iPhone's HEIC file: convert it to JPEG too |
 | "I don't like how it looks" | Change `theme` in `site.yaml` first; see **Change the look** in `SKILL.md`. Show one or two choices rather than asking for colors in numbers |
+| "Can we have it in Spanish too?" | See **Translations** in `content.md`. Ask which pages matter, translate those, and have someone who speaks the language read them before they go online. Say that the other docs show the original with a note |
 | "Undo that" | Reverse your own edit by hand when it isn't committed: restoring the whole file also loses other changes in it. Before a change to many files, keep a copy |
 | "Is it up to date?" | `redpen update --check`, tell them what it says, then `--yes` after their yes; see **Install and update** in `cli.md`. Show them the site after the update, before it goes online |
 

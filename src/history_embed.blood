@@ -800,6 +800,36 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
 /* Forced colors drop backgrounds and show clear borders, so the current item needs its own mark. */
   .docs-nav-link[aria-current="page"], .menu-body li > a[aria-current], .pagination a[aria-current="page"] { outline: 2px solid Highlight; }
 /* The mode you are in: a sun in light mode and a moon in dark mode. The button's name says what it does. */
+.skip-link { position: absolute; inset-inline-start: -9999px; top: 0; z-index: 10; padding: .625rem 1rem; background: var(--text); color: var(--bg); border-radius: 0 0 var(--radius) 0; font-weight: 600; }
+.skip-link:focus { inset-inline-start: 0; }
+.site-nav ul { margin-inline-start: -.75rem; }
+.header-tools { display: flex; align-items: center; gap: .25rem; margin-inline-start: auto; }
+.header-tools > :is(.icon-links, .icon-button, .language-menu):has(+ .menu-button) { margin-inline-end: -.75rem; }
+.search-button kbd { margin-inline-start: auto; }
+  .search-button { min-width: 13rem; min-height: 2.375rem; margin-inline-end: .25rem; border: var(--line); border-radius: var(--radius-s); background: var(--surface); }
+  .header-tools > .search-button:has(+ .menu-button), .header-tools > .search-open:has(+ .search-button + .menu-button) { margin-inline-end: 0; }
+    .header-tools > .menu-button { display: inline-grid; margin-inline-end: -.75rem; color: var(--text); }
+    .header-tools > .menu-label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: 0; margin-inline-start: .375rem; padding: 0; padding-inline: .75rem .875rem; border: 0; border-radius: var(--pill); background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); font: inherit; font-size: var(--t-s); font-weight: 600; cursor: pointer; }
+    .site-menu { inset: calc(var(--bar) + .5rem) auto auto; inset-inline-end: var(--gutter); width: 22rem; max-height: calc(100dvh - var(--bar) - 1.5rem); border-radius: var(--radius-l); box-shadow: 0 0 0 1px var(--border), 0 1rem 3rem var(--shadow); }
+.menu-head { display: flex; align-items: center; justify-content: space-between; padding: .625rem 0 .375rem; padding-inline: 1.25rem .625rem; }
+.menu-docs summary > .icon { width: 1.125rem; height: 1.125rem; margin-inline-start: auto; color: var(--muted); }
+.menu-docs details ul { margin: 0 0 .5rem; margin-inline-start: .75rem; padding-inline-start: .5rem; border-inline-start: var(--line); }
+.prose ul, .prose ol { padding-inline-start: 1.375rem; }
+.prose blockquote { margin-inline: 0; padding: .125rem 1.25rem; border-inline-start: 2px solid var(--accent); color: var(--muted); }
+.prose th, .prose td { padding: .625rem .75rem; border-bottom: var(--line); text-align: start; vertical-align: top; }
+.prose input[type="checkbox"] { margin-inline-end: .375rem; accent-color: var(--accent); }
+.prose li:has(> input[type="checkbox"]) { list-style: none; margin-inline-start: -1.25rem; }
+.post-nav-next, .doc-pager-next { margin-inline-start: auto; text-align: end; }
+.docs-menu-arrow { margin-inline-start: auto; }
+.breadcrumbs li + li::before { content: "/"; margin-inline-end: .375rem; }
+.toc ol ol, .toc ol ul, .toc ul ol, .toc ul ul { padding-inline-start: 1rem; }
+.toc-box > summary::after { content: ""; width: .5rem; height: .5rem; margin: 0 0 .25rem; margin-inline-end: .25rem; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.series ol { margin: 0; padding-inline-start: 1.25rem; }
+.steps > ol > li { position: relative; margin: 0 0 1rem; padding-inline-start: 2.5rem; counter-increment: step; }
+.steps > ol > li::before { content: counter(step); position: absolute; inset-inline-start: 0; top: 0; display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border: var(--line); border-radius: var(--pill); background: var(--surface); color: var(--accent); font-size: var(--t-xs); font-weight: 700; line-height: 1; }
+.search-result .tag { margin-inline-start: .375rem; }
+/* Code reads from left to right in every language. */
+[dir="rtl"] :is(pre, code, kbd, samp) { direction: ltr; text-align: left; unicode-bidi: isolate; }
 {% extends "base.html" %}
 {% block title %}Page not found · {{ site.title }}{% endblock %}
 {% block content %}
@@ -816,6 +846,8 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
   <p class="lead">{{ page.description | default(site.description) }}</p>
   <p><a class="button" href="/">Go back home</a></p>
   {% if site.search_ui %}<p class="empty">Or <a href="{{ site.search_url | default("/search/") }}">search the site</a>.</p>{% endif %}
+  <p><a class="button" href="/">{{ ui.go_home }}</a></p>
+  {% if site.search_ui %}<p class="empty"><a href="{{ site.search_url | default("/search/") }}">{{ ui.search_site }}</a></p>{% endif %}
 <header class="page-header">
   <h1>{{ page.title | default("Archive") }}</h1>
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
@@ -837,6 +869,8 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
 {% else %}
 <p class="empty">No posts yet.</p>
 {% endif %}
+  <h1>{{ page.title | default(ui.archive) }}</h1>
+<p class="empty">{{ ui.no_posts }}</p>
 <!doctype html>
 <html lang="{{ site.language | default("en") }}">
 <head>
@@ -952,6 +986,9 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
   </main>
   {% include "partials/custom-bottom.html" %}
   {% include "partials/footer.html" %}{% if site.page_script %}{% include "partials/search-panel.html" %}{% endif %}
+<html lang="{{ site.language | default("en") }}"{% if site.text_dir == "rtl" %} dir="rtl"{% endif %}>
+  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}{% for l in hreflang %}<link rel="alternate" hreflang="{{ l.code }}" href="{{ l.url }}">{% endfor %}
+  <a class="skip-link" href="#main">{{ ui.skip }}</a>
 {% block title %}{{ page.title }} · {{ site.title }}{% endblock %}
 <section>
 <header class="section-head">
@@ -976,6 +1013,7 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
 {% block main_class %}container{% if site.theme.posts != "list" %} container-wide{% endif %}{% endblock %}
 <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
   {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
+  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_posts }}</p>{% endfor %}
 {% block main_class %}wrap wrap-wide{% endblock %}
 {% block head %}
 <script type="application/ld+json">
@@ -1053,6 +1091,16 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
       {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>Next</span>{{ next_doc.title }}</a>{% endif %}
   </div>
   <div class="docs-main">{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}
+  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ shown_language | default(site.language) | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
+    <nav class="breadcrumbs" aria-label="{{ ui.breadcrumb }}">
+          <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.title }}</h1>
+          {% if page.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description }}</p>{% endif %}
+          <summary>{{ ui.on_this_page }}</summary>
+          {% if page.updated %}<p>{{ ui.updated }} <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+          {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>{% endif %}
+    <nav class="doc-pager" aria-label="{{ ui.docs_navigation }}">
+      {% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>{{ ui.previous }}</span>{% if prev_doc.lang %}<bdi lang="{{ prev_doc.lang }}">{{ prev_doc.title }}</bdi>{% else %}{{ prev_doc.title }}{% endif %}</a>{% endif %}
+      {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>{{ ui.next }}</span>{% if next_doc.lang %}<bdi lang="{{ next_doc.lang }}">{{ next_doc.title }}</bdi>{% else %}{{ next_doc.title }}{% endif %}</a>{% endif %}
 {% block title %}{{ page.title | default(site.docs_title) | default("Docs") }} · {{ site.title }}{% endblock %}
 <header class="section-head docs-header">
 <h1>{{ page.title | default(site.docs_title) | default("Docs") }}</h1>
@@ -1079,6 +1127,8 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
       {% endfor %}
     </ul>
   </section>
+    <h2 class="post-card-title"><a href="{{ section.url }}">{{ section.title | default(ui.overview) }}</a></h2>
+      <li{% if item.lang %} lang="{{ item.lang }}"{% endif %}><a href="{{ item.url }}">{{ item.label | default(item.title) }}</a>{% if item.description %}<span>{% if item.lang %}<bdi>{{ item.description }}</bdi>{% else %}{{ item.description }}{% endif %}</span>{% endif %}</li>
 {% block title %}{{ site.title }}{% endblock %}
 <section class="hero">
 <h1>{{ site.title }}</h1>
@@ -1132,6 +1182,18 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
       <span class="link-card-title">{{ topic.name }}</span>
       <span class="link-card-description">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</span>
     </a>
+  <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ hero.title | default(page.title) | default(site.title) }}</h1>
+  {% if page.description or site.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description | default(site.description) }}</p>{% endif %}
+    {% if site.has_docs %}<a class="button" href="{{ site.docs_url }}">{{ ui.read_docs }}</a>{% endif %}
+    {% if site.blog_path %}<a class="button{% if site.has_docs %} secondary{% endif %}" href="/{{ site.blog_path }}/">{{ ui.read_blog }}</a>{% endif %}
+    <h2 id="latest-posts">{{ ui.latest_posts }}</h2>
+    {% if site.blog_path %}<a class="more" href="/{{ site.blog_path }}/">{{ ui.all_posts }} {% if site.text_dir == "rtl" %}←{% else %}→{% endif %}</a>{% endif %}
+    {% for post in posts | limit(6) %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_posts }}</p>{% endfor %}
+  <div class="section-head"><h2 id="latest-posts">{{ ui.latest_posts }}</h2></div>
+  <p class="empty">{{ ui.no_posts }}</p>
+    <h2 id="topics">{{ ui.topics }}</h2>
+    <a class="more" href="/topics/">{{ ui.all_topics }} {% if site.text_dir == "rtl" %}←{% else %}→{% endif %}</a>
+      <span class="link-card-description">{% if topic.count == 1 %}{{ ui.one_post }}{% else %}{{ ui.n_posts | replace("{n}", topic.count) }}{% endif %}</span>
 <article class="page prose">
 {% if (page.toc | length) > 1 %}{% include "partials/toc.html" %}{% endif %}
 {% block main_class %}container{% if page.layout == "wide" %} container-wide{% endif %}{% endblock %}
@@ -1146,6 +1208,7 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
   <footer class="post-footer">
     <p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>
   </footer>
+    <p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>
 {# Yours: shown at the end of every page, above the footer. `redpen update-theme` keeps it. #}
 {# Yours: what you write here goes into the <head> of every page. `redpen update-theme` keeps it. #}
 {# Yours: shown at the top of every page, above the bar. `redpen update-theme` keeps it. #}
@@ -1192,6 +1255,12 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
       <div class="docs-nav-section docs-nav-closed"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default("Overview") }}</a></div>
       {% endif %}
   </details>
+<aside class="docs-sidebar{% if listed < 18 %} docs-sidebar-short{% endif %}" aria-label="{{ ui.documentation }}">
+      <span class="docs-menu-label">{{ ui.menu }}</span>
+    <nav class="docs-nav" aria-label="{{ ui.docs }}">
+        <p class="docs-nav-title">{{ section.title | default(ui.overview) }}</p>
+          <li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.lang %} lang="{{ item.lang }}"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+      <div class="docs-nav-section docs-nav-closed"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default(ui.overview) }}</a></div>
 {% if font == "sans" %}ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif
 {% elif font == "serif" %}ui-serif, "Iowan Old Style", Charter, "Palatino Linotype", "Source Serif 4", Georgia, serif
 {% elif font == "rounded" %}ui-rounded, "SF Pro Rounded", Quicksand, Nunito, "Arial Rounded MT Bold", Calibri, sans-serif
@@ -1209,6 +1278,8 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
         <li><a href="/sitemap.xml">Sitemap</a></li>
         <li><a href="/llms.txt">llms.txt</a></li>
       </ul>
+    <nav aria-label="{{ ui.footer }}">
+        <li><a href="/sitemap.xml">{{ ui.sitemap }}</a></li>
   <div class="container header-inner">
     <a class="brand" href="/"{% if page.url == "/" %} aria-current="page"{% endif %}>{% if site.logo %}<img src="{{ site.logo }}" alt="">{% endif %}<span>{{ site.title }}</span></a>
     <nav class="site-nav" aria-label="Primary">
@@ -1221,6 +1292,11 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
       {% if site.page_script and site.theme.switch %}{% include "partials/scheme-switch.html" %}{% endif %}
       {% if site.theme.menu == "label" %}<button type="button" class="menu-button menu-label" popovertarget="site-menu">{% include "partials/icon.html" with name="menu" %}Menu</button>{% else %}<button type="button" class="icon-button menu-button" popovertarget="site-menu" aria-label="Menu">{% include "partials/icon.html" with name="menu" %}</button>{% endif %}
   {% include "partials/menu.html" %}
+    <nav class="site-nav" aria-label="{{ ui.main_menu }}">
+      {% if site.page_script and site.search_index and page.url != "/search/" %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
+      <a class="search-button" href="{{ site.search_url | default("/search/") }}" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span></a>
+      {% if languages %}{% include "partials/language-menu.html" %}{% endif %}{% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
+      {% if site.theme.menu == "label" %}<button type="button" class="menu-button menu-label" popovertarget="site-menu">{% include "partials/icon.html" with name="menu" %}{{ ui.menu }}</button>{% else %}<button type="button" class="icon-button menu-button" popovertarget="site-menu" aria-label="{{ ui.menu }}">{% include "partials/icon.html" with name="menu" %}</button>{% endif %}
 {% for item in site.links %}<li><a class="icon-button" href="{{ item.url }}" aria-label="{{ item.title }}">{% include "partials/icon.html" with name=item.icon %}</a></li>{% endfor %}
 {% if name == "search" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm9 2-4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
 {% elif name == "menu" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5.5h20M2 12h20M2 18.5h20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -1242,10 +1318,24 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
 {% elif name %}<img class="icon" src="{{ name }}" width="20" height="20" alt="">{% endif %}
 {% elif name == "moon" %}<svg class="icon scheme-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
 {% elif name == "sun" %}<svg class="icon scheme-light" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0-14v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+{% elif name == "language" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0 0c-2.5-2.4-3.8-5.4-3.8-9S9.5 5.4 12 3c2.5 2.4 3.8 5.4 3.8 9s-1.3 6.6-3.8 9ZM3.5 9h17M3.5 15h17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<style>
+.language-menu { position: relative; }
+.language-menu summary { list-style: none; }
+.language-menu summary::-webkit-details-marker { display: none; }
+.language-menu ul { position: absolute; z-index: 5; top: calc(100% + 4px); inset-inline-end: 0; min-width: 11rem; max-height: 70vh; overflow-y: auto; box-sizing: border-box; margin: 0; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius-s, .4rem); background: var(--bg); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .2); list-style: none; }
+.language-menu a { display: flex; align-items: center; min-height: var(--control, 44px); padding: 0 .75rem; border-radius: var(--radius-s, .4rem); color: var(--text, inherit); font-size: var(--t-s, .9rem); text-decoration: none; white-space: nowrap; }
+.language-menu a:hover { background: rgb(128 128 128 / .14); }
+.language-menu [aria-current] { font-weight: 700; }
+.language-menu [aria-current]::after { content: "\2713" / ""; margin-inline-start: .6rem; }
+</style>
+<details class="language-menu">
+  <summary class="icon-button" aria-label="{{ ui.language }}">{% include "partials/icon.html" with name="language" %}</summary>
+  <ul>
+    {% for l in languages %}<li><a href="{{ l.url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.current %} aria-current="true"{% endif %}><bdi>{{ l.name }}</bdi></a></li>
 {# What `theme` in site.yaml changes. The values are yours, so they are written as they are, without "<". #}
 {% if site.theme %}
 {% set t = site.theme %}
-<style>
 {% if t.header == "static" %}.site-header { position: static; }{% endif %}
 {% if t.nav_align == "center" %}@media (min-width: 56rem) { .header-inner { display: grid; grid-template-columns: 1fr auto 1fr; } .header-tools { justify-self: end; } }
 {% elif t.nav_align == "right" %}@media (min-width: 56rem) { .site-nav { margin-left: auto; } .header-tools { margin-left: 0; } }{% endif %}
@@ -1266,9 +1356,10 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
 {% if t.font %}:root { --sans: {% include "partials/font.html" with font=t.font %}; }{% endif %}
 {% if t.heading_font %}:root { --heading: {% include "partials/font.html" with font=t.heading_font %}; }{% endif %}
 {% if t.tokens %}:root { {% for name, value in t.tokens %}--{{ name }}: {{ value | replace("<", "") | safe }}; {% endfor %}}{% endif %}
-</style>
 {% for file in t.css %}<link rel="stylesheet" href="{{ file }}">
+{% elif t.nav_align == "right" %}@media (min-width: 56rem) { .site-nav { margin-inline-start: auto; } .header-tools { margin-inline-start: 0; } }{% endif %}
 {% if section.icon %}<span class="menu-icon">{% include "partials/icon.html" with name=section.icon %}</span>{% endif %}<span>{{ section.title | default("Overview") }}{% if section.hint %}<small>{{ section.hint }}</small>{% endif %}</span>
+{% if section.icon %}<span class="menu-icon">{% include "partials/icon.html" with name=section.icon %}</span>{% endif %}<span>{{ section.title | default(ui.overview) }}{% if section.hint %}<small>{{ section.hint }}</small>{% endif %}</span>
 <div id="site-menu" class="site-menu" popover role="dialog" aria-label="Menu">
   <div class="menu-head">
     <p class="menu-title">{{ site.title }}</p>
@@ -1289,11 +1380,18 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
     {% if site.links or (site.page_script and site.theme.switch) %}
     <div class="menu-tools">
   </nav>
+<div id="site-menu" class="site-menu" popover role="dialog" aria-label="{{ ui.menu }}">
+    <button type="button" class="icon-button" popovertarget="site-menu" popovertargetaction="hide" aria-label="{{ ui.close_menu }}" autofocus>{% include "partials/icon.html" with name="close" %}</button>
+  <nav class="menu-body" aria-label="{{ ui.menu }}">
+          {% for item in section.pages %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.lang %} lang="{{ item.lang }}"{% endif %}>{{ item.label | default(item.title) }}</a></li>
 {% if site.nav %}
 {% for item in site.nav %}<li><a href="{{ item.url }}"{% if page.url == item.url %} aria-current="page"{% elif item.url != "/" and page.url and item.url in page.url %} aria-current="true"{% endif %}>{{ item.title }}</a></li>
 {% if site.has_docs %}<li><a href="{{ site.docs_url }}"{% if page.url == site.docs_url %} aria-current="page"{% elif page.is_doc %} aria-current="true"{% endif %}>{{ site.docs_title | default("Docs") }}</a></li>{% endif %}
 {% if site.blog_path %}<li><a href="/{{ site.blog_path }}/"{% if page.url == "/" ~ site.blog_path ~ "/" %} aria-current="page"{% elif page.is_post %} aria-current="true"{% endif %}>{{ site.blog_title | default("Blog") }}</a></li>
 <li><a href="/tags/"{% if page.url == "/tags/" %} aria-current="page"{% endif %}>Tags</a></li>{% endif %}
+{% if site.has_docs %}<li><a href="{{ site.docs_url }}"{% if page.url == site.docs_url %} aria-current="page"{% elif page.is_doc %} aria-current="true"{% endif %}>{{ site.docs_title | default(ui.docs) }}</a></li>{% endif %}
+{% if site.blog_path %}<li><a href="/{{ site.blog_path }}/"{% if page.url == "/" ~ site.blog_path ~ "/" %} aria-current="page"{% elif page.is_post %} aria-current="true"{% endif %}>{{ site.blog_title | default(ui.blog) }}</a></li>
+<li><a href="/tags/"{% if page.url == "/tags/" %} aria-current="page"{% endif %}>{{ ui.tags }}</a></li>{% endif %}
 .search-open, .search-panel { display: none; }
   .search-open { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: .95rem; cursor: pointer; }
   .search-open:hover { color: inherit; text-decoration: underline; }
@@ -1327,6 +1425,7 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .search-panel [role=option] { display: block; padding: .6rem .5rem; border-radius: var(--radius-s, .4rem); color: inherit; text-decoration: none; }
 .search-panel [role=option]:hover, .search-panel [aria-selected=true] { background: rgb(128 128 128 / .14); }
 .copy { position: absolute; top: .3rem; right: .3rem; min-width: 44px; min-height: 28px; padding: 0 .6rem; border: 1px solid var(--border); border-radius: var(--radius-s, .35rem); background: var(--bg); color: inherit; font: inherit; font-size: .8rem; cursor: pointer; }
+.search-panel small { margin-inline-start: .5rem; color: var(--muted); }
 {% if paginator and paginator.total_pages > 1 %}
 <nav class="pagination" aria-label="Pagination">
 {% if paginator.prev_url %}<a class="pagination-prev" href="{{ paginator.prev_url }}" rel="prev">← Previous</a>{% endif %}
@@ -1342,6 +1441,9 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
     <li>{% if p.gap %}<span class="pagination-gap">…</span>{% else %}<a href="{{ p.url }}"{% if p.current %} aria-current="page"{% endif %}>{{ p.page }}</a>{% endif %}</li>
   </ol>
   {% if paginator.next_url %}<a class="pagination-next" href="{{ paginator.next_url }}" rel="next">Next <span aria-hidden="true">→</span></a>{% endif %}
+<nav class="pagination" aria-label="{{ ui.pagination }}">
+  {% if paginator.prev_url %}<a class="pagination-prev" href="{{ paginator.prev_url }}" rel="prev"><span aria-hidden="true">{% if site.text_dir == "rtl" %}→{% else %}←{% endif %}</span> {{ ui.previous }}</a>{% endif %}
+  {% if paginator.next_url %}<a class="pagination-next" href="{{ paginator.next_url }}" rel="next">{{ ui.next }} <span aria-hidden="true">{% if site.text_dir == "rtl" %}←{% else %}→{% endif %}</span></a>{% endif %}
 <article class="post-card">
   <h2 class="post-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>
   <p class="post-meta">
@@ -1353,8 +1455,11 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
   {% if post.tag_links %}
   <ul class="tags" aria-label="Tags">
     {% for t in post.tag_links %}<li><a class="tag" href="{{ t.url }}">{{ t.name }}</a></li>{% endfor %}
+    {% if post.reading_time %}<span>{{ ui.min_read | replace("{n}", post.reading_time) }}</span>{% endif %}
+  <ul class="tags" aria-label="{{ ui.tags }}">
 <button type="button" class="icon-button scheme-switch" aria-label="Switch between light and dark">{% include "partials/icon.html" with name="moon" %}{% include "partials/icon.html" with name="sun" %}</button>
 <button type="button" class="icon-button scheme-switch" aria-label="Switch between light and dark" data-light="Switch to dark mode" data-dark="Switch to light mode">{% include "partials/icon.html" with name="moon" %}{% include "partials/icon.html" with name="sun" %}</button>
+<button type="button" class="icon-button scheme-switch" aria-label="{{ ui.switch_scheme }}" data-light="{{ ui.to_dark }}" data-dark="{{ ui.to_light }}">{% include "partials/icon.html" with name="moon" %}{% include "partials/icon.html" with name="sun" %}</button>
 {% if site.page_script and site.search_ui and site.search_index and page.url != "/search/" %}
 <div id="search-panel" class="search-panel" popover role="dialog" aria-label="Search">
   <form action="{{ site.search_url }}" role="search">
@@ -1363,6 +1468,11 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
   </form>
   <p role="status">Press Enter to search.</p>
   <div id="search-results" aria-label="Results"></div>
+<div id="search-panel" class="search-panel" popover role="dialog" aria-label="{{ ui.search }}">
+    <input name="q" type="search" placeholder="{{ ui.search }}" aria-label="{{ ui.search }}" autocomplete="off" enterkeyhint="search" autofocus>
+    <button type="button" popovertarget="search-panel" popovertargetaction="hide">{{ ui.close }}</button>
+  <p role="status">{{ ui.press_enter }}</p>
+  <div id="search-results" aria-label="{{ ui.results }}"></div>
 {% if page.has_toc %}{{ page.toc_html | safe }}{% endif %}
 .version-menu { position: relative; width: fit-content; margin: 0 0 1rem; }
 .version-menu summary { display: flex; align-items: center; gap: .4rem; min-height: var(--control, 44px); padding: 0 .75rem; border: 1px solid var(--field, currentColor); border-radius: var(--radius-s, .4rem); font-size: var(--t-s, .9rem); cursor: pointer; list-style: none; }
@@ -1380,8 +1490,14 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 {% if page.newer_docs %}<p class="version-note" role="note">This page is about version {{ page.docs_version }}. {% if page.newer_docs.same_page %}<a href="{{ page.newer_docs.url }}">Read it for version {{ page.newer_docs.name }}</a>, the latest.{% else %}The latest is <a href="{{ page.newer_docs.url }}">version {{ page.newer_docs.name }}</a>, which doesn't have this page.{% endif %}</p>{% endif %}
 <details class="version-menu">
   <summary>Version {{ page.docs_version }}</summary>
-  <ul>
     {% for v in page.docs_versions %}<li><a href="{{ v.url }}"{% if v.current %} aria-current="true"{% endif %}>{{ v.name }}{% if v.latest %} (latest){% endif %}</a></li>
+.version-menu summary::after { content: ""; width: .4em; height: .4em; margin: -.2em 0 0; margin-inline-start: .2em; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.version-menu ul { position: absolute; z-index: 5; top: calc(100% + 4px); inset-inline-start: 0; min-width: 100%; box-sizing: border-box; margin: 0; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius-s, .4rem); background: var(--bg); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .2); list-style: none; }
+.version-menu a[aria-current]::after { content: "\2713" / ""; margin-inline-start: .6rem; }
+.version-note { margin: 0 0 1rem; padding: .75rem 1rem; border: 1px solid var(--border); border-inline-start: 4px solid var(--accent, currentColor); border-radius: var(--radius-s, .4rem); }
+{% if page.newer_docs %}<p class="version-note" role="note">{{ ui.old_version | replace("{version}", page.docs_version) }} <a href="{{ page.newer_docs.url }}">{% if page.newer_docs.same_page %}{{ ui.same_page_latest | replace("{version}", page.newer_docs.name) }}{% else %}{{ ui.other_page_latest | replace("{version}", page.newer_docs.name) }}{% endif %}</a></p>{% endif %}
+  <summary>{{ ui.version | replace("{version}", page.docs_version) }}</summary>
+    {% for v in page.docs_versions %}<li><a href="{{ v.url }}"{% if v.current %} aria-current="true"{% endif %}>{% if v.latest %}{{ ui.version_latest | replace("{version}", v.name) }}{% else %}{{ v.name }}{% endif %}</a></li>
 <article class="post prose">
 <p class="meta"><time datetime="{{ page.date }}">{{ page.date_human }}</time> · {{ page.reading_time }} min read{% if page.draft %} · <span class="badge">Draft</span>{% endif %}</p>
 {% if page.tag_links %}<ul class="tags" aria-label="Tags">{% for tag in page.tag_links %}<li><a href="{{ tag.url }}">{{ tag.name }}</a></li>{% endfor %}</ul>{% endif %}
@@ -1433,6 +1549,18 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
     <li class="post-card related-card">
       <h3 class="post-card-title"><a href="{{ item.url }}">{{ item.title }}</a></h3>
       {% if item.description %}<p class="post-card-excerpt">{{ item.description }}</p>{% elif item.excerpt %}<p class="post-card-excerpt">{{ item.excerpt }}</p>{% endif %}
+      {% if page.author or site.author %}{% set author = page.author | default(site.author) %}<span>{{ ui.by | replace("{name}", author) }}</span><span aria-hidden="true">·</span>{% endif %}
+      {% if page.reading_time %}<span>{{ ui.min_read | replace("{n}", page.reading_time) }}</span>{% endif %}
+      {% if page.word_count %}<span>{{ ui.words | replace("{n}", page.word_count) }}</span>{% endif %}
+    <ul class="tags" aria-label="{{ ui.tags }}">
+  <aside class="series" aria-label="{{ ui.series }}">
+    <p class="series-title">{{ ui.series_name | replace("{name}", page.series_name) }}</p>
+    {% if page.updated %}<p>{{ ui.updated }} <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+    {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>{% endif %}
+<nav class="post-nav" aria-label="{{ ui.post_navigation }}">
+  {% if newer %}<a class="post-nav-prev" href="{{ newer.url }}" rel="prev"><span>{{ ui.newer }}</span>{{ newer.title }}</a>{% endif %}
+  {% if older %}<a class="post-nav-next" href="{{ older.url }}" rel="next"><span>{{ ui.older }}</span>{{ older.title }}</a>{% endif %}
+  <h2 id="related-title">{{ ui.related_posts }}</h2>
 {% block title %}Search · {{ site.title }}{% endblock %}
 <h1>Search</h1>
 <p class="lead">Search posts, pages, and docs. The catalog below works without JavaScript; with scripts enabled it filters the full index as you type.</p>
@@ -1528,6 +1656,14 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 <form class="search-form" action="{{ site.search_url | default("/search/") }}" method="get" role="search">
   <label for="search-input">Search {% if page.url == "/search/" %}this site{% else %}these docs{% endif %}</label>
 <noscript><p class="search-noscript">The list above has every page. The same data is in <a href="{{ site.search_index_url | default("/search-index.json") }}">search-index.json</a>.</p></noscript>
+  <p class="lead">{{ ui.search_lead }}</p>
+  <label for="search-input">{% if page.url == "/search/" %}{{ ui.search_site }}{% else %}{{ ui.search_these_docs }}{% endif %}</label>
+    <input id="search-input" name="q" type="search" placeholder="{{ ui.search }}" autocomplete="off" enterkeyhint="search" autofocus>
+    <button class="button" type="submit">{{ ui.search }}</button>
+<p id="search-status" class="search-status" role="status" aria-live="polite">{% if search_entries %}{% set n = search_entries | length %}{{ ui.all_pages | replace("{n}", n) }}{% else %}{{ ui.nothing_indexed }}{% endif %}</p>
+    <span class="tag">{{ entry.label | default(entry.kind) | default("page") }}</span>
+  <li class="empty">{{ ui.nothing_indexed }}</li>
+<noscript><p class="search-noscript">{{ ui.search_list_note }} <a href="{{ site.search_index_url | default("/search-index.json") }}">search-index.json</a>.</p></noscript>
 <header>
 <h1>Tag: {{ tag.name }}</h1>
 <p class="lead">{{ tag.count }} post{% if tag.count != 1 %}s{% endif %}</p>
@@ -1536,6 +1672,8 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 <p class="more"><a href="/tags/">← All tags</a></p>
   <p class="lead">{% if paginator and paginator.total_items %}{% if paginator.total_items == 1 %}1 post{% else %}{{ paginator.total_items }} posts{% endif %}{% else %}{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}{% endif %} tagged “{{ tag.name }}” · <a href="/tags/">All tags</a></p>
   {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts with this tag yet.</p>{% endfor %}
+  {% if paginator and paginator.total_items %}{% set n = paginator.total_items %}{% else %}{% set n = posts | length %}{% endif %}{% if n == 1 %}{% set count = ui.one_post %}{% else %}{% set count = ui.n_posts | replace("{n}", n) %}{% endif %}<p class="lead">{{ ui.tagged | replace("{posts}", count) | replace("{name}", tag.name) }} · <a href="/tags/">{{ ui.all_tags }}</a></p>
+  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_tagged_posts }}</p>{% endfor %}
 <h1>Tags</h1>
 <p class="lead">Browse posts by topic.</p>
 {% if tags %}
@@ -1545,9 +1683,13 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 <p>No tags yet.</p>
   {% for t in tags %}<li><a class="tag" href="{{ t.url }}">{{ t.name }} <span class="tag-count">{{ t.count }}</span></a></li>{% endfor %}
 <p class="empty">No tags yet.</p>
+<p class="empty">{{ ui.no_tags }}</p>
   <p class="lead">{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}</p>
   <p class="post-meta"><a href="/topics/">← All topics</a></p>
   {% for post in posts %}{% include "partials/post-card.html" with post=post %}{% else %}<p class="empty">No posts in this topic yet.</p>{% endfor %}
+  <p class="lead">{% set n = posts | length %}{% if n == 1 %}{{ ui.one_post }}{% else %}{{ ui.n_posts | replace("{n}", n) }}{% endif %}</p>
+  <p class="post-meta"><a href="/topics/">{% if site.text_dir == "rtl" %}→{% else %}←{% endif %} {{ ui.all_topics }}</a></p>
+  {% for post in posts %}{% include "partials/post-card.html" with post=post %}{% else %}<p class="empty">{{ ui.no_topic_posts }}</p>{% endfor %}
   <h1>{{ page.title | default("Topics") }}</h1>
 <div class="cards">
   {% for topic in topics %}
@@ -1558,6 +1700,9 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
       {% for t in topic.tags %}<li><span class="tag">{{ t }}</span></li>{% endfor %}
   </article>
 <p class="empty">No topics yet.</p>
+  <h1>{{ page.title | default(ui.topics) }}</h1>
+    <p class="post-meta">{% if topic.count == 1 %}{{ ui.one_post }}{% else %}{{ ui.n_posts | replace("{n}", topic.count) }}{% endif %}</p>
+<p class="empty">{{ ui.no_topics }}</p>
 /* redpen default theme: zero JavaScript, system fonts, light/dark aware. */
   --bg: #fdfdfc; --surface: #f4f4f0; --text: #1b1b18; --muted: #5a5a54;
   --border: #e1e1da; --line: 1px solid var(--border); --accent: #1d4ed8; --accent-hover: #1e3a8a;
@@ -2297,6 +2442,35 @@ p.callout-title{margin:0 0 .25rem;color:var(--ca);font-weight:700}
 .link-card:hover{border-color:var(--field);box-shadow:0 .5rem 1.5rem var(--shadow);color:var(--text)}
 .link-card-title{color:var(--text);font-weight:600}
 @media (forced-colors:active){.docs-nav-link[aria-current="page"],.menu-body li>a[aria-current],.pagination a[aria-current="page"]{outline:2px solid Highlight}
+.skip-link{position:absolute;inset-inline-start:-9999px;top:0;z-index:10;padding:.625rem 1rem;background:var(--text);color:var(--bg);border-radius:0 0 var(--radius) 0;font-weight:600}
+.skip-link:focus{inset-inline-start:0}
+.site-nav ul{margin-inline-start:-.75rem}
+.header-tools{display:flex;align-items:center;gap:.25rem;margin-inline-start:auto}
+.header-tools>:is(.icon-links,.icon-button,.language-menu):has(+ .menu-button){margin-inline-end:-.75rem}
+.search-button kbd{margin-inline-start:auto}
+@media (min-width:56rem){.search-button{min-width:13rem;min-height:2.375rem;margin-inline-end:.25rem;border:var(--line);border-radius:var(--radius-s);background:var(--surface)}
+.header-tools>.search-button:has(+ .menu-button),.header-tools>.search-open:has(+ .search-button + .menu-button){margin-inline-end:0}
+@supports selector(:popover-open){@media (max-width:55.99rem){.header-tools>.menu-button{display:inline-grid;margin-inline-end:-.75rem;color:var(--text)}
+.header-tools>.menu-label{display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem;margin:0;margin-inline-start:.375rem;padding:0;padding-inline:.75rem .875rem;border:0;border-radius:var(--pill);background:var(--surface);box-shadow:inset 0 0 0 1px var(--border);font:inherit;font-size:var(--t-s);font-weight:600;cursor:pointer}
+@media (min-width:40rem) and (max-width:55.99rem){.site-menu{inset:calc(var(--bar) + .5rem) auto auto;inset-inline-end:var(--gutter);width:22rem;max-height:calc(100dvh - var(--bar) - 1.5rem);border-radius:var(--radius-l);box-shadow:0 0 0 1px var(--border),0 1rem 3rem var(--shadow)}
+.menu-head{display:flex;align-items:center;justify-content:space-between;padding:.625rem 0 .375rem;padding-inline:1.25rem .625rem}
+.menu-docs summary>.icon{width:1.125rem;height:1.125rem;margin-inline-start:auto;color:var(--muted)}
+.menu-docs details ul{margin:0 0 .5rem;margin-inline-start:.75rem;padding-inline-start:.5rem;border-inline-start:var(--line)}
+.prose ul,.prose ol{padding-inline-start:1.375rem}
+.prose blockquote{margin-inline:0;padding:.125rem 1.25rem;border-inline-start:2px solid var(--accent);color:var(--muted)}
+.prose th,.prose td{padding:.625rem .75rem;border-bottom:var(--line);text-align:start;vertical-align:top}
+.prose input[type="checkbox"]{margin-inline-end:.375rem;accent-color:var(--accent)}
+.prose li:has(>input[type="checkbox"]){list-style:none;margin-inline-start:-1.25rem}
+.post-nav-next,.doc-pager-next{margin-inline-start:auto;text-align:end}
+.docs-menu-arrow{margin-inline-start:auto}
+.breadcrumbs li + li::before{content:"/";margin-inline-end:.375rem}
+.toc ol ol,.toc ol ul,.toc ul ol,.toc ul ul{padding-inline-start:1rem}
+.toc-box>summary::after{content:"";width:.5rem;height:.5rem;margin:0 0 .25rem;margin-inline-end:.25rem;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.series ol{margin:0;padding-inline-start:1.25rem}
+.steps>ol>li{position:relative;margin:0 0 1rem;padding-inline-start:2.5rem;counter-increment:step}
+.steps>ol>li::before{content:counter(step);position:absolute;inset-inline-start:0;top:0;display:grid;place-items:center;width:1.65rem;height:1.65rem;border:var(--line);border-radius:var(--pill);background:var(--surface);color:var(--accent);font-size:var(--t-xs);font-weight:700;line-height:1}
+.search-result .tag{margin-inline-start:.375rem}
+[dir="rtl"] :is(pre,code,kbd,samp){direction:ltr;text-align:left;unicode-bidi:isolate}
   <p class="lead">Find posts, pages, and documentation. The catalog below is rendered at build time and works without JavaScript; when scripts are enabled it filters the full index as you type.</p>
     <input id="search-input" name="q" type="search" placeholder="Search posts, pages, and docs" autocomplete="off">
     var terms = q.toLowerCase().split(/\s+/).filter(function (t) { return t.length > 0; });
@@ -2322,174 +2496,235 @@ starter static/style.css 0.9.0 lines 9-17,303-321,441,323-324,442,18-42,326-329,
 starter static/style.css 0.10.0 lines 9-17,303-321,441,323-324,442,18-42,326-329,43-58,33,330-331,33,59-66,332,68,33,333,70-71,334,73-79,335-336,33,82,337,84,338,278-279,339,88-89,340-343,260-261,96,281,344-346,101,282,347-348,283-284,349,107-108,64,109,350-352,113-114,33,115,353,117-118,354,120-121,109,350,355,113,33,123,356,286-288,357-358,361-365,132-147,270,148,366,443-450,33,150-152,367,154-155,368-369,158-161,33,276,289,451,371-372,166,452,373,244,374,246,375,248-252,170,460-461,376,172,273,174-176,453-454,377-380,294-295,381,185,382-392,186-187,393,189,394-395,275,459,193-194,296,396,298,397-402,299,206,403-405,210,462,406,212,407-408,300,409,217,410-412,221,463-465,222-223,413-415,277,416-417,230,418,232,466-470,235,471-474,239,253-256,58,455-458,424-430,432-435,58,33,240,436-437,33,438-440,33
 starter static/style.css 0.15.0 lines 475-476,9-10,477-481,303,482-498,33,330,499,33,59,500,62,501-503,33,504-515,8,516-521,278,522-544,33,545-548,33,8,549-559,58,560-561,58,562-568,429,58,33,569-589,8,590-616,8,617-633,8,634-640,8,641-643,358,644-670,443-450,33,671-681,8,682-684,8,685-687,158,688-690,8,691-692,176,453-454,373,244,693,246,694,248-252,695,460-461,696-710,298,397,711,541,712-714,33,253,715,255-256,58,33,545,716,33,8,717-724,382-383,725,385,726-731,391,732,253,455-458,424,733,426-427,734,429-430,432-434,735,58,33,736-738,8,739-744,8,745-746,299,747-756,8,757-759,230,8,760-776,8,777-780,8,781-786,8,787-794,463-465,8,795,439,796,33,8
 starter static/style.css 0.17.2 lines 475-476,9-10,477-481,303,482-498,33,330,499,33,59,500,62,501-503,33,504-515,8,516-521,278,522-531,797,533-544,33,545-548,33,8,549-559,58,560-561,58,562-568,429,58,33,569-589,8,590-616,8,617-633,8,634-640,8,641-643,358,644-670,443-450,33,671-681,8,682-684,8,685-687,158,688-690,8,691-692,176,453-454,373,244,693,246,694,248-252,695,460-461,696-710,298,397,711,541,712-714,33,253,715,255-256,58,33,545,716,33,8,717-724,382-383,725,385,726-731,391,732,253,455-458,424,733,426-427,734,429-430,432-434,735,58,33,736-738,8,739-744,8,745-746,299,747-756,8,757-759,230,8,760-776,8,777-780,8,781-786,8,787-794,463-465,8,795,439,796,33,8
-starter templates/404.html 0.1.0 lines 798-807
-starter templates/404.html 0.7.6 lines 798-804,808,806-807
-starter templates/404.html 0.15.0 lines 798,800-801,809-813,806-807,8
-starter templates/archive.html 0.15.0 lines 798,800,814-834,807,8
-starter templates/base.html 0.1.0 lines 835-881,831,817,882-888,831,889-891
-starter templates/base.html 0.4.0 lines 835-841,892,842-850,893-897,852-863,898,865-881,831,817,882-888,831,889-891
-starter templates/base.html 0.5.0 lines 835-841,892,842-850,893-897,852-863,898-899,866-877,900,879-881,831,817,882-888,831,901,890-891
-starter templates/base.html 0.7.3 lines 835-841,892,842-843,902,846-850,893-897,852-863,898-899,866-877,900,879-881,831,817,882-888,831,901,890-891
-starter templates/base.html 0.15.0 lines 835-837,903-927,910,928-933,830,910,934-935,930,936-939,936,940,938,910,941-942,866-867,943-946,883,947-949,890-891,8
-starter templates/blog.html 0.1.0 lines 798,950,800,951-955,831,817,956-967,880,832,968,834,969,806-807
-starter templates/blog.html 0.4.0 lines 798,950,800,951-955,831,817,956-960,970,962-967,880,832,968,834,969,806-807
-starter templates/blog.html 0.7.6 lines 798,950,800,951,814,954-955,817,956-960,970,962-967,880,832,968,834,969,806-807
-starter templates/blog.html 0.15.0 lines 798,971,800,814,810,816-817,972-973,831,969,807,8
-starter templates/doc.html 0.1.0 lines 798,974-978,807,800,979-986,881,834,987-989,954,990,817,991-995,889,834,965,996,831,997-1000,881,834,831,831,807
-starter templates/doc.html 0.4.0 lines 798,974-975,1001-1003,807,800,979-986,881,834,987-989,954,990,817,991-995,889,834,965,996,831,997-1000,881,834,831,831,807
-starter templates/doc.html 0.7.6 lines 798,974-975,1001-1003,807,800,979-981,1004,983-986,881,834,987-989,954,990,817,991,1005,992-995,889,834,965,996,831,997-1000,881,834,831,831,807
-starter templates/doc.html 0.8.0 lines 798,974-975,1001-1003,807,800,979-981,1004,983-986,881,834,987-989,954,990,817,1006-1010,991,831,1005,992-995,889,834,965,831,997-1000,881,834,831,831,807
-starter templates/doc.html 0.15.0 lines 798,1011,975,936,1012,938,1013,936,1014,938,910,807,800,979,1015-1042,1035,1043-1048,1022-1023,1049,831,807,8
-starter templates/doc.html 0.22.0 lines 798,1011,975,936,1012,938,1013,936,1014,938,910,807,800,979,1015,1050,1017-1042,1035,1043-1048,1022-1023,1049,831,807,8
-starter templates/docs.html 0.1.0 lines 798,1051,974,800,1052,953,1053-1054,831,817,1055-1064,967,880,806,834,967,831,834,807
-starter templates/docs.html 0.7.6 lines 1065-1066,1056-1064,967,880,806,834,967,831,834,807
-starter templates/docs.html 0.15.0 lines 1065-1066,1056-1057,1067-1076,910,830-831,834,807,8
-starter templates/index.html 0.1.0 lines 798,1077,800,1078-1080,806,956,1081-1084,831,957-967,880,806,832,1085-1087,806,834,807
-starter templates/index.html 0.15.0 lines 798,1011,800,1088-1095,828,1096-1098,1023,1049,1099,806,1100-1108,830-831,834,1109-1110,834,956,1111-1114,1049,1115-1116,1049,806,1117,1111,1118-1119,806,834,1120-1121,1112,1122-1123,1049,1124-1129,828,1049,806,834,807,8
-starter templates/page.html 0.1.0 lines 798,800,1130,954,991,996,995,965,807
-starter templates/page.html 0.7.6 lines 798,800,1130,989,954,990,817,1131,991,995,965,807
-starter templates/page.html 0.15.0 lines 798,1132,800,1133-1143,910,965,807,8
-starter templates/partials/custom-bottom.html 0.15.0 lines 1144,8
-starter templates/partials/custom-head.html 0.15.0 lines 1145,8
-starter templates/partials/custom-top.html 0.15.0 lines 1146,8
-starter templates/partials/docs-sidebar.html 0.1.0 lines 1056,1147-1150,1058-1059,1151-1153,1063,1154,967,880,831,834,967,881,1155-1156,834
-starter templates/partials/docs-sidebar.html 0.3.1 lines 1056,1147,1157-1163,1150,1058-1059,1151-1153,1063,1154,967,880,831,834,967,881,1155-1156,834
-starter templates/partials/docs-sidebar.html 0.10.0 lines 1056,1147,1157-1163,1150,1058-1059,1151-1153,1063,1154,967,880,831,1164-1165,834,967,881,1155-1156,834
-starter templates/partials/docs-sidebar.html 0.15.0 lines 1056,1166-1188,1074,1022,1189,1156,834,8
-starter templates/partials/font.html 0.15.0 lines 1190-1194,8
-starter templates/partials/footer.html 0.15.0 lines 885,1195-1205,1035,1206,1022,1049,889,8
-starter templates/partials/header.html 0.15.0 lines 869,1207-1210,1022,1211-1214,1188,1215-1217,1044,1049,1218,817,8
-starter templates/partials/icon-links.html 0.15.0 lines 1219,8
-starter templates/partials/icon.html 0.15.0 lines 1220-1237,8
-starter templates/partials/icon.html 0.17.2 lines 1220-1223,1238-1239,1226-1237,8
-starter templates/partials/look.html 0.15.0 lines 1240-1260,33,834,834,1261-1265,967,834,8
-starter templates/partials/menu-section.html 0.15.0 lines 1266,8
-starter templates/partials/menu.html 0.15.0 lines 1267-1270,1049,1271-1277,1177,1278-1281,1183-1184,1282,1186,1283,1188,1074,1044,1023,1284-1285,1215-1216,1044,1023,1286,831,8
-starter templates/partials/nav-links.html 0.15.0 lines 1287-1288,967,832,1289-1291,834,8
-starter templates/partials/page-script.html 0.5.0 lines 1243,1292,550,1293-1296,33,1297-1310,159,1311,33,1312-1313,1264,1314,8
-starter templates/partials/page-script.html 0.14.0 lines 1243,1292,550,1293-1296,33,1297-1310,159,1311,33,1312,1315-1316,1313,1264,1314,8
-starter templates/partials/page-script.html 0.15.0 lines 1243,1317,550,1318,1295-1296,33,1319,1298-1300,1320,1302,1321,1304-1306,1322-1323,1309-1310,159,1311,33,1312,1315-1316,1324,1264,1314,8
-starter templates/partials/pagination.html 0.1.0 lines 1325-1330,967,986,1331,881,834
-starter templates/partials/pagination.html 0.9.0 lines 1325-1328,1332-1333,967,986,1331,881,834
-starter templates/partials/pagination.html 0.15.0 lines 1325-1326,1334-1337,828,1338-1339,881,834,8
-starter templates/partials/post-card.html 0.15.0 lines 1340-1350,829,910,965,8
-starter templates/partials/scheme-switch.html 0.15.0 lines 1351,8
-starter templates/partials/scheme-switch.html 0.17.2 lines 1352,8
-starter templates/partials/search-panel.html 0.5.0 lines 1353-1360,831,834,8
-starter templates/partials/styles.html 0.15.0 rules 863
-starter templates/partials/toc.html 0.1.0 lines 1361
-starter templates/partials/toc.html 0.15.0 lines 1361,8
-starter templates/partials/version-menu.html 0.22.0 lines 1243,1362-1373,1264,1374-1379,828-829,1155,831,8
-starter templates/post.html 0.1.0 lines 798,800,1380,989,954,1381-1382,817,991,996,1383,965,1384-1386,957,1387,880,806,834,1388-1390,957,1391,880,806,834,1392-1395,881,834,807
-starter templates/post.html 0.4.0 lines 798,800,1380,989,954,1396,1382,817,991,996,1383,965,1384-1386,957,1387,880,806,834,1388-1390,957,1391,880,806,834,1392-1395,881,834,807
-starter templates/post.html 0.7.6 lines 798,800,1380,989,954,1396,1382,817,1131,991,1383,965,1384-1386,957,1387,880,806,834,1388-1390,957,1391,880,806,834,1392-1395,881,834,807
-starter templates/post.html 0.15.0 lines 798,800,1397,1134-1135,1398-1405,1136,1406-1408,1075,1023,1137,1409-1414,1074,1415-1416,910,1138-1139,1417,1141,1418-1419,1143,910,965,1392,1420-1422,881,834,1423-1430,827-829,806,834,807,8
-starter templates/search.html 0.1.0 lines 798,1431,974,800,952-953,1432-1433,831,817,1434-1438,831,1439-1447,966,832,1448,967,880,1449-1458,8,1459-1464,58,8,1465-1471,429,1472-1486,58,8,1487-1489,8,1490-1498,1489,1499,978,807
-starter templates/search.html 0.3.1 lines 798,1431,974,800,952-953,1432,1500,831,817,1434-1436,1501,1438,831,1439,1502-1503,1442-1447,966,832,1448,967,880,1449,1504,807
-starter templates/search.html 0.5.0 lines 798,1431,974,800,952-953,1432,1505,831,817,1434-1436,1501,1438,831,1439,1502-1503,1442-1447,966,832,1448,967,880,1506,1504,807
-starter templates/search.html 0.7.6 lines 798,1431,800,814,1432,1505,817,1434-1436,1501,1438,831,1439,1502-1503,1442-1447,966,832,1448,967,880,1506,1504,807
-starter templates/search.html 0.10.0 lines 798,1431,800,814,1432,1505,817,1434-1436,1501,1438,831,1439,1502-1503,1507,1442-1447,966,832,1448,967,834,880,1506,1504,807
-starter templates/search.html 0.15.0 lines 798,800,814,1508-1509,817,1434,1510-1513,1049,1439,1502-1503,1514-1521,926,1522,830,910,880,1506,1504,807,8
-starter templates/search.html 0.22.0 lines 798,800,814,810,1509,817,1523-1524,1511-1513,1049,1439,1502-1503,1514-1521,926,1522,830,910,880,1525,1504,807,8
-starter templates/tag.html 0.1.0 lines 798,950,800,951,1526-1528,817,956-963,965-967,880,832,1529,834,969,1530,806-807
-starter templates/tag.html 0.4.0 lines 798,950,800,951,1526-1528,817,956-960,970,962-963,965-967,880,832,1529,834,969,1530,806-807
-starter templates/tag.html 0.7.6 lines 798,950,800,951,814,1527-1528,817,956-960,970,962-963,965-967,880,832,1529,834,969,1531,806-807
-starter templates/tag.html 0.15.0 lines 798,971,800,814,810,1532,817,972,1533,831,969,807,8
-starter templates/tags.html 0.1.0 lines 798,950,800,951,1526,1534-1535,817,1536-1539,967,880,832,1540,834,806-807
-starter templates/tags.html 0.7.6 lines 798,950,800,951,814,1534-1535,817,1536-1539,967,880,832,1540,834,806-807
-starter templates/tags.html 0.15.0 lines 798,800,814,810,816-817,1536-1537,1541,880,832,1542,834,807,8
-starter templates/topic.html 0.15.0 lines 798,971,800,814,810,1543-1544,817,972,1545,831,807,8
-starter templates/topics.html 0.15.0 lines 798,971,800,814,1546,816-817,1120,1547-1552,1407,1553,1075,1023,1554,830-832,1555,834,807,8
+starter static/style.css 0.24.0 lines 475-476,9-10,477-481,303,482-498,33,330,499,33,59,500,62,501-503,33,504-513,798-799,8,516-521,278,522,800,524-525,801-802,528-531,797,533-537,803,539-541,804,543,805,33,545-548,33,8,549-552,806-807,555-559,58,560,808,58,562-568,429,58,33,809,570-584,810,586,811,588-589,8,590-616,8,617-633,8,634-640,8,641-643,358,644-646,812,648-649,813,651-669,814,443-450,33,671,815-816,674-680,817,8,682-684,8,685-687,158,688-690,8,691-692,176,453-454,373,244,693,246,694,248-250,818,252,695,460-461,696-703,819,705-710,298,397,711,541,712-714,33,253,715,255-256,58,33,545,716,33,8,717-720,820,722-724,382-383,725,385,726-728,821,730-731,391,732,253,455-458,424,733,426-427,734,429-430,432-434,735,58,33,736,822,738,8,739-744,8,745-746,299,747-756,8,757-759,230,8,760-776,8,777-778,823-824,8,781-786,8,787-793,825,463-465,8,795,439,796,33,8,826-827,8
+starter templates/404.html 0.1.0 lines 828-837
+starter templates/404.html 0.7.6 lines 828-834,838,836-837
+starter templates/404.html 0.15.0 lines 828,830-831,839-843,836-837,8
+starter templates/404.html 0.24.0 lines 828,830-831,839-841,844-845,836-837,8
+starter templates/archive.html 0.15.0 lines 828,830,846-866,837,8
+starter templates/archive.html 0.24.0 lines 828,830,846,867,848-864,868,866,837,8
+starter templates/base.html 0.1.0 lines 869-915,863,849,916-922,863,923-925
+starter templates/base.html 0.4.0 lines 869-875,926,876-884,927-931,886-897,932,899-915,863,849,916-922,863,923-925
+starter templates/base.html 0.5.0 lines 869-875,926,876-884,927-931,886-897,932-933,900-911,934,913-915,863,849,916-922,863,935,924-925
+starter templates/base.html 0.7.3 lines 869-875,926,876-877,936,880-884,927-931,886-897,932-933,900-911,934,913-915,863,849,916-922,863,935,924-925
+starter templates/base.html 0.15.0 lines 869-871,937-961,944,962-967,862,944,968-969,964,970-973,970,974,972,944,975-976,900-901,977-980,917,981-983,924-925,8
+starter templates/base.html 0.24.0 lines 869,984,871,937-947,985,949-961,944,962-967,862,944,968-969,964,970-973,970,974,972,944,975-976,900-901,986,978-980,917,981-983,924-925,8
+starter templates/blog.html 0.1.0 lines 828,987,830,988-992,863,849,993-1004,914,864,1005,866,1006,836-837
+starter templates/blog.html 0.4.0 lines 828,987,830,988-992,863,849,993-997,1007,999-1004,914,864,1005,866,1006,836-837
+starter templates/blog.html 0.7.6 lines 828,987,830,988,846,991-992,849,993-997,1007,999-1004,914,864,1005,866,1006,836-837
+starter templates/blog.html 0.15.0 lines 828,1008,830,846,840,848-849,1009-1010,863,1006,837,8
+starter templates/blog.html 0.24.0 lines 828,1008,830,846,840,848-849,1009,1011,863,1006,837,8
+starter templates/doc.html 0.1.0 lines 828,1012-1016,837,830,1017-1024,915,866,1025-1027,991,1028,849,1029-1033,923,866,1002,1034,863,1035-1038,915,866,863,863,837
+starter templates/doc.html 0.4.0 lines 828,1012-1013,1039-1041,837,830,1017-1024,915,866,1025-1027,991,1028,849,1029-1033,923,866,1002,1034,863,1035-1038,915,866,863,863,837
+starter templates/doc.html 0.7.6 lines 828,1012-1013,1039-1041,837,830,1017-1019,1042,1021-1024,915,866,1025-1027,991,1028,849,1029,1043,1030-1033,923,866,1002,1034,863,1035-1038,915,866,863,863,837
+starter templates/doc.html 0.8.0 lines 828,1012-1013,1039-1041,837,830,1017-1019,1042,1021-1024,915,866,1025-1027,991,1028,849,1044-1048,1029,863,1043,1030-1033,923,866,1002,863,1035-1038,915,866,863,863,837
+starter templates/doc.html 0.15.0 lines 828,1049,1013,970,1050,972,1051,970,1052,972,944,837,830,1017,1053-1080,1073,1081-1086,1060-1061,1087,863,837,8
+starter templates/doc.html 0.22.0 lines 828,1049,1013,970,1050,972,1051,970,1052,972,944,837,830,1017,1053,1088,1055-1080,1073,1081-1086,1060-1061,1087,863,837,8
+starter templates/doc.html 0.24.0 lines 828,1049,1013,970,1089,972,1051,970,1052,972,944,837,830,1017,1053,1088,1055,1090,1057-1064,1091-1092,1067-1069,1093,1071-1077,1094-1095,1080,1073,1081-1083,1096-1098,1060-1061,1087,863,837,8
+starter templates/docs.html 0.1.0 lines 828,1099,1012,830,1100,990,1101-1102,863,849,1103-1112,1004,914,836,866,1004,863,866,837
+starter templates/docs.html 0.7.6 lines 1113-1114,1104-1112,1004,914,836,866,1004,863,866,837
+starter templates/docs.html 0.15.0 lines 1113-1114,1104-1105,1115-1124,944,862-863,866,837,8
+starter templates/docs.html 0.24.0 lines 1113-1114,1104-1105,1115-1117,1125,1119-1120,1126,1122-1124,944,862-863,866,837,8
+starter templates/index.html 0.1.0 lines 828,1127,830,1128-1130,836,993,1131-1134,863,994-1004,914,836,864,1135-1137,836,866,837
+starter templates/index.html 0.15.0 lines 828,1049,830,1138-1145,860,1146-1148,1061,1087,1149,836,1150-1158,862-863,866,1159-1160,866,993,1161-1164,1087,1165-1166,1087,836,1167,1161,1168-1169,836,866,1170-1171,1162,1172-1173,1087,1174-1179,860,1087,836,866,837,8
+starter templates/index.html 0.24.0 lines 828,1049,830,1138-1140,1180-1181,1143-1145,860,1146,1182-1183,1061,1087,1149,836,1150-1158,862-863,866,1159-1160,866,993,1161-1162,1184-1185,1087,1165,1186,1087,836,1167,1161,1187-1188,836,866,1170-1171,1162,1189-1190,1087,1174-1177,1191,1179,860,1087,836,866,837,8
+starter templates/page.html 0.1.0 lines 828,830,1192,991,1029,1034,1033,1002,837
+starter templates/page.html 0.7.6 lines 828,830,1192,1027,991,1028,849,1193,1029,1033,1002,837
+starter templates/page.html 0.15.0 lines 828,1194,830,1195-1205,944,1002,837,8
+starter templates/page.html 0.24.0 lines 828,1194,830,1195-1203,1206,1205,944,1002,837,8
+starter templates/partials/custom-bottom.html 0.15.0 lines 1207,8
+starter templates/partials/custom-head.html 0.15.0 lines 1208,8
+starter templates/partials/custom-top.html 0.15.0 lines 1209,8
+starter templates/partials/docs-sidebar.html 0.1.0 lines 1104,1210-1213,1106-1107,1214-1216,1111,1217,1004,914,863,866,1004,915,1218-1219,866
+starter templates/partials/docs-sidebar.html 0.3.1 lines 1104,1210,1220-1226,1213,1106-1107,1214-1216,1111,1217,1004,914,863,866,1004,915,1218-1219,866
+starter templates/partials/docs-sidebar.html 0.10.0 lines 1104,1210,1220-1226,1213,1106-1107,1214-1216,1111,1217,1004,914,863,1227-1228,866,1004,915,1218-1219,866
+starter templates/partials/docs-sidebar.html 0.15.0 lines 1104,1229-1251,1122,1060,1252,1219,866,8
+starter templates/partials/docs-sidebar.html 0.24.0 lines 1104,1229,1253,1231-1233,1254,1235-1237,1255,1239-1241,1256,1243-1244,1257,1246-1249,1258,1251,1122,1060,1252,1219,866,8
+starter templates/partials/font.html 0.15.0 lines 1259-1263,8
+starter templates/partials/footer.html 0.15.0 lines 919,1264-1274,1073,1275,1060,1087,923,8
+starter templates/partials/footer.html 0.24.0 lines 919,1264-1265,1276,1267-1272,1277,1274,1073,1275,1060,1087,923,8
+starter templates/partials/header.html 0.15.0 lines 903,1278-1281,1060,1282-1285,1251,1286-1288,1082,1087,1289,849,8
+starter templates/partials/header.html 0.24.0 lines 903,1278-1279,1290,1281,1060,1282-1283,1291-1292,1251,1293,1287,1294,1082,1087,1289,849,8
+starter templates/partials/icon-links.html 0.15.0 lines 1295,8
+starter templates/partials/icon.html 0.15.0 lines 1296-1313,8
+starter templates/partials/icon.html 0.17.2 lines 1296-1299,1314-1315,1302-1313,8
+starter templates/partials/icon.html 0.24.0 lines 1296-1299,1314-1315,1302-1303,1316,1304-1313,8
+starter templates/partials/language-menu.html 0.24.0 lines 1317-1330,860-861,1218,8
+starter templates/partials/look.html 0.15.0 lines 1331-1333,1317,1334-1350,33,866,866,1351-1353,1326,1354,1004,866,8
+starter templates/partials/look.html 0.24.0 lines 1331-1333,1317,1334-1335,1355,1337-1350,33,866,866,1351-1353,1326,1354,1004,866,8
+starter templates/partials/menu-section.html 0.15.0 lines 1356,8
+starter templates/partials/menu-section.html 0.24.0 lines 1357,8
+starter templates/partials/menu.html 0.15.0 lines 1358-1361,1087,1362-1368,1240,1369-1372,1246-1247,1373,1249,1374,1251,1122,1082,1061,1375-1376,1286-1287,1082,1061,1377,863,8
+starter templates/partials/menu.html 0.24.0 lines 1378,1359-1360,1379,1087,1380,1363-1368,1240,1369-1371,1381,1246-1247,1373,1249,1374,1251,1122,1082,1061,1375-1376,1286-1287,1082,1061,1377,863,8
+starter templates/partials/nav-links.html 0.15.0 lines 1382-1383,1004,864,1384-1386,866,8
+starter templates/partials/nav-links.html 0.24.0 lines 1382-1383,1004,864,1387-1389,866,8
+starter templates/partials/page-script.html 0.5.0 lines 1317,1390,550,1391-1394,33,1395-1408,159,1409,33,1410-1411,1326,1412,8
+starter templates/partials/page-script.html 0.14.0 lines 1317,1390,550,1391-1394,33,1395-1408,159,1409,33,1410,1413-1414,1411,1326,1412,8
+starter templates/partials/page-script.html 0.15.0 lines 1317,1415,550,1416,1393-1394,33,1417,1396-1398,1418,1400,1419,1402-1404,1420-1421,1407-1408,159,1409,33,1410,1413-1414,1422,1326,1412,8
+starter templates/partials/page-script.html 0.24.0 lines 1317,1415,550,1416,1393-1394,33,1417,1396-1398,1418,1400,1419,1402-1404,1420-1421,1423,1408,159,1409,33,1410,1413-1414,1422,1326,1412,8
+starter templates/partials/pagination.html 0.1.0 lines 1424-1429,1004,1024,1430,915,866
+starter templates/partials/pagination.html 0.9.0 lines 1424-1427,1431-1432,1004,1024,1430,915,866
+starter templates/partials/pagination.html 0.15.0 lines 1424-1425,1433-1436,860,1437-1438,915,866,8
+starter templates/partials/pagination.html 0.24.0 lines 1424,1439-1440,1434-1436,860,1437,1441,915,866,8
+starter templates/partials/post-card.html 0.15.0 lines 1442-1452,861,944,1002,8
+starter templates/partials/post-card.html 0.24.0 lines 1442-1446,1453,1448-1450,1454,1452,861,944,1002,8
+starter templates/partials/scheme-switch.html 0.15.0 lines 1455,8
+starter templates/partials/scheme-switch.html 0.17.2 lines 1456,8
+starter templates/partials/scheme-switch.html 0.24.0 lines 1457,8
+starter templates/partials/search-panel.html 0.5.0 lines 1458-1465,863,866,8
+starter templates/partials/search-panel.html 0.24.0 lines 1458,1466,1460,1467-1468,1463,1469-1470,863,866,8
+starter templates/partials/styles.html 0.15.0 rules 897
+starter templates/partials/toc.html 0.1.0 lines 1471
+starter templates/partials/toc.html 0.15.0 lines 1471,8
+starter templates/partials/version-menu.html 0.22.0 lines 1317,1472-1483,1326,1484-1487,1329,1488,860-861,1218,863,8
+starter templates/partials/version-menu.html 0.24.0 lines 1317,1472-1474,1489,1476,1490,1478-1481,1491-1492,1326,1484,1493,1486,1494,1329,1495,860-861,1218,863,8
+starter templates/post.html 0.1.0 lines 828,830,1496,1027,991,1497-1498,849,1029,1034,1499,1002,1500-1502,994,1503,914,836,866,1504-1506,994,1507,914,836,866,1508-1511,915,866,837
+starter templates/post.html 0.4.0 lines 828,830,1496,1027,991,1512,1498,849,1029,1034,1499,1002,1500-1502,994,1503,914,836,866,1504-1506,994,1507,914,836,866,1508-1511,915,866,837
+starter templates/post.html 0.7.6 lines 828,830,1496,1027,991,1512,1498,849,1193,1029,1499,1002,1500-1502,994,1503,914,836,866,1504-1506,994,1507,914,836,866,1508-1511,915,866,837
+starter templates/post.html 0.15.0 lines 828,830,1513,1196-1197,1514-1521,1198,1522-1524,1123,1061,1199,1525-1530,1122,1531-1532,944,1200-1201,1533,1203,1534-1535,1205,944,1002,1508,1536-1538,915,866,1539-1546,859-861,836,866,837,8
+starter templates/post.html 0.24.0 lines 828,830,1513,1196-1197,1514,1547,1516-1517,1548,1519,1549,1521,1198,1522,1550,1524,1123,1061,1199,1525,1551-1552,1528-1530,1122,1531-1532,944,1200-1201,1533,1203,1553-1554,1205,944,1002,1508,1555-1557,915,866,1539-1540,1558,1542-1546,859-861,836,866,837,8
+starter templates/search.html 0.1.0 lines 828,1559,1012,830,989-990,1560-1561,863,849,1562-1566,863,1567-1575,1003,864,1576,1004,914,1577-1586,8,1587-1592,58,8,1593-1599,429,1600-1614,58,8,1615-1617,8,1618-1626,1617,1627,1016,837
+starter templates/search.html 0.3.1 lines 828,1559,1012,830,989-990,1560,1628,863,849,1562-1564,1629,1566,863,1567,1630-1631,1570-1575,1003,864,1576,1004,914,1577,1632,837
+starter templates/search.html 0.5.0 lines 828,1559,1012,830,989-990,1560,1633,863,849,1562-1564,1629,1566,863,1567,1630-1631,1570-1575,1003,864,1576,1004,914,1634,1632,837
+starter templates/search.html 0.7.6 lines 828,1559,830,846,1560,1633,849,1562-1564,1629,1566,863,1567,1630-1631,1570-1575,1003,864,1576,1004,914,1634,1632,837
+starter templates/search.html 0.10.0 lines 828,1559,830,846,1560,1633,849,1562-1564,1629,1566,863,1567,1630-1631,1635,1570-1575,1003,864,1576,1004,866,914,1634,1632,837
+starter templates/search.html 0.15.0 lines 828,830,846,1636-1637,849,1562,1638-1641,1087,1567,1630-1631,1642-1649,960,1650,862,944,914,1634,1632,837,8
+starter templates/search.html 0.22.0 lines 828,830,846,840,1637,849,1651-1652,1639-1641,1087,1567,1630-1631,1642-1649,960,1650,862,944,914,1653,1632,837,8
+starter templates/search.html 0.24.0 lines 828,830,846,840,1654,849,1651,1655,1639,1656-1657,1087,1567,1658,1631,1642-1645,1659,1647-1649,960,1660,862,944,914,1661,1632,837,8
+starter templates/tag.html 0.1.0 lines 828,987,830,988,1662-1664,849,993-1000,1002-1004,914,864,1665,866,1006,1666,836-837
+starter templates/tag.html 0.4.0 lines 828,987,830,988,1662-1664,849,993-997,1007,999-1000,1002-1004,914,864,1665,866,1006,1666,836-837
+starter templates/tag.html 0.7.6 lines 828,987,830,988,846,1663-1664,849,993-997,1007,999-1000,1002-1004,914,864,1665,866,1006,1667,836-837
+starter templates/tag.html 0.15.0 lines 828,1008,830,846,840,1668,849,1009,1669,863,1006,837,8
+starter templates/tag.html 0.24.0 lines 828,1008,830,846,840,1670,849,1009,1671,863,1006,837,8
+starter templates/tags.html 0.1.0 lines 828,987,830,988,1662,1672-1673,849,1674-1677,1004,914,864,1678,866,836-837
+starter templates/tags.html 0.7.6 lines 828,987,830,988,846,1672-1673,849,1674-1677,1004,914,864,1678,866,836-837
+starter templates/tags.html 0.15.0 lines 828,830,846,840,848-849,1674-1675,1679,914,864,1680,866,837,8
+starter templates/tags.html 0.24.0 lines 828,830,846,840,848-849,1674-1675,1679,914,864,1681,866,837,8
+starter templates/topic.html 0.15.0 lines 828,1008,830,846,840,1682-1683,849,1009,1684,863,837,8
+starter templates/topic.html 0.24.0 lines 828,1008,830,846,840,1685-1686,849,1009,1687,863,837,8
+starter templates/topics.html 0.15.0 lines 828,1008,830,846,1688,848-849,1170,1689-1694,1523,1695,1123,1061,1696,862-864,1697,866,837,8
+starter templates/topics.html 0.24.0 lines 828,1008,830,846,1698,848-849,1170,1689-1692,1699,1694,1550,1695,1123,1061,1696,862-864,1700,866,837,8
 theme static/favicon.svg 0.1.0 lines 4-7,3,8
-theme static/style.css 0.1.0 lines 1556,9-10,1557-1559,492,1560-1562,496-497,33-35,1563-1567,58,33,59,62,501-502,1568,33,504-505,1569-1570,510,1571-1572,515,8,1573-1580,8,590,1581-1586,607,1587-1588,610-611,1589,613,1590-1591,616,8,617,1592-1598,8,634,1599-1604,8,641,1605,643,1606,644,1607-1610,649,1611,653,1612-1613,656-666,1614-1617,673,1618,675-676,1619-1621,681,8,682-683,1622,8,685,1623,687,158,1624,8,691,1625-1626,176,1627-1628,170,1629-1635,705-708,1636,298,1637,711,541,712,1638-1639,33,1640-1641,33,8,717,1642-1643,720,1644-1646,185,1647,737-738,8,739-740,1648-1649,743-744,8,745,1650,299,1651-1655,34,1656-1659,33,752,1660-1661,755,1662,8,757-758,1663,230,8,760-761,1664-1670,770,1671,772-773,1672,775-776,8,777-778,1673-1674,8,781,1675,783-784,1676-1677,8,787,1678,790,1679-1682,8
-theme static/style.css 0.3.0 lines 1556,9-10,1557-1559,492,1560-1562,496-497,33-35,1563-1567,58,33,59,62,501-502,1568,33,504-505,1569-1570,510,1571-1572,515,8,1573-1580,8,590,1581-1586,607,1587-1588,610-611,1589,613,1590-1591,616,8,617,1592-1598,8,634,1599-1604,8,641,1605,643,1606,644,1607-1610,649,1611,653,1612-1613,656-666,1614-1617,673,1618,675-676,1619-1621,681,8,682-683,1622,8,685,1623,687,158,1624,8,691,1625-1626,176,1627-1628,170,1629-1635,705-708,1636,298,1637,711,541,712,1638-1639,33,1640-1641,33,8,717,1642,1683,720,1644-1646,185,1647,737-738,8,739-740,1648-1649,743-744,8,745,1650,299,1651-1655,34,1656-1659,33,752,1660-1661,755,1662,8,757-758,1663,230,8,760-761,1664-1670,770,1671,772-773,1672,775-776,8,777-778,1673-1674,8,781,1675,783-784,1676-1677,8,787,1678,790,1679-1682,8
-theme static/style.css 0.3.1 lines 1556,9-10,1557-1559,492,1560-1562,496-497,33-35,1563-1567,58,33,59,62,501-502,1568,33,504-505,1569-1570,510,1571-1572,515,8,1573-1580,8,590,1581-1586,607,1587-1588,610-611,1589,613,1590-1591,616,8,617,1592-1598,8,634,1599-1604,8,641,1605,643,1606,644,1607-1610,649,1611,653,1612-1613,656-666,1614-1617,673,1618,675-676,1619-1621,681,8,682-683,1622,8,685,1623,687,158,1624,8,691,1625-1626,176,1627,244,1684,246,1685,248-252,170,1629-1635,705-708,1636,298,1637,711,541,712,1638,33,253,715,255-256,58,33,545,1686,33,1640-1641,33,8,717,1642,1683,720,1644-1646,185,1647,737-738,8,739-740,1648-1649,743-744,8,745,1650,299,1651-1655,34,1656-1659,33,752,1660-1661,755,1662,8,757-758,1663,230,8,760-761,1664-1670,770,1671,772-773,1672,775-776,8,777-778,1673-1674,8,781,1675,783-784,1676-1677,8,787,1678,790,1679-1682,8
-theme static/style.css 0.5.0 lines 1687,9-10,1557-1559,492,1560-1562,496-497,33-35,1563-1567,58,33,59,62,501-502,1568,33,504-505,1569-1570,510,1571-1572,515,8,1573-1574,1688-1689,1577,1690-1691,1580,8,590,1581-1586,607,1587-1588,610-611,1589,613,1590-1591,616,8,617,1592-1598,8,634,1599-1604,8,641,1605,643,1606,644,1607-1610,649,1611,653,1612-1613,656-667,1692,669,1615-1617,673,1618,675-676,1619-1621,681,8,682-683,1622,8,685,1623,687,158,1624,8,691,1625-1626,176,1627,244,1684,246,1685,248-252,170,1629-1635,705-708,1636,298,1637,711,541,712,1638,33,253,715,255-256,58,33,545,1686,33,1640-1641,33,8,717,1642,1683,720,1644,722,1693,185,1647,737-738,8,739-740,1648-1649,743-744,8,745,1650,299,1651-1655,34,1656-1659,33,752,1660-1661,755,1662,8,757-758,1663,230,8,760-761,1664-1670,770,1671,772-773,1672,775-776,8,777-778,1673-1674,8,781,1675,783-784,1676-1677,8,787,1678,790,1679-1682,8
-theme static/style.css 0.7.6 lines 1687,9-10,1557-1559,492,1560-1562,496-497,33-35,1563-1567,58,33,59,62,501-502,1568,33,504-505,1569-1570,510,1571-1572,515,8,1573-1574,1688-1689,1577,278,1694-1695,1580,8,590,1581-1586,607,1587-1588,610-611,1589,613,1590-1591,616,8,617,1592-1593,1696,629,1697,631,1597-1598,8,634,1599-1604,8,641,1605,643,1606,644,1607-1610,649,1611,653,1612-1613,656-667,1692,669,1615-1617,673,1618,675-676,1619-1621,681,8,682-683,1622,8,685,1623,687,158,1624,8,691,289,1698,1626,176,1627,244,1684,246,1685,248-252,170,1629-1634,1699,705-708,1636,1700,298,1637,711,541,712,1638,33,253,715,255-256,58,33,545,1686,33,1640-1641,33,8,717,1642,1683,720,1644,722,1693,185,1647,737-738,8,739-740,1648-1649,743-744,8,745,1650,299,1651-1655,34,1656-1659,33,752,1660-1661,755,1662,8,757-758,1663,230,8,760-761,1664-1670,770,1671,772-773,1672,775-776,8,777-778,1673-1674,8,781,1675,783-784,1676-1677,8,787-788,1701,790,1679-1680,1702,1682,8
-theme static/style.css 0.8.0 lines 1703,9-10,1557-1558,1704,303,1705-1709,490,1710,492,1560-1562,496-497,33-35,1563,1711-1712,1565-1567,58,33,330,499,33,59,62,501-502,1713,33,504-505,1569,1714,510-511,514-515,8,1573-1574,1715-1716,1577,278,1694,1717,1580,8,590,1581-1582,1718,604,1719-1720,607,1587-1588,610-611,1589,613,1721-1722,616,8,617,1723-1724,628-629,1697,631-633,8,634-635,1725,1601,638-640,8,641,1605,643,358-360,644,1726-1727,647-649,1728,653-667,1729,669,1615-1616,672-677,1620,1730,681,8,682-684,8,685,1731,687,158,688,8,691,289,1732,692,176,373,244,693,246,694,248-252,170,1733,1630,1734,1632,702-710,298,397,711,541,712,33,253,715,255-256,58,33,545,716,33,8,717,1735-1736,720-723,185,382-383,1737,385,726,1738,388-389,1739,391,732,253,422-424,1740,426-427,1741,429-434,735,58,33,736-738,8,739-744,8,745,1742,299,1743,748-753,1744,755-756,8,757-758,1745,230,8,760-761,1746,764,1666-1668,1747,768,770,1748,772-776,8,777-780,8,781-786,8,787-794,8,795,439,1749-1750,33,8
-theme static/style.css 0.8.1 lines 1703,9-10,1557-1558,1704,303,1705,1751,1707-1708,1752,490,1710,492,1560-1562,496-497,33-35,1563,1711-1712,1565-1567,58,33,330,499,33,59,62,501-502,1713,33,504-505,1569,1714,510-511,514-515,8,1573-1574,1715-1716,1577,278,1694,1717,1580,8,590,1581-1582,1718,604,1719-1720,607,1587-1588,610-611,1589,613,1721-1722,616,8,617,1723-1724,628-629,1697,631-633,8,634-635,1725,1601,638-640,8,641,1605,643,358,644,1726-1727,647-649,1728,653-669,1615,443-450,33,1616,672-677,1620,1730,681,8,682-684,8,685,1731,687,158,688,8,691-692,176,453-454,373,244,693,246,694,248-252,170,1733,1630,1734,1632,702-710,298,397,711,541,1753-1754,712,33,253,715,255-256,58,33,545,716,33,8,717,1735-1736,720-723,185,382-383,1737,385,726,1738,388-389,1739,391,732,253,455-458,424,1740,426-427,1741,429-430,432-434,735,58,33,736-738,8,739-744,8,745,1742,299,1743,748-753,1744,755-756,8,757-758,1745,230,8,760-761,1746,764,1666-1668,1747,768,770,1748,772-776,8,777-780,8,781-786,8,787-794,8,795,439,1749-1750,33,8
-theme static/style.css 0.10.0 lines 1703,9-10,1557-1558,1704,303,1705,1751,1707-1708,1752,490,1710,492,1560-1562,496-497,33-35,1563,1711-1712,1565-1567,58,33,330,499,33,59,62,501-502,1713,33,504-505,1569,1714,510-511,514-515,8,1573-1574,1715-1716,1577,278,1694,1717,1580,8,590,1581-1582,1718,604,1719-1720,607,1587-1588,610-611,1589,613,1721-1722,616,8,617,1723-1724,628-629,1697,631-633,8,634-635,1725,1601,638-640,8,641,1605,643,358,644,1726-1727,647-649,1728,653-669,1615,443-450,33,1616,672-677,1620,1730,681,8,682-684,8,685,1731,687,158,688,8,691-692,176,453-454,373,244,693,246,694,248-252,170,460-461,1733,1630,1734,1632,702-710,298,397,711,541,1753-1754,712,33,253,715,255-256,58,33,545,716,33,8,717,1735-1736,720-723,185,382-383,1737,385,726,1738,388-389,1739,391,732,253,455-458,424,1740,426-427,1741,429-430,432-434,735,58,33,736-738,8,739-744,8,745,1742,299,1743,748-753,1744,755-756,8,757-758,1745,230,8,760-761,1746,764,1666-1668,767-776,8,777-780,8,781-786,8,787-794,463-465,8,795,439,1749-1750,33,8
+theme static/style.css 0.1.0 lines 1701,9-10,1702-1704,492,1705-1707,496-497,33-35,1708-1712,58,33,59,62,501-502,1713,33,504-505,1714-1715,510,1716-1717,515,8,1718-1725,8,590,1726-1731,607,1732-1733,610-611,1734,613,1735-1736,616,8,617,1737-1743,8,634,1744-1749,8,641,1750,643,1751,644,1752-1755,649,1756,653,1757-1758,656-666,1759-1762,673,1763,675-676,1764-1766,681,8,682-683,1767,8,685,1768,687,158,1769,8,691,1770-1771,176,1772-1773,170,1774-1780,705-708,1781,298,1782,711,541,712,1783-1784,33,1785-1786,33,8,717,1787-1788,720,1789-1791,185,1792,737-738,8,739-740,1793-1794,743-744,8,745,1795,299,1796-1800,34,1801-1804,33,752,1805-1806,755,1807,8,757-758,1808,230,8,760-761,1809-1815,770,1816,772-773,1817,775-776,8,777-778,1818-1819,8,781,1820,783-784,1821-1822,8,787,1823,790,1824-1827,8
+theme static/style.css 0.3.0 lines 1701,9-10,1702-1704,492,1705-1707,496-497,33-35,1708-1712,58,33,59,62,501-502,1713,33,504-505,1714-1715,510,1716-1717,515,8,1718-1725,8,590,1726-1731,607,1732-1733,610-611,1734,613,1735-1736,616,8,617,1737-1743,8,634,1744-1749,8,641,1750,643,1751,644,1752-1755,649,1756,653,1757-1758,656-666,1759-1762,673,1763,675-676,1764-1766,681,8,682-683,1767,8,685,1768,687,158,1769,8,691,1770-1771,176,1772-1773,170,1774-1780,705-708,1781,298,1782,711,541,712,1783-1784,33,1785-1786,33,8,717,1787,1828,720,1789-1791,185,1792,737-738,8,739-740,1793-1794,743-744,8,745,1795,299,1796-1800,34,1801-1804,33,752,1805-1806,755,1807,8,757-758,1808,230,8,760-761,1809-1815,770,1816,772-773,1817,775-776,8,777-778,1818-1819,8,781,1820,783-784,1821-1822,8,787,1823,790,1824-1827,8
+theme static/style.css 0.3.1 lines 1701,9-10,1702-1704,492,1705-1707,496-497,33-35,1708-1712,58,33,59,62,501-502,1713,33,504-505,1714-1715,510,1716-1717,515,8,1718-1725,8,590,1726-1731,607,1732-1733,610-611,1734,613,1735-1736,616,8,617,1737-1743,8,634,1744-1749,8,641,1750,643,1751,644,1752-1755,649,1756,653,1757-1758,656-666,1759-1762,673,1763,675-676,1764-1766,681,8,682-683,1767,8,685,1768,687,158,1769,8,691,1770-1771,176,1772,244,1829,246,1830,248-252,170,1774-1780,705-708,1781,298,1782,711,541,712,1783,33,253,715,255-256,58,33,545,1831,33,1785-1786,33,8,717,1787,1828,720,1789-1791,185,1792,737-738,8,739-740,1793-1794,743-744,8,745,1795,299,1796-1800,34,1801-1804,33,752,1805-1806,755,1807,8,757-758,1808,230,8,760-761,1809-1815,770,1816,772-773,1817,775-776,8,777-778,1818-1819,8,781,1820,783-784,1821-1822,8,787,1823,790,1824-1827,8
+theme static/style.css 0.5.0 lines 1832,9-10,1702-1704,492,1705-1707,496-497,33-35,1708-1712,58,33,59,62,501-502,1713,33,504-505,1714-1715,510,1716-1717,515,8,1718-1719,1833-1834,1722,1835-1836,1725,8,590,1726-1731,607,1732-1733,610-611,1734,613,1735-1736,616,8,617,1737-1743,8,634,1744-1749,8,641,1750,643,1751,644,1752-1755,649,1756,653,1757-1758,656-667,1837,669,1760-1762,673,1763,675-676,1764-1766,681,8,682-683,1767,8,685,1768,687,158,1769,8,691,1770-1771,176,1772,244,1829,246,1830,248-252,170,1774-1780,705-708,1781,298,1782,711,541,712,1783,33,253,715,255-256,58,33,545,1831,33,1785-1786,33,8,717,1787,1828,720,1789,722,1838,185,1792,737-738,8,739-740,1793-1794,743-744,8,745,1795,299,1796-1800,34,1801-1804,33,752,1805-1806,755,1807,8,757-758,1808,230,8,760-761,1809-1815,770,1816,772-773,1817,775-776,8,777-778,1818-1819,8,781,1820,783-784,1821-1822,8,787,1823,790,1824-1827,8
+theme static/style.css 0.7.6 lines 1832,9-10,1702-1704,492,1705-1707,496-497,33-35,1708-1712,58,33,59,62,501-502,1713,33,504-505,1714-1715,510,1716-1717,515,8,1718-1719,1833-1834,1722,278,1839-1840,1725,8,590,1726-1731,607,1732-1733,610-611,1734,613,1735-1736,616,8,617,1737-1738,1841,629,1842,631,1742-1743,8,634,1744-1749,8,641,1750,643,1751,644,1752-1755,649,1756,653,1757-1758,656-667,1837,669,1760-1762,673,1763,675-676,1764-1766,681,8,682-683,1767,8,685,1768,687,158,1769,8,691,289,1843,1771,176,1772,244,1829,246,1830,248-252,170,1774-1779,1844,705-708,1781,1845,298,1782,711,541,712,1783,33,253,715,255-256,58,33,545,1831,33,1785-1786,33,8,717,1787,1828,720,1789,722,1838,185,1792,737-738,8,739-740,1793-1794,743-744,8,745,1795,299,1796-1800,34,1801-1804,33,752,1805-1806,755,1807,8,757-758,1808,230,8,760-761,1809-1815,770,1816,772-773,1817,775-776,8,777-778,1818-1819,8,781,1820,783-784,1821-1822,8,787-788,1846,790,1824-1825,1847,1827,8
+theme static/style.css 0.8.0 lines 1848,9-10,1702-1703,1849,303,1850-1854,490,1855,492,1705-1707,496-497,33-35,1708,1856-1857,1710-1712,58,33,330,499,33,59,62,501-502,1858,33,504-505,1714,1859,510-511,514-515,8,1718-1719,1860-1861,1722,278,1839,1862,1725,8,590,1726-1727,1863,604,1864-1865,607,1732-1733,610-611,1734,613,1866-1867,616,8,617,1868-1869,628-629,1842,631-633,8,634-635,1870,1746,638-640,8,641,1750,643,358-360,644,1871-1872,647-649,1873,653-667,1874,669,1760-1761,672-677,1765,1875,681,8,682-684,8,685,1876,687,158,688,8,691,289,1877,692,176,373,244,693,246,694,248-252,170,1878,1775,1879,1777,702-710,298,397,711,541,712,33,253,715,255-256,58,33,545,716,33,8,717,1880-1881,720-723,185,382-383,1882,385,726,1883,388-389,1884,391,732,253,422-424,1885,426-427,1886,429-434,735,58,33,736-738,8,739-744,8,745,1887,299,1888,748-753,1889,755-756,8,757-758,1890,230,8,760-761,1891,764,1811-1813,1892,768,770,1893,772-776,8,777-780,8,781-786,8,787-794,8,795,439,1894-1895,33,8
+theme static/style.css 0.8.1 lines 1848,9-10,1702-1703,1849,303,1850,1896,1852-1853,1897,490,1855,492,1705-1707,496-497,33-35,1708,1856-1857,1710-1712,58,33,330,499,33,59,62,501-502,1858,33,504-505,1714,1859,510-511,514-515,8,1718-1719,1860-1861,1722,278,1839,1862,1725,8,590,1726-1727,1863,604,1864-1865,607,1732-1733,610-611,1734,613,1866-1867,616,8,617,1868-1869,628-629,1842,631-633,8,634-635,1870,1746,638-640,8,641,1750,643,358,644,1871-1872,647-649,1873,653-669,1760,443-450,33,1761,672-677,1765,1875,681,8,682-684,8,685,1876,687,158,688,8,691-692,176,453-454,373,244,693,246,694,248-252,170,1878,1775,1879,1777,702-710,298,397,711,541,1898-1899,712,33,253,715,255-256,58,33,545,716,33,8,717,1880-1881,720-723,185,382-383,1882,385,726,1883,388-389,1884,391,732,253,455-458,424,1885,426-427,1886,429-430,432-434,735,58,33,736-738,8,739-744,8,745,1887,299,1888,748-753,1889,755-756,8,757-758,1890,230,8,760-761,1891,764,1811-1813,1892,768,770,1893,772-776,8,777-780,8,781-786,8,787-794,8,795,439,1894-1895,33,8
+theme static/style.css 0.10.0 lines 1848,9-10,1702-1703,1849,303,1850,1896,1852-1853,1897,490,1855,492,1705-1707,496-497,33-35,1708,1856-1857,1710-1712,58,33,330,499,33,59,62,501-502,1858,33,504-505,1714,1859,510-511,514-515,8,1718-1719,1860-1861,1722,278,1839,1862,1725,8,590,1726-1727,1863,604,1864-1865,607,1732-1733,610-611,1734,613,1866-1867,616,8,617,1868-1869,628-629,1842,631-633,8,634-635,1870,1746,638-640,8,641,1750,643,358,644,1871-1872,647-649,1873,653-669,1760,443-450,33,1761,672-677,1765,1875,681,8,682-684,8,685,1876,687,158,688,8,691-692,176,453-454,373,244,693,246,694,248-252,170,460-461,1878,1775,1879,1777,702-710,298,397,711,541,1898-1899,712,33,253,715,255-256,58,33,545,716,33,8,717,1880-1881,720-723,185,382-383,1882,385,726,1883,388-389,1884,391,732,253,455-458,424,1885,426-427,1886,429-430,432-434,735,58,33,736-738,8,739-744,8,745,1887,299,1888,748-753,1889,755-756,8,757-758,1890,230,8,760-761,1891,764,1811-1813,767-776,8,777-780,8,781-786,8,787-794,463-465,8,795,439,1894-1895,33,8
 theme static/style.css 0.15.0 lines 475-476,9-10,477-481,303,482-498,33,330,499,33,59,500,62,501-503,33,504-515,8,516-521,278,522-544,33,545-548,33,8,549-559,58,560-561,58,562-568,429,58,33,569-589,8,590-616,8,617-633,8,634-640,8,641-643,358,644-670,443-450,33,671-681,8,682-684,8,685-687,158,688-690,8,691-692,176,453-454,373,244,693,246,694,248-252,695,460-461,696-710,298,397,711,541,712-714,33,253,715,255-256,58,33,545,716,33,8,717-724,382-383,725,385,726-731,391,732,253,455-458,424,733,426-427,734,429-430,432-434,735,58,33,736-738,8,739-744,8,745-746,299,747-756,8,757-759,230,8,760-776,8,777-780,8,781-786,8,787-794,463-465,8,795,439,796,33,8
 theme static/style.css 0.17.2 lines 475-476,9-10,477-481,303,482-498,33,330,499,33,59,500,62,501-503,33,504-515,8,516-521,278,522-531,797,533-544,33,545-548,33,8,549-559,58,560-561,58,562-568,429,58,33,569-589,8,590-616,8,617-633,8,634-640,8,641-643,358,644-670,443-450,33,671-681,8,682-684,8,685-687,158,688-690,8,691-692,176,453-454,373,244,693,246,694,248-252,695,460-461,696-710,298,397,711,541,712-714,33,253,715,255-256,58,33,545,716,33,8,717-724,382-383,725,385,726-731,391,732,253,455-458,424,733,426-427,734,429-430,432-434,735,58,33,736-738,8,739-744,8,745-746,299,747-756,8,757-759,230,8,760-776,8,777-780,8,781-786,8,787-794,463-465,8,795,439,796,33,8
-theme templates/404.html 0.1.0 lines 798,800-801,809-812,1755,806-807,8
-theme templates/404.html 0.15.0 lines 798,800-801,809-813,806-807,8
-theme templates/archive.html 0.1.0 lines 798,800,814-817,1756-1758,819,1759,821-834,807,8
-theme templates/archive.html 0.2.0 lines 798,800,814-834,807,8
-theme templates/base.html 0.1.0 lines 835-837,903-906,1760-1761,926,909-910,1762-1763,911,1764,913-919,1765-1766,924,1767,926-927,910,928-933,830,910,934,930,936,1768,938,926,936,1769,938,910,1770,866-867,943,945-946,883,947,1771,890-891,8
-theme templates/base.html 0.4.0 lines 835-837,903-907,1760-1761,926,909-910,1762-1763,911,1764,913-927,910,928-933,830,910,934,930,936-939,936,940,938,910,1770,866-867,943,945-946,883,947,1771,890-891,8
-theme templates/base.html 0.5.0 lines 835-837,903-907,1760-1761,926,909-910,1762-1763,911,1764,913-927,910,928-933,830,910,934,930,936-939,936,940,938,910,941,866-867,943,945-946,883,947,949,890-891,8
-theme templates/base.html 0.7.3 lines 835-837,903-910,1762-1763,911,1764,913-927,910,928-933,830,910,934,930,936-939,936,940,938,910,941,866-867,943,945-946,883,947,949,890-891,8
-theme templates/base.html 0.15.0 lines 835-837,903-927,910,928-933,830,910,934-935,930,936-939,936,940,938,910,941-942,866-867,943-946,883,947-949,890-891,8
-theme templates/blog.html 0.1.0 lines 798,800,814,810,816-817,1772,973,831,969,807,8
-theme templates/blog.html 0.15.0 lines 798,971,800,814,810,816-817,972-973,831,969,807,8
-theme templates/doc.html 0.1.0 lines 798,1011,975,936,1012,938,936,1773,938,807,800,979,1015-1016,1774,1018-1029,1775,1038-1042,1035,1043,1776,1044-1048,1022-1023,1049,831,807,8
-theme templates/doc.html 0.4.0 lines 798,1011,975,936,1012,938,1013,936,1014,938,910,807,800,979,1015-1016,1774,1018-1029,1775,1038-1042,1035,1043,1776,1044-1048,1022-1023,1049,831,807,8
-theme templates/doc.html 0.7.6 lines 798,1011,975,936,1012,938,1013,936,1014,938,910,807,800,979,1015-1029,1036-1042,1035,1043,1776,1044-1048,1022-1023,1049,831,807,8
-theme templates/doc.html 0.8.0 lines 798,1011,975,936,1012,938,1013,936,1014,938,910,807,800,979,1015-1042,1035,1043-1048,1022-1023,1049,831,807,8
-theme templates/doc.html 0.22.0 lines 798,1011,975,936,1012,938,1013,936,1014,938,910,807,800,979,1015,1050,1017-1042,1035,1043-1048,1022-1023,1049,831,807,8
-theme templates/docs.html 0.1.0 lines 798,1011,800,1777-1783,1346,910,817,1784,1056-1057,1067-1076,910,830-831,834,807,8
-theme templates/docs.html 0.7.6 lines 1065-1066,1056-1057,1067-1076,910,830-831,834,807,8
-theme templates/index.html 0.1.0 lines 798,800,1078,1785,1092-1093,1786-1789,1096,1790-1792,1023,1049,806,1109,1793,834,956,1111-1114,1049,1794-1795,1049,806,1117,1111,1118-1119,806,834,1120-1121,1112,1122-1123,1049,1124-1129,828,1049,806,834,807,8
-theme templates/index.html 0.15.0 lines 798,1011,800,1088-1095,828,1096-1098,1023,1049,1099,806,1100-1108,830-831,834,1109-1110,834,956,1111-1114,1049,1115-1116,1049,806,1117,1111,1118-1119,806,834,1120-1121,1112,1122-1123,1049,1124-1129,828,1049,806,834,807,8
-theme templates/page.html 0.1.0 lines 798,800,1133-1137,1796,1139-1143,910,965,807,8
-theme templates/page.html 0.7.6 lines 798,800,1133-1143,910,965,807,8
-theme templates/page.html 0.15.0 lines 798,1132,800,1133-1143,910,965,807,8
-theme templates/partials/custom-bottom.html 0.15.0 lines 1144,8
-theme templates/partials/custom-head.html 0.15.0 lines 1145,8
-theme templates/partials/custom-top.html 0.15.0 lines 1146,8
-theme templates/partials/docs-sidebar.html 0.1.0 lines 1056,1147,1797-1798,1175-1185,1188,1074,1022,1189,1156,834,8
-theme templates/partials/docs-sidebar.html 0.2.0 lines 1056,1147,1797-1798,1175-1186,1799,1188,1074,1022,1189,1156,834,8
-theme templates/partials/docs-sidebar.html 0.3.1 lines 1056,1147,1168-1186,1799,1188,1074,1022,1189,1156,834,8
-theme templates/partials/docs-sidebar.html 0.10.0 lines 1056,1147,1168-1188,1074,1022,1189,1156,834,8
-theme templates/partials/docs-sidebar.html 0.15.0 lines 1056,1166-1188,1074,1022,1189,1156,834,8
-theme templates/partials/font.html 0.15.0 lines 1190-1194,8
-theme templates/partials/footer.html 0.1.0 lines 885,1195,1800,1197-1198,1801-1803,1203-1206,1022,1049,889,8
-theme templates/partials/footer.html 0.15.0 lines 885,1195-1205,1035,1206,1022,1049,889,8
-theme templates/partials/header.html 0.1.0 lines 869,1207,1804,1209,1805,1801,1806-1807,1803,1203,1206,1022,1049,817,8
-theme templates/partials/header.html 0.5.0 lines 869,1207,1804,1209,1805,1801,1806-1808,1203,1206,1022,1049,817,8
-theme templates/partials/header.html 0.15.0 lines 869,1207-1210,1022,1211-1214,1188,1215-1217,1044,1049,1218,817,8
-theme templates/partials/icon-links.html 0.15.0 lines 1219,8
-theme templates/partials/icon.html 0.15.0 lines 1220-1237,8
-theme templates/partials/icon.html 0.17.2 lines 1220-1223,1238-1239,1226-1237,8
-theme templates/partials/look.html 0.15.0 lines 1240-1260,33,834,834,1261-1265,967,834,8
-theme templates/partials/menu-section.html 0.15.0 lines 1266,8
-theme templates/partials/menu.html 0.15.0 lines 1267-1270,1049,1271-1277,1177,1278-1281,1183-1184,1282,1186,1283,1188,1074,1044,1023,1284-1285,1215-1216,1044,1023,1286,831,8
-theme templates/partials/nav-links.html 0.15.0 lines 1287-1288,967,832,1289-1291,834,8
-theme templates/partials/page-script.html 0.5.0 lines 1243,1292,550,1293-1296,33,1297-1310,159,1311,33,1312-1313,1264,1314,8
-theme templates/partials/page-script.html 0.14.0 lines 1243,1292,550,1293-1296,33,1297-1310,159,1311,33,1312,1315-1316,1313,1264,1314,8
-theme templates/partials/page-script.html 0.15.0 lines 1243,1317,550,1318,1295-1296,33,1319,1298-1300,1320,1302,1321,1304-1306,1322-1323,1309-1310,159,1311,33,1312,1315-1316,1324,1264,1314,8
-theme templates/partials/pagination.html 0.1.0 lines 1325-1326,1334-1335,1809-1810,828,1338-1339,881,834,8
-theme templates/partials/pagination.html 0.2.0 lines 1325-1326,1334-1337,828,1338-1339,881,834,8
-theme templates/partials/post-card.html 0.1.0 lines 1340-1350,829,910,965,8
-theme templates/partials/scheme-switch.html 0.15.0 lines 1351,8
-theme templates/partials/scheme-switch.html 0.17.2 lines 1352,8
-theme templates/partials/search-panel.html 0.5.0 lines 1353-1360,831,834,8
-theme templates/partials/styles.html 0.1.0 rules 1811-1812,33,1813-1924,33,1925,33,1926-1951,33,1952-1988,1264
-theme templates/partials/styles.html 0.3.0 rules 1811-1812,33,1813-1924,33,1925,33,1926,1989,1928-1951,33,1952-1988,1264
-theme templates/partials/styles.html 0.3.1 rules 1811-1812,33,1813-1904,1990-1997,1906-1923,33,1998-1999,33,33,2000,33,1925,33,1926,1989,1928-1951,33,1952-1988,1264
-theme templates/partials/styles.html 0.5.0 rules 1811-1812,33,1813-1823,2001-2002,1826,2003-2004,1829-1882,2005-2007,1884-1904,1990-1997,1906-1923,33,1998-1999,33,33,2000,33,1925,33,1926,1989,1928-1929,2008-2009,1932-1951,33,1952-1988,1264
-theme templates/partials/styles.html 0.7.6 rules 1811-1812,33,1813-1823,2001-2002,1826,2010-2011,1829-1847,2012-2015,1851-1882,2005-2007,1884-1900,2016,1902-1904,1990-1997,1906-1912,2017,1914-1918,2018,1919-1923,33,1998-1999,33,33,2000,33,1925,33,1926,1989,1928-1929,2008-2009,1932-1951,33,1952-1982,2019-2020,1984-1986,2021,1988,1264
-theme templates/partials/styles.html 0.8.0 rules 2022-2023,33,2024,33,1813,2025,1815-1817,2026,1819,2027-2028,1822-1823,2029-2030,1826,2010,2031,1829-1831,2032-2035,1836-1842,2036-2037,1845,2038-2040,2013-2015,2041-2044,1855,2045-2047,1859-1860,2048-2049,1862,2050-2053,1867,2054,1869,2055-2056,1872-1882,2005,2057,2007,1884-1885,2058,1887,2059,1889-1890,2060,1892,2061,1894-1895,2062-2063,1898-1899,2064-2066,1903,2067-2068,1991,2069,1993-1997,1906,2070,1908,2071,1910,2072-2074,1914-1917,2075-2076,1919,2077,1921-1922,33,1998-1999,33,33,2078,33,2079-2080,1928,2081,2008,2082,1932,2083-2095,33,2096-2101,33,33,2102,1934-1936,2103-2104,1939-1940,2105,1942,2106-2110,1952,2111-2112,1955,2113,1957,2114,1959-1960,2115-2116,1963-1965,2117-2118,1968,2119,1970-1971,2120,1973-1975,2121-2123,1979-1980,2124-2125,2019,2126,1984,2127-2132,33,1264
-theme templates/partials/styles.html 0.8.1 rules 2133,2023,33,2024,33,1813,2025,1815-1817,2026,1819,2027-2028,1822-1823,2029-2030,1826,2010,2031,1829-1831,2032-2035,1836-1842,2036-2037,1845,2038-2040,2013-2015,2041-2044,1855,2045-2047,1859-1860,2048,1862,2050-2053,1867,2054,1869,2055-2056,1872-1882,2005,2134,2007,1884,2135-2140,33,1885,2058,1887,2059,1889-1890,2060,1892,2061,1894-1895,2062-2063,1898-1899,2064,2066,1903,2141,2067-2068,1991,2069,1993-1997,1906,2070,1908,2071,1910,2072-2074,1914-1917,2075-2076,1919,2077,1921,2142-2143,33,1998-1999,33,33,2078,33,2079-2080,1928,2081,2008,2082,1932,2083-2091,2144-2146,2093-2095,33,2096,2098-2101,33,33,2102,1934-1936,2103-2104,1939-1940,2105,1942,2106-2110,1952,2111-2112,1955,2113,1957,2114,1959-1960,2115-2116,1963-1965,2117-2118,1968,2119,1970-1971,2120,1973-1975,2121-2123,1979-1980,2124-2125,2019,2126,1984,2127-2132,33,1264
-theme templates/partials/styles.html 0.10.0 rules 2133,2023,33,2024,33,1813,2025,1815-1817,2026,1819,2027-2028,1822-1823,2029-2030,1826,2010,2031,1829-1831,2032-2035,1836-1842,2036-2037,1845,2038-2040,2013-2015,2041-2044,1855,2045-2047,1859-1860,2048,1862,2050-2053,1867,2054,1869,2055-2056,1872-1882,2005,2134,2007,1884,2135-2140,33,1885,2058,1887,2059,1889-1890,2060,1892,2061,1894-1895,2062-2063,1898-1899,2064,2066,1903,2141,2067-2068,1991,2069,1993-1997,1906,2147,2070,1908,2071,1910,2072-2074,1914-1917,2075-2076,1919,2077,1921,2142-2143,33,1998-1999,33,33,2078,33,2079-2080,1928,2081,2008,2082,1932,2083-2091,2144-2146,2093-2095,33,2096,2098-2101,33,33,2102,1934-1936,2103-2104,1939-1940,2105,1942,2106-2110,1952,2111-2112,1955,2113,1957,2114,1959-1960,2115-2116,1963-1965,2148,2118,2149,1968,2150,1970-1971,2120,1973-1975,2121-2123,1979-1980,2124-2125,2019,2126,1984,2127-2130,2151-2152,2131-2132,33,1264
-theme templates/partials/styles.html 0.15.0 rules 2153,2024,33,1813,2154-2155,1815-1816,2156-2159,1819,2027,2160,2028,1822,2161-2185,33,2186-2188,33,2189-2195,33,2196,33,2197-2201,33,33,33,2202-2235,2033,2236-2237,1836,2238-2239,1839-1840,2240,1842,2241-2242,1845,2243-2250,2040,2013,2251,2015,2041-2043,2252-2253,2045-2047,2254,1860,2048,1862,2255-2256,2052-2053,1867,2257-2259,1869,2055-2056,1872-1882,2005,2134,2007,2260,2135-2140,33,2261,2058,1887,2059,1889-1890,2060,2262-2264,1894-1895,2062,2265,1898-1899,2064,2266-2267,2066,1903,2141,2067-2068,1991,2069,1993-1997,2268,2147,2269-2273,2072-2074,1914-1917,2075-2076,1919,2077,1921-1922,2274,33,33,1998-1999,33,33,2078,33,2275-2276,1928,2081,2008,2082,2277,2083,2278,2085,2279-2283,2090-2091,2144-2146,2093,2284-2285,33,2096,2098-2101,33,33,2102,1934-1936,2103-2104,1939-1940,2286,1942,2287,2107-2110,1952,2111,2288,1955,2113,1957,2289,1959-1960,2290-2291,2116,2292-2293,2148,2118,2149,1968,2150,1970-1971,2120,1973-1975,2121-2123,1979-1980,2124-2125,2019,2126,1984,2127-2130,2151-2152,2294,33,1264
-theme templates/partials/toc.html 0.1.0 lines 1361,8
-theme templates/partials/version-menu.html 0.22.0 lines 1243,1362-1373,1264,1374-1379,828-829,1155,831,8
-theme templates/post.html 0.1.0 lines 798,800,1397,1134-1135,1398,1400-1405,1136,1406-1408,1075,1023,1137,1409-1414,1074,1415-1416,910,1796,1139,1417,1141,1418-1419,1143,910,965,1392,1420-1422,881,834,1423-1430,827-829,806,834,807,8
-theme templates/post.html 0.4.0 lines 798,800,1397,1134-1135,1398-1405,1136,1406-1408,1075,1023,1137,1409-1414,1074,1415-1416,910,1796,1139,1417,1141,1418-1419,1143,910,965,1392,1420-1422,881,834,1423-1430,827-829,806,834,807,8
-theme templates/post.html 0.7.6 lines 798,800,1397,1134-1135,1398-1405,1136,1406-1408,1075,1023,1137,1409-1414,1074,1415-1416,910,1138-1139,1417,1141,1418-1419,1143,910,965,1392,1420-1422,881,834,1423-1430,827-829,806,834,807,8
-theme templates/search.html 0.1.0 lines 798,1011,800,814,1508,2295,817,1434,1510-1511,2296,1513,1049,1439-1441,1515-1521,926,1522,830,880,1449-1458,8,1459-1464,58,8,1465,2297,1468-1471,429,1472-1484,2298-2299,58,8,1487-1489,8,1490-1498,1489,1499,978,807,8
-theme templates/search.html 0.3.1 lines 798,1011,800,814,1508,2300,817,1434,1510-1511,2301,1513,1049,1439,1502-1503,1515-1521,926,1522,830,880,1449,1504,807,8
-theme templates/search.html 0.5.0 lines 798,1011,800,814,1508,2302,817,1434,1510-1511,2301,1513,1049,1439,1502-1503,1515-1521,926,1522,830,880,1506,1504,807,8
-theme templates/search.html 0.7.6 lines 798,800,814,1508,2302,817,1434,1510-1511,2301,1513,1049,1439,1502-1503,1515-1521,926,1522,830,880,1506,1504,807,8
-theme templates/search.html 0.10.0 lines 798,800,814,1508,2302,817,1434,1510-1511,2301,1513,1049,1439,1502-1503,1514-1521,926,1522,830,910,880,1506,1504,807,8
-theme templates/search.html 0.15.0 lines 798,800,814,1508-1509,817,1434,1510-1513,1049,1439,1502-1503,1514-1521,926,1522,830,910,880,1506,1504,807,8
-theme templates/search.html 0.22.0 lines 798,800,814,810,1509,817,1523-1524,1511-1513,1049,1439,1502-1503,1514-1521,926,1522,830,910,880,1525,1504,807,8
-theme templates/tag.html 0.1.0 lines 798,800,814,810,1532,817,1772,1533,831,969,807,8
-theme templates/tag.html 0.15.0 lines 798,971,800,814,810,1532,817,972,1533,831,969,807,8
-theme templates/tags.html 0.1.0 lines 798,800,814,810,816-817,1536-1537,1541,880,832,1542,834,807,8
-theme templates/topic.html 0.1.0 lines 798,800,814,810,2303,1544,817,1772,1545,831,807,8
-theme templates/topic.html 0.4.0 lines 798,800,814,810,1543-1544,817,1772,1545,831,807,8
-theme templates/topic.html 0.15.0 lines 798,971,800,814,810,1543-1544,817,972,1545,831,807,8
-theme templates/topics.html 0.1.0 lines 798,800,814,1546,816-817,1120,1547-1552,1407,1553,1075,1023,1554,830-832,1555,834,807,8
-theme templates/topics.html 0.15.0 lines 798,971,800,814,1546,816-817,1120,1547-1552,1407,1553,1075,1023,1554,830-832,1555,834,807,8"##
+theme static/style.css 0.24.0 lines 475-476,9-10,477-481,303,482-498,33,330,499,33,59,500,62,501-503,33,504-513,798-799,8,516-521,278,522,800,524-525,801-802,528-531,797,533-537,803,539-541,804,543,805,33,545-548,33,8,549-552,806-807,555-559,58,560,808,58,562-568,429,58,33,809,570-584,810,586,811,588-589,8,590-616,8,617-633,8,634-640,8,641-643,358,644-646,812,648-649,813,651-669,814,443-450,33,671,815-816,674-680,817,8,682-684,8,685-687,158,688-690,8,691-692,176,453-454,373,244,693,246,694,248-250,818,252,695,460-461,696-703,819,705-710,298,397,711,541,712-714,33,253,715,255-256,58,33,545,716,33,8,717-720,820,722-724,382-383,725,385,726-728,821,730-731,391,732,253,455-458,424,733,426-427,734,429-430,432-434,735,58,33,736,822,738,8,739-744,8,745-746,299,747-756,8,757-759,230,8,760-776,8,777-778,823-824,8,781-786,8,787-793,825,463-465,8,795,439,796,33,8,826-827,8
+theme templates/404.html 0.1.0 lines 828,830-831,839-842,1900,836-837,8
+theme templates/404.html 0.15.0 lines 828,830-831,839-843,836-837,8
+theme templates/404.html 0.24.0 lines 828,830-831,839-841,844-845,836-837,8
+theme templates/archive.html 0.1.0 lines 828,830,846-849,1901-1903,851,1904,853-866,837,8
+theme templates/archive.html 0.2.0 lines 828,830,846-866,837,8
+theme templates/archive.html 0.24.0 lines 828,830,846,867,848-864,868,866,837,8
+theme templates/base.html 0.1.0 lines 869-871,937-940,1905-1906,960,943-944,1907-1908,945,1909,947-953,1910-1911,958,1912,960-961,944,962-967,862,944,968,964,970,1913,972,960,970,1914,972,944,1915,900-901,977,979-980,917,981,1916,924-925,8
+theme templates/base.html 0.4.0 lines 869-871,937-941,1905-1906,960,943-944,1907-1908,945,1909,947-961,944,962-967,862,944,968,964,970-973,970,974,972,944,1915,900-901,977,979-980,917,981,1916,924-925,8
+theme templates/base.html 0.5.0 lines 869-871,937-941,1905-1906,960,943-944,1907-1908,945,1909,947-961,944,962-967,862,944,968,964,970-973,970,974,972,944,975,900-901,977,979-980,917,981,983,924-925,8
+theme templates/base.html 0.7.3 lines 869-871,937-944,1907-1908,945,1909,947-961,944,962-967,862,944,968,964,970-973,970,974,972,944,975,900-901,977,979-980,917,981,983,924-925,8
+theme templates/base.html 0.15.0 lines 869-871,937-961,944,962-967,862,944,968-969,964,970-973,970,974,972,944,975-976,900-901,977-980,917,981-983,924-925,8
+theme templates/base.html 0.24.0 lines 869,984,871,937-947,985,949-961,944,962-967,862,944,968-969,964,970-973,970,974,972,944,975-976,900-901,986,978-980,917,981-983,924-925,8
+theme templates/blog.html 0.1.0 lines 828,830,846,840,848-849,1917,1010,863,1006,837,8
+theme templates/blog.html 0.15.0 lines 828,1008,830,846,840,848-849,1009-1010,863,1006,837,8
+theme templates/blog.html 0.24.0 lines 828,1008,830,846,840,848-849,1009,1011,863,1006,837,8
+theme templates/doc.html 0.1.0 lines 828,1049,1013,970,1050,972,970,1918,972,837,830,1017,1053-1054,1919,1056-1067,1920,1076-1080,1073,1081,1921,1082-1086,1060-1061,1087,863,837,8
+theme templates/doc.html 0.4.0 lines 828,1049,1013,970,1050,972,1051,970,1052,972,944,837,830,1017,1053-1054,1919,1056-1067,1920,1076-1080,1073,1081,1921,1082-1086,1060-1061,1087,863,837,8
+theme templates/doc.html 0.7.6 lines 828,1049,1013,970,1050,972,1051,970,1052,972,944,837,830,1017,1053-1067,1074-1080,1073,1081,1921,1082-1086,1060-1061,1087,863,837,8
+theme templates/doc.html 0.8.0 lines 828,1049,1013,970,1050,972,1051,970,1052,972,944,837,830,1017,1053-1080,1073,1081-1086,1060-1061,1087,863,837,8
+theme templates/doc.html 0.22.0 lines 828,1049,1013,970,1050,972,1051,970,1052,972,944,837,830,1017,1053,1088,1055-1080,1073,1081-1086,1060-1061,1087,863,837,8
+theme templates/doc.html 0.24.0 lines 828,1049,1013,970,1089,972,1051,970,1052,972,944,837,830,1017,1053,1088,1055,1090,1057-1064,1091-1092,1067-1069,1093,1071-1077,1094-1095,1080,1073,1081-1083,1096-1098,1060-1061,1087,863,837,8
+theme templates/docs.html 0.1.0 lines 828,1049,830,1922-1928,1448,944,849,1929,1104-1105,1115-1124,944,862-863,866,837,8
+theme templates/docs.html 0.7.6 lines 1113-1114,1104-1105,1115-1124,944,862-863,866,837,8
+theme templates/docs.html 0.24.0 lines 1113-1114,1104-1105,1115-1117,1125,1119-1120,1126,1122-1124,944,862-863,866,837,8
+theme templates/index.html 0.1.0 lines 828,830,1128,1930,1142-1143,1931-1934,1146,1935-1937,1061,1087,836,1159,1938,866,993,1161-1164,1087,1939-1940,1087,836,1167,1161,1168-1169,836,866,1170-1171,1162,1172-1173,1087,1174-1179,860,1087,836,866,837,8
+theme templates/index.html 0.15.0 lines 828,1049,830,1138-1145,860,1146-1148,1061,1087,1149,836,1150-1158,862-863,866,1159-1160,866,993,1161-1164,1087,1165-1166,1087,836,1167,1161,1168-1169,836,866,1170-1171,1162,1172-1173,1087,1174-1179,860,1087,836,866,837,8
+theme templates/index.html 0.24.0 lines 828,1049,830,1138-1140,1180-1181,1143-1145,860,1146,1182-1183,1061,1087,1149,836,1150-1158,862-863,866,1159-1160,866,993,1161-1162,1184-1185,1087,1165,1186,1087,836,1167,1161,1187-1188,836,866,1170-1171,1162,1189-1190,1087,1174-1177,1191,1179,860,1087,836,866,837,8
+theme templates/page.html 0.1.0 lines 828,830,1195-1199,1941,1201-1205,944,1002,837,8
+theme templates/page.html 0.7.6 lines 828,830,1195-1205,944,1002,837,8
+theme templates/page.html 0.15.0 lines 828,1194,830,1195-1205,944,1002,837,8
+theme templates/page.html 0.24.0 lines 828,1194,830,1195-1203,1206,1205,944,1002,837,8
+theme templates/partials/custom-bottom.html 0.15.0 lines 1207,8
+theme templates/partials/custom-head.html 0.15.0 lines 1208,8
+theme templates/partials/custom-top.html 0.15.0 lines 1209,8
+theme templates/partials/docs-sidebar.html 0.1.0 lines 1104,1210,1942-1943,1238-1248,1251,1122,1060,1252,1219,866,8
+theme templates/partials/docs-sidebar.html 0.2.0 lines 1104,1210,1942-1943,1238-1249,1944,1251,1122,1060,1252,1219,866,8
+theme templates/partials/docs-sidebar.html 0.3.1 lines 1104,1210,1231-1249,1944,1251,1122,1060,1252,1219,866,8
+theme templates/partials/docs-sidebar.html 0.10.0 lines 1104,1210,1231-1251,1122,1060,1252,1219,866,8
+theme templates/partials/docs-sidebar.html 0.15.0 lines 1104,1229-1251,1122,1060,1252,1219,866,8
+theme templates/partials/docs-sidebar.html 0.24.0 lines 1104,1229,1253,1231-1233,1254,1235-1237,1255,1239-1241,1256,1243-1244,1257,1246-1249,1258,1251,1122,1060,1252,1219,866,8
+theme templates/partials/font.html 0.15.0 lines 1259-1263,8
+theme templates/partials/footer.html 0.1.0 lines 919,1264,1945,1266-1267,1946-1948,1272-1275,1060,1087,923,8
+theme templates/partials/footer.html 0.15.0 lines 919,1264-1274,1073,1275,1060,1087,923,8
+theme templates/partials/footer.html 0.24.0 lines 919,1264-1265,1276,1267-1272,1277,1274,1073,1275,1060,1087,923,8
+theme templates/partials/header.html 0.1.0 lines 903,1278,1949,1280,1950,1946,1951-1952,1948,1272,1275,1060,1087,849,8
+theme templates/partials/header.html 0.5.0 lines 903,1278,1949,1280,1950,1946,1951-1953,1272,1275,1060,1087,849,8
+theme templates/partials/header.html 0.15.0 lines 903,1278-1281,1060,1282-1285,1251,1286-1288,1082,1087,1289,849,8
+theme templates/partials/header.html 0.24.0 lines 903,1278-1279,1290,1281,1060,1282-1283,1291-1292,1251,1293,1287,1294,1082,1087,1289,849,8
+theme templates/partials/icon-links.html 0.15.0 lines 1295,8
+theme templates/partials/icon.html 0.15.0 lines 1296-1313,8
+theme templates/partials/icon.html 0.17.2 lines 1296-1299,1314-1315,1302-1313,8
+theme templates/partials/icon.html 0.24.0 lines 1296-1299,1314-1315,1302-1303,1316,1304-1313,8
+theme templates/partials/language-menu.html 0.24.0 lines 1317-1330,860-861,1218,8
+theme templates/partials/look.html 0.15.0 lines 1331-1333,1317,1334-1350,33,866,866,1351-1353,1326,1354,1004,866,8
+theme templates/partials/look.html 0.24.0 lines 1331-1333,1317,1334-1335,1355,1337-1350,33,866,866,1351-1353,1326,1354,1004,866,8
+theme templates/partials/menu-section.html 0.15.0 lines 1356,8
+theme templates/partials/menu-section.html 0.24.0 lines 1357,8
+theme templates/partials/menu.html 0.15.0 lines 1358-1361,1087,1362-1368,1240,1369-1372,1246-1247,1373,1249,1374,1251,1122,1082,1061,1375-1376,1286-1287,1082,1061,1377,863,8
+theme templates/partials/menu.html 0.24.0 lines 1378,1359-1360,1379,1087,1380,1363-1368,1240,1369-1371,1381,1246-1247,1373,1249,1374,1251,1122,1082,1061,1375-1376,1286-1287,1082,1061,1377,863,8
+theme templates/partials/nav-links.html 0.15.0 lines 1382-1383,1004,864,1384-1386,866,8
+theme templates/partials/nav-links.html 0.24.0 lines 1382-1383,1004,864,1387-1389,866,8
+theme templates/partials/page-script.html 0.5.0 lines 1317,1390,550,1391-1394,33,1395-1408,159,1409,33,1410-1411,1326,1412,8
+theme templates/partials/page-script.html 0.14.0 lines 1317,1390,550,1391-1394,33,1395-1408,159,1409,33,1410,1413-1414,1411,1326,1412,8
+theme templates/partials/page-script.html 0.15.0 lines 1317,1415,550,1416,1393-1394,33,1417,1396-1398,1418,1400,1419,1402-1404,1420-1421,1407-1408,159,1409,33,1410,1413-1414,1422,1326,1412,8
+theme templates/partials/page-script.html 0.24.0 lines 1317,1415,550,1416,1393-1394,33,1417,1396-1398,1418,1400,1419,1402-1404,1420-1421,1423,1408,159,1409,33,1410,1413-1414,1422,1326,1412,8
+theme templates/partials/pagination.html 0.1.0 lines 1424-1425,1433-1434,1954-1955,860,1437-1438,915,866,8
+theme templates/partials/pagination.html 0.2.0 lines 1424-1425,1433-1436,860,1437-1438,915,866,8
+theme templates/partials/pagination.html 0.24.0 lines 1424,1439-1440,1434-1436,860,1437,1441,915,866,8
+theme templates/partials/post-card.html 0.1.0 lines 1442-1452,861,944,1002,8
+theme templates/partials/post-card.html 0.24.0 lines 1442-1446,1453,1448-1450,1454,1452,861,944,1002,8
+theme templates/partials/scheme-switch.html 0.15.0 lines 1455,8
+theme templates/partials/scheme-switch.html 0.17.2 lines 1456,8
+theme templates/partials/scheme-switch.html 0.24.0 lines 1457,8
+theme templates/partials/search-panel.html 0.5.0 lines 1458-1465,863,866,8
+theme templates/partials/search-panel.html 0.24.0 lines 1458,1466,1460,1467-1468,1463,1469-1470,863,866,8
+theme templates/partials/styles.html 0.1.0 rules 1956-1957,33,1958-2069,33,2070,33,2071-2096,33,2097-2133,1326
+theme templates/partials/styles.html 0.3.0 rules 1956-1957,33,1958-2069,33,2070,33,2071,2134,2073-2096,33,2097-2133,1326
+theme templates/partials/styles.html 0.3.1 rules 1956-1957,33,1958-2049,2135-2142,2051-2068,33,2143-2144,33,33,2145,33,2070,33,2071,2134,2073-2096,33,2097-2133,1326
+theme templates/partials/styles.html 0.5.0 rules 1956-1957,33,1958-1968,2146-2147,1971,2148-2149,1974-2027,2150-2152,2029-2049,2135-2142,2051-2068,33,2143-2144,33,33,2145,33,2070,33,2071,2134,2073-2074,2153-2154,2077-2096,33,2097-2133,1326
+theme templates/partials/styles.html 0.7.6 rules 1956-1957,33,1958-1968,2146-2147,1971,2155-2156,1974-1992,2157-2160,1996-2027,2150-2152,2029-2045,2161,2047-2049,2135-2142,2051-2057,2162,2059-2063,2163,2064-2068,33,2143-2144,33,33,2145,33,2070,33,2071,2134,2073-2074,2153-2154,2077-2096,33,2097-2127,2164-2165,2129-2131,2166,2133,1326
+theme templates/partials/styles.html 0.8.0 rules 2167-2168,33,2169,33,1958,2170,1960-1962,2171,1964,2172-2173,1967-1968,2174-2175,1971,2155,2176,1974-1976,2177-2180,1981-1987,2181-2182,1990,2183-2185,2158-2160,2186-2189,2000,2190-2192,2004-2005,2193-2194,2007,2195-2198,2012,2199,2014,2200-2201,2017-2027,2150,2202,2152,2029-2030,2203,2032,2204,2034-2035,2205,2037,2206,2039-2040,2207-2208,2043-2044,2209-2211,2048,2212-2213,2136,2214,2138-2142,2051,2215,2053,2216,2055,2217-2219,2059-2062,2220-2221,2064,2222,2066-2067,33,2143-2144,33,33,2223,33,2224-2225,2073,2226,2153,2227,2077,2228-2240,33,2241-2246,33,33,2247,2079-2081,2248-2249,2084-2085,2250,2087,2251-2255,2097,2256-2257,2100,2258,2102,2259,2104-2105,2260-2261,2108-2110,2262-2263,2113,2264,2115-2116,2265,2118-2120,2266-2268,2124-2125,2269-2270,2164,2271,2129,2272-2277,33,1326
+theme templates/partials/styles.html 0.8.1 rules 2278,2168,33,2169,33,1958,2170,1960-1962,2171,1964,2172-2173,1967-1968,2174-2175,1971,2155,2176,1974-1976,2177-2180,1981-1987,2181-2182,1990,2183-2185,2158-2160,2186-2189,2000,2190-2192,2004-2005,2193,2007,2195-2198,2012,2199,2014,2200-2201,2017-2027,2150,2279,2152,2029,2280-2285,33,2030,2203,2032,2204,2034-2035,2205,2037,2206,2039-2040,2207-2208,2043-2044,2209,2211,2048,2286,2212-2213,2136,2214,2138-2142,2051,2215,2053,2216,2055,2217-2219,2059-2062,2220-2221,2064,2222,2066,2287-2288,33,2143-2144,33,33,2223,33,2224-2225,2073,2226,2153,2227,2077,2228-2236,2289-2291,2238-2240,33,2241,2243-2246,33,33,2247,2079-2081,2248-2249,2084-2085,2250,2087,2251-2255,2097,2256-2257,2100,2258,2102,2259,2104-2105,2260-2261,2108-2110,2262-2263,2113,2264,2115-2116,2265,2118-2120,2266-2268,2124-2125,2269-2270,2164,2271,2129,2272-2277,33,1326
+theme templates/partials/styles.html 0.10.0 rules 2278,2168,33,2169,33,1958,2170,1960-1962,2171,1964,2172-2173,1967-1968,2174-2175,1971,2155,2176,1974-1976,2177-2180,1981-1987,2181-2182,1990,2183-2185,2158-2160,2186-2189,2000,2190-2192,2004-2005,2193,2007,2195-2198,2012,2199,2014,2200-2201,2017-2027,2150,2279,2152,2029,2280-2285,33,2030,2203,2032,2204,2034-2035,2205,2037,2206,2039-2040,2207-2208,2043-2044,2209,2211,2048,2286,2212-2213,2136,2214,2138-2142,2051,2292,2215,2053,2216,2055,2217-2219,2059-2062,2220-2221,2064,2222,2066,2287-2288,33,2143-2144,33,33,2223,33,2224-2225,2073,2226,2153,2227,2077,2228-2236,2289-2291,2238-2240,33,2241,2243-2246,33,33,2247,2079-2081,2248-2249,2084-2085,2250,2087,2251-2255,2097,2256-2257,2100,2258,2102,2259,2104-2105,2260-2261,2108-2110,2293,2263,2294,2113,2295,2115-2116,2265,2118-2120,2266-2268,2124-2125,2269-2270,2164,2271,2129,2272-2275,2296-2297,2276-2277,33,1326
+theme templates/partials/styles.html 0.15.0 rules 2298,2169,33,1958,2299-2300,1960-1961,2301-2304,1964,2172,2305,2173,1967,2306-2330,33,2331-2333,33,2334-2340,33,2341,33,2342-2346,33,33,33,2347-2380,2178,2381-2382,1981,2383-2384,1984-1985,2385,1987,2386-2387,1990,2388-2395,2185,2158,2396,2160,2186-2188,2397-2398,2190-2192,2399,2005,2193,2007,2400-2401,2197-2198,2012,2402-2404,2014,2200-2201,2017-2027,2150,2279,2152,2405,2280-2285,33,2406,2203,2032,2204,2034-2035,2205,2407-2409,2039-2040,2207,2410,2043-2044,2209,2411-2412,2211,2048,2286,2212-2213,2136,2214,2138-2142,2413,2292,2414-2418,2217-2219,2059-2062,2220-2221,2064,2222,2066-2067,2419,33,33,2143-2144,33,33,2223,33,2420-2421,2073,2226,2153,2227,2422,2228,2423,2230,2424-2428,2235-2236,2289-2291,2238,2429-2430,33,2241,2243-2246,33,33,2247,2079-2081,2248-2249,2084-2085,2431,2087,2432,2252-2255,2097,2256,2433,2100,2258,2102,2434,2104-2105,2435-2436,2261,2437-2438,2293,2263,2294,2113,2295,2115-2116,2265,2118-2120,2266-2268,2124-2125,2269-2270,2164,2271,2129,2272-2275,2296-2297,2439,33,1326
+theme templates/partials/styles.html 0.24.0 rules 2298,2169,33,1958,2299-2300,1960-1961,2301-2304,1964,2172,2305,2440-2441,2306-2311,2442,2313-2314,2443-2444,2317-2325,2445,2327,2446,2329,2447,33,2331-2333,33,2448-2449,2336-2340,33,2450,33,2342-2346,33,33,33,2451,2348-2362,2452,2364,2453,2366-2380,2178,2381-2382,1981,2383-2384,1984-1985,2385,1987,2386-2387,1990,2388-2395,2185,2158,2396,2160,2186-2188,2397-2398,2190-2192,2399,2005,2193,2007,2400-2401,2454,2198,2012,2455,2403-2404,2014,2200-2201,2017-2027,2150,2279,2152,2456,2280-2285,33,2406,2457-2458,2204,2034-2035,2205,2407-2409,2459,2040,2207,2410,2043-2044,2209,2411-2412,2211,2048,2286,2212-2213,2136,2214,2138-2140,2460,2142,2413,2292,2414-2418,2217-2218,2461,2059-2062,2220-2221,2064,2222,2066-2067,2419,33,33,2143-2144,33,33,2223,33,2420-2421,2073,2462,2153,2227,2422,2228,2423,2230,2424-2425,2463,2427-2428,2235-2236,2289-2291,2238,2429-2430,33,2241,2243-2246,33,33,2247,2464,2080-2081,2248-2249,2084-2085,2431,2087,2432,2252-2255,2097,2256,2433,2100,2258,2102,2434,2104-2105,2435-2436,2261,2437-2438,2293,2263,2294,2113,2295,2115-2116,2265,2118-2120,2465-2466,2268,2124-2125,2269-2270,2164,2271,2129,2272-2274,2467,2296-2297,2439,33,2468,1326
+theme templates/partials/toc.html 0.1.0 lines 1471,8
+theme templates/partials/version-menu.html 0.22.0 lines 1317,1472-1483,1326,1484-1487,1329,1488,860-861,1218,863,8
+theme templates/partials/version-menu.html 0.24.0 lines 1317,1472-1474,1489,1476,1490,1478-1481,1491-1492,1326,1484,1493,1486,1494,1329,1495,860-861,1218,863,8
+theme templates/post.html 0.1.0 lines 828,830,1513,1196-1197,1514,1516-1521,1198,1522-1524,1123,1061,1199,1525-1530,1122,1531-1532,944,1941,1201,1533,1203,1534-1535,1205,944,1002,1508,1536-1538,915,866,1539-1546,859-861,836,866,837,8
+theme templates/post.html 0.4.0 lines 828,830,1513,1196-1197,1514-1521,1198,1522-1524,1123,1061,1199,1525-1530,1122,1531-1532,944,1941,1201,1533,1203,1534-1535,1205,944,1002,1508,1536-1538,915,866,1539-1546,859-861,836,866,837,8
+theme templates/post.html 0.7.6 lines 828,830,1513,1196-1197,1514-1521,1198,1522-1524,1123,1061,1199,1525-1530,1122,1531-1532,944,1200-1201,1533,1203,1534-1535,1205,944,1002,1508,1536-1538,915,866,1539-1546,859-861,836,866,837,8
+theme templates/post.html 0.24.0 lines 828,830,1513,1196-1197,1514,1547,1516-1517,1548,1519,1549,1521,1198,1522,1550,1524,1123,1061,1199,1525,1551-1552,1528-1530,1122,1531-1532,944,1200-1201,1533,1203,1553-1554,1205,944,1002,1508,1555-1557,915,866,1539-1540,1558,1542-1546,859-861,836,866,837,8
+theme templates/search.html 0.1.0 lines 828,1049,830,846,1636,2469,849,1562,1638-1639,2470,1641,1087,1567-1569,1643-1649,960,1650,862,914,1577-1586,8,1587-1592,58,8,1593,2471,1596-1599,429,1600-1612,2472-2473,58,8,1615-1617,8,1618-1626,1617,1627,1016,837,8
+theme templates/search.html 0.3.1 lines 828,1049,830,846,1636,2474,849,1562,1638-1639,2475,1641,1087,1567,1630-1631,1643-1649,960,1650,862,914,1577,1632,837,8
+theme templates/search.html 0.5.0 lines 828,1049,830,846,1636,2476,849,1562,1638-1639,2475,1641,1087,1567,1630-1631,1643-1649,960,1650,862,914,1634,1632,837,8
+theme templates/search.html 0.7.6 lines 828,830,846,1636,2476,849,1562,1638-1639,2475,1641,1087,1567,1630-1631,1643-1649,960,1650,862,914,1634,1632,837,8
+theme templates/search.html 0.10.0 lines 828,830,846,1636,2476,849,1562,1638-1639,2475,1641,1087,1567,1630-1631,1642-1649,960,1650,862,944,914,1634,1632,837,8
+theme templates/search.html 0.15.0 lines 828,830,846,1636-1637,849,1562,1638-1641,1087,1567,1630-1631,1642-1649,960,1650,862,944,914,1634,1632,837,8
+theme templates/search.html 0.22.0 lines 828,830,846,840,1637,849,1651-1652,1639-1641,1087,1567,1630-1631,1642-1649,960,1650,862,944,914,1653,1632,837,8
+theme templates/search.html 0.24.0 lines 828,830,846,840,1654,849,1651,1655,1639,1656-1657,1087,1567,1658,1631,1642-1645,1659,1647-1649,960,1660,862,944,914,1661,1632,837,8
+theme templates/tag.html 0.1.0 lines 828,830,846,840,1668,849,1917,1669,863,1006,837,8
+theme templates/tag.html 0.15.0 lines 828,1008,830,846,840,1668,849,1009,1669,863,1006,837,8
+theme templates/tag.html 0.24.0 lines 828,1008,830,846,840,1670,849,1009,1671,863,1006,837,8
+theme templates/tags.html 0.1.0 lines 828,830,846,840,848-849,1674-1675,1679,914,864,1680,866,837,8
+theme templates/tags.html 0.24.0 lines 828,830,846,840,848-849,1674-1675,1679,914,864,1681,866,837,8
+theme templates/topic.html 0.1.0 lines 828,830,846,840,2477,1683,849,1917,1684,863,837,8
+theme templates/topic.html 0.4.0 lines 828,830,846,840,1682-1683,849,1917,1684,863,837,8
+theme templates/topic.html 0.15.0 lines 828,1008,830,846,840,1682-1683,849,1009,1684,863,837,8
+theme templates/topic.html 0.24.0 lines 828,1008,830,846,840,1685-1686,849,1009,1687,863,837,8
+theme templates/topics.html 0.1.0 lines 828,830,846,1688,848-849,1170,1689-1694,1523,1695,1123,1061,1696,862-864,1697,866,837,8
+theme templates/topics.html 0.15.0 lines 828,1008,830,846,1688,848-849,1170,1689-1694,1523,1695,1123,1061,1696,862-864,1697,866,837,8
+theme templates/topics.html 0.24.0 lines 828,1008,830,846,1698,848-849,1170,1689-1692,1699,1694,1550,1695,1123,1061,1696,862-864,1700,866,837,8"##

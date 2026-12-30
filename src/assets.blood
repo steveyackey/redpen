@@ -56,12 +56,12 @@ priv fn index_version(name: str) -> Option<str> {
     if middle.starts_with("-") && dot > 1u64 { .Some(middle[1u64..dot].clone()) } else { .None }
 }
 
-priv fn hashed_script_urls(index_json: str, at: str, early: bool = false, version: str = "") -> ScriptUrls {
+priv fn hashed_script_urls(index_json: str, at: str, cfg: SiteConfig, version: str = "") -> ScriptUrls {
     ScriptUrls {
-        page: hashed_url("page.js", PAGE_JS),
-        search: hashed_url("search.js", at_path(SEARCH_PANEL_JS, at, version)),
+        page: hashed_url("page.js", page_script_for(cfg)),
+        search: hashed_url("search.js", at_path(search_panel_for(cfg), at, version)),
         index: if index_json.is_empty() { "" } else { hashed_url(if version.is_empty() { "search-index.json" } else { "search-index-$version.json" }, index_json) },
-        early: early,
+        early: has_scheme_switch(cfg),
     }
 }
 
@@ -72,8 +72,16 @@ priv fn page_script_tag(urls: ScriptUrls) -> str {
     "<script defer$early src=\"${urls.page}\"$search></script>"
 }
 
+/// The page script and the search script of a site, in its language.
+struct RedpenScripts {
+    page: str
+    panel: str
+}
+
+priv fn redpen_scripts() -> RedpenScripts { RedpenScripts { page: PAGE_JS.clone(), panel: SEARCH_PANEL_JS.clone() } }
+
 /// Whether `html` has the page script's tag at `at`, exactly as this version writes it for a site at `path`.
-priv fn is_page_script_at(html: str, at: u64, path: str = "") -> bool {
+priv fn is_page_script_at(html: str, at: u64, path: str = "", own: RedpenScripts = redpen_scripts()) -> bool {
     let end = find_from(html, at, "</script>") ?? html.len()
     let tag = html[at..end].clone()
     let index = ""
@@ -83,25 +91,25 @@ priv fn is_page_script_at(html: str, at: u64, path: str = "") -> bool {
         index = tag[from..find_from(tag, from, "\"") ?? tag.len()].clone()
         let folder = "$path/$ASSETS_DIR/"
         if !index.starts_with(folder) { return false }
-        let .Some(own) = index_version(index[folder.len()..index.len()].clone()) else { return false }
-        version = own
+        let .Some(theirs) = index_version(index[folder.len()..index.len()].clone()) else { return false }
+        version = theirs
     }
-    let urls = ScriptUrls { page: "$path${hashed_url("page.js", PAGE_JS)}", search: "$path${hashed_url("search.js", at_path(SEARCH_PANEL_JS, path, version))}", index: index, early: tag.starts_with("<script defer blocking=") }
+    let urls = ScriptUrls { page: "$path${hashed_url("page.js", own.page)}", search: "$path${hashed_url("search.js", at_path(own.panel, path, version))}", index: index, early: tag.starts_with("<script defer blocking=") }
     html.matches_at(at, page_script_tag(urls))
 }
 
-/// Scripts in the asset folder that are not the ones this version writes.
-priv fn foreign_scripts(out_root: str, files: Vec<str>, path: str = "") -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Scripts in the asset folder that are not the ones this version writes. `prefix` is `de/` for a language.
+priv fn foreign_scripts(out_root: str, files: Vec<str>, path: str = "", own: RedpenScripts = redpen_scripts(), prefix: str = "") -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = Vec.new()
-    let scripts: Vec<(str, str)> = [(hashed_url("page.js", PAGE_JS), PAGE_JS.clone())]
+    let scripts: Vec<(str, str)> = [(hashed_url("page.js", own.page), own.page.clone())]
     let versions: Vec<str> = [""]
-    for f in files { if f.starts_with("$ASSETS_DIR/") && index_version(f[ASSETS_DIR.len() + 1u64..f.len()].clone()) is .Some(v) && !versions.contains(v) { versions.push(v) } }
+    for f in files { if f.starts_with("$prefix$ASSETS_DIR/") && index_version(f[prefix.len() + ASSETS_DIR.len() + 1u64..f.len()].clone()) is .Some(v) && !versions.contains(v) { versions.push(v) } }
     for v in versions {
-        let panel = at_path(SEARCH_PANEL_JS, path, v)
+        let panel = at_path(own.panel, path, v)
         scripts.push((hashed_url("search.js", panel), panel))
     }
     for (url, script) in scripts {
-        let rel = url[1u64..url.len()].clone()
+        let rel = "$prefix${url[1u64..url.len()]}"
         if !files.contains(rel) { continue }
         if (std.sys.Fs.read_text("$out_root/$rel") ?? "") != script { out.push(rel) }
     }

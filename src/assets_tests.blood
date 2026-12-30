@@ -308,3 +308,24 @@ test "versions: a preview has plain addresses (N5)" {
         assert html.contains("href=\"/style.css\"") && !html.contains("?v=")
     }
 }
+
+test "versions: every language of a site loads the same files, with and without a path (A1, A3)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        for (i, base, at) in [(0u64, "https://x.y", ""), (1u64, "https://x.y/team", "/team")] {
+            for copies in ["", "fingerprint: true\n"] {
+                let root = "/s$i${copies.len()}"
+                let _ = scaffold_site(root)?
+                std.sys.write_text("$root/site.yaml", "title: T\nbase_url: $base\nsearch_ui: true\nallow_raw_html: true\nlanguages: [en, de]\n$copies")?
+                std.sys.write_text("$root/static/a.png", "x")?
+                write_text_file(root, "content/translations/de/pages/about.md", "---\ntitle: Info\n---\n<img alt=\"1\" src=\"/a.png\"><img alt=\"2\" src=\"$at/a.png\"><img alt=\"3\" src=\"../a.png\">\n")?
+                let _ = build_site(root, .None, false)?
+                let html = std.sys.Fs.read_text("$root/public/de/about/index.html")?
+                let v = address_version(root, "a.png")?
+                if copies.is_empty() {
+                    assert std.text.count(html, "a.png$v\"") == 3u64 && html.contains("href=\"$at/style.css${address_version(root, "style.css")?}\"")
+                } else { assert std.text.count(html, "src=\"$at/_assets/a.") == 3u64 && html.contains("href=\"$at/_assets/style.") }
+                assert audit_site("$root/public", true, false, "", base, [], [], [], "docs", language_configs(load_config(root)?))?.problems.is_empty()
+            }
+        }
+    }
+}

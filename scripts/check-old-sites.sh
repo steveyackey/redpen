@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The promise until 1.0: a site from an earlier release builds, passes `check` and `audit`, and keeps its
-# addresses, and so it does after `redpen update` and `redpen new version`. This takes examples/* and site/ from every release tag and tries the given redpen on them. It
-# also finds settings and template values that the docs name and src/promise_tests.blood does not hold.
+# addresses, and so it does after `redpen update`, `redpen new version`, and `redpen new translation`. This takes
+# examples/* and site/ from every release tag and tries the given redpen on them. It also finds settings and template values that the docs name and src/promise_tests.blood does not hold.
 #
 # Usage: scripts/check-old-sites.sh path/to/redpen [--save]   (needs the release tags)
 #   --save   add the addresses of releases that scripts/old-sites.txt does not have yet
@@ -54,7 +54,28 @@ try() {
     path=${path#_redirects:/}
     grep -qF "\"/${path%index.html}\"" "$dir/log" || echo "update: /$path is gone, and it does not say so" > "$dir/failed"
   done
-  # The templates of that release know nothing of versions of the docs. Docs sites with the same ones are tried once.
+  # The templates of that release know nothing of other languages, and nothing about the pages there were changes.
+  # Sites with the same ones are tried once.
+  if mkdir "$WORK/languages-$(git rev-parse "$tree:templates")" 2> /dev/null; then
+    rm -rf "$dir/site" && mkdir "$dir/site" && git archive "$tree" | tar -xf - -C "$dir/site"
+    "$BIN" new translation ar "$dir/site" > "$dir/log" 2>&1 || { echo "new translation: $(cat "$dir/log")" > "$dir/failed"; return 0; }
+    for kind in docs posts pages; do
+      (cd "$dir/site" && find "content/$kind" -name '*.md' 2> /dev/null | sort | awk 'NR % 2 == 0') | while read -r page; do
+        "$BIN" new translation ar "$page" "$dir/site" > "$dir/log" 2>&1 || echo "new translation $page: $(cat "$dir/log")" > "$dir/failed"
+        sed 's/^draft: true$/draft: false/' "$dir/site/content/translations/ar/${page#content/}" > "$dir/page" && mv "$dir/page" "$dir/site/content/translations/ar/${page#content/}"
+      done
+    done
+    for step in "check" "build -o $dir/both" "audit -o $dir/both"; do
+      # shellcheck disable=SC2086
+      "$BIN" $step "$dir/site" > "$dir/log" 2>&1 || { echo "with a language, ${step%% *}: $(tail -n 5 "$dir/log")" > "$dir/failed"; return 0; }
+    done
+    (cd "$dir/out" && find . -type f) | sort | while read -r path; do
+      case $path in ./sitemap*.xml | ./_redirects | ./_headers | ./robots.txt | ./llms.txt | ./.redpen*) continue ;; esac
+      cmp -s "$dir/out/$path" "$dir/both/$path" || echo "new translation: ${path#.} is not what it was"
+    done > "$dir/lost"
+    if [ -s "$dir/lost" ]; then head -n 5 "$dir/lost" > "$dir/failed"; fi
+  fi
+  # The same with versions of the docs.
   if [ -n "$(git ls-tree "$tree:content/docs" 2> /dev/null)" ] && mkdir "$WORK/templates-$(git rev-parse "$tree:templates")" 2> /dev/null; then
     rm -rf "$dir/site" && mkdir "$dir/site" && git archive "$tree" | tar -xf - -C "$dir/site"
     grep -q '^page_script:' "$dir/site/site.yaml" || echo 'page_script: true' >> "$dir/site/site.yaml"

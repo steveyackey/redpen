@@ -49,6 +49,17 @@ pub struct SiteConfig {
     pub docs_versions: Vec<str>
     /// What is wrong with `docs_versions`.
     pub versions_problems: Vec<str>
+    /// The languages of the site, the main one first. Empty on a site that has no `languages`.
+    pub languages: Vec<Language>
+    /// What is wrong with `languages`, and whether it has no effect because there are no translations.
+    pub language_problems: Vec<str>
+    pub languages_idle: str
+    /// The language that these settings are for, or empty for the main one.
+    pub lang: str
+    /// The words of the theme and of generated pages.
+    pub ui: Map<str, str>
+    /// `base_url` of the site, for the static files, when `base_url` is that of a language.
+    pub files_url: str
     /// Why this redpen does not build the site, from the version in `redpen`, or empty.
     pub version_problem: str
     /// The settings as written, for templates. The commands of `hooks` are left out.
@@ -96,6 +107,12 @@ pub fn default_config() -> SiteConfig {
         hooks: no_hooks(),
         docs_versions: Vec.new(),
         versions_problems: Vec.new(),
+        languages: Vec.new(),
+        language_problems: Vec.new(),
+        languages_idle: "",
+        lang: "",
+        ui: english_words(),
+        files_url: "",
         version_problem: "",
         raw: value_empty_map(),
     }
@@ -118,9 +135,6 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
         // Templates get the names as written too.
         raw = map_value_put(raw, "docs_versions", Value.List(strings_to_values(cfg.docs_versions)))
     }
-    cfg.title = value_str_or(raw, "title", "My Site")
-    cfg.description = value_str_or(raw, "description", "")
-    cfg.author = value_str_or(raw, "author", "")
     cfg.language = value_str_or(raw, "language", "en")
     cfg.base_url = value_str_or(raw, "base_url", value_str_or(raw, "url", ""))
     cfg.posts_dir = value_str_or(raw, "posts_dir", "content/posts")
@@ -129,7 +143,6 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.static_dir = value_str_or(raw, "static_dir", "static")
     cfg.output_dir = value_str_or(raw, "output_dir", "public")
     cfg.blog_path = trim_slashes(value_str_or(raw, "blog_path", "blog"))
-    cfg.blog_title = value_str_or(raw, "blog_title", "Blog")
     cfg.feed_path = single_slashes(trim_slashes(value_str_or(raw, "feed_path", "feed.xml")))
     cfg.excerpt_len = value_u64_or(raw, "excerpt_length", 240u64)
     cfg.include_drafts = value_bool_or(raw, "drafts", false)
@@ -141,9 +154,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.docs_dir = value_str_or(raw, "docs_dir", "content/docs")
     let docs_path = trim_slashes(value_str_or(raw, "docs_path", "docs"))
     cfg.docs_path = if docs_path.is_empty() { "docs" } else { docs_path }
-    cfg.docs_title = value_str_or(raw, "docs_title", "Docs")
     cfg.docs_sidebar = value_str_or(raw, "docs_sidebar", "auto")
-    cfg.docs_description = value_str_or(raw, "docs_description", "Documentation")
     cfg.posts_per_page = value_u64_or(raw, "posts_per_page", 10u64)
     cfg.paginate_tags = value_bool_or(raw, "paginate_tags", true)
     cfg.related_count = value_u64_or(raw, "related_count", 3u64)
@@ -156,6 +167,9 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.toc = value_bool_or(raw, "toc", true)
     cfg.allow_raw_html = value_bool_or(raw, "allow_raw_html", false)
     cfg.raw = raw
+    read_languages(root, mut cfg)?
+    cfg.files_url = cfg.base_url.clone()
+    read_texts(mut cfg)
     cfg
 }
 
@@ -166,6 +180,7 @@ priv fn setting_problems(cfg: SiteConfig) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     for why in cfg.hooks.problems { out.push("site.yaml: $why") }
     for why in cfg.versions_problems { out.push("site.yaml: $why") }
+    for why in cfg.language_problems { out.push("site.yaml: $why") }
     out
 }
 
@@ -183,7 +198,7 @@ pub fn site_value_with_docs(cfg: SiteConfig, feed_url: str, has_docs: bool) -> V
     m.insert("description", Value.Str(cfg.description.clone()))
     m.insert("base_url", Value.Str(cfg.base_url.clone()))
     m.insert("home_url", Value.Str(join_url(cfg.base_url, "/")))
-    m.insert("image_url", Value.Str(image_link(cfg.base_url, value_str_or(cfg.raw, "image", ""))))
+    m.insert("image_url", Value.Str(image_link(cfg.files_url, value_str_or(cfg.raw, "image", ""))))
     m.insert("url", Value.Str(cfg.base_url.clone()))
     m.insert("author", Value.Str(cfg.author.clone()))
     m.insert("language", Value.Str(cfg.language.clone()))
@@ -208,5 +223,7 @@ pub fn site_value_with_docs(cfg: SiteConfig, feed_url: str, has_docs: bool) -> V
     m.insert("paginate_tags", Value.Bool(cfg.paginate_tags))
     m.insert("related_count", Value.UInt(cfg.related_count))
     m.insert("feed_url", Value.Str(feed_url.clone()))
+    // A site may have had a `text_dir` of its own. It is right for the main language only.
+    if !cfg.languages.is_empty() && (!cfg.lang.is_empty() || value_get(cfg.raw, "text_dir") is .Null) { m.insert("text_dir", Value.Str(language_dir(cfg.language))) }
     Value.Map(m)
 }

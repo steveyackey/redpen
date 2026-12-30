@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.24.0](https://github.com/steveyackey/redpen/compare/v0.23.0...v0.24.0) (2026-12-30)
+
+### Features
+
+* build a site in several languages ([197e4bf](https://github.com/steveyackey/redpen/commit/197e4bf535922a699a1f111673a803e6cfb991ce))
+* start a translation with redpen new translation, and tell what is missing or outdated ([4b9c92e](https://github.com/steveyackey/redpen/commit/4b9c92ea952aaeaf66fb2f45fbee927995646ab9))
+
+### Bug Fixes
+
+* a site's own `languages` list and page fields stay its own, and review findings on translations ([6562037](https://github.com/steveyackey/redpen/commit/65620371d9c59fc65449ebf2aa2fd43b081af5ad))
+* a translation folder with a wrong name stops the build, and links to files below the main language's code stay ([6479c25](https://github.com/steveyackey/redpen/commit/6479c2500864ce3f86686daab7707b7fa2ad5ceb))
+* links to the main language pass by an alias, and a list of languages written by hand gets the right advice ([628f480](https://github.com/steveyackey/redpen/commit/628f480bc58846ea198880cc32f8b5ddf12d1c5f))
+
+### Performance Improvements
+
+* links of a menu in another language take the short way ([33d6dc3](https://github.com/steveyackey/redpen/commit/33d6dc3162c508f71993d88785e1b2f721baf991))
+
 ## [0.23.0](https://github.com/steveyackey/redpen/compare/v0.22.0...v0.23.0) (2026-12-30)
 
 ### Features
