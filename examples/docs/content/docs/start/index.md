@@ -11,7 +11,7 @@ This section takes you from an empty directory to a built site in a few commands
 
 ## What you need
 
-- **Nix with flakes enabled** for the reproducible build, or a Blood 0.0.25 toolchain to build from source.
+- **Nix with flakes enabled** for the reproducible build, or a Blood 0.0.28 toolchain to build from source.
 - A terminal and a text editor. Any editor works; content is plain Markdown and templates are plain HTML.
 
 ## Two ways to begin
