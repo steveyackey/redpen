@@ -515,7 +515,7 @@ priv fn output_jobs(b: SiteBuild) -> Vec<Job> {
     if has_blog_index(b) {
         for i in 0..b.blog_pages.len() { jobs.push(.Blog(i)) }
     }
-    if b.ts.templates.contains("tags.html") { jobs.push(.TagIndex) }
+    if has_tags_page(b) { jobs.push(.TagIndex) }
     if b.ts.templates.contains("tag.html") {
         for i in 0..b.tags.len() { jobs.push(.Tag(i)) }
     }
@@ -870,6 +870,40 @@ priv fn render_blog_page(b: SiteBuild, slice: PageSlice, mut out: SiteOutput) ne
 
 priv fn has_blog_index(b: SiteBuild) -> bool {
     !b.cfg.blog_path.is_empty() && b.ts.templates.contains("blog.html")
+}
+
+/// A site without a blog and without tags has no use for an empty list of tags, unless something
+/// links to it. When in doubt the page stays, so that no link breaks.
+priv fn has_tag_index(cfg: SiteConfig, ts: TemplateSet, tags: Vec<TagBucket>, content_links: () -> bool) -> bool {
+    if !ts.templates.contains("tags.html") { return false }
+    if !cfg.blog_path.is_empty() || !tags.is_empty() || ts.links_tags || links_tags(value_json(cfg.raw)) { return true }
+    content_links()
+}
+
+priv fn has_tags_page(b: SiteBuild) -> bool {
+    has_tag_index(b.cfg, b.ts, b.tags, { => docs_link_tags(b.posts) || docs_link_tags(b.pages) || docs_link_tags(b.docs) || doc_links_tags(b.home) || doc_links_tags(b.landing) })
+}
+
+priv fn docs_link_tags(docs: Vec<Doc>) -> bool { docs.any(|d| links_tags(d.body) || links_tags(value_json(d.extra))) }
+
+priv fn doc_links_tags(doc: Option<Doc>) -> bool {
+    if doc is .Some(d) { links_tags(d.body) || links_tags(value_json(d.extra)) } else { false }
+}
+
+/// Whether `text` (Markdown, a template, or JSON) could link to `/tags/`, in any way of writing it.
+pub fn links_tags(text: str) -> bool {
+    let from: u64 = 0u64
+    while find_from(text, from, "tags") is .Some(at) {
+        from = at + 4u64
+        let before = if at > 0u64 { text.byte(at - 1u64) } else { ' ' }
+        let rest = text[from..text.len()]
+        let slash = rest.starts_with("/")
+        if before != '/' && !(slash && (before == '"' || before == '\'' || before == '(')) { continue }
+        let end = if slash { rest[1..rest.len()] } else { rest }
+        if end.is_empty() || end.starts_with("index.") { return true }
+        for c in ["\"", "'", ")", "#", "?", ">", " ", "\n", "\t", "\\", "{", "&"] { if end.starts_with(c) { return true } }
+    }
+    false
 }
 
 priv fn tag_value(t: TagBucket) -> Value {

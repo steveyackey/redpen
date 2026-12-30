@@ -538,6 +538,9 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
         p.listing_stale = true
         p.cache.clear()
         p.cache_bytes = 0u64
+        // The page of tags is the one output that depends on the text of pages.
+        let had = Preview.has_output(p, "tags/index.html")
+        if (had || docs_link_tags(parsed)) && has_tags_page(p.site) != had { return site_error(mut p) }
         return p.conflict.clone()
     }
 

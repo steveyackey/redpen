@@ -41,7 +41,7 @@ theme:
 | `menu` | `icon`, `label` | The menu button on small screens: three lines, or with the word "Menu" |
 | `hero` | `left`, `center` | How the top of the home page is laid out |
 | `posts` | `cards`, `list` | How lists of posts look |
-| `switch` | `true`, `false` | A button for light and dark mode. It needs `page_script: true` |
+| `switch` | `true`, `false` | A button that shows the mode the page is in, and changes it. It needs `page_script: true` |
 | `tokens` | Names and values | Any [token](#css-tokens), such as `radius: 1rem` |
 | `css` | A list of files | [Your own stylesheets](#your-own-css) |
 
@@ -158,7 +158,7 @@ Three files in `templates/partials/` are empty and are for you. redpen does not 
 | --- | --- |
 | `custom-head.html` | At the end of `<head>`: fonts, meta tags, or a [script you allow](../reference/audit.md#allow-your-own-scripts) |
 | `custom-top.html` | Above the top bar: an announcement, for example |
-| `custom-bottom.html` | Below the footer |
+| `custom-bottom.html` | Above the footer |
 
 You can also change any other template. The theme is made of small files, so you can replace the footer and leave the rest alone. `redpen update-theme` keeps your version of a file that you edited, and shows what is new in it.
 

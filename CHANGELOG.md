@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.17.2](https://github.com/steveyackey/redpen/compare/v0.17.1...v0.17.2) (2026-12-30)
+
+### Bug Fixes
+
+* keep the tags page when a site without a blog links to it ([fd8eb8b](https://github.com/steveyackey/redpen/commit/fd8eb8b3c833d66feab03af52cb4ca83bee2f7c4))
+* leave out the tags page and the list of posts on sites without a blog ([1c96800](https://github.com/steveyackey/redpen/commit/1c96800a085a8359a9f1c4a087034fdd995eb448))
+* show and hide the tags page in the live preview as its links come and go ([5bf81e0](https://github.com/steveyackey/redpen/commit/5bf81e0a109db5e01e9aaee006da24cc98bc01bc))
+* **theme:** show the current mode on the light and dark button ([123ae3d](https://github.com/steveyackey/redpen/commit/123ae3d882c06dcecf44bf24b81026e3fde3a100))
+
+## [0.17.1](https://github.com/steveyackey/redpen/compare/v0.17.0...v0.17.1) (2026-12-30)
+
+### Bug Fixes
+
+* correct what a review and a second build test found in the skill ([7cf1af7](https://github.com/steveyackey/redpen/commit/7cf1af7f0a9123f93d1ebb30e56ebbf5525a92ba))
+* cover new sites, shortcodes, and templates in the skill ([7c4470c](https://github.com/steveyackey/redpen/commit/7c4470c08599b3acccebc9c967cc865a5d90e52b))
+* keep out of the skills what an agent can see for itself ([080f198](https://github.com/steveyackey/redpen/commit/080f198349f5ac6cb16d33b3986c4f9d45716c8f))
+* state precisely what redpen's checks miss ([74465ff](https://github.com/steveyackey/redpen/commit/74465ff5f881c671ac0200dd83e327fae4f8e9a6))
+
 ## [0.17.0](https://github.com/steveyackey/redpen/compare/v0.16.0...v0.17.0) (2026-12-30)
 
 ### Features

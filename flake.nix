@@ -35,7 +35,7 @@
         pkgs: system: {
           default = blood-nix.lib.${system}.mkBloodPackage {
             pname = "redpen";
-            version = "0.17.0";
+            version = "0.17.2";
             src = ./.;
             entry = "redpen.main";
             # Recursive sha256 of the `blood pkg fetch` cache (package.lock).
@@ -59,7 +59,7 @@
         pkgs: system: {
           default = blood-nix.lib.${system}.mkBloodTest {
             pname = "redpen";
-            version = "0.17.0";
+            version = "0.17.2";
             src = ./.;
             pkgCacheHash = "sha256-n8lEHeAfXjjUgVvqgMhrSiYj1E+9l2AeUY6xy6tdzQM=";
           };

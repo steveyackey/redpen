@@ -39,7 +39,7 @@ series_order: 1
 | --- | --- |
 | `/blog/` | `blog_path` is non-empty and `blog.html` exists |
 | `/blog/page/N/` | More than `posts_per_page` published posts; `N` starts at 2 |
-| `/tags/` | `tags.html` exists |
+| `/tags/` | `tags.html` exists, and `blog_path` is non-empty, a post has a tag, or something on your site links to it |
 | `/tags/<slug>/` | A published post uses the tag; `tag.html` exists |
 | `/tags/<slug>/page/N/` | `paginate_tags: true` (default), `posts_per_page` > 0, and enough posts |
 

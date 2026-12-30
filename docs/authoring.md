@@ -103,7 +103,7 @@ Ordering rules:
 - Write relative `.md` links: `[Install](../guides/install.md#verify)`. Rendered HTML and Markdown mirrors/llms get the page URL instead.
 - Keep navigation editorial with `order`, `section_order`, `section_title`, and `sidebar_label` rather than moving files only for sort order.
 - Put task steps first, options in tables, and code fences with language tags (add `title="file.toml"` for a styled code frame).
-- Exercise the built output with `redpen audit` and `redpen serve` before finishing. Rebuilds prune stale generated files via `.redpen-manifest.json`; unknown files (for example `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags), remove `templates/tag.html` and `templates/tags.html`, and rebuild: the old `/tags/` pages go.
+- Exercise the built output with `redpen audit` and `redpen serve` before finishing. Rebuilds prune stale generated files via `.redpen-manifest.json`; unknown files (for example `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags) and rebuild: the old `/tags/` pages go.
 
 ## TOC
 
