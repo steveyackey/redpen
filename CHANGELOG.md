@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.14.0](https://github.com/steveyackey/redpen/compare/v0.13.2...v0.14.0) (2026-12-30)
+
+### Features
+
+* **audit:** let a site allow script files by name ([2b3246f](https://github.com/steveyackey/redpen/commit/2b3246f686a3d832bfe03f4722a8d7b7f8625067))
+* write the width and height of images from their files ([f6daf93](https://github.com/steveyackey/redpen/commit/f6daf935ec1e5a8ee755b4bd12a45ae122a8be44))
+
+### Bug Fixes
+
+* **theme:** let the end of long code lines scroll out from under the Copy button ([a42a034](https://github.com/steveyackey/redpen/commit/a42a034595071eb00b06b3e019b1ddeaa62c4e5f))
+
 ## [0.13.2](https://github.com/steveyackey/redpen/compare/v0.13.1...v0.13.2) (2026-12-30)
 
 ### Bug Fixes
