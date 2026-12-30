@@ -1,0 +1,13 @@
+namespace redpen
+
+priv fn copy_test(src: str) -> str fails { yaml.Error } { copy_markdown(doc_from_source(.Page, "a.md", src, "blog", 100u64)?) }
+
+test "Markdown copies start with the title and description of the page" {
+    assert copy_test("---\ntitle: Setup\ndescription: Get going.\n---\n\nText.\n")? == "# Setup\n\n> Get going.\n\nText.\n"
+    assert copy_test("---\ntitle: \"Use <T> and *x*\"\n---\nText.\n")? == "# Use \\<T> and \\*x\\*\n\nText.\n"
+    assert copy_test("No details.\n")? == "# A\n\nNo details.\n"
+    // What the text says itself is not said twice.
+    assert copy_test("---\ntitle: Setup\ndescription: Get going.\n---\n# Own title\n\nGet going. Now.\n")? == "# Own title\n\nGet going. Now.\n"
+    assert copy_test("---\ntitle: Setup\ndescription: About it.\n---\n# Own title")? == "# Own title\n\n> About it.\n\n"
+    assert copy_test("---\ntitle: Setup\n---\n#hashtag\n")? == "# Setup\n\n#hashtag\n"
+}

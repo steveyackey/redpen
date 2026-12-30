@@ -50,8 +50,8 @@ When `markdown_mirrors: true` (default), each content page gets a mirror at its 
 
 Mirror contents:
 
-- **Posts, pages, docs pages, and docs landing:** the Markdown body without its frontmatter. Fence `title=` metadata stays as written. Links to pages and to files next to the page become addresses from the top of the site (see [Links](#links-in-markdown-mirrors)). The tags of shortcodes and components are left out: the text inside stays, titles become bold lines, and links and images become Markdown. The same goes for the llms files.
-- **Home:** the body of `content/pages/index.md` when present and non-empty; otherwise a generated `# <title>` and blockquote description.
+- **Posts, pages, docs pages, and docs landing:** the title as a `#` heading, the description as a blockquote, and the Markdown body. A body that starts with a `#` heading of its own keeps that one. Fence `title=` metadata stays as written. Links to pages and to files next to the page become addresses from the top of the site (see [Links](#links-in-markdown-mirrors)). The tags of shortcodes and components are left out: the text inside stays, titles become bold lines, and links and images become Markdown. The same goes for the llms files.
+- **Home:** the same for `content/pages/index.md` when present and non-empty; otherwise a generated `# <title>` and blockquote description.
 - **Not generated for:** synthetic blog, tags, tag, topics, topic, search, and 404 routes, and a synthetic docs landing without a source `index.md`.
 - Mirrors are advertised with `<link rel="alternate" type="text/markdown">` and the default theme's `Read as Markdown` link. Both point directly at the mirror URL; link rewriting never changes them.
 - Hidden docs still get mirrors. Drafts do not. Set `markdown_mirrors: false` to disable all mirrors and set `page.markdown_url` to `""`.

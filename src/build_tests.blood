@@ -183,6 +183,7 @@ test "build_site fixture site on memfs emits all outputs" {
         let stats = build_site("site", .Some("out"), false)?
         assert stats.posts == 2
         assert stats.pages == 1
+        assert stats.docs == 0
         assert stats.tags == 3
         assert stats.files == 26
         assert stats.bytes > 0u64
@@ -199,7 +200,7 @@ test "build_site fixture site on memfs emits all outputs" {
         assert !index_html.contains("<script")
 
         let index_md = build_test_read("out/index.md")?
-        assert index_md == "# Welcome\n\nHome page body."
+        assert index_md == "# Welcome\n\n> Home page description\n\nHome page body."
 
         let blog_html = build_test_read("out/blog/index.html")?
         assert blog_html.contains("<title>Blog | Example Site</title>")
@@ -236,7 +237,8 @@ test "build_site fixture site on memfs emits all outputs" {
         let hello_src = build_test_read("site/content/posts/hello.md")?
         let hello_fm = split_frontmatter(hello_src)?
         let hello_md = build_test_read("out/blog/hello/index.md")?
-        assert hello_md == hello_fm.body
+        // The text has a title of its own, which stays, with the description below it.
+        assert hello_md == hello_fm.body.replace("# Hello Blood\n", "# Hello Blood\n\n> First post description — café\n")
         assert hello_md.starts_with("# Hello Blood")
         assert hello_md.contains("<!-- more -->")
 
@@ -254,7 +256,8 @@ test "build_site fixture site on memfs emits all outputs" {
         assert xss_html.contains("&lt;script&gt;alert(&quot;tag&quot;)&lt;/script&gt;")
         let xss_src = build_test_read("site/content/posts/xss.md")?
         let xss_fm = split_frontmatter(xss_src)?
-        assert build_test_read("out/blog/xss/index.md")? == xss_fm.body
+        let xss_copy = build_test_read("out/blog/xss/index.md")?
+        assert xss_copy.starts_with("# XSS \\</title>\\<script>") && xss_copy.ends_with("\n\n${xss_fm.body}")
 
         let about_html = build_test_read("out/about/index.html")?
         assert about_html.contains("<title>About | Example Site</title>")
@@ -266,7 +269,7 @@ test "build_site fixture site on memfs emits all outputs" {
         assert !about_html.contains("<script")
         let about_src = build_test_read("site/content/pages/about.md")?
         let about_fm = split_frontmatter(about_src)?
-        assert build_test_read("out/about/index.md")? == about_fm.body
+        assert build_test_read("out/about/index.md")? == "# About\n\n> About this site\n\n${about_fm.body}"
 
         let tags_html = build_test_read("out/tags/index.html")?
         assert tags_html.contains("<title>Tags | Example Site</title>")
@@ -444,7 +447,7 @@ test "build_site include drafts override emits draft everywhere" {
         assert draft_html.contains("<title>Draft Post | Example Site</title>")
         assert draft_html.contains("<h1>Draft Post</h1>")
         let draft_md = build_test_read("out/blog/draft/index.md")?
-        assert draft_md == "Draft body must not appear."
+        assert draft_md == "# Draft Post\n\n> Draft description\n\nDraft body must not appear."
         assert build_test_read("out/blog/index.html")?.contains("Draft Post")
         assert build_test_read("out/index.html")?.contains("Draft Post")
         assert build_test_read("out/feed.xml")?.contains("Draft Post")

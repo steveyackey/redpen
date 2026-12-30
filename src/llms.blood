@@ -176,10 +176,27 @@ pub fn docs_bundle_text(cfg: SiteConfig, section: DocsSection, docs: Vec<Doc>) -
     out
 }
 
+/// The Markdown copy of a page: its title and description, as the page shows them, and its text.
+/// A text that starts with a title of its own keeps that one.
+pub fn copy_markdown(d: Doc) -> str {
+    let body = doc_markdown(d)
+    let text = body.trim_start().clone()
+    let out = "# ${escaped_text(d.title.trim(), false, true)}\n\n"
+    if text.starts_with("# ") {
+        let end = find_from(text, 0u64, "\n") ?? text.len()
+        out = "${text[0..end].trim_end()}\n\n"
+        text = text[end..text.len()].trim_start().clone()
+    }
+    let about = plain_line(d.description, true)
+    if !about.is_empty() && !text.starts_with(about) { out.push("> $about\n\n") }
+    out.push(text)
+    out
+}
+
 pub fn home_markdown(cfg: SiteConfig, home_doc: Option<Doc>) -> str {
     if home_doc is .Some(hd) {
         let d = hd.clone()
-        if !d.body.trim().is_empty() { return doc_markdown(d) }
+        if !d.body.trim().is_empty() { return copy_markdown(d) }
     }
     let out = "# ${cfg.title}\n\n"
     if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }

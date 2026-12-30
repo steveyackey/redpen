@@ -758,7 +758,7 @@ priv fn render_post(b: SiteBuild, i: u64, mut out: SiteOutput) needs { std.sys.F
     ctx.insert("newer", if i > 0u64 { b.summaries[i - 1u64].clone() } else { .Null })
     ctx.insert("older", if i + 1u64 < b.posts.len() { b.summaries[i + 1u64].clone() } else { .Null })
     emit_page(b, mut out, d.template, d.output_path, ctx)?
-    emit_markdown(b, mut out, d.markdown_path, doc_markdown(d))?
+    emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))?
 }
 
 priv fn render_page(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
@@ -769,7 +769,7 @@ priv fn render_page(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.F
     } else {
         emit_page(b, mut out, d.template, d.output_path, page_ctx(page))?
     }
-    emit_markdown(b, mut out, d.markdown_path, doc_markdown(d))?
+    emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))?
 }
 
 /// Add the docs-only page fields shared by the landing page and docs pages.
@@ -813,7 +813,7 @@ priv fn render_docs_landing(b: SiteBuild, mut out: SiteOutput) needs { std.sys.F
     ctx.insert("prev_doc", Value.Null)
     ctx.insert("next_doc", Value.Null)
     emit_page(b, mut out, template, path, ctx)?
-    if b.landing is .Some(d) { emit_markdown(b, mut out, d.markdown_path, doc_markdown(d))? }
+    if b.landing is .Some(d) { emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))? }
 }
 
 /// Listing every page on every page makes large docs sites grow quadratically, so `auto` stops
@@ -844,7 +844,7 @@ priv fn render_doc(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs
     ctx.insert("prev_doc", prev)
     ctx.insert("next_doc", next)
     emit_page(b, mut out, d.template, d.output_path, ctx)?
-    emit_markdown(b, mut out, d.markdown_path, doc_markdown(d))?
+    emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))?
 }
 
 /// `text`, naming the page of a listing after the first, so no two pages share a title or description.
