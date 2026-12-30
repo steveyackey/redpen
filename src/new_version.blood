@@ -110,7 +110,6 @@ priv fn copy_docs(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace
         moves.files_after.add(LinkFrom.of(d), d.url)
         let .Some(was) = old.lookup(d.source) else { continue }
         moves.moved.insert(address_key(was.url), MovedPage { url: d.url.clone(), md: "" })
-        for a in was.aliases { moves.moved.insert(address_key(a), MovedPage { url: d.url.clone(), md: "" }) }
     }
     for docs in copied_docs(before) { for d in docs { let _ = moves.known.insert(address_key(d.url)) } }
     let pictures: Vec<str> = Vec.new()
@@ -120,6 +119,15 @@ priv fn copy_docs(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace
     for rel in planned_paths(before, build_jobs(before)) {
         let short = if rel == "index.html" || rel.ends_with("/index.html") { rel[0u64..rel.len() - 10u64].clone() } else { rel.clone() }
         let _ = moves.known.insert(address_key("/$short"))
+    }
+    // An alias leads to its page, unless something else has that address: then a build ignores the alias.
+    for d in copies {
+        let .Some(was) = old.lookup(d.source) else { continue }
+        for a in was.aliases {
+            for key in [address_key(a), address_key(site_link(before, a))] {
+                if !moves.known.contains(key) { moves.moved.insert(key.clone(), MovedPage { url: d.url.clone(), md: "" }) }
+            }
+        }
     }
     for d in copies {
         let .Some(was) = old.lookup(d.source) else { continue }

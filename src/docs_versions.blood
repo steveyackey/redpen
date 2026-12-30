@@ -291,13 +291,13 @@ priv fn version_warnings(b: SiteBuild) -> Vec<AuditWarning> needs { std.sys.Fs }
     let current: Set<str> = Set.new()
     for d in set_docs(b.sets[0]) {
         current.insert(d.output_path.clone())
-        for a in d.aliases { current.insert(url_to_output_path(normalize_url(a), "index.html")) }
+        for a in d.aliases { for at in [a.clone(), site_link(b, a)] { current.insert(url_to_output_path(normalize_url(at), "index.html")) } }
     }
     current.insert(url_to_output_path(b.sets[0].base, "index.html"))
     for i in 1u64..b.sets.len() {
         for d in set_docs(b.sets[i]) {
             let base = link_rewrite_base(d.url, doc_uses_index_dir_url(d))
-            for raw in page_links(d) {
+            for raw in html_links(d.output_path, d.html) {
                 let value = decode_entities(file_href(raw, d.file_links) ?? encoded_href(raw, base) ?? raw.clone()).trim().clone()
                 let own = site_link(b, value)
                 let path = percent_decode(own[0u64..path_end(own)].clone())
@@ -309,12 +309,12 @@ priv fn version_warnings(b: SiteBuild) -> Vec<AuditWarning> needs { std.sys.Fs }
     out
 }
 
-/// The links in the text of a page, as its HTML has them.
-priv fn page_links(d: Doc) -> Vec<str> {
+/// The links in `html`, as it has them.
+priv fn html_links(rel: str, html: str) -> Vec<str> {
     let links: Vec<str> = Vec.new()
     let ids: Set<str> = Set.new()
     let ignored: Vec<str> = Vec.new()
-    let _ = audit_scan_page(d.output_path, d.html, false, false, Vec.new(), "", mut ignored, mut ids, mut links)
+    let _ = audit_scan_page(rel, html, false, false, Vec.new(), "", mut ignored, mut ids, mut links)
     links
 }
 
@@ -344,9 +344,18 @@ priv fn template_warnings(b: SiteBuild, mut out: Vec<AuditWarning>) needs { std.
             if html.contains("action=\"/search/\"") { out.push(AuditWarning { message: "without JavaScript, a search in an old version leads to the current docs. Run `redpen update`, or if you changed this file, write `action=\"{{ site.search_url }}\"` in its form", pages: [file] }) }
             continue
         }
-        let source = if job is .Doc(_, i) { b.sets[0].docs[i].source.clone() } else { "index.md" }
-        let .Some((other, _)) = page_in(b.sets[1], source) else { continue }
-        if html.contains("\"$other\"") || html.contains("'$other'") { continue }
+        // Any link of the template's own to an older version is a way there. One in the text of the page is not.
+        let text = if job is .Doc(_, i) { b.sets[0].docs[i].html.clone() } else if b.sets[0].landing is .Some(d) { d.html.clone() } else { "" }
+        let rel = url_to_output_path(url, "index.html")
+        let written = html_links(rel, text)
+        let top = trim_slashes(b.sets[1].base)
+        let leads = for raw in html_links(rel, html) {
+            if written.contains(raw) { continue }
+            let own = site_link(b, decode_entities(raw).trim().clone())
+            if has_url_scheme(own) || own.starts_with("//") { continue }
+            if audit_resolve_target(rel, percent_decode(own[0u64..path_end(own)].clone())).starts_with("$top/") { break true }
+        } else { false }
+        if leads { continue }
         let line = "`{% if page.docs_versions %}{% include \"partials/version-menu.html\" %}{% endif %}`"
         out.push(AuditWarning { message: if b.ts.templates.contains("partials/version-menu.html") { "readers can't switch between versions on pages with this template. Add $line to it, where the menu is to be" } else { "readers can't switch between versions on pages with this template. Run `redpen update`, and if you changed this file, add $line to it after that" }, pages: [file] })
     }

@@ -22,7 +22,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `feed_url` | string | Absolute RSS URL, or `""` when `feed_path` is empty |
 | `has_docs` | bool | `true` when docs mode is active |
 | `docs_url` | string | Docs base URL (`"/docs/"` by default) when `has_docs`, else `""` |
-| `search_index`, `search_ui`, `page_script` | bool | Search and script toggles |
+| `search_index`, `search_ui`, `page_script` | bool | Search and script toggles. `search_index` is `false` on the search page of an older version of the docs, which has its own index |
 | `page_script_tag` | string | The page script's tag, when `page_script: true`; print it with `\| safe` |
 | `search_url` | string | `"/search/"`, or `"/search/1.0/"` on pages of an older version of the docs |
 | `search_index_url` | string | `"/search-index.json"`, or `"/search/1.0/index.json"` on pages of an older version |
