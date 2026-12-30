@@ -110,7 +110,25 @@ post_fields:
   await click(field("reviewed_by", " input"));
   await type("Cy");
   await press("Tab");
-  await saved("fresh", "author:\ncategory:\nreviewed_by: Cy\n");
+  await saved("fresh", "reviewed_by: Cy\n");
+  expect("the other lines", read("content/posts/fresh.md").includes("author:\ncategory:\n"), true);
+
+  // ---- Another program changes the page while a field is half typed ------------------------------
+  for (const [name, half, whole] of [["category", "Gui", "category: "], ["reviewed_by", "Bo", "reviewed_by: Bob"]]) {
+    await click(field(name, " input"));
+    await run(`${field(name, " input")}.select(); return 1`);
+    await type(half);
+    const now = "Words from outside, for " + name + ".";
+    fs.writeFileSync(file("content/posts/fresh.md"), read("content/posts/fresh.md").replace(/\n\n[^]*$/, "\n\n" + now + "\n"));
+    await sleep(1000);
+    expect("half a word in " + name, await run(`return ${field(name, " input")}.value`), half);
+    await type(name === "category" ? "des" : "b");
+    await press("Tab");
+    await saved("fresh", whole);
+    await until("the page shows the text from outside", `return document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]")?.textContent.includes(${JSON.stringify(now)})`);
+    await until(name + " is stored", `return document.querySelector("#status").textContent.startsWith("Saved")`);
+    expect(name + " and the text from outside", [/category: .*Guides/.test(read("content/posts/fresh.md")) || name !== "category", /reviewed_by: Bob/.test(read("content/posts/fresh.md")) || name !== "reviewed_by", read("content/posts/fresh.md").includes(now)], [true, true, true]);
+  }
 } catch (error) {
   expect("the check", error.message, "no error");
 }
