@@ -77,13 +77,13 @@ When you change a stylesheet, a script, an icon, or an image and keep its name, 
 The version is a hash of the content. It changes when the file does, and only then, so everything else stays in the browser's cache. The files keep their names, and `/style.css` works without a version too.
 
 - This covers files in `static/` that end in `.css`, `.js`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`, or `.ico`, including those that a [`before_build` hook](hooks.md) writes there.
-- An address with a `?` of its own stays as you wrote it. So do links, feeds, `og:image`, and the Markdown copies.
+- An address with a `?` of its own stays as you wrote it, and so does a full one such as `https://example.com/logo.png`. So do links, feeds, `og:image`, and the Markdown copies.
 - The search page and the search box always use the index of the last build.
 - `redpen serve` and `redpen edit` use plain addresses, since they cache nothing.
 
 Three kinds of files have no version. When you change one, give it a new name, or put a version of your own in the address:
 
-- fonts, images, and `@import` files that a **stylesheet** names, such as `url("/fonts/text.woff2")`
+- fonts, images, and `@import` files that a **stylesheet** names, such as `url("/fonts/text.woff2")`, and a `preload` for one of them
 - **JavaScript modules** (`type="module"`), because a module under two addresses runs twice
 - other types, such as videos and PDF files
 

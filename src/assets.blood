@@ -159,7 +159,7 @@ priv fn static_fingerprints(dir: str, site: SitePath, copies: bool) -> Map<str, 
     let names: Vec<str> = Vec.new()
     for name in all {
         for ext in [".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico"] {
-            if name.ends_with(ext) {
+            if ascii_lower(name).ends_with(ext) {
                 names.push(name.clone())
                 break
             }
@@ -168,7 +168,8 @@ priv fn static_fingerprints(dir: str, site: SitePath, copies: bool) -> Map<str, 
     let found = std.tasks.par_map_dynamic(names, 8u64, { name =>
         let r: Result<str, std.sys.IoError> = try {
             let content = site.file(name, std.sys.Fs.read("$dir/$name")?)
-            let moves = copies && !name.ends_with(".js") && (!name.ends_with(".css") || can_move_css(std.text.from_utf8_lossy(content)))
+            let kind = ascii_lower(name)
+            let moves = copies && !kind.ends_with(".js") && (!kind.ends_with(".css") || can_move_css(std.text.from_utf8_lossy(content)))
             if moves { hashed_url(name, content) } else { "?v=${std.enc.hex_32(std.hash.blake3(content))[0..10]}" }
         }
         r
@@ -186,8 +187,23 @@ priv fn static_fingerprints(dir: str, site: SitePath, copies: bool) -> Map<str, 
 /// Whether a fingerprint is the address of a copy.
 priv fn is_copy(fingerprint: str) -> bool { fingerprint.starts_with("/") }
 
-/// The static file in `urls` that `path` leads to from the page `rel` of a site published at `at`.
-priv fn loaded_file(urls: Map<str, str>, path: str, rel: str, at: str) -> Option<str> {
+/// The address of the copy at `path`, for an attribute. A name may hold what means something else there.
+priv fn copy_url(path: str) -> str {
+    encode_path(path.replace("%", "%25").replace("#", "%23").replace("?", "%3F").replace("&", "%26").replace("'", "%27").replace("\"", "%22"))
+}
+
+/// A page whose addresses get fingerprints.
+struct LoadingPage {
+    /// Its file from the top of its language, or empty when a relative address could lead anywhere.
+    rel: str
+    /// The folder of its language, such as `de/`.
+    language: str
+    /// The path of the site.
+    at: str
+}
+
+/// The static file in `urls` that `path` leads to from `page`.
+priv fn loaded_file(urls: Map<str, str>, path: str, page: LoadingPage) -> Option<str> {
     if path.is_empty() || path.contains("?") { return .None }
     if urls.contains(path) { return .Some(path.clone()) }
     if path.starts_with("//") || has_url_scheme(path) { return .None }
@@ -195,24 +211,24 @@ priv fn loaded_file(urls: Map<str, str>, path: str, rel: str, at: str) -> Option
     let key = if read.starts_with("/") {
         // Browsers take out `..` and what it goes back over.
         let whole = "/${audit_resolve_target("", read)}"
-        if urls.contains(whole) { whole } else { below_path(percent_decode(at), whole) ?? "" }
-    } else if rel.is_empty() || rel == "404.html" {
-        // Hosts show this page at any address, so nothing can be said about a relative one.
+        if urls.contains(whole) { whole } else { below_path(percent_decode(page.at), whole) ?? "" }
+    } else if page.rel.is_empty() || (!page.at.is_empty() && climbs_out("${page.language}${page.rel}/../$read")) {
+        // It can lead anywhere, or out of the site.
         ""
-    } else { "/${audit_resolve_target(rel, read)}" }
+    } else { "/${audit_resolve_target(page.rel, read)}" }
     if urls.contains(key) { .Some(key) } else { .None }
 }
 
 /// `address` with its fingerprint, or `None` when it stays as it is, as one with a `?` of its own does.
-priv fn fingerprinted(urls: Map<str, str>, address: str, rel: str, at: str, mut used: Set<str>) -> Option<str> {
+priv fn fingerprinted(urls: Map<str, str>, address: str, page: LoadingPage, mut used: Set<str>) -> Option<str> {
     let hash = address.find("#") ?? address.len()
     // `&#47;` is no fragment.
     if hash > 0u64 && address.byte(hash - 1u64) == '&' { hash = address.len() }
     let path = address[0..hash].clone()
-    let .Some(file) = loaded_file(urls, path, rel, at) else { return .None }
+    let .Some(file) = loaded_file(urls, path, page) else { return .None }
     let mark = urls.lookup(file) ?? ""
     used.insert(file)
-    .Some("${if is_copy(mark) { encode_path(mark) } else { "$path$mark" }}${address[hash..address.len()]}")
+    .Some("${if is_copy(mark) { copy_url(mark) } else { "$path$mark" }}${address[hash..address.len()]}")
 }
 
 /// `base` loads nothing, and changes what relative addresses mean.
@@ -221,13 +237,14 @@ priv fn is_loading_tag(html: str, start: u64, end: u64) -> bool { is_one_of(html
 priv fn is_raw_text_tag(html: str, start: u64, end: u64) -> bool { is_one_of(html, start, end, ["script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes"]) }
 
 /// Mark what the page `rel` loads with a fingerprint, and note in `used` which files it needs. Links,
-/// text, code, and scripts stay as they are.
-priv fn with_fingerprints(move html: str, urls: Map<str, str>, mut used: Set<str>, rel: str = "", at: str = "") -> str {
+/// text, code, and scripts stay as they are. `language` is the folder that `rel` is in, and `at` the path of the site.
+priv fn with_fingerprints(move html: str, urls: Map<str, str>, mut used: Set<str>, rel: str = "", at: str = "", language: str = "") -> str {
     let r = Rewrite { out: "", done: 0u64 }
     let spots: Vec<AttributeSpot> = Vec.new()
     let n = html.len()
     let i: u64 = 0u64
-    let page = rel.clone()
+    // Hosts show the 404 page at any address.
+    let page = LoadingPage { rel: if rel == "404.html" { "" } else { rel.clone() }, language: language.clone(), at: at.clone() }
     while find_from(html, i, "<") is .Some(open) {
         if open + 1u64 >= n { break }
         let b = html.byte(open + 1u64)
@@ -253,14 +270,14 @@ priv fn with_fingerprints(move html: str, urls: Map<str, str>, mut used: Set<str
         if next == u64.MAX { break }
         i = next
         // Then a relative address starts somewhere else.
-        if is_named(html, start, end, "base") { page = "" }
-        if is_loading_tag(html, start, end) && !loads_module(html, (start, end), spots) {
+        if is_named(html, start, end, "base") && !attribute_value(html, spots, "href").trim().is_empty() { page.rel = "" }
+        if is_loading_tag(html, start, end) && !loads_module(html, (start, end), spots) && !preloads_for_css(html, (start, end), spots) {
             let link = is_one_of(html, start, end, ["link", "image", "use", "feImage"])
             for a in spots {
                 let text: Option<str> = if a.is(html, "srcset") || a.is(html, "imagesrcset") {
-                    fingerprinted_srcset(urls, html[a.value..a.end].clone(), page, at, mut used)
+                    fingerprinted_srcset(urls, html[a.value..a.end].clone(), page, mut used)
                 } else if a.is(html, "src") || a.is(html, "poster") || (link && (a.is(html, "href") || a.is(html, "xlink:href"))) || (a.is(html, "data") && is_named(html, start, end, "object")) {
-                    fingerprinted(urls, html[a.value..a.end].clone(), page, at, mut used)
+                    fingerprinted(urls, html[a.value..a.end].clone(), page, mut used)
                 } else { .None }
                 if text is .Some(next_text) { r.put(html, a.value, a.end, next_text) }
             }
@@ -270,10 +287,10 @@ priv fn with_fingerprints(move html: str, urls: Map<str, str>, mut used: Set<str
     match r.finish(html) { .Some(done) => done, .None => html }
 }
 
-priv fn fingerprinted_srcset(urls: Map<str, str>, value: str, rel: str, at: str, mut used: Set<str>) -> Option<str> {
+priv fn fingerprinted_srcset(urls: Map<str, str>, value: str, page: LoadingPage, mut used: Set<str>) -> Option<str> {
     let r = Rewrite { out: "", done: 0u64 }
     for (start, end) in srcset_spots(value) {
-        if fingerprinted(urls, value[start..end].clone(), rel, at, mut used) is .Some(next) { r.put(value, start, end, next) }
+        if fingerprinted(urls, value[start..end].clone(), page, mut used) is .Some(next) { r.put(value, start, end, next) }
     }
     r.finish(value)
 }
@@ -283,6 +300,23 @@ priv fn fingerprinted_srcset(urls: Map<str, str>, value: str, rel: str, at: str,
 priv fn loads_module(html: str, tag: (u64, u64), spots: [AttributeSpot]) -> bool {
     if is_named(html, tag.0, tag.1, "script") { return audit_str_eq_ci(attribute_value(html, spots, "type").trim(), "module") }
     is_named(html, tag.0, tag.1, "link") && ascii_lower(attribute_value(html, spots, "rel")).contains("modulepreload")
+}
+
+/// Whether a tag loads an image early that no picture of the page shows. A stylesheet does then, by the plain
+/// address, and the browser would load the image twice.
+priv fn preloads_for_css(html: str, tag: (u64, u64), spots: [AttributeSpot]) -> bool {
+    if !is_named(html, tag.0, tag.1, "link") || !audit_str_eq_ci(attribute_value(html, spots, "as").trim(), "image") { return false }
+    let address = attribute_value(html, spots, "href")
+    if address.is_empty() { return false }
+    let i: u64 = 0u64
+    while find_from(html, i, address) is .Some(at) {
+        // After the quote of `src` or `srcset`, or after a comma in one.
+        let before = html[0u64..at].trim_end()
+        if before.ends_with(",") { return false }
+        for name in ["src", "srcset", "poster"] { for quote in ["=\"", "='", "="] { if before.ends_with("$name$quote") { return false } } }
+        i = at + address.len()
+    }
+    true
 }
 
 /// `html` without the versions that `with_fingerprints` put after addresses, to compare two builds.

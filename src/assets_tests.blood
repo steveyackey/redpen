@@ -233,6 +233,22 @@ test "versions: what a page loads, in every form, and nothing else (A1, N2, N3)"
         let used: Set<str> = Set.new()
         assert with_fingerprints(html.clone(), urls, mut used, "x/y/index.html") == if want.is_empty() { html.clone() } else { want.clone() }
     }
+    // An image that only a stylesheet shows would load twice; one that the page shows is the same file.
+    for (html, count) in [
+        ("<link rel=\"preload\" as=\"image\" href=\"/a.png\"><style>b{background:url(/a.png)}</style>", 0u64),
+        ("<link rel=\"preload\" as=\"image\" href=\"/a.png\"><a href=\"/a.png\">x</a>", 0u64),
+        ("<link rel=\"preload\" as=\"image\" href=\"/a.png\"><img src=\"/a.png\">", 2u64),
+        ("<link rel=\"preload\" as=\"image\" href=\"/a.png\"><img srcset=\"/n.png 1x, /a.png 2x\">", 2u64),
+        ("<base target=\"_blank\"><img src=\"../../a.png\">", 1u64),
+    ] {
+        let used: Set<str> = Set.new()
+        assert "$html ${std.text.count(with_fingerprints(html.clone(), urls, mut used, "x/y/index.html"), "?v=1")}" == "$html $count"
+    }
+    // Under a path, a step above the site leads to another one.
+    let above: Set<str> = Set.new()
+    for (from, language, address, known) in [("t/index.html", "", "../a.png", true), ("t/index.html", "", "../../a.png", false), ("t/index.html", "de/", "../../a.png", true), ("t/index.html", "de/", "../../../a.png", false)] {
+        assert with_fingerprints("<img src=\"$address\">", urls, mut above, from, "/team", language).contains("?v=1") == known
+    }
     // The 404 page is shown at any address, and `<base>` moves relative ones.
     let used: Set<str> = Set.new()
     assert with_fingerprints("<img src=\"a.png\">", urls, mut used, "404.html") == "<img src=\"a.png\">"
@@ -327,5 +343,58 @@ test "versions: every language of a site loads the same files, with and without 
                 assert audit_site("$root/public", true, false, "", base, [], [], [], "docs", language_configs(load_config(root)?))?.problems.is_empty()
             }
         }
+    }
+}
+
+test "versions: a file with any name keeps working, in every form of the setting (A1, A2, A3)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        // Windows allows no `?` or `"` in a name, and this file system does.
+        let names = ["C# logo.png", "50% off.png", "q?x.png", "it's.png", "a&b.png", "a\"b.png", "é+@2x.png", "PHOTO.JPG", "a%20b.png"]
+        for (i, base, at) in [(0u64, "https://x.y", ""), (1u64, "https://x.y/team", "/team")] {
+            for copies in ["", "fingerprint: true\n"] {
+                let root = "/s$i${copies.len()}"
+                let _ = scaffold_site(root)?
+                std.sys.write_text("$root/site.yaml", "title: T\nbase_url: $base\nsearch_ui: true\nallow_raw_html: true\n$copies")?
+                let body = ""
+                for name in names {
+                    std.sys.write_text("$root/static/$name", name)?
+                    body.push("<img alt=\"x\" src='${copy_url("/$name")}'>\n")
+                }
+                std.sys.write_text("$root/content/pages/odd.md", "---\ntitle: Odd\n---\n$body")?
+                let _ = build_site(root, .None, false)?
+                let html = std.sys.Fs.read_text("$root/public/odd/index.html")?
+                for name in names {
+                    // What a browser asks for: up to a `?` or `#`, decoded.
+                    let found = false
+                    for part in html.split("<img alt=\"x\" src='") {
+                        let address = part[0u64..part.find("'") ?? 0u64].clone()
+                        let path = percent_decode(address[0u64..path_end(address)].clone())
+                        if !path.starts_with("$at/") { continue }
+                        let file = "$root/public${path[at.len()..path.len()]}"
+                        if std.sys.Fs.exists(file)? && std.sys.Fs.read_text(file)? == name && (address.contains("?v=") || path.contains("/_assets/")) { found = true }
+                    }
+                    assert "$copies$at$name $found" == "$copies$at$name true"
+                }
+                assert audit_site("$root/public", true, false, "", base)?.problems.is_empty()
+            }
+        }
+    }
+}
+
+test "versions: a static file that nobody can read stops the build before it writes (F2)" {
+    // Windows has no such permission.
+    if std.os.windows() { return }
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-unreadable")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = "${tmp.path()}/s"
+        let _ = scaffold_site(root)?
+        std.sys.write_text("$root/static/z.png", "x")?
+        write_with_mode("$root/static/z.png", "x", 0o000u32)?
+        // An administrator can read every file.
+        let readable: Option<str> = try std.sys.Fs.read_text("$root/static/z.png")
+        if readable is .Some(_) { return }
+        let built: Option<BuildStats> = try build_site(root, .None, false)
+        assert built is .None && !std.sys.Fs.exists("$root/public")?
     }
 }

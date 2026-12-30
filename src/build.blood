@@ -126,7 +126,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     }
     if !b.cfg.plain_addresses {
         b.fingerprints = static_fingerprints("$root/${b.cfg.static_dir}", b.path, b.cfg.fingerprint)?
-        for mark in b.fingerprints.values() { if is_copy(mark) { b.path.known.insert(encode_path(mark)) } }
+        for mark in b.fingerprints.values() { if is_copy(mark) { b.path.known.insert(copy_url(mark)) } }
     }
     share_with_languages(mut b)
     if placed {
@@ -994,7 +994,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
     html = with_tabs_style(html)
     // Static files are at the top, above the folder of a language.
     let top = if b.path.language is .Some(l) { l.top.clone() } else { b.path.at.clone() }
-    if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used, rel, top) }
+    if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used, rel, top, b.prefix) }
     let from = "/$rel"
     if !out.at_top { html = b.path.html(html, from) } else if b.own > 0u64 {
         let path = b.path.clone()
