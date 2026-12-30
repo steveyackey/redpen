@@ -1,6 +1,6 @@
 ---
 name: redpen
-description: Write content for, configure, theme, build, preview, and fix websites made with redpen, the static site generator (blogs, docs sites, home pages). Use when a task touches a redpen site's site.yaml, its Markdown in content/posts, content/pages or content/docs, its templates/*.html or static/style.css; shortcodes and components; search, tags, topics, pagination, drafts, RSS, sitemap or llms.txt; image optimization; moving a site from Astro or Starlight; or the redpen commands (build, serve, edit, check, audit, search, new, list, remove, inspect, optimize-images, update, update-theme). For work on redpen's own source code, use redpen-dev instead.
+description: Write content for, configure, theme, build, preview, publish, and fix websites made with redpen, the static site generator (blogs, docs sites, home pages). Also for owners who don't write code and ask to add a post, change a photo, or put the site online. Use when a task touches a redpen site's site.yaml, its Markdown in content/posts, content/pages or content/docs, its templates/*.html or static/style.css; shortcodes and components; search, tags, topics, pagination, drafts, RSS, sitemap or llms.txt; image optimization; moving a site from Astro or Starlight; or the redpen commands (build, serve, edit, check, audit, search, new, list, remove, inspect, optimize-images, update, update-theme). For work on redpen's own source code, use redpen-dev instead.
 ---
 
 # redpen sites
@@ -15,6 +15,7 @@ These files are next to this one. `redpen skill print references/content.md` pri
 | --- | --- |
 | [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, links, tags, topics, series, images |
 | [`references/shortcodes.md`](references/shortcodes.md) | want callouts, tabs, steps, cards, figures, or other things that Markdown can't do, or make a component of the site's own |
+| [`references/owners.md`](references/owners.md) | work for someone who doesn't write code, or put a site online: how to talk about it, what common requests need, publishing |
 | [`references/configuration.md`](references/configuration.md) | change `site.yaml` |
 | [`references/templates.md`](references/templates.md) | change the HTML: which template makes which page, overriding one part or all, partials, syntax, filters, the values each template gets |
 | [`references/outputs.md`](references/outputs.md) | work on search, RSS, the sitemap, `llms.txt`, headers, or redirects |
@@ -41,7 +42,7 @@ The documentation for people is at <https://use-redpen.dev/docs/>.
 3. `redpen serve` in the background previews the site from memory; errors show in the browser.
 4. Before you finish: `redpen check`, `redpen build`, then `redpen audit --strict`, which must report no problems, and no warnings that your change caused.
 
-These commands take the site's directory (default `.`), and most take `--json`. If a person has `redpen edit` open, edit the files as usual: the editor picks the change up.
+These commands take the site's directory (default `.`), and most take `--json`. None of them puts the site online: read [`references/owners.md`](references/owners.md) for that, and tell the person that a change isn't online yet. If a person has `redpen edit` open, edit the files as usual: the editor picks the change up.
 
 ## Rules
 

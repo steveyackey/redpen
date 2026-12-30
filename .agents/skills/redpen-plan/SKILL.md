@@ -11,13 +11,15 @@ The plan is the contract between whoever builds the feature and whoever reviews 
 
 Two or three sentences, with the smallest `site.yaml` or Markdown that uses the feature, and what is out of scope.
 
+redpen is for two people: an engineer who would rather use it than write the same by hand, and someone who doesn't code and runs a blog with Claude. Write down what each of them does to use the feature. Cut every setting, command, and choice that one good default can replace, and every part that only makes sense after an explanation. A smaller feature also has fewer invariants to prove.
+
 ## 2. Write the invariants
 
 Give each line an id, so that tests and the review can point to it. A line must be something that a test could show to be false: "hooks are safe" is not one, "`redpen serve` never runs a hook twice for one edit" is.
 
 - **Always true** (A1, A2, …)
 - **Never true** (N1, N2, …)
-- **When something fails** (F1, F2, …): for each step that can fail, what the owner sees, what the exit code is (`serve` and `edit` keep running and show the error instead), and what state the site's files and the last good output are in. A build writes straight into the output folder and the manifest last, with no way back: what fails after the first write leaves a mix of old and new files, and new ones that no later build removes. So find problems before `run_jobs` in `src/build.blood`.
+- **When something fails** (F1, F2, …): for each step that can fail, what the owner sees, what the exit code is (once they run, `serve` and `edit` keep going and show the error), and what state the site's files and the last good output are in. A build writes straight into the output folder and the manifest last, with no way back: what fails after the first write leaves a mix of old and new files, and new files that stay for good if the next good build doesn't write them too. So find problems before `run_jobs` in `src/build.blood`.
 
 The rules in `AGENTS.md` hold for every feature. Don't copy them; write down only how this feature could break one.
 
@@ -50,8 +52,8 @@ Where tests go, and what helps to write them:
 | True for any input | a test with `(seed: u64)`, as in `src/property_tests.blood` |
 | Sites from old releases still work | `theme_test_site(root, kind, release)` in `src/theme_update_tests.blood` makes one with the old templates and styles. Its `site.yaml` and content are today's, so write those yourself when they matter |
 | A write fails half way | put a file where a folder must go, as in "changes that fail half way are put back" in `src/editor_change_tests.blood`. Permissions need a real `TempDir`; `MemFs` has none |
-| Another program is run, or fails | `std.sys.Process.Test`, as in `src/cli_tests.blood` |
-| The clock or another system service fails | a layer of its own, as `UnknownZone` in `src/today_tests.blood` |
+| The clock, another program, or a system service fails | a layer of its own that returns the failure, as `UnknownZone` does for `std.sys.Clock` in `src/today_tests.blood`. `std.sys.Process.Test` can't show one: it runs nothing and always reports success |
+| Another program really runs | `std.sys.Host` with a `TempDir`; check the file that it wrote |
 | Commands, exit codes, and `--json` | `src/cli_tests.blood` |
 
 ## 4. Write the tests first
