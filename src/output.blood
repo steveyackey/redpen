@@ -178,8 +178,13 @@ pub fn write_manifest(out_root: str, move written: Vec<str>) -> u64 needs { std.
     text.push_byte(']')
     let json = text.to_str() ?? "[]"
     let full = "$out_root/$MANIFEST_FILE"
-    // All or nothing: with half a list, files of redpen would stay forever.
-    if !same_content(full, json) { std.sys.write_text(full, json)? }
+    if !same_content(full, json) {
+        // All or nothing: with half a list, files of redpen would stay forever. `std.sys.write_text`
+        // would do, but gives a file that only its owner can read.
+        errdefer std.sys.Fs.remove("$full.tmp") ?? ()
+        write_text_file(out_root, "$MANIFEST_FILE.tmp", json)?
+        std.sys.Fs.rename("$full.tmp", full)?
+    }
     json.len()
 }
 

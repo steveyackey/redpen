@@ -163,11 +163,11 @@ test "regression: robots.txt omits a disabled sitemap" {
 
 test "regression: config paths ignore surrounding slashes" {
     provide { std.sys.MemFs } {
-        reg_write("/s/site.yaml", "blog_path: /blog/\ndocs_path: /docs/\nfeed_path: /feed.xml\n")?
+        reg_write("/s/site.yaml", "blog_path: /blog/\ndocs_path: /docs/\nfeed_path: /a//feed.xml\n")?
         let cfg = load_config("/s")?
         assert cfg.blog_path == "blog"
         assert cfg.docs_path == "docs"
-        assert cfg.feed_path == "feed.xml"
+        assert cfg.feed_path == "a/feed.xml"
     }
 }
 
@@ -413,5 +413,21 @@ test "regression: trying a theme leaves no list of files, also when it fails" {
         assert failed is .None
         assert std.sys.Fs.exists("/failed/index.html")?
         assert !std.sys.Fs.exists("/failed/.redpen-manifest.json")?
+    }
+}
+
+test "regression: everyone who can read a page can read the list of files" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-manifest")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        reg_site(root)?
+        for round in 0..2 {
+            if round == 1 { std.sys.Fs.remove("$root/content/posts/${std.sys.Fs.list("$root/content/posts")?[0].name}")? }
+            let _ = build_site(root, .None, false)?
+            let page = std.sys.Fs.stat("$root/public/index.html")?.mode
+            assert std.sys.Fs.stat("$root/public/.redpen-manifest.json")?.mode == page
+            assert !std.sys.Fs.exists("$root/public/.redpen-manifest.json.tmp")?
+        }
     }
 }
