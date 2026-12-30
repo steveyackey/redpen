@@ -183,6 +183,13 @@ pub fn matches_ci_at(s: str, at: u64, needle: str) -> bool {
     true
 }
 
+/// `s` with every run of slashes made one.
+pub fn single_slashes(s: str) -> str {
+    let out = s.clone()
+    while out.contains("//") { out = out.replace("//", "/") }
+    out
+}
+
 /// Remove every leading and trailing `/` after trimming whitespace.
 pub fn trim_slashes(s: str) -> str {
     let t = s.trim()

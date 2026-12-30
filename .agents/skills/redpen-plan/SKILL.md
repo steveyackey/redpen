@@ -19,7 +19,7 @@ Give each line an id, so that tests and the review can point to it. A line must 
 
 - **Always true** (A1, A2, …)
 - **Never true** (N1, N2, …)
-- **When something fails** (F1, F2, …): for each step that can fail, what the owner sees, what the exit code is (once they run, `serve` and `edit` keep going and show the error), and what state the site's files and the last good output are in. A build writes straight into the output folder and the manifest last, with no way back: what fails after the first write leaves a mix of old and new files, and new files that stay for good if the next good build doesn't write them too. So find problems before `run_jobs` in `src/build.blood`.
+- **When something fails** (F1, F2, …): for each step that can fail, what the owner sees, what the exit code is (once they run, `serve` and `edit` keep going and show the error), and what state the site's files and the last good output are in. A build writes straight into the output folder and the manifest last, with no way back: what fails after the first write leaves a mix of old and new files until the next good build, which also removes the new ones that no longer belong. So find problems before `run_jobs` in `src/build.blood`.
 
 The rules in `AGENTS.md` hold for every feature. Don't copy them; write down only how this feature could break one.
 
@@ -32,7 +32,7 @@ Go through these, because each is a place where a feature that works in `redpen 
 - **A site that doesn't use the feature.** Its output stays the same, byte for byte, or the plan says what changes and why.
 - **A site from an older release**, with edited templates that don't know the new values.
 - **Every output that lists or links pages:** the sitemap, the feed, search, the `llms` files, the Markdown copies, redirects, `_headers`, and the manifest. Decide for each whether the feature changes it.
-- **A new address that a site already uses.** A static file at that path wins without a word, and a page there stops the build while `check` still passes.
+- **A new address that a site already uses.** A static file at that path wins without a word, and a page there stops the build and `check`.
 - **A site under a path** (`base_url` with a folder), **drafts and hidden pages**, and **Windows**.
 - **Turning the feature off again**, and running it twice.
 - **What it exposes.** Every field of `site.yaml` reaches the templates as `site.*`.

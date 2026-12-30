@@ -176,6 +176,7 @@ test "title_from_stem cases" {
 test "normalize_url and output paths" {
     assert normalize_url("about") == "/about/"
     assert normalize_url("/about") == "/about/"
+    assert normalize_url("//about///me") == "/about/me/"
     assert normalize_url("about/") == "/about/"
     assert normalize_url("") == "/"
     assert normalize_url("/feed.xml") == "/feed.xml"

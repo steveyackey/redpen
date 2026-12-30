@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.7](https://github.com/steveyackey/redpen/compare/v0.17.6...v0.17.7) (2026-12-30)
+
+### Bug Fixes
+
+* a failed build no longer leaves pages behind, and check finds address clashes ([9c60e84](https://github.com/steveyackey/redpen/commit/9c60e8451fcd192c08a5aeaaea047e00f2207e4f))
+* keep the list of written files readable for others ([352fd09](https://github.com/steveyackey/redpen/commit/352fd09974b14fd7c180c95bd8db09286071eed5))
+* record only what a failed build wrote, and find file and folder clashes ([e5cf9fa](https://github.com/steveyackey/redpen/commit/e5cf9faee3f01a8d7c9d4b5e1f9bf0cfb011f423))
+
+### Performance Improvements
+
+* write the planned paths to the manifest with less work ([003a7cd](https://github.com/steveyackey/redpen/commit/003a7cd8447d3a10e2dd86535dd842cceac6b32f))
+
 ## [0.17.6](https://github.com/steveyackey/redpen/compare/v0.17.5...v0.17.6) (2026-12-30)
 
 ### Bug Fixes
