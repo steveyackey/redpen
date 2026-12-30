@@ -514,7 +514,7 @@ priv fn output_jobs(b: SiteBuild) -> Vec<Job> {
     if has_blog_index(b) {
         for i in 0..b.blog_pages.len() { jobs.push(.Blog(i)) }
     }
-    if has_tag_index(b.cfg, b.ts, b.tags, { => docs_link_tags(b.posts) || docs_link_tags(b.pages) || docs_link_tags(b.docs) || doc_links_tags(b.home) || doc_links_tags(b.landing) }) { jobs.push(.TagIndex) }
+    if has_tags_page(b) { jobs.push(.TagIndex) }
     if b.ts.templates.contains("tag.html") {
         for i in 0..b.tags.len() { jobs.push(.Tag(i)) }
     }
@@ -879,6 +879,10 @@ priv fn has_tag_index(cfg: SiteConfig, ts: TemplateSet, tags: Vec<TagBucket>, co
     content_links()
 }
 
+priv fn has_tags_page(b: SiteBuild) -> bool {
+    has_tag_index(b.cfg, b.ts, b.tags, { => docs_link_tags(b.posts) || docs_link_tags(b.pages) || docs_link_tags(b.docs) || doc_links_tags(b.home) || doc_links_tags(b.landing) })
+}
+
 priv fn docs_link_tags(docs: Vec<Doc>) -> bool { docs.any(|d| links_tags(d.body) || links_tags(value_json(d.extra))) }
 
 priv fn doc_links_tags(doc: Option<Doc>) -> bool {
@@ -896,7 +900,7 @@ pub fn links_tags(text: str) -> bool {
         if before != '/' && !(slash && (before == '"' || before == '\'' || before == '(')) { continue }
         let end = if slash { rest[1..rest.len()] } else { rest }
         if end.is_empty() || end.starts_with("index.") { return true }
-        for c in ["\"", "'", ")", "#", "?", ">", " ", "\n", "\\"] { if end.starts_with(c) { return true } }
+        for c in ["\"", "'", ")", "#", "?", ">", " ", "\n", "\t", "\\", "{", "&"] { if end.starts_with(c) { return true } }
     }
     false
 }

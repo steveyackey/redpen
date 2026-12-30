@@ -697,5 +697,5 @@ test "without a blog and posts, the page of tags stays when anything links to it
         }
     }
     for text in ["`/tags/`", "/tags/rust/", "/tags/<slug>/", "tags", "\"tags\":[]", "https://x.y/tagset/"] { assert !links_tags(text) }
-    for text in ["(/tags)", "\"tags/\"", "[t]: /tags/", "'/tags/index.html'", "https://x.y/tags/?a"] { assert links_tags(text) }
+    for text in ["(/tags)", "\"tags/\"", "[t]: /tags/", "'/tags/index.html'", "https://x.y/tags/?a", "href=/tags/\tclass", "\"/tags/{% if a %}#b{% endif %}\""] { assert links_tags(text) }
 }

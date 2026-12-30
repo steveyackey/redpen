@@ -119,6 +119,28 @@ test "preview: updating in place gives the same site as loading it again" {
     }
 }
 
+test "preview: the page of tags comes and goes with the text that links to it" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-preview")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        let _ = scaffold_site(root)?
+        for f in ["posts/hello-world.md", "pages/about.md"] { std.sys.Fs.remove("$root/content/$f")? }
+        write_text_file(root, "site.yaml", "title: T\nbase_url: https://x.y\nblog_path: \"\"\n")?
+        for file in ["pages/index.md", "docs/index.md", "docs/guides/index.md"] {
+            pv_write(root, file, "title: One", "Text.")?
+            let p = Preview.open(root, false)
+            assert !Preview.has_output(p, "tags/index.html")
+            pv_write(root, file, "title: One", "See [tags](/tags/).")?
+            assert Preview.refresh(mut p) == .Pages && Preview.has_output(p, "tags/index.html")
+            assert pv_drift(mut p)? == Vec.new<str>()
+            pv_write(root, file, "title: One", "Nothing here.")?
+            assert Preview.refresh(mut p) == .Pages && !Preview.has_output(p, "tags/index.html")
+            assert pv_drift(mut p)? == Vec.new<str>()
+        }
+    }
+}
+
 test "preview: a broken source is reported by name and the fix is picked up" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-preview")?
