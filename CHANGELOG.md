@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.15.0](https://github.com/steveyackey/redpen/compare/v0.14.0...v0.15.0) (2026-12-30)
+
+### Features
+
+* give sites a modern default theme that site.yaml can restyle ([5c9fc8a](https://github.com/steveyackey/redpen/commit/5c9fc8a42747f3d67c0abd89ca0ae7c1195e038e))
+
 ## [0.14.0](https://github.com/steveyackey/redpen/compare/v0.13.2...v0.14.0) (2026-12-30)
 
 ### Features
