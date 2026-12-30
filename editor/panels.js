@@ -7,6 +7,8 @@ function h(tag, props = {}, ...children) {
   const element = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) {
     if (value === undefined || value === null || value === false) continue;
+    // Whether each letter is stored, and not only what is there on leaving the field.
+    if (name === 'oninput') element.stored = true;
     if (name.startsWith('on')) element.addEventListener(name.slice(2), value);
     else if (name in element && name !== 'list' && name !== 'form') element[name] = value;
     else element.setAttribute(name, value === true ? '' : value);
@@ -207,22 +209,23 @@ function chips(label, values, known, onChange) {
   const box = h('div', { className: 'chips' });
   const draw = (focus) => {
     const [input, list] = suggestInput({ 'aria-label': 'Add to ' + label.toLowerCase(), placeholder: values.length ? '' : 'Add' }, known.filter((name) => !values.includes(name)));
-    const add = () => {
+    const add = (stay) => {
       const names = input.value.split(',').map((name) => name.trim()).filter(Boolean);
       if (!names.length) return;
       // Take the spelling the site already uses.
       const fresh = names.map((name) => known.find((other) => other.toLowerCase() === name.toLowerCase()) ?? name).filter((name) => !values.includes(name));
       values = [...values, ...fresh];
       onChange(values);
-      draw(true);
+      draw(stay);
     };
     const remove = (at) => { values = values.filter((_, i) => i !== at); onChange(values); draw(true); };
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); add(); }
+      if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); add(true); }
       if (event.key === 'Backspace' && !input.value && values.length) remove(values.length - 1);
     });
-    input.addEventListener('input', (event) => { if (!event.inputType || event.inputType === 'insertReplacementText') add(); });
-    input.addEventListener('change', add);
+    input.addEventListener('input', (event) => { if (!event.inputType || event.inputType === 'insertReplacementText') add(true); });
+    // Whoever leaves the field is somewhere else by now.
+    input.addEventListener('change', () => add(false));
     box.replaceChildren(...values.map((name, i) => h('span', { className: 'chip' }, name, h('button', { type: 'button', 'aria-label': 'Remove ' + name, onclick: () => remove(i) }, icon('close')))), input, list);
     if (focus) input.focus();
   };
@@ -255,6 +258,18 @@ const dateEvents = (set) => ({
 function drawDetails() {
   const panel = $('details');
   const { doc } = app;
+  // The browser tells that a field changed when it goes, and by now its page may be another one.
+  stale = drawnFor !== doc?.path;
+  drawnFor = doc?.path;
+  try { drawAll(panel, doc); } finally { stale = false; }
+  if (app.waits) setTimeout(() => app.left());
+}
+
+let drawnFor;
+let stale = false;
+$('details').addEventListener('change', (event) => { if (stale) event.stopPropagation(); }, true);
+
+function drawAll(panel, doc) {
   if (!doc) return panel.replaceChildren();
   const block = drawBlock();
   if (doc.problem) return panel.replaceChildren(h('p', { className: 'muted' }, 'Fix the details at the top of the Markdown to edit them here.'));
@@ -573,12 +588,12 @@ function codeSettings(element) {
     const name = next.title ?? (title?.[1] ?? title?.[2] ?? title?.[3] ?? '');
     return [next.language ?? language, name ? 'title="' + name.replaceAll('"', "'") + '"' : '', rest].filter(Boolean).join(' ');
   };
-  const apply = async (next) => {
+  const apply = (next) => whileDrawing(async () => {
     element.dataset.rpInfo = build(next);
     const made = await redrawCode(element);
     changed();
     if (made) pickCode(made);
-  };
+  });
   return [
     labelled('Language', ...suggestInput({ value: language, placeholder: 'Plain text', onchange: (event) => apply({ language: event.target.value.trim() }) },
       ['bash', 'blood', 'css', 'diff', 'go', 'html', 'javascript', 'json', 'markdown', 'python', 'rust', 'sh', 'sql', 'text', 'toml', 'typescript', 'yaml'])),
@@ -668,8 +683,19 @@ function shortcodeSettings(element, section) {
     form.length ? null : h('p', { className: 'muted' }, 'This block has no settings.'));
 }
 
+/** How many forms have text that is not on the page yet. */
+let drawing = 0;
+async function whileDrawing(work) {
+  drawing++;
+  try { return await work(); } finally {
+    drawing--;
+    if (app.waits) setTimeout(() => app.left());
+  }
+}
+
 /** Draw a shortcode with new attributes. Its content stays where it is. */
-async function applyAttributes(target, attributes) {
+const applyAttributes = (target, attributes) => whileDrawing(() => applyNow(target, attributes));
+async function applyNow(target, attributes) {
   const turn = ++target.turn;
   await new Promise((done) => setTimeout(done, 120));
   if (turn !== target.turn) return;
