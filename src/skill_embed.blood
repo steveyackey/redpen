@@ -40,7 +40,7 @@ The documentation for people is at <https://use-redpen.dev/docs/>.
 3. Set `title`, `description`, `base_url`, `author` (a person; without one, delete the key and posts have no byline), and `nav` (it replaces the whole menu, Tags link included) in `site.yaml`, and replace `static/favicon.svg`, which is redpen's own.
 4. Replace the sample content: `content/posts/hello-world.md`, `content/pages/about.md`, and everything in `content/docs/`. In a site you just made, you can delete it without asking.
    - **No docs:** delete `content/docs/`. The links to it go away with it.
-   - **No blog:** delete the post, `templates/tag.html`, and `templates/tags.html`, and set `blog_path: ""`.
+   - **No blog:** delete the post, and set `blog_path: ""`.
    - **Home page:** create `content/pages/index.md`; the starter has none.
    - **Only a home page:** do all three, and give that page a template of its own (`template: "landing.html"`), because the standard one shows "No posts yet". Set `search_ui: false`, and your own `nav`.
 
