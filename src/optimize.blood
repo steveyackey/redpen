@@ -86,7 +86,7 @@ priv fn png_chunks(d: [u8]) -> Vec<(u64, u64)> {
 priv fn is_png_note(d: [u8], at: u64) -> bool {
     if has_at(d, at + 4u64, "eXIf") { return true }
     let text = has_at(d, at + 4u64, "tEXt") || has_at(d, at + 4u64, "zTXt") || has_at(d, at + 4u64, "iTXt")
-    text && (has_at(d, at + 8u64, "XML:com.adobe.xmp") || has_at(d, at + 8u64, "Raw profile type ") || has_at(d, at + 8u64, "exif:") || has_at(d, at + 8u64, "xmp:"))
+    text && (has_at(d, at + 8u64, "XML:com.adobe.xmp") || has_at(d, at + 8u64, "Raw profile type ") || has_at(d, at + 8u64, "exif:") || has_at(d, at + 8u64, "xmp:") || has_at(d, at + 8u64, "photoshop:"))
 }
 
 /// `(start, end)` of the data of a PNG chunk that comes before the pixels.

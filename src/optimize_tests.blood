@@ -155,6 +155,11 @@ priv fn opt_exif(turn: u8) -> Vec<u8> {
 test "optimize: a PNG that keeps its size loses its location, and nothing else" {
     let png = image.png_encode(opt_picture(100u32, 60u32))?
     let drawing = opt_with_chunk(png, "tEXt", std.bytes.of_str("mxfile\0the diagram, to edit again"), false)
+    // As ImageMagick writes them.
+    for key in ["exif:Make", "xmp:Creator", "photoshop:City"] {
+        let .Some((clean, _)) = without_notes(opt_with_chunk(png, "tEXt", std.bytes.of_str("$key\0London"), true)) else { fail std.NotFound {} }
+        assert clean == png
+    }
     for name in ["eXIf", "zTXt", "iTXt", "tEXt"] {
         for last in [false, true] {
             let notes = if name == "eXIf" { opt_exif(1u8) } else if name == "zTXt" { std.bytes.of_str("Raw profile type exif\0\0 51.5N") } else if name == "tEXt" { std.bytes.of_str("exif:GPSLatitude\0 51.5N") } else { std.bytes.of_str("XML:com.adobe.xmp\0\0\0\0\0 51.5N") }
