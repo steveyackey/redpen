@@ -13,7 +13,7 @@ Contents:
 
 ## How templates fit together
 
-- The site holds its own copy of every template, in `templates/`. redpen has no hidden second copy to fall back to: a template that is missing is missing, and `redpen check` names it.
+- The site holds its own copy of every template, in `templates/`. redpen has no hidden second copy to fall back to: a page kind without its template is not built. `redpen check` names a missing `index`, `post`, `page`, `doc`, or `search` template. A missing `base.html` or partial stops the build. Without `blog.html`, `tag.html`, `tags.html`, or `404.html` those pages are left out without a message.
 - The kind of page picks the template: `post.html`, `page.html`, `doc.html`, `index.html` for the home page, `blog.html`, `tag.html`, and so on. A page picks another with `template: "landing.html"` in its frontmatter.
 - Those extend `base.html` and fill its blocks: `content` (the page), `head` (extra tags in `<head>`), and `main_class` (the classes of `<main>`). `doc.html` adds `doc_extra`, below the text.
 - Classes of the theme to reuse: `container-wide` (as wide as the top bar), `lead`, `prose` (styled Markdown), `button`, `button secondary`, `section`, `section-head`, `cards`.
@@ -24,11 +24,11 @@ Contents:
 
 | You want to change | Do this |
 | --- | --- |
-| Add something to `<head>`, above the header, or below the footer | Fill `partials/custom-head.html`, `custom-top.html`, or `custom-bottom.html`. They are empty for you |
+| Add something to `<head>`, above the header, or above the footer | Fill `partials/custom-head.html`, `custom-top.html`, or `custom-bottom.html`. They are empty for you |
 | One piece, such as the footer | Edit that partial alone |
 | A page of its own kind, such as a landing page | Add a template that extends `base.html`, and name it in the page's frontmatter |
-| A small addition to one kind of page | Add a template that extends `page.html` or `doc.html` and fills one block, as `docs.html` does with `doc_extra` |
-| Every page of one kind | Edit `post.html`, `page.html`, or `doc.html` |
+| Something on every page of one kind, such as a line under each post | Put it in a partial of your own, and add one `include` line to `post.html`, `page.html`, or `doc.html` |
+| Something below the text of one docs page | Add a template that extends `doc.html` and fills `doc_extra`, as `docs.html` does. `page.html` and `post.html` have no such block: filling `content` replaces the whole page |
 | Everything | Replace the templates with yours. See **Editing the theme** for what they must keep |
 
 A landing page with a partial of its own, `templates/landing.html`:

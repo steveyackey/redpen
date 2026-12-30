@@ -63,7 +63,7 @@ search: false                       # omit from search-index.json and /search/
 raw_html: true                      # opt-in raw HTML for this trusted doc (or site allow_raw_html: true)
 ```
 
-Any other key is there for templates as `page.<key>`, lists and maps too. Text that only a template prints from it is not in search, the Markdown copies, or `llms*.txt`, so put what readers must find in the body or the `description`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Fenced code takes a title: ```` ```toml title="file.toml" ````. For anything that Markdown can't do, use [shortcodes and components](shortcodes.md), not raw HTML. Write `<!-- more -->` to mark the end of the excerpt source.
+Any other key is there for templates as `page.<key>`, lists and maps too. Text that a template prints, from there or its own, is not in search, the Markdown copies, or `llms*.txt`, so put what readers must find in the body or the `description`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Fenced code takes a title: ```` ```toml title="file.toml" ````. For anything that Markdown can't do, use [shortcodes and components](shortcodes.md), not raw HTML. Write `<!-- more -->` to mark the end of the excerpt source.
 
 ## Docs sites
 

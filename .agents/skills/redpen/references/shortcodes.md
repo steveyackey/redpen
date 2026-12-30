@@ -6,7 +6,7 @@ Shortcodes put more than Markdown on a page without raw HTML. Some are built in;
 
 - They work in Markdown bodies, not in frontmatter, fenced code, or inline code.
 - A block goes with each tag on its own line and Markdown between the tags. Blocks can hold other shortcodes, up to 8 levels deep.
-- A name that doesn't exist stays on the page as text, `{{< like this >}}`. Neither `check` nor `audit` reports it, so search the built page for `{{&lt;` when you are not sure.
+- A name that doesn't exist, or a tag that is never closed, stays on the page as text, `{{< like this >}}`. Neither `check` nor `audit` reports it, so search the built page for `{{&lt;` when you are not sure.
 - Attribute values are plain text, and escaped. `href` and `src` take relative, `http`, and `https` addresses.
 - Markdown copies, `llms*.txt`, and search leave out the tags and keep what a reader sees, including what a component prints from its attributes.
 
@@ -23,7 +23,7 @@ Shortcodes put more than Markdown on a page without raw HTML. Some are built in;
 | `figure` | `src` (needed), `alt`, `caption`, `width`, `height`, `loading` (`lazy`, `eager`) | A picture with a caption |
 | `kbd` | none | A key, inside a sentence |
 
-`link-card` and `figure` have no closing tag, and a `card` with a `description` needs none. A `link-card` without a title, or a `figure` without a valid `src`, is left out without a message. `icon` is a character or a short text, not the name of an icon.
+`link-card` and `figure` have no closing tag, and a `card` with a `description` needs none. A `link-card` without a title or a valid `href`, or a `figure` without a valid `src`, is left out without a message. `icon` is a character or a short text, not the name of an icon.
 
 ````markdown
 {{< callout type="warning" title="Back up first" >}}
@@ -99,8 +99,9 @@ Everything in **Free**, plus shared drafts.
 - `"true"` and `"false"` arrive as booleans. Everything else is text.
 - The comment at the top is for the form in `redpen edit`, and may be left out. Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a list of choices. The long form is `{type: text, label: Plan name, default: Free}`; a `default` also applies on the page.
 - A `link` field with a `javascript:`, `vbscript:`, or `data:` address is left empty, and `check` and `audit` name it.
+- Keep the order of headings on the page: an `<h3>` in a component needs an `<h2>` before it, or `audit` warns.
 - A component that never prints `content` needs no closing tag.
-- [Template syntax](templates.md) works as everywhere, `include` too. Styles go in the site's stylesheet. No scripts.
+- [Template syntax](templates.md) works as everywhere, `include` too. Styles go in the site's own CSS file. The theme's `.prose p` and the like win over a single class there, so write `.pricing p.price` rather than `.price`. No scripts.
 - For a grid, put your components between `{{< cards >}}` and `{{< /cards >}}`, or make an outer component that prints `content`.
 - **The same list on two pages:** a component can't read `site.yaml`. Either repeat the calls on both pages, which keeps the text in search and the Markdown copies, or keep the list in `site.yaml` and loop over it in a partial (`{% for class in site.classes %}`), which keeps it in one place but out of search and the copies. Ask which matters more if the person will edit the list.
 - A component with the name of a built-in shortcode replaces it, for every page of the site.

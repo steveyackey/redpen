@@ -27,10 +27,10 @@ The documentation for people is at <https://use-redpen.dev/docs/>.
 
 1. Ask the person what you don't know yet: what the site is for and who reads it; whether it needs a blog, docs, a home page, or a mix; its name and address; and the look they like (colors, fonts, a site they admire).
 2. `redpen new DIR`, then `redpen skill install DIR`. Keep this order: `new` refuses a directory that isn't empty, and an installed skill counts.
-3. Set `title`, `description`, `base_url`, `author`, and `nav` in `site.yaml`, and replace `static/favicon.svg`, which is redpen's own.
+3. Set `title`, `description`, `base_url`, `author` (a person; without one, delete the key and posts have no byline), and `nav` (it replaces the whole menu, Tags link included) in `site.yaml`, and replace `static/favicon.svg`, which is redpen's own.
 4. Replace the sample content: `content/posts/hello-world.md`, `content/pages/about.md`, and everything in `content/docs/`. In a site you just made, you can delete it without asking.
    - **No docs:** delete `content/docs/`. The links to it go away with it.
-   - **No blog:** delete the post and set `blog_path: ""`.
+   - **No blog:** delete the post, `templates/tag.html`, and `templates/tags.html`, and set `blog_path: ""`.
    - **Home page:** create `content/pages/index.md`; the starter has none.
    - **Only a home page:** do all three, and give that page a template of its own (`template: "landing.html"`), because the standard one shows "No posts yet". Set `search_ui: false`, and your own `nav`.
 
@@ -39,7 +39,7 @@ The documentation for people is at <https://use-redpen.dev/docs/>.
 1. `redpen inspect --json` shows the settings, content, and routes. `redpen search "words"` finds a page.
 2. Change Markdown, `site.yaml`, templates, or static files. `redpen new post|page|doc "Title"` starts a page with today's date.
 3. `redpen serve` in the background previews the site from memory; errors show in the browser.
-4. Before you finish: `redpen check`, `redpen build`, then `redpen audit`, which must report zero problems.
+4. Before you finish: `redpen check`, `redpen build`, then `redpen audit --strict`, which must report no problems and no warnings.
 
 These commands take the site's directory (default `.`), and most take `--json`. If a person has `redpen edit` open, edit the files as usual: the editor picks the change up.
 
@@ -69,6 +69,6 @@ Go in this order, and stop at the first step that is enough:
 
 1. **`theme:` in `site.yaml`:** `scheme` (auto|light|dark), `accent`, `accent_dark`, `gray` (neutral|warm|cool), `font`/`heading_font` (sans|serif|rounded|mono|CSS list), `corners` (none|small|medium|large), `width` (narrow|normal|wide), `header` (sticky|static), `nav_align` (left|center|right), `menu` (icon|label), `hero` (left|center), `posts` (cards|list), `switch: true` (light/dark button, needs `page_script`), `tokens` (name: value), `css` (list of files). At the top level: `nav` (`title`, `url`), `links` (`title`, `url`, `icon`), `footer` (`text`, `links`), `logo`, `icon`. With `accent` alone, redpen makes it readable in light and dark mode; once you set `accent_dark`, both are used as they are. `redpen check` warns about unknown settings under `theme`; other keys of your own in `site.yaml` are fine.
 2. **Frontmatter:** `hero` (`label`, `title`, `align`, `actions`, `image`, `image_alt`) and `features` (`title`, `text`, `icon`, `url`) on the home page, `template: "page.html"` together with `layout: wide` for a wide page (`layout` alone is read as the name of a template), `section_icon`/`section_hint`/`section_group` on a docs section's `index.md` for the menu on phones.
-3. **CSS of the site's own:** a file in `static/`, named in `theme.css`. It loads after the theme. Build on the theme's variables, listed in `:root` at the top of `static/style.css` (`--accent`, `--bg`, `--surface`, `--text`, `--muted`, `--line`, `--radius`, `--gutter`, `--t-s` to `--t-xl`), so that dark mode works. Text on the accent color is `var(--bg)`.
+3. **CSS of the site's own:** a file in `static/`, named in `theme.css`. It loads after the theme. Build on the theme's variables, listed in `:root` at the top of `static/style.css` (`--accent`, `--bg`, `--surface`, `--text`, `--muted`, `--border`, `--radius`, `--gutter`, `--t-s` to `--t-xl`), so that dark mode works. Text on the accent color is `var(--bg)`.
 4. **Empty partials for the site:** `partials/custom-head.html`, `custom-top.html`, `custom-bottom.html`.
 5. **Editing templates.** `redpen update-theme` then keeps the edited file and shows what is new in it.
