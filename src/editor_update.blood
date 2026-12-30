@@ -1,0 +1,150 @@
+/// Bringing the site up to date in the editor: what would change, page by page, writing it, and taking it back.
+///
+/// `redpen update` does the same in the terminal, by way of the same functions. A newer redpen is only there.
+namespace redpen
+
+/// Where the pages of the two builds are, below the editor's own address: `now/` and `after/`.
+const TRIAL_PATH: str = "/_redpen/edit/trial/"
+
+struct SiteTrial {
+    /// A folder outside the site for the two builds, or empty where there is none.
+    dir: str
+    /// Which one of its folders has them. It grows, so that no page of an earlier look is left.
+    turn: u64
+    /// Files in `static/` as they would be, by their path there.
+    files: Map<str, str>
+    /// The answer to the last look, and the version of the preview at that time.
+    found: Map<str, Value>
+    at: u64
+    /// The hash of the record of the last update from this editor, or empty.
+    mine: str
+}
+
+priv fn no_trial() -> SiteTrial { SiteTrial { dir: "", turn: 0u64, files: Map.new(), found: Map.new(), at: 0u64, mine: "" } }
+
+priv fn trial_dir(t: SiteTrial) -> str { "${t.dir}/${t.turn}" }
+
+priv fn record_hash(root: str) -> str needs { std.sys.Fs } { if text_or_none("$root/$EDIT_TRASH/$UPDATE_RECORD") is .Some(text) { source_hash(text) } else { "" } }
+
+/// Whether the last update of the site is from this editor, and not from a terminal since.
+priv fn can_undo(p: Preview) -> bool needs { std.sys.Fs } { !p.trial.mine.is_empty() && record_hash(p.root) == p.trial.mine }
+
+/// `GET update`: whether the site would look different with the theme of this redpen, and whether Undo is there.
+priv fn update_offer(mut p: Preview) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    // A site that can't be read says so elsewhere, and is offered nothing.
+    let plan: Option<ThemePlan> = try { if plan_theme(p.root)? is .Ok(found) { .Some(found) } else { .None } } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None, yaml.Error { .. } => .None }
+    // Building the site twice takes a moment, so only where a file would change.
+    let offer = !p.trial.dir.is_empty() && plan is .Some(theme) && theme.items.any({ i => will_change(i) }) && !looks_the_same(look_at_update(mut p)?)
+    let m: Map<str, Value> = Map.new()
+    m.insert("offer", Value.Bool(offer))
+    m.insert("undo", Value.Bool(can_undo(p)))
+    json_reply(200u16, m)
+}
+
+/// Whether nobody would see the update in this answer. One that can't be written has something to say.
+priv fn looks_the_same(found: Map<str, Value>) -> bool {
+    let m = Value.Map(found.clone())
+    if !value_str_or(m, "error", "").is_empty() || value_bool_or(m, "new_style", false) { return false }
+    if value_get(m, "new_problems") is .List(problems) && !problems.is_empty() { return false }
+    let pages = value_get(m, "pages")
+    for name in ["new_look", "new_words", "added", "lost"] { if value_get(pages, name) is .List(list) && !list.is_empty() { return false } }
+    true
+}
+
+/// Build the site as it is and as it would be, and keep both to look at.
+priv fn try_update(mut p: Preview) -> SiteUpdate needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(trial_dir(p.trial))? { std.sys.Fs.remove_tree(trial_dir(p.trial))? }
+    p.trial.turn += 1u64
+    p.trial.files.clear()
+    p.trial.found.clear()
+    let dir = trial_dir(p.trial)
+    std.sys.Fs.make_dir_all(dir)?
+    let u = plan_site_update(p.root, .None, dir)?
+    for i in u.items { if will_change(i) && i.path.starts_with("static/") { p.trial.files.insert(i.path[7u64..i.path.len()].clone(), i.new.clone()) } }
+    u
+}
+
+/// What an update would change, as `redpen update --check --json` says it, and what only the editor asks. The
+/// answer holds until something in the site changes.
+priv fn look_at_update(mut p: Preview) -> Map<str, Value> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let _ = Preview.refresh(mut p)
+    if !p.trial.found.is_empty() && p.trial.at == p.version { return p.trial.found.clone() }
+    let u = try_update(mut p)?
+    if site_update_value(u, false) is .Map(m) {
+        m.insert("new_style", Value.Bool(p.trial.files.keys().any({ name => name.ends_with(".css") })))
+        m.insert("moves_on", Value.Bool(moves_on(u)))
+        p.trial.found = m.clone()
+    }
+    p.trial.at = p.version
+    p.trial.found.clone()
+}
+
+/// `POST trial`: what an update would change. `POST update`: do it, or with `undo` take it back.
+priv fn change_site(mut p: Preview, action: str, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    if p.trial.dir.is_empty() { return edit_error(409u16, "Run `redpen update` in a terminal.") }
+    if action == "trial" { return json_reply(200u16, look_at_update(mut p)?) }
+    if value_bool_or(input, "undo", false) {
+        if !can_undo(p) { return edit_error(409u16, "The last update of this site is not from this editor. `redpen update --undo` in a terminal takes it back.") }
+        let undone: Result<(str, u64), str> = try { undo_site_update(p.root)? } catch {
+            std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
+            std.Malformed { .. } => .Err("the record of the update can't be read; nothing was changed"),
+            yaml.Error { line, msg, .. } => .Err("site.yaml has an error at line $line: $msg; nothing was changed"),
+        }
+        if undone is .Err(why) { return edit_error(409u16, sentence(why)) }
+        p.trial.mine = ""
+    } else {
+        // Looked at again, because a page may have changed since somebody saw this.
+        let u = try_update(mut p)?
+        if !u.fits() { return edit_error(409u16, sentence("${if u.refusal.is_empty() { u.problems[0].clone() } else { u.refusal.clone() }}; nothing was changed")) }
+        // Somebody may have done it in a terminal meanwhile.
+        if u.changes() {
+            if apply_site_update(u)? is .Err(why) { return edit_error(409u16, sentence(why)) }
+            p.trial.mine = record_hash(p.root)
+        }
+    }
+    let _ = Preview.refresh(mut p)
+    json_reply(200u16, Map.new())
+}
+
+/// With a capital letter and a full stop, as the editor says things.
+priv fn sentence(text: str) -> str {
+    let end = if text.ends_with(".") { "" } else { "." }
+    // The name of a file is not a word.
+    let word = text[0..(text.find(" ") ?? text.len())]
+    if word.is_empty() || text.byte(0u64) > 127u8 || word.contains(".") || word.contains("/") { return "$text$end" }
+    "${ascii_upper(text[0..1])}${text[1..text.len()]}$end"
+}
+
+/// A page of one of the two builds, or a file that such a page loads and the site doesn't have like that.
+priv fn trial_reply(p: Preview, asked: str) -> Reply needs { std.sys.Fs } {
+    // Such as for a name that no system takes. The message would name the temporary folder.
+    try { trial_file(p, asked)? } catch { std.sys.IoError { .. } => trial_gone() }
+}
+
+priv fn trial_gone() -> Reply { edit_error(404u16, "This is no page of the update.") }
+
+priv fn trial_file(p: Preview, asked: str) -> Reply needs { std.sys.Fs } fails { std.sys.IoError } {
+    let gone = trial_gone()
+    let after = asked.starts_with("after/")
+    if p.trial.turn == 0u64 || (!after && !asked.starts_with("now/")) { return gone }
+    let side = if after { "after" } else { "now" }
+    let rel = percent_decode(asked[side.len() + 1u64..asked.len()].clone())
+    if rel.is_empty() || rel.ends_with("/") { rel = "${rel}index.html" }
+    if rel.contains("\\") || safe_rel_path(rel) != .Some(rel.clone()) { return gone }
+    if after { if p.trial.files.lookup(rel) is .Some(text) { return text_reply(200u16, content_type_for(rel), text) } }
+    let file = "${trial_dir(p.trial)}/${if after { "after" } else { "before" }}/$rel"
+    if !std.sys.Fs.exists(file)? || std.sys.Fs.stat(file)?.kind is .Dir { return gone }
+    if !rel.ends_with(".html") {
+        let reply = text_reply(200u16, content_type_for(rel), "")
+        reply.body = std.sys.Fs.read(file)?
+        return reply
+    }
+    let html = with_own_links(std.text.from_utf8_lossy(std.sys.Fs.read(file)?), p.cfg.base_url)
+    let own = "$TRIAL_PATH$side/"
+    // The addresses have the path of the site in front, as in `base_url`, or not.
+    for at in ["", p.site.path.at.clone()] {
+        html = html.replace("=\"$at/$ASSETS_DIR/", "=\"$own$ASSETS_DIR/")
+        if after { for name in p.trial.files.keys() { html = html.replace("=\"$at/$name", "=\"$own$name") } }
+    }
+    guarded(html, "script-src 'none'; object-src 'none'; form-action 'none'")
+}
