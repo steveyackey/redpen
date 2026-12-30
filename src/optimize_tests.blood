@@ -155,9 +155,9 @@ priv fn opt_exif(turn: u8) -> Vec<u8> {
 test "optimize: a PNG that keeps its size loses its location, and nothing else" {
     let png = image.png_encode(opt_picture(100u32, 60u32))?
     let drawing = opt_with_chunk(png, "tEXt", std.bytes.of_str("mxfile\0the diagram, to edit again"), false)
-    for name in ["eXIf", "zTXt", "iTXt"] {
+    for name in ["eXIf", "zTXt", "iTXt", "tEXt"] {
         for last in [false, true] {
-            let notes = if name == "eXIf" { opt_exif(1u8) } else if name == "zTXt" { std.bytes.of_str("Raw profile type exif\0\0 51.5N") } else { std.bytes.of_str("XML:com.adobe.xmp\0\0\0\0\0 51.5N") }
+            let notes = if name == "eXIf" { opt_exif(1u8) } else if name == "zTXt" { std.bytes.of_str("Raw profile type exif\0\0 51.5N") } else if name == "tEXt" { std.bytes.of_str("exif:GPSLatitude\0 51.5N") } else { std.bytes.of_str("XML:com.adobe.xmp\0\0\0\0\0 51.5N") }
             provide { std.sys.MemFs, std.tasks.PoolTasks } {
                 std.sys.Fs.make_dir_all("/s")?
                 std.sys.Fs.write("/s/a.png", opt_with_chunk(drawing, name, notes, last))?
@@ -172,7 +172,7 @@ test "optimize: a PNG that keeps its size loses its location, and nothing else" 
 }
 
 test "optimize: a PNG with an EXIF orientation is turned, not only stripped" {
-    let photo = opt_with_chunk(image.png_encode(opt_picture(100u32, 60u32))?, "eXIf", opt_exif(6u8), true)
+    let photo = opt_with_chunk(image.png_encode(opt_picture(100u32, 60u32))?, "eXIf", opt_exif(6u8), false)
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("/s")?
         std.sys.Fs.write("/s/a.png", photo)?
@@ -200,6 +200,34 @@ test "optimize: pictures that are not written again still lose their location" {
         }
     }
     assert shrink_image(opt_with_exif(print, 6u8), ShrinkOptions {}).is_none()
+    assert shrink_image(opt_with_chunk(moving, "eXIf", opt_exif(6u8), false), ShrinkOptions {}).is_none()
+}
+
+test "optimize: a WebP copy of the site's own stays when its PNG only loses its location" {
+    let photo = opt_with_chunk(image.png_encode(opt_picture(100u32, 60u32))?, "eXIf", opt_exif(1u8), false)
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-webp")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path().clone()
+        std.sys.Fs.write("$dir/a.png", photo)?
+        std.sys.write_text("$dir/a.webp", "made by hand")?
+        for _ in 0..2 {
+            let _ = optimize_dir(dir, ShrinkOptions {}, false)?
+            assert std.sys.Fs.read_text("$dir/a.webp")? == "made by hand"
+        }
+        assert !opt_has(std.sys.Fs.read("$dir/a.png")?, "51.5N")
+    }
+}
+
+test "optimize: a broken picture stays as it is" {
+    let png = opt_with_chunk(image.png_encode(opt_picture(100u32, 60u32))?, "eXIf", opt_exif(1u8), false)
+    let cut = png[0..png.len() - 20u64].to_vec()
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/a.png", cut)?
+        assert !optimize_dir("/s", ShrinkOptions {}, false)?[0].changed
+        assert std.sys.Fs.read("/s/a.png")? == cut
+    }
 }
 
 test "optimize: any bytes behind a PNG header are read safely, across seeds" (seed: u64) {

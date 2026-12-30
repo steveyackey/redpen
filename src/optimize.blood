@@ -82,11 +82,11 @@ priv fn png_chunks(d: [u8]) -> Vec<(u64, u64)> {
     out
 }
 
-/// Whether the PNG chunk at `at` holds EXIF or XMP. Other text stays: drawing programs keep the drawing in it.
+/// Whether the PNG chunk at `at` holds EXIF or XMP, also as ImageMagick copies them into text. Other text stays: drawing programs keep the drawing in it.
 priv fn is_png_note(d: [u8], at: u64) -> bool {
     if has_at(d, at + 4u64, "eXIf") { return true }
     let text = has_at(d, at + 4u64, "tEXt") || has_at(d, at + 4u64, "zTXt") || has_at(d, at + 4u64, "iTXt")
-    text && (has_at(d, at + 8u64, "XML:com.adobe.xmp") || has_at(d, at + 8u64, "Raw profile type "))
+    text && (has_at(d, at + 8u64, "XML:com.adobe.xmp") || has_at(d, at + 8u64, "Raw profile type ") || has_at(d, at + 8u64, "exif:") || has_at(d, at + 8u64, "xmp:"))
 }
 
 /// `(start, end)` of the data of a PNG chunk that comes before the pixels.
@@ -111,8 +111,8 @@ priv fn image_notes(d: [u8], format: image.Format) -> ImageNotes {
             }
         }
     } else if format is .Png {
-        // EXIF may come behind the pixels, too.
-        for c in png_chunks(d) { if has_at(d, c.0 + 4u64, "eXIf") { notes.turn = tiff_turn(d[c.0 + 8u64..c.1 - 4u64]) } }
+        // Browsers don't turn a PNG that asks for it behind its pixels.
+        if png_chunk(d, "eXIf") is .Some(chunk) { notes.turn = tiff_turn(d[chunk.0..chunk.1]) }
         if png_chunk(d, "iCCP") is .Some(chunk) {
             let at = chunk.0
             while at < chunk.1 && d[at] != 0u8 { at += 1u64 }
@@ -263,6 +263,18 @@ priv fn without_notes(d: [u8]) -> Option<(Vec<u8>, str)> {
     if clean.len() < d.len() { .Some((move clean, kind.clone())) } else { .None }
 }
 
+/// `without_notes` for what `prepare_image` leaves out on purpose. A file that can't be read stays as it is.
+priv fn unprepared_without_notes(d: [u8]) -> Option<(Vec<u8>, str)> {
+    let header = try { image.inspect(d, IMAGE_CAPS)? } catch {
+        image.Error.Malformed => return .None,
+        image.Error.Unsupported => return .None,
+        image.Error.PixelLimit { .. } => return .None,
+    }
+    let moving = header.format is .Png && png_chunk(d, "acTL").is_some()
+    let print = header.format is .Jpeg && header.channels == 4u8
+    if moving || print { without_notes(d) } else { .None }
+}
+
 /// Pixels ready to be written again: upright and at most `max_width` wide.
 priv struct Prepared {
     img: image.Image
@@ -308,7 +320,7 @@ priv fn smaller_jpeg(d: [u8], p: view Prepared, options: ShrinkOptions) -> Vec<u
 
 /// The best single file for a new image, with its extension. `None` keeps `d`.
 pub fn shrink_image(d: [u8], options: ShrinkOptions) -> Option<(Vec<u8>, str)> {
-    let .Some(p) = prepare_image(d, options) else { return without_notes(d) }
+    let .Some(p) = prepare_image(d, options) else { return unprepared_without_notes(d) }
     try {
         if p.format is .Jpeg {
             let jpeg = smaller_jpeg(d, p, options)?
@@ -347,7 +359,7 @@ pub fn optimize_file(dir: str, name: str, options: ShrinkOptions, dry: bool) -> 
     let made = stat_or_none(copy)
     if made is .Some(s) { out.webp = .Some(s.len) }
     let .Some(p) = prepare_image(d, options) else {
-        if without_notes(d) is .Some(clean) {
+        if unprepared_without_notes(d) is .Some(clean) {
             out.after = clean.0.len()
             out.changed = true
             if !dry { std.sys.Fs.write(path, clean.0)? }
@@ -357,8 +369,7 @@ pub fn optimize_file(dir: str, name: str, options: ShrinkOptions, dry: bool) -> 
     let next: Option<(Vec<u8>, Vec<u8>)> = try {
         if p.format is .Jpeg { .Some((smaller_jpeg(d, p, options)?, Vec.new())) } else {
             let png = if p.altered { png_with_profile(image.png_encode(p.img)?, p.profile) } else if without_notes(d) is .Some(clean) { clean.0.clone() } else { Vec.new() }
-            // The copy has to stay the newer one.
-            let current = png.is_empty() && made is .Some(s) && stat_or_none(path) is .Some(o) && s.modified.ns >= o.modified.ns
+            let current = made is .Some(s) && stat_or_none(path) is .Some(o) && s.modified.ns >= o.modified.ns
             let webp = if p.altered || !current { webp_with_profile(image.webp_encode(p.img)?, p.profile, p.img, p.opaque) } else { Vec.new() }
             .Some((move png, move webp))
         }
@@ -371,7 +382,10 @@ pub fn optimize_file(dir: str, name: str, options: ShrinkOptions, dry: bool) -> 
     if !picture.is_empty() && (p.altered || picture.len() < d.len()) {
         out.after = picture.len()
         out.changed = true
+        // The copy still shows the same picture, and may be the site's own: keep it the newer one.
+        let same: Option<Vec<u8>> = if !dry && p.format is .Png && webp.is_empty() { .Some(std.sys.Fs.read(copy)?) } else { .None }
         if !dry { std.sys.Fs.write(path, picture)? }
+        if same is .Some(bytes) { std.sys.Fs.write(copy, bytes)? }
     }
     if !webp.is_empty() && webp.len() < out.after {
         out.webp = .Some(webp.len())
