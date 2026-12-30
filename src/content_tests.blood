@@ -287,6 +287,12 @@ test "doc_from_source page URL rules" {
     let page_layout = doc_from_source(.Page, "about.md", "---\nlayout: custom.html\nurl: /who/\n---\nWho\n", "blog", 240)?
     assert page_layout.template == "custom.html"
     assert page_layout.url == "/who/"
+    // Any other `layout` is for the template to read.
+    let wide = doc_from_source(.Page, "about.md", "---\nlayout: wide\n---\nWho\n", "blog", 240)?
+    assert wide.template == "page.html"
+    assert value_str_or(wide.extra, "layout", "") == "wide"
+    let both = doc_from_source(.Page, "about.md", "---\nlayout: wide\ntemplate: landing.html\n---\nWho\n", "blog", 240)?
+    assert both.template == "landing.html"
     let index_slug = doc_from_source(.Page, "index.md", "---\nslug: landing\n---\nLanding\n", "blog", 240)?
     assert index_slug.slug == "landing"
     assert index_slug.url == "/landing/"

@@ -31,7 +31,7 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `categories` | list of strings | `[]` | all | Exposed to templates; no routes generated |
 | `slug` | string | filename stem | all | Overrides the final URL segment; docs keep their section directory |
 | `url`, `permalink` | string | none | all | Root-relative URL override, normalized with leading and trailing slash; `url` wins if both are set |
-| `template`, `layout` | string | `post.html`, `page.html`, `doc.html` | all | Template name; `home index.md` uses `index.html` unless a non-`page.html` template is set; docs landing uses `docs.html` when present |
+| `template`, `layout` | string | `post.html`, `page.html`, `doc.html` | all | Template name; a `layout` that doesn't end in `.html` picks no template and is `page.layout` for the one in use, such as `layout: wide`; `home index.md` uses `index.html` unless a non-`page.html` template is set; docs landing uses `docs.html` when present |
 | `draft` | bool | `false` | all | Excluded from every output unless `--drafts` or config `drafts: true` |
 | `aliases` | list of strings | `[]` | all | Emits `301` rules in `_redirects` from each alias to the document URL |
 | `image` | string | `""` | all | Social card for `og:image`, `twitter:image`, and JSON-LD: a path from the site root (`/images/card.png`) or a URL. Templates get the absolute form as `page.image_url`; pages without one use `image` from `site.yaml` |

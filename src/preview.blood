@@ -530,7 +530,9 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
         return .Some(message.clone())
     }
 
-    if reuse_templates && same_names(base, p.seen) && swap_bodies(mut p, parsed) {
+    let same = reuse_templates && same_names(base, p.seen)
+    if same { link_files(loaded_files(p.site), p.cfg, ts, mut parsed) }
+    if same && swap_bodies(mut p, parsed) {
         p.site.ts = ts
         p.loaded = p.seen.clone()
         p.listing_stale = true
@@ -555,6 +557,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     let posts = published_from(mut p, mut pool, .Post, p.seen.posts.clone())
     let pages = published_from(mut p, mut pool, .Page, p.seen.pages.clone())
     let docs = published_from(mut p, mut pool, .Doc, p.seen.docs.clone())
+    link_collections(p.cfg, ts, mut posts, mut pages, mut docs)
     let cfg = p.cfg.clone()
     cfg.raw = settled_image(site_path(cfg.base_url), p.assets, cfg.raw) ?? cfg.raw
     p.site = derive_site(cfg, ts, posts, pages, docs)

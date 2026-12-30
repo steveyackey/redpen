@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.3](https://github.com/steveyackey/redpen/compare/v0.17.2...v0.17.3) (2026-12-30)
+
+### Bug Fixes
+
+* follow links between posts, pages, and docs, and let layout: wide stand alone ([9a008ec](https://github.com/steveyackey/redpen/commit/9a008ec061205aca6c837cda2de8763b2c138353))
+* read links to file names with an apostrophe ([bcf71a7](https://github.com/steveyackey/redpen/commit/bcf71a7cccac566a01715bf622da67c2ef5c2403))
+
 ## [0.17.2](https://github.com/steveyackey/redpen/compare/v0.17.1...v0.17.2) (2026-12-30)
 
 ### Bug Fixes
