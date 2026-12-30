@@ -223,6 +223,13 @@ test "history: it follows a page that moves, and a failure stops nothing (H3, HF
         let now = hk_text("/s/content/pages/us.md")
         let back = "{\"path\":\"content/pages/us.md\",\"old\":${value_json(Value.Str(old.clone()))},\"now\":${value_json(Value.Str(now.clone()))},\"at\":\"page\"}"
         assert ed_call(mut p, "POST", "/_redpen/api/putback", back).0 == 200u16 && hk_text("/s/content/pages/us.md") == old
+        // Text that can't be saved, and can't be kept either, is not given up for an earlier version.
+        let kept = p.history.dir.clone()
+        p.history.dir = "/s/site.yaml"
+        let refused = ed_call(mut p, "POST", "/_redpen/api/putback", "{\"path\":\"content/pages/us.md\",\"old\":${value_json(Value.Str(now.clone()))},\"now\":${value_json(Value.Str(old.clone()))},\"at\":\"page\",\"typed\":\"typed\"}")
+        assert refused.0 == 500u16 && value_str_or(refused.1, "error", "").contains("can't keep what you typed") && hk_text("/s/content/pages/us.md") == old
+        p.history.dir = kept
+        p.history.problem = ""
         let all = hi_texts(p.history, "content/pages/us.md")
         assert all[0] == old && all[all.len() - 2u64] == now && all[all.len() - 1u64] == old
         // Nothing but digits names a version, and only pages have some.

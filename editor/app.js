@@ -969,23 +969,25 @@ const app = {
   },
 
   /** The version with an error that was opened last. */
-  opened: '',
+  broken: '',
 
   /** In Markdown there is no view of changes, and a page whose details have an error has only Markdown. */
   async goBackTo(old, at) {
     const unsaved = this.dirty && !await this.save();
     if (this.conflict) return toast('Answer the question above the page first.');
     // Text with an error in its details can't be saved, but it goes into the list, unless it is from there.
-    const typed = unsaved && this.written() !== this.opened ? this.written() : undefined;
+    const typed = unsaved && this.written() !== this.broken ? this.written() : undefined;
     const { path, source: now, problem } = this.doc;
     let done;
+    // Letters that come while it waits would be in no file.
+    $('source').readOnly = unsaved;
     try { done = await this.writing(() => api('putback', { path, old, now, at: 'page', typed })); } catch (error) {
       if (error.status !== 422) throw error;
       // This version has such an error itself. It is there to be read and mended.
       this.fill(old);
-      this.opened = this.written();
+      this.broken = this.written();
       return this.change();
-    }
+    } finally { $('source').readOnly = false; }
     const { hash, source } = done;
     if (unsaved) {
       this.fill(now);

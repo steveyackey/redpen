@@ -257,7 +257,10 @@ priv fn put_back_doc(mut p: Preview, path: str, input: Value) -> Reply needs { s
         // What is there has an author already, unless nobody saw it yet.
         saw_text(mut p.history, path, std.sys.Fs.read_text("${p.root}/$path")?, history_now())
         // Text that could not be saved, because its details have an error.
-        if value_get(input, "typed") is .Str(typed) { dropped_text(mut p.history, path, typed, true, history_now()) }
+        if value_get(input, "typed") is .Str(typed) {
+            dropped_text(mut p.history, path, typed, true, history_now())
+            if !p.history.problem.is_empty() { return edit_error(500u16, "redpen can't keep what you typed (${p.history.problem}), so nothing was put back.") }
+        }
         end_version(mut p.history, path)
     }
     let reply = save_doc(mut p, path, Value.Map(m))?
