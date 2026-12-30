@@ -159,8 +159,8 @@ test "html pages: the editor never puts a Markdown page in the place of one" {
         assert if made is .Err(why) { why.contains("content/pages/pricing.html") } else { false }
 
         // One that is no page is in nobody's way.
-        for name in ["old", "blog", "team/index"] { write_text_file(root, "content/pages/$name.html", if name == "blog" { "---\ntitle: B\n---\n<p>x</p>" } else { "<p>x</p>" })? }
-        assert create_document_with(root, "page", "Old", NewDocOptions { draft: true, description: "", tags: Vec.new(), section: "", order: .None, date: "2026-01-01" }) is .Ok(_)
+        for name in ["old", "topics", "team/index"] { write_text_file(root, "content/pages/$name.html", if name == "topics" { "---\ntitle: B\n---\n<p>x</p>" } else { "<p>x</p>" })? }
+        for title in ["Old", "Topics"] { assert create_document_with(root, "page", title, NewDocOptions { draft: true, description: "", tags: Vec.new(), section: "", order: .None, date: "2026-01-01" }) is .Ok(_) }
         let _ = Preview.refresh(mut p)
         assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/pages/old.md\",\"to\":\"content/pages/team.md\"}").0 == 200u16
 
