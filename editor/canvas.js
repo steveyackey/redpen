@@ -325,6 +325,15 @@ function showField(field, text) {
   if (node && node.textContent !== text && page.activeElement !== node) node.textContent = text;
 }
 
+/** The same, also for someone who is in the field: it changed in the file, and their next letter saves all of it. */
+function forceField(field, text) {
+  const node = page?.querySelector('[data-rp-field="' + field + '"]');
+  if (!node || node.textContent === text) return;
+  const inside = page.activeElement === node;
+  node.textContent = text;
+  if (inside) { selection().selectAllChildren(node); selection().collapseToEnd(); }
+}
+
 /** Take over everything around the content from a new rendering: date, tags, contents and so on. */
 async function refreshAround(path, titles) {
   const response = await fetch('/_redpen/edit/page?path=' + encodeURIComponent(path));

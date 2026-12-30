@@ -219,9 +219,18 @@ try {
       conflict: async () => {
         await page();
         await run(`localStorage.setItem("redpen.autosave", "on"); const p = ${frame}.querySelector("[contenteditable] p"); p.append(" mine"); p.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }))`);
-        fs.appendFileSync(post, "\nOutside.\n");
+        // The same paragraph, so that it has to ask.
+        fs.writeFileSync(post, fs.readFileSync(post, "utf8").replace("\n---\n\n", "\n---\n\nOutside. "));
         for (let i = 0; i < 60 && await run("return document.getElementById('notice').hidden"); i++) await sleep(50);
-        if (await run("return document.getElementById('notice').hidden")) fail("editor", "no notice about a page that changed outside");
+        if (await run("return document.getElementById('notice').hidden")) fail("editor", "no notice about text that both sides changed");
+      },
+      changes: async () => {
+        await page();
+        fs.writeFileSync(post, fs.readFileSync(post, "utf8").replace("\n---\n\n", "\n---\n\nNewer. ").replace(/^title: /m, "summary2: Added\ntitle: "));
+        for (let i = 0; i < 60 && !await run("return document.getElementById('toasts').textContent.includes('Show changes')"); i++) await sleep(50);
+        await run("[...document.querySelectorAll('#toasts button')].at(-1)?.click()");
+        for (let i = 0; i < 60 && await run("return document.getElementById('compare').hidden"); i++) await sleep(50);
+        if (await run("return document.getElementById('compare').hidden")) fail("editor", "no view of what changed");
       },
     };
     for (const [state, reach] of Object.entries(STATES)) for (const dark of [false, true]) for (const width of [320, 768, 1280]) {

@@ -1,0 +1,494 @@
+/// Two versions of a page, compared and brought together block by block.
+///
+/// A page is its frontmatter, its top-level blocks as the editor cuts them, and what follows the last
+/// one. Joined again they are the file, byte for byte. Whatever is put together here is cut once more
+/// before anyone gets it: when blocks run into each other, there is no result rather than a wrong one.
+namespace redpen
+
+/// More pairs of changed blocks than this are not compared. All of them then count as one change.
+const MATCH_CELLS: u64 = 4000000
+/// The same for telling which changed blocks belong together, which reads their words.
+const ALIKE_CELLS: u64 = 2500
+
+@derive(Eq)
+priv struct DocPart {
+    /// The text before this one in its own version, and the lines between them.
+    before: str
+    gap: str
+    text: str
+}
+
+struct DocParts {
+    head: str
+    blocks: Vec<DocPart>
+    tail: str
+    /// The blocks as `edit_blocks` gives them to the editor.
+    values: Vec<Value>
+}
+
+/// `from..to` of the older version became `start..end` of the newer one.
+@derive(Copy, Eq)
+struct DocHunk {
+    from: u64
+    to: u64
+    start: u64
+    end: u64
+}
+
+@derive(Copy, Eq)
+enum DocSide {
+    Neither
+    Mine
+    Theirs
+}
+
+enum DocMerge {
+    Clean(str)
+    /// Both sides changed the same block, and nobody said which one to keep.
+    Clash
+}
+
+priv fn doc_parts(src: str, raw: bool, ts: TemplateSet) -> DocParts fails { yaml.Error } {
+    let (head, body) = split_source(src)?
+    let value = edit_blocks(body, raw, ts)
+    let out = DocParts { head: head, blocks: Vec.new(), tail: value_str_or(value, "tail", ""), values: Vec.new() }
+    if value_get(value, "blocks") is .List(blocks) {
+        let before = ""
+        for b in blocks {
+            let text = value_str_or(b, "src", "")
+            out.blocks.push(DocPart { before: before, gap: value_str_or(b, "gap", ""), text: text.clone() })
+            before = text
+            out.values.push(b.clone())
+        }
+    }
+    out
+}
+
+/// The top-level fields of the frontmatter as parts, each with its nested lines, and with the blank lines
+/// and comments below it. Lines of one field never end up in another.
+priv fn field_parts(head: str) -> Vec<DocPart> {
+    let out: Vec<DocPart> = Vec.new()
+    let at: u64 = 0u64
+    while at < head.len() {
+        let next = (find_from(head, at, "\n") ?? (head.len() - 1u64)) + 1u64
+        let line = head[at..next]
+        let word = line.trim()
+        let nested = word.is_empty() || line.starts_with(" ") || line.starts_with("\t") || line.starts_with("#") || word == "-" || line.starts_with("- ")
+        if nested && !out.is_empty() { out[out.len() - 1u64].text.push(line) } else { out.push(DocPart { before: "", gap: "", text: line.clone() }) }
+        at = next
+    }
+    out
+}
+
+/// The first line of a field, without the comments and blank lines below it.
+priv fn first_line(field: str) -> str { field[0..find_from(field, 0u64, "\n") ?? field.len()] }
+
+/// The day or time in a line such as `updated: "2026-12-30" # a comment`.
+priv fn updated_at(field: str) -> str {
+    let line = first_line(field)
+    let out = line["updated:".len()..line.len()].trim()
+    for quote in ["\"", "'"] {
+        if out.starts_with(quote) { return out[1..find_from(out, 1u64, quote) ?? out.len()].clone() }
+    }
+    out[0..out.find(" #") ?? out.len()].trim().clone()
+}
+
+/// Where both sides changed when the page was updated, the later one is true for both, and nobody has to
+/// choose. What only one side changed is that side's.
+priv fn agree_on_updated(base: [DocPart], mut mine: Vec<DocPart>, mut theirs: Vec<DocPart>) {
+    let before = ""
+    for f in base { if f.text.starts_with("updated:") { before = first_line(f.text).clone() } }
+    for i in 0..mine.len() {
+        for j in 0..theirs.len() {
+            if !mine[i].text.starts_with("updated:") || !theirs[j].text.starts_with("updated:") { continue }
+            let (a, b) = (first_line(mine[i].text).clone(), first_line(theirs[j].text).clone())
+            if a == before || b == before { continue }
+            if updated_at(a) > updated_at(b) {
+                theirs[j].text = "$a${theirs[j].text[b.len()..theirs[j].text.len()]}"
+            } else { mine[i].text = "$b${mine[i].text[a.len()..mine[i].text.len()]}" }
+        }
+    }
+}
+
+priv fn same_texts(a: [DocPart], b: [DocPart]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].text != b[i].text { return false } }
+    true
+}
+
+priv fn push_hunk(mut out: Vec<DocHunk>, from: u64, to: u64, start: u64, end: u64) {
+    if to - from == end - start {
+        for i in 0..to - from { out.push(DocHunk { from: from + i, to: from + i + 1u64, start: start + i, end: start + i + 1u64 }) }
+    } else { out.push(DocHunk { from: from, to: to, start: start, end: end }) }
+}
+
+/// Whether two blocks have at least half the words of the shorter one in common, in any order.
+priv fn alike(a: str, b: str) -> bool {
+    let left: Map<str, u64> = Map.new()
+    let n: u64 = 0u64
+    for w in a.split_whitespace() {
+        left.insert(w.clone(), (left.lookup(w) ?? 0u64) + 1u64)
+        n += 1u64
+    }
+    let m: u64 = 0u64
+    let both: u64 = 0u64
+    for w in b.split_whitespace() {
+        m += 1u64
+        let there = left.lookup(w) ?? 0u64
+        if there > 0u64 {
+            both += 1u64
+            left.insert(w.clone(), there - 1u64)
+        }
+    }
+    both > 0u64 && both * 2u64 >= std.num.min(n, m)
+}
+
+/// A stretch in which every block changed. Where their number changed too, those that are alike belong
+/// together, and what is between them was added or removed.
+priv fn push_stretch(mut out: Vec<DocHunk>, old: [DocPart], new: [DocPart], from: u64, to: u64, start: u64, end: u64) {
+    let (n, m) = (to - from, end - start)
+    if n == m || n == 0u64 || m == 0u64 || n * m > ALIKE_CELLS {
+        push_hunk(mut out, from, to, start, end)
+        return
+    }
+    let wide = m + 1u64
+    let best: Vec<u32> = Vec.with_capacity((n + 1u64) * wide)
+    let pair: Vec<bool> = Vec.with_capacity((n + 1u64) * wide)
+    for _ in 0..(n + 1u64) * wide {
+        best.push(0u32)
+        pair.push(false)
+    }
+    for back in 1..n + 1u64 {
+        let i = n - back
+        for left in 1..m + 1u64 {
+            let j = m - left
+            pair[i * wide + j] = alike(old[from + i].text, new[start + j].text)
+            let without = std.num.max(best[(i + 1u64) * wide + j], best[i * wide + j + 1u64])
+            best[i * wide + j] = if pair[i * wide + j] { std.num.max(without, best[(i + 1u64) * wide + j + 1u64] + 1u32) } else { without }
+        }
+    }
+    let i: u64 = 0u64
+    let j: u64 = 0u64
+    let (a, b) = (0u64, 0u64)
+    while i < n && j < m {
+        if pair[i * wide + j] && best[i * wide + j] == best[(i + 1u64) * wide + j + 1u64] + 1u32 {
+            if a < i || b < j { push_hunk(mut out, from + a, from + i, start + b, start + j) }
+            push_hunk(mut out, from + i, from + i + 1u64, start + j, start + j + 1u64)
+            i += 1u64
+            j += 1u64
+            a = i
+            b = j
+        } else if best[(i + 1u64) * wide + j] >= best[i * wide + j + 1u64] { i += 1u64 } else { j += 1u64 }
+    }
+    if a < n || b < m { push_hunk(mut out, from + a, from + n, start + b, start + m) }
+}
+
+/// Whether `all` has every text of `some`, in the same order.
+priv fn has_in_order(all: [DocPart], some: [DocPart]) -> bool {
+    let k: u64 = 0u64
+    for p in all { if k < some.len() && p.text == some[k].text { k += 1u64 } }
+    k == some.len()
+}
+
+/// Whether some text of more than a few words is there more often than either side has it, as when both
+/// moved it to another place.
+priv fn doubled(out: [DocPart], mine: [DocPart], theirs: [DocPart]) -> bool {
+    let count = text_counts(out)
+    let (a, b) = (text_counts(mine), text_counts(theirs))
+    for text in count.keys_view() {
+        if text.len() > 20u64 && (count.lookup(text) ?? 0u64) > std.num.max(a.lookup(text) ?? 0u64, b.lookup(text) ?? 0u64) { return true }
+    }
+    false
+}
+
+/// Block `i` together with the one above it.
+priv fn with_above(parts: [DocPart], i: u64) -> str { "${if i == 0u64 { "" } else { parts[i - 1u64].text }}\n\n${parts[i].text}" }
+
+/// The blocks without the copies that `doubled` finds, where another copy stands after the same block as on
+/// the side that was chosen.
+priv fn without_doubles(blocks: [DocPart], chosen: [DocPart], other: [DocPart]) -> Vec<DocPart> {
+    let count = text_counts(blocks)
+    let (a, b) = (text_counts(chosen), text_counts(other))
+    let places: Set<str> = Set.new()
+    for i in 0..chosen.len() { let _ = places.insert(with_above(chosen, i)) }
+    let found: Set<str> = Set.new()
+    for i in 0..blocks.len() { if places.contains(with_above(blocks, i)) { let _ = found.insert(blocks[i].text.clone()) } }
+    let out: Vec<DocPart> = Vec.new()
+    for i in 0..blocks.len() {
+        let text = blocks[i].text
+        let there = count.lookup(text) ?? 0u64
+        let extra = text.len() > 20u64 && there > std.num.max(a.lookup(text) ?? 0u64, b.lookup(text) ?? 0u64)
+        if extra && found.contains(text) && !places.contains(with_above(blocks, i)) {
+            count.insert(text.clone(), there - 1u64)
+            continue
+        }
+        out.push(blocks[i].clone())
+    }
+    out
+}
+
+priv fn text_counts(parts: [DocPart]) -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new()
+    for p in parts { out.insert(p.text.clone(), (out.lookup(p.text) ?? 0u64) + 1u64) }
+    out
+}
+
+/// What changed from `old` to `new`, in order. A stretch with as many blocks as before is one change for
+/// each block.
+priv fn doc_hunks(old: [DocPart], new: [DocPart]) -> Vec<DocHunk> {
+    let first: u64 = 0u64
+    while first < old.len() && first < new.len() && old[first].text == new[first].text { first += 1u64 }
+    let rest: u64 = 0u64
+    while first + rest < old.len() && first + rest < new.len() && old[old.len() - 1u64 - rest].text == new[new.len() - 1u64 - rest].text { rest += 1u64 }
+    let n = old.len() - rest - first
+    let m = new.len() - rest - first
+    let out: Vec<DocHunk> = Vec.new()
+    if n == 0u64 && m == 0u64 { return out }
+    if n == 0u64 || m == 0u64 || n * m > MATCH_CELLS {
+        push_stretch(mut out, old, new, first, first + n, first, first + m)
+        return out
+    }
+    // The longest run of blocks that both have, from the end.
+    let wide = m + 1u64
+    let best: Vec<u32> = Vec.with_capacity((n + 1u64) * wide)
+    for _ in 0..(n + 1u64) * wide { best.push(0u32) }
+    for back in 1..n + 1u64 {
+        let i = n - back
+        for left in 1..m + 1u64 {
+            let j = m - left
+            best[i * wide + j] = if old[first + i].text == new[first + j].text { best[(i + 1u64) * wide + j + 1u64] + 1u32 } else { std.num.max(best[(i + 1u64) * wide + j], best[i * wide + j + 1u64]) }
+        }
+    }
+    let i: u64 = 0u64
+    let j: u64 = 0u64
+    let (from, start) = (0u64, 0u64)
+    while i < n && j < m {
+        if old[first + i].text == new[first + j].text {
+            if from < i || start < j { push_stretch(mut out, old, new, first + from, first + i, first + start, first + j) }
+            i += 1u64
+            j += 1u64
+            from = i
+            start = j
+        } else if best[(i + 1u64) * wide + j] >= best[i * wide + j + 1u64] { i += 1u64 } else { j += 1u64 }
+    }
+    if from < n || start < m { push_stretch(mut out, old, new, first + from, first + n, first + start, first + m) }
+    out
+}
+
+/// Where block `at` of the older version is in the newer one, when it did not change.
+priv fn moved_to(hunks: [DocHunk], at: u64) -> u64 {
+    let k = at
+    for h in hunks { if h.to <= at { k = h.end + (at - h.to) } }
+    k
+}
+
+/// What one side has for `from..to` of the older version, which cuts none of its changes.
+priv fn side_of(parts: [DocPart], hunks: [DocHunk], from: u64, to: u64) -> Vec<DocPart> {
+    let out: Vec<DocPart> = Vec.new()
+    let at = from
+    for h in hunks {
+        if h.from < from || h.to > to || h.from < at { continue }
+        // An addition at an end belongs to what is beside the range.
+        if h.from == h.to && (h.from == from || h.from == to) { continue }
+        while at < h.from {
+            out.push(parts[moved_to(hunks, at)].clone())
+            at += 1u64
+        }
+        for k in h.start..h.end { out.push(parts[k].clone()) }
+        at = h.to
+    }
+    while at < to {
+        out.push(parts[moved_to(hunks, at)].clone())
+        at += 1u64
+    }
+    out
+}
+
+/// Bring two newer versions of `base` together. `None` when both changed the same block and `prefer`
+/// names no side.
+priv fn merge_parts(base: [DocPart], mine: [DocPart], theirs: [DocPart], prefer: DocSide) -> Option<Vec<DocPart>> {
+    let hm = doc_hunks(base, mine)
+    let ht = doc_hunks(base, theirs)
+    let out: Vec<DocPart> = Vec.new()
+    let at: u64 = 0u64
+    let i: u64 = 0u64
+    let j: u64 = 0u64
+    while at < base.len() || i < hm.len() || j < ht.len() {
+        // Additions between two blocks. Those of both sides stay.
+        let added: Vec<DocPart> = Vec.new()
+        if i < hm.len() && hm[i].from == at && hm[i].to == at {
+            for k in hm[i].start..hm[i].end { added.push(mine[k].clone()) }
+            i += 1u64
+        }
+        if j < ht.len() && ht[j].from == at && ht[j].to == at {
+            let other: Vec<DocPart> = Vec.new()
+            for k in ht[j].start..ht[j].end { other.push(theirs[k].clone()) }
+            // What both added is there once.
+            if has_in_order(other, added) { added = other } else if !has_in_order(added, other) { for p in other { added.push(p.clone()) } }
+            j += 1u64
+        }
+        for p in added { out.push(p.clone()) }
+        if at >= base.len() { break }
+        let ends = (i, j)
+        let to = at
+        // Changes that share a block hang together, and so do those that share one with them.
+        loop {
+            if ends.0 < hm.len() && (hm[ends.0].from == at || hm[ends.0].from < to) {
+                to = std.num.max(to, hm[ends.0].to)
+                ends.0 += 1u64
+            } else if ends.1 < ht.len() && (ht[ends.1].from == at || ht[ends.1].from < to) {
+                to = std.num.max(to, ht[ends.1].to)
+                ends.1 += 1u64
+            } else { break }
+        }
+        if to == at {
+            let a = mine[moved_to(hm, at)]
+            let b = theirs[moved_to(ht, at)]
+            out.push(if a.gap == base[at].gap && a.before == base[at].before { b.clone() } else { a.clone() })
+            at += 1u64
+            continue
+        }
+        let a = side_of(mine, hm, at, to)
+        let b = side_of(theirs, ht, at, to)
+        let take = if ends.1 == j || same_texts(a, b) { a } else if ends.0 == i { b } else {
+            match prefer {
+                .Neither => return .None,
+                .Mine => a,
+                .Theirs => b,
+            }
+        }
+        for p in take { out.push(p.clone()) }
+        i = ends.0
+        j = ends.1
+        at = to
+    }
+    .Some(out)
+}
+
+/// A file from its parts, or `None` when blocks that were apart would run together.
+priv fn joined_doc(head: str, blocks: [DocPart], tail: str, raw: bool, ts: TemplateSet) -> Option<str> {
+    let out = head.clone()
+    for i in 0..blocks.len() {
+        let gap = blocks[i].gap.clone()
+        if i > 0u64 && blocks[i].before != blocks[i - 1u64].text && gap.split("\n").len() < 3u64 { gap = "\n\n" }
+        if i == 0u64 && !blocks[i].before.is_empty() { gap = "\n" }
+        out.push("$gap${blocks[i].text}")
+    }
+    out.push(tail)
+    let again = doc_parts(out, raw, ts) catch { yaml.Error { .. } => return .None }
+    if again.head == head && same_texts(again.blocks, blocks) { .Some(out) } else { .None }
+}
+
+/// Whether frontmatter that was put together field by field can be read, and names nothing twice.
+priv fn head_is_sound(head: str) -> bool {
+    let keys: Set<str> = Set.new()
+    for line in head.split("\n") {
+        if line.is_empty() || line.starts_with(" ") || line.starts_with("\t") || line.starts_with("#") || line.starts_with("-") { continue }
+        let colon = line.find(":") ?? line.len()
+        if colon == line.len() { continue }
+        if !keys.insert(line[0..colon].trim().clone()) { return false }
+    }
+    let _ = split_frontmatter(head) catch { yaml.Error { .. } => return false }
+    true
+}
+
+priv fn joined_fields(fields: [DocPart]) -> str {
+    let out = ""
+    for f in fields { out.push(f.text) }
+    out
+}
+
+/// Bring two versions of a file together that both come from `base`. Where both changed the same block,
+/// `prefer` decides, and only there. When the blocks can't be told apart safely, it decides for the file.
+priv fn merge_docs(base: str, mine: str, theirs: str, prefer: DocSide, raw: bool, ts: TemplateSet) -> DocMerge {
+    if mine == base || mine == theirs { return .Clean(theirs.clone()) }
+    if theirs == base { return .Clean(mine.clone()) }
+    // A file that someone emptied has no details of its own to keep either.
+    let emptied = theirs.trim().is_empty()
+    if !emptied && merged_docs(base, mine, theirs, prefer, raw, ts) is .Some(text) { return .Clean(text) }
+    match prefer {
+        .Neither => .Clash,
+        .Mine => .Clean(mine.clone()),
+        .Theirs => .Clean(theirs.clone()),
+    }
+}
+
+priv fn merged_docs(base: str, mine: str, theirs: str, prefer: DocSide, raw: bool, ts: TemplateSet) -> Option<str> {
+    let (b, m, t) = try { (doc_parts(base, raw, ts)?, doc_parts(mine, raw, ts)?, doc_parts(theirs, raw, ts)?) } catch { yaml.Error { .. } => return .None }
+    let .Some(blocks) = merge_parts(b.blocks, m.blocks, t.blocks, prefer) else { return .None }
+    if doubled(blocks, m.blocks, t.blocks) {
+        blocks = match prefer {
+            .Neither => return .None,
+            .Mine => without_doubles(blocks, m.blocks, t.blocks),
+            .Theirs => without_doubles(blocks, t.blocks, m.blocks),
+        }
+    }
+    let base_fields = field_parts(b.head)
+    let mine_fields = field_parts(m.head)
+    let their_fields = field_parts(t.head)
+    agree_on_updated(base_fields, mut mine_fields, mut their_fields)
+    let .Some(fields) = merge_parts(base_fields, mine_fields, their_fields, prefer) else { return .None }
+    let head = joined_fields(fields)
+    if !head_is_sound(head) {
+        // Such as a field that both added.
+        head = match prefer {
+            .Neither => return .None,
+            .Mine => m.head.clone(),
+            .Theirs => t.head.clone(),
+        }
+    }
+    joined_doc(head, blocks, if m.tail == b.tail { t.tail } else { m.tail }, raw, ts)
+}
+
+/// `now` with one change since `old` taken back: the one at `at`, or the frontmatter with `None`.
+priv fn put_back(old: str, now: str, at: Option<u64>, raw: bool, ts: TemplateSet) -> Option<str> {
+    let (o, n) = try { (doc_parts(old, raw, ts)?, doc_parts(now, raw, ts)?) } catch { yaml.Error { .. } => return .None }
+    let .Some(k) = at else { return joined_doc(o.head, n.blocks, n.tail, raw, ts) }
+    let hunks = doc_hunks(o.blocks, n.blocks)
+    if k >= hunks.len() { return .None }
+    let h = hunks[k]
+    let blocks: Vec<DocPart> = Vec.new()
+    for i in 0..h.start { blocks.push(n.blocks[i].clone()) }
+    for i in h.from..h.to { blocks.push(o.blocks[i].clone()) }
+    for i in h.end..n.blocks.len() { blocks.push(n.blocks[i].clone()) }
+    joined_doc(n.head, blocks, n.tail, raw, ts)
+}
+
+priv fn same_part(value: Value) -> Value {
+    let m: Map<str, Value> = Map.new()
+    m.insert("same", value.clone())
+    Value.Map(m)
+}
+
+/// What changed from `old` to `now` for the editor: `head` with both versions of the frontmatter when they
+/// differ, and `parts` with the blocks in order, each `{same}` or `{at, old, new}`.
+priv fn doc_changes_value(old: str, now: str, raw: bool, ts: TemplateSet) -> Option<Map<str, Value>> {
+    let (o, n) = try { (doc_parts(old, raw, ts)?, doc_parts(now, raw, ts)?) } catch { yaml.Error { .. } => return .None }
+    let parts: Vec<Value> = Vec.new()
+    let hunks = doc_hunks(o.blocks, n.blocks)
+    let at: u64 = 0u64
+    for k in 0..hunks.len() {
+        let h = hunks[k]
+        for i in at..h.start { parts.push(same_part(n.values[i])) }
+        let gone: Vec<Value> = Vec.new()
+        let new: Vec<Value> = Vec.new()
+        for i in h.from..h.to { gone.push(o.values[i].clone()) }
+        for i in h.start..h.end { new.push(n.values[i].clone()) }
+        let m: Map<str, Value> = Map.new()
+        m.insert("at", Value.Int(k.to_i64()))
+        m.insert("old", Value.List(gone))
+        m.insert("new", Value.List(new))
+        parts.push(Value.Map(m))
+        at = h.end
+    }
+    for i in at..n.values.len() { parts.push(same_part(n.values[i])) }
+    let m: Map<str, Value> = Map.new()
+    m.insert("parts", Value.List(parts))
+    if o.head != n.head {
+        let head: Map<str, Value> = Map.new()
+        head.insert("old", Value.Str(o.head.clone()))
+        head.insert("new", Value.Str(n.head.clone()))
+        m.insert("head", Value.Map(head))
+    }
+    .Some(m)
+}

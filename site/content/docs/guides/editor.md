@@ -104,6 +104,12 @@ A new page starts in the section of the page that is open.
 
 A link that leads to no page or heading has a wavy underline. Put the cursor in it to see what is wrong and to edit it. **Broken links** at the bottom left lists all of them in the site, and is there only when there are some. Before a page goes to the trash, the editor names the pages that link to it.
 
+## See what changed
+
+When someone else changed the open page, a message offers **Show changes**. To see everything that changed since you opened the page, choose **Saved** in the top bar, then **Show what changed**.
+
+The changes are on the page itself: old words are crossed out, and new ones are marked. A change stays unless you choose **Put back** below it.
+
 ## Commands of the site
 
 When a site has [hooks](hooks.md) and one fails, a line above the page says so. **Show why** opens what it printed, with **Run again** below it. The editor can't add, change, or allow a hook.
@@ -111,7 +117,7 @@ When a site has [hooks](hooks.md) and one fails, a line above the page says so. 
 ## What happens to your files
 
 - Only the blocks you change are rewritten. Everything else in the file stays exactly as it was, including frontmatter fields redpen does not know.
-- If a file changed on disk since you opened it, the editor asks which version to keep. **Undo** brings back the other one.
+- When someone else changes the page that you have open, such as an AI agent or a text editor, both changes stay, and your cursor stays where it is. Only when you both changed the same block, such as a paragraph, does the editor ask whose text to keep there. **Undo** brings back the other one.
 - Deleted pages move to `.redpen-trash/` in the site directory. **Trash** at the bottom left lists them and puts them back. The editor never empties it; delete the folder yourself when you no longer need it. Git leaves the folder out, because of a `.gitignore` that redpen writes in it.
 - The editor does not follow symbolic links inside the content directories.
 
