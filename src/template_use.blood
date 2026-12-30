@@ -1,0 +1,70 @@
+/// How much of a list a template can show, so that a preview makes no more of it. The home page of a site
+/// with many posts shows a few of them.
+namespace redpen
+
+/// How many items from the start of the variable `name` the output of `template` can depend on: 0 for none,
+/// `u64.MAX` for all of them, which is also the answer when in doubt.
+priv fn most_used(ts: TemplateSet, template: str, name: str) -> u64 {
+    let seen: Set<str> = Set.new()
+    used_by_template(ts, template, name, mut seen)
+}
+
+priv fn used_by_template(ts: TemplateSet, template: str, name: str, mut seen: Set<str>) -> u64 {
+    if !seen.insert(template.clone()) { return 0u64 }
+    let .Some(tpl) = ts.templates.get_view(template) else { return 0u64 }
+    let own = used_by_nodes(ts, tpl.nodes, name, mut seen)
+    let parent = tpl.extends.clone() ?? ""
+    if parent.is_empty() { own } else { std.num.max(own, used_by_template(ts, parent, name, mut seen)) }
+}
+
+priv fn used_by_nodes(ts: TemplateSet, nodes: Vec<Node>, name: str, mut seen: Set<str>) -> u64 {
+    let most: u64 = 0u64
+    for node in nodes {
+        if most == u64.MAX { break }
+        let more: u64 = match node {
+            .Text(_) => 0u64,
+            .Output { expr, .. } => used_by_expr(expr, name),
+            .Set { expr, .. } => used_by_expr(expr, name),
+            .Block { body, .. } => used_by_nodes(ts, body, name, mut seen),
+            .If { branches, otherwise } => {
+                let n = used_by_nodes(ts, otherwise, name, mut seen)
+                for b in branches { n = std.num.max(n, std.num.max(used_by_test(b.cond, name), used_by_nodes(ts, b.body, name, mut seen))) }
+                n
+            },
+            .For { iter, body, otherwise, .. } => std.num.max(used_by_expr(iter, name), std.num.max(used_by_nodes(ts, body, name, mut seen), used_by_nodes(ts, otherwise, name, mut seen))),
+            .Include { name: partial, args, .. } => {
+                let n = used_by_template(ts, partial, name, mut seen)
+                for (_, value) in args { n = std.num.max(n, used_by_expr(value, name)) }
+                n
+            },
+        }
+        most = std.num.max(most, more)
+    }
+    most
+}
+
+/// The same for a condition, which only asks whether a list has an item.
+priv fn used_by_test(e: Expr, name: str) -> u64 {
+    match e {
+        .Path(path) => if path == name { 1u64 } else { used_by_expr(e, name) },
+        .Not(inner) => used_by_test(inner, name),
+        _ => used_by_expr(e, name),
+    }
+}
+
+priv fn used_by_expr(e: Expr, name: str) -> u64 {
+    match e {
+        .Const(_) => 0u64,
+        .Path(path) => if path == name || path.starts_with("$name.") { u64.MAX } else { 0u64 },
+        .Not(inner) => used_by_test(inner, name),
+        .Neg(inner) => used_by_expr(inner, name),
+        .Binary { left, right, .. } => std.num.max(used_by_expr(left, name), used_by_expr(right, name)),
+        .Index { base, index } => std.num.max(used_by_expr(base, name), used_by_expr(index, name)),
+        .Filter { input, name: filter, args } => {
+            let most = used_by_expr(input, name)
+            if filter == "limit" && input is .Path(path) && path == name && args.len() == 1u64 && args[0] is .Const(n) && expr_count_arg(n) is .Some(count) { most = count }
+            for a in args { most = std.num.max(most, used_by_expr(a, name)) }
+            most
+        },
+    }
+}

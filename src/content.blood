@@ -58,6 +58,8 @@ pub struct Doc {
     pub reading_minutes: u64
     pub aliases: Vec<str>
     pub extra: Value
+    /// What a page without its text still knows of it. None while `body`, `html`, `toc`, and `reader_copy` are there.
+    notes: Option<TextNotes>
 }
 
 /// Split optional YAML frontmatter (`---` delimiters) from a markdown body.
@@ -266,7 +268,11 @@ priv fn render_markdown(body: str) -> str {
 
 /// Render Markdown with the custom components of `ts`.
 pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> str {
-    let html = render_markdown_depth(without_raw_marks(body), 0u64, unsafe_html, ts)
+    // `\{#id}` asks for nothing: it is text.
+    let literal = body.contains("\\{#")
+    let source = without_raw_marks(body)
+    let html = render_markdown_depth(if literal { source.replace("\\{#", "\\{$LITERAL_ID#") } else { source }, 0u64, unsafe_html, ts)
+    if literal { html = html.replace(LITERAL_ID, "") }
     // "Set up", "Set up", "Set up 1": the package numbers the second one, which gives the third the same id.
     let out = unique_heading_ids(if body.contains("{{<") { number_tabs(html) } else { html })
     if unsafe_html && out.contains(CODE_LT) { out.replace(CODE_LT, "<") } else { out }
@@ -544,6 +550,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
         reading_minutes: reading_minutes,
         aliases: aliases,
         extra: data,
+        notes: .None,
     }
 }
 

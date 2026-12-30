@@ -545,7 +545,7 @@ function inlineTokens(nodes, context) {
         out.push(...inner.tokens, { type: 'close', text: mark, mark });
       }
       if (inner.after) out.push({ type: 'text', text: inner.after });
-    } else if (!context.paste && (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'TEXTAREA')) {
+    } else if (!context.paste && /^(SCRIPT|STYLE|IFRAME|TEXTAREA|TITLE|XMP|NOEMBED|NOFRAMES)$/.test(tag)) {
       // On a page that allows HTML. What is inside is not Markdown.
       out.push({ type: 'raw', text: node.outerHTML });
     } else if (tag === 'INPUT' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE') {

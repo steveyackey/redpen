@@ -13,11 +13,13 @@ const WRITTEN_LT: str = "\u{fdd0}"
 const CODE_LT: str = "\u{fdd1}"
 /// Stands before an id that a heading asks for, until all ids of the page are known.
 const ASKED_ID: str = "\u{fdd2}"
+/// Stands in a written `\{#`, which asks for no id.
+const LITERAL_ID: str = "\u{fdd3}"
 
 priv fn without_raw_marks(body: str) -> str {
-    // All three begin with the same two bytes.
-    if !body.contains("\u{fdd0}") && !body.contains("\u{fdd1}") && !body.contains("\u{fdd2}") { return body.clone() }
-    body.replace("\u{fdd0}", "").replace("\u{fdd1}", "").replace("\u{fdd2}", "")
+    // All begin with the same two bytes.
+    if !body.contains("\u{fdd0}") && !body.contains("\u{fdd1}") && !body.contains("\u{fdd2}") && !body.contains("\u{fdd3}") { return body.clone() }
+    body.replace("\u{fdd0}", "").replace("\u{fdd1}", "").replace("\u{fdd2}", "").replace("\u{fdd3}", "")
 }
 
 /// The name of the tag at `at`, after its `<` or `&lt;` and a slash, when it is one that is held back.
@@ -56,6 +58,33 @@ priv fn raw_tag_end(html: str, at: u64) -> u64 {
         i += 1u64
     }
     html.len()
+}
+
+/// Where `html` holds scripts, styles, and other text that looks like tags and is none.
+priv fn code_parts(html: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = Vec.new()
+    let from: u64 = 0u64
+    while find_from(html, from, "<") is .Some(at) {
+        from = at + 1u64
+        let name = held_back(html, from)
+        if name.is_empty() || html.byte(from) == '/' { continue }
+        let start = raw_tag_end(html, from)
+        let close = start
+        while close < html.len() {
+            close = find_from(html, close, "</") ?? html.len()
+            if close == html.len() || held_back(html, close + 2u64) == name { break }
+            close += 2u64
+        }
+        out.push((start, close))
+        from = close
+    }
+    out
+}
+
+/// The end of the part of `parts` that holds `at`, or `at` itself.
+priv fn past_code(parts: Vec<(u64, u64)>, at: u64) -> u64 {
+    for (start, end) in parts { if at >= start && at < end { return end } }
+    at
 }
 
 /// Whether what follows is the inside of a tag: text that was escaped has no `"` and no `>` before the next tag.

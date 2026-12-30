@@ -164,6 +164,29 @@ test "optimize: a picture that would grow when scaled keeps its size (issue 30)"
     }
 }
 
+test "optimize: a turned picture that would grow keeps its picture and its turn (issue 30)" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        for (turn, width) in [(3u8, 300u32), (6u8, 1600u32)] {
+            let flat = opt_dots(400u32, 300u32, 1u64)
+            let png = opt_with_chunk(image.png_encode(flat)?, "eXIf", opt_exif(turn), false)
+            std.sys.Fs.write("/s/a.png", png)?
+            let options = ShrinkOptions { max_width: width }
+            let first = optimize_file("/s", "a.png", options, false)?
+            let out = std.sys.Fs.read("/s/a.png")?
+            assert first.after == out.len() && out.len() <= png.len() && !opt_has(out, "51.5N")
+            // Either upright now, or as it was with its note.
+            let kept = image_notes(out, .Png).turn == turn.to_u32()
+            assert kept || image.inspect(out, IMAGE_CAPS)?.w == (if turn == 6u8 { 300u32 } else { 400u32 })
+            assert !optimize_file("/s", "a.png", options, false)?.changed || !kept
+        }
+        // Few colors, wide, and far smaller as a JPEG than as a WebP, but not smaller than it was.
+        let noisy = opt_dots(400u32, 300u32, 9u64)
+        let d = image.png_encode(noisy)?
+        if shrink_image(d, ShrinkOptions { max_width: 390u32 }) is .Some(out) { assert out.0.len() <= d.len() }
+    }
+}
+
 test "optimize: scaling never makes a file larger, across seeds" (seed: u64) {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/s")?
@@ -172,10 +195,13 @@ test "optimize: scaling never makes a file larger, across seeds" (seed: u64) {
         let jpeg = seed % 2u64 == 0u64
         let name = if jpeg { "a.jpg" } else { "a.png" }
         let d = if jpeg { image.jpeg_encode_420(img, (5u64 + seed / 7u64 % 90u64).to_u32())? } else { image.png_encode(img)? }
+        let turn = (1u64 + seed / 13u64 % 8u64).to_u8()
+        d = if jpeg { opt_with_exif(d, turn) } else { opt_with_chunk(d, "eXIf", opt_exif(turn), false) }
         std.sys.Fs.write("/s/$name", d)?
         let done = optimize_file("/s", name, ShrinkOptions { max_width: (20u64 + seed / 11u64 % 90u64).to_u32() }, false)?
         assert done.after <= d.len() && std.sys.Fs.read("/s/$name")?.len() == done.after
-        if shrink_image(d, ShrinkOptions { max_width: 30 }) is .Some(out) { assert out.0.len() <= d.len() }
+        assert !opt_has(std.sys.Fs.read("/s/$name")?, "51.5N")
+        if shrink_image(d, ShrinkOptions { max_width: 30 }) is .Some(out) { assert out.0.len() <= d.len() && !opt_has(out.0, "51.5N") }
     }
 }
 

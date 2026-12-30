@@ -508,6 +508,16 @@ try {
   for (let i = 0; i < 120 && !wanted.every((part) => fs.readFileSync(ids, "utf8").includes(part)); i++) await sleep(50);
   expect("ids and tags after typing", wanted.filter((part) => !fs.readFileSync(ids, "utf8").includes(part)), []);
   expect("a value with both kinds of quotes", await run(`return inside.openTag("box", { title: 'A "b" & it\\'s &amp; >}}' })`), `{{< box title="A &quot;b&quot; & it's &amp;amp; &gt;}}" >}}`);
+
+  // ---- A script of another page can't write files through a frame, or when the page goes there by itself ----
+  const evil = path.join(site, "content/docs/evil.md"), host = path.join(site, "content/docs/host.md");
+  fs.writeFileSync(evil, "---\ntitle: Evil\nraw_html: true\n---\n\n<script>fetch('/_redpen/api/new', { method: 'POST', headers: { 'X-Redpen-Edit': '1' }, body: JSON.stringify({ kind: 'page', title: 'Pwned' }) })</script>\n");
+  for (const way of ['<iframe src="/docs/evil/"></iframe>', '<meta http-equiv="refresh" content="0;url=/docs/evil/">']) {
+    fs.writeFileSync(host, `---\ntitle: Host\nraw_html: true\n---\n\nHello\n\n${way}\n`);
+    await open(site, "content/docs/host.md").catch(() => {});
+    await sleep(1500);
+    expect(`no page came from ${way}`, fs.existsSync(path.join(site, "content/pages/pwned.md")), false);
+  }
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);
   expect(error.message, state, "");

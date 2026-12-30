@@ -1,7 +1,8 @@
 /// RSS, sitemap, robots.txt, `_headers` and `_redirects`.
 namespace redpen
 
-priv fn rss_xml(cfg: SiteConfig, posts: Vec<Doc>, path: SitePath) -> str {
+/// The feed up to its first item.
+priv fn rss_start(cfg: SiteConfig, posts: [Doc]) -> str {
     let out = ""
     out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
     out.push("<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:content=\"http://purl.org/rss/1.0/modules/content/\">\n")
@@ -33,39 +34,46 @@ priv fn rss_xml(cfg: SiteConfig, posts: Vec<Doc>, path: SitePath) -> str {
         push_xml_escaped(mut out, posts[0].date_rfc822.clone())
         out.push("</lastBuildDate>\n")
     }
-    for i in 0..posts.len() {
-        let d = posts[i]
-        out.push("    <item>\n")
-        out.push("      <title>")
-        push_xml_escaped(mut out, d.title)
-        out.push("</title>\n")
-        let link = join_url(cfg.base_url, d.url)
-        out.push("      <link>")
-        push_xml_escaped(mut out, link)
-        out.push("</link>\n")
-        out.push("      <guid isPermaLink=\"true\">")
-        push_xml_escaped(mut out, link)
-        out.push("</guid>\n")
-        if parse_timestamp(d.date_rfc822) is .Some(_) {
-            out.push("      <pubDate>")
-            push_xml_escaped(mut out, d.date_rfc822)
-            out.push("</pubDate>\n")
-        }
-        out.push("      <description>")
-        push_xml_escaped(mut out, d.excerpt)
-        out.push("</description>\n")
-        out.push("      <content:encoded><![CDATA[")
-        out.push(cdata_safe(path.html(doc_content_html(d), d.url)))
-        out.push("]]></content:encoded>\n")
-        for t in d.tags {
-            out.push("      <category>")
-            push_xml_escaped(mut out, t)
-            out.push("</category>\n")
-        }
-        out.push("    </item>\n")
+    out
+}
+
+const RSS_END: str = "  </channel>\n</rss>\n"
+
+priv fn push_rss_item(mut out: str, cfg: SiteConfig, d: Doc, path: SitePath) {
+    out.push("    <item>\n")
+    out.push("      <title>")
+    push_xml_escaped(mut out, d.title)
+    out.push("</title>\n")
+    let link = join_url(cfg.base_url, d.url)
+    out.push("      <link>")
+    push_xml_escaped(mut out, link)
+    out.push("</link>\n")
+    out.push("      <guid isPermaLink=\"true\">")
+    push_xml_escaped(mut out, link)
+    out.push("</guid>\n")
+    if parse_timestamp(d.date_rfc822) is .Some(_) {
+        out.push("      <pubDate>")
+        push_xml_escaped(mut out, d.date_rfc822)
+        out.push("</pubDate>\n")
     }
-    out.push("  </channel>\n")
-    out.push("</rss>\n")
+    out.push("      <description>")
+    push_xml_escaped(mut out, d.excerpt)
+    out.push("</description>\n")
+    out.push("      <content:encoded><![CDATA[")
+    out.push(cdata_safe(path.html(doc_content_html(d), d.url)))
+    out.push("]]></content:encoded>\n")
+    for t in d.tags {
+        out.push("      <category>")
+        push_xml_escaped(mut out, t)
+        out.push("</category>\n")
+    }
+    out.push("    </item>\n")
+}
+
+priv fn rss_xml(cfg: SiteConfig, posts: Vec<Doc>, path: SitePath) -> str {
+    let out = rss_start(cfg, posts)
+    for d in posts { push_rss_item(mut out, cfg, d, path) }
+    out.push(RSS_END)
     out
 }
 

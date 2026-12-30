@@ -46,8 +46,20 @@ priv fn found_in(terms: Vec<str>, body: str) -> str {
     search_make_snippet(terms, if search_first_match(search_lower_in_place(plain), terms) is .Some(_) { plain } else { body.clone() }, "", "")
 }
 
+/// The texts of `docs` that may have all `words`. Cheap, and nearly always enough to rule a page out.
+priv fn texts_with(p: Preview, docs: [Doc], words: Vec<str>) -> Vec<Option<str>> needs { std.sys.Fs, std.tasks.Tasks } {
+    std.tasks.par_map_dynamic(docs, PAR_TILE, { d =>
+        let r: Option<str> = try {
+            let body = body_now(p, d)?
+            let lower = std.text.lower(body)
+            for word in words { if !lower.contains(word) { break .None } } else { .Some(body) }
+        } catch { std.sys.IoError { .. } => .None }
+        r
+    })
+}
+
 /// Pages whose text has every word of a query, those with the whole query first.
-priv fn find_text(p: Preview, query: str) -> Reply needs {} {
+priv fn find_text(p: Preview, query: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } {
     let phrase = search_fold(query)
     let words: Vec<str> = Vec.new()
     let listed: Set<str> = Set.new()
@@ -56,20 +68,20 @@ priv fn find_text(p: Preview, query: str) -> Reply needs {} {
     let rest: Vec<Value> = Vec.new()
     if !words.is_empty() {
         for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
-            for d in docs {
+            let texts: Vec<Option<str>> = Vec.new()
+            for i in 0..docs.len() {
                 if best.len() >= EDIT_FOUND { break }
-                // Cheap and nearly always enough to rule a page out.
-                let lower = std.text.lower(d.body)
-                let maybe = for word in words { if !lower.contains(word) { break false } } else { true }
-                if !maybe { continue }
-                let folded = search_fold(d.body)
+                if i % TEXTS_AT_ONCE == 0u64 { texts = texts_with(p, docs[i..std.num.min(i + TEXTS_AT_ONCE, docs.len())], words) }
+                let d = docs[i]
+                let .Some(body) = texts[i % TEXTS_AT_ONCE] else { continue }
+                let folded = search_fold(body)
                 let all = for word in words { if !folded.contains(" $word") { break false } } else { true }
                 if !all { continue }
                 let whole = folded.contains(phrase[0..phrase.len() - 1u64])
                 if !whole && rest.len() >= EDIT_FOUND { continue }
                 let m: Map<str, Value> = Map.new()
                 m.insert("path", Value.Str("${docs_dir_of(p.cfg, d.kind)}/${d.source}"))
-                m.insert("text", Value.Str(found_in(if whole { [phrase.trim().clone(), words[0].clone()] } else { words.clone() }, d.body)))
+                m.insert("text", Value.Str(found_in(if whole { [phrase.trim().clone(), words[0].clone()] } else { words.clone() }, body)))
                 if whole { best.push(Value.Map(m)) } else { rest.push(Value.Map(m)) }
             }
         }

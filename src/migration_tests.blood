@@ -158,3 +158,85 @@ test "shortcodes: check names mistakes that readers would see (issue 34)" {
         assert found.len() == 1u64 && found[0].pages == ["content/posts/b.md:5", "content/pages/a.md:7"]
     }
 }
+
+test "raw html: what a script holds is not taken for a part of the page (issue 31)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let script = "<script>document.write(\"<img src='/images/a.png' alt=''><h2 id='fake'>Fake</h2>\")</script>"
+        mig_site([("content/pages/r.md", "---\ntitle: R\ndescription: R.\nraw_html: true\n---\n## Real\n\n$script\n\n<SCRIPT>let t = \"<img src=\\\"/images/a.png\\\">\"</SCRIPT>\n\n![A](/images/a.png)\n")])?
+        write_file_vec("/s", "static/images/a.png", image.png_encode(opt_picture(40u32, 30u32))?)?
+        write_file_vec("/s", "static/images/a.webp", [1u8])?
+        let _ = build_site("/s", .None, false)?
+        let page = std.sys.Fs.read_text("/s/public/r/index.html")?
+        // Its addresses may get a version, as in any text of the page, and nothing else changes.
+        for part in ["' alt=''><h2 id='fake'>Fake</h2>\")</script>", "\\\">\"</SCRIPT>"] { assert page.contains(part) }
+        assert page.contains("<picture>") && page.contains("width=\"40\" height=\"30\"") && !page.contains("#fake")
+        // Search has the text of the script, but no such heading.
+        assert !std.sys.Fs.read_text("/s/public/search-index.json")?.contains("\"Fake\"")
+    }
+}
+
+test "raw html: a page of the site in a frame can't use the editor (issue 31)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-frame")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        for (editing, target, dest, held) in [(true, "/blog/p2/", "iframe", true), (true, "/blog/p2/", "document", false), (false, "/blog/p2/", "iframe", false)] {
+            let site = Preview.open(root, true)
+            let source = if editing { ServeSource.editor(site) } else { ServeSource.live(site) }
+            let reply = std.text.from_utf8_lossy(answer(mut source, "1", "GET $target HTTP/1.1\r\nHost: localhost\r\nSec-Fetch-Dest: $dest\r\n\r\n", std.bytes.Bytes.new())?.0)
+            assert reply.starts_with("HTTP/1.1 200") && reply.contains("Content-Security-Policy: sandbox allow-scripts\r\n") == held
+        }
+        let p = Preview.open(root, true)
+        assert editor_reply(mut p, ed_request("GET", "/_redpen/edit/page?path=content/posts/p2.md", "")).headers.contains("frame-src https:;")
+    }
+}
+
+test "headings: search has no {#id} of any kind of heading, and code keeps its text (issue 36)" {
+    let body = "### Closed {#cl} ###\n\n- ## In list {#il}\n\n> ## Quoted {#qq}\n\n   ## Indented {#in}\n\nSetext {#sx}\n---\n\n1. # One {#on}\n\nText {#no}\n\n```sh\n# comment {#keep}\n```\n\n~~~~\n~~~\n# more {#keep}\n~~~~\n\n    # code {#keep}\n\n## Lit \\{#lit}\n"
+    let html = render_markdown(body)
+    for id in ["cl", "il", "qq", "in", "sx", "on"] { assert html.contains(" id=\"$id\"") }
+    assert !html.contains("id=\"lit\"") && html.contains(">Lit {#lit}</h2>") && !html.contains("\u{fdd3}")
+    let words = without_asked_ids(body)
+    for id in ["cl", "il", "qq", "in", "sx", "on"] { assert !words.contains("{#$id}") }
+    assert words.split("{#keep}").len() == 4u64 && words.contains("{#no}") && words.contains("{#lit}")
+    // A raw heading keeps what else it has.
+    for (raw, want) in [("<h2 id=\"orig\" class=\"big\">T {#x}</h2>", "<h2 id=\"x\" class=\"big\">T</h2>"), ("<h2 class=\"big\">T {#x}</h2>", "<h2 id=\"x\" class=\"big\">T</h2>"), ("<h2 class=\"big\">T</h2>", "<h2 class=\"big\">T</h2>")] {
+        assert render_markdown_with(raw, true, TemplateSet.new()).trim() == want
+    }
+}
+
+test "redirects: rules with * and :name get the path of the site, like others (issue 33)" {
+    for languages in ["", "languages: [en, de]\n"] {
+        provide { std.sys.MemFs, std.tasks.PoolTasks } {
+            mig_site([("static/_redirects", "/gone/* /sub/about/ 301\n/y/:n/ /sub/about/ 301\n/:a/:b/z /sub/about/ 301\n"), ("content/pages/r.md", "---\ntitle: R\ndescription: R.\n---\n[a](/gone/x/) [b](/y/2020/#p) [c](/sub/gone/x/) [d](/nowhere/) [e](/sub/r/z)\n")])?
+            let settings = std.sys.Fs.read_text("/s/site.yaml")?
+            let lines: Vec<str> = Vec.new()
+            for line in settings.split("\n") { if !line.starts_with("base_url:") { lines.push(line.clone()) } }
+            std.sys.write_text("/s/site.yaml", "${std.text.join(lines, "\n")}\nbase_url: https://example.com/sub\n$languages")?
+            let _ = build_site("/s", .None, false)?
+            let page = std.sys.Fs.read_text("/s/public/r/index.html")?
+            for part in ["href=\"/sub/gone/x/\"", "href=\"/sub/y/2020/#p\"", "href=\"/nowhere/\"", "href=\"/sub/r/z\""] { assert page.contains(part) }
+            assert !page.contains("/sub/sub/") && !page.contains("href=\"/gone")
+        }
+    }
+}
+
+test "shortcodes: a component that only names content in a class needs no closing tag (issue 34)" {
+    let ts = TemplateSet.new()
+    ts.add("components/label.html", "<p class=\"content\">{{ title }}</p>")?
+    ts.add("components/maybe.html", "<p>{{ content | default(\"none\") }}</p>")?
+    ts.add("components/list.html", "<p>{{ content_title }}</p>")?
+    ts.add("components/box.html", "<p>{{content | safe}}</p>")?
+    for name in ["label", "maybe", "list"] { assert shortcode_mistakes("{{< $name >}}", ts).is_empty() }
+    assert shortcode_mistakes("{{< box >}}", ts).len() == 1u64
+}
+
+test "yaml errors: a site.yaml that is no text is named (issue 32)" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.write("/s/site.yaml", [0x74u8, 0x3Au8, 0x20u8, 0xFFu8])?
+        let why = try { let _ = load_config("/s")?; "" } catch { yaml.Error { line, col, msg, .. } => yaml_error_text(line, col, msg), std.sys.IoError { .. } => "io", std.Malformed { .. } => "text" }
+        assert why.starts_with("site.yaml: malformed input at byte 3")
+    }
+}

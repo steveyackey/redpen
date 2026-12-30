@@ -122,7 +122,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     let cfg = default_config()
     let path = "$root/site.yaml"
     if !std.sys.Fs.exists(path)? { return cfg }
-    let text = source_text(std.sys.Fs.read_text(path)?)
+    let text = source_text(std.sys.Fs.read_text(path) catch { std.Malformed { at } => fail not_text_in("site.yaml", at), _ => ? })
     let raw = parse_yaml_value(text) catch { yaml.Error { line, col, msg, .. } => fail yaml_error_in("site.yaml", line, col, msg) }
     let .Map(settings) = raw.clone() else { return cfg }
     cfg.version_problem = version_problem(value_get(raw, "redpen"), CLI_VERSION)

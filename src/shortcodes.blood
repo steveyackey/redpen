@@ -533,15 +533,55 @@ priv fn asked_id(text: str) -> Option<(u64, str)> {
     .Some((from - 2u64, text[from..end - 1u64].clone()))
 }
 
-/// `body` without the `{#id}` of its headings, which no reader sees.
+/// Where the text of a line starts, behind the marks of quotes and lists.
+priv fn line_text_start(line: str) -> u64 {
+    let at: u64 = 0u64
+    while at < line.len() {
+        let b = line.byte(at)
+        let next = if at + 1u64 < line.len() { line.byte(at + 1u64) } else { ' ' }
+        if is_ws(b) || b == '>' { at += 1u64 } else if (b == '-' || b == '*' || b == '+') && is_ws(next) { at += 2u64 } else if is_ascii_digit(b) {
+            let end = at
+            while end < line.len() && is_ascii_digit(line.byte(end)) { end += 1u64 }
+            if end + 1u64 >= line.len() || !(line.byte(end) == '.' || line.byte(end) == ')') || !is_ws(line.byte(end + 1u64)) { break }
+            at = end + 2u64
+        } else { break }
+    }
+    std.num.min(at, line.len())
+}
+
+/// How many times `b` stands at `at`.
+priv fn run_of(line: str, at: u64, b: u8) -> u64 {
+    let end = at
+    while end < line.len() && line.byte(end) == b { end += 1u64 }
+    end - at
+}
+
+/// `body` without the `{#id}` of its headings, which no reader sees. Code keeps its own.
 priv fn without_asked_ids(body: str) -> str {
     if !body.contains("{#") { return body.clone() }
-    let lines: Vec<str> = Vec.new()
-    for line in body.split("\n") {
-        let cut: Option<(u64, str)> = if line.starts_with("#") { asked_id(line) } else { .None }
-        lines.push(if cut is .Some((end, _)) { line[0u64..end].trim_end().clone() } else { line.clone() })
+    let lines = body.split("\n")
+    let out: Vec<str> = Vec.with_capacity(lines.len())
+    // The mark that opened a block of code, and how often it stands there.
+    let fence: (u8, u64) = (' ', 0u64)
+    for i in 0..lines.len() {
+        let line = lines[i].clone()
+        let start = line_text_start(line)
+        let first = if start < line.len() { line.byte(start) } else { ' ' }
+        let marks = if first == '`' || first == '~' { run_of(line, start, first) } else { 0u64 }
+        if fence.1 > 0u64 {
+            if first == fence.0 && marks >= fence.1 && line[start + marks..line.len()].trim().is_empty() { fence = (' ', 0u64) }
+        } else if marks >= 3u64 { fence = (first, marks) } else if line.contains("{#") && !line.starts_with("    ") {
+            let below = if i + 1u64 < lines.len() { lines[i + 1u64][line_text_start(lines[i + 1u64])..lines[i + 1u64].len()].trim().clone() } else { "" }
+            let level = run_of(line, start, '#')
+            let underlined = !below.is_empty() && (run_of(below, 0u64, '=') == below.len() || run_of(below, 0u64, '-') == below.len())
+            let end = line.trim_end().len()
+            // `## Title {#id} ##`
+            if level > 0u64 { while end > start && line.byte(end - 1u64) == '#' { end -= 1u64 } }
+            if (level > 0u64 && level < 7u64 || underlined) && asked_id(line[0u64..end]) is .Some((stop, _)) { line = line[0u64..stop].trim_end().clone() }
+        }
+        out.push(line)
     }
-    std.text.join(lines, "\n")
+    std.text.join(out, "\n")
 }
 
 /// Give headings the id that they ask for with `{#id}`, and one to those without Latin letters, which the
@@ -555,19 +595,26 @@ priv fn name_headings(html: str, marking: bool) -> str {
         cursor = at + 2u64
         if cursor >= html.len() || html.byte(cursor) < '1' || html.byte(cursor) > '6' { continue }
         let tag = cursor + 1u64
-        let named = html.matches_at(tag, " id=\"")
-        if !html.matches_at(tag, ">") && !(asks && named) { continue }
-        let start = (find_from(html, tag, ">") ?? break) + 1u64
+        if tag >= html.len() || !(html.byte(tag) == '>' || is_ws(html.byte(tag))) { continue }
+        let plain = html.byte(tag) == '>'
+        if !plain && !asks { continue }
+        let start = if plain { tag + 1u64 } else { raw_tag_end(html, tag) }
         let end = find_from(html, start, "</h") ?? html.len()
         if asks && asked_id(html[start..end]) is .Some((stop, id)) {
+            // Raw HTML can give a heading more than an id.
+            let others = html[tag..start - 1u64].clone()
+            if find_from(others, 0u64, " id=\"") is .Some(old) {
+                let close = find_from(others, old + 5u64, "\"") ?? others.len() - 1u64
+                others = "${others[0u64..old]}${others[close + 1u64..others.len()]}"
+            }
             out.push(html[from..tag])
-            out.push(" id=\"$ASKED_ID$id\"${if marking { " data-rp-anchor=\"$id\"" } else { "" }}>")
+            out.push(" id=\"$ASKED_ID$id\"${if marking { " data-rp-anchor=\"$id\"" } else { "" }}$others>")
             out.push(html[start..start + stop].trim_end())
             from = end
             cursor = end
             continue
         }
-        if named { continue }
+        if !plain { continue }
         let id = slugify(decode_entities(toc_strip_tags(html[start..end].clone())))
         if id.is_empty() { continue }
         out.push(html[from..tag])

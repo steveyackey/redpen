@@ -109,14 +109,6 @@ pub fn page_ctx(page: Value) -> Map<str, Value> {
     ctx
 }
 
-pub fn list_from_summaries(summaries: Vec<Value>, indices: Vec<u64>) -> Value {
-    let out = Vec.with_capacity(indices.len())
-    for idx in indices {
-        if idx < summaries.len() { out.push(summaries[idx].clone()) }
-    }
-    Value.List(out)
-}
-
 /// Directory-style index pages (`index.md`) resolve relative `.md` links from
 /// their directory URL, so present them as `<dir>/index/` to the link rewriter.
 pub fn link_rewrite_base(url: str, index_page: bool) -> str {
@@ -231,13 +223,4 @@ priv fn search_entry_ui_value(d: Doc, ui: Map<str, str>) -> Value {
     m.insert("description", Value.Str(d.description.clone()))
     m.insert("section", Value.Str(search_section_of(d)))
     Value.Map(m)
-}
-
-pub fn summaries_slice_value(summaries: Vec<Value>, start: u64, count: u64) -> Value {
-    let out = Vec.new()
-    let end = start + count
-    for i in 0..summaries.len() {
-        if i >= start && i < end { out.push(summaries[i].clone()) }
-    }
-    Value.List(out)
 }

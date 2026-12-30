@@ -137,6 +137,21 @@ priv fn component_from(name: str, spec: Value) -> Component {
     c
 }
 
+/// Whether a component shows `content` without a thought for when there is none.
+priv fn shows_content(src: str) -> bool fails { TemplateError } {
+    let shows = false
+    for tok in lex_template(src)? {
+        let text = match tok {
+            .Var { expr, .. } => expr.trim().clone(),
+            .Tag { tag, .. } => tag.trim().clone(),
+            _ => continue,
+        }
+        if text == "if content" || text.starts_with("if content ") || text.starts_with("if not content") || text.starts_with("elif content") { return false }
+        if text == "content" || (text.starts_with("content") && text[7u64..text.len()].trim().starts_with("|") && !text.contains("default")) { shows = true }
+    }
+    shows
+}
+
 /// Describe the component whose template is `src`.
 pub fn read_component(name: str, src: str) -> Component fails { TemplateError } {
     let spec = value_empty_map()
@@ -153,7 +168,7 @@ pub fn read_component(name: str, src: str) -> Component fails { TemplateError } 
         if !known { c.fields.push(field_from(word, .Null)) }
     }
     c.has_content = value_bool_or(spec, "content", src.contains("content"))
-    c.needs_content = c.has_content && !src.contains("if content") && !src.contains("if not content")
+    c.needs_content = c.has_content && shows_content(src)?
     c
 }
 

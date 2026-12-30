@@ -1,4 +1,5 @@
-/// A site held in memory: outputs are rendered when asked for, and edits are picked up in place.
+/// A site that is rendered from memory when asked for, and that picks up edits in place. The text of its
+/// pages stays in their files: `src/doc_text.blood`.
 ///
 /// `redpen serve` is a thin HTTP layer over this. An editor uses the same calls: `preview_set_text`
 /// to preview unsaved Markdown, `source_of` to find the file behind a page, and `refresh` to learn
@@ -7,6 +8,8 @@ namespace redpen
 
 /// Rendered text kept between edits; past this the cache starts over.
 const PREVIEW_CACHE_BYTES: u64 = 67108864
+/// A text larger than this is made again each time.
+const PREVIEW_CACHE_EACH: u64 = 16777216
 
 /// Recently viewed or edited documents that `touched` looks at.
 const RECENT_FILES: u64 = 32
@@ -86,10 +89,6 @@ pub struct Preview {
     unsaved: Map<str, UnsavedText>
     /// What makes the loaded site unbuildable, such as two pages with one URL.
     conflict: Option<str>
-    /// Whether body edits have made `site.listing` outdated.
-    listing_stale: bool
-    /// Whether the Markdown copies have the path of the site, which only they need.
-    copies_placed: bool
     /// Files at the last scan, and files the current `site` was made from. They differ while
     /// there is an error.
     seen: SiteFiles
@@ -126,7 +125,7 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         force_drafts: force_drafts,
         cfg: default_config(),
         config_error: .None,
-        site: derive_site(default_config(), TemplateSet.new(), Vec.new(), Vec.new(), Vec.new()),
+        site: derive_site(default_config(), TemplateSet.new(), Vec.new(), Vec.new(), Vec.new(), true),
         has_site: false,
         drafts: Vec.new(),
         routes: Map.new(),
@@ -135,8 +134,6 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         cache_bytes: 0,
         unsaved: Map.new(),
         conflict: .None,
-        listing_stale: false,
-        copies_placed: true,
         seen: no_files(),
         loaded: no_files(),
         recent: Vec.new(),
@@ -221,7 +218,6 @@ priv fn show_pictures(mut p: Preview) {
     p.site.path = SitePath.of(p.site.cfg.base_url)
     learn_addresses(mut p.site, p.assets.items())
     share_with_languages(mut p.site)
-    p.copies_placed = false
 }
 
 /// Whether a file someone is likely working on changed: configuration, templates, stylesheets, and
@@ -336,23 +332,14 @@ priv fn note_path(mut p: Preview, path: str) {
 }
 
 /// The generated output at `rel` (for example `blog/hello/index.html`), or `None` when the site has
-/// no such output. Text is the same as `redpen build` writes.
-pub fn Preview.render(mut p: Preview, rel: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+/// no such output. Text is the same as `redpen build` writes. Fails when the file of the page can't be read any
+/// more, which the next `refresh` finds too.
+pub fn Preview.render(mut p: Preview, rel: str) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, TemplateError } {
     let .Some(job) = p.routes.lookup(rel) else { return .None }
     if job_source(p.site, job) is .Some(f) { note_recent(mut p, f.place, f.rel) }
     if p.cache.get_view(rel) is .Some(text) { return .Some(text.to_owned()) }
-    if p.listing_stale && (job.job is .Home || job.job is .Page(_)) {
-        p.site.listing = site_listing(p.site.ts, p.site.shared, p.site.summaries, p.site.topics)
-        for i in 0..p.site.languages.len() { p.site.languages[i].listing = site_listing(p.site.languages[i].ts, p.site.languages[i].shared, p.site.languages[i].summaries, p.site.languages[i].topics) }
-        p.listing_stale = false
-    }
-    if !p.copies_placed && (rel.ends_with(".md") || job.job is .LlmsFull || job.job is .LlmsSmall || job.job is .Bundles) {
-        place_copies_here(mut p.site)
-        for i in 0..p.site.languages.len() { place_copies_here(mut p.site.languages[i]) }
-        p.copies_placed = true
-    }
-    let text = render_site_job(p.site, job, rel)?
-    if text is .Some(t) {
+    let text = if render_shares(p, job, rel)? is .Some(made) { Option.Some(made.clone()) } else { render_whole(mut p, job, rel)? }
+    if text is .Some(t) && t.len() <= PREVIEW_CACHE_EACH {
         if p.cache_bytes + t.len() > PREVIEW_CACHE_BYTES {
             p.cache.clear()
             p.cache_bytes = 0u64
@@ -512,35 +499,21 @@ priv fn scan_site(p: Preview, config: Vec<Option<std.sys.Stat>>) -> SiteFiles ne
 
 priv fn pool_key(place: DocPlace, rel: str) -> str { "${place.lang}:${kind_label(place.kind)}:${place.version}:$rel" }
 
-/// Parse the documents of one directory that are new or modified since `loaded`. Fails with a
-/// message naming the file.
+/// Parse the documents of one directory that are new or modified since `loaded`, without their text.
+/// Fails with a message naming the file.
 priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [FileMark], now: [FileMark], mut out: Vec<Doc>) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
-    let rel_dir = place_dir(p.cfg, place)
-    let kind = place.kind
-    let version = place.version.clone()
     let present: Set<str> = Set.new()
     for m in now { present.insert(m.rel.clone()) }
     let names: Vec<str> = Vec.new()
     for rel in changed_files(loaded, now) {
         if present.contains(rel) { names.push(rel.clone()) }
     }
-    let prefix = place_prefix(p.cfg, place)
     let own = ts.clone()
     for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { if p.cfg.languages[i].code == place.lang { own = templates_in(ts, language_config(p.cfg, i).ui) } }
-    let excerpt_len = p.cfg.excerpt_len
-    let raw_html = p.cfg.allow_raw_html
     let parsed = std.tasks.par_map_dynamic(names, PAR_TILE, { rel =>
-        let path = "$rel_dir/$rel"
-        let r: Result<Doc, str> = try {
-            let src = match p.unsaved.get_view(path) {
-                .Some(u) => u.text.clone(),
-                .None => std.sys.Fs.read_text("${p.root}/$path")?,
-            }
-            .Ok(doc_from_source_with(kind, rel, source_text(src), prefix, excerpt_len, raw_html, own, version, place.lang)?)
-        } catch {
-            std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
-            std.Malformed { at } => .Err("$path: malformed input at byte $at"),
-            yaml.Error { line, col, msg, .. } => .Err(yaml_error_in(path, line, col, msg).msg),
+        let r: Result<Doc, str> = match read_doc(p, place, rel, own) {
+            .Ok(d) => .Ok(light_doc(d)),
+            .Err(why) => .Err(why),
         }
         r
     })
@@ -597,7 +570,6 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     if same && swap_bodies(mut p, parsed) {
         p.site.ts = ts
         p.loaded = p.seen.clone()
-        p.listing_stale = true
         p.cache.clear()
         p.cache_bytes = 0u64
         // The page of tags is the one output that depends on the text of pages.
@@ -642,13 +614,12 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     link_collections(p.cfg, ts, mut posts, mut pages, mut docs)
     let cfg = p.cfg.clone()
     settle_config(site_path(cfg.base_url), p.assets, mut cfg)
-    p.site = derive_site(cfg, ts, posts, pages, docs)
+    p.site = derive_site(cfg, ts, posts, pages, docs, true)
     p.site.unlisted = p.seen.unlisted.clone()
     if !p.seen.unlisted_there.is_empty() { p.site.unlisted_languages = p.seen.unlisted_there[0].clone() }
     add_languages(mut p.site, translations)
     for i in 0..p.site.languages.len() { p.site.languages[i].unlisted = p.seen.unlisted_there[i + 1u64].clone() }
     p.has_site = true
-    p.listing_stale = false
     p.loaded = p.seen.clone()
     p.cache.clear()
     p.cache_bytes = 0u64
@@ -663,7 +634,7 @@ priv fn tags_changed_there(p: Preview) -> bool {
 
 priv fn swap_bodies(mut p: Preview, docs: Vec<Doc>) -> bool {
     for d in docs {
-        if component_problem(d.html) is .Some(_) { return false }
+        if doc_problem(d) is .Some(_) { return false }
         if !(if d.lang.is_empty() { swap_body(mut p.site, d) && swap_stand_ins(mut p.site, d) } else { swap_translation(mut p.site, d) }) { return false }
     }
     true

@@ -64,7 +64,10 @@ pub fn with_pictures(move html: str, sources: Map<str, str>) -> str {
     let out = ""
     let done: u64 = 0u64
     let at: u64 = 0u64
+    let code = code_parts(html)
     while find_from(html, at, "<img ") is .Some(start) {
+        at = past_code(code, start)
+        if at != start { continue }
         let end = tag_end(html, start)
         let tag = html[start..end].clone()
         at = end
@@ -158,7 +161,11 @@ priv fn with_sizes(html: str, page: str, static_dir: str, at: str, mut known: Ma
     let out = ""
     let done: u64 = 0u64
     let from: u64 = 0u64
+    if !html.contains("<img ") { return .None }
+    let code = code_parts(html)
     while find_from(html, from, "<img ") is .Some(start) {
+        from = past_code(code, start)
+        if from != start { continue }
         let tag = audit_parse_tag(html, start)
         from = tag.next
         if html.byte(tag.next - 1u64) != '>' { break }

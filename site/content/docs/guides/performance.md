@@ -116,7 +116,7 @@ redpen can resize images and make their files smaller. That happens when you add
 
 - **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the color profile is kept.
 - **PNG files** wider than the limit are scaled. Every PNG loses its location. One that isn't scaled or turned keeps its other text, such as the drawing that draw.io saves in it. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
-- A file is only rewritten when that helps, so a second run changes nothing. A drawing with few colors can get larger when it is scaled; it keeps its size then. SVG, GIF, WebP, and AVIF files are left alone.
+- A file is only rewritten when that helps, so a second run changes nothing. A drawing with few colors can get larger when it is scaled; it keeps its size then, and so does a turned picture, which stays turned as its note says. SVG, GIF, WebP, and AVIF files are left alone.
 
 `redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG, and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.
 
