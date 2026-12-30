@@ -27,6 +27,8 @@ Go through these, because each is a place where a feature that works in `redpen 
 
 - **The other ways a site is rendered.** `serve` and `edit` render in memory and write no output, but `serve -o` runs a full build once and serves its files. `update-theme` builds up to twice to try the new templates: the output goes to a temporary folder, but the content and `site.yaml` are read from the owner's real folder, and nothing there may change.
 - **The commands that work out the site for themselves:** `inspect` has its own list of routes (`site_routes`), and `check`, `audit`, and `redpen new` each know part of what a build does.
+- **The visual editor.** Every feature has a side in `redpen edit`: say what the owner sees and can change there, or why it needs nothing.
+- **Speed.** Say what the feature may cost a build, and nothing for a site that doesn't use it. `scripts/bench.sh --base-ref main` gives the numbers.
 - **A site that doesn't use the feature.** Its output stays the same, byte for byte, or the plan says what changes and why.
 - **A site from an older release**, with edited templates that don't know the new values.
 - **Every output that lists or links pages:** the sitemap, the feed, search, the `llms` files, the Markdown copies, redirects, `_headers`, and the manifest. Decide for each whether the feature changes it.
@@ -49,7 +51,7 @@ Where tests go, and what helps to write them:
 | What it proves | Where it goes |
 | --- | --- |
 | The build and the preview agree | `src/preview_tests.blood`: extend `pv_site`. For a new kind of source file, also add a step that edits, adds, and removes one. Hashed file names and image sizes are in builds only, on purpose |
-| True for any input | a test with `(seed: u64)`, as in `src/property_tests.blood` |
+| True for any input | a test with `(seed: u64)`, as in `src/property_tests.blood`. Prefer one of these over a list of examples for each "always" and "never" about text, addresses, or order; it runs 8 seeds, and `--seeds N` tries more |
 | Sites from old releases still work | `theme_test_site(root, kind, release)` in `src/theme_update_tests.blood` makes one with the old templates and styles. Its `site.yaml` and content are today's, so write those yourself when they matter |
 | A write fails half way | put a file where a folder must go, as in "changes that fail half way are put back" in `src/editor_change_tests.blood`. Permissions need a real `TempDir`; `MemFs` has none |
 | The clock, another program, or a system service fails | a layer of its own that returns the failure, as `UnknownZone` does for `std.sys.Clock` in `src/today_tests.blood`. `std.sys.Process.Test` can't show one: it runs nothing and always reports success |
