@@ -211,12 +211,13 @@ priv fn read_sitemap(out_root: str, path: str, base: str, nested: bool) -> Vec<(
 }
 
 /// The sitemap lists exactly the pages a search engine may show, at their canonical addresses. It may leave out `unlisted`.
-priv fn sitemap_warnings(mut found: Findings, out_root: str, canonicals: Vec<(str, str)>, noindex: Set<str>, today: str, unlisted: Set<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+/// `copied` are pages from `static/`, which need no canonical link. When the home page is one, addresses start with `base_url`.
+priv fn sitemap_warnings(mut found: Findings, out_root: str, canonicals: Vec<(str, str)>, noindex: Set<str>, today: str, unlisted: Set<str>, copied: Set<str>, base_url: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(join_path(out_root, "sitemap.xml"))? { return }
     let base = ""
     let by_page: Map<str, str> = Map.new()
     for c in canonicals {
-        if c.0 == "index.html" { base = c.1.clone() }
+        if c.0 == "index.html" { base = if copied.contains(c.0) { "${trim_slashes(base_url)}/" } else { c.1.clone() } }
         by_page.insert(c.0.clone(), c.1.clone())
     }
     if !is_absolute(base) || !base.ends_with("/") { return }
@@ -235,7 +236,7 @@ priv fn sitemap_warnings(mut found: Findings, out_root: str, canonicals: Vec<(st
         listed.insert(rel.clone())
         match by_page.get_view(rel) {
             .None => warn(mut found, "sitemap address without a page", e.0),
-            .Some(canonical) => if canonical != e.0 && !unlisted.contains(rel) { warn(mut found, "sitemap address that is not the canonical address of its page", e.0) },
+            .Some(canonical) => if canonical != e.0 && !copied.contains(rel) { warn(mut found, "sitemap address that is not the canonical address of its page", e.0) },
         }
         if noindex.contains(rel) { warn(mut found, "noindex page in the sitemap", e.0) }
     }
@@ -247,7 +248,7 @@ priv fn sitemap_warnings(mut found: Findings, out_root: str, canonicals: Vec<(st
 
 /// Warnings for the HTML files of the built site in `out_root`, which `pages` has in order. Pages of the versions
 /// `older` are not in the sitemap, and have the titles of the current pages. So do pages that stand in for a translation.
-priv fn audit_warnings(out_root: str, pages: Vec<PageAudit>, today: str, older: Vec<DocPlace>, docs_path: str, sites: Vec<AuditedSite>) -> Vec<AuditWarning> needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn audit_warnings(out_root: str, pages: Vec<PageAudit>, today: str, older: Vec<DocPlace>, docs_path: str, sites: Vec<AuditedSite>, base_url: str) -> Vec<AuditWarning> needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Findings = no_findings()
     // Two languages may give a page the same title.
     let titles: Vec<Findings> = Vec.new()
@@ -259,6 +260,7 @@ priv fn audit_warnings(out_root: str, pages: Vec<PageAudit>, today: str, older: 
     let unlisted: Set<str> = Set.new()
     let canonicals: Vec<(str, str)> = Vec.new()
     let noindex: Set<str> = Set.new()
+    let copied: Set<str> = Set.new()
     let old: Vec<str> = Vec.new()
     for v in older { old.push("$docs_path/${v.version}/") }
     for page in pages {
@@ -270,6 +272,7 @@ priv fn audit_warnings(out_root: str, pages: Vec<PageAudit>, today: str, older: 
         let own = own_rel(sites[k], rel)
         if own == "404.html" { continue }
         if facts.robots.contains("noindex") || facts.robots.contains("none") { noindex.insert(rel.clone()) }
+        if page.from_static { copied.insert(rel.clone()) }
         canonicals.push((rel.clone(), facts.canonical.clone()))
         // The sitemap leaves the search page out, so its title competes with no other.
         if page.from_static || is_search_page(own, older) || old.any(|top| own.starts_with(top)) || (k > 0u64 && !facts.canonical.starts_with(sites[k].base)) {
@@ -279,7 +282,7 @@ priv fn audit_warnings(out_root: str, pages: Vec<PageAudit>, today: str, older: 
         if !facts.title.is_empty() { warn(mut titles[k], facts.title, rel) }
         if !facts.description.is_empty() { warn(mut descriptions[k], facts.description, rel) }
     }
-    sitemap_warnings(mut found, out_root, canonicals, noindex, today, unlisted)?
+    sitemap_warnings(mut found, out_root, canonicals, noindex, today, unlisted, copied, base_url)?
     let out = found.list
     for k in 0..sites.len() { for t in titles[k].list { if t.pages.len() > 1u64 { out.push(AuditWarning { message: "same title \"${t.message}\"", pages: t.pages.clone() }) } } }
     for k in 0..sites.len() { for d in descriptions[k].list { if d.pages.len() > 1u64 { out.push(AuditWarning { message: "same description \"${d.message}\"", pages: d.pages.clone() }) } } }

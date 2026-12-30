@@ -291,3 +291,20 @@ test "audit_site checks only the links of HTML files from static/" {
         ]
     }
 }
+
+test "audit_site keeps the sitemap warnings of other pages beside HTML files from static/" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        audit_test_valid_site()?
+        audit_test_write("/out/docs/1.0/index.html", audit_test_page("Old", "<h1>Old</h1>"))?
+        audit_test_write("/out/index.html", "<h1>Mine</h1>")?
+        audit_test_write("/out/sitemap.xml", "<urlset><url><loc>https://example.com/</loc></url><url><loc>https://example.com/about/</loc><lastmod>2099-01-01</lastmod></url><url><loc>https://example.com/docs/1.0/</loc></url></urlset>")?
+        let older: Vec<DocPlace> = [DocPlace { kind: .Doc, version: "1.0", lang: "" }]
+        for base in ["https://example.com", "https://example.com/"] {
+            let found = audit_site("/out", false, false, "2026-12-30", base, [], [], older, "docs", [], ["index.html"])?.warnings
+            assert found.any({ w => w.message == "sitemap date in the future" })
+            assert found.any({ w => w.message.contains("not the canonical address") && w.pages == ["https://example.com/docs/1.0/"] })
+        }
+        // Without `static/`, the same file gets the full checks.
+        assert audit_site("/out", false, false, "", "https://example.com/")?.problems.contains("index.html: missing canonical link")
+    }
+}

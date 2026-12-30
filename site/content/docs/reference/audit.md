@@ -23,7 +23,7 @@ Every `.html` file under the output directory is scanned. Checks are independent
 
 ### HTML files from `static/`
 
-An HTML file in `static/`, such as a page of your own design, a widget for an iframe, or a file that proves you own the domain, is published as you wrote it. The audit checks only its links, files, and fragments. The other checks and the warnings on this page leave it out, and its scripts need no `allowed_scripts`.
+An HTML file in `static/`, such as a page of your own design, a widget for an iframe, or a file that proves you own the domain, is published without the theme. The audit checks only its links, files, and fragments. The other checks and the warnings on this page leave it out, and its scripts need no `allowed_scripts`.
 
 ### Document structure and metadata
 

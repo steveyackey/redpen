@@ -626,5 +626,5 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     }
 
     let ok = problems.is_empty()
-    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems, warnings: audit_warnings(out_root, pages, today, older, docs_path, sites)? }
+    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems, warnings: audit_warnings(out_root, pages, today, older, docs_path, sites, base_url)? }
 }
