@@ -417,6 +417,8 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
 pub fn editor_reply(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     if !edit_allowed(r) { return edit_error(403u16, "The editor only answers its own pages.") }
     let reply = editor_answer(mut p, r)
+    // The hooks run for whatever was saved. Text that is only typed stays in memory.
+    if r.method == "POST" && reply.status == 200u16 && r.path != "${EDIT_API}render" && r.path != "${EDIT_API}stash" { p.hooks.saved = true }
     // The app ignores change events up to this one: it caused them.
     if r.method == "POST" { reply.headers.push("X-Redpen-Version: ${p.version}\r\n") }
     reply
@@ -488,6 +490,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
             return edit_doc(mut p, kind, asked)?
         }
         if action == "trash" { return trash_list(p) }
+        if action == "hooks" { return json_reply(200u16, hooks_value(p.hooks)) }
         if action == "last" { return answer_to(p, query_value(r.query, "id")) }
         if action == "text" { return find_text(p, query_value(r.query, "q")) }
         if action == "image" { return image_info(p, query_value(r.query, "url")) }

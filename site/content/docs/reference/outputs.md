@@ -165,6 +165,7 @@ Every build writes `<output>/.redpen-manifest.json`: a compact, deterministic, s
 - **Safety rules:** deletion is files only (directories are not removed), paths that are absolute or fail safe-relative validation are skipped, missing files are ignored, the manifest is never deleted by pruning, and files not present in the previous manifest are never scanned or deleted. Unknown files such as `CNAME` are preserved.
 - A missing or malformed previous manifest is treated as empty (no pruning); the new manifest is still written.
 - A generated file that already has the same content is not written again. Pruning runs after all writes, and the new manifest is written last.
+- **Hooks:** files that an `after_build` [hook](../guides/hooks.md) adds to the output are recorded too. Files that were there before, and version control folders such as `.git`, are not.
 - A build that stops on an error adds the new files that it did write to the manifest, and the next build that works removes the ones that no longer belong. It can't when the disk is full or when you stop it by hand; then delete the output folder's leftovers yourself.
 
 ## Links between pages

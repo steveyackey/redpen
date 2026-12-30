@@ -1,7 +1,7 @@
 ---
 title: "Performance"
 description: "Build-speed design, synthetic benchmarks, what pages load, caching, CSS and image tradeoffs, and the image pipeline."
-order: 12
+order: 13
 updated: "2026-12-30"
 ---
 
@@ -20,6 +20,8 @@ This page covers what keeps builds fast, how to measure them, and what keeps the
 | Write only what changed | A rebuild compares each page with the file on disk and skips identical ones |
 | Manifest pruning | Reads the previous manifest and deletes only stale files; cost is proportional to prior outputs |
 | Few client assets | The stylesheet and the optional page script are copied as they are, with nothing to bundle |
+
+[Hooks](hooks.md) run before and after this, and take as long as the programs do.
 
 Every build renders every page. A rebuild then skips writing files that have not changed and removes files listed in the prior manifest that are no longer generated.
 

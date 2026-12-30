@@ -1,7 +1,7 @@
 ---
 title: "Deploying"
 description: "Publish redpen output to Cloudflare Pages, GitHub Pages, or any static host, using Nix or prebuilt binaries, and keep it updated."
-order: 10
+order: 11
 updated: "2026-12-27"
 ---
 
@@ -18,7 +18,7 @@ redpen build site
 redpen audit site
 ```
 
-`redpen build site` writes to `site/public`, since `output_dir` (default `public`) is relative to the site root. Use `-o OUT` to write elsewhere. `redpen audit site` audits the configured `output_dir`; pass `-o OUT` if you built to a custom path. The audit exits non-zero on broken links, missing fragments, duplicate ids, invalid JSON-LD, or disallowed scripts.
+`redpen build site` writes to `site/public`, since `output_dir` (default `public`) is relative to the site root. Use `-o OUT` to write elsewhere. A site with [hooks](hooks.md) needs `--hooks` where nobody can answer a question. `redpen audit site` audits the configured `output_dir`; pass `-o OUT` if you built to a custom path. The audit exits non-zero on broken links, missing fragments, duplicate ids, invalid JSON-LD, or disallowed scripts.
 
 {{< callout type="warning" title="Never edit generated output" >}}
 Treat `public/` as disposable. Change Markdown, `site.yaml`, templates, or `static/`, then rebuild. Rebuilds prune stale generated files through `.redpen-manifest.json` while leaving unknown files such as `CNAME` untouched.

@@ -1,0 +1,312 @@
+/// Before hooks while someone writes, in `serve` and `edit`.
+///
+/// They run in the background, one after another: pages and saves never wait for them. A change to
+/// what a hook may read starts a new run once files are quiet, and changes during a run lead to one
+/// more after it. What the hooks write are changes too, which is why the runs in a row have a limit.
+namespace redpen
+
+/// How long files have to be left alone before a run, by the runs in a row before it. After the last
+/// one the hooks give up. The pauses grow because an edit in another program during a run looks like
+/// a hook's own change, and one in a pause does not: whoever goes on writing gets their run.
+const HOOK_PAUSES: Vec<u64> = [300000000, 300000000, 300000000, 1000000000, 3000000000]
+/// Larger files are only read once their size or date changes.
+const HOOK_READ_AT_START: u64 = 1048576
+
+// ---- When to run -----------------------------------------------------------
+
+/// Decides when the hooks run, without files, programs, or a clock of its own.
+@derive(Copy, Eq)
+struct HookPace {
+    running: bool
+    /// Something changed that no run has seen from its start.
+    waiting: bool
+    changed_at: u64
+    /// Runs since a person changed something.
+    in_a_row: u64
+}
+
+@derive(Copy, Eq)
+enum HookMove {
+    Wait
+    Start
+    /// The hooks keep changing files themselves.
+    GiveUp
+}
+
+/// The first run starts at once.
+priv fn new_pace() -> HookPace { HookPace { running: false, waiting: true, changed_at: 0u64, in_a_row: 0u64 } }
+
+/// Something changed. During a run it may have been a hook, unless it is known to be a person.
+priv fn pace_changed(mut p: HookPace, now: u64, by_person: bool) {
+    p.waiting = true
+    p.changed_at = now
+    if by_person || !p.running { p.in_a_row = 0u64 }
+}
+
+/// What to do now. After `Start`, the caller runs all hooks and then calls `pace_ended`.
+priv fn pace_next(mut p: HookPace, now: u64) -> HookMove {
+    let last = p.in_a_row >= HOOK_PAUSES.len()
+    if p.running || !p.waiting || now < p.changed_at + (if last { HOOK_PAUSES[0] } else { HOOK_PAUSES[p.in_a_row] }) { return .Wait }
+    p.waiting = false
+    if last { return .GiveUp }
+    p.in_a_row += 1u64
+    p.running = true
+    .Start
+}
+
+/// The run is over. Changes that came with it have been told by now.
+priv fn pace_ended(mut p: HookPace) { p.running = false }
+
+// ---- The hooks of a site ---------------------------------------------------
+
+struct KnownFile {
+    stat: Option<std.sys.Stat>
+    /// Of its content, or empty when it was not read yet.
+    hash: str
+}
+
+/// The end of a hook's last run.
+struct HookResult {
+    failed: bool
+    output: str
+}
+
+/// The before hooks of a site that is served or edited.
+struct LiveHooks {
+    /// The commands that were allowed, or that would have to be.
+    commands: Vec<Vec<str>>
+    /// All commands of the site as an approval covers them.
+    allowed: str
+    /// Whether they may run.
+    on: bool
+    /// Why they do not run, for people.
+    message: str
+    host: HookHost
+    log: str
+    pace: HookPace
+    /// The files that a change of is a reason to run, by path from the folder of the site.
+    known: Map<str, KnownFile>
+    /// The version of the preview that `known` was taken from.
+    version: u64
+    /// The hook that runs, or ran last.
+    at: u64
+    task: Option<HookTask>
+    end: Option<HookEnd>
+    results: Vec<Option<HookResult>>
+    /// By hook, the content files that it wrote.
+    made: Vec<Vec<str>>
+    /// Files that changed during the run.
+    moved: Vec<str>
+    /// Set by the editor after it saved something, or to ask for a run.
+    saved: bool
+    /// Whether `site.yaml` names other commands by now.
+    held: bool
+}
+
+priv fn no_live_hooks() -> LiveHooks {
+    LiveHooks {
+        commands: Vec.new(), allowed: "", on: false, message: "", host: HookHost { root: "", env: Vec.new(), path: "", cmd_exe: "" }, log: "",
+        pace: new_pace(), known: Map.new(), version: 0u64, at: 0u64, task: .None, end: .None, results: Vec.new(), made: Vec.new(), moved: Vec.new(), saved: false, held: false,
+    }
+}
+
+/// The hooks of a site before their first run. With a `refusal` they never run.
+priv fn live_hooks(hooks: Hooks, host: HookHost, log: str, refusal: str) -> LiveHooks {
+    let h = no_live_hooks()
+    h.commands = hooks.before.clone()
+    h.allowed = hook_commands(hooks)
+    h.on = refusal.is_empty() && hooks.problems.is_empty() && !hooks.before.is_empty()
+    h.message = refusal.clone()
+    h.host = host.clone()
+    h.log = log.clone()
+    for _ in hooks.before {
+        h.results.push(.None)
+        h.made.push(Vec.new())
+    }
+    h
+}
+
+/// How long the server may sleep, or `None` when the hooks need nothing.
+priv fn hooks_wait(h: LiveHooks) -> Option<u64> {
+    if !h.on { .None } else if h.pace.running || h.pace.waiting { .Some(20000000u64) } else { .Some(250000000u64) }
+}
+
+// ---- What changed ----------------------------------------------------------
+
+/// The files that a hook may read, as the preview saw them last, and those that a command names.
+priv fn hook_sources(p: Preview) -> Vec<(str, Option<std.sys.Stat>)> needs { std.sys.Fs } {
+    let out: Vec<(str, Option<std.sys.Stat>)> = [("site.yaml", p.seen.config)]
+    for (dir, marks) in [
+        (p.cfg.templates_dir.clone(), p.seen.templates.view_of()), (p.cfg.static_dir.clone(), p.seen.assets.view_of()),
+        (p.cfg.posts_dir.clone(), p.seen.posts.view_of()), (p.cfg.pages_dir.clone(), p.seen.pages.view_of()), (p.cfg.docs_dir.clone(), p.seen.docs.view_of()),
+    ] {
+        for m in marks { if m.stat.is_some() { out.push(("$dir/${m.rel}", m.stat)) } }
+    }
+    for (word, stat) in named_files(p.hooks) { out.push((word.clone(), stat)) }
+    out
+}
+
+/// The words of the commands that are files, such as `styles/site.css`.
+priv fn named_files(h: LiveHooks) -> Vec<(str, Option<std.sys.Stat>)> needs { std.sys.Fs } {
+    let out: Vec<(str, Option<std.sys.Stat>)> = Vec.new()
+    for words in h.commands {
+        for w in words {
+            if w.is_empty() || w.starts_with("-") { continue }
+            let path = if w.starts_with("./") { w[2u64..w.len()].clone() } else { w.clone() }
+            let stat = stat_or_none(source_path(h, path))
+            // One that was there counts as gone from now on.
+            if (stat is .Some(s) && s.kind is .File) || h.known.contains(path) { out.push((path, stat)) }
+        }
+    }
+    out
+}
+
+priv fn source_path(h: LiveHooks, path: str) -> str {
+    if path.starts_with("/") || (std.os.windows() && path.contains(":")) { path.clone() } else { "${h.host.root}/$path" }
+}
+
+/// Bring `known` up to date. Returns the files that were written, and those of them, new, or gone,
+/// whose content is another.
+priv fn note_sources(mut p: Preview) -> (Vec<str>, Vec<str>) needs { std.sys.Fs } {
+    let written: Vec<str> = Vec.new()
+    let changed: Vec<str> = Vec.new()
+    let first = p.hooks.known.is_empty()
+    if !first && p.version == p.hooks.version {
+        let same = true
+        for (path, stat) in named_files(p.hooks) { if !(p.hooks.known.lookup(path) is .Some(k) && k.stat == stat) { same = false } }
+        if same { return (written, changed) }
+    }
+    let now: Map<str, KnownFile> = Map.new()
+    for (path, stat) in hook_sources(p) {
+        let old = p.hooks.known.lookup(path)
+        if old is .Some(k) && k.stat == stat {
+            now.insert(path.clone(), k.clone())
+            continue
+        }
+        let large = if stat is .Some(s) { s.len > HOOK_READ_AT_START } else { false }
+        let hash = if first && large { "" } else { content_hash(source_path(p.hooks, path)) }
+        if !first {
+            written.push(path.clone())
+            if !(old is .Some(k) && k.hash == hash) { changed.push(path.clone()) }
+        }
+        now.insert(path.clone(), KnownFile { stat: stat, hash: hash })
+    }
+    for path in p.hooks.known.keys() { if !now.contains(path) { changed.push(path.clone()) } }
+    p.hooks.known = now
+    p.hooks.version = p.version
+    (written, changed)
+}
+
+/// Keep the list of content files that the hooks wrote. A file that someone else wrote later is not
+/// on it.
+priv fn note_made(mut p: Preview, written: [str], by_person: bool) {
+    for path in written {
+        for i in 0..p.hooks.made.len() {
+            let kept: Vec<str> = Vec.new()
+            for m in p.hooks.made[i] { if m != path { kept.push(m.clone()) } }
+            p.hooks.made[i] = kept
+        }
+        let content = false
+        for dir in [p.cfg.posts_dir.clone(), p.cfg.pages_dir.clone(), p.cfg.docs_dir.clone()] { if path.starts_with("$dir/") { content = true } }
+        if content && p.hooks.pace.running && !by_person { p.hooks.made[p.hooks.at].push(path.clone()) }
+    }
+}
+
+// ---- Running ---------------------------------------------------------------
+
+/// Pass on what the running hook printed. Returns whether it has ended, and what it wrote can be
+/// looked at.
+priv fn hooks_look(mut p: Preview, mut child: Vec<std.sys.IoChild>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if p.hooks.task is .None || p.hooks.end is .Some(_) { return p.hooks.end.is_some() }
+    if child.len_linear() == 0u64 { return false }
+    let .Some(task) = std.mem.replace(mut p.hooks.task, .None) else { return false }
+    let end = look_at_hook(mut task, mut child[0u64])
+    p.hooks.task = .Some(task)
+    if end is .None { return false }
+    p.hooks.end = end
+    // What it left running goes too.
+    let old = std.mem.replace(mut child, Vec.new_linear<std.sys.IoChild>())
+    old.drain_with { move c => std.sys.IoChild.abort(move c) }
+    true
+}
+
+/// Take in what changed, and start the next hook if it is time. Never waits.
+priv fn hooks_step(mut p: Preview, mut child: Vec<std.sys.IoChild>, now: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let (written, changed) = note_sources(mut p)
+    let by_person = std.mem.replace(mut p.hooks.saved, false)
+    if by_person || changed.len() > 0u64 { pace_changed(mut p.hooks.pace, now, by_person) }
+    note_made(mut p, written, by_person)
+    for path in changed { if !p.hooks.moved.contains(path) { p.hooks.moved.push(path.clone()) } }
+    hold_new_commands(mut p)
+
+    if p.hooks.end.clone() is .Some(end) {
+        let output = ""
+        if p.hooks.task is .Some(task) {
+            let t = task.clone()
+            output = finish_hook(mut t, end)
+        }
+        p.hooks.results[p.hooks.at] = .Some(HookResult { failed: !(end is .Finished), output: output })
+        p.hooks.task = .None
+        p.hooks.end = .None
+        if end is .Finished && p.hooks.at + 1u64 < p.hooks.commands.len() && !p.hooks.held {
+            start_live_hook(mut p, mut child, p.hooks.at + 1u64)
+            return
+        }
+        pace_ended(mut p.hooks.pace)
+    }
+    if p.hooks.held { return }
+    match pace_next(mut p.hooks.pace, now) {
+        .Wait => {},
+        .Start => {
+            p.hooks.message = ""
+            p.hooks.moved = Vec.new()
+            start_live_hook(mut p, mut child, 0u64)
+        },
+        .GiveUp => {
+            p.hooks.message = "The hooks keep changing files that make them run again: ${std.text.join(p.hooks.moved, ", ")}. They run again after your next change."
+            cli_eprintln("error: ${p.hooks.message}")
+        },
+    }
+}
+
+/// Commands that nobody allowed never run, so other ones in `site.yaml` wait for a new start.
+priv fn hold_new_commands(mut p: Preview) needs { std.sys.Stdio } {
+    let held = p.config_error is .None && hook_commands(p.cfg.hooks) != p.hooks.allowed
+    if held == p.hooks.held { return }
+    p.hooks.held = held
+    p.hooks.message = if held { "`hooks` in site.yaml changed, so no hook runs until you start redpen again." } else { "" }
+    if held { cli_eprintln("note: ${p.hooks.message}") }
+}
+
+priv fn start_live_hook(mut p: Preview, mut child: Vec<std.sys.IoChild>, at: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let words = p.hooks.commands[at].clone()
+    p.hooks.at = at
+    let task = begin_hook("before_build ${at + 1u64} of ${p.hooks.commands.len()}", words, p.hooks.log)
+    p.hooks.task = .Some(task)
+    match hook_command(words, p.hooks.host, p.hooks.log) {
+        .Err(why) => p.hooks.end = .Some(.Failed(why.clone())),
+        .Ok(cmd) => try {
+            // A stand-in in tests has nothing to wait for.
+            if std.sys.allows_native_spawn() { child.push_linear(spawn_hook(cmd)?) } else { p.hooks.end = .Some(exit_text(std.sys.Process.run_status(cmd)?.status)) }
+        } catch { std.sys.IoError { kind, path } => p.hooks.end = .Some(.Failed(start_problem(words[0], kind, path))) },
+    }
+}
+
+// ---- For the editor --------------------------------------------------------
+
+/// The hooks for `GET /_redpen/api/hooks`. The editor can look at them, but not change or allow them.
+priv fn hooks_value(h: LiveHooks) -> Map<str, Value> {
+    let list: Vec<Value> = Vec.new()
+    for i in 0..h.commands.len() {
+        let m: Map<str, Value> = Map.new()
+        m.insert("command", Value.Str(hook_line(h.commands[i])))
+        m.insert("failed", Value.Bool(h.results[i] is .Some(r) && r.failed))
+        m.insert("output", Value.Str(if h.results[i] is .Some(r) { r.output.clone() } else { "" }))
+        m.insert("files", Value.List(strings_to_values(h.made[i])))
+        list.push(Value.Map(m))
+    }
+    let m: Map<str, Value> = Map.new()
+    m.insert("hooks", Value.List(list))
+    m.insert("message", Value.Str(h.message.clone()))
+    m
+}

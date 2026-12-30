@@ -86,6 +86,7 @@ pub struct Preview {
     answers: Vec<ChangeAnswer>
     /// How long the last look through all source files took.
     scan_ns: u64
+    hooks: LiveHooks
 }
 
 priv fn no_files() -> SiteFiles {
@@ -126,6 +127,7 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         asking: "",
         answers: Vec.new(),
         scan_ns: 0,
+        hooks: no_live_hooks(),
     }
 }
 

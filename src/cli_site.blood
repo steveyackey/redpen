@@ -1,14 +1,66 @@
 /// `redpen build`, `serve`, `check`, `audit` and `optimize-images`.
 namespace redpen
 
-priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+/// The exit code after Ctrl+C.
+const STOPPED: u8 = 130
+
+/// How `build_with_hooks` ended.
+priv enum HookedBuild {
+    /// With the output folder.
+    Built(BuildStats, str)
+    Refused(str)
+    Stopped
+}
+
+/// Build the site of `opts` with its hooks around it.
+priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+    let cfg = load_config(opts.root)?
+    // The commands as they were allowed: a hook may change `site.yaml`.
+    let hooks = cfg.hooks.clone()
+    if hooks.problems.len() > 0u64 { return .Refused("site.yaml: ${std.text.join(hooks.problems, "; ")}") }
+    let run = match hooks_answer(opts.root, hooks, cli_out_dir(opts, cfg), opts.hooks, true, !opts.json)? {
+        .Nothing => false,
+        .Yes => true,
+        .No(why) => return .Refused(why.clone()),
+    }
+    if !run { return .Built(build_site(opts.root, opts.out, opts.drafts)?, cli_out_dir(opts, cfg)) }
+    let host = hook_host(opts.root)?
+    match run_hooks(hooks.before, "before_build", "", host)? {
+        .Finished => {},
+        .Failed(why) => return .Refused(why.clone()),
+        .Interrupted => return .Stopped,
+    }
+    let out = cli_out_dir(opts, load_config(opts.root)?)
+    let built = write_site(opts.root, opts.out, opts.drafts, .None)?
+    if hooks.after.len() > 0u64 {
+        match run_after_hooks(hooks, out, built.hashed, host)? {
+            .Finished => {},
+            .Failed(why) => return .Refused(why.clone()),
+            .Interrupted => return .Stopped,
+        }
+    }
+    .Built(built.stats, out)
+}
+
+/// The hooks of a site that is served or edited, before their first run. `log` is where they print to.
+priv fn open_live_hooks(opts: SiteArgs, cfg: SiteConfig, log: str) -> LiveHooks needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let refusal = match hooks_answer(opts.root, cfg.hooks, "", opts.hooks, false, !opts.json)? {
+        .No(why) => why.clone(),
+        _ => "",
+    }
+    if !refusal.is_empty() { cli_eprintln("note: $refusal\nThe site is shown without them") }
+    live_hooks(cfg.hooks, hook_host(opts.root)?, log, refusal)
+}
+
+priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "build")? } catch { CliUsageError { message } => return cli_usage_error(message) }
-    let root = opts.root
     let json = opts.json
     try {
-        let cfg = load_config(root)?
-        let out_path = cli_out_dir(opts, cfg)
-        let stats = build_site(root, opts.out, opts.drafts)?
+        let (stats, out_path) = match build_with_hooks(opts)? {
+            .Built(stats, out) => (stats, out.clone()),
+            .Refused(why) => return cli_fail(json, why),
+            .Stopped => return STOPPED,
+        }
         if json {
             let m = Map.new()
             m.insert("ok", Value.Bool(true))
@@ -33,7 +85,7 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
     }
 }
 
-priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Signals, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "serve")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = opts.root
     let json = opts.json
@@ -41,18 +93,30 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std
         let start = std.perf.now_ns()
         let source: ServeSource = ServeSource.files("")
         let counts = (0u64, 0u64, 0u64)
-        let at = site_path(load_config(root)?.base_url)
+        let tmp = std.r#test.TempDir.with_prefix("redpen-serve")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
         if opts.out is .Some(out) {
-            let stats = build_site(root, opts.out, opts.drafts)?
+            let stats = match build_with_hooks(opts)? {
+                .Built(stats, _) => stats,
+                .Refused(why) => return cli_fail(json, why),
+                .Stopped => return STOPPED,
+            }
             counts = (stats.pages, stats.posts, stats.files)
             source = ServeSource.files(out)
-            source.at = at.clone()
+            source.at = site_path(load_config(root)?.base_url)
         } else {
+            let hooks = open_live_hooks(opts, load_config(root)?, "${tmp.path()}/output")?
             let site = Preview.open(root, opts.drafts)
-            if site.error is .Some(message) { return cli_fail(json, message) }
+            if site.error is .Some(message) {
+                // A hook may make what is missing.
+                if !hooks.on || site.config_error.is_some() { return cli_fail(json, message) }
+                cli_eprintln("error: $message")
+            }
+            site.hooks = hooks
             counts = Preview.counts(site)
             source = ServeSource.live(site)
         }
+        let at = site_path(load_config(root)?.base_url)
         let ready_ns = std.perf.now_ns() - start
         let plan = plan_listening("serve", opts.host, opts.names, opts.port)?
         let listener = std.sys.Net.listen(plan.address, std.sys.ListenOptions {})?
@@ -108,6 +172,9 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
     if site.config_error is .Some(message) { return cli_fail(json, message) }
     let error = site.error.clone()
     try {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-edit")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        site.hooks = open_live_hooks(opts, site.cfg, "${tmp.path()}/output")?
         let plan = plan_listening("edit", opts.host, opts.names, opts.port)?
         let sign_in = plan.access.always
         if json && sign_in && !plan.own_token { return cli_fail(json, "with --json, set the sign-in token in REDPEN_TOKEN or REDPEN_TOKEN_FILE") }
@@ -159,6 +226,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         let check = OutputCheck.new(cfg)
         check.add(published)
         let errors = check.problems
+        for why in cfg.hooks.problems { errors.push(why.clone()) }
         if ts.components.len() > 0u64 {
             for d in content.all() {
                 if component_problem(render_markdown_with(d.body, false, ts)) is .Some(why) { errors.push("${kind_label(d.kind)} `${d.source}`: $why") }

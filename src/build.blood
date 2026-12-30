@@ -86,11 +86,18 @@ pub fn filter_published(move docs: Vec<Doc>, include_drafts: bool) -> Vec<Doc> {
 
 /// Render a full site from `root` into its configured output directory (or `output_override`).
 pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -> BuildStats needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
-    write_site(root, output_override, force_drafts, .None)?
+    write_site(root, output_override, force_drafts, .None)?.stats
+}
+
+/// A finished build.
+struct BuiltSite {
+    stats: BuildStats
+    /// Output files whose name holds a hash of their content.
+    hashed: Vec<str>
 }
 
 /// Build with the site's templates, or try it with those in the directory `trial` and without the static files.
-priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, trial: Option<str>) -> BuildStats needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, trial: Option<str>) -> BuiltSite needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let t0 = std.perf.now_ns()
     let b = load_site_with(root, force_drafts, trial, true)?
     let problems = site_problems(b)
@@ -133,14 +140,15 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     run_jobs(b, jobs, mut out)?
     write_fingerprinted(b, "$root/${b.cfg.static_dir}", mut out)?
 
-    if trial is .Some(_) { return BuildStats { pages: 0u64, posts: 0u64, docs: 0u64, tags: 0u64, files: out.files, bytes: out.bytes, duration_ns: std.perf.now_ns() - t0 } }
+    if trial is .Some(_) { return BuiltSite { stats: BuildStats { pages: 0u64, posts: 0u64, docs: 0u64, tags: 0u64, files: out.files, bytes: out.bytes, duration_ns: std.perf.now_ns() - t0 }, hashed: Vec.new() } }
 
     let (static_files, static_bytes) = copy_static_stats_tracked("$root/${b.cfg.static_dir}", "", out_root, b.path, mut out.written)?
     merge_redirects("$root/${b.cfg.static_dir}/_redirects", site_redirects(b), out_root)?
     prune_manifest_paths(out_root, old_manifest, out.written)?
+    let hashed = hashed_files(b, out)
     let manifest_bytes = write_manifest(out_root, out.written)?
 
-    BuildStats {
+    let stats = BuildStats {
         pages: b.pages.len() - first_page(b),
         posts: b.posts.len(),
         docs: b.docs.len() + if b.landing is .Some(_) { 1u64 } else { 0u64 },
@@ -149,6 +157,16 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
         bytes: out.bytes + static_bytes + manifest_bytes,
         duration_ns: std.perf.now_ns() - t0,
     }
+    BuiltSite { stats: stats, hashed: hashed }
+}
+
+/// The files that this build wrote under a name with a hash of their content.
+priv fn hashed_files(b: SiteBuild, out: SiteOutput) -> Vec<str> {
+    let files: Vec<str> = Vec.new()
+    for url in out.used.items_view() { if b.fingerprints.lookup(url) is .Some(hashed) { files.push(hashed[1u64..hashed.len()].clone()) } }
+    if b.cfg.page_script { for f in script_files(b) { files.push(f.0.clone()) } }
+    files.sort()
+    files
 }
 
 /// A `_redirects` file of the site's own goes first, then the rules for `aliases`.
@@ -209,6 +227,7 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
     if b.landing is .Some(d) { check.add([d.clone()]) }
     check.add(b.docs)
     let problems = std.mem.take(mut check.problems)
+    for why in b.cfg.hooks.problems { problems.push("site.yaml: $why") }
     if b.ts.components.len() > 0u64 {
         for docs in [b.posts.view_of(), b.pages.view_of(), b.docs.view_of()] { component_problems(docs, mut problems) }
         if b.landing is .Some(d) { component_problems([d.clone()], mut problems) }

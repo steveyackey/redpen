@@ -44,6 +44,29 @@ case "$(uname -s)" in MINGW*|MSYS*)
 esac
 stop
 
+echo "== hooks"
+HOOKED="hooks site"
+cp -r "$SITE" "$HOOKED"
+printf '@echo off\r\n> "static\\%%~2.txt" echo [%%~1]\r\n' > "$HOOKED/make.cmd"
+printf 'echo "[$1]" > "static/$2.txt"\n' > "$HOOKED/make.sh"
+case "$(uname -s)" in MINGW*|MSYS*) RUN=./make.cmd ;; *) RUN='sh make.sh' ;; esac
+printf '\nhooks:\n  before_build:\n    - %s "two  words" "made by a hook"\n' "$RUN" >> "$HOOKED/site.yaml"
+MADE="$HOOKED/public/made by a hook.txt"
+if "$BIN" build "$HOOKED" < /dev/null 2> refused.log; then fail "a hook nobody allowed did not stop the build"; fi
+grep -q -e '--hooks' refused.log || fail "the refusal does not name --hooks"
+[ ! -e "$HOOKED/static/made by a hook.txt" ] || fail "a hook ran without a yes"
+"$BIN" build "$HOOKED" --hooks > /dev/null
+[ "$(tr -d '\r' < "$MADE")" = "[two  words]" ] || fail "the hook got other words: $(cat "$MADE")"
+rm "$HOOKED/static/made by a hook.txt"
+start serve "$HOOKED" --hooks
+wait_for_hook() { for _ in $(seq 1 50); do [ "$(status "$URL/made%20by%20a%20hook.txt")" = 200 ] && return; sleep 0.2; done; cat server.log >&2; fail "the preview did not run the hook $1"; }
+wait_for_hook "at the start"
+rm "$HOOKED/static/made by a hook.txt"
+echo "More text." >> "$HOOKED/content/pages/about.md"
+sleep 1
+wait_for_hook "after a change"
+stop
+
 echo "== edit"
 start edit "$SITE" --no-open
 API="$URL/_redpen/api"

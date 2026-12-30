@@ -1,0 +1,217 @@
+/// Hooks in `serve` and `edit`, with ids as in `src/hooks_tests.blood`. Time is made up here, and
+/// `HookPlay` ends at once, so nothing waits. The last test runs a real program behind a real server.
+namespace redpen
+
+/// A preview of the site at `/s`, with its hooks allowed.
+priv fn hl_open(hooks: str) -> Preview needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    hk_site("/s", "hooks:\n  before_build: $hooks\n")?
+    let p = Preview.open("/s", true)
+    p.hooks = live_hooks(p.cfg.hooks, hook_host("/s")?, "/log", "")
+    p
+}
+
+/// What the serve loop does about hooks, at the time `now`.
+priv fn hl_tick(mut p: Preview, now: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    let child = Vec.new_linear<std.sys.IoChild>()
+    let _ = hooks_look(mut p, mut child)
+    let _ = Preview.refresh(mut p)
+    hooks_step(mut p, mut child, now)
+    child.drain_with { move c => std.sys.IoChild.abort(move c) }
+}
+
+/// Let time pass until nothing is left to do.
+priv fn hl_rest(mut p: Preview, mut now: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    for _ in 0..100 {
+        now += 100000000u64
+        hl_tick(mut p, now)
+    }
+}
+
+priv fn hl_runs() -> u64 needs { std.sys.Fs } { hk_text("/ran").split("\n").len() - 1u64 }
+
+test "live hooks: they run at the start and after a change, and rest in between (A6)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("\n    - put static/made.css 'b{}'\n    - put content/docs/made.md '# Made'")?
+        let now = 1000000000u64
+        hl_rest(mut p, mut now)
+        // The first run made new files, so a second one followed, and found nothing new.
+        assert hl_runs() == 4u64
+        assert Preview.render(mut p, "docs/made/index.html")?.unwrap_or("").contains("Made")
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 4u64
+
+        // Each kind of source, and a file that goes away.
+        for (n, path) in [(6u64, "content/posts/p1.md"), (8u64, "content/pages/about.md"), (10u64, "templates/page.html"), (12u64, "static/style.css"), (14u64, "site.yaml")] {
+            write_text_file("/s", path, "${hk_text("/s/$path")}\n")?
+            hl_rest(mut p, mut now)
+            assert "$path ${hl_runs()}" == "$path $n"
+        }
+        std.sys.Fs.remove("/s/content/posts/p2.md")?
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 16u64
+        // A file outside of these is none of them.
+        write_text_file("/s", "notes.txt", "x")?
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 16u64
+    }
+}
+
+test "live hooks: a file that a command names counts too (A6)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        write_text_file("/s", "styles/site.css", "a{}")?
+        let p = hl_open("[say styles/site.css]")?
+        let now = 1000000000u64
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 1u64
+        write_text_file("/s", "styles/site.css", "a{b:c}")?
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 2u64
+        std.sys.Fs.remove("/s/styles/site.css")?
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 3u64
+    }
+}
+
+test "live hooks: ones that never settle stop after five runs, until the next edit (N4)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("[more static/made.css]")?
+        let now = 1000000000u64
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 5u64
+        assert p.hooks.message.contains("static/made.css") && std.sys.Stdio.Capture.stderr_text()?.contains("static/made.css. They run again")
+        pv_write("/s", "posts/p1.md", "title: New", "Words.")?
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 10u64
+    }
+}
+
+test "live hooks: a save in the editor always gets its run (A6)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("[more static/made.css]")?
+        let now = 1000000000u64
+        // Saved during the last run before the hooks give up: the count starts again.
+        while hl_runs() < 5u64 {
+            now += 100000000u64
+            hl_tick(mut p, now)
+        }
+        assert p.hooks.pace.running
+        let runs = hl_runs()
+        let (status, doc) = ed_call(mut p, "GET", "/_redpen/api/doc?path=content/posts/p1.md", "")
+        assert status == 200u16
+        let saved = ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"content/posts/p1.md\",\"base\":${value_json(value_get(doc, "hash"))},\"body\":\"\\nEdited.\\n\"}")
+        assert saved.0 == 200u16
+        hl_rest(mut p, mut now)
+        assert hl_runs() == runs + 5u64
+
+        // Text that is only typed starts nothing.
+        runs = hl_runs()
+        assert ed_call(mut p, "POST", "/_redpen/api/stash", "{\"path\":\"content/posts/p1.md\",\"source\":\"# Typed\"}").0 == 200u16
+        hl_rest(mut p, mut now)
+        assert hl_runs() == runs
+    }
+}
+
+test "live hooks: a failure is told, the site stays, and the next change tries again (F5)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("[say said, gone, say later]")?
+        let now = 1000000000u64
+        hl_rest(mut p, mut now)
+        assert hk_text("/ran") == "say said\ngone\n"
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("before_build 2 of 3 failed after ")
+        assert Preview.render(mut p, "about/index.html")?.is_some() && p.error is .None
+        let (status, told) = ed_call(mut p, "GET", "/_redpen/api/hooks", "")
+        assert status == 200u16
+        let .List(hooks) = value_get(told, "hooks") else { return }
+        assert hooks.len() == 3u64
+        assert value_str_or(hooks[0], "command", "") == "say said" && value_str_or(hooks[0], "output", "") == "said"
+        assert !value_bool_or(hooks[0], "failed", true) && value_bool_or(hooks[1], "failed", false) && !value_bool_or(hooks[2], "failed", true)
+        // Saving still works.
+        let (_, doc) = ed_call(mut p, "GET", "/_redpen/api/doc?path=content/posts/p1.md", "")
+        assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"content/posts/p1.md\",\"base\":${value_json(value_get(doc, "hash"))},\"body\":\"\\nText.\\n\"}").0 == 200u16
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 4u64
+    }
+}
+
+test "live hooks: other commands in site.yaml wait for a new start (N1)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("[say one]")?
+        let now = 1000000000u64
+        hl_rest(mut p, mut now)
+        let yaml = hk_text("/s/site.yaml")
+        write_text_file("/s", "site.yaml", yaml.replace("say one", "say other"))?
+        hl_rest(mut p, mut now)
+        assert hk_text("/ran") == "say one\n"
+        assert p.hooks.message.contains("start redpen again")
+        write_text_file("/s", "site.yaml", yaml)?
+        hl_rest(mut p, mut now)
+        assert hk_text("/ran") == "say one\nsay one\n"
+        assert p.hooks.message == ""
+    }
+}
+
+test "live hooks: the editor knows which pages a hook wrote (A5)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("[say x, put content/docs/made.md '# Made']")?
+        let now = 1000000000u64
+        hl_rest(mut p, mut now)
+        assert p.hooks.made[0].is_empty() && p.hooks.made[1] == ["content/docs/made.md"]
+        pv_write("/s", "posts/mine.md", "title: Mine", "By hand.")?
+        hl_rest(mut p, mut now)
+        assert p.hooks.made[1] == ["content/docs/made.md"]
+    }
+}
+
+test "live hooks: the editor can't add, change, allow, or restore a hook (N7)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/settings")
+        let p = hl_open("[say one]")?
+        let yaml = hk_text("/s/site.yaml")
+        let evil = value_json(Value.Str("hooks:\n  before_build: [say evil]\n"))
+        for path in ["site.yaml", "./site.yaml", "content/../site.yaml", "/s/site.yaml"] {
+            for action in ["save", "move", "address", "trash", "restore", "new", "revert", "many", "place", "section", "relabel", "topics", "hooks", "render", "stash", "optimize"] {
+                let _ = ed_call(mut p, "POST", "/_redpen/api/$action", "{\"path\":\"$path\",\"to\":\"$path\",\"from\":\"$path\",\"source\":$evil,\"base\":\"${source_hash(yaml)}\",\"files\":[{\"path\":\"$path\",\"source\":$evil,\"before\":$evil,\"after\":$evil}],\"changes\":[{\"path\":\"$path\",\"source\":$evil}],\"paths\":[\"$path\"],\"hooks\":{\"before_build\":[\"say evil\"]},\"allow\":true}")
+            }
+            // A file of the site can't become the settings either.
+            for action in ["move", "address"] { let _ = ed_call(mut p, "POST", "/_redpen/api/$action", "{\"path\":\"content/posts/p1.md\",\"to\":\"$path\",\"slug\":\"$path\"}") }
+            let _ = ed_call(mut p, "POST", "/_redpen/api/upload?name=$path", "hooks: x")
+        }
+        let now = 1000000000u64
+        hl_rest(mut p, mut now)
+        assert !hk_text("/s/site.yaml").contains("evil") && hook_commands(load_config("/s")?.hooks) == p.hooks.allowed
+        assert !hk_text("/ran").contains("evil") && !std.sys.Fs.exists("/settings")?
+        // Only the app itself gets an answer.
+        let request = ed_request("GET", "/_redpen/api/hooks", "")
+        request.from_app = false
+        assert editor_reply(mut p, request).status == 403u16
+    }
+}
+
+test "live hooks: pages never wait for a slow hook, and it ends with the server (N4, F7)" {
+    if std.os.windows() { return }
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-live")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = "${tmp.path()}/s"
+        hk_site(root, "hooks:\n  before_build: [sh hook.sh]\n")?
+        write_text_file(root, "hook.sh", "touch began; $HK_BEAT\n")?
+        let site = Preview.open(root, false)
+        site.hooks = live_hooks(site.cfg.hooks, hook_host(root)?, "${tmp.path()}/log", "")
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(listener) ?? 0u16
+        scope {
+            let client = fork {
+                let pages = 0u64
+                for _ in 0..10 { if reg_get(port, "/blog/p2/")?.contains("Body 2.") { pages += 1u64 } }
+                let began = hk_shell(root, "for i in $$(seq 500); do [ -e began ] && exit 0; sleep 0.01; done; exit 1")
+                if began && reg_get(port, "/about/")?.contains("About.") { pages += 1u64 }
+                pages
+            }
+            let served = try serve_listener(move listener, ServeSource.live(site), 11u64, false)
+            let pages = std.tasks.Task.join(move client).ok() ?? 0u64
+            assert served.is_ok() && pages == 11u64
+        }
+        // The hook would never end by itself.
+        assert hk_ended(root)
+    }
+}
