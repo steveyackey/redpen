@@ -604,11 +604,15 @@ priv fn published_from(mut p: Preview, mut pool: Map<str, Doc>, kind: DocKind, m
 priv fn site_error(mut p: Preview) -> Option<str> {
     p.routes.clear()
     let problems = site_problems(p.site)
+    let paths: Vec<str> = Vec.new()
     for job in build_jobs(p.site) {
         for rel in job_paths(p.site, job) {
-            if p.routes.contains(rel) && problems.is_empty() { problems.push(path_conflict(rel)) }
             p.routes.insert(rel.clone(), job)
+            paths.push(rel.clone())
         }
+    }
+    if problems.is_empty() {
+        if planned_conflict(paths, []) is .Some(why) { problems.push(why) }
     }
     p.conflict = if problems.is_empty() { .None } else { .Some(std.text.join(problems, "; ")) }
     p.conflict.clone()

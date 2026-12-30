@@ -104,7 +104,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.output_dir = value_str_or(raw, "output_dir", "public")
     cfg.blog_path = trim_slashes(value_str_or(raw, "blog_path", "blog"))
     cfg.blog_title = value_str_or(raw, "blog_title", "Blog")
-    cfg.feed_path = trim_slashes(value_str_or(raw, "feed_path", "feed.xml"))
+    cfg.feed_path = single_slashes(trim_slashes(value_str_or(raw, "feed_path", "feed.xml")))
     cfg.excerpt_len = value_u64_or(raw, "excerpt_length", 240u64)
     cfg.include_drafts = value_bool_or(raw, "drafts", false)
     cfg.sitemap = value_bool_or(raw, "sitemap", true)
