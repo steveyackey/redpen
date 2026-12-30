@@ -5,6 +5,7 @@ namespace redpen
 pub struct BuildStats {
     pub pages: u64
     pub posts: u64
+    pub docs: u64
     pub tags: u64
     pub files: u64
     pub bytes: u64
@@ -117,7 +118,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     run_jobs(b, build_jobs(b), mut out)?
     write_fingerprinted(b, "$root/${b.cfg.static_dir}", mut out)?
 
-    if trial is .Some(_) { return BuildStats { pages: 0u64, posts: 0u64, tags: 0u64, files: out.files, bytes: out.bytes, duration_ns: std.perf.now_ns() - t0 } }
+    if trial is .Some(_) { return BuildStats { pages: 0u64, posts: 0u64, docs: 0u64, tags: 0u64, files: out.files, bytes: out.bytes, duration_ns: std.perf.now_ns() - t0 } }
 
     let (static_files, static_bytes) = copy_static_stats_tracked("$root/${b.cfg.static_dir}", "", out_root, b.path, mut out.written)?
     merge_redirects("$root/${b.cfg.static_dir}/_redirects", site_redirects(b), out_root)?
@@ -127,6 +128,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     BuildStats {
         pages: b.pages.len() - first_page(b),
         posts: b.posts.len(),
+        docs: b.docs.len() + if b.landing is .Some(_) { 1u64 } else { 0u64 },
         tags: b.tags.len(),
         files: out.files + static_files + 1u64,
         bytes: out.bytes + static_bytes + manifest_bytes,

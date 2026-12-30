@@ -119,7 +119,7 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
 
         let built = cli_test_run(["build", "/site"])
         assert built.0 == 0u8
-        assert built.1.starts_with("built 1 pages, 1 posts, 2 tags -> /site/public (")
+        assert built.1.starts_with("built 1 pages, 1 posts, 3 docs, 2 tags -> /site/public (")
         assert built.1.contains("files, ")
         assert std.sys.Fs.exists("/site/public/index.html")?
         // The docs landing page is laid out like the other docs pages.
