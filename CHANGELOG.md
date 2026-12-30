@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.16.0](https://github.com/steveyackey/redpen/compare/v0.15.0...v0.16.0) (2026-12-30)
+
+### Features
+
+* add tabs that need no JavaScript ([a4a0206](https://github.com/steveyackey/redpen/commit/a4a0206bbfa2731c0ee1780b8392a3e57bc32508))
+* color Nix code ([992ee71](https://github.com/steveyackey/redpen/commit/992ee71f2445454e9180d09f9989bf9e961093cc))
+* count docs in the build summary and its JSON ([b6375d3](https://github.com/steveyackey/redpen/commit/b6375d3df206011dfffb0c3b6410b4e9e4fc4a83))
+* **search:** forgive typos on the site and in redpen search ([394f5bc](https://github.com/steveyackey/redpen/commit/394f5bc7e9bdc276e22073c93a775e0587d5ac3b))
+* start each Markdown copy with the title and description of its page ([80fe0fc](https://github.com/steveyackey/redpen/commit/80fe0fc456b50d82b64957120ad73eba4996b31a))
+
+### Bug Fixes
+
+* give PNGs with an EXIF block their width and height ([17d1692](https://github.com/steveyackey/redpen/commit/17d16924871ca4a3d322f903332adbad9ee8bcf9))
+
 ## [0.15.0](https://github.com/steveyackey/redpen/compare/v0.14.0...v0.15.0) (2026-12-30)
 
 ### Features
