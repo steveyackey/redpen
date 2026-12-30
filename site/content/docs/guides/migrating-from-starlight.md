@@ -1,7 +1,7 @@
 ---
 title: "Migrating from Starlight"
 description: "Map an Astro Starlight documentation site to redpen: content folders, frontmatter, components, search, links, and a migration checklist."
-order: 12
+order: 13
 sidebar_label: "From Starlight"
 updated: "2026-12-27"
 ---

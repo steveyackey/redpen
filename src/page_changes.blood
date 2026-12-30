@@ -1,0 +1,85 @@
+/// What differs between two builds of a site, page by page, for people who decide about an update.
+namespace redpen
+
+/// Addresses are from the top of the site.
+@derive(Eq)
+priv struct PageChanges {
+    same: u64
+    /// The words in the main part are the same, the HTML is not.
+    restyled: Vec<str>
+    reworded: Vec<str>
+    added: Vec<str>
+    /// Pages, files, and redirects that are gone, with nothing in their place.
+    lost: Vec<str>
+}
+
+/// `guides/index.html` as `/guides/`.
+priv fn output_address(rel: str) -> str {
+    if rel == "index.html" || rel.ends_with("/index.html") { "/${rel[0..rel.len() - 10u64]}" } else { "/$rel" }
+}
+
+/// Whether readers and programs know this output by its address. The names in `_assets` change with their content.
+priv fn has_address(rel: str) -> bool {
+    !rel.starts_with("$ASSETS_DIR/") && rel != "_headers" && rel != "_redirects" && rel != MANIFEST_FILE
+}
+
+/// The words in the main part of a page, or of all of it when it marks none.
+priv fn main_words(html: str) -> str {
+    let from = find_from(html, 0u64, "<main") ?? find_from(html, 0u64, "<body") ?? 0u64
+    let end = html.rfind("</main>") ?? html.len()
+    let out = ""
+    let at = from
+    while at < end {
+        let open = find_from(html, at, "<") ?? end
+        out.push(html[at..if open < end { open } else { end }])
+        if open >= end { break }
+        out.push(" ")
+        // What is in these is not for readers.
+        let close = if html[open..end].starts_with("<script") { "</script>" } else if html[open..end].starts_with("<style") { "</style>" } else { ">" }
+        at = (find_from(html, open, close) ?? end) + close.len()
+    }
+    plain_text(out)
+}
+
+/// Compare the build in `before` with the one in `after`.
+priv fn page_changes(before: str, after: str) -> PageChanges needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let old: Vec<str> = Vec.new()
+    let new: Vec<str> = Vec.new()
+    list_tree(before, "", mut old)
+    list_tree(after, "", mut new)
+    old.sort()
+    new.sort()
+    let there: Set<str> = Set.new()
+    for rel in new { there.insert(rel.clone()) }
+    let known: Set<str> = Set.new()
+    for rel in old { known.insert(rel.clone()) }
+    for source in redirect_sources(after) { there.insert(audit_resolve_target("", source)) }
+    let out = PageChanges { same: 0u64, restyled: Vec.new(), reworded: Vec.new(), added: Vec.new(), lost: Vec.new() }
+    let both: Vec<str> = Vec.new()
+    for rel in old {
+        if !has_address(rel) { continue }
+        if !there.contains(rel) { out.lost.push(output_address(rel)) } else if rel.ends_with(".html") && std.sys.Fs.exists("$after/$rel")? { both.push(rel.clone()) }
+    }
+    // An address that led on to another one.
+    for source in redirect_sources(before) {
+        let rel = audit_resolve_target("", source)
+        if !there.contains(rel) && !known.contains(rel) && !out.lost.contains(source) { out.lost.push(source.clone()) }
+    }
+    for rel in new { if rel.ends_with(".html") && !known.contains(rel) { out.added.push(output_address(rel)) } }
+    let kinds = std.tasks.par_map_dynamic(both, 16u64, { rel =>
+        let r: Result<u8, std.sys.IoError> = try {
+            let a = std.text.from_utf8_lossy(std.sys.Fs.read("$before/$rel")?)
+            let b = std.text.from_utf8_lossy(std.sys.Fs.read("$after/$rel")?)
+            if a == b { 0u8 } else if main_words(a) == main_words(b) { 1u8 } else { 2u8 }
+        }
+        r
+    })
+    for i in 0..both.len() {
+        let kind = match kinds[i] {
+            .Ok(k) => k,
+            .Err(e) => fail std.sys.IoError { kind: e.kind, path: e.path.clone() },
+        }
+        if kind == 0u8 { out.same += 1u64 } else if kind == 1u8 { out.restyled.push(output_address(both[i])) } else { out.reworded.push(output_address(both[i])) }
+    }
+    out
+}

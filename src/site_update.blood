@@ -1,0 +1,266 @@
+/// Bringing a site up to date with this redpen: what would change, writing it, and taking it back.
+///
+/// `redpen update` shows the plan and asks. The editor can do the same with `plan_site_update`,
+/// `apply_site_update` and `undo_site_update`. Nothing here asks, runs a program, or uses the network.
+namespace redpen
+
+/// Where the last update keeps what the files were before, in the trash of the site.
+const UPDATE_RECORD: str = "last-update.json"
+
+/// What an update would do to a site.
+struct SiteUpdate {
+    root: str
+    /// The version in `site.yaml`, or empty.
+    from: str
+    /// This redpen.
+    to: str
+    items: Vec<ThemeItem>
+    /// Why the theme is left alone, or empty.
+    theme_note: str
+    /// `site.yaml` as it is and as it will be.
+    config: str
+    new_config: str
+    /// Why there is no update, or empty. The other fields may not be filled in then.
+    refusal: str
+    /// Problems that the site would have and does not have now. With one, nothing is written.
+    problems: Vec<str>
+    pages: PageChanges
+    /// Whether the site has hooks, which the trial does not run.
+    hooks: bool
+}
+
+/// Whether there is anything to write.
+fn SiteUpdate.changes(u: SiteUpdate) -> bool { u.config != u.new_config || u.items.any({ i => will_change(i) }) }
+
+/// Whether the update can be written.
+fn SiteUpdate.fits(u: SiteUpdate) -> bool { u.refusal.is_empty() && u.problems.is_empty() }
+
+/// Find out what an update would do. `before` is a build of the site by the redpen it had until now;
+/// without one, this redpen builds it. `tmp` is an empty folder outside the site: the pages as they
+/// are and as they would be are then in `before` or `tmp/before`, and in `tmp/after`.
+priv fn plan_site_update(root: str, before: Option<str>, tmp: str) -> SiteUpdate needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let u = SiteUpdate { root: root.clone(), from: "", to: CLI_VERSION.clone(), items: Vec.new(), theme_note: "", config: "", new_config: "", refusal: "", problems: Vec.new(), pages: PageChanges { same: 0u64, restyled: Vec.new(), reworded: Vec.new(), added: Vec.new(), lost: Vec.new() }, hooks: false }
+    try {
+        plan_update_of(mut u, before, tmp)?
+    } catch {
+        std.sys.IoError { kind, path } => fail std.sys.IoError { kind: kind, path: path },
+        std.Malformed { at } => u.refusal = "site.yaml: malformed input at byte $at",
+        yaml.Error { line, col, msg, .. } => u.refusal = "site.yaml: yaml error at line $line, column $col: $msg",
+    }
+    u
+}
+
+priv fn plan_update_of(mut u: SiteUpdate, before: Option<str>, tmp: str) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let root = u.root.clone()
+    u.config = std.sys.Fs.read_text("$root/site.yaml")?
+    u.new_config = u.config.clone()
+    let cfg = load_config(root)?
+    let line = value_get(cfg.raw, "redpen")
+    if line is .Str(said) && full_version(said) is .Some(_) { u.from = said.clone() }
+    if (u.from.is_empty() && !(line is .Null)) || update_is_newer(u.from, u.to) {
+        u.refusal = "site.yaml: ${if cfg.version_problem.is_empty() { "this site is made for redpen ${u.from}, and this is redpen ${u.to}" } else { cfg.version_problem }}"
+        return
+    }
+    let .Some(config) = with_version_line(u.config, u.to) else {
+        u.refusal = "redpen can't write to site.yaml, because of its layout. See that it has the line `redpen: ${u.to}` once, then run this again"
+        return
+    }
+    u.new_config = config
+    let blocked = no_writing(root, "site.yaml")
+    if u.config != u.new_config && blocked is .Some(why) {
+        u.refusal = why
+        return
+    }
+    u.hooks = cfg.hooks != no_hooks()
+    let templates: Map<str, str> = Map.new()
+    match plan_theme(root)? {
+        .Ok(plan) => {
+            cfg = plan.cfg.clone()
+            templates = plan.templates.clone()
+            u.items = plan.items.clone()
+            if !plan.unread.is_empty() {
+                u.refusal = plan.unread[0].clone()
+                return
+            }
+        },
+        .Err(why) => u.theme_note = why.replace("; nothing was changed", ""),
+    }
+    let own = "$root/${cfg.templates_dir}"
+    let old = before ?? "$tmp/before"
+    let had: Vec<str> = if before is .Some(_) { trial_audit(root, cfg, Vec.new(), old)? } else {
+        match trial_problems(root, cfg, Vec.new(), own, old)? {
+            .Ok(problems) => problems.clone(),
+            .Err(why) => {
+                u.refusal = "the site does not build now, so nobody could tell what an update breaks. Fix this first: $why${if u.hooks { ". If a program in `hooks` makes what is missing, run `redpen build` first" } else { "" }}"
+                return
+            },
+        }
+    }
+    let changed = u.items.any({ i => will_change(i) })
+    if before is .None && !changed {
+        // The same redpen with the same templates: there is nothing to compare.
+        u.pages = page_changes(old, old)?
+        return
+    }
+    if changed { stage_templates(root, cfg, u.items, templates, tmp)? }
+    match trial_problems(root, cfg, u.items, if changed { "$tmp/templates" } else { own }, "$tmp/after")? {
+        .Ok(problems) => for p in problems { if !had.contains(p) { u.problems.push(p.clone()) } },
+        .Err(why) => {
+            u.problems.push("the site would not build: $why")
+            return
+        },
+    }
+    u.pages = page_changes(old, "$tmp/after")?
+}
+
+// ---- Writing ---------------------------------------------------------------
+
+priv fn trash_link(root: str) -> Option<str> needs { std.sys.Fs } {
+    let .Some(link) = link_on_way(root, "$EDIT_TRASH/$UPDATE_RECORD") else { return .None }
+    .Some("$link is a link, and redpen does not write through links; nothing was changed")
+}
+
+/// Write the update, or say why not, and then nothing has changed. `undo_site_update` takes it back.
+priv fn apply_site_update(u: SiteUpdate) -> Result<(), str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let changes = match theme_changes(u.root, u.items)? {
+        .Ok(list) => list,
+        .Err(why) => return .Err(why),
+    }
+    if u.config != u.new_config {
+        if theme_text("${u.root}/site.yaml")? != .Some(u.config.clone()) { return .Err("site.yaml changed just now; nothing was changed") }
+        if no_writing(u.root, "site.yaml") is .Some(why) { return .Err("$why; nothing was changed") }
+        changes.push(Change { from: "site.yaml", to: "site.yaml", before: u.config.clone(), after: u.new_config.clone() })
+    }
+    if changes.is_empty() { return .Ok(()) }
+    if trash_link(u.root) is .Some(why) { return .Err(why) }
+    let record = "${u.root}/$EDIT_TRASH/$UPDATE_RECORD"
+    let earlier = text_or_none(record)
+    let places = try { update_places(load_config(u.root)?) } catch { std.sys.IoError { .. } => Vec.new(), std.Malformed { .. } => Vec.new(), yaml.Error { .. } => Vec.new() }
+    let open = unfinished_update(u.root, earlier, places)
+    let files: Vec<Value> = Vec.new()
+    let from = u.from.clone()
+    for c in changes {
+        let before = if c.from.is_empty() { Value.Null } else { Value.Str(c.before.clone()) }
+        for i in 0..open.len() { if open[i].path == c.to { before = open[i].before.clone() } }
+        files.push(record_entry(c.to, before, source_hash(c.after)))
+    }
+    for o in open { if !changes.any({ c => c.to == o.path }) { files.push(record_entry(o.path, o.before, o.hash)) } }
+    if !open.is_empty() { from = value_str_or(parse_yaml_or_null(earlier ?? ""), "from", "") }
+    let m: Map<str, Value> = Map.new()
+    m.insert("from", Value.Str(from))
+    m.insert("to", Value.Str(u.to.clone()))
+    m.insert("files", Value.List(files))
+    // Before the files, so that also an update that was killed half way can be taken back.
+    try {
+        scaffold_write(u.root, "$EDIT_TRASH/$UPDATE_RECORD", "${value_json(Value.Map(m.clone()))}\n")?
+        write_changes(u.root, changes)?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            let message = cli_io_message(kind, path)
+            if message.contains("not put back") { return .Err("$message. To put the rest back, run `redpen update --undo`") }
+            let _ = try { if earlier is .Some(text) { std.sys.write_text(record, text)? } else { std.sys.Fs.remove(record)? }; true } catch { std.sys.IoError { .. } => false }
+            return .Err("$message; nothing was changed")
+        },
+    }
+    // Without this mark, the next update takes this one for one that was killed when a file is as before.
+    m.insert("done", Value.Bool(true))
+    replace_text(record, "${value_json(Value.Map(m))}\n") ?? ()
+    .Ok(())
+}
+
+/// The folders of the site that an update writes to, with a slash at the end.
+priv fn update_places(cfg: SiteConfig) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for dir in [cfg.templates_dir.clone(), cfg.static_dir.clone()] { if !dir.starts_with("/") && safe_rel_path(dir) is .Some(clean) && !clean.is_empty() { out.push("$clean/") } }
+    out
+}
+
+/// Whether an update could have written `path`. A record comes with the site, so it may be from anyone.
+priv fn update_writes(places: Vec<str>, path: str) -> bool {
+    path == "site.yaml" || (safe_rel_path(path) == .Some(path.clone()) && places.any({ dir => path.starts_with(dir) }))
+}
+
+/// A file of an update that was killed half way.
+priv struct OpenFile {
+    path: str
+    before: Value
+    hash: str
+}
+
+priv fn record_entry(path: str, before: Value, hash: str) -> Value {
+    let f: Map<str, Value> = Map.new()
+    f.insert("path", Value.Str(path.clone()))
+    f.insert("before", before.clone())
+    f.insert("hash", Value.Str(hash.clone()))
+    Value.Map(f)
+}
+
+/// The files that the update in this record has written, when it was killed before the last one. The
+/// update that finishes it takes them over, so that undoing it puts all of them back.
+priv fn unfinished_update(root: str, record: Option<str>, places: Vec<str>) -> Vec<OpenFile> needs { std.sys.Fs } {
+    let out: Vec<OpenFile> = Vec.new()
+    let missing = false
+    let said = parse_yaml_or_null(record ?? "")
+    if !value_bool_or(said, "done", false) && value_get(said, "files") is .List(files) {
+        for f in files {
+            let before = value_get(f, "before")
+            let path = value_str_or(f, "path", "")
+            if !update_writes(places, path) || link_on_way(root, path) is .Some(_) { continue }
+            let now = text_or_none("$root/$path")
+            let hash = value_str_or(f, "hash", "")
+            if now is .Some(text) && source_hash(text) == hash {
+                out.push(OpenFile { path: path, before: before, hash: hash })
+            } else if now == (if before is .Str(s) { .Some(s) } else { .None }) { missing = true }
+        }
+    }
+    if missing { out } else { Vec.new() }
+}
+
+/// Put back what the last update of the site at `root` changed. Gives the version it is at then, which
+/// may be empty, and how many files that took; or why nothing was changed.
+priv fn undo_site_update(root: str) -> Result<(str, u64), str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    if trash_link(root) is .Some(why) { return .Err(why) }
+    let place = "$EDIT_TRASH/$UPDATE_RECORD"
+    let .Some(text) = theme_text("$root/$place")? else { return .Err("there is no update to undo in this site") }
+    let record = parse_yaml_value(text)?
+    let from = value_str_or(record, "from", "")
+    let cfg = load_config(root)?
+    let places = update_places(cfg)
+    let trash = "$EDIT_TRASH/undone-update"
+    let n: u64 = 1u64
+    while std.sys.Fs.exists("$root/$trash")? {
+        n += 1u64
+        trash = "$EDIT_TRASH/undone-update-$n"
+    }
+    let changes: Vec<Change> = Vec.new()
+    let .List(files) = value_get(record, "files") else { return .Err("$place can't be read; nothing was changed") }
+    for f in files {
+        let path = value_str_or(f, "path", "")
+        if !update_writes(places, path) { return .Err("$place names $path, which no update changes; nothing was changed") }
+        let before: Option<str> = if value_get(f, "before") is .Str(s) { .Some(s) } else { .None }
+        let now = theme_text("$root/$path")?
+        // An update that was stopped did not get to every file.
+        if now == before { continue }
+        let .Some(mine) = now else { return .Err("$path was removed since the update; nothing was changed") }
+        let old = before.clone() ?? ""
+        if source_hash(mine) != value_str_or(f, "hash", "") {
+            if path != "site.yaml" { return .Err("$path changed since the update; nothing was changed") }
+            let .Some(config) = with_version_line(mine, from) else { return .Err("site.yaml changed since the update, and redpen can't take back its version there; nothing was changed") }
+            if config == mine { continue }
+            old = config
+        }
+        if no_writing(root, path) is .Some(why) { return .Err("$why; nothing was changed") }
+        changes.push(Change { from: path.clone(), to: if before is .None { "$trash/$path" } else { path.clone() }, before: mine.clone(), after: if before is .None { mine.clone() } else { old.clone() } })
+    }
+    try {
+        write_changes(root, changes)?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            let message = cli_io_message(kind, path)
+            return .Err(if message.contains("not put back") { message } else { "$message; nothing was changed" })
+        },
+    }
+    // If it stays, the next undo finds everything as it was before.
+    std.sys.Fs.remove("$root/$place") ?? ()
+    .Ok((from, changes.len()))
+}

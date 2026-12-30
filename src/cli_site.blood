@@ -17,7 +17,8 @@ priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.
     let cfg = load_config(opts.root)?
     // The commands as they were allowed: a hook may change `site.yaml`.
     let hooks = cfg.hooks.clone()
-    if hooks.problems.len() > 0u64 { return .Refused("site.yaml: ${std.text.join(hooks.problems, "; ")}") }
+    let problems = setting_problems(cfg)
+    if problems.len() > 0u64 { return .Refused(std.text.join(problems, "; ")) }
     let run = match hooks_answer(opts.root, hooks, opts.hooks, true, !opts.json)? {
         .Nothing => false,
         .Yes => true,
@@ -51,7 +52,7 @@ priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.
 /// is up to the caller, after the question: Ctrl+C would leave a folder made before it.
 priv fn open_live_hooks(opts: SiteArgs, cfg: SiteConfig) -> LiveHooks needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     // `Preview.open` says what is wrong in the settings. Nobody is asked about a part of the hooks.
-    if cfg.hooks.problems.len() > 0u64 { return live_hooks(cfg.hooks, hook_host(opts.root)?, "", "") }
+    if setting_problems(cfg).len() > 0u64 { return live_hooks(cfg.hooks, hook_host(opts.root)?, "", cfg.version_problem) }
     let refusal = match hooks_answer(opts.root, cfg.hooks, opts.hooks, false, !opts.json)? {
         .No(why) => why.clone(),
         _ => "",
@@ -249,7 +250,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         let check = OutputCheck.new(cfg)
         check.add(published)
         let errors = check.problems
-        for why in cfg.hooks.problems { errors.push(why.clone()) }
+        for why in setting_problems(cfg) { errors.push(why.clone()) }
         if ts.components.len() > 0u64 {
             for d in content.all() {
                 if component_problem(render_markdown_with(d.body, false, ts)) is .Some(why) { errors.push("${kind_label(d.kind)} `${d.source}`: $why") }

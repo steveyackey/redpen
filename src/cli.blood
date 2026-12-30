@@ -1,7 +1,7 @@
 /// Command-line entry point and shared CLI helpers.
 namespace redpen
 
-pub const CLI_VERSION: str = "0.19.0"
+pub const CLI_VERSION: str = "0.20.0"
 
 pub const CLI_USAGE: str = """
 Usage: redpen <command> [options]
@@ -35,7 +35,8 @@ Commands:
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
   optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
                                               Shrink PNG and JPEG files in the static directory
-  update [--check] [--force] [--json]         Update redpen from the latest GitHub release
+  update [DIR] [--check] [--yes] [--undo] [--force] [--json]
+                                              Update redpen and the site you are in: shows what changes, then asks
   update-theme [DIR] [--apply] [--diff] [-o OUT] [--all] [--json]
                                               Show, and with --apply update, templates and styles you have not edited
   version | --version                         Print version

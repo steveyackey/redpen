@@ -535,13 +535,58 @@ priv fn keep_together(mut items: Vec<ThemeItem>, templates: Map<str, str>) {
     }
 }
 
+/// The theme of a site next to the newest one.
+priv struct ThemePlan {
+    /// With `templates_dir` and `static_dir` as clean paths inside the site.
+    cfg: SiteConfig
+    /// Empty when the theme is someone's own.
+    items: Vec<ThemeItem>
+    templates: Map<str, str>
+    /// Templates that can't be read, with why. A trial would be without them.
+    unread: Vec<str>
+}
+
+/// Find out what is to happen with each file of the theme, or why that can't be said.
+priv fn plan_theme(root: str) -> Result<ThemePlan, str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let cfg = load_config(root)?
+    for dir in [cfg.templates_dir.clone(), cfg.static_dir.clone()] {
+        if dir.starts_with("/") || safe_rel_path(dir) is .None { return .Err("$dir is not a directory inside the site; nothing was changed") }
+    }
+    cfg.templates_dir = safe_rel_path(cfg.templates_dir) ?? ""
+    cfg.static_dir = safe_rel_path(cfg.static_dir) ?? ""
+    let templates_root = join_path(root, cfg.templates_dir)
+    if !std.sys.Fs.exists(templates_root)? { return .Err("no ${cfg.templates_dir} directory in $root") }
+    if stat_or_none(templates_root) is .Some(s) && s.kind is .Symlink && leads_nowhere(templates_root) { return .Err("$templates_root is a link that leads nowhere") }
+    let templates: Map<str, str> = Map.new()
+    let unread: Vec<str> = Vec.new()
+    template_texts(templates_root, "", mut templates, mut unread)
+    let items = theme_items(root, cfg)?
+    keep_together(mut items, templates)
+    .Ok(ThemePlan { cfg: cfg, items: items, templates: templates, unread: unread })
+}
+
 // ---- Trying it out ---------------------------------------------------------
 
+/// What the audit finds in a trial build, which has no static files. `items` may add some.
+priv fn trial_audit(root: str, cfg: SiteConfig, items: Vec<ThemeItem>, dir: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let files: Vec<str> = Vec.new()
+    list_tree("$root/${cfg.static_dir}", "", mut files)
+    for i in items { if will_change(i) && i.path.starts_with("static/") { files.push(i.path[7u64..i.path.len()].clone()) } }
+    let out: Vec<str> = Vec.new()
+    // A page may have the same link twice.
+    for p in audit_site(dir, cfg.search_ui, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, files)?.problems {
+        // What is inside these files is not read here.
+        if p.contains(": missing fragment ") && files.any({ f => p.ends_with(" in \"$f\"") }) { continue }
+        if !out.contains(p) { out.push(p.clone()) }
+    }
+    out
+}
+
 /// Build the site with the templates in `dir` and give the problems that its audit finds, or why it does not build. Nothing in the site changes.
-priv fn trial_problems(root: str, cfg: SiteConfig, dir: str, out: str) -> Result<Vec<str>, str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn trial_problems(root: str, cfg: SiteConfig, items: Vec<ThemeItem>, dir: str, out: str) -> Result<Vec<str>, str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     try {
         let _ = write_site(root, .Some(out.clone()), false, .Some(dir.clone()))?
-        .Ok(audit_site(out, cfg.search_ui, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts)?.problems)
+        .Ok(trial_audit(root, cfg, items, out)?)
     } catch {
         std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
         std.Malformed { at } => .Err("malformed input at byte $at"),
@@ -560,19 +605,24 @@ priv struct ThemeTrial {
     problems: Vec<str>
 }
 
-/// Try the update in a temporary directory.
-priv fn try_theme(root: str, cfg: SiteConfig, items: Vec<ThemeItem>, templates: Map<str, str>) -> ThemeTrial needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError } {
-    let tmp = std.r#test.TempDir.with_prefix("redpen-theme")?
-    defer std.r#test.TempDir.close_quiet(move tmp)
-    let dir = tmp.path()
+/// Write the templates as they will be to `dir/templates`.
+priv fn stage_templates(root: str, cfg: SiteConfig, items: Vec<ThemeItem>, templates: Map<str, str>, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     for name in templates.keys() {
         // Byte for byte: a build may stop at what `templates` has already repaired.
         std.sys.Fs.make_dir_all("$dir/${parent_rel("templates/$name")}")?
         std.sys.Fs.write("$dir/templates/$name", std.sys.Fs.read("$root/${cfg.templates_dir}/$name")?)?
     }
     for i in items { if will_change(i) && i.path.starts_with("templates/") { scaffold_write(dir, i.path, i.new)? } }
+}
+
+/// Try the update in a temporary directory.
+priv fn try_theme(root: str, cfg: SiteConfig, items: Vec<ThemeItem>, templates: Map<str, str>) -> ThemeTrial needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("redpen-theme")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    let dir = tmp.path()
+    stage_templates(root, cfg, items, templates, dir)?
     let failure = ""
-    let after = match trial_problems(root, cfg, "$dir/templates", "$dir/after")? {
+    let after = match trial_problems(root, cfg, items, "$dir/templates", "$dir/after")? {
         .Ok(problems) => problems.clone(),
         .Err(why) => {
             failure = why.clone()
@@ -581,7 +631,7 @@ priv fn try_theme(root: str, cfg: SiteConfig, items: Vec<ThemeItem>, templates: 
     }
     let builds = failure.is_empty()
     if builds && after.is_empty() { return ThemeTrial { broken: "", builds: true, problems: after } }
-    let before = match trial_problems(root, cfg, "$root/${cfg.templates_dir}", "$dir/before")? {
+    let before = match trial_problems(root, cfg, Vec.new(), "$root/${cfg.templates_dir}", "$dir/before")? {
         .Ok(problems) => problems.clone(),
         // A site that does not build has nothing that could get worse.
         .Err(why) => return ThemeTrial { broken: why.clone(), builds: builds, problems: Vec.new() },
@@ -628,8 +678,8 @@ priv fn remove_leftovers(root: str, items: Vec<ThemeItem>) -> u64 needs { std.sy
     count
 }
 
-/// Write the new versions, after a copy of every file they replace went to the trash. Gives the place of the copies.
-priv fn apply_theme(root: str, items: Vec<ThemeItem>) -> Result<str, str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+/// The files to write, or why one of them can't be written any more.
+priv fn theme_changes(root: str, items: Vec<ThemeItem>) -> Result<Vec<Change>, str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let changes: Vec<Change> = Vec.new()
     for i in items {
         if !will_change(i) { continue }
@@ -643,6 +693,15 @@ priv fn apply_theme(root: str, items: Vec<ThemeItem>) -> Result<str, str> needs 
         if theme_text(path)? != .Some(i.mine.clone()) { return .Err("${i.place} changed just now; nothing was changed") }
         if read_only(path) { return .Err("${i.place} is read-only; nothing was changed") }
         changes.push(Change { from: i.place.clone(), to: i.place.clone(), before: i.mine.clone(), after: with_lines_of(i.new, i.mine) })
+    }
+    .Ok(changes)
+}
+
+/// Write the new versions, after a copy of every file they replace went to the trash. Gives the place of the copies.
+priv fn apply_theme(root: str, items: Vec<ThemeItem>) -> Result<str, str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let changes = match theme_changes(root, items)? {
+        .Ok(list) => list,
+        .Err(why) => return .Err(why),
     }
     if link_on_way(root, EDIT_TRASH) is .Some(link) { return .Err("$link is a link, and redpen does not write through links; nothing was changed") }
     let trash = "$EDIT_TRASH/theme-before-$CLI_VERSION"

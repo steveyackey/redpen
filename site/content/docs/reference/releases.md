@@ -81,23 +81,25 @@ irm https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 |
 
 The shell installer selects the asset for Linux x86_64, Linux arm64, or macOS arm64 (macOS 15 or later), verifies its SHA-256 checksum, and installs to `REDPEN_INSTALL_DIR` (default `~/.local/bin`). Set `REDPEN_VERSION=vX.Y.Z` to pin a version. See [Install](../start/install.md).
 
-Release-binary installations can update themselves:
+Release-binary installations can update themselves, and the site they run in:
 
 ```text
-redpen update [--check] [--force] [--json]
+redpen update [DIR] [--check | --yes | --undo] [--force] [--json]
 ```
 
 | Flag | Effect |
 | --- | --- |
-| `--check` | Report current and latest versions without changing anything |
+| `--check` | Show what is new for redpen and the site without changing anything |
+| `--yes` | Update both without a question |
+| `--undo` | Put the files of the site back as they were before its last update |
 | `--force` | Reinstall the latest release even when already up to date |
 | `--json` | Print a machine-readable result |
 
-`redpen update` downloads the matching asset and its `.sha256` from the latest GitHub Release, verifies the checksum, and replaces the running executable. It refuses to overwrite Nix-managed installs (paths under `/nix/store`, `/.nix-profile/`, `/etc/profiles/`, or `/run/current-system/`); update those with `nix profile upgrade redpen` or `nix flake update`. In the Docker image it changes nothing and names the `docker pull` command to use. The command requires `curl`, `sh`, and `tar` at runtime; on Windows, the `curl` and `tar` that come with it.
+`redpen update` downloads the matching asset and its `.sha256` from the latest GitHub Release, verifies the checksum, and replaces the running executable. It refuses to overwrite Nix-managed installs (paths under `/nix/store`, `/.nix-profile/`, `/etc/profiles/`, or `/run/current-system/`); update those with `nix profile upgrade redpen` or `nix flake update`. In the Docker image it updates only a site; get the new program with `docker pull`. The command requires `curl`, `sh`, and `tar` at runtime; on Windows, the `curl` and `tar` that come with it.
 
-Sites keep their own templates and styles. After an update, run `redpen update-theme` in a site to see what is new for it. See [Updating the theme of a site](../guides/theming.md#updating-the-theme-of-a-site).
+A site that works with one release works with every later one until the next major version, and all of 0.x counts as one. See [Updating](../guides/updating.md) for that promise, and for what happens to a site.
 
-Illustrative JSON results:
+Illustrative JSON results, outside a site:
 
 ```json
 {"ok":true,"current":"0.7.0","latest":"0.7.1","tag":"v0.7.1","update_available":true,"nix_managed":false}

@@ -1,6 +1,6 @@
 Package {
     name: "redpen"
-    version: "0.19.0"
+    version: "0.20.0"
     entry: "redpen.main"
     windows: Windows { product: "redpen", description: "redpen static site generator" }
     deps: [Dep { name: "md", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "yaml", source: .Blood }, Dep { name: "syntax", source: .Blood }, Dep { name: "image", source: .Blood }]

@@ -27,6 +27,7 @@ updated: "2026-12-30"
 | `docs_dir` | `content/docs` | Docs collection root. Docs mode activates when this directory contains Markdown |
 | `templates_dir` | `templates` | Template directory, loaded recursively |
 | `static_dir` | `static` | Directory copied verbatim to the output root |
+| `redpen` | none | The release that the site was last updated to, such as `0.21.0`. `redpen new` and `redpen update` write it, and an older redpen does not build the site. See [Updating](../guides/updating.md#the-version-in-siteyaml) |
 | `hooks` | none | Programs to run before and after a build: `before_build` and `after_build`, each a list of lines. Templates can't read them. See [Hooks](../guides/hooks.md) |
 | `output_dir` | `public` | Build output directory, relative to the site root; overridden by `-o OUT` |
 | `blog_path` | `blog` | URL prefix for posts and the blog index. `""` disables the blog index and publishes posts at `/<slug>/` |

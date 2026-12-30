@@ -163,4 +163,4 @@ With `fingerprint: true` or `page_script: true`, some files have a hash of their
 | An `after_build` hook | The build stops with exit code `1` and says that the output is not ready to publish |
 | A hook in `serve` or `edit` | The terminal says so, the site stays, and the next change tries again |
 
-`redpen check`, `redpen audit`, `redpen inspect`, and `redpen update-theme` never run hooks. `check` reports a mistake in the settings.
+`redpen check`, `redpen audit`, `redpen inspect`, `redpen update`, and `redpen update-theme` never run hooks. `check` reports a mistake in the settings.

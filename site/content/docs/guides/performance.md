@@ -1,7 +1,7 @@
 ---
 title: "Performance"
 description: "Build-speed design, synthetic benchmarks, what pages load, caching, CSS and image tradeoffs, and the image pipeline."
-order: 13
+order: 14
 updated: "2026-12-30"
 ---
 

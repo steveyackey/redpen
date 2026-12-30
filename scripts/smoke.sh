@@ -213,6 +213,33 @@ TEMP=$temp TMP=$temp TMPDIR=$temp "$BIN" update-theme "$SITE" --apply > theme.tx
 grep -q 'class="button"' "$SITE/templates/404.html" && crlf "$SITE/templates/404.html" || fail "the 404 page is not the new one with its own line ends"
 [ -z "$(ls -A "temp café dir")" ] || fail "update-theme left files in the temporary directory"
 
+# An update of the site without the network, and its way back.
+echo "== update"
+native() { case "$(uname -s)" in MINGW*|MSYS*) cygpath -m "$1" ;; *) printf '%s' "$1" ;; esac; }
+offline() { HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 "$BIN" update "$@" < /dev/null; }
+cp 404.old "$SITE/templates/404.html"
+grep -v '^redpen: ' "$SITE/site.yaml" > site.old
+cp site.old "$SITE/site.yaml"
+offline "$SITE" --check > update.txt || fail "update --check: $(cat update.txt)"
+grep -q "site.yaml says redpen: " update.txt && cmp "$SITE/templates/404.html" 404.old && cmp "$SITE/site.yaml" site.old || fail "update --check: $(cat update.txt)"
+offline "$SITE" --yes > update.txt || fail "the site was not updated: $(cat update.txt)"
+grep -q 'class="button"' "$SITE/templates/404.html" && grep -q '^redpen: ' "$SITE/site.yaml" || fail "the site is not the new one: $(cat update.txt)"
+offline "$SITE" --undo > update.txt || fail "the update was not undone: $(cat update.txt)"
+cmp "$SITE/templates/404.html" 404.old && cmp "$SITE/site.yaml" site.old || fail "the undo left something"
+# What a new program does with the one that started it, which runs until the end.
+mkdir prog
+cp "$BIN" prog/redpen.exe
+prog/redpen.exe serve "$SITE" -p "$PORT" > server.log 2>&1 &
+SERVER=$!
+for _ in $(seq 1 50); do curl -s -o /dev/null "$URL/" && break; sleep 0.2; done
+task() { printf '{"root":"%s","program":"%s","from":"0.0.1","tag":"v0.0.2","before":"","json":false,"check":false,"yes":true}' "$(native "$PWD/$SITE")" "$(native "$PWD/prog/redpen.exe")" > task.json; }
+task
+"$BIN" update --continue task.json > update.txt || fail "the hand-over failed: $(cat update.txt)"
+grep -q "Updated this site" update.txt && grep -q 'class="button"' "$SITE/templates/404.html" && cmp prog/redpen.exe "$BIN" || fail "the hand-over: $(cat update.txt)"
+stop
+"$BIN" update --continue task.json > update.txt || fail "the second hand-over failed: $(cat update.txt)"
+[ "$(ls prog)" = redpen.exe ] || fail "left beside the program: $(ls prog)"
+
 # Links are named and not followed, on Windows too, where a junction needs no rights.
 link() { case "$(uname -s)" in MINGW*|MSYS*) (cd "$SITE" && cmd //c "mklink /J $1 ..\\$2" > /dev/null) ;; *) ln -s "$PWD/$2" "$SITE/$1" ;; esac; }
 unlink() { case "$(uname -s)" in MINGW*|MSYS*) (cd "$SITE" && cmd //c "rmdir $1") ;; *) rm "$SITE/$1" ;; esac; }

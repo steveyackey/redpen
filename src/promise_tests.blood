@@ -1,0 +1,925 @@
+/// The promise until 1.0: what the docs name for settings, frontmatter, and templates keeps its name and its
+/// meaning. A site that uses all of it is built, and each line of PROMISED has to be true of it.
+///
+/// Lines may be added, with a new setting or value; `scripts/check-old-sites.sh` asks for that. A line that is
+/// here may not change or go before 1.0, because it is in somebody's site. `hooks` has tests
+/// of its own in src/hooks_tests.blood.
+namespace redpen
+
+const PROMISE_CONFIG: str = """
+title: All settings
+description: A site with every setting
+base_url: https://all.example/team/
+author: Ann
+language: de
+posts_dir: words/posts
+pages_dir: words/pages
+docs_dir: words/docs
+templates_dir: looks
+static_dir: files
+output_dir: out
+blog_path: news
+blog_title: News
+docs_path: manual
+docs_title: Manual
+docs_sidebar: full
+docs_description: How it works
+feed_path: rss.xml
+excerpt_length: 20
+posts_per_page: 2
+paginate_tags: false
+related_count: 1
+toc: true
+allow_raw_html: true
+topics:
+  - slug: big
+    name: Big things
+    tags: [one, two]
+search_index: true
+search_ui: true
+page_script: true
+allowed_scripts: [/js/mine.js]
+fingerprint: false
+sitemap: true
+robots: true
+llms: true
+markdown_mirrors: true
+headers_file: true
+allow_ai_crawlers: true
+allow_ai_training: false
+allow_ai_search: true
+image: /card.png
+image_alt: A card
+theme:
+  accent: teal
+nav:
+  - title: Manual
+    url: /manual/
+links:
+  - title: Code
+    url: https://code.example
+    icon: github
+footer:
+  text: The end
+logo: /logo.svg
+icon: /icon.svg
+my_own: kept
+redpen: 0.19.0
+"""
+
+/// The other way around: what can be switched off is off, and what was off is on.
+const PROMISE_OFF: str = """
+title: Off
+url: https://off.example
+posts_dir: words/posts
+pages_dir: words/pages
+docs_dir: words/docs
+templates_dir: looks
+static_dir: files
+blog_path: ""
+docs_path: manual
+docs_description: How it works
+docs_sidebar: section
+feed_path: ""
+toc: false
+search_index: false
+search_ui: false
+page_script: false
+fingerprint: true
+sitemap: false
+robots: true
+llms: false
+markdown_mirrors: false
+headers_file: false
+allow_ai_crawlers: false
+allow_ai_training: true
+drafts: true
+"""
+
+/// The parts of the context that each template gets.
+const PROMISE_TEMPLATES: str = """
+index: site page posts posts_by_year topics
+blog: page posts paginator
+post: page related series series_name has_series newer older
+page: page posts posts_by_year topics
+doc: page docs_nav prev_doc next_doc breadcrumbs
+docs: page docs_nav docs_sections docs docs_count
+tags: page tags
+tag: page tag posts paginator
+topics: page topics
+topic: page topic topics posts
+search: page search_entries
+404: page
+mine: page
+"""
+
+priv fn promise_site(root: str, config: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    write_text_file(root, "site.yaml", config)?
+    for t in PROMISE_TEMPLATES.trim().split("\n") {
+        let pair = t.split_once(": ") ?? continue
+        let out = ""
+        for part in pair.after.split(" ") { out.push("$part {{ $part | json }}\n") }
+        if pair.before == "doc" { out.push("site.docs_nav {{ site.docs_nav | json }}\n") }
+        // These change with the script, so only that they are there.
+        if pair.before == "search" { out.push("{% if site.page_script_tag %}site.page_script_tag true{% endif %}\n{% if search_script %}search_script true{% endif %}\n") }
+        write_text_file(root, "looks/${pair.before}.html", out)?
+    }
+    let write = [
+        ("posts/2026-first.md", "title: First\ndescription: The first one\ndate: \"2026-01-02\"\nupdated: \"2026-01-05\"\nslug: first\ntags: [one, big idea]\ntag: two\ncategories: [c]\naliases: [/old/]\nimage: /first.png\nimage_alt: One\nrobots: nosnippet\nauthor: Bob\nseries: Tale\nseries_order: 2\nmine: 7", "## Part\n\nWords <b>here</b>."),
+        ("posts/second.md", "summary: The second one\ndate: 2026-01-03\nexcerpt: My excerpt\ntags: [one]\nseries: Tale\nseries_order: 1\ntoc: false", "## Part\n\nMore."),
+        ("posts/third.md", "title: Third\ntags: [one]\ndate: 2025-12-31\nurl: /elsewhere/", "A text that is longer than the excerpt."),
+        ("posts/fourth.md", "title: Fourth\ndraft: true", "Not yet."),
+        ("pages/list.md", "title: List\nlist_posts: true\npermalink: /all/\nlayout: wide", "All."),
+        ("pages/own.md", "title: Own\ntemplate: mine.html\nllms: false\nsearch: false", "Own."),
+        ("pages/more.md", "title: More\nlayout: mine.html\nraw_html: false", "<i>More</i>"),
+        ("docs/index.md", "title: Start\nsection_title: Begin", "Hello."),
+        ("docs/use/index.md", "title: Use\nsection_title: Using it\nsection_icon: bolt\nsection_hint: Every day\nsection_group: Learn\nsection_order: 5", "Use."),
+        ("docs/use/b.md", "title: The letter B\nsidebar_label: B\norder: 1", "B, see [a](a.md)."),
+        ("docs/use/a.md", "title: A\norder: 2", "A."),
+        ("docs/use/hid.md", "title: Hid\nhidden: true", "H."),
+        ("docs/use/side.md", "title: Side\nsidebar: false", "S."),
+    ]
+    // Without this page, redpen makes one.
+    let no_start = config.contains("url: https://off.example")
+    for (path, front, body) in write { if no_start && path == "docs/index.md" { continue }
+        write_text_file(root, "words/$path", "---\n$front\n---\n\n$body\n")?
+    }
+    write_text_file(root, "looks/index.html", "${std.sys.Fs.read_text("$root/looks/index.html")?}<link rel=\"stylesheet\" href=\"/look.css\">\n")?
+    write_text_file(root, "files/words.txt", "x\n")?
+    write_text_file(root, "files/look.css", "a{}\n")?
+}
+
+/// Every value in `v`, a line for each, with the way to it.
+priv fn promise_lines(at: str, v: Value, mut out: Vec<str>) {
+    match v {
+        .Map(m) => for (k, x) in m.entries() { promise_lines("$at.$k", x, mut out) },
+        .List(l) => {
+            if l.is_empty() { out.push("$at = []") }
+            for i in 0..l.len() { promise_lines("$at[$i]", l[i], mut out) }
+        },
+        _ => out.push("$at = ${value_json(v)}"),
+    }
+}
+
+/// Build the site with `config`, and give the lines of `promised` that are not true of it.
+priv fn promise_broken(config: str, promised: str) -> str needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error, TemplateError, SiteError } {
+    promise_site("/s", config)?
+    let _ = build_site("/s", .None, false)?
+    let out = if config.contains("output_dir: out") { "/s/out" } else { "/s/public" }
+    let lines: Vec<str> = Vec.new()
+    for path in read_manifest_paths(out) {
+        lines.push("/$path")
+        let text = std.sys.Fs.read_text("$out/$path")?
+        let robots: Vec<str> = Vec.new()
+        for line in text.split("\n") {
+            if path == "robots.txt" {
+                if line.starts_with("User-agent: ") { robots.push(line[12u64..line.len()].clone()) } else if line.trim().is_empty() { robots = Vec.new() }
+                for robot in robots { lines.push("/$path $robot ${line.trim()}") }
+            }
+            if path == "rss.xml" || path == "_redirects" { lines.push("/$path ${line.trim()}") }
+            if !path.ends_with(".html") { continue }
+            let pair = line.split_once(" ") ?? continue
+            promise_lines("/$path ${pair.before}", parse_yaml_or_null(pair.after), mut lines)
+        }
+    }
+    let page = ""
+    let broken: Vec<str> = Vec.new()
+    for l in promised.trim().split("\n") {
+        let kept = true
+        if l.starts_with("no ") {
+            kept = !lines.any({ x => x == l[3u64..l.len()] })
+        } else {
+            if !l.starts_with(" ") { page = l.clone() }
+            let line = if l.starts_with(" ") { "$page ${l.trim()}" } else { l.clone() }
+            kept = lines.contains(line)
+        }
+        if !kept { broken.push("$page $l") }
+    }
+    std.text.join(broken, "\n")
+}
+
+test "promise: every setting, field, and template value that the docs name keeps its meaning" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } { assert promise_broken(PROMISE_CONFIG, PROMISED)? == "" }
+}
+
+test "promise: what a setting switches off or on stays that way" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } { assert promise_broken(PROMISE_OFF, PROMISED_OFF)? == "" }
+}
+
+test "promise: a script that `allowed_scripts` names passes the audit, and `robots: false` writes no robots.txt" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        for (config, robots, code) in [("", true, 1u8), ("robots: false\nallowed_scripts: [/js/mine.js]\n", false, 0u8)] {
+            let _ = cli_test_run(["new", "/n$code"])
+            std.sys.write_text("/n$code/site.yaml", "${std.sys.Fs.read_text("/n$code/site.yaml")?}$config")?
+            write_text_file("/n$code", "static/js/mine.js", "1\n")?
+            write_text_file("/n$code", "templates/partials/custom-head.html", "<script src=\"/js/mine.js\"></script>\n")?
+            assert cli_test_run(["build", "/n$code"]).0 == 0u8
+            assert cli_test_run(["audit", "/n$code"]).0 == code
+            assert std.sys.Fs.exists("/n$code/public/robots.txt")? == robots
+        }
+    }
+}
+
+const PROMISED_OFF: str = r#"
+/index.html
+  site.url = "https://off.example"
+  site.base_url = "https://off.example"
+  site.feed_url = ""
+  site.docs_nav[0].collapsed = true
+no /index.md
+/first/index.html
+  page.url = "/first/"
+  page.has_toc = false
+  page.markdown_url = ""
+  page.content = "\u003ch2 id=\"part\"\u003ePart\u003c/h2\u003e\n\u003cp\u003eWords \u0026lt;b\u0026gt;here\u0026lt;/b\u0026gt;.\u003c/p\u003e\n"
+  related[0].title = "Second"
+  related[1].title = "Third"
+/fourth/index.html
+  page.draft = true
+/manual/index.html
+  page.title = "Docs"
+  page.description = "How it works"
+  docs_nav[0].collapsed = true
+/manual/use/b/index.html
+  docs_nav[0].collapsed = false
+/robots.txt
+  ChatGPT-User Disallow: /
+  GPTBot Allow: /
+/_redirects
+  /old/ /first/ 301
+/_assets/look.557e77cabf.css
+/look.css
+no /blog/index.html
+no /feed.xml
+no /search-index.json
+no /search/index.html
+no /sitemap.xml
+no /llms.txt
+no /llms-full.txt
+no /_headers
+"#
+
+/// An address, and under it what its template gets.
+const PROMISED: str = r#"
+/404.html
+  page.permalink = "https://all.example/team/404.html"
+  page.robots = "noindex"
+  page.title = "Page not found"
+  page.description = "The page you requested does not exist."
+  page.url = "/404.html"
+  page.is_post = false
+/_headers
+/_llms-txt/docs-use.txt
+/_llms-txt/docs.txt
+/_redirects
+  /team/old/ /team/news/first/ 301
+/all/index.html
+  page.title = "List"
+  page.list_posts = true
+  page.permalink = "https://all.example/team/all/"
+  page.layout = "wide"
+  page.url = "/all/"
+  page.content = "\u003cp\u003eAll.\u003c/p\u003e\n"
+  page.excerpt = "All."
+  page.is_post = false
+  posts[0].url = "/news/second/"
+  posts[1].url = "/news/first/"
+  posts[2].url = "/elsewhere/"
+/all/index.md
+/elsewhere/index.html
+  page.title = "Third"
+  page.url = "/elsewhere/"
+  page.permalink = "https://all.example/team/elsewhere/"
+  page.content = "\u003cp\u003eA text that is longer than the excerpt.\u003c/p\u003e\n"
+  page.excerpt = "A text that is…"
+  page.is_post = true
+  series_name = ""
+  has_series = false
+  newer.url = "/news/first/"
+  newer.tag_links[0].url = "/tags/one/"
+  newer.tag_links[1].url = "/tags/big-idea/"
+  newer.tag_links[2].url = "/tags/two/"
+  older = null
+/elsewhere/index.md
+/index.html
+  site.title = "All settings"
+  site.description = "A site with every setting"
+  site.base_url = "https://all.example/team/"
+  site.author = "Ann"
+  site.language = "de"
+  site.posts_dir = "words/posts"
+  site.pages_dir = "words/pages"
+  site.docs_dir = "words/docs"
+  site.templates_dir = "looks"
+  site.static_dir = "files"
+  site.output_dir = "out"
+  site.blog_path = "news"
+  site.blog_title = "News"
+  site.docs_path = "manual"
+  site.docs_title = "Manual"
+  site.docs_sidebar = "full"
+  site.docs_description = "How it works"
+  site.feed_path = "rss.xml"
+  site.excerpt_length = 20
+  site.posts_per_page = 2
+  site.paginate_tags = false
+  site.related_count = 1
+  site.toc = true
+  site.allow_raw_html = true
+  site.topics[0].slug = "big"
+  site.topics[0].name = "Big things"
+  site.topics[0].tags[0] = "one"
+  site.topics[0].tags[1] = "two"
+  site.search_index = true
+  site.search_ui = true
+  site.page_script = true
+  site.allowed_scripts[0] = "/js/mine.js"
+  site.fingerprint = false
+  site.sitemap = true
+  site.robots = true
+  site.llms = true
+  site.markdown_mirrors = true
+  site.headers_file = true
+  site.allow_ai_crawlers = true
+  site.allow_ai_training = false
+  site.allow_ai_search = true
+  site.image = "/card.png"
+  site.image_alt = "A card"
+  site.theme.accent = "teal"
+  site.nav[0].title = "Manual"
+  site.nav[0].url = "/manual/"
+  site.links[0].title = "Code"
+  site.links[0].url = "https://code.example"
+  site.links[0].icon = "github"
+  site.footer.text = "The end"
+  site.logo = "/logo.svg"
+  site.icon = "/icon.svg"
+  site.my_own = "kept"
+  site.redpen = "0.19.0"
+  site.home_url = "https://all.example/team/"
+  site.image_url = "https://all.example/team/card.png"
+  site.url = "https://all.example/team/"
+  site.has_docs = true
+  site.docs_url = "/manual/"
+  site.search_url = "/search/"
+  site.search_index_url = "/search-index.json"
+  site.feed_url = "https://all.example/team/rss.xml"
+  page.permalink = "https://all.example/team/"
+  page.title = "All settings"
+  page.description = "A site with every setting"
+  page.url = "/"
+  page.is_post = false
+  posts[0].url = "/news/second/"
+  posts[0].tag_links[0].url = "/tags/one/"
+  posts[1].title = "First"
+  posts[1].description = "The first one"
+  posts[1].slug = "first"
+  posts[1].url = "/news/first/"
+  posts[1].permalink = "https://all.example/team/news/first/"
+  posts[1].excerpt = "The first one"
+  posts[1].date = "2026-01-02"
+  posts[1].date_iso = "2026-01-02"
+  posts[1].date_rfc3339 = "2026-01-02T00:00:00Z"
+  posts[1].date_rfc822 = "Fri, 02 Jan 2026 00:00:00 +0000"
+  posts[1].date_human = "January 2, 2026"
+  posts[1].reading_time = 1
+  posts[1].word_count = 4
+  posts[1].draft = false
+  posts[1].tags[0] = "one"
+  posts[1].tags[1] = "big idea"
+  posts[1].tags[2] = "two"
+  posts[1].tag_links[0].name = "one"
+  posts[1].tag_links[0].slug = "one"
+  posts[1].tag_links[0].url = "/tags/one/"
+  posts[1].tag_links[1].name = "big idea"
+  posts[1].tag_links[1].slug = "big-idea"
+  posts[1].tag_links[1].url = "/tags/big-idea/"
+  posts[1].tag_links[2].name = "two"
+  posts[1].tag_links[2].slug = "two"
+  posts[1].tag_links[2].url = "/tags/two/"
+  posts[1].categories[0] = "c"
+  posts[1].kind = "post"
+  posts[2].url = "/elsewhere/"
+  posts_by_year[0].posts[0].url = "/news/second/"
+  posts_by_year[0].posts[1].url = "/news/first/"
+  posts_by_year[0].year = "2026"
+  posts_by_year[1].posts[0].url = "/elsewhere/"
+  posts_by_year[1].year = "2025"
+  topics[0].name = "Big things"
+  topics[0].slug = "big"
+  topics[0].url = "/topics/big/"
+  topics[0].count = 3
+  topics[0].tags[0] = "one"
+  topics[0].tags[1] = "two"
+/index.md
+/llms-full.txt
+/llms-small.txt
+/llms.txt
+/manual/index.html
+  page.title = "Start"
+  page.url = "/manual/"
+  page.permalink = "https://all.example/team/manual/"
+  page.content = "\u003cp\u003eHello.\u003c/p\u003e\n"
+  page.excerpt = "Hello."
+  page.is_post = false
+  page.doc_section_title = "Begin"
+  docs_nav[0].title = "Using it"
+  docs_nav[0].url = "/manual/use/"
+  docs_nav[0].collapsed = false
+  docs_nav[0].pages[0].title = "Use"
+  docs_nav[0].pages[0].url = "/manual/use/"
+  docs_nav[0].pages[0].current = false
+  docs_nav[0].pages[1].title = "B"
+  docs_nav[0].pages[1].url = "/manual/use/b/"
+  docs_nav[0].pages[1].current = false
+  docs_nav[0].pages[2].title = "A"
+  docs_nav[0].pages[2].url = "/manual/use/a/"
+  docs_nav[0].pages[2].current = false
+  docs_sections[0].url = "/manual/use/"
+  docs_sections[0].pages[0].url = "/manual/use/"
+  docs_sections[0].pages[1].url = "/manual/use/b/"
+  docs_sections[0].pages[2].url = "/manual/use/a/"
+  docs = 4
+  docs_count = 4
+/manual/index.md
+/manual/use/a/index.html
+  page.title = "A"
+  page.url = "/manual/use/a/"
+  page.permalink = "https://all.example/team/manual/use/a/"
+  page.content = "\u003cp\u003eA.\u003c/p\u003e\n"
+  page.excerpt = "A."
+  page.is_post = false
+  page.doc_section_title = "Using it"
+  prev_doc.url = "/manual/use/b/"
+  next_doc = null
+/manual/use/a/index.md
+/manual/use/b/index.html
+  page.title = "The letter B"
+  page.sidebar_label = "B"
+  page.order = 1
+  page.image_url = ""
+  page.description = ""
+  page.slug = "b"
+  page.url = "/manual/use/b/"
+  page.permalink = "https://all.example/team/manual/use/b/"
+  page.content = "\u003cp\u003eB, see \u003ca href=\"/manual/use/a/\"\u003ea\u003c/a\u003e.\u003c/p\u003e\n"
+  page.excerpt = "B, see a."
+  page.date = ""
+  page.date_iso = ""
+  page.date_rfc3339 = ""
+  page.date_rfc822 = ""
+  page.date_human = ""
+  page.updated = ""
+  page.reading_time = 1
+  page.word_count = 3
+  page.draft = false
+  page.kind = "doc"
+  page.is_post = false
+  page.is_doc = true
+  page.tags = []
+  page.tag_links = []
+  page.categories = []
+  page.markdown_url = "/manual/use/b/index.md"
+  page.source = "use/b.md"
+  page.toc = []
+  page.toc_html = ""
+  page.has_toc = false
+  page.doc_section = "use"
+  page.doc_section_title = "Using it"
+  page.breadcrumbs[0].title = "Manual"
+  page.breadcrumbs[0].url = "/manual/"
+  page.breadcrumbs[0].permalink = "https://all.example/team/manual/"
+  page.breadcrumbs[1].title = "Using it"
+  page.breadcrumbs[1].url = "/manual/use/"
+  page.breadcrumbs[1].permalink = "https://all.example/team/manual/use/"
+  page.breadcrumbs[2].title = "The letter B"
+  page.breadcrumbs[2].url = "/manual/use/b/"
+  page.breadcrumbs[2].permalink = "https://all.example/team/manual/use/b/"
+  docs_nav[0].title = "Using it"
+  docs_nav[0].slug = "use"
+  docs_nav[0].url = "/manual/use/"
+  docs_nav[0].icon = "bolt"
+  docs_nav[0].hint = "Every day"
+  docs_nav[0].group = "Learn"
+  docs_nav[0].collapsed = false
+  docs_nav[0].pages[0].title = "Use"
+  docs_nav[0].pages[0].label = "Use"
+  docs_nav[0].pages[0].url = "/manual/use/"
+  docs_nav[0].pages[0].description = ""
+  docs_nav[0].pages[0].order = 1000
+  docs_nav[0].pages[0].current = false
+  docs_nav[0].pages[1].title = "B"
+  docs_nav[0].pages[1].label = "B"
+  docs_nav[0].pages[1].url = "/manual/use/b/"
+  docs_nav[0].pages[1].description = ""
+  docs_nav[0].pages[1].order = 1
+  docs_nav[0].pages[1].current = true
+  prev_doc.title = "Use"
+  prev_doc.url = "/manual/use/"
+  prev_doc.kind = "doc"
+  next_doc.title = "A"
+  next_doc.url = "/manual/use/a/"
+  next_doc.kind = "doc"
+  breadcrumbs[0].title = "Manual"
+  breadcrumbs[0].url = "/manual/"
+  breadcrumbs[0].permalink = "https://all.example/team/manual/"
+  breadcrumbs[1].title = "Using it"
+  breadcrumbs[1].url = "/manual/use/"
+  breadcrumbs[1].permalink = "https://all.example/team/manual/use/"
+  breadcrumbs[2].title = "The letter B"
+  breadcrumbs[2].url = "/manual/use/b/"
+  breadcrumbs[2].permalink = "https://all.example/team/manual/use/b/"
+  site.docs_nav[0].title = "Using it"
+  site.docs_nav[0].slug = "use"
+  site.docs_nav[0].url = "/manual/use/"
+  site.docs_nav[0].icon = "bolt"
+  site.docs_nav[0].hint = "Every day"
+  site.docs_nav[0].group = "Learn"
+  site.docs_nav[0].collapsed = false
+  site.docs_nav[0].pages[0].title = "Use"
+  site.docs_nav[0].pages[0].label = "Use"
+  site.docs_nav[0].pages[0].url = "/manual/use/"
+  site.docs_nav[0].pages[0].description = ""
+  site.docs_nav[0].pages[0].order = 1000
+  site.docs_nav[0].pages[0].current = false
+/manual/use/b/index.md
+/manual/use/hid/index.html
+  page.title = "Hid"
+  page.url = "/manual/use/hid/"
+  page.permalink = "https://all.example/team/manual/use/hid/"
+  page.content = "\u003cp\u003eH.\u003c/p\u003e\n"
+  page.excerpt = "H."
+  page.is_post = false
+  page.doc_section_title = "Using it"
+  prev_doc = null
+  next_doc = null
+/manual/use/hid/index.md
+/manual/use/index.html
+  page.title = "Use"
+  page.url = "/manual/use/"
+  page.permalink = "https://all.example/team/manual/use/"
+  page.content = "\u003cp\u003eUse.\u003c/p\u003e\n"
+  page.excerpt = "Use."
+  page.is_post = false
+  page.doc_section_title = "Using it"
+  prev_doc = null
+  next_doc.url = "/manual/use/b/"
+/manual/use/index.md
+/manual/use/side/index.html
+  page.title = "Side"
+  page.url = "/manual/use/side/"
+  page.permalink = "https://all.example/team/manual/use/side/"
+  page.content = "\u003cp\u003eS.\u003c/p\u003e\n"
+  page.excerpt = "S."
+  page.is_post = false
+  page.doc_section_title = "Using it"
+  prev_doc = null
+  next_doc = null
+/manual/use/side/index.md
+/more/index.html
+  page.title = "More"
+  page.layout = "mine.html"
+  page.url = "/more/"
+  page.permalink = "https://all.example/team/more/"
+  page.content = "\u003cp\u003e\u003ci\u003eMore\u003c/i\u003e\u003c/p\u003e\n"
+  page.excerpt = "\u003ci\u003eMore\u003c/i\u003e"
+  page.is_post = false
+/more/index.md
+/news/first/index.html
+  page.title = "First"
+  page.description = "The first one"
+  page.date = "2026-01-02"
+  page.updated = "2026-01-05"
+  page.slug = "first"
+  page.tags[0] = "one"
+  page.tags[1] = "big idea"
+  page.tags[2] = "two"
+  page.tag = "two"
+  page.categories[0] = "c"
+  page.aliases[0] = "/old/"
+  page.image = "/first.png"
+  page.image_alt = "One"
+  page.robots = "nosnippet"
+  page.author = "Bob"
+  page.series[0].title = "Second"
+  page.series[0].url = "/news/second/"
+  page.series[1].title = "First"
+  page.series[1].url = "/news/first/"
+  page.series_order = 2
+  page.mine = 7
+  page.image_url = "https://all.example/team/first.png"
+  page.url = "/news/first/"
+  page.permalink = "https://all.example/team/news/first/"
+  page.content = "\u003ch2 id=\"part\"\u003ePart\u003c/h2\u003e\n\u003cp\u003eWords \u003cb\u003ehere\u003c/b\u003e.\u003c/p\u003e\n"
+  page.excerpt = "The first one"
+  page.date_iso = "2026-01-02"
+  page.date_rfc3339 = "2026-01-02T00:00:00Z"
+  page.date_rfc822 = "Fri, 02 Jan 2026 00:00:00 +0000"
+  page.date_human = "January 2, 2026"
+  page.reading_time = 1
+  page.word_count = 4
+  page.draft = false
+  page.kind = "post"
+  page.is_post = true
+  page.is_doc = false
+  page.tag_links[0].name = "one"
+  page.tag_links[0].slug = "one"
+  page.tag_links[0].url = "/tags/one/"
+  page.tag_links[1].name = "big idea"
+  page.tag_links[1].slug = "big-idea"
+  page.tag_links[1].url = "/tags/big-idea/"
+  page.tag_links[2].name = "two"
+  page.tag_links[2].slug = "two"
+  page.tag_links[2].url = "/tags/two/"
+  page.markdown_url = "/news/first/index.md"
+  page.source = "2026-first.md"
+  page.toc[0].level = 2
+  page.toc[0].id = "part"
+  page.toc[0].title = "Part"
+  page.toc[0].url = "/news/first/#part"
+  page.has_toc = true
+  page.related[0].title = "Second"
+  page.related[0].url = "/news/second/"
+  page.series_name = "Tale"
+  page.has_series = true
+  related[0].title = "Second"
+  related[0].url = "/news/second/"
+  series[0].title = "Second"
+  series[0].url = "/news/second/"
+  series[1].title = "First"
+  series[1].url = "/news/first/"
+  series_name = "Tale"
+  has_series = true
+  newer.title = "Second"
+  newer.url = "/news/second/"
+  newer.tag_links[0].url = "/tags/one/"
+  newer.kind = "post"
+  older.title = "Third"
+  older.url = "/elsewhere/"
+  older.kind = "post"
+/news/first/index.md
+/news/index.html
+  page.title = "News"
+  page.url = "/news/"
+  posts[0].url = "/news/second/"
+  posts[1].url = "/news/first/"
+  paginator.page = 1
+  paginator.total_pages = 2
+  paginator.total_items = 3
+  paginator.per_page = 2
+  paginator.first_url = "/news/"
+  paginator.last_url = "/news/page/2/"
+  paginator.prev_url = ""
+  paginator.next_url = "/news/page/2/"
+  paginator.window[0].page = 1
+  paginator.window[0].url = "/news/"
+  paginator.window[0].current = true
+  paginator.window[1].page = 2
+  paginator.window[1].url = "/news/page/2/"
+  paginator.window[1].current = false
+  paginator.pages[0].page = 1
+  paginator.pages[0].url = "/news/"
+  paginator.pages[0].current = true
+  paginator.pages[1].page = 2
+  paginator.pages[1].url = "/news/page/2/"
+  paginator.pages[1].current = false
+/news/page/2/index.html
+  posts[0].url = "/elsewhere/"
+  paginator.page = 2
+  paginator.total_pages = 2
+  paginator.total_items = 3
+  paginator.per_page = 2
+  paginator.first_url = "/news/"
+  paginator.last_url = "/news/page/2/"
+  paginator.prev_url = "/news/"
+  paginator.next_url = ""
+  paginator.window[0].page = 1
+  paginator.window[0].url = "/news/"
+  paginator.window[0].current = false
+  paginator.window[1].page = 2
+  paginator.window[1].url = "/news/page/2/"
+  paginator.window[1].current = true
+  paginator.pages[0].page = 1
+  paginator.pages[0].url = "/news/"
+  paginator.pages[0].current = false
+  paginator.pages[1].page = 2
+  paginator.pages[1].url = "/news/page/2/"
+  paginator.pages[1].current = true
+/news/second/index.html
+  page.excerpt = "My excerpt"
+  page.title = "Second"
+  page.description = "The second one"
+  page.url = "/news/second/"
+  page.permalink = "https://all.example/team/news/second/"
+  page.content = "\u003ch2 id=\"part\"\u003ePart\u003c/h2\u003e\n\u003cp\u003eMore.\u003c/p\u003e\n"
+  page.is_post = true
+  page.has_toc = false
+  page.series_name = "Tale"
+  series_name = "Tale"
+  has_series = true
+  newer = null
+  older.url = "/news/first/"
+  older.tag_links[0].url = "/tags/one/"
+  older.tag_links[1].url = "/tags/big-idea/"
+  older.tag_links[2].url = "/tags/two/"
+/news/second/index.md
+/own/index.html
+  page.title = "Own"
+  page.url = "/own/"
+  page.permalink = "https://all.example/team/own/"
+  page.content = "\u003cp\u003eOwn.\u003c/p\u003e\n"
+  page.excerpt = "Own."
+  page.is_post = false
+/own/index.md
+/words.txt
+/robots.txt
+  ChatGPT-User Allow: /
+  GPTBot Disallow: /
+  * Allow: /
+/rss.xml
+  <title>All settings</title>
+  <description>A site with every setting</description>
+  <language>de</language>
+  <managingEditor>Ann</managingEditor>
+  <link>https://all.example/team/news/first/</link>
+  <pubDate>Fri, 02 Jan 2026 00:00:00 +0000</pubDate>
+/search-index.json
+/search/index.html
+  page.permalink = "https://all.example/team/search/"
+  page.title = "Search"
+  page.description = "Search this site"
+  page.url = "/search/"
+  page.is_post = false
+  search_entries[0].title = "Second"
+  search_entries[0].url = "/news/second/"
+  search_entries[0].kind = "post"
+  search_entries[0].description = "The second one"
+  search_entries[0].section = ""
+  search_entries[1].title = "First"
+  search_entries[1].url = "/news/first/"
+  search_entries[1].kind = "post"
+  search_entries[1].description = "The first one"
+  search_entries[1].section = ""
+  search_entries[2].title = "Third"
+  search_entries[2].url = "/elsewhere/"
+  search_entries[2].kind = "post"
+  search_entries[2].description = ""
+  search_entries[2].section = ""
+  search_entries[3].title = "List"
+  search_entries[3].url = "/all/"
+  search_entries[3].kind = "page"
+  search_entries[3].description = ""
+  search_entries[3].section = ""
+  search_entries[4].title = "More"
+  search_entries[4].url = "/more/"
+  search_entries[4].kind = "page"
+  search_entries[4].description = ""
+  search_entries[4].section = ""
+  search_entries[5].title = "Start"
+  search_entries[5].url = "/manual/"
+  search_entries[5].kind = "doc"
+  search_entries[5].description = ""
+  search_entries[5].section = ""
+  search_entries[6].title = "Use"
+  search_entries[6].url = "/manual/use/"
+  search_entries[6].kind = "doc"
+  search_entries[6].description = ""
+  search_entries[6].section = "use"
+  search_entries[7].title = "The letter B"
+  search_entries[7].url = "/manual/use/b/"
+  search_entries[7].kind = "doc"
+  search_entries[7].description = ""
+  search_entries[7].section = "use"
+  search_entries[8].title = "A"
+  search_entries[8].url = "/manual/use/a/"
+  search_entries[8].kind = "doc"
+  search_entries[8].description = ""
+  search_entries[8].section = "use"
+  site.page_script_tag = true
+  search_script = true
+/sitemap.xml
+no /news/first/index.html related[1].title = "Third"
+no /news/fourth/index.html
+/tags/big-idea/index.html
+  page.permalink = "https://all.example/team/tags/big-idea/"
+  page.title = "Tag: big idea"
+  page.description = "1 post tagged big idea"
+  page.url = "/tags/big-idea/"
+  page.is_post = false
+  tag.name = "big idea"
+  tag.slug = "big-idea"
+  tag.url = "/tags/big-idea/"
+  tag.count = 1
+  posts[0].url = "/news/first/"
+  paginator.page = 1
+  paginator.total_pages = 1
+  paginator.total_items = 1
+  paginator.per_page = 0
+  paginator.first_url = "/tags/big-idea/"
+  paginator.last_url = "/tags/big-idea/"
+  paginator.prev_url = ""
+  paginator.next_url = ""
+  paginator.window[0].page = 1
+  paginator.window[0].url = "/tags/big-idea/"
+  paginator.window[0].current = true
+  paginator.pages[0].page = 1
+  paginator.pages[0].url = "/tags/big-idea/"
+  paginator.pages[0].current = true
+/tags/index.html
+  page.permalink = "https://all.example/team/tags/"
+  page.title = "Tags"
+  page.description = "Browse posts by tag"
+  page.url = "/tags/"
+  page.is_post = false
+  tags[0].name = "big idea"
+  tags[0].slug = "big-idea"
+  tags[0].url = "/tags/big-idea/"
+  tags[0].count = 1
+  tags[1].name = "one"
+  tags[1].slug = "one"
+  tags[1].url = "/tags/one/"
+  tags[1].count = 3
+  tags[2].name = "two"
+  tags[2].slug = "two"
+  tags[2].url = "/tags/two/"
+  tags[2].count = 1
+/tags/one/index.html
+  page.permalink = "https://all.example/team/tags/one/"
+  page.title = "Tag: one"
+  page.description = "3 posts tagged one"
+  page.url = "/tags/one/"
+  page.is_post = false
+  tag.name = "one"
+  tag.slug = "one"
+  tag.url = "/tags/one/"
+  tag.count = 3
+  posts[0].url = "/news/second/"
+  posts[1].url = "/news/first/"
+  posts[2].url = "/elsewhere/"
+  paginator.page = 1
+  paginator.total_pages = 1
+  paginator.total_items = 3
+  paginator.per_page = 0
+  paginator.first_url = "/tags/one/"
+  paginator.last_url = "/tags/one/"
+  paginator.prev_url = ""
+  paginator.next_url = ""
+  paginator.window[0].page = 1
+  paginator.window[0].url = "/tags/one/"
+  paginator.window[0].current = true
+  paginator.pages[0].page = 1
+  paginator.pages[0].url = "/tags/one/"
+  paginator.pages[0].current = true
+/tags/two/index.html
+  page.permalink = "https://all.example/team/tags/two/"
+  page.title = "Tag: two"
+  page.description = "1 post tagged two"
+  page.url = "/tags/two/"
+  page.is_post = false
+  tag.name = "two"
+  tag.slug = "two"
+  tag.url = "/tags/two/"
+  tag.count = 1
+  posts[0].url = "/news/first/"
+  paginator.page = 1
+  paginator.total_pages = 1
+  paginator.total_items = 1
+  paginator.per_page = 0
+  paginator.first_url = "/tags/two/"
+  paginator.last_url = "/tags/two/"
+  paginator.prev_url = ""
+  paginator.next_url = ""
+  paginator.window[0].page = 1
+  paginator.window[0].url = "/tags/two/"
+  paginator.window[0].current = true
+  paginator.pages[0].page = 1
+  paginator.pages[0].url = "/tags/two/"
+  paginator.pages[0].current = true
+/topics/big/index.html
+  page.permalink = "https://all.example/team/topics/big/"
+  page.title = "Big things"
+  page.description = "Posts tagged one, two"
+  page.url = "/topics/big/"
+  page.is_post = false
+  topic.name = "Big things"
+  topic.slug = "big"
+  topic.url = "/topics/big/"
+  topic.count = 3
+  topic.tags[0] = "one"
+  topic.tags[1] = "two"
+  posts[0].url = "/news/second/"
+  posts[1].url = "/news/first/"
+  posts[2].url = "/elsewhere/"
+/topics/index.html
+  page.permalink = "https://all.example/team/topics/"
+  page.title = "Topics"
+  page.description = "Browse posts by topic"
+  page.url = "/topics/"
+  page.is_post = false
+  topics[0].name = "Big things"
+  topics[0].slug = "big"
+  topics[0].url = "/topics/big/"
+  topics[0].count = 3
+  topics[0].tags[0] = "one"
+  topics[0].tags[1] = "two"
+"#
