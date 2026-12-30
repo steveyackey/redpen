@@ -32,7 +32,7 @@ priv fn scaffold_write(root: str, rel: str, content: str) -> () needs { std.sys.
 pub fn scaffold_site(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
     let count = write_theme(dir)?
-    scaffold_write(dir, "site.yaml", SCAFFOLD_SITE_YAML)?
+    scaffold_write(dir, "site.yaml", "$SCAFFOLD_SITE_YAML\n# The redpen release this site was last updated to. `redpen update` changes it.\nredpen: $CLI_VERSION\n")?
     scaffold_write(dir, "content/posts/hello-world.md", SCAFFOLD_HELLO_POST)?
     scaffold_write(dir, "content/pages/about.md", SCAFFOLD_ABOUT_PAGE)?
     scaffold_write(dir, "content/docs/index.md", SCAFFOLD_DOCS_INDEX)?

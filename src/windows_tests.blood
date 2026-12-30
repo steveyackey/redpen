@@ -77,12 +77,12 @@ test "windows: an update swaps the program and keeps the old one when it is in u
         defer std.r#test.TempDir.close_quiet(move tmp)
         let exe = "${tmp.path()}/redpen.exe"
         std.sys.write_text(exe, "one")?
-        update_swap_program(exe, std.bytes.of_str("two"))?
+        let _ = removed(update_move_in(exe, std.bytes.of_str("two"))?)
         assert std.sys.Fs.read_text(exe)? == "two"
         assert !std.sys.Fs.exists("$exe.old")? && !std.sys.Fs.exists("$exe.new")?
         // A directory stands in for an old program that cannot be removed.
         std.sys.Fs.make_dir_all("$exe.old/busy")?
-        update_swap_program(exe, std.bytes.of_str("three"))?
+        let _ = removed(update_move_in(exe, std.bytes.of_str("three"))?)
         assert std.sys.Fs.read_text(exe)? == "three"
         assert std.sys.Fs.exists("$exe.old")?
     }

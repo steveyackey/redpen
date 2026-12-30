@@ -167,21 +167,12 @@ priv fn cmd_update_theme(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
     // The command as it works from here, for the messages.
     let cmd = "redpen update-theme${if opts.root == "." { "" } else { " ${shell_word(std.os.windows(), opts.root)}" }}"
     try {
-        let cfg = load_config(opts.root)?
-        for dir in [cfg.templates_dir.clone(), cfg.static_dir.clone()] {
-            if dir.starts_with("/") || safe_rel_path(dir) is .None { return cli_fail(json, "$dir is not a directory inside the site; nothing was changed") }
+        let plan = match plan_theme(opts.root)? {
+            .Ok(found) => found,
+            .Err(why) => return cli_fail(json, why),
         }
-        cfg.templates_dir = safe_rel_path(cfg.templates_dir) ?? ""
-        cfg.static_dir = safe_rel_path(cfg.static_dir) ?? ""
-        let templates_root = join_path(opts.root, cfg.templates_dir)
-        if !std.sys.Fs.exists(templates_root)? { return cli_fail(json, "no ${cfg.templates_dir} directory in ${opts.root}") }
-        if stat_or_none(templates_root) is .Some(s) && s.kind is .Symlink && leads_nowhere(templates_root) { return cli_fail(json, "$templates_root is a link that leads nowhere") }
+        let (cfg, templates, unread, items) = (plan.cfg.clone(), plan.templates.clone(), plan.unread.clone(), plan.items.clone())
         if opts.out is .Some(out) && bad_theme_out(opts.root, cfg, out)? is .Some(why) { return cli_fail(json, "$why; nothing was written") }
-        let templates: Map<str, str> = Map.new()
-        let unread: Vec<str> = Vec.new()
-        template_texts(templates_root, "", mut templates, mut unread)
-        let items = theme_items(opts.root, cfg)?
-        keep_together(mut items, templates)
         let updates: u64 = 0u64
         let behind: u64 = 0u64
         let waiting = false

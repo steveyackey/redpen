@@ -1,0 +1,89 @@
+namespace redpen
+
+// The table in site/content/docs/reference/site-config.md, written down a second time.
+test "version line: every pair of versions builds or stops as the table says" {
+    let parts: Vec<u64> = [0u64, 1u64, 2u64, 10u64]
+    let kinds: Vec<u64> = [0u64, 0u64, 0u64]
+    for a in parts { for b in parts { for c in parts { for x in parts { for y in parts { for z in parts {
+        let site = "$a.$b.$c"
+        let here = "$x.$y.$z"
+        let why = version_problem(Value.Str(site.clone()), here)
+        let want: u64 = if a == x && b <= y { 0u64 } else if a >= x { 1u64 } else { 2u64 }
+        kinds[want] += 1u64
+        let got: u64 = if why.is_empty() { 0u64 } else if why.contains("get a newer redpen") { 1u64 } else { 2u64 }
+        assert "$site on $here: $got" == "$site on $here: $want"
+        // Both versions are in the message, and what to do.
+        if want > 0u64 { assert why.contains("redpen $here.") && why.contains(if want == 1u64 { "redpen $site," } else { "redpen $a.x," }) && why.contains("`redpen update`") }
+    } } } } } }
+    for n in kinds { assert n > 100u64 }
+}
+
+test "version line: a site without one is a 0.x site, and what is not a full version stops the build" {
+    assert version_problem(Value.Null, "0.20.0").is_empty()
+    assert version_problem(Value.Null, "1.0.0").contains("made for redpen 0.x")
+    for bad in [Value.Str("0.20"), Value.Str("v0.20.0"), Value.Str("0.20.0-rc.1"), Value.Str("0.20.0 "), Value.Str("latest"), Value.Str(""), Value.Float(0.20), Value.UInt(1u64), Value.Bool(true), value_empty_map()] {
+        assert version_problem(bad, "0.20.0").contains("such as `redpen: 0.20.0`")
+    }
+}
+
+test "version line: it is set, replaced, and taken out, and nothing else changes" {
+    assert with_version_line("title: A\n", "0.20.0") == .Some("title: A\nredpen: 0.20.0\n")
+    assert with_version_line("title: A", "0.20.0") == .Some("title: A\nredpen: 0.20.0\n")
+    assert with_version_line("title: A\r\nx: 1\r\n", "0.20.0") == .Some("title: A\r\nx: 1\r\nredpen: 0.20.0\r\n")
+    assert with_version_line("redpen:   \"0.1.0\"  # mine\ntitle: A\n", "0.20.0") == .Some("redpen:   0.20.0  # mine\ntitle: A\n")
+    assert with_version_line("\u{feff}redpen: 0.1.0\ntitle: A\n", "0.20.0") == .Some("\u{feff}redpen: 0.20.0\ntitle: A\n")
+    assert with_version_line("a: 1\nredpen: 0.1.0\nb: 2\n", "") == .Some("a: 1\nb: 2\n")
+    assert with_version_line("a: 1\n", "") == .Some("a: 1\n")
+    assert with_version_line("# nothing yet\n", "0.20.0") == .Some("# nothing yet\nredpen: 0.20.0\n")
+    // The text of another setting is not the line.
+    assert with_version_line("about: |\n  redpen: 0.1.0\n", "0.20.0") == .Some("about: |\n  redpen: 0.1.0\nredpen: 0.20.0\n")
+    // A layout with no place for the line is left alone.
+    assert with_version_line("{title: A, x: 1}\n", "0.20.0") == .None
+    assert with_version_line("title: A\n...\n", "0.20.0") == .None
+}
+
+priv fn vl_line(mut d: Dice) -> str {
+    let key = d.pick(["title", "nav", "x-y", "über", "theme", "redpens", "my.redpen"])
+    let n = d.roll(1000000u64)
+    match d.roll(9u64) {
+        0 => "# redpen: 0.0.1 a comment\n",
+        1 => "\n",
+        2 => "$key$n: \"redpen: 0.0.1\"   # why\n",
+        3 => "$key$n:\n  - redpen: 0.0.1\n  - 'it''s'\n",
+        4 => "$key$n: |\n  redpen: 0.0.1\n\n    deeper\n",
+        5 => "$key$n: {redpen: 0.0.1, b: [1, 2]}\n",
+        6 => "$key$n:   3.50\n",
+        7 => "$key$n: 'a # b'\n",
+        _ => "$key$n: ~\n",
+    }
+}
+
+test "version line: any site.yaml keeps every other byte across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    let replaced: u64 = 0u64
+    let written: u64 = 0u64
+    for _ in 0u64..40u64 {
+        let before = if d.roll(5u64) == 0u64 { "\u{feff}" } else { "" }
+        let after = ""
+        for _ in 0u64..d.roll(6u64) { before.push(vl_line(mut d)) }
+        for _ in 0u64..d.roll(6u64) { after.push(vl_line(mut d)) }
+        let has = d.roll(2u64) == 0u64
+        let (open, close) = (d.pick([" ", "  ", " \"", " '"]), d.pick(["", "  # keep", " "]))
+        let quote = if open.ends_with("\"") { "\"" } else if open.ends_with("'") { "'" } else { "" }
+        let blank = open[0u64..open.len() - quote.len()]
+        let end = if d.roll(2u64) == 0u64 { "\n" } else { "\r\n" }
+        let text = (if has { "${before}redpen:${open}0.1.7$quote$close\n$after" } else { "$before$after" }).replace("\n", end)
+        let want = (if has { "${before}redpen:${blank}0.20.0$close\n$after" } else { "$before${after}redpen: 0.20.0\n" }).replace("\n", end)
+        let eol = if text.contains("\r\n") { "\r\n" } else { "\n" }
+        if !has && eol != end { want = "${text}redpen: 0.20.0\n" }
+        let Option.Some(got) = with_version_line(text, "0.20.0") else { continue }
+        written += 1u64
+        if has { replaced += 1u64 }
+        assert got == want
+        // Twice is the same as once, and without the line there is only the rest.
+        assert with_version_line(got, "0.20.0") == .Some(got.clone())
+        assert with_version_line(got, "") == .Some("$before$after".replace("\n", end))
+    }
+    // Most of them have a place for the line.
+    assert written > 30u64 && replaced > 5u64
+}

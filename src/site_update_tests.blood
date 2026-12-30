@@ -1,0 +1,386 @@
+namespace redpen
+
+// `Process.Test` runs nothing and says that it went well, so in these tests the newest release is not
+// known, and `redpen update` is about the site alone. `scripts/test-update.sh` has a real new program.
+
+/// A site as `release` made it, without the version line, which came later.
+priv fn su_site(root: str, kind: str, release: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    theme_test_site(root, kind, release)?
+    std.sys.write_text("$root/site.yaml", with_version_line(std.sys.Fs.read_text("$root/site.yaml")?, "") ?? "")?
+}
+
+/// Whether the two sites have the same files.
+priv fn su_same(a: Map<str, str>, b: Map<str, str>) -> bool {
+    if a.len() != b.len() { return false }
+    for path in a.keys() { if a.lookup(path) != b.lookup(path) { return false } }
+    true
+}
+
+priv fn su_release(kind: str, release: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let root = "/$kind-$release"
+    su_site(root, kind, release)?
+    let old = theme_test_files(root)?
+    // The promise, before anybody updates anything.
+    assert cli_test_run(["check", root.clone()]).0 == 0u8
+    let shown = cli_test_run(["update", root.clone(), "--check"])
+    assert shown.0 == 0u8 && shown.1.contains("site.yaml says redpen: $CLI_VERSION\n")
+    assert su_same(theme_test_files(root)?, old) && !std.sys.Fs.exists("$root/$EDIT_TRASH")?
+    let done = cli_test_run(["update", root.clone(), "--yes"])
+    assert done.0 == 0u8 && done.1.contains("Updated this site.") && !done.1.contains("stay as they are")
+    let now = theme_test_files(root)?
+    for f in theme_history(kind) { assert now.lookup(f.path) == .Some(f.versions[f.versions.len() - 1u64].text.clone()) }
+    for path in old.keys() {
+        if path.starts_with("templates/") || path.starts_with("static/") { continue }
+        assert now.lookup(path) == (if path == "site.yaml" { with_version_line(old.lookup(path) ?? "", CLI_VERSION) } else { old.lookup(path) })
+    }
+    for cmd in ["check", "build", "audit"] { assert cli_test_run([cmd.clone(), root.clone()]).0 == 0u8 }
+    std.sys.Fs.remove_tree("$root/public")?
+    // The second time there is nothing left to do.
+    assert cli_test_run(["update", root.clone(), "--yes"]).1.ends_with("redpen $CLI_VERSION and this site are up to date.\n")
+    assert su_same(theme_test_files(root)?, now)
+    assert cli_test_run(["update", root.clone(), "--undo"]).0 == 0u8
+    assert su_same(theme_test_files(root)?, old)
+    assert cli_test_run(["update", root.clone(), "--undo"]).2.contains("there is no update to undo")
+}
+
+/// Each fourth release of `kind`, from the one at `first` on: a test may take 30 seconds, also on a slow machine.
+priv fn su_releases(kind: str, first: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Env.TestControl, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    theme_test_temp("")?
+    let releases = theme_test_releases(kind)
+    for i in 0..releases.len() { if i % 4u64 == first { su_release(kind, releases[i])? } }
+}
+
+test "update: a site from any release of the starter is shown, updated, and put back, part 1 of 4" {
+    // On Windows, `scripts/test-update.sh` does it: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { su_releases("starter", 0u64)? }
+}
+
+test "update: a site from any release of the starter is shown, updated, and put back, part 2 of 4" {
+    // On Windows, `scripts/test-update.sh` does it: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { su_releases("starter", 1u64)? }
+}
+
+test "update: a site from any release of the starter is shown, updated, and put back, part 3 of 4" {
+    // On Windows, `scripts/test-update.sh` does it: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { su_releases("starter", 2u64)? }
+}
+
+test "update: a site from any release of the starter is shown, updated, and put back, part 4 of 4" {
+    // On Windows, `scripts/test-update.sh` does it: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { su_releases("starter", 3u64)? }
+}
+
+test "update: a site from any release of the theme is shown, updated, and put back, part 1 of 4" {
+    // On Windows, `scripts/test-update.sh` does it: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { su_releases("theme", 0u64)? }
+}
+
+test "update: a site from any release of the theme is shown, updated, and put back, part 2 of 4" {
+    // On Windows, `scripts/test-update.sh` does it: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { su_releases("theme", 1u64)? }
+}
+
+test "update: a site from any release of the theme is shown, updated, and put back, part 3 of 4" {
+    // On Windows, `scripts/test-update.sh` does it: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { su_releases("theme", 2u64)? }
+}
+
+test "update: a site from any release of the theme is shown, updated, and put back, part 4 of 4" {
+    // On Windows, `scripts/test-update.sh` does it: see theme_test_temp.
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { su_releases("theme", 3u64)? }
+}
+
+test "update: what a person edited, removed, or wrote stays, and is named" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_temp("")?
+        su_site("/s", "starter", "0.8.0")?
+        std.sys.write_text("/s/templates/search.html", "${std.sys.Fs.read_text("/s/templates/search.html")?}<!-- mine -->\n")?
+        std.sys.write_text("/s/templates/mine.html", "<p>mine</p>")?
+        std.sys.Fs.remove("/s/templates/tags.html")?
+        let old = theme_test_files("/s")?
+        let done = cli_test_run(["update", "/s", "--yes"])
+        assert done.0 == 0u8
+        assert done.1.contains("templates/search.html, because you edited it") && done.1.contains("`redpen update-theme /s --diff`")
+        let now = theme_test_files("/s")?
+        for path in ["templates/search.html", "templates/mine.html", "content/pages/about.md"] { assert now.lookup(path) == old.lookup(path) }
+        assert !now.contains("templates/tags.html")
+        let updated: u64 = 0u64
+        for path in old.keys() { if path.starts_with("templates/") && now.lookup(path) != old.lookup(path) { updated += 1u64 } }
+        assert updated > 1u64
+        // An edited file with a newer version is no reason to update again.
+        let json = cli_test_run(["update", "/s", "--check", "--json"]).1
+        assert json.contains("\"status\":\"edited\"") && json.contains("\"site\":{\"from\":\"$CLI_VERSION\",\"to\":\"$CLI_VERSION\",\"update_available\":false")
+    }
+}
+
+/// Run an update that has to be refused, with `says` as the reason, and see that nothing changed.
+priv fn su_refused(root: str, says: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
+    let old = theme_test_files(root)?
+    let r = cli_test_run(["update", root.clone(), "--yes"])
+    assert "${r.0} ${r.2.contains("nothing was changed")} ${if r.2.contains(says) { says } else { r.2 }}" == "1 true $says"
+    let j = cli_test_run(["update", root.clone(), "--yes", "--json"])
+    assert j.0 == 1u8 && j.1.starts_with("{\"ok\":false") && j.2.is_empty()
+    // A look is no failure, and has the reason too.
+    let c = cli_test_run(["update", root.clone(), "--check"])
+    assert c.0 == 0u8 && c.1.contains("This site can't be updated now.") && c.1.contains(says)
+    assert su_same(theme_test_files(root)?, old) && !std.sys.Fs.exists("$root/$EDIT_TRASH")?
+}
+
+test "update: a site that is broken, would break, or is from the future is not touched" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_temp("")?
+        su_site("/s", "starter", "0.4.0")?
+        let config = std.sys.Fs.read_text("/s/site.yaml")?
+        scaffold_write("/s", "content/pages/bad.md", "---\ntitle: Bad\ntemplate: none.html\n---\n\nx\n")?
+        su_refused("/s", "none.html")?
+        std.sys.Fs.remove("/s/content/pages/bad.md")?
+        // The new base.html loads this file, whose script is not redpen's.
+        scaffold_write("/s", "templates/partials/page-script.html", "<script>alert(1)</script>")?
+        std.sys.write_text("/s/site.yaml", "${config}page_script: true\n")?
+        su_refused("/s", "index.html")?
+        std.sys.Fs.remove("/s/templates/partials/page-script.html")?
+        for later in ["99.0.0", "0.999.0"] {
+            std.sys.write_text("/s/site.yaml", "${config}redpen: $later\n")?
+            su_refused("/s", "made for redpen $later")?
+        }
+        std.sys.write_text("/s/site.yaml", "${config}redpen: soon\n")?
+        su_refused("/s", "must be a full version")?
+        std.sys.write_text("/s/site.yaml", "{title: A, base_url: \"https://example.com\"}\n")?
+        su_refused("/s", "Add the line `redpen: $CLI_VERSION`")?
+        std.sys.write_text("/s/site.yaml", "title: [\n")?
+        su_refused("/s", "yaml error")?
+    }
+}
+
+test "update: undo keeps what changed since, and refuses when that is a theme file" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_temp("")?
+        su_site("/s", "starter", "0.8.0")?
+        let old = theme_test_files("/s")?
+        assert cli_test_run(["update", "/s", "--yes"]).0 == 0u8
+        let base = std.sys.Fs.read_text("/s/templates/base.html")?
+        // A changed theme file: all stays.
+        std.sys.write_text("/s/templates/base.html", "$base<!-- mine -->")?
+        let now = theme_test_files("/s")?
+        let r = cli_test_run(["update", "/s", "--undo"])
+        assert r.0 == 1u8 && r.2.contains("templates/base.html changed since the update; nothing was changed")
+        assert su_same(theme_test_files("/s")?, now)
+        std.sys.write_text("/s/templates/base.html", base)?
+        // Another title: only the version line goes. A page of today stays too.
+        std.sys.write_text("/s/site.yaml", std.sys.Fs.read_text("/s/site.yaml")?.replace("My Site", "Our Site"))?
+        scaffold_write("/s", "content/pages/new.md", "---\ntitle: New\n---\n\nx\n")?
+        assert cli_test_run(["update", "/s", "--undo", "--json"]).1.starts_with("{\"ok\":true,\"undone\":true,\"version\":null")
+        let back = theme_test_files("/s")?
+        assert back.lookup("site.yaml") == .Some((old.lookup("site.yaml") ?? "").replace("My Site", "Our Site"))
+        assert back.lookup("templates/base.html") == old.lookup("templates/base.html") && back.contains("content/pages/new.md") && !back.contains("templates/partials/icon.html")
+        assert cli_test_run(["build", "/s"]).0 == 0u8
+    }
+}
+
+test "update: a record from somebody else writes nowhere but in the theme and site.yaml" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_temp("")?
+        let _ = scaffold_site("/s")?
+        std.sys.write_text("/out.txt", "mine")?
+        let old = theme_test_files("/s")?
+        for path in ["../out.txt", "/out.txt", "templates/../../out.txt", "content/pages/about.md", "templates", "AGENTS.md", ".redpen-trash/x", ""] {
+            let text = if path.contains("out") { "mine" } else if old.contains(path) { old.lookup(path) ?? "" } else { "" }
+            scaffold_write("/s", "$EDIT_TRASH/$UPDATE_RECORD", "{\"from\":\"\",\"to\":\"\",\"files\":[{\"path\":\"$path\",\"before\":\"evil\",\"hash\":\"${source_hash(text)}\"}]}")?
+            let r = cli_test_run(["update", "/s", "--undo"])
+            assert r.0 == 1u8 && r.2.contains("which no update changes")
+            assert std.sys.Fs.read_text("/out.txt")? == "mine" && su_same(theme_test_files("/s")?, old)
+        }
+        for text in ["", "{}", "[1]", "{\"files\":3}"] {
+            scaffold_write("/s", "$EDIT_TRASH/$UPDATE_RECORD", text)?
+            assert cli_test_run(["update", "/s", "--undo"]).0 == 1u8
+        }
+    }
+}
+
+// ---- Writes that fail ------------------------------------------------------
+
+/// A small site with an update that replaces two files, adds one in a new folder, and moves the version on.
+priv fn su_small() -> SiteUpdate needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let items: Vec<ThemeItem> = [theme_test_item("templates/base.html", "old base", "new base"), theme_test_item("static/style.css", "old css", "new css"), theme_test_item("templates/partials/new.html", "", "new part")]
+    items[2].state = .New
+    for f in [("templates/base.html", "old base"), ("static/style.css", "old css"), ("site.yaml", "title: A\n"), ("content/a.md", "text")] { scaffold_write("/s", f.0, f.1)? }
+    SiteUpdate { root: "/s", from: "", to: "0.20.0", items: items, theme_note: "", config: "title: A\n", new_config: "title: A\nredpen: 0.20.0\n", refusal: "", problems: Vec.new(), pages: page_changes("/none", "/none")?, hooks: false }
+}
+
+/// Let the `n`th write, or the `n`th change of names, of the disk fail.
+priv fn su_fault(n: u64, names: bool) needs { std.sim.Disk } {
+    std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: if names { 0u64 } else { n }, space: 0u64, meta_eio_at: if names { n } else { 0u64 } })
+}
+
+test "update: whichever write fails, the site is as before or fully updated" {
+    if std.os.windows() { return }
+    let failed: u64 = 0u64
+    let done: u64 = 0u64
+    let undo_failed: u64 = 0u64
+    for names in [false, true] { for n in 1u64..80u64 {
+        provide { std.sim.SimDisk, std.sys.SimFs, std.tasks.PoolTasks } {
+            let u = su_small()?
+            let old = theme_test_files("/s")?
+            su_fault(n, names)
+            let r: Result<(), str> = try { apply_site_update(u)? } catch { std.sys.IoError { .. } => .Err("nothing was changed") }
+            su_fault(0u64, false)
+            let now = theme_test_files("/s")?
+            if r is .Err(why) {
+                failed += 1u64
+                assert why.contains("nothing was changed")
+                assert su_same(now, old)
+                assert !std.sys.Fs.exists("/s/$EDIT_TRASH/$UPDATE_RECORD")?
+                continue
+            }
+            done += 1u64
+            assert now.lookup("site.yaml") == .Some(u.new_config.clone()) && now.lookup("templates/base.html") == .Some("new base") && now.lookup("templates/partials/new.html") == .Some("new part")
+            // The same for the way back.
+            su_fault(n, names)
+            let b: Result<(str, u64), str> = try { undo_site_update("/s")? } catch { std.sys.IoError { .. } => .Err("nothing was changed"), yaml.Error { .. } => .Err(""), std.Malformed { .. } => .Err("") }
+            su_fault(0u64, false)
+            if b is .Err(why) {
+                undo_failed += 1u64
+                assert why.contains("nothing was changed") && su_same(theme_test_files("/s")?, now)
+            } else { assert su_same(theme_test_files("/s")?, old) }
+        }
+    } }
+    assert failed > 8u64 && done > 40u64 && undo_failed > 4u64
+}
+
+test "update: one that was killed half way can be finished and can be undone" {
+    // Every subset of its files may have been written.
+    for finish in [false, true] { for mask in 0u64..16u64 {
+        provide { std.sys.MemFs, std.tasks.PoolTasks } {
+            let u = su_small()?
+            let old = theme_test_files("/s")?
+            assert apply_site_update(u)? is .Ok(_)
+            let new = theme_test_files("/s")?
+            let paths = ["templates/base.html", "static/style.css", "site.yaml", "templates/partials/new.html"]
+            for i in 0u64..4u64 {
+                if mask >> i & 1u64 == 1u64 { continue }
+                if old.lookup(paths[i]) is .Some(text) { std.sys.write_text("/s/${paths[i]}", text)? } else { std.sys.Fs.remove("/s/${paths[i]}")? }
+            }
+            if finish {
+                // What a new plan finds: only what is still old.
+                for i in 0..u.items.len() { if theme_test_files("/s")?.lookup(u.items[i].path) == .Some(u.items[i].new.clone()) { u.items[i].state = .Current } }
+                u.config = std.sys.Fs.read_text("/s/site.yaml")?
+                assert apply_site_update(u)? is .Ok(_)
+                assert su_same(theme_test_files("/s")?, new)
+            } else {
+                assert undo_site_update("/s")? is .Ok(_)
+                assert su_same(theme_test_files("/s")?, old)
+            }
+        }
+    } }
+}
+
+test "update: undo gives the old bytes back or names the edited file across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    let refused: u64 = 0u64
+    let undone: u64 = 0u64
+    for _ in 0u64..12u64 {
+        provide { std.sys.MemFs, std.tasks.PoolTasks } {
+            let u = su_small()?
+            let old = theme_test_files("/s")?
+            assert apply_site_update(u)? is .Ok(_)
+            let edited = ""
+            let title = "A"
+            for path in ["templates/base.html", "static/style.css", "templates/partials/new.html"] {
+                if d.roll(5u64) > 0u64 { continue }
+                if d.roll(2u64) == 0u64 { std.sys.Fs.remove("/s/$path")? } else { std.sys.write_text("/s/$path", d.pick(["", "mine", "new base "]))? }
+                // Removing what the update added is half of undoing it.
+                if std.sys.Fs.exists("/s/$path")? || path != "templates/partials/new.html" { if edited.is_empty() { edited = path.clone() } }
+            }
+            if d.roll(2u64) == 0u64 {
+                title = d.pick(["B", "C # x", "\"D\""])
+                std.sys.write_text("/s/site.yaml", "title: $title\nredpen: 0.20.0\nnew: 1\n")?
+            }
+            std.sys.write_text("/s/content/a.md", d.pick(["text", "more"]))?
+            let now = theme_test_files("/s")?
+            let r = undo_site_update("/s")?
+            if r is .Err(why) {
+                refused += 1u64
+                assert why.contains(edited) && !edited.is_empty() && su_same(theme_test_files("/s")?, now)
+                continue
+            }
+            undone += 1u64
+            assert edited.is_empty()
+            if title != "A" { old.insert("site.yaml", "title: $title\nnew: 1\n") }
+            old.insert("content/a.md", now.lookup("content/a.md") ?? "")
+            assert su_same(theme_test_files("/s")?, old)
+        }
+    }
+    assert refused > 0u64 && undone > 0u64
+}
+
+// ---- The version line in the other commands --------------------------------
+
+test "version line: new sites have it, and only an update writes it" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_temp("")?
+        assert cli_test_new_site("/s") == 0u8
+        let config = std.sys.Fs.read_text("/s/site.yaml")?
+        assert config.ends_with("\nredpen: $CLI_VERSION\n") && load_config("/s")?.version_problem.is_empty()
+        std.sys.write_text("/s/site.yaml", config.replace("redpen: $CLI_VERSION", "redpen: 0.1.0"))?
+        for line in ["build /s", "check /s", "audit /s", "inspect /s", "update-theme /s --apply", "update /s", "update /s --json", "update /s --check", "new post Hello /s"] {
+            let _ = cli_test_run(theme_test_args(line, ""))
+            assert std.sys.Fs.read_text("/s/site.yaml")?.contains("\nredpen: 0.1.0\n")
+        }
+        let site = Preview.open("/s", false)
+        assert site.error is .None
+        assert std.sys.Fs.read_text("/s/site.yaml")?.contains("\nredpen: 0.1.0\n")
+    }
+}
+
+test "version line: build, check, and the preview stop at a site that is not for this redpen, before any hook" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        theme_test_temp("")?
+        assert cli_test_new_site("/s") == 0u8
+        assert cli_test_run(["build", "/s"]).0 == 0u8
+        let page = std.sys.Fs.read_text("/s/public/index.html")?
+        let config = std.sys.Fs.read_text("/s/site.yaml")?
+        std.sys.write_text("/s/site.yaml", "${config.replace("redpen: $CLI_VERSION", "redpen: 99.1.0")}title2: x\nhooks:\n  before_build: make things\n  later_build: x\n")?
+        for line in ["build /s", "build /s --hooks", "check /s", "build /s --json"] {
+            let r = cli_test_run(theme_test_args(line, ""))
+            assert r.0 == 1u8 && "${r.1}${r.2}".contains("site.yaml: this site is made for redpen 99.1.0, and this is redpen $CLI_VERSION.")
+            assert !r.2.contains("later_build") && !r.2.contains("before_build")
+        }
+        assert std.sys.Fs.read_text("/s/public/index.html")? == page
+        assert (Preview.open("/s", false).error ?? "").contains("made for redpen 99.1.0")
+        // One release within the same row of fixes is fine.
+        let numbers = update_parse_version(CLI_VERSION) ?? (0u64, 0u64, 0u64)
+        std.sys.write_text("/s/site.yaml", config.replace("redpen: $CLI_VERSION", "redpen: ${numbers.0}.${numbers.1}.${numbers.2 + 7u64}"))?
+        assert cli_test_run(["build", "/s"]).0 == 0u8 && Preview.open("/s", false).error is .None
+        // Only an update never goes back.
+        assert cli_test_run(["update", "/s", "--yes"]).0 == 1u8
+    }
+}
+
+test "update: what goes together, and where it needs a site" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/empty")?
+        for line in ["update --undo --yes", "update --check --yes", "update --soon", "update a b"] { assert cli_test_run(theme_test_args(line, "")).0 == 2u8 }
+        assert cli_test_run(["update", "/empty"]).2.contains("there is no site.yaml in /empty")
+        assert cli_test_run(["update", "/empty", "--undo"]).2.contains("there is no site.yaml in /empty")
+    }
+}
+
+test "update: the task for the next release keeps the names of its fields" {
+    let t = UpdateTask { root: "a \"b\"", json: true, check: false, yes: true, program: "/bin/redpen", from: "0.20.0", tag: "v0.21.0", before: "/tmp/x", nix: false, note: "" }
+    assert task_json(t) == "{\"root\":\"a \\\"b\\\"\",\"program\":\"/bin/redpen\",\"from\":\"0.20.0\",\"tag\":\"v0.21.0\",\"before\":\"/tmp/x\",\"json\":true,\"check\":false,\"yes\":true}"
+    assert task_json(task_from_json(task_json(t))) == task_json(t)
+}

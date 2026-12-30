@@ -90,12 +90,12 @@ pub fn update_version_text(tag: str) -> str {
     if t.starts_with("v") { t[1..t.len()].clone() } else { t.clone() }
 }
 
-pub const UPDATE_SCRIPT: str = """
+/// Download a release, compare its checksum, and unpack it in the folder it was given.
+const UPDATE_FETCH_SCRIPT: str = """
 set -eu
 tmp=$$1
 asset=$$2
 base=$$3
-dest=$$4
 cd "$$tmp"
 curl -fsSL -H 'User-Agent: redpen' -o "$$asset" "$$base/$$asset"
 curl -fsSL -H 'User-Agent: redpen' -o "$$asset.sha256" "$$base/$$asset.sha256"
@@ -110,150 +110,493 @@ if [ "$$expected" != "$$actual" ]; then
   exit 1
 fi
 tar -xzf "$$asset" -C "$$tmp" redpen
-mkdir -p "$$(dirname "$$dest")"
-cp "$$tmp/redpen" "$$dest.new"
+"""
+
+/// Put the new program beside the one it replaces, and keep a copy of that one.
+const UPDATE_STAGE_SCRIPT: str = """
+set -eu
+new=$$1
+dest=$$2
+trap 'rm -f "$$dest.new" "$$dest.old"' EXIT
+cp "$$new" "$$dest.new"
 chmod 755 "$$dest.new"
-mv -f "$$dest.new" "$$dest"
+cp -p "$$dest" "$$dest.old"
+trap - EXIT
 """
 
 pub const UPDATE_USAGE: str = """
-Usage: redpen update [options]
+Usage: redpen update [DIR] [options]
 
-Update the redpen binary from the latest GitHub release.
+Bring redpen up to date, and the site in DIR or in the current directory.
+
+In a site, it shows what would change and asks before it writes anything. Files that you edited
+stay as they are. Without a terminal, only redpen is updated, unless there is --yes.
 
 Options:
-  --check     Report current and latest versions without changing anything
-  --force     Reinstall even when already up to date
-  --json      Print machine-readable JSON
+  --check     Show what is new, and change nothing
+  --yes       Update redpen and the site without asking
+  --undo      Put the files of the site back as they were before its last update
+  --force     Reinstall redpen even when it is up to date
+  --json      Print machine-readable JSON, and don't ask
   -h, --help  Show this help
 
 Nix-managed installs (flake/profile) cannot self-replace; update them with
-`nix profile upgrade redpen` or `nix flake update` instead.
+`nix profile upgrade redpen` or `nix flake update` instead. Then `redpen update` updates the site.
 """
 
 const UPDATE_DOCKER: str = "this redpen comes from a Docker image; get the newest one with: docker pull ghcr.io/steveyackey/redpen"
 
 const UPDATE_NIX_MANAGED: str = "redpen is installed from Nix; update it with `nix profile upgrade redpen` or `nix flake update`"
 
-priv fn update_unix(tmp: str, asset: str, base: str, self_path: str) -> Option<str> needs { std.sys.Process } fails { std.sys.IoError } {
+/// Run a shell script with these arguments. Returns what went wrong, if anything.
+priv fn run_update_script(script: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } fails { std.sys.IoError } {
     let sh = std.sys.command("sh")
-    for a in ["-c", UPDATE_SCRIPT.clone(), "redpen-update", tmp.clone(), asset.clone(), base.clone(), self_path.clone()] { std.sys.arg(mut sh, a) }
+    for a in ["-c", script.clone(), "redpen-update"] { std.sys.arg(mut sh, a) }
+    for a in args { std.sys.arg(mut sh, a) }
     let res = std.sys.Process.run_status(sh)?
     if res.status is std.sys.Exit.Code { code: 0 } { return .None }
     let detail = if !res.stderr.trim().is_empty() { res.stderr.trim() } else { res.stdout.trim() }
     .Some(if detail.is_empty() { "update failed" } else { detail.clone() })
 }
 
-pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs } {
-    let json = false
-    let check_only = false
-    let force = false
-    for i in 0..args.len() {
-        let a = args[i].clone()
-        if a == "--json" {
-            json = true
-        } else if a == "--check" {
-            check_only = true
-        } else if a == "--force" {
-            force = true
-        } else if a == "-h" || a == "--help" {
-            cli_print("${UPDATE_USAGE}\n")
-            return 0u8
-        } else if a.starts_with("-") && a.len() > 1u64 {
-            return cli_usage_error("unknown option `$a` for update")
-        } else {
-            return cli_usage_error("unexpected argument `$a` for update")
-        }
-    }
-    if std.sys.Env.var("REDPEN_DOCKER") == .Some("1") {
-        return cli_fail(json, UPDATE_DOCKER)
-    }
+/// Download `asset` to `tmp`, verify it, and unpack it there. Returns what went wrong, if anything.
+priv fn fetch_program(tmp: str, asset: str, base: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    if std.os.windows() { fetch_windows(tmp, asset, base)? } else { run_update_script(UPDATE_FETCH_SCRIPT, [tmp.clone(), asset.clone(), base.clone()])? }
+}
+
+/// The program that `fetch_program` left in `tmp`.
+priv fn fetched_program(tmp: str) -> str { "$tmp/redpen${if std.os.windows() { ".exe" } else { "" }}" }
+
+/// Put `program` in the place of `dest`. Gives where the old one is now, or what went wrong, and then
+/// the old one is still in its place.
+priv fn replace_program(program: str, dest: str) -> Result<str, str> needs { std.sys.Fs, std.sys.Process } {
     try {
-        let self_path = std.sys.Process.self_path() ?? ""
-        let nix_managed = update_nix_managed(self_path)
-        let cmd = std.sys.command(if std.os.windows() { windows_program("curl.exe") } else { "curl" })
-        std.sys.arg(mut cmd, "-fsSL")
-        std.sys.arg(mut cmd, "-H")
-        std.sys.arg(mut cmd, "User-Agent: redpen")
-        std.sys.arg(mut cmd, UPDATE_API_URL)
-        let out = std.sys.Process.run_status(cmd)?
-        let ok = out.status is std.sys.Exit.Code { code: 0 }
-        if !ok {
-            let detail = if out.stderr.trim().is_empty() { "could not fetch latest release from GitHub" } else { out.stderr.trim().clone() }
-            return cli_fail(json, detail)
+        if std.os.windows() { return .Ok(update_move_in(dest, std.sys.Fs.read(program)?)?) }
+        if run_update_script(UPDATE_STAGE_SCRIPT, [program.clone(), dest.clone()])? is .Some(why) { return .Err(why) }
+        // One step, so there is a program at every moment.
+        try { std.sys.Fs.rename("$dest.new", dest)? } catch {
+            std.sys.IoError { kind, path } => {
+                let _ = (removed("$dest.new"), removed("$dest.old"))
+                return .Err(cli_io_message(kind, path))
+            },
         }
-        let tag = update_tag_from_json(out.stdout) ?? return cli_fail(json, "latest release response did not contain tag_name")
-        let latest = update_version_text(tag)
-        let current = CLI_VERSION.clone()
-        let available = update_is_newer(tag, current)
-        if check_only {
-            if json {
-                let m = Map.new()
-                m.insert("ok", Value.Bool(true))
-                m.insert("current", Value.Str(current.clone()))
-                m.insert("latest", Value.Str(latest.clone()))
-                m.insert("tag", Value.Str(tag.clone()))
-                m.insert("update_available", Value.Bool(available))
-                m.insert("nix_managed", Value.Bool(nix_managed))
-                cli_print("${value_json(Value.Map(m))}\n")
-            } else {
-                cli_print("current: $current\nlatest: $latest ($tag)\n")
-                if available {
-                    cli_print("update available: run `redpen update`\n")
-                } else {
-                    cli_print("redpen is up to date\n")
-                }
-            }
-            return 0u8
+        .Ok("$dest.old")
+    } catch { std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)) }
+}
+
+/// Take `replace_program` back. Returns what went wrong, if anything.
+priv fn restore_program(old: str, dest: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        // A program that runs can be renamed on Windows, but nothing can be put over it.
+        if std.os.windows() { std.sys.Fs.rename(dest, "$dest.new")? }
+        std.sys.Fs.rename(old, dest)?
+        let _ = removed("$dest.new")
+        .None
+    } catch { std.sys.IoError { kind, path } => .Some("${cli_io_message(kind, path)}; the redpen from before is at $old") }
+}
+
+priv struct UpdateArgs {
+    root: str
+    /// Whether DIR was given.
+    named: bool
+    json: bool
+    check: bool
+    force: bool
+    yes: bool
+    undo: bool
+}
+
+priv fn parse_update_args(args: Vec<str>) -> UpdateArgs fails { CliUsageError } {
+    let o = UpdateArgs { root: ".", named: false, json: false, check: false, force: false, yes: false, undo: false }
+    for a in args {
+        if a == "--json" {
+            o.json = true
+        } else if a == "--check" {
+            o.check = true
+        } else if a == "--force" {
+            o.force = true
+        } else if a == "--yes" {
+            o.yes = true
+        } else if a == "--undo" {
+            o.undo = true
+        } else if a.starts_with("-") && a.len() > 1u64 {
+            fail CliUsageError { message: "unknown option `$a` for update" }
+        } else if o.named {
+            fail CliUsageError { message: "unexpected argument `$a` for update" }
+        } else {
+            o.root = a.clone()
+            o.named = true
         }
-        if !available && !force {
-            if json {
-                let m = Map.new()
-                m.insert("ok", Value.Bool(true))
-                m.insert("updated", Value.Bool(false))
-                m.insert("current", Value.Str(current.clone()))
-                m.insert("latest", Value.Str(latest.clone()))
-                cli_print("${value_json(Value.Map(m))}\n")
-            } else {
-                cli_print("redpen $current is up to date\n")
-            }
-            return 0u8
+    }
+    if o.undo && (o.check || o.force || o.yes) { fail CliUsageError { message: "`--undo` goes without `--check`, `--yes` and `--force`" } }
+    if o.check && o.yes { fail CliUsageError { message: "`--check` changes nothing, so it goes without `--yes`" } }
+    o
+}
+
+/// The newest release.
+priv struct Release {
+    tag: str
+    /// What GitHub said about it.
+    about: str
+}
+
+/// Ask GitHub for the newest release, or say why that failed.
+priv fn latest_release() -> Result<Release, str> needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let cmd = std.sys.command(if std.os.windows() { windows_program("curl.exe") } else { "curl" })
+    for a in ["-fsSL", "-H", "User-Agent: redpen", UPDATE_API_URL.clone()] { std.sys.arg(mut cmd, a) }
+    let out = std.sys.Process.run_status(cmd)?
+    if !(out.status is std.sys.Exit.Code { code: 0 }) { return .Err(if out.stderr.trim().is_empty() { "could not fetch latest release from GitHub" } else { out.stderr.trim().clone() }) }
+    let tag = update_tag_from_json(out.stdout) ?? return .Err("latest release response did not contain tag_name")
+    .Ok(Release { tag: tag, about: out.stdout })
+}
+
+/// What `redpen update` has found out before it looks at a site.
+priv struct UpdateTask {
+    root: str
+    json: bool
+    check: bool
+    yes: bool
+    /// The program to replace with this one, or empty when it stays.
+    program: str
+    /// The version of that program, or of this one.
+    from: str
+    /// The newest release, or empty when that is not known.
+    tag: str
+    /// A build of the site by the program to replace, or empty.
+    before: str
+    nix: bool
+    /// Something to say first.
+    note: str
+}
+
+/// A task as the text that a release hands to the next one. Later releases read this, so a field that is
+/// here keeps its name and meaning until 1.0.
+priv fn task_json(t: UpdateTask) -> str {
+    let m: Map<str, Value> = Map.new()
+    for (name, text) in [("root", t.root.clone()), ("program", t.program.clone()), ("from", t.from.clone()), ("tag", t.tag.clone()), ("before", t.before.clone())] { m.insert(name.clone(), Value.Str(text.clone())) }
+    for (name, on) in [("json", t.json), ("check", t.check), ("yes", t.yes)] { m.insert(name.clone(), Value.Bool(on)) }
+    value_json(Value.Map(m))
+}
+
+priv fn task_from_json(text: str) -> UpdateTask {
+    let v = parse_yaml_or_null(text)
+    UpdateTask {
+        root: value_str_or(v, "root", "."), json: value_bool_or(v, "json", false), check: value_bool_or(v, "check", false), yes: value_bool_or(v, "yes", false),
+        program: value_str_or(v, "program", ""), from: value_str_or(v, "from", ""), tag: value_str_or(v, "tag", ""), before: value_str_or(v, "before", ""), nix: false, note: "",
+    }
+}
+
+pub fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    if args.contains("-h") || args.contains("--help") {
+        cli_print("${UPDATE_USAGE}\n")
+        return 0u8
+    }
+    // How an older redpen starts this one: it has downloaded and checked this program, and leaves the rest to it.
+    if args.len() == 2u64 && args[0] == "--continue" {
+        let text = try { std.sys.Fs.read_text(args[1])? } catch {
+            std.sys.IoError { kind, path } => return cli_fail(false, cli_io_message(kind, path)),
+            std.Malformed { .. } => return cli_fail(false, "${args[1]} is not text"),
         }
-        if nix_managed {
-            return cli_fail(json, UPDATE_NIX_MANAGED)
+        let task = task_from_json(text)
+        return try { settle_update(task)? } catch { std.sys.IoError { kind, path } => cli_fail(task.json, cli_io_message(kind, path)) }
+    }
+    let o = try { parse_update_args(args)? } catch { CliUsageError { message } => return cli_usage_error(message) }
+    try {
+        let in_site = std.sys.Fs.exists("${o.root}/site.yaml")?
+        if (o.named || o.undo) && !in_site { return cli_fail(o.json, "there is no site.yaml in ${o.root}") }
+        if o.undo { return undo_update(o) }
+        // Without anybody to ask, only the program is updated, as it was before there was more to update.
+        let with_site = in_site && (o.check || o.yes || (!o.json && std.sys.Stdio.is_tty(0i32) && std.sys.Stdio.is_tty(2i32)))
+        update_all(o, in_site, with_site)?
+    } catch {
+        std.sys.IoError { kind, path } => cli_fail(o.json, cli_io_message(kind, path)),
+    }
+}
+
+priv fn update_all(o: UpdateArgs, in_site: bool, with_site: bool) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let json = o.json
+    let current = CLI_VERSION.clone()
+    let task = UpdateTask { root: o.root.clone(), json: json, check: o.check, yes: o.yes, program: "", from: current.clone(), tag: "", before: "", nix: false, note: "" }
+    if std.sys.Env.var("REDPEN_DOCKER") == .Some("1") {
+        if !with_site { return cli_fail(json, UPDATE_DOCKER) }
+        return settle_update(task)?
+    }
+    let self_path = std.sys.Process.self_path() ?? ""
+    task.nix = update_nix_managed(self_path)
+    let release = match latest_release()? {
+        .Ok(found) => found,
+        .Err(why) => {
+            // This redpen may still have something new for the site.
+            if !with_site { return cli_fail(json, why) }
+            task.note = "Could not look for a newer redpen: $why"
+            return settle_update(task)?
+        },
+    }
+    let tag = release.tag.clone()
+    task.tag = tag.clone()
+    let latest = update_version_text(tag)
+    let available = update_is_newer(tag, current)
+    if o.check && !with_site {
+        if json {
+            cli_print("${value_json(Value.Map(release_fields(task)))}\n")
+        } else {
+            cli_print("current: $current\nlatest: $latest ($tag)\n")
+            cli_print(if available { "update available: run `redpen update`\n" } else { "redpen is up to date\n" })
         }
-        let os = std.os.target()
-        let arch = std.os.host_arch() ?? .X86_64
-        let asset = match update_asset_name(os, arch) {
-            .Some(a) => a.clone(),
-            .None => return cli_fail(json, "no redpen binary is published for this platform/architecture"),
-        }
-        if !update_has_asset(out.stdout, asset) {
-            return cli_fail(json, "release $tag has no $asset yet; nothing was changed, try again later")
-        }
-        if self_path.is_empty() {
-            return cli_fail(json, "could not determine the current redpen executable path")
-        }
-        let tmp = std.r#test.TempDir.with_prefix("redpen-update")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        let tmp_dir = tmp.path()
-        let base = "${UPDATE_DOWNLOAD_BASE}$tag"
-        let trouble: Option<str> = if std.os.windows() { update_windows(tmp_dir, asset, base, self_path)? } else { update_unix(tmp_dir, asset, base, self_path)? }
-        if trouble is .Some(detail) { return cli_fail(json, detail) }
+        return 0u8
+    }
+    if !available && (!o.force || o.check) {
+        if with_site { return settle_update(task)? }
         if json {
             let m = Map.new()
             m.insert("ok", Value.Bool(true))
-            m.insert("updated", Value.Bool(true))
-            m.insert("from", Value.Str(current))
-            m.insert("to", Value.Str(latest.clone()))
-            m.insert("tag", Value.Str(tag))
-            m.insert("path", Value.Str(self_path))
+            m.insert("updated", Value.Bool(false))
+            m.insert("current", Value.Str(current))
+            m.insert("latest", Value.Str(latest))
             cli_print("${value_json(Value.Map(m))}\n")
         } else {
-            cli_print("updated redpen $current -> $latest at $self_path\nSites keep their own templates and styles; `redpen update-theme` shows what is new for them.\n")
+            cli_print("redpen $current is up to date\n${if in_site { SITE_HINT } else { "" }}")
         }
-        0u8
+        return 0u8
+    }
+    if task.nix {
+        if !with_site { return cli_fail(json, UPDATE_NIX_MANAGED) }
+        task.note = "redpen $latest is out. $UPDATE_NIX_MANAGED, then run `redpen update` again"
+        return settle_update(task)?
+    }
+    let asset = match update_asset_name(std.os.target(), std.os.host_arch() ?? .X86_64) {
+        .Some(a) => a.clone(),
+        .None => return cli_fail(json, "no redpen binary is published for this platform/architecture"),
+    }
+    if !update_has_asset(release.about, asset) { return cli_fail(json, "release $tag has no $asset yet; nothing was changed, try again later") }
+    if self_path.is_empty() { return cli_fail(json, "could not determine the current redpen executable path") }
+    let tmp = std.r#test.TempDir.with_prefix("redpen-update")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    let dir = tmp.path()
+    if fetch_program(dir, asset, "${UPDATE_DOWNLOAD_BASE}$tag")? is .Some(why) { return cli_fail(json, why) }
+    if with_site {
+        task.program = self_path
+        // The pages as this redpen makes them, for the new one to compare. It says itself what is wrong with a site that does not build.
+        let cfg: Option<SiteConfig> = try { .Some(load_config(o.root)?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None, yaml.Error { .. } => .None }
+        if cfg is .Some(c) && trial_problems(o.root, c, "${o.root}/${c.templates_dir}", "$dir/before")? is .Ok(_) { task.before = "$dir/before" }
+        std.sys.write_text("$dir/task.json", task_json(task))?
+        return continue_update(fetched_program(dir), "$dir/task.json", json)
+    }
+    match replace_program(fetched_program(dir), self_path) {
+        .Ok(old) => { let _ = removed(old) },
+        .Err(why) => return cli_fail(json, why),
+    }
+    if json {
+        let m = Map.new()
+        m.insert("ok", Value.Bool(true))
+        m.insert("updated", Value.Bool(true))
+        m.insert("from", Value.Str(current))
+        m.insert("to", Value.Str(latest))
+        m.insert("tag", Value.Str(tag))
+        m.insert("path", Value.Str(self_path))
+        cli_print("${value_json(Value.Map(m))}\n")
+    } else {
+        cli_print("updated redpen $current -> $latest at $self_path\n${if in_site { SITE_HINT } else { "To bring a site up to date with it, run `redpen update` in the site.\n" }}")
+    }
+    0u8
+}
+
+const SITE_HINT: str = "This site was left as it is. `redpen update --check` shows what is new for it, and `redpen update --yes` updates it.\n"
+
+/// Let the new program do the rest, in this terminal.
+priv fn continue_update(program: str, task: str, json: bool) -> u8 needs { std.sys.Stdio, std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in ["update", "--continue", task.clone()] { std.sys.arg(mut cmd, a) }
+    try {
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })?
+        if std.sys.IoChild.wait(move child)? is .Code { code } { code } else { 1u8 }
     } catch {
-        std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
+        std.sys.IoError { kind, .. } => cli_fail(json, "the new redpen does not start from $program: ${kind.message()}; nothing was changed. If programs can't run from there, set TMPDIR to another folder"),
+    }
+}
+
+/// Look at the site, show what would change, ask, and write it. This program is the one to update to.
+priv fn settle_update(t: UpdateTask) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("redpen-update")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    let u = plan_site_update(t.root, if t.before.is_empty() { .None } else { .Some(t.before.clone()) }, tmp.path())?
+    let self_too = !t.program.is_empty()
+    let to_do = self_too || u.changes()
+    let about = if t.check { release_fields(t) } else { Map.new() }
+    if !t.json {
+        cli_print(update_text(t, u))
+        if t.check { return 0u8 }
+    }
+    if t.json && (t.check || (u.fits() && !to_do)) {
+        about.insert("ok", Value.Bool(true))
+        if !t.check { about.insert("updated", Value.Bool(false)) }
+        about.insert("site", site_update_value(u, false))
+        cli_print("${value_json(Value.Map(about))}\n")
+        return 0u8
+    }
+    if !u.fits() {
+        let only = if self_too { " To update only redpen, run `redpen update` outside the site." } else { "" }
+        return cli_fail(t.json, "nothing was changed. ${if u.refusal.is_empty() { "The site would have ${plural(u.problems.len(), "new problem")}: ${std.text.join(u.problems, "; ")}" } else { u.refusal }}.$only")
+    }
+    if !to_do { return 0u8 }
+    if !t.yes {
+        std.sys.Stdio.write_err_bytes("Update ${if !self_too { "this site" } else if u.changes() { "redpen and this site" } else { "redpen" }}? [y/N] ")?
+        let answer = ascii_lower(read_answer())
+        if answer != "y" && answer != "yes" {
+            cli_print("Nothing was changed.\n")
+            return 0u8
+        }
+    }
+    // The program first: a new redpen builds the site as it was, but an old one may not know the new site.
+    let old = ""
+    if self_too {
+        match replace_program(std.sys.Process.self_path()?, t.program) {
+            .Ok(place) => old = place,
+            .Err(why) => return cli_fail(t.json, "$why; nothing was changed"),
+        }
+    }
+    let written: Result<(), str> = try { apply_site_update(u)? } catch { std.sys.IoError { kind, path } => .Err("${cli_io_message(kind, path)}; nothing was changed") }
+    if written is .Err(why) {
+        let stuck: Option<str> = if self_too { restore_program(old, t.program) } else { .None }
+        return cli_fail(t.json, if stuck is .Some(more) { "$why, except redpen itself: $more" } else { why })
+    }
+    if self_too { let _ = removed(old) }
+    if t.json {
+        about.insert("ok", Value.Bool(true))
+        about.insert("updated", Value.Bool(self_too))
+        about.insert("from", Value.Str(t.from.clone()))
+        about.insert("to", Value.Str(CLI_VERSION.clone()))
+        if self_too {
+            about.insert("tag", Value.Str(t.tag.clone()))
+            about.insert("path", Value.Str(t.program.clone()))
+        }
+        about.insert("site", site_update_value(u, u.changes()))
+        cli_print("${value_json(Value.Map(about))}\n")
+        return 0u8
+    }
+    if self_too { cli_print("Updated redpen ${t.from} -> $CLI_VERSION at ${t.program}\n") }
+    if u.changes() { cli_print("Updated this site. To put its files back, run `redpen update${update_dir(t.root)} --undo`.\n") }
+    0u8
+}
+
+/// The folder as an argument, when it is not the one redpen runs in.
+priv fn update_dir(root: str) -> str { if root == "." { "" } else { " ${shell_word(std.os.windows(), root)}" } }
+
+/// The fields of `--check --json` about the program.
+priv fn release_fields(t: UpdateTask) -> Map<str, Value> {
+    let m: Map<str, Value> = Map.new()
+    m.insert("ok", Value.Bool(true))
+    m.insert("current", Value.Str(t.from.clone()))
+    m.insert("latest", if t.tag.is_empty() { .Null } else { Value.Str(update_version_text(t.tag)) })
+    m.insert("tag", if t.tag.is_empty() { .Null } else { Value.Str(t.tag.clone()) })
+    m.insert("update_available", Value.Bool(update_is_newer(t.tag, t.from)))
+    m.insert("nix_managed", Value.Bool(t.nix))
+    if !t.note.is_empty() { m.insert("note", Value.Str(t.note.clone())) }
+    m
+}
+
+priv fn site_update_value(u: SiteUpdate, written: bool) -> Value {
+    let m: Map<str, Value> = Map.new()
+    m.insert("from", if u.from.is_empty() { .Null } else { Value.Str(u.from.clone()) })
+    m.insert("to", Value.Str(u.to.clone()))
+    m.insert("update_available", Value.Bool(u.changes() && !written))
+    m.insert("updated", Value.Bool(written))
+    m.insert("error", if u.refusal.is_empty() { .Null } else { Value.Str(u.refusal.clone()) })
+    m.insert("new_problems", Value.List(strings_to_values(u.problems)))
+    let files: Vec<Value> = Vec.new()
+    for i in u.items { if will_change(i) || stays_behind(i) { files.push(theme_value(i)) } }
+    m.insert("files", Value.List(files))
+    let pages: Map<str, Value> = Map.new()
+    pages.insert("same", Value.UInt(u.pages.same))
+    for (name, list) in [("new_look", u.pages.restyled.view_of()), ("new_words", u.pages.reworded.view_of()), ("added", u.pages.added.view_of()), ("lost", u.pages.lost.view_of())] { pages.insert(name.clone(), Value.List(strings_to_values(list.to_vec()))) }
+    m.insert("pages", Value.Map(pages))
+    m.insert("hooks_not_run", Value.Bool(u.hooks))
+    if !u.theme_note.is_empty() { m.insert("theme_note", Value.Str(u.theme_note.clone())) }
+    Value.Map(m)
+}
+
+/// Some of `list`, a line for each.
+priv fn update_list(list: Vec<str>, most: u64) -> str {
+    let out = ""
+    for i in 0..list.len() {
+        if i == most {
+            out.push("    and ${list.len() - most} more; `redpen update --check --json` has them all\n")
+            break
+        }
+        out.push("    ${list[i]}\n")
+    }
+    out
+}
+
+/// What an update would do, for people.
+priv fn update_text(t: UpdateTask, u: SiteUpdate) -> str {
+    let out = if t.note.is_empty() { "" } else { "${t.note}.\n" }
+    let self_too = !t.program.is_empty()
+    if self_too { out.push(if t.from == CLI_VERSION { "redpen $CLI_VERSION, installed again\n" } else { "redpen ${t.from} -> $CLI_VERSION\n" }) }
+    if !u.fits() {
+        if t.check { out.push("This site can't be updated now. ${if u.refusal.is_empty() { "It would have ${plural(u.problems.len(), "new problem")}:\n${update_list(u.problems, 20u64)}" } else { "${u.refusal}.\n" }}") }
+        return out
+    }
+    let updated: u64 = 0u64
+    let news: Vec<str> = Vec.new()
+    let styles = false
+    for i in u.items {
+        if !will_change(i) { continue }
+        updated += 1u64
+        if i.path == "static/style.css" { styles = true }
+        for note in i.notes { if !news.contains(note) && note != "Only comments changed." { news.push(note.clone()) } }
+    }
+    let kept: Vec<str> = Vec.new()
+    for i in u.items {
+        if !stays_behind(i) || (i.state != .Edited && i.state != .Waits) { continue }
+        kept.push(if i.state == .Edited { "${i.place}, because you edited it" } else { "${i.place}, because ${i.why}" })
+    }
+    let stay = if kept.is_empty() { "" } else { "  These stay as they are, and have a newer version:\n${update_list(kept, 20u64)}    `redpen update-theme${update_dir(t.root)} --diff` shows what is new in them\n" }
+    if !u.changes() {
+        out.push(if self_too { "This site is up to date.\n" } else { "redpen $CLI_VERSION and this site are up to date.\n" })
+        if !stay.is_empty() { out.push("This site:\n$stay") }
+        return out
+    }
+    out.push("This site:\n")
+    if updated > 0u64 { out.push("  ${plural(updated, "theme file")} that you have not edited ${if updated == 1u64 { "gets its" } else { "get their" }} new version\n") }
+    if !u.theme_note.is_empty() { out.push("  The theme stays as it is: ${u.theme_note}\n") }
+    out.push(stay)
+    if u.config != u.new_config { out.push("  site.yaml says redpen: ${u.to}${if u.from.is_empty() { "" } else { " instead of ${u.from}" }}\n") }
+    if !news.is_empty() { out.push("  New in the theme:\n${update_list(news, 12u64)}") }
+    let p = u.pages
+    let parts: Vec<str> = ["${p.same} the same"]
+    if !p.restyled.is_empty() { parts.push("${p.restyled.len()} with the same text and a new look") }
+    if !p.reworded.is_empty() { parts.push("${p.reworded.len()} with changes in the text") }
+    if !p.added.is_empty() { parts.push("${p.added.len()} new") }
+    parts.push(if p.lost.is_empty() { "no address lost" } else { "${p.lost.len()} address${if p.lost.len() == 1u64 { "" } else { "es" }} lost" })
+    out.push("Pages: ${std.text.join(parts, ", ")}\n")
+    if !p.reworded.is_empty() { out.push("  Changes in the text:\n${update_list(p.reworded, 10u64)}") }
+    if !p.lost.is_empty() { out.push("  Lost addresses, which no redirect replaces:\n${update_list(p.lost, 20u64)}") }
+    if styles { out.push("  static/style.css is new, so every page can look different.\n") }
+    if u.hooks { out.push("  The programs in `hooks` were not run for this, so pages that they make are compared as they are now.\n") }
+    out
+}
+
+priv fn undo_update(o: UpdateArgs) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks } {
+    let done: Result<(str, u64), str> = try { undo_site_update(o.root)? } catch {
+        std.sys.IoError { kind, path } => .Err("${cli_io_message(kind, path)}; nothing was changed"),
+        std.Malformed { .. } => .Err("site.yaml is not text; nothing was changed"),
+        yaml.Error { line, msg, .. } => .Err("yaml error at line $line: $msg; nothing was changed"),
+    }
+    match done {
+        .Err(why) => cli_fail(o.json, why),
+        .Ok((from, files)) => {
+            if o.json {
+                let m: Map<str, Value> = Map.new()
+                m.insert("ok", Value.Bool(true))
+                m.insert("undone", Value.Bool(true))
+                m.insert("version", if from.is_empty() { .Null } else { Value.Str(from) })
+                m.insert("files", Value.UInt(files))
+                cli_print("${value_json(Value.Map(m))}\n")
+            } else {
+                cli_print("${plural(files, "file")} of this site ${if files == 1u64 { "is" } else { "are" }} as before the update. redpen itself stays at $CLI_VERSION, which builds the site as it is now.\n")
+            }
+            0u8
+        },
     }
 }

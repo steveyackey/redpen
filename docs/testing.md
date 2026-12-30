@@ -64,7 +64,9 @@
 - Release workflow builds portable binaries for Linux x86_64/arm64 and macOS arm64, checks they do not link `/nix/store`, and runs `scripts/smoke.sh` with the macOS one on a Mac when GitHub has one free.
 - `.github/workflows/check.yml` runs `scripts/check.sh` on pull requests and pushes to `main`.
 - `.github/workflows/windows.yml` runs on pull requests and pushes to `main`: the test suite, both example sites, `site/`, and a new site compared byte for byte with a Linux build, `scripts/smoke.sh`, and `scripts/test-install.ps1` in both PowerShells. The program then runs on Windows on ARM.
-- `scripts/smoke.sh BIN` serves and edits a site over HTTP with a built program, and runs its hooks, on any system.
+- `scripts/smoke.sh BIN` serves and edits a site over HTTP with a built program, runs its hooks, and updates it, on any system.
+- `scripts/test-update.sh BIN` builds a second program with the next version and runs `redpen update` from the download to `--undo`, with a stand-in for `curl`: a yes and a no in a terminal, a wrong checksum, a program that does not start, no network, and a write that fails. Part of `scripts/check.sh`.
+- `scripts/check-old-sites.sh BIN` holds the promise until 1.0: the examples and the docs site of every release tag build, pass `check` and `audit`, keep the addresses in `scripts/old-sites.txt`, and do so after `redpen update` too. It also fails when the docs name a setting, field, or template value that `src/promise_tests.blood` does not have. Part of `scripts/check.sh`.
 - Windows path rules take the system as an argument (`safe_rel_path_on`, `sanitize_request_path_on`), so `src/windows_tests.blood` checks them everywhere.
 
 ## Determinism and hygiene

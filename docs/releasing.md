@@ -133,8 +133,9 @@ a single program.
 ## Updating
 
 ```sh
-redpen update --check      # show current + latest version
-redpen update              # download, verify checksum, replace this binary
+redpen update --check      # show what is new for redpen and the site, and change nothing
+redpen update              # update redpen and the site in this directory, after a question
+redpen update --undo       # put the files of the site back
 redpen update --force      # reinstall the current latest release
 redpen update --json       # machine-readable result
 ```
@@ -144,6 +145,25 @@ running executable. On Windows the old program is renamed to
 `redpen.exe.old` first, and the next update removes it. Nix-managed installs (`/nix/store`, profile links) are
 never overwritten: update them with `nix profile upgrade redpen` or
 `nix flake update`.
+
+The new release does the work on a site: the old one downloads it, checks it, and starts it with
+`update --continue task.json`. Every later release reads that file, so its fields
+(`UpdateTask` in `src/update.blood`) keep their names and meaning until 1.0.
+
+## Until 1.0
+
+A site of any 0.x release works with every later 0.x release: settings, frontmatter, template values, commands,
+and addresses. `scripts/check-old-sites.sh` builds the sites of all release tags, and
+`src/promise_tests.blood` holds what the docs name. After a release, add its addresses with
+`scripts/check-old-sites.sh path/to/redpen --save`; until then the check prints a note and passes. Renaming
+something means that the old name keeps working.
+
+A commit marked as breaking publishes 1.0.0, so none is, until that is what we want. Then:
+
+- A site without `redpen:` in its `site.yaml`, or with a 0.x version there, stops building until `redpen update`
+  ran in it. That includes `site/`, `examples/`, and sites in tests.
+- `redpen update` needs a way to rename settings and fields in people's files. It belongs in the new release,
+  which does the work, so nothing had to be prepared for it in 0.x.
 
 ## Version consistency
 

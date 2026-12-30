@@ -236,7 +236,7 @@ scripts/sync-theme.sh --check  # exit 1 on drift
 
 ## Updating the theme of a site
 
-Your site has its own copy of the templates and styles, so a new version of redpen does not change how it looks. To get what is new, run this in the site:
+Your site has its own copy of the templates and styles, so a new version of redpen does not change how it looks. [`redpen update`](updating.md) brings redpen and the site up to date in one step, with a question first and a way back. This page is about the theme alone, and about files that you edited:
 
 ```sh title="terminal"
 redpen update-theme            # show what is new, and change nothing

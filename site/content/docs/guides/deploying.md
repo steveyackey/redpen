@@ -1,7 +1,7 @@
 ---
 title: "Deploying"
 description: "Publish redpen output to Cloudflare Pages, GitHub Pages, or any static host, using Nix or prebuilt binaries, and keep it updated."
-order: 11
+order: 12
 updated: "2026-12-27"
 ---
 
@@ -298,17 +298,14 @@ redpen output works on Netlify, S3/CloudFront, object storage behind a CDN, ngin
 
 **Content updates:** commit Markdown, templates, or `site.yaml`; push to `main`; CI rebuilds, audits, and deploys. Rebuilds remove stale pages, mirrors, tags, and bundles recorded in the previous manifest.
 
-**CLI updates:**
+**redpen updates:**
 
 ```sh title="terminal"
-redpen update --check     # compare with the latest GitHub release
-redpen update             # verify SHA-256 and replace the binary
-redpen update --force     # reinstall the latest release
+redpen update --check     # show what is new, and change nothing
+redpen update             # update redpen and the site you are in
 ```
 
-For Nix-managed installs, use `nix profile upgrade redpen` or `nix flake update`; `redpen update` refuses to overwrite Nix-managed paths. See [Install](../start/install.md) and [Releases](../reference/releases.md).
-
-Sites keep their own templates and styles. After an update, run `redpen update-theme` in a site to see what is new for it. See [Updating the theme of a site](theming.md#updating-the-theme-of-a-site).
+It asks before it changes your site, and `redpen update --undo` puts the site back. Then use the version that `site.yaml` names in your deploy workflow too: an older redpen stops there instead of building something else. See [Updating](updating.md).
 
 ## Deployment checklist
 

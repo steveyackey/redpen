@@ -39,7 +39,8 @@ Commands:
   bench [N] [--json]                          Benchmark a synthetic build (default 200)
   optimize-images [DIR] [--max-width N] [--quality N] [-n|--dry-run] [--json]
                                               Shrink PNG and JPEG files in the static directory
-  update [--check] [--force] [--json]         Update redpen from the latest GitHub release
+  update [DIR] [--check] [--yes] [--undo] [--force] [--json]
+                                              Update redpen and the site you are in: shows what changes, then asks
   update-theme [DIR] [--apply] [--diff] [-o OUT] [--all] [--json]
                                               Show, and with --apply update, templates and styles you have not edited
   version | --version                         Print version
@@ -380,17 +381,20 @@ Works on `<static_dir>/images` if it exists, otherwise `<static_dir>`. A missing
 ## update
 
 ```text
-redpen update [--check] [--force] [--json]
+redpen update [DIR] [--check | --yes] [--force] [--json]
+redpen update [DIR] --undo [--json]
 redpen update --help
 ```
 
-Updates a release-binary install from the latest GitHub Release (identified via the GitHub API). Requires network access plus `curl`, `sh`, and `tar`; on Windows, the `curl` and `tar` that come with it.
+Updates a release-binary install from the latest GitHub Release (identified via the GitHub API), and the site in `DIR` or in the current directory. In a site, it shows what would change and asks. Where nobody can answer, and without `--yes`, it updates only redpen. [Updating](../guides/updating.md) explains what an update does to a site. Requires network access plus `curl`, `sh`, and `tar`; on Windows, the `curl` and `tar` that come with it.
 
 | Flag | Effect |
 | --- | --- |
-| `--check` | Report versions without modifying the binary |
+| `--check` | Show what is new for redpen and the site, and change nothing |
+| `--yes` | Update redpen and the site without a question |
+| `--undo` | Put the files of the site back as they were before its last update; redpen itself stays |
 | `--force` | Reinstall even when the current version is already latest |
-| `--json` | Print a JSON object |
+| `--json` | Print a JSON object, and ask nothing |
 | `-h`, `--help` | Print update usage |
 
 JSON results:
@@ -398,8 +402,10 @@ JSON results:
 - `--check`: `{ok, current, latest, tag, update_available, nix_managed}`.
 - Already current without `--force`: `{ok, updated:false, current, latest}`.
 - Updated: `{ok, updated:true, from, to, tag, path}`.
+- In a site, `--check` and `--yes` add `site`: `{from, to, update_available, updated, error, new_problems, files, pages, hooks_not_run}`. `from` is the version in `site.yaml` or `null`, `error` says why there can be no update, or is `null`, `files` has the theme files as in [`update-theme`](#update-theme), and `pages` is `{same, new_look, new_words, added, lost}`, where all but the number `same` are lists of addresses. `theme_note` says why the theme is left alone, when it is. Without the network, `latest` and `tag` are `null` and `note` says why. With `--yes`, `updated` outside of `site` is about redpen itself.
+- `--undo`: `{ok, undone:true, version, files}`, with the version that `site.yaml` has then, or `null`, and the number of files.
 
-Failures (network error, unsupported platform, checksum mismatch, Nix-managed install) return `{"ok":false,"error":"…"}` with `--json` and exit `1`. Nix-managed installs are detected from the running executable path (`/nix/store/`, `/.nix-profile/`, `/etc/profiles/`, `/run/current-system/`) and refused. In the Docker image, update with `docker pull ghcr.io/steveyackey/redpen` instead. See [Releases](releases.md).
+Failures (network error, unsupported platform, checksum mismatch, Nix-managed install) return `{"ok":false,"error":"…"}` with `--json` and exit `1`. An update that would break the site fails the same way, and changes nothing, also not redpen. Nix-managed installs are detected from the running executable path (`/nix/store/`, `/.nix-profile/`, `/etc/profiles/`, `/run/current-system/`) and refused, except for the site part. In the Docker image, update redpen with `docker pull ghcr.io/steveyackey/redpen` instead. See [Releases](releases.md).
 
 ## update-theme
 

@@ -100,6 +100,8 @@ struct BuiltSite {
 priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, trial: Option<str>) -> BuiltSite needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let t0 = std.perf.now_ns()
     let b = load_site_with(root, force_drafts, trial, true)?
+    // A trial is how an update finds out whether the site works with another release.
+    if trial is .Some(_) { b.cfg.version_problem = "" }
     let problems = site_problems(b)
     if problems.len() > 0u64 { fail TemplateError { message: std.text.join(problems, "; "), line: 0 } }
 
@@ -227,7 +229,7 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
     if b.landing is .Some(d) { check.add([d.clone()]) }
     check.add(b.docs)
     let problems = std.mem.take(mut check.problems)
-    for why in b.cfg.hooks.problems { problems.push("site.yaml: $why") }
+    for why in setting_problems(b.cfg) { problems.push(why.clone()) }
     if b.ts.components.len() > 0u64 {
         for docs in [b.posts.view_of(), b.pages.view_of(), b.docs.view_of()] { component_problems(docs, mut problems) }
         if b.landing is .Some(d) { component_problems([d.clone()], mut problems) }
