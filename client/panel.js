@@ -66,6 +66,6 @@ export default (panel, index) => {
   });
 
   // An open page can be older than the site. Its index is gone then, but the usual one is there.
-  readIndex(index).catch(() => readIndex("/search-index.json"))
+  readIndex(index).catch(() => readIndex("/search-index.json", { cache: "no-cache" }))
     .then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
 };

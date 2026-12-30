@@ -14,7 +14,8 @@ let reading = false;
 function read() {
   if (reading) return;
   reading = true;
-  readIndex("/search-index.json").then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
+  // The address of the index never changes, so ask whether the content did.
+  readIndex("/search-index.json", { cache: "no-cache" }).then((loaded) => { pages = loaded; }, () => { failed = true; }).then(render);
 }
 
 function show(hit, result) {
