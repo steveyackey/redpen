@@ -275,7 +275,7 @@ function recentPosts(posts) {
     h('button', { className: 'quiet more', onclick: () => { $('show').focus(); setFilter('Posts'); } }, 'All ' + posts.length + ' posts')];
 }
 
-function drawTree() {
+function drawTreeNow() {
   // A page from elsewhere, opened by a link or the Back button: show where it is.
   if (app.doc && scrolledTo !== app.doc.path) {
     const opened = app.site.docs.find((doc) => doc.path === app.doc.path);
@@ -333,6 +333,21 @@ function drawTree() {
     showInList();
   }
   if (!app.doc) scrolledTo = null;
+}
+
+/** The mouse button or a finger is down on the list, and whether the list waits for its release. */
+let pressing = false;
+let drawWaits = false;
+$('tree').addEventListener('pointerdown', () => { pressing = true; });
+const release = () => { pressing = false; if (drawWaits) drawTree(); };
+// The click follows the release. What it does finds the list free again.
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (pressing) setTimeout(release, 50); });
+addEventListener('click', () => { pressing = false; }, true);
+
+/** Draw the list, but not under a press: a row that is replaced then never gets its click. */
+function drawTree() {
+  drawWaits = pressing;
+  if (!pressing) drawTreeNow();
 }
 
 // ---- Keys in the list ----------------------------------------------------
@@ -406,6 +421,29 @@ function brokenDialog() {
   if (!dialog.open) dialog.showModal();
   (dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
   return dialog;
+}
+
+/** Why a hook failed or can't run, in its own words. */
+function hookDialog() {
+  const dialog = $('dialog');
+  const { hooks, message } = app.hooks;
+  const failed = hooks.find((one) => one.failed);
+  if (!message && !failed) return;
+  dialog.className = 'wide';
+  dialog.replaceChildren(h('div', { className: 'labels' },
+    h('header', {}, h('h2', { id: 'dialog-title' }, message ? 'Commands of this site' : 'A command failed'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
+    message ? null : h('p', {}, h('code', {}, failed.command)),
+    h('pre', { className: 'output', tabIndex: 0 }, message || failed.output.trim() || 'It printed nothing.'),
+    message ? null : h('footer', {}, h('button', { className: 'primary', onclick: rerunHooks }, 'Run again'))));
+  if (!dialog.open) dialog.showModal();
+  const output = dialog.querySelector('.output');
+  output.scrollTop = output.scrollHeight;
+  (dialog.querySelector('.primary') ?? output).focus();
+}
+
+async function rerunHooks() {
+  $('dialog').close();
+  try { await api('hooks', {}); app.asking = null; app.rerun = true; toast('Running the command again.'); } catch (error) { toast(error.message); }
 }
 
 /** Open the page of a link, and put the caret in it. */

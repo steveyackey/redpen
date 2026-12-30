@@ -733,7 +733,9 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
                 refresh_live(mut source.site, boot, mut poller, mut fds, mut open, full || ended, log)
                 scanned = std.perf.now_ns()
             }
+            let news = source.site.hooks.news
             if source.site.hooks.on { hooks_step(mut source.site, mut hook, std.perf.now_ns()) } else { hold_new_commands(mut source.site) }
+            if source.site.hooks.news != news { announce(source.site, boot, mut poller, mut fds, mut open, "hooks") }
         }
         for ev in events {
             if ev.token.raw == u64.MAX { return }

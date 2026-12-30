@@ -104,6 +104,10 @@ A new page starts in the section of the page that is open.
 
 A link that leads to no page or heading has a wavy underline. Put the cursor in it to see what is wrong and to edit it. **Broken links** at the bottom left lists all of them in the site, and is there only when there are some. Before a page goes to the trash, the editor names the pages that link to it.
 
+## Commands of the site
+
+When a site has [hooks](hooks.md) and one fails, a line above the page says so. **Show why** opens what it printed, with **Run again** below it. The editor can't add, change, or allow a hook.
+
 ## What happens to your files
 
 - Only the blocks you change are rewritten. Everything else in the file stays exactly as it was, including frontmatter fields redpen does not know.

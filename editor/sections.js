@@ -127,7 +127,7 @@ function dragRow(event) {
       target = { section, before: null };
       into(head);
       // Resting on a closed section opens it.
-      if (waiting?.section !== section) { clearTimeout(waiting?.timer); waiting = { section, timer: setTimeout(() => { if (active && target?.section === section) { visited.add('doc/' + section); drawTree(); aim(); } }, 700) }; }
+      if (waiting?.section !== section) { clearTimeout(waiting?.timer); waiting = { section, timer: setTimeout(() => { if (active && target?.section === section) { visited.add('doc/' + section); drawTreeNow(); aim(); } }, 700) }; }
       return;
     }
     const next = rows.find((one) => { const box = one.getBoundingClientRect(); return y < box.top + box.height / 2; });

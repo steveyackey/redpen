@@ -41,6 +41,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
     <button id="toggle-details" class="icon" aria-label="Details" aria-controls="details" title="Details"></button>
   </header>
   <div id="notice" role="alert" hidden></div>
+  <div id="hooks" role="status" hidden></div>
   <div id="canvas">
     <iframe id="page" title="Page"></iframe>
     <textarea id="source" aria-label="Markdown source" spellcheck="true" hidden></textarea>
@@ -216,7 +217,9 @@ label.page input { flex: none; }
 .segments.wide { display: flex; }
 .segments.wide button { flex: 1; }
 #notice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--red-soft); }
-#notice span { flex: 1 1 14rem; }
+#notice span, #hooks span { flex: 1 1 14rem; overflow-wrap: anywhere; }
+#hooks p { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
+#hooks .wrong { background: var(--red-soft); }
 #canvas { position: relative; flex: 1; min-height: 0; }
 #page { width: 100%; height: 100%; border: 0; display: block; background: var(--paper); }
 #source { width: 100%; height: 100%; padding: 2rem max(2rem, calc(50% - 24rem)); border: 0; border-radius: 0; outline: 0; resize: none; font: var(--t-m)/1.65 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2; }
@@ -293,6 +296,7 @@ dialog.wide { width: min(40rem, calc(100vw - 2rem)); }
 dialog::backdrop { background: var(--shade); }
 dialog form, .labels { display: grid; gap: 1rem; }
 dialog h2 { font-size: var(--t-l); }
+.output { max-height: 50vh; margin: 0; padding: .75rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
 .labels header { display: flex; align-items: center; justify-content: space-between; }
 .labels section { display: grid; gap: .5rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
 .actions { display: flex; justify-content: flex-end; gap: .5rem; }
@@ -5212,7 +5216,7 @@ function recentPosts(posts) {
     h('button', { className: 'quiet more', onclick: () => { $('show').focus(); setFilter('Posts'); } }, 'All ' + posts.length + ' posts')];
 }
 
-function drawTree() {
+function drawTreeNow() {
   // A page from elsewhere, opened by a link or the Back button: show where it is.
   if (app.doc && scrolledTo !== app.doc.path) {
     const opened = app.site.docs.find((doc) => doc.path === app.doc.path);
@@ -5270,6 +5274,21 @@ function drawTree() {
     showInList();
   }
   if (!app.doc) scrolledTo = null;
+}
+
+/** The mouse button or a finger is down on the list, and whether the list waits for its release. */
+let pressing = false;
+let drawWaits = false;
+$('tree').addEventListener('pointerdown', () => { pressing = true; });
+const release = () => { pressing = false; if (drawWaits) drawTree(); };
+// The click follows the release. What it does finds the list free again.
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (pressing) setTimeout(release, 50); });
+addEventListener('click', () => { pressing = false; }, true);
+
+/** Draw the list, but not under a press: a row that is replaced then never gets its click. */
+function drawTree() {
+  drawWaits = pressing;
+  if (!pressing) drawTreeNow();
 }
 
 // ---- Keys in the list ----------------------------------------------------
@@ -5343,6 +5362,29 @@ function brokenDialog() {
   if (!dialog.open) dialog.showModal();
   (dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
   return dialog;
+}
+
+/** Why a hook failed or can't run, in its own words. */
+function hookDialog() {
+  const dialog = $('dialog');
+  const { hooks, message } = app.hooks;
+  const failed = hooks.find((one) => one.failed);
+  if (!message && !failed) return;
+  dialog.className = 'wide';
+  dialog.replaceChildren(h('div', { className: 'labels' },
+    h('header', {}, h('h2', { id: 'dialog-title' }, message ? 'Commands of this site' : 'A command failed'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
+    message ? null : h('p', {}, h('code', {}, failed.command)),
+    h('pre', { className: 'output', tabIndex: 0 }, message || failed.output.trim() || 'It printed nothing.'),
+    message ? null : h('footer', {}, h('button', { className: 'primary', onclick: rerunHooks }, 'Run again'))));
+  if (!dialog.open) dialog.showModal();
+  const output = dialog.querySelector('.output');
+  output.scrollTop = output.scrollHeight;
+  (dialog.querySelector('.primary') ?? output).focus();
+}
+
+async function rerunHooks() {
+  $('dialog').close();
+  try { await api('hooks', {}); app.asking = null; app.rerun = true; toast('Running the command again.'); } catch (error) { toast(error.message); }
 }
 
 /** Open the page of a link, and put the caret in it. */
@@ -5531,7 +5573,7 @@ function dragRow(event) {
       target = { section, before: null };
       into(head);
       // Resting on a closed section opens it.
-      if (waiting?.section !== section) { clearTimeout(waiting?.timer); waiting = { section, timer: setTimeout(() => { if (active && target?.section === section) { visited.add('doc/' + section); drawTree(); aim(); } }, 700) }; }
+      if (waiting?.section !== section) { clearTimeout(waiting?.timer); waiting = { section, timer: setTimeout(() => { if (active && target?.section === section) { visited.add('doc/' + section); drawTreeNow(); aim(); } }, 700) }; }
       return;
     }
     const next = rows.find((one) => { const box = one.getBoundingClientRect(); return y < box.top + box.height / 2; });
@@ -5896,6 +5938,48 @@ const app = {
     if (this.doc && this.mode === 'visual' && root) markLinks(this.broken.filter((one) => one.path === this.doc.path).map((one) => one.link));
   },
 
+  /** The commands that the site runs before a build, as the server last told. */
+  hooks: { hooks: [], message: '', running: false },
+  /** What was hidden about them, until something else is wrong. */
+  hidden: '',
+  /** Someone asked for a run and waits for its end. */
+  rerun: false,
+
+  /** Ask how the hooks went. */
+  async findHooks() {
+    const turn = this.asking = {};
+    let found;
+    try { found = await request('hooks'); } catch { return; }
+    if (this.asking !== turn) return;
+    this.hooks = found;
+    const failed = found.hooks.find((one) => one.failed);
+    if (this.rerun && !found.running) {
+      this.rerun = false;
+      this.hidden = '';
+      if (!found.message) toast(failed ? 'The command failed again.' : 'The command worked.');
+    }
+    this.drawHooks();
+  },
+
+  /** The line about a hook that failed or can't run, and the one about a page that a hook writes. */
+  drawHooks() {
+    const { hooks, message } = this.hooks;
+    const failed = !message && hooks.find((one) => one.failed);
+    const wrong = message ? message[0].toUpperCase() + message.split('\n')[0].slice(1).replace(/:$/, '.') : failed ? 'The command “' + failed.command + '” failed, so the site may be out of date.' : '';
+    if (!wrong) this.hidden = '';
+    const maker = this.doc && hooks.find((one) => one.files.includes(this.doc.path));
+    const lines = [
+      wrong && wrong !== this.hidden && h('p', { className: 'wrong' }, h('span', {}, wrong),
+        failed || message.includes('\n') ? h('button', { onclick: hookDialog }, 'Show why') : null,
+        h('button', { onclick: () => { this.hidden = wrong; this.drawHooks(); } }, 'Hide')),
+      maker && h('p', {}, h('span', {}, 'The command “' + maker.command + '” writes this page. Its next run replaces what you change here.')),
+    ].filter(Boolean);
+    // The same words are not read out again.
+    if (lines.map((line) => line.textContent).join('\n') === [...$('hooks').children].map((line) => line.textContent).join('\n')) return;
+    $('hooks').replaceChildren(...lines);
+    $('hooks').hidden = !lines.length;
+  },
+
   /** The text of the open file when its headings were last looked at. */
   before: '',
   /** The heading that the caret is in. */
@@ -6047,6 +6131,7 @@ const app = {
     this.doc = null;
     this.dirty = this.conflict = false;
     root = null;
+    this.drawHooks();
     this.arrived?.();
   },
 
@@ -6100,6 +6185,7 @@ const app = {
     drawBar();
     drawDetails();
     drawTree();
+    this.drawHooks();
     this.status();
     if (waiting) setTimeout(() => this.followHeading());
   },
@@ -7221,9 +7307,10 @@ const listenOutside = () => {
   // The server answers with its version, which catches up on what happened in between.
   events = new EventSource('/_redpen/events');
   // Some proxies hold a stream back until it ends. Ask for the version instead then.
-  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); }, 2000); }, 4000);
+  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); app.findHooks(); }, 2000); }, 4000);
   polling = timer;
-  events.addEventListener('ready', () => clearTimeout(timer));
+  events.addEventListener('ready', () => { clearTimeout(timer); app.findHooks(); });
+  events.addEventListener('hooks', () => app.findHooks());
   events.addEventListener('reload', outside);
   events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
 };

@@ -71,6 +71,48 @@ const app = {
     if (this.doc && this.mode === 'visual' && root) markLinks(this.broken.filter((one) => one.path === this.doc.path).map((one) => one.link));
   },
 
+  /** The commands that the site runs before a build, as the server last told. */
+  hooks: { hooks: [], message: '', running: false },
+  /** What was hidden about them, until something else is wrong. */
+  hidden: '',
+  /** Someone asked for a run and waits for its end. */
+  rerun: false,
+
+  /** Ask how the hooks went. */
+  async findHooks() {
+    const turn = this.asking = {};
+    let found;
+    try { found = await request('hooks'); } catch { return; }
+    if (this.asking !== turn) return;
+    this.hooks = found;
+    const failed = found.hooks.find((one) => one.failed);
+    if (this.rerun && !found.running) {
+      this.rerun = false;
+      this.hidden = '';
+      if (!found.message) toast(failed ? 'The command failed again.' : 'The command worked.');
+    }
+    this.drawHooks();
+  },
+
+  /** The line about a hook that failed or can't run, and the one about a page that a hook writes. */
+  drawHooks() {
+    const { hooks, message } = this.hooks;
+    const failed = !message && hooks.find((one) => one.failed);
+    const wrong = message ? message[0].toUpperCase() + message.split('\n')[0].slice(1).replace(/:$/, '.') : failed ? 'The command “' + failed.command + '” failed, so the site may be out of date.' : '';
+    if (!wrong) this.hidden = '';
+    const maker = this.doc && hooks.find((one) => one.files.includes(this.doc.path));
+    const lines = [
+      wrong && wrong !== this.hidden && h('p', { className: 'wrong' }, h('span', {}, wrong),
+        failed || message.includes('\n') ? h('button', { onclick: hookDialog }, 'Show why') : null,
+        h('button', { onclick: () => { this.hidden = wrong; this.drawHooks(); } }, 'Hide')),
+      maker && h('p', {}, h('span', {}, 'The command “' + maker.command + '” writes this page. Its next run replaces what you change here.')),
+    ].filter(Boolean);
+    // The same words are not read out again.
+    if (lines.map((line) => line.textContent).join('\n') === [...$('hooks').children].map((line) => line.textContent).join('\n')) return;
+    $('hooks').replaceChildren(...lines);
+    $('hooks').hidden = !lines.length;
+  },
+
   /** The text of the open file when its headings were last looked at. */
   before: '',
   /** The heading that the caret is in. */
@@ -222,6 +264,7 @@ const app = {
     this.doc = null;
     this.dirty = this.conflict = false;
     root = null;
+    this.drawHooks();
     this.arrived?.();
   },
 
@@ -275,6 +318,7 @@ const app = {
     drawBar();
     drawDetails();
     drawTree();
+    this.drawHooks();
     this.status();
     if (waiting) setTimeout(() => this.followHeading());
   },
@@ -1396,9 +1440,10 @@ const listenOutside = () => {
   // The server answers with its version, which catches up on what happened in between.
   events = new EventSource('/_redpen/events');
   // Some proxies hold a stream back until it ends. Ask for the version instead then.
-  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); }, 2000); }, 4000);
+  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); app.findHooks(); }, 2000); }, 4000);
   polling = timer;
-  events.addEventListener('ready', () => clearTimeout(timer));
+  events.addEventListener('ready', () => { clearTimeout(timer); app.findHooks(); });
+  events.addEventListener('hooks', () => app.findHooks());
   events.addEventListener('reload', outside);
   events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
 };

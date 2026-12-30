@@ -144,6 +144,30 @@ test "live hooks: a failure is told, the site stays, and the next change tries a
         assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"content/posts/p1.md\",\"base\":${value_json(value_get(doc, "hash"))},\"body\":\"\\nText.\\n\"}").0 == 200u16
         hl_rest(mut p, mut now)
         assert hl_runs() == 4u64
+        // Asking for a run is enough, and what the editor hears then is about the last run (HF2).
+        let news = p.hooks.news
+        let (asked, before) = ed_call(mut p, "POST", "/_redpen/api/hooks", "{}")
+        assert asked == 200u16 && value_bool_or(before, "running", false)
+        hl_rest(mut p, mut now)
+        assert hl_runs() == 6u64 && p.hooks.news == news + 1u64
+        assert !value_bool_or(ed_call(mut p, "GET", "/_redpen/api/hooks", "").1, "running", true)
+    }
+}
+
+test "live hooks: asking for a run starts none that nobody allowed, or that changed since (HN1)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let p = hl_open("[say one]")?
+        let now = 1000000000u64
+        hl_rest(mut p, mut now)
+        let yaml = hk_text("/s/site.yaml")
+        write_text_file("/s", "site.yaml", yaml.replace("say one", "say other"))?
+        hl_rest(mut p, mut now)
+        assert ed_call(mut p, "POST", "/_redpen/api/hooks", "{\"command\":\"say other\"}").0 == 409u16
+        write_text_file("/s", "site.yaml", yaml)?
+        hl_rest(mut p, mut now)
+        assert hk_text("/ran") == "say one\nsay one\n"
+        p.hooks.on = false
+        assert ed_call(mut p, "POST", "/_redpen/api/hooks", "{}").0 == 409u16 && !p.hooks.saved
     }
 }
 
