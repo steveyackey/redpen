@@ -1,0 +1,193 @@
+/// Splits Nix code into runs of text with a tone, for `highlight.blood`: `pkg/syntax` does not know Nix.
+namespace redpen
+
+priv const NIX_KEYWORDS: str = " let in with rec inherit if then else assert or import "
+priv const NIX_CONSTANTS: str = " true false null builtins "
+
+/// Where the lexer is: in code, in a `"…"` string, or in a `''…''` string. A string can hold code
+/// in `${…}`, and that code more strings.
+priv enum NixPlace {
+    /// How many braces are open in this piece of code.
+    Code(u64)
+    Quoted
+    Indented
+}
+
+priv fn nix_is_name(b: u8) -> bool { is_ascii_alpha(b) || is_ascii_digit(b) || b == '_' || b == '-' || b == '\'' }
+
+priv fn nix_is_path(b: u8) -> bool { is_ascii_alpha(b) || is_ascii_digit(b) || b == '_' || b == '-' || b == '.' || b == '+' }
+
+priv fn nix_name_end(code: str, from: u64) -> u64 {
+    let i = from
+    while i < code.len() && nix_is_name(code.byte(i)) { i += 1u64 }
+    i
+}
+
+/// The end of the names in `a.b.c = …`, or `from` when no `=` follows them.
+priv fn nix_setting_end(code: str, from: u64) -> u64 {
+    let i = from
+    while true {
+        let next = nix_name_end(code, i)
+        if next == i && i < code.len() && code.byte(i) == '"' {
+            let close = find_from(code, i + 1u64, "\"") ?? return from
+            if code[i..close].contains("\n") { return from }
+            next = close + 1u64
+        }
+        if next == i { return from }
+        i = next
+        if i >= code.len() || code.byte(i) != '.' { break }
+        i += 1u64
+    }
+    let end = i
+    while i < code.len() && is_ws(code.byte(i)) { i += 1u64 }
+    if i < code.len() && code.byte(i) == '=' && !code.matches_at(i, "==") { end } else { from }
+}
+
+/// The end of a path such as `./a/b.nix`, `~/x`, or `<nixpkgs>` at `from`, or `from` when it is none.
+priv fn nix_path_end(code: str, from: u64) -> u64 {
+    let n = code.len()
+    let i = from
+    if code.byte(i) == '<' {
+        i += 1u64
+        while i < n && (nix_is_path(code.byte(i)) || code.byte(i) == '/') { i += 1u64 }
+        return if i < n && i > from + 1u64 && code.byte(i) == '>' { i + 1u64 } else { from }
+    }
+    let lead: u64 = if code.matches_at(i, "../") { 2u64 } else if code.matches_at(i, "./") || code.matches_at(i, "~/") { 1u64 } else if code.byte(i) == '/' { 0u64 } else { return from }
+    i += lead
+    // A slash with a name right after it. `a / b` divides and `a // b` merges.
+    while i + 1u64 < n && code.byte(i) == '/' && nix_is_path(code.byte(i + 1u64)) {
+        i += 1u64
+        while i < n && nix_is_path(code.byte(i)) { i += 1u64 }
+    }
+    if i == from + lead && lead > 0u64 { i + 1u64 } else { i }
+}
+
+/// The end of the text of a string that goes on at `from`: before `${`, or after the closing quotes.
+priv fn nix_string_end(code: str, from: u64, indented: bool) -> (u64, bool) {
+    let n = code.len()
+    let i = from
+    while i < n {
+        if code.matches_at(i, "$${") { return (i, false) }
+        if indented && code.matches_at(i, "''") {
+            // `'''`, `''$`, and `''\` stand for characters.
+            let next = if i + 2u64 < n { code.byte(i + 2u64) } else { ' ' }
+            if next == '\'' || next == '$' {
+                i += 3u64
+            } else if next == '\\' {
+                i += 4u64
+            } else {
+                return (i + 2u64, true)
+            }
+        } else if !indented && code.byte(i) == '\\' {
+            i += 2u64
+        } else if !indented && code.byte(i) == '"' {
+            return (i + 1u64, true)
+        } else if code.matches_at(i, "$$$$") {
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    (n, true)
+}
+
+/// `(end, tone)` of each run of `code`, in order and without gaps.
+pub fn nix_runs(code: str) -> Vec<(u64, syntax.Tone)> {
+    let out: Vec<(u64, syntax.Tone)> = Vec.new()
+    let places: Vec<NixPlace> = [NixPlace.Code(0u64)]
+    let n = code.len()
+    let i: u64 = 0u64
+    let setting: u64 = 0u64
+    while i < n {
+        let last = places.len() - 1u64
+        let b = code.byte(i)
+        let tone: syntax.Tone = .Plain
+        let open: u64 = 0u64
+        match places[last] {
+            .Quoted => {
+                let (end, closed) = nix_string_end(code, i, false)
+                if closed { places.truncate(last) }
+                if end > i { out.push((end, .StringLit)) }
+                i = end
+                if closed { continue }
+                places.push(NixPlace.Code(0u64))
+                i += 2u64
+                out.push((i, .Punctuation))
+                continue
+            },
+            .Indented => {
+                let (end, closed) = nix_string_end(code, i, true)
+                if closed { places.truncate(last) }
+                if end > i { out.push((end, .StringLit)) }
+                i = end
+                if closed { continue }
+                places.push(NixPlace.Code(0u64))
+                i += 2u64
+                out.push((i, .Punctuation))
+                continue
+            },
+            .Code(depth) => { open = depth },
+        }
+        let end = i + 1u64
+        if is_ws(b) {
+            while end < n && is_ws(code.byte(end)) { end += 1u64 }
+        } else if b == '#' {
+            end = find_from(code, i, "\n") ?? n
+            tone = .Comment
+        } else if code.matches_at(i, "/*") {
+            end = if find_from(code, i + 2u64, "*/") is .Some(at) { at + 2u64 } else { n }
+            tone = .Comment
+        } else if b == '"' || code.matches_at(i, "''") {
+            let indented = b != '"'
+            let start = if indented { i + 2u64 } else { i + 1u64 }
+            let (stop, closed) = nix_string_end(code, start, indented)
+            end = stop
+            tone = if i < setting { .Property } else { .StringLit }
+            if !closed { places.push(if indented { NixPlace.Indented } else { NixPlace.Quoted }) }
+            if !closed {
+                out.push((end, tone))
+                places.push(NixPlace.Code(0u64))
+                end += 2u64
+                tone = .Punctuation
+            }
+        } else if is_ascii_alpha(b) || b == '_' {
+            end = nix_name_end(code, i)
+            let word = code[i..end].clone()
+            let after_dot = i > 0u64 && code.byte(i - 1u64) == '.'
+            if i >= setting { setting = nix_setting_end(code, i) }
+            let next = end
+            while next < n && is_ws(code.byte(next)) { next += 1u64 }
+            tone = if i < setting {
+                .Property
+            } else if !after_dot && NIX_KEYWORDS.contains(" $word ") {
+                .Keyword
+            } else if !after_dot && NIX_CONSTANTS.contains(" $word ") {
+                .Constant
+            } else if end < n && (code.byte(end) == ':' || code.byte(end) == '@') {
+                .Parameter
+            } else { .Plain }
+        } else if is_ascii_digit(b) {
+            while end < n && (is_ascii_digit(code.byte(end)) || code.byte(end) == '.') { end += 1u64 }
+            tone = .Number
+        } else if nix_path_end(code, i) > i {
+            end = nix_path_end(code, i)
+            tone = .StringLit
+        } else if b == '{' {
+            places[last] = NixPlace.Code(open + 1u64)
+            tone = .Punctuation
+        } else if b == '}' {
+            if open > 0u64 { places[last] = NixPlace.Code(open - 1u64) } else if last > 0u64 { places.truncate(last) }
+            tone = .Punctuation
+        } else if " ( ) [ ] ; , . : @ ".contains(" ${byte_to_str(b)} ") {
+            tone = .Punctuation
+        } else if b < 0x80u8 {
+            tone = .Operator
+        } else {
+            end = i + std.text.decode_char(code, i).len
+        }
+        if end > n { end = n }
+        out.push((end, tone))
+        i = end
+    }
+    out
+}

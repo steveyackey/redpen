@@ -62,6 +62,22 @@ priv fn highlight_code(code: str, lang: str, mut out: str) {
     }
 }
 
+/// Nix, which `pkg/syntax` does not lex. A run over several lines gets a span on each.
+priv fn highlight_nix(code: str, mut out: str) {
+    let from: u64 = 0u64
+    for (end, tone) in nix_runs(code) {
+        while from < end {
+            let line_end = std.num.min(find_from(code, from, "\n") ?? end, end)
+            if line_end > from { push_token(mut out, code[from..line_end], tone) }
+            from = line_end
+            if from < end {
+                out.push("\n")
+                from += 1u64
+            }
+        }
+    }
+}
+
 /// Finds `<pre><code class="language-LANG">...</code></pre>` blocks, decodes
 /// the HTML-escaped code, lexes it with `pkg/syntax`, and re-escapes each token
 /// inside `<span class="tok tok-NAME">`. Blocks with an unsupported language
@@ -81,7 +97,8 @@ pub fn highlight_code_blocks(src: str) -> str {
         let lang_text = html.decode_entities(src[lang_start..attr_end].clone())
         let lang = lang_text.trim().clone()
         let lang_kind = syntax.lang_from_name(lang)
-        if lang_kind is .Plain {
+        let is_nix = ascii_lower(lang) == "nix"
+        if lang_kind is .Plain && !is_nix {
             search = attr_end + CODE_ATTR_END.len()
             continue
         }
@@ -90,7 +107,7 @@ pub fn highlight_code_blocks(src: str) -> str {
         out.push(src[cursor..open_pos])
         out.push(src[open_pos..body_start])
         let code = html.decode_entities(src[body_start..body_end].clone())
-        highlight_code(code, lang, mut out)
+        if is_nix { highlight_nix(code, mut out) } else { highlight_code(code, lang, mut out) }
         out.push(CODE_CLOSE)
         cursor = body_end + CODE_CLOSE.len()
         search = cursor
