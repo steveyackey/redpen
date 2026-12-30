@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.21.0](https://github.com/steveyackey/redpen/compare/v0.20.1...v0.21.0) (2026-12-30)
+
+### Features
+
+* **editor:** sizes, names, and privacy for pictures ([7b68bb0](https://github.com/steveyackey/redpen/commit/7b68bb04e01d269cb2b39b922829b902be2d7527))
+
+### Bug Fixes
+
+* **editor:** broken photos and late answers in the image settings ([1482058](https://github.com/steveyackey/redpen/commit/1482058aa94e316f7b348706a2f9ba83171b75bf))
+* **editor:** change figures in the page itself ([b393d30](https://github.com/steveyackey/redpen/commit/b393d301be001af0fe7bb9077bb336064b39d170))
+* **editor:** don't load a picture again while it is described ([badb2ee](https://github.com/steveyackey/redpen/commit/badb2eebeb341cc075a0051289ddf565feaba231))
+* **editor:** keep the settings of a new picture that just got a size ([1c6ba40](https://github.com/steveyackey/redpen/commit/1c6ba403ce6074292b0c23ad15d9eee519f01dd0))
+* **editor:** the page stays still while a picture is described ([e6bcf0d](https://github.com/steveyackey/redpen/commit/e6bcf0d2ea4b37f330c2aae1b9182157ef201518))
+* **editor:** uploads that redpen can't decode lose their location too ([018764a](https://github.com/steveyackey/redpen/commit/018764acaf427af8ce0e86e143ce4d36c6fbd485))
+
 ## [0.20.1](https://github.com/steveyackey/redpen/compare/v0.20.0...v0.20.1) (2026-12-30)
 
 ### Bug Fixes
