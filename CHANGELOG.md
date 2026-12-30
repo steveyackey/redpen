@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.19.0](https://github.com/steveyackey/redpen/compare/v0.18.0...v0.19.0) (2026-12-30)
+
+### Features
+
+* run your own programs before and after a build ([33e059c](https://github.com/steveyackey/redpen/commit/33e059cfe24b38024757135d50af27645fb68de8))
+
 ## [0.18.0](https://github.com/steveyackey/redpen/compare/v0.17.8...v0.18.0) (2026-12-30)
 
 ### Features
