@@ -28,6 +28,7 @@ async function request(action, options = {}) {
   if (version) app.version = Math.max(app.version, version);
   const body = await response.json().catch(() => { throw new Error('Unexpected answer from the server.'); });
   if (!response.ok) throw Object.assign(new Error(body.error), { status: response.status });
+  if (body.unkept) toast('Your pages are saved, but redpen can’t keep earlier versions of them: ' + body.unkept.replace(/\.$/, '') + '.');
   return body;
 }
 
@@ -935,11 +936,32 @@ const app = {
   viewing: null,
 
   /** Show on the page what changed from `old` to `now`, or until now. */
-  async showChanges(old, title, now) {
+  async showChanges(old, title, now, whole = false) {
     if (!this.doc || this.mode !== 'visual' || !root) return;
     if (this.dirty && !this.conflict && this.autosave && !await this.save()) return;
-    this.viewing = { path: this.doc.path, old, title, now, live: now === undefined };
+    this.viewing = { path: this.doc.path, old, title, now, whole, live: now === undefined };
     await this.drawChanges();
+  },
+
+  /** Offer the versions of the page that redpen kept. The menu names when the page was like that. */
+  async showVersions() {
+    if (this.dirty && !this.conflict && this.autosave) await this.save();
+    const { doc } = this;
+    if (!doc) return;
+    let found;
+    try { found = (await request('versions?path=' + encodeURIComponent(doc.path))).versions; } catch (error) { return toast(error.message); }
+    if (this.doc !== doc) return;
+    const items = found.map((at) => ({ label: whenOf(at), run: async () => {
+      try {
+        const { source } = await request('version?path=' + encodeURIComponent(doc.path) + '&at=' + at);
+        if (this.doc === doc) await this.showChanges(source, 'Changes since ' + whenOf(at, true), undefined, true);
+      } catch (error) { toast(error.message); }
+    } }));
+    // Where none are kept, there is still the page as it was opened.
+    if (!items.length && this.opened !== doc.source) items.push({ label: 'When you opened it', run: () => this.showChanges(this.opened, 'Changes since you opened this page', undefined, true) });
+    if (!items.length) return toast('There is no earlier version of this page yet.');
+    $('status').focus();
+    openMenu(items, $('status').getBoundingClientRect());
   },
 
   async drawChanges() {
@@ -962,17 +984,19 @@ const app = {
     hideTools();
     $('handle').hidden = true;
     // While a choice is open, the page has text that no file has.
-    showView(found, only ? null : async (at) => {
+    const back = only ? null : async (at) => {
       try {
         const before = (await request('doc?path=' + encodeURIComponent(viewing.path))).source;
         const { hash, source, mine } = await this.writing(() => api('putback', { path: viewing.path, old: viewing.old, now: found.source, at }));
         if (!viewing.live) viewing.now = mine ?? source;
+        if (at === 'page') this.closeChanges();
         toast('Put back.', { label: 'Undo', run: () => this.putBack(viewing.path, before, { hash, source }) });
         await this.takeFile();
       } catch (error) { toast(error.message); }
-    });
+    };
+    showView(found, back);
     document.body.classList.add('viewing');
-    $('compare').replaceChildren(h('strong', {}, viewing.title), h('span', { className: 'muted' }, only ? '' : 'Everything stays unless you put it back.'), h('button', { className: 'primary', onclick: () => { this.closeChanges(); frame.focus(); } }, 'Done'));
+    $('compare').replaceChildren(h('strong', {}, viewing.title), h('span', { className: 'muted' }, only ? '' : 'Everything stays unless you put it back.'), back && viewing.whole ? h('button', { onclick: () => back('page') }, 'Put the whole page back') : '', h('button', { className: 'primary', onclick: () => { this.closeChanges(); frame.focus(); } }, 'Done'));
     $('compare').hidden = false;
     if (!frame.contains(document.activeElement)) $('compare').lastElementChild.focus({ preventScroll: true });
   },
@@ -1021,6 +1045,14 @@ const app = {
 };
 
 let saving = null;
+/** A time as people say it, such as "Today, 14:05". */
+function whenOf(at, inside = false) {
+  const day = new Date(at);
+  const time = day.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const ago = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
+  const name = ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : day.toLocaleDateString([], { day: 'numeric', month: 'long', ...(day.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+  return (inside && ago < 2 ? name.toLowerCase() : name) + ', ' + time;
+}
 const oneEnd = (text) => text.replace(/\r\n?/g, '\n');
 /** Settled once a change to several files is written. */
 let changing = null;
@@ -1690,7 +1722,7 @@ $('status').onclick = () => openMenu([
   // Narrow windows have no room for the buttons.
   ...[['undo', undoLatest], ['redo', redoLatest]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
   { label: 'Save now', hint: key('Mod+S'), run: () => app.save() },
-  ...(app.doc && app.mode === 'visual' ? [{ label: 'Show what changed', run: () => app.showChanges(app.opened, 'Changes since you opened this page') }] : []),
+  ...(app.doc && app.mode === 'visual' ? [{ label: 'Earlier versions…', run: () => app.showVersions() }] : []),
   { label: app.autosave ? 'Turn autosave off' : 'Turn autosave on', run: () => {
     app.autosave = !app.autosave;
     localStorage.setItem('redpen.autosave', app.autosave ? 'on' : 'off');

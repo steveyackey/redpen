@@ -1,0 +1,200 @@
+/// Earlier versions of the pages that someone edits with `redpen edit`.
+///
+/// They are kept in the user's own folder, one folder for each site and in it one for each page, and never in
+/// the site. A version is a file named after the millisecond it is from. The last one is the page as redpen
+/// saw it last. While someone writes, one version follows the text, so a session leaves one and not hundreds.
+/// Nothing here may stop a save: a failure is noted in `problem`, and the editor says it once.
+namespace redpen
+
+/// A version goes this long after a newer one took its place. The last version of a page stays.
+const HISTORY_MS: u64 = 2_592_000_000u64
+/// The most that all versions of one site take, and what is left after making room.
+const HISTORY_BYTES: u64 = 50_000_000u64
+const HISTORY_ROOM: u64 = 45_000_000u64
+/// A version follows the text until writing pauses this long, and for this long at most.
+const HISTORY_PAUSE_MS: u64 = 600_000u64
+const HISTORY_SESSION_MS: u64 = 1_800_000u64
+/// Two sides that write in turns share a version for this long.
+const HISTORY_TURNS_MS: u64 = 10_000u64
+/// How many versions the editor offers.
+const HISTORY_SHOWN: u64 = 40
+
+/// The version that follows the text.
+struct LiveVersion {
+    at: u64
+    started: u64
+    /// Whether the editor wrote it, and not another program.
+    mine: bool
+}
+
+struct DocHistory {
+    /// The folder with the versions of this site. Empty when none are kept.
+    dir: str
+    live: Map<str, LiveVersion>
+    /// Pages that were looked at since the editor started.
+    seen: Set<str>
+    /// What all versions take, once that was looked up.
+    bytes: Option<u64>
+    /// Why the last version could not be kept, and whether the editor was told.
+    problem: str
+    told: bool
+}
+
+priv fn no_history() -> DocHistory { DocHistory { dir: "", live: Map.new(), seen: Set.new(), bytes: .None, problem: "", told: false } }
+
+/// The history of the site at `root`, in the user's folder for what programs keep.
+priv fn open_history(root: str) -> DocHistory needs { std.sys.Fs, std.sys.Env } {
+    let h = no_history()
+    let windows = std.os.windows()
+    for (name, below) in [("XDG_STATE_HOME", "redpen"), (if windows { "LOCALAPPDATA" } else { "HOME" }, if windows { "redpen/state" } else { ".local/state/redpen" })] {
+        if !h.dir.is_empty() || std.sys.Env.var(name) is .None { continue }
+        let base = std.sys.Env.var(name) ?? ""
+        if !base.starts_with("/") && (base.is_empty() || !windows) { continue }
+        let folder = std.sys.Fs.resolve(root) ?? root
+        h.dir = "$base/$below/history/${approval_hash(folder)[0..32]}"
+    }
+    if h.dir.is_empty() { h.problem = "this computer names no folder for it" }
+    h
+}
+
+priv fn kept_dir(h: DocHistory, path: str) -> str { "${h.dir}/${approval_hash(path)[0..32]}" }
+
+priv fn kept_text(file: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(file) ?? "" }
+
+priv fn gone_now(file: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.remove(file)?; true } catch { std.sys.IoError { .. } => false } }
+
+/// The times of the versions in `dir`, oldest first.
+priv fn versions_in(dir: str) -> Vec<u64> needs { std.sys.Fs } {
+    let out: Vec<u64> = Vec.new()
+    for e in std.sys.Fs.list(dir) ?? Vec.new() {
+        if e.name.ends_with(".md") && version_time(e.name[0..e.name.len() - 3u64]) is .Some(at) { out.push(at) }
+    }
+    out.sort()
+    out
+}
+
+/// The time in the name of a version: digits and nothing else.
+priv fn version_time(name: str) -> Option<u64> {
+    if name.is_empty() || name.len() > 15u64 { return .None }
+    let n: u64 = 0u64
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b < '0' || b > '9' { return .None }
+        n = n * 10u64 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// Note `text` as the newest version of the page, in place of the one that follows it where that goes on.
+priv fn add_version(mut h: DocHistory, path: str, text: str, mine: bool, now: u64) needs { std.sys.Fs } {
+    if h.dir.is_empty() || text.trim().is_empty() { return }
+    try {
+        let dir = kept_dir(h, path)
+        let there = versions_in(dir)
+        let last = if there.is_empty() { 0u64 } else { there[there.len() - 1u64] }
+        if last > 0u64 && kept_text("$dir/$last.md") == text { return }
+        if h.bytes is .None { h.bytes = .Some(tidy_history(h.dir, now, HISTORY_BYTES)) }
+        // The clock of a computer can be set back.
+        let at = std.num.max(now, last + 1u64)
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("$dir/$at.md", text)?
+        let bytes = (h.bytes ?? 0u64) + text.len()
+        let started = at
+        if h.live.lookup(path) is .Some(live) && live.at == last {
+            let age = at - std.num.min(at, live.started)
+            if (live.mine == mine && age < HISTORY_SESSION_MS && at - last < HISTORY_PAUSE_MS) || age < HISTORY_TURNS_MS {
+                started = live.started
+                if stat_or_none("$dir/$last.md") is .Some(s) { bytes -= std.num.min(bytes, s.len) }
+                std.sys.Fs.remove("$dir/$last.md")?
+            }
+        }
+        h.live.insert(path.clone(), LiveVersion { at: at, started: started, mine: mine })
+        h.bytes = .Some(if bytes > HISTORY_BYTES { tidy_history(h.dir, now, HISTORY_ROOM) } else { bytes })
+        h.problem = ""
+    } catch { std.sys.IoError { kind, path } => { h.problem = cli_io_message(kind, path) } }
+}
+
+/// The next version is one of its own.
+priv fn end_version(mut h: DocHistory, path: str) { let _ = h.live.remove(path) }
+
+/// The editor reads the page. The first time this is how it was before anyone changed it here.
+priv fn saw_text(mut h: DocHistory, path: str, text: str, now: u64) needs { std.sys.Fs } {
+    if h.dir.is_empty() { return }
+    let first = h.seen.insert(path.clone())
+    add_version(mut h, path, text, false, now)
+    if first { end_version(mut h, path) }
+}
+
+/// Text that is about to be in no file, because someone chose another one. It is a version of its own.
+priv fn dropped_text(mut h: DocHistory, path: str, text: str, now: u64) needs { std.sys.Fs } {
+    end_version(mut h, path)
+    add_version(mut h, path, text, false, now)
+    end_version(mut h, path)
+}
+
+/// A page that moves takes its versions along, also to the trash and back.
+priv fn move_versions(mut h: DocHistory, from: str, to: str) needs { std.sys.Fs } {
+    if h.dir.is_empty() { return }
+    end_version(mut h, from)
+    end_version(mut h, to)
+    if h.seen.remove(from) { let _ = h.seen.insert(to.clone()) }
+    try {
+        let (old, new) = (kept_dir(h, from), kept_dir(h, to))
+        let there = versions_in(old)
+        if there.is_empty() { return }
+        std.sys.Fs.make_dir_all(new)?
+        for at in there { std.sys.Fs.rename("$old/$at.md", "$new/$at.md")? }
+        std.sys.Fs.remove_tree(old)?
+    } catch { std.sys.IoError { kind, path } => { h.problem = cli_io_message(kind, path) } }
+}
+
+/// Remove the versions that were replaced long ago, and the oldest ones while all of them take more than
+/// `limit`. The last version of a page goes only when nothing else is left to remove. Returns what is left.
+priv fn tidy_history(dir: str, now: u64, limit: u64) -> u64 needs { std.sys.Fs } {
+    let total: u64 = 0u64
+    // The last version of each page, and then its time.
+    let kept: Vec<(bool, u64, str, u64)> = Vec.new()
+    for page in std.sys.Fs.list(dir) ?? Vec.new() {
+        let there = versions_in("$dir/${page.name}")
+        for i in 0..there.len() {
+            let file = "$dir/${page.name}/${there[i]}.md"
+            let size = if stat_or_none(file) is .Some(s) { s.len } else { 0u64 }
+            let newest = i + 1u64 == there.len()
+            if !newest && there[i + 1u64] + HISTORY_MS < now && gone_now(file) { continue }
+            total += size
+            kept.push((newest, there[i], file, size))
+        }
+    }
+    if total <= limit { return total }
+    kept.sort()
+    for (_, _, file, size) in kept {
+        if total <= limit { break }
+        if gone_now(file) { total -= size }
+    }
+    total
+}
+
+/// The times of the versions of a page that differ from what it is now, the newest first.
+priv fn versions_value(h: DocHistory, path: str, now: str) -> Value needs { std.sys.Fs } {
+    let out: Vec<Value> = Vec.new()
+    if h.dir.is_empty() { return Value.List(out) }
+    let dir = kept_dir(h, path)
+    let there = versions_in(dir)
+    for back in 1..there.len() + 1u64 {
+        let at = there[there.len() - back]
+        if back == 1u64 && kept_text("$dir/$at.md") == now { continue }
+        if out.len() == HISTORY_SHOWN { break }
+        out.push(Value.UInt(at))
+    }
+    Value.List(out)
+}
+
+/// Milliseconds since 1970.
+priv fn history_now() -> u64 needs { std.sys.Clock } { std.num.max(1, std.sys.Clock.wall().ns / 1000000).to_u64() }
+
+/// Tell the editor once that no versions are kept.
+priv fn tell_history(mut p: Preview, mut m: Map<str, Value>) {
+    if p.history.problem.is_empty() || p.history.told { return }
+    p.history.told = true
+    m.insert("unkept", Value.Str(p.history.problem.clone()))
+}

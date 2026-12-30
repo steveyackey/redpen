@@ -224,6 +224,7 @@ priv fn carry_out(mut p: Preview, planned: Plan, move m: Map<str, Value>) -> Rep
     for c in changes {
         preview_clear_text(mut p, c.from)
         preview_clear_text(mut p, c.to)
+        if c.from != c.to && !c.from.is_empty() { move_versions(mut p.history, c.from, c.to) }
     }
     let _ = Preview.refresh(mut p)
     let files: Vec<Value> = Vec.new()

@@ -10,6 +10,8 @@ SERVER=""
 stop() { if [ -n "$SERVER" ]; then kill "$SERVER" 2>/dev/null || true; wait "$SERVER" 2>/dev/null || true; SERVER=""; fi; }
 trap 'stop; rm -rf "$WORK"' EXIT
 cd "$WORK"
+# Earlier versions of pages go here, and not into the folder of whoever runs this.
+export XDG_STATE_HOME="$WORK/state"
 
 fail() { printf 'smoke: %s\n' "$1" >&2; exit 1; }
 start() {

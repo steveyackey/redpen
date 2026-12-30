@@ -1,0 +1,191 @@
+namespace redpen
+
+priv fn hi_new() -> DocHistory {
+    let h = no_history()
+    h.dir = "/state/site"
+    h
+}
+
+/// The texts of all versions of a page, oldest first.
+priv fn hi_texts(h: DocHistory, path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = Vec.new()
+    for at in versions_in(kept_dir(h, path)) { out.push(kept_text("${kept_dir(h, path)}/$at.md")) }
+    out
+}
+
+priv fn hi_save(path: str, base: str, body: str) -> str { "{\"path\":\"$path\",\"base\":\"${source_hash(base)}\",\"body\":${value_json(Value.Str(body.clone()))}}" }
+
+const HI_MINUTE: u64 = 60_000u64
+
+test "history: a session leaves one version, and each side its own (H1, H2)" {
+    provide { std.sys.MemFs } {
+        let h = hi_new()
+        let t = 1_800_000_000_000u64
+        saw_text(mut h, "a.md", "old", t)
+        for i in 1u64..100u64 { add_version(mut h, "a.md", "typed $i", true, t + i * 1000u64) }
+        assert hi_texts(h, "a.md") == ["old", "typed 99"]
+        // Another program changes it, in steps.
+        let later = t + 2u64 * HI_MINUTE
+        saw_text(mut h, "a.md", "agent 1", later)
+        saw_text(mut h, "a.md", "agent 2", later + 5000u64)
+        assert hi_texts(h, "a.md") == ["old", "typed 99", "agent 2"]
+        // Reading it again changes nothing.
+        saw_text(mut h, "a.md", "agent 2", later + 9000u64)
+        assert hi_texts(h, "a.md").len() == 3u64
+        // After a pause, and in a session without an end, there is a new one.
+        add_version(mut h, "a.md", "mine", true, later + 3u64 * HI_MINUTE)
+        add_version(mut h, "a.md", "after a pause", true, later + 14u64 * HI_MINUTE)
+        assert hi_texts(h, "a.md") == ["old", "typed 99", "agent 2", "mine", "after a pause"]
+        for i in 15u64..60u64 { add_version(mut h, "a.md", "on $i", true, later + i * HI_MINUTE) }
+        assert hi_texts(h, "a.md").len() == 6u64
+        // Other pages have their own, and an empty file is no version.
+        saw_text(mut h, "b.md", " \n", t)
+        assert hi_texts(h, "b.md").is_empty() && hi_texts(h, "a.md").len() == 6u64
+        // A clock that was set back changes no order.
+        add_version(mut h, "a.md", "in the past", false, 5u64)
+        let all = hi_texts(h, "a.md")
+        assert all[all.len() - 1u64] == "in the past"
+        let shown = versions_value(h, "a.md", "in the past")
+        if shown is .List(times) { assert times.len() == all.len() - 1u64 } else { assert false }
+    }
+}
+
+test "history: the last version is the page, and no text of a side that ended is missing, across seeds (H1, H2)" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let d = Dice { state: seed }
+        let h = hi_new()
+        let now = 1_800_000_000_000u64
+        let must: Vec<str> = Vec.new()
+        let text = "start"
+        let (who, since, last) = (2u64, now, now)
+        saw_text(mut h, "p.md", text, now)
+        must.push(text.clone())
+        for i in 0u64..60u64 {
+            now += [300u64, 4000u64, 40_000u64, 11u64 * HI_MINUTE][d.roll(4u64)]
+            let next = d.roll(3u64)
+            // A stretch of writing that lasted a while, and then someone else came, or a pause.
+            if (next != who && now - since >= HISTORY_TURNS_MS) || now - last >= HISTORY_PAUSE_MS { must.push(text.clone()) }
+            if next == 2u64 {
+                let lost = "lost $i"
+                dropped_text(mut h, "p.md", lost, now)
+                must.push(lost)
+                must.push(text.clone())
+            }
+            text = "text $i"
+            if next == 1u64 { saw_text(mut h, "p.md", text, now) } else { add_version(mut h, "p.md", text, true, now) }
+            if next != who || now - last >= HISTORY_PAUSE_MS { since = now }
+            // What was dropped took this millisecond, so the text is from the next.
+            if next == 2u64 { since = now + 1u64 }
+            who = if next == 2u64 { 0u64 } else { next }
+            last = now
+            let all = hi_texts(h, "p.md")
+            assert all[all.len() - 1u64] == text
+        }
+        let all: Set<str> = Set.new()
+        for one in hi_texts(h, "p.md") { let _ = all.insert(one.clone()) }
+        for one in must { assert all.contains(one) }
+        assert h.problem.is_empty()
+    }
+}
+
+test "history: old versions go, and the last one of a page stays (H4)" {
+    provide { std.sys.MemFs } {
+        let t = 1_800_000_000_000u64
+        let day = 24u64 * 60u64 * HI_MINUTE
+        let h = hi_new()
+        // Written long ago and replaced just now: it stays, because it was the page until now.
+        saw_text(mut h, "a.md", "from last year", t - 300u64 * day)
+        saw_text(mut h, "still.md", "nobody touched it", t - 300u64 * day)
+        saw_text(mut h, "b.md", "first", t - 90u64 * day)
+        end_version(mut h, "b.md")
+        add_version(mut h, "b.md", "second", true, t - 40u64 * day)
+        end_version(mut h, "b.md")
+        add_version(mut h, "b.md", "third", true, t - 10u64 * day)
+        let again = hi_new()
+        saw_text(mut again, "a.md", "from today", t)
+        assert hi_texts(again, "a.md") == ["from last year", "from today"]
+        assert hi_texts(again, "still.md") == ["nobody touched it"]
+        // "first" was replaced 40 days ago.
+        assert hi_texts(again, "b.md") == ["second", "third"]
+        // Too much: what was replaced goes first, the oldest of it before the rest.
+        let left = tidy_history("/state/site", t, 33u64)
+        assert left <= 33u64 && hi_texts(again, "b.md") == ["third"] && hi_texts(again, "a.md") == ["from today"]
+        assert hi_texts(again, "still.md") == ["nobody touched it"]
+        assert tidy_history("/state/site", t, 0u64) == 0u64
+    }
+}
+
+test "history: it follows a page that moves, and a failure stops nothing (H3, HF1)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let p = Preview.open("/s", true)
+        p.history = hi_new()
+        let path = "content/pages/about.md"
+        let (_, doc) = ed_call(mut p, "GET", "/_redpen/api/doc?path=$path", "")
+        let old = value_str_or(doc, "source", "")
+        assert ed_call(mut p, "POST", "/_redpen/api/save", hi_save(path, old, "\nNew text.\n")).0 == 200u16
+        let .List(first) = value_get(ed_call(mut p, "GET", "/_redpen/api/versions?path=$path", "").1, "versions") else { return }
+        assert first.len() == 1u64
+        let at = value_json(first[0])
+        assert value_str_or(ed_call(mut p, "GET", "/_redpen/api/version?path=$path&at=$at", "").1, "source", "") == old
+        assert !std.sys.Fs.exists("/s/history")?
+        // Moved, thrown away, and brought back.
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"$path\",\"to\":\"content/pages/us.md\"}").0 == 200u16
+        assert ed_call(mut p, "GET", "/_redpen/api/version?path=content/pages/us.md&at=$at", "").0 == 200u16
+        assert ed_call(mut p, "GET", "/_redpen/api/version?path=$path&at=$at", "").0 == 403u16 || ed_call(mut p, "GET", "/_redpen/api/version?path=$path&at=$at", "").0 == 404u16
+        // The whole page as it was, by way of the same merge as one block.
+        let now = hk_text("/s/content/pages/us.md")
+        let back = "{\"path\":\"content/pages/us.md\",\"old\":${value_json(Value.Str(old.clone()))},\"now\":${value_json(Value.Str(now.clone()))},\"at\":\"page\"}"
+        assert ed_call(mut p, "POST", "/_redpen/api/putback", back).0 == 200u16 && hk_text("/s/content/pages/us.md") == old
+        let all = hi_texts(p.history, "content/pages/us.md")
+        assert all[0] == old && all[all.len() - 2u64] == now && all[all.len() - 1u64] == old
+        // Nothing but digits names a version, and only pages have some.
+        for asked in ["path=content/pages/us.md&at=../../x", "path=content/pages/us.md&at="] { assert ed_call(mut p, "GET", "/_redpen/api/version?$asked", "").0 == 400u16 }
+        for asked in ["site.yaml", "../s/site.yaml", "/etc/passwd"] { assert ed_call(mut p, "GET", "/_redpen/api/versions?path=$asked", "").0 == 403u16 }
+        // Where the folder should be there is a file.
+        std.sys.write_text("/blocked", "x")?
+        p.history = hi_new()
+        p.history.dir = "/blocked/site"
+        let (status, said) = ed_call(mut p, "POST", "/_redpen/api/save", hi_save("content/pages/us.md", old, "\nSaved all the same.\n"))
+        assert status == 200u16 && hk_text("/s/content/pages/us.md").ends_with("\nSaved all the same.\n")
+        assert !value_str_or(said, "unkept", "").is_empty()
+        assert value_get(ed_call(mut p, "GET", "/_redpen/api/doc?path=content/pages/us.md", "").1, "unkept") is .Null
+    }
+}
+
+test "history: what an answer drops is kept (H2)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let path = "content/pages/two.md"
+        let base = "---\ntitle: Two\n---\n\nOne.\n"
+        for prefer in ["mine", "theirs"] {
+            std.sys.write_text("/s/$path", base)?
+            let p = Preview.open("/s", true)
+            p.history = hi_new()
+            p.history.dir = "/state/$prefer"
+            let _ = ed_call(mut p, "GET", "/_redpen/api/doc?path=$path", "")
+            let theirs = base.replace("One.", "One, theirs.")
+            std.sys.write_text("/s/$path", theirs)?
+            assert dc_send(mut p, base, "\nOne, mine.\n", ",\"was\":${value_json(Value.Str(base.clone()))},\"prefer\":\"$prefer\"").0 == 200u16
+            let all = hi_texts(p.history, path)
+            let both: Set<str> = Set.new()
+            for one in all { let _ = both.insert(one.clone()) }
+            assert both.contains(theirs) && both.contains(base.replace("One.", "One, mine.")) && all[0] == base && all[all.len() - 1u64] == hk_text("/s/$path")
+        }
+    }
+}
+
+test "history: it is in the user's own folder, one for each site" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/one")?
+        std.sys.Fs.make_dir_all("/two")?
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/home/me/state")
+        let a = open_history("/one")
+        assert a.dir.starts_with("/home/me/state/redpen/history/") && a.dir != open_history("/two").dir && a.problem.is_empty()
+        // A folder that is no full path is not used.
+        std.sys.Env.Test.set("XDG_STATE_HOME", "state")
+        std.sys.Env.Test.set(if std.os.windows() { "LOCALAPPDATA" } else { "HOME" }, "")
+        let none = open_history("/one")
+        assert none.dir.is_empty() && !none.problem.is_empty()
+    }
+}

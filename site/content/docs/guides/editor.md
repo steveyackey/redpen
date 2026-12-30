@@ -106,9 +106,15 @@ A link that leads to no page or heading has a wavy underline. Put the cursor in 
 
 ## See what changed
 
-When someone else changed the open page, a message offers **Show changes**. To see everything that changed since you opened the page, choose **Saved** in the top bar, then **Show what changed**.
+When someone else changed the open page, a message offers **Show changes**.
 
 The changes are on the page itself: old words are crossed out, and new ones are marked. A change stays unless you choose **Put back** below it.
+
+## Go back to an earlier version
+
+While you edit, redpen keeps earlier versions of each page: one for each stretch of writing, and one for each time that someone else changed the page. Choose **Saved** in the top bar, then **Earlier versions…**, and pick a time. The page shows what changed since then. Put back single changes, or choose **Put the whole page back**. **Undo** takes that back too.
+
+The versions are in your own folder on this computer (`~/.local/state/redpen`, or `%LOCALAPPDATA%\redpen` on Windows), and not in the site. A version goes 30 days after a newer one replaced it, or sooner when the versions of a site take more than 50 MB. They are no backup: only pages that you opened in the editor have some.
 
 ## Commands of the site
 

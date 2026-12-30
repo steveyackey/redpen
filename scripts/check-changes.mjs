@@ -76,7 +76,10 @@ try {
   // ---- What changed, and putting it back (CA1) ----------------------------------------------------
   const before = read();
   await click('document.querySelector("#status")');
-  await click(button("Show what changed", "#menu"));
+  await click(button("Earlier versions…", "#menu"));
+  await until("the versions are listed", 'return [...document.querySelectorAll("#menu button")].some((one) => one.textContent.startsWith("Today, "))');
+  expect("one for each side and turn, and not one for each letter", await run('const n = document.querySelectorAll("#menu button").length; return n > 1 && n < 12'), true);
+  await click('[...document.querySelectorAll("#menu button")].at(-1)');
   await until("the changes are shown", `${inPage} return !!view`);
   const shown = await run(`${inPage} return { gone: [...view.querySelectorAll(".rp-gone")].map((e) => e.textContent), come: [...view.querySelectorAll(".rp-come")].length, buttons: view.querySelectorAll("button").length, root: getComputedStyle(root).display }`);
   // Words were only added, so there is no second copy of the old text.
@@ -90,6 +93,34 @@ try {
   await click(button("Undo", "#toasts"));
   await soon("Undo brings the change again", () => read() === before);
   await sleep(600);
+
+  // ---- The whole page as it was, and its Undo (H3) -------------------------------------------------
+  await click('document.querySelector("#status")');
+  await click(button("Earlier versions…", "#menu"));
+  await until("the versions are listed", 'return [...document.querySelectorAll("#menu button")].some((one) => one.textContent.startsWith("Today, "))');
+  await press("ArrowDown", "ArrowDown", 40);
+  await press("ArrowUp", "ArrowUp", 38);
+  await click('[...document.querySelectorAll("#menu button")].at(-1)');
+  await until("the changes are shown", `${inPage} return !!view`);
+  expect("it says since when", await run('return /^Changes since today, .+$/.test(document.querySelector("#compare strong").textContent)'), true);
+  await click(button("Put the whole page back", "#compare"));
+  await soon("the page is as it was opened", () => read() === start);
+  await until("it is on the page, and the view is closed", `${inPage} return !view && root.children.length === 4 && root.textContent.includes("First paragraph.")`);
+  await click(button("Undo", "#toasts"));
+  await soon("Undo brings all of it back", () => read() === before);
+  await sleep(600);
+  // Where versions can't be kept, saving goes on, and the editor says so once.
+  const state = path.join(work, "state", "redpen", "history");
+  const kept = fs.readdirSync(state);
+  expect("one folder for the site, and none in it", [kept.length, fs.existsSync(path.join(site, "state"))], [1, false]);
+  fs.renameSync(path.join(state, kept[0]), path.join(state, "away"));
+  fs.writeFileSync(path.join(state, kept[0]), "in the way");
+  await clickBlock(0);
+  await type(" Still saved.");
+  await soon("it is saved", () => read().includes("Still saved."));
+  await until("it says that no version is kept", 'return document.querySelector("#toasts").textContent.includes("can’t keep earlier versions")');
+  fs.rmSync(path.join(state, kept[0]));
+  fs.renameSync(path.join(state, "away"), path.join(state, kept[0]));
 
   // ---- Undo takes back its own step only ---------------------------------------------------------
   const fresh = async (body, title = "Page") => { write(`---\ntitle: ${title}\n---\n\n${body}\n`); await until("the page is loaded anew", `${inPage} return root?.textContent.replace(/\\s+/g, "") === ${JSON.stringify(body.replace(/\s+/g, ""))}`); await sleep(300); };
