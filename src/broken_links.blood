@@ -68,11 +68,8 @@ priv fn broken_links(b: SiteBuild, root: str, files: Set<str>, others: Set<str> 
     }
     for d in docs {
         if !d.stand_in.is_empty() { continue }
-        if !d.html.contains("=") { continue }
-        let links: Vec<str> = Vec.new()
-        let ids: Set<str> = Set.new()
-        let ignored: Vec<str> = Vec.new()
-        let _ = audit_scan_page(d.output_path, d.html, false, false, Vec.new(), "", mut ignored, mut ids, mut links)
+        if d.notes is .None && !d.html.contains("=") { continue }
+        let links = text_scan(d).1
         let base = link_rewrite_base(d.url, doc_uses_index_dir_url(d))
         let told: Set<str> = Set.new()
         for raw in links {
@@ -105,6 +102,9 @@ priv fn missing_part(b: SiteBuild, mut goals: LinkGoals, d: Doc, value: str) -> 
     if has_anchor(b, mut goals, there, frag) || has_anchor(b, mut goals, there, percent_decode(frag)) { "" } else { "heading" }
 }
 
+/// Whether the text of `d` has the id `id`, which HTML writes as `mark`.
+priv fn text_has_id(d: Doc, id: str, mark: str) -> bool { if d.notes is .Some(n) { n.ids.contains(id) } else { d.html.contains(mark) } }
+
 /// Whether the output `rel` has the id `id`. Pages of the site are whole here, with what their template adds.
 priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> bool needs { std.sys.Fs } {
     let .Some(job) = goals.routes.lookup(rel) else { return true }
@@ -112,9 +112,11 @@ priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> boo
     if goals.asked.lookup(key) is .Some(known) { return known }
     let mark = " id=\"${escape_html(id)}\""
     let found = match job {
-        .Post(i) => b.posts[i].html.contains(mark),
-        .Page(i) => b.pages[i].html.contains(mark),
-        .Doc(s, i) => b.sets[s].docs[i].html.contains(mark),
+        .Post(i) => text_has_id(b.posts[i], id, mark),
+        .Page(i) => text_has_id(b.pages[i], id, mark),
+        .Doc(s, i) => text_has_id(b.sets[s].docs[i], id, mark),
+        .Home => b.home is .Some(d) && text_has_id(d, id, mark),
+        .DocsLanding(s) => b.sets[s].landing is .Some(d) && text_has_id(d, id, mark),
         _ => false,
     }
     if !found {
@@ -292,7 +294,7 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
             let file = "${docs_dir_of(p.cfg, d.kind)}/${d.source}"
             let own = file == path
             let index = doc_uses_index_dir_url(d)
-            if follow_headings(d.body, d.url, index, own, places, ids, p.site.path.at, files, LinkFrom.of(d)) is .None { continue }
+            if follow_headings(body_now(p, d)?, d.url, index, own, places, ids, p.site.path.at, files, LinkFrom.of(d)) is .None { continue }
             let i = plan_file(mut plan, p.root, file)?
             let split: Option<(str, str)> = try { .Some(split_source(plan.changes[i].after)?) } catch { yaml.Error { .. } => .None }
             let .Some((head, body)) = split else { return edit_error(422u16, unsafe_frontmatter(file)) }
@@ -320,7 +322,7 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
 }
 
 /// The pages that link to one of the pages `paths` and are not among them, by title.
-priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> {
+priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let gone: Set<str> = Set.new()
     for path in paths { gone.insert(path.clone()) }
     let docs = current_docs(p.site)
@@ -334,8 +336,10 @@ priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> {
     let files = loaded_files(p.site)
     for d in docs {
         if gone.contains("${docs_dir_of(p.cfg, d.kind)}/${d.source}") { continue }
-        for (start, end) in link_spots(d.body) {
-            let .Some(t) = link_target(d.body[start..end].clone(), d.url, doc_uses_index_dir_url(d), files, LinkFrom.of(d)) else { continue }
+        // A page that can't be read right now is not known to link anywhere.
+        let body = body_now(p, d) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        for (start, end) in link_spots(body) {
+            let .Some(t) = link_target(body[start..end].clone(), d.url, doc_uses_index_dir_url(d), files, LinkFrom.of(d)) else { continue }
             let typed = if p.site.path.at.is_empty() { "" } else { address_key(below_path(p.site.path.at, t.url) ?? "") }
             if places.contains(address_key(t.url)) || (!typed.is_empty() && places.contains(typed)) {
                 out.push(d.title.clone())

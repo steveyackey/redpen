@@ -1,0 +1,120 @@
+/// A preview keeps no text of pages, whatever happens to the site. That it shows the same as a build is in
+/// `src/preview_tests.blood`, `src/languages_tests.blood`, and `src/docs_versions_tests.blood`.
+namespace redpen
+
+/// What `p` holds that grows with the text or the number of posts, by name.
+priv fn tx_held(p: Preview) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    tx_docs(p.drafts, mut out)
+    tx_site(p.site, mut out)
+    for i in 0..p.site.languages.len() { tx_site(p.site.languages[i], mut out) }
+    out
+}
+
+priv fn tx_site(b: SiteBuild, mut out: Vec<str>) {
+    tx_docs(language_docs(b), mut out)
+    if b.home is .Some(d) { tx_docs([d.clone()], mut out) }
+    for s in b.sets {
+        tx_docs(s.visible_docs, mut out)
+        for section in s.sections { tx_docs(section.pages, mut out) }
+    }
+    if !b.summaries.is_empty() || b.listing.contains("posts") || b.listing.contains("posts_by_year") { out.push("lists of posts") }
+}
+
+priv fn tx_docs(docs: [Doc], mut out: Vec<str>) {
+    for d in docs { if d.notes is .None || !d.body.is_empty() || !d.html.is_empty() || !d.toc.is_empty() || d.reader_copy.is_some() { out.push(doc_label(d)) } }
+}
+
+test "page text: a preview lets go of it, after every page was shown and after any edits, across seeds (A1)" (seed: u64) {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-text")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        let d = Dice { state: seed }
+        pv_site(root)?
+        write_text_file(root, "templates/page.html", "<h1>{{ page.title }}</h1>{{ page.toc_html | safe }}{{ page.content }}{% for y in posts_by_year %}{{ y.year }}{{ y.posts | length }}{% endfor %}")?
+        pv_write(root, "pages/all.md", "title: All\nlist_posts: true", "## Every post\n\nHere.")?
+        if d.roll(2u64) == 0u64 {
+            let yaml = std.sys.Fs.read_text("$root/site.yaml")?
+            write_text_file(root, "site.yaml", "${yaml}languages: [en, de]\n")?
+            pv_write(root, "translations/de/docs/guide/one.md", "title: Eins", "Erstes.")?
+        }
+        let p = Preview.open(root, d.roll(2u64) == 0u64)
+        assert p.error == .None
+        for step in 0u64..5u64 {
+            assert pv_drift(mut p)? == Vec.new<str>()
+            assert tx_held(p) == Vec.new<str>()
+            let file = d.pick(["posts/p1.md", "posts/p$step-new.md", "posts/hidden.md", "pages/index.md", "pages/all.md", "docs/index.md", "docs/guide/two.md"])
+            match d.roll(4u64) {
+                0 => pv_write(root, file, "title: New $step\ndate: 2026-04-0${step + 1u64}\nlist_posts: true", "## Part $step\n\nWords.")?,
+                1 => if std.sys.Fs.exists("$root/content/$file")? { std.sys.write_text("$root/content/$file", "${std.sys.Fs.read_text("$root/content/$file")?}\nMore $step.\n")? },
+                2 => if std.sys.Fs.exists("$root/content/$file")? { std.sys.Fs.remove("$root/content/$file")? },
+                _ => preview_set_text(mut p, "content/posts/p2.md", "---\ntitle: Post 2\ndate: 2026-01-02\n---\n\nTyping $step.\n"),
+            }
+            let _ = Preview.refresh(mut p)
+            preview_clear_text(mut p, "content/posts/p2.md")
+            let _ = Preview.refresh(mut p)
+        }
+    }
+}
+
+test "page text: a page whose file is gone or broken says so, and comes back (F1)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-text")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, false)
+        // No refresh in between: this is a change that comes right before a page is asked for.
+        std.sys.Fs.remove("$root/content/posts/p2.md")?
+        for (path, rel) in [("/blog/p2/", "blog/p2/index.html"), ("/feed.xml", "feed.xml"), ("/llms-full.txt", "llms-full.txt")] {
+            let reply = live_reply(mut p, "boot", path, rel, path)?
+            let text = std.text.from_utf8_slice(reply.body) ?? ""
+            assert reply.status == 500u16 && text.contains("content/posts/p2.md") && text.contains(LIVE_SCRIPT_PATH)
+        }
+        write_text_file(root, "content/posts/p3.md", "---\ntitle: [oops\n---\n")?
+        let broken = live_reply(mut p, "boot", "/blog/p3/", "blog/p3/index.html", "/blog/p3/")?
+        assert broken.status == 500u16 && (std.text.from_utf8_slice(broken.body) ?? "").contains("content/posts/p3.md: yaml error at line ")
+        assert live_reply(mut p, "boot", "/blog/p4/", "blog/p4/index.html", "/blog/p4/")?.status == 200u16
+        assert tx_held(p) == Vec.new<str>()
+
+        pv_write(root, "posts/p3.md", "title: Post 3\ndate: 2026-01-03", "Whole again.")?
+        assert Preview.refresh(mut p) == .Pages && p.error == .None
+        assert pv_drift(mut p)? == Vec.new<str>()
+        assert live_reply(mut p, "boot", "/blog/p2/", "blog/p2/index.html", "/blog/p2/")?.status == 404u16
+    }
+}
+
+test "page text: a template that fails leaves nothing behind (F2)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-text")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        for name in ["index", "post", "doc", "docs"] { write_text_file(root, "templates/$name.html", "{{ page.content }}{% for p in posts %}{% endfor %}{% include \"nowhere.html\" %}")? }
+        let p = Preview.open(root, false)
+        for rel in ["index.html", "blog/p1/index.html", "docs/index.html", "docs/guide/one/index.html"] {
+            assert live_reply(mut p, "boot", "/$rel", rel, "/$rel")?.status == 500u16
+            assert tx_held(p) == Vec.new<str>()
+        }
+        assert live_reply(mut p, "boot", "/about/", "about/index.html", "/about/")?.status == 200u16
+    }
+}
+
+test "page text: a very large output is made each time and not kept (A3)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        // Above `TEXTS_AT_ONCE` pages, so the files about all of them are made in parts.
+        for i in 0..300 { pv_write("/s", "posts/n$i.md", "title: N$i\ndate: 2025-01-01", "See [one](p1.md) and [two](../docs/index.md).")? }
+        let line = "word ".repeat(2000u64)
+        for i in 0..2 { pv_write("/s", "docs/big$i.md", "title: Big$i", "$line\n\n".repeat(900u64))? }
+        let p = Preview.open("/s", false)
+        let _ = build_site("/s", .None, false)?
+        for rel in ["llms-full.txt", "search-index.json", "feed.xml", "index.html"] {
+            assert Preview.render(mut p, rel)? == .Some(std.sys.Fs.read_text("/s/public/$rel")?)
+        }
+        assert !p.cache.contains("llms-full.txt") && !p.cache.contains("search-index.json")
+        assert p.cache.contains("index.html") && p.cache_bytes <= PREVIEW_CACHE_BYTES
+        assert tx_held(p) == Vec.new<str>()
+    }
+}
