@@ -117,14 +117,14 @@ test "history: the last version is the page, and no text of a side that ended is
         let now = 1_800_000_000_000u64
         let must: Vec<str> = Vec.new()
         let text = "start"
-        let (who, since, last) = (2u64, now, now)
+        let (who, last) = (2u64, now)
         saw_text(mut h, "p.md", text, now)
         must.push(text.clone())
         for i in 0u64..60u64 {
             now += [300u64, 4000u64, 40_000u64, 11u64 * HI_MINUTE][d.roll(4u64)]
             let next = d.roll(3u64)
-            // A stretch of writing that lasted a while, and then someone else came, or a pause. Another program has no stretches.
-            if ((next != who || next == 1u64) && now - since >= HISTORY_TURNS_MS) || now - last >= HISTORY_PAUSE_MS { must.push(text.clone()) }
+            // It stood for a while, and then another side, another program or a new session replaces it.
+            if ((next != who || next == 1u64) && now - last >= HISTORY_TURNS_MS) || now - last >= HISTORY_PAUSE_MS { must.push(text.clone()) }
             if next == 2u64 {
                 let lost = "lost $i"
                 dropped_text(mut h, "p.md", lost, now)
@@ -133,9 +133,6 @@ test "history: the last version is the page, and no text of a side that ended is
             }
             text = "text $i"
             if next == 1u64 { saw_text(mut h, "p.md", text, now) } else { add_version(mut h, "p.md", text, true, now) }
-            if next != who || now - last >= HISTORY_PAUSE_MS || (next == 1u64 && now - since >= HISTORY_TURNS_MS) { since = now }
-            // What was dropped took this millisecond, so the text is from the next.
-            if next == 2u64 { since = now + 1u64 }
             who = if next == 2u64 { 0u64 } else { next }
             last = now
             let all = hi_texts(h, "p.md")
