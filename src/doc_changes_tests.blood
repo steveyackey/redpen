@@ -1,0 +1,246 @@
+/// Two sides that change one page, with ids as in the plan of the editor's changes.
+namespace redpen
+
+/// Blocks that run into each other easily: lists, quotes, shortcodes, code, definitions, bare lines.
+priv fn dc_block(mut d: Dice) -> str {
+    let n = d.roll(40u64)
+    match d.roll(12u64) {
+        0 => "## Title $n",
+        1 => "- one $n\n- two",
+        2 => "1. first $n\n2. second",
+        3 => "> quoted $n",
+        4 => "```sh\nrun $n\n\nagain\n```",
+        5 => "[ref$n]: /there/$n",
+        6 => "| a | b |\n| --- | --- |\n| $n | x |",
+        7 => "{{< callout type=\"tip\" >}}\nWords $n.\n\nMore.\n{{< /callout >}}",
+        8 => "---",
+        9 => "Line $n\nand its second",
+        _ => "Paragraph $n with words.",
+    }
+}
+
+priv fn dc_doc(title: str, blocks: Vec<str>) -> str { "---\ntitle: \"$title\"\norder: 3\n---\n\n${std.text.join(blocks, "\n\n")}\n" }
+
+/// The same blocks after a few edits, each to a block of its own from `at` on, in steps of two.
+priv fn dc_edit(mut d: Dice, blocks: [str], at: u64) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for i in 0..blocks.len() {
+        if i % 2u64 != at || d.roll(3u64) != 0u64 {
+            out.push(blocks[i].clone())
+            continue
+        }
+        // Text that no block of the page has.
+        match d.roll(3u64) {
+            0 => {},
+            1 => out.push("Changed by $at at $i."),
+            _ => {
+                out.push(blocks[i].clone())
+                out.push("Added by $at at $i.")
+            },
+        }
+    }
+    out
+}
+
+priv fn dc_texts(src: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    try { for p in doc_parts(src, false, TemplateSet.new())?.blocks { out.push(p.text.clone()) } } catch { yaml.Error { .. } => {} }
+    out
+}
+
+priv fn dc_merge(base: str, mine: str, theirs: str, prefer: DocSide) -> str {
+    match merge_docs(base, mine, theirs, prefer, false, TemplateSet.new()) {
+        .Clean(t) => t.clone(),
+        .Clash => "clash",
+    }
+}
+
+test "changes: a page joined again is the file, byte for byte, across seeds (CA3)" (seed: u64) {
+    let d = Dice { state: seed }
+    let src = if d.roll(2u64) == 0u64 { "" } else { "---\ntitle: x\n---\n" }
+    for _ in 0..d.roll(12u64) { src.push("${d.pick(["", "\n", "\n\n", "\n\n\n", " \n"])}${dc_block(mut d)}") }
+    src.push(d.pick(["", "\n", "\n\n"]))
+    // A line at the top can open frontmatter that is none.
+    let p = doc_parts(src, false, TemplateSet.new()) catch { yaml.Error { .. } => return }
+    let again = p.head.clone()
+    for b in p.blocks { again.push("${b.gap}${b.text}") }
+    again.push(p.tail)
+    assert again == src
+}
+
+test "changes: edits to different blocks both survive, in either order, across seeds (CA2)" (seed: u64) {
+    let d = Dice { state: seed }
+    let blocks: Vec<str> = Vec.new()
+    // Unlike its neighbours, so that it is clear who changed what.
+    for i in 0..2u64 + d.roll(14u64) { blocks.push(if i % 2u64 == 0u64 { "Own words $i, ${d.roll(9u64)}." } else { "## Own title $i" }) }
+    let base = dc_doc("Base", blocks)
+    let mine = dc_doc("Base", dc_edit(mut d, blocks, 0u64))
+    let theirs = dc_doc("Base", dc_edit(mut d, blocks, 1u64))
+    let merged = dc_merge(base, mine, theirs, .Neither)
+    assert merged != "clash"
+    let texts = dc_texts(merged)
+    for side in [mine.clone(), theirs.clone()] { for t in dc_texts(side) { if t.contains(" by ") { assert texts.contains(t) } } }
+    // What one side removed is gone.
+    let (m, t) = (dc_texts(mine), dc_texts(theirs))
+    for b in blocks { assert texts.contains(b) == (m.contains(b) && t.contains(b)) }
+    let turned = dc_texts(dc_merge(base, theirs, mine, .Neither))
+    assert turned.len() == texts.len()
+    for x in texts { assert turned.contains(x) }
+}
+
+test "changes: nothing that a side wrote is dropped without asking, across seeds (CN1)" (seed: u64) {
+    let d = Dice { state: seed }
+    let blocks: Vec<str> = Vec.new()
+    for _ in 0..1u64 + d.roll(8u64) { blocks.push(dc_block(mut d)) }
+    let sides: Vec<str> = Vec.new()
+    for who in ["mine", "theirs"] {
+        let out: Vec<str> = Vec.new()
+        for i in 0..blocks.len() {
+            match d.roll(6u64) {
+                0 => {},
+                1 => out.push("$who changed $i"),
+                2 => {
+                    out.push("$who added $i")
+                    out.push(blocks[i].clone())
+                },
+                _ => out.push(blocks[i].clone()),
+            }
+        }
+        sides.push(dc_doc(if d.roll(4u64) == 0u64 { "$who title" } else { "Base" }, out))
+    }
+    let base = dc_doc("Base", blocks)
+    let merged = dc_merge(base, sides[0], sides[1], .Neither)
+    if merged != "clash" {
+        for side in sides { for t in dc_texts(side) { if t.starts_with("mine ") || t.starts_with("theirs ") { assert dc_texts(merged).contains(t) } } }
+        for who in ["mine", "theirs"] { if base != sides[0] && base != sides[1] && "${sides[0]}${sides[1]}".contains("$who title") { assert merged.contains("$who title") } }
+    }
+    // With an answer there always is a page, and it has all of the side that was chosen.
+    let kept = dc_merge(base, sides[0], sides[1], .Mine)
+    assert kept != "clash" && doc_parts(kept, false, TemplateSet.new())?.head.starts_with("---\n")
+    if sides[0] != base { for t in dc_texts(sides[0]) { if t.starts_with("mine ") { assert dc_texts(kept).contains(t) } } }
+}
+
+test "changes: most random edits come together, and most changes can be put back (CN1, CA1)" {
+    let d = Dice { state: 7u64 }
+    let (clean, back, tried) = (0u64, 0u64, 0u64)
+    for _ in 0..200 {
+        let blocks: Vec<str> = Vec.new()
+        for _ in 0..4u64 + d.roll(6u64) { blocks.push(dc_block(mut d)) }
+        let old = dc_doc("T", blocks)
+        let (mine, theirs) = (dc_doc("T", dc_edit(mut d, blocks, 0u64)), dc_doc("T", dc_edit(mut d, blocks, 1u64)))
+        if dc_merge(old, mine, theirs, .Neither) != "clash" { clean += 1u64 }
+        if dc_texts(mine) != dc_texts(old) {
+            tried += 1u64
+            if put_back(old, mine, .Some(0u64), false, TemplateSet.new()) is .Some(_) { back += 1u64 }
+        }
+    }
+    assert clean > 180u64 && tried > 120u64 && back > tried - 5u64
+}
+
+test "changes: putting one back changes that one only, and all of them give the old page, across seeds (CA1)" (seed: u64) {
+    let d = Dice { state: seed }
+    let ts = TemplateSet.new()
+    let blocks: Vec<str> = Vec.new()
+    for _ in 0..1u64 + d.roll(8u64) { blocks.push(dc_block(mut d)) }
+    let old = dc_doc("Old", blocks)
+    let now = dc_doc(d.pick(["Old", "New"]), dc_edit(mut d, blocks, d.roll(2u64)))
+    let left = now.clone()
+    for _ in 0..40 {
+        let hunks = doc_hunks(doc_parts(old, false, ts)?.blocks, doc_parts(left, false, ts)?.blocks)
+        if hunks.is_empty() { break }
+        let k = d.roll(hunks.len())
+        let .Some(next) = put_back(old, left, .Some(k), false, ts) else { return }
+        let after = doc_hunks(doc_parts(old, false, ts)?.blocks, doc_parts(next, false, ts)?.blocks)
+        assert after.len() < hunks.len()
+        left = next
+    }
+    assert dc_texts(left) == dc_texts(old)
+    let .Some(all) = put_back(old, left, .None, false, ts) else { return }
+    assert doc_parts(all, false, ts)?.head == doc_parts(old, false, ts)?.head
+}
+
+test "changes: what counts as the same block, by example" {
+    let base = dc_doc("T", ["One.", "Two.", "Three."])
+    // Both change neighbours, and one of them changes two.
+    assert dc_merge(base, dc_doc("T", ["One!", "Two!", "Three."]), dc_doc("T", ["One.", "Two.", "Three!"]), .Neither) == dc_doc("T", ["One!", "Two!", "Three!"])
+    // The same one, which has to be asked. Only it follows the answer.
+    let (mine, theirs) = (dc_doc("T", ["One!", "Two mine."]), dc_doc("T", ["One.", "Two theirs.", "Three."]))
+    assert dc_merge(base, dc_doc("T", ["One!", "Two mine.", "Three."]), theirs, .Neither) == "clash"
+    assert dc_merge(base, dc_doc("T", ["One!", "Two mine.", "Three."]), theirs, .Theirs) == dc_doc("T", ["One!", "Two theirs.", "Three."])
+    assert dc_merge(base, mine, theirs, .Neither) == "clash"
+    // The same change on both sides is one change.
+    assert dc_merge(base, dc_doc("T", ["One.", "Two!", "Three."]), dc_doc("New", ["One.", "Two!", "Three."]), .Neither) == dc_doc("New", ["One.", "Two!", "Three."])
+    // Both add at the end.
+    assert dc_merge(base, dc_doc("T", ["One.", "Two.", "Three.", "Mine."]), dc_doc("T", ["One.", "Two.", "Three.", "Theirs."]), .Neither) == dc_doc("T", ["One.", "Two.", "Three.", "Mine.", "Theirs."])
+    // Two values for one field are asked about, and so is a file that can't be read.
+    assert dc_merge(base, base.replace("order: 3", "order: 3\ndraft: true"), base.replace("---\n\n", "draft: false\n---\n\n"), .Neither) == "clash"
+    assert dc_merge(base, base.replace("One", "1"), base.replace("order: 3", "order: ["), .Neither) == "clash"
+    assert dc_merge(base, base.replace("One", "1"), base.replace("order: 3", "order: ["), .Mine) == base.replace("One", "1")
+}
+
+/// Save another body on top of `base`.
+priv fn dc_send(mut p: Preview, base: str, body: str, more: str) -> (u16, Value) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"content/pages/two.md\",\"base\":\"${source_hash(base)}\",\"body\":${value_json(Value.Str(body.clone()))}$more}")
+}
+
+test "changes: a save keeps what someone else changed meanwhile, and asks only about the same block (CA2, CN1)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let path = "content/pages/two.md"
+        let base = "---\ntitle: Two\n---\n\nOne.\n\nTwo.\n\nThree.\n"
+        std.sys.write_text("/s/$path", base)?
+        let p = Preview.open("/s", true)
+        let was = ",\"was\":${value_json(Value.Str(base.clone()))}"
+        std.sys.write_text("/s/$path", base.replace("Three.", "Three, by an agent.").replace("title: Two", "title: Second"))?
+        // Without the older version nothing can be brought together.
+        assert dc_send(mut p, base, "\nOne, by me.\n\nTwo.\n\nThree.\n", "").0 == 409u16
+        // A wrong one is refused.
+        assert dc_send(mut p, base, "\nOne, by me.\n\nTwo.\n\nThree.\n", ",\"was\":\"other\"").0 == 409u16
+        let (status, saved) = dc_send(mut p, base, "\nOne, by me.\n\nTwo.\n\nThree.\n", was)
+        assert status == 200u16
+        let both = "---\ntitle: Second\n---\n\nOne, by me.\n\nTwo.\n\nThree, by an agent.\n"
+        assert hk_text("/s/$path") == both && value_str_or(saved, "source", "") == both && value_str_or(saved, "hash", "") == source_hash(both)
+        assert value_str_or(saved, "mine", "") == base.replace("One.", "One, by me.") && value_get(saved, "doc") is .Map(_)
+        // The same block: nothing is written until someone chooses, and then only there.
+        let mine = "\nOne.\n\nTwo.\n\nThree, by me.\n"
+        assert dc_send(mut p, base, mine, was).0 == 409u16 && hk_text("/s/$path") == both
+        let (_, dry) = dc_send(mut p, base, mine, "$was,\"prefer\":\"mine\",\"dry\":true")
+        assert value_str_or(dry, "source", "") == both.replace("by an agent", "by me") && hk_text("/s/$path") == both
+        assert dc_send(mut p, base, mine, "$was,\"prefer\":\"theirs\"").0 == 200u16 && hk_text("/s/$path") == both
+        assert dc_send(mut p, base, mine, "$was,\"prefer\":\"mine\"").0 == 200u16 && hk_text("/s/$path") == both.replace("by an agent", "by me")
+        // A file that is gone is not brought back by itself.
+        std.sys.Fs.remove("/s/$path")?
+        assert dc_send(mut p, base, mine, was).0 == 409u16 && !std.sys.Fs.exists("/s/$path")?
+    }
+}
+
+test "changes: comparing writes nothing, and putting back wants the file that was compared (CA1, CF2)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let path = "content/pages/two.md"
+        let old = "---\ntitle: Two\n---\n\nOne.\n\nTwo.\n\nThree.\n"
+        let now = "---\ntitle: New\n---\n\nOne!\n\nTwo.\n\nThree.\n\nFour.\n"
+        std.sys.write_text("/s/$path", now)?
+        let p = Preview.open("/s", true)
+        let was = value_json(Value.Str(old.clone()))
+        let (status, seen) = ed_call(mut p, "POST", "/_redpen/api/compare", "{\"path\":\"$path\",\"old\":$was}")
+        assert status == 200u16 && hk_text("/s/$path") == now && !p.hooks.saved
+        let .List(parts) = value_get(seen, "parts") else { return }
+        assert parts.len() == 4u64 && value_get(seen, "head") is .Map(_)
+        let told = "${value_json(value_get(parts[0], "at"))} ${value_json(value_get(parts[3], "at"))} ${value_str_or(value_get(parts[1], "same"), "src", "")}"
+        assert told == "0 1 Two."
+        let hash = value_str_or(seen, "hash", "")
+        let back = "{\"path\":\"$path\",\"old\":$was,\"base\":\"$hash\",\"at\":1}"
+        assert ed_call(mut p, "POST", "/_redpen/api/putback", back).0 == 200u16 && hk_text("/s/$path") == now.replace("\n\nFour.", "")
+        assert ed_call(mut p, "POST", "/_redpen/api/putback", back).0 == 409u16
+        let next = source_hash(hk_text("/s/$path"))
+        assert ed_call(mut p, "POST", "/_redpen/api/putback", "{\"path\":\"$path\",\"old\":$was,\"base\":\"$next\",\"at\":\"head\"}").0 == 200u16
+        assert hk_text("/s/$path") == old.replace("One.", "One!")
+        assert ed_call(mut p, "POST", "/_redpen/api/putback", "{\"path\":\"$path\",\"old\":$was,\"base\":\"${source_hash(hk_text("/s/$path"))}\"}").0 == 400u16
+        // Not for other files, and not for frontmatter that nobody can read.
+        for action in ["compare", "putback"] {
+            assert ed_call(mut p, "POST", "/_redpen/api/$action", "{\"path\":\"site.yaml\",\"old\":\"\",\"base\":\"${source_hash(hk_text("/s/site.yaml"))}\",\"at\":0}").0 == 403u16
+        }
+        assert ed_call(mut p, "POST", "/_redpen/api/compare", "{\"path\":\"$path\",\"old\":\"---\\ntitle: [\\n---\\n\"}").0 == 422u16
+    }
+}

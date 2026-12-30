@@ -195,6 +195,10 @@ priv fn marked_blocks(mut p: Preview, body: str, raw: bool) -> Value {
 /// One document: its text, its fields, and its blocks.
 priv fn edit_doc(mut p: Preview, kind: DocKind, path: str) -> Reply needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let src = std.sys.Fs.read_text("${p.root}/$path")?
+    json_reply(200u16, doc_value(mut p, kind, path, src)?)
+}
+
+priv fn doc_value(mut p: Preview, kind: DocKind, path: str, src: str) -> Map<str, Value> fails { std.Malformed } {
     let m: Map<str, Value> = Map.new()
     m.insert("path", Value.Str(path.clone()))
     m.insert("kind", Value.Str(kind_label(kind)))
@@ -205,13 +209,45 @@ priv fn edit_doc(mut p: Preview, kind: DocKind, path: str) -> Reply needs { std.
         yaml.Error { line, col, msg, .. } => {
             // Still editable as Markdown.
             m.insert("problem", Value.Str("The frontmatter has an error at line $line, column $col: $msg"))
-            return json_reply(200u16, m)
+            return m
         },
     }
     let raw = p.cfg.allow_raw_html || value_bool_or(fm.data, "raw_html", false)
     m.insert("body", marked_blocks(mut p, fm.body, raw))
     m.insert("fields", fm.data.clone())
+    m
+}
+
+/// What is different in a file since it was `old`, block by block, and what is not.
+priv fn compare_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let full = "${p.root}/$path"
+    if !std.sys.Fs.exists(full)? { return edit_error(404u16, "This file is gone.") }
+    let now = std.sys.Fs.read_text(full)?
+    p.site.ts.marking = true
+    let changes = doc_changes_value(value_str_or(input, "old", ""), now, p.cfg.allow_raw_html, p.site.ts)
+    p.site.ts.marking = false
+    let .Some(m) = changes else { return edit_error(422u16, "The frontmatter of one of the versions has an error, so they can't be compared here.") }
+    m.insert("hash", Value.Str(source_hash(now)))
+    m.insert("source", Value.Str(now.clone()))
     json_reply(200u16, m)
+}
+
+/// Take back one change since the file was `old`: the one with the number `at`, or `"head"`, the frontmatter.
+priv fn put_back_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let full = "${p.root}/$path"
+    let now = if std.sys.Fs.exists(full)? { std.sys.Fs.read_text(full)? } else { "" }
+    // The number of a change is only true for the file that was compared.
+    if source_hash(now) != value_str_or(input, "base", "") { return edit_error(409u16, "This file changed meanwhile.") }
+    let at: Option<u64> = match value_get(input, "at") {
+        .UInt(n) => .Some(n),
+        .Str(head) => if head == "head" { .None } else { return edit_error(400u16, "Malformed request.") },
+        _ => return edit_error(400u16, "Malformed request."),
+    }
+    let .Some(text) = put_back(value_str_or(input, "old", ""), now, at, false, p.site.ts) else { return edit_error(422u16, "This change can't be put back on its own, because the text around it depends on it.") }
+    let m: Map<str, Value> = Map.new()
+    m.insert("base", Value.Str(source_hash(now)))
+    m.insert("source", Value.Str(text))
+    save_doc(mut p, path, Value.Map(m))?
 }
 
 /// One output, or `None` when its template fails.
@@ -297,13 +333,17 @@ priv fn json_value(v: std.json.Value) -> Value {
 priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let full = "${p.root}/$path"
     let current = if std.sys.Fs.exists(full)? { std.sys.Fs.read_text(full)? } else { "" }
-    if source_hash(current) != value_str_or(input, "base", "") {
-        return edit_error(409u16, "This file changed on disk after you opened it.")
+    // The file as the editor knew it, which is the older version of both sides when someone else changed it.
+    let base = value_str_or(input, "base", "")
+    let known = current.clone()
+    if source_hash(current) != base {
+        known = value_str_or(input, "was", "")
+        if current.is_empty() || source_hash(known) != base { return edit_error(409u16, "This file changed on disk after you opened it.") }
     }
     let next = value_str_or(input, "source", "")
     let built: Result<str, str> = try {
         if value_get(input, "source") is .Null {
-            let (head, kept) = split_source(current)?
+            let (head, kept) = split_source(known)?
             let fields: Map<str, Value> = if value_get(input, "set") is .Map(m) { m.clone() } else { Map.new() }
             match set_fields(head, fields)? {
                 .Some(h) => .Ok("${head_like(head, h, kept)}${if value_get(input, "body") is .Str(b) { b } else { kept }}"),
@@ -320,6 +360,18 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
         .Ok(t) => t,
         .Err(message) => return edit_error(422u16, message),
     }
+    let mine = text.clone()
+    if known != current {
+        let prefer = match value_str_or(input, "prefer", "") {
+            "mine" => DocSide.Mine,
+            "theirs" => DocSide.Theirs,
+            _ => DocSide.Neither,
+        }
+        match merge_docs(known, text, current, prefer, false, p.site.ts) {
+            .Clean(both) => text = both.clone(),
+            .Clash => return edit_error(409u16, "This text also changed outside the editor."),
+        }
+    }
     if value_bool_or(input, "dry", false) {
         let m: Map<str, Value> = Map.new()
         m.insert("source", Value.Str(text))
@@ -333,6 +385,11 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
     m.insert("hash", Value.Str(source_hash(text)))
     m.insert("source", Value.Str(text.clone()))
     let kind = edit_kind(p, path) ?? DocKind.Page
+    // What the editor has on the screen, and what the file has with the other side's changes.
+    if text != mine {
+        m.insert("mine", Value.Str(mine))
+        m.insert("doc", Value.Map(doc_value(mut p, kind, path, text)?))
+    }
     m.insert("url", Value.Str(site_doc_url(p, kind, path)))
     m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })
     json_reply(200u16, m)
@@ -441,7 +498,7 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
 /// stays in memory, and some requests only ask.
 priv fn asks_for_hooks(r: EditRequest, reply: Reply) -> bool {
     if r.method != "POST" || reply.status != 200u16 { return false }
-    for asking in ["render", "stash", "links"] { if r.path == "$EDIT_API$asking" { return false } }
+    for asking in ["render", "stash", "links", "compare"] { if r.path == "$EDIT_API$asking" { return false } }
     r.path != "${EDIT_API}headings" || !std.text.from_utf8_lossy(reply.body).contains("\"files\":[]")
 }
 
@@ -587,6 +644,8 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     let path = value_str_or(input, "path", "")
     if !in_reach(p, path) || trash_kind(p, path) is .Some(_) { return edit_error(403u16, "Not a content file.") }
     if action == "save" { return save_doc(mut p, path, input)? }
+    if action == "compare" { return compare_doc(mut p, path, input)? }
+    if action == "putback" { return put_back_doc(mut p, path, input)? }
     if action == "headings" { return follow_renamed(mut p, path, input)? }
     if action == "move" { return relocate(mut p, path, value_str_or(input, "to", ""), .None)? }
     if action == "address" { return relocate(mut p, path, path, .Some(value_str_or(input, "slug", "")))? }
