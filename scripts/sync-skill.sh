@@ -62,7 +62,7 @@ out_path = pathlib.Path(sys.argv[2])
 check = sys.argv[3] == "1"
 
 # SKILL.md first, then the files it points to, by name.
-files = [skill_dir / "SKILL.md"] + sorted(p for p in skill_dir.rglob("*") if p.is_file() and p.name != "SKILL.md")
+files = [skill_dir / "SKILL.md"] + sorted((skill_dir / "references").glob("*.md"))
 
 
 def fail(message):

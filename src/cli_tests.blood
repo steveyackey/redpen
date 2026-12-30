@@ -715,6 +715,12 @@ test "cli: skill print and install copy/link modes" {
         assert again.0 == 1u8
         assert again.2.contains("already exists")
 
+        // A directory without a SKILL.md may still hold someone's files.
+        std.sys.Fs.make_dir_all("/own/.agents/skills/redpen/references")?
+        std.sys.write_text("/own/.agents/skills/redpen/references/content.md", "mine")?
+        assert cli_test_run(["skill", "install", "/own"]).0 == 1u8
+        assert std.sys.Fs.read_text("/own/.agents/skills/redpen/references/content.md")? == "mine"
+
         let linked = cli_test_run(["skill", "install", "--link", "--force", "/site", "--json"])
         assert linked.0 == 0u8
         assert linked.1.contains("\"mode\":\"link\"")

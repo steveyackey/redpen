@@ -29,7 +29,7 @@ The documentation for people is at <https://use-redpen.dev/docs/>.
 3. `redpen serve` in the background previews the site from memory; errors show in the browser.
 4. Before you finish: `redpen check`, `redpen build`, then `redpen audit`, which must report zero problems.
 
-All commands take the site's directory (default `.`) and `--json`. If a person has `redpen edit` open, edit the files as usual: the editor picks the change up.
+These commands take the site's directory (default `.`), and most take `--json`. If a person has `redpen edit` open, edit the files as usual: the editor picks the change up.
 
 ## Rules
 
@@ -38,7 +38,7 @@ All commands take the site's directory (default `.`) and `--json`. If a person h
 - **Drafts (`draft: true`) are excluded from production builds** — HTML, home/blog/tag/topic pages, RSS, sitemap, search index/page, `llms*.txt`/bundles, `_redirects`. Use `--drafts` (`redpen serve --drafts`) only for local preview (or `drafts: true` in `site.yaml`).
 - **JavaScript is opt-in.** Besides `<script type="application/ld+json">` data, only two scripts are allowed: the inline one on `/search/index.html` (`search_ui: true`) and the page script (`page_script: true`, instant search panel and copy buttons). redpen writes both; `redpen audit` rejects any other, except files the site names in `allowed_scripts` (add one only when the user wants that script). No inline event handlers, no `javascript:` URLs.
 - **Never weaken autoescaping.** Use `| safe` only for trusted rendered HTML (`page.content`, `page.toc_html`, already `Raw`) or deliberately pre-escaped JSON-LD strings.
-- **Rebuilds prune stale generated files safely.** Every build writes `<output>/.redpen-manifest.json` (all output paths it wrote) and deletes prior manifest paths that were not written this build. Files only; unsafe paths and missing files are ignored; unknown files (e.g. `CNAME`) are never touched. Removing `templates/tags.html` and rebuilding prunes old `/tags/` pages; docs-only sites no longer need manual `/tags/` cleanup.
+- **Rebuilds prune stale generated files safely.** Every build writes `<output>/.redpen-manifest.json` (all output paths it wrote) and deletes prior manifest paths that were not written this build. Files only; unsafe paths and missing files are ignored; unknown files (e.g. `CNAME`) are never touched.
 - **Heading slugs follow `pkg/md`** and may differ from Starlight/GitHub (punctuation, repeated hyphens); `redpen audit` catches stale `#fragment` links after a migration.
 - **Protect the user's work.** Do not commit unless the user asks. Do not delete or rewrite user content, and preserve unknown frontmatter fields. Confirm before `redpen remove` or any bulk delete; it asks nothing itself. Never delete posts or originals in `static/` to "fix" a build: fix the broken link instead.
 

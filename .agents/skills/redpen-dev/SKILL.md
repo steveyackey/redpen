@@ -11,7 +11,7 @@ description: Develop redpen itself, the static site generator in this repository
 
 - **Generator:** `src/*.blood` (namespace `redpen`). `docs/architecture.md` maps the modules and the build.
 - **Default theme:** `theme/templates/` and `theme/static/`. `style.css` is the readable stylesheet; `partials/styles.html` holds it minified, inline.
-- **Example sites:** `examples/blog/` and `examples/docs/`, with copies of the theme. The docs example shows every shortcode, a hidden page, trusted raw HTML, and a page for agents; the blog shows topics and an archive with `list_posts: true`. Keep both working: fix a broken link instead of removing content.
+- **Example sites:** `examples/blog/` and `examples/docs/`, with copies of the theme. The docs example shows the shortcodes, a hidden page, trusted raw HTML, and a page for agents; the blog shows topics and an archive with `list_posts: true`. Keep both working: fix a broken link instead of removing content.
 - **Editor:** `src/editor*.blood` and `editor/`. **Page scripts:** `client/`.
 - **Images:** `src/optimize.blood`, pure Blood with no external tools.
 - **Docs for people:** `site/content/docs/`. **Docs about the program:** `docs/`, listed in `docs/README.md`.

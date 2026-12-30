@@ -65,7 +65,7 @@ What the build writes:
 
 - `search/index.html` when `search_ui: true` and `search.html` exists (otherwise `redpen check` reports the missing template).
 - `/search/` stays out of the sitemap: it has nothing of its own to find.
-- Header/footer navigation in the default theme links to Search when `site.search_ui` is true.
+- The header of the default theme links to Search when `site.search_ui` is true.
 
 How the page behaves:
 

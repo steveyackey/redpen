@@ -78,7 +78,7 @@ pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall,
     let claude_file = skill_claude_path(root)
     let mode = if link { "link" } else { "copy" }
     let res: Result<bool, str> = try {
-        let agents_exists = std.sys.Fs.exists(agents_file)?
+        let agents_exists = std.sys.Fs.exists(agents_entry)?
         let claude_kind_res = skill_lstat_kind(claude_entry)
         let claude_kind = match claude_kind_res {
             .Ok(k) => k,
@@ -90,7 +90,7 @@ pub fn install_skill(root: str, link: bool, force: bool) -> Result<SkillInstall,
         }
         if !force {
             if agents_exists {
-                return .Err("skill already exists: $agents_file (use --force to overwrite)")
+                return .Err("skill already exists: $agents_entry (use --force to overwrite)")
             }
             if claude_exists {
                 return .Err("skill already exists: $claude_entry (use --force to overwrite)")
