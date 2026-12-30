@@ -12,6 +12,7 @@
    - `optimize` / `images`: EXIF turns, metadata removal, kept colour profile, format choice, idempotent runs, `<picture>` wrapping.
    - `editor`: block-to-source mapping, saving, conflicts, trash, moves with redirects, site-wide label changes, request checks.
    - `code_meta`: fence `title=` parsing (single/double/unquoted), metadata stripping for highlighting, nth-block alignment with/without titles, escaping of titles, untitled blocks unchanged.
+   - `code_lexer`: random broken code in every language keeps its text and only gets known classes, later lines change no color above them, long input takes steps in proportion, misspelled names. `code_samples_tests` has the colors of one sample per language.
    - `pagination`: page 1/N URLs, `page/N/`, tag base URLs, `per_page == 0`/zero items, `prev_url`/`next_url` empty edges, `paginator` map shape.
    - `related` / series: shared-tag scoring/ordering/limit/exclusion, series order by `series_order`/date/slug, empty series.
    - `search`: deterministic entry order (home first among pages), entry keys/types, raw `text`, hidden/`search: false`/draft exclusion, JSON escaping.

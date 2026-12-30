@@ -54,7 +54,24 @@ Accepted date inputs include ISO dates, RFC 3339 timestamps, RFC 822 dates, and 
 
 ## Markdown and headings
 
-redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, and fenced code blocks. Language-tagged fences are syntax-highlighted at build time, Nix included; unsupported languages stay escaped plain text. Math such as `$x^2$` is not supported; redpen treats it as ordinary text.
+redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, and fenced code blocks. Math such as `$x^2$` is not supported; redpen treats it as ordinary text.
+
+Write the language after the opening fence, and the code gets its colors when the site is built, without JavaScript:
+
+````markdown
+```go
+fmt.Println("hello")
+```
+````
+
+redpen knows these languages, also by their usual short names such as `js`, `cs`, `rb`, `tf`, and `ps1`:
+
+- **Programming:** Blood, C, C++, C#, Dart, Elixir, Go, Java, JavaScript, Kotlin, Lua, Objective-C, PHP, Python, Ruby, Rust, Scala, Swift, TypeScript, Zig
+- **Pages and styles:** HTML (also for Vue and Svelte), XML, CSS, SCSS, Less, Markdown
+- **Shells and data:** Bash, PowerShell, SQL, GraphQL, HTTP, JSON, YAML, TOML, INI, `.env`, diff
+- **Infrastructure:** Dockerfile, HCL (Terraform), Makefile, nginx, Nix
+
+Code in any other language is shown as plain text. When a name looks misspelled, such as `pyhton`, `redpen check` says so.
 
 Start body headings at `##`. The frontmatter title renders as the page's only `<h1>`; `redpen audit` checks that every page has exactly one. Headings `h2` through `h6` get anchor ids and become the page's table of contents when `toc` is enabled (the default).
 

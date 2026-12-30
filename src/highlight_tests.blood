@@ -57,8 +57,7 @@ test "highlight_code_blocks leaves unsupported and plain fences untouched" {
     let unknown = "<pre><code class=\"language-unknown\">a &lt; b &amp; c</code></pre>\n"
     assert highlight_code_blocks(unknown) == unknown
     let html_block = render_markdown("```html\n<p class=\"x\">Hi & bye</p>\n```\n")
-    assert !html_block.contains("tok-")
-    assert html_block.contains("&lt;p class=&quot;x&quot;&gt;Hi &amp; bye&lt;/p&gt;")
+    assert html_block == "<pre><code class=\"language-html\">&lt;<span class=\"tok tok-keyword\">p</span> <span class=\"tok tok-property\">class</span>=<span class=\"tok tok-string\">&quot;x&quot;</span>&gt;Hi &amp; bye&lt;/<span class=\"tok tok-keyword\">p</span>&gt;\n</code></pre>\n"
     let plain_text = "<p>Nothing to highlight &amp; no code.</p>\n"
     assert highlight_code_blocks(plain_text) == plain_text
 }

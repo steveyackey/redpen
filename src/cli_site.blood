@@ -321,6 +321,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         for b in broken { warnings.push(AuditWarning { message: broken_reason(b), pages: [b.path.clone()] }) }
         warnings.append_move(version_warnings(site))
         warnings.append_move(language_warnings(root, site))
+        warnings.append_move(code_language_warnings(site))
         if json {
             let m = Map.new()
             m.insert("ok", Value.Bool(true))

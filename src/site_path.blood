@@ -175,7 +175,7 @@ fn SitePath.address(site: SitePath, raw: str, entities: bool, from: str = "") ->
         if path.contains("..") {
             // A step above the top would leave the path of the site.
             if encoded || broken { return .None }
-            return .Some("${raw[0..start]}${site.at}${encode_path(plain)}${value[path.len()..value.len()]}")
+            return .Some("${raw[0..start]}${site.at}${encode_file_path(plain)}${value[path.len()..value.len()]}")
         }
     }
     .Some("${raw[0..start]}${site.at}$value")
@@ -196,9 +196,12 @@ fn SitePath.language_address(site: SitePath, l: LanguagePath, raw: str, entities
     let hash = read.find("#") ?? read.len()
     let id = if hash < read.len() { percent_decode(read[hash + 1u64..read.len()].clone()) } else { "" }
     let asked = if relative { plain_path("${from[0u64..(from.rfind("/") ?? 0u64) + 1u64]}$path") } else { path.clone() }
+    // Whether `asked` is the name of a file, and no longer an address.
+    let decoded = relative
     let place = site.language_place(l, asked, id)
     if place is .None && is_odd_path(asked) {
         asked = plain_path(asked)
+        decoded = true
         place = site.language_place(l, asked, id)
     }
     let .Some((at, there)) = place else { return .None }
@@ -206,7 +209,9 @@ fn SitePath.language_address(site: SitePath, l: LanguagePath, raw: str, entities
     if relative && at == site.at && there == asked && !climbs_out("${from[0u64..(from.rfind("/") ?? 0u64) + 1u64]}$path") { return .None }
     if !relative && there == path { return .Some("$at${raw.trim()}") }
     let rest = read[end..read.len()].clone()
-    .Some("$at${encode_path(there)}${if entities { escape_html(rest) } else { rest }}")
+    // The `url` of a page, which a link to its original leads to, is an address already.
+    let next = if decoded && asked.ends_with(there) { encode_file_path(there) } else { encode_path(there) }
+    .Some("$at${if entities { escape_html("$next$rest") } else { "$next$rest" }}")
 }
 
 /// The path before `path` and the address after it, or `None` when no language has the page.

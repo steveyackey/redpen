@@ -176,6 +176,7 @@ redpen check [DIR] [--json]
 - An error in a [component](../guides/components.md).
 - A mistake in the settings of [hooks](../guides/hooks.md). It runs none.
 - Links in the text of posts, pages, and docs that lead to no page, file, or heading of the site. These are warnings: `check` names the file and the link, and still exits with `0`.
+- Code blocks whose language is misspelled, such as `pyhton`, also as warnings.
 
 It also counts drafts, tags, topics, and templates. It does **not** check rendered HTML, or the links in templates and frontmatter. For output checks, run `redpen audit` after building.
 
