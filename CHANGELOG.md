@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.4](https://github.com/steveyackey/redpen/compare/v0.17.3...v0.17.4) (2026-12-30)
+
+### Bug Fixes
+
+* **skill:** correct what the review found in the guide for owners ([6cceb3c](https://github.com/steveyackey/redpen/commit/6cceb3c06f93fca31f9d72927b57e0e43f448366))
+* **skill:** say who can reach a preview and what the owner has to do once ([5946952](https://github.com/steveyackey/redpen/commit/5946952675b399eee0c5c8b709ee937d44ab5e74))
+* **skill:** tell agents how to run a site for someone who doesn't code ([7a59dec](https://github.com/steveyackey/redpen/commit/7a59dec02afca041686159b19b6501f67111e8ee))
+
 ## [0.17.3](https://github.com/steveyackey/redpen/compare/v0.17.2...v0.17.3) (2026-12-30)
 
 ### Bug Fixes
