@@ -1,0 +1,16 @@
+name: Install Blood on Linux
+description: Install Nix, fetch the pinned Blood toolchain from the binary cache, and fetch the packages.
+
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@v32
+      with:
+        extra_nix_config: |
+          experimental-features = nix-command flakes
+    - shell: bash
+      run: |
+        set -euo pipefail
+        # Blood runs in bubblewrap, which needs user namespaces.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        nix develop --accept-flake-config .#release -c blood pkg fetch

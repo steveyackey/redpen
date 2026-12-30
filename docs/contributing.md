@@ -11,13 +11,14 @@ blood run -- edit /tmp/my-site
 scripts/check.sh                     # run every check; do this before you push
 ```
 
-`scripts/check.sh` runs the sync checks, `blood check`, `blood test`, and `blood lint`. Then, it builds and audits both example sites and the docs site in temporary directories. `--quick` skips the sites. For the layers of tests, see [`testing.md`](testing.md).
+`scripts/check.sh` runs the sync checks, `blood check`, `blood test` with 200 cases of each property test, and `blood lint`, side by side. Then, it builds and audits both example sites and the docs site in temporary directories. `--quick` skips the sites. For the layers of tests, see [`testing.md`](testing.md).
 
 While you work, these are faster:
 
 ```sh
 bloodtest                            # only the tests that your change can reach
 blood test                           # all tests
+blood test --seeds 5000 -k "same as" # more cases of the property tests with these words in their name
 blood bench                          # micro-benchmarks of the hot paths
 scripts/bench.sh --base-ref main     # compare full builds with another git ref
 nix flake check -L                   # build, tests, and sync checks in the Nix sandbox

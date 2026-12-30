@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fast validation gate for redpen: sync checks, Blood check/test/lint, and
-# fresh example builds + audits in temporary directories.
+# fresh example builds + audits in temporary directories. Steps that don't need
+# each other run side by side. All of them run to the end, so one run shows every failure.
 #
 # Usage:
 #   scripts/check.sh           run everything
@@ -20,19 +21,17 @@ usage() {
   cat <<'EOF'
 Usage: scripts/check.sh [--quick]
 
-Fast gate for the redpen repository:
-  1. scripts/sync-skill.sh --check
-  2. scripts/sync-theme.sh --check
-  3. scripts/sync-editor.sh --check
-  4. scripts/sync-history.sh --check, and a test of that check (needs the release tags)
-  5. scripts/check-versions.sh
-  6. scripts/test-install.sh (what the installer does with arguments)
-  7. the stylesheets use their tokens (needs node)
-  8. blood check
-  9. blood test
- 10. blood lint
- 11. build + audit examples/blog, examples/docs, and site/ into temp dirs (unless --quick)
- 12. check that the search page and `redpen search` rank alike (needs node; unless --quick)
+Fast gate for the redpen repository. Side by side:
+  - scripts/sync-skill.sh, sync-theme.sh and sync-editor.sh with --check
+  - scripts/sync-history.sh --check, and a test of that check (needs the release tags)
+  - scripts/check-versions.sh
+  - scripts/test-install.sh (what the installer does with arguments)
+  - the stylesheets use their tokens (needs node)
+  - blood check, blood lint, and blood test, then 200 fixed cases of each property test
+Then, unless --quick:
+  - build + audit examples/blog, examples/docs, and site/ into temp dirs
+  - check the links in the Markdown copies (needs node)
+  - check that the search page and `redpen search` rank alike (needs node)
 
 Options:
   --quick     skip the example builds/audits
@@ -56,59 +55,86 @@ if ! command -v blood >/dev/null 2>&1; then
   exit 2
 fi
 
-step() { printf '==> %s\n' "$1"; }
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/redpen-check.XXXXXX")
+names=() pids=()
+finish() {
+  # After Ctrl-C, stop only what is still running.
+  for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done
+  rm -rf "$TMP"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
 
-step "sync-skill --check"
-scripts/sync-skill.sh --check
+# start NAME COMMAND...: run a step in the background.
+start() {
+  local log="$TMP/log.${#names[@]}"
+  names+=("$1")
+  shift
+  (
+    begin=$SECONDS code=0
+    "$@" >"$log" 2>&1 || code=$?
+    printf '%s\n' "$((SECONDS - begin))" >"$log.time"
+    exit "$code"
+  ) &
+  pids+=("$!")
+}
 
-step "sync-theme --check"
-scripts/sync-theme.sh --check
+# finish_steps: wait for the steps, and show the last line of each, or all lines of one that failed.
+finish_steps() {
+  local i failed=0
+  for i in "${!pids[@]}"; do
+    if wait "${pids[$i]}"; then
+      printf '==> %s (%s s)\n' "${names[$i]}" "$(cat "$TMP/log.$i.time")"
+      tail -n 1 "$TMP/log.$i"
+    else
+      failed=1
+      printf '==> %s: FAILED\n' "${names[$i]}"
+      grep -v ': not a seeded test$' "$TMP/log.$i" || true
+    fi
+  done
+  names=() pids=()
+  if [ "$failed" -ne 0 ]; then printf 'check: FAILED, see above\n' >&2; exit 1; fi
+}
 
-step "sync-editor --check"
-scripts/sync-editor.sh --check
+# `set -e` is off in the functions that start runs, so join their commands with &&.
+blood_tests() {
+  # The second run has the same cases every time. The nightly workflow looks at new ones.
+  blood test && blood test --seeds 1:200
+}
 
-step "sync-history --check"
-scripts/sync-history.sh --check
-scripts/test-history.sh
+# site NAME DIR [--strict]
+site() {
+  "$TMP/redpen" build "$2" -o "$TMP/$1" >/dev/null &&
+    "$TMP/redpen" audit "$2" -o "$TMP/$1" ${3:+"$3"}
+}
 
-step "versions"
-scripts/check-versions.sh
+NODE=0
+if command -v node >/dev/null 2>&1; then NODE=1; fi
 
-step "installer arguments"
-scripts/test-install.sh
-
-if command -v node >/dev/null 2>&1; then
-  step "design tokens"
-  node scripts/check-design.mjs - styles
-fi
-
-step "blood check"
-blood check
-
-step "blood test"
-blood test
-
-step "blood lint"
-blood lint
+start "sync-skill --check" scripts/sync-skill.sh --check
+start "sync-theme --check" scripts/sync-theme.sh --check
+start "sync-editor --check" scripts/sync-editor.sh --check
+start "sync-history --check" scripts/sync-history.sh --check
+start "sync-history: the check fails when it has to" scripts/test-history.sh
+start "versions" scripts/check-versions.sh
+start "installer arguments" scripts/test-install.sh
+if [ "$NODE" -eq 1 ]; then start "design tokens" node scripts/check-design.mjs - styles; fi
+start "blood check" blood check
+start "blood test" blood_tests
+start "blood lint" blood lint
+if [ "$QUICK" -eq 0 ]; then start "blood build" blood build -o "$TMP/redpen"; fi
+finish_steps
 
 if [ "$QUICK" -eq 0 ]; then
-  TMP=$(mktemp -d "${TMPDIR:-/tmp}/redpen-check.XXXXXX")
-  trap 'rm -rf "$TMP"' EXIT
-  for example in examples/blog examples/docs site; do
-    name=$(basename "$example")
-    out="$TMP/$name"
-    step "build + audit $example"
-    blood run -- build "$example" -o "$out" >/dev/null
-    # The blog shows every Markdown feature, bare links included, so warnings may stay there.
-    if [ "$name" = blog ]; then strict=""; else strict="--strict"; fi
-    blood run -- audit "$example" -o "$out" $strict
-  done
-  if command -v node >/dev/null 2>&1; then
-    step "links in the Markdown copies"
-    node scripts/check-copies.mjs "$TMP/blog" "$TMP/docs" "$TMP/site"
-    step "search order: browser vs redpen search"
-    blood build -o "$TMP/redpen" >/dev/null
-    node scripts/check-search.mjs site "$TMP/site" "$TMP/redpen"
+  # The blog shows every Markdown feature, bare links included, so warnings may stay there.
+  start "build + audit examples/blog" site blog examples/blog
+  start "build + audit examples/docs" site docs examples/docs --strict
+  start "build + audit site" site site site --strict
+  finish_steps
+  if [ "$NODE" -eq 1 ]; then
+    start "links in the Markdown copies" node scripts/check-copies.mjs "$TMP/blog" "$TMP/docs" "$TMP/site"
+    start "search order: browser vs redpen search" node scripts/check-search.mjs site "$TMP/site" "$TMP/redpen"
+    finish_steps
   fi
 fi
 

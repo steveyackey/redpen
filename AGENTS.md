@@ -10,6 +10,7 @@ Run them in the Nix dev shell: `nix develop -c <cmd>`. Where that fails because 
 scripts/check.sh           # the gate: sync checks, check, test, lint, builds and audits; --quick skips the sites
 bloodtest                  # only the tests that your change can reach
 blood test -k NAME         # tests whose name contains NAME
+blood test --seeds 2000    # more cases of each property test, and only those
 blood run -- <args>        # the CLI from the source, such as: blood run -- audit examples/docs
 scripts/bench.sh --base-ref main   # compare full builds with another git ref
 ```
