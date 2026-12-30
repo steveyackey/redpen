@@ -106,8 +106,17 @@ stop
 
 # The theme: a new site is up to date, and an older file is told from an edited one.
 "$BIN" update-theme "$SITE" | grep -q "up to date" || fail "a new site is not up to date"
-# The 404 page of the first releases had a plain link.
-sed 's/ class="button"//' "$SITE/templates/404.html" > 404.old
+# The 404 page of the first releases, which had a plain link, exactly as src/history_embed.blood has it.
+printf '%s' '{% extends "base.html" %}
+{% block title %}Page not found · {{ site.title }}{% endblock %}
+{% block content %}
+<section class="not-found">
+<p class="code">404</p>
+<h1>Page not found</h1>
+<p>{{ page.description }}</p>
+<p><a href="/">Go home</a></p>
+</section>
+{% endblock %}' > 404.old
 cp 404.old "$SITE/templates/404.html"
 "$BIN" update-theme "$SITE" | grep -q "run .redpen update-theme .* --apply" || fail "the old 404 page was not found"
 "$BIN" update-theme "$SITE" --apply > theme.txt || fail "the theme was not updated: $(cat theme.txt)"

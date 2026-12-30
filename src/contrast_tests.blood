@@ -30,14 +30,13 @@ priv fn contrast(a: str, b: str) -> f64 {
     if x > y { (x + 0.05f64) / (y + 0.05f64) } else { (y + 0.05f64) / (x + 0.05f64) }
 }
 
-/// Value of `--name` in the light part of a stylesheet, or in its first dark block.
+/// Value of `--name: light-dark(#rrggbb, #rrggbb)` in a stylesheet.
 priv fn css_color(css: str, name: str, dark: bool) -> str {
-    let split = css.find("@media (prefers-color-scheme: dark)") ?? css.len()
-    let part = if dark { css[split..css.len()] } else { css[0u64..split] }
-    let at = (part.find("--$name: #") ?? u64.MAX)
+    let at = (css.find("--$name: light-dark(#") ?? u64.MAX)
     assert at != u64.MAX
-    let start = at + name.len() + 4u64
-    part[start..start + 7u64].clone()
+    let start = at + name.len() + 15u64 + if dark { 9u64 } else { 0u64 }
+    assert css.byte(start) == '#'
+    css[start..start + 7u64].clone()
 }
 
 /// The pairs under `least` to 1.
@@ -59,20 +58,19 @@ test "contrast: the calculation knows black, white and a known pair" {
     assert contrast("#767676", "#ffffff") > 4.5f64 && contrast("#777777", "#ffffff") < 4.5f64
 }
 
-test "contrast: new sites are readable in light and dark" {
-    let texts = ["fg", "muted", "accent", "tok-keyword", "tok-string", "tok-comment", "tok-number", "tok-type", "tok-function", "tok-property", "tok-parameter", "tok-variable", "tok-constant", "tok-operator", "tok-punctuation", "tok-addition", "tok-deletion", "tok-info"]
-    assert low_contrast(SCAFFOLD_STYLE_CSS, texts, ["bg", "card"]) == []
-    // The edge of a text field needs 3 to 1 (WCAG 1.4.11).
-    assert low_contrast(SCAFFOLD_STYLE_CSS, ["field"], ["bg", "card"], 3.0f64) == []
-    // Buttons, badges and the current page number use the background colour on the accent.
-    assert !SCAFFOLD_STYLE_CSS.contains("color: #fff")
-}
-
-test "contrast: the default theme is readable in light and dark" {
-    provide { std.sys.Host } {
-        let css = std.sys.Fs.read_text("theme/static/style.css")?
+test "contrast: the theme is readable in light and dark, with every gray" {
+    // `theme.gray` replaces the first group; the accent and the code colors stay.
+    let warm = (THEME_PARTIALS_LOOK_HTML.find("t.gray == \"warm\"") ?? 0u64)
+    let cool = (THEME_PARTIALS_LOOK_HTML.find("t.gray == \"cool\"") ?? 0u64)
+    assert warm > 0u64 && cool > warm
+    let rest = THEME_STYLE_CSS[THEME_STYLE_CSS.find("--accent:") ?? 0u64..THEME_STYLE_CSS.len()].clone()
+    let sheets = [THEME_STYLE_CSS.clone(), "${THEME_PARTIALS_LOOK_HTML[warm..cool]}$rest", "${THEME_PARTIALS_LOOK_HTML[cool..THEME_PARTIALS_LOOK_HTML.len()]}$rest"]
+    for css in sheets {
         assert low_contrast(css, ["text", "muted", "accent", "accent-hover"], ["bg", "surface", "code-bg"]) == []
+        // The edge of a text field needs 3 to 1 (WCAG 1.4.11).
         assert low_contrast(css, ["field"], ["bg", "surface"], 3.0f64) == []
         assert low_contrast(css, ["tk", "ts", "tc", "tn", "ty", "tf", "tp", "to", "td", "tx"], ["code-bg"]) == []
     }
+    // Buttons and the current page number use the background color on the accent.
+    assert !THEME_STYLE_CSS.contains("color: #fff")
 }

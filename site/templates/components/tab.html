@@ -1,0 +1,11 @@
+{#
+label: "Home: tab"
+description: "A name to press, and what it shows"
+content: true
+fields:
+  name: {type: text, label: Name}
+  group: {type: text, label: "Group: the same word for all tabs in a row"}
+  open: {type: toggle, label: Open at first}
+#}
+<label class="tab"><input type="radio" name="{{ group }}"{% if open %} checked{% endif %}>{{ name }}</label>
+<div class="tab-panel">{{ content }}</div>

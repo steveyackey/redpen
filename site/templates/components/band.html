@@ -4,7 +4,8 @@ description: "A part of the home page across the whole width"
 content: true
 fields:
   split: {type: toggle, label: Two columns}
+  panel: {type: toggle, label: On a red glow}
 #}
-<section class="section">
+<section class="section{% if panel %} section-panel{% endif %}">
   <div class="container{% if split %} split{% endif %}">{{ content }}</div>
 </section>

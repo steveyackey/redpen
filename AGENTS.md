@@ -31,10 +31,10 @@ nix run . -- <args>                 # build + run via the flake
 blood run -- serve examples/docs -p 8080
 blood run -- audit examples/docs
 blood run -- update --check       # latest GitHub Release vs CLI_VERSION
-scripts/sync-theme.sh               # regenerate styles.html + sync examples
+scripts/sync-theme.sh               # regenerate styles.html and src/theme_embed.blood + sync examples
 scripts/sync-skill.sh               # regenerate src/skill_embed.blood from the skill
 scripts/sync-editor.sh              # regenerate src/editor_embed.blood and src/client_embed.blood from editor/ and client/
-scripts/sync-history.sh             # regenerate src/history_embed.blood from the release tags and the starter and theme files
+scripts/sync-history.sh             # regenerate src/history_embed.blood from the release tags and the theme files
 ```
 
 ## Rules
@@ -42,8 +42,8 @@ scripts/sync-history.sh             # regenerate src/history_embed.blood from th
 - **Blood 0.0.25:** every function declares `needs`/`fails`; helpers are `priv fn`; tests live in sibling `*_tests.blood`. Use `blood guide` / `blood guide style` / `.claude/skills/blood` for syntax. No `let mut`.
 - **Tests stay deterministic:** fixed dates, no network, no wall-clock timestamps in output, no writes into the repository; use `std.sys.MemFs` or `std.r#test.TempDir`. Loopback-only localhost tests for `redpen serve` are the exception. Avoid assertless tests.
 - **No git submodules.** Dependencies are Blood packages via `package.blood` / `package.lock` or Nix flake inputs; do not vendor packages.
-- **Theme sync:** `theme/` is canonical. `theme/templates/partials/styles.html` is generated from `theme/static/style.css` (never hand-edit it). Edit the theme, then run `scripts/sync-theme.sh`; `scripts/sync-theme.sh --check` and `scripts/check.sh` fail on drift.
-- **Theme history:** `redpen update-theme` compares sites with `src/history_embed.blood` (generated; never hand-edit). After changing `theme/`, the starter's files, or `client/`, run `scripts/sync-history.sh` last and describe the change in `src/theme_notes.blood`.
+- **Theme sync:** `theme/` is canonical. It is the one default theme: `redpen new` writes it from `src/theme_embed.blood`. That file and `theme/templates/partials/styles.html` are generated (never hand-edit them). Settings in `theme:` of `site.yaml` are applied in `partials/look.html` and checked in `src/look.blood`. Edit the theme, then run `scripts/sync-theme.sh`; `scripts/sync-theme.sh --check` and `scripts/check.sh` fail on drift.
+- **Theme history:** `redpen update-theme` compares sites with `src/history_embed.blood` (generated; never hand-edit). After changing `theme/` or `client/`, run `scripts/sync-history.sh` last and describe the change in `src/theme_notes.blood`.
 - **Skill sync:** `.agents/skills/redpen/SKILL.md` is embedded into the binary as `src/skill_embed.blood` (generated; never hand-edit). Edit the skill, then run `scripts/sync-skill.sh`.
 - **Editor sync:** `editor/` is the browser side of `redpen edit`, embedded as `src/editor_embed.blood` (generated; never hand-edit). Run `scripts/sync-editor.sh` after editing it. Every write route goes through the editor's Host/Origin/header check.
 - **Design:** follow `docs/design.md` when changing how the theme, starter, site, or editor looks: values come from the tokens in `:root`.
@@ -53,7 +53,7 @@ scripts/sync-history.sh             # regenerate src/history_embed.blood from th
 - **Keep docs and behavior aligned:** when changing CLI flags, config keys, template context, or generated output, update its page in `site/content/docs/`, the skill, and `docs/`, and add or adjust tests. Keep `README.md` short: change it only when its summary, command table, or install steps are no longer true, and put detail in the docs. Helpers and site behavior live in `src/*.blood`; `examples/blog`, `examples/docs`, and `site/` must stay buildable and `redpen audit`-clean.
 - **Commits & releases:** always use Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`). Pushes to `main` auto-release via semantic-release (bumps `package.blood`/`flake.nix`/`src/cli.blood`, writes `CHANGELOG.md`, tags, builds multi-arch binaries); do not hand-edit versions or `CHANGELOG.md`. See `docs/releasing.md`.
 - **Safety:** do not commit, force-push, rewrite history, or delete branches unless the user asks. Confirm before destructive actions (`redpen remove`, deleting content/`static/` originals, `--force` cleanups); never delete user posts or images to make a build pass. Preserve unknown frontmatter fields and user edits; make targeted changes.
-- **Generated/reference files:** never hand-edit `public/`, `examples/*/public/`, `src/skill_embed.blood`, `src/editor_embed.blood`, `src/client_embed.blood`, `src/history_embed.blood`, or `theme/templates/partials/styles.html`. `.claude/skills/blood` and `.agents/skills/blood` are dev-shell-managed symlinks; `.claude/skills/redpen` links to `../../.agents/skills/redpen`. `research_notes/**` is read-only context. `CHANGELOG.md` is generated by semantic-release. `package.json`/`package-lock.json` are release tooling only; `scripts/install.sh`, `scripts/install.ps1`, `scripts/build-windows.sh`, `scripts/set-version.sh`, `scripts/check-versions.sh` support releases. `docs/roadmap.md` lists what is planned; `docs/roadmap-v2.md` and `docs/roadmap-v3.md` are historical; behavior is defined by code and described in `site/content/docs/`.
+- **Generated/reference files:** never hand-edit `public/`, `examples/*/public/`, `src/skill_embed.blood`, `src/editor_embed.blood`, `src/client_embed.blood`, `src/history_embed.blood`, `src/theme_embed.blood`, or `theme/templates/partials/styles.html`. `.claude/skills/blood` and `.agents/skills/blood` are dev-shell-managed symlinks; `.claude/skills/redpen` links to `../../.agents/skills/redpen`. `research_notes/**` is read-only context. `CHANGELOG.md` is generated by semantic-release. `package.json`/`package-lock.json` are release tooling only; `scripts/install.sh`, `scripts/install.ps1`, `scripts/build-windows.sh`, `scripts/set-version.sh`, `scripts/check-versions.sh` support releases. `docs/roadmap.md` lists what is planned; `docs/roadmap-v2.md` and `docs/roadmap-v3.md` are historical; behavior is defined by code and described in `site/content/docs/`.
 
 ## Area map
 

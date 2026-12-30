@@ -32,7 +32,6 @@ function styles(name, css) {
 if (wanted("styles")) {
   const read = (file) => fs.readFileSync(path.join(repo, file), "utf8");
   for (const file of ["theme/static/style.css", "site/static/style.css", "editor/app.css"]) styles(file, read(file));
-  styles("the new site", /SCAFFOLD_STYLE_CSS: str = """([\s\S]*?)"""/.exec(read("src/scaffold_assets.blood"))[1]);
 }
 
 const report = () => {
@@ -98,7 +97,9 @@ try {
       const ink = [];
       for (const walk = document.createTreeWalker(bar, NodeFilter.SHOW_ALL); walk.nextNode();) {
         const n = walk.currentNode, range = document.createRange();
-        if (n.nodeType === 3 && n.data.trim()) { range.selectNodeContents(n); if (seen(range)) ink.push(box(range)); } else if (/^(svg|img)$/i.test(n.nodeName) && seen(n)) ink.push(box(n));
+        if (n.nodeType === 3 && n.data.trim()) { range.selectNodeContents(n); if (seen(range)) ink.push(box(range)); } else if (/^(svg|img)$/i.test(n.nodeName) && seen(n)) ink.push(box(n))
+        // A button with an edge or a color of its own is seen as a whole.
+        else if (/^(A|BUTTON)$/.test(n.nodeName) && seen(n) && (parseFloat(getComputedStyle(n).borderRightWidth) > 0 || getComputedStyle(n).boxShadow !== "none")) ink.push(box(n));
       }
       const oneRow = Math.max(...ink.map((r) => r.top)) - Math.min(...ink.map((r) => r.top)) < 30;
       same("what the top bar shows", Math.min(...ink.map((r) => r.left)), oneRow ? Math.max(...ink.map((r) => r.right)) : null);

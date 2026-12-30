@@ -3,6 +3,8 @@ title: "Guides"
 description: "Task guides for writing content, building docs and blogs, styling templates, and publishing for people and agents."
 section_title: "Guides"
 section_order: 2
+section_icon: book
+section_hint: "How to do one thing at a time"
 order: 1
 updated: "2026-12-27"
 ---

@@ -1,0 +1,51 @@
+/// The settings under `theme` in `site.yaml`, which the default theme turns into styles in `partials/look.html`.
+namespace redpen
+
+/// The settings that take one of a few words.
+const LOOK_CHOICES: str = """
+scheme auto light dark
+gray neutral warm cool
+corners none small medium large
+width narrow normal wide
+header sticky static
+nav_align left center right
+menu icon label
+hero left center
+posts cards list
+"""
+
+/// The settings that take any value.
+const LOOK_VALUES: str = " accent accent_dark font heading_font switch css tokens "
+
+/// What is wrong with the look settings and the links of a site. A theme of the site's own may read other keys,
+/// so this only warns.
+priv fn theme_problems(raw: Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let look = value_get(raw, "theme")
+    match look {
+        .Null => {},
+        .Map(settings) => for key in settings.keys_view() { if look_problem(key, value_get(look, key)) is .Some(why) { out.push(why) } },
+        _ => out.push("`theme` needs settings under it, such as `accent: \"#0f766e\"`"),
+    }
+    for (name, list, needs) in [("nav", value_get(raw, "nav"), "title url"), ("links", value_get(raw, "links"), "title url icon"), ("footer.links", value_get(value_get(raw, "footer"), "links"), "title url")] {
+        match list {
+            .Null => {},
+            .List(items) => for item in items { for key in needs.split(" ") { if value_str_or(item, key, "").is_empty() { out.push("An entry of `$name` has no `$key`") } } },
+            _ => out.push("`$name` needs a list, with `- title:` and `url:` for each link"),
+        }
+    }
+    out
+}
+
+priv fn look_problem(key: str, value: Value) -> Option<str> {
+    for line in LOOK_CHOICES.trim().split("\n") {
+        let words = line.split(" ")
+        if words[0] != key { continue }
+        for i in 1..words.len() { if words[i] == value_text(value) { return .None } }
+        return .Some("`theme.$key` is `${value_text(value)}`, and can be ${std.text.join(words.slice(1u64, words.len()), ", ")}")
+    }
+    if !LOOK_VALUES.contains(" $key ") { return .Some("`theme.$key` is not a setting of the default theme") }
+    if key == "css" && !(value is .List(_)) { return .Some("`theme.css` needs a list, such as `[/custom.css]`") }
+    if key == "tokens" && !(value is .Map(_)) { return .Some("`theme.tokens` needs names and values, such as `radius: 1rem`") }
+    .None
+}

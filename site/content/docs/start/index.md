@@ -3,6 +3,8 @@ title: "Get started"
 description: "Install redpen, create a site, build it, and learn how content and templates become output."
 section_title: "Get started"
 section_order: 1
+section_icon: bolt
+section_hint: "Install redpen and make a site"
 order: 1
 sidebar_label: "Overview"
 updated: "2026-12-27"
@@ -38,7 +40,7 @@ my-site/
 `redpen build` reads those folders, writes `public/`, and exits.
 
 {{< callout type="note" title="Scaffold first if you want examples to edit" >}}
-`redpen new my-site` writes a complete starter with a post, an about page, a two-page docs section, templates, `static/style.css`, `AGENTS.md`, and `CLAUDE.md`. See the [Quickstart](quickstart.md).
+`redpen new my-site` writes a complete site with a post, an about page, a two-page docs section, templates, `static/style.css`, `AGENTS.md`, and `CLAUDE.md`. See the [Quickstart](quickstart.md).
 {{< /callout >}}
 
 After the three pages above, continue with [Writing content](../guides/writing.md).

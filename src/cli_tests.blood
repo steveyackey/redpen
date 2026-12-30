@@ -113,7 +113,7 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
         // Phones start with the docs menu closed.
         assert std.sys.Fs.read_text("/site/templates/partials/docs-sidebar.html")?.contains("<details class=\"docs-nav-mobile\">")
         // Wide code must scroll in its own box, not widen the page on a phone.
-        assert SCAFFOLD_STYLE_CSS.contains(".docs-layout { grid-template-columns: minmax(0, 1fr);")
+        assert THEME_STYLE_CSS.contains(".docs-layout { display: grid; grid-template-columns: minmax(0, 1fr);")
         assert std.sys.Fs.exists("/site/templates/partials/toc.html")?
         assert std.sys.Fs.exists("/site/templates/partials/pagination.html")?
 
@@ -124,7 +124,7 @@ test "cli: new site scaffolds and builds a working zero-JS site" {
         assert std.sys.Fs.exists("/site/public/index.html")?
         // The docs landing page is laid out like the other docs pages.
         let docs_home = std.sys.Fs.read_text("/site/public/docs/index.html")?
-        assert docs_home.contains("<aside class=\"docs-sidebar\"")
+        assert docs_home.contains("<aside class=\"docs-sidebar docs-sidebar-short\"")
         assert docs_home.contains("<section class=\"post-card docs-card\">")
         assert !docs_home.contains("class=\"breadcrumbs\"")
         // A contents list of a single heading helps nobody.
@@ -342,14 +342,14 @@ test "cli: check validates config, templates, and content" {
         assert cli_test_new_site("/site") == 0u8
         let ok = cli_test_run(["check", "/site"])
         assert ok.0 == 0u8
-        assert ok.1.starts_with("check ok: 1 pages, 1 posts, 3 docs (0 drafts), 2 tags, 16 templates")
+        assert ok.1.starts_with("check ok: 1 pages, 1 posts, 3 docs (0 drafts), 2 tags, 34 templates")
         let ok_json = cli_test_run(["check", "/site", "--json"])
         assert ok_json.0 == 0u8
         let c = std.json.Cursor.new(std.bytes.of_str(ok_json.1))
         assert c.field("ok")?.as_bool()? == true
         assert c.field("pages")?.as_u64()? == 1u64
         assert c.field("posts")?.as_u64()? == 1u64
-        assert c.field("templates")?.as_u64()? == 16u64
+        assert c.field("templates")?.as_u64()? == 34u64
         assert c.field("docs")?.as_u64()? == 3u64
         assert !std.sys.Fs.exists("/site/public")?
 

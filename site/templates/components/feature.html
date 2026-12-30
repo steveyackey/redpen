@@ -1,6 +1,8 @@
 {#
 label: "Home: feature"
-description: "A heading with a link, and a few words"
+description: "A card with an icon, a heading with a link, and a few words"
 content: true
+fields:
+  icon: {type: text, label: "Icon: a name from partials/icon.html"}
 #}
-<article>{{ content }}</article>
+<article>{% if icon %}<span class="feature-icon">{% include "partials/icon.html" with name=icon %}</span>{% endif %}{{ content }}</article>

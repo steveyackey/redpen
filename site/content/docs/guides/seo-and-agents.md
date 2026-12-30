@@ -116,7 +116,7 @@ A picture of 1200 by 630 pixels suits most of them. The path starts at the root 
 The default theme's `base.html` emits:
 
 - `<title>` as `Page · Site`, or only `Site` on the home page when titles match.
-- Meta description with a site fallback, a robots tag, canonical URL (except `404.html`), `theme-color` for light and dark mode, favicon, and RSS autodiscovery.
+- Meta description with a site fallback, a robots tag, canonical URL (except `404.html`), favicon, and RSS autodiscovery.
 - A `<link rel="alternate" type="text/markdown">` pointing at the page's Markdown mirror when mirrors are enabled.
 - Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`) and Twitter card tags. With a [share image](#share-image), also `og:image` and `og:image:alt`.
 - For posts: `article:published_time`, `article:modified_time` when `updated` is set, and one `article:tag` per tag.

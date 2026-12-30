@@ -9,7 +9,7 @@ updated: "2026-12-27"
 
 ## What you get
 
-- Pages are plain HTML and CSS. The default theme inlines its CSS, so a page is one request plus the favicon.
+- Pages are plain HTML and CSS. The default theme has light and dark mode, and a few lines in `site.yaml` [change its look](guides/theming.md).
 - JavaScript is opt-in. Set `page_script: true` for instant search and copy buttons; this site has it enabled. See [Search](guides/search.md#search-on-every-page).
 - `redpen edit` opens a [visual editor](guides/editor.md) in your browser. You write on the page itself, and it saves Markdown.
 - Folders under `content/docs/` become sections, and `index.md` files become their landing pages. The sidebar, breadcrumbs, table of contents, and previous/next links are generated from frontmatter.

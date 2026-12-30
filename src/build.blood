@@ -146,7 +146,7 @@ priv fn merge_redirects(own: str, aliases: str, out_root: str) needs { std.sys.F
 /// Give the page script and the index names that change with their content.
 priv fn name_scripts(mut b: SiteBuild) {
     if b.cfg.search_index { b.index_json = site_index_json(b) }
-    b.script = hashed_script_urls(b.index_json, b.path.at)
+    b.script = hashed_script_urls(b.index_json, b.path.at, has_scheme_switch(b.cfg))
     let site = map_value_put(b.shared.lookup("site") ?? .Null, "page_script_tag", Value.Str(page_script_tag(b.script)))
     b.shared.insert("site", site.clone())
     b.listing.insert("site", site)
@@ -270,6 +270,11 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
     let has_docs = landing is .Some(_) || docs.len() > 0u64
     let feed_url = if cfg.feed_path.is_empty() { "" } else { join_url(cfg.base_url, "/${cfg.feed_path}") }
     let site = site_value_with_docs(cfg, feed_url, has_docs)
+    // The docs for a menu on pages that are not docs. Large sites list only their sections there.
+    if ts.mentions("site.docs_nav") {
+        let only: Option<str> = if shows_one_section(cfg, ts, visible_docs.len()) { .Some("") } else { .None }
+        site = map_value_put(site, "docs_nav", docs_nav_value(sections, "", only))
+    }
     let shared: Map<str, Value> = Map.new()
     shared.insert("site", site)
     let summaries = std.tasks.par_map_dynamic(posts, 64u64, { d => doc_summary_value(d, cfg.base_url) })
@@ -821,9 +826,11 @@ priv fn render_docs_landing(b: SiteBuild, mut out: SiteOutput) needs { std.sys.F
 /// doing it past this many pages when the templates can show a collapsed section.
 const FULL_SIDEBAR_PAGES: u64 = 60
 
-priv fn collapses_sidebar(b: SiteBuild) -> bool {
-    if b.cfg.docs_sidebar == "section" { return true }
-    b.cfg.docs_sidebar != "full" && b.visible_docs.len() > FULL_SIDEBAR_PAGES && b.ts.mentions("section.collapsed")
+priv fn collapses_sidebar(b: SiteBuild) -> bool { shows_one_section(b.cfg, b.ts, b.visible_docs.len()) }
+
+priv fn shows_one_section(cfg: SiteConfig, ts: TemplateSet, pages: u64) -> bool {
+    if cfg.docs_sidebar == "section" { return true }
+    cfg.docs_sidebar != "full" && pages > FULL_SIDEBAR_PAGES && ts.mentions("section.collapsed")
 }
 
 priv fn render_doc(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {

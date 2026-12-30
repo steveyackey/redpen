@@ -6,6 +6,10 @@ pub struct DocsSection {
     pub title: str
     pub order: u64
     pub url: str
+    /// For menus: a name of an icon, a few words, and the label that this section and the next ones stand under.
+    pub icon: str
+    pub hint: str
+    pub group: str
     pub pages: Vec<Doc>
 }
 
@@ -100,11 +104,13 @@ priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: O
     // Without an `index.md` a section links to its first page, never to a missing directory URL.
     let index_url = ""
     let first_visible_url = ""
+    let about = value_empty_map()
     for p in pages {
         if first_visible_url.is_empty() && !doc_is_hidden(p) { first_visible_url = p.url.clone() }
         let order = doc_section_order_opt(p)
         if first_order is .None { first_order = order }
         if docs_is_section_index(p) {
+            about = p.extra.clone()
             let t = value_str_or(p.extra, "section_title", "")
             if !t.is_empty() { title = t }
             if order is .Some(_) { index_order = order }
@@ -114,6 +120,7 @@ priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: O
     if is_root && landing is .Some(d) {
         let t = value_str_or(d.extra, "section_title", "")
         if !t.is_empty() { title = t }
+        about = d.extra.clone()
     }
     let url = if is_root {
         docs_base.clone()
@@ -125,7 +132,7 @@ priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: O
         "${docs_base}${slug}/"
     }
     let order = if is_root { 0u64 } else { index_order ?? first_order ?? 1000u64 }
-    DocsSection { slug: slug.clone(), title: title, order: order, url: url, pages: pages }
+    DocsSection { slug: slug.clone(), title: title, order: order, url: url, icon: value_str_or(about, "section_icon", ""), hint: value_str_or(about, "section_hint", ""), group: value_str_or(about, "section_group", ""), pages: pages }
 }
 
 pub fn docs_section_title(sections: Vec<DocsSection>, slug: str) -> str {
@@ -170,6 +177,9 @@ pub fn docs_nav_value(sections: Vec<DocsSection>, current_url: str, only: Option
         sm.insert("title", Value.Str(section.title.clone()))
         sm.insert("slug", Value.Str(section.slug.clone()))
         sm.insert("url", Value.Str(section.url.clone()))
+        sm.insert("icon", Value.Str(section.icon.clone()))
+        sm.insert("hint", Value.Str(section.hint.clone()))
+        sm.insert("group", Value.Str(section.group.clone()))
         sm.insert("collapsed", Value.Bool(collapsed))
         sm.insert("pages", Value.List(nav_pages))
         nav_sections.push(Value.Map(sm))

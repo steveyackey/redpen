@@ -1,0 +1,34 @@
+<div id="site-menu" class="site-menu" popover role="dialog" aria-label="Menu">
+  <div class="menu-head">
+    <p class="menu-title">{{ site.title }}</p>
+    <button type="button" class="icon-button" popovertarget="site-menu" popovertargetaction="hide" aria-label="Close menu" autofocus>{% include "partials/icon.html" with name="close" %}</button>
+  </div>
+  <nav class="menu-body" aria-label="Menu">
+    <ul>{% include "partials/nav-links.html" %}</ul>
+    {% set menu_docs = docs_nav | default(site.docs_nav) %}
+    {% if menu_docs %}
+    <div class="menu-docs">
+      {% for section in menu_docs %}
+      {% if section.group %}<p class="menu-group">{{ section.group }}</p>{% endif %}
+      {% if section.pages %}
+      <details{% if section.pages | where("current") %} open{% endif %}>
+        <summary>{% include "partials/menu-section.html" %}{% include "partials/icon.html" with name="down" %}</summary>
+        <ul>
+          {% for item in section.pages %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% elif section.collapsed %}
+      <ul><li><a href="{{ section.url }}">{% include "partials/menu-section.html" %}</a></li></ul>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if site.links or (site.page_script and site.theme.switch) %}
+    <div class="menu-tools">
+      {% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
+      {% if site.page_script and site.theme.switch %}{% include "partials/scheme-switch.html" %}{% endif %}
+    </div>
+    {% endif %}
+  </nav>
+</div>

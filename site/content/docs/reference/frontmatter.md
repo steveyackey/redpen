@@ -62,6 +62,7 @@ Series context (`series`, `series_name`, `has_series`) is built on post pages ev
 | `hidden` | bool | `false` | Builds the route, mirror, and HTML, but omits the page from sidebar/nav, pager, docs cards, search, llms outputs, and sitemap |
 | `sidebar` | bool | `true` | `sidebar: false` behaves like `hidden: true` on docs pages |
 | `section_title` | string | derived | On a section `index.md` (or the root docs `index.md`), overrides the derived section title |
+| `section_icon`, `section_hint`, `section_group` | string | none | On a section `index.md`: an icon, a few words, and a label above the section in the [menu](../guides/docs-sites.md#the-menu-on-small-screens) |
 | `section_order` | number | derived | On a section `index.md`, or on the first doc in the section that sets it, orders sections; fallback `1000`; root is always first |
 
 Section ordering: root section, then `section_order`, then section slug. Page ordering: section `index.md` first, then `order`, then title. A hidden section `index.md` still defines a section landing route and can carry `section_title`/`section_order`. See [Docs sites](../guides/docs-sites.md).

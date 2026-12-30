@@ -156,21 +156,21 @@ priv fn theme_case_edited(at: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.St
     assert cli_test_run(["update-theme", "$at/s", "--json"]).1.contains("it needs styles for \\\".toc-box\\\", which your static/style.css does not have")
     assert !std.sys.Fs.read_text("$at/s/templates/doc.html")?.contains("toc-box")
     assert !std.sys.Fs.read_text("$at/s/templates/docs.html")?.contains("doc_extra")
-    assert std.sys.Fs.read_text("$at/s/templates/404.html")?.contains("class=\"button\"")
+    assert std.sys.Fs.read_text("$at/s/templates/page.html")?.contains("container-wide")
     let diff = cli_test_run(["update-theme", "$at/s", "--diff"])
     assert diff.0 == 0u8 && diff.1.contains("--- static/style.css (redpen 0.5.0)") && diff.1.contains("+  --control: 2.75rem;") && !diff.1.contains("#c2410c")
 
     // The new versions elsewhere, and the patch that keeps the edit.
     let out = cli_test_run(["update-theme", "$at/s", "-o", "$at/out"])
     assert out.0 == 0u8 && out.1.contains("git apply ${theme_test_word(std.sys.Fs.resolve("$at/out/theme.patch")?)}\n") && out.1.contains("other files wait for these")
-    assert std.sys.Fs.read_text("$at/out/static/style.css")? != mine && std.sys.Fs.exists("$at/out/templates/doc.html")? && !std.sys.Fs.exists("$at/out/templates/404.html")?
+    assert std.sys.Fs.read_text("$at/out/static/style.css")? != mine && std.sys.Fs.exists("$at/out/templates/doc.html")? && !std.sys.Fs.exists("$at/out/templates/page.html")?
     assert std.sys.Fs.read_text("$at/out/theme.patch")?.starts_with("--- a/static/style.css\n+++ b/static/style.css\n@@ ")
     assert std.sys.Fs.read_text("$at/s/static/style.css")? == mine
     assert cli_test_run(["update-theme", "$at/s", "-o", "$at/out"]).2.contains("not empty")
 
     // With the new styles in the edited file, nothing has to wait any more.
     let newest = std.sys.Fs.read_text("$at/out/static/style.css")?
-    std.sys.write_text("$at/s/static/style.css", newest.replace("--accent: #0b5fff;", "--accent: #c2410c;"))?
+    std.sys.write_text("$at/s/static/style.css", newest.replace("--accent: light-dark(", "--accent: light-dark(#c2410c, #c2410c); --unused: ("))?
     let again = cli_test_run(["update-theme", "$at/s", "--apply"])
     assert again.0 == 0u8 && !again.1.contains("Not updated") && !again.1.contains("Edited by you")
     assert std.sys.Fs.read_text("$at/s/templates/doc.html")?.contains("toc-box")
@@ -203,11 +203,20 @@ priv fn theme_test_item(path: str, old: str, new: str) -> ThemeItem {
 }
 
 test "update-theme: new styles wait for an edited template that needs the old ones" {
-    let items: Vec<ThemeItem> = [theme_test_item("static/style.css", ".a { } .old:hover { }", ".a { }"), theme_test_item("templates/page.html", "<p class=\"a {% if x == \"y\" %}old{% endif %}\">", "<p class=\"a {% if x == \"y\" %}old{% endif %}\">")]
+    let items: Vec<ThemeItem> = [theme_test_item("static/style.css", ".a { } .old:hover { }", ".a { }"), theme_test_item("templates/page.html", "<p class=\"a {% if x == \"y\" %}old{% endif %}\">", "<p class=\"a\">")]
+    items[1].state = .Edited
     let templates: Map<str, str> = Map.new()
     templates.insert("page.html", items[1].mine.clone())
     keep_together(mut items, templates)
     assert items[0].state == .Waits && items[0].why.contains("templates/page.html") && items[0].why.contains(".old")
+}
+
+test "update-theme: the newest styles do not wait for the newest template, whatever classes it has" {
+    let items: Vec<ThemeItem> = [theme_test_item("static/style.css", ".a { } .old { }", ".a { }"), theme_test_item("templates/page.html", "<p class=\"old\">", "<p class=\"a old\">")]
+    let templates: Map<str, str> = Map.new()
+    templates.insert("page.html", items[1].mine.clone())
+    keep_together(mut items, templates)
+    assert items[0].state == .Update && items[1].state == .Update
 }
 
 test "update-theme: a template of the site's own that fills a block keeps the parent" {

@@ -1,0 +1,1 @@
+{% for item in site.links %}<li><a class="icon-button" href="{{ item.url }}" aria-label="{{ item.title }}">{% include "partials/icon.html" with name=item.icon %}</a></li>{% endfor %}
