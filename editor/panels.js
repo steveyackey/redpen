@@ -494,24 +494,30 @@ async function makeFigure(image, attributes) {
     for (let sent; sent !== markdown();) made = buildBlocks((await rendered(sent = markdown())).blocks)[0];
   } finally { figures.delete(image); }
   if (!made || !image.isConnected) return null;
-  const typing = settingsFor === image && $('details').contains(document.activeElement) && document.activeElement.matches('textarea');
+  const field = settingsFor === image && $('details').contains(document.activeElement) && document.activeElement.matches('textarea, input[type="text"]') ? document.activeElement : null;
   image.parentElement.replaceWith(made);
   if (picked === image) picked = null;
   // Someone who went on writing keeps the caret.
-  if (typing || caretSpot() === spot) pick(made);
-  if (typing) $('details').querySelector('[data-attribute="alt"] :is(input, textarea)')?.focus();
+  if (field || caretSpot() === spot) pick(made);
+  const same = field && $('details').querySelector(field.matches('textarea') ? '[data-attribute="alt"] :is(input, textarea)' : '[data-attribute="src"] input');
+  if (same) {
+    same.focus();
+    same.value = field.value;
+  }
   changed();
   return made;
 }
 
 /** A figure without a size and a caption is a picture in plain Markdown again. */
-function makePlain(element, { src, alt = '' }) {
+function makePlain(target, { src, alt = '' }) {
   // What was typed a moment ago is in the attributes already.
-  applying += 1;
+  target.turn += 1;
+  const { element } = target;
+  if (!element.isConnected) return;
   const made = newImage(src, alt);
   if (picked === element) picked = null;
   element.replaceWith(made);
-  pick(made.firstChild);
+  if (settingsFor === element) pick(made.firstChild);
   changed();
 }
 
@@ -618,9 +624,11 @@ function shortcodeSettings(element, section) {
   const component = componentOf(element.dataset.rpName);
   const attributes = settingsValues = attributesOf(element);
   let sizes = null;
+  // This form changes this block alone, whatever is selected by the time the server or a picture answers.
+  const target = { element, turn: 0 };
   const form = componentForm(component, attributes, (name, value) => {
     attributes[name] = value;
-    applyAttributes(attributes);
+    applyAttributes(target, attributes);
     if (name === 'src') sizes?.follow(value);
   });
   // A choice in place of numbers, unless someone wrote numbers of their own.
@@ -628,7 +636,7 @@ function shortcodeSettings(element, section) {
     sizes = sizeChoice(attributes.src ?? '', attributes.width ?? '', (width) => {
       attributes.width = width;
       const { src, alt, ...rest } = attributes;
-      if (Object.values(rest).some(Boolean)) applyAttributes(attributes); else makePlain(settingsFor, attributes);
+      if (Object.values(rest).some(Boolean)) applyAttributes(target, attributes); else makePlain(target, attributes);
     });
     form.splice(form.findIndex((control) => control.dataset.attribute === 'width'), 1, sizes.box);
     form.splice(form.findIndex((control) => control.dataset.attribute === 'height'), 1);
@@ -640,18 +648,16 @@ function shortcodeSettings(element, section) {
     form.length ? null : h('p', { className: 'muted' }, 'This block has no settings.'));
 }
 
-let applying = 0;
-
-/** Draw the selected shortcode with new attributes. Its content stays where it is. */
-async function applyAttributes(attributes) {
-  const turn = ++applying;
+/** Draw a shortcode with new attributes. Its content stays where it is. */
+async function applyAttributes(target, attributes) {
+  const turn = ++target.turn;
   await new Promise((done) => setTimeout(done, 120));
-  if (turn !== applying) return;
-  const element = settingsFor;
+  if (turn !== target.turn) return;
+  const { element } = target;
   const open = openTag(element.dataset.rpName, attributes);
   const holds = element.dataset.rpOpen !== undefined;
   const body = await rendered(holds ? open + '\n\n' + element.dataset.rpClose : open);
-  if (turn !== applying || !element.isConnected || body.blocks.length !== 1 || body.blocks[0].kind !== 'shortcode') return;
+  if (turn !== target.turn || !element.isConnected || body.blocks.length !== 1 || body.blocks[0].kind !== 'shortcode') return;
   const id = element.dataset.rpId;
   const made = buildBlocks(body.blocks)[0];
   if (holds) {
@@ -663,7 +669,8 @@ async function applyAttributes(attributes) {
   blocksById.set(id, { ...blocksById.get(id), pristine: null, tag: made.tagName });
   const wasPicked = picked === element;
   element.replaceWith(made);
-  settingsFor = made;
+  target.element = made;
+  if (settingsFor === element) settingsFor = made;
   if (wasPicked) {
     picked = made;
     made.classList.add('rp-picked');

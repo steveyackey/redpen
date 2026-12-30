@@ -235,10 +235,10 @@ priv fn other_without_notes(d: [u8]) -> Option<(Vec<u8>, str)> {
 /// An image that is not written again, without its notes. It works on broken and huge files too, because it reads
 /// no pixels: browsers show many that redpen can't decode. How to turn the picture stays. `None` changes nothing.
 priv fn cleaned(d: [u8]) -> Option<(Vec<u8>, str)> {
-    if has_at(d, 1u64, "PNG\r\n") && has_at(d, 12u64, "IHDR") && d.len() > 33u64 {
+    if has_at(d, 1u64, "PNG\r\n") && has_at(d, 8u64, "\0\0\0\rIHDR") && d.len() > 33u64 {
         let turn = image_notes(d, .Png).turn
         let out = png_without_notes(d)
-        if turn != 1u32 {
+        if turn != 1u32 && out.len() >= 33u64 {
             let chunk = std.bytes.Bytes.with_capacity(30u64)
             chunk.push_str("eXIf")
             chunk.push_bytes(turn_exif(turn))
@@ -255,8 +255,8 @@ priv fn cleaned(d: [u8]) -> Option<(Vec<u8>, str)> {
     if d.len() > 4u64 && d[0] == 0xFFu8 && d[1] == 0xD8u8 && d[2] == 0xFFu8 {
         let turn = image_notes(d, .Jpeg).turn
         let out = jpeg_without_notes(d)
-        if turn != 1u32 {
-            let start = after_jfif(out)
+        let start = after_jfif(out)
+        if turn != 1u32 && start <= out.len() {
             let whole = std.bytes.Bytes.with_capacity(out.len() + 40u64)
             whole.push_bytes(out[0u64..start])
             whole.push_bytes([0xFFu8, 0xE1u8, 0u8, 34u8])

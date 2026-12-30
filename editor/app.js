@@ -956,7 +956,11 @@ async function webImage(file) {
 }
 
 /** Names that say nothing: a pasted picture is `image.png`, a camera counts, and a screenshot has the time. */
-const NAMELESS = /^(img|image|mvimg|dsc[nf]?|pxl|photo|pasted( image| graphic)?|clipboard|whatsapp image|screen ?shot( from)?|cleanshot)([\W_]*[a-z]?\d{4}.*|[\W_\d]*(copy[\W_\d]*)?(\.\w+)?)$/i;
+const NAMELESS = new RegExp('^(' + [
+  '(img|mvimg|dsc[nf]?|pxl|whatsapp image|pasted( image| graphic)?)[\\W_]*[a-z]?\\d{4}.*',
+  '(screen ?shot( from)?|cleanshot)[\\W_]*\\d{4}[\\W_]?\\d\\d.*',
+  '(img|image|dsc[nf]?|p|photo|pasted( image| graphic)?|clipboard|screen ?shot|unnamed)?[\\W_\\d]*(from ios|copy[\\W_\\d]*)?(\\.\\w+)?',
+].join('|') + ')$', 'i');
 
 /** The last part of a page's address, which its pictures are called after. */
 const pageName = (doc) => decodeURI(doc?.url ?? '').split('/').filter(Boolean).at(-1) ?? 'home';

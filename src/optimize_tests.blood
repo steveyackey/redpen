@@ -228,6 +228,18 @@ test "optimize: an upload loses its location also when its picture can't be read
     assert !opt_has(shrink_image(png[0u64..png.len() - 20u64].to_vec(), ShrinkOptions {}).get()?.0, "51.5N")
 }
 
+test "optimize: a broken file that asks to be turned is no reason to stop" {
+    let jpeg = opt_with_exif([0xFFu8, 0xD8u8], 6u8)
+    for b in [0xFFu8, 0xE0u8, 255u8, 255u8, 1u8] { jpeg.push(b) }
+    assert !opt_has(cleaned(jpeg).get()?.0, "51.5N")
+    let png = image.png_encode(opt_picture(20u32, 20u32))?
+    let short = opt_with_chunk(png, "eXIf", opt_exif(6u8), false)
+    short[11] = 0u8
+    let _ = cleaned(short)
+    let ended = opt_with_chunk(png[0u64..33u64].to_vec(), "IEND", Vec.new(), false)
+    let _ = cleaned(opt_with_chunk(ended, "eXIf", opt_exif(6u8), false))
+}
+
 test "optimize: what phones put behind a JPEG goes, and the list of it" {
     let jpeg = image.jpeg_encode_420(opt_picture(64u32, 64u32), 60u32)?
     let out = std.bytes.Bytes.with_capacity(jpeg.len() * 3u64)
@@ -374,9 +386,18 @@ test "optimize: any bytes behind the head of a WebP, GIF, AVIF, or JPEG are read
     for head in ["RIFF\u{1}\u{1}\u{0}\u{0}WEBP", "GIF89a", "\u{0}\u{0}\u{0}\u{10}ftypavif", "\u{0}\u{0}\u{0}\u{10}ftypmif1avif", "jpeg", "png"] {
         for _ in 0u64..40u64 {
             let out = std.bytes.Bytes.with_capacity(300u64)
-            if head == "jpeg" { out.push_bytes([0xFFu8, 0xD8u8, 0xFFu8, 0xE1u8, 0u8, 6u8]) } else if head == "png" { out.push_bytes(png[0u64..33u64]) } else { out.push_str(head) }
+            if head == "jpeg" { out.push_bytes([0xFFu8, 0xD8u8]) } else if head == "png" { out.push_bytes(png[0u64..33u64]) } else { out.push_str(head) }
             for _ in 0u64..(prop_next_of(mut state) >> 16u64) % 40u64 {
                 let pick = (prop_next_of(mut state) >> 16u64) % 12u64
+                // Whole notes that ask to turn the picture, and a segment that is longer than the file.
+                if pick == 9u64 {
+                    if head == "png" { out.push_bytes(opt_with_chunk(png, "eXIf", opt_exif(6u8), false)[33u64..79u64]) } else { out.push_bytes(opt_with_exif([0xFFu8, 0xD8u8], 6u8)[2u64..44u64]) }
+                    continue
+                }
+                if pick == 10u64 {
+                    out.push_bytes([0xFFu8, 0xE0u8, 255u8, 255u8])
+                    continue
+                }
                 let words = ["VP8X", "EXIF", "XMP ", "\u{0}\u{0}\u{0}\u{40}meta", "\u{0}\u{0}\u{0}\u{20}iinf", "\u{0}\u{0}\u{0}\u{16}infe\u{2}", "\u{0}\u{0}\u{0}\u{20}iloc\u{1}", "Exif", "idat"]
                 if pick < words.len() { out.push_str(words[pick]) } else { out.push_byte((prop_next_of(mut state) >> 16u64 & 255u64).to_u8()) }
             }
@@ -428,7 +449,17 @@ test "optimize: an AVIF keeps every byte in its place, and one that lies about i
     let clean = shrink_image(opt_avif(exif, 1u8, exif.len().to_u8()), ShrinkOptions {}).get()?
     assert clean.0 == opt_avif(empty, 1u8, exif.len().to_u8()) && clean.1 == ".avif"
     assert shrink_image(clean.0, ShrinkOptions {}) is .None
-    // Pieces without a size, claimed by the thousand.
+    // Pieces without a size, claimed by the billion: read one by one, they would take a minute.
+    let claims = std.bytes.Bytes.with_capacity(500_000u64)
+    claims.push_bytes([0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0xEAu8, 0x60u8])
+    for _ in 0u64..60_000u64 { claims.push_bytes([0u8, 1u8, 0u8, 0u8, 255u8, 255u8]) }
+    let meta = std.bytes.Bytes.with_capacity(500_000u64)
+    meta.push_bytes([0u8, 0u8, 0u8, 0u8])
+    meta.push_bytes(opt_box("iloc", claims.view_of()))
+    let endless = std.bytes.Bytes.with_capacity(500_000u64)
+    endless.push_bytes(opt_box("ftyp", std.bytes.of_str("avifmif1")))
+    endless.push_bytes(opt_box("meta", meta.view_of()))
+    assert avif_without_notes(endless.view_of()) is .None
     let empty_pieces = opt_avif(exif, 40u8, exif.len().to_u8())
     for i in 0u64..empty_pieces.len() - 20u64 { if has_at(empty_pieces, i, "iloc") { empty_pieces[i + 8u64] = 0u8 } }
     assert shrink_image(empty_pieces, ShrinkOptions {}) is .None

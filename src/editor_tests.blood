@@ -208,6 +208,7 @@ test "editor: opening, saving, creating, trashing and restoring" {
         let other = editor_reply(mut p, ed_request("POST", "/_redpen/api/upload?name=My%20Pic.PNG", "png2"))
         assert (std.text.from_utf8_slice(other.body) ?? "").contains("\"url\":\"/images/my-pic-2.png\"")
         // Optimize keeps the original in the trash, out of Git.
+        std.sys.Fs.remove("$root/$EDIT_TRASH/.gitignore")?
         std.sys.Fs.write("$root/static/images/wide.png", image.png_encode(opt_picture(1700u32, 20u32))?)?
         let _ = Preview.refresh(mut p)
         assert ed_call(mut p, "POST", "/_redpen/api/optimize", "{\"url\":\"/images/wide.png\"}").0 == 200u16
