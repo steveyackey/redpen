@@ -10,7 +10,8 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ('redpen test ' + [Guid]::NewGuid()
 New-Item -ItemType Directory $work | Out-Null
 $global:Asked = @()
 $global:From = $Assets
-function global:Invoke-RestMethod { param($Uri, $UserAgent, [switch]$UseBasicParsing) $global:Asked += $Uri; $files = 'redpen-windows-x86_64.zip', 'redpen-windows-x86_64.zip.sha256' | ForEach-Object { [pscustomobject]@{ name = $_ } }; @([pscustomobject]@{ tag_name = 'v9.9.0'; assets = @() }, [pscustomobject]@{ tag_name = 'v9.8.7'; assets = $files }, [pscustomobject]@{ tag_name = 'v9.8.6'; assets = $files }) }
+$global:Refuse = $false
+function global:Invoke-RestMethod { param($Uri, $UserAgent, [switch]$UseBasicParsing) $global:Asked += $Uri; if ($global:Refuse) { throw '403 rate limit exceeded' }; $files = 'redpen-windows-x86_64.zip', 'redpen-windows-x86_64.zip.sha256' | ForEach-Object { [pscustomobject]@{ name = $_ } }; @([pscustomobject]@{ tag_name = 'v9.9.0'; assets = @() }, [pscustomobject]@{ tag_name = 'v9.8.7'; assets = $files }, [pscustomobject]@{ tag_name = 'v9.8.6'; assets = $files }) }
 function global:Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) $global:Asked += $Uri; Copy-Item (Join-Path $global:From (Split-Path $Uri -Leaf)) $OutFile }
 function Check($ok, $what) { if (-not $ok) { throw "test-install: $what" }; Write-Host "ok: $what" }
 function StoredPath { (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
@@ -52,6 +53,12 @@ try {
     Stop-Process -Id $running.Id; $running.WaitForExit()
     $script | Invoke-Expression
     Check (-not (Test-Path "$exe.old")) 'removes the old program once it has ended'
+
+    $global:Refuse = $true
+    $env:REDPEN_INSTALL_DIR = Join-Path $work 'refused'
+    $script | Invoke-Expression
+    Check (Test-Path (Join-Path $work 'refused\redpen.exe')) 'installs when GitHub does not list the releases'
+    Check ($global:Asked[-2] -eq 'https://github.com/steveyackey/redpen/releases/latest/download/redpen-windows-x86_64.zip') 'takes the latest release then'
 
     $env:REDPEN_INSTALL_DIR = Join-Path $work 'own dir'
     $env:REDPEN_VERSION = '1.2.3'

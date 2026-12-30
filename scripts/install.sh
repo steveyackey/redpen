@@ -54,13 +54,14 @@ if [ "${REDPEN_VERSION:-}" != "" ]; then
   tag="$REDPEN_VERSION"
   case "$tag" in v*) ;; *) tag="v$tag" ;; esac
 else
-  tag=$(curl -fsSL -H 'User-Agent: redpen' "https://api.github.com/repos/$REPO/releases/latest" \
-    | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-    | head -n 1)
-  if [ -z "$tag" ]; then
-    printf 'install: could not determine the latest redpen release\n' >&2
-    exit 1
-  fi
+  # This address leads to the page of the latest release. The API of GitHub would say it too, but it refuses
+  # to answer when many people ask from one network.
+  page=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || page=""
+  tag=${page##*/}
+  case "$tag" in
+    v[0-9]*) ;;
+    *) printf 'install: could not find out the latest redpen release; try again, or set REDPEN_VERSION to one, such as v1.2.3\n' >&2; exit 1 ;;
+  esac
 fi
 
 base="https://github.com/$REPO/releases/download/$tag"

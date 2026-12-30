@@ -1,7 +1,9 @@
 /// Self-update command for release binaries: `redpen update`.
 namespace redpen
 
-pub const UPDATE_API_URL: str = "https://api.github.com/repos/steveyackey/redpen/releases/latest"
+/// Leads to the page of the newest release. The API of GitHub would tell more, but it refuses to answer when many
+/// people ask from one network.
+pub const UPDATE_LATEST_URL: str = "https://github.com/steveyackey/redpen/releases/latest"
 pub const UPDATE_DOWNLOAD_BASE: str = "https://github.com/steveyackey/redpen/releases/download/"
 
 pub fn update_asset_name(os: std.os.Os, arch: std.os.CpuArch) -> Option<str> {
@@ -60,24 +62,11 @@ pub fn update_is_newer(latest: str, current: str) -> bool {
     a.2 > b.2
 }
 
-/// Parse the latest-release GitHub API response and return its `tag_name`.
-pub fn update_tag_from_json(text: str) -> Option<str> {
-    let v = parse_yaml_or_null(text)
-    let tag = value_str_or(v, "tag_name", "")
-    let t = tag.trim()
-    if t.is_empty() { .None } else { .Some(t.clone()) }
-}
-
-/// Whether the release in this GitHub API response has `asset` and its checksum.
-pub fn update_has_asset(text: str, asset: str) -> bool {
-    let found: u64 = 0u64
-    if value_get(parse_yaml_or_null(text), "assets") is .List(items) {
-        for item in items {
-            let name = value_str_or(item, "name", "")
-            if name == asset || name == "$asset.sha256" { found += 1u64 }
-        }
-    }
-    found == 2u64
+/// The tag in the address of the page of a release: `…/releases/tag/v1.2.3`.
+pub fn update_tag_from_url(url: str) -> Option<str> {
+    let parts = url.trim().split("/tag/")
+    if parts.len() != 2u64 || update_parse_version(parts[1]) is .None { return .None }
+    .Some(parts[1].clone())
 }
 
 /// True for executables managed by Nix (store or profile symlinks).
@@ -233,21 +222,31 @@ priv fn parse_update_args(args: Vec<str>) -> UpdateArgs fails { CliUsageError } 
     o
 }
 
-/// The newest release.
-priv struct Release {
-    tag: str
-    /// What GitHub said about it.
-    about: str
+/// Ask GitHub about `url` without downloading it. Gives the address it is at, or why nothing is there. `how` is
+/// `-I`, or `-IL` to follow redirects. A file leads to a storage that answers only downloads, so `-IL` fails there.
+priv fn ask_github(how: str, url: str) -> Result<str, str> needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let cmd = std.sys.command(if std.os.windows() { windows_program("curl.exe") } else { "curl" })
+    for a in ["-fsS", how.clone(), "-H", "User-Agent: redpen", "-w", "%{url_effective}", "-o", if std.os.windows() { "NUL" } else { "/dev/null" }, url.clone()] { std.sys.arg(mut cmd, a) }
+    let out = std.sys.Process.run_status(cmd)?
+    if !(out.status is std.sys.Exit.Code { code: 0 }) { return .Err(if out.stderr.trim().is_empty() { "could not reach GitHub" } else { out.stderr.trim().clone() }) }
+    .Ok(out.stdout)
 }
 
-/// Ask GitHub for the newest release, or say why that failed.
-priv fn latest_release() -> Result<Release, str> needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
-    let cmd = std.sys.command(if std.os.windows() { windows_program("curl.exe") } else { "curl" })
-    for a in ["-fsSL", "-H", "User-Agent: redpen", UPDATE_API_URL.clone()] { std.sys.arg(mut cmd, a) }
-    let out = std.sys.Process.run_status(cmd)?
-    if !(out.status is std.sys.Exit.Code { code: 0 }) { return .Err(if out.stderr.trim().is_empty() { "could not fetch latest release from GitHub" } else { out.stderr.trim().clone() }) }
-    let tag = update_tag_from_json(out.stdout) ?? return .Err("latest release response did not contain tag_name")
-    .Ok(Release { tag: tag, about: out.stdout })
+/// The tag of the newest release, or why it is not known.
+priv fn latest_release() -> Result<str, str> needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    match ask_github("-IL", UPDATE_LATEST_URL)? {
+        .Ok(url) => if update_tag_from_url(url) is .Some(tag) { .Ok(tag) } else { .Err("GitHub did not name the latest release") },
+        .Err(why) => .Err(why),
+    }
+}
+
+/// Whether the release at `base` has `asset` and its checksum, or why GitHub doesn't tell. The files for Windows
+/// come after the others.
+priv fn release_has(base: str, asset: str) -> Result<bool, str> needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    for file in [asset.clone(), "$asset.sha256"] {
+        if ask_github("-I", "$base/$file")? is .Err(why) { return if why.contains("error: 404") { .Ok(false) } else { .Err(why) } }
+    }
+    .Ok(true)
 }
 
 /// What `redpen update` has found out before it looks at a site.
@@ -341,9 +340,9 @@ priv fn update_program(o: UpdateArgs, in_site: bool, with_site: bool) -> UpdateS
     }
     let self_path = std.sys.Process.self_path() ?? ""
     task.nix = update_nix_managed(self_path)
-    let looked: Result<Release, str> = try { latest_release()? } catch { std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)) }
+    let looked: Result<str, str> = try { latest_release()? } catch { std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)) }
     if told_to_stop(stop) { return .Done(130u8) }
-    let release = match looked {
+    let tag = match looked {
         .Ok(found) => found,
         .Err(why) => {
             // This redpen may still have something new for the site.
@@ -352,7 +351,6 @@ priv fn update_program(o: UpdateArgs, in_site: bool, with_site: bool) -> UpdateS
             return .Settle(task)
         },
     }
-    let tag = release.tag.clone()
     task.tag = tag.clone()
     let latest = update_version_text(tag)
     let available = update_is_newer(tag, current)
@@ -392,16 +390,27 @@ priv fn update_program(o: UpdateArgs, in_site: bool, with_site: bool) -> UpdateS
             return .Settle(task)
         },
     }
-    if !update_has_asset(release.about, asset) && with_site {
+    let base = "${UPDATE_DOWNLOAD_BASE}$tag"
+    let looked_for = release_has(base, asset)?
+    if told_to_stop(stop) { return .Done(130u8) }
+    let there = match looked_for {
+        .Ok(found) => found,
+        .Err(why) => {
+            if !with_site { return .Done(cli_fail(json, "could not look for $asset of $tag: $why; nothing was changed")) }
+            task.note = "redpen $latest is out, but looking for its $asset failed: $why"
+            return .Settle(task)
+        },
+    }
+    if !there {
+        if !with_site { return .Done(cli_fail(json, "release $tag has no $asset yet; nothing was changed, try again later")) }
         task.note = "redpen $latest is out, but its $asset is not there yet; try again later"
         return .Settle(task)
     }
-    if !update_has_asset(release.about, asset) { return .Done(cli_fail(json, "release $tag has no $asset yet; nothing was changed, try again later")) }
     if self_path.is_empty() { return .Done(cli_fail(json, "could not determine the current redpen executable path")) }
     let tmp = std.r#test.TempDir.with_prefix("redpen-update")?
     defer std.r#test.TempDir.close_quiet(move tmp)
     let dir = tmp.path()
-    if fetch_program(dir, asset, "${UPDATE_DOWNLOAD_BASE}$tag")? is .Some(why) { return .Done(if told_to_stop(stop) { 130u8 } else { cli_fail(json, why) }) }
+    if fetch_program(dir, asset, base)? is .Some(why) { return .Done(if told_to_stop(stop) { 130u8 } else { cli_fail(json, why) }) }
     if with_site {
         task.program = self_path
         // The pages as this redpen makes them, for the new one to compare. It says itself what is wrong with a site that does not build.

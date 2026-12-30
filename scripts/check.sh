@@ -25,7 +25,7 @@ Fast gate for the redpen repository. First, side by side:
   - scripts/sync-skill.sh, sync-theme.sh and sync-editor.sh with --check
   - scripts/sync-history.sh --check, and a test of that check (needs the release tags)
   - scripts/check-versions.sh
-  - scripts/test-install.sh (what the installer does with arguments)
+  - scripts/test-install.sh (how the installer treats arguments, and what it installs)
   - the stylesheets use their tokens (needs node)
   - blood check, lint, and test, one after another, then 200 fixed cases of each property test
 Then, unless --quick:
@@ -125,7 +125,7 @@ start "sync-editor --check" scripts/sync-editor.sh --check
 start "sync-history --check" scripts/sync-history.sh --check
 start "sync-history: the check fails when it has to" scripts/test-history.sh
 start "versions" scripts/check-versions.sh
-start "installer arguments" scripts/test-install.sh
+start "installer" scripts/test-install.sh
 if [ "$NODE" -eq 1 ]; then start "design tokens" node scripts/check-design.mjs - styles; fi
 start "blood check, lint, build, and test" blood_steps
 finish_steps
