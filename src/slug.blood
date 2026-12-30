@@ -132,7 +132,7 @@ pub fn parent_rel(p: str) -> str {
     for i in 0..p.len() {
         if p.byte(i) == '/' { idx = i }
     }
-    if idx == u64.MAX { "" } else { p[0..idx] }
+    if idx == u64.MAX { "" } else { p[0..idx].clone() }
 }
 
 pub fn base_name(p: str) -> str {
