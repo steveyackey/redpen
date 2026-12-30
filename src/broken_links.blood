@@ -1,0 +1,254 @@
+/// Links between pages of a site that lead nowhere. `redpen check` and the editor both ask here, and
+/// `redpen audit` finds the same ones in the finished pages.
+namespace redpen
+
+priv struct BrokenLink {
+    /// The Markdown file, from the top of the site.
+    path: str
+    title: str
+    /// As the page has it.
+    link: str
+    /// What is missing: `page`, `heading`, or `draft`, for a page that is not published yet.
+    kind: str
+}
+
+priv fn broken_reason(b: BrokenLink) -> str {
+    match b.kind {
+        "heading" => "no heading has the address `${b.link}`",
+        "draft" => "`${b.link}` leads to a draft",
+        _ => "`${b.link}` leads to nothing",
+    }
+}
+
+/// Everything a link can lead to: the outputs with the job that makes each, the static files, and redirects.
+priv struct LinkGoals {
+    routes: Map<str, Job>
+    files: Set<str>
+    drafts: Set<str>
+    /// Whether an output has an id, for those asked before.
+    asked: Map<str, bool>
+}
+
+priv fn site_docs(b: SiteBuild) -> Vec<Doc> {
+    let out: Vec<Doc> = Vec.with_capacity(b.posts.len() + b.pages.len() + b.docs.len() + 1u64)
+    for list in [b.posts.view_of(), b.pages.view_of(), b.docs.view_of()] { for d in list { out.push(d.clone()) } }
+    if b.landing is .Some(d) { out.push(d.clone()) }
+    out
+}
+
+/// The broken links of all pages in `b`. `root` is the folder of the site and `files` are its static files.
+/// Published pages may not lead to a draft, also when drafts are shown.
+priv fn broken_links(b: SiteBuild, root: str, files: Set<str>) -> Vec<BrokenLink> needs { std.sys.Fs } {
+    let docs = site_docs(b)
+    let goals = LinkGoals { routes: Map.new(), files: files.clone(), drafts: Set.new(), asked: Map.new() }
+    for job in build_jobs(b) { for rel in job_paths(b, job) { goals.routes.insert(rel.clone(), job) } }
+    for rule in redirect_sources("$root/${b.cfg.static_dir}") { goals.files.insert(audit_resolve_target("", rule)) }
+    for d in docs {
+        for a in d.aliases { goals.files.insert(audit_resolve_target("", percent_decode(normalize_url(a)))) }
+        if d.draft && !b.cfg.include_drafts { goals.drafts.insert(d.output_path.clone()) }
+    }
+    let out: Vec<BrokenLink> = Vec.new()
+    for d in docs {
+        if !d.html.contains("=\"") { continue }
+        let links: Vec<(str, str)> = Vec.new()
+        let ids: Map<str, Vec<str>> = Map.new()
+        let ignored: Vec<str> = Vec.new()
+        let _ = audit_scan_page(d.output_path, d.html, false, false, Vec.new(), "", mut ignored, mut ids, mut links)
+        let base = link_rewrite_base(d.url, doc_uses_index_dir_url(d))
+        let told: Set<str> = Set.new()
+        for (_, raw) in links {
+            let value = file_href(raw, d.file_links) ?? encoded_href(raw, base) ?? raw.clone()
+            let kind = missing_part(b, mut goals, d, decode_entities(value).trim().clone())
+            if !kind.is_empty() && told.insert(raw.clone()) {
+                out.push(BrokenLink { path: "${docs_dir_of(b.cfg, d.kind)}/${d.source}", title: d.title.clone(), link: decode_entities(raw).trim().clone(), kind: kind })
+            }
+        }
+    }
+    out
+}
+
+/// What of the address `value` on the page of `d` is missing, or nothing.
+priv fn missing_part(b: SiteBuild, mut goals: LinkGoals, d: Doc, value: str) -> str needs { std.sys.Fs } {
+    if value.is_empty() || value == "#" || value.starts_with("//") || has_url_scheme(value) { return "" }
+    let hash = value.find("#") ?? value.len()
+    let path = percent_decode(value[0u64..std.num.min(path_end(value), hash)].clone())
+    let there = if path.is_empty() { d.output_path.clone() } else { audit_resolve_target(d.output_path, path) }
+    if !path.is_empty() && !(goals.routes.contains(there) || goals.files.contains(there)) {
+        // Typed with the path of the site.
+        let own = if b.path.at.is_empty() { "" } else { below_path(percent_decode(b.path.at), path) ?? "" }
+        there = if own.is_empty() { "" } else { audit_resolve_target("", own) }
+        if there.is_empty() || !(goals.routes.contains(there) || goals.files.contains(there)) { return "page" }
+    }
+    if !d.draft && goals.drafts.contains(there) { return "draft" }
+    if hash + 1u64 >= value.len() || !there.ends_with(".html") { return "" }
+    let frag = value[hash + 1u64..value.len()].clone()
+    if has_anchor(b, mut goals, there, frag) || has_anchor(b, mut goals, there, percent_decode(frag)) { "" } else { "heading" }
+}
+
+/// Whether the output `rel` has the id `id`. Pages of the site are whole here, with what their template adds.
+priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> bool needs { std.sys.Fs } {
+    let .Some(job) = goals.routes.lookup(rel) else { return true }
+    let key = "$rel#$id"
+    if goals.asked.lookup(key) is .Some(known) { return known }
+    let mark = " id=\"${escape_html(id)}\""
+    let found = match job {
+        .Post(i) => b.posts[i].html.contains(mark),
+        .Page(i) => b.pages[i].html.contains(mark),
+        .Doc(i) => b.docs[i].html.contains(mark),
+        _ => false,
+    }
+    if !found {
+        found = try { (render_output(b, job, rel)? ?? "").contains(mark) } catch {
+            TemplateError { .. } => true,
+            std.sys.IoError { .. } => true,
+        }
+    }
+    goals.asked.insert(key, found)
+    found
+}
+
+// ---- Headings ------------------------------------------------------------
+
+/// The id and the text of each heading in rendered Markdown.
+priv fn heading_list(html: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new()
+    let at: u64 = 0u64
+    while find_from(html, at, "<h") is .Some(start) {
+        at = start + 2u64
+        if at >= html.len() || html.byte(at) < '1' || html.byte(at) > '6' { continue }
+        let named = html.matches_at(at + 1u64, " id=\"")
+        if !named && !html.matches_at(at + 1u64, ">") { continue }
+        let id_end = if named { find_from(html, at + 6u64, "\"") ?? html.len() } else { at }
+        let id = if named { decode_entities(html[at + 6u64..id_end].clone()) } else { "" }
+        let text_end = find_from(html, id_end, "</h${html[at..at + 1u64]}>") ?? html.len()
+        out.push((id, html[std.num.min(id_end + 2u64, text_end)..text_end].clone()))
+        at = text_end
+    }
+    out
+}
+
+/// The ids that changed because one heading was renamed. Empty when anything else happened to the
+/// headings: then nobody can tell which one a link meant.
+priv fn renamed_ids(before: Vec<(str, str)>, after: Vec<(str, str)>) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    if before.len() != after.len() { return out }
+    let renamed: u64 = 0u64
+    // Raw HTML can use an id twice. A link leads to the first.
+    let seen: Set<str> = Set.new()
+    for i in 0..before.len() {
+        if before[i].1 != after[i].1 { renamed += 1u64 }
+        if seen.insert(before[i].0.clone()) && before[i].0 != after[i].0 && !after[i].0.is_empty() { out.insert(before[i].0.clone(), after[i].0.clone()) }
+    }
+    if renamed == 1u64 { out } else { Map.new() }
+}
+
+/// `body` with its links to the renamed headings of one page, whose addresses are `places`, and how many changed.
+priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set<str>, ids: Map<str, str>, at: str, files: LinkFiles, from: LinkFrom) -> Option<(str, u64)> {
+    if !body.contains("#") { return .None }
+    let out = ""
+    let last: u64 = 0u64
+    let count: u64 = 0u64
+    for (start, end) in link_spots(body) {
+        let value = body[start..end].clone()
+        let hash = value.find("#") ?? u64.MAX
+        if hash == u64.MAX { continue }
+        let id = value[hash + 1u64..value.len()].clone()
+        let .Some(next) = ids.lookup(if ids.contains(id) { id.clone() } else { percent_decode(id) }) else { continue }
+        let here = if hash == 0u64 { own } else {
+            let there = if link_target(value, url, index, files, from) is .Some(t) { t.url.clone() } else { "" }
+            let typed = if at.is_empty() { "" } else { address_key(below_path(at, there) ?? "") }
+            places.contains(there) || (!typed.is_empty() && places.contains(typed))
+        }
+        if !here { continue }
+        out.push(body[last..start + hash + 1u64])
+        out.push(next)
+        last = end
+        count += 1u64
+    }
+    if count == 0u64 { return .None }
+    out.push(body[last..body.len()])
+    .Some((out, count))
+}
+
+/// A heading of `path` got another text, and the caret has left it: links to it follow, in all files or in none.
+/// `before` is the text of the file as it was then, which undoing this brings back too.
+priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let .Some(kind) = edit_kind(p, path) else { return edit_error(403u16, "Not a content file.") }
+    let now = std.sys.Fs.read_text("${p.root}/$path")?
+    if source_hash(now) != value_str_or(input, "base", "") { return edit_error(409u16, "This file changed on disk after you opened it.") }
+    let before = value_str_or(input, "before", "")
+    let ids: Map<str, str> = try {
+        let old = split_frontmatter(before)?
+        let new = split_frontmatter(now)?
+        let raw = p.cfg.allow_raw_html || value_bool_or(new.data, "raw_html", false)
+        renamed_ids(heading_list(render_markdown_with(old.body, raw, p.site.ts)), heading_list(render_markdown_with(new.body, raw, p.site.ts)))
+    } catch { yaml.Error { .. } => Map.new() }
+    let plan = new_plan()
+    let url = site_doc_url(p, kind, path)
+    if !ids.is_empty() && !url.is_empty() {
+        let docs = site_docs(p.site)
+        let files = loaded_files(p.site)
+        let places: Set<str> = Set.new()
+        places.insert(address_key(url))
+        for d in docs { if d.url == url { for a in d.aliases { places.insert(address_key(a)) } } }
+        for d in docs {
+            let file = "${docs_dir_of(p.cfg, d.kind)}/${d.source}"
+            let own = file == path
+            let index = doc_uses_index_dir_url(d)
+            if follow_headings(d.body, d.url, index, own, places, ids, p.site.path.at, files, LinkFrom.of(d)) is .None { continue }
+            let i = plan_file(mut plan, p.root, file)?
+            let split: Option<(str, str)> = try { .Some(split_source(plan.changes[i].after)?) } catch { yaml.Error { .. } => .None }
+            let .Some((head, body)) = split else { return edit_error(422u16, unsafe_frontmatter(file)) }
+            if follow_headings(body, d.url, index, own, places, ids, p.site.path.at, files, LinkFrom.of(d)) is .Some((text, count)) {
+                plan.changes[i].after = "$head$text"
+                plan.links += count
+            }
+        }
+    }
+    let m: Map<str, Value> = Map.new()
+    let own = plan.at.contains(path)
+    m.insert("own", Value.Bool(own))
+    if value_bool_or(input, "dry", false) || plan.links == 0u64 {
+        m.insert("links", Value.UInt(plan.links))
+        m.insert("files", Value.List(Vec.new()))
+        return json_reply(200u16, m)
+    }
+    // Undoing this undoes the new text of the heading as well, or the links would lead nowhere.
+    let _ = plan_file(mut plan, p.root, path)?
+    plan.earlier = .Some((path.clone(), before))
+    carry_out(mut p, plan, m)?
+}
+
+/// The pages that link to the page `path`, by title.
+priv fn linked_from(p: Preview, path: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let .Some(kind) = edit_kind(p, path) else { return out }
+    let url = site_doc_url(p, kind, path)
+    if url.is_empty() { return out }
+    let files = loaded_files(p.site)
+    for d in site_docs(p.site) {
+        if d.url == url { continue }
+        for (start, end) in link_spots(d.body) {
+            let .Some(t) = link_target(d.body[start..end].clone(), d.url, doc_uses_index_dir_url(d), files, LinkFrom.of(d)) else { continue }
+            let typed = if p.site.path.at.is_empty() { "" } else { address_key(below_path(p.site.path.at, t.url) ?? "") }
+            if t.url == address_key(url) || typed == address_key(url) {
+                out.push(d.title.clone())
+                break
+            }
+        }
+    }
+    out
+}
+
+priv fn broken_value(found: Vec<BrokenLink>) -> Value {
+    let out: Vec<Value> = Vec.with_capacity(found.len())
+    for b in found {
+        let m: Map<str, Value> = Map.new()
+        m.insert("path", Value.Str(b.path.clone()))
+        m.insert("title", Value.Str(b.title.clone()))
+        m.insert("link", Value.Str(b.link.clone()))
+        m.insert("kind", Value.Str(b.kind.clone()))
+        out.push(Value.Map(m))
+    }
+    .List(out)
+}

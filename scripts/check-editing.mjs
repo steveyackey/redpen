@@ -25,6 +25,9 @@ function makeSite(name, posts, sections) {
   return site;
 }
 
+/** Each chapter has a link from another one, so the editor asks first. */
+const trash = async () => { await click(button("Move to trash", "#details")); await click(button("Move to trash", "#dialog")); };
+
 try {
   // ---- Back and Forward --------------------------------------------------
   await size(1440, 900);
@@ -58,7 +61,7 @@ try {
 
   // What is thrown away is the page on the screen.
   const before = await shown();
-  await click(button("Move to trash", "#details"));
+  await trash();
   await sleep(500);
   expect("the page that was on the screen is gone", fs.existsSync(path.join(site, before.view ?? "")), false);
   expect("the other pages are still there", [1, 3].map((n) => fs.existsSync(path.join(site, `content/docs/part-1/page-${n}.md`))), [true, true]);
@@ -186,7 +189,7 @@ try {
   await slow("save");
   await write(" LAST-WORDS");
   await sleep(1000);
-  await click(button("Move to trash", "#details"));
+  await trash();
   await until("the page is in the trash", `return document.querySelector("#where").textContent === "" || !document.querySelector("#welcome").hidden`);
   expect("words typed right before the trash", fs.readFileSync(path.join(site, ".redpen-trash/content/docs/part-2/page-1-2.md"), "utf8").includes("LAST-WORDS"), true);
   expect("no message after the trash", await notice(), "");
@@ -251,7 +254,7 @@ try {
   await click(row("Chapter 1.4"));
   await settled("content/docs/part-1/page-4.md");
   await failAfter("trash", "site");
-  await click(button("Move to trash", "#details"));
+  await trash();
   await closed("the trash");
   await until("the start page after the trash", 'return !document.querySelector("#welcome").hidden && document.querySelector("#notice").hidden');
   await run("window.fetch = realFetch");

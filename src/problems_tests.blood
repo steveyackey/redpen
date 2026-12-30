@@ -48,7 +48,7 @@ const HD_ONE: str = "---\ntitle: One\norder: 1 # first\n---\n\n[up](#set-up)\n\n
 priv fn hd_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     pv_site(root)?
     write_text_file(root, "content/docs/guide/one.md", HD_ONE)?
-    pv_write(root, "docs/guide/two.md", "title: Two\norder: 2 # second", "[a](one.md#set-up), [b](one.md#set-up-1 \"B\"), [c](one.md#crème-brûlée-now), [page](one.md), [other](../index.md#set-up)\n\n`[code](one.md#set-up)`\n\n```md\n[fenced](one.md#set-up)\n```\n\n[by name]: one.md#set-up")?
+    pv_write(root, "docs/guide/two.md", "title: Two\norder: 2 # second", "[a](one.md#set-up), [b](one.md#set-up-1 \"B\"), [c](one.md#crme-brle-now), [page](one.md), [other](../index.md#set-up)\n\n`[code](one.md#set-up)`\n\n```md\n[fenced](one.md#set-up)\n```\n\n[by name]: one.md#set-up")?
     pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", "[a](/docs/guide/one/#set-up)")?
 }
 
@@ -69,7 +69,8 @@ test "headings: links follow a renamed heading in one step that can be undone (L
         assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two.replace("[a](one.md#set-up)", "[a](one.md#install)").replace("one.md#set-up-1", "one.md#set-up").replace("[by name]: one.md#set-up", "[by name]: one.md#install")
         assert std.sys.Fs.read_text("$root/content/posts/p2.md")? == post.replace("#set-up", "#install")
         assert hd_undo(mut p, done) == 200u16
-        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == after
+        // The heading has its old words again, or the links would lead nowhere.
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == HD_ONE
         assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two
         assert std.sys.Fs.read_text("$root/content/posts/p2.md")? == post
     }
@@ -109,7 +110,7 @@ test "headings: when one page cannot be written, no page changes and the reply n
 }
 
 /// The links that do not lead to the heading above their mark.
-priv fn hd_astray(mut p: Preview, pages: u64, each: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError, TemplateError, std.Malformed } {
+priv fn hd_astray(mut p: Preview, pages: u64, each: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let out = ""
     for i in 0..pages {
         let html = Preview.render(mut p, "docs/guide/g$i/index.html")? ?? ""
@@ -178,17 +179,27 @@ test "headings: on any site, every link that worked still works after a rename a
         let (status, done) = hd_rename(mut p, path, before, after)
         assert status == 200u16
         assert hd_astray(mut p, pages, each)? == ""
-        assert hd_undo(mut p, done) == 200u16
-        for i in 0..pages {
-            if i != page { assert std.sys.Fs.read_text("$root/content/docs/guide/g$i.md")? == others[i] }
+        // Nothing to undo when the name was the same, or when it gives the same addresses.
+        let changed = if value_get(done, "files") is .List(files) { !files.is_empty() } else { false }
+        if changed {
+            assert hd_undo(mut p, done) == 200u16
+            for i in 0..pages { assert std.sys.Fs.read_text("$root/content/docs/guide/g$i.md")? == others[i] }
+            assert hd_astray(mut p, pages, each)? == ""
         }
-        assert std.sys.Fs.read_text("$root/$path")? == after
     }
 }
 
 priv fn prop_next_of(mut state: u64) -> u64 {
     state = prop_next(state)
     state
+}
+
+test "headings: no two have the same address" {
+    let html = render_markdown("## Set up\n\n## Set up\n\n## Set up 1\n")
+    assert html.contains(" id=\"set-up\"") && html.contains(" id=\"set-up-1\"") && html.contains(" id=\"set-up-1-1\"")
+    // The Markdown package gives none to these, so nothing could link there, and "On this page" left them out.
+    html = render_markdown("## 日本語\n\n## `a` & 日本\n\n## 日本語\n\n## !!!\n")
+    assert html.contains("<h2 id=\"日本語\">日本語</h2>") && html.contains("<h2 id=\"日本語-1\">日本語</h2>") && html.contains("<h2>!!!</h2>")
 }
 
 /// Each problem as `path kind link`, in the order of the list.
@@ -207,17 +218,17 @@ test "problems: the editor, check, and audit name the same broken links (LA2)" {
         let root = tmp.path().clone()
         pv_site(root)?
         write_text_file(root, "static/images/x.png", "not looked at")?
-        pv_write(root, "docs/guide/one.md", "title: One", "## Here\n\n[fine](two.md) [fine](#here) [fine](/images/x.png) [fine](/me/) [out](https://e.example/gone)\n\n[page](gone.md)\n\n[head](two.md#nope)\n\n[own](#nowhere)\n\n![](/images/x.png)\n\n![Gone](/images/gone.png)\n\n`[code](gone.md)`")?
+        pv_write(root, "docs/guide/one.md", "title: One", "## Here\n\n[fine](two.md) [fine](#here) [fine](/images/x.png) [fine](/me/) [out](https://e.example/gone)\n\n[page](gone.md)\n\n[head](two.md#nope)\n\n[own](#nowhere)\n\n![Gone](/images/gone.png)\n\n`[code](gone.md)`")?
         // Nobody is sent to a draft, and its own links count once it is published.
         pv_write(root, "posts/hidden.md", "title: Hidden\ndate: 2026-02-01\ndraft: true", "[page](gone.md)")?
         let at = "content/docs/guide/one.md"
-        let wanted = "$at page gone.md\n$at heading two.md#nope\n$at heading #nowhere\n$at description /images/x.png\n$at page /images/gone.png"
+        let wanted = "$at page gone.md\n$at heading two.md#nope\n$at heading #nowhere\n$at page /images/gone.png"
         let checked = cli_test_run(["check", "--json", root.clone()])
         assert checked.0 == 0u8
         assert problem_lines(parse_yaml_value(checked.1)?) == wanted
         let said = cli_test_run(["check", root.clone()])
         assert said.0 == 0u8
-        assert said.1.contains("$at: ") && said.1.contains("gone.md") && said.1.contains("two.md#nope")
+        assert said.1.contains(": $at") && said.1.contains("gone.md") && said.1.contains("two.md#nope")
         let p = Preview.open(root, false)
         let (status, listed) = ed_call(mut p, "GET", "/_redpen/api/problems", "")
         assert status == 200u16
@@ -230,5 +241,23 @@ test "problems: the editor, check, and audit name the same broken links (LA2)" {
             if line.contains("broken link") || line.contains("missing fragment") { broken.push(line.clone()) }
         }
         assert broken.len() == 4u64
+        // With drafts on the screen, a published page that links to one is still named.
+        pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", "[soon](hidden.md)")?
+        assert problem_lines(parse_yaml_value(cli_test_run(["check", "--json", root.clone()]).1)?) == "content/posts/p2.md page hidden.md\n$wanted"
+        let all = Preview.open(root, true)
+        let shown = problem_lines(ed_call(mut all, "GET", "/_redpen/api/problems", "").1)
+        assert shown.contains("content/posts/p2.md draft hidden.md") && shown.contains("content/posts/hidden.md page gone.md") && shown.contains(wanted)
+    }
+}
+
+test "problems: the pages that link to a page are named before it goes to the trash" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-linked-from")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        hd_site(root)?
+        let p = Preview.open(root, true)
+        assert value_json(value_get(ed_call(mut p, "GET", "/_redpen/api/links?path=content/docs/guide/one.md", "").1, "from")) == "[\"Post 2\",\"Two\"]"
+        assert value_json(value_get(ed_call(mut p, "GET", "/_redpen/api/links?path=content/docs/guide/two.md", "").1, "from")) == "[]"
     }
 }

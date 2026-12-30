@@ -99,6 +99,17 @@ async function openPage(path, body, titles) {
   return true;
 }
 
+/** Underline the links of the page that lead nowhere. As a style, this never gets into the text. */
+function markLinks(links) {
+  let style = page.getElementById('rp-broken');
+  if (!style) {
+    style = page.createElement('style');
+    style.id = 'rp-broken';
+    page.head.append(style);
+  }
+  style.textContent = links.map((link) => '[data-rp-root] a[href="' + CSS.escape(link) + '"]').join(', ') + (links.length ? ' { text-decoration: underline wavy #d3202f !important; }' : '');
+}
+
 function findMark(doc) {
   const walker = doc.createTreeWalker(doc.documentElement, 128);
   while (walker.nextNode()) if (walker.currentNode.data === 'redpen:content') return walker.currentNode;
@@ -586,20 +597,24 @@ function remember(kind = 'change') {
   future.length = 0;
 }
 
+/** Put the caret where `snapshot` found it. */
+function putCaret(place) {
+  if (!place || !root) return;
+  const [[from, startAt], [to, endAt]] = place;
+  const [start, end] = [nodeAt(from), nodeAt(to)];
+  if (start && end) {
+    elementAt(start).closest('[contenteditable="true"], [contenteditable="plaintext-only"]')?.focus({ preventScroll: true });
+    try { selection().setBaseAndExtent(start, startAt, end, endAt); } catch { /* the caret is lost, the text is not */ }
+  }
+}
+
 function restore(step) {
   picked = null;
   root.innerHTML = step.html;
   for (const node of root.querySelectorAll('.rp-picked, .rp-new')) node.classList.remove('rp-picked', 'rp-new');
   memory.write(step.extra);
   typing = 0;
-  if (step.caret) {
-    const [[from, startAt], [to, endAt]] = step.caret;
-    const [start, end] = [nodeAt(from), nodeAt(to)];
-    if (start && end) {
-      elementAt(start).closest('[contenteditable="true"], [contenteditable="plaintext-only"]')?.focus({ preventScroll: true });
-      try { selection().setBaseAndExtent(start, startAt, end, endAt); } catch { /* the caret is lost, the text is not */ }
-    }
-  }
+  putCaret(step.caret);
   canvas.onSelect(null);
   canvas.onChange();
 }

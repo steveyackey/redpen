@@ -395,6 +395,43 @@ function welcome() {
 
 // ---- Trash ---------------------------------------------------------------
 
+/** The links that lead nowhere, each with a way to its page. */
+function brokenDialog() {
+  const dialog = $('dialog');
+  if (!app.broken.length) return dialog.close();
+  dialog.className = 'wide';
+  dialog.replaceChildren(h('div', { className: 'labels', 'data-broken': '' },
+    h('header', {}, h('h2', { id: 'dialog-title' }, 'Broken links'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
+    h('ul', { className: 'rows' }, app.broken.slice(0, 300).map((one) => h('li', {}, h('span', { className: 'what' }, one.link, h('small', {}, BROKEN[one.kind] + ' · in ' + one.title)), h('button', { 'aria-label': 'Go to ' + one.link + ' in ' + one.title, onclick: () => goToLink(one) }, 'Go to it'))))));
+  if (!dialog.open) dialog.showModal();
+  (dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
+  return dialog;
+}
+
+/** Open the page of a link, and put the caret in it. */
+async function goToLink({ path, link }) {
+  $('dialog').close();
+  if (app.doc?.path !== path) await app.open(path);
+  if (app.doc?.path !== path || app.mode !== 'visual') return;
+  const there = [...root.querySelectorAll('a[href], img[src]')].find((one) => (one.getAttribute('href') ?? one.getAttribute('src')) === link);
+  if (!there) return;
+  there.scrollIntoView({ block: 'center' });
+  if (there.tagName === 'IMG' || !there.isContentEditable) return;
+  frame.contentWindow.focus();
+  there.closest('[contenteditable="true"]')?.focus({ preventScroll: true });
+  selection().selectAllChildren(there);
+  selection().collapseToStart();
+}
+
+/** Say which pages link to one that is about to go. Resolves to whether it may. */
+function confirmBreaking(title, from) {
+  return new Promise((done) => {
+    const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
+    ask('Move “' + title + '” to the trash?', [h('p', {}, (from.length === 1 ? 'This page links to it: ' : 'These pages link to it: ') + names + '. Their links will lead nowhere.')], 'Move to trash', () => done(true));
+    $('dialog').addEventListener('close', () => done(false), { once: true });
+  });
+}
+
 async function trashDialog(restored = null, again = false) {
   const dialog = $('dialog');
   let items;

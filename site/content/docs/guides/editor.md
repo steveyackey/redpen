@@ -18,6 +18,7 @@ redpen edit my-site -p 9000 --no-open
 - Press {{< kbd >}}/{{< /kbd >}} to insert a heading, list, table, code block, image, callout, or one of [your own components](components.md).
 - Type the title of a card, callout, or other component right where you see it. The side panel has the rest of its settings.
 - Paste from another page, a website, Google Docs, or Word: headings, lists, tables, links, bold, and italic come along, while colors and fonts stay behind. Code from VS Code or a web page becomes a code block, and cells from Google Sheets become a table. Links and images in what you copy still lead to the same place on a page in another folder. When you replace all the words of a link with plain text, it stays a link, and the same goes for bold and code. In the title, what you paste becomes a single line of plain text. To leave all formatting behind, paste with {{< kbd >}}Ctrl+Shift+V{{< /kbd >}} ({{< kbd >}}Cmd+Shift+V{{< /kbd >}} on a Mac). Words that you copy from a single line arrive in other programs as plain words, so a command in inline code works in a terminal; several blocks arrive as Markdown.
+- Rename a heading and the links to it follow, on every page. **Undo** puts back both the heading and the links.
 - Drag a block by its handle to move it, or drag selected text to another place.
 - Use **Markdown** in the top bar to edit the source, and **Visual** to come back.
 - A draft shows **Publish** in the top bar, which removes the draft mark. The page goes online the next time you build and deploy the site.
@@ -87,6 +88,10 @@ The **⋯** button next to a section's name has the rest: a new page in it, anot
 When you move a page to another section or change its address, redpen updates the links in it and the links to it from your other pages. A published page also gets a redirect from its old address. **Undo** puts every file back. If one of the files changes on disk in the meantime, nothing is written.
 
 A new page starts in the section of the page that is open.
+
+## Broken links
+
+A link that leads to no page or heading has a wavy underline. Put the cursor in it to see what is wrong and to edit it. **Broken links** at the bottom left lists all of them in the site, and is there only when there are some. Before a page goes to the trash, the editor names the pages that link to it.
 
 ## What happens to your files
 
