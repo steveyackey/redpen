@@ -127,6 +127,8 @@ test "editor update: an update that breaks the site is not written (UF1)" {
         // One that does not build now.
         scaffold_write("/s", "content/pages/bad.md", "---\ntitle: Bad\ntemplate: none.html\n---\n\nx\n")?
         assert value_str_or(ed_call(mut p, "POST", "/_redpen/api/trial", "{}").1, "error", "").contains("none.html")
+        // It is offered all the same, so that somebody learns why it can't be done (UN2).
+        assert eu_offer(mut p) == (true, false)
         assert ed_call(mut p, "POST", "/_redpen/api/update", "{}").0 == 409u16
     }
 }

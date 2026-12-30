@@ -29,6 +29,8 @@ try {
   execFileSync("tar", ["-x", "-C", path.join(work, "old")], { input: release });
   fs.renameSync(path.join(work, "old/examples/docs"), site);
   fs.writeFileSync(path.join(site, "content/docs/odd.md"), '---\ntitle: Odd\nslug: "Ünï 100% ?x#y"\n---\n\nOdd words.\n');
+  fs.writeFileSync(path.join(site, "content/docs/moved.md"), '---\ntitle: Moved\nraw_html: true\n---\n\n<meta http-equiv="refresh" content="0;url=/">\n');
+  fs.writeFileSync(path.join(site, "content/docs/percent.md"), '---\ntitle: Percent\nslug: "50%25 x"\n---\n\nPercent words.\n');
   const old = files();
   const port = await open(site);
   await until("the line is there", `return ${line} === "redpen has a newer theme for this site."`);
@@ -72,16 +74,28 @@ try {
   await run(`${frame}.querySelector("form").requestSubmit(); return 1`);
   await sleep(700);
   expect("a form stays here", await run(`return ${frame}.location.pathname`), "/_redpen/edit/trial/now/search/");
+  // Whoever gets away, such as before the page is there, is brought back: one load out, and one back.
+  await run('window.loads = 0; document.querySelector("#dialog iframe").addEventListener("load", () => window.loads++); return 1');
   await run(`${frame}.location.assign("/"); return 1`);
-  await until("whoever gets away is brought back", `return ${frame}?.readyState === "complete" && ${frame}.location.pathname === "/_redpen/edit/trial/now/search/"`);
+  await until("back from the site", `return window.loads === 2 && ${frame}?.readyState === "complete" && ${frame}.location.pathname === "/_redpen/edit/trial/now/search/"`);
+  await run(`${frame}.location.assign("http://localhost:${port}/"); return 1`);
+  await until("back from another website", `return window.loads === 4 && ${frame}?.readyState === "complete" && ${frame}.location.pathname === "/_redpen/edit/trial/now/search/"`);
+  // A page that moves on by itself doesn't, or it would come and go without end.
+  const choose = (title) => run(`const list = document.querySelector("#dialog select"); list.value = [...list.options].find((one) => one.textContent === "${title}").value; list.dispatchEvent(new Event("change")); return 1`);
+  await choose("Moved");
+  await sleep(1500);
+  expect("it stays", await run(`return [window.loads, ${frame}.location.pathname]`), [5, "/_redpen/edit/trial/now/docs/moved/"]);
+  await choose("Percent");
+  await until("the page with a percent sign", `return ${frame}?.readyState === "complete" && ${frame}.querySelector("main")?.textContent.includes("Percent words.")`);
   // A page with signs in its address that have a meaning in one.
-  await run('const list = document.querySelector("#dialog select"); const odd = [...list.options].find((one) => one.textContent === "Odd"); list.value = odd.value; list.dispatchEvent(new Event("change")); return 1');
+  await choose("Odd");
   await until("the page with an odd address", `return ${frame}?.readyState === "complete" && ${frame}.querySelector("main")?.textContent.includes("Odd words.")`);
   expect("it says that an older redpen may refuse the site", await run('return document.querySelector("#dialog").textContent.includes("An older redpen may refuse the site after this.")'), true);
   expect("looking wrote nothing", same(files(), old), true);
   expect("no script of the page can run", (await fetch(there)).headers.get("content-security-policy").includes("script-src 'none'"), true);
   await press("Escape", "Escape", 27);
   await until("Escape closes it", 'return !document.querySelector("#dialog").open');
+  await until("the page goes with it", 'return !document.querySelector("#dialog iframe")');
   expect("and nothing is written", same(files(), old), true);
 
   // ---- Update, and Undo ----------------------------------------------------------------------------

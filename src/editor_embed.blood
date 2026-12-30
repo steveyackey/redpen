@@ -6168,11 +6168,10 @@ const undoUpdate = async () => {
   $('welcome').querySelector('button')?.focus();
 };
 
-/** Addresses of pages come encoded, and those in a build don't. */
-const plainAddress = (url) => { try { return decodeURI(url); } catch { return url; } };
+const TRIAL = '/_redpen/edit/trial/';
 
-/** An address in a build as one for the browser. */
-const trialAddress = (side, url) => '/_redpen/edit/trial/' + side + url.split('/').map(encodeURIComponent).join('/');
+/** The address of a page as one of a build, for the browser. */
+const trialAddress = (side, url) => TRIAL + side + url.split('/').map(encodeURIComponent).join('/');
 
 /** Every page as it is and as it would be, one at a time and in full width. */
 async function updateDialog() {
@@ -6199,11 +6198,15 @@ async function updateDialog() {
   const known = app.site.docs.filter((doc) => !doc.draft);
   let pages = [...look, ...words, ...added];
   // A new style sheet can change every page without a change in its text.
-  if (!pages.length || found.new_style) pages = [...new Set(['/', ...pages, ...known.map((doc) => plainAddress(doc.url))])];
-  const titled = new Map(known.map((doc) => [plainAddress(doc.url), doc.title]));
+  if (!pages.length || found.new_style) pages = [...new Set(['/', ...pages, ...known.map((doc) => doc.url)])];
+  const titled = new Map(known.map((doc) => [doc.url, doc.title]));
   // Many updates change little that can be seen, so say in words what is new.
   const news = [...new Set(found.files.filter((one) => one.status === 'update' || one.status === 'new').flatMap((one) => one.changes))];
-  const view = h('iframe', { title: 'The page after the update' });
+  // Without scripts, forms, and pages that move on by themselves.
+  const view = h('iframe', { title: 'The page after the update', sandbox: 'allow-same-origin' });
+  dialog.addEventListener('close', () => view.remove(), { once: true });
+  // Another website doesn't tell its address.
+  const away = () => { try { return !view.contentWindow.location.pathname.startsWith(TRIAL); } catch { return true; } };
   const list = h('select', { 'aria-label': 'Page', onchange: () => { top = 0; draw(); } }, pages.map((url) => h('option', { value: url }, url === '/' ? 'Home page' : url === '/404.html' ? 'Page not found' : titled.get(url) ?? url)));
   if (pages.includes('/')) list.value = '/';
   let side = 'after';
@@ -6217,12 +6220,12 @@ async function updateDialog() {
     view.title = side === 'now' ? 'The page now' : 'The page after the update';
     view.src = trialAddress(side, list.value);
   };
-  const turn = (to) => { top = view.contentWindow.scrollY; side = to; draw(); };
+  const turn = (to) => { top = away() ? 0 : view.contentWindow.scrollY; side = to; draw(); };
   const now = h('button', { onclick: () => turn('now') }, 'Now');
   const after = h('button', { onclick: () => turn('after') }, 'After');
   view.onload = () => {
     // Whoever was faster than this is brought back.
-    if (!view.contentWindow.location.pathname.startsWith('/_redpen/edit/trial/')) return draw();
+    if (away()) return draw();
     view.contentWindow.scrollTo(0, top);
     // A link would leave the two builds.
     view.contentDocument.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); }, true);
