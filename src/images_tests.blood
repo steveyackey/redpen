@@ -50,6 +50,7 @@ test "image sizes: files say how large they are shown" {
     let plain = image.Image { w: 30u32, h: 20u32, pixels: Vec.filled<u8>(2400u64, 200u8) }
     assert shown_size("a.tif", image.tiff_encode(plain)?) is .None
     assert shown_size("a.tga", image.tga_encode(plain)?) is .None
+    assert shown_size("a.png", opt_with_chunk(img_png(30u32, 20u32)?, "eXIf", opt_exif(6u8), true)) == .Some((30u64, 20u64))
     // A photo that was taken sideways is shown upright.
     let photo = image.jpeg_encode_420(opt_picture(40u32, 16u32), 90u32)?
     assert shown_size("a.jpg", photo) == .Some((40u64, 16u64))

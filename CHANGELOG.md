@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.5](https://github.com/steveyackey/redpen/compare/v0.17.4...v0.17.5) (2026-12-30)
+
+### Bug Fixes
+
+* **images:** keep what the review found at risk when notes are removed ([1125fae](https://github.com/steveyackey/redpen/commit/1125fae87271849e384ef81d8e9781bd681746bb))
+* **images:** remove the city that Photoshop notes, and say so in the skill ([d8c42ba](https://github.com/steveyackey/redpen/commit/d8c42bafc57dd4d9b247fb590c14d8c8f91fde9e))
+* **images:** remove the location from every PNG ([bc11ab4](https://github.com/steveyackey/redpen/commit/bc11ab4d7411f5ce00ec008fcc4cfd11b8fdc2be))
+
 ## [0.17.4](https://github.com/steveyackey/redpen/compare/v0.17.3...v0.17.4) (2026-12-30)
 
 ### Bug Fixes
