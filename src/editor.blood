@@ -162,6 +162,8 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     m.insert("dirs", Value.Map(dirs))
     m.insert("sections", Value.List(sections))
     m.insert("fields", field_catalog(p))
+    m.insert("post_fields", post_fields_value(p.cfg.post_fields))
+    m.insert("authors", Value.List(strings_to_values(p.cfg.authors.keys_view().to_vec())))
     m.insert("trash", Value.UInt(trash_files(p).len()))
     m.insert("recent", Value.List(strings_to_values(last_edited(p))))
     m.insert("topics", value_get(p.cfg.raw, "topics"))

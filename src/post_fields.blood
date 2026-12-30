@@ -1,0 +1,117 @@
+/// `post_fields` in `site.yaml`: the fields that every post must have, and the values they may take.
+/// Only `redpen check` and the editor look at them. A build goes on without a field.
+namespace redpen
+
+priv struct PostField {
+    name: str
+    required: bool
+    /// What it may be, or empty for anything.
+    values: Vec<str>
+}
+
+/// Files named after a problem before the rest become a number.
+const FIELD_FILES_SHOWN: u64 = 5
+
+priv fn read_post_fields(v: Value, authors: Map<str, Value>, mut problems: Vec<str>) -> Vec<PostField> {
+    let out: Vec<PostField> = Vec.new()
+    if v is .Null { return out }
+    let .Map(fields) = v else {
+        problems.push("`post_fields` needs a line for each field, such as `author:`")
+        return out
+    }
+    for (name, rules) in fields.entries() {
+        let field = PostField { name: name.clone(), required: false, values: Vec.new() }
+        match rules {
+            .Null => {},
+            .Map(m) => for (key, value) in m.entries() {
+                match key {
+                    "required" => if value is .Bool(on) { field.required = on } else { problems.push("`required` of `$name` in `post_fields` is either `true` or `false`") },
+                    "values" => {
+                        field.values = field_values(value)
+                        if !(value is .List(items)) || field.values.is_empty() || field.values.len() != items.len() { problems.push("`values` of `$name` in `post_fields` needs a list, such as `[News, Guides]`") }
+                    },
+                    _ => problems.push("`$name` in `post_fields` has `$key`, but only `required` and `values` mean something there"),
+                }
+            },
+            _ => problems.push("`$name` in `post_fields` needs `required: true` or `values:` on lines of its own below it"),
+        }
+        if name == "author" && field.values.is_empty() { for known in authors.keys_view() { field.values.push(known.clone()) } }
+        out.push(field)
+    }
+    out
+}
+
+/// What a field holds, without blank parts. A map counts as its `name`, as an author can be one.
+priv fn field_values(v: Value) -> Vec<str> {
+    let given: Vec<Value> = if v is .List(items) { items.clone() } else { [v.clone()] }
+    let out: Vec<str> = Vec.new()
+    for item in given {
+        let text = author_name(item)
+        if !text.is_empty() { out.push(text) }
+    }
+    out
+}
+
+/// Whether there is something in `v`. `false` and `0` are values too.
+priv fn has_content(v: Value) -> bool {
+    match v {
+        .Null => false,
+        .Str(s) => !s.trim().is_empty(),
+        .List(items) => items.any(|item| has_content(item)),
+        .Map(m) => m.len() > 0u64,
+        _ => true,
+    }
+}
+
+/// What a post has for a field, by any of the names that redpen reads it from.
+priv fn post_value(d: Doc, name: str) -> Value {
+    match name {
+        "tags" => Value.List(strings_to_values(d.tags)),
+        "description" => Value.Str(d.description.clone()),
+        _ => value_get(d.extra, name),
+    }
+}
+
+/// What is wrong with the fields of `posts`, each message with its files.
+priv fn post_field_problems(cfg: SiteConfig, posts: Vec<Doc>) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for f in cfg.post_fields {
+        let found = no_findings()
+        for d in posts {
+            let v = post_value(d, f.name)
+            if f.required && !has_content(v) { warn(mut found, "`${f.name}` is missing", "${cfg.posts_dir}/${d.source}") }
+            if f.values.is_empty() { continue }
+            for value in field_values(v) {
+                if !f.values.contains(value) { warn(mut found, "`${f.name}` is `$value`, which is not one of its values${meant_value(f, value)}", "${cfg.posts_dir}/${d.source}") }
+            }
+        }
+        for w in found.list { out.push("${w.message}: ${files_text(w.pages)}") }
+    }
+    out
+}
+
+priv fn meant_value(f: PostField, value: str) -> str {
+    let low = std.text.lower(value)
+    for known in f.values { if std.text.lower(known) == low { return " (did you mean `$known`?)" } }
+    ""
+}
+
+priv fn files_text(files: Vec<str>) -> str {
+    let shown = std.num.min(files.len(), FIELD_FILES_SHOWN)
+    let out = std.text.join(files.slice(0u64, shown), ", ")
+    if files.len() > shown { out.push(" and ${files.len() - shown} more") }
+    out
+}
+
+/// The fields for the editor: `[{name, required, values}]`.
+priv fn post_fields_value(fields: Vec<PostField>) -> Value {
+    let out: Vec<Value> = Vec.new()
+    for f in fields {
+        let m: Map<str, Value> = Map.new()
+        m.insert("name", Value.Str(f.name.clone()))
+        m.insert("required", Value.Bool(f.required))
+        m.insert("values", Value.List(strings_to_values(f.values)))
+        out.push(Value.Map(m))
+    }
+    Value.List(out)
+}

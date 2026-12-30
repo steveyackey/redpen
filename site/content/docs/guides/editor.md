@@ -2,7 +2,7 @@
 title: "Visual editor"
 description: "Write posts, pages, and docs on the real page with redpen edit: blocks, images, components, tags, categories, and drafts, saved as plain Markdown."
 order: 2
-updated: "2026-12-28"
+updated: "2026-12-30"
 ---
 
 `redpen edit` opens your site in the browser and lets you write on the page itself, in your own theme. It saves ordinary Markdown files, so you can switch between the editor, a text editor, and an agent whenever you like.
@@ -73,6 +73,12 @@ The side panel holds the title, description, date, draft status, tags, and addre
 Categories and series appear once your site uses them. Until then, find them under **Add a field**.
 
 **Tags and categories** at the bottom left lists every label with its pages. Renaming, merging, or removing one updates all of them.
+
+### Fields that every post has
+
+With [`post_fields`](../reference/site-config.md#fields-of-your-posts) in `site.yaml`, the side panel shows those fields on every post. It suggests the values that you allow, and says below a field when it is missing or has another value. You can still save and publish: the message after **Publish** names what is missing, and `redpen check` fails until it is there.
+
+**Author** suggests the names in [`authors`](../reference/site-config.md#authors) and takes several.
 
 ## Change several pages
 

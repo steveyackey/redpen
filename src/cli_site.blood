@@ -252,6 +252,8 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         check.add(published)
         let errors = check.problems
         for why in setting_problems(cfg) { errors.push(why.clone()) }
+        for why in cfg.post_fields_problems { errors.push("site.yaml: $why") }
+        if cfg.post_fields_problems.is_empty() { errors.append_move(post_field_problems(cfg, posts_pub)) }
         let others = posts_pub.clone()
         others.append_move(pages_pub.clone())
         errors.append_move(version_problems(cfg, docs_pub, others, unlisted_versions(root, cfg)))

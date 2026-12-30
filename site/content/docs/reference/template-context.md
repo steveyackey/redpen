@@ -2,7 +2,7 @@
 title: "Template context"
 description: "Every variable redpen makes available to templates: site, page, docs navigation, posts, tags, topics, paginator, related posts, series, and search entries."
 order: 5
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 Every template render starts with `site` and `page`. Depending on the template, redpen adds lists and maps such as `posts`, `docs_nav`, `tags`, `topics`, `paginator`, `related`, and `search_entries`. Missing variables resolve to `Null` and print empty.
@@ -51,6 +51,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `is_post`, `is_doc` | bool | Convenience flags |
 | `tags` | list of string | Tags after singular `tag` merge |
 | `tag_links` | list of `{name, slug, url}` | Tag name, URL slug, and `/tags/<slug>/` URL |
+| `author_links` | list of `{name, url, image, permalink}` | Who wrote the page, or else the `author` of the site. `url` and `image` come from [`authors`](site-config.md#authors), with any other keys there, and are empty for a name that isn't in it. `permalink` is `url` with the domain. A field of this name in your frontmatter is used instead |
 | `categories` | list of string | Frontmatter categories |
 | `markdown_url` | string | Mirror URL such as `/blog/hello/index.md`, or `""` when mirrors are off |
 | `source` | string | Source path relative to the collection directory (for example `guides/install.md`) |
@@ -86,7 +87,8 @@ Post summary lists (`posts`, `related`, `series`, `newer`, `older`, `posts_by_ye
 ```text
 {title, description, slug, url, permalink, excerpt,
  date, date_iso, date_rfc3339, date_rfc822, date_human,
- reading_time, word_count, draft, tags, tag_links, categories, kind}
+ reading_time, word_count, draft, tags, tag_links,
+ author_links, categories, kind}
 ```
 
 `prev_doc` and `next_doc` use the same summary shape (with `kind: "doc"`). The pages in `docs_nav` have [their own shape](#docs-navigation).

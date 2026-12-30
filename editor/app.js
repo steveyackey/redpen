@@ -400,6 +400,7 @@ const app = {
     if (name === 'description' && doc.fields.summary !== undefined) { delete doc.fields.summary; doc.set.summary = null; }
     if (name === 'title' || name === 'description') showField(name, String(value ?? ''));
     this.change();
+    markFields();
     if (this.mode === 'visual' && root) remember('typing');
     drawUndo();
   },
@@ -412,7 +413,8 @@ const app = {
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
       const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
       const { path } = this.doc;
-      toast(['Published. ', ...ONLINE('It goes'), first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''], { label: 'Undo', run: async () => {
+      const needs = fieldProblems().filter(({ missing, wrong }) => missing || wrong.length).map(({ name }) => words(name));
+      toast(['Published. ', ...ONLINE('It goes'), first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : '', needs.length ? ' It still needs: ' + needs.join(', ') + '.' : ''], { label: 'Undo', run: async () => {
         if (this.doc?.path !== path) await this.open(path);
         if (this.doc?.path !== path) return;
         this.setDraft(true);

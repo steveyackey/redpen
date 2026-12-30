@@ -1,0 +1,133 @@
+namespace redpen
+
+const AU_CONFIG: str = """
+title: T
+base_url: https://t.example
+author: Site
+authors:
+  - name: Ann
+    image: images/ann.jpg
+    url: ./about/ann/
+    role: Editor
+  - Bob
+  - name: Eve
+    image: "javascript:alert(1)"
+    url: "javascript:alert(1)"
+  - image: /nobody.jpg
+  - 7
+"""
+
+priv fn au_config(text: str) -> SiteConfig fails { yaml.Error } {
+    let cfg = default_config()
+    cfg.raw = parse_yaml_value(text)?
+    read_texts(mut cfg)
+    cfg.files_url = value_str_or(cfg.raw, "base_url", "")
+    cfg
+}
+
+priv fn au_names(cfg: SiteConfig, front: str) -> str fails { yaml.Error } {
+    let names: Vec<str> = Vec.new()
+    if author_links(cfg, parse_yaml_value(front)?) is .List(items) { for item in items { names.push(value_str_or(item, "name", "?")) } }
+    std.text.join(names, "|")
+}
+
+test "authors: a page has its own in order, and else the author of the site" {
+    let cfg = au_config(AU_CONFIG)?
+    for (front, names) in [
+        ("author: Ann", "Ann"),
+        ("author: [Bob, \"\", Ann, Bob, \" Cy \"]", "Bob|Ann|Cy"),
+        ("author: 7", "7"),
+        ("author: {name: Guest}", "Guest"),
+        ("author:", "Site"),
+        ("author: []", "Site"),
+        ("title: x", "Site"),
+    ] { assert au_names(cfg, front)? == names }
+    assert au_names(au_config("title: T")?, "title: x")? == ""
+}
+
+test "authors: an entry gives photo, link, and its own keys, and never a script address" {
+    let cfg = au_config(AU_CONFIG)?
+    let links = value_json(author_links(cfg, parse_yaml_value("author: [Ann, Bob, Eve]")?))
+    assert links.contains("\"url\":\"/about/ann/\"") && links.contains("\"image\":\"/images/ann.jpg\"")
+    assert links.contains("\"permalink\":\"https://t.example/about/ann/\"") && links.contains("\"role\":\"Editor\"")
+    assert links.contains("{\"name\":\"Bob\",\"permalink\":\"\",\"url\":\"\",\"image\":\"\"}")
+    assert !links.contains("javascript")
+}
+
+test "authors: a key of that name in another form does no harm" {
+    for text in ["authors: Ann", "authors: {ann: {name: Ann}}", "authors: 3", "authors:", "authors: [[a], {x: 1}, null]"] {
+        let cfg = au_config(text)?
+        assert cfg.authors.is_empty()
+        assert au_names(cfg, "author: Ann")? == "Ann"
+    }
+}
+
+/// Text that has to be escaped in HTML and in JSON.
+const AU_LETTERS: str = "abc <>&\"'\\{}/!-"
+
+test "authors: any name shows as text in the theme, and the structured data can be read, across seeds" (seed: u64) {
+    let state = seed
+    provide { std.sys.MemFs, std.tasks.PoolTasks, std.sys.Clock.Fixed } {
+        let _ = scaffold_site("/s")?
+        let names: Vec<str> = Vec.new()
+        for _ in 0..3 {
+            let name = prop_string(mut state, 12u64, AU_LETTERS).trim().clone()
+            if !name.is_empty() && !names.contains(name) { names.push(name) }
+        }
+        if names.is_empty() { names.push("a") }
+        let entries = ""
+        for name in names { entries.push("\n  - name: ${scaffold_yaml_quote(name)}\n    url: /about/") }
+        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://t.example\nsearch_ui: true\nauthors:$entries\n")?
+        pv_write("/s", "posts/hello-world.md", "title: T\ndescription: D\ndate: 2026-01-01\nauthor: ${value_json(Value.List(strings_to_values(names)))}", "Text.")?
+        let _ = build_site("/s", .None, false)?
+        let html = std.sys.Fs.read_text("/s/public/blog/hello-world/index.html")?
+        let shown: Vec<str> = Vec.new()
+        for name in names { shown.push("<a href=\"/about/\" rel=\"author\">${escape_html(name).replace("'", "&#39;")}</a>") }
+        let line = html.find("<span>By ") ?? 0u64
+        let end = html.find_from("</span><span aria-hidden", line) ?? line
+        assert html[line..end] == "<span>By ${std.text.join(shown, ", ")}"
+        assert audit_site("/s/public", true, false, "", "https://t.example", [])?.problems.is_empty()
+    }
+}
+
+test "authors: pages, lists, and the preview agree, and a field of the site's own stays" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-authors")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        write_text_file(root, "site.yaml", AU_CONFIG)?
+        write_text_file(root, "templates/post.html", "{{ page.author_links | json }}")?
+        write_text_file(root, "templates/blog.html", "{% for p in posts %}{% for a in p.author_links %}{{ p.title }}={{ a.name }}{{ a.image }};{% endfor %}{% endfor %}")?
+        pv_write(root, "posts/p1.md", "title: Own\ndate: 2026-01-01\nauthor: Ann\nauthor_links: [mine]", "Text.")?
+        pv_write(root, "posts/p2.md", "title: Two\ndate: 2026-01-02\nauthor: [Ann, Bob]", "Text.")?
+        let p = Preview.open(root, false)
+        let list = Preview.render(mut p, "blog/index.html")? ?? ""
+        assert list.contains("Two=Ann/images/ann.jpg;Two=Bob;") && list.contains("Post 3=Site;")
+        assert (Preview.render(mut p, "blog/p1/index.html")? ?? "").contains("[\"mine\"]")
+        let _ = build_site(root, .None, false)?
+        assert std.sys.Fs.read_text("$root/public/blog/index.html")? == list
+
+        // Text alone, then the photo, then the author.
+        pv_write(root, "posts/p2.md", "title: Two\ndate: 2026-01-02\nauthor: [Ann, Bob]", "More text.")?
+        assert Preview.refresh(mut p) == .Pages && pv_drift(mut p)? == Vec.new<str>()
+        write_text_file(root, "site.yaml", AU_CONFIG.replace("ann.jpg", "new.jpg"))?
+        assert Preview.refresh(mut p) == .Pages && pv_drift(mut p)? == Vec.new<str>()
+        assert (Preview.render(mut p, "blog/index.html")? ?? "").contains("/images/new.jpg")
+        pv_write(root, "posts/p2.md", "title: Two\ndate: 2026-01-02\nauthor: Bob", "More text.")?
+        assert Preview.refresh(mut p) == .Pages && pv_drift(mut p)? == Vec.new<str>()
+    }
+}
+
+test "authors: a language can have its own texts about them, and links lead to its pages" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks, std.sys.Clock.Fixed } {
+        let _ = scaffold_site("/s")?
+        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://t.example\nlanguages: [en, de]\nauthors:\n  - name: Ann\n    url: /about/\n    image: /ann.jpg\n")?
+        write_text_file("/s", "static/ann.jpg", "x")?
+        for at in ["posts", "translations/de/posts"] { pv_write("/s", "$at/hello-world.md", "title: T\ndescription: D\ndate: 2026-01-01\nauthor: Ann", "Text.")? }
+        let _ = build_site("/s", .None, false)?
+        let html = std.sys.Fs.read_text("/s/public/de/blog/hello-world/index.html")?
+        assert html.contains("src=\"/ann.jpg") && html.contains("<span>Von <a href=\"/about/\"")
+        assert html.contains("\"name\":\"Ann\",\"url\":\"https://t.example/about/\"")
+    }
+}

@@ -413,7 +413,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
     let ui = ui_value(cfg.ui)
     for i in 1u64..sets.len() { sets[i].shared.insert("ui", ui.clone()) }
     shared.insert("ui", ui)
-    let summaries = std.tasks.par_map_dynamic(posts, 64u64, { d => doc_summary_value(d, cfg.base_url) })
+    let summaries = std.tasks.par_map_dynamic(posts, 64u64, { d => with_authors(cfg, d, doc_summary_value(d, cfg.base_url)) })
     let tags = collect_tags(posts)
     let topics = collect_topics(cfg.raw, posts)
     let listing = site_listing(ts, shared, summaries, topics)
@@ -593,7 +593,7 @@ priv fn swap_body(mut b: SiteBuild, d: Doc) -> bool {
     match d.kind {
         .Post => {
             let .Some(i) = swap_doc(mut b.posts, d) else { return false }
-            b.summaries[i] = doc_summary_value(d, b.cfg.base_url)
+            b.summaries[i] = with_authors(b.cfg, d, doc_summary_value(d, b.cfg.base_url))
         },
         .Page => {
             let .Some(i) = swap_doc(mut b.pages, d) else { return false }
@@ -1040,7 +1040,7 @@ priv fn emit_markdown(b: SiteBuild, mut out: SiteOutput, path: str, body: str) n
 }
 
 priv fn doc_page(b: SiteBuild, d: Doc) -> Value {
-    in_language(b, d, doc_page_value_with_toc(d, b.cfg.base_url, b.cfg.markdown_mirrors, b.cfg.toc))
+    in_language(b, d, with_authors(b.cfg, d, doc_page_value_with_toc(d, b.cfg.base_url, b.cfg.markdown_mirrors, b.cfg.toc)))
 }
 
 priv fn render_home(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
