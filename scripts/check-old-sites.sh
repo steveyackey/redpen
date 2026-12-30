@@ -35,9 +35,9 @@ addresses() {
   ) | sort -u
 }
 
-# without_menu FILE: a page without its language menu, and without the <head> links to its translations.
+# without_menu FILE: a page without its language menu, and without the links in <head> to its translations.
 without_menu() {
-  perl -0777 -pe 's{<style>\n\.language-menu \{.*?</style>\n<details class="language-menu">.*?</details>\n\n}{\n}s; s{<link rel="alternate" hreflang="[^"]*" href="[^"]*">}{}g' "$1"
+  perl -0777 -pe 's{<style>\n\.language-menu \{.*?</style>\n<details class="language-menu">.*?</details>\n\n}{\n}s; s{^(.*?</head>)}{$1 =~ s/<link rel="alternate" hreflang="[^"]*" href="[^"]*">//gr}se' "$1"
 }
 
 # Sites that did not change between releases are tried once.
@@ -74,9 +74,11 @@ try() {
       # shellcheck disable=SC2086
       "$BIN" $step "$dir/site" > "$dir/log" 2>&1 || { echo "with a language, ${step%% *}: $(tail -n 5 "$dir/log")" > "$dir/failed"; return 0; }
     done
+    local as_before=cat
+    if git cat-file -e "$tree:templates/partials/language-menu.html" 2> /dev/null; then as_before=without_menu; fi
     (cd "$dir/out" && find . -type f) | sort | while read -r path; do
       case $path in ./sitemap*.xml | ./_redirects | ./_headers | ./robots.txt | ./llms.txt | ./.redpen*) continue ;; esac
-      without_menu "$dir/both/$path" | cmp -s "$dir/out/$path" - || echo "new translation: ${path#.} is not what it was"
+      $as_before "$dir/both/$path" | cmp -s "$dir/out/$path" - || echo "new translation: ${path#.} is not what it was"
     done > "$dir/lost"
     if [ -s "$dir/lost" ]; then head -n 5 "$dir/lost" > "$dir/failed"; fi
   fi
