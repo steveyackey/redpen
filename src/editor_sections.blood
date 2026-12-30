@@ -294,8 +294,8 @@ priv fn move_section(mut p: Preview, slug: str, to: str) -> Reply needs { std.sy
 }
 
 /// Whether a hidden `index.md` holds nothing but the section's name and order.
-priv fn only_names(d: Doc) -> bool {
-    let text = d.body.trim()
+priv fn only_names(d: Doc, body: str) -> bool {
+    let text = body.trim()
     if !value_bool_or(d.extra, "hidden", false) || !(text.is_empty() || text == INDEX_TEXT) { return false }
     let .Map(fields) = d.extra else { return false }
     for key in fields.keys_view() { if !" title description hidden section_title section_order order date draft ".contains(" $key ") { return false } }
@@ -339,7 +339,7 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Rep
         let stem = file_stem(one.path).clone()
         if is_index_path(one.path) {
             // One that only holds the section's name and order has done its work. Any other is a page.
-            if doc_at(p, one.path) is .Some(d) && only_names(d) {
+            if doc_at(p, one.path) is .Some(d) && only_names(d, body_now(p, d)?) {
                 let gone = trash_name(p, one.path)?
                 let i = plan_file(mut plan, p.root, one.path)?
                 plan.changes[i].to = gone

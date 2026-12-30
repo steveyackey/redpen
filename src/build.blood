@@ -35,6 +35,9 @@ struct SiteBuild {
     /// Folders with pages beside the older versions that `docs_versions` does not name.
     unlisted: Vec<str>
     blog_pages: Vec<PageSlice>
+    /// For a preview of a site of any size: pages come without their text (`Doc.notes`), and `summaries` and
+    /// `listing` are made when a page needs them.
+    light: bool
     summaries: Vec<Value>
     tags: Vec<TagBucket>
     topics: Vec<TopicBucket>
@@ -278,7 +281,7 @@ priv fn script_files(b: SiteBuild) -> Vec<(str, str)> {
 /// Components that failed, by the document that uses them.
 priv fn component_problems(docs: [Doc], mut problems: Vec<str>) {
     for d in docs {
-        if d.body.contains("{{<") && component_problem(d.html) is .Some(why) { problems.push("${doc_label(d)}: $why") }
+        if doc_problem(d) is .Some(why) { problems.push("${doc_label(d)}: $why") }
     }
 }
 
@@ -376,7 +379,7 @@ priv fn settle_config(at: str, static_files: Set<str>, mut cfg: SiteConfig) {
 }
 
 /// Derive listings, navigation and indexes from parsed documents, each list in source order.
-priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: Vec<Doc>, move all_pages: Vec<Doc>, move all_docs: Vec<Doc>) -> SiteBuild needs { std.tasks.Tasks } {
+priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: Vec<Doc>, move all_pages: Vec<Doc>, move all_docs: Vec<Doc>, light: bool = false) -> SiteBuild needs { std.tasks.Tasks } {
     let posts = sort_posts(all_posts)
 
     let home: Option<Doc> = .None
@@ -413,10 +416,10 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
     let ui = ui_value(cfg.ui)
     for i in 1u64..sets.len() { sets[i].shared.insert("ui", ui.clone()) }
     shared.insert("ui", ui)
-    let summaries = std.tasks.par_map_dynamic(posts, 64u64, { d => doc_summary_value(d, cfg.base_url) })
+    let summaries: Vec<Value> = if light { Vec.new() } else { std.tasks.par_map_dynamic(posts, 64u64, { d => doc_summary_value(d, cfg.base_url) }) }
     let tags = collect_tags(posts)
     let topics = collect_topics(cfg.raw, posts)
-    let listing = site_listing(ts, shared, summaries, topics)
+    let listing = if light { shared.clone() } else { site_listing(ts, shared, summaries, topics) }
     let path = SitePath.of(cfg.base_url)
     SiteBuild {
         cfg: cfg,
@@ -431,6 +434,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         sets: sets,
         unlisted: Vec.new(),
         blog_pages: blog_pages,
+        light: light,
         summaries: summaries,
         tags: tags,
         topics: topics,
@@ -487,14 +491,6 @@ priv fn place_copies(mut b: SiteBuild) needs { std.tasks.Tasks } {
     for docs in copied_docs(b) {
         for found in move std.tasks.par_map_dynamic(docs, PAR_TILE, { d => copy_at(d, at, raw) }) { if found is .Some((key, copy)) { placed.insert(key, copy) } }
     }
-    put_copies(mut b, placed)
-}
-
-/// The same on one thread, for the preview.
-priv fn place_copies_here(mut b: SiteBuild) {
-    if !has_copies(b.cfg) { return }
-    let placed: Map<str, ReaderCopy> = Map.new()
-    for docs in copied_docs(b) { for d in docs { if copy_at(d, b.path, b.cfg.allow_raw_html) is .Some((key, copy)) { placed.insert(key, copy) } } }
     put_copies(mut b, placed)
 }
 
@@ -587,13 +583,11 @@ priv fn swap_doc(mut docs: Vec<Doc>, d: Doc) -> Option<u64> {
 }
 
 /// Put an edited document into a loaded site without deriving the rest again. Returns false when
-/// the edit reaches further than its own text; the site must then be derived anew. `listing` is
-/// left for the caller to renew.
+/// the edit reaches further than its own text; the site must then be derived anew.
 priv fn swap_body(mut b: SiteBuild, d: Doc) -> bool {
     match d.kind {
         .Post => {
-            let .Some(i) = swap_doc(mut b.posts, d) else { return false }
-            b.summaries[i] = doc_summary_value(d, b.cfg.base_url)
+            if swap_doc(mut b.posts, d) is .None { return false }
         },
         .Page => {
             let .Some(i) = swap_doc(mut b.pages, d) else { return false }
@@ -1043,21 +1037,30 @@ priv fn doc_page(b: SiteBuild, d: Doc) -> Value {
     in_language(b, d, doc_page_value_with_toc(d, b.cfg.base_url, b.cfg.markdown_mirrors, b.cfg.toc))
 }
 
+priv fn home_template(b: SiteBuild) -> str { if b.home is .Some(d) && !d.template.is_empty() && d.template != "page.html" { d.template.clone() } else { "index.html" } }
+
 priv fn render_home(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let page = with_listing(b, if b.home is .Some(d) { doc_page(b, d) } else { home_page_value(b.cfg, .None) }, ["posts_by_year", "topics"])
-    let template = "index.html"
-    if b.home is .Some(d) && !d.template.is_empty() && d.template != "page.html" { template = d.template.clone() }
-    emit_listing_page(b, mut out, template, "index.html", page)?
+    emit_listing_page(b, mut out, home_template(b), "index.html", page)?
     if has_mirror(b, b.home) { emit_markdown(b, mut out, "index.md", home_markdown(b.cfg, b.home))? }
+}
+
+/// What lists show of the post `i`.
+priv fn post_summary(b: SiteBuild, i: u64) -> Value { if b.light { doc_summary_value(b.posts[i], b.cfg.base_url) } else { b.summaries[i].clone() } }
+
+priv fn post_summaries(b: SiteBuild, indices: [u64]) -> Value {
+    let out: Vec<Value> = Vec.with_capacity(indices.len())
+    for i in indices { if i < b.posts.len() { out.push(post_summary(b, i)) } }
+    Value.List(out)
 }
 
 priv fn render_post(b: SiteBuild, i: u64, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let d = b.posts[i]
-    let related = list_from_summaries(b.summaries, related_indices(b.related, d, b.posts, b.cfg.related_count))
+    let related = post_summaries(b, related_indices(b.related, d, b.posts, b.cfg.related_count))
     let name = series_name(d)
     let members = series_indices(b.related, d, b.posts)
     let has_series = !name.is_empty() && members.len() > 0u64
-    let series = list_from_summaries(b.summaries, members)
+    let series = post_summaries(b, members)
     let page = map_value_put(doc_page(b, d), "related", related.clone())
     page = map_value_put(page, "series", series.clone())
     page = map_value_put(page, "series_name", Value.Str(name.clone()))
@@ -1067,8 +1070,8 @@ priv fn render_post(b: SiteBuild, i: u64, mut out: SiteOutput) needs { std.sys.F
     ctx.insert("series", series)
     ctx.insert("series_name", Value.Str(name))
     ctx.insert("has_series", Value.Bool(has_series))
-    ctx.insert("newer", if i > 0u64 { b.summaries[i - 1u64].clone() } else { .Null })
-    ctx.insert("older", if i + 1u64 < b.posts.len() { b.summaries[i + 1u64].clone() } else { .Null })
+    ctx.insert("newer", if i > 0u64 { post_summary(b, i - 1u64) } else { .Null })
+    ctx.insert("older", if i + 1u64 < b.posts.len() { post_summary(b, i + 1u64) } else { .Null })
     emit_page(b, mut out, d.template, d.output_path, ctx)?
     emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))?
 }
@@ -1179,9 +1182,15 @@ priv fn with_page(ui: Map<str, str>, text: str, slice: PageSlice) -> str {
     if slice.page > 1u64 { ui_with(ui, "page_n", "n", "${slice.page}").replace("{title}", text) } else { text.clone() }
 }
 
+priv fn page_indices(slice: PageSlice) -> Vec<u64> {
+    let out: Vec<u64> = Vec.with_capacity(slice.count)
+    for i in slice.start..slice.start + slice.count { out.push(i) }
+    out
+}
+
 priv fn render_blog_page(b: SiteBuild, slice: PageSlice, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     let ctx = page_ctx(synthetic_page(b.cfg.base_url, with_page(b.cfg.ui, b.cfg.blog_title, slice), with_page(b.cfg.ui, ui_word(b.cfg.ui, "latest_posts"), slice), slice.url))
-    ctx.insert("posts", summaries_slice_value(b.summaries, slice.start, slice.count))
+    ctx.insert("posts", post_summaries(b, page_indices(slice)))
     ctx.insert("paginator", paginator_value(slice, b.ts.mentions("paginator.pages") || !b.ts.mentions("paginator.window")))
     emit_page(b, mut out, "blog.html", url_to_output_path(slice.url, "index.html"), ctx)?
 }
@@ -1202,10 +1211,10 @@ priv fn has_tags_page(b: SiteBuild) -> bool {
     has_tag_index(b.cfg, b.ts, b.tags, { => docs_link_tags(b.posts) || docs_link_tags(b.pages) || doc_links_tags(b.home) || b.sets.any(|s| docs_link_tags(s.docs) || doc_links_tags(s.landing)) })
 }
 
-priv fn docs_link_tags(docs: Vec<Doc>) -> bool { docs.any(|d| links_tags(d.body) || links_tags(value_json(d.extra))) }
+priv fn docs_link_tags(docs: Vec<Doc>) -> bool { docs.any(|d| text_links_tags(d) || links_tags(value_json(d.extra))) }
 
 priv fn doc_links_tags(doc: Option<Doc>) -> bool {
-    if doc is .Some(d) { links_tags(d.body) || links_tags(value_json(d.extra)) } else { false }
+    if doc is .Some(d) { text_links_tags(d) || links_tags(value_json(d.extra)) } else { false }
 }
 
 /// Whether `text` (Markdown, a template, or JSON) could link to `/tags/`, in any way of writing it.
@@ -1260,7 +1269,7 @@ priv fn render_tag(b: SiteBuild, t: TagBucket, mut out: SiteOutput) needs { std.
         if skips(out, rel) { continue }
         let ctx = page_ctx(synthetic_page(b.cfg.base_url, with_page(b.cfg.ui, ui_with(b.cfg.ui, "tag_title", "name", t.name), slice), with_page(b.cfg.ui, ui_word(b.cfg.ui, "tag_description").replace("{posts}", ui_posts(b.cfg.ui, t.indices.len())).replace("{name}", t.name), slice), slice.url))
         ctx.insert("tag", tag_value(t))
-        ctx.insert("posts", list_from_summaries(b.summaries, t.indices.slice(slice.start, slice.start + slice.count)))
+        ctx.insert("posts", post_summaries(b, t.indices.slice(slice.start, slice.start + slice.count)))
         ctx.insert("paginator", paginator_value(slice, b.ts.mentions("paginator.pages") || !b.ts.mentions("paginator.window")))
         emit_page(b, mut out, "tag.html", rel, ctx)?
     }
@@ -1277,7 +1286,7 @@ priv fn render_topic(b: SiteBuild, t: TopicBucket, mut out: SiteOutput) needs { 
     let ctx = page_ctx(synthetic_page(b.cfg.base_url, t.name, ui_with(b.cfg.ui, "topic_description", "tags", std.text.join(t.tags, ", ")), url))
     ctx.insert("topic", topic_value(t))
     ctx.insert("topics", topics_value(b.topics))
-    ctx.insert("posts", list_from_summaries(b.summaries, t.indices))
+    ctx.insert("posts", post_summaries(b, t.indices))
     emit_page(b, mut out, "topic.html", url_to_output_path(url, "index.html"), ctx)?
 }
 

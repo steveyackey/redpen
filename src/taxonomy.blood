@@ -124,7 +124,7 @@ pub fn posts_by_year_value(summaries: Vec<Value>) -> Value {
     let out = Vec.with_capacity(years.len())
     for y in years {
         let m = Map.new()
-        m.insert("posts", Value.List(by_year.lookup(y) ?? Vec.new()))
+        m.insert("posts", Value.List(by_year.remove(y) ?? Vec.new()))
         m.insert("year", Value.Str(y.clone()))
         out.push(Value.Map(m))
     }
