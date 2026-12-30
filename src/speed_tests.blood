@@ -50,7 +50,7 @@ priv fn twin_body(mut d: Dice, depth: u64, partials: u64) -> Twin {
             0 | 1 => out.join(Twin { fast: "[{{ ${e.fast} }}]", plain: "[{{ ${e.plain} }}]" }),
             2 => out.join(Twin { fast: "<{{ ${e.fast} | json }}>", plain: "<{{ ${e.plain} | json }}>" }),
             3 | 4 => {
-                let name = d.pick(["x", "y", "v", "w", "v", "w", "a", "xs"])
+                let name = d.pick(["x", "y", "v", "w", "v", "w", "a", "xs", "loop"])
                 out.join(Twin { fast: "{% set $name = ${e.fast} %}", plain: "{% set $name = ${e.plain} %}" })
             },
             5 => {
@@ -59,7 +59,7 @@ priv fn twin_body(mut d: Dice, depth: u64, partials: u64) -> Twin {
                 out.join(Twin { fast: "{% if ${e.fast} %}${yes.fast}{% else %}${no.fast}{% endif %}", plain: "{% if ${e.plain} %}${yes.plain}{% else %}${no.plain}{% endif %}" })
             },
             6 | 7 => {
-                let names = d.pick(["x", "y", "v", "x, y"])
+                let names = d.pick(["x", "y", "v", "x, y", "x, x", "y, loop", "loop"])
                 let body = twin_body(mut d, depth - 1u64, partials)
                 out.join(Twin { fast: "{% for $names in ${e.fast} %}${body.fast}{% endfor %}", plain: "{% for $names in ${e.plain} %}${body.plain}{% endfor %}" })
             },
@@ -68,7 +68,7 @@ priv fn twin_body(mut d: Dice, depth: u64, partials: u64) -> Twin {
                 let n = d.roll(partials)
                 let name = d.pick(["x", "v", "w"])
                 let all = ""
-                for other in ["x", "y", "v", "w", "a", "xs", "m", "deep"] { if other != name { all.push(", $other=($other | reverse | reverse)") } }
+                for other in ["x", "y", "v", "w", "a", "xs", "m", "deep", "loop"] { if other != name { all.push(", $other=($other | reverse | reverse)") } }
                 let only = d.roll(5u64) == 0u64
                 out.join(Twin {
                     fast: "{% include \"fast$n\" with $name=${e.fast}${if only { " only" } else { "" }} %}",

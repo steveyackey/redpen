@@ -215,6 +215,17 @@ test "template include with arguments overlays context" {
     assert html == "<article><h2>Hello &amp; World</h2><p>3 / Site</p></article>|Caller"
 }
 
+test "a loop in an include leaves the variables around it alone, also when it uses one name twice" {
+    let ts = TemplateSet.new()
+    ts.add("p.html", "{% for x, x in m %}{% endfor %}{% for k, loop in m %}{% endfor %}<{{ x }} {{ loop }}>")?
+    ts.add("t.html", "{% set x = \"mine\" %}{% set loop = \"too\" %}{% include \"p.html\" with a=1 %}")?
+    let m: Map<str, Value> = Map.new()
+    m.insert("a", Value.Str("b"))
+    let ctx: Map<str, Value> = Map.new()
+    ctx.insert("m", Value.Map(m))
+    assert render_template(ts, "t.html", Value.Map(ctx))? == "<mine too>"
+}
+
 test "template include with only and complex argument expressions" {
     let ts = TemplateSet.new()
     ts.add("p.html", r#"{{ title }}|{{ site.name | default("none") }}|{{ label }}|{{ nums | join(",") }}|{{ n }}|{{ extra | default("noextra") }}"#)?
