@@ -100,11 +100,11 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 ## Images
 
 1. Put original PNG/JPEG files in `static/images/` (or any folder under `static/`).
-2. Run `redpen optimize-images [SITE_DIR]` (`--dry-run` first; `--max-width 1600`, `--quality 82` by default). It changes files in place, so make sure the originals are committed or the user agrees.
+2. Run `redpen optimize-images [SITE_DIR]` (`--dry-run` first; `--max-width 1600`, `--quality 82` by default). It changes files in place, so keep copies of the originals, or make sure that the user agrees. Don't commit an original photo to a public repository: it can say where it was taken.
 3. Reference images normally: `![Alt](/images/hero.png)` or the `figure` shortcode, which is lazy by default. Builds add `width` and `height` from the file (not for AVIF, an SVG without a size in pixels, or an image with a class or style of its own). Do not write `<picture>` by hand.
 
 - **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the colour profile is kept.
-- **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
+- **PNG files** wider than the limit are scaled. Every PNG loses its location. One that isn't scaled or turned keeps its other text, such as the drawing that draw.io saves in it. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
 - A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP, and AVIF files are left alone.
 
 `redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG, and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.

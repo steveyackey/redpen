@@ -39,7 +39,7 @@ This documentation site deploys with Cloudflare Pages from `.github/workflows/pa
 | Custom domain | `use-redpen.dev` |
 | Base URL | `https://use-redpen.dev` |
 
-Add `CLOUDFLARE_API_TOKEN` (a Cloudflare API token with Pages edit permission) and `CLOUDFLARE_ACCOUNT_ID` as repository Actions secrets. If either is missing, the workflow still builds and audits the site but skips the deploy step and emits a notice. `CACHIX_AUTH_TOKEN` authenticates uploads to the `redpen` Cachix cache.
+Add `CLOUDFLARE_API_TOKEN` (a Cloudflare API token with Pages edit permission) and `CLOUDFLARE_ACCOUNT_ID` as repository Actions secrets. Create the Pages project once, or the deploy step fails: `npx wrangler pages project create redpen-docs --production-branch=main`. If either secret is missing, the workflow still builds and audits the site but skips the deploy step and emits a notice. `CACHIX_AUTH_TOKEN` authenticates uploads to the `redpen` Cachix cache.
 
 ```yaml title=".github/workflows/pages.yml"
 name: deploy-site
