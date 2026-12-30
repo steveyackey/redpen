@@ -267,7 +267,7 @@ try {
   // ---- Leaving a half-typed tag for the text while a change waits: the words go where the caret is --------------------
   await fresh("Alpha one.\n\nBeta two.\n\nGamma three.");
   await sleep(900);
-  await click('document.querySelector("#details [aria-label=\'Add to tags\']")');
+  await run(`document.querySelector("#details [aria-label='Add to tags']").focus(); return 1`);
   await type("half");
   write(read().replace("title: Page", "title: Page\ndescription: By an agent"));
   await sleep(900);
