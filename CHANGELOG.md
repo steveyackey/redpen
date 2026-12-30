@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.17.0](https://github.com/steveyackey/redpen/compare/v0.16.0...v0.17.0) (2026-12-30)
+
+### Features
+
+* split the agent skill into one for sites and one for redpen itself ([a406c2c](https://github.com/steveyackey/redpen/commit/a406c2c41e8a4f6f7c0d90e4148ba038a67e2f46))
+
+### Bug Fixes
+
+* keep files that are in the way of the skill, and correct what the skill says ([5b99490](https://github.com/steveyackey/redpen/commit/5b9949086fef54eaf86e09d2526d88c3f97b6c5c))
+
 ## [0.16.0](https://github.com/steveyackey/redpen/compare/v0.15.0...v0.16.0) (2026-12-30)
 
 ### Features
