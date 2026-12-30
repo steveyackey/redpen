@@ -74,8 +74,9 @@ test "editor: a new address for a page is followed by the links to it" {
         assert status == 200u16
         assert value_str_or(moved, "url", "") == "/docs/guide/second-part/"
         assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("slug: ")
-        // The built address keeps every link that used the old one alive.
-        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")?.contains("/docs/guide/second-part/")
+        // A link by file still finds it.
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")?.contains("See [two](two.md),")
+        assert (Preview.render(mut p, "docs/guide/one/index.html")? ?? "").contains("href=\"/docs/guide/second-part/\"")
         assert std.sys.Fs.read_text("$root/content/docs/ref/a.md")?.contains("and [two](two.md)")
     }
 }
@@ -308,4 +309,31 @@ test "editor: comments and quoted names in frontmatter survive a change" {
     // A renamed item keeps the comments above it and behind it.
     assert set_field("---\naliases:\n  # why\n  - /x/ # old\n  - /b/\n---\n", "aliases", list) == "---\naliases:\n  # why\n  - \"/a/\" # old\n  - /b/\n---\n"
     assert set_field("---\ntitle: \"A # b\"\n---\n", "title", Value.Str("C")) == "---\ntitle: \"C\"\n---\n"
+}
+
+test "editor: links from one collection to another follow a move" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-cross-links")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        pv_write(root, "posts/p1.md", "title: Post 1\ndate: 2026-01-01", "See [about](../pages/about.md#us) and [one](../docs/guide/one.md).")?
+        pv_write(root, "docs/guide/one.md", "title: One", "See [about](../../pages/about.md) and [post](../../posts/p2.md).")?
+        let p = Preview.open(root, true)
+        // The page that is linked to moves.
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/pages/about.md\",\"to\":\"content/pages/team/about.md\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/posts/p1.md")?.contains("[about](/team/about/#us) and [one](../docs/guide/one.md)")
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")?.contains("[about](/team/about/) and [post](../../posts/p2.md)")
+        // The page with the link moves to another depth.
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/one.md\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/docs/one.md")?.contains("[post](/blog/p2/)")
+        assert std.sys.Fs.read_text("$root/content/posts/p1.md")?.contains("[one](../docs/one.md)")
+        // Moves that change no address: of the post with a link, and of the post that is linked to.
+        pv_write(root, "posts/p3.md", "title: Post 3\ndate: 2026-01-03", "See [docs](../docs/index.md), [about](../pages/team/about.md), and [four](p4.md).")?
+        pv_write(root, "docs/guide/two.md", "title: Two", "See [three](../../posts/p3.md).")?
+        let again = Preview.open(root, true)
+        assert ed_call(mut again, "POST", "/_redpen/api/move", "{\"path\":\"content/posts/p3.md\",\"to\":\"content/posts/2026/p3.md\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/posts/2026/p3.md")?.contains("[docs](../docs/index.md), [about](/team/about/), and [four](p4.md)")
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("[three](/blog/p3/)")
+    }
 }

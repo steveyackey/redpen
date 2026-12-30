@@ -43,6 +43,9 @@ pub struct Doc {
     /// The body as readers get it, and its words for search, when it has shortcodes or links to other pages.
     pub reader_copy: Option<ReaderCopy>
     pub html: str
+    /// The `.md` paths that links in the body lead to, and the addresses of those that are paths between files.
+    md_targets: Vec<str>
+    file_links: Map<str, str>
     pub toc: Vec<TocEntry>
     pub excerpt: str
     pub word_count: u64
@@ -420,11 +423,11 @@ pub struct ReaderCopy {
     pub before: Option<str>
 }
 
-priv fn reader_copy_of(body: str, url: str, index_page: bool, raw_html: bool, ts: TemplateSet) -> Option<ReaderCopy> {
+priv fn reader_copy_of(body: str, url: str, index_page: bool, raw_html: bool, ts: TemplateSet, file_links: Map<str, str>) -> Option<ReaderCopy> {
     let has_tags = body.contains("{{<")
     let copy = if has_tags { reader_markdown(body, ts, true) } else { "" }
     let words: Option<str> = if has_tags { .Some(reader_markdown(body, ts, false)) } else { .None }
-    if ts.copies && copy_links(if has_tags { copy } else { body }, url, index_page, raw_html, ts.copy_top) is .Some(linked) {
+    if ts.copies && copy_links(if has_tags { copy } else { body }, url, index_page, raw_html, ts.copy_top, file_links) is .Some(linked) {
         return .Some(ReaderCopy { markdown: linked, words: words, before: .None })
     }
     if has_tags { .Some(ReaderCopy { markdown: copy, words: words, before: .None }) } else { .None }
@@ -459,7 +462,9 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
     let categories = value_string_list(data, "categories")
     let aliases = value_string_list(data, "aliases")
     let default_tpl = if is_post { "post.html" } else if is_doc { "doc.html" } else { "page.html" }
-    let template = fm_str(data, ["template", "layout"], default_tpl)
+    // `layout: wide` is for the template of the page. Only a file name picks another template.
+    let layout = fm_str(data, ["layout"], "")
+    let template = fm_str(data, ["template"], if layout.ends_with(".html") { layout } else { default_tpl })
     let date_raw = fm_str(data, ["date"], "")
     let di = date_info(date_raw)
     let updated_raw = fm_str(data, ["updated"], "")
@@ -500,9 +505,11 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
         categories: categories,
         draft: draft,
         template: template,
-        reader_copy: reader_copy_of(body, url, !is_post && base_name(rel) == "index.md", unsafe_html, ts),
+        reader_copy: reader_copy_of(body, url, !is_post && base_name(rel) == "index.md", unsafe_html, ts, Map.new()),
         body: body,
         html: html,
+        md_targets: md_targets(body),
+        file_links: Map.new(),
         toc: toc,
         excerpt: excerpt,
         word_count: word_count,

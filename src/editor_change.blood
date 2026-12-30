@@ -259,7 +259,7 @@ priv fn revert_files(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, 
 /// that is not possible.
 priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>)>) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let going = LinkMoves { moved: Map.new(), known: Set.new(), at: p.site.path.at.clone() }
-    let places: Map<str, (str, str, bool)> = Map.new()
+    let places: Map<str, (str, str, str)> = Map.new()
     for (path, to, slug) in moves {
         let .Some(kind) = edit_kind(p, path) else { return .Some("$path is not a content file.") }
         let same = if edit_kind(p, to) is .Some(k) { k == kind } else { false }
@@ -274,7 +274,7 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         let prefix = if kind is .Doc { p.cfg.docs_path } else { p.cfg.blog_path }
         let old = site_doc_url(p, kind, path)
         let now = doc_url(kind, to[base..to.len()], data, prefix)
-        places.insert(path.clone(), (old.clone(), now.clone(), is_index_path(to)))
+        places.insert(path.clone(), (old.clone(), now.clone(), to.clone()))
         // The first page of a section links from its folder, other pages from beside it.
         if old.is_empty() || (old == now && is_index_path(path) == is_index_path(to)) { continue }
         // Only an address that follows from the file name can be written as a path to it.
@@ -293,7 +293,13 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         set.insert("aliases", Value.List(kept))
         if plan_fields(mut plan, i, set) is .Some(problem) { return .Some(problem) }
     }
-    if going.moved.is_empty() { return .None }
+    // A file can move and keep its address. Links that are paths between files still change.
+    let stays = for (path, to, _) in moves { if path != to { break false } } else { true }
+    if going.moved.is_empty() && stays { return .None }
+    going.files = loaded_files(p.site)
+    going.files_after = going.files.clone()
+    for (path, to, _) in moves { if edit_kind(p, path) is .Some(kind) && places.lookup(path) is .Some((old, _, _)) { going.files_after.remove(link_from(p, kind, path), old) } }
+    for (path, to, _) in moves { if edit_kind(p, path) is .Some(kind) && places.lookup(path) is .Some((_, now, _)) { going.files_after.add(link_from(p, kind, to), now) } }
     going.known = known_addresses(p)
     let taken: Set<str> = Set.new()
     for place in places.values_view() {
@@ -325,23 +331,31 @@ priv fn copied_links(p: Preview, text: str, from: str, to: str) -> str needs { s
     let was = site_doc_url(p, from_kind, from)
     let now = site_doc_url(p, to_kind, to)
     if was.is_empty() || now.is_empty() || link_spots(text).is_empty() { return text.clone() }
-    let moves = LinkMoves { moved: Map.new(), known: known_addresses(p), at: p.site.path.at.clone() }
-    if follow_links(text, (was, is_index_path(from)), (now, is_index_path(to)), moves) is .Some((followed, _)) { followed } else { text.clone() }
+    let files = loaded_files(p.site)
+    let moves = LinkMoves { moved: Map.new(), known: known_addresses(p), at: p.site.path.at.clone(), files: files.clone(), files_after: files }
+    if follow_links(text, (was, is_index_path(from)), (now, is_index_path(to)), moves, link_from(p, from_kind, from), link_from(p, to_kind, to)) is .Some((followed, _)) { followed } else { text.clone() }
+}
+
+/// The file `path` of the collection `kind`, for the links in it.
+priv fn link_from(p: Preview, kind: DocKind, path: str) -> LinkFrom {
+    LinkFrom { kind: kind, rel: path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()].clone() }
 }
 
 /// Update the links in one document.
-priv fn follow_doc(p: Preview, mut plan: Plan, d: Doc, places: Map<str, (str, str, bool)>, going: LinkMoves) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+priv fn follow_doc(p: Preview, mut plan: Plan, d: Doc, places: Map<str, (str, str, str)>, going: LinkMoves) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let path = "${docs_dir_of(p.cfg, d.kind)}/${d.source}"
     let index = doc_uses_index_dir_url(d)
-    let (old, new, now_index) = places.lookup(path) ?? (d.url.clone(), d.url.clone(), index)
+    let (old, new, to) = places.lookup(path) ?? (d.url.clone(), d.url.clone(), path.clone())
     let was = (old, index)
-    let now = (new, now_index)
+    let now = (new, is_index_path(to))
+    let was_from = LinkFrom.of(d)
+    let now_from = link_from(p, d.kind, to)
     // The parsed text says cheaply whether the file is worth reading.
-    if follow_links(d.body, was, now, going) is .None { return .None }
+    if follow_links(d.body, was, now, going, was_from, now_from) is .None { return .None }
     let i = plan_file(mut plan, p.root, path)?
     let split: Option<(str, str)> = try { .Some(split_source(plan.changes[i].after)?) } catch { yaml.Error { .. } => .None }
     let .Some((head, body)) = split else { return .Some(unsafe_frontmatter(path)) }
-    if follow_links(body, was, now, going) is .Some((text, count)) {
+    if follow_links(body, was, now, going, was_from, now_from) is .Some((text, count)) {
         plan.changes[i].after = "$head$text"
         plan.links += count
     }

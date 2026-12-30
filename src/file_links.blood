@@ -1,0 +1,124 @@
+/// Links that are written as a path from one Markdown file to another.
+///
+/// A link such as `../start/install.md` is first read from the address of its page, which is right
+/// within the docs. That fails between posts, pages, and docs, whose addresses don't follow from their
+/// directories, and for a page with an address of its own. If no page is there, the link is read as a
+/// path between the files.
+namespace redpen
+
+/// The Markdown files of a site and the addresses of their pages.
+pub struct LinkFiles {
+    /// Addresses by path from the top of the site, such as `content/posts/a.md`.
+    files: Map<str, str>
+    urls: Set<str>
+    posts_dir: str
+    pages_dir: str
+    docs_dir: str
+}
+
+/// The file that a link is in: `rel` in the directory of the collection `kind`.
+pub struct LinkFrom {
+    kind: DocKind
+    rel: str
+}
+
+pub fn LinkFrom.nowhere() -> LinkFrom { LinkFrom { kind: .Page, rel: "" } }
+
+pub fn LinkFrom.of(d: Doc) -> LinkFrom { LinkFrom { kind: d.kind, rel: d.source.clone() } }
+
+/// For links that are only read from the address of their page.
+pub fn LinkFiles.none() -> LinkFiles { LinkFiles { files: Map.new(), urls: Set.new(), posts_dir: "", pages_dir: "", docs_dir: "" } }
+
+pub fn LinkFiles.of(cfg: SiteConfig) -> LinkFiles {
+    let out = LinkFiles.none()
+    out.posts_dir = path_from("", cfg.posts_dir) ?? ""
+    out.pages_dir = path_from("", cfg.pages_dir) ?? ""
+    out.docs_dir = path_from("", cfg.docs_dir) ?? ""
+    out
+}
+
+/// `path` as seen from the directory `dir`, without `.`, `..`, and empty parts, or `None` above the top.
+priv fn path_from(dir: str, path: str) -> Option<str> {
+    let parts: Vec<str> = Vec.new()
+    for text in [dir.clone(), path.clone()] {
+        for part in text.split("/") {
+            if part == ".." {
+                if parts.is_empty() { return .None }
+                parts.truncate(parts.len() - 1u64)
+            } else if !part.is_empty() && part != "." { parts.push(part.clone()) }
+        }
+    }
+    .Some(std.text.join(parts, "/"))
+}
+
+priv fn LinkFiles.path_of(s: LinkFiles, from: LinkFrom) -> str {
+    let dir = match from.kind { .Post => s.posts_dir.clone(), .Page => s.pages_dir.clone(), .Doc => s.docs_dir.clone() }
+    if dir.is_empty() { from.rel.clone() } else { "$dir/${from.rel}" }
+}
+
+pub fn LinkFiles.add(mut s: LinkFiles, from: LinkFrom, url: str) {
+    s.files.insert(s.path_of(from), url.clone())
+    let _ = s.urls.insert(address_key(url))
+}
+
+pub fn LinkFiles.remove(mut s: LinkFiles, from: LinkFrom, url: str) {
+    let _ = s.files.remove(s.path_of(from))
+    let _ = s.urls.remove(address_key(url))
+}
+
+/// The address of the file that `path`, without encoding, leads to from the page at `base`, or `None`
+/// when the link is read from the address of the page.
+pub fn LinkFiles.address(s: LinkFiles, from: LinkFrom, base: str, path: str) -> Option<str> {
+    if s.files.is_empty() || path.starts_with("/") { return .None }
+    let .Some(there) = links_rewrite_href(path, base) else { return .None }
+    if s.urls.contains(address_key(there)) { return .None }
+    let dir = parent_rel(s.path_of(from).clone()).clone()
+    let .Some(file) = path_from(dir, path) else { return .None }
+    s.files.lookup(file)
+}
+
+/// The `.md` paths, without encoding, that links in `body` lead to.
+priv fn md_targets(body: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    if !body.contains(".md") { return out }
+    for (start, end) in link_spots(body) {
+        let value = body[start..end]
+        let path = value[0..path_end(value)].clone()
+        if !path.ends_with(".md") || path.starts_with("/") || has_url_scheme(path) { continue }
+        let plain = percent_decode(path)
+        if !out.contains(plain) { out.push(plain) }
+    }
+    out
+}
+
+/// Find out where the links of `docs` lead that are written as paths between files.
+priv fn link_files(files: LinkFiles, cfg: SiteConfig, ts: TemplateSet, mut docs: Vec<Doc>) {
+    for i in 0..docs.len() {
+        if docs[i].md_targets.is_empty() { continue }
+        let from = LinkFrom.of(docs[i])
+        let base = link_rewrite_base(docs[i].url, doc_uses_index_dir_url(docs[i]))
+        let found: Map<str, str> = Map.new()
+        for path in docs[i].md_targets { if files.address(from, base, path) is .Some(url) { found.insert(path.clone(), url) } }
+        if found == docs[i].file_links { continue }
+        let raw = cfg.allow_raw_html || value_bool_or(docs[i].extra, "raw_html", false)
+        docs[i].reader_copy = reader_copy_of(docs[i].body, docs[i].url, doc_uses_index_dir_url(docs[i]), raw, ts, found)
+        docs[i].file_links = found
+    }
+}
+
+/// The same for all documents of a site.
+priv fn link_collections(cfg: SiteConfig, ts: TemplateSet, mut posts: Vec<Doc>, mut pages: Vec<Doc>, mut docs: Vec<Doc>) {
+    let files = LinkFiles.of(cfg)
+    for list in [posts.view_of(), pages.view_of(), docs.view_of()] { for d in list { files.add(LinkFrom.of(d), d.url) } }
+    link_files(files, cfg, ts, mut posts)
+    link_files(files, cfg, ts, mut pages)
+    link_files(files, cfg, ts, mut docs)
+}
+
+/// The files of a site that is loaded.
+priv fn loaded_files(b: SiteBuild) -> LinkFiles {
+    let files = LinkFiles.of(b.cfg)
+    for list in [b.posts.view_of(), b.pages.view_of(), b.docs.view_of()] { for d in list { files.add(LinkFrom.of(d), d.url) } }
+    if b.landing is .Some(d) { files.add(LinkFrom.of(d), d.url) }
+    files
+}

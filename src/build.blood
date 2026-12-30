@@ -215,6 +215,7 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, si
     let posts = filter_published(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
     let pages = filter_published(load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
     let docs = filter_published(load_docs_with(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts)
+    link_collections(cfg, ts, mut posts, mut pages, mut docs)
     let at = site_path(cfg.base_url)
     if !at.is_empty() {
         let names: Vec<str> = Vec.new()
