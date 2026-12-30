@@ -29,9 +29,19 @@ priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslatio
         if !is_language_code(code) { return .Err("`$code` can't be a language. Use a code such as `de`, or `pt-BR`") }
         for why in setting_problems(cfg) { return .Err(why.clone()) }
         let known = cfg.languages.slice(std.num.min(1u64, cfg.languages.len()), cfg.languages.len()).any(|l| l.code == code)
+        let around = folder_around_translations(cfg)
+        if !around.is_empty() { return .Err(around) }
+        // Someone may have written the list first, and then it has no effect yet.
+        let name = language_name(code)
+        let listed = false
+        for (entry, given) in language_entries(value_get(cfg.raw, "languages")) {
+            if entry != code { continue }
+            listed = true
+            if !given.is_empty() { name = given.clone() }
+        }
         if ascii_lower(cfg.language) == ascii_lower(code) { return .Err("`$code` is the language of the site already") }
         if known && page.is_empty() { return .Err("the site has `$code` already. To translate a page, name it, such as `redpen new translation $code docs/install`") }
-        if !known && language_name(code).is_empty() { return .Err("redpen has no name for the language `$code`. Add `{code: $code, name: …}` to `languages` in site.yaml") }
+        if name.is_empty() { return .Err("redpen has no name for the language `$code`. Add `{code: $code, name: …}` to `languages` in site.yaml") }
 
         let before = load_site(root, true)?
         if versions_site_problem(root, before) is .Some(why) { return .Err("the site has a mistake to correct first: $why") }
@@ -42,17 +52,15 @@ priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslatio
         let text = if std.sys.Fs.exists(file)? { std.sys.Fs.read_text(file)? } else { "" }
         let changed = text.clone()
         if !known {
-            changed = with_language(text, cfg.language, code) ?? return .Err("redpen can't change `languages` in site.yaml, because of how it is written. Write it on one line, such as `languages: [${cfg.language}, $code]`, and try again")
-            if !std.sys.Fs.exists("$root/$dir/site.yaml")? { made.push(("$dir/site.yaml", texts_to_translate(text, language_name(code)))) }
+            if !listed { changed = with_language(text, cfg.language, code) ?? return .Err("redpen can't change `languages` in site.yaml, because of how it is written. Write it on one line, such as `languages: [${cfg.language}, $code]`, and try again") }
+            if !std.sys.Fs.exists("$root/$dir/site.yaml")? { made.push(("$dir/site.yaml", texts_to_translate(text, name))) }
         }
         if !page.is_empty() {
             let found = named_pages(cfg, language_docs(before), page)
             if found.is_empty() { return .Err("no page matches `$page`. Name its file, such as `content/docs/install.md`") }
             if found.len() > 1u64 { return .Err("`$page` can mean ${found.len()} pages. Name its file, such as `${doc_file(cfg, found[0])}`") }
             let original = found[0].clone()
-            let place = doc_place(original)
-            place.lang = code.clone()
-            let rel = "${place_dir(cfg, place)}/${original.source}"
+            let rel = file_in_language(cfg, original, code)
             if std.sys.Fs.exists("$root/$rel")? { return .Err("`$rel` is there already") }
             let whole = std.sys.Fs.read_text("$root/${doc_file(cfg, original)}")?
             let body = split_frontmatter(whole)?.body
@@ -68,8 +76,7 @@ priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslatio
 
         let had = std.sys.Fs.exists("$root/$TRANSLATIONS_DIR")?
         let had_own = std.sys.Fs.exists("$root/$dir")?
-        let done = NewTranslation { code: code.clone(), name: language_name(code), started: !known, files: Vec.new(), warnings: Vec.new() }
-        for l in cfg.languages { if l.code == code { done.name = l.name.clone() } }
+        let done = NewTranslation { code: code.clone(), name: name, started: !known, files: Vec.new(), warnings: Vec.new() }
         let why = ""
         try {
             std.sys.Fs.make_dir_all("$root/$dir")?
@@ -104,6 +111,13 @@ priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslatio
     }
 }
 
+/// Where the page `d` is in the language `code`, or in the main one when that is empty.
+priv fn file_in_language(cfg: SiteConfig, d: Doc, code: str) -> str {
+    let place = doc_place(d)
+    place.lang = code.clone()
+    "${place_dir(cfg, place)}/${d.source}"
+}
+
 /// The pages that `name` can mean: a file, with or without `content/` and `.md`, or an address.
 priv fn named_pages(cfg: SiteConfig, docs: Vec<Doc>, name: str) -> Vec<Doc> {
     let wanted = cli_slashes(std.os.windows(), name)
@@ -132,7 +146,7 @@ priv fn texts_to_translate(text: str, name: str) -> str {
         if copying { out.push("$line\n") }
     }
     let ok = try { parse_yaml_value(out)? is .Map(_) } catch { yaml.Error { .. } => false }
-    if ok { out } else { "${out[0u64..(out.find("\n") ?? 0u64) + 1u64]}title: ${scaffold_yaml_quote(name)}\n" }
+    if ok { out } else { "${out[0u64..(out.find("\n") ?? 0u64) + 1u64]}# title: My site\n" }
 }
 
 /// `text`, a `site.yaml`, with `code` as the last of `languages`. No other setting changes. `None` when the file
@@ -193,11 +207,12 @@ priv fn with_language(text: str, main: str, code: str) -> Option<str> {
 priv fn language_warnings(root: str, b: SiteBuild) -> Vec<AuditWarning> needs { std.sys.Fs } {
     let out: Vec<AuditWarning> = Vec.new()
     let cfg = b.cfg
-    if cfg.languages_idle { out.push(AuditWarning { message: "`languages` has no effect before there is a translation. Start one with `redpen new translation de`", pages: ["site.yaml"] }) }
+    if !cfg.languages_idle.is_empty() { out.push(AuditWarning { message: cfg.languages_idle.clone(), pages: ["site.yaml"] }) }
     let folders = std.sys.Fs.list("$root/$TRANSLATIONS_DIR") ?? Vec.new()
-    if cfg.languages.is_empty() && folders.any(|e| e.kind is .Dir && is_language_code(e.name)) {
+    if cfg.languages.len() < 2u64 && cfg.languages_idle.is_empty() && folders.any(|e| e.kind is .Dir && is_language_code(e.name)) {
         out.push(AuditWarning { message: "this folder is in no language of the site. List the languages in site.yaml, the main one first, such as `languages: [${cfg.language}, de]`", pages: [TRANSLATIONS_DIR.clone()] })
     }
+    for l in cfg.languages { out.append_move(word_warnings(b, l, if l.code == cfg.language { "site.yaml" } else { "${translations_of(l.code)}/site.yaml" })) }
     if b.languages.is_empty() { return out }
     if cfg.base_url.is_empty() { out.push(AuditWarning { message: "without `base_url`, search engines can't be told which pages are translations of each other", pages: ["site.yaml"] }) }
     let originals: Map<str, Doc> = Map.new()
@@ -206,13 +221,20 @@ priv fn language_warnings(root: str, b: SiteBuild) -> Vec<AuditWarning> needs { 
         let l = cfg.languages[i + 1u64]
         let file = "${translations_of(l.code)}/site.yaml"
         let missing: Vec<str> = Vec.new()
+        let begun: Vec<str> = Vec.new()
         for d in language_docs(b.languages[i]) {
             if !d.stand_in.is_empty() {
-                if d.version.is_empty() && d.kind is .Doc { missing.push(doc_file(cfg, d)) }
+                if !d.version.is_empty() || !(d.kind is .Doc) { continue }
+                // `doc_file` of the original, as it is this page that readers get.
+                if std.sys.Fs.exists("$root/${file_in_language(cfg, d, l.code)}") ?? false { begun.push(file_in_language(cfg, d, l.code)) } else { missing.push(doc_file(cfg, d)) }
                 continue
             }
             let rel = doc_file(cfg, d)
             let .Some(first) = originals.get_view(copy_key(d)) else {
+                if std.sys.Fs.exists("$root/${file_in_language(cfg, d, "")}") ?? false {
+                    out.push(AuditWarning { message: "the original is a draft, so no other language links here until it is published", pages: [rel] })
+                    continue
+                }
                 // A post or a page may be for readers of one language only.
                 if d.kind is .Doc { out.push(AuditWarning { message: "no page of the main language has this file name, so languages don't link here. If the original was renamed, rename this one too", pages: [rel] }) }
                 continue
@@ -224,15 +246,37 @@ priv fn language_warnings(root: str, b: SiteBuild) -> Vec<AuditWarning> needs { 
             if !made_from.is_empty() && made_from != now { out.push(AuditWarning { message: "the original changed after this translation. When the translation is up to date again, write `translation_of: \"$now\"` in it", pages: [rel] }) }
         }
         if !missing.is_empty() { out.push(AuditWarning { message: "not in ${l.name} yet, so its readers see the original with a note. Copy one with `redpen new translation ${l.code} ${missing[0]}`", pages: missing }) }
+        if !begun.is_empty() { out.push(AuditWarning { message: "still a draft, so readers of ${l.name} see the original with a note. Take `draft: true` out when the translation is done", pages: begun }) }
+        // A file of the site itself wins over a page.
+        let own: Vec<str> = Vec.new()
+        list_tree("$root/${cfg.static_dir}/${l.code}", "", mut own)
+        let hidden: Vec<str> = Vec.new()
+        if !own.is_empty() { for job in output_jobs(b.languages[i]) { for path in job_paths(b.languages[i], job) { if own.contains(path) { hidden.push("${cfg.static_dir}/${l.code}/$path") } } } }
+        if !hidden.is_empty() { out.push(AuditWarning { message: "readers get this file in place of the page that redpen builds for ${l.name}. Move it away", pages: hidden }) }
         let untold: Vec<str> = Vec.new()
         for key in TRANSLATED_SETTINGS { if !(value_get(cfg.raw, key) is .Null) && value_get(l.texts, key) is .Null { untold.push("`$key`") } }
         if !untold.is_empty() { out.push(AuditWarning { message: "${std.text.join(untold, ", ")} ${if untold.len() == 1u64 { "is" } else { "are" }} still those of the main language. Add them to this file", pages: [file.clone()] }) }
-        if words_for(l.code).is_empty() {
-            let own = if value_get(l.texts, "ui") is .Map(words) { words.len() } else { 0u64 }
-            if own == 0u64 { out.push(AuditWarning { message: "redpen has no words for menus and buttons in ${l.name}, so they are in the main language. Write them under `ui`, such as `ui: {search: …}`", pages: [file] }) }
-        }
     }
     out.append_move(language_template_warnings(b))
+    out
+}
+
+/// Words that the language `l` has none for, and names under `ui` that are no word of redpen.
+priv fn word_warnings(b: SiteBuild, l: Language, file: str) -> Vec<AuditWarning> {
+    let out: Vec<AuditWarning> = Vec.new()
+    let given = value_get(if file == "site.yaml" { b.cfg.raw } else { l.texts }, "ui")
+    let own: Map<str, Value> = if given is .Map(words) { words.clone() } else { Map.new() }
+    let words = english_words()
+    let unknown: Vec<str> = Vec.new()
+    // Templates of the site may read more from its setting.
+    for (key, _) in own.entries() { if !words.contains(key) && !b.ts.mentions("site.ui.$key") { unknown.push("`$key`") } }
+    if !unknown.is_empty() { out.push(AuditWarning { message: "`ui` has ${std.text.join(unknown, ", ")}, and redpen has no word of that name. The names are at https://use-redpen.dev/docs/reference/template-context/#words", pages: [file.clone()] }) }
+    if !words_for(l.code).is_empty() { return out }
+    let missing: Vec<str> = Vec.new()
+    for (key, _) in words.entries() { if value_text(value_get(given, key)).trim().is_empty() { missing.push("`$key`") } }
+    if missing.is_empty() { return out }
+    let some = if missing.len() > 8u64 { "such as ${std.text.join(missing.slice(0u64, 8u64), ", ")}" } else { std.text.join(missing, ", ") }
+    out.push(AuditWarning { message: "redpen has no words for menus and buttons in ${l.name}, and ${missing.len()} of ${words.len()} are missing under `ui`: $some. Readers see ${if file == "site.yaml" { "the English ones" } else { "those of the main language" }}", pages: [file.clone()] })
     out
 }
 
@@ -268,7 +312,7 @@ priv fn language_template_warnings(b: SiteBuild) -> Vec<AuditWarning> needs { st
         if !leads { unlinked.push("${b.cfg.templates_dir}/$template") }
     }
     if !unlinked.is_empty() {
-        let line = "`{% if page.languages %}{% include \"partials/language-menu.html\" %}{% endif %}`"
+        let line = "`{% if languages %}{% include \"partials/language-menu.html\" %}{% endif %}`"
         out.push(AuditWarning { message: "readers can't switch between languages on pages with this template. Run `redpen update`, and if you changed the header, add $line to it", pages: unlinked })
     }
     for i in 0..b.languages.len() {

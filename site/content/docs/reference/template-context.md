@@ -193,7 +193,7 @@ An item is `{name, url, current, latest, same_page}`. `url` is the address of th
 
 ### Languages
 
-On every page of a site in [several languages](../guides/translations.md), `page` has these values, and `site` has the texts, `base_url`, and `language` of the language of the page. On other sites they are missing.
+Every page of a site in [several languages](../guides/translations.md) has these values beside `page`, and `site` has the texts, `base_url`, and `language` of the language of the page. Without `base_url`, that of German is `/de`. On other sites the values are missing.
 
 | Field | Type | Notes |
 | --- | --- | --- |

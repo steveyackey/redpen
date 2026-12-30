@@ -102,7 +102,7 @@ index: site page posts posts_by_year topics
 blog: page posts paginator
 post: page related series series_name has_series newer older
 page: page posts posts_by_year topics
-doc: page docs_nav prev_doc next_doc breadcrumbs
+doc: page docs_nav prev_doc next_doc breadcrumbs languages hreflang shown_language shown_dir
 docs: page docs_nav docs_sections docs docs_count
 tags: page tags
 tag: page tag posts paginator
@@ -281,36 +281,36 @@ const PROMISED_LANGUAGES: str = r#"
   site.base_url = "https://all.example/team/ar"
 /manual/use/a/index.html
   page.permalink = "https://all.example/team/manual/use/a/"
-  page.languages[0].code = "de"
-  page.languages[0].name = "Deutsch"
-  page.languages[0].dir = "ltr"
-  page.languages[0].url = "/manual/use/a/"
-  page.languages[0].current = true
-  page.languages[0].translated = true
-  page.languages[1].code = "ar"
-  page.languages[1].name = "Arabi"
-  page.languages[1].dir = "rtl"
-  page.languages[1].url = "/ar/manual/use/alif/"
-  page.languages[1].current = false
-  page.languages[1].translated = true
-  page.hreflang[0].code = "de"
-  page.hreflang[0].url = "https://all.example/team/manual/use/a/"
-  page.hreflang[1].code = "x-default"
-  page.hreflang[2].code = "ar"
-  page.hreflang[2].url = "https://all.example/team/ar/manual/use/alif/"
+  languages[0].code = "de"
+  languages[0].name = "Deutsch"
+  languages[0].dir = "ltr"
+  languages[0].url = "/manual/use/a/"
+  languages[0].current = true
+  languages[0].translated = true
+  languages[1].code = "ar"
+  languages[1].name = "Arabi"
+  languages[1].dir = "rtl"
+  languages[1].url = "/ar/manual/use/alif/"
+  languages[1].current = false
+  languages[1].translated = true
+  hreflang[0].code = "de"
+  hreflang[0].url = "https://all.example/team/manual/use/a/"
+  hreflang[1].code = "x-default"
+  hreflang[2].code = "ar"
+  hreflang[2].url = "https://all.example/team/ar/manual/use/alif/"
 /ar/manual/use/alif/index.html
   page.title = "Alif"
   page.translation_of = "0"
   page.permalink = "https://all.example/team/ar/manual/use/alif/"
-  page.languages[0].url = "/de/manual/use/a/"
+  languages[0].url = "/de/manual/use/a/"
   prev_doc.lang = "de"
 /ar/manual/use/alif/index.md
 /ar/manual/use/b/index.html
   page.title = "The letter B"
-  page.shown_language = "de"
-  page.shown_dir = "ltr"
+  shown_language = "de"
+  shown_dir = "ltr"
   page.permalink = "https://all.example/team/manual/use/b/"
-  page.languages[1].translated = false
+  languages[1].translated = false
 no /ar/manual/use/b/index.md
 no /ar/news/first/index.html
 /ar/news/second/index.html

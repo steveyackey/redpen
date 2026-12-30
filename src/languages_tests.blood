@@ -228,7 +228,7 @@ test "languages: edits show in the preview as in one that was just opened, acros
         let root = tmp.path().clone()
         let d = Dice { state: seed }
         dv_random_site(root, mut d, false)?
-        let menu = "{% for l in page.languages %}{{ l.url }} {{ l.translated }}{% endfor %}{{ page.hreflang | json }}"
+        let menu = "{% for l in languages %}{{ l.url }} {{ l.translated }}{% endfor %}{{ hreflang | json }}"
         write_text_file(root, "templates/doc.html", "$DV_DOC$menu")?
         write_text_file(root, "templates/page.html", "$DV_PAGE$menu")?
         if d.roll(2u64) == 0u64 { assert new_version(root, "2", "1").is_ok() }
@@ -353,7 +353,16 @@ test "languages: the setting is read as it is written, and bad ones are refused"
             ("languages: [en, tlh]", "en tlh|has no name"),
             ("languages: [en, {code: tlh, name: tlhIngan Hol}]", "en tlh|"),
             ("language: fr\nlanguages: [en, de]", "en de|have to be the same"),
-            ("docs_dir: content\nlanguages: [en, de]", "en de|the folder `content` holds"),
+            ("languages: [Rust]", "|"),
+            ("languages: [Python 3]", "|"),
+            ("languages: [Go]", "|"),
+            ("languages: [tlh]", "|"),
+            ("language: en-US\nlanguages: [en]", "|"),
+            ("language: en\nlanguages: [en]", "en|"),
+            ("languages:\n  - {code: tlh, name: tlhIngan Hol}", "tlh|"),
+            // Translations are pages of the site already, so the list was the site's own.
+            ("docs_dir: content\nlanguages: [en, de]", "|"),
+            ("pages_dir: content/translations\nlanguages: [en, de]", "|"),
         ]
         write_text_file("/s", "content/translations/note.txt", "")?
         for (text, want) in read {
@@ -370,10 +379,71 @@ test "languages: the setting is read as it is written, and bad ones are refused"
         std.sys.Fs.remove_tree("/s/content")?
         write_text_file("/s", "site.yaml", "languages: [en, de]\n")?
         let idle = load_config("/s")?
-        assert idle.languages.is_empty() && idle.languages_idle && idle.language_problems.is_empty()
+        assert idle.languages.is_empty() && idle.languages_idle.contains("Start one with `redpen new translation de`") && idle.language_problems.is_empty()
         write_text_file("/s", "site.yaml", "languages: [de]\n")?
         let one = load_config("/s")?
         assert one.language == "de" && ui_word(one.ui, "search") == "Suche" && one.docs_title == "Doku" || one.docs_title == ui_word(one.ui, "docs")
+    }
+}
+
+/// Every output of a site whose templates print its settings, once with `yaml` and once without `gone` in it.
+priv fn lt_same_without(yaml: str, gone: str) -> str needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error, TemplateError, SiteError } {
+    write_text_file("/s", "site.yaml", yaml)?
+    let with = dv_outputs("/s")?
+    write_text_file("/s", "site.yaml", yaml.replace(gone, ""))?
+    let without = dv_outputs("/s")?
+    for (rel, text) in with.entries() { if without.lookup(rel) != .Some(text.clone()) { return rel.clone() } }
+    if with.len() == without.len() { "" } else { "another number of files" }
+}
+
+test "languages: a site that uses the names of the settings and values for itself stays as it was" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        let yaml = std.sys.Fs.read_text("/s/site.yaml")?
+        for own in ["languages: [Rust]\n", "languages: [Python 3]\n", "languages: [en, de]\n", "languages:\n  - {label: English, url: /}\n"] {
+            assert "$own${lt_same_without("$yaml$own", own)?}" == own
+        }
+        // A folder that was one of pages.
+        write_text_file("/s", "content/pages/mine/x.md", "---\ntitle: X\nlanguages: [Rust]\nhreflang: [x]\nshown_language: rust\n---\n\nx\n")?
+        write_text_file("/s", "site.yaml", yaml)?
+        let page = dv_outputs("/s")?.lookup("mine/x/index.html") ?? ""
+        assert page.contains("<h1") && !page.contains("language-menu") && !page.contains("hreflang") && !page.contains("lang=\"rust\"") && !page.contains("dir=\"ltr\">X")
+        // In several languages, templates get both.
+        write_text_file("/s", "templates/page.html", "{{ page.languages | json }}{% for l in languages %} {{ l.code }}{% endfor %}")?
+        assert new_translation("/s", "de", "").is_ok()
+        assert dv_outputs("/s")?.lookup("mine/x/index.html") == .Some("[\"Rust\"] en de")
+        // The direction that a site set by itself is kept for its own language only.
+        write_text_file("/s", "site.yaml", "${yaml}text_dir: mine\nlanguages: [en, ar]\n")?
+        std.sys.Fs.remove_tree("/s/content/translations/de")?
+        write_text_file("/s", "templates/page.html", "{{ site.text_dir }}")?
+        write_text_file("/s", "content/translations/ar/pages/mine/x.md", "---\ntitle: X\n---\n\nx\n")?
+        let both = dv_outputs("/s")?
+        assert both.lookup("mine/x/index.html") == .Some("mine") && both.lookup("ar/mine/x/index.html") == .Some("rtl")
+    }
+}
+
+test "languages: addresses work without `base_url`, and none leads to a file that isn't there" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let yaml = std.sys.Fs.read_text("/s/site.yaml")?
+        assert new_translation("/s", "de", "posts/p1.md").is_ok()
+        pv_write("/s", "translations/de/posts/p1.md", "title: Eins\ndate: 2026-01-01", "Erstens.")?
+        let with = dv_outputs("/s")?
+        assert (with.lookup("de/llms.txt") ?? "").contains("(https://t.example/sitemap.xml)")
+        write_text_file("/s", "site.yaml", std.sys.Fs.read_text("/s/site.yaml")?.replace("base_url: https://t.example\n", ""))?
+        let out = dv_outputs("/s")?
+        let feed = out.lookup("de/feed.xml") ?? ""
+        assert feed.contains("<link>/de/") && !feed.contains("<link>/blog/") && feed.contains("<link>/de/blog/p1/") && feed.contains("href=\"/de/feed.xml\"")
+        for (rel, text) in out.entries() {
+            if !rel.starts_with("de/llms") { continue }
+            for part in text.split("](") {
+                let end = part.find(")") ?? continue
+                if !part.starts_with("/") { continue }
+                let there = url_to_output_path(part[0u64..end].clone(), "index.html")
+                assert "$rel $there" == "$rel ${if out.contains(there) { there } else { "is not there" }}"
+            }
+            assert !text.contains("URL: /") || text.contains("URL: /de/")
+        }
     }
 }
 
@@ -412,13 +482,35 @@ test "new translation: starts a language, copies a page, and whatever goes wrong
         pv_write("/s", "pages/deutsch.md", "title: D\nurl: /de/hallo/", "x")?
         assert lt_refused("de", "")? == "`content/pages/deutsch.md` has the address /de/hallo/, which belongs to the language `de`. Move it to `content/translations/de`, or give it another `url`. Nothing changed"
         std.sys.Fs.remove("/s/content/pages/deutsch.md")?
+        // The menu leads to the main language at `/en/`.
+        pv_write("/s", "pages/english.md", "title: E\nurl: /en/", "x")?
+        assert lt_refused("de", "")?.contains("`content/pages/english.md` has the address /en/")
+        std.sys.Fs.remove("/s/content/pages/english.md")?
         // Nothing can be written there.
         write_text_file("/s", "content/translations", "a file")?
         assert lt_refused("de", "")? != "ok"
         std.sys.Fs.remove("/s/content/translations")?
         write_text_file("/s", "content/translations/fr/pages/x.md", "x")?
         assert lt_refused("de", "")?.contains("`content/translations/fr` is not in `languages`")
+        // A folder of the language that was there before keeps what it holds.
+        write_text_file("/s", "content/translations/de/notes.txt", "mine")?
+        pv_write("/s", "pages/deutsch.md", "title: D\nurl: /de/hallo/", "x")?
+        std.sys.Fs.remove_tree("/s/content/translations/fr")?
+        assert lt_refused("de", "")?.contains("belongs to the language `de`")
+        std.sys.Fs.remove("/s/content/pages/deutsch.md")?
         std.sys.Fs.remove_tree("/s/content/translations")?
+        // Folders that hold the translations.
+        write_text_file("/s", "site.yaml", "${was}pages_dir: content\n")?
+        assert lt_refused("de", "")?.contains("folders of their own")
+        // The list was written first.
+        for (list, code, name) in [("[en, de]", "de", "Deutsch"), ("[en, {code: tlh, name: tlhIngan Hol}]", "tlh", "tlhIngan Hol")] {
+            write_text_file("/s", "site.yaml", "${was}languages: $list\n")?
+            let .Ok(t) = new_translation("/s", code, "") else { assert "$list is refused" == "" ; return }
+            assert t.started && t.name == name && std.sys.Fs.read_text("/s/site.yaml")? == "${was}languages: $list\n"
+            assert dv_outputs("/s")?.contains("$code/index.html")
+            std.sys.Fs.remove_tree("/s/content/translations")?
+        }
+        write_text_file("/s", "site.yaml", was)?
 
         pv_write("/s", "docs/guide/one.md", "# mine\ntitle: One\norder: 1\naliases:\n  - /uno/", "First. [Two](two.md)")?
         let done = new_translation("/s", "de", "docs/guide/one")
@@ -436,6 +528,12 @@ test "new translation: starts a language, copies a page, and whatever goes wrong
         // What check says.
         let notes = audit_warnings_text(language_warnings("/s", load_site("/s", true)?))
         assert notes.contains("not in Deutsch yet") && notes.contains("content/docs/guide/two.md") && !notes.contains("content/docs/guide/one.md") && !notes.contains("changed after")
+        // The one with a draft is not to be copied again, and a file of the site hides no page unseen.
+        let begun = audit_warnings_text(language_warnings("/s", load_site("/s", false)?))
+        assert begun.contains("still a draft, so readers of Deutsch") && begun.contains("content/translations/de/docs/guide/one.md") && !begun.contains("new translation de content/docs/guide/one.md")
+        write_text_file("/s", "static/de/index.html", "x")?
+        assert audit_warnings_text(language_warnings("/s", load_site("/s", true)?)).contains("static/de/index.html")
+        std.sys.Fs.remove("/s/static/de/index.html")?
         pv_write("/s", "docs/guide/one.md", "title: One\norder: 7", "First, and more. [Two](two.md)")?
         pv_write("/s", "translations/de/docs/lost.md", "title: Lost", "x")?
         let later = audit_warnings_text(language_warnings("/s", load_site("/s", true)?))
@@ -482,7 +580,16 @@ test "languages: a build stops and names what is wrong, and a word that is missi
         let cfgs = language_configs(load_config("/s")?)
         assert ui_word(cfgs[1].ui, "search") == "Suche" && ui_word(cfgs[2].ui, "search") == "Sök" && ui_word(cfgs[2].ui, "menu") == "Menu" && ui_word(cfgs[3].ui, "search") == "Search"
         let notes = audit_warnings_text(language_warnings("/s", load_site("/s", false)?))
-        assert notes.contains("no words for menus and buttons in Klingon") && !notes.contains("buttons in Svenska")
+        let all = english_words().len()
+        assert notes.contains("buttons in Klingon, and $all of $all are missing") && notes.contains("buttons in Svenska, and ${all - 1u64} of $all are missing") && !notes.contains("buttons in Deutsch") && !notes.contains("no word of that name")
+        write_text_file("/s", "content/translations/de/site.yaml", "title: T\nui:\n  serch: Finden\n")?
+        write_text_file("/s", "site.yaml", "${std.sys.Fs.read_text("/s/site.yaml")?}ui: {nxt: On}\n")?
+        let wrong = audit_warnings_text(language_warnings("/s", load_site("/s", false)?))
+        assert wrong.contains("`ui` has `serch`") && wrong.contains("`ui` has `nxt`")
+        // A preview says what the build says about one language with a folder that nothing names.
+        write_text_file("/s", "site.yaml", yaml.replace("[en, de]", "[en]"))?
+        assert dv_build_error("/s") == "built" && Preview.open("/s", false).error == .None
+        assert audit_warnings_text(language_warnings("/s", load_site("/s", false)?)).contains("this folder is in no language of the site")
     }
 }
 

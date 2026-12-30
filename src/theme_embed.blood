@@ -484,7 +484,7 @@ const THEME_BASE_HTML: str = r##"<!doctype html>
   <meta name="generator" content="redpen">
   <link rel="icon" href="{{ site.icon | default("/favicon.svg") }}">
   {% if site.feed_url %}<link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="{{ site.feed_url }}">{% endif %}
-  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}{% for l in page.hreflang %}<link rel="alternate" hreflang="{{ l.code }}" href="{{ l.url }}">{% endfor %}
+  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}{% for l in hreflang %}<link rel="alternate" hreflang="{{ l.code }}" href="{{ l.url }}">{% endfor %}
   <meta property="og:site_name" content="{{ site.title }}">
   <meta property="og:title" content="{{ page.title | default(site.title) }}">
   <meta property="og:description" content="{{ page.description | default(site.description) }}">
@@ -552,7 +552,7 @@ const THEME_DOC_HTML: str = r#"{% extends "base.html" %}
 {% block main_class %}container container-wide{% endblock %}
 {% block head %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ page.shown_language | default(site.language) | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ shown_language | default(site.language) | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
   </script>
   {% if (page.breadcrumbs | length) > 1 %}
   <script type="application/ld+json">
@@ -574,8 +574,8 @@ const THEME_DOC_HTML: str = r#"{% extends "base.html" %}
     <div class="{% if page.has_toc %}doc-grid{% endif %}">
       <article class="doc">
         <header class="post-header">
-          <h1{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ page.title }}</h1>
-          {% if page.description %}<p class="lead"{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ page.description }}</p>{% endif %}
+          <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.title }}</h1>
+          {% if page.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description }}</p>{% endif %}
         </header>
         {% if page.has_toc %}
         <details class="toc-box{% if (page.toc | length) > 24 %} toc-long{% endif %}">
@@ -631,8 +631,8 @@ const THEME_INDEX_HTML: str = r#"{% extends "base.html" %}
 {% set hero = page.hero %}
 <section class="hero{% if hero.align == "center" or (not hero.align and site.theme.hero == "center") %} hero-center{% endif %}">
   {% if hero.label %}<p class="hero-label">{{ hero.label }}</p>{% endif %}
-  <h1{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ hero.title | default(page.title) | default(site.title) }}</h1>
-  {% if page.description or site.description %}<p class="lead"{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ page.description | default(site.description) }}</p>{% endif %}
+  <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ hero.title | default(page.title) | default(site.title) }}</h1>
+  {% if page.description or site.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description | default(site.description) }}</p>{% endif %}
   <div class="hero-actions">
     {% if hero.actions %}
     {% for item in hero.actions %}<a class="button{% if not loop.first %} secondary{% endif %}" href="{{ item.url }}">{{ item.title }}</a>
@@ -790,7 +790,7 @@ const THEME_PARTIALS_HEADER_HTML: str = r#"<header class="site-header">
       {% if site.page_script and site.search_index and page.url != "/search/" %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
       <a class="search-button" href="{{ site.search_url | default("/search/") }}" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span></a>
       {% endif %}
-      {% if page.languages %}{% include "partials/language-menu.html" %}{% endif %}{% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
+      {% if languages %}{% include "partials/language-menu.html" %}{% endif %}{% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
       {% if site.page_script and site.theme.switch %}{% include "partials/scheme-switch.html" %}{% endif %}
       {% if site.theme.menu == "label" %}<button type="button" class="menu-button menu-label" popovertarget="site-menu">{% include "partials/icon.html" with name="menu" %}{{ ui.menu }}</button>{% else %}<button type="button" class="icon-button menu-button" popovertarget="site-menu" aria-label="{{ ui.menu }}">{% include "partials/icon.html" with name="menu" %}</button>{% endif %}
     </div>
@@ -836,7 +836,7 @@ const THEME_PARTIALS_LANGUAGE_MENU_HTML: str = r#"<style>
 <details class="language-menu">
   <summary class="icon-button" aria-label="{{ ui.language }}">{% include "partials/icon.html" with name="language" %}</summary>
   <ul>
-    {% for l in page.languages %}<li><a href="{{ l.url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.current %} aria-current="true"{% endif %}><bdi>{{ l.name }}</bdi></a></li>
+    {% for l in languages %}<li><a href="{{ l.url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.current %} aria-current="true"{% endif %}><bdi>{{ l.name }}</bdi></a></li>
     {% endfor %}
   </ul>
 </details>

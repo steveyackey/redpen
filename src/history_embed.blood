@@ -987,7 +987,7 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
   {% include "partials/custom-bottom.html" %}
   {% include "partials/footer.html" %}{% if site.page_script %}{% include "partials/search-panel.html" %}{% endif %}
 <html lang="{{ site.language | default("en") }}"{% if site.text_dir == "rtl" %} dir="rtl"{% endif %}>
-  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}{% for l in page.hreflang %}<link rel="alternate" hreflang="{{ l.code }}" href="{{ l.url }}">{% endfor %}
+  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}{% for l in hreflang %}<link rel="alternate" hreflang="{{ l.code }}" href="{{ l.url }}">{% endfor %}
   <a class="skip-link" href="#main">{{ ui.skip }}</a>
 {% block title %}{{ page.title }} · {{ site.title }}{% endblock %}
 <section>
@@ -1091,10 +1091,10 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
       {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>Next</span>{{ next_doc.title }}</a>{% endif %}
   </div>
   <div class="docs-main">{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}
-  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ page.shown_language | default(site.language) | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ shown_language | default(site.language) | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
     <nav class="breadcrumbs" aria-label="{{ ui.breadcrumb }}">
-          <h1{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ page.title }}</h1>
-          {% if page.description %}<p class="lead"{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ page.description }}</p>{% endif %}
+          <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.title }}</h1>
+          {% if page.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description }}</p>{% endif %}
           <summary>{{ ui.on_this_page }}</summary>
           {% if page.updated %}<p>{{ ui.updated }} <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
           {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>{% endif %}
@@ -1182,8 +1182,8 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
       <span class="link-card-title">{{ topic.name }}</span>
       <span class="link-card-description">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</span>
     </a>
-  <h1{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ hero.title | default(page.title) | default(site.title) }}</h1>
-  {% if page.description or site.description %}<p class="lead"{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ page.description | default(site.description) }}</p>{% endif %}
+  <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ hero.title | default(page.title) | default(site.title) }}</h1>
+  {% if page.description or site.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description | default(site.description) }}</p>{% endif %}
     {% if site.has_docs %}<a class="button" href="{{ site.docs_url }}">{{ ui.read_docs }}</a>{% endif %}
     {% if site.blog_path %}<a class="button{% if site.has_docs %} secondary{% endif %}" href="/{{ site.blog_path }}/">{{ ui.read_blog }}</a>{% endif %}
     <h2 id="latest-posts">{{ ui.latest_posts }}</h2>
@@ -1295,7 +1295,7 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
     <nav class="site-nav" aria-label="{{ ui.main_menu }}">
       {% if site.page_script and site.search_index and page.url != "/search/" %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
       <a class="search-button" href="{{ site.search_url | default("/search/") }}" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span></a>
-      {% if page.languages %}{% include "partials/language-menu.html" %}{% endif %}{% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
+      {% if languages %}{% include "partials/language-menu.html" %}{% endif %}{% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
       {% if site.theme.menu == "label" %}<button type="button" class="menu-button menu-label" popovertarget="site-menu">{% include "partials/icon.html" with name="menu" %}{{ ui.menu }}</button>{% else %}<button type="button" class="icon-button menu-button" popovertarget="site-menu" aria-label="{{ ui.menu }}">{% include "partials/icon.html" with name="menu" %}</button>{% endif %}
 {% for item in site.links %}<li><a class="icon-button" href="{{ item.url }}" aria-label="{{ item.title }}">{% include "partials/icon.html" with name=item.icon %}</a></li>{% endfor %}
 {% if name == "search" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm9 2-4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -1332,7 +1332,7 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
 <details class="language-menu">
   <summary class="icon-button" aria-label="{{ ui.language }}">{% include "partials/icon.html" with name="language" %}</summary>
   <ul>
-    {% for l in page.languages %}<li><a href="{{ l.url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.current %} aria-current="true"{% endif %}><bdi>{{ l.name }}</bdi></a></li>
+    {% for l in languages %}<li><a href="{{ l.url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.current %} aria-current="true"{% endif %}><bdi>{{ l.name }}</bdi></a></li>
 {# What `theme` in site.yaml changes. The values are yours, so they are written as they are, without "<". #}
 {% if site.theme %}
 {% set t = site.theme %}

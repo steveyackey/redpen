@@ -74,15 +74,36 @@ priv fn language_entries(setting: Value) -> Vec<(str, str)> {
     out
 }
 
-/// Read `languages` into `cfg`. A site without translations may have used the name for its own templates, so
-/// a list of several means something only when the folder of the translations is there.
+/// Why the entries of `languages` mean nothing yet, or an empty text. A site may have used the name for its own
+/// templates before there was this setting, and has to build as it did. So a list of several counts only with a
+/// folder of translations that is no part of another one, and a list of one when it can only be the language.
+priv fn idle_languages(root: str, cfg: SiteConfig, entries: Vec<(str, str)>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if entries.len() == 1u64 {
+        let (code, name) = entries[0]
+        let known = is_language_code(code) && (!name.is_empty() || !language_name(code).is_empty())
+        if known && (value_get(cfg.raw, "language") is .Null || cfg.language == code) { return "" }
+        return "`languages` has no effect with one entry that is not the `language` of the site"
+    }
+    if !std.sys.Fs.exists("$root/$TRANSLATIONS_DIR")? { return "`languages` has no effect before there is a translation. Start one with `redpen new translation ${entries[1].0}`" }
+    let around = folder_around_translations(cfg)
+    if around.is_empty() { "" } else { "`languages` has no effect, because $around" }
+}
+
+/// Why translations would be pages of the main language, or an empty text.
+priv fn folder_around_translations(cfg: SiteConfig) -> str {
+    for dir in [cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone()] {
+        let plain = path_from("", dir) ?? ""
+        if plain.is_empty() || TRANSLATIONS_DIR == plain || TRANSLATIONS_DIR.starts_with("$plain/") { return "the folder `$dir` holds `$TRANSLATIONS_DIR` too, so translations would be pages of the main language. Give posts, pages, and docs folders of their own" }
+    }
+    ""
+}
+
+/// Read `languages` into `cfg`.
 priv fn read_languages(root: str, mut cfg: SiteConfig) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     let entries = language_entries(value_get(cfg.raw, "languages"))
     if entries.is_empty() { return }
-    if entries.len() > 1u64 && !std.sys.Fs.exists("$root/$TRANSLATIONS_DIR")? {
-        cfg.languages_idle = true
-        return
-    }
+    cfg.languages_idle = idle_languages(root, cfg, entries)?
+    if !cfg.languages_idle.is_empty() { return }
     let problems: Vec<str> = Vec.new()
     let seen: Set<str> = Set.new()
     let found: Vec<Language> = Vec.new()
@@ -113,10 +134,6 @@ priv fn read_languages(root: str, mut cfg: SiteConfig) needs { std.sys.Fs } fail
             if WHOLE_SITE_SETTINGS.contains("|$key|") { problems.push("`$file` has `$key`, which holds for the whole site. It belongs in the `site.yaml` at the top") }
         }
     }
-    for dir in [cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone()] {
-        let plain = path_from("", dir) ?? ""
-        if found.len() > 1u64 && (plain.is_empty() || TRANSLATIONS_DIR == plain || TRANSLATIONS_DIR.starts_with("$plain/")) { problems.push("the folder `$dir` holds `$TRANSLATIONS_DIR` too, so translations would be pages of the main language. Give posts, pages, and docs folders of their own") }
-    }
     cfg.language_problems = problems
     // The words of the main language, with those that the site changes.
     let own = if found.is_empty() { value_empty_map() } else { value_get(cfg.raw, "ui") }
@@ -141,7 +158,8 @@ priv fn language_config(main: SiteConfig, i: u64) -> SiteConfig {
     cfg.lang = l.code.clone()
     cfg.language = l.code.clone()
     cfg.files_url = main.base_url.clone()
-    cfg.base_url = if main.base_url.is_empty() { "" } else { join_url(main.base_url, "/${l.code}") }
+    // Without one, addresses start at the top of the domain, and those of a language at `/de`.
+    cfg.base_url = join_url(main.base_url, "/${l.code}")
     cfg.ui = language_words(l.code, main.ui, value_get(l.texts, "ui"))
     cfg.raw = merged_texts(main.raw, l.texts)
     cfg.raw = map_value_put(cfg.raw, "language", Value.Str(l.code.clone()))
@@ -181,7 +199,7 @@ priv fn merged_texts(base: Value, own: Value) -> Value {
 /// What the settings of the languages get wrong, and folders that no entry names.
 priv fn unlisted_languages(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = Vec.new()
-    if cfg.languages.is_empty() { return out }
+    if cfg.languages.len() < 2u64 { return out }
     for entry in std.sys.Fs.list("$root/$TRANSLATIONS_DIR") ?? Vec.new() {
         if entry.hidden || entry.name.starts_with(".") || !(entry.kind is .Dir) { continue }
         if !cfg.languages.slice(1u64, cfg.languages.len()).any(|l| l.code == entry.name) { out.push(entry.name.clone()) }
@@ -528,10 +546,19 @@ priv fn language_link(peers: Vec<LanguageSite>, from: u64, to: u64, url: str) ->
     if from == to { url.clone() } else if to == 0u64 { "/${peers[0].code}$url" } else { "${peers[to].prefix}$url" }
 }
 
-/// Tell the page about the languages it is in.
-priv fn with_languages(b: SiteBuild, move page: Value) -> Value {
-    if b.peers.len() < 2u64 { return page }
-    let url = value_str_or(page, "url", "")
+/// Where `in_language` leaves the language of a page that shows the original, for `tell_languages`. Frontmatter
+/// can't have this name.
+const SHOWN: str = "\u{0}shown"
+
+/// Tell the templates about the languages that the page is in. The values stand beside `page`, since a site may
+/// have fields of these names in its frontmatter.
+priv fn tell_languages(b: SiteBuild, mut ctx: Map<str, Value>) {
+    if b.peers.len() < 2u64 { return }
+    let (url, shown) = if ctx.get_view("page") is .Some(page) { (value_str_or(page, "url", ""), value_str_or(page, SHOWN, "")) } else { ("", "") }
+    if !shown.is_empty() {
+        ctx.insert("shown_language", Value.Str(shown.clone()))
+        ctx.insert("shown_dir", Value.Str(language_dir(shown)))
+    }
     let key = b.peers[b.own].keys.lookup(url) ?? ""
     let menu: Vec<Value> = Vec.with_capacity(b.peers.len())
     let offers: Vec<(str, str)> = Vec.new()
@@ -547,13 +574,13 @@ priv fn with_languages(b: SiteBuild, move page: Value) -> Value {
         m.insert("current", Value.Bool(i == b.own))
         m.insert("translated", Value.Bool(if there is .Some(t) { t.translated } else { i == b.own }))
         menu.push(.Map(m))
-        if there is .Some(t) && t.offered && !p.base_url.is_empty() {
+        if there is .Some(t) && t.offered && !b.cfg.files_url.is_empty() {
             offers.push((p.code.clone(), join_url(p.base_url, t.url)))
             if i == 0u64 { offers.push(("x-default", join_url(p.base_url, t.url))) }
             if i == b.own && t.url == url { own_offer = true }
         }
     }
-    page = map_value_put(page, "languages", Value.List(menu))
+    ctx.insert("languages", Value.List(menu))
     let list: Vec<Value> = Vec.new()
     let others = offers.any(|o| o.0 != "x-default" && o.0 != b.peers[b.own].code)
     if own_offer && others {
@@ -564,8 +591,7 @@ priv fn with_languages(b: SiteBuild, move page: Value) -> Value {
             list.push(.Map(m))
         }
     }
-    page = map_value_put(page, "hreflang", Value.List(list))
-    page
+    ctx.insert("hreflang", Value.List(list))
 }
 
 /// The values of the page of `d` that depend on the language.
@@ -578,8 +604,7 @@ priv fn in_language(b: SiteBuild, d: Doc, move page: Value) -> Value {
     if d.stand_in.is_empty() { return page }
     page = map_value_put(page, "permalink", Value.Str(main_permalink(b, d.url)))
     if b.cfg.markdown_mirrors { page = map_value_put(page, "markdown_url", Value.Str("/${d.stand_in}/${d.markdown_path}")) }
-    page = map_value_put(page, "shown_language", Value.Str(d.stand_in.clone()))
-    map_value_put(page, "shown_dir", Value.Str(language_dir(d.stand_in)))
+    map_value_put(page, SHOWN, Value.Str(d.stand_in.clone()))
 }
 
 /// The full address of a page of the main site, or one that leads there on a site without `base_url`.
@@ -601,7 +626,9 @@ priv fn page_permalink(b: SiteBuild, url: str, shown: str) -> str {
 priv fn language_problems(b: SiteBuild, l: SiteBuild) -> Vec<str> {
     let out = site_problems(l)
     let top = "/${ascii_lower(l.cfg.lang)}/"
+    let main = "/${ascii_lower(b.cfg.language)}/"
     for d in language_docs(b) {
+        if ascii_lower(d.url).starts_with(main) { out.push("`${doc_file(b.cfg, d)}` has the address ${d.url}. In other languages, links to $main lead to the main one, whose addresses don't start with its code. Give the page another `url`, and keep this one under `aliases`") }
         if ascii_lower(d.url).starts_with(top) { out.push("`${doc_file(b.cfg, d)}` has the address ${d.url}, which belongs to the language `${l.cfg.lang}`. Move it to `${translations_of(l.cfg.lang)}`, or give it another `url`") }
     }
     out

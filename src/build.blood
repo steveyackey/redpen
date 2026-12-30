@@ -1008,7 +1008,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
 
 /// Render a page, which gets to know the languages it is in.
 priv fn render_page_of(b: SiteBuild, template: str, shared: Map<str, Value>, mut ctx: Map<str, Value>) -> str fails { TemplateError } {
-    if !b.peers.is_empty() { if ctx.remove("page") is .Some(page) { ctx.insert("page", with_languages(b, page)) } }
+    tell_languages(b, mut ctx)
     render_with(b.ts, template, shared, ctx)?
 }
 

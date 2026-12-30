@@ -50,7 +50,7 @@ pub struct SiteConfig {
     pub languages: Vec<Language>
     /// What is wrong with `languages`, and whether it has no effect because there are no translations.
     pub language_problems: Vec<str>
-    pub languages_idle: bool
+    pub languages_idle: str
     /// The language that these settings are for, or empty for the main one.
     pub lang: str
     /// The words of the theme and of generated pages.
@@ -105,7 +105,7 @@ pub fn default_config() -> SiteConfig {
         versions_problems: Vec.new(),
         languages: Vec.new(),
         language_problems: Vec.new(),
-        languages_idle: false,
+        languages_idle: "",
         lang: "",
         ui: english_words(),
         files_url: "",
@@ -218,6 +218,7 @@ pub fn site_value_with_docs(cfg: SiteConfig, feed_url: str, has_docs: bool) -> V
     m.insert("paginate_tags", Value.Bool(cfg.paginate_tags))
     m.insert("related_count", Value.UInt(cfg.related_count))
     m.insert("feed_url", Value.Str(feed_url.clone()))
-    if !cfg.languages.is_empty() { m.insert("text_dir", Value.Str(language_dir(cfg.language))) }
+    // A site may have had a `text_dir` of its own. It is right for the main language only.
+    if !cfg.languages.is_empty() && (!cfg.lang.is_empty() || value_get(cfg.raw, "text_dir") is .Null) { m.insert("text_dir", Value.Str(language_dir(cfg.language))) }
     Value.Map(m)
 }

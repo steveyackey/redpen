@@ -4,8 +4,8 @@
 {% set hero = page.hero %}
 <section class="hero{% if hero.align == "center" or (not hero.align and site.theme.hero == "center") %} hero-center{% endif %}">
   {% if hero.label %}<p class="hero-label">{{ hero.label }}</p>{% endif %}
-  <h1{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ hero.title | default(page.title) | default(site.title) }}</h1>
-  {% if page.description or site.description %}<p class="lead"{% if page.shown_language %} lang="{{ page.shown_language }}" dir="{{ page.shown_dir }}"{% endif %}>{{ page.description | default(site.description) }}</p>{% endif %}
+  <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ hero.title | default(page.title) | default(site.title) }}</h1>
+  {% if page.description or site.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description | default(site.description) }}</p>{% endif %}
   <div class="hero-actions">
     {% if hero.actions %}
     {% for item in hero.actions %}<a class="button{% if not loop.first %} secondary{% endif %}" href="{{ item.url }}">{{ item.title }}</a>

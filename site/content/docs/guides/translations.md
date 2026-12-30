@@ -51,7 +51,7 @@ No JavaScript is needed for any of it.
 
 ## Keep up with changes
 
-`redpen check` lists, for each language, the docs that are not translated, translations whose original has changed since, and translations whose original is gone. None of these stops a build.
+`redpen check` lists, for each language, the docs that are not translated, drafts of translations, translations whose original has changed since, translations whose original is gone, and words that redpen has none for in that language. None of these stops a build.
 
 It knows that an original has changed from `translation_of` in the translation, which `redpen new translation` writes. When you have brought a translation up to date, copy the new value from the message into it. redpen never changes a translation by itself.
 
@@ -70,7 +70,7 @@ The [list of words](../reference/template-context.md#words) is in the reference.
 
 A language that redpen has no name for needs one: `languages: [en, {code: tlh, name: tlhIngan Hol}]`.
 
-A site in one language that is not English gets the words with a list of one: `languages: [de]`.
+A site in one language that is not English gets the words with a list of one: `languages: [de]`. If the site has `language` too, it must be the same.
 
 ## With versions of the docs
 
@@ -85,7 +85,7 @@ Take it out of `languages` and delete its folder. Without the rest of the settin
 `redpen update` brings the language menu, the words, and the layout from right to left to sites that use the default theme. If you changed the header, run `redpen update` first, then add this line where the menu should be:
 
 ```html title="templates/partials/header.html"
-{% if page.languages %}{% include "partials/language-menu.html" %}{% endif %}
+{% if languages %}{% include "partials/language-menu.html" %}{% endif %}
 ```
 
 `redpen check` tells you when your templates have no way to the other languages. The values behind it are in the [template context reference](../reference/template-context.md#languages).

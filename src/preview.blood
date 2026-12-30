@@ -203,7 +203,7 @@ priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.s
 /// How the files with settings stand now.
 priv fn config_marks(p: Preview) -> Vec<Option<std.sys.Stat>> needs { std.sys.Fs } {
     let out = [stat_or_none("${p.root}/site.yaml")]
-    if p.cfg.languages.len() < 2u64 && !p.cfg.languages_idle { return out }
+    if p.cfg.languages.len() < 2u64 && p.cfg.languages_idle.is_empty() { return out }
     out.push(stat_or_none("${p.root}/$TRANSLATIONS_DIR"))
     for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { out.push(stat_or_none("${p.root}/${translations_of(p.cfg.languages[i].code)}/site.yaml")) }
     out

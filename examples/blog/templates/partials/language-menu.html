@@ -11,7 +11,7 @@
 <details class="language-menu">
   <summary class="icon-button" aria-label="{{ ui.language }}">{% include "partials/icon.html" with name="language" %}</summary>
   <ul>
-    {% for l in page.languages %}<li><a href="{{ l.url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.current %} aria-current="true"{% endif %}><bdi>{{ l.name }}</bdi></a></li>
+    {% for l in languages %}<li><a href="{{ l.url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.current %} aria-current="true"{% endif %}><bdi>{{ l.name }}</bdi></a></li>
     {% endfor %}
   </ul>
 </details>
