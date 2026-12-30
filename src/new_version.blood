@@ -125,7 +125,8 @@ priv fn copy_docs(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace
         let .Some(was) = old.lookup(d.source) else { continue }
         for a in was.aliases {
             for key in [address_key(a), address_key(site_link(before, a))] {
-                if !moves.known.contains(key) { moves.moved.insert(key.clone(), MovedPage { url: d.url.clone(), md: "" }) }
+                // Of two pages with one alias, the first has it, as in `_redirects`.
+                if !moves.known.contains(key) && !moves.moved.contains(key) { moves.moved.insert(key.clone(), MovedPage { url: d.url.clone(), md: "" }) }
             }
         }
     }

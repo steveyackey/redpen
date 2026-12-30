@@ -485,7 +485,7 @@ test "versions: addresses outside the docs stay with the current page, and no tw
 test "versions: `check` names links in old pages that lead to the current docs, however they are written" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         pv_site("/s")?
-        pv_write("/s", "docs/moved.md", "title: Moved\naliases: [/docs/was/]", "x")?
+        pv_write("/s", "docs/moved.md", "title: Moved\naliases: [/docs/was/, /about/, /search/]", "x")?
         write_text_file("/s", "site.yaml", "${std.sys.Fs.read_text("/s/site.yaml")?}allow_raw_html: true\n")?
         assert new_version("/s", "2", "1").is_ok()
         let base = load_config("/s")?.base_url
@@ -494,7 +494,7 @@ test "versions: `check` names links in old pages that lead to the current docs, 
             let found = version_warnings(load_site("/s", false)?).filter(|w| w.message.contains("leads from an old version"))
             assert "$link ${found.len()}" == "$link 1"
         }
-        for link in ["<a href=/docs/1/guide/one/>x</a>", "[x](guide/one.md)", "[x](/about/)", "[x](https://other.example/docs/guide/one/)"] {
+        for link in ["<a href=/docs/1/guide/one/>x</a>", "[x](guide/one.md)", "[x](/about/)", "[x](/search/)", "[x](https://other.example/docs/guide/one/)"] {
             pv_write("/s", "docs-versions/1/links.md", "title: Links", link)?
             assert "$link ${version_warnings(load_site("/s", false)?).filter(|w| w.message.contains("leads from an old version")).len()}" == "$link 0"
         }
@@ -529,6 +529,7 @@ test "versions: a link follows an alias only where a build does" {
             assert load_config("/s")?.base_url == base
             pv_write("/s", "docs/install.md", "title: Install", "x")?
             pv_write("/s", "docs/setup.md", "title: Setup\naliases: [/docs/install/, /about/, $at/docs/old/]", "x")?
+            pv_write("/s", "docs/z.md", "title: Z\naliases: [/docs/old/]", "x")?
             pv_write("/s", "docs/l.md", "title: L", "[a](/docs/install/) [b](install.md) [c](/about/) [d]($at/docs/old/) [e]($base/docs/install/)")?
             let made = new_version("/s", "2", "1")
             assert (if made is .Err(why) { why } else { "" }) == ""
