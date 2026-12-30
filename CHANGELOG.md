@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.23.0](https://github.com/steveyackey/redpen/compare/v0.22.0...v0.23.0) (2026-12-30)
+
+### Features
+
+* **editor:** say when a hook failed, and run it again ([5dd95bf](https://github.com/steveyackey/redpen/commit/5dd95bf18813284a9a8bb0ad2e66e2e8756c7593))
+
+### Bug Fixes
+
+* **editor:** keep naming the hook on a page that its last run left alone ([097071a](https://github.com/steveyackey/redpen/commit/097071abe011e90026f6c21658c58f5d587bab2f))
+* **editor:** let go of the page list wherever a press ends, and say only what is true about hooks ([6a1655f](https://github.com/steveyackey/redpen/commit/6a1655f7304c4cc631b4ae73c0c6de04c6d4ad6a))
+
 ## [0.22.0](https://github.com/steveyackey/redpen/compare/v0.21.0...v0.22.0) (2026-12-30)
 
 ### Features
