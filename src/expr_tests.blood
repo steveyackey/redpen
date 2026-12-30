@@ -3,7 +3,8 @@ namespace redpen
 /// Evaluate an expression against a context map. Unknown names yield `Null`.
 priv fn eval_expr(e: Expr, ctx: Map<str, Value>) -> Value {
     let none: Map<str, Value> = Map.new()
-    eval_in(e, Env { page: ctx, shared: none, frame: .None }, none)
+    let sets: Map<str, Slot> = Map.new()
+    eval_in(e, Env { page: ctx, shared: none, frame: .None }, sets)
 }
 
 priv fn expr_test_eval(src: str, ctx: Map<str, Value>) -> str {

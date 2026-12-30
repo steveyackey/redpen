@@ -27,11 +27,12 @@
    - Shortcode + link integration: HTML expands all shortcodes (including new cards/steps and titled code frames) and rewrites `.md` links; mirrors/llms get the same addresses, and `scripts/check-copies.mjs` checks that each of them leads to a file; search `text` keeps links as written.
    - XSS/SEO security tests: `<script>` in title/tags/body/attributes is escaped where needed; shortcode attributes and `figure`/`link-card`/`card` URLs escaped/allowlisted; feed XML escapes `& < >`; markdown raw HTML escaped by default and only rendered with explicit `raw_html`/`allow_raw_html` opt-in; search page static catalog escapes entries.
    - `src/regression_tests.blood` holds one test per fixed bug; each was seen failing before its fix. Add one with every bug fix.
-3. **Seeded/property-style tests:** Blood `(seed: u64)` tests / `--seeds` for slug idempotency, escape round-trips, and safe path rejection; optionally `pkg/verify` properties if added as test dep.
+3. **Seeded/property-style tests:** Blood `(seed: u64)` tests, whose name says "across seeds". `blood test` runs 8 cases of each, `scripts/check.sh` runs 200, always the same ones, and `.github/workflows/properties.yml` runs 20,000 new ones each night. A failure prints its seed and a `blood test --replay …` command. `blood test --seeds N` runs more cases of the seeded tests, and only those.
+   - `src/speed_tests.blood` compares each shortcut that makes redpen fast with the slow and simple way to the same result: borrowed template values with copied ones, the early stop in related posts with a full scan, one navigation marked for each docs page with a new one per page, and the text search with a look at every byte. Add a test there with every new shortcut.
 4. **CLI tests:** run `redpen` commands with `std.sys.Stdio.Capture`, `std.sys.Env.Test`, and `MemFs`/TempDir for `build`, `serve` (local loopback requests where feasible), `search` (human/`--json`/filters/empty exit 0/errors exit 1), `audit` (pass/fail + `--json`), `new` (site/post/page/doc/section flags), `list`, `inspect --json` (docs/config/routes/sidebar), `check`, `bench`, `--json` error output; exit codes 0/1/2.
 5. **Performance checks:** `scripts/bench.sh` for end-to-end builds and A/B comparison, `blood bench` for the hot-path micro-benchmarks in `src/micro_bench.blood` (see `optimization.md`); `redpen bench` smoke test; regression ceiling on synthetic build; assert linear-ish scaling and output file counts. Also run `blood test --release`.
 6. **Built-site gates (examples, audit, sync, e2e):**
-   - `scripts/check.sh`: fast gate: `scripts/sync-skill.sh --check`, `scripts/sync-theme.sh --check`, `scripts/sync-editor.sh --check`, `scripts/sync-history.sh --check`, `blood check`, `blood test`, `blood lint`, then fresh `examples/blog` + `examples/docs` builds and `redpen audit` in temp dirs (`--quick` skips examples; re-execs via `nix develop` if needed). Run `scripts/sync-skill.sh` after editing the skill and `scripts/sync-theme.sh` after theme edits.
+   - `scripts/check.sh`: fast gate: `scripts/sync-skill.sh --check`, `scripts/sync-theme.sh --check`, `scripts/sync-editor.sh --check`, `scripts/sync-history.sh --check`, `blood check`, `blood lint`, `blood test`, then fresh `examples/blog` + `examples/docs` builds and `redpen audit` in temp dirs (`--quick` skips examples; re-execs via `nix develop` if needed). Run `scripts/sync-skill.sh` after editing the skill and `scripts/sync-theme.sh` after theme edits.
    - `scripts/sync-skill.sh --check` (fails on `src/skill_embed.blood` drift; also `checks.skill-sync` in flake)
    - `blood check`
    - `blood lint`
@@ -60,6 +61,7 @@
 - `scripts/check-versions.sh` verifies `package.blood`, `flake.nix`, and `src/cli.blood` versions agree (run in `scripts/check.sh`).
 - `scripts/set-version.sh` is tested by setting a temporary version and restoring it; semantic-release config is dry-run validated.
 - Release workflow builds portable binaries for Linux x86_64/arm64 and macOS arm64, checks they do not link `/nix/store`, and runs `scripts/smoke.sh` with the macOS one on a Mac when GitHub has one free.
+- `.github/workflows/check.yml` runs `scripts/check.sh` on pull requests and pushes to `main`.
 - `.github/workflows/windows.yml` runs on pull requests and pushes to `main`: the test suite, both example sites, `site/`, and a new site compared byte for byte with a Linux build, `scripts/smoke.sh`, and `scripts/test-install.ps1` in both PowerShells. The program then runs on Windows on ARM.
 - `scripts/smoke.sh BIN` serves and edits a site over HTTP with a built program, on any system.
 - Windows path rules take the system as an argument (`safe_rel_path_on`, `sanitize_request_path_on`), so `src/windows_tests.blood` checks them everywhere.
@@ -69,5 +71,6 @@
 - Fixed dates/fixtures; no network in tests (loopback-only `redpen serve` tests excepted); no wall-clock timestamps embedded in output.
 - Tests use `std.sys.MemFs` or `std.r#test.TempDir` and never write to the repo.
 - Avoid `let mut` (old syntax), use `priv fn` for test helpers when appropriate, avoid assertless tests, keep big tests split into focused cases.
+- Tests run side by side, so one long test holds up the whole run. Share the cases of a test that takes seconds out over several, as "a site from any release" in `src/theme_update_tests.blood` does.
 - Every module has sibling `*_tests.blood`; tests are fast and parallelizable.
 - Fixture sites for gates live in test-owned temp dirs / MemFs; examples (`examples/blog`, `examples/docs`) are verified by building + auditing them separately. Generated outputs under `public/` and `examples/*/public/` are never hand-edited or committed as fixtures.

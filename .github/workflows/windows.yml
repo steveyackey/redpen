@@ -14,6 +14,7 @@ concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 
+# The first three jobs run side by side, and so do the two that need the program.
 jobs:
   # What Linux builds from the same sources, to compare with.
   reference:
@@ -43,24 +44,51 @@ jobs:
           path: reference.tar
           retention-days: 1
 
-  windows:
-    needs: reference
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/blood-windows
+      - name: Build
+        shell: bash
+        run: scripts/build-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redpen-windows-x86_64
+          path: redpen-windows-x86_64.zip*
+          retention-days: 3
+
+  test:
     runs-on: windows-2025
     timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/blood-windows
+      - name: Test
+        shell: bash
+        run: |
+          set -euo pipefail
+          blood pkg fetch
+          blood check
+          # On Windows, the tests of update-theme build whole sites on the disk instead of in memory, all at the
+          # same time. That is slow, and more so on some runners, so a test may take longer than the usual 30 seconds.
+          blood test --release --timeout 120 --slowest 12
+
+  windows:
+    needs: [reference, build]
+    runs-on: windows-2025
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/blood-windows
-      - name: Build
-        run: scripts/build-windows.sh
-      - name: Test
-        run: |
-          blood check
-          # On Windows, the tests of update-theme build whole sites on the disk instead of in memory, all at the
-          # same time. That is slow, and more so on some runners, so a test may take longer than the usual 30 seconds.
-          blood test --release --timeout 120 --slowest 12
+      - uses: actions/download-artifact@v4
+        with:
+          name: redpen-windows-x86_64
+      - name: Unpack the program
+        run: 7z x -y -odist redpen-windows-x86_64.zip > /dev/null
       - uses: actions/download-artifact@v4
         with:
           name: reference
@@ -109,15 +137,10 @@ jobs:
       - name: Installer in Windows PowerShell 5.1
         shell: powershell
         run: scripts/test-install.ps1 -Assets .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: redpen-windows-x86_64
-          path: redpen-windows-x86_64.zip*
-          retention-days: 3
 
   # The same program on Windows on ARM, which runs x86-64 code.
   arm:
-    needs: windows
+    needs: build
     runs-on: windows-11-arm
     timeout-minutes: 20
     steps:

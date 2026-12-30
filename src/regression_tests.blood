@@ -209,7 +209,7 @@ test "regression: a case-only rename keeps the new page" {
 }
 
 test "regression: audit decodes URLs and sees disguised scripts" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         let head = "<meta name=\"description\" content=\"d\"><link rel=\"canonical\" href=\"https://x/\"><h1 id=\"café\">x</h1>"
         reg_write("/o/café/index.html", head)?
         reg_write("/o/a&b/index.html", head)?

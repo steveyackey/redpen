@@ -99,7 +99,7 @@ priv fn page_warnings(mut found: Findings, rel: str, html: str) -> PageFacts {
             continue
         }
         if first == '/' {
-            let end = find_from(html, lt, ">") ?? html.len() - 1u64
+            let end = find_from(html, lt, ">") ?? html.len()
             let name = ascii_lower(html[lt + 2u64..std.num.max(lt + 2u64, end)].trim())
             if name == "label" && labels > 0u64 { labels -= 1u64 }
             if !open.is_empty() && name == open {
@@ -124,8 +124,8 @@ priv fn page_warnings(mut found: Findings, rel: str, html: str) -> PageFacts {
         i = tag.next
         if name == "script" || name == "style" {
             let end = audit_find_ci(html, i, "</$name")
-            let body = html[i..if end == u64.MAX { html.len() } else { end }].clone()
             if name == "script" && attr_text(tag, "type") == "application/ld+json" {
+                let body = html[i..if end == u64.MAX { html.len() } else { end }].clone()
                 if body.contains("\"WebSite\"") { facts.has_website = true }
                 if body.contains("\"BreadcrumbList\"") { breadcrumb_warnings(mut found, rel, body) }
             }
@@ -133,8 +133,10 @@ priv fn page_warnings(mut found: Findings, rel: str, html: str) -> PageFacts {
             i = end
             continue
         }
-        let label = attr_text(tag, "aria-label")
-        let named = !label.is_empty() || !attr_text(tag, "aria-labelledby").is_empty() || !attr_text(tag, "title").is_empty()
+        let is_field = name == "input" || name == "select" || name == "textarea"
+        let has_name = is_field || name == "a" || name == "button" || !open.is_empty()
+        let label = if has_name { attr_text(tag, "aria-label") } else { "" }
+        let named = has_name && (!label.is_empty() || !attr_text(tag, "aria-labelledby").is_empty() || !attr_text(tag, "title").is_empty())
         if name == "html" { has_lang = !attr_text(tag, "lang").is_empty() } else if name == "title" {
             if facts.title.is_empty() { facts.title = plain_text(html[i..find_from(html, i, "<") ?? html.len()]) }
         } else if name == "meta" {
@@ -163,7 +165,7 @@ priv fn page_warnings(mut found: Findings, rel: str, html: str) -> PageFacts {
             labels += 1u64
             let target = attr_text(tag, "for")
             if !target.is_empty() { labelled.insert(target) }
-        } else if name == "input" || name == "select" || name == "textarea" {
+        } else if is_field {
             let kind = ascii_lower(attr_text(tag, "type"))
             if !"|hidden|submit|button|reset|image|".contains("|$kind|") { fields.push(AuditField { id: attr_text(tag, "id"), named: named || labels > 0u64 }) }
         } else if name == "button" || (name == "a" && audit_find_attr_value(tag.attrs, "href") is .Some(_)) {
@@ -243,15 +245,17 @@ priv fn sitemap_warnings(mut found: Findings, out_root: str, canonicals: Vec<(st
     }
 }
 
-/// Warnings for the HTML files `pages` of the built site in `out_root`.
-priv fn audit_warnings(out_root: str, pages: Vec<str>, today: str) -> Vec<AuditWarning> needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Warnings for the HTML files of the built site in `out_root`, which `pages` has in order.
+priv fn audit_warnings(out_root: str, pages: Vec<PageAudit>, today: str) -> Vec<AuditWarning> needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Findings = no_findings()
     let titles: Findings = no_findings()
     let descriptions: Findings = no_findings()
     let canonicals: Vec<(str, str)> = Vec.new()
     let noindex: Set<str> = Set.new()
-    for rel in pages {
-        let facts = page_warnings(mut found, rel, audit_read_text(join_path(out_root, rel))?)
+    for page in pages {
+        let rel = page.rel
+        let facts = page.facts
+        for w in page.found.list { warn(mut found, w.message, rel) }
         if rel == "index.html" && !facts.has_website { warn(mut found, "home page without WebSite data (JSON-LD), which tells search engines the site name", rel) }
         if rel == "404.html" { continue }
         if facts.robots.contains("noindex") || facts.robots.contains("none") { noindex.insert(rel.clone()) }
