@@ -27,11 +27,10 @@ test "update compares semver" {
     assert !update_is_newer("bad", "0.1.0")
 }
 
-test "update reads release tag from github json" {
-    let json = "{\"url\":\"x\",\"tag_name\":\"v1.4.2\",\"name\":\"v1.4.2\"}"
-    assert (update_tag_from_json(json) ?? "") == "v1.4.2"
-    assert update_tag_from_json("{}") is .None
-    assert update_tag_from_json("not json") is .None
+test "update reads the release tag from the address that GitHub leads to" {
+    assert update_tag_from_url("https://github.com/steveyackey/redpen/releases/tag/v1.4.2") == .Some("v1.4.2")
+    // Without a release, GitHub leads to the list of them.
+    for url in ["https://github.com/steveyackey/redpen/releases", "https://github.com/login", "https://github.com/x/releases/tag/nightly", "https://github.com/x/releases/tag/v1.2.3/tag/v1.2.3", ""] { assert update_tag_from_url(url) is .None }
     assert (update_version_text("v1.4.2")) == "1.4.2"
     assert (update_version_text("1.4.2")) == "1.4.2"
 }
@@ -48,10 +47,3 @@ test "update names the nix command that works" {
     for text in [UPDATE_USAGE, UPDATE_NIX_MANAGED] { assert text.contains("`nix profile upgrade redpen`") }
 }
 
-test "update needs the asset and its checksum in the release" {
-    let both = "{\"tag_name\":\"v1.0.0\",\"assets\":[{\"name\":\"a.zip\"},{\"name\":\"b.zip\"},{\"name\":\"a.zip.sha256\"}]}"
-    assert update_has_asset(both, "a.zip")
-    assert !update_has_asset(both, "b.zip")
-    assert !update_has_asset("{\"tag_name\":\"v1.0.0\",\"assets\":[]}", "a.zip")
-    assert !update_has_asset("", "a.zip")
-}

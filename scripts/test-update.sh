@@ -29,14 +29,22 @@ release() {
   tar -czf "$WORK/release/$ASSET" -C "$WORK/pack" redpen
   (cd "$WORK/release" && sha256sum "$ASSET" > "$ASSET.sha256")
 }
-printf '{"tag_name":"v%s","assets":[{"name":"%s"},{"name":"%s.sha256"}]}' "$TO" "$ASSET" "$ASSET" > "$WORK/release/latest"
 cat > "$WORK/fake/curl" <<EOF
 #!/bin/sh
 [ ! -e "$WORK/offline" ] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 to=/dev/stdout
-for a in "\$@"; do [ "\$last" != -o ] || to=\$a; last=\$a; done
+for a in "\$@"; do case "\$a" in -I|-IL) head=\$a ;; esac; [ "\$last" != -o ] || to=\$a; last=\$a; done
 echo "\$last" >> "$WORK/asked"
-cat "$WORK/release/\$(basename "\$last")" > "\$to"
+file="$WORK/release/\$(basename "\$last")"
+case "\$last" in
+  https://github.com/steveyackey/redpen/releases/latest) printf 'https://github.com/steveyackey/redpen/releases/tag/v$TO'; exit 0 ;;
+  https://github.com/steveyackey/redpen/releases/download/v$TO/*) 
+    # A file leads to a storage that answers only downloads.
+    [ "\$head" != -IL ] || { echo "curl: (22) The requested URL returned error: 401" >&2; exit 22; }
+    [ ! -e "\$file" ] || { [ -n "\$head" ] || cat "\$file" > "\$to"; exit 0; } ;;
+esac
+# Also what the API of GitHub says when many people ask from one network.
+echo "curl: (22) The requested URL returned error: 403" >&2; exit 22
 EOF
 chmod 755 "$WORK/fake/curl"
 
@@ -154,15 +162,15 @@ code=0; mkdir -p "$WORK/none"; TMPDIR="$WORK/tmp" PATH="$WORK/none" "$BIN" updat
 mv "$WORK/curl" "$WORK/fake/curl"
 [ "$code" = 0 ] || fail "without curl, it exits with $code"
 says "Could not look for a newer redpen"; says "Updated this site"
-cp "$WORK/release/latest" "$WORK/latest"
-printf '{"tag_name":"v%s","assets":[]}' "$TO" > "$WORK/release/latest"
+# The files for Windows come after the others, and the checksum may be last.
+mv "$WORK/release/$ASSET.sha256" "$WORK/sum"
 fresh; run "$SITE" --check --json
 [ "$code" = 0 ] || fail "--check of a release without its files exits with $code"
 says '"update_available":true'; untouched "a release without its files"
 run "$SITE" --yes
 [ "$code" = 0 ] || fail "a release without its files exits with $code"
 says "is not there yet"; says "Updated this site"; same_program "a release without its files"
-cp "$WORK/latest" "$WORK/release/latest"
+mv "$WORK/sum" "$WORK/release/$ASSET.sha256"
 
 echo "== stopped at the question"
 mkfifo "$WORK/keys"

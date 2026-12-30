@@ -37,18 +37,19 @@ function Install-Redpen {
     $tag = $env:REDPEN_VERSION
     if (-not $tag) {
         # The Windows file can arrive after the others, so take the newest release that has it.
-        $releases = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$repo/releases?per_page=30" -UserAgent 'redpen'
+        # GitHub refuses to answer this when many people ask from one network; then the latest one has to do.
+        $releases = try { Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$repo/releases?per_page=30" -UserAgent 'redpen' } catch { @() }
         foreach ($release in $releases) {
             if ($release.draft -or $release.prerelease) { continue }
             $names = @($release.assets | ForEach-Object { $_.name })
             if ($names -contains $asset -and $names -contains "$asset.sha256") { $tag = $release.tag_name; break }
         }
-        if (-not $tag) { throw 'install: could not determine the latest redpen release' }
     } elseif (-not $tag.StartsWith('v')) {
         $tag = "v$tag"
     }
 
-    $base = "https://github.com/$repo/releases/download/$tag"
+    $base = if ($tag) { "https://github.com/$repo/releases/download/$tag" } else { "https://github.com/$repo/releases/latest/download" }
+    if (-not $tag) { $tag = 'the latest release' }
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('redpen-install-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
