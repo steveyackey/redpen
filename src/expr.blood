@@ -379,8 +379,18 @@ pub fn eat_keyword(mut p: ExprParser, kw: str) -> bool {
     true
 }
 
-/// One active loop. Its variables borrow the item being rendered.
+/// A variable made by `set` or an include argument. A name for something the page or the site already
+/// holds stays a dotted path into it, so `{% set menu = docs_nav %}` copies no navigation.
+pub enum Slot {
+    Own(Value)
+    Page(str)
+    Shared(str)
+}
+
+/// One active loop, whose variables borrow the item being rendered, or the variables around an
+/// include with arguments (`outer`).
 pub struct Frame {
+    pub outer: Option<view Map<str, Slot>>
     pub name: view str
     pub value: view Value
     pub second: view str
@@ -400,7 +410,7 @@ pub struct Env {
 }
 
 /// Evaluate an expression. Unknown names yield `Null`.
-pub fn eval_in(e: Expr, env: Env, sets: Map<str, Value>) -> Value {
+pub fn eval_in(e: Expr, env: Env, sets: Map<str, Slot>) -> Value {
     match e {
         .Const(v) => v.clone(),
         .Path(path) => eval_path(path, env, sets),
@@ -450,15 +460,21 @@ pub fn eval_in(e: Expr, env: Env, sets: Map<str, Value>) -> Value {
             }
         },
         .Filter { input, name, args } => {
-            if name == "length" && args.is_empty() && input is .Path(path) && !is_loop_path(path) {
-                if path_view(path, env, sets) is .Some(v) { return .UInt(value_len(v)) }
+            if name == "default" {
+                if expr_view(input, env, sets) is .Some(v) {
+                    if args.is_empty() || value_truthy(v) { return v.to_owned() }
+                } else {
+                    let own = eval_in(input, env, sets)
+                    if args.is_empty() || value_truthy(own) { return own }
+                }
+                return eval_in(args[0], env, sets)
             }
-            let base = eval_in(input, env, sets)
             let eval_args = Vec.with_capacity(args.len())
             for arg in args {
                 eval_args.push(eval_in(arg, env, sets))
             }
-            apply_filter(name, base, eval_args)
+            if expr_view(input, env, sets) is .Some(v) { return apply_filter(name, v, eval_args) }
+            apply_filter(name, eval_in(input, env, sets), eval_args)
         },
     }
 }
@@ -550,10 +566,96 @@ priv fn expr_numeric_binary(op: BinOp, a: Value, b: Value) -> Value {
     }
 }
 
-/// The value named by a loop variable, the page or the site.
+/// What `e` names, without copying it. `None` says nothing about the value: evaluate it then.
+pub fn expr_view(e: Expr, env: Env, sets: Map<str, Slot>) -> Option<view Value> from { env, sets } {
+    match e {
+        .Path(path) => if is_loop_path(path) { .None } else { path_view(path, env, sets) },
+        .Filter { input, name, args } => {
+            if name != "default" { return .None }
+            if expr_view(input, env, sets) is .Some(v) {
+                if args.is_empty() || value_truthy(v) { return .Some(v) }
+            } else if args.is_empty() || eval_truthy(input, env, sets) {
+                return .None
+            }
+            expr_view(args[0], env, sets)
+        },
+        _ => .None,
+    }
+}
+
+/// The variable for `e`: a path when it names a list or map of the page or the site, else a copy.
+pub fn expr_slot(e: Expr, env: Env, sets: Map<str, Slot>) -> Slot {
+    if expr_view(e, env, sets) is .Some(v) && (v is .List(_) || v is .Map(_)) {
+        if expr_place(e, env, sets) is .Some(place) { return place }
+    }
+    .Own(eval_in(e, env, sets))
+}
+
+/// Where the page or the site holds what `e` names.
+pub fn expr_place(e: Expr, env: Env, sets: Map<str, Slot>) -> Option<Slot> {
+    match e {
+        .Path(path) => {
+            if is_loop_path(path) { return .None }
+            let end = root_len(path)
+            let name = path[0..end]
+            let rest = path[end..path.len()]
+            if sets.get_view(name) is .Some(slot) { return slot_below(slot, rest) }
+            let at = env.frame
+            while at is .Some(f) {
+                if f.outer is .Some(vars) {
+                    if vars.get_view(name) is .Some(slot) { return slot_below(slot, rest) }
+                } else if f.name == name || (!f.second.is_empty() && f.second == name) {
+                    return .None
+                }
+                at = f.parent
+            }
+            if env.page.contains(name) { .Some(.Page(path.clone())) } else if env.shared.contains(name) { .Some(.Shared(path.clone())) } else { .None }
+        },
+        .Filter { input, name, args } => {
+            if name != "default" { return .None }
+            if args.is_empty() || eval_truthy(input, env, sets) { expr_place(input, env, sets) } else { expr_place(args[0], env, sets) }
+        },
+        _ => .None,
+    }
+}
+
+priv fn slot_below(slot: Slot, rest: str) -> Option<Slot> {
+    match slot {
+        .Own(_) => .None,
+        .Page(path) => .Some(.Page("$path$rest")),
+        .Shared(path) => .Some(.Shared("$path$rest")),
+    }
+}
+
+/// What a slot names in the page or the site; `None` for a value of its own.
+pub fn slot_place(slot: Slot, env: Env) -> Option<view Value> from { env } {
+    match slot {
+        .Own(_) => .None,
+        .Page(path) => map_path_view(env.page, path),
+        .Shared(path) => map_path_view(env.shared, path),
+    }
+}
+
+priv fn slot_view(slot: Slot, env: Env) -> Option<view Value> from { slot, env } {
+    if slot is .Own(v) { return .Some(v) }
+    slot_place(slot, env)
+}
+
+priv fn map_path_view(m: Map<str, Value>, path: str) -> Option<view Value> from { m } {
+    let end = root_len(path)
+    let .Some(root) = m.get_view(path[0..end]) else { return .None }
+    if end == path.len() { .Some(root) } else { view_path(root, path[end + 1..path.len()]) }
+}
+
+/// The value named by a loop variable, the caller of an include, the page or the site.
 priv fn env_root(name: str, env: Env) -> Option<view Value> from { env } {
     let at = env.frame
     while at is .Some(f) {
+        if f.outer is .Some(vars) {
+            if vars.get_view(name) is .Some(slot) { return slot_view(slot, env) }
+            at = f.parent
+            continue
+        }
         if f.name == name { return .Some(f.value) }
         if !f.second.is_empty() && f.second == name { return .Some(f.other) }
         at = f.parent
@@ -564,7 +666,7 @@ priv fn env_root(name: str, env: Env) -> Option<view Value> from { env } {
 
 /// Follow a dotted path without copying. Computed values such as `length` are not found.
 priv fn view_path(v: Value, path: str) -> Option<view Value> from { v } {
-    let end = find_from(path, 0, ".") ?? path.len()
+    let end = root_len(path)
     let key = path[0..end]
     let next: Option<view Value> = match v {
         .Map(m) => m.get_view(key),
@@ -578,23 +680,30 @@ priv fn view_path(v: Value, path: str) -> Option<view Value> from { v } {
     }
 }
 
+/// Length of the first name of a dotted path.
+priv fn root_len(path: str) -> u64 {
+    std.bytes.find_byte(path, 0, path.len(), '.')
+}
+
 /// A dotted path among loop variables, the page and the site.
-pub fn env_view(path: str, env: Env) -> Option<view Value> from { env } {
-    let end = find_from(path, 0, ".") ?? path.len()
+pub fn env_view(path: str, env: Env) -> Option<view Value> from { env } { env_view_at(path, root_len(path), env) }
+
+priv fn env_view_at(path: str, end: u64, env: Env) -> Option<view Value> from { env } {
     let .Some(root) = env_root(path[0..end], env) else { return .None }
     if end == path.len() { return .Some(root) }
     view_path(root, path[end + 1..path.len()])
 }
 
 /// Whether the first name of `path` was made by `set` or an include argument.
-pub fn path_is_set(path: str, sets: Map<str, Value>) -> bool {
-    sets.len() != 0u64 && sets.contains(path[0..find_from(path, 0, ".") ?? path.len()])
+pub fn path_is_set(path: str, sets: Map<str, Slot>) -> bool {
+    sets.len() != 0u64 && sets.contains(path[0..root_len(path)])
 }
 
-pub fn path_view(path: str, env: Env, sets: Map<str, Value>) -> Option<view Value> from { env, sets } {
-    if !path_is_set(path, sets) { return env_view(path, env) }
-    let end = find_from(path, 0, ".") ?? path.len()
-    let .Some(root) = sets.get_view(path[0..end]) else { return .None }
+pub fn path_view(path: str, env: Env, sets: Map<str, Slot>) -> Option<view Value> from { env, sets } {
+    let end = root_len(path)
+    if sets.len() == 0u64 { return env_view_at(path, end, env) }
+    let .Some(slot) = sets.get_view(path[0..end]) else { return env_view_at(path, end, env) }
+    let .Some(root) = slot_view(slot, env) else { return .None }
     if end == path.len() { return .Some(root) }
     view_path(root, path[end + 1..path.len()])
 }
@@ -613,8 +722,16 @@ priv fn loop_value(path: str, f: Frame) -> Value {
     }
 }
 
-priv fn eval_path(path: str, env: Env, sets: Map<str, Value>) -> Value {
-    if env.frame is .Some(f) && is_loop_path(path) && !sets.contains("loop") { return loop_value(path, f) }
+priv fn eval_path(path: str, env: Env, sets: Map<str, Slot>) -> Value {
+    if is_loop_path(path) && !sets.contains("loop") {
+        // A variable that is called `loop` hides the loops around it.
+        let at = env.frame
+        while at is .Some(f) {
+            let .Some(vars) = f.outer else { return loop_value(path, f) }
+            if vars.contains("loop") { break }
+            at = f.parent
+        }
+    }
     if path_view(path, env, sets) is .Some(v) { return v.to_owned() }
     // Only a computed last segment such as `length` can still have a value.
     let dot: u64 = 0
@@ -629,14 +746,17 @@ priv fn eval_path(path: str, env: Env, sets: Map<str, Value>) -> Value {
 }
 
 /// Truthiness of an expression, without copying what a plain path names.
-pub fn eval_truthy(e: Expr, env: Env, sets: Map<str, Value>) -> bool {
+pub fn eval_truthy(e: Expr, env: Env, sets: Map<str, Slot>) -> bool {
     match e {
         .Path(path) => {
-            if is_loop_path(path) { return value_truthy(eval_path(path, env, sets)) }
-            if path_view(path, env, sets) is .Some(v) { return value_truthy(v) }
+            if !is_loop_path(path) && path_view(path, env, sets) is .Some(v) { return value_truthy(v) }
             value_truthy(eval_path(path, env, sets))
         },
         .Not(inner) => !eval_truthy(inner, env, sets),
+        .Filter { input, name, args } => {
+            if name == "default" { return eval_truthy(input, env, sets) || (!args.is_empty() && eval_truthy(args[0], env, sets)) }
+            value_truthy(eval_in(e, env, sets))
+        },
         _ => value_truthy(eval_in(e, env, sets)),
     }
 }

@@ -163,7 +163,7 @@ test "template rendering appends to the buffer" {
     ctx.insert("name", Value.Str("Blood"))
     let out = std.bytes.Bytes.with_capacity(16)
     out.push_str("pre:")
-    let sets: Map<str, Value> = Map.new()
+    let sets: Map<str, Slot> = Map.new()
     render_named_template(ts, "t.html", Env { page: ctx, shared: Map.new(), frame: .None }, mut sets, mut out, 0u64)?
     assert (out.to_str() ?? "") == "pre:Hi Blood"
 }

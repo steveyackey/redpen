@@ -151,17 +151,11 @@ fn is_ws(b: u8) -> bool {
 pub fn find_from(hay: str, from: u64, needle: str) -> Option<u64> {
     let nlen = needle.len()
     if nlen == 0 || from + nlen > hay.len() { return .None }
-    let last = hay.len() - nlen
-    let i = from
-    while i <= last {
-        let ok = true
-        for j in 0..nlen {
-            if hay.byte(i + j) != needle.byte(j) { ok = false; break }
-        }
-        if ok { return .Some(i) }
-        i += 1
+    if nlen == 1 {
+        let at = std.bytes.find_byte(hay, from, hay.len(), needle.byte(0))
+        return if at < hay.len() { .Some(at) } else { .None }
     }
-    .None
+    std.text.find_sub_in(hay, from, hay.len(), needle)
 }
 
 pub fn is_ascii_alpha(b: u8) -> bool {
@@ -178,7 +172,7 @@ pub fn lower_byte(b: u8) -> u8 {
 pub fn matches_ci_at(s: str, at: u64, needle: str) -> bool {
     if at + needle.len() > s.len() { return false }
     for k in 0..needle.len() {
-        if lower_byte(s.byte(at + k)) != lower_byte(needle.byte(k)) { return false }
+        if s.byte(at + k) != needle.byte(k) && lower_byte(s.byte(at + k)) != lower_byte(needle.byte(k)) { return false }
     }
     true
 }

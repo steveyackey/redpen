@@ -34,10 +34,11 @@ priv fn audit_starts_with_ci(a: str, prefix: str) -> bool {
 }
 
 priv fn audit_find_ci(s: str, from: u64, needle: str) -> u64 {
+    // Every needle starts with a byte that has no other case, such as `<`.
     let i = from
-    while i + needle.len() <= s.len() {
-        if matches_ci_at(s, i, needle) { return i }
-        i += 1
+    while find_from(s, i, needle[0..1]) is .Some(at) {
+        if matches_ci_at(s, at, needle) { return at }
+        i = at + 1
     }
     u64.MAX
 }
@@ -130,7 +131,7 @@ priv fn audit_parse_tag(html: str, lt: u64) -> AuditTag {
                         let q = html.byte(i)
                         i += 1
                         let v_start = i
-                        while i < n && html.byte(i) != q { i += 1 }
+                        i = std.bytes.find_byte(html, i, n, q)
                         a_val = html[v_start..i].clone()
                         if i < n { i += 1 }
                     } else {
@@ -170,13 +171,15 @@ priv fn audit_link_is_canonical(attrs: Vec<(str, str)>) -> bool {
 
 /// Attributes whose value a browser may navigate to or execute.
 priv fn audit_is_url_attr(name: str) -> bool {
-    let n = ascii_lower(name)
-    n == "href" || n == "src" || n == "action" || n == "formaction" || n == "xlink:href" || n == "data" || n == "poster"
+    for known in ["href", "src", "action", "formaction", "xlink:href", "data", "poster"] { if audit_str_eq_ci(name, known) { return true } }
+    false
 }
 
 /// Detect `javascript:` the way browsers do: entities decoded, control
 /// characters and whitespace ignored.
 priv fn audit_is_script_url(value: str) -> bool {
+    // Nearly every address starts in a way that rules it out.
+    if !value.is_empty() && (value.byte(0) == '/' || value.byte(0) == '#' || value.byte(0) == '.') { return false }
     let compact = decode_entities(value)
     let bytes = std.bytes.Bytes.with_capacity(compact.len())
     for i in 0..compact.len() {
@@ -187,7 +190,7 @@ priv fn audit_is_script_url(value: str) -> bool {
 
 /// Collect candidate URLs from a `srcset`. A URL runs to the next whitespace, so
 /// commas inside `data:` URLs do not split it.
-priv fn audit_collect_srcset(rel: str, raw: str, mut links: Vec<(str, str)>, mut problems: Vec<str>) {
+priv fn audit_collect_srcset(rel: str, raw: str, mut links: Vec<str>, mut problems: Vec<str>) {
     let n = raw.len()
     let i: u64 = 0
     while i < n {
@@ -204,7 +207,7 @@ priv fn audit_collect_srcset(rel: str, raw: str, mut links: Vec<(str, str)>, mut
         if audit_is_script_url(url) {
             problems.push("$rel: javascript: URL in srcset")
         } else if !audit_starts_with_ci(url, "data:") {
-            links.push((rel.clone(), url))
+            links.push(url)
         }
     }
 }
@@ -228,19 +231,16 @@ priv fn allowed_script_problem(entry: str) -> Option<str> {
     .Some("`allowed_scripts` has `$entry`, which allows nothing. Write a file as `/js/name.js`, from the top of the site, or a full `https://` address")
 }
 
-priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, at: str, mut problems: Vec<str>, mut ids_by_page: Map<str, Vec<str>>, mut links: Vec<(str, str)>) -> (u64, bool, bool) {
+priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, at: str, mut problems: Vec<str>, mut ids: Set<str>, mut links: Vec<str>) -> (u64, bool, bool) {
     let n = html.len()
     let i: u64 = 0
     let h1: u64 = 0
     let has_desc = false
     let has_canonical = false
-    let ids: Vec<str> = Vec.new()
     let seen_ids: Set<str> = Set.new()
     while i < n {
-        if html.byte(i) != '<' {
-            i += 1
-            continue
-        }
+        i = std.bytes.find_byte(html, i, n, '<')
+        if i == n { break }
         let lt = i
         if html.matches_at(lt, "<!--") {
             let close = (find_from(html, lt + 4, "-->") ?? u64.MAX)
@@ -254,13 +254,13 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
         let b1 = html.byte(lt + 1)
         if b1 == '/' {
             let k = lt + 2
-            while k < n && html.byte(k) != '>' { k += 1 }
+            k = if k < n { std.bytes.find_byte(html, k, n, '>') } else { n }
             i = if k < n { k + 1 } else { n }
             continue
         }
         if b1 == '!' || b1 == '?' {
             let k = lt + 2
-            while k < n && html.byte(k) != '>' { k += 1 }
+            k = if k < n { std.bytes.find_byte(html, k, n, '>') } else { n }
             i = if k < n { k + 1 } else { n }
             continue
         }
@@ -288,7 +288,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     i = n
                 } else {
                     let k = close + 8
-                    while k < n && html.byte(k) != '>' { k += 1 }
+                    k = if k < n { std.bytes.find_byte(html, k, n, '>') } else { n }
                     i = if k < n { k + 1 } else { n }
                 }
             } else {
@@ -301,7 +301,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     if name.is_empty() { problems.push("$rel: executable <script> is not allowed") } else if !allowed.contains(name) {
                         problems.push("$rel: executable <script> is not allowed. If you trust it, add \"$name\" to `allowed_scripts`")
                     } else {
-                        links.push((rel.clone(), src))
+                        links.push(src)
                         for a in tag.attrs { if audit_is_event_attr(a.0) { problems.push("$rel: inline event handler attribute \"${a.0}\"") } }
                     }
                 }
@@ -311,7 +311,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                         i = n
                     } else {
                         let k = close + 8
-                        while k < n && html.byte(k) != '>' { k += 1 }
+                        k = if k < n { std.bytes.find_byte(html, k, n, '>') } else { n }
                         i = if k < n { k + 1 } else { n }
                     }
                 }
@@ -325,7 +325,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     i = n
                 } else {
                     let k = close + 7
-                    while k < n && html.byte(k) != '>' { k += 1 }
+                    k = if k < n { std.bytes.find_byte(html, k, n, '>') } else { n }
                     i = if k < n { k + 1 } else { n }
                 }
             }
@@ -345,11 +345,11 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                         problems.push("$rel: duplicate id \"$av\"")
                     } else {
                         seen_ids.insert(av.clone())
-                        ids.push(av.clone())
+                        ids.insert(av.clone())
                     }
                 }
             } else if audit_str_eq_ci(an, "name") && audit_str_eq_ci(tag.name, "a") {
-                if !av.is_empty() { ids.push(av.clone()) }
+                if !av.is_empty() { ids.insert(av.clone()) }
             } else if audit_is_event_attr(an) {
                 problems.push("$rel: inline event handler attribute \"$an\"")
             } else if audit_is_url_attr(an) {
@@ -358,14 +358,13 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     problems.push("$rel: javascript: URL in \"$an\"")
                 } else if audit_str_eq_ci(an, "href") && is_canonical_link {
                 } else if !hv.is_empty() && (audit_str_eq_ci(an, "href") || audit_str_eq_ci(an, "src")) {
-                    links.push((rel.clone(), hv.clone()))
+                    links.push(hv.clone())
                 }
             } else if audit_str_eq_ci(an, "srcset") {
                 audit_collect_srcset(rel, av, mut links, mut problems)
             }
         }
     }
-    ids_by_page.insert(rel.clone(), ids)
     (h1, has_desc, has_canonical)
 }
 
@@ -439,11 +438,86 @@ priv fn audit_walk(dir: str, prefix: str, mut files: Vec<str>, mut html_files: V
     }
 }
 
+/// Pages that one thread checks before it takes the next ones.
+const AUDIT_TILE: u64 = 8
+
+/// What one page says about itself, before the links between pages are followed.
+struct PageAudit {
+    rel: str
+    problems: Vec<str>
+    ids: Set<str>
+    links: Vec<str>
+    facts: PageFacts
+    found: Findings
+}
+
+priv fn audit_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, at: str) -> PageAudit {
+    let problems: Vec<str> = Vec.new()
+    let ids: Set<str> = Set.new()
+    let links: Vec<str> = Vec.new()
+    let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, allowed, at, mut problems, mut ids, mut links)
+    if h1 != 1 { problems.push("$rel: expected exactly one <h1>, found $h1") }
+    if !has_desc { problems.push("$rel: missing meta description") }
+    if rel != "404.html" && !has_canonical { problems.push("$rel: missing canonical link") }
+    let found = no_findings()
+    let facts = page_warnings(mut found, rel, html)
+    PageAudit { rel: rel.clone(), problems: problems, ids: ids, links: links, facts: facts, found: found }
+}
+
+struct LinkAudit {
+    checked: u64
+    problems: Vec<str>
+    /// Links from the top of the domain that miss the site, with their page.
+    outside: Vec<(str, str)>
+}
+
+/// Follow the links of one page.
+priv fn audit_links(page: PageAudit, at: str, decoded_at: str, all_files: Set<str>, ids_by_page: Map<str, Set<str>>) -> LinkAudit {
+    let out = LinkAudit { checked: 0, problems: Vec.new(), outside: Vec.new() }
+    // Menus repeat their links, so most addresses come more than once.
+    let good: Set<str> = Set.new()
+    for raw in page.links {
+        if good.contains(raw) {
+            out.checked += 1u64
+            continue
+        }
+        let v = decode_entities(raw).trim().clone()
+        if v.is_empty() || v == "#" || v.starts_with("//") || has_url_scheme(v) { continue }
+        out.checked += 1u64
+
+        let hash = v.find("#") ?? v.len()
+        let before = v[0u64..hash]
+        let path_part = percent_decode(before[0u64..before.find("?") ?? before.len()].clone())
+        if !at.is_empty() && path_part.starts_with("/") {
+            let .Some(own) = below_path(decoded_at, path_part) else {
+                out.outside.push((raw.clone(), page.rel.clone()))
+                continue
+            }
+            path_part = own
+        }
+        let target = if path_part.is_empty() { page.rel.clone() } else { audit_resolve_target(page.rel, path_part) }
+        if target.is_empty() || !all_files.contains(target) {
+            out.problems.push("${page.rel}: broken link \"$raw\"")
+            continue
+        }
+        if hash + 1u64 < v.len() && target.ends_with(".html") {
+            let frag = v[hash + 1u64..v.len()].clone()
+            let there = if ids_by_page.get_view(target) is .Some(ids) { ids.contains(frag) || ids.contains(percent_decode(frag)) } else { false }
+            if !there {
+                out.problems.push("${page.rel}: missing fragment \"#$frag\" in \"$target\"")
+                continue
+            }
+        }
+        good.insert(raw.clone())
+    }
+    out
+}
+
 /// `page_script` accepts the script of `page_script: true` sites, by its exact tag and content.
 /// `today` is an ISO date to compare sitemap dates with, or empty. The path of `base_url` is where the
 /// site is published: links from the top of the domain have to start with it. `allowed` names the script
 /// files of the site's own that may run.
-pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "", allowed: Vec<str> = []) -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "", allowed: Vec<str> = []) -> AuditReport needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let at = site_path(base_url)
     let decoded_at = percent_decode(at)
     // Pages by address, for links from the top of the domain that miss the site.
@@ -461,83 +535,36 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     if page_script {
         for rel in foreign_scripts(out_root, files, at)? { problems.push("$rel: the script is not the one redpen writes") }
     }
-    let ids_by_page: Map<str, Vec<str>> = Map.new()
-    let links: Vec<(str, str)> = Vec.new()
-
-    for hi in 0..html_files.len() {
-        let rel = html_files[hi].clone()
-        let html = audit_read_text(join_path(out_root, rel))?
-        let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, allowed, at, mut problems, mut ids_by_page, mut links)
-        if h1 != 1 {
-            problems.push("$rel: expected exactly one <h1>, found $h1")
-        }
-        if !has_desc {
-            problems.push("$rel: missing meta description")
-        }
-        if rel != "404.html" && !has_canonical {
-            problems.push("$rel: missing canonical link")
+    // Pages are read and checked on all cores. Everything found goes together in page order, so the
+    // report never depends on timing.
+    let scans = std.tasks.par_map_dynamic(html_files, AUDIT_TILE, { rel =>
+        let r: Result<PageAudit, std.sys.IoError> = try {
+            .Ok(audit_page(rel, audit_read_text(join_path(out_root, rel))?, allow_search_script, page_script, allowed, at))
+        } catch { std.sys.IoError { kind, path } => .Err(std.sys.IoError { kind: kind, path: path }) }
+        r
+    })
+    let pages: Vec<PageAudit> = Vec.with_capacity(scans.len())
+    let ids_by_page: Map<str, Set<str>> = Map.new()
+    for r in move scans {
+        match move r {
+            .Ok(p) => {
+                ids_by_page.insert(p.rel.clone(), std.mem.take(mut p.ids))
+                problems.append_move(std.mem.take(mut p.problems))
+                pages.push(p)
+            },
+            .Err(e) => fail e,
         }
     }
 
     let links_checked: u64 = 0
-    for li in 0..links.len() {
-        let src_rel = links[li].0.clone()
-        let raw = links[li].1.clone()
-        let v = decode_entities(raw).trim().clone()
-        if v.is_empty() || v == "#" { continue }
-        if v.starts_with("//") { continue }
-        if has_url_scheme(v) { continue }
-
-        let hash: u64 = u64.MAX
-        for k in 0..v.len() {
-            if v.byte(k) == '#' {
-                hash = k
-                break
-            }
-        }
-        let before_hash = if hash == u64.MAX { v.clone() } else { v[0..hash].clone() }
-        let frag = if hash == u64.MAX { "" } else { v[hash + 1..v.len()].clone() }
-        let qm: u64 = u64.MAX
-        for k in 0..before_hash.len() {
-            if before_hash.byte(k) == '?' {
-                qm = k
-                break
-            }
-        }
-        let path_part = percent_decode(before_hash[0..if qm == u64.MAX { before_hash.len() } else { qm }].clone())
-        if !at.is_empty() && path_part.starts_with("/") {
-            let .Some(own) = below_path(decoded_at, path_part) else {
-                links_checked += 1
-                let pages = outside.lookup(raw) ?? Vec.new()
-                if pages.is_empty() { outside_order.push(raw.clone()) }
-                if !pages.contains(src_rel) { pages.push(src_rel) }
-                outside.insert(raw, pages)
-                continue
-            }
-            path_part = own
-        }
-        let target_rel = if path_part.is_empty() {
-            src_rel.clone()
-        } else {
-            audit_resolve_target(src_rel, path_part)
-        }
-        links_checked += 1
-        if target_rel.is_empty() || !all_files.contains(target_rel) {
-            problems.push("$src_rel: broken link \"$raw\"")
-        } else if !frag.is_empty() && target_rel.ends_with(".html") {
-            let wanted = percent_decode(frag)
-            let found = false
-            if ids_by_page.get_view(target_rel) is .Some(target_ids) {
-                for id in target_ids {
-                    if id == frag || id == wanted {
-                        found = true
-                        break
-                    }
-                }
-            }
-            if !found {
-                problems.push("$src_rel: missing fragment \"#$frag\" in \"$target_rel\"")
-            }
+    for found in move std.tasks.par_map_dynamic(pages, AUDIT_TILE, { p => audit_links(p, at, decoded_at, all_files, ids_by_page) }) {
+        links_checked += found.checked
+        problems.append_move(found.problems)
+        for (raw, page) in found.outside {
+            let on = outside.lookup(raw) ?? Vec.new()
+            if on.is_empty() { outside_order.push(raw.clone()) }
+            if !on.contains(page) { on.push(page.clone()) }
+            outside.insert(raw.clone(), on)
         }
     }
 
@@ -549,5 +576,5 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     }
 
     let ok = problems.is_empty()
-    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems, warnings: audit_warnings(out_root, html_files, today)? }
+    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems, warnings: audit_warnings(out_root, pages, today)? }
 }

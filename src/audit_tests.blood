@@ -63,7 +63,7 @@ priv fn audit_test_page(title: str, body: str) -> str {
 }
 
 test "audit_site passes a valid site" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         let report = audit_site("/out", false, false, "")?
         assert report.ok
@@ -74,7 +74,7 @@ test "audit_site passes a valid site" {
 }
 
 test "audit_site reports broken internal links and assets" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/extra/index.html", audit_test_page("Extra", "<h1>Extra</h1>\n<a href=\"/nope/\">Broken</a>"))?
         let report = audit_site("/out", false, false, "")?
@@ -86,7 +86,7 @@ test "audit_site reports broken internal links and assets" {
 }
 
 test "audit_site resolves relative links and checks fragments" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/docs/guides/writing/index.html", audit_test_page("Writing", "<h1 id=\"setup\">Writing</h1>\n<a href=\"../install/\">Install</a>"))?
         audit_test_write("/out/docs/guides/install/index.html", audit_test_page("Install", "<h1>Install</h1>\n<a href=\"../writing/\">Writing</a>\n<a href=\"../writing/index.html#setup\">Setup</a>\n<a href=\"/style.css?v=2#ignored\">CSS</a>"))?
@@ -97,7 +97,7 @@ test "audit_site resolves relative links and checks fragments" {
 }
 
 test "audit_site reports missing fragments" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/bad/index.html", audit_test_page("Bad", "<h1>Bad</h1>\n<a href=\"/about/#missing\">Bad</a>"))?
         let report = audit_site("/out", false, false, "")?
@@ -109,7 +109,7 @@ test "audit_site reports missing fragments" {
 }
 
 test "audit_site reports duplicate ids" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/bad/index.html", audit_test_page("Bad", "<h1 id=\"dup\">A</h1>\n<p id=\"dup\">B</p>"))?
         let report = audit_site("/out", false, false, "")?
@@ -121,7 +121,7 @@ test "audit_site reports duplicate ids" {
 }
 
 test "audit_site enforces one h1, description and canonical" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/no-h1/index.html", """
             <!doctype html>
@@ -156,7 +156,7 @@ test "audit_site enforces one h1, description and canonical" {
 }
 
 test "audit_site rejects malformed JSON-LD" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/bad/index.html", """
             <!doctype html>
@@ -172,7 +172,7 @@ test "audit_site rejects malformed JSON-LD" {
 }
 
 test "audit_site allows executable script only on search page when enabled" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/search/index.html", audit_test_page("Search", "<h1>Search</h1>\n<script>document.title = 'search'</script>"))?
         audit_test_write("/out/other.md", "mirror\n")?
@@ -194,7 +194,7 @@ test "audit_site allows executable script only on search page when enabled" {
 }
 
 test "audit_site rejects event handlers and javascript URLs" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/bad/index.html", audit_test_page("Bad", "<h1>Bad</h1>\n<button onclick=\"go()\">Go</button>\n<a href=\"javascript:alert(1)\">JS</a>\n<img src=\"javascript:alert(2)\" alt=\"x\">"))?
         let report = audit_site("/out", false, false, "")?
@@ -208,7 +208,7 @@ test "audit_site rejects event handlers and javascript URLs" {
 }
 
 test "audit_site checks srcset candidates" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/gallery/index.html", audit_test_page("Gallery", "<h1>Gallery</h1>\n<img src=\"/logo.svg\" srcset=\"/logo.svg 1x, /missing.png 2x\" alt=\"x\">"))?
         let report = audit_site("/out", false, false, "")?
@@ -220,7 +220,7 @@ test "audit_site checks srcset candidates" {
 }
 
 test "audit_site takes the script files that the site names, and no others" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
         audit_test_write("/out/js/tabs.js", "tabs()")?
         let allowed: Vec<str> = ["/js/tabs.js", "https://x.y/a.js?v=1"]

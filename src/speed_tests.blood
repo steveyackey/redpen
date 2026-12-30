@@ -1,0 +1,211 @@
+/// Fast paths give what the plain way gives. Each test makes random input from its seed and compares
+/// the two; `blood test -k "same as" --seeds 1000` tries more of it.
+namespace redpen
+
+struct Dice { state: u64 }
+
+fn Dice.roll(mut d: Dice, sides: u64) -> u64 {
+    d.state = prop_next(d.state)
+    (d.state >> 24u64) % sides
+}
+
+fn Dice.pick(mut d: Dice, from: [str]) -> str { from[d.roll(from.len())].clone() }
+
+/// The same template twice: as written, and with every value copied before it is used and every variable
+/// handed to every include by hand, so that nothing is borrowed.
+struct Twin { fast: str, plain: str }
+
+fn Twin.add(mut t: Twin, text: str) {
+    t.fast.push(text)
+    t.plain.push(text)
+}
+
+fn Twin.join(mut t: Twin, other: Twin) {
+    t.fast.push(other.fast)
+    t.plain.push(other.plain)
+}
+
+priv fn twin_expr(mut d: Dice, depth: u64) -> Twin {
+    let path = d.pick(["x", "y", "v", "w", "a", "xs", "m", "deep", "none", "m.xs", "m.a", "x.t", "x.xs", "y.t", "y.xs", "v.t", "v.xs", "w.m.xs", "deep.m", "deep.m.xs", "deep.m.a", "xs.first", "xs.last.t", "xs.length", "v.length", "loop.index", "loop.last", "a.b"])
+    let e = Twin { fast: path.clone(), plain: "($path | reverse | reverse)" }
+    if depth == 0u64 { return e }
+    match d.roll(6u64) {
+        0 | 1 => {
+            let other = twin_expr(mut d, depth - 1u64)
+            Twin { fast: "(${e.fast} | default(${other.fast}))", plain: "((${e.plain} | default(${other.plain})) | reverse | reverse)" }
+        },
+        2 => {
+            let filter = d.pick(["length", "limit(2)", "slice(1)", "where(\"t\")", "sort_by(\"t\")", "unique", "first", "last", "reverse", "default", "items | length"])
+            Twin { fast: "(${e.fast} | $filter)", plain: "(${e.plain} | $filter)" }
+        },
+        _ => e,
+    }
+}
+
+priv fn twin_body(mut d: Dice, depth: u64, partials: u64) -> Twin {
+    let out = Twin { fast: "", plain: "" }
+    for _ in 0u64..1u64 + d.roll(4u64) {
+        let e = twin_expr(mut d, 2u64)
+        match d.roll(if depth == 0u64 { 5u64 } else { 9u64 }) {
+            0 | 1 => out.join(Twin { fast: "[{{ ${e.fast} }}]", plain: "[{{ ${e.plain} }}]" }),
+            2 => out.join(Twin { fast: "<{{ ${e.fast} | json }}>", plain: "<{{ ${e.plain} | json }}>" }),
+            3 | 4 => {
+                let name = d.pick(["x", "y", "v", "w", "v", "w", "a", "xs"])
+                out.join(Twin { fast: "{% set $name = ${e.fast} %}", plain: "{% set $name = ${e.plain} %}" })
+            },
+            5 => {
+                let yes = twin_body(mut d, depth - 1u64, partials)
+                let no = twin_body(mut d, depth - 1u64, partials)
+                out.join(Twin { fast: "{% if ${e.fast} %}${yes.fast}{% else %}${no.fast}{% endif %}", plain: "{% if ${e.plain} %}${yes.plain}{% else %}${no.plain}{% endif %}" })
+            },
+            6 | 7 => {
+                let names = d.pick(["x", "y", "v", "x, y"])
+                let body = twin_body(mut d, depth - 1u64, partials)
+                out.join(Twin { fast: "{% for $names in ${e.fast} %}${body.fast}{% endfor %}", plain: "{% for $names in ${e.plain} %}${body.plain}{% endfor %}" })
+            },
+            _ => {
+                if partials == 0u64 { continue }
+                let n = d.roll(partials)
+                let name = d.pick(["x", "v", "w"])
+                let all = ""
+                for other in ["x", "y", "v", "w", "a", "xs", "m", "deep"] { if other != name { all.push(", $other=($other | reverse | reverse)") } }
+                let only = d.roll(5u64) == 0u64
+                out.join(Twin {
+                    fast: "{% include \"fast$n\" with $name=${e.fast}${if only { " only" } else { "" }} %}",
+                    plain: "{% include \"plain$n\" with $name=${e.plain}${if only { " only" } else { all }} %}",
+                })
+            },
+        }
+    }
+    out
+}
+
+priv fn twin_item(t: str, xs: Vec<str>) -> Value {
+    let m: Map<str, Value> = Map.new()
+    m.insert("t", Value.Str(t.clone()))
+    m.insert("xs", Value.List(strings_to_values(xs)))
+    Value.Map(m)
+}
+
+priv fn twin_page() -> Map<str, Value> {
+    let page: Map<str, Value> = Map.new()
+    page.insert("a", Value.Str("<a>"))
+    page.insert("x", Value.Str("px"))
+    page.insert("xs", Value.List([twin_item("one", ["1", "2"]), twin_item("", []), twin_item("two", ["3"])]))
+    let m: Map<str, Value> = Map.new()
+    m.insert("a", Value.UInt(7u64))
+    m.insert("xs", Value.List([twin_item("three", ["4"]), twin_item("four", [])]))
+    page.insert("m", Value.Map(m))
+    page
+}
+
+test "templates: borrowed values are the same as copied ones, across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    let page = twin_page()
+    let shared: Map<str, Value> = Map.new()
+    shared.insert("deep", Value.Map(page.clone()))
+    shared.insert("w", Value.Map(page.clone()))
+    for _ in 0..25 {
+        let ts = TemplateSet.new()
+        for n in 0u64..2u64 {
+            let partial = twin_body(mut d, 1u64, n)
+            ts.add("fast$n", partial.fast)?
+            ts.add("plain$n", partial.plain)?
+        }
+        let main = twin_body(mut d, 3u64, 2u64)
+        ts.add("fast", main.fast)?
+        ts.add("plain", main.plain)?
+        // The source is part of both sides, so that a failure shows it.
+        assert "${main.fast}\n${render_with(ts, "fast", shared, page)?}" == "${main.fast}\n${render_with(ts, "plain", shared, page)?}"
+    }
+}
+
+test "related posts: stopping early is the same as looking at every post, across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    for _ in 0..25 {
+        let posts: Vec<Doc> = Vec.new()
+        for i in 0u64..d.roll(40u64) + 1u64 {
+            let tags = ""
+            for t in ["all", "b", "c", "d"] { if d.roll(3u64) != 0u64 { tags.push("$t, ") } }
+            let src = "---\ntitle: P$i\nslug: p${d.roll(30u64)}-$i\ndate: 2026-01-0${1u64 + d.roll(4u64)}T0${d.roll(9u64)}:00:00Z\ntags: [$tags]\n---\nText\n"
+            posts.push(doc_from_source_with(.Post, "p$i.md", src, "blog", 40u64, false, TemplateSet.new())?)
+        }
+        // The builder sorts posts first; a caller that does not gets the same answer.
+        if d.roll(4u64) != 0u64 { posts = sort_posts(posts) }
+        let ix = RelatedIndex.new(posts)
+        for limit in 1u64..=4u64 {
+            let current = posts[d.roll(posts.len())]
+            let all: Vec<(u64, u64)> = Vec.new()
+            for i in 0..posts.len() {
+                if posts[i].url == current.url { continue }
+                let score = posts[i].tags.count(|t| current.tags.contains(t))
+                if score > 0u64 { all.push((score, i)) }
+            }
+            all.sort_by { a, b => if a.0 > b.0 || (a.0 == b.0 && related_precedes(a.1, b.1, posts)) { .Less } else { .Greater } }
+            let wanted: Vec<u64> = Vec.new()
+            for i in 0..std.num.min(limit, all.len()) { wanted.push(all[i].1) }
+            assert related_indices(ix, current, posts, limit) == wanted
+        }
+    }
+}
+
+test "docs navigation: marking one page after another is the same as building it anew, across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    let docs: Vec<Doc> = Vec.new()
+    for i in 0u64..d.roll(20u64) + 1u64 {
+        let folder = d.pick(["", "a/", "b/", "b/c/"])
+        let src = "---\ntitle: D$i\norder: ${d.roll(5u64)}\n${d.pick(["", "hidden: true\n", "sidebar: false\n", "sidebar_label: L\n"])}---\nText\n"
+        docs.push(doc_from_source_with(.Doc, "${folder}d$i.md", src, "docs", 40u64, false, TemplateSet.new())?)
+    }
+    let sections = build_docs_sections(docs, "/docs/", .None)
+    for only in [Option<str>.None, .Some("a"), .Some("b/c"), .Some("")] {
+        let menu = DocsMenu.new(sections, only)
+        for _ in 0..10 {
+            let url = if d.roll(8u64) == 0u64 { "/docs/gone/" } else { docs[d.roll(docs.len())].url.clone() }
+            menu.mark(url, true)
+            assert value_json(menu.nav) == value_json(docs_nav_value(sections, url, only))
+            menu.mark(url, false)
+        }
+        assert value_json(menu.nav) == value_json(docs_nav_value(sections, "", only))
+    }
+}
+
+test "text search finds the same as looking at every byte, across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    for _ in 0..50 {
+        let hay = ""
+        for _ in 0..d.roll(120u64) { hay.push(d.pick(["<", "/", "s", "S", "é", "</s", "日", "a"])) }
+        let needle = "<"
+        for _ in 0..d.roll(4u64) { needle.push(d.pick(["/", "s", "a", "é"])) }
+        let from = d.roll(hay.len() + 3u64)
+        let exact: Option<u64> = .None
+        let folded = u64.MAX
+        for i in from..hay.len() {
+            if exact is .None && hay.matches_at(i, needle) { exact = .Some(i) }
+            if folded == u64.MAX && matches_ci_at(hay, i, needle) { folded = i }
+        }
+        assert find_from(hay, from, needle) == exact
+        assert audit_find_ci(hay, from, needle) == folded
+    }
+}
+
+test "docs pages built in groups are the same as pages built alone" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        write_docs_site("s", "docs_sidebar: section\n")?
+        for i in 3u64..=40u64 { std.sys.write_text("s/content/docs/a/p$i.md", "---\ntitle: a$i\nhidden: ${i % 7u64 == 0u64}\n---\nText\n")? }
+        for sidebar in ["section", "full"] {
+            std.sys.write_text("s/site.yaml", "title: S\nbase_url: https://example.com\ndocs_sidebar: $sidebar\n")?
+            let _ = build_site("s", .Some("out"), false)?
+            let b = load_site("s", false)?
+            let pages: u64 = 0
+            for job in output_jobs(b) {
+                if !(job is .Doc(_)) { continue }
+                for rel in job_paths(b, job) {
+                    assert render_output(b, job, rel)? == .Some(std.sys.Fs.read_text("out/$rel")?)
+                    pages += 1u64
+                }
+            }
+            assert pages == 84u64
+        }
+    }
+}

@@ -187,6 +187,48 @@ pub fn docs_nav_value(sections: Vec<DocsSection>, current_url: str, only: Option
     Value.List(nav_sections)
 }
 
+/// The docs navigation of one page after the other. Building it anew for each page costs more than
+/// the rest of the page once a site has hundreds of sections.
+struct DocsMenu {
+    only: Option<str>
+    nav: Value
+    /// Section and page in `nav`, by address.
+    places: Map<str, Vec<(u64, u64)>>
+}
+
+fn DocsMenu.new(sections: Vec<DocsSection>, only: Option<str>) -> DocsMenu {
+    let nav = docs_nav_value(sections, "", only)
+    let places: Map<str, Vec<(u64, u64)>> = Map.new()
+    if nav is .List(listed) {
+        for s in 0..listed.len() {
+            let .Map(section) = listed[s] else { continue }
+            let .Some(.List(pages)) = section.get_view("pages") else { continue }
+            for p in 0..pages.len() {
+                let url = value_str_or(pages[p], "url", "")
+                let at = places.remove(url) ?? Vec.new()
+                at.push((s, p))
+                places.insert(url, at)
+            }
+        }
+    }
+    DocsMenu { only: only.clone(), nav: nav, places: places }
+}
+
+/// Say whether the page at `url` is the current one.
+fn DocsMenu.mark(mut menu: DocsMenu, url: str, current: bool) {
+    for (s, p) in menu.places.lookup(url) ?? Vec.new() {
+        let .List(sections) = std.mem.replace(mut menu.nav, .Null) else { return }
+        if std.mem.replace(mut sections[s], .Null) is .Map(section) {
+            if section.remove("pages") is .Some(.List(pages)) {
+                pages[p] = map_value_put(std.mem.replace(mut pages[p], .Null), "current", .Bool(current))
+                section.insert("pages", .List(pages))
+            }
+            sections[s] = .Map(section)
+        }
+        menu.nav = .List(sections)
+    }
+}
+
 pub fn docs_visible_flat(sections: Vec<DocsSection>) -> Vec<Doc> {
     let out = Vec.new()
     for section in sections {

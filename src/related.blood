@@ -5,6 +5,8 @@ namespace redpen
 pub struct RelatedIndex {
     tags: Map<str, Vec<u64>>
     series: Map<str, Vec<u64>>
+    /// The posts go from the newest day to the oldest.
+    by_day: bool
 }
 
 priv fn index_add(mut index: Map<str, Vec<u64>>, key: str, i: u64) {
@@ -14,8 +16,9 @@ priv fn index_add(mut index: Map<str, Vec<u64>>, key: str, i: u64) {
 }
 
 pub fn RelatedIndex.new(posts: [Doc]) -> RelatedIndex {
-    let ix = RelatedIndex { tags: Map.new(), series: Map.new() }
+    let ix = RelatedIndex { tags: Map.new(), series: Map.new(), by_day: true }
     for i in 0..posts.len() {
+        if i > 0u64 && posts[i - 1u64].date_iso < posts[i].date_iso { ix.by_day = false }
         for tag in posts[i].tags { index_add(mut ix.tags, tag, i) }
         let name = series_name(posts[i])
         if !name.is_empty() { index_add(mut ix.series, name, i) }
@@ -51,10 +54,19 @@ pub fn related_indices(ix: RelatedIndex, current: Doc, posts: [Doc], limit: u64)
     let at: Vec<u64> = Vec.filled(lists.len(), 0u64)
     loop {
         let i = u64.MAX
+        let most: u64 = 0
         for k in 0..lists.len() {
-            if at[k] < lists[k].len() && lists[k][at[k]] < i { i = lists[k][at[k]] }
+            if at[k] == lists[k].len() { continue }
+            most += 1u64
+            if lists[k][at[k]] < i { i = lists[k][at[k]] }
         }
         if i == u64.MAX { break }
+        // Stop when no post that is left can enter: a tag that most posts have would make every post
+        // look at every other one.
+        if best.len() == limit {
+            let (score, last) = best[limit - 1u64]
+            if score > most || (score == most && ix.by_day && posts[i].date_iso < posts[last].date_iso) { break }
+        }
         let score: u64 = 0
         for k in 0..lists.len() {
             if at[k] < lists[k].len() && lists[k][at[k]] == i {

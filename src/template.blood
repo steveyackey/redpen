@@ -515,12 +515,12 @@ pub fn parse_for(mut p: NodeParser, header: str, line: u64) -> Node fails { Temp
 /// Render template `name` with page variables on top of `shared` ones, borrowing both.
 pub fn render_with(ts: TemplateSet, name: str, shared: Map<str, Value>, page: Map<str, Value>) -> str fails { TemplateError } {
     let out = std.bytes.Bytes.with_capacity(16384)
-    let sets: Map<str, Value> = Map.new()
+    let sets: Map<str, Slot> = Map.new()
     render_named_template(ts, name, Env { page: page, shared: shared, frame: .None }, mut sets, mut out, 0u64)?
     out.to_str() ?? ""
 }
 
-pub fn render_named_template(ts: TemplateSet, name: str, env: Env, mut sets: Map<str, Value>, mut out: std.bytes.Bytes, depth: u64) fails { TemplateError } {
+pub fn render_named_template(ts: TemplateSet, name: str, env: Env, mut sets: Map<str, Slot>, mut out: std.bytes.Bytes, depth: u64) fails { TemplateError } {
     // Child-first inheritance chain; the root's nodes are rendered and each block
     // is taken from the first template in the chain that defines it.
     let chain: Vec<str> = [name.clone()]
@@ -591,7 +591,7 @@ pub fn make_loop_value(index: u64, length: u64) -> Value {
     Value.Map(m)
 }
 
-priv fn restore_set(mut sets: Map<str, Value>, name: str, move saved: Option<Value>) {
+priv fn restore_set(mut sets: Map<str, Slot>, name: str, move saved: Option<Slot>) {
     if saved is .Some(v) { sets.insert(name.clone(), v) } else { let _ = sets.remove(name) }
 }
 
@@ -603,14 +603,14 @@ priv struct Loop {
 }
 
 /// Render a loop body once per item of `seq`, which is only borrowed. Returns the item count.
-priv fn render_loop(ts: TemplateSet, l: Loop, seq: Value, env: Env, mut sets: Map<str, Value>, mut out: std.bytes.Bytes, depth: u64, chain: Vec<str>) -> u64 fails { TemplateError } {
+priv fn render_loop(ts: TemplateSet, l: Loop, seq: Value, env: Env, mut sets: Map<str, Slot>, mut out: std.bytes.Bytes, depth: u64, chain: Vec<str>) -> u64 fails { TemplateError } {
     let len = match seq { .List(items) => items.len(), .Map(m) => m.len(), _ => 0u64 }
     if len == 0u64 { return 0u64 }
     let paired = !l.second.is_empty()
     let null = Value.Null
     // Loop variables hide any `set` of the same name until the loop ends.
     let saved = sets.remove(l.first)
-    let saved_second: Option<Value> = if paired { sets.remove(l.second) } else { .None }
+    let saved_second: Option<Slot> = if paired { sets.remove(l.second) } else { .None }
     let saved_loop = sets.remove("loop")
     match seq {
         .List(items) => {
@@ -621,7 +621,7 @@ priv fn render_loop(ts: TemplateSet, l: Loop, seq: Value, env: Env, mut sets: Ma
                     value = if pair.len() >= 2u64 { pair[0] } else { null }
                     other = if pair.len() >= 2u64 { pair[1] } else { null }
                 }
-                let frame = Frame { name: l.first, value: value, second: l.second, other: other, index: i, length: len, parent: env.frame }
+                let frame = Frame { outer: .None, name: l.first, value: value, second: l.second, other: other, index: i, length: len, parent: env.frame }
                 render_iteration(ts, l, frame, env, mut sets, mut out, depth, chain)?
             }
         },
@@ -631,9 +631,9 @@ priv fn render_loop(ts: TemplateSet, l: Loop, seq: Value, env: Env, mut sets: Ma
                 let .Some(item) = m.get_view(k) else { continue }
                 let key = Value.Str(k.clone())
                 let frame = if paired {
-                    Frame { name: l.first, value: key, second: l.second, other: item, index: i, length: len, parent: env.frame }
+                    Frame { outer: .None, name: l.first, value: key, second: l.second, other: item, index: i, length: len, parent: env.frame }
                 } else {
-                    Frame { name: l.first, value: item, second: l.second, other: null, index: i, length: len, parent: env.frame }
+                    Frame { outer: .None, name: l.first, value: item, second: l.second, other: null, index: i, length: len, parent: env.frame }
                 }
                 render_iteration(ts, l, frame, env, mut sets, mut out, depth, chain)?
                 i += 1u64
@@ -647,7 +647,7 @@ priv fn render_loop(ts: TemplateSet, l: Loop, seq: Value, env: Env, mut sets: Ma
     len
 }
 
-priv fn render_iteration(ts: TemplateSet, l: Loop, frame: Frame, env: Env, mut sets: Map<str, Value>, mut out: std.bytes.Bytes, depth: u64, chain: Vec<str>) fails { TemplateError } {
+priv fn render_iteration(ts: TemplateSet, l: Loop, frame: Frame, env: Env, mut sets: Map<str, Slot>, mut out: std.bytes.Bytes, depth: u64, chain: Vec<str>) fails { TemplateError } {
     render_nodes(ts, l.body, Env { page: env.page, shared: env.shared, frame: .Some(frame) }, mut sets, mut out, depth, chain)?
     if sets.len() == 0u64 { return }
     let _ = sets.remove(l.first)
@@ -664,38 +664,37 @@ priv fn write_value(v: Value, raw: bool, mut out: std.bytes.Bytes) {
     }
 }
 
-priv fn render_nodes(ts: TemplateSet, nodes: Vec<Node>, env: Env, mut sets: Map<str, Value>, mut out: std.bytes.Bytes, depth: u64, chain: Vec<str>) fails { TemplateError } {
+priv fn render_nodes(ts: TemplateSet, nodes: Vec<Node>, env: Env, mut sets: Map<str, Slot>, mut out: std.bytes.Bytes, depth: u64, chain: Vec<str>) fails { TemplateError } {
     for node in nodes {
         match node {
             .Text(s) => out.push_str(s),
             .Output { expr, raw } => {
-                let shown = false
-                if expr is .Path(path) && path_view(path, env, sets) is .Some(v) {
-                    if !is_loop_path(path) {
-                        write_value(v, raw, mut out)
-                        shown = true
-                    }
+                if expr_view(expr, env, sets) is .Some(v) {
+                    write_value(v, raw, mut out)
+                } else {
+                    write_value(eval_in(expr, env, sets), raw, mut out)
                 }
-                if !shown { write_value(eval_in(expr, env, sets), raw, mut out) }
             },
             .Set { name, expr } => {
-                let v = eval_in(expr, env, sets)
+                let v = expr_slot(expr, env, sets)
                 sets.insert(name.clone(), v)
             },
             .Include { name, args, only } => {
                 if args.len() == 0u64 && !only {
                     render_named_template(ts, name, env, mut sets, mut out, depth + 1u64)?
                 } else {
-                    let child: Map<str, Value> = if only { Map.new() } else { sets.clone() }
+                    let child: Map<str, Slot> = Map.new()
                     for arg in args {
-                        let v = eval_in(arg.1, env, sets)
+                        let v = if only { Slot.Own(eval_in(arg.1, env, sets)) } else { expr_slot(arg.1, env, sets) }
                         child.insert(arg.0.clone(), v)
                     }
                     let none: Map<str, Value> = Map.new()
                     if only {
                         render_named_template(ts, name, Env { page: none, shared: none, frame: .None }, mut child, mut out, depth + 1u64)?
                     } else {
-                        render_named_template(ts, name, env, mut child, mut out, depth + 1u64)?
+                        let null = Value.Null
+                        let around = Frame { outer: .Some(sets), name: "", value: null, second: "", other: null, index: 0, length: 0, parent: env.frame }
+                        render_named_template(ts, name, Env { page: env.page, shared: env.shared, frame: .Some(around) }, mut child, mut out, depth + 1u64)?
                     }
                 }
             },
@@ -724,12 +723,20 @@ priv fn render_nodes(ts: TemplateSet, nodes: Vec<Node>, env: Env, mut sets: Map<
             .For { var, second, iter, body, otherwise } => {
                 let l = Loop { first: var, second: second, body: body }
                 let count: u64 = 0
+                // The body may change `sets`, so a loop borrows only from the page, the site and other loops.
+                let place: Option<Slot> = .None
                 let borrowed = false
                 if iter is .Path(path) && !is_loop_path(path) && !path_is_set(path, sets) {
                     if env_view(path, env) is .Some(seq) {
                         count = render_loop(ts, l, seq, env, mut sets, mut out, depth, chain)?
                         borrowed = true
                     }
+                } else {
+                    place = expr_place(iter, env, sets)
+                }
+                if place is .Some(slot) && slot_place(slot, env) is .Some(seq) {
+                    count = render_loop(ts, l, seq, env, mut sets, mut out, depth, chain)?
+                    borrowed = true
                 }
                 if !borrowed {
                     let seq = eval_in(iter, env, sets)
