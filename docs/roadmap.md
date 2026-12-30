@@ -3,7 +3,7 @@
 What may come next. Nothing here has a date.
 
 - **Incremental builds:** skip pages whose template, settings, and content are unchanged. `.redpen-manifest.json` can hold the hashes.
-- **Delivery:** precompressed files, an optional step that minifies CSS, and image dimensions filled in from the files.
+- **Delivery:** precompressed files, and an optional step that minifies CSS.
 - **Docs in the program:** `redpen docs TOPIC` or `redpen context` for docs that match the installed version, and `--help --json`.
 - **Formats:** `feed.json`.
 - **Docs sites:** versions and translations.

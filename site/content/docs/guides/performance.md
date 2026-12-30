@@ -2,7 +2,7 @@
 title: "Performance"
 description: "Build-speed design, synthetic benchmarks, what pages load, caching, CSS and image tradeoffs, and the image pipeline."
 order: 12
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 This page covers what keeps builds fast, how to measure them, and what keeps the generated pages light.
@@ -94,7 +94,15 @@ redpen can resize images and make their files smaller. That happens when you add
 
 `redpen build` and `redpen serve` find `.avif` and `.webp` files next to an image (`hero.png`, `hero.webp`) and wrap plain `<img>` tags in a `<picture>` that offers them when they are smaller. You keep writing `![Alt](/images/hero.png)`. redpen writes JPEG, PNG, and lossless WebP itself; it does not write AVIF or lossy WebP, but it uses such files if you add them.
 
-Give images explicit `width`/`height` and `loading="lazy"` below the fold; the `figure` shortcode is lazy by default. See the [CLI reference](../reference/cli.md#optimize-images) for the options.
+`redpen build` also reads the size of each image in your content and writes it as `width` and `height`, so text does not move while images load. When you give only one of the two, it works out the other. These images stay as you wrote them:
+
+- images in templates, and images with a `class`, `id`, `style`, `srcset`, or `sizes` of their own
+- images from other sites
+- AVIF files, and SVG files that do not say their size in pixels
+
+Images keep their proportions when your stylesheet limits only their width. If it limits their height, add `width: auto` to that rule.
+
+The `figure` shortcode loads images lazily by default. See the [CLI reference](../reference/cli.md#optimize-images) for the options.
 
 ## What makes a build slower
 

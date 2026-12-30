@@ -57,6 +57,15 @@
     return [...found];
   }
 
+  // The end of the longest line of code can scroll out from under the Copy button.
+  for (const button of all(".code-box > .copy")) {
+    const pre = button.parentElement.querySelector("pre"), words = document.createRange(), box = button.getBoundingClientRect(), before = pre.scrollLeft;
+    words.selectNodeContents(pre.querySelector("code"));
+    pre.scrollLeft = pre.scrollWidth;
+    if ([...words.getClientRects()].some((r) => r.width && r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom)) found.add("the Copy button covers the end of code: " + name(pre));
+    pre.scrollLeft = before;
+  }
+
   // Controls are at least 24 px, or far enough from others (WCAG 2.5.8). Links in sentences are exempt.
   const controls = all("a[href], button, input, select, textarea, summary, [role=option]").filter((e) => !e.closest(".skip-link") && e.type !== "file");
   const inText = (element) => css(element).display === "inline" && [...element.parentElement.childNodes].some((node) => node !== element && node.nodeType === 3 && node.data.trim().length > 1);

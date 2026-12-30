@@ -2,7 +2,7 @@
 title: "Your own components"
 description: "Turn an HTML template into a shortcode with typed fields that also shows up as a form in the visual editor."
 order: 3
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 A file in `templates/components/` is a component. Its name is the shortcode, its variables are the attributes, and there is nothing to register.
@@ -42,7 +42,7 @@ In [`redpen edit`](editor.md) the component is in the {{< kbd >}}/{{< /kbd >}} m
 - Attributes are variables. They are escaped like any other value.
 - `content` is the rendered Markdown between the tags. A component that does not use it needs no closing tag.
 - The usual [template syntax](../reference/template-syntax.md) works, including `include`.
-- Put the styles in your stylesheet. Component templates hold HTML; `redpen audit` rejects scripts in them.
+- Put the styles in your stylesheet. Component templates hold HTML; `redpen audit` rejects scripts in them, except files you [allow by name](../reference/audit.md#allow-your-own-scripts).
 
 ## Fields
 

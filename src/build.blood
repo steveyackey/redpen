@@ -44,6 +44,8 @@ struct SiteBuild {
     writers: std.sync.Semaphore
     /// Smaller copies of images, for `with_pictures`.
     pictures: Map<str, str>
+    /// Output paths of the pages with an image that `size_images` gave a size.
+    sized: Set<str>
     /// Static files that an alias names. They stay reachable.
     kept_files: Set<str>
     script: ScriptUrls
@@ -87,7 +89,7 @@ pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -
 /// Build with the site's templates, or try it with those in the directory `trial` and without the static files.
 priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, trial: Option<str>) -> BuildStats needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let t0 = std.perf.now_ns()
-    let b = load_site_with(root, force_drafts, trial)?
+    let b = load_site_with(root, force_drafts, trial, true)?
     let problems = site_problems(b)
     if problems.len() > 0u64 { fail TemplateError { message: std.text.join(problems, "; "), line: 0 } }
 
@@ -199,9 +201,10 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
 
 priv fn has_copies(cfg: SiteConfig) -> bool { cfg.markdown_mirrors || cfg.llms }
 
-priv fn load_site(root: str, force_drafts: bool) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } { load_site_with(root, force_drafts, .None)? }
+priv fn load_site(root: str, force_drafts: bool) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } { load_site_with(root, force_drafts, .None, false)? }
 
-priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+/// `sizes` puts the width and height of image files into the pages.
+priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, sizes: bool) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let cfg = load_config(root)?
     let drafts = force_drafts || cfg.include_drafts
     let ts = load_templates(templates ?? "$root/${cfg.templates_dir}")?
@@ -221,7 +224,17 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>) ->
         settle_images(at, files, mut docs)
         cfg.raw = settled_image(at, files, cfg.raw) ?? cfg.raw
     }
-    derive_site(cfg, ts, posts, pages, docs)
+    let sized: Set<str> = Set.new()
+    if sizes {
+        let known: Map<str, Option<(u64, u64)>> = Map.new()
+        let static_dir = "$root/${cfg.static_dir}"
+        size_images(mut posts, static_dir, at, mut known, mut sized)
+        size_images(mut pages, static_dir, at, mut known, mut sized)
+        size_images(mut docs, static_dir, at, mut known, mut sized)
+    }
+    let b = derive_site(cfg, ts, posts, pages, docs)
+    b.sized = sized
+    b
 }
 
 /// Derive listings, navigation and indexes from parsed documents, each list in source order.
@@ -285,6 +298,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         topics: topics,
         writers: std.sync.Semaphore.new(MAX_WRITERS),
         pictures: Map.new(),
+        sized: Set.new(),
         kept_files: Set.new(),
         script: script,
         index_json: "",
@@ -682,6 +696,7 @@ priv fn run_jobs(b: SiteBuild, jobs: Vec<Job>, mut out: SiteOutput) needs { std.
 priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
     html = with_reachable_content(with_pictures(html, b.pictures))
     if b.cfg.page_script { html = with_code_boxes(html) }
+    if b.sized.contains(rel) { html = with_image_shape(html) }
     if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used) }
     if !out.at_top { html = b.path.html(html) }
     emit(b, mut out, rel, html)?

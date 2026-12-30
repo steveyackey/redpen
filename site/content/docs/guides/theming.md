@@ -2,7 +2,7 @@
 title: "Theming"
 description: "The default theme: template and CSS layout, design tokens, inline styles, and the sync script."
 order: 9
-updated: "2026-12-29"
+updated: "2026-12-30"
 ---
 
 A redpen theme is a `templates/` directory plus static assets in `static/`. There is no plugin system or theme registry. To use a theme, copy it into your site, edit it, and rebuild. The redpen repository ships a complete default theme in `theme/`; this documentation site uses a custom theme built on the same template and shortcode contract.
@@ -179,7 +179,7 @@ To see or write the other files too, add `--all`. That includes files that are y
 - Visible `:focus-visible` styles and contrast-checked colors in both light and dark mode.
 - `aria-current="page"` in docs navigation and pagination; `rel="prev"`/`rel="next"` on pager and post navigation.
 - `aria-hidden="true"` on decorative separators and icons; meaningful `alt` text on figures.
-- Templates load files from the same site; scripts are limited to the ones redpen writes, which `redpen audit` checks.
+- Templates load files from the same site; scripts are limited to the ones redpen writes and those you [allow by name](../reference/audit.md#allow-your-own-scripts), which `redpen audit` checks.
 
 ## Next
 

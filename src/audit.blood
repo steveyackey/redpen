@@ -209,7 +209,26 @@ priv fn audit_collect_srcset(rel: str, raw: str, mut links: Vec<(str, str)>, mut
     }
 }
 
-priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, at: str, mut problems: Vec<str>, mut ids_by_page: Map<str, Vec<str>>, mut links: Vec<(str, str)>) -> (u64, bool, bool) {
+/// How `allowed_scripts` would name the script file at `src` on the page `rel`: `/js/tabs.js`, or a full
+/// `https://` address. Empty when it cannot be named: inline code, `data:`, and plain `http:`.
+priv fn script_name(rel: str, src: str, at: str) -> str {
+    if src.starts_with("https://") { return src.clone() }
+    if src.is_empty() || src.starts_with("//") || src.contains("\\") || has_url_scheme(src) { return "" }
+    let path = percent_decode(src[0..std.num.min(src.find("?") ?? src.len(), src.find("#") ?? src.len())].clone())
+    if !at.is_empty() && path.starts_with("/") {
+        let .Some(own) = below_path(percent_decode(at), path) else { return "" }
+        path = own
+    }
+    "/${audit_resolve_target(rel, path)}"
+}
+
+/// What is wrong with an entry of `allowed_scripts`, if anything.
+priv fn allowed_script_problem(entry: str) -> Option<str> {
+    if entry.starts_with("https://") || (!entry.is_empty() && script_name("", entry, "") == entry) { return .None }
+    .Some("`allowed_scripts` has `$entry`, which allows nothing. Write a file as `/js/name.js`, from the top of the site, or a full `https://` address")
+}
+
+priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, at: str, mut problems: Vec<str>, mut ids_by_page: Map<str, Vec<str>>, mut links: Vec<(str, str)>) -> (u64, bool, bool) {
     let n = html.len()
     let i: u64 = 0
     let h1: u64 = 0
@@ -274,7 +293,17 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                 }
             } else {
                 if !(allow_search_script && rel == "search/index.html") && !(page_script && is_page_script_at(html, lt, at)) {
-                    problems.push("$rel: executable <script> is not allowed")
+                    let src = attr_text(tag, "src")
+                    // In an SVG, `src` means nothing: the code inside the tag or an `href` runs.
+                    let code = html[i..std.num.min(n, audit_find_ci(html, i, "</script"))].trim()
+                    let plain = code.is_empty() && audit_find_attr_value(tag.attrs, "href") is .None && audit_find_attr_value(tag.attrs, "xlink:href") is .None
+                    let name = if plain { script_name(rel, src, at) } else { "" }
+                    if name.is_empty() { problems.push("$rel: executable <script> is not allowed") } else if !allowed.contains(name) {
+                        problems.push("$rel: executable <script> is not allowed. If you trust it, add \"$name\" to `allowed_scripts`")
+                    } else {
+                        links.push((rel.clone(), src))
+                        for a in tag.attrs { if audit_is_event_attr(a.0) { problems.push("$rel: inline event handler attribute \"${a.0}\"") } }
+                    }
                 }
                 if !tag.self_closing {
                     let close = audit_find_ci(html, i, "</script")
@@ -412,8 +441,9 @@ priv fn audit_walk(dir: str, prefix: str, mut files: Vec<str>, mut html_files: V
 
 /// `page_script` accepts the script of `page_script: true` sites, by its exact tag and content.
 /// `today` is an ISO date to compare sitemap dates with, or empty. The path of `base_url` is where the
-/// site is published: links from the top of the domain have to start with it.
-pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "") -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } {
+/// site is published: links from the top of the domain have to start with it. `allowed` names the script
+/// files of the site's own that may run.
+pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "", allowed: Vec<str> = []) -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError } {
     let at = site_path(base_url)
     let decoded_at = percent_decode(at)
     // Pages by address, for links from the top of the domain that miss the site.
@@ -437,7 +467,7 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     for hi in 0..html_files.len() {
         let rel = html_files[hi].clone()
         let html = audit_read_text(join_path(out_root, rel))?
-        let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, at, mut problems, mut ids_by_page, mut links)
+        let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, allowed, at, mut problems, mut ids_by_page, mut links)
         if h1 != 1 {
             problems.push("$rel: expected exactly one <h1>, found $h1")
         }

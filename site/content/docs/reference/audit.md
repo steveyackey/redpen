@@ -2,7 +2,7 @@
 title: "Audit reference"
 description: "What redpen audit checks in built HTML, its JSON report shape, exit codes, examples, and what it does not check."
 order: 8
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 `redpen audit` is a post-build gate over the generated output. It does not rebuild or modify files. It walks every `.html` file in the output directory, collects metadata, ids, and internal links, and reports every problem it finds.
@@ -11,7 +11,7 @@ updated: "2026-12-27"
 redpen audit [DIR] [-o OUT] [--strict] [--json]
 ```
 
-- `DIR` defaults to `.`; configuration is read from `<DIR>/site.yaml` (in particular `output_dir`, `search_ui`, and `page_script`).
+- `DIR` defaults to `.`; configuration is read from `<DIR>/site.yaml` (in particular `output_dir`, `search_ui`, `page_script`, and `allowed_scripts`).
 - `-o OUT` / `--out OUT` audits `OUT` instead of the configured output directory.
 - If the output directory does not exist, the command fails with ``output directory not found: … (run `redpen build` first)``.
 - `--strict` fails on warnings too.
@@ -37,12 +37,29 @@ Every `.html` file under the output directory is scanned. Checks are independent
 | Script policy | Any `<script>` whose `type` is not `application/ld+json` | `<file>: executable <script> is not allowed` |
 | Search exception | Same, unless `<file>` is exactly `search/index.html` and the site config has `search_ui: true` | none |
 | Page script | With `page_script: true`: a tag that differs from the one redpen writes, or a script in `_assets/` whose content differs | `<file>: executable <script> is not allowed`, `<file>: the script is not the one redpen writes` |
+| Your own scripts | A script file that `allowed_scripts` does not name | ``<file>: executable <script> is not allowed. If you trust it, add "/js/tabs.js" to `allowed_scripts` `` |
 | Inline event handlers | Any attribute whose name starts with `on` followed only by letters (for example `onclick`, `onload`, `onerror`) | `<file>: inline event handler attribute "onclick"` |
 | `javascript:` URLs | An `href` or `src` value starting with `javascript:` (case-insensitive) | `<file>: javascript: URL in "href"` |
 | `javascript:` in `srcset` | Any `srcset` candidate URL starting with `javascript:` | `<file>: javascript: URL in srcset` |
 | Refused component links | A `link` field of a component with a `javascript:`, `vbscript:`, or `data:` address, which the build leaves empty | `page '<file>': component <name>: the address in '<field>' can run code…` |
 
 JSON-LD blocks are data, not executable script, and are always allowed. The `/search/` page's inline script is allowed only when `search_ui: true` is present in the site config that `redpen audit` reads. The page script is accepted only with `page_script: true`, and only when its tag and content are exactly those of the redpen version that runs the audit. Auditing an alternate output directory with `-o` still uses `site.yaml` for this decision.
+
+#### Allow your own scripts
+
+To use a script of your own, put it in a file and name it in `site.yaml`:
+
+```yaml title="site.yaml"
+allowed_scripts:
+  - /js/tabs.js
+  - https://example.com/widget.js
+```
+
+- **Files in `static/`:** write the path from the top of the site, without the path of `base_url`. A `?v=2` in the page does not matter. The audit also checks that the file exists.
+- **Other sites:** write the full `https://` address, exactly as in the page. Such a script can change everything on your pages, and its owner can change it at any time.
+- **Inline code is never allowed**, and neither are event handlers such as `onclick`. Move the code to a file.
+
+This setting only tells the audit what to accept. Add the `<script src="/js/tabs.js" defer></script>` tag to a template yourself. `redpen check` and `redpen audit` warn about an entry that allows nothing.
 
 ### Ids and fragments
 

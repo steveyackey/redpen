@@ -1,4 +1,4 @@
-/// Smaller copies of images: finding them and offering them to browsers. `optimize.blood` makes them.
+/// Images in pages: their smaller copies, offered to browsers, and their sizes. `optimize.blood` makes the copies.
 namespace redpen
 
 /// Extensions of the images `optimize-images` works on.
@@ -99,4 +99,117 @@ pub fn dir_picture_sources(dir: str) -> Map<str, str> needs { std.sys.Fs } {
         }
     }
     picture_sources(files)
+}
+
+/// Keeps the shape of an image with a size when a stylesheet limits only its width. In a layer that
+/// comes before every other one, so any rule of the site wins.
+const IMAGE_SHAPE: str = "<style>@layer redpen{:where(img[width][height]){height:auto}}</style>"
+
+/// The width and height of image file `bytes` as a browser shows it at full size, or `None` for a
+/// format without them, such as AVIF or an SVG that fills its place.
+priv fn shown_size(name: str, bytes: [u8]) -> Option<(u64, u64)> {
+    if ascii_lower(name).ends_with(".svg") { return svg_size(std.text.from_utf8_lossy(bytes)) }
+    try {
+        let header = image.inspect(bytes, IMAGE_CAPS)?
+        let turn = image_notes(bytes, header.format).turn
+        // Not every browser turns a PNG that asks for it.
+        if header.format is .Png && png_chunk(bytes, "eXIf").is_some() { return .None }
+        let (w, h) = if turn >= 5u32 { (header.h, header.w) } else { (header.w, header.h) }
+        if w == 0u32 || h == 0u32 { .None } else { .Some((w.to_u64(), h.to_u64())) }
+    } catch {
+        image.Error.Malformed => .None,
+        image.Error.Unsupported => .None,
+        image.Error.PixelLimit { .. } => .None,
+    }
+}
+
+priv fn svg_size(text: str) -> Option<(u64, u64)> {
+    let tag = audit_parse_tag(text, find_from(text, 0u64, "<svg") ?? return .None)
+    let w = svg_length(attr_text(tag, "width"))
+    let h = svg_length(attr_text(tag, "height"))
+    if w == 0u64 || h == 0u64 { .None } else { .Some((w, h)) }
+}
+
+/// Whole pixels, or 0 for a length in another unit.
+priv fn svg_length(text: str) -> u64 {
+    let number = if text.ends_with("px") { text[0..text.len() - 2u64].clone() } else { text.clone() }
+    let dot = number.find(".") ?? number.len()
+    let whole = std.num.parse_u64(number[0..dot]) ?? 0u64
+    if dot == number.len() { return whole }
+    for i in dot + 1u64..number.len() { if !is_ascii_digit(number.byte(i)) { return 0u64 } }
+    if dot + 1u64 < number.len() && number.byte(dot + 1u64) >= '5' { whole + 1u64 } else { whole }
+}
+
+/// The file in the static folder that `src` on the page at output path `page` loads, or empty.
+priv fn image_file(src: str, page: str, at: str) -> str {
+    let end = std.num.min(src.find("?") ?? src.len(), src.find("#") ?? src.len())
+    let path = percent_decode(src[0..end].clone())
+    if path.is_empty() || path.starts_with("//") || has_url_scheme(path) { return "" }
+    if !at.is_empty() && below_path(percent_decode(at), path) is .Some(own) { path = own.clone() }
+    audit_resolve_target(page, path)
+}
+
+/// `html` with the size of its files on each `<img>` that lacks one, or `None` when nothing changes.
+/// An image with a class or style of its own is left alone: its look is up to the template that
+/// wrote it. `known` holds the sizes of files already read.
+priv fn with_sizes(html: str, page: str, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>) -> Option<str> needs { std.sys.Fs } {
+    let out = ""
+    let done: u64 = 0u64
+    let from: u64 = 0u64
+    while find_from(html, from, "<img ") is .Some(start) {
+        let tag = audit_parse_tag(html, start)
+        from = tag.next
+        if html.byte(tag.next - 1u64) != '>' { break }
+        let own_look = false
+        for name in ["class", "id", "style", "srcset", "sizes"] { if audit_find_attr_value(tag.attrs, name).is_some() { own_look = true } }
+        let width = attr_text(tag, "width")
+        let height = attr_text(tag, "height")
+        if own_look || (!width.is_empty() && !height.is_empty()) { continue }
+        let file = image_file(attr_text(tag, "src"), page, at)
+        if file.is_empty() { continue }
+        if !known.contains(file) {
+            let bytes = std.sys.Fs.read("$static_dir/$file") ?? Vec.new()
+            known.insert(file.clone(), shown_size(file, bytes))
+        }
+        let .Some(.Some((w, h))) = known.lookup(file) else { continue }
+        let added = if width.is_empty() && height.is_empty() { " width=\"$w\" height=\"$h\"" } else if height.is_empty() {
+            let wide = std.num.parse_u64(width) ?? 0u64
+            if wide == 0u64 || wide > MAX_SIDE { continue }
+            " height=\"${in_proportion(wide, h, w)}\""
+        } else {
+            let tall = std.num.parse_u64(height) ?? 0u64
+            if tall == 0u64 || tall > MAX_SIDE { continue }
+            " width=\"${in_proportion(tall, w, h)}\""
+        }
+        let close = tag.next - if tag.self_closing { 2u64 } else { 1u64 }
+        if html.byte(close - 1u64) == ' ' { close -= 1u64 }
+        out.push(html[done..close])
+        out.push(added)
+        done = close
+    }
+    if done == 0u64 { return .None }
+    out.push(html[done..html.len()])
+    .Some(out)
+}
+
+/// The largest side that is scaled, so the sum below stays in range.
+const MAX_SIDE: u64 = 1_000_000
+
+priv fn in_proportion(n: u64, to: u64, from: u64) -> u64 { std.num.max(1u64, (n * to + from / 2u64) / from) }
+
+/// Put sizes on the images in the text of `docs`, and note the pages that got some in `sized`.
+priv fn size_images(mut docs: Vec<Doc>, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>, mut sized: Set<str>) needs { std.sys.Fs } {
+    for i in 0..docs.len() {
+        if with_sizes(docs[i].html, docs[i].output_path, static_dir, at, mut known) is .Some(html) {
+            docs[i].html = html.clone()
+            sized.insert(docs[i].output_path.clone())
+        }
+    }
+}
+
+/// `html` with the rule that keeps the shape of its images at the start of the head.
+priv fn with_image_shape(move html: str) -> str {
+    let start = find_from(html, 0u64, "<head>") ?? return html
+    let end = start + 6u64
+    "${html[0..end]}$IMAGE_SHAPE${html[end..html.len()]}"
 }

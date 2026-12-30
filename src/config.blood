@@ -35,6 +35,8 @@ pub struct SiteConfig {
     pub search_ui: bool
     /// Add the page script: instant search and copy buttons.
     pub page_script: bool
+    /// Script files that `redpen audit` accepts besides redpen's own: addresses from the top of the site, or `https://` ones.
+    pub allowed_scripts: Vec<str>
     /// Load static files under names that change with their content.
     pub fingerprint: bool
     pub toc: bool
@@ -75,6 +77,7 @@ pub fn default_config() -> SiteConfig {
         search_index: true,
         search_ui: false,
         page_script: false,
+        allowed_scripts: Vec.new(),
         fingerprint: false,
         toc: true,
         allow_raw_html: false,
@@ -121,6 +124,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.search_index = value_bool_or(raw, "search_index", true)
     cfg.search_ui = value_bool_or(raw, "search_ui", false)
     cfg.page_script = value_bool_or(raw, "page_script", false)
+    cfg.allowed_scripts = value_string_list(raw, "allowed_scripts")
     cfg.fingerprint = value_bool_or(raw, "fingerprint", false)
     cfg.toc = value_bool_or(raw, "toc", true)
     cfg.allow_raw_html = value_bool_or(raw, "allow_raw_html", false)
