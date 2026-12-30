@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.25.1](https://github.com/steveyackey/redpen/compare/v0.25.0...v0.25.1) (2026-12-30)
+
+### Bug Fixes
+
+* links and images with any file name work on translated pages ([1ef8af2](https://github.com/steveyackey/redpen/commit/1ef8af209a12d1d4d2a0a9112cda99fa9ead847d))
+
 ## [0.25.0](https://github.com/steveyackey/redpen/compare/v0.24.1...v0.25.0) (2026-12-30)
 
 ### Features
