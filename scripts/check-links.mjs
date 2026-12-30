@@ -92,7 +92,10 @@ try {
   await soon("the links follow the page and its heading", () => read("source.md").includes("(target.md#set-up-now)"));
 
   // ---- Another program renames a heading: its links are its own business -----------------
-  await until("the links are done", 'return /Updated 1 link/.test(document.querySelector("#toasts").textContent)');
+  // Each of the two changes has a message, and the later one takes the place of the other, in any order.
+  await soon("the page has its new address", () => read("target.md").includes('slug: "goal"'));
+  await until("both changes are done", 'return /The address is now|Updated 1 link/.test(document.querySelector("#toasts").textContent) && document.querySelector("#status").textContent === "Saved"');
+  await sleep(300);
   const linked = read("source.md");
   fs.writeFileSync(file("target.md"), read("target.md").replace("## Set up now", "## Elsewhere"));
   await until("the page shows the new heading", 'return document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]")?.textContent.includes("Elsewhere")');

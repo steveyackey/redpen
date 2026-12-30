@@ -207,6 +207,26 @@ test "editor: opening, saving, creating, trashing and restoring" {
         assert (std.text.from_utf8_slice(again.body) ?? "").contains("\"url\":\"/images/my-pic.png\"")
         let other = editor_reply(mut p, ed_request("POST", "/_redpen/api/upload?name=My%20Pic.PNG", "png2"))
         assert (std.text.from_utf8_slice(other.body) ?? "").contains("\"url\":\"/images/my-pic-2.png\"")
+        // Optimize keeps the original in the trash, out of Git.
+        std.sys.Fs.remove("$root/$EDIT_TRASH/.gitignore")?
+        std.sys.Fs.write("$root/static/images/wide.png", image.png_encode(opt_picture(1700u32, 20u32))?)?
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", "/_redpen/api/optimize", "{\"url\":\"/images/wide.png\"}").0 == 200u16
+        assert std.sys.Fs.exists("$root/$EDIT_TRASH/static/images/wide.png")? && std.sys.Fs.read_text("$root/$EDIT_TRASH/.gitignore")? == "*\n"
+        for kind in ["png", "webp"] { std.sys.Fs.remove("$root/static/images/wide.$kind")? }
+        // Added again, each of the two keeps its own file.
+        for (bytes, place) in [("png", "/images/my-pic.png"), ("png2", "/images/my-pic-2.png")] {
+            let kept = editor_reply(mut p, ed_request("POST", "/_redpen/api/upload?name=My%20Pic.PNG", bytes))
+            assert (std.text.from_utf8_slice(kept.body) ?? "").contains("\"$place\"")
+        }
+        std.sys.write_text("$root/static/images/my-pic.webp", "a smaller copy")?
+        std.sys.write_text("$root/static/images/a (1) é.GIF", "gif")?
+        std.sys.write_text("$root/static/images/notes.txt", "no picture")?
+        let _ = Preview.refresh(mut p)
+        let images = value_get(ed_call(mut p, "GET", "/_redpen/api/site", "").1, "images")
+        let seen = ""
+        for i in 0..value_len(images) { if value_index(images, i) is .Str(one) && one.starts_with("/images/") { seen.push("$one ") } }
+        assert seen == "/images/a%20%281%29%20%c3%a9.GIF /images/my-pic-2.png /images/my-pic.png "
         assert editor_reply(mut p, ed_request("POST", "/_redpen/api/upload?name=x.html", "x")).status == 415u16
 
         let (_, _) = ed_call(mut p, "POST", "/_redpen/api/stash", "{\"path\":\"$file\",\"source\":\"---\\ntitle: S\\n---\\nNot saved.\\n\"}")

@@ -727,6 +727,7 @@ priv fn apply_theme(root: str, items: Vec<ThemeItem>) -> Result<str, str> needs 
             return .Err("$message; nothing was changed${if cleared { "" } else { ", and $trash can be deleted" }}")
         },
     }
+    if replaced > 0u64 { hide_trash(root) }
     .Ok(if replaced == 0u64 { "" } else { trash })
 }
 

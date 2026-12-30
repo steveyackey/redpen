@@ -26,7 +26,18 @@ redpen edit my-site -p 9000 --no-open
 
 ## Add images
 
-Drop, paste, or choose a file. Images are saved in `static/images/`. Large photos are turned upright, scaled to 1600 pixels, and stripped of location data first; the editor tells you how much smaller the file became. Describe each image for people who cannot see it, or mark it as only decoration. Select an image to change its description or caption. **Optimize** shrinks an image that was already in the site and keeps the original in `.redpen-trash/`.
+Drop, paste, or choose a file. Images are saved in `static/images/`. A screenshot or a pasted picture without a name of its own is called after the page, such as `install.webp`. Large photos are turned upright and scaled to 1600 pixels, and the location and camera details are removed from every PNG, JPEG, WebP, GIF, and AVIF; the editor tells you how much smaller the file became.
+
+Select an image to change it:
+
+- Describe it for people who cannot see it, or mark it as only decoration.
+- Choose **Small**, **Medium**, or **Full** for its size on the page. The file stays as it is, so a small picture can be made large again at any time. A picture that is not wide enough for a larger size has no such choice.
+- Add a caption.
+- Under **File**, pick another image that the site already has.
+
+To put an image from the site on a page, type `/` and a part of its file name. No second copy is made.
+
+**Optimize** shrinks an image that was already in the site and keeps the original in `.redpen-trash/`.
 
 ## Find a page
 
@@ -97,7 +108,7 @@ A link that leads to no page or heading has a wavy underline. Put the cursor in 
 
 - Only the blocks you change are rewritten. Everything else in the file stays exactly as it was, including frontmatter fields redpen does not know.
 - If a file changed on disk since you opened it, the editor asks which version to keep. **Undo** brings back the other one.
-- Deleted pages move to `.redpen-trash/` in the site directory. **Trash** at the bottom left lists them and puts them back. The editor never empties it; delete the folder yourself when you no longer need it. Add it to `.gitignore`.
+- Deleted pages move to `.redpen-trash/` in the site directory. **Trash** at the bottom left lists them and puts them back. The editor never empties it; delete the folder yourself when you no longer need it. Git leaves the folder out, because of a `.gitignore` that redpen writes in it.
 - The editor does not follow symbolic links inside the content directories.
 
 ## Forward a port from another machine

@@ -85,7 +85,7 @@ let menu = null;
 /** Open a list of {label, hint, group, run, danger} next to a rectangle. */
 function openMenu(items, box, options = {}) {
   closeMenu();
-  menu = { items, shown: items, at: 0, ...options };
+  menu = { items, shown: items.filter((item) => !item.last), at: 0, ...options };
   menu.box = box;
   const from = document.activeElement;
   if (from?.matches('button, input')) {
@@ -104,12 +104,15 @@ function filterMenu(query) {
   const wanted = query.toLowerCase();
   const score = (item) => {
     const label = item.label.toLowerCase();
+    // The files of the site show up below the rest, once their name is typed.
+    if (item.last) return wanted.length > 1 && label.includes(wanted) ? 2.5 : 3;
     if (label === wanted) return -1;
     if (label.startsWith(wanted)) return 0;
     if (label.split(/\s+/).some((word) => word.startsWith(wanted))) return 1;
     return (label + ' ' + (item.words ?? '') + ' ' + (item.hint ?? '')).toLowerCase().includes(wanted) ? 2 : 3;
   };
-  menu.shown = menu.items.filter((item) => score(item) < 3).sort((a, b) => wanted ? score(a) - score(b) : 0);
+  let files = 5;
+  menu.shown = menu.items.filter((item) => score(item) < 3 && (!item.last || files-- > 0)).sort((a, b) => wanted ? score(a) - score(b) : 0);
   menu.at = 0;
   menu.query = wanted;
   drawMenu();
@@ -388,11 +391,13 @@ async function imageSize(input, line) {
   try { draw(await request('image?url=' + encodeURIComponent(decodeURI(url)))); } catch { /* The size is only a hint. */ }
 }
 
+const pictureUrl = (src) => new URL(src, new URL(app.doc?.url || '/', location.origin)).href;
+
 function imageInput(value, onChange) {
-  const input = h('input', { type: 'text', value, placeholder: '/images/photo.jpg', spellcheck: false, onchange: (event) => { show(); onChange(event.target.value); } });
+  const [input, known] = suggestInput({ value, placeholder: '/images/photo.jpg', spellcheck: false, onchange: (event) => { show(); onChange(event.target.value); } }, app.site.images);
   const preview = h('img', { className: 'thumb', alt: '' });
   const size = h('div', { className: 'size' });
-  const show = () => { imageSize(input, size); preview.hidden = !input.value; if (input.value) preview.src = new URL(input.value, new URL(app.doc?.url || '/', location.origin)).href; };
+  const show = () => { imageSize(input, size); preview.hidden = !input.value; if (input.value) preview.src = pictureUrl(input.value); };
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
     const url = await app.upload(file.files[0]);
     if (!url) return;
@@ -401,7 +406,7 @@ function imageInput(value, onChange) {
     onChange(url);
   } });
   show();
-  return [preview, size, h('div', { className: 'row' }, input, h('button', { type: 'button', onclick: () => file.click() }, 'Choose'), file)];
+  return [preview, size, h('div', { className: 'row' }, input, known, h('button', { type: 'button', onclick: () => file.click() }, 'Choose'), file)];
 }
 
 // ---- Block settings ------------------------------------------------------
@@ -418,7 +423,7 @@ function settingsTarget() {
   if (picked) return picked;
   const below = root?.isConnected && freshImage?.isConnected && caretBlock();
   if (below) {
-    if (isEmpty(below) && sibling(below, -1)?.contains(freshImage)) return freshImage;
+    if (isEmpty(below) && sibling(below, -1)?.contains(freshImage)) return freshImage.closest('[data-rp-name="figure"]') ?? freshImage;
     freshImage = null;
   }
   const range = root?.isConnected && caretRange();
@@ -445,6 +450,96 @@ function drawBlock() {
 /** Images someone marked as decoration since the editor opened. */
 const decoration = new Set();
 
+/** How wide a picture is on the page, in pixels. The file keeps its full size, so it can always grow again. */
+const SIZES = [['Small', '240'], ['Medium', '440'], ['Full', '']];
+
+/** The choice of a width for the picture `src`, as far as the picture is wide enough. `follow` tells it about another picture. */
+function sizeChoice(src, width, onChange) {
+  const box = h('div', { hidden: true });
+  let natural = 0, shown;
+  const draw = () => {
+    const sizes = SIZES.filter(([, size]) => Number(size) < natural);
+    const focused = box.contains(document.activeElement);
+    box.replaceChildren(...(sizes.length < 2 && !width ? [] : [grouped('Size', h('div', { className: 'segments wide' }, sizes.map(([label, size]) => h('button', { type: 'button', 'aria-pressed': String(size === width), onclick: () => { if (size !== width) choose(size); } }, label))))]));
+    box.hidden = !box.firstChild;
+    if (focused) box.querySelector('[aria-pressed="true"]')?.focus();
+  };
+  const choose = (size) => { width = size; draw(); onChange(size); };
+  const look = (next, swapped) => {
+    const probe = shown = new Image();
+    probe.onload = () => {
+      if (probe !== shown) return;
+      natural = probe.naturalWidth;
+      // A smaller picture in the place of a large one is not blown up.
+      if (swapped && Number(width) > natural) choose('');
+      else draw();
+    };
+    probe.src = pictureUrl(next);
+  };
+  look(src);
+  return { box, follow: (next) => look(next, true) };
+}
+
+/** A figure as the server would draw it. Made here, so that no answer comes late, when someone has gone on. */
+function newFigure(attributes) {
+  const attrs = Object.fromEntries(Object.entries(attributes).filter(([, value]) => value));
+  const figure = h('figure', { className: 'figure' }, h('img'), attrs.caption ? h('figcaption', {}, attrs.caption) : null);
+  for (const [name, value] of Object.entries({ src: '', alt: '', loading: 'lazy', decoding: 'async', width: attrs.width, height: attrs.height })) if (value !== undefined) figure.firstChild.setAttribute(name, attrs[name] ?? value);
+  return buildBlocks([{ kind: 'shortcode', src: openTag('figure', attrs), gap: '', html: figure.outerHTML, name: 'figure', attrs }])[0];
+}
+
+/** Put `made` in the place of `element`, with the same picture in it: a new one would load again, and the page would jump. */
+function swapFigure(element, made) {
+  const old = element.querySelector('img');
+  const fresh = made.querySelector('img');
+  if (old && old.getAttribute('src') === fresh.getAttribute('src')) {
+    // Setting the same address again would load it again.
+    for (const { name } of [...old.attributes]) if (!fresh.hasAttribute(name)) old.removeAttribute(name);
+    for (const { name, value } of [...fresh.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+    fresh.replaceWith(old);
+  }
+  element.replaceWith(made);
+}
+
+/** Draw the figure of a form again. When a size is chosen that leaves neither width nor caption, it is plain Markdown again. */
+function redrawFigure(target, attributes, sized) {
+  const { element } = target;
+  if (!element.isConnected) return;
+  const { src = '', alt = '', ...rest } = attributes;
+  const plain = sized && !Object.values(rest).some(Boolean);
+  const made = plain ? newImage(src, alt) : newFigure(attributes);
+  if (!plain) {
+    const id = element.dataset.rpId;
+    made.dataset.rpId = id;
+    blocksById.set(id, { ...blocksById.get(id), pristine: null, tag: made.tagName });
+  }
+  swapFigure(element, made);
+  target.element = made;
+  const chosen = settingsFor === element;
+  if (picked === element) {
+    picked = plain ? null : made;
+    if (!plain) made.classList.add('rp-picked');
+  }
+  if (chosen && plain) pick(made.firstChild);
+  else if (chosen) settingsFor = made;
+  // A size is a step of its own for Undo, and a word in a field is one step.
+  changed(sized ? undefined : 'typing');
+}
+
+/** Give a picture that stands alone a size or a caption. */
+async function makeFigure(image, attributes) {
+  const all = { src: image.getAttribute('src'), alt: image.alt, ...attributes };
+  const element = image.parentElement;
+  if (!element?.isConnected) return null;
+  let made;
+  if (componentOf('figure')?.custom) made = (await replaceBlock(element, openTag('figure', all)))?.[0];
+  else swapFigure(element, made = newFigure(all));
+  if (!made) return null;
+  pick(made);
+  changed();
+  return made;
+}
+
 function imageSettings(image) {
   const set = (name, value) => { if (value) image.setAttribute(name, value); else if (name === 'alt') image.setAttribute('alt', ''); else image.removeAttribute(name); changed(); };
   // Markdown has no other mark for decoration than an empty description, so the choice only hides the reminder.
@@ -455,16 +550,16 @@ function imageSettings(image) {
     note.textContent = image.alt ? 'Read aloud to people who cannot see it' : decoration.has(image.getAttribute('src')) ? 'Screen readers skip this image' : 'Missing. People who cannot see the image will not know it is here';
   };
   hint();
+  const src = image.getAttribute('src') ?? '';
   const alone = image.parentElement.tagName === 'P' && image.parentElement.childNodes.length === 1;
+  const sizes = alone && !image.title && !componentOf('figure')?.custom ? sizeChoice(src, '', (width) => makeFigure(image, { width })) : null;
   return [
-    grouped('File', ...imageInput(image.getAttribute('src') ?? '', (url) => set('src', url))),
+    grouped('File', ...imageInput(src, (url) => { set('src', url); sizes?.follow(url); })),
     labelled('Describe the image', h('textarea', { rows: 2, value: image.alt, oninput: (event) => { set('alt', event.target.value); hint(); } }), note),
     decorative,
+    sizes?.box,
     alone ? h('button', { className: 'quiet', onclick: async () => {
-      const made = await replaceBlock(image.parentElement, openTag('figure', { src: image.getAttribute('src'), alt: image.alt, caption: 'Caption' }));
-      pick(made[0]);
-      changed();
-      $('details').querySelector('[data-attribute="caption"] :is(input, textarea)')?.select();
+      if (await makeFigure(image, { caption: image.title || 'Caption' })) $('details').querySelector('[data-attribute="caption"] :is(input, textarea)')?.select();
     } }, 'Add a caption') : null,
   ];
 }
@@ -547,10 +642,25 @@ function componentForm(component, attributes, onChange) {
 function shortcodeSettings(element, section) {
   const component = componentOf(element.dataset.rpName);
   const attributes = settingsValues = attributesOf(element);
+  let sizes = null;
+  // This form changes this block alone, whatever is selected by the time the server or a picture answers.
+  const target = { element, turn: 0 };
+  const builtin = element.dataset.rpName === 'figure' && !component?.custom;
   const form = componentForm(component, attributes, (name, value) => {
     attributes[name] = value;
-    applyAttributes(attributes);
+    if (builtin) redrawFigure(target, attributes);
+    else applyAttributes(target, attributes);
+    if (name === 'src') sizes?.follow(value);
   });
+  // A choice in place of numbers, unless someone wrote numbers of their own.
+  if (builtin && !attributes.height && SIZES.some(([, size]) => size === (attributes.width ?? ''))) {
+    sizes = sizeChoice(attributes.src ?? '', attributes.width ?? '', (width) => {
+      attributes.width = width;
+      redrawFigure(target, attributes, true);
+    });
+    form.splice(form.findIndex((control) => control.dataset.attribute === 'width'), 1, sizes.box);
+    form.splice(form.findIndex((control) => control.dataset.attribute === 'height'), 1);
+  }
   // A card with text on the page needs no second place for it.
   const second = element.dataset.rpName === 'card' && !attributes.description && blocksIn(hostOf(element)).some((block) => !isEmpty(block)) ? form.findIndex((control) => control.dataset.attribute === 'description') : -1;
   if (second >= 0) form.splice(second, 1);
@@ -558,18 +668,16 @@ function shortcodeSettings(element, section) {
     form.length ? null : h('p', { className: 'muted' }, 'This block has no settings.'));
 }
 
-let applying = 0;
-
-/** Draw the selected shortcode with new attributes. Its content stays where it is. */
-async function applyAttributes(attributes) {
-  const turn = ++applying;
+/** Draw a shortcode with new attributes. Its content stays where it is. */
+async function applyAttributes(target, attributes) {
+  const turn = ++target.turn;
   await new Promise((done) => setTimeout(done, 120));
-  if (turn !== applying) return;
-  const element = settingsFor;
+  if (turn !== target.turn) return;
+  const { element } = target;
   const open = openTag(element.dataset.rpName, attributes);
   const holds = element.dataset.rpOpen !== undefined;
   const body = await rendered(holds ? open + '\n\n' + element.dataset.rpClose : open);
-  if (turn !== applying || !element.isConnected || body.blocks.length !== 1 || body.blocks[0].kind !== 'shortcode') return;
+  if (turn !== target.turn || !element.isConnected || body.blocks.length !== 1 || body.blocks[0].kind !== 'shortcode') return;
   const id = element.dataset.rpId;
   const made = buildBlocks(body.blocks)[0];
   if (holds) {
@@ -581,7 +689,8 @@ async function applyAttributes(attributes) {
   blocksById.set(id, { ...blocksById.get(id), pristine: null, tag: made.tagName });
   const wasPicked = picked === element;
   element.replaceWith(made);
-  settingsFor = made;
+  target.element = made;
+  if (settingsFor === element) settingsFor = made;
   if (wasPicked) {
     picked = made;
     made.classList.add('rp-picked');
