@@ -423,7 +423,7 @@ function settingsTarget() {
   if (picked) return picked;
   const below = root?.isConnected && freshImage?.isConnected && caretBlock();
   if (below) {
-    if (isEmpty(below) && sibling(below, -1)?.contains(freshImage)) return freshImage;
+    if (isEmpty(below) && sibling(below, -1)?.contains(freshImage)) return freshImage.closest('[data-rp-name="figure"]') ?? freshImage;
     freshImage = null;
   }
   const range = root?.isConnected && caretRange();

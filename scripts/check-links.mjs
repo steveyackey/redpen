@@ -92,7 +92,8 @@ try {
   await soon("the links follow the page and its heading", () => read("source.md").includes("(target.md#set-up-now)"));
 
   // ---- Another program renames a heading: its links are its own business -----------------
-  await until("the links are done", 'return /Updated 1 link/.test(document.querySelector("#toasts").textContent)');
+  // The message about the links came first, and this one takes its place.
+  await until("the links and the address are done", 'return /The address is now/.test(document.querySelector("#toasts").textContent)');
   const linked = read("source.md");
   fs.writeFileSync(file("target.md"), read("target.md").replace("## Set up now", "## Elsewhere"));
   await until("the page shows the new heading", 'return document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]")?.textContent.includes("Elsewhere")');

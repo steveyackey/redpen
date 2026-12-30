@@ -50,6 +50,7 @@ const reset = async () => {
   fs.writeFileSync(page, START);
   await until("the page is as it was", FRAME + 'return !d.querySelector("[data-rp-root] img") && !document.querySelector("#canvas").inert && [...d.querySelectorAll("[data-rp-root] p")].some((p) => p.textContent === "Words.")');
 };
+const swapTo = async (url) => { await run(`const field = document.querySelector('#details [aria-label="File"] input'); field.value = ${JSON.stringify(url)}; field.dispatchEvent(new Event("change"))`); };
 const shownWidth = () => run(FRAME + 'return Math.round(d.querySelector("[data-rp-root] img").getBoundingClientRect().width)');
 const withPicture = (picture) => START.replace("Words.\n", "Words.\n\n" + picture + "\n");
 
@@ -115,9 +116,29 @@ try {
   await run("window.fast()");
   await becomes("no answer of the server is waited for", withPicture('{{< figure src="/images/install.webp" width="440" alt="A red box here" >}}'));
 
+  // ---- Writing goes on below a picture that just got a size ----------------------
+  await reset();
+  await caret();
+  await paste("image.png", 1200, 800, "red");
+  await until("the sizes", `return document.querySelector('#details [aria-label="Size"] button')`);
+  await choose("Small");
+  await click(`(() => { const f = document.querySelector("#page"), p = f.contentDocument.querySelector("[data-rp-root] > figure").nextElementSibling, a = f.getBoundingClientRect(), r = p.getBoundingClientRect(); return { scrollIntoView() {}, getBoundingClientRect: () => ({ x: a.x + r.x, y: a.y + r.y, width: 40, height: r.height }) }; })()`);
+  await until("the picture's details stay", `return document.querySelector("#details h2").textContent === "Image with caption"`);
+  await atRest(`document.querySelector('#details [data-attribute="alt"] input')`);
+  await click(`document.querySelector('#details [data-attribute="alt"] input')`);
+  await type("A red box");
+  await becomes("a description after a click below", withPicture('{{< figure src="/images/install.webp" width="240" alt="A red box" >}}'));
+  await swapTo("/images/tiny.png");
+  await becomes("another file after a click below", withPicture("![A red box](/images/tiny.png)"));
+  await swapTo("/images/install.webp");
+  await until("the sizes again", `return document.querySelector('#details [aria-label="Size"] button')`);
+  await choose("Medium");
+  await click(`document.querySelector('#details [data-attribute="alt"] input')`);
+  await type(" here");
+  await becomes("a second description", withPicture('{{< figure src="/images/install.webp" alt="A red box here" width="440" >}}'));
+
   // ---- Another picture in its place -------------------------------------------------
-  const swap = async (url) => { await run(`const field = document.querySelector('#details [aria-label="File"] input'); field.value = ${JSON.stringify(url)}; field.dispatchEvent(new Event("change"))`); };
-  await swap("/images/tiny.png");
+  await swapTo("/images/tiny.png");
   await becomes("a small picture is not blown up", withPicture("![A red box here](/images/tiny.png)"));
   await until("no sizes for the small picture", `return !document.querySelector('#details [aria-label="Size"]')`);
 
@@ -132,7 +153,7 @@ try {
   await run('const Plain = window.Image; window.Image = class extends Plain { set src(url) { setTimeout(() => { super.src = url; }, 600); } get src() { return super.src; } }; window.fastImages = () => { window.Image = Plain; }');
   await click(figure("First"));
   await chosen("First");
-  await swap("/images/tiny.png");
+  await swapTo("/images/tiny.png");
   await sleep(200);
   await click(figure("Second"));
   await chosen("Second");
@@ -143,11 +164,11 @@ try {
   await caret();
   await paste("image.png", 1200, 800, "red");
   await until("sizes", `return document.querySelector('#details [aria-label="Size"] button')`);
-  await swap("/images/tiny.png");
+  await swapTo("/images/tiny.png");
   await until("no sizes for the small picture", `return !document.querySelector('#details [aria-label="Size"]')`);
-  await swap("/images/install.webp");
+  await swapTo("/images/install.webp");
   await until("sizes for the large picture", `return document.querySelector('#details [aria-label="Size"] button')`);
-  await swap("/images/tiny.png");
+  await swapTo("/images/tiny.png");
   await until("no sizes for the small picture again", `return !document.querySelector('#details [aria-label="Size"]')`);
 
   // ---- A picture that has no larger size, and one with a name of its own ----------
