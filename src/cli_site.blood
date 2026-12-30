@@ -205,6 +205,10 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         if cfg.search_ui && !ts.templates.contains("search.html") {
             errors.push("search_ui is enabled but template `search.html` is missing")
         }
+        if errors.is_empty() {
+            let site = load_site(root, false)?
+            if planned_conflict(planned_paths(site, build_jobs(site))) is .Some(why) { errors.push(why) }
+        }
         if errors.len() > 0u64 {
             let joined = std.text.join(errors, "; ")
             return cli_fail(json, "check failed: $joined")

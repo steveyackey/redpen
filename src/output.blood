@@ -145,6 +145,18 @@ pub fn prune_manifest_paths(out_root: str, old_paths: Vec<str>, written: Vec<str
     }
 }
 
+/// Put the files that a build is about to make into the manifest, so that a later build removes what
+/// this one leaves when it stops halfway. A file that is already there and not in the manifest is
+/// not redpen's, and stays out. Returns what the manifest now lists.
+priv fn announce_paths(out_root: str, move old: Vec<str>, planned: [str]) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let known: Set<str> = Set.new()
+    for p in old { let _ = known.insert(p.clone()) }
+    let before = old.len()
+    for p in planned { if !known.contains(p) && !std.sys.Fs.exists("$out_root/$p")? { old.push(p.clone()) } }
+    if old.len() > before { let _ = write_manifest(out_root, old.clone())? }
+    old
+}
+
 pub fn write_manifest(out_root: str, move written: Vec<str>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
     written.sort()
     let text = std.bytes.Bytes.new()

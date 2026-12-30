@@ -312,3 +312,45 @@ test "regression: layout: wide keeps the template of a page" {
         assert std.sys.Fs.read_text("s/public/visit/index.html")?.contains("class=\"container container-wide\"")
     }
 }
+
+test "regression: a page at the address of a generated file stops check, and a build before it writes" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        let taken = ["/feed.xml", "/sitemap.xml", "/robots.txt", "/llms.txt", "/search-index.json", "/404.html", "/tags/", "/blog/"]
+        for i in 0..taken.len() {
+            let root = "/s$i"
+            reg_site(root)?
+            assert cli_test_run(["build", root.clone()]).0 == 0u8
+            let before = theme_test_files("$root/public")?
+            reg_write("$root/content/pages/feed.md", "---\ntitle: Feed\nurl: ${taken[i]}\n---\nMine.\n")?
+            reg_write("$root/content/posts/new.md", "---\ntitle: New\ndate: 2026-01-03\n---\nNew.\n")?
+            for cmd in ["check", "build"] {
+                let r = cli_test_run([cmd.clone(), root.clone()])
+                assert "$cmd ${taken[i]} ${r.0}" == "$cmd ${taken[i]} 1"
+                assert r.2.contains("two pages build to")
+            }
+            let after = theme_test_files("$root/public")?
+            assert after.len() == before.len()
+            for path in before.keys() { assert after.lookup(path) == before.lookup(path) }
+        }
+    }
+}
+
+test "regression: what a build wrote before it failed goes away with its page" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        reg_site("s")?
+        let _ = build_site("s", .None, false)?
+        // One post that builds, and one that stops the build when its turn comes.
+        reg_write("s/content/posts/new.md", "---\ntitle: New\ndate: 2026-01-03\n---\nNew.\n")?
+        reg_write("s/content/posts/bad.md", "---\ntitle: Bad\ndate: 2026-01-04\ntemplate: none.html\n---\nBad.\n")?
+        reg_write("s/public/mine/index.html", "By hand.")?
+        reg_write("s/content/pages/mine.md", "---\ntitle: Mine\n---\nGenerated.\n")?
+        let failed: Option<BuildStats> = try build_site("s", .None, false)
+        assert failed is .None
+        assert std.sys.Fs.exists("s/public/blog/new/index.html")?
+        for name in ["posts/new.md", "posts/bad.md", "pages/mine.md"] { std.sys.Fs.remove("s/content/$name")? }
+        let _ = build_site("s", .None, false)?
+        assert !std.sys.Fs.exists("s/public/blog/new/index.html")?
+        // redpen can't tell who wrote a file that was there and not in its list, so it stays.
+        assert std.sys.Fs.exists("s/public/mine/index.html")?
+    }
+}
