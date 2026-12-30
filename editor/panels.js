@@ -85,7 +85,7 @@ let menu = null;
 /** Open a list of {label, hint, group, run, danger} next to a rectangle. */
 function openMenu(items, box, options = {}) {
   closeMenu();
-  menu = { items, shown: items, at: 0, ...options };
+  menu = { items, shown: items.filter((item) => !item.last), at: 0, ...options };
   menu.box = box;
   const from = document.activeElement;
   if (from?.matches('button, input')) {
@@ -104,12 +104,15 @@ function filterMenu(query) {
   const wanted = query.toLowerCase();
   const score = (item) => {
     const label = item.label.toLowerCase();
+    // The files of the site show up below the rest, once their name is typed.
+    if (item.last) return wanted.length > 1 && label.includes(wanted) ? 2.5 : 3;
     if (label === wanted) return -1;
     if (label.startsWith(wanted)) return 0;
     if (label.split(/\s+/).some((word) => word.startsWith(wanted))) return 1;
     return (label + ' ' + (item.words ?? '') + ' ' + (item.hint ?? '')).toLowerCase().includes(wanted) ? 2 : 3;
   };
-  menu.shown = menu.items.filter((item) => score(item) < 3).sort((a, b) => wanted ? score(a) - score(b) : 0);
+  let files = 5;
+  menu.shown = menu.items.filter((item) => score(item) < 3 && (!item.last || files-- > 0)).sort((a, b) => wanted ? score(a) - score(b) : 0);
   menu.at = 0;
   menu.query = wanted;
   drawMenu();
@@ -389,7 +392,7 @@ async function imageSize(input, line) {
 }
 
 function imageInput(value, onChange) {
-  const input = h('input', { type: 'text', value, placeholder: '/images/photo.jpg', spellcheck: false, onchange: (event) => { show(); onChange(event.target.value); } });
+  const [input, known] = suggestInput({ value, placeholder: '/images/photo.jpg', spellcheck: false, onchange: (event) => { show(); onChange(event.target.value); } }, app.site.images);
   const preview = h('img', { className: 'thumb', alt: '' });
   const size = h('div', { className: 'size' });
   const show = () => { imageSize(input, size); preview.hidden = !input.value; if (input.value) preview.src = new URL(input.value, new URL(app.doc?.url || '/', location.origin)).href; };
@@ -401,7 +404,7 @@ function imageInput(value, onChange) {
     onChange(url);
   } });
   show();
-  return [preview, size, h('div', { className: 'row' }, input, h('button', { type: 'button', onclick: () => file.click() }, 'Choose'), file)];
+  return [preview, size, h('div', { className: 'row' }, input, known, h('button', { type: 'button', onclick: () => file.click() }, 'Choose'), file)];
 }
 
 // ---- Block settings ------------------------------------------------------
@@ -445,6 +448,40 @@ function drawBlock() {
 /** Images someone marked as decoration since the editor opened. */
 const decoration = new Set();
 
+/** How wide a picture is on the page, in pixels. The file keeps its full size, so it can always grow again. */
+const SIZES = [['Small', '240'], ['Medium', '440'], ['Full', '']];
+
+/** Buttons for the width of `image`, or nothing for a picture that has no larger size to go to. */
+function sizeChoice(image, width, onChange) {
+  const box = h('div', {});
+  const draw = () => {
+    const sizes = SIZES.filter(([, size]) => Number(size) < image.naturalWidth);
+    if (sizes.length < 2 && !width) return;
+    box.replaceChildren(grouped('Size', h('div', { className: 'segments wide' }, sizes.map(([label, size]) => h('button', { type: 'button', 'aria-pressed': String(size === width), onclick: () => { if (size !== width) onChange(size); } }, label)))));
+  };
+  if (image.complete) draw(); else image.addEventListener('load', draw, { once: true });
+  return box;
+}
+
+/** Give a picture that stands alone a size or a caption, or turn one without either back into plain Markdown. */
+async function redrawImage(element, attributes) {
+  // What was typed a moment ago is in `attributes` already.
+  applying += 1;
+  const { src, alt = '', caption = '', ...rest } = attributes;
+  const plain = !caption && !Object.values(rest).some(Boolean);
+  let made = newImage(src, alt);
+  if (plain) {
+    if (picked === element) picked = null;
+    element.replaceWith(made);
+  } else {
+    made = (await replaceBlock(element, openTag('figure', { src, alt, caption, ...rest })))?.[0];
+    if (!made) return null;
+  }
+  pick(plain ? made.firstChild : made);
+  changed();
+  return made;
+}
+
 function imageSettings(image) {
   const set = (name, value) => { if (value) image.setAttribute(name, value); else if (name === 'alt') image.setAttribute('alt', ''); else image.removeAttribute(name); changed(); };
   // Markdown has no other mark for decoration than an empty description, so the choice only hides the reminder.
@@ -460,11 +497,9 @@ function imageSettings(image) {
     grouped('File', ...imageInput(image.getAttribute('src') ?? '', (url) => set('src', url))),
     labelled('Describe the image', h('textarea', { rows: 2, value: image.alt, oninput: (event) => { set('alt', event.target.value); hint(); } }), note),
     decorative,
+    alone && !image.title ? sizeChoice(image, '', (width) => redrawImage(image.parentElement, { src: image.getAttribute('src'), alt: image.alt, width })) : null,
     alone ? h('button', { className: 'quiet', onclick: async () => {
-      const made = await replaceBlock(image.parentElement, openTag('figure', { src: image.getAttribute('src'), alt: image.alt, caption: 'Caption' }));
-      pick(made[0]);
-      changed();
-      $('details').querySelector('[data-attribute="caption"] :is(input, textarea)')?.select();
+      if (await redrawImage(image.parentElement, { src: image.getAttribute('src'), alt: image.alt, caption: image.title || 'Caption' })) $('details').querySelector('[data-attribute="caption"] :is(input, textarea)')?.select();
     } }, 'Add a caption') : null,
   ];
 }
@@ -551,6 +586,14 @@ function shortcodeSettings(element, section) {
     attributes[name] = value;
     applyAttributes(attributes);
   });
+  if (element.dataset.rpName === 'figure' && !component?.custom) {
+    // One choice in place of numbers. Numbers that someone wrote stay until a size is chosen.
+    const at = form.findIndex((control) => control.dataset.attribute === 'width');
+    const image = element.querySelector('img');
+    if (at >= 0 && image) form[at] = sizeChoice(image, attributes.width ?? '', (width) => redrawImage(settingsFor, { ...attributes, width, height: '' }));
+    const height = form.findIndex((control) => control.dataset.attribute === 'height');
+    if (height >= 0) form.splice(height, 1);
+  }
   // A card with text on the page needs no second place for it.
   const second = element.dataset.rpName === 'card' && !attributes.description && blocksIn(hostOf(element)).some((block) => !isEmpty(block)) ? form.findIndex((control) => control.dataset.attribute === 'description') : -1;
   if (second >= 0) form.splice(second, 1);

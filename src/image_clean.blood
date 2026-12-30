@@ -1,0 +1,208 @@
+/// Take the location, camera details, and comments out of images whose picture stays exactly as it is.
+/// Bytes that make no sense leave the file as it was.
+namespace redpen
+
+priv fn le32(d: [u8], at: u64) -> u64 {
+    if at + 4u64 > d.len() { 0u64 } else { d[at].to_u64() + d[at + 1u64].to_u64() * 256u64 + d[at + 2u64].to_u64() * 65536u64 + d[at + 3u64].to_u64() * 16777216u64 }
+}
+
+priv fn put_range(mut out: Vec<u8>, d: [u8], from: u64, to: u64) { for b in d[from..to] { out.push(b) } }
+
+/// Where a JPEG ends. Phones put more behind it: a second picture, or a short video, with notes of their own.
+priv fn jpeg_end(d: [u8]) -> u64 {
+    let at: u64 = 2u64
+    while at + 1u64 < d.len() {
+        if d[at] != 0xFFu8 {
+            // The picture itself.
+            at += 1u64
+            continue
+        }
+        let marker = d[at + 1u64]
+        if marker == 0xD9u8 { return at + 2u64 }
+        if marker == 0xFFu8 { at += 1u64 } else if marker == 0u8 || marker == 1u8 || (marker >= 0xD0u8 && marker <= 0xD8u8) { at += 2u64 } else {
+            let length = be16(d, at + 2u64)
+            if length < 2u64 { return d.len() }
+            at += 2u64 + length
+        }
+    }
+    d.len()
+}
+
+/// The end of the GIF data blocks that begin at `at`, or 0.
+priv fn gif_blocks_end(d: [u8], from: u64) -> u64 {
+    let at = from
+    while at < d.len() {
+        if d[at] == 0u8 { return at + 1u64 }
+        at += 1u64 + d[at].to_u64()
+    }
+    0u64
+}
+
+/// How many bytes of colours the byte `packed` announces.
+priv fn gif_table(packed: u8) -> u64 { if packed & 0x80u8 == 0u8 { 0u64 } else { 3u64 * (2u64 << (packed & 7u8).to_u64()) } }
+
+/// A GIF without comments, XMP, and what is behind its end.
+priv fn gif_without_notes(d: [u8]) -> Option<Vec<u8>> {
+    if d.len() < 13u64 { return .None }
+    let out: Vec<u8> = Vec.with_capacity(d.len())
+    let at = 13u64 + gif_table(d[10])
+    if at > d.len() { return .None }
+    put_range(mut out, d, 0u64, at)
+    while at < d.len() {
+        let start = at
+        if d[at] == 0x3Bu8 {
+            out.push(0x3Bu8)
+            return if out.len() < d.len() { .Some(out) } else { .None }
+        }
+        let keep = true
+        if d[at] == 0x21u8 && at + 2u64 < d.len() {
+            keep = d[at + 1u64] != 0xFEu8 && !(d[at + 1u64] == 0xFFu8 && has_at(d, at + 3u64, "XMP Data"))
+            at = gif_blocks_end(d, at + 2u64)
+        } else if d[at] == 0x2Cu8 && at + 10u64 < d.len() {
+            at = gif_blocks_end(d, at + 11u64 + gif_table(d[at + 9u64]))
+        } else { return .None }
+        if at == 0u64 { return .None }
+        if keep { put_range(mut out, d, start, at) }
+    }
+    .None
+}
+
+/// A WebP without EXIF, XMP, and what is behind its end. How to turn the picture stays.
+priv fn webp_without_notes(d: [u8]) -> Option<Vec<u8>> {
+    let end = std.num.min(d.len(), le32(d, 4u64) + 8u64)
+    let out: Vec<u8> = Vec.with_capacity(d.len())
+    put_range(mut out, d, 0u64, 12u64)
+    let at: u64 = 12u64
+    let flags: u64 = 0u64
+    let turned = false
+    while at + 8u64 <= end {
+        let length = le32(d, at + 4u64)
+        let next = std.num.min(at + 8u64 + length + length % 2u64, end)
+        if at + 8u64 + length > end { return .None }
+        if has_at(d, at, "VP8X") && length >= 10u64 { flags = out.len() + 8u64 }
+        if has_at(d, at, "EXIF") {
+            let start = if has_at(d, at + 8u64, "Exif") { at + 14u64 } else { at + 8u64 }
+            let turn = if start < next { tiff_turn(d[start..next]) } else { 1u32 }
+            if turn != 1u32 && !turned {
+                turned = true
+                for b in std.bytes.of_str("EXIF") { out.push(b) }
+                for b in [26u8, 0u8, 0u8, 0u8, 0x49u8, 0x49u8, 42u8, 0u8, 8u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0x12u8, 1u8, 3u8, 0u8, 1u8, 0u8, 0u8, 0u8] { out.push(b) }
+                for b in [turn.to_u8(), 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8] { out.push(b) }
+            }
+        } else if !has_at(d, at, "XMP ") { put_range(mut out, d, at, next) }
+        at = next
+    }
+    if flags > 0u64 { out[flags] = (out[flags] & 0xF3u8) | (if turned { 8u8 } else { 0u8 }) }
+    let size = out.len() - 8u64
+    for i in 0u64..4u64 { out[4u64 + i] = (size >> (8u64 * i) & 255u64).to_u8() }
+    if out.len() < d.len() { .Some(out) } else { .None }
+}
+
+/// The boxes of an AVIF between `from` and `to`: name, start of the content, end.
+priv fn avif_boxes(d: [u8], from: u64, to: u64) -> Vec<(str, u64, u64)> {
+    let out: Vec<(str, u64, u64)> = Vec.new()
+    let at = from
+    while at + 8u64 <= to {
+        let size = be32(d, at)
+        let head: u64 = 8u64
+        if size == 1u64 {
+            size = be32(d, at + 8u64) * 4294967296u64 + be32(d, at + 12u64)
+            head = 16u64
+        }
+        if size == 0u64 { size = to - at }
+        if size < head || size > to - at { break }
+        let name = ""
+        for known in ["ftyp", "meta", "iinf", "iloc", "idat", "infe", "mdat", "moov", "uuid"] { if has_at(d, at + 4u64, known) { name = known.clone() } }
+        out.push((name, at + head, at + size))
+        at += size
+    }
+    out
+}
+
+priv fn be_sized(d: [u8], at: u64, size: u64) -> u64 {
+    let n: u64 = 0u64
+    for i in 0u64..size { if at + i < d.len() { n = (n & 0xFFFFFFFFFFFFu64) * 256u64 + d[at + i].to_u64() } }
+    n
+}
+
+/// EXIF that says nothing, as an AVIF holds it. Readers refuse the whole picture when this is no EXIF at all.
+const NO_EXIF: [u8; 18] = [0u8, 0u8, 0u8, 0u8, 0x49u8, 0x49u8, 42u8, 0u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+
+/// An AVIF with empty EXIF, and spaces in place of XMP. Other parts point at places in the file, so nothing may move.
+priv fn avif_without_notes(d: [u8]) -> Option<Vec<u8>> {
+    let out = d.to_vec()
+    // No real file has more notes than bytes. One that says so would keep redpen busy for hours.
+    let cleaned: u64 = 0u64
+    for (name, start, end) in avif_boxes(d, 0u64, d.len()) {
+        if name == "uuid" && start + 16u64 < end { for i in start + 16u64..end { out[i] = 0u8 } }
+        if name != "meta" { continue }
+        let notes: Map<u64, bool> = Map.new()
+        let inner = avif_boxes(d, start + 4u64, end)
+        let idat: (u64, u64) = (0u64, 0u64)
+        for (kind, at, to) in inner {
+            if kind == "idat" { idat = (at, to) }
+            if kind != "iinf" || at + 8u64 > to { continue }
+            for (entry, from, till) in avif_boxes(d, if d[at] == 0u8 { at + 6u64 } else { at + 8u64 }, to) {
+                if entry != "infe" || from + 12u64 > till || d[from] < 2u8 { continue }
+                let wide: u64 = if d[from] == 2u8 { 2u64 } else { 4u64 }
+                let type_at = from + 4u64 + wide + 2u64
+                let exif = has_at(d, type_at, "Exif")
+                if exif || has_at(d, type_at, "mime") { notes.insert(be_sized(d, from + 4u64, wide), exif) }
+            }
+        }
+        for (kind, from, to) in inner {
+            if kind != "iloc" || from + 8u64 > to { continue }
+            let version = d[from]
+            let sizes = (d[from + 4u64].to_u64(), d[from + 5u64].to_u64())
+            let (offset_size, length_size, base_size) = (sizes.0 >> 4u64, sizes.0 & 15u64, sizes.1 >> 4u64)
+            let index_size = if version == 0u8 { 0u64 } else { sizes.1 & 15u64 }
+            let wide: u64 = if version < 2u8 { 2u64 } else { 4u64 }
+            let items = be_sized(d, from + 6u64, wide)
+            let at = from + 6u64 + wide
+            for _ in 0u64..items {
+                if at + wide + 4u64 > to { break }
+                let id = be_sized(d, at, wide)
+                at += wide
+                let method: u64 = 0u64
+                if version > 0u8 {
+                    method = be16(d, at) & 15u64
+                    at += 2u64
+                }
+                at += 2u64
+                let base = be_sized(d, at, base_size)
+                at += base_size
+                let parts = be16(d, at)
+                at += 2u64
+                let done: u64 = 0u64
+                for _ in 0u64..parts {
+                    if at + index_size + offset_size + length_size > to { break }
+                    at += index_size
+                    let offset = be_sized(d, at, offset_size)
+                    at += offset_size
+                    let length = be_sized(d, at, length_size)
+                    at += length_size
+                    let .Some(exif) = notes.lookup(id) else { continue }
+                    if method > 1u64 { continue }
+                    let first = base + offset + (if method == 1u64 { idat.0 } else { 0u64 })
+                    let limit = if method == 1u64 { idat.1 } else { d.len() }
+                    if first > limit || length > limit - first { continue }
+                    let last = first + length
+                    cleaned += length + 1u64
+                    if cleaned > d.len() { return .None }
+                    for i in first..last {
+                        out[i] = if !exif { 0x20u8 } else if done < 18u64 { NO_EXIF[done] } else { 0u8 }
+                        done += 1u64
+                    }
+                }
+            }
+        }
+    }
+    if out.view_of() == d { .None } else { .Some(out) }
+}
+
+/// `d` without its notes, when it is a WebP, GIF, or AVIF that has any.
+priv fn other_without_notes(d: [u8]) -> Option<(Vec<u8>, str)> {
+    let (clean, kind) = if has_at(d, 0u64, "RIFF") && has_at(d, 8u64, "WEBP") { (webp_without_notes(d), ".webp") } else if has_at(d, 0u64, "GIF8") { (gif_without_notes(d), ".gif") } else if has_at(d, 4u64, "ftypavi") { (avif_without_notes(d), ".avif") } else { return .None }
+    let .Some(bytes) = move clean else { return .None }
+    .Some((move bytes, kind.clone()))
+}

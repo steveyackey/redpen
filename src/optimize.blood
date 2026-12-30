@@ -227,12 +227,13 @@ priv fn jpeg_without_notes(d: [u8]) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(d.len())
     let done: u64 = 0u64
     for s in jpeg_segments(d) {
-        if s.0 == 0xE1u8 || s.0 == 0xEDu8 || s.0 == 0xFEu8 {
+        let more = s.0 == 0xE2u8 && has_at(d, s.1 + 4u64, "MPF")
+        if s.0 == 0xE1u8 || s.0 == 0xEDu8 || s.0 == 0xFEu8 || more {
             for b in d[done..s.1] { out.push(b) }
             done = s.2
         }
     }
-    for b in d[done..d.len()] { out.push(b) }
+    for b in d[done..std.num.max(done, jpeg_end(d))] { out.push(b) }
     out
 }
 
@@ -320,6 +321,7 @@ priv fn smaller_jpeg(d: [u8], p: view Prepared, options: ShrinkOptions) -> Vec<u
 
 /// The best single file for a new image, with its extension. `None` keeps `d`.
 pub fn shrink_image(d: [u8], options: ShrinkOptions) -> Option<(Vec<u8>, str)> {
+    if other_without_notes(d) is .Some(clean) { return .Some((clean.0.clone(), clean.1.clone())) }
     let .Some(p) = prepare_image(d, options) else { return unprepared_without_notes(d) }
     try {
         if p.format is .Jpeg {

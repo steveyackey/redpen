@@ -52,7 +52,7 @@ A callout renders as `<aside class="callout callout-tip" role="note">` with an o
 - `alt` describes the image; leave it empty only for decorative images.
 - `caption`, `width`, and `height` are optional.
 - `loading` defaults to `lazy`, with `decoding="async"`. Set `loading="eager"` for an image above the fold.
-- Width and height let the browser reserve space, so text does not move. `redpen build` fills them in from the file when you leave them out.
+- Width and height let the browser reserve space, so text does not move. `redpen build` fills them in from the file when you leave them out. To show a picture smaller than it is, give only `width`; the height follows.
 
 A figure with a missing or unsafe `src` is omitted.
 

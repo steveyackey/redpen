@@ -4187,7 +4187,7 @@ let menu = null;
 /** Open a list of {label, hint, group, run, danger} next to a rectangle. */
 function openMenu(items, box, options = {}) {
   closeMenu();
-  menu = { items, shown: items, at: 0, ...options };
+  menu = { items, shown: items.filter((item) => !item.last), at: 0, ...options };
   menu.box = box;
   const from = document.activeElement;
   if (from?.matches('button, input')) {
@@ -4206,12 +4206,15 @@ function filterMenu(query) {
   const wanted = query.toLowerCase();
   const score = (item) => {
     const label = item.label.toLowerCase();
+    // The files of the site show up below the rest, once their name is typed.
+    if (item.last) return wanted.length > 1 && label.includes(wanted) ? 2.5 : 3;
     if (label === wanted) return -1;
     if (label.startsWith(wanted)) return 0;
     if (label.split(/\s+/).some((word) => word.startsWith(wanted))) return 1;
     return (label + ' ' + (item.words ?? '') + ' ' + (item.hint ?? '')).toLowerCase().includes(wanted) ? 2 : 3;
   };
-  menu.shown = menu.items.filter((item) => score(item) < 3).sort((a, b) => wanted ? score(a) - score(b) : 0);
+  let files = 5;
+  menu.shown = menu.items.filter((item) => score(item) < 3 && (!item.last || files-- > 0)).sort((a, b) => wanted ? score(a) - score(b) : 0);
   menu.at = 0;
   menu.query = wanted;
   drawMenu();
@@ -4491,7 +4494,7 @@ async function imageSize(input, line) {
 }
 
 function imageInput(value, onChange) {
-  const input = h('input', { type: 'text', value, placeholder: '/images/photo.jpg', spellcheck: false, onchange: (event) => { show(); onChange(event.target.value); } });
+  const [input, known] = suggestInput({ value, placeholder: '/images/photo.jpg', spellcheck: false, onchange: (event) => { show(); onChange(event.target.value); } }, app.site.images);
   const preview = h('img', { className: 'thumb', alt: '' });
   const size = h('div', { className: 'size' });
   const show = () => { imageSize(input, size); preview.hidden = !input.value; if (input.value) preview.src = new URL(input.value, new URL(app.doc?.url || '/', location.origin)).href; };
@@ -4503,7 +4506,7 @@ function imageInput(value, onChange) {
     onChange(url);
   } });
   show();
-  return [preview, size, h('div', { className: 'row' }, input, h('button', { type: 'button', onclick: () => file.click() }, 'Choose'), file)];
+  return [preview, size, h('div', { className: 'row' }, input, known, h('button', { type: 'button', onclick: () => file.click() }, 'Choose'), file)];
 }
 
 // ---- Block settings ------------------------------------------------------
@@ -4547,6 +4550,40 @@ function drawBlock() {
 /** Images someone marked as decoration since the editor opened. */
 const decoration = new Set();
 
+/** How wide a picture is on the page, in pixels. The file keeps its full size, so it can always grow again. */
+const SIZES = [['Small', '240'], ['Medium', '440'], ['Full', '']];
+
+/** Buttons for the width of `image`, or nothing for a picture that has no larger size to go to. */
+function sizeChoice(image, width, onChange) {
+  const box = h('div', {});
+  const draw = () => {
+    const sizes = SIZES.filter(([, size]) => Number(size) < image.naturalWidth);
+    if (sizes.length < 2 && !width) return;
+    box.replaceChildren(grouped('Size', h('div', { className: 'segments wide' }, sizes.map(([label, size]) => h('button', { type: 'button', 'aria-pressed': String(size === width), onclick: () => { if (size !== width) onChange(size); } }, label)))));
+  };
+  if (image.complete) draw(); else image.addEventListener('load', draw, { once: true });
+  return box;
+}
+
+/** Give a picture that stands alone a size or a caption, or turn one without either back into plain Markdown. */
+async function redrawImage(element, attributes) {
+  // What was typed a moment ago is in `attributes` already.
+  applying += 1;
+  const { src, alt = '', caption = '', ...rest } = attributes;
+  const plain = !caption && !Object.values(rest).some(Boolean);
+  let made = newImage(src, alt);
+  if (plain) {
+    if (picked === element) picked = null;
+    element.replaceWith(made);
+  } else {
+    made = (await replaceBlock(element, openTag('figure', { src, alt, caption, ...rest })))?.[0];
+    if (!made) return null;
+  }
+  pick(plain ? made.firstChild : made);
+  changed();
+  return made;
+}
+
 function imageSettings(image) {
   const set = (name, value) => { if (value) image.setAttribute(name, value); else if (name === 'alt') image.setAttribute('alt', ''); else image.removeAttribute(name); changed(); };
   // Markdown has no other mark for decoration than an empty description, so the choice only hides the reminder.
@@ -4562,11 +4599,9 @@ function imageSettings(image) {
     grouped('File', ...imageInput(image.getAttribute('src') ?? '', (url) => set('src', url))),
     labelled('Describe the image', h('textarea', { rows: 2, value: image.alt, oninput: (event) => { set('alt', event.target.value); hint(); } }), note),
     decorative,
+    alone && !image.title ? sizeChoice(image, '', (width) => redrawImage(image.parentElement, { src: image.getAttribute('src'), alt: image.alt, width })) : null,
     alone ? h('button', { className: 'quiet', onclick: async () => {
-      const made = await replaceBlock(image.parentElement, openTag('figure', { src: image.getAttribute('src'), alt: image.alt, caption: 'Caption' }));
-      pick(made[0]);
-      changed();
-      $('details').querySelector('[data-attribute="caption"] :is(input, textarea)')?.select();
+      if (await redrawImage(image.parentElement, { src: image.getAttribute('src'), alt: image.alt, caption: image.title || 'Caption' })) $('details').querySelector('[data-attribute="caption"] :is(input, textarea)')?.select();
     } }, 'Add a caption') : null,
   ];
 }
@@ -4653,6 +4688,14 @@ function shortcodeSettings(element, section) {
     attributes[name] = value;
     applyAttributes(attributes);
   });
+  if (element.dataset.rpName === 'figure' && !component?.custom) {
+    // One choice in place of numbers. Numbers that someone wrote stay until a size is chosen.
+    const at = form.findIndex((control) => control.dataset.attribute === 'width');
+    const image = element.querySelector('img');
+    if (at >= 0 && image) form[at] = sizeChoice(image, attributes.width ?? '', (width) => redrawImage(settingsFor, { ...attributes, width, height: '' }));
+    const height = form.findIndex((control) => control.dataset.attribute === 'height');
+    if (height >= 0) form.splice(height, 1);
+  }
   // A card with text on the page needs no second place for it.
   const second = element.dataset.rpName === 'card' && !attributes.description && blocksIn(hostOf(element)).some((block) => !isEmpty(block)) ? form.findIndex((control) => control.dataset.attribute === 'description') : -1;
   if (second >= 0) form.splice(second, 1);
@@ -6229,7 +6272,7 @@ const app = {
     if (!file) return null;
     try {
       file = await webImage(file);
-      const made = await request('upload?name=' + encodeURIComponent(file.name || 'image.png'), { method: 'POST', body: file });
+      const made = await request('upload?name=' + encodeURIComponent(imageName(file)), { method: 'POST', body: file });
       optimized.add(made.url);
       if (made.after < made.before * 0.95) toast('Made the image smaller: ' + bytes(made.before) + ' → ' + bytes(made.after));
       return made.url;
@@ -6632,6 +6675,7 @@ function insertItems() {
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },
     ...app.site.components.filter((component) => component.name !== 'figure').map(shortcode).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Blocks' ? -1 : 1)),
+    ...app.site.images.map((url) => ({ label: fileName(url), hint: 'Image on this site', last: true, run: () => showImage(newImage(url, nameToAlt(fileName(url)))) })),
   ];
 }
 
@@ -6669,11 +6713,42 @@ async function webImage(file) {
   } catch { return file; }
 }
 
+/** Names that say nothing: a pasted picture is `image.png`, a camera counts, and a screenshot has the time. */
+const NAMELESS = /^(image|img|screen ?shot|cleanshot|dscn?|pxl|photo|pasted|clipboard)[\W_\d]*((image|graphic|from|at|am|pm|copy)[\W_\d]*)*(\.\w+)?$/i;
+
+/** The name to save a picture under. One without a name of its own is called after the page it is for. */
+function imageName(file) {
+  if (file.name && !NAMELESS.test(file.name)) return file.name;
+  const page = decodeURI(app.doc?.url ?? '').split('/').filter(Boolean).at(-1);
+  return (page ?? 'image') + (/\.\w+$/.exec(file.name)?.[0] ?? '.png');
+}
+
 function chooseImage() {
   const near = caretBlock();
   const input = h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: () => { if (near?.isConnected) enterBlock(near, true); addImages([...input.files]); } });
   input.click();
 }
+
+function newImage(url, alt) {
+  const p = page.createElement('p');
+  const image = page.createElement('img');
+  image.setAttribute('src', url);
+  image.alt = alt;
+  image.draggable = false;
+  p.append(image);
+  return p;
+}
+
+/** Put a picture on the page. Typing goes on below it, while the details show its settings. */
+function showImage(p) {
+  insertBlocks([p]);
+  freshImage = p.firstChild;
+  writeAfter(freshImage);
+  drawDetails();
+}
+
+const fileName = (url) => decodeURI(url).split('/').at(-1);
+const nameToAlt = (name) => NAMELESS.test(name) ? '' : words(name.replace(/\.\w+$/, ''));
 
 /** Where the caret is, and in which text, to see later whether someone went on writing. */
 function caretSpot() {
@@ -6694,13 +6769,8 @@ async function addImages(files) {
     if (!url) continue;
     // Another page may be open by now, and the picture was not meant for that one.
     if (app.opening || app.mode !== 'visual' || !app.doc || (app.doc !== doc && app.doc.path !== doc?.path)) { left.push('static' + url); continue; }
-    const alt = /^(image|img|screenshot|dsc|pasted)[\W_\d]*/i.test(file.name) ? '' : words(file.name.replace(/\.\w+$/, ''));
-    const p = page.createElement('p');
-    const image = page.createElement('img');
-    image.setAttribute('src', url);
-    image.alt = alt;
-    image.draggable = false;
-    p.append(image);
+    const alt = nameToAlt(file.name);
+    const p = newImage(url, alt);
     if (caretSpot() !== spot) {
       // Someone went on writing. The picture goes where it was meant to be, and the caret stays.
       insertBlocks([p], near?.isConnected ? near : undefined, true);
@@ -6709,11 +6779,7 @@ async function addImages(files) {
       spot = null;
       continue;
     }
-    insertBlocks([p]);
-    // Typing goes on below the picture, while the details show its settings.
-    freshImage = image;
-    writeAfter(image);
-    drawDetails();
+    showImage(p);
     near = p;
     spot = caretSpot();
   }

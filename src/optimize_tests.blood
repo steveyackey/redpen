@@ -248,3 +248,135 @@ test "optimize: any bytes behind a PNG header are read safely, across seeds" (se
         let _ = shrink_image(bad, ShrinkOptions {})
     }
 }
+
+/// A chunk of a WebP: name, length, content, and a byte to make it even.
+priv fn opt_riff(name: str, content: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(content.len() + 9u64)
+    out.push_str(name)
+    out.push_u32_le(content.len().to_u32())
+    out.push_bytes(content)
+    if content.len() % 2u64 == 1u64 { out.push_byte(0u8) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn opt_webp(chunks: Vec<Vec<u8>>, flags: u8) -> Vec<u8> {
+    let inner = std.bytes.Bytes.with_capacity(200u64)
+    inner.push_str("WEBP")
+    inner.push_bytes(opt_riff("VP8X", [flags, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 1u8, 0u8, 0u8]))
+    for c in chunks { inner.push_bytes(c) }
+    opt_riff("RIFF", inner.view_of())
+}
+
+test "optimize: a WebP loses its location, and keeps how it is turned" {
+    let picture = opt_riff("VP8L", std.bytes.of_str("picture"))
+    let xmp = opt_riff("XMP ", std.bytes.of_str("<x>51.5N</x>"))
+    for turn in [1u8, 6u8] {
+        let clean = shrink_image(opt_webp([picture.clone(), opt_riff("EXIF", opt_exif(turn)), xmp.clone()], 0x2Cu8), ShrinkOptions {}).get()?
+        assert clean.1 == ".webp"
+        if turn == 1u8 {
+            assert clean.0 == opt_webp([picture.clone()], 0x20u8)
+        } else {
+            assert has_at(clean.0, 20u64, "\u{28}") && has_at(clean.0, 30u64, "VP8L")
+            assert tiff_turn(clean.0[clean.0.len() - 26u64..clean.0.len()]) == 6u32
+        }
+        assert shrink_image(clean.0, ShrinkOptions {}) is .None
+    }
+}
+
+priv fn opt_gif(notes: bool) -> Vec<u8> {
+    let head: Vec<u8> = [0x47u8, 0x49u8, 0x46u8, 0x38u8, 0x39u8, 0x61u8, 1u8, 0u8, 1u8, 0u8, 0x80u8, 0u8, 0u8, 0u8, 0u8, 0u8, 255u8, 255u8, 255u8]
+    let app = std.bytes.Bytes.with_capacity(40u64)
+    app.push_bytes([0x21u8, 0xFFu8, 11u8])
+    app.push_str("NETSCAPE2.0")
+    app.push_bytes([3u8, 1u8, 0u8, 0u8, 0u8])
+    let frame: Vec<u8> = [0x2Cu8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 0u8, 2u8, 2u8, 0x44u8, 1u8, 0u8]
+    let out = std.bytes.Bytes.with_capacity(200u64)
+    out.push_bytes(head)
+    out.push_bytes(app.view_of())
+    if notes {
+        out.push_bytes([0x21u8, 0xFEu8, 5u8])
+        out.push_str("51.5N")
+        out.push_byte(0u8)
+        out.push_bytes([0x21u8, 0xFFu8, 11u8])
+        out.push_str("XMP DataXMP")
+        out.push_byte(4u8)
+        out.push_str("<x/>")
+        out.push_byte(0u8)
+    }
+    out.push_bytes(frame)
+    out.push_bytes(frame)
+    out.push_byte(0x3Bu8)
+    if notes { out.push_str("51.5N") }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "optimize: a GIF loses comments and XMP, and keeps its frames and its loop" {
+    let clean = shrink_image(opt_gif(true), ShrinkOptions {}).get()?
+    assert clean.0 == opt_gif(false) && clean.1 == ".gif"
+    assert shrink_image(opt_gif(false), ShrinkOptions {}) is .None
+}
+
+test "optimize: any bytes behind the head of a WebP, GIF, AVIF, or JPEG are read safely, across seeds" (seed: u64) {
+    let state = seed + 5u64
+    for head in ["RIFF\u{1}\u{1}\u{0}\u{0}WEBP", "GIF89a", "\u{0}\u{0}\u{0}\u{10}ftypavif"] {
+        for _ in 0u64..40u64 {
+            let out = std.bytes.Bytes.with_capacity(300u64)
+            out.push_str(head)
+            for _ in 0u64..(prop_next_of(mut state) >> 16u64) % 40u64 {
+                let pick = (prop_next_of(mut state) >> 16u64) % 12u64
+                let words = ["VP8X", "EXIF", "XMP ", "\u{0}\u{0}\u{0}\u{40}meta", "\u{0}\u{0}\u{0}\u{20}iinf", "\u{0}\u{0}\u{0}\u{16}infe\u{2}", "\u{0}\u{0}\u{0}\u{20}iloc\u{1}", "Exif", "idat"]
+                if pick < words.len() { out.push_str(words[pick]) } else { out.push_byte((prop_next_of(mut state) >> 16u64 & 255u64).to_u8()) }
+            }
+            let d = std.bytes.Bytes.into_vec(move out)
+            let _ = jpeg_end(d)
+            // Never larger, and once clean, always clean.
+            let once = if other_without_notes(d) is .Some(clean) { clean.0.clone() } else { d.clone() }
+            assert once.len() <= d.len() && other_without_notes(once) is .None
+        }
+    }
+}
+
+/// A box of an AVIF.
+priv fn opt_box(name: str, content: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(content.len() + 8u64)
+    out.push_u32_be((content.len() + 8u64).to_u32())
+    out.push_str(name)
+    out.push_bytes(content)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// An AVIF whose item 1 is EXIF, in `parts` pieces that all are `length` bytes at `offset` in the last box.
+priv fn opt_avif(exif: [u8], parts: u8, length: u8) -> Vec<u8> {
+    let info = std.bytes.Bytes.with_capacity(40u64)
+    info.push_bytes([0u8, 0u8, 0u8, 0u8, 0u8, 1u8])
+    info.push_bytes(opt_box("infe", [2u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0x45u8, 0x78u8, 0x69u8, 0x66u8, 0u8]))
+    let build = std.bytes.Bytes.with_capacity(300u64)
+    build.push_bytes([0u8, 0u8, 0u8, 0u8])
+    build.push_bytes(opt_box("iinf", info.view_of()))
+    let places = std.bytes.Bytes.with_capacity(600u64)
+    // Offsets and lengths of one byte each, and item 1 in the file itself.
+    places.push_bytes([0u8, 0u8, 0u8, 0u8, 0x11u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 0u8, 0u8, parts])
+    let start: u64 = 16u64 + 8u64 + 4u64 + 8u64 + info.len() + 8u64 + 14u64 + 2u64 * parts.to_u64() + 8u64
+    for _ in 0u8..parts { places.push_bytes([start.to_u8(), length]) }
+    build.push_bytes(opt_box("iloc", places.view_of()))
+    let out = std.bytes.Bytes.with_capacity(600u64)
+    out.push_bytes(opt_box("ftyp", std.bytes.of_str("avifmif1")))
+    out.push_bytes(opt_box("meta", build.view_of()))
+    let data = std.bytes.Bytes.with_capacity(100u64)
+    data.push_bytes(exif)
+    data.push_str("picture")
+    out.push_bytes(opt_box("mdat", data.view_of()))
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "optimize: an AVIF keeps every byte in its place, and one that lies about its notes is left alone" {
+    let exif = std.bytes.of_str("0000II*0 the place is 51.5N")
+    let empty = exif.clone()
+    for i in 0u64..empty.len() { empty[i] = if i < 18u64 { NO_EXIF[i] } else { 0u8 } }
+    let clean = shrink_image(opt_avif(exif, 1u8, exif.len().to_u8()), ShrinkOptions {}).get()?
+    assert clean.0 == opt_avif(empty, 1u8, exif.len().to_u8()) && clean.1 == ".avif"
+    assert shrink_image(clean.0, ShrinkOptions {}) is .None
+    // Longer than the file, and the same bytes again and again.
+    assert shrink_image(opt_avif(exif, 1u8, 200u8), ShrinkOptions {}) is .None
+    assert shrink_image(opt_avif(exif, 40u8, exif.len().to_u8()), ShrinkOptions {}) is .None
+}

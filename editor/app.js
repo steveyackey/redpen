@@ -513,7 +513,7 @@ const app = {
     if (!file) return null;
     try {
       file = await webImage(file);
-      const made = await request('upload?name=' + encodeURIComponent(file.name || 'image.png'), { method: 'POST', body: file });
+      const made = await request('upload?name=' + encodeURIComponent(imageName(file)), { method: 'POST', body: file });
       optimized.add(made.url);
       if (made.after < made.before * 0.95) toast('Made the image smaller: ' + bytes(made.before) + ' → ' + bytes(made.after));
       return made.url;
@@ -916,6 +916,7 @@ function insertItems() {
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },
     ...app.site.components.filter((component) => component.name !== 'figure').map(shortcode).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Blocks' ? -1 : 1)),
+    ...app.site.images.map((url) => ({ label: fileName(url), hint: 'Image on this site', last: true, run: () => showImage(newImage(url, nameToAlt(fileName(url)))) })),
   ];
 }
 
@@ -953,11 +954,42 @@ async function webImage(file) {
   } catch { return file; }
 }
 
+/** Names that say nothing: a pasted picture is `image.png`, a camera counts, and a screenshot has the time. */
+const NAMELESS = /^(image|img|screen ?shot|cleanshot|dscn?|pxl|photo|pasted|clipboard)[\W_\d]*((image|graphic|from|at|am|pm|copy)[\W_\d]*)*(\.\w+)?$/i;
+
+/** The name to save a picture under. One without a name of its own is called after the page it is for. */
+function imageName(file) {
+  if (file.name && !NAMELESS.test(file.name)) return file.name;
+  const page = decodeURI(app.doc?.url ?? '').split('/').filter(Boolean).at(-1);
+  return (page ?? 'image') + (/\.\w+$/.exec(file.name)?.[0] ?? '.png');
+}
+
 function chooseImage() {
   const near = caretBlock();
   const input = h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: () => { if (near?.isConnected) enterBlock(near, true); addImages([...input.files]); } });
   input.click();
 }
+
+function newImage(url, alt) {
+  const p = page.createElement('p');
+  const image = page.createElement('img');
+  image.setAttribute('src', url);
+  image.alt = alt;
+  image.draggable = false;
+  p.append(image);
+  return p;
+}
+
+/** Put a picture on the page. Typing goes on below it, while the details show its settings. */
+function showImage(p) {
+  insertBlocks([p]);
+  freshImage = p.firstChild;
+  writeAfter(freshImage);
+  drawDetails();
+}
+
+const fileName = (url) => decodeURI(url).split('/').at(-1);
+const nameToAlt = (name) => NAMELESS.test(name) ? '' : words(name.replace(/\.\w+$/, ''));
 
 /** Where the caret is, and in which text, to see later whether someone went on writing. */
 function caretSpot() {
@@ -978,13 +1010,8 @@ async function addImages(files) {
     if (!url) continue;
     // Another page may be open by now, and the picture was not meant for that one.
     if (app.opening || app.mode !== 'visual' || !app.doc || (app.doc !== doc && app.doc.path !== doc?.path)) { left.push('static' + url); continue; }
-    const alt = /^(image|img|screenshot|dsc|pasted)[\W_\d]*/i.test(file.name) ? '' : words(file.name.replace(/\.\w+$/, ''));
-    const p = page.createElement('p');
-    const image = page.createElement('img');
-    image.setAttribute('src', url);
-    image.alt = alt;
-    image.draggable = false;
-    p.append(image);
+    const alt = nameToAlt(file.name);
+    const p = newImage(url, alt);
     if (caretSpot() !== spot) {
       // Someone went on writing. The picture goes where it was meant to be, and the caret stays.
       insertBlocks([p], near?.isConnected ? near : undefined, true);
@@ -993,11 +1020,7 @@ async function addImages(files) {
       spot = null;
       continue;
     }
-    insertBlocks([p]);
-    // Typing goes on below the picture, while the details show its settings.
-    freshImage = image;
-    writeAfter(image);
-    drawDetails();
+    showImage(p);
     near = p;
     spot = caretSpot();
   }

@@ -60,6 +60,8 @@ The long answer.
 {{< figure src="/images/flow.png" alt="Three boxes in a row" caption="How it works." >}}
 ````
 
+A `figure` with only `width="240"` (or `440`) is a small (or medium) picture, as the sizes in `redpen edit` are; the height follows. Don't make the file itself smaller for that.
+
 Tabs need no script and bring their own styles; rules of yours for `.tabs`, `.tab > label`, and `.tab-panel` win over them. The other shortcodes are styled by the theme's stylesheet.
 
 A title on a code block needs no shortcode: ```` ```toml title="site.yaml" ````.

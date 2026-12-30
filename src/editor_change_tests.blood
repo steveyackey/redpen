@@ -121,12 +121,35 @@ test "editor: changes that fail half way are put back" {
             Change { from: "", to: "new.md", before: "", after: "new" },
             Change { from: "b.md", to: "blocked/b.md", before: "b", after: "b2" },
         ]
+        changes.push(Change { from: "a.md", to: "$EDIT_TRASH/a.md", before: "a", after: "a" })
         let failed = try { write_changes(root, changes)?; false } catch { std.sys.IoError { .. } => true }
         assert failed
         assert std.sys.Fs.read_text("$root/a.md")? == "a"
         assert std.sys.Fs.read_text("$root/b.md")? == "b"
         assert !std.sys.Fs.exists("$root/moved/a.md")?
-        assert !std.sys.Fs.exists("$root/new.md")?
+        assert !std.sys.Fs.exists("$root/new.md")? && !std.sys.Fs.exists("$root/$EDIT_TRASH")?
+    }
+}
+
+test "editor: the trash stays out of Git, and a rule that someone wrote there stays" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-trash-git")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        std.sys.Fs.make_dir_all("$root/a/$EDIT_TRASH")?
+        std.sys.write_text("$root/a/$EDIT_TRASH/.gitignore", "!keep\n")?
+        hide_trash("$root/a")
+        assert std.sys.Fs.read_text("$root/a/$EDIT_TRASH/.gitignore")? == "!keep\n"
+        // Without a trash folder there is nothing to hide, and that is no failure.
+        hide_trash("$root/b")
+        assert !std.sys.Fs.exists("$root/b")?
+        if !std.os.windows() {
+            std.sys.Fs.make_dir_all("$root/outside")?
+            std.sys.Fs.make_dir_all("$root/c")?
+            std.sys.Fs.symlink("$root/outside", "$root/c/$EDIT_TRASH")?
+            hide_trash("$root/c")
+            assert !std.sys.Fs.exists("$root/outside/.gitignore")?
+        }
     }
 }
 
@@ -144,6 +167,7 @@ test "editor: the trash lists what was thrown away and gives it back" {
         // A second file of that name does not replace the first one in the trash.
         assert ed_call(mut p, "POST", "/_redpen/api/trash", "{\"path\":\"$path\"}").0 == 200u16
         assert std.sys.Fs.read_text("$root/.redpen-trash/$path")? == first
+        assert std.sys.Fs.read_text("$root/.redpen-trash/.gitignore")? == "*\n"
         let (status, listed) = ed_call(mut p, "GET", "/_redpen/api/trash", "")
         assert status == 200u16
         assert value_len(value_get(listed, "items")) == 2u64
