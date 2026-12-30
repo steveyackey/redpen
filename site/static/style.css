@@ -56,6 +56,7 @@ body {
 }
 ::selection { background: var(--red); color: var(--strong); }
 img, svg { max-width: 100%; }
+img { height: auto; }
 a { color: var(--red-hot); text-decoration-thickness: .08em; text-underline-offset: .18em; }
 a:hover { color: var(--strong); }
 :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
@@ -137,6 +138,8 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 
 /* Copy buttons */
 .code-box, .code-frame { position: relative; }
+/* Room at the end of the longest line, so it can scroll out from under the button. */
+.prose .code-box code { display: inline-block; padding-right: 4.75rem; }
 .copy { position: absolute; top: .5rem; right: .5rem; min-width: 3.25rem; min-height: 1.75rem; padding: 0 .625rem; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: var(--panel); color: var(--text-soft); font: 600 var(--t-xs)/1 var(--mono); cursor: pointer; }
 .copy:hover { border-color: var(--red); color: var(--strong); }
 .code-frame .copy { top: .3rem; }
