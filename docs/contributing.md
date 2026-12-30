@@ -107,7 +107,7 @@ The dev shell links the agent skill of its Blood version into `.claude/skills/bl
 
 Blood is pinned by the `blood-nix` flake, which follows new releases by itself.
 
-1. Run `nix flake update blood-nix`, then `blood-upgrade` in the dev shell. It updates `package.lock`, runs Blood's rewrites, and lists what to look at by hand. Read its release notes too, above all the silent changes.
+1. Run `nix flake update blood-nix`, then `blood-upgrade` in the dev shell. It updates `package.lock`, runs Blood's rewrites and `blood lint --fix`, which can edit the source, and lists what to look at by hand. Read the diff and Blood's release notes too, above all the silent changes.
 2. Set `pkgCacheHash` in `flake.nix` (twice) to `nixpkgs.lib.fakeHash`, run `nix build`, and copy the hash that it reports.
 3. Set the version and the checksum of the Windows file in `.github/actions/blood-windows/action.yml`, and the version in the install pages of `site/` and `examples/docs`.
 4. Build the sites and a page with unusual Markdown, frontmatter, and code with the old and the new program, and compare the output. `blood check` does not find everything: run `blood test` as well.
