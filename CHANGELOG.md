@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.17.1](https://github.com/steveyackey/redpen/compare/v0.17.0...v0.17.1) (2026-12-30)
+
+### Bug Fixes
+
+* correct what a review and a second build test found in the skill ([7cf1af7](https://github.com/steveyackey/redpen/commit/7cf1af7f0a9123f93d1ebb30e56ebbf5525a92ba))
+* cover new sites, shortcodes, and templates in the skill ([7c4470c](https://github.com/steveyackey/redpen/commit/7c4470c08599b3acccebc9c967cc865a5d90e52b))
+* keep out of the skills what an agent can see for itself ([080f198](https://github.com/steveyackey/redpen/commit/080f198349f5ac6cb16d33b3986c4f9d45716c8f))
+* state precisely what redpen's checks miss ([74465ff](https://github.com/steveyackey/redpen/commit/74465ff5f881c671ac0200dd83e327fae4f8e9a6))
+
 ## [0.17.0](https://github.com/steveyackey/redpen/compare/v0.16.0...v0.17.0) (2026-12-30)
 
 ### Features
