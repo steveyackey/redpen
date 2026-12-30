@@ -486,6 +486,15 @@ try {
   await versions();
   await click('document.querySelector("#menu button")');
   await until("it says why", 'return document.querySelector("#toasts").textContent.includes("Not this time.")');
+  // An answer that comes when another page is open is not for that page.
+  await run('window.fetch = async (...a) => { const r = await real(...a); if (/putback/.test(a[0])) { await new Promise((d) => setTimeout(d, 2000)); window.answered = r.status; } return r; }; return 1');
+  await versions();
+  await click('[...document.querySelectorAll("#menu button")].find((one) => one.textContent.endsWith("you"))');
+  await go("third.md");
+  await until("the answer is there", "return !!window.answered");
+  await sleep(500);
+  expect("it was a version with an error", await run("return window.answered"), 422);
+  expect("the other page has its own text", await run('return document.querySelector("#source").value'), fs.readFileSync(third, "utf8"));
   await run("window.fetch = real; return 1");
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);

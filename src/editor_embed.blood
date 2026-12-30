@@ -7109,13 +7109,15 @@ const app = {
     $('source').readOnly = unsaved;
     try { done = await this.writing(() => api('putback', { path, old, now, at: 'page', typed })); } catch (error) {
       if (error.status !== 422) throw error;
+      // Another page may be open by now.
+      if (this.doc?.path !== path) return;
       // This version has such an error itself. It is there to be read and mended.
       this.fill(old);
       this.broken = this.written();
       return this.change();
     } finally { $('source').readOnly = false; }
     const { hash, source } = done;
-    if (unsaved) {
+    if (unsaved && this.doc?.path === path) {
       this.fill(now);
       this.dirty = false;
       $('notice').hidden = true;
