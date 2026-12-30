@@ -165,6 +165,7 @@ priv fn apply_site_update(u: SiteUpdate) -> Result<(), str> needs { std.sys.Fs, 
     // Without this mark, the next update takes this one for one that was killed when a file is as before.
     m.insert("done", Value.Bool(true))
     replace_text(record, "${value_json(Value.Map(m))}\n") ?? ()
+    hide_trash(u.root)
     .Ok(())
 }
 

@@ -32,12 +32,23 @@ const paste = async (name, width, height, color) => {
   await until("the picture is there", FRAME + `return d.querySelectorAll("[data-rp-root] img").length === ${before + 1}`);
 };
 const sizes = () => run(`return [...document.querySelectorAll('#details [aria-label="Size"] button')].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""))`);
-const choose = async (label) => { await click(button(label, "#details [aria-label='Size']")); await until(label + " is chosen", `return document.querySelector('#details [aria-label="Size"] [aria-pressed="true"]')?.textContent === ${JSON.stringify(label)}`); };
+/** The details move until the thumbnail and the sizes are there. */
+const atRest = async (what) => {
+  let last;
+  for (let i = 0; i < 60; i++) {
+    const now = await run(`const r = ${what}?.getBoundingClientRect(); return r && r.width ? [r.x, r.y].join() : null`);
+    if (now && now === last) return;
+    last = now;
+    await sleep(60);
+  }
+  throw new Error(what + " did not come to rest");
+};
+const choose = async (label) => { await atRest(button(label, "#details [aria-label='Size']")); await click(button(label, "#details [aria-label='Size']")); await until(label + " is chosen", `return document.querySelector('#details [aria-label="Size"] [aria-pressed="true"]')?.textContent === ${JSON.stringify(label)}`); };
 const type = async (text) => { for (const letter of text) await send("Input.insertText", { text: letter }); };
 const reset = async () => {
   await until("everything is saved", 'return document.querySelector("#status").textContent === "Saved"');
   fs.writeFileSync(page, START);
-  await until("the page is as it was", FRAME + 'return !d.querySelector("[data-rp-root] img")');
+  await until("the page is as it was", FRAME + 'return !d.querySelector("[data-rp-root] img") && !document.querySelector("#canvas").inert && [...d.querySelectorAll("[data-rp-root] p")].some((p) => p.textContent === "Words.")');
 };
 const shownWidth = () => run(FRAME + 'return Math.round(d.querySelector("[data-rp-root] img").getBoundingClientRect().width)');
 const withPicture = (picture) => START.replace("Words.\n", "Words.\n\n" + picture + "\n");
@@ -94,20 +105,19 @@ try {
   await paste("image.png", 1200, 800, "red");
   await until("the sizes", `return document.querySelector('#details [aria-label="Size"] button')`);
   await run('const plain = window.fetch; window.fetch = async (url, more) => { if (String(url).includes("/render")) await new Promise((done) => setTimeout(done, 500)); return plain(url, more); }; window.fast = () => { window.fetch = plain; }');
-  await click(button("Small", "#details [aria-label='Size']"));
-  await click(button("Medium", "#details [aria-label='Size']"));
-  await click('document.querySelector("#details textarea")');
-  await type("A red box");
-  await becomes("a second size and a description count too", withPicture('{{< figure src="/images/install.webp" alt="A red box" width="440" >}}'));
-  await type(" here");
+  await choose("Small");
+  await choose("Medium");
+  await click(`document.querySelector('#details [data-attribute="alt"] input')`);
+  await type("A red box here");
   await run("window.fast()");
-  await becomes("typing goes on in the same field", withPicture('{{< figure src="/images/install.webp" alt="A red box here" width="440" >}}'));
+  await becomes("no answer of the server is waited for", withPicture('{{< figure src="/images/install.webp" width="440" alt="A red box here" >}}'));
 
   // ---- Another picture in its place -------------------------------------------------
   const swap = async (url) => { await run(`const field = document.querySelector('#details [aria-label="File"] input'); field.value = ${JSON.stringify(url)}; field.dispatchEvent(new Event("change"))`); };
   await swap("/images/tiny.png");
   await becomes("a small picture is not blown up", withPicture("![A red box here](/images/tiny.png)"));
   await until("no sizes for the small picture", `return !document.querySelector('#details [aria-label="Size"]')`);
+
   // ---- A late answer changes the picture it was asked for, not the one that is selected by then ----
   const two = START.replace("Words.\n", '{{< figure src="/images/install.webp" alt="First" width="440" >}}\n\n{{< figure src="/images/install.webp" alt="Second" caption="Two" >}}\n');
   const figure = (alt) => `(() => { const f = document.querySelector("#page"), i = [...f.contentDocument.querySelectorAll("[data-rp-root] img")].find((i) => i.alt === "${alt}"), a = f.getBoundingClientRect(), r = i.getBoundingClientRect(); return { scrollIntoView() {}, getBoundingClientRect: () => ({ x: a.x + r.x, y: a.y + r.y, width: Math.min(r.width, 60), height: Math.min(r.height, 60) }) }; })()`;
@@ -142,6 +152,8 @@ try {
   await caret();
   await paste("Harbour wall.png", 120, 80, "blue");
   await becomes("a picture with a name keeps it", withPicture("![Harbour wall](/images/harbour-wall.webp)"));
+  await paste("東京タワー.png", 120, 80, "yellow");
+  await until("a name in another alphabet is a name", FRAME + 'return [...d.querySelectorAll("[data-rp-root] img")].some((i) => i.alt === "東京タワー")');
   await sleep(200);
   expect("sizes of a tiny picture", await sizes(), []);
 

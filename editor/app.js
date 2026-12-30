@@ -959,8 +959,8 @@ async function webImage(file) {
 const NAMELESS = new RegExp('^(' + [
   '(img|mvimg|dsc[nf]?|pxl|whatsapp image|pasted( image| graphic)?)[\\W_]*[a-z]?\\d{4}.*',
   '(screen ?shot( from)?|cleanshot)[\\W_]*\\d{4}[\\W_]?\\d\\d.*',
-  '(img|image|dsc[nf]?|p|photo|pasted( image| graphic)?|clipboard|screen ?shot|unnamed)?[\\W_\\d]*(from ios|copy[\\W_\\d]*)?(\\.\\w+)?',
-].join('|') + ')$', 'i');
+  '(img|image|dsc[nf]?|p|photo|pasted( image| graphic)?|clipboard|screen ?shot|unnamed)?\\P{L}*(from ios|copy\\P{L}*)?(\\.\\w+)?',
+].join('|') + ')$', 'iu');
 
 /** The last part of a page's address, which its pictures are called after. */
 const pageName = (doc) => decodeURI(doc?.url ?? '').split('/').filter(Boolean).at(-1) ?? 'home';
