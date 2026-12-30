@@ -228,7 +228,7 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .tabs { display: flex; flex-wrap: wrap; gap: .25rem; }
 .tab { position: relative; display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 .875rem; border-radius: var(--pill); color: var(--muted); font-size: var(--t-s); font-weight: 600; cursor: pointer; }
 @media (max-width: 30rem) {
-  /* Four tabs in one row on a phone. */
+  /* Four tabs in one row on phones from 360 px. */
   .hero-copy .tabs { column-gap: 0; }
   .hero-copy .tab { padding: 0 .5rem; }
 }

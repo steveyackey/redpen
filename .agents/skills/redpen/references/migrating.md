@@ -9,4 +9,4 @@
 - **Docs sections without `index.md`** now render in nav with a derived title and link their first visible doc (no broken `/docs/<section>/` breadcrumbs); add a hidden section `index.md` for a custom `section_title` or route. `section_order` may also be set on a doc.
 - **Homepage** is included in search/llms (no need to duplicate overview content). **Drafts** never leak into production outputs.
 - **Heading slugs** can differ from Starlight/GitHub; run `redpen audit` to find stale `#fragment` links and fix them.
-- **Stale outputs** are pruned via `.redpen-manifest.json`; removing templates/content takes effect on rebuild, and unknown files (e.g. `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags), remove `templates/tag.html` and `templates/tags.html`, and rebuild: the old `/tags/` pages go.
+- **Stale outputs** are pruned via `.redpen-manifest.json`; removing templates/content takes effect on rebuild, and unknown files (e.g. `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags) and rebuild: the old `/tags/` pages go.

@@ -104,7 +104,7 @@ priv fn site_routes(cfg: SiteConfig, ts: TemplateSet, content: SiteContent, tags
         route_page(mut routes, url, "blog")
         route_later_pages(mut routes, url, content.posts.len(), cfg.posts_per_page, "blog-page")
     }
-    if has_tag_index(cfg, ts, tags) { route_page(mut routes, "/tags/", "tags") }
+    if has_tag_index(cfg, ts, tags, { => docs_link_tags(content.posts) || docs_link_tags(content.pages) || docs_link_tags(content.docs) }) { route_page(mut routes, "/tags/", "tags") }
     if ts.templates.contains("tag.html") {
         for t in tags {
             let url = "/tags/${t.slug}/"

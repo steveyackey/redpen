@@ -30,7 +30,7 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 
 Notes:
 
-- `tags/index.html` is also written when a template of your own links to `/tags/`, so that the link works. This does not count the menu of the default theme, which shows the link only with a blog.
+- Without a blog and tags, `tags/index.html` is still written when `site.yaml`, your content, or one of your templates links to `/tags/`, so that the link works.
 - `blog_path: ""` disables the blog index and publishes posts at `/<slug>/`.
 - Drafts are filtered before any route is generated, so no draft HTML, listing entry, feed item, sitemap entry, search entry, llms entry, mirror, or redirect is written unless `--drafts` or `drafts: true`.
 - Hidden docs still produce their HTML page and Markdown mirror. They are omitted from navigation, pager, sitemap, search, and llms outputs.
