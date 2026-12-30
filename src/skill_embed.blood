@@ -40,7 +40,7 @@ The documentation for people is at <https://use-redpen.dev/docs/>.
 3. Set `title`, `description`, `base_url`, `author` (a person; without one, delete the key and posts have no byline), and `nav` (it replaces the whole menu, Tags link included) in `site.yaml`, and replace `static/favicon.svg`, which is redpen's own.
 4. Replace the sample content: `content/posts/hello-world.md`, `content/pages/about.md`, and everything in `content/docs/`. In a site you just made, you can delete it without asking.
    - **No docs:** delete `content/docs/`. The links to it go away with it.
-   - **No blog:** delete the post, `templates/tag.html`, and `templates/tags.html`, and set `blog_path: ""`.
+   - **No blog:** delete the post, and set `blog_path: ""`.
    - **Home page:** create `content/pages/index.md`; the starter has none.
    - **Only a home page:** do all three, and give that page a template of its own (`template: "landing.html"`), because the standard one shows "No posts yet". Set `search_ui: false`, and your own `nav`.
 
@@ -292,7 +292,7 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 - **Docs sections without `index.md`** now render in nav with a derived title and link their first visible doc (no broken `/docs/<section>/` breadcrumbs); add a hidden section `index.md` for a custom `section_title` or route. `section_order` may also be set on a doc.
 - **Homepage** is included in search/llms (no need to duplicate overview content). **Drafts** never leak into production outputs.
 - **Heading slugs** can differ from Starlight/GitHub; run `redpen audit` to find stale `#fragment` links and fix them.
-- **Stale outputs** are pruned via `.redpen-manifest.json`; removing templates/content takes effect on rebuild, and unknown files (e.g. `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags), remove `templates/tag.html` and `templates/tags.html`, and rebuild: the old `/tags/` pages go.
+- **Stale outputs** are pruned via `.redpen-manifest.json`; removing templates/content takes effect on rebuild, and unknown files (e.g. `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags) and rebuild: the old `/tags/` pages go.
 "# })
     files.push(SkillFile { path: "references/outputs.md", text: r#"# Search, SEO, and files for agents
 

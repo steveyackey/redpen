@@ -655,3 +655,47 @@ test "build allow_raw_html config renders raw HTML when enabled" {
         assert raw.contains("<span class=\"raw-inline\">Hi</span>")
     }
 }
+
+/// A new site without a blog and without posts.
+priv fn blogless_site() needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = scaffold_site("s")?
+    for f in ["posts/hello-world.md", "pages/about.md"] { std.sys.Fs.remove("s/content/$f")? }
+    build_test_write("s/site.yaml", "title: T\nbase_url: https://x.y\nblog_path: \"\"\nfeed_path: \"\"\n")?
+}
+
+test "without a blog and posts, a site has no page of tags and no list of posts" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        blogless_site()?
+        build_site("s", .Some("out"), false)?
+        assert !std.sys.Fs.exists("out/tags/index.html")?
+        assert build_test_read("out/llms.txt")?.contains("llms-small.txt).\n\n## Docs\n\n- [")
+        assert !build_test_read("out/llms-small.txt")?.contains("Posts")
+        // A post brings them back, at its own address.
+        build_test_write("s/content/posts/a.md", "---\ntitle: A\ntags: [x]\n---\nText.\n")?
+        build_site("s", .Some("out"), false)?
+        assert std.sys.Fs.exists("out/tags/index.html")? && std.sys.Fs.exists("out/a/index.html")?
+        assert build_test_read("out/llms.txt")?.contains("## Posts\n\n- [A](https://x.y/a/)\n\n## Docs\n\n")
+    }
+}
+
+test "without a blog and posts, the page of tags stays when anything links to it" {
+    for (path, text) in [
+        ("templates/404.html", "<h1>No</h1><a href=\"/tags/\">Tags</a>"),
+        ("templates/partials/footer.html", "<a href='/tags/#main'>Tags</a>"),
+        ("templates/partials/nav-links.html", "<li><a href=\"/tags/\">Tags</a></li>"),
+        ("content/pages/index.md", "---\ntitle: Home\n---\n[Tags](/tags/)\n"),
+        ("content/pages/more.md", "---\ntitle: More\nfeatures:\n  - {title: T, url: /tags/}\n---\nText.\n"),
+        ("content/docs/index.md", "---\ntitle: Docs\n---\n[Tags](../tags/)\n"),
+        ("site.yaml", "title: T\nbase_url: https://x.y\nblog_path: \"\"\nnav:\n  - {title: Tags, url: /tags/}\n"),
+    ] {
+        provide { std.sys.MemFs, std.tasks.PoolTasks } {
+            blogless_site()?
+            build_test_write("s/$path", text)?
+            build_site("s", .Some("out"), false)?
+            assert std.sys.Fs.exists("out/tags/index.html")?
+            assert !build_test_read("out/llms.txt")?.contains("## Posts")
+        }
+    }
+    for text in ["`/tags/`", "/tags/rust/", "/tags/<slug>/", "tags", "\"tags\":[]", "https://x.y/tagset/"] { assert !links_tags(text) }
+    for text in ["(/tags)", "\"tags/\"", "[t]: /tags/", "'/tags/index.html'", "https://x.y/tags/?a", "href=/tags/\tclass", "\"/tags/{% if a %}#b{% endif %}\""] { assert links_tags(text) }
+}

@@ -6,6 +6,7 @@ fields:
   name: {type: text, label: Name}
   group: {type: text, label: "Group: the same word for all tabs in a row"}
   open: {type: toggle, label: Open at first}
+  whole: {type: toggle, label: "At the top of the page: hides the commands that come next"}
 #}
-<label class="tab"><input type="radio" name="{{ group }}"{% if open %} checked{% endif %}>{{ name }}</label>
+<label class="tab{% if whole %} tab-whole{% endif %}"><input type="radio" name="{{ group }}"{% if open %} checked{% endif %}>{{ name }}</label>
 <div class="tab-panel">{{ content }}</div>

@@ -4,7 +4,20 @@
   // The reader's own choice of light or dark, on sites that have the switch.
   const style = document.documentElement.style;
   const dark = matchMedia("(prefers-color-scheme: dark)");
-  if (document.querySelector(".scheme-switch")) try { style.colorScheme = localStorage.scheme || ""; } catch {}
+  const switches = document.querySelectorAll(".scheme-switch");
+  const mode = () => {
+    const now = getComputedStyle(document.documentElement).colorScheme;
+    return now.includes(" ") ? (dark.matches ? "dark" : "light") : now;
+  };
+  // The icon shows the mode; the name says what a press does. Older themes have no names here.
+  const name = () => {
+    for (const it of switches) if (it.dataset.dark) it.ariaLabel = it.title = it.dataset[mode()];
+  };
+  if (switches[0]) {
+    try { style.colorScheme = localStorage.scheme || ""; } catch {}
+    name();
+    dark.onchange = name;
+  }
   const panel = document.getElementById("search-panel");
   const button = document.querySelector("[popovertarget=search-panel]");
   const field = document.getElementById("search-input");
@@ -42,8 +55,8 @@
   }
   addEventListener("click", async ({ target }) => {
     if (target.closest(".scheme-switch")) {
-      const now = getComputedStyle(document.documentElement).colorScheme;
-      style.colorScheme = (now.includes(" ") ? dark.matches : now === "dark") ? "light" : "dark";
+      style.colorScheme = mode() === "dark" ? "light" : "dark";
+      name();
       try { localStorage.scheme = style.colorScheme; } catch {}
     }
     const copy = target.closest(".copy");

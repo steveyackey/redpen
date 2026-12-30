@@ -2,7 +2,7 @@
 title: "Quickstart"
 description: "Create a redpen site, preview it, write pages, check the result, and publish it."
 order: 3
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 Build a small site from scratch. First install redpen on macOS 15 or later, or Linux:
@@ -12,6 +12,18 @@ curl -fsSL https://use-redpen.dev/install.sh | sh
 ```
 
 With Nix, run `nix profile install github:steveyackey/redpen` instead. On Windows, run `irm https://use-redpen.dev/install.ps1 | iex` in PowerShell. There is also a [Docker image](install.md#with-docker). [Install redpen](install.md) has the details, and what to do if your shell cannot find `redpen`.
+
+## Start with a coding agent
+
+To have a coding agent do these steps with you, give it this prompt:
+
+```text title="prompt"
+Install redpen with the steps at https://use-redpen.dev/docs/start/install/index.md. Run `redpen skill print` and read what it says. Then ask me what kind of site I want, and build it with me.
+```
+
+`redpen skill print` prints the instructions for agents that come with redpen. Once the site exists, `redpen skill install` keeps them in it, so the next agent has them too.
+
+To do it yourself, go on here.
 
 ## 1. Scaffold a site
 
