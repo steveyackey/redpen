@@ -43,8 +43,9 @@ priv fn dc_edit(mut d: Dice, blocks: [str], at: u64) -> Vec<str> {
 }
 
 priv fn dc_texts(src: str) -> Vec<str> {
+    let parts = doc_parts(src, false, TemplateSet.new()) catch { yaml.Error { msg, .. } => return [msg.clone()] }
     let out: Vec<str> = Vec.new()
-    try { for p in doc_parts(src, false, TemplateSet.new())?.blocks { out.push(p.text.clone()) } } catch { yaml.Error { .. } => {} }
+    for p in parts.blocks { out.push(p.text.clone()) }
     out
 }
 
@@ -168,6 +169,10 @@ test "changes: what counts as the same block, by example" {
     assert dc_merge(base, dc_doc("T", ["One!", "Two mine.", "Three."]), theirs, .Neither) == "clash"
     assert dc_merge(base, dc_doc("T", ["One!", "Two mine.", "Three."]), theirs, .Theirs) == dc_doc("T", ["One!", "Two theirs.", "Three."])
     assert dc_merge(base, mine, theirs, .Neither) == "clash"
+    // One adds a block above another that it also changes, and the other side changes the next.
+    let long = dc_doc("T", ["The first of them all.", "The second of them all."])
+    assert dc_merge(long, dc_doc("T", ["New.", "The first of all.", "The second of them all."]), dc_doc("T", ["The first of them all.", "The second of all."]), .Neither) == dc_doc("T", ["New.", "The first of all.", "The second of all."])
+    assert doc_hunks(doc_parts(long, false, TemplateSet.new())?.blocks, doc_parts(dc_doc("T", ["New.", "The first of all.", "The second of all."]), false, TemplateSet.new())?.blocks).len() == 3u64
     // The same change on both sides is one change.
     assert dc_merge(base, dc_doc("T", ["One.", "Two!", "Three."]), dc_doc("New", ["One.", "Two!", "Three."]), .Neither) == dc_doc("New", ["One.", "Two!", "Three."])
     // Both add at the end.

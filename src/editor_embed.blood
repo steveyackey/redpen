@@ -42,6 +42,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
   </header>
   <div id="notice" role="alert" hidden></div>
   <div id="hooks" role="status" hidden></div>
+  <div id="compare" role="region" aria-label="Changes" hidden></div>
   <div id="canvas">
     <iframe id="page" title="Page"></iframe>
     <textarea id="source" aria-label="Markdown source" spellcheck="true" hidden></textarea>
@@ -219,6 +220,8 @@ label.page input { flex: none; }
 #notice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--red-soft); }
 #notice span, #hooks span { flex: 1 1 14rem; overflow-wrap: anywhere; }
 #hooks p { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
+#compare { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); background: var(--hover); }
+#compare span { flex: 1 1 14rem; }
 #hooks .wrong { background: var(--red-soft); }
 #canvas { position: relative; flex: 1; min-height: 0; }
 #page { width: 100%; height: 100%; border: 0; display: block; background: var(--paper); }
@@ -5877,6 +5880,204 @@ function removeTags(docs) {
   });
 }
 
+// Two versions of the open page: taking in what someone else changed without disturbing who writes, and showing
+// on the page itself what is different.
+
+/** Pairs of equal items from two lists, in order and as many as possible. `null` when that would take too long. */
+function samePairs(a, b) {
+  let first = 0;
+  let rest = 0;
+  while (first < a.length && first < b.length && a[first] === b[first]) first++;
+  while (first + rest < a.length && first + rest < b.length && a[a.length - 1 - rest] === b[b.length - 1 - rest]) rest++;
+  const n = a.length - rest - first;
+  const m = b.length - rest - first;
+  if (n * m > 4e6) return null;
+  const wide = m + 1;
+  const best = new Uint32Array((n + 1) * wide);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+    best[i * wide + j] = a[first + i] === b[first + j] ? best[(i + 1) * wide + j + 1] + 1 : Math.max(best[(i + 1) * wide + j], best[i * wide + j + 1]);
+  }
+  const pairs = [];
+  for (let i = 0; i < first; i++) pairs.push([i, i]);
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (a[first + i] === b[first + j]) pairs.push([first + i++, first + j++]);
+    else if (best[(i + 1) * wide + j] >= best[i * wide + j + 1]) i++; else j++;
+  }
+  for (let i = rest; i > 0; i--) pairs.push([a.length - i, b.length - i]);
+  return pairs;
+}
+
+/**
+ * Show another version of the content. Blocks that are the same stay where they are, and so do the caret
+ * and what is scrolled to. Nothing may be on the page that isn't saved.
+ */
+function takeIn(body) {
+  const old = [...root.children];
+  const pairs = samePairs(old.map((element) => blockMarkdown(element)), body.blocks.map((block) => block.src)) ?? [];
+  const kept = new Map(pairs.map(([from, to]) => [to, old[from]]));
+  const still = new Set(kept.values());
+  // An empty line that someone is about to write in is in no file.
+  const caret = caretBlock();
+  if (caret?.parentElement === root && blockMarkdown(caret) === null) still.add(caret);
+  const height = page.defaultView.innerHeight;
+  const anchor = [caretBlock(), ...still].find((element) => still.has(element) && element.getBoundingClientRect().bottom > 0 && element.getBoundingClientRect().top < height);
+  const top = anchor?.getBoundingClientRect().top;
+  const fresh = buildBlocks(body.blocks);
+  region = { first: body.blocks[0]?.gap ?? '\n', tail: /\n$/.test(body.tail) || (body.blocks.length && body.tail === '') ? body.tail : body.tail + '\n' };
+  blocksById.definitions = body.blocks.some((block) => block.kind === 'hidden' && /^\s*\[/.test(block.src));
+  for (const node of [...root.childNodes]) if (!still.has(node)) node.remove();
+  let next = root.firstChild;
+  fresh.forEach((element, at) => {
+    const mine = kept.get(at);
+    if (!mine) return next ? next.before(element) : root.append(element);
+    // The element that was there goes on under the new name.
+    mine.dataset.rpId = element.dataset.rpId;
+    const info = blocksById.get(element.dataset.rpId);
+    info.tag = mine.tagName;
+    info.pristine = plainBlock(mine, styleOf(info));
+    next = mine.nextSibling;
+  });
+  settle();
+  if (anchor) page.defaultView.scrollBy({ top: anchor.getBoundingClientRect().top - top, behavior: 'instant' });
+}
+
+// ---- The view of changes -------------------------------------------------
+
+const VIEW_STYLE = `
+  [data-rp-view] :is(.rp-gone, .rp-come) { border-radius: 2px; }
+  [data-rp-view] :is(.tabs, .tab, .tab-panel) { display: block; }
+  [data-rp-view]:focus { outline: none; }
+  .rp-gone { background: #d3202f1f; text-decoration: line-through; opacity: .75; }
+  .rp-come { background: #1f9d551f; }
+  .rp-gone.rp-words, .rp-come.rp-words { background: none; text-decoration: none; opacity: 1; }
+  ::highlight(rp-gone) { background-color: #d3202f38; text-decoration: line-through; }
+  ::highlight(rp-come) { background-color: #1f9d5538; text-decoration: underline; }
+  .rp-row { display: block; margin: .5rem 0 1.5rem; }
+  .rp-row button { padding: .25rem .75rem; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: 500 .8125rem/1.5 system-ui, sans-serif; cursor: pointer; }
+  .rp-row button:is(:hover, :focus-visible) { outline: 2px solid currentColor; outline-offset: 1px; }
+  .rp-head { margin: 0 0 1rem; padding: .75rem 1rem; border: 1px solid; border-radius: 6px; font: .8125rem/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .rp-head > span { display: block; }
+`;
+
+/** The page with its changes, in place of the one to write on. */
+let view = null;
+
+function closeView() {
+  if (!view) return;
+  view.remove();
+  view = null;
+  root?.style.removeProperty('display');
+  page?.defaultView?.CSS?.highlights?.clear();
+}
+
+/** A block to look at only. */
+function shown(block, kind) {
+  const [element] = buildBlocks([block]);
+  for (const one of [element, ...element.querySelectorAll('*')]) {
+    one.removeAttribute('contenteditable');
+    delete one.dataset.rpId;
+  }
+  if (kind) {
+    element.classList.add(kind);
+    element.setAttribute('role', kind === 'rp-gone' ? 'deletion' : 'insertion');
+  }
+  return element;
+}
+
+/** Mark the words in which two blocks differ, unless there is little left that is the same. */
+function markWords(old, now, marks) {
+  const words = (element) => {
+    const out = [];
+    const walker = page.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) for (const { 0: text, index } of walker.currentNode.data.matchAll(/[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu)) out.push({ node: walker.currentNode, text, index });
+    return out;
+  };
+  const [a, b] = [words(old), words(now)];
+  const pairs = samePairs(a.map((one) => one.text), b.map((one) => one.text));
+  const real = (list) => list.filter((one) => one.text.trim()).length;
+  const same = pairs && pairs.filter(([i]) => a[i].text.trim()).length;
+  // Text can also be the same while its formatting or a link in it isn't.
+  if (!same || same * 2 < Math.min(real(a), real(b)) || (same === real(a) && same === real(b))) return;
+  for (const [list, side, name] of [[a, 0, 'gone'], [b, 1, 'come']]) {
+    const kept = new Set(pairs.map((pair) => pair[side]));
+    list.forEach((word, i) => {
+      if (kept.has(i)) return;
+      const range = page.createRange();
+      range.setStart(word.node, word.index);
+      range.setEnd(word.node, word.index + word.text.length);
+      marks[name].push(range);
+    });
+  }
+  old.classList.add('rp-words');
+  now.classList.add('rp-words');
+}
+
+/** Show `found`, the answer to `compare`. `back` is called with the number of a change, or `head`; without it nothing can be put back. */
+function showView(found, back) {
+  const place = view ? page.defaultView.scrollY : null;
+  closeView();
+  if (!page.getElementById('rp-view')) {
+    const style = page.createElement('style');
+    style.id = 'rp-view';
+    style.textContent = VIEW_STYLE;
+    page.head.append(style);
+  }
+  view = root.cloneNode(false);
+  for (const name of ['data-rp-root', 'contenteditable', 'role', 'aria-multiline', 'aria-description', 'spellcheck']) view.removeAttribute(name);
+  view.dataset.rpView = '';
+  view.tabIndex = -1;
+  view.setAttribute('aria-label', 'Changes');
+  const marks = { gone: [], come: [] };
+  const row = (at) => {
+    const button = page.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Put back';
+    button.addEventListener('click', () => back(at));
+    const out = page.createElement('div');
+    out.className = 'rp-row';
+    out.append(button);
+    return out;
+  };
+  if (found.head) {
+    const lines = [found.head.old, found.head.new].map((text) => text.split('\n'));
+    const pairs = samePairs(...lines) ?? [];
+    const box = page.createElement('div');
+    box.className = 'rp-head';
+    for (const [side, kind] of [[0, 'rp-gone'], [1, 'rp-come']]) {
+      const kept = new Set(pairs.map((pair) => pair[side]));
+      lines[side].forEach((line, i) => {
+        if (kept.has(i) || !line.trim()) return;
+        const span = page.createElement('span');
+        span.className = kind;
+        span.setAttribute('role', kind === 'rp-gone' ? 'deletion' : 'insertion');
+        span.textContent = line;
+        box.append(span);
+      });
+    }
+    view.append(box);
+    if (back) view.append(row('head'));
+  }
+  for (const part of found.parts) {
+    if (part.same) { view.append(shown(part.same)); continue; }
+    const old = part.old.map((block) => shown(block, 'rp-gone'));
+    const now = part.new.map((block) => shown(block, 'rp-come'));
+    view.append(...old, ...now);
+    if (back) view.append(row(part.at));
+    if (old.length === 1 && now.length === 1 && frame.contentWindow.Highlight) markWords(old[0], now[0], marks);
+  }
+  // The page to write on stays as it is, out of sight.
+  root.style.setProperty('display', 'none', 'important');
+  root.after(view);
+  if (frame.contentWindow.Highlight) for (const [name, ranges] of Object.entries(marks)) page.defaultView.CSS.highlights.set('rp-' + name, new frame.contentWindow.Highlight(...ranges));
+  // Links would leave the page.
+  view.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); }, true);
+  view.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); app.closeChanges(); } });
+  // The button that was pressed is gone, and the keys go on from here.
+  if (document.activeElement === frame) view.focus({ preventScroll: true });
+  if (place === null) view.querySelector('.rp-gone, .rp-come')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  else page.defaultView.scrollTo(0, place);
+}
+
 // The app: which document is open, saving it, the page list, toolbars and shortcuts.
 
 const BUILTIN_BODY = {
@@ -5938,6 +6139,14 @@ const app = {
     $('labels').parentElement.hidden = $('trash').hidden && $('labels').hidden && $('broken').hidden;
     this.markBroken();
     if (!same && $('dialog').open && $('dialog').querySelector('[data-broken]')) brokenDialog();
+  },
+
+  /** The open page as it was when it was opened. */
+  opened: '',
+
+  /** Say that someone else changed the open page, which was `old`. */
+  tellChanged(old) {
+    toast('This page changed outside the editor.', this.mode === 'visual' ? { label: 'Show changes', run: () => this.showChanges(old, 'What someone else changed') } : undefined);
   },
 
   /** Why a link on the open page leads nowhere, or nothing. */
@@ -6085,7 +6294,7 @@ const app = {
     const { path } = this.doc;
     let there;
     try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
-      if (error.status === 404 && this.doc?.path === path) this.showConflict('This file was deleted or moved outside the editor.', true);
+      if (error.status === 404 && this.doc?.path === path) this.showConflict(true);
       return;
     }
     if (this.doc?.path !== path || saving) return;
@@ -6093,8 +6302,11 @@ const app = {
       if (!$('details').contains(document.activeElement)) drawDetails();
       return this.refreshPage();
     }
-    if (this.dirty) return this.showConflict('This page also changed outside the editor.');
-    await this.show(there, true);
+    // Saving brings both together. Without autosave that waits until someone saves.
+    if (this.dirty) { if (this.autosave && !this.conflict) await this.save(); return; }
+    const old = this.doc.source;
+    await this.take(there);
+    if (this.viewing) this.drawChanges(); else this.tellChanged(old);
   },
 
   /** Counts what was asked to open, so that only the last one does. */
@@ -6140,6 +6352,7 @@ const app = {
 
   /** Let go of the page. Nothing can be written to it from here on. */
   forget() {
+    this.closeChanges();
     pick(null);
     hideTools();
     $('handle').hidden = true;
@@ -6166,6 +6379,8 @@ const app = {
 
   /** Put a document on the screen. */
   async show(doc, keepPlace = false) {
+    this.closeChanges();
+    if (this.doc?.path !== doc.path) this.opened = doc.source;
     const place = keepPlace && page ? page.defaultView.scrollY : 0;
     pick(null);
     closeMenu();
@@ -6504,10 +6719,11 @@ const app = {
   },
 
   /** Save now. Returns whether the file on disk has everything. */
-  async save() {
+  /** `prefer` says whose text counts where someone else changed the same. */
+  async save(prefer) {
     clearTimeout(saveTimer);
     while (changing) await changing;
-    if (saving) { await saving; return this.dirty ? this.save() : true; }
+    if (saving) { await saving; return this.dirty ? this.save(prefer) : true; }
     const { doc } = this;
     if (!doc || this.conflict) return !this.dirty;
     // The text on the screen is of the file as it was before a change. It must be loaded again first.
@@ -6519,29 +6735,42 @@ const app = {
     let release;
     saving = new Promise((done) => { release = done; });
     try {
-      const saved = await api('save', { path: doc.path, base: doc.hash, ...change });
-      doc.hash = saved.hash;
-      doc.source = saved.source;
+      const before = doc.source;
+      const send = (more) => api('save', { path: doc.path, base: doc.hash, ...change, ...more });
+      // The file as it was is only needed when someone else changed it.
+      const saved = await (prefer ? send({ was: before, prefer }) : send().catch((error) => { if (error.status !== 409) throw error; return send({ was: before }); }));
       if (change.body !== undefined) savedBody = change.body;
+      doc.hash = saved.doc ? saved.base : saved.hash;
+      doc.source = saved.mine ?? saved.source;
       const fields = Object.keys(change.set ?? {});
       if (change.set?.updated) doc.fields.updated = change.set.updated;
       for (const name of fields) if (doc.set[name] === change.set[name]) delete doc.set[name];
       const moved = saved.url !== doc.url;
       doc.url = saved.url;
       if (saved.error) this.notice(saved.error); else if (!doc.problem) $('notice').hidden = true;
+      if (saved.doc && this.doc === doc) {
+        // While someone writes on, the page takes in the rest with the next save.
+        if (this.pending()) this.change();
+        else {
+          const mine = doc.source;
+          this.dirty = false;
+          await this.take(saved.doc);
+          if (!prefer) this.tellChanged(mine);
+        }
+      }
       this.status();
-      if (fields.length || change.source !== undefined) {
+      if (fields.length || change.source !== undefined || saved.doc) {
         await this.loadSite();
         drawBar();
         if (moved) drawDetails();
       }
-      if (this.doc === doc) this.refreshPage();
+      if (this.doc === doc) { this.refreshPage(); this.drawChanges(); }
       if (!fields.length && change.source === undefined) this.findBroken();
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
     } catch (error) {
       this.dirty = true;
-      if (error.status === 409) this.showConflict('This page also changed outside the editor.');
+      if (error.status === 409) this.showConflict();
       else { this.notice(error.message); this.status(); }
       return false;
     } finally {
@@ -6563,7 +6792,8 @@ const app = {
   },
 
   async refreshPage() {
-    if (this.mode === 'visual' && root) await refreshAround(this.doc.path, this.titles()).catch(() => {});
+    // The view of changes stands beside the content, and would go.
+    if (this.mode === 'visual' && root && !this.viewing) await refreshAround(this.doc.path, this.titles()).catch(() => {});
   },
 
   status(text) {
@@ -6579,44 +6809,141 @@ const app = {
     $('notice').hidden = false;
   },
 
-  showConflict(message, gone = false) {
+  /** Someone else changed this page too, and redpen can't tell what it should be: ask. */
+  showConflict(gone = false) {
     this.conflict = true;
     this.dirty = true;
     clearTimeout(saveTimer);
     this.status();
-    this.notice(message,
-      h('button', { onclick: async () => {
-        // Save this version over the file as it is now.
-        const { path } = this.doc;
-        let other;
-        try {
-          other = gone ? null : await request('doc?path=' + encodeURIComponent(path));
-          this.doc.hash = other?.hash ?? await emptyHash();
-        } catch (error) { return toast(error.message); }
-        this.conflict = false;
-        if (this.mode === 'visual') savedBody = null;
-        if (gone) {
-          const source = this.mode === 'markdown' ? $('source').value : this.doc.source;
-          const made = await api('save', { path: this.doc.path, base: this.doc.hash, source });
-          this.doc.hash = made.hash;
-          this.doc.source = made.source;
-        }
-        const saved = await this.save();
-        if (saved && other) toast('Kept your version.', { label: 'Undo', run: () => this.putBack(path, other.source) });
-        return saved;
-      } }, 'Keep my version'),
-      gone ? null : h('button', { onclick: async () => {
-        const { path } = this.doc;
-        try {
-          const other = await request('doc?path=' + encodeURIComponent(path));
-          if (this.mode === 'visual') savedBody = null;
-          const change = this.pending();
-          const mine = change && await api('save', { path, base: other.hash, ...change, dry: true });
-          this.dirty = false;
-          await this.show(other, true);
-          if (mine) toast('Using the other version.', { label: 'Undo', run: () => this.putBack(path, mine.source) });
-        } catch (error) { toast(error.message); }
-      } }, 'Use the other version'));
+    if (gone) return this.notice('This file was deleted or moved outside the editor.', h('button', { onclick: () => this.keepGone() }, 'Keep my version'));
+    this.notice('Someone else changed the same text.',
+      h('button', { onclick: () => this.decide('mine') }, 'Keep mine'),
+      h('button', { onclick: () => this.decide('theirs') }, 'Use theirs'),
+      h('button', { onclick: () => this.showChanges(this.doc.source, 'What someone else changed') }, 'Show their changes'));
+  },
+
+  /** Write the page again after its file was deleted. */
+  async keepGone() {
+    try {
+      const { doc } = this;
+      doc.hash = await emptyHash();
+      const source = this.mode === 'markdown' ? $('source').value : doc.source;
+      const made = await api('save', { path: doc.path, base: doc.hash, source });
+      doc.hash = made.hash;
+      doc.source = made.source;
+      this.conflict = false;
+      if (this.mode === 'visual') savedBody = null;
+      return this.save();
+    } catch (error) { toast(error.message); }
+  },
+
+  /** Both sides changed the same text. Only there `side` counts; everything else of both stays. */
+  async decide(side) {
+    const { path } = this.doc;
+    let undo;
+    try {
+      if (side === 'mine') undo = (await request('doc?path=' + encodeURIComponent(path))).source;
+      else {
+        const change = this.pending();
+        undo = change && (await api('save', { path, base: this.doc.hash, was: this.doc.source, ...change, prefer: 'mine', dry: true })).source;
+      }
+    } catch (error) { return toast(error.message); }
+    this.conflict = false;
+    if (await this.save(side) && undo) toast(side === 'mine' ? 'Kept your text.' : 'Using the other text.', { label: 'Undo', run: () => this.putBack(path, undo) });
+  },
+
+  /**
+   * Put a newer version of the open page on the screen, around whoever writes in it. Nothing may be on the
+   * screen that isn't saved.
+   */
+  async take(there) {
+    const { doc } = this;
+    if (there.problem || doc.problem || (this.mode === 'visual' && (!root?.isConnected || !this.onScreen()))) return this.show(there, true);
+    const waiting = headingLines(this.before) !== headingLines(doc.source);
+    if (this.mode === 'visual') {
+      const picks = picked;
+      takeIn(there.body);
+      if (picks && !picks.isConnected) pick(null);
+      savedBody = regionMarkdown(root, region.first, region.tail);
+      resetHistory();
+    } else {
+      const field = $('source');
+      const [old, now, at] = [field.value, there.source, field.selectionStart];
+      let same = 0;
+      while (same < at && old[same] === now[same]) same++;
+      field.value = now;
+      // The caret stays before the text that it was before.
+      const caret = same === at ? at : Math.max(0, now.length - (old.length - at));
+      if (document.activeElement === field) field.setSelectionRange(caret, caret);
+    }
+    if (!waiting) this.before = there.source;
+    const { set } = doc;
+    Object.assign(doc, there, { fields: there.fields ?? {}, set });
+    this.markBroken();
+    drawBar();
+    if (!$('details').contains(document.activeElement)) drawDetails();
+    this.status();
+    this.refreshPage();
+  },
+
+  /** What the view of changes compares the page with, or nothing when it is closed. */
+  viewing: null,
+
+  /** Show on the page what changed since it was `old`. */
+  async showChanges(old, title) {
+    if (!this.doc || this.mode !== 'visual' || !root) return;
+    if (this.dirty && !this.conflict && !await this.save()) return;
+    this.viewing = { path: this.doc.path, old, title };
+    await this.drawChanges();
+  },
+
+  async drawChanges() {
+    const { viewing } = this;
+    if (!viewing) return;
+    let found;
+    try { found = await api('compare', { path: viewing.path, old: viewing.old }); } catch (error) { toast(error.message); return this.closeChanges(); }
+    if (this.viewing !== viewing || !root) return;
+    if (!found.head && found.parts.every((part) => part.same)) {
+      this.closeChanges();
+      return toast('There are no changes.');
+    }
+    pick(null);
+    closeMenu();
+    hideTools();
+    $('handle').hidden = true;
+    // While a choice is open, the page has text that no file has.
+    showView(found, this.conflict ? null : async (at) => {
+      try {
+        await api('putback', { path: viewing.path, old: viewing.old, base: found.hash, at });
+        await this.takeFile();
+        toast('Put back.', { label: 'Undo', run: () => this.putBack(viewing.path, found.source) });
+      } catch (error) {
+        toast(error.message);
+        if (error.status === 409) this.drawChanges();
+      }
+    });
+    document.body.classList.add('viewing');
+    $('compare').replaceChildren(h('strong', {}, viewing.title), h('span', { className: 'muted' }, this.conflict ? '' : 'Everything stays unless you put it back.'), h('button', { className: 'primary', onclick: () => { this.closeChanges(); frame.focus(); } }, 'Done'));
+    $('compare').hidden = false;
+    if (!frame.contains(document.activeElement)) $('compare').lastElementChild.focus({ preventScroll: true });
+  },
+
+  closeChanges() {
+    if (!this.viewing) return;
+    this.viewing = null;
+    closeView();
+    document.body.classList.remove('viewing');
+    $('compare').hidden = true;
+    this.refreshPage();
+  },
+
+  /** Take in the file as it is now. */
+  async takeFile() {
+    const { doc } = this;
+    await this.loadSite();
+    const there = await request('doc?path=' + encodeURIComponent(doc.path));
+    if (this.doc === doc) await this.take(there);
+    await this.drawChanges();
   },
 
   /** Write the version of a page that someone just decided against. */
@@ -6672,11 +6999,13 @@ const redoesText = () => app.doc && app.mode === 'visual' && root && future.leng
 
 /** The one Undo: whichever came last, a change to the text or one to several files. */
 function undoLatest(event) {
+  app.closeChanges();
   // A key that is held down goes through the text, and stops before a change to several files.
   if (undoesText()) undo(); else if (app.changes.length && !app.blocked && !event?.repeat) app.goBack();
 }
 
 function redoLatest(event) {
+  app.closeChanges();
   if (redoesText()) redo(); else if (app.undone.length && !app.blocked && !event?.repeat) app.goBack(app.undone, app.changes);
 }
 
@@ -7211,6 +7540,7 @@ function shortcut(event) {
 
 document.addEventListener('keydown', (event) => {
   if (linking || menuKey(event)) return;
+  if (event.key === 'Escape' && app.viewing && !$('dialog').open) return app.closeChanges();
   // Where a panel lies over the page, Escape puts it away.
   const over = event.key === 'Escape' && !$('dialog').open && ['sidebar', 'details'].find((name) => getComputedStyle($(name)).position === 'fixed' && $(name).contains(document.activeElement));
   if (over) { document.body.classList.add('no-' + over); $('toggle-' + over).focus(); } else shortcut(event);
@@ -7292,6 +7622,7 @@ $('status').onclick = () => openMenu([
   // Narrow windows have no room for the buttons.
   ...[['undo', undoLatest], ['redo', redoLatest]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
   { label: 'Save now', hint: key('Mod+S'), run: () => app.save() },
+  ...(app.doc && app.mode === 'visual' ? [{ label: 'Show what changed', run: () => app.showChanges(app.opened, 'Changes since you opened this page') }] : []),
   { label: app.autosave ? 'Turn autosave off' : 'Turn autosave on', run: () => {
     app.autosave = !app.autosave;
     localStorage.setItem('redpen.autosave', app.autosave ? 'on' : 'off');

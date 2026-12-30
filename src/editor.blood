@@ -387,6 +387,7 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
     let kind = edit_kind(p, path) ?? DocKind.Page
     // What the editor has on the screen, and what the file has with the other side's changes.
     if text != mine {
+        m.insert("base", Value.Str(source_hash(mine)))
         m.insert("mine", Value.Str(mine))
         m.insert("doc", Value.Map(doc_value(mut p, kind, path, text)?))
     }
