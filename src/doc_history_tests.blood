@@ -270,6 +270,12 @@ test "history: what an answer drops is kept (H2)" {
     }
 }
 
+test "history: only a full path names the folder" {
+    for one in ["/home/me", "C:\\Users\\me", "d:/state", "\\\\server\\me"] { assert is_full_path(one, true) }
+    for one in ["", "state", "é/x", "xé/", "C:", "C:state", "./state"] { assert !is_full_path(one, true) && !is_full_path(one, false) }
+    assert is_full_path("/home/me", false) && !is_full_path("C:\\Users\\me", false)
+}
+
 test "history: it is in the user's own folder, one for each site" {
     provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Fs.make_dir_all("/one")?
