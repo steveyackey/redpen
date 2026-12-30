@@ -7,6 +7,8 @@
 <title>Editor</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23d3202f'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/_redpen/edit/app.css">
+<!-- Nothing is painted before it ran, so that the chosen colors are there from the start. -->
+<script type="module" blocking="render" src="/_redpen/edit/app.js"></script>
 </head>
 <body>
 <button id="skip" class="skip">Skip to the page</button>
@@ -55,6 +57,5 @@
 <div id="said" class="said" role="status"></div>
 <div id="toasts" role="status" aria-live="polite"></div>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
-<script type="module" src="/_redpen/edit/app.js"></script>
 </body>
 </html>

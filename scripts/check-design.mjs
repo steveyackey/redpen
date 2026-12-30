@@ -214,6 +214,7 @@ try {
       new: async () => { await page(); await run("document.getElementById('new').click()"); },
       labels: async () => { await page(); await run("document.getElementById('labels').click()"); },
       menu: async () => { await page(); await run("document.getElementById('status').focus(); document.getElementById('status').click()"); },
+      colors: async () => { await STATES.start(); await run("[...document.querySelectorAll('#welcome button')].at(-1).click()"); },
       image: async () => { await page(); await run(`document.body.classList.remove("no-details"); const i = ${frame}.querySelector("[contenteditable] img"); i.scrollIntoView(); for (const type of ["mousedown", "mouseup", "click"]) i.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: document.getElementById("page").contentWindow }))`); },
       markdown: async () => { await page(); await run("document.getElementById('markdown').click()"); await sleep(150); },
       conflict: async () => {
@@ -243,6 +244,19 @@ try {
       await shoot(`editor-${state}-${width}-${dark ? "dark" : "light"}`);
       if (width === 1280 && !dark && ["start", "page", "new", "labels"].includes(state)) await walk(where, 45);
     }
+    // The chosen colors of the editor: the ready themes, and pairs that are hard to read as they are.
+    for (const colors of ["light", "dark", "Paper", "Sage", "Midnight", "Forest", "Plum", ["#777777", "#777777"], ["#ffff00", "#ffffff"], ["#0000ff", "#ff0000"], ["#ffffff", "#ffff00"]]) {
+      await scheme(colors !== "dark");
+      await size(1280);
+      await run(`localStorage.setItem("redpen.colors", ${JSON.stringify(JSON.stringify(colors))})`);
+      for (const state of ["start", "both-panels", "new", "labels", "menu", "markdown", "colors"]) {
+        await STATES[state]();
+        await sleep(150);
+        await measure(`editor ${state} in ${colors}`);
+        await shoot(`editor-${state}-${String(colors).replace(/[#,]/g, "")}`);
+      }
+    }
+    await run('localStorage.removeItem("redpen.colors")');
   }
 } catch (error) {
   fail("the check", error.stack ?? String(error));

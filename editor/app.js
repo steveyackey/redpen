@@ -1765,6 +1765,7 @@ $('status').onclick = () => openMenu([
     localStorage.setItem('redpen.autosave', app.autosave ? 'on' : 'off');
     if (app.autosave && app.dirty) app.save(); else app.status();
   } },
+  { label: 'Editor colors…', run: () => colorsDialog() },
 ], $('status').getBoundingClientRect());
 addEventListener('hashchange', () => {
   const path = addressed();
