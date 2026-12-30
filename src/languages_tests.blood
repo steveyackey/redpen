@@ -192,9 +192,20 @@ test "languages: with redpen's templates every link, menu, and script passes the
 
         let b = load_site("/s", false)?
         let map = outputs.lookup("sitemap.xml") ?? ""
+        let mains: Map<str, Doc> = Map.new()
+        for x in language_docs(b) { mains.insert(copy_key(x), x.clone()) }
         for i in 0..b.languages.len() {
             let code = codes[i]
             for x in language_docs(b.languages[i]) {
+                // A2, A5: the original and its translation name each other, at the addresses that they have.
+                if mains.lookup(copy_key(x)) is .Some(first) && first.url != "/" {
+                    for (page, to) in [(first.output_path.clone(), "/$code${x.url}"), ("$code/${x.output_path}", first.url.clone())] {
+                        let text = outputs.lookup(page) ?? ""
+                        let menu = text[text.find("<details class=\"language-menu\">") ?? 0u64..text.len()].clone()
+                        assert "$page ${menu[0u64..menu.find("</details>") ?? 0u64].contains("href=\"$at$to\"")}" == "$page true"
+                        if x.stand_in.is_empty() && x.version.is_empty() { assert "$page ${text.contains(" hreflang=\"$code\" href=\"${cfg.base_url}/$code${x.url}\"")}" == "$page true" }
+                    }
+                }
                 let listed = map.contains("<loc>${cfg.base_url}/$code${x.url}</loc>")
                 // N2: only what is translated.
                 if !x.stand_in.is_empty() { assert !listed }
