@@ -38,10 +38,12 @@ echo "\$last" >> "$WORK/asked"
 file="$WORK/release/\$(basename "\$last")"
 case "\$last" in
   https://github.com/steveyackey/redpen/releases/latest) printf 'https://github.com/steveyackey/redpen/releases/tag/v$TO'; exit 0 ;;
-  https://github.com/steveyackey/redpen/releases/download/v$TO/*) 
+  https://github.com/steveyackey/redpen/releases/download/v$TO/*)
     # A file leads to a storage that answers only downloads.
     [ "\$head" != -IL ] || { echo "curl: (22) The requested URL returned error: 401" >&2; exit 22; }
-    [ ! -e "\$file" ] || { [ -n "\$head" ] || cat "\$file" > "\$to"; exit 0; } ;;
+    [ ! -e "$WORK/busy" ] || { echo "curl: (22) The requested URL returned error: 429" >&2; exit 22; }
+    [ ! -e "\$file" ] || { [ -n "\$head" ] || cat "\$file" > "\$to"; exit 0; }
+    echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
 esac
 # Also what the API of GitHub says when many people ask from one network.
 echo "curl: (22) The requested URL returned error: 403" >&2; exit 22
@@ -171,6 +173,12 @@ run "$SITE" --yes
 [ "$code" = 0 ] || fail "a release without its files exits with $code"
 says "is not there yet"; says "Updated this site"; same_program "a release without its files"
 mv "$WORK/sum" "$WORK/release/$ASSET.sha256"
+touch "$WORK/busy"
+fresh; run "$SITE" --yes
+[ "$code" = 0 ] || fail "with a busy GitHub, it exits with $code"
+says "failed: curl: (22) The requested URL returned error: 429"; says "Updated this site"; same_program "a busy GitHub"
+! grep -q "not there yet" "$WORK/out" "$WORK/err" || fail "a busy GitHub reads as a release without its files"
+rm "$WORK/busy"
 
 echo "== stopped at the question"
 mkfifo "$WORK/keys"

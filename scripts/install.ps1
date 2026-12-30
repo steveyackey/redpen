@@ -58,7 +58,7 @@ function Install-Redpen {
             Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $zip
             Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset.sha256" -OutFile "$zip.sha256"
         } catch {
-            throw "install: could not download $asset of $tag. $_"
+            throw "install: could not download $asset of $tag; set REDPEN_VERSION to use another release. $_"
         }
         $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split '\s+')[0]
         $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash

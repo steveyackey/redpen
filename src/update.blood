@@ -240,9 +240,13 @@ priv fn latest_release() -> Result<str, str> needs { std.sys.Process, std.sys.En
     }
 }
 
-/// Whether the release at `base` has `asset` and its checksum. The files for Windows come after the others.
-priv fn release_has(base: str, asset: str) -> bool needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
-    ask_github("-I", "$base/$asset")?.is_ok() && ask_github("-I", "$base/$asset.sha256")?.is_ok()
+/// Whether the release at `base` has `asset` and its checksum, or why GitHub doesn't tell. The files for Windows
+/// come after the others.
+priv fn release_has(base: str, asset: str) -> Result<bool, str> needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    for file in [asset.clone(), "$asset.sha256"] {
+        if ask_github("-I", "$base/$file")? is .Err(why) { return if why.contains("error: 404") { .Ok(false) } else { .Err(why) } }
+    }
+    .Ok(true)
 }
 
 /// What `redpen update` has found out before it looks at a site.
@@ -387,8 +391,16 @@ priv fn update_program(o: UpdateArgs, in_site: bool, with_site: bool) -> UpdateS
         },
     }
     let base = "${UPDATE_DOWNLOAD_BASE}$tag"
-    let there = release_has(base, asset)?
+    let looked_for = release_has(base, asset)?
     if told_to_stop(stop) { return .Done(130u8) }
+    let there = match looked_for {
+        .Ok(found) => found,
+        .Err(why) => {
+            if !with_site { return .Done(cli_fail(json, "could not look for $asset of $tag: $why; nothing was changed")) }
+            task.note = "redpen $latest is out, but looking for its $asset failed: $why"
+            return .Settle(task)
+        },
+    }
     if !there {
         if !with_site { return .Done(cli_fail(json, "release $tag has no $asset yet; nothing was changed, try again later")) }
         task.note = "redpen $latest is out, but its $asset is not there yet; try again later"
