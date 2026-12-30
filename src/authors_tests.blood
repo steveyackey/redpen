@@ -131,3 +131,23 @@ test "authors: a language can have its own texts about them, and links lead to i
         assert html.contains("\"name\":\"Ann\",\"url\":\"https://t.example/about/\"")
     }
 }
+
+test "authors: the words around a byline can be the site's own, and so can the list of a page" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks, std.sys.Clock.Fixed } {
+        let _ = scaffold_site("/s")?
+        for (by, own, wanted) in [
+            ("Text und Bild: {name}", "author: [Ann, Bob]", "<span>Text und Bild: Ann, Bob</span>"),
+            ("{name}, {name}", "author: Ann", "<span>Ann, Ann</span>"),
+            ("{name} wrote this", "author: Ann", "<span>Ann wrote this</span>"),
+            ("Guest post", "author: Ann", "<span>Guest post</span>"),
+            ("By {name}", "author_links: [Cy, {name: Di}]", "<span>By Cy, Di</span>"),
+        ] {
+            write_text_file("/s", "site.yaml", "title: T\nbase_url: https://t.example\nlanguages: [en]\nui:\n  by: ${scaffold_yaml_quote(by)}\n")?
+            pv_write("/s", "posts/hello-world.md", "title: T\ndescription: D\ndate: 2026-01-01\n$own", "Text.")?
+            let _ = build_site("/s", .None, false)?
+            let html = std.sys.Fs.read_text("/s/public/blog/hello-world/index.html")?
+            assert html.contains(wanted)
+            assert !html.contains("\"Person\",\"name\":null")
+        }
+    }
+}

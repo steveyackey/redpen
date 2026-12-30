@@ -234,6 +234,12 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
     }
 }
 
+/// Say what is wrong with a site: in the terminal, each on a line of its own when there are more.
+priv fn check_failed(json: bool, errors: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    let apart = if json { "; " } else { "\n  " }
+    cli_fail(json, "check failed:${if errors.len() > 1u64 && !json { apart } else { " " }}${std.text.join(errors, apart)}")
+}
+
 priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     let parsed = try { cli_parse_simple(args, "check", false)? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = parsed.0
@@ -253,6 +259,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         let errors = check.problems
         for why in setting_problems(cfg) { errors.push(why.clone()) }
         for why in cfg.post_fields_problems { errors.push("site.yaml: $why") }
+        for l in cfg.languages { if !(value_get(l.texts, "post_fields") is .Null) { errors.push("${translations_of(l.code)}/site.yaml: `post_fields` does nothing here. It belongs in the `site.yaml` at the top") } }
         if cfg.post_fields_problems.is_empty() { errors.append_move(post_field_problems(cfg, posts_pub)) }
         let others = posts_pub.clone()
         others.append_move(pages_pub.clone())
@@ -306,13 +313,13 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         for d in content.translations {
             if (include_drafts || !d.draft) && d.url != "/" && !ts.templates.contains(d.template) { errors.push("${doc_label(d)} uses missing template `${d.template}`") }
         }
-        if errors.len() > 0u64 { return cli_fail(json, "check failed: ${std.text.join(errors, "; ")}") }
+        if errors.len() > 0u64 { return check_failed(json, errors) }
         let site = load_site(root, false)?
         let names: Vec<str> = Vec.new()
         list_tree("$root/${cfg.static_dir}", "", mut names)
         errors = site_problems(site)
         if errors.is_empty() && planned_conflict(planned_paths(site, build_jobs(site)), names) is .Some(why) { errors.push(why) }
-        if errors.len() > 0u64 { return cli_fail(json, "check failed: ${std.text.join(errors, "; ")}") }
+        if errors.len() > 0u64 { return check_failed(json, errors) }
         let warnings = config_warnings(cfg)
         let tags = collect_tags(posts_pub)
         let topics = collect_topics(cfg.raw, posts_pub)

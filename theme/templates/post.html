@@ -4,7 +4,7 @@
   <header class="post-header">
     <h1>{{ page.title }}</h1>
     <p class="post-meta">
-      {% if page.author_links %}{% set by = ui.by | split("{name}") %}{% for a in page.author_links %}{% if a.image %}<img class="author-photo" src="{{ a.image }}" alt="" width="28" height="28">{% endif %}{% endfor %}<span>{{ by[0] }}{% for a in page.author_links %}{% if a.url %}<a href="{{ a.url }}" rel="author">{{ a.name }}</a>{% else %}{{ a.name }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{{ by[1] }}</span><span aria-hidden="true">·</span>{% endif %}
+      {% if page.author_links %}{% set by = ui.by | split("{name}") %}{% for a in page.author_links %}{% if a.image %}<img class="author-photo" src="{{ a.image }}" alt="" width="28" height="28">{% endif %}{% endfor %}<span>{% for part in by %}{{ part }}{% if not loop.last %}{% for a in page.author_links %}{% if a.url %}<a href="{{ a.url }}" rel="author">{{ a.name }}</a>{% else %}{{ a.name | default(a) }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}{% endfor %}</span><span aria-hidden="true">·</span>{% endif %}
       {% if page.date_human %}<time datetime="{{ page.date_iso }}">{{ page.date_human }}</time>{% endif %}
       {% if page.date_human and page.reading_time %}<span aria-hidden="true">·</span>{% endif %}
       {% if page.reading_time %}<span>{{ ui.min_read | replace("{n}", page.reading_time) }}</span>{% endif %}

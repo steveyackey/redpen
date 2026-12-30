@@ -199,7 +199,7 @@ It also counts drafts, tags, topics, and templates. It does **not** check render
 
 Each broken link is in `problems`, with the file, its title, the link, and a `kind`: `page` or `heading`, whichever is missing.
 
-Human output: `check ok: N pages, N posts, N docs (N drafts), N tags, N templates`. Failures return `check failed: <details>` with exit `1`. Warnings, such as a `base_url` that the address of a page cannot follow, come after it and leave the exit code at `0`.
+Human output: `check ok: N pages, N posts, N docs (N drafts), N tags, N templates`. Failures return `check failed: <details>` with exit `1`, and with more than one, each has a line of its own. Warnings, such as a `base_url` that the address of a page cannot follow, come after it and leave the exit code at `0`.
 
 ## audit
 

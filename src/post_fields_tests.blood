@@ -90,6 +90,17 @@ test "post fields: many files become a number, and a value in other capitals get
     assert said[1] == "`kind` is `GRÖßE`, which is not one of its values (did you mean `Größe`?): content/posts/x.md"
 }
 
+test "post fields: hundreds of other values end in a number" {
+    let cfg = default_config()
+    cfg.post_fields.push(PostField { name: "kind", required: true, values: ["a"] })
+    let posts: Vec<Doc> = Vec.new()
+    for i in 0..300 { posts.push(doc_from_source(.Post, "p$i.md", "---\nkind: k$i\n---\n", "blog", 240u64)?) }
+    let said = post_field_problems(cfg, posts)
+    assert said.len() == 21u64 && said[0].contains("`k0`")
+    assert said[20] == "`kind` has 280 more values that are not one of its values"
+    assert post_field_problems(cfg, posts[0u64..20u64].to_vec()).len() == 20u64
+}
+
 priv fn pf_read(text: str) -> (Vec<PostField>, Vec<str>) fails { yaml.Error } {
     let problems: Vec<str> = Vec.new()
     let raw = parse_yaml_value(text)?
@@ -148,6 +159,8 @@ test "post fields: check fails, a build does not, and only published posts of th
         for rel in paths { assert std.sys.Fs.read("/before/$rel")? == std.sys.Fs.read("/after/$rel")? }
 
         write_text_file("/s", "site.yaml", rules.replace("required", "requird"))?
+        let several = cli_test_run(["check", "/s"])
+        assert several.2.trim() == "error: check failed: site.yaml: `owner` in `post_fields` has `requird`, but only `required` and `values` mean something there"
         let wrong = cli_test_run(["check", "/s", "--json"])
         assert wrong.0 == 1u8 && wrong.1.contains("site.yaml: `owner` in `post_fields` has `requird`")
         assert cli_test_run(["build", "/s", "-o", "/after"]).0 == 0u8
@@ -156,6 +169,21 @@ test "post fields: check fails, a build does not, and only published posts of th
         let hello = std.sys.Fs.read_text("/s/content/posts/hello-world.md")?
         write_text_file("/s", "content/posts/hello-world.md", hello.replace("---\n\n", "owner: Ann\n---\n\n"))?
         assert cli_test_run(["check", "/s"]).0 == 0u8
+
+        // Drafts that the site publishes on purpose are still being written.
+        write_text_file("/s", "site.yaml", "$rules\ndrafts: true\n")?
+        assert cli_test_run(["check", "/s"]).0 == 0u8
+
+        // In the file of a language they would do nothing, without a word.
+        write_text_file("/s", "content/translations/de/site.yaml", "post_fields:\n  owner:\n    required: true\n")?
+        let twice = cli_test_run(["check", "/s"])
+        assert twice.2.trim() == "error: check failed: content/translations/de/site.yaml: `post_fields` does nothing here. It belongs in the `site.yaml` at the top"
+        assert cli_test_run(["build", "/s", "-o", "/after"]).0 == 0u8
+        write_text_file("/s", "content/posts/hello-world.md", hello)?
+        let two = cli_test_run(["check", "/s"])
+        assert two.2.starts_with("error: check failed:\n  content/translations/de/site.yaml: ")
+        assert two.2.contains("at the top\n  `owner` is missing: content/posts/hello-world.md\n")
+        assert cli_test_run(["check", "/s", "--json"]).1.contains("at the top; `owner` is missing")
     }
 }
 
@@ -167,6 +195,10 @@ test "post fields: a new post has a line for each, which check still calls missi
         let post = std.sys.Fs.read_text("/s/content/posts/one.md")?
         assert post.contains("description: \"\"\nauthor:\n\"a: b\":\n---\n")
         assert !std.sys.Fs.read_text("/s/content/pages/two.md")?.contains("author")
+        let p = Preview.open("/s", true)
+        let (made, new) = ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"post\",\"title\":\"Three\",\"today\":\"2026-02-03\"}")
+        assert made == 200u16 && value_json(new).contains("three.md")
+        assert std.sys.Fs.read_text("/s/content/posts/three.md")?.contains("\nauthor:\n\"a: b\":\n---\n")
         let d = doc_from_source(.Post, "one.md", post, "blog", 240u64)?
         assert post_field_problems(load_config("/s")?, [d]).len() == 2u64
     }

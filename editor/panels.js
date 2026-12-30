@@ -204,14 +204,13 @@ function suggestInput(props, values) {
   return [h('input', { type: 'text', autocomplete: 'off', list: id, ...props }), h('datalist', { id }, values.map((value) => h('option', { value })))];
 }
 
-/** Chips for a list of labels. */
-function chips(label, values, known, onChange) {
+/** Chips for a list of labels. A comma ends one, unless names can have one in them. */
+function chips(label, values, known, onChange, commas = true) {
   const box = h('div', { className: 'chips' });
   const draw = (focus) => {
     const [input, list] = suggestInput({ 'aria-label': 'Add to ' + label.toLowerCase(), placeholder: values.length ? '' : 'Add' }, known.filter((name) => !values.includes(name)));
     const add = (stay) => {
-      // A name on the list may have a comma in it.
-      const names = (known.includes(input.value.trim()) ? [input.value] : input.value.split(',')).map((name) => name.trim()).filter(Boolean);
+      const names = (commas ? input.value.split(',') : [input.value]).map((name) => name.trim()).filter(Boolean);
       if (!names.length) return;
       // Take the spelling the site already uses.
       const fresh = names.map((name) => known.find((other) => other.toLowerCase() === name.toLowerCase()) ?? name).filter((name) => !values.includes(name));
@@ -221,7 +220,7 @@ function chips(label, values, known, onChange) {
     };
     const remove = (at) => { values = values.filter((_, i) => i !== at); onChange(values); draw(true); };
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); add(true); }
+      if (event.key === 'Enter' || (commas && event.key === ',')) { event.preventDefault(); add(true); }
       if (event.key === 'Backspace' && !input.value && values.length) remove(values.length - 1);
     });
     input.addEventListener('input', (event) => { if (!event.inputType || event.inputType === 'insertReplacementText') add(true); });
@@ -244,9 +243,12 @@ function toggle(label, on, onChange) {
 /** What `post_fields` in site.yaml says about the page that is open. */
 const postFields = () => app.doc?.kind === 'post' ? app.site.post_fields : [];
 
-/** Known values of a field: those that site.yaml allows, or else those across the site. */
+/** The values that site.yaml allows for a field, or none. */
+const allowedOf = (field) => postFields().find(({ name }) => name === field)?.values ?? [];
+
+/** Known values of a field: those that are allowed, or else those across the site. */
 const valuesOf = (field) => {
-  const allowed = postFields().find(({ name }) => name === field)?.values ?? [];
+  const allowed = allowedOf(field);
   if (allowed.length) return allowed;
   return [...new Set([...(field === 'author' ? app.site.authors : []), ...(app.site.fields[field]?.values ?? []).map((value) => value.name)])];
 };
@@ -258,7 +260,8 @@ function fieldProblems() {
   return postFields().map(({ name, required, values }) => {
     const value = name === 'tags' ? [fields.tags, fields.tag].flat() : name === 'description' ? fields.description || fields.summary : fields[name];
     const given = [value].flat().map((one) => String((one !== null && typeof one === 'object' ? one.name : one) ?? '').trim()).filter(Boolean);
-    const wrong = values.length ? given.filter((one) => !values.includes(one)) : [];
+    // A number arrives without the zeros at its end.
+    const wrong = values.length ? given.filter((one) => !values.includes(one) && !(typeof value === 'number' && values.some((other) => other.trim() && Number(other) === value))) : [];
     return { name, missing: required && !there(value), wrong };
   });
 }
@@ -334,12 +337,13 @@ function drawAll(panel, doc) {
   if (kind === 'post' || uses('tags')) main.push(named('tags', list('tags', 'Tags')));
   // A site that has none finds them under "Add a field".
   if (uses('categories')) main.push(named('categories', list('categories', 'Categories')));
-  if (fields.series !== undefined || (kind === 'post' && uses('series'))) {
+  if (fields.series !== undefined || (kind === 'post' && uses('series')) || declared.includes('series_order')) {
     main.push(h('div', { className: 'pair', 'data-field': 'series' },
       labelled('Series', ...suggestInput({ value: text('series'), placeholder: 'None', onchange: (event) => app.set('series', event.target.value.trim() || null) }, valuesOf('series'))),
-      number('series_order', 'Part')));
+      named('series_order', number('series_order', 'Part'))));
   }
-  for (const name of declared) if (!main.some((control) => control.dataset.field === name)) main.push(otherField(name, true));
+  // These have a control further down or beside another.
+  for (const name of declared) if (!['slug', 'aliases', 'series_order'].includes(name) && !main.some((control) => control.dataset.field === name)) main.push(otherField(name, true));
   if (kind === 'doc') {
     const base = app.collection('doc');
     const here = doc.path.slice(base.length + 1).split('/').slice(0, -1).join('/');
@@ -358,9 +362,9 @@ function drawAll(panel, doc) {
     main.push(h('details', { className: 'fold' }, h('summary', {}, 'Order number'), h('input', { type: 'number', min: 0, 'aria-label': 'Order number', value: text('order'), onchange: (event) => app.set('order', event.target.value === '' ? null : Number(event.target.value)) })));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
-    main.push(labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url)));
+    main.push(named('slug', labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url))));
   }
-  if (Array.isArray(fields.aliases) && fields.aliases.length) main.push(list('aliases', 'Old addresses'));
+  if ((Array.isArray(fields.aliases) && fields.aliases.length) || declared.includes('aliases')) main.push(named('aliases', list('aliases', 'Old addresses')));
 
   const others = Object.keys(fields).filter((name) => !declared.includes(name)).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
     // Sections change places in the page list.
@@ -396,16 +400,20 @@ function newField() {
 
 /** A field the details have no fixed place for. One that every post has is `fixed`: it can be empty, but not go away. */
 function otherField(name, fixed = false) {
-  const value = app.doc.fields[name];
-  const type = app.site.fields[name]?.kind ?? KNOWN_FIELDS[name];
+  const allowed = allowedOf(name);
+  let value = app.doc.fields[name];
+  let type = app.site.fields[name]?.kind ?? KNOWN_FIELDS[name];
+  // With values to pick from, what other posts hold does not matter.
+  if (allowed.length && type !== 'list') type = 'text';
+  if (allowed.length && (typeof value === 'number' || typeof value === 'boolean')) value = String(value);
   const set = (next) => app.set(name, next);
   let control;
-  // The spelling of the list, whatever the writer's capitals.
-  const pick = ({ target }) => { target.value = valuesOf(name).find((one) => one.toLowerCase() === target.value.trim().toLowerCase()) ?? target.value; set(target.value || null); };
+  // The spelling that site.yaml has, whatever the writer's capitals. Without one, the writer decides.
+  const pick = ({ target }) => { target.value = allowed.find((one) => one.toLowerCase() === target.value.trim().toLowerCase()) ?? target.value; set(target.value || null); };
   if (typeof value === 'boolean' || ((value ?? null) === null && type === 'toggle')) {
     control = toggle(words(name), !!value, set);
   } else if (name === 'author' && (Array.isArray(value) ? value.every((item) => typeof item !== 'object') : typeof (value ?? '') !== 'object')) {
-    control = grouped('Author', chips('Author', [value ?? []].flat().map(String).filter(Boolean), valuesOf(name), (values) => set(values.length > 1 ? values : values[0] ?? null)));
+    control = grouped('Author', chips('Author', [value ?? []].flat().map(String).filter(Boolean), valuesOf(name), (values) => set(values.length > 1 ? values : values[0] ?? null), false));
   } else if ((value ?? null) === null && type === 'list') {
     control = grouped(words(name), chips(words(name), [], valuesOf(name), (values) => set(values.length ? values : null)));
   } else if (Array.isArray(value) && value.every((item) => typeof item !== 'object')) {

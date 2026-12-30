@@ -11,6 +11,8 @@ priv struct PostField {
 
 /// Files named after a problem before the rest become a number.
 const FIELD_FILES_SHOWN: u64 = 5
+/// Faults of one field with a line of their own. A site that was just converted can have thousands.
+const FIELD_FAULTS_SHOWN: u64 = 20
 
 priv fn read_post_fields(v: Value, authors: Map<str, Value>, mut problems: Vec<str>) -> Vec<PostField> {
     let out: Vec<PostField> = Vec.new()
@@ -78,6 +80,8 @@ priv fn post_field_problems(cfg: SiteConfig, posts: Vec<Doc>) -> Vec<str> {
     for f in cfg.post_fields {
         let found = no_findings()
         for d in posts {
+            // With `drafts: true` they are among the published ones.
+            if d.draft { continue }
             let v = post_value(d, f.name)
             if f.required && !has_content(v) { warn(mut found, "`${f.name}` is missing", "${cfg.posts_dir}/${d.source}") }
             if f.values.is_empty() { continue }
@@ -85,7 +89,9 @@ priv fn post_field_problems(cfg: SiteConfig, posts: Vec<Doc>) -> Vec<str> {
                 if !f.values.contains(value) { warn(mut found, "`${f.name}` is `$value`, which is not one of its values${meant_value(f, value)}", "${cfg.posts_dir}/${d.source}") }
             }
         }
-        for w in found.list { out.push("${w.message}: ${files_text(w.pages)}") }
+        let shown = std.num.min(found.list.len(), FIELD_FAULTS_SHOWN)
+        for i in 0..shown { out.push("${found.list[i].message}: ${files_text(found.list[i].pages)}") }
+        if found.list.len() > shown { out.push("`${f.name}` has ${found.list.len() - shown} more values that are not one of its values") }
     }
     out
 }

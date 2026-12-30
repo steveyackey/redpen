@@ -21,7 +21,7 @@ const saved = (name, text) => until(`${name} has ${text}`, "return 1").then(asyn
 });
 
 /** Ways to write a field. The editor and `redpen check` have to agree about each. */
-const WAYS = ["", "KEY:", 'KEY: "  "', "KEY: []", 'KEY: [""]', "KEY: News", 'KEY: " News "', "KEY: news", "KEY: [News, Guides]", "KEY: [News, Odd]", "KEY: 7", "KEY: 0", "KEY: false", "KEY: {}", "KEY: {name: News}", "KEY: {a: b}"];
+const WAYS = ["", "KEY:", 'KEY: "  "', "KEY: []", 'KEY: [""]', "KEY: News", 'KEY: " News "', "KEY: news", "KEY: [News, Guides]", "KEY: [News, Odd]", "KEY: 7", "KEY: 0", "KEY: 1.0", "KEY: 2", "KEY: false", "KEY: {}", "KEY: {name: News}", "KEY: {a: b}"];
 
 try {
   await size(1440, 1000);
@@ -36,14 +36,19 @@ post_fields:
     required: true
   category:
     required: true
-    values: [News, Guides]
+    values: [News, Guides, "1.0", "true"]
   reviewed_by:
   tags:
     required: true
+  slug:
+  aliases:
+  series_order:
 `);
   const write = (name, front, body = "Words.") => fs.writeFileSync(file(`content/posts/${name}.md`), `---\ntitle: ${name}\ndescription: D\ndate: 2026-01-01\n${front}---\n\n${body}\n`);
   WAYS.forEach((way, i) => write(`way-${i}`, `author: Ann Lee\ntags: [x]\n${way && way.replace("KEY", "category") + "\n"}`));
   write("bare", "draft: true\n");
+  write("mood-a", "author: Ann Lee\ncategory: News\ntags: [x]\nmood: Calm\n");
+  write("mood-b", "author: Ann Lee\ncategory: News\ntags: [x]\nmood: Wild\n");
   await open(site, "content/posts/bare.md");
   await settled("content/posts/bare.md");
 
@@ -83,7 +88,11 @@ post_fields:
   await saved("bare", 'author: "Ann Lee"\n');
   expect("the mark goes at once", await mark("author"), "");
   // A comma in a name on the list does not end the name.
-  await run(`const i = ${field("author", " input")}; i.focus(); i.value = "King, Jr."; i.dispatchEvent(new InputEvent("input", { inputType: "insertReplacementText", bubbles: true })); return 1`);
+  await click(field("author", " input"));
+  await type("King");
+  await press(",");
+  await type(", Jr.");
+  await press("Enter");
   await saved("bare", 'author: ["Ann Lee", "King, Jr."]');
   await click(field("author", ' [aria-label="Remove Ann Lee"]'));
   await saved("bare", 'author: "King, Jr."\n');
@@ -94,6 +103,20 @@ post_fields:
   await press("Tab");
   await until("the wrong value is named", `return ${field("category", " .needs")}.textContent.includes("“Odd” is not one of the choices")`);
   await saved("bare", "Odd");
+
+  // ---- What other posts hold does not change a field that has choices ----------------------
+  await go("way-10");
+  expect("a number in the way", await run(`const i = ${field("category", " input")}; return [i.type, i.value, i.getAttribute("list") !== null]`), ["text", "7", true]);
+  expect("one control for each field", await run(`return ["slug", "aliases", "series_order"].map((n) => document.querySelectorAll('#details [data-field="' + n + '"]').length)`), [1, 1, 1]);
+  expect("and one label", await run(`return ["Slug", "Aliases", "Series order"].filter((n) => [...document.querySelectorAll("#details label, #details .label")].some((l) => l.textContent.trim().startsWith(n)))`), []);
+  // Without choices, the writer decides about capitals, whatever others wrote.
+  await go("mood-b");
+  await click(field("mood", " input"));
+  await run(`${field("mood", " input")}.select(); return 1`);
+  await type("calm");
+  await press("Tab");
+  await saved("mood-b", "mood: calm\n");
+  await go("bare");
 
   // ---- Publishing goes on, and says what is left ------------------------------------------
   await click(button("Publish"));
