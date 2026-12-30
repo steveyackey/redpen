@@ -264,6 +264,78 @@ try {
   await press("Tab", "Tab", 9);
   await soon("the whole address is stored, and the agent's words stay", () => /slug: "?[^\n]*-new"?\n/.test(read()) && read().includes("Even more"));
 
+  // ---- Leaving a half-typed tag for the text while a change waits: the words go where the caret is --------------------
+  await fresh("Alpha one.\n\nBeta two.\n\nGamma three.");
+  await sleep(900);
+  await click('document.querySelector("#details [aria-label=\'Add to tags\']")');
+  await type("half");
+  write(read().replace("title: Page", "title: Page\ndescription: By an agent"));
+  await sleep(900);
+  await clickBlock(0);
+  await type(" Body words that I write here.");
+  await soon("the tag, the agent's words, and mine are saved", () => /- "?half"?\n|\[half\]/.test(read()) && read().includes("By an agent") && read().includes("Alpha one. Body words that I write here.\n"));
+
+  // ---- Typing in the form of a component without a pause ----------------------------------------------------------------
+  write('---\ntitle: Page\n---\n\nAlpha one.\n\n{{< callout type="tip" title="Old" >}}\nInside.\n{{< /callout >}}\n');
+  await until("the component is on the page", `${inPage} return root.textContent.includes("Inside.")`);
+  await sleep(1200);
+  await clickBlock(1);
+  const old = '[...document.querySelectorAll("#details .block-settings label")].find((one) => one.textContent.startsWith("Title"))?.querySelector("input")';
+  await until("its form is there", `return ${old}?.value === "Old"`);
+  await click(old);
+  await press("End", "End", 35);
+  const typing = type(" and a much longer title that goes on", 70);
+  await sleep(700);
+  write(read().replace("title: Page", "title: Page\ndescription: More"));
+  await typing;
+  await soon("the title is whole", () => read().includes('title="Old and a much longer title that goes on"') && read().includes("description: More"));
+  expect("in its field too", await run(`return ${old}?.value`), "Old and a much longer title that goes on");
+
+  // ---- Back while a field is half typed: it belongs to the page that was open ----------------------------------------------
+  const other = path.join(site, "content/docs/other.md");
+  const third = path.join(site, "content/docs/third.md");
+  for (const one of [other, third]) fs.writeFileSync(one, `---\ntitle: ${path.basename(one)}\n---\n\nText.\n`);
+  const go = async (name) => {
+    await until(`${name} is in the list`, `return [...document.querySelectorAll("#tree a")].some((a) => a.textContent.includes("${name}"))`);
+    await click(`[...document.querySelectorAll("#tree a")].find((a) => a.textContent.includes("${name}"))`);
+    await until(`${name} is open`, `return document.querySelector("#where").title.endsWith("${name}") && [...document.querySelectorAll("#details input")].some((one) => one.value === "${name}")`);
+    await sleep(600);
+  };
+  await go("other.md");
+  const untouched = fs.readFileSync(other, "utf8");
+  await go("third.md");
+  await click(named("Sidebar name"));
+  await type("Name for third");
+  await run("history.back(); return 1");
+  await until("the other page is open", 'return document.querySelector("#where").title.endsWith("other.md")');
+  await soon("the name is at its own page", () => fs.readFileSync(third, "utf8").includes("Name for third"));
+  await sleep(900);
+  expect("and not at the other", fs.readFileSync(other, "utf8"), untouched);
+  await go("third.md");
+  await click(named("Address"));
+  await press("End", "End", 35);
+  await type("-x");
+  await run("history.back(); return 1");
+  await sleep(2000);
+  expect("the address is not given to the other page", fs.readFileSync(other, "utf8"), untouched);
+
+  // ---- Details in Markdown mode are saved with the text ----------------------------------------------------------------------
+  await go("third.md");
+  await click('document.querySelector("#markdown")');
+  await until("the Markdown is there", 'return !document.querySelector("#source").hidden && document.querySelector("#source").value.includes("Text.")');
+  await click(named("Description"));
+  await type("Written beside it");
+  await soon("the description is saved", () => fs.readFileSync(third, "utf8").includes('description: "Written beside it"'));
+  await until("and is in the Markdown", 'return document.querySelector("#source").value.includes("Written beside it")');
+  await run('const one = document.querySelector("#source"); one.focus(); one.setSelectionRange(one.value.length, one.value.length); return 1');
+  await type("More text.");
+  await soon("both are there", () => fs.readFileSync(third, "utf8").includes("More text.") && fs.readFileSync(third, "utf8").includes("Written beside it"));
+  await click('document.querySelector("#visual")');
+  await until("the page is back", `${inPage} return !!root && root.textContent.includes("More text.")`);
+  await click('[...document.querySelectorAll("#tree a")].find((a) => a.dataset.page === "content/docs/page.md" || a.textContent.trim() === "Page")');
+  await settled("content/docs/page.md");
+  await sleep(600);
+
   // ---- The view hides no picture, address or formatting that changed along with words ------------------------------
   for (const [old, now, gone, come] of [
     ["Some words with ![A dot](/images/dot.png) in them.", "Some words with in them, thanks.", 'img[src*="dot.png"]', ""],

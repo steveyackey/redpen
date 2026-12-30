@@ -247,6 +247,19 @@ test "changes: a save keeps what someone else changed meanwhile, and asks only a
     }
 }
 
+test "changes: details that change beside the Markdown are saved with it" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let path = "content/pages/two.md"
+        let old = "---\ntitle: Two\n---\n\nOne.\n"
+        std.sys.write_text("/s/$path", old)?
+        let p = Preview.open("/s", true)
+        let send = "{\"path\":\"$path\",\"base\":\"${source_hash(old)}\",\"source\":${value_json(Value.Str(old.replace("One.", "One!")))},\"set\":{\"description\":\"Hi\"}}"
+        assert ed_call(mut p, "POST", "/_redpen/api/save", send).0 == 200u16
+        assert hk_text("/s/$path") == "---\ntitle: Two\ndescription: \"Hi\"\n---\n\nOne!\n"
+    }
+}
+
 test "changes: comparing writes nothing, and putting back wants the file that was compared (CA1, CF2)" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?

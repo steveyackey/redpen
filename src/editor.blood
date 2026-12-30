@@ -344,11 +344,13 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
     }
     let next = value_str_or(input, "source", "")
     let built: Result<str, str> = try {
-        if value_get(input, "source") is .Null {
-            let (head, kept) = split_source(known)?
+        let whole = !(value_get(input, "source") is .Null)
+        if !whole || value_get(input, "set") is .Map(_) {
+            // Details that changed beside the Markdown go into it.
+            let (head, kept) = split_source(if whole { next } else { known })?
             let fields: Map<str, Value> = if value_get(input, "set") is .Map(m) { m.clone() } else { Map.new() }
             match set_fields(head, fields)? {
-                .Some(h) => .Ok("${head_like(head, h, kept)}${if value_get(input, "body") is .Str(b) { b } else { kept }}"),
+                .Some(h) => .Ok("${head_like(head, h, kept)}${if !whole && value_get(input, "body") is .Str(b) { b } else { kept }}"),
                 .None => .Err("These details cannot be changed here without disturbing the rest of the frontmatter. Edit it as Markdown instead."),
             }
         } else {

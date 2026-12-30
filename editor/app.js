@@ -248,6 +248,7 @@ const app = {
     if (innerWidth <= 760 && !stay) document.body.classList.add('no-sidebar');
     let doc;
     try {
+      if (path !== this.doc?.path) await this.leave();
       while (changing) await changing;
       if (this.doc && this.dirty && !await this.save()) throw null;
       await this.followHeading();
@@ -266,10 +267,18 @@ const app = {
     if (turn === this.turn) this.opening = false;
   },
 
+  /** What is typed in the details belongs to the page that is still open. */
+  async leave() {
+    if ($('details').contains(document.activeElement)) document.activeElement.blur();
+    while (drawing) await new Promise((done) => setTimeout(done, 20));
+    if (this.pending()) this.dirty = true;
+  },
+
   /** Go to the start page. */
   async close() {
     const turn = ++this.turn;
     this.opening = false;
+    await this.leave();
     if (this.doc && this.dirty && !await this.save()) return this.address();
     await this.followHeading();
     if (turn !== this.turn) return;
@@ -636,7 +645,12 @@ const app = {
   /** What to send for the current text, or null when nothing changed. */
   pending() {
     const { doc } = this;
-    if (this.mode === 'markdown') return $('source').value === doc.source ? null : { source: $('source').value };
+    if (!doc) return null;
+    if (this.mode === 'markdown') {
+      const change = $('source').value === doc.source ? {} : { source: $('source').value };
+      if (Object.keys(doc.set).length) change.set = { ...doc.set };
+      return Object.keys(change).length ? change : null;
+    }
     // While another page is loading there are only details to save.
     const body = root ? regionMarkdown(root, region.first, region.tail) : savedBody;
     const set = { ...doc.set };
@@ -665,6 +679,7 @@ const app = {
     saving = new Promise((done) => { release = done; });
     try {
       const before = doc.source;
+      const text = $('source').value;
       const send = (more) => api('save', { path: doc.path, base: doc.hash, ...change, ...more });
       // The file as it was is only needed when someone else changed it.
       const saved = await (prefer ? send({ was: before, prefer }) : send().catch((error) => { if (error.status !== 409) throw error; return send({ was: before }); }));
@@ -673,6 +688,10 @@ const app = {
       doc.source = saved.mine ?? saved.source;
       const fields = Object.keys(change.set ?? {});
       if (change.set?.updated) doc.fields.updated = change.set.updated;
+      if (this.mode === 'markdown' && fields.length && this.doc === doc) {
+        // Whoever wrote on has a text without the new details. They go into it with the next save.
+        if ($('source').value === text) this.fill(doc.source); else fields.length = 0;
+      }
       for (const name of fields) if (doc.set[name] === change.set[name]) delete doc.set[name];
       const moved = saved.url !== doc.url;
       doc.url = saved.url;
@@ -822,14 +841,7 @@ const app = {
       savedBody = regionMarkdown(root, region.first, region.tail);
       resetHistory();
     } else {
-      const field = $('source');
-      const [old, now, at] = [field.value, there.source, field.selectionStart];
-      let same = 0;
-      while (same < at && old[same] === now[same]) same++;
-      field.value = now;
-      // The caret stays before the text that it was before.
-      const caret = same === at ? at : Math.max(0, now.length - (old.length - at));
-      if (document.activeElement === field) field.setSelectionRange(caret, caret);
+      this.fill(there.source);
     }
     if (!waiting) this.before = there.source;
     const { set } = doc;
@@ -841,6 +853,17 @@ const app = {
     if (fresh) this.showDetails();
     this.status();
     this.refreshPage();
+  },
+
+  /** Put a newer version into the Markdown field. The caret stays before the text that it was before. */
+  fill(now) {
+    const field = $('source');
+    const [old, at] = [field.value, field.selectionStart];
+    let same = 0;
+    while (same < at && old[same] === now[same]) same++;
+    field.value = now;
+    const caret = same === at ? at : Math.max(0, now.length - (old.length - at));
+    if (document.activeElement === field) field.setSelectionRange(caret, caret);
   },
 
   /** Draw the details, and leave whoever is in them where they are. */
@@ -862,10 +885,11 @@ const app = {
 
   /** Whether someone is in a field of the details with text that is stored only when they leave it. */
   half() {
+    if (drawing) return true;
     const field = document.activeElement;
     // The Markdown of a block is stored with its button.
     const source = $('details').querySelector('.block-settings .mono');
-    if (source && settingsFor?.isConnected && source.value !== settingsFor.dataset.rpMd) return true;
+    if (source && settingsFor?.isConnected && source.value !== settingsFor.dataset.rpMd.replace(/\r\n?/g, '\n')) return true;
     return field === entered.field && field.isConnected && !field.stored && field.value !== entered.value;
   },
   /** A change from outside came meanwhile. It is taken in after that, so that it can't be written over unseen. */
@@ -940,7 +964,7 @@ const app = {
     const there = await request('doc?path=' + encodeURIComponent(doc.path));
     if (this.doc !== doc) return;
     // Someone wrote on meanwhile. Saving brings both together.
-    if (this.pending()) { this.dirty = true; if (this.autosave) await this.save(); else this.status(); } else await this.take(there);
+    if (this.pending()) { this.dirty = true; if (this.autosave) await this.save(); else this.status(); } else if (this.half()) this.waits = true; else await this.take(there);
     await this.drawChanges();
   },
 
