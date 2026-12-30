@@ -1,28 +1,28 @@
 # Running a site for its owner
 
-For a person who asks for a post or a change and wants it online, without learning redpen, Markdown, or Git.
+The first two parts are for a person who asks for a post or a change and doesn't want to learn redpen, Markdown, or Git. [Put it online](#put-it-online) is for every site.
 
 ## Talk about the site, not the tools
 
 - Do the work yourself, and say what a reader of the site will see. Leave out file names, settings, and commands unless the person asks or must do that step.
 - Decide small things yourself, such as the address, the tags, or the description, and say what you chose. Ask about what only they know: facts, names, prices, dates, what may be public.
 - Write in their voice: read two or three of their posts first. Never make up experiences, quotes, numbers, or reviews for them; leave a gap and ask.
-- Show the page before it goes online. `redpen serve` helps only when their browser can reach it. Otherwise, send a screenshot or the text.
+- Show the page before it goes online. `redpen serve --drafts` shows drafts too, but only a browser on the same computer reaches it. Otherwise, send a screenshot or the text.
 - Always say which of the two is true: "ready, but not online yet", or "online now", with the link.
-- People who like to write themselves can use `redpen edit`: the page opens in their browser and they type on it.
+- People who like to write themselves can use `redpen edit` on their own computer: the page opens in their browser and they type on it.
 
 ## What they ask for
 
 | They say | What to do |
 | --- | --- |
 | "Write a post about …" | `redpen new post "Title" --draft`. It stays a draft until they have read it |
-| "Publish it" | Remove `draft: true`, set `date` to today, then [put it online](#put-it-online). A date in the future doesn't hold a post back: without `draft: true`, the next build publishes it |
-| "Take it down" | Set `draft: true`, so that the text is kept, then put the site online again. Delete only when they say delete |
+| "Publish it" | Remove `draft: true`, set the `date` of a new post to today (one that was online before keeps its date), then [put it online](#put-it-online). A date in the future doesn't hold a post back: without `draft: true`, the next build publishes it |
+| "Take it down" | Set `draft: true`, so that the text is kept, fix the links to it that `redpen audit` names, then put the site online again. In a public repository, the text stays readable there, also in the history: say so if it was taken down for privacy. Delete only when they say delete |
 | "Change the title" | Change `title`. The address comes from the file name and stays the same |
 | "Change the address" | Rename the file or set `slug`, and add the old address to `aliases`, so that old links still work where the host reads `_redirects` |
-| "Use this photo" | Put it in `static/images/`, run `redpen optimize-images` (it works on the files in place, so keep a copy of the original outside the site), and describe the picture in the alt text. This also takes the place where it was taken out of PNG and JPEG photos. Browsers other than Safari can't show an iPhone's HEIC file: convert it to JPEG first |
+| "Use this photo" | Put it in `static/images/` and describe the picture in the alt text. `redpen optimize-images` shrinks **every** picture of the site in place, so run it with `--dry-run` first, and keep copies outside the site of what it lists. A phone photo says where it was taken: the command removes that from ordinary JPEG photos, but not from every PNG, so save a photo that came as a PNG as JPEG first. Most browsers can't show an iPhone's HEIC file: convert it to JPEG too |
 | "I don't like how it looks" | Change `theme` in `site.yaml` first; see **Change the look** in `SKILL.md`. Show one or two choices rather than asking for colors in numbers |
-| "Undo that" | With Git, take back only that change. Without it, there is no history: keep a copy of what you are about to change in bulk |
+| "Undo that" | Reverse your own edit by hand when it isn't committed: restoring the whole file also loses other changes in it. Before a change to many files, keep a copy |
 | "Is it up to date?" | See **Install and update** in `cli.md`. Show them the site after the update, before it goes online |
 
 ## Put it online
@@ -30,9 +30,15 @@ For a person who asks for a post or a change and wants it online, without learni
 redpen makes the files; a host shows them to the world. redpen has no command for this last step.
 
 1. **Find out how this site goes online.** Look in the site's `AGENTS.md` or README, then for `.github/workflows/`, `.gitlab-ci.yml`, `netlify.toml`, or `wrangler.toml`, then at `git remote -v`. If nothing shows it, ask where the site is now.
-2. **Check it:** `redpen check`, `redpen build`, `redpen audit --strict`. Fix what they report; don't pass the messages on.
+2. **Check it:** `redpen check`, `redpen build`, `redpen audit --strict`. Fix what they report; don't pass the messages on. None of them notices a wrong `base_url`, such as the `https://example.com` of a new site, so look at it yourself.
 3. **Get a yes.** Going online is public. "Publish it" is a yes for that page. If other unpublished changes would go with it, name them first.
 4. **Publish** the way the site already does. When a push does it, commit only the files that belong to the change.
 5. **Look at the live page**, not only at the result of the upload. If it isn't there, find out why before you say that it is online.
 
-**The first time:** the host needs an account that only the person can make, so tell them that one step and do the rest. If they have GitHub, use GitHub Pages; if not, a host that takes a folder by upload, and give them the `public/` folder. Set `base_url` to the final address first. The steps for each host are at <https://use-redpen.dev/docs/guides/deploying/>. Then write in the site's `AGENTS.md` how it goes online and at which address, so that nobody has to find out again.
+**The first time:**
+
+1. Suggest GitHub with GitHub Pages: after the setup, every push updates the site. The account is the one thing that only the person can make, so tell them that step and do the rest.
+2. On a free GitHub account, GitHub Pages needs a public repository, where anyone can read drafts, removed posts, and original photos. Say so before you make it. If they don't want that, use a private repository and Cloudflare Pages.
+3. Set `base_url` to the final address, and put `public/` in `.gitignore`.
+4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>.
+5. Write in the site's `AGENTS.md` how it goes online and at which address, so that nobody has to find out again.
