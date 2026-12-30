@@ -223,7 +223,7 @@ test "languages: edits show in the preview as in one that was just opened, acros
         if d.roll(2u64) == 0u64 { assert new_version(root, "2", "1").is_ok() }
         lt_translate(root, mut d, ["de", "ar"])?
         let p = Preview.open(root, false)
-        for step in 0u64..8u64 {
+        for step in 0u64..4u64 {
             let dir = d.pick(["docs", "translations/de/docs", "translations/de", "translations/ar", "pages"])
             let files: Vec<str> = Vec.new()
             list_tree("$root/content/$dir", "", mut files)

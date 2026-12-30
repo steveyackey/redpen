@@ -90,8 +90,8 @@ priv fn is_page_script_at(html: str, at: u64, path: str = "", own: RedpenScripts
         index = tag[from..find_from(tag, from, "\"") ?? tag.len()].clone()
         let folder = "$path/$ASSETS_DIR/"
         if !index.starts_with(folder) { return false }
-        let .Some(own) = index_version(index[folder.len()..index.len()].clone()) else { return false }
-        version = own
+        let .Some(theirs) = index_version(index[folder.len()..index.len()].clone()) else { return false }
+        version = theirs
     }
     let urls = ScriptUrls { page: "$path${hashed_url("page.js", own.page)}", search: "$path${hashed_url("search.js", at_path(own.panel, path, version))}", index: index, early: tag.starts_with("<script defer blocking=") }
     html.matches_at(at, page_script_tag(urls))

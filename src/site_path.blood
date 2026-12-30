@@ -184,6 +184,8 @@ fn SitePath.address(site: SitePath, raw: str, entities: bool, from: str = "") ->
 /// The same on the site of a language. A page that the language has stays in it, and any other one that the
 /// main site has leads there. `from` is the address of the page, for links that start from it.
 fn SitePath.language_address(site: SitePath, l: LanguagePath, raw: str, entities: bool, from: str) -> Option<str> {
+    // Most links, such as those of a menu, are the plain address of a page that the language has.
+    if site.known.contains(raw) { return .Some("${site.at}$raw") }
     let read = (if entities && raw.contains("&") { decode_entities(raw) } else { raw.clone() }).replace("\n", "").replace("\t", "").replace("\r", "").trim().clone()
     if read.is_empty() || read.starts_with("#") || read.starts_with("?") || has_url_scheme(read) { return .None }
     if read.len() > 1u64 && (read.byte(0u64) == '/' || read.byte(0u64) == '\\') && (read.byte(1u64) == '/' || read.byte(1u64) == '\\') { return .None }

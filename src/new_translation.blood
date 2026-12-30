@@ -206,7 +206,6 @@ priv fn language_warnings(root: str, b: SiteBuild) -> Vec<AuditWarning> needs { 
         let l = cfg.languages[i + 1u64]
         let file = "${translations_of(l.code)}/site.yaml"
         let missing: Vec<str> = Vec.new()
-        let have: Set<str> = Set.new()
         for d in language_docs(b.languages[i]) {
             if !d.stand_in.is_empty() {
                 if d.version.is_empty() && d.kind is .Doc { missing.push(doc_file(cfg, d)) }
