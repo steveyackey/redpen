@@ -335,5 +335,8 @@ test "editor: links from one collection to another follow a move" {
         assert ed_call(mut again, "POST", "/_redpen/api/move", "{\"path\":\"content/posts/p3.md\",\"to\":\"content/posts/2026/p3.md\"}").0 == 200u16
         assert std.sys.Fs.read_text("$root/content/posts/2026/p3.md")?.contains("[docs](../docs/index.md), [about](/team/about/), and [four](p4.md)")
         assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("[three](/blog/p3/)")
+        // A post named `index.md` is no folder page.
+        assert ed_call(mut again, "POST", "/_redpen/api/move", "{\"path\":\"content/posts/2026/p3.md\",\"to\":\"content/posts/new/index.md\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/posts/new/index.md")?.contains("and [four](p4.md)")
     }
 }

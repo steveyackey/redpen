@@ -108,7 +108,7 @@ pub fn rewrite_md_links(html: str, page_url: str, file_links: Map<str, str> = Ma
         while k < n && html.byte(k) != quote { k += 1 }
         if k >= n { break }
         let value = html[vstart..k].clone()
-        let rewritten: Option<str> = if file_href(value, file_links) is .Some(url) { .Some(url) } else { links_rewrite_href(value, page_url) }
+        let rewritten: Option<str> = if file_href(value, file_links) is .Some(url) { .Some(url) } else { encoded_href(value, page_url) }
         if rewritten is .Some(new_value) {
             if !changed {
                 out.push(html[0..q + 1])
@@ -133,4 +133,11 @@ priv fn file_href(value: str, file_links: Map<str, str>) -> Option<str> {
     let cut = path_end(plain)
     let .Some(url) = file_links.lookup(percent_decode(plain[0..cut].clone())) else { return .None }
     .Some(escape_html("${link_text(url)}${plain[cut..plain.len()]}"))
+}
+
+/// `links_rewrite_href` for a value as it stands in HTML, where `it's.md` is `it&#x27;s.md`.
+priv fn encoded_href(value: str, page_url: str) -> Option<str> {
+    if !value.contains("&") { return links_rewrite_href(value, page_url) }
+    let .Some(url) = links_rewrite_href(decode_entities(value), page_url) else { return .None }
+    .Some(escape_html(url))
 }

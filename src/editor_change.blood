@@ -333,7 +333,7 @@ priv fn copied_links(p: Preview, text: str, from: str, to: str) -> str needs { s
     if was.is_empty() || now.is_empty() || link_spots(text).is_empty() { return text.clone() }
     let files = loaded_files(p.site)
     let moves = LinkMoves { moved: Map.new(), known: known_addresses(p), at: p.site.path.at.clone(), files: files.clone(), files_after: files }
-    if follow_links(text, (was, is_index_path(from)), (now, is_index_path(to)), moves, link_from(p, from_kind, from), link_from(p, to_kind, to)) is .Some((followed, _)) { followed } else { text.clone() }
+    if follow_links(text, (was, !(from_kind is .Post) && is_index_path(from)), (now, !(to_kind is .Post) && is_index_path(to)), moves, link_from(p, from_kind, from), link_from(p, to_kind, to)) is .Some((followed, _)) { followed } else { text.clone() }
 }
 
 /// The file `path` of the collection `kind`, for the links in it.
@@ -347,7 +347,7 @@ priv fn follow_doc(p: Preview, mut plan: Plan, d: Doc, places: Map<str, (str, st
     let index = doc_uses_index_dir_url(d)
     let (old, new, to) = places.lookup(path) ?? (d.url.clone(), d.url.clone(), path.clone())
     let was = (old, index)
-    let now = (new, is_index_path(to))
+    let now = (new, !(d.kind is .Post) && is_index_path(to))
     let was_from = LinkFrom.of(d)
     let now_from = link_from(p, d.kind, to)
     // The parsed text says cheaply whether the file is worth reading.

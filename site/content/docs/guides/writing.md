@@ -115,7 +115,7 @@ In built HTML, each relative or root-relative `.md` `href` (with optional `#frag
 
 - The trailing `index` segment is dropped and a directory-style trailing slash is added.
 - `./` and `../` resolve against the current page URL, including `index.md` pages resolved from their directory URL.
-- If no page has that address, the link is read as a path from one file to the other. So `[Visit](../pages/visit.md)` in a post leads to `/visit/`, and links to files with a `slug` or `url` of their own work too.
+- If that is not the address of one of your files, the link is read as a path from one file to the other. So `[Visit](../pages/visit.md)` in a post leads to `/visit/`, and links to files with a `slug` or `url` of their own work too.
 - Fragments are preserved.
 - External `http(s)://`, `mailto:`, protocol-relative, fragment-only, and query-string links are left alone.
 
