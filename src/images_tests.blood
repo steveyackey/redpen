@@ -25,7 +25,7 @@ test "images: a build offers copies that sit next to the original" {
         std.sys.write_text("/s/static/images/cat.jpg", "a large picture")?
         std.sys.write_text("/s/static/images/cat.webp", "small")?
         let _ = provide { std.tasks.PoolTasks } { build_site("/s", .None, false)? }
-        assert std.sys.Fs.read_text("/s/public/pic/index.html")?.contains("<picture><source srcset=\"/images/cat.webp\" type=\"image/webp\"><img src=\"/images/cat.jpg\" alt=\"A cat\"")
+        assert without_versions(std.sys.Fs.read_text("/s/public/pic/index.html")?).contains("<picture><source srcset=\"/images/cat.webp\" type=\"image/webp\"><img src=\"/images/cat.jpg\" alt=\"A cat\"")
         assert std.sys.Fs.read_text("/s/public/pic/index.md")?.contains("![A cat](/images/cat.jpg)")
     }
 }
@@ -89,7 +89,7 @@ test "image sizes: a build writes them, so the audit has nothing to say" {
         std.sys.Fs.make_dir_all("/s/static/images")?
         std.sys.Fs.write("/s/static/images/cat.png", img_png(30u32, 20u32)?)?
         let _ = build_site("/s", .None, false)?
-        let html = std.sys.Fs.read_text("/s/public/pic/index.html")?
+        let html = without_versions(std.sys.Fs.read_text("/s/public/pic/index.html")?)
         assert html.contains("<img src=\"/images/cat.png\" alt=\"A cat\" width=\"30\" height=\"20\" />")
         assert html.contains("width=\"15\" loading=\"lazy\" decoding=\"async\" height=\"10\">")
         assert html.contains("<head>$IMAGE_SHAPE")

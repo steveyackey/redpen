@@ -147,7 +147,7 @@ await browser.close();
 
 Files that a hook adds to the output are listed in [the manifest](../reference/outputs.md#redpen-manifestjson-and-pruning), so a later build removes them when the hook no longer makes them. A file that was there before and isn't redpen's stays yours. While a build runs, leave the output folder alone: redpen takes a new file there for one of the hook's. In a site that builds into its own folder, nothing that a hook adds is removed.
 
-With `fingerprint: true` or `page_script: true`, some files have a hash of their content in their name. A hook that changes one after the build makes the build fail, because browsers would keep the old one. Change such files in `before_build`.
+With `fingerprint: true` or `page_script: true`, some files have a hash of their content in their name. A hook that changes one after the build makes the build fail, because browsers would keep the old one. Change such files in `before_build`. The [version](performance.md#caching) in other addresses, such as `/style.css?v=726a6ec954`, also comes from the file before `after_build` runs, so it does not follow what such a hook changes.
 
 ## How a line is read
 

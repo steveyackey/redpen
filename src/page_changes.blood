@@ -68,8 +68,9 @@ priv fn page_changes(before: str, after: str) -> PageChanges needs { std.sys.Fs,
     for rel in new { if rel.ends_with(".html") && !known.contains(rel) { out.added.push(output_address(rel)) } }
     let kinds = std.tasks.par_map_dynamic(both, 16u64, { rel =>
         let r: Result<u8, std.sys.IoError> = try {
-            let a = std.text.from_utf8_lossy(std.sys.Fs.read("$before/$rel")?)
-            let b = std.text.from_utf8_lossy(std.sys.Fs.read("$after/$rel")?)
+            // An address with a new version is the same address.
+            let a = without_versions(std.text.from_utf8_lossy(std.sys.Fs.read("$before/$rel")?))
+            let b = without_versions(std.text.from_utf8_lossy(std.sys.Fs.read("$after/$rel")?))
             if a == b { 0u8 } else if main_words(a) == main_words(b) { 1u8 } else { 2u8 }
         }
         r

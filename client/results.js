@@ -1,6 +1,6 @@
 // Loading the index and showing results, for the search page and the search box.
-const readIndex = async (url) => {
-  const response = await fetch(url);
+const readIndex = async (url, options) => {
+  const response = await fetch(url, options);
   if (!response.ok) throw new Error(url + ": " + response.status);
   return (await response.json()).map(prepare);
 };
