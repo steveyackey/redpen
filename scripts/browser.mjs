@@ -14,6 +14,8 @@ export const freePort = () => new Promise((done) => {
 /** A folder for the check's files, and programs that stop when it ends. */
 export function workspace(name, minutes) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), `redpen-${name}-`));
+  // Earlier versions of pages go here, and not into the folder of whoever runs this.
+  process.env.XDG_STATE_HOME = path.join(work, "state");
   const children = [];
   const finish = async (code) => {
     await Promise.all(children.map((child) => new Promise((done) => { if (child.exitCode !== null) return done(); child.on("exit", done); child.kill(); })));

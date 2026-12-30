@@ -100,6 +100,8 @@ pub struct Preview {
     /// How long the last look through all source files took.
     scan_ns: u64
     hooks: LiveHooks
+    /// Earlier versions of pages, which only the editor keeps.
+    history: DocHistory
 }
 
 priv fn no_files() -> SiteFiles {
@@ -138,6 +140,7 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         asking: "",
         answers: Vec.new(),
         scan_ns: 0,
+        history: no_history(),
         hooks: no_live_hooks(),
     }
 }

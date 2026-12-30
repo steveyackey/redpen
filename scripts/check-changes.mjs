@@ -76,7 +76,10 @@ try {
   // ---- What changed, and putting it back (CA1) ----------------------------------------------------
   const before = read();
   await click('document.querySelector("#status")');
-  await click(button("Show what changed", "#menu"));
+  await click(button("Earlier versions…", "#menu"));
+  await until("the versions are listed", 'return [...document.querySelectorAll("#menu button")].some((one) => one.textContent.startsWith("Today, "))');
+  expect("one for each side and turn, and not one for each letter", await run('const n = document.querySelectorAll("#menu button").length; return n > 1 && n < 12'), true);
+  await click('[...document.querySelectorAll("#menu button")].at(-1)');
   await until("the changes are shown", `${inPage} return !!view`);
   const shown = await run(`${inPage} return { gone: [...view.querySelectorAll(".rp-gone")].map((e) => e.textContent), come: [...view.querySelectorAll(".rp-come")].length, buttons: view.querySelectorAll("button").length, root: getComputedStyle(root).display }`);
   // Words were only added, so there is no second copy of the old text.
@@ -90,6 +93,34 @@ try {
   await click(button("Undo", "#toasts"));
   await soon("Undo brings the change again", () => read() === before);
   await sleep(600);
+
+  // ---- The whole page as it was, and its Undo (H3) -------------------------------------------------
+  await click('document.querySelector("#status")');
+  await click(button("Earlier versions…", "#menu"));
+  await until("the versions are listed", 'return [...document.querySelectorAll("#menu button")].some((one) => one.textContent.startsWith("Today, "))');
+  await press("ArrowDown", "ArrowDown", 40);
+  await press("ArrowUp", "ArrowUp", 38);
+  await click('[...document.querySelectorAll("#menu button")].at(-1)');
+  await until("the changes are shown", `${inPage} return !!view`);
+  expect("it says since when", await run('return /^Changes since today, .+$/.test(document.querySelector("#compare strong").textContent)'), true);
+  await click(button("Put the whole page back", "#compare"));
+  await soon("the page is as it was opened", () => read() === start);
+  await until("it is on the page, and the view is closed", `${inPage} return !view && root.children.length === 4 && root.textContent.includes("First paragraph.")`);
+  await click(button("Undo", "#toasts"));
+  await soon("Undo brings all of it back", () => read() === before);
+  await sleep(600);
+  // Where versions can't be kept, saving goes on, and the editor says so once.
+  const state = path.join(work, "state", "redpen", "history");
+  const kept = fs.readdirSync(state);
+  expect("one folder for the site, and none in it", [kept.length, fs.existsSync(path.join(site, "state"))], [1, false]);
+  fs.renameSync(path.join(state, kept[0]), path.join(state, "away"));
+  fs.writeFileSync(path.join(state, kept[0]), "in the way");
+  await clickBlock(0);
+  await type(" Still saved.");
+  await soon("it is saved", () => read().includes("Still saved."));
+  await until("it says that no version is kept", 'return document.querySelector("#toasts").textContent.includes("can’t keep earlier versions")');
+  fs.rmSync(path.join(state, kept[0]));
+  fs.renameSync(path.join(state, "away"), path.join(state, kept[0]));
 
   // ---- Undo takes back its own step only ---------------------------------------------------------
   const fresh = async (body, title = "Page") => { write(`---\ntitle: ${title}\n---\n\n${body}\n`); await until("the page is loaded anew", `${inPage} return root?.textContent.replace(/\\s+/g, "") === ${JSON.stringify(body.replace(/\s+/g, ""))}`); await sleep(300); };
@@ -389,6 +420,82 @@ try {
     await press("Escape", "Escape", 27);
     await until("the view is closed", `${inPage} return !view`);
   }
+
+  // ---- Earlier versions: who wrote them, and a page that nobody can read any more (H3, H5) -------------------------------------
+  const versions = async () => {
+    await click('document.querySelector("#status")');
+    await click(button("Earlier versions…", "#menu"));
+    await until("the versions are listed", 'return [...document.querySelectorAll("#menu button")].some((one) => one.textContent.startsWith("Today, "))');
+    return run('return [...document.querySelectorAll("#menu button")].map((one) => one.textContent.replace(/^.*(AM|PM|\\d\\d)(?=you|someone|$)/, ""))');
+  };
+  const good = "---\ntitle: Page\n---\n\nGOOD DRAFT by the agent.\n";
+  await sleep(11000);
+  write(good);
+  await until("the agent's text is on the page", `${inPage} return root.textContent.includes("GOOD DRAFT")`);
+  await sleep(11000);
+  await clickBlock(0);
+  await type(" Mine.");
+  await soon("that is saved", () => read().includes("agent. Mine."));
+  await sleep(500);
+  write("---\ntitle: [broken\n---\n\nRuined.\n");
+  await until("the page can only be read as Markdown", 'return !document.querySelector("#source").hidden && document.querySelector("#source").value.includes("Ruined.")');
+  expect("the last two, and who wrote them", (await versions()).slice(0, 2), ["you", "someone else"]);
+  expect("it says what a click does", await run('return document.querySelector("#menu .group").textContent'), "Put the page back as it was");
+  await click('document.querySelectorAll("#menu button")[1]');
+  await soon("the page is as it was", () => read() === good);
+  await until("in the field too, without the error", 'return document.querySelector("#source").value.includes("GOOD DRAFT by the agent.\\n") && document.querySelector("#notice").hidden');
+  expect("no Undo to a page that can't be read", await run('return [...document.querySelectorAll("#toasts button")].length'), 0);
+  // Now it can be shown, and going back has its Undo.
+  await sleep(500);
+  const list = await versions();
+  expect("what was ruined is in the list too", list.slice(0, 2), ["someone else", "you"]);
+  await click('document.querySelectorAll("#menu button")[1]');
+  await soon("the person's own text", () => read().includes("agent. Mine."));
+  await click(button("Undo", "#toasts"));
+  await soon("and back", () => read() === good);
+  // Who types into a page with an error first gets it back all the same, and the typed text is kept.
+  await sleep(500);
+  const ruined = "---\ntitle: [broken again\n---\n\nRuined.\n";
+  write(ruined);
+  await until("the page has an error again", 'return document.querySelector("#source").value.includes("broken again")');
+  await run('const one = document.querySelector("#source"); one.focus(); one.setSelectionRange(one.value.length, one.value.length); return 1');
+  await type("HELP");
+  await sleep(1500);
+  expect("it can't be saved", read(), ruined);
+  await versions();
+  await click('[...document.querySelectorAll("#menu button")][1]');
+  await soon("a page without an error is back", () => !read().includes("broken") && read().includes("GOOD DRAFT"));
+  await until("in the field too", 'return document.querySelector("#source").value.includes("GOOD DRAFT") && document.querySelector("#notice").hidden');
+  const kept2 = read();
+  await sleep(1000);
+  await versions();
+  await click('document.querySelector("#menu button")');
+  await until("a version with an error can be opened, with what was typed", 'return document.querySelector("#source").value.includes("broken again") && document.querySelector("#source").value.includes("HELP")');
+  await sleep(1500);
+  expect("and it is not written", read(), kept2);
+  // From one such version to the next: nothing is lost, and nothing is in the list twice.
+  const count = (await versions()).length;
+  await click('document.querySelector("#menu button")');
+  await sleep(1500);
+  expect("opening it again adds no version", (await versions()).length, count);
+  await click('[...document.querySelectorAll("#menu button")].find((one) => one.textContent.endsWith("you") && one !== document.querySelector("#menu button"))');
+  await until("the way back clears the error", 'return !document.querySelector("#source").value.includes("broken again") && document.querySelector("#notice").hidden');
+  await sleep(800);
+  // When the page can't be put back, the editor says why.
+  await run('window.real = window.fetch; window.fetch = async (...a) => /putback/.test(a[0]) ? new Response(JSON.stringify({ error: "Not this time." }), { status: 409, headers: { "content-type": "application/json" } }) : real(...a); return 1');
+  await versions();
+  await click('document.querySelector("#menu button")');
+  await until("it says why", 'return document.querySelector("#toasts").textContent.includes("Not this time.")');
+  // An answer that comes when another page is open is not for that page.
+  await run('window.fetch = async (...a) => { const r = await real(...a); if (/putback/.test(a[0])) { await new Promise((d) => setTimeout(d, 2000)); window.answered = r.status; } return r; }; return 1');
+  await versions();
+  await click('[...document.querySelectorAll("#menu button")].find((one) => one.textContent.endsWith("you"))');
+  await go("third.md");
+  await until("the answer is there", "return !!window.answered");
+  await sleep(500);
+  expect("it was a version with an error", await run("return window.answered"), 422);
+  expect("the other page has its own text", await run('return document.querySelector("#source").value'), fs.readFileSync(third, "utf8"));
+  await run("window.fetch = real; return 1");
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);
   expect(error.message, state, "");

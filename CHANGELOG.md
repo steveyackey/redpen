@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.28.0](https://github.com/steveyackey/redpen/compare/v0.27.0...v0.28.0) (2026-12-30)
+
+### Features
+
+* **editor:** go back to an earlier version of a page ([3b47720](https://github.com/steveyackey/redpen/commit/3b477208df4cb874cfd9b812080de8a30f8a5e1c))
+
+### Bug Fixes
+
+* **editor:** a folder name with an accent is read by bytes ([262b322](https://github.com/steveyackey/redpen/commit/262b3223f0aadcb521d8c3a892150563ed1ad216))
+* **editor:** a version never lands in the field of another page ([02dbe46](https://github.com/steveyackey/redpen/commit/02dbe4642874851a1681430d954cff16c8ef3031))
+* **editor:** keep typed text in the field when it can be neither saved nor kept ([d05f457](https://github.com/steveyackey/redpen/commit/d05f457774fe0e6e5b306156865d36d1ec1ce1b5))
+* **editor:** lose no version to a second change, a deleted text, or a wrong clock ([756f319](https://github.com/steveyackey/redpen/commit/756f3199cdf0760878add2fe61b1e5033bf2582d))
+* **editor:** on Windows, only a full path names the folder of the versions ([a4c5a5c](https://github.com/steveyackey/redpen/commit/a4c5a5cd5ec0f76fae5a83b84919039cc2c42c0e))
+* **editor:** say why a page can't go back in Markdown, and clear the error once it did ([28ca476](https://github.com/steveyackey/redpen/commit/28ca476136022bcba42f49552ab04e00b80d541c))
+* **editor:** text that is rewritten bit by bit keeps its version, and one's own changes are named so ([01a275f](https://github.com/steveyackey/redpen/commit/01a275fb15bc242fd9a734eda38d0966f9b7985f))
+
 ## [0.27.0](https://github.com/steveyackey/redpen/compare/v0.26.0...v0.27.0) (2026-12-30)
 
 ### Features
