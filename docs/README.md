@@ -22,3 +22,4 @@ Read the page that matches your task:
 | [`../AGENTS.md`](../AGENTS.md) | Rules for coding agents in this repository |
 | [`../.agents/skills/redpen/SKILL.md`](../.agents/skills/redpen/SKILL.md) | Agent skill for building sites with redpen; ships with the program |
 | [`../.agents/skills/redpen-dev/SKILL.md`](../.agents/skills/redpen-dev/SKILL.md) | Agent skill for working on redpen itself |
+| [`../.agents/skills/redpen-plan/SKILL.md`](../.agents/skills/redpen-plan/SKILL.md) | Agent skill for planning a feature of redpen before its code |

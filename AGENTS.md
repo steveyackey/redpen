@@ -1,6 +1,6 @@
 # AGENTS.md
 
-redpen is a static site generator written in Blood. Two skills go with it: `redpen-dev` for changing redpen itself, and `redpen` for building sites with it, which ships inside the program. `docs/README.md` says which doc to read for what.
+redpen is a static site generator written in Blood. Three skills go with it: `redpen-plan` for planning a feature before its code, `redpen-dev` for changing redpen itself, and `redpen` for building sites with it, which ships inside the program. `docs/README.md` says which doc to read for what.
 
 ## Commands
 
@@ -49,7 +49,7 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 
 ## Review
 
-Every change gets an independent review before it merges. Run the `redpen-reviewer` agent (`.claude/agents/redpen-reviewer.md`) on the branch, or have a fresh session without your context follow that file. Give it the diff and the goal, not your conclusions, and its own `git worktree`.
+Every change gets an independent review before it merges. Run the `redpen-reviewer` agent (`.claude/agents/redpen-reviewer.md`) on the branch, or have a fresh session without your context follow that file. Give it the diff, the goal, and the plan if there is one (`redpen-plan`), not your conclusions, and its own `git worktree`.
 
 - Fix what it finds, run the checks again, and have the fixes looked at too. If you disagree with a finding, say why in the pull request.
 - A finding that breaks sites, loses content, or weakens security, a failing check, or something important that the review could not verify means: do not merge.

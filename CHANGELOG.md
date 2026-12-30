@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.17.4](https://github.com/steveyackey/redpen/compare/v0.17.3...v0.17.4) (2026-12-30)
+
+### Bug Fixes
+
+* **skill:** correct what the review found in the guide for owners ([6cceb3c](https://github.com/steveyackey/redpen/commit/6cceb3c06f93fca31f9d72927b57e0e43f448366))
+* **skill:** say who can reach a preview and what the owner has to do once ([5946952](https://github.com/steveyackey/redpen/commit/5946952675b399eee0c5c8b709ee937d44ab5e74))
+* **skill:** tell agents how to run a site for someone who doesn't code ([7a59dec](https://github.com/steveyackey/redpen/commit/7a59dec02afca041686159b19b6501f67111e8ee))
+
+## [0.17.3](https://github.com/steveyackey/redpen/compare/v0.17.2...v0.17.3) (2026-12-30)
+
+### Bug Fixes
+
+* follow links between posts, pages, and docs, and let layout: wide stand alone ([9a008ec](https://github.com/steveyackey/redpen/commit/9a008ec061205aca6c837cda2de8763b2c138353))
+* read links to file names with an apostrophe ([bcf71a7](https://github.com/steveyackey/redpen/commit/bcf71a7cccac566a01715bf622da67c2ef5c2403))
+
 ## [0.17.2](https://github.com/steveyackey/redpen/compare/v0.17.1...v0.17.2) (2026-12-30)
 
 ### Bug Fixes

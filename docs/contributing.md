@@ -49,6 +49,7 @@ nix build && ./result/bin/redpen build examples/blog   # the release binary
 | `docker/` | The Docker image |
 | `.agents/skills/redpen/` | The agent skill for building sites, which ships with redpen. `.claude/skills/redpen` links to it |
 | `.agents/skills/redpen-dev/` | The agent skill for working on redpen. `.claude/skills/redpen-dev` links to it |
+| `.agents/skills/redpen-plan/` | The agent skill for planning a feature: its invariants and its tests. `.claude/skills/redpen-plan` links to it |
 | `.claude/agents/redpen-reviewer.md` | The agent that reviews changes before they merge |
 | `research_notes/`, `reports/` | Background reading; not kept up to date |
 | `package.json` | Release tooling only |
