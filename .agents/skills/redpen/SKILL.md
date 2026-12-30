@@ -26,7 +26,7 @@ description: Manage, write content for, theme, build, preview, and troubleshoot 
 - **No git submodules.** Dependencies are Blood packages (`package.blood` / `package.lock`) or Nix flake inputs.
 - **Keep `theme/` and the examples in sync.** `examples/blog/` and `examples/docs/` hold copies of `theme/templates/` + `theme/static/`. After editing the theme, run `scripts/sync-theme.sh` (it regenerates `partials/styles.html` and copies into both examples); `scripts/sync-theme.sh --check` must pass.
 - **`partials/styles.html` is generated from `theme/static/style.css`** (minified inside `<style>…</style>`). Edit `style.css`, never the generated partial; `scripts/sync-theme.sh` regenerates it.
-- **JavaScript is opt-in.** Besides `<script type="application/ld+json">` data, only two scripts are allowed: the inline one on `/search/index.html` (`search_ui: true`) and the page script (`page_script: true`, instant search panel and copy buttons). redpen writes both; `redpen audit` rejects any other. No inline event handlers, no `javascript:` URLs.
+- **JavaScript is opt-in.** Besides `<script type="application/ld+json">` data, only two scripts are allowed: the inline one on `/search/index.html` (`search_ui: true`) and the page script (`page_script: true`, instant search panel and copy buttons). redpen writes both; `redpen audit` rejects any other, except files the site names in `allowed_scripts` (add one only when the user wants that script). No inline event handlers, no `javascript:` URLs.
 - **Never weaken autoescaping.** Use `| safe` only for trusted rendered HTML (`page.content`, `page.toc_html`, already `Raw`) or deliberately pre-escaped JSON-LD strings.
 - **Do not commit** unless the user asks. Do not delete or rewrite user content, and preserve unknown frontmatter fields.
 - **In Blood source:** no `let mut` (use `mut` parameters / `let`), run `blood check` + `blood test` after edits, use `bloodtest` for fast reachability-based runs.
@@ -282,7 +282,7 @@ When adding content, write a real `description` (used in meta, cards, feeds, `ll
 
 1. Put original PNG/JPEG files in `static/images/` (or any folder under `static/`).
 2. Run `redpen optimize-images [SITE_DIR]` (`--dry-run` first; `--max-width 1600`, `--quality 82` by default). It changes files in place, so make sure the originals are committed or the user agrees.
-3. Reference images normally: `![Alt](/images/hero.png)` or the `figure` shortcode, with dimensions and lazy loading for images below the fold. Do not write `<picture>` by hand.
+3. Reference images normally: `![Alt](/images/hero.png)` or the `figure` shortcode, which is lazy by default. Builds add `width` and `height` from the file (not for AVIF, an SVG without a size in pixels, or an image with a class or style of its own). Do not write `<picture>` by hand.
 
 - **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the colour profile is kept.
 - **PNG files** wider than the limit are scaled. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
@@ -332,6 +332,7 @@ Field types: `text`, `lines`, `toggle`, `image`, `link`, `number`, `color`, or a
 | `search_index` | `true` | Write `/search-index.json` |
 | `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page with one small inline enhancement |
 | `page_script` | `false` | One deferred script: search panel on every page and copy buttons |
+| `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or full `https://` addresses. Never inline code |
 | `fingerprint` | `false` | Pages load CSS, icons, and images from `/_assets/` under content-hashed names, cached for a year via `_headers` |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
 | `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; `allow_ai_training` and `allow_ai_search` override it for one kind |

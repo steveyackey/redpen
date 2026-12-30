@@ -513,7 +513,7 @@ priv fn keep_together(mut items: Vec<ThemeItem>, templates: Map<str, str>) {
 priv fn trial_problems(root: str, cfg: SiteConfig, dir: str, out: str) -> Result<Vec<str>, str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     try {
         let _ = write_site(root, .Some(out.clone()), false, .Some(dir.clone()))?
-        .Ok(audit_site(out, cfg.search_ui, cfg.page_script, latest_today(), cfg.base_url)?.problems)
+        .Ok(audit_site(out, cfg.search_ui, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts)?.problems)
     } catch {
         std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
         std.Malformed { at } => .Err("malformed input at byte $at"),

@@ -2,7 +2,7 @@
 title: "Site configuration"
 description: "Every site.yaml key in redpen with its default value, scope, and behavior."
 order: 3
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 `site.yaml` lives at the root of the site directory. It is optional (missing keys use defaults), and any unknown keys are preserved and exposed to templates as `site.<key>`. Missing keys never fail the build; malformed YAML does.
@@ -56,6 +56,7 @@ updated: "2026-12-27"
 | `search_index` | `true` | Write `/search-index.json` and list it in `llms.txt` tools |
 | `search_ui` | `false` | Emit `/search/` using `templates/search.html` with one small inline script. `true` in `redpen new` scaffolds and examples |
 | `page_script` | `false` | Add the page script: instant search in a panel and copy buttons. See [Search on every page](../guides/search.md#search-on-every-page) |
+| `allowed_scripts` | `[]` | Scripts of your own that `redpen audit` accepts: files as `/js/tabs.js`, or full `https://` addresses. See [Allow your own scripts](audit.md#allow-your-own-scripts) |
 | `fingerprint` | `false` | Load static files under content-hashed names in `/_assets/`. See [Caching](../guides/performance.md#caching) |
 | `sitemap` | `true` | Write `sitemap.xml` |
 | `robots` | `true` | Write `robots.txt` |

@@ -61,6 +61,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `search_index` | `true` | Emit `/search-index.json` |
 | `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page |
 | `page_script` | `false` | Search panel on every page and copy buttons (one deferred script) |
+| `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or `https://` addresses |
 | `fingerprint` | `false` | Load static files under content-hashed names in `/_assets/` |
 | `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
 | `paginate_tags` | `true` | Paginate tag pages too |
@@ -239,7 +240,7 @@ scripts/sync-skill.sh --check
 blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, docs sidebar, pager, /search/
 ```
 
-`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script with `search_ui: true` and the page script with `page_script: true`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, and no duplicate ids. It also warns about accessibility, metadata, and the sitemap; `--strict` turns warnings into failures.
+`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script with `search_ui: true` and the page script with `page_script: true`, and the files in `allowed_scripts`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, and no duplicate ids. It also warns about accessibility, metadata, and the sitemap; `--strict` turns warnings into failures.
 
 ## Theme sync
 
@@ -251,5 +252,5 @@ blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, d
 - Use callouts for warnings/tips; use `<details>` for optional deep dives; use `kbd` shortcode for key combos.
 - Set `updated:` when the content of a page really changes; it is the sitemap date. Never invent one.
 - `robots: "noindex"` keeps a page out of search results and the sitemap.
-- Describe images with meaningful `alt` text (empty for decoration); include `width`/`height` on figures.
+- Describe images with meaningful `alt` text (empty for decoration); builds fill in `width`/`height` for files in `static/`.
 - Raw HTML in Markdown is escaped by default; use shortcodes or template markup instead, reserve `raw_html`/`allow_raw_html` for trusted content, keep mirrors/llms bundles plain Markdown, and add `title="file"` to code fences that benefit from a caption.

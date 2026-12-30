@@ -218,3 +218,35 @@ test "audit_site checks srcset candidates" {
         assert report.problems[0].contains("broken link")
     }
 }
+
+test "audit_site takes the script files that the site names, and no others" {
+    provide { std.sys.MemFs } {
+        audit_test_valid_site()?
+        audit_test_write("/out/js/tabs.js", "tabs()")?
+        let allowed: Vec<str> = ["/js/tabs.js", "https://x.y/a.js?v=1"]
+        for tag in ["<script src=\"/js/tabs.js\"></script>", "<script defer src='../js/tabs.js?v=2'>\n</script>", "<script type=\"module\" src=\"/js/tabs.js\"></script>", "<script async src=\"https://x.y/a.js?v=1\"></script>"] {
+            audit_test_write("/out/tabs/index.html", audit_test_page("Tabs", "<h1>Tabs</h1>\n$tag"))?
+            assert audit_site("/out", false, false, "", "", allowed)?.ok
+            let refused = audit_site("/out", false, false, "")?.problems
+            assert refused.len() == 1u64 && refused[0].contains("is not allowed. If you trust it, add \"")
+        }
+        for tag in ["<script>x()</script>", "<script src=\"/js/tabs.js\">x()</script>", "<svg><script src=\"/js/tabs.js\" href=\"https://x.z/b.js\"></script></svg>", "<script src=\"/js/tabs.js\" onload=\"x()\"></script>", "<script src=\"//js/tabs.js\"></script>", "<script src=\"/\\js/tabs.js\"></script>", "<script src=\"https://x.y/a.js\"></script>", "<script src=\"https://x.y/a.js?v=1&b\"></script>", "<script src=\"http://x.y/a.js?v=1\"></script>", "<script src=\"data:text/javascript,x()\"></script>", "<script src=\"/js/other.js\"></script>", "<script src=\"js/tabs.js\"></script>"] {
+            audit_test_write("/out/tabs/index.html", audit_test_page("Tabs", "<h1>Tabs</h1>\n$tag"))?
+            assert audit_site("/out", false, false, "", "", allowed)?.problems.len() == 1u64
+        }
+        // A file that is gone is a broken link.
+        audit_test_write("/out/tabs/index.html", audit_test_page("Tabs", "<h1>Tabs</h1>\n<script src=\"/js/gone.js\"></script>"))?
+        assert audit_site("/out", false, false, "", "", ["/js/gone.js"])?.problems == ["tabs/index.html: broken link \"/js/gone.js\""]
+    }
+}
+
+test "audit_site names scripts from the top of a site under a path" {
+    assert script_name("a/index.html", "/team/js/tabs.js", "/team") == "/js/tabs.js"
+    assert script_name("a/index.html", "../js/tabs.js", "/team") == "/js/tabs.js"
+    assert script_name("a/index.html", "/js/tabs.js", "/team") == ""
+}
+
+test "an entry of allowed_scripts that allows nothing is explained" {
+    for good in ["/js/tabs.js", "/a b.js", "https://x.y/a.js"] { assert allowed_script_problem(good) is .None }
+    for bad in ["js/tabs.js", "tabs", "//x.y/a.js", "http://x.y/a.js", "/js/tabs.js?v=1", "/js/../a.js", "*", ""] { assert allowed_script_problem(bad) is .Some(_) }
+}

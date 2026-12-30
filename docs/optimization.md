@@ -33,7 +33,7 @@
 - **Semantic accessible HTML5:** `lang`, viewport, single `<h1>`, landmarks (`header`/`main`/`footer`), skip link, visible focus styles, color contrast, `prefers-color-scheme` dark mode, reduced motion respected (no animation needed), `aria-current` docs sidebar, `rel="prev"`/`rel="next"` pager, CSS-only `<details>` for mobile sidebar/TOC.
 - **SEO/agent metadata:** charset, viewport, title, meta description, canonical, Open Graph, Twitter card, article published/modified time, tags, RSS autodiscovery, `<link rel="alternate" type="text/markdown">`, JSON-LD (`BlogPosting`, `WebSite` on the home page, docs `TechArticle` + `BreadcrumbList`).
 - **Fast delivery:** stable URLs with trailing slash, `Cache-Control` guidance in `_headers`, `application/json` for `search-index.json`, `text/markdown; charset=utf-8` for mirrors, precompressed assets optional (deferred until deploy tooling), no third-party requests.
-- **Images:** `redpen optimize-images` and editor uploads turn, scale, and recompress PNG/JPEG files (`src/optimize.blood` over `pkg/image`). Builds wrap images that have smaller `.avif`/`.webp` files next to them in `<picture>` (`src/images.blood`). Use explicit `width`/`height` and `loading="lazy"` for non-LCP images (the `figure` shortcode defaults to lazy/async).
+- **Images:** `redpen optimize-images` and editor uploads turn, scale, and recompress PNG/JPEG files (`src/optimize.blood` over `pkg/image`). Builds wrap images that have smaller `.avif`/`.webp` files next to them in `<picture>` (`src/images.blood`). Builds also write `width` and `height` from the files. Use `loading="lazy"` for non-LCP images (the `figure` shortcode defaults to lazy/async).
 
 ## Images: pure Blood
 
@@ -74,6 +74,6 @@
 - Markdown uses `pkg/md` safe defaults (raw HTML escaped, URL scheme allowlist); `raw_html: true`/`allow_raw_html: true` is an explicit opt-in for trusted content only (never a default weakening). Shortcode attributes are escaped; `figure` `src`, `link-card`/`card` `href`, and other URL attributes allow relative/http/https only. Code fence titles are escaped.
 - Manifest pruning deletes files only within the previous manifest, rejects unsafe/escaping paths, ignores missing entries, and never removes unknown files (for example `CNAME`).
 - Template inheritance/include depth is bounded; nested block shortcodes are depth-limited.
-- Search page JS renders with `textContent` and never injects `innerHTML`; the scripts redpen writes for `/search/` (`search_ui`) and for every page (`page_script`) are the only ones allowed.
+- Search page JS renders with `textContent` and never injects `innerHTML`; the scripts redpen writes for `/search/` (`search_ui`) and for every page (`page_script`) are the only ones allowed, besides files that a site names in `allowed_scripts`.
 - Safe relative path normalization rejects `..` segments for any user-supplied paths.
 - YAML/JSON/XML/HTML escaping tested with adversarial payloads.
