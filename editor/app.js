@@ -693,7 +693,7 @@ let changing = null;
 let saveTimer = 0;
 let savedBody = '';
 
-const BROKEN = { page: 'This leads to nothing', heading: 'This heading is not there', draft: 'This page is still a draft' };
+const BROKEN = { page: 'No such page', heading: 'No such heading', draft: 'Still a draft' };
 /** What can be a heading in a Markdown file. The server looks properly. */
 const headingLines = (source) => (source.match(/^.*#{1,6} .*$|^.*\n[ >]*(=+|-+)[ \t]*$|<h[1-6].*$/gm) ?? []).join('\n');
 

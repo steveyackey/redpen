@@ -69,7 +69,7 @@ try {
   await click('[...document.querySelectorAll("#dialog button, #dialog a")].find((a) => a.getAttribute("aria-label")?.includes("gone.md"))');
   await settled("content/docs/broken.md");
   await until("the broken link is marked on the page", 'const page = document.querySelector("#page"), link = page.contentDocument.querySelector("[data-rp-root] a[href]"); return !!link && page.contentWindow.getComputedStyle(link).textDecorationStyle === "wavy"');
-  await until("the link says what is wrong with it", 'return document.querySelector("#tools .broken")?.textContent === "This leads to nothing"');
+  await until("the link says what is wrong with it", 'return document.querySelector("#tools .broken")?.textContent === "No such page"');
   put("broken.md", "Broken", "All fine.");
   await until("without problems there is no button for them", 'return document.querySelector("#broken").hidden');
 

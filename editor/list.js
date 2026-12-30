@@ -427,7 +427,7 @@ async function goToLink({ path, link }) {
 function confirmBreaking(title, from) {
   return new Promise((done) => {
     const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
-    ask('Move “' + title + '” to the trash?', [h('p', {}, (from.length === 1 ? 'This page links to it: ' : 'These pages link to it: ') + names + '. Their links will lead nowhere.')], 'Move to trash', () => done(true));
+    ask('Move “' + title + '” to the trash?', [h('p', {}, (from.length === 1 ? 'This page links to it: ' : 'These pages link to it: ') + names + '. ' + (from.length === 1 ? 'Its link' : 'Their links') + ' will lead nowhere.')], 'Move to trash', () => done(true));
     $('dialog').addEventListener('close', () => done(false), { once: true });
   });
 }
