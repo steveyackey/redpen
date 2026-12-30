@@ -86,6 +86,29 @@ test "page text: a broken file stands in nobody's way in the editor (F3)" {
     }
 }
 
+test "page text: links are not left behind by a move while another file is broken (F3)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-text")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        pv_write(root, "docs/guide/two.md", "title: Two", "[one](one.md)")?
+        let p = Preview.open(root, true)
+        write_text_file(root, "content/posts/p1.md", "---\ntitle: [oops\n---\n")?
+        let _ = Preview.refresh(mut p)
+        assert p.error is .Some(_)
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs/guide/two.md\",\"to\":\"content/docs/guide/second.md\"}").0 == 200u16
+        // Where the page with the link went is not known until the site is whole again.
+        let ask = "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/guide/first.md\"}"
+        assert ed_call(mut p, "POST", "/_redpen/api/move", ask).0 >= 400u16
+        assert std.sys.Fs.exists("$root/content/docs/guide/one.md")?
+        pv_write(root, "posts/p1.md", "title: Post 1\ndate: 2026-01-01", "Whole.")?
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", "/_redpen/api/move", ask).0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/docs/guide/second.md")?.contains("[one](first.md)")
+    }
+}
+
 test "page text: a page whose file is gone or broken says so, and comes back (F1)" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-text")?

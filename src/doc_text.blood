@@ -74,7 +74,8 @@ priv fn body_now(p: Preview, d: Doc) -> str needs { std.sys.Fs } fails { std.sys
     let text = try { source_now(p, place, d.source)? } catch {
         std.Malformed { .. } => source_text(std.text.from_utf8_lossy(std.sys.Fs.read("${p.root}/${place_dir(p.cfg, place)}/${d.source}")?)),
         std.sys.IoError { kind: why, path: at } => {
-            if why is .NotFound { return "" }
+            // While the site has an error, pages that moved since are still known under their old names.
+            if why is .NotFound && p.error is .None { return "" }
             fail std.sys.IoError { kind: why, path: at }
         },
     }
