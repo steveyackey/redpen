@@ -699,6 +699,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
     html = with_reachable_content(with_pictures(html, b.pictures))
     if b.cfg.page_script { html = with_code_boxes(html) }
     if b.sized.contains(rel) { html = with_image_shape(html) }
+    html = with_tabs_style(html)
     if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used) }
     if !out.at_top { html = b.path.html(html) }
     emit(b, mut out, rel, html)?

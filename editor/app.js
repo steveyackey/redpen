@@ -6,9 +6,11 @@ const BUILTIN_BODY = {
   steps: '\n1. First step\n2. Second step\n',
   cards: '\n{{< card title="First" >}}\nText\n{{< /card >}}\n\n{{< card title="Second" >}}\nText\n{{< /card >}}\n',
   card: '\nText\n',
+  tabs: '\n{{< tab title="First" >}}\nText\n{{< /tab >}}\n\n{{< tab title="Second" >}}\nText\n{{< /tab >}}\n',
+  tab: '\nText\n',
 };
 const BUILTIN_ATTRIBUTES = {
-  callout: { type: 'note' }, details: { summary: 'More' }, card: { title: 'Title' },
+  callout: { type: 'note' }, details: { summary: 'More' }, card: { title: 'Title' }, tab: { title: 'Title' },
   'link-card': { title: 'Title', href: '/' }, figure: { src: '/images/', alt: '' },
 };
 

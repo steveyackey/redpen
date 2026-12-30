@@ -325,7 +325,7 @@ priv fn push_link_spots(body: str, offset: u64, depth: u64, mut out: Vec<(u64, u
             let name = tags[i].name
             let paired = closes[i] != u64.MAX
             if tags[i].closing || tags[i].start < pos { continue }
-            if !paired && (name == "kbd" || name == "callout" || name == "details" || name == "cards" || name == "steps") { continue }
+            if !paired && (name == "kbd" || name == "callout" || name == "details" || name == "cards" || name == "steps" || name == "tabs" || name == "tab") { continue }
             let end = if paired { tags[closes[i]].end } else { tags[i].end }
             let known = name == "figure" || name == "link-card" || sc_is_block_name(name, TemplateSet.new())
             around.push(body[pos..tags[i].start])

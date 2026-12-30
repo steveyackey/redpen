@@ -169,9 +169,9 @@ A fenced code block info string can include a title: ```` ```toml title="config.
 
 The title is HTML-escaped, metadata is stripped before rendering so highlighting still receives the language, and untitled fences render unchanged. Titles are included in the Markdown source/mirrors.
 
-### Patterns for tabs and disclosures
+### Tabs and other patterns
 
-There is no tabs shortcode (tabs need script or hidden content). Render alternatives as `details` disclosures or visible headings/bold labels; use `steps` around an ordered list for workflows; use `cards`/`link-card` for navigation cards. Starlight's `<Aside>` maps to `callout`, `<Steps>` to `steps`/ordered lists, and `<LinkCard>` to `link-card`.
+`tabs` holds `tab` blocks, each with a `title`; an optional `label` on `tabs` names the group for screen readers. They are radio buttons and CSS, without a script, and `src/tabs.blood` adds their style to pages that have them. Use `steps` around an ordered list for workflows; use `cards`/`link-card` for navigation cards. Starlight's `<Aside>` maps to `callout`, `<Steps>` to `steps`/ordered lists, `<Tabs>`/`<TabItem>` to `tabs`/`tab`, and `<LinkCard>` to `link-card`.
 
 ## Markdown limits and migration notes
 

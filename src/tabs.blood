@@ -1,0 +1,94 @@
+/// The `tabs` and `tab` shortcodes: radio buttons that show one panel each, so they work without a script.
+///
+/// A shortcode is rendered without knowing what else the page has, so it leaves notes in its HTML.
+/// `number_tabs` replaces them once the page is whole, with names no other group of the page uses.
+namespace redpen
+
+priv const TABS_NOTE: str = "<!--redpen:tabs "
+priv const TABS_END_NOTE: str = "<!--redpen:tabs-end "
+priv const TAB_NOTE: str = "<!--redpen:tab "
+/// What the HTML of a page has when it needs `TABS_STYLE`.
+priv const TAB_START: str = "<div class=\"tab\"><input type=\"radio\" name=\"tabs-"
+
+/// How tabs look and work in any theme. In a layer, so every rule of the site wins, and with the
+/// colors of the default theme where a site has them. A link to a heading shows the panel it is in.
+const TABS_STYLE: str = "<style>@layer redpen{.tabs{position:relative;display:flex;flex-wrap:wrap;margin:1.25rem 0}.tab{display:contents}.tab>input{position:absolute;width:1px;height:1px;margin:0;opacity:0}.tab>label{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 1rem;border-bottom:2px solid transparent;color:var(--muted,inherit);font-weight:600;cursor:pointer}.tab>input:checked+label{border-color:var(--accent,currentColor);color:var(--text,inherit)}.tab>input:focus-visible+label{outline:2px solid var(--accent,currentColor);outline-offset:-2px}.tab-panel{display:none;order:1;flex:0 0 100%;min-width:0;padding-top:1rem;border-top:1px solid var(--border,currentColor)}.tab>input:checked~.tab-panel{display:block}.tab-panel:has(:target){display:block}.tab-panel>:last-child{margin-bottom:0}@media (forced-colors:active){.tab>label{border-color:Canvas}.tab>input:checked+label{border-color:Highlight}}@media print{.tabs,.tab,.tab-panel{display:block}}}</style>"
+
+/// The HTML around the tabs of a group. `depth` says how deep in other shortcodes it is.
+priv fn tabs_around(attrs: Vec<(str, str)>, depth: u64) -> (str, str) {
+    let label = sc_attr(attrs, "label").trim().clone()
+    let name = if label.is_empty() { "" } else { " role=\"group\" aria-label=\"${escape_html(label)}\"" }
+    ("<div class=\"tabs\"$name>$TABS_NOTE$depth-->", "$TABS_END_NOTE$depth--></div>")
+}
+
+priv fn tab_title(attrs: Vec<(str, str)>) -> str {
+    let title = sc_attr(attrs, "title").trim().clone()
+    if title.is_empty() { "Tab" } else { title }
+}
+
+priv fn tab_around(attrs: Vec<(str, str)>, depth: u64) -> (str, str) {
+    ("<div class=\"tab\">$TAB_NOTE$depth--><label>${escape_html(tab_title(attrs))}</label><div class=\"tab-panel\">", "</div></div>")
+}
+
+/// Name the tabs of a page. The first of each group is the open one. A tab outside a group is one
+/// of its own.
+priv fn number_tabs(move html: str) -> str {
+    if !html.contains(TAB_NOTE) && !html.contains(TABS_NOTE) { return html }
+    let out = std.text.with_capacity(html.len() + 256u64)
+    // The group that is open at each depth: its number, and how many tabs it has so far.
+    let groups: Map<u64, (u64, u64)> = Map.new()
+    let count: u64 = 0u64
+    let done: u64 = 0u64
+    while find_from(html, done, "<!--redpen:tab") is .Some(at) {
+        let kind = if html.matches_at(at, TAB_NOTE) { TAB_NOTE } else if html.matches_at(at, TABS_NOTE) { TABS_NOTE } else if html.matches_at(at, TABS_END_NOTE) { TABS_END_NOTE } else { "" }
+        let end = find_from(html, at, "-->") ?? break
+        let depth = std.num.parse_u64(html[at + kind.len()..end]) ?? 0u64
+        out.push(html[done..at])
+        done = end + 3u64
+        if kind.is_empty() { out.push(html[at..done]) }
+        if kind == TABS_NOTE {
+            count += 1u64
+            groups.insert(depth, (count, 0u64))
+        } else if kind == TABS_END_NOTE {
+            let _ = groups.remove(depth)
+        } else if kind == TAB_NOTE {
+            let group = (0u64, 0u64)
+            if depth > 0u64 && groups.lookup(depth - 1u64) is .Some(open) {
+                group = (open.0, open.1 + 1u64)
+                groups.insert(depth - 1u64, group)
+            } else {
+                count += 1u64
+                group = (count, 1u64)
+            }
+            let id = "tabs-${group.0}-${group.1}"
+            out.push("<input type=\"radio\" name=\"tabs-${group.0}\" id=\"$id\"${if group.1 == 1u64 { " checked" } else { "" }}>")
+            if html.matches_at(done, "<label>") {
+                out.push("<label for=\"$id\">")
+                done += 7u64
+            }
+        }
+    }
+    out.push(html[done..html.len()])
+    out
+}
+
+/// Tabs for the editor, which shows every panel and so needs no buttons.
+priv fn without_tab_notes(move html: str) -> str {
+    let out = ""
+    let done: u64 = 0u64
+    while find_from(html, done, "<!--redpen:tab") is .Some(at) {
+        out.push(html[done..at])
+        done = (find_from(html, at, "-->") ?? break) + 3u64
+    }
+    if done == 0u64 { return html }
+    out.push(html[done..html.len()])
+    out
+}
+
+/// `html` with the style of tabs at the start of its head when it has any.
+priv fn with_tabs_style(move html: str) -> str {
+    if !html.contains(TAB_START) { return html }
+    let start = find_from(html, 0u64, "<head>") ?? return html
+    let end = start + 6u64
+    "${html[0..end]}$TABS_STYLE${html[end..html.len()]}"
+}

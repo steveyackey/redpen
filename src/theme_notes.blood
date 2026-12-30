@@ -39,7 +39,7 @@ const THEME_NOTES: str = r#"
 0.10.0 static/style.css templates/partials/styles.html | Cards have a bold title and the icon on its own line, and closed docs sections read as one list.
 0.10.0 templates/partials/docs-sidebar.html | On large sites, sections other than the one you are in are single links.
 0.10.0 templates/search.html | Past 200 pages, the list has only titles.
-- templates/partials/page-script.html | The end of a long line of code scrolls out from under the Copy button.
+0.14.0 templates/partials/page-script.html | The end of a long line of code scrolls out from under the Copy button.
 "#
 
 /// The notes about `path` in `release`.

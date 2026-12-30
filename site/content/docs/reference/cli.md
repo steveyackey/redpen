@@ -82,6 +82,7 @@ JSON result:
   "ok": true,
   "pages": 3,
   "posts": 4,
+  "docs": 12,
   "tags": 2,
   "files": 48,
   "bytes": 152340,
@@ -90,10 +91,10 @@ JSON result:
 }
 ```
 
-- `pages` is the number of non-home standalone pages; `posts` is published posts; `tags` is distinct tag count.
+- `pages` is the number of non-home standalone pages; `posts` is published posts; `docs` is docs pages, the landing page and hidden ones included; `tags` is distinct tag count.
 - `files` counts every written file including the manifest and static copies; `bytes` is the total bytes written; `duration_ns` is the wall-clock build duration in nanoseconds.
 - `output` is the output path used (`<DIR>/<output_dir>`, or the `-o` value as given).
-- Human output: `built N pages, N posts, N tags -> OUT (N files, SIZE, TIME)`.
+- Human output: `built N pages, N posts, N docs, N tags -> OUT (N files, SIZE, TIME)`.
 - The build writes `.redpen-manifest.json` and prunes stale files from the previous manifest. See [Outputs](outputs.md).
 
 ## serve
@@ -219,6 +220,7 @@ JSON result:
 ```json
 {
   "query": "shortcodes",
+  "corrected": "",
   "count": 1,
   "results": [
     {
@@ -232,6 +234,8 @@ JSON result:
   ]
 }
 ```
+
+`corrected` is the query that was searched for when a word was misspelled, or `""`; see [Misspelled words](../guides/search.md#misspelled-words).
 
 Human output prints a count and a `SCORE  KIND  TITLE  URL` table with snippets. Exit `0` even with zero results; invalid kind/limit is a usage error (`2`); missing directories and parse failures exit `1`.
 

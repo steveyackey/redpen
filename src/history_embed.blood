@@ -1863,7 +1863,7 @@ starter templates/partials/docs-sidebar.html 0.1.0 lines 617,641-644,619-620,645
 starter templates/partials/docs-sidebar.html 0.3.1 lines 617,641,651-657,644,619-620,645-647,624,648,568,526,528,571,568,527,649-650,571
 starter templates/partials/docs-sidebar.html 0.10.0 lines 617,641,651-657,644,619-620,645-647,624,648,568,526,528,658-659,571,568,527,649-650,571
 starter templates/partials/page-script.html 0.5.0 lines 660-666,28,667-680,154,681,28,682-686
-starter templates/partials/page-script.html - lines 660-666,28,667-680,154,681,28,682,687-688,683-686
+starter templates/partials/page-script.html 0.14.0 lines 660-666,28,667-680,154,681,28,682,687-688,683-686
 starter templates/partials/pagination.html 0.1.0 lines 689-694,568,587,695,527,571
 starter templates/partials/pagination.html 0.9.0 lines 689-692,696-697,568,587,695,527,571
 starter templates/partials/search-panel.html 0.5.0 lines 698-705,528,571,686
@@ -1915,7 +1915,7 @@ theme templates/partials/footer.html 0.1.0 lines 533,1375-1385,1254,1276,537,686
 theme templates/partials/header.html 0.1.0 lines 515,1386-1389,1379,1390-1391,1381-1382,1385,1254,1276,529,686
 theme templates/partials/header.html 0.5.0 lines 515,1386-1389,1379,1390-1392,1382,1385,1254,1276,529,686
 theme templates/partials/page-script.html 0.5.0 lines 660-666,28,667-680,154,681,28,682-686
-theme templates/partials/page-script.html - lines 660-666,28,667-680,154,681,28,682,687-688,683-686
+theme templates/partials/page-script.html 0.14.0 lines 660-666,28,667-680,154,681,28,682,687-688,683-686
 theme templates/partials/pagination.html 0.1.0 lines 689-690,1393-1396,1182,1397-1398,527,571,686
 theme templates/partials/pagination.html 0.2.0 lines 689-690,1393-1394,1399-1400,1182,1397-1398,527,571,686
 theme templates/partials/post-card.html 0.1.0 lines 1401-1406,1294,1407-1410,1183,1196,566,686
