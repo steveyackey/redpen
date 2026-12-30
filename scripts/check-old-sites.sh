@@ -54,9 +54,9 @@ try() {
     path=${path#_redirects:/}
     grep -qF "\"/${path%index.html}\"" "$dir/log" || echo "update: /$path is gone, and it does not say so" > "$dir/failed"
   done
-  # The templates of that release know nothing of versions of the docs, with the page script or without.
-  rm -rf "$dir/site" && mkdir "$dir/site" && git archive "$tree" | tar -xf - -C "$dir/site"
-  if [ -n "$(find "$dir/site/content/docs" -name '*.md' 2> /dev/null | head -n 1)" ]; then
+  # The templates of that release know nothing of versions of the docs. Docs sites with the same ones are tried once.
+  if [ -n "$(git ls-tree "$tree:content/docs" 2> /dev/null)" ] && mkdir "$WORK/templates-$(git rev-parse "$tree:templates")" 2> /dev/null; then
+    rm -rf "$dir/site" && mkdir "$dir/site" && git archive "$tree" | tar -xf - -C "$dir/site"
     grep -q '^page_script:' "$dir/site/site.yaml" || echo 'page_script: true' >> "$dir/site/site.yaml"
     for step in "new version 9.9 --from 9.8" "check" "build -o $dir/old" "audit -o $dir/old"; do
       # shellcheck disable=SC2086
