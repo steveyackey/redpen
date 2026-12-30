@@ -35,6 +35,11 @@ addresses() {
   ) | sort -u
 }
 
+# without_menu FILE: a page without its language menu, and without the links in <head> to its translations.
+without_menu() {
+  perl -0777 -pe 's{<style>\n\.language-menu \{.*?</style>\n<details class="language-menu">.*?</details>\n\n}{\n}s; s{^(.*?</head>)}{$1 =~ s/<link rel="alternate" hreflang="[^"]*" href="[^"]*">//gr}se' "$1"
+}
+
 # Sites that did not change between releases are tried once.
 try() {
   local tree=$1 dir=$WORK/$1
@@ -54,7 +59,7 @@ try() {
     path=${path#_redirects:/}
     grep -qF "\"/${path%index.html}\"" "$dir/log" || echo "update: /$path is gone, and it does not say so" > "$dir/failed"
   done
-  # The templates of that release know nothing of other languages, and nothing about the pages there were changes.
+  # Nothing about the pages there were changes, except for the language menu and the links in <head> that templates since 0.24.0 add.
   # Sites with the same ones are tried once.
   if mkdir "$WORK/languages-$(git rev-parse "$tree:templates")" 2> /dev/null; then
     rm -rf "$dir/site" && mkdir "$dir/site" && git archive "$tree" | tar -xf - -C "$dir/site"
@@ -69,9 +74,11 @@ try() {
       # shellcheck disable=SC2086
       "$BIN" $step "$dir/site" > "$dir/log" 2>&1 || { echo "with a language, ${step%% *}: $(tail -n 5 "$dir/log")" > "$dir/failed"; return 0; }
     done
+    local as_before=cat
+    if git cat-file -e "$tree:templates/partials/language-menu.html" 2> /dev/null; then as_before=without_menu; fi
     (cd "$dir/out" && find . -type f) | sort | while read -r path; do
       case $path in ./sitemap*.xml | ./_redirects | ./_headers | ./robots.txt | ./llms.txt | ./.redpen*) continue ;; esac
-      cmp -s "$dir/out/$path" "$dir/both/$path" || echo "new translation: ${path#.} is not what it was"
+      $as_before "$dir/both/$path" | cmp -s "$dir/out/$path" - || echo "new translation: ${path#.} is not what it was"
     done > "$dir/lost"
     if [ -s "$dir/lost" ]; then head -n 5 "$dir/lost" > "$dir/failed"; fi
   fi
@@ -88,7 +95,7 @@ try() {
     if [ -s "$dir/lost" ]; then head -n 5 "$dir/lost" > "$dir/failed"; fi
   fi
 }
-export -f try addresses
+export -f try addresses without_menu
 cut -d' ' -f1 "$WORK/sites" | sort -u | xargs -P 4 -I{} bash -c 'try {}'
 
 failed=0
