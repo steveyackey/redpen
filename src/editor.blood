@@ -139,19 +139,19 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     for d in p.site.posts { docs.push(doc_entry(p.cfg, d)) }
     for d in p.site.pages { docs.push(doc_entry(p.cfg, d)) }
     let seen: Set<str> = Set.new()
-    if p.site.landing is .Some(d) {
+    if p.site.sets[0].landing is .Some(d) {
         let _ = seen.insert(d.source.clone())
         docs.push(doc_entry(p.cfg, d))
     }
     let sections: Vec<Value> = Vec.new()
-    for s in p.site.sections {
+    for s in p.site.sets[0].sections {
         let m: Map<str, Value> = Map.new()
         m.insert("slug", Value.Str(s.slug.clone()))
         m.insert("title", Value.Str(s.title.clone()))
         sections.push(Value.Map(m))
         for d in s.pages { if seen.insert(d.source.clone()) { docs.push(doc_entry(p.cfg, d)) } }
     }
-    for d in p.site.docs { if seen.insert(d.source.clone()) { docs.push(doc_entry(p.cfg, d)) } }
+    for d in p.site.sets[0].docs { if seen.insert(d.source.clone()) { docs.push(doc_entry(p.cfg, d)) } }
     let m: Map<str, Value> = Map.new()
     m.insert("title", Value.Str(p.cfg.title.clone()))
     m.insert("at", Value.Str(p.site.path.at.clone()))
@@ -173,16 +173,16 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
 
 priv fn site_doc_draft(p: Preview, kind: DocKind, path: str) -> bool {
     let rel = path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()]
-    let list = match kind { .Post => p.site.posts.view_of(), .Page => p.site.pages.view_of(), .Doc => p.site.docs.view_of() }
+    let list = match kind { .Post => p.site.posts.view_of(), .Page => p.site.pages.view_of(), .Doc => p.site.sets[0].docs.view_of() }
     for d in list { if d.source == rel { return d.draft } }
     false
 }
 
 priv fn site_doc_url(p: Preview, kind: DocKind, path: str) -> str {
     let rel = path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()]
-    let list = match kind { .Post => p.site.posts.view_of(), .Page => p.site.pages.view_of(), .Doc => p.site.docs.view_of() }
+    let list = match kind { .Post => p.site.posts.view_of(), .Page => p.site.pages.view_of(), .Doc => p.site.sets[0].docs.view_of() }
     for d in list { if d.source == rel { return d.url.clone() } }
-    if kind is .Doc && p.site.landing is .Some(d) && d.source == rel { d.url.clone() } else { "" }
+    if kind is .Doc && p.site.sets[0].landing is .Some(d) && d.source == rel { d.url.clone() } else { "" }
 }
 
 priv fn marked_blocks(mut p: Preview, body: str, raw: bool) -> Value {
@@ -240,10 +240,10 @@ priv fn edit_page(mut p: Preview, kind: DocKind, path: str) -> Option<str> needs
             html = drawn(p.site, job, out)
             p.site.pages[i].html = kept
         },
-        .Doc(i) => {
-            let kept = std.mem.replace(mut p.site.docs[i].html, EDIT_MARK.clone())
+        .Doc(s, i) => {
+            let kept = std.mem.replace(mut p.site.sets[s].docs[i].html, EDIT_MARK.clone())
             html = drawn(p.site, job, out)
-            p.site.docs[i].html = kept
+            p.site.sets[s].docs[i].html = kept
         },
         .Home => if p.site.home is .Some(d) {
             let marked = d.clone()
@@ -252,12 +252,12 @@ priv fn edit_page(mut p: Preview, kind: DocKind, path: str) -> Option<str> needs
             html = drawn(p.site, job, out)
             p.site.home = kept
         },
-        .DocsLanding => if p.site.landing is .Some(d) {
+        .DocsLanding(s) => if p.site.sets[s].landing is .Some(d) {
             let marked = d.clone()
             marked.html = EDIT_MARK.clone()
-            let kept = std.mem.replace(mut p.site.landing, .Some(marked))
+            let kept = std.mem.replace(mut p.site.sets[s].landing, .Some(marked))
             html = drawn(p.site, job, out)
-            p.site.landing = kept
+            p.site.sets[s].landing = kept
         },
         _ => {},
     }

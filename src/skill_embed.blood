@@ -23,7 +23,7 @@ These files are next to this one. `redpen skill print references/content.md` pri
 
 | File | Read it when you |
 | --- | --- |
-| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, links, tags, topics, series, images |
+| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, versions of the docs, links, tags, topics, series, images |
 | [`references/shortcodes.md`](references/shortcodes.md) | want callouts, tabs, steps, cards, figures, or other things that Markdown can't do, or make a component of the site's own |
 | [`references/owners.md`](references/owners.md) | work for someone who doesn't write code, or put a site online: how to talk about it, what common requests need, publishing |
 | [`references/configuration.md`](references/configuration.md) | change `site.yaml`, or run a program such as Tailwind at each build (`hooks`) |
@@ -109,6 +109,7 @@ pub fn embedded_skill_files() -> Vec<SkillFile> {
 | `redpen new DIR [--json]` | Scaffold a starter site (`search_ui: true`, starter docs section, `AGENTS.md`, `CLAUDE.md`, authoring notes) |
 | `redpen new post\|page\|doc "Title" [--draft] [--description TEXT] [--tags a,b] [--section SEC] [--order N] [--json] [DIR]` | Create a post/page/doc; `doc` writes docs frontmatter and honors `--section`/`--order`. The file gets today's date in the local time zone (`TZ`) |
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md` |
+| `redpen new version NAME [--from OLD] [--json] [DIR]` | Keep the present docs as version OLD and go on with NAME; see [Versions](content.md#versions-of-the-docs) |
 | `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) |
 | `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page, or doc (confirm before destructive use) |
 | `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |
@@ -153,6 +154,7 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--jso
 | `docs_path` | `docs` | URL prefix for docs pages |
 | `docs_title` | `Docs` | Docs index title / site docs label |
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
+| `docs_versions` | none | Versions of the docs, the current one first: `["2.0", "1.0"]`. Older ones are in `content/docs-versions/<name>/`. Let `redpen new version` write it; see [Versions](content.md#versions-of-the-docs) |
 | `docs_description` | `Documentation` | Fallback docs index description |
 | `feed_path` | `feed.xml` | Empty disables the feed |
 | `excerpt_length` | `240` | Auto-excerpt length in bytes |
@@ -270,6 +272,19 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 4. **Index page:** `/docs/` uses `templates/docs.html` if present, else `doc.html`; if `content/docs/index.md` is missing, a synthetic index uses `docs_title`/`docs_description`. Docs index context has `docs_nav` (same as `docs_sections`) and `docs` count; docs pages get `breadcrumbs` (`Docs → section → page`), `prev_doc`, `next_doc`, `doc_section`, `doc_section_title`, `is_doc`, `order`.
 5. **TOC:** headings `h2`–`h6` become `page.toc` (`{level, id, title, url}`), `page.toc_html` (trusted `<nav class="toc">`), `page.has_toc`. Include `partials/toc.html` in `post.html`/`page.html`; the theme's `doc.html` prints `page.toc_html` inside `<details class="toc-box">` under the title. Disable globally with `toc: false` or per page with frontmatter `toc: false`.
 6. **Links:** write relative `.md` links (`[Install](../guides/install.md#verify)`). HTML output rewrites `.md` hrefs in the rendered Markdown body to page URLs (trailing slash, `../`/`./` resolved, fragment kept). A link that doesn't lead to the address of one of the site's Markdown files is read as a path between the files, so `../pages/visit.md` in a post and links to files with their own `slug` or `url` work. Template links (including "Read as Markdown" mirror links and `<link rel="alternate">`) are not rewritten. Markdown mirrors and `llms*.txt` get the same page addresses, also for files next to the page; search `text` keeps links as written. External `http(s)://` and `mailto:` links are untouched; of a `javascript:` link only its text stays.
+
+## Versions of the docs
+
+"2.0 is out, keep the old docs": first ask whether many readers stay on the old release. If not, "New in 2.0" notes on the pages that changed serve them better than a second copy.
+
+1. `redpen new version 2.0 --from 1.0`. `--from` is what the docs so far are about; ask if you can't tell from the site. After the first time, leave it out.
+2. `content/docs/` is now 2.0, at the same addresses. Change it for the new release. The 1.0 docs are in `content/docs-versions/1.0/`, at `/docs/1.0/`.
+3. A picture that changes gets a new file name, because all versions show the same `static/`. `--json` lists the shared ones.
+4. `redpen check` says when a template of the site's own doesn't show the version menu, and how to add it.
+
+- A correction that holds for both versions has to be made in both files. Ask before you change an old version for anything else.
+- Never build a version by hand: the command also keeps the links of the copy in the copy. `redpen search` and the search index have only the current docs; look for old text with `grep` in `content/docs-versions/`.
+- `redpen remove` takes a page of an old version only by its full path or address.
 
 ## Blog: tags, archive, topics
 
@@ -598,6 +613,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 - `paginator`: on paginated blog/tag pages — see below.
 - `related`, `series`, `series_name`, `has_series`: on `post.html`.
 - `docs_nav` / `docs_sections`: sections `{title, slug, url, collapsed, pages: [{title, label, url, description, order, current}]}`; `prev_doc` / `next_doc` on docs pages; `docs` count on the docs index. Section `url` is the section `index.md` URL when present, else its first visible doc URL.
+- With `docs_versions`, docs pages have `page.docs_version`, `page.docs_versions` (`[{name, url, current, latest, same_page}]`, current docs first), and on old pages `page.newer_docs` (one such item). The theme shows them with `{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}` in `doc.html`. Use `site.search_url` instead of `/search/`, so that search stays in the version.
 - `tags` (`tags.html`): list of `{name, slug, url, count}`; `tag` (`tag.html`): current `{name, slug, url, count}`.
 - `newer` / `older` (`post.html`): adjacent post summaries or `Null`.
 - Synthetic pages (`blog.html`, `tags.html`, `tag.html`, `topics.html`, `topic.html`, `404.html`, home without `index.md`) have `title`, `description`, `url`, `content` (Raw empty), `is_post` (false) and `permalink` — no `markdown_url`/`date_*`. Use `| default(...)` for descriptions. The synthetic blog page title comes from `blog_title`; a topic page has the topic's name as title and "Posts tagged …" as description.

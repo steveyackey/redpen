@@ -91,7 +91,7 @@ priv fn section_places(p: Preview, slug: str) -> Vec<Place> {
     let out: Vec<Place> = Vec.new()
     let index: Vec<Place> = Vec.new()
     let dir = docs_prefix(p)
-    for d in p.site.docs {
+    for d in p.site.sets[0].docs {
         if parent_rel(d.source) != slug || docs_is_root_index(d) { continue }
         let place = Place { path: "$dir/${d.source}", order: doc_page_order(d), title: d.title.clone(), source: d.source.clone() }
         if docs_is_section_index(d) { index.push(place) } else { out.push(place) }
@@ -106,7 +106,7 @@ priv fn is_index_path(path: str) -> bool { base_name(path) == "index.md" }
 /// The parsed document behind a path.
 priv fn doc_at(p: Preview, path: str) -> Option<Doc> {
     let dir = docs_prefix(p)
-    for d in p.site.docs { if path.len() == dir.len() + 1u64 + d.source.len() && path.ends_with(d.source) { return .Some(d.clone()) } }
+    for d in p.site.sets[0].docs { if path.len() == dir.len() + 1u64 + d.source.len() && path.ends_with(d.source) { return .Some(d.clone()) } }
     .None
 }
 
@@ -140,7 +140,7 @@ priv fn name_from_before(p: Preview, folder: str, path: str, data: Value) -> Opt
         if doc_url(DocKind.Doc, to[base..to.len()], data, p.cfg.docs_path) != old || to == path { continue }
         if std.sys.Fs.exists("${p.root}/$to")? { continue }
         let taken = false
-        for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.docs.view_of()] { for d in docs { if d.url == old { taken = true } } }
+        for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] { for d in docs { if d.url == old { taken = true } } }
         if !taken { return .Some(to) }
     }
     .None
@@ -208,7 +208,7 @@ priv fn plan_index(p: Preview, mut plan: Plan, slug: str) -> u64 needs { std.sys
     let path = "${docs_prefix(p)}/${if slug.is_empty() { "" } else { "$slug/" }}index.md"
     if plan.at.lookup(path) is .Some(i) { return i }
     if std.sys.Fs.exists("${p.root}/$path")? { return plan_file(mut plan, p.root, path)? }
-    let title = scaffold_yaml_quote(docs_section_title(p.site.sections, slug))
+    let title = scaffold_yaml_quote(docs_section_title(p.site.sets[0].sections, slug))
     let i = plan.changes.len()
     plan.changes.push(Change { from: "", to: path.clone(), before: "", after: "---\ntitle: $title\ndescription: $title\nhidden: true\nsection_title: $title\n---\n\n$INDEX_TEXT\n" })
     plan.at.insert(path, i)
@@ -221,7 +221,7 @@ priv fn place_sections(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs
     let wanted = value_string_list(input, "sections")
     let there: Map<str, u64> = Map.new()
     let expected: Vec<str> = Vec.new()
-    for s in p.site.sections {
+    for s in p.site.sets[0].sections {
         if s.slug.is_empty() { continue }
         there.insert(s.slug.clone(), s.order)
         expected.push(s.slug.clone())
@@ -249,7 +249,7 @@ priv fn place_sections(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs
 /// Change the name of a section, as the sidebar shows it.
 priv fn rename_section(mut p: Preview, slug: str, title: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     if title.is_empty() { return edit_error(422u16, "Give the section a name.") }
-    let old = docs_section_title(p.site.sections, slug)
+    let old = docs_section_title(p.site.sets[0].sections, slug)
     let plan = new_plan()
     let i = plan_index(p, mut plan, slug)?
     let set: Map<str, Value> = Map.new()
@@ -265,7 +265,7 @@ priv fn rename_section(mut p: Preview, slug: str, title: str) -> Reply needs { s
 priv fn docs_below(p: Preview, slug: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     let dir = docs_prefix(p)
-    for d in p.site.docs { if d.source.starts_with("$slug/") { out.push("$dir/${d.source}") } }
+    for d in p.site.sets[0].docs { if d.source.starts_with("$slug/") { out.push("$dir/${d.source}") } }
     out
 }
 
@@ -276,7 +276,7 @@ priv fn move_section(mut p: Preview, slug: str, to: str) -> Reply needs { std.sy
     if to == slug { return edit_error(422u16, "The section has this address already.") }
     if to.starts_with("$slug/") { return edit_error(422u16, "A section cannot move into itself.") }
     if std.sys.Fs.exists("${p.root}/$dir/$to")? { return edit_error(409u16, "There is already a folder named $to. To join two sections, use Merge.") }
-    let title = docs_section_title(p.site.sections, slug)
+    let title = docs_section_title(p.site.sets[0].sections, slug)
     let named = title != title_from_stem(base_name(slug))
     let moves: Vec<(str, str, Option<str>)> = Vec.new()
     for path in docs_below(p, slug) { moves.push((path.clone(), "$dir/$to${path[dir.len() + 1u64 + slug.len()..path.len()]}", .None)) }
@@ -326,7 +326,7 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Rep
         return carry_out(mut p, plan, m)?
     }
     if to == slug || !section_ok(p, to) { return edit_error(422u16, "Choose another section for the pages.") }
-    let known = to.is_empty() || for s in p.site.sections { if s.slug == to { break true } } else { false }
+    let known = to.is_empty() || for s in p.site.sets[0].sections { if s.slug == to { break true } } else { false }
     if !known { return edit_error(409u16, "The section $to is no longer there. Nothing was changed.") }
     let list: Vec<Place> = Vec.new()
     let taken: Set<str> = Set.new()

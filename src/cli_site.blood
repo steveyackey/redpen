@@ -251,10 +251,13 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         check.add(published)
         let errors = check.problems
         for why in setting_problems(cfg) { errors.push(why.clone()) }
+        let others = posts_pub.clone()
+        others.append_move(pages_pub.clone())
+        errors.append_move(version_problems(cfg, docs_pub, others, unlisted_versions(root, cfg)))
         if ts.components.len() > 0u64 {
             for d in content.all() {
-                if component_problem(render_markdown_with(d.body, false, ts)) is .Some(why) { errors.push("${kind_label(d.kind)} `${d.source}`: $why") }
-                for why in refused_links(d.body, ts) { errors.push("${kind_label(d.kind)} `${d.source}`: $why") }
+                if component_problem(render_markdown_with(d.body, false, ts)) is .Some(why) { errors.push("${doc_label(d)}: $why") }
+                for why in refused_links(d.body, ts) { errors.push("${doc_label(d)}: $why") }
             }
         }
         let home_tpl = "index.html"
@@ -290,7 +293,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
             for i in 0..docs_pub.len() {
                 let d = docs_pub[i].clone()
                 if !ts.templates.contains(d.template.clone()) {
-                    errors.push("doc `${d.source}` uses missing template `${d.template}`")
+                    errors.push("${doc_label(d)} uses missing template `${d.template}`")
                 }
             }
         }
@@ -316,8 +319,10 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         let files: Set<str> = Set.new()
         for name in names { files.insert(name.clone()) }
         link_collections(cfg, ts, mut posts_pub, mut pages_pub, mut docs_pub)
-        let broken = broken_links(derive_site(cfg.clone(), ts, posts_pub.clone(), pages_pub.clone(), docs_pub.clone()), root, files)
+        let site = derive_site(cfg.clone(), ts, posts_pub.clone(), pages_pub.clone(), docs_pub.clone())
+        let broken = broken_links(site, root, files)
         for b in broken { warnings.push(AuditWarning { message: broken_reason(b), pages: [b.path.clone()] }) }
+        warnings.append_move(version_warnings(site))
         if json {
             let m = Map.new()
             m.insert("ok", Value.Bool(true))
@@ -389,7 +394,7 @@ priv fn refused_in_site(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.
     let content: Option<SiteContent> = try load_site_content(root, cfg, TemplateSet.new())
     let .Some(found) = content else { return out }
     for d in filter_published(found.all(), cfg.include_drafts) {
-        for why in refused_links(d.body, ts) { out.push("${kind_label(d.kind)} `${d.source}`: $why") }
+        for why in refused_links(d.body, ts) { out.push("${doc_label(d)}: $why") }
     }
     out
 }
@@ -542,7 +547,7 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
             return cli_fail(json, "output directory not found: $out_path (run `redpen build` first)")
         }
         let allow_search = cfg.search_ui
-        let report = audit_site(out_path, allow_search, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts)?
+        let report = audit_site(out_path, allow_search, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, [], version_places(cfg), cfg.docs_path)?
         report.warnings.append_move(config_warnings(cfg))
         report.warnings.append_move(path_warnings(root, cfg, out_path)?)
         let refused = refused_in_site(root, cfg)

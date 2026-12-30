@@ -1,6 +1,6 @@
 // The design rules in docs/design.md, measured in headless Chrome: the site, both examples, a new
 // site, and the editor, light and dark, from 320 to 1280 px. Also reads the stylesheets.
-// Usage: node scripts/check-design.mjs path/to/redpen [site|blog|docs|new|editor|styles ...]
+// Usage: node scripts/check-design.mjs path/to/redpen [site|blog|docs|new|versions|editor|styles ...]
 // SHOTS=folder keeps a picture of every page. CHROME=path/to/chrome for another browser.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -43,7 +43,7 @@ const report = () => {
 if (only.length && only.every((name) => name === "styles")) process.exit(report());
 
 const space = workspace("check-design", 10);
-const PAGES = ["", "docs/", "docs/reference/cli/", "docs/guides/editor/", "docs/guides/getting-started/", "docs/start/install/", "blog/", "blog/hello-world/", "blog/markdown-kitchen-sink/", "about/", "tags/", "archive/", "search/?q=page", "404.html"];
+const PAGES = ["docs/1.0/start/quickstart/", "search/1.0/", "", "docs/", "docs/reference/cli/", "docs/guides/editor/", "docs/guides/getting-started/", "docs/start/install/", "blog/", "blog/hello-world/", "blog/markdown-kitchen-sink/", "about/", "tags/", "archive/", "search/?q=page", "404.html"];
 try {
   const { send, run, size, press } = await openBrowser(space);
   const scheme = (dark, more = []) => send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "reduce" }, ...more] });
@@ -111,7 +111,7 @@ try {
       for (const column of document.querySelectorAll(".prose, .doc, .doc-body, .callout, .docs-main")) {
         if (!seen(column)) continue;
         const style = getComputedStyle(column);
-        const text = column.matches(".doc, .docs-main") ? [...column.children].find((e) => seen(e) && e.matches("header, .breadcrumbs")) : null;
+        const text = column.matches(".doc, .docs-main") ? [...column.children].find((e) => seen(e) && e.matches("header, .breadcrumbs")) ?? column.querySelector(".doc > header") : null;
         const left = text ? box(text).left : box(column).left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
         const right = text ? box(text).right : box(column).right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
         for (const e of column.querySelectorAll(":scope > *, :scope > .table-scroll > table")) {
@@ -137,7 +137,10 @@ try {
   const scripted = path.join(space.work, "new-script");
   fs.cpSync(fresh, scripted, { recursive: true });
   fs.writeFileSync(path.join(scripted, "site.yaml"), fs.readFileSync(path.join(scripted, "site.yaml"), "utf8").replace("page_script: false", "page_script: true"));
-  for (const [name, folder] of Object.entries({ site: path.join(repo, "site"), blog: path.join(repo, "examples/blog"), docs: path.join(repo, "examples/docs"), new: fresh, "new-script": scripted })) {
+  const versions = path.join(space.work, "versions");
+  fs.cpSync(path.join(repo, "examples/docs"), versions, { recursive: true });
+  execFileSync(redpen, ["new", "version", "2.0", "--from", "1.0", versions], { stdio: "ignore" });
+  for (const [name, folder] of Object.entries({ site: path.join(repo, "site"), blog: path.join(repo, "examples/blog"), docs: path.join(repo, "examples/docs"), new: fresh, "new-script": scripted, versions })) {
     if (!wanted(name.split("-")[0])) continue;
     const port = await freePort(), out = path.join(space.work, "out-" + name), base = `http://127.0.0.1:${port}/`;
     space.start(redpen, ["serve", folder, "-o", out, "-p", String(port)]);

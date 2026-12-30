@@ -2,7 +2,7 @@
 title: "Docs sites"
 description: "Build a documentation site with redpen: folder sections, ordering, sidebar navigation, breadcrumbs, table of contents, and previous/next pager."
 order: 5
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 Docs mode turns a folder tree into a documentation site with navigation. It turns on when `docs_dir` (default `content/docs`) exists and contains Markdown. Pages are served under `/<docs_path>/` (default `/docs/`). The same pages also go into the sitemap, llms bundles, Markdown mirrors, search index, and redirects.
@@ -199,6 +199,10 @@ redpen new doc "CLI reference" --section reference --order 2 --description "Ever
 ```
 
 `new section` creates `content/docs/<slug>/index.md` with `section_title`, `section_order`, and `order: 1`. `new doc --section SEC --order N` creates `content/docs/<SEC>/<slug>.md` with docs frontmatter.
+
+## Versions
+
+To keep the docs of an older release beside the current ones, run `redpen new version 2.0 --from 1.0`. See [Versions of your docs](versions.md).
 
 ## Next
 

@@ -29,6 +29,8 @@ pub struct Doc {
     pub output_path: str
     pub markdown_path: str
     pub source: str
+    /// The older version of the docs that the page is in, or empty.
+    pub version: str
     pub date_iso: str
     pub date_rfc3339: str
     pub date_rfc822: str
@@ -410,7 +412,7 @@ pub fn doc_url(kind: DocKind, rel: str, data: Value, prefix: str) -> str {
 }
 
 /// Build a `Doc` from a markdown source file. For `.Doc`, `blog_path` carries
-/// the docs URL prefix (e.g. `docs`). Raw HTML stays escaped unless the
+/// the docs URL prefix (e.g. `docs`, or `docs/1.0` for the `version` 1.0). Raw HTML stays escaped unless the
 /// frontmatter has `raw_html: true`.
 priv fn doc_from_source(kind: DocKind, rel: str, src: str, blog_path: str, excerpt_len: u64) -> Doc fails { yaml.Error } {
     doc_from_source_with(kind, rel, src, blog_path, excerpt_len, false, TemplateSet.new())?
@@ -440,7 +442,7 @@ pub fn doc_markdown(d: Doc) -> str { if d.reader_copy is .Some(c) { c.markdown.c
 /// The text of a page for search.
 pub fn doc_words(d: Doc) -> str { if d.reader_copy is .Some(c) && c.words is .Some(words) { words.clone() } else { d.body.clone() } }
 
-pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet) -> Doc fails { yaml.Error } {
+pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet, version: str = "") -> Doc fails { yaml.Error } {
     let fm = split_frontmatter(src)?
     let data = fm.data
     let stem = file_stem(rel)
@@ -462,6 +464,11 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
     }
     let categories = value_string_list(data, "categories")
     let aliases = value_string_list(data, "aliases")
+    if !version.is_empty() {
+        let own: Vec<str> = Vec.new()
+        for a in aliases { if version_address(a, blog_path, version) is .Some(there) { own.push(there) } }
+        aliases = own
+    }
     let default_tpl = if is_post { "post.html" } else if is_doc { "doc.html" } else { "page.html" }
     // `layout: wide` is for the template of the page. Only a file name picks another template.
     let layout = fm_str(data, ["layout"], "")
@@ -471,6 +478,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
     let updated_raw = fm_str(data, ["updated"], "")
     let updated_iso = if updated_raw.is_empty() { "" } else { date_info(updated_raw).iso }
     let url = doc_url(kind, rel, data, blog_path)
+    if !version.is_empty() && !fm_str(data, ["url", "permalink"], "").is_empty() { url = version_address(url, blog_path, version) ?? doc_url(kind, rel, Value.Null, blog_path) }
     let output_path = url_to_output_path(url, "index.html")
     let markdown_path = url_to_markdown_path(url)
     let body = fm.body
@@ -496,6 +504,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
         output_path: output_path,
         markdown_path: markdown_path,
         source: rel.clone(),
+        version: version.clone(),
         date_iso: di.iso,
         date_rfc3339: di.rfc3339,
         date_rfc822: di.rfc822,
@@ -544,13 +553,13 @@ priv fn load_collection(root: str, rel_dir: str, kind: DocKind, blog_path: str, 
     load_collection_with(root, rel_dir, kind, blog_path, excerpt_len, false, TemplateSet.new())?
 }
 
-pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet, version: str = "") -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     let files = Vec.new()
     list_markdown(root, rel_dir, mut files)?
     let loaded = std.tasks.par_map_dynamic(files, PAR_TILE, { f =>
         let r: Result<Doc, SiteError> = try {
             let src = source_text(std.sys.Fs.read_text("$root/$rel_dir/$f")?)
-            .Ok(doc_from_source_with(kind, f, src, blog_path, excerpt_len, allow_raw_html, ts)?)
+            .Ok(doc_from_source_with(kind, f, src, blog_path, excerpt_len, allow_raw_html, ts, version)?)
         } catch {
             std.sys.IoError { kind: why, path } => .Err(.Io(std.sys.IoError { kind: why, path: path })),
             std.Malformed { at } => .Err(.Text(std.Malformed { at: at })),

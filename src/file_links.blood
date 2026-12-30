@@ -14,26 +14,30 @@ pub struct LinkFiles {
     posts_dir: str
     pages_dir: str
     docs_dir: str
+    versions_dir: str
 }
 
 /// The file that a link is in: `rel` in the directory of the collection `kind`.
 pub struct LinkFrom {
     kind: DocKind
     rel: str
+    /// The older version of the docs that it is in, or empty.
+    version: str
 }
 
-pub fn LinkFrom.nowhere() -> LinkFrom { LinkFrom { kind: .Page, rel: "" } }
+pub fn LinkFrom.nowhere() -> LinkFrom { LinkFrom { kind: .Page, rel: "", version: "" } }
 
-pub fn LinkFrom.of(d: Doc) -> LinkFrom { LinkFrom { kind: d.kind, rel: d.source.clone() } }
+pub fn LinkFrom.of(d: Doc) -> LinkFrom { LinkFrom { kind: d.kind, rel: d.source.clone(), version: d.version.clone() } }
 
 /// For links that are only read from the address of their page.
-pub fn LinkFiles.none() -> LinkFiles { LinkFiles { files: Map.new(), urls: Set.new(), posts_dir: "", pages_dir: "", docs_dir: "" } }
+pub fn LinkFiles.none() -> LinkFiles { LinkFiles { files: Map.new(), urls: Set.new(), posts_dir: "", pages_dir: "", docs_dir: "", versions_dir: "" } }
 
 pub fn LinkFiles.of(cfg: SiteConfig) -> LinkFiles {
     let out = LinkFiles.none()
     out.posts_dir = path_from("", cfg.posts_dir) ?? ""
     out.pages_dir = path_from("", cfg.pages_dir) ?? ""
     out.docs_dir = path_from("", cfg.docs_dir) ?? ""
+    out.versions_dir = versions_dir(out.docs_dir)
     out
 }
 
@@ -52,7 +56,7 @@ priv fn path_from(dir: str, path: str) -> Option<str> {
 }
 
 priv fn LinkFiles.path_of(s: LinkFiles, from: LinkFrom) -> str {
-    let dir = match from.kind { .Post => s.posts_dir.clone(), .Page => s.pages_dir.clone(), .Doc => s.docs_dir.clone() }
+    let dir = match from.kind { .Post => s.posts_dir.clone(), .Page => s.pages_dir.clone(), .Doc => if from.version.is_empty() { s.docs_dir.clone() } else { "${s.versions_dir}/${from.version}" } }
     if dir.is_empty() { from.rel.clone() } else { "$dir/${from.rel}" }
 }
 
@@ -72,6 +76,13 @@ pub fn LinkFiles.address(s: LinkFiles, from: LinkFrom, base: str, path: str) -> 
     if s.files.is_empty() || path.starts_with("/") { return .None }
     let .Some(there) = links_rewrite_href(path, base) else { return .None }
     if s.urls.contains(address_key(there)) { return .None }
+    if !from.version.is_empty() {
+        // An older version is a copy, so its links are written as if it were still in the place of the docs.
+        if path_from(parent_rel("${s.docs_dir}/${from.rel}").clone(), path) is .Some(file) {
+            let own = if file.starts_with("${s.docs_dir}/") { "${s.versions_dir}/${from.version}${file[s.docs_dir.len()..file.len()]}" } else { file }
+            if s.files.lookup(own) is .Some(url) { return .Some(url) }
+        }
+    }
     let dir = parent_rel(s.path_of(from).clone()).clone()
     let .Some(file) = path_from(dir, path) else { return .None }
     s.files.lookup(file)
@@ -118,7 +129,7 @@ priv fn link_collections(cfg: SiteConfig, ts: TemplateSet, mut posts: Vec<Doc>, 
 /// The files of a site that is loaded.
 priv fn loaded_files(b: SiteBuild) -> LinkFiles {
     let files = LinkFiles.of(b.cfg)
-    for list in [b.posts.view_of(), b.pages.view_of(), b.docs.view_of()] { for d in list { files.add(LinkFrom.of(d), d.url) } }
-    if b.landing is .Some(d) { files.add(LinkFrom.of(d), d.url) }
+    for list in [b.posts.view_of(), b.pages.view_of()] { for d in list { files.add(LinkFrom.of(d), d.url) } }
+    for s in b.sets { for d in set_docs(s) { files.add(LinkFrom.of(d), d.url) } }
     files
 }

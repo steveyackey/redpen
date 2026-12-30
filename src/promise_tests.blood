@@ -144,6 +144,7 @@ priv fn promise_site(root: str, config: str) needs { std.sys.Fs } fails { std.sy
     for (path, front, body) in write { if no_start && path == "docs/index.md" { continue }
         write_text_file(root, "words/$path", "---\n$front\n---\n\n$body\n")?
     }
+    if config.contains("docs_versions") { for name in ["a", "old"] { write_text_file(root, "words/docs-versions/1.0/use/$name.md", "---\ntitle: $name\n---\n\nOld.\n")? } }
     write_text_file(root, "looks/index.html", "${std.sys.Fs.read_text("$root/looks/index.html")?}<link rel=\"stylesheet\" href=\"/look.css\">\n")?
     write_text_file(root, "files/words.txt", "x\n")?
     write_text_file(root, "files/look.css", "a{}\n")?
@@ -219,6 +220,41 @@ test "promise: a script that `allowed_scripts` names passes the audit, and `robo
         }
     }
 }
+
+test "promise: `docs_versions` keeps its meaning, and what its pages get" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } { assert promise_broken("$PROMISE_CONFIG\ndocs_versions: [2.10, 1.0]\n", PROMISED_VERSIONS)? == "" }
+}
+
+const PROMISED_VERSIONS: str = r#"
+/manual/use/a/index.html
+  page.docs_version = "2.10"
+  page.docs_versions[0].name = "2.10"
+  page.docs_versions[0].url = "/manual/use/a/"
+  page.docs_versions[0].current = true
+  page.docs_versions[0].latest = true
+  page.docs_versions[0].same_page = true
+  page.docs_versions[1].name = "1.0"
+  page.docs_versions[1].url = "/manual/1.0/use/a/"
+  page.docs_versions[1].current = false
+  page.docs_versions[1].latest = false
+  page.docs_versions[1].same_page = true
+/manual/1.0/use/a/index.html
+  page.permalink = "https://all.example/team/manual/use/a/"
+  page.docs_version = "1.0"
+  page.newer_docs.name = "2.10"
+  page.newer_docs.url = "/manual/use/a/"
+  page.newer_docs.same_page = true
+  page.docs_versions[1].current = true
+/manual/1.0/use/old/index.html
+  page.permalink = "https://all.example/team/manual/1.0/use/old/"
+  page.newer_docs.url = "/manual/"
+  page.newer_docs.same_page = false
+/manual/1.0/use/old/index.md
+/search/1.0/index.html
+  page.robots = "noindex"
+  page.url = "/search/1.0/"
+/search/1.0/index.json
+"#
 
 const PROMISED_OFF: str = r#"
 /index.html

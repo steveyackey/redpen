@@ -560,7 +560,7 @@ const THEME_DOC_HTML: str = r#"{% extends "base.html" %}
 {% block content %}
 <div class="docs-layout">
   {% include "partials/docs-sidebar.html" %}
-  <div class="docs-main">
+  <div class="docs-main">{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}
     {% if (page.breadcrumbs | length) > 1 %}
     <nav class="breadcrumbs" aria-label="Breadcrumb">
       <ol>
@@ -939,6 +939,32 @@ const THEME_PARTIALS_STYLES_HTML: str = r#"<link rel="stylesheet" href="/style.c
 const THEME_PARTIALS_TOC_HTML: str = r#"{% if page.has_toc %}{{ page.toc_html | safe }}{% endif %}
 "#
 
+const THEME_PARTIALS_VERSION_MENU_HTML: str = r#"<style>
+.version-menu { position: relative; width: fit-content; margin: 0 0 1rem; }
+.version-menu summary { display: flex; align-items: center; gap: .4rem; min-height: var(--control, 44px); padding: 0 .75rem; border: 1px solid var(--field, currentColor); border-radius: var(--radius-s, .4rem); font-size: var(--t-s, .9rem); cursor: pointer; list-style: none; }
+.version-menu summary::-webkit-details-marker { display: none; }
+.version-menu summary::after { content: ""; width: .4em; height: .4em; margin: -.2em 0 0 .2em; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.version-menu[open] summary::after { margin-top: .2em; transform: rotate(-135deg); }
+.version-menu ul { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 100%; box-sizing: border-box; margin: 0; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius-s, .4rem); background: var(--bg); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .2); list-style: none; }
+.version-menu li { margin: 0; }
+.version-menu a { display: flex; align-items: center; min-height: var(--control, 44px); padding: 0 .75rem; border-radius: var(--radius-s, .4rem); color: inherit; font-size: var(--t-s, .9rem); text-decoration: none; white-space: nowrap; }
+.version-menu a:hover { background: rgb(128 128 128 / .14); }
+.version-menu [aria-current] { font-weight: 700; }
+.version-menu a[aria-current]::after { content: "\2713" / ""; margin-left: .6rem; }
+.version-note { margin: 0 0 1rem; padding: .75rem 1rem; border: 1px solid var(--border); border-left: 4px solid var(--accent, currentColor); border-radius: var(--radius-s, .4rem); }
+</style>
+<div class="docs-versions">
+{% if page.newer_docs %}<p class="version-note" role="note">This page is about version {{ page.docs_version }}. {% if page.newer_docs.same_page %}<a href="{{ page.newer_docs.url }}">Read it for version {{ page.newer_docs.name }}</a>, the latest.{% else %}The latest is <a href="{{ page.newer_docs.url }}">version {{ page.newer_docs.name }}</a>, which doesn't have this page.{% endif %}</p>{% endif %}
+<details class="version-menu">
+  <summary>Version {{ page.docs_version }}</summary>
+  <ul>
+    {% for v in page.docs_versions %}<li><a href="{{ v.url }}"{% if v.current %} aria-current="true"{% endif %}>{{ v.name }}{% if v.latest %} (latest){% endif %}</a></li>
+    {% endfor %}
+  </ul>
+</details>
+</div>
+"#
+
 const THEME_POST_HTML: str = r#"{% extends "base.html" %}
 {% block content %}
 <article class="post">
@@ -1003,11 +1029,11 @@ const THEME_POST_HTML: str = r#"{% extends "base.html" %}
 const THEME_SEARCH_HTML: str = r#"{% extends "base.html" %}
 {% block content %}
 <header class="page-header">
-  <h1>Search</h1>
+  <h1>{{ page.title }}</h1>
   <p class="lead">Type a word or two, or pick from the list below.</p>
 </header>
-<form class="search-form" action="/search/" method="get" role="search">
-  <label for="search-input">Search this site</label>
+<form class="search-form" action="{{ site.search_url | default("/search/") }}" method="get" role="search">
+  <label for="search-input">Search {% if page.url == "/search/" %}this site{% else %}these docs{% endif %}</label>
   <div class="search-row">
     <input id="search-input" name="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" autofocus>
     <button class="button" type="submit">Search</button>
@@ -1028,7 +1054,7 @@ const THEME_SEARCH_HTML: str = r#"{% extends "base.html" %}
   {% endfor %}
   {% endif %}
 </ul>
-<noscript><p class="search-noscript">The list above has every page. The same data is in <a href="/search-index.json">search-index.json</a>.</p></noscript>
+<noscript><p class="search-noscript">The list above has every page. The same data is in <a href="{{ site.search_index_url | default("/search-index.json") }}">search-index.json</a>.</p></noscript>
 <script>{{ search_script | safe }}</script>
 {% endblock %}
 "#
@@ -1136,11 +1162,12 @@ priv fn write_theme(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoErro
     scaffold_write(dir, "templates/partials/search-panel.html", SEARCH_PANEL_HTML)?
     scaffold_write(dir, "templates/partials/styles.html", THEME_PARTIALS_STYLES_HTML)?
     scaffold_write(dir, "templates/partials/toc.html", THEME_PARTIALS_TOC_HTML)?
+    scaffold_write(dir, "templates/partials/version-menu.html", THEME_PARTIALS_VERSION_MENU_HTML)?
     scaffold_write(dir, "templates/post.html", THEME_POST_HTML)?
     scaffold_write(dir, "templates/search.html", THEME_SEARCH_HTML)?
     scaffold_write(dir, "templates/tag.html", THEME_TAG_HTML)?
     scaffold_write(dir, "templates/tags.html", THEME_TAGS_HTML)?
     scaffold_write(dir, "templates/topic.html", THEME_TOPIC_HTML)?
     scaffold_write(dir, "templates/topics.html", THEME_TOPICS_HTML)?
-    36u64
+    37u64
 }

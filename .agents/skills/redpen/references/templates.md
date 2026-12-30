@@ -99,6 +99,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 - `paginator`: on paginated blog/tag pages — see below.
 - `related`, `series`, `series_name`, `has_series`: on `post.html`.
 - `docs_nav` / `docs_sections`: sections `{title, slug, url, collapsed, pages: [{title, label, url, description, order, current}]}`; `prev_doc` / `next_doc` on docs pages; `docs` count on the docs index. Section `url` is the section `index.md` URL when present, else its first visible doc URL.
+- With `docs_versions`, docs pages have `page.docs_version`, `page.docs_versions` (`[{name, url, current, latest, same_page}]`, current docs first), and on old pages `page.newer_docs` (one such item). The theme shows them with `{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}` in `doc.html`. Use `site.search_url` instead of `/search/`, so that search stays in the version.
 - `tags` (`tags.html`): list of `{name, slug, url, count}`; `tag` (`tag.html`): current `{name, slug, url, count}`.
 - `newer` / `older` (`post.html`): adjacent post summaries or `Null`.
 - Synthetic pages (`blog.html`, `tags.html`, `tag.html`, `topics.html`, `topic.html`, `404.html`, home without `index.md`) have `title`, `description`, `url`, `content` (Raw empty), `is_post` (false) and `permalink` — no `markdown_url`/`date_*`. Use `| default(...)` for descriptions. The synthetic blog page title comes from `blog_title`; a topic page has the topic's name as title and "Posts tagged …" as description.

@@ -292,7 +292,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     i = if k < n { k + 1 } else { n }
                 }
             } else {
-                if !(allow_search_script && rel == "search/index.html") && !(page_script && is_page_script_at(html, lt, at)) {
+                if !allow_search_script && !(page_script && is_page_script_at(html, lt, at)) {
                     let src = attr_text(tag, "src")
                     // In an SVG, `src` means nothing: the code inside the tag or an `href` runs.
                     let code = html[i..std.num.min(n, audit_find_ci(html, i, "</script"))].trim()
@@ -438,6 +438,11 @@ priv fn audit_walk(dir: str, prefix: str, mut files: Vec<str>, mut html_files: V
     }
 }
 
+/// Whether `rel` is the search page of the site, or of a version in `older`.
+priv fn is_search_page(rel: str, older: Vec<DocPlace>) -> bool {
+    rel == "search/index.html" || older.any(|v| rel == "search/${v.version}/index.html")
+}
+
 /// Pages that one thread checks before it takes the next ones.
 const AUDIT_TILE: u64 = 8
 
@@ -517,7 +522,8 @@ priv fn audit_links(page: PageAudit, at: str, decoded_at: str, all_files: Set<st
 /// `today` is an ISO date to compare sitemap dates with, or empty. The path of `base_url` is where the
 /// site is published: links from the top of the domain have to start with it. `allowed` names the script
 /// files of the site's own that may run. `elsewhere` names files that will be in the output and are not yet.
-pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "", allowed: Vec<str> = [], elsewhere: Vec<str> = []) -> AuditReport needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+/// `older` are the older versions of the docs, which are at `docs_path`.
+pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "", allowed: Vec<str> = [], elsewhere: Vec<str> = [], older: Vec<DocPlace> = [], docs_path: str = "docs") -> AuditReport needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let at = site_path(base_url)
     let decoded_at = percent_decode(at)
     // Pages by address, for links from the top of the domain that miss the site.
@@ -540,7 +546,7 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     // report never depends on timing.
     let scans = std.tasks.par_map_dynamic(html_files, AUDIT_TILE, { rel =>
         let r: Result<PageAudit, std.sys.IoError> = try {
-            .Ok(audit_page(rel, audit_read_text(join_path(out_root, rel))?, allow_search_script, page_script, allowed, at))
+            .Ok(audit_page(rel, audit_read_text(join_path(out_root, rel))?, allow_search_script && is_search_page(rel, older), page_script, allowed, at))
         } catch { std.sys.IoError { kind, path } => .Err(std.sys.IoError { kind: kind, path: path }) }
         r
     })
@@ -577,5 +583,5 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     }
 
     let ok = problems.is_empty()
-    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems, warnings: audit_warnings(out_root, pages, today)? }
+    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems, warnings: audit_warnings(out_root, pages, today, older, docs_path)? }
 }
