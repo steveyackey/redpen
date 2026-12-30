@@ -29,3 +29,55 @@ test "images: a build offers copies that sit next to the original" {
         assert std.sys.Fs.read_text("/s/public/pic/index.md")?.contains("![A cat](/images/cat.jpg)")
     }
 }
+
+priv fn img_png(w: u32, h: u32) -> Vec<u8> fails { image.Error } { image.png_encode(image.Image { w: w, h: h, pixels: Vec.filled<u8>(w.to_u64() * h.to_u64() * 4u64, 200u8) })? }
+
+test "image sizes: files say how large they are shown" {
+    assert shown_size("a.png", img_png(30u32, 20u32)?) == .Some((30u64, 20u64))
+    // A photo that was taken sideways is shown upright.
+    let photo = image.jpeg_encode_420(opt_picture(40u32, 16u32), 90u32)?
+    assert shown_size("a.jpg", photo) == .Some((40u64, 16u64))
+    assert shown_size("a.jpg", opt_with_exif(photo, 6u8)) == .Some((16u64, 40u64))
+    assert shown_size("a.jpg", opt_with_exif(photo, 3u8)) == .Some((40u64, 16u64))
+    assert shown_size("a.avif", std.bytes.of_str("something else")) is .None
+    assert shown_size("a.svg", std.bytes.of_str("<?xml version=\"1.0\"?><svg width=\"210\" height=\"84.5px\" viewBox=\"0 0 1 1\">")) == .Some((210u64, 85u64))
+    // Without a size of its own, an SVG fills the space it gets.
+    for svg in ["<svg viewBox=\"0 0 24 24\">", "<svg width=\"100%\" height=\"50\">", "<svg width=\"2em\" height=\"1em\">", "<svg width=\"0\" height=\"9\">", "no"] { assert shown_size("a.SVG", std.bytes.of_str(svg)) is .None }
+}
+
+test "image sizes: only plain images of the site get what they lack" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/i")?
+        std.sys.Fs.write("/s/i/a b.png", img_png(40u32, 10u32)?)?
+        let known: Map<str, Option<(u64, u64)>> = Map.new()
+        for (tag, want) in [
+            ("<img src=\"/i/a%20b.png\" alt=\"x > y\">", "<img src=\"/i/a%20b.png\" alt=\"x > y\" width=\"40\" height=\"10\">"),
+            ("<img src=\"../../i/a b.png?v=1\" alt=\"\" />", "<img src=\"../../i/a b.png?v=1\" alt=\"\" width=\"40\" height=\"10\" />"),
+            ("<img src=\"/team/i/a b.png\">", "<img src=\"/team/i/a b.png\" width=\"40\" height=\"10\">"),
+            ("<img src=\"/i/a b.png\" width=\"20\">", "<img src=\"/i/a b.png\" width=\"20\" height=\"5\">"),
+            ("<img src=\"/i/a b.png\" height=\"20\">", "<img src=\"/i/a b.png\" height=\"20\" width=\"80\">"),
+        ] {
+            assert with_sizes("<p>$tag $tag</p>", "docs/x/index.html", "/s", "/team", mut known) == .Some("<p>$want $want</p>")
+        }
+        for tag in ["<img src=\"/i/a b.png\" width=\"1\" height=\"9\">", "<img src=\"/i/a b.png\" width=\"50%\">", "<img src=\"/i/a b.png\" class=\"logo\">", "<img src=\"/i/a b.png\" srcset=\"/i/b.png 2x\">", "<img src=\"/i/gone.png\">", "<img src=\"https://x.y/i/a b.png\">", "<img src=\"//x.y/a.png\">", "<img alt=\"\">", "<img src=\"/i/a b.png\""] {
+            assert with_sizes(tag, "docs/x/index.html", "/s", "/team", mut known) is .None
+        }
+    }
+}
+
+test "image sizes: a build writes them, so the audit has nothing to say" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        std.sys.write_text("/s/content/pages/pic.md", "---\ntitle: Pic\ndescription: A picture.\n---\n![A cat](/images/cat.png)\n\n{{< figure src=\"/images/cat.png\" alt=\"A cat\" width=\"15\" >}}\n")?
+        std.sys.Fs.make_dir_all("/s/static/images")?
+        std.sys.Fs.write("/s/static/images/cat.png", img_png(30u32, 20u32)?)?
+        let _ = build_site("/s", .None, false)?
+        let html = std.sys.Fs.read_text("/s/public/pic/index.html")?
+        assert html.contains("<img src=\"/images/cat.png\" alt=\"A cat\" width=\"30\" height=\"20\" />")
+        assert html.contains("width=\"15\" loading=\"lazy\" decoding=\"async\" height=\"10\">")
+        assert html.contains("<head>$IMAGE_SHAPE")
+        assert !std.sys.Fs.read_text("/s/public/about/index.html")?.contains("@layer")
+        assert std.sys.Fs.read_text("/s/public/pic/index.md")?.contains("![A cat](/images/cat.png)")
+        for w in audit_site("/s/public", true, false, "")?.warnings { assert !w.message.contains("width and height") }
+    }
+}

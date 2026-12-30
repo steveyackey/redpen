@@ -2,7 +2,7 @@
 title: "Shortcodes"
 description: "Add callouts, figures, collapsible details, keyboard keys, link cards, cards, steps, and titled code frames to Markdown without raw HTML."
 order: 3
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 Shortcodes are small markers written in Markdown. At render time redpen expands them into accessible HTML. Markdown mirrors and `llms*.txt` leave out the tags and keep what a reader sees: the text inside, titles as bold lines, and links and images as Markdown. A callout without a title gets its type as a word, such as "Danger". The `text` field of `search-index.json` does the same, without the addresses.
@@ -52,7 +52,7 @@ A callout renders as `<aside class="callout callout-tip" role="note">` with an o
 - `alt` describes the image; leave it empty only for decorative images.
 - `caption`, `width`, and `height` are optional.
 - `loading` defaults to `lazy`, with `decoding="async"`. Set `loading="eager"` for an image above the fold.
-- Width and height let the browser reserve space and avoid layout shift.
+- Width and height let the browser reserve space, so text does not move. `redpen build` fills them in from the file when you leave them out.
 
 A figure with a missing or unsafe `src` is omitted.
 
