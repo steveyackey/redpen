@@ -193,6 +193,18 @@ test "audit_site allows executable script only on search page when enabled" {
     }
 }
 
+test "audit_site reads a page that ends inside a closing tag, in letters of more than one byte" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        audit_test_valid_site()?
+        for tail in ["</é", "</a é", "<a href=\"/\">é</", "</", "<é", "<!é", "<title>é", "<!--é"] {
+            audit_test_write("/out/cut/index.html", "${audit_test_page("Cut", "<h1>Cut</h1>")}$tail")?
+            // What it says matters less than that it says something about the other pages too.
+            audit_test_write("/out/last/index.html", "<h2>No title</h2>")?
+            assert audit_site("/out", false, false, "")?.problems.count(|p| p.contains("last/index.html")) > 0u64
+        }
+    }
+}
+
 test "audit_site rejects event handlers and javascript URLs" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?
