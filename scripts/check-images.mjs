@@ -33,6 +33,12 @@ const paste = async (name, width, height, color) => {
 };
 const sizes = () => run(`return [...document.querySelectorAll('#details [aria-label="Size"] button')].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""))`);
 const choose = async (label) => { await click(button(label, "#details [aria-label='Size']")); await until(label + " is chosen", `return document.querySelector('#details [aria-label="Size"] [aria-pressed="true"]')?.textContent === ${JSON.stringify(label)}`); };
+const type = async (text) => { for (const letter of text) await send("Input.insertText", { text: letter }); };
+const reset = async () => {
+  await until("everything is saved", 'return document.querySelector("#status").textContent === "Saved"');
+  fs.writeFileSync(page, START);
+  await until("the page is as it was", FRAME + 'return !d.querySelector("[data-rp-root] img")');
+};
 const shownWidth = () => run(FRAME + 'return Math.round(d.querySelector("[data-rp-root] img").getBoundingClientRect().width)');
 const withPicture = (picture) => START.replace("Words.\n", "Words.\n\n" + picture + "\n");
 
@@ -40,6 +46,10 @@ try {
   await size(1440, 900);
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
   fs.writeFileSync(page, START);
+  fs.writeFileSync(path.join(site, "content/pages/index.md"), "---\ntitle: Home\n---\n\nWords.\n");
+  fs.mkdirSync(images, { recursive: true });
+  // 1 by 1 pixel.
+  fs.writeFileSync(path.join(images, "tiny.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
   await open(site, "content/docs/install.md");
   await settled("content/docs/install.md");
 
@@ -69,18 +79,42 @@ try {
   await click(`document.querySelector('#details [data-attribute="alt"] input')`);
   await send("Input.insertText", { text: "A red box" });
   await choose("Medium");
-  await becomes("words typed right before a size is chosen", withPicture('{{< figure src="/images/install.webp" alt="A red box" width="440" >}}'));
+  await becomes("words typed right before a size is chosen", withPicture('{{< figure src="/images/install.webp" width="440" alt="A red box" >}}'));
   await click(`document.querySelector('#details [data-attribute="caption"] input')`);
   await send("Input.insertText", { text: "Boxes" });
   await sleep(300);
   await choose("Full");
   await becomes("a caption stays at full size", withPicture('{{< figure src="/images/install.webp" alt="A red box" caption="Boxes" >}}'));
   await click('document.querySelector("#undo")');
-  await becomes("undo gives the size back", withPicture('{{< figure src="/images/install.webp" alt="A red box" width="440" caption="Boxes" >}}'));
+  await becomes("undo gives the size back", withPicture('{{< figure src="/images/install.webp" width="440" alt="A red box" caption="Boxes" >}}'));
+
+  // ---- What is chosen and typed while the server is slow ---------------------------
+  await reset();
+  await caret();
+  await paste("image.png", 1200, 800, "red");
+  await until("the sizes", `return document.querySelector('#details [aria-label="Size"] button')`);
+  await run('const plain = window.fetch; window.fetch = async (url, more) => { if (String(url).includes("/render")) await new Promise((done) => setTimeout(done, 500)); return plain(url, more); }; window.fast = () => { window.fetch = plain; }');
+  await click(button("Small", "#details [aria-label='Size']"));
+  await click(button("Medium", "#details [aria-label='Size']"));
+  await click('document.querySelector("#details textarea")');
+  await type("A red box");
+  await becomes("a second size and a description count too", withPicture('{{< figure src="/images/install.webp" alt="A red box" width="440" >}}'));
+  await type(" here");
+  await run("window.fast()");
+  await becomes("typing goes on in the same field", withPicture('{{< figure src="/images/install.webp" alt="A red box here" width="440" >}}'));
+
+  // ---- Another picture in its place -------------------------------------------------
+  const swap = async (url) => { await run(`const field = document.querySelector('#details [aria-label="File"] input'); field.value = ${JSON.stringify(url)}; field.dispatchEvent(new Event("change"))`); };
+  await swap("/images/tiny.png");
+  await becomes("a small picture is not blown up", withPicture("![A red box here](/images/tiny.png)"));
+  await until("no sizes for the small picture", `return !document.querySelector('#details [aria-label="Size"]')`);
+  await swap("/images/install.webp");
+  await until("sizes for the large picture", `return document.querySelector('#details [aria-label="Size"] button')`);
+  await swap("/images/tiny.png");
+  await until("no sizes for the small picture again", `return !document.querySelector('#details [aria-label="Size"]')`);
 
   // ---- A picture that has no larger size, and one with a name of its own ----------
-  fs.writeFileSync(page, START);
-  await until("the page is as it was", FRAME + 'return !d.querySelector("[data-rp-root] img")');
+  await reset();
   await caret();
   await paste("Harbour wall.png", 120, 80, "blue");
   await becomes("a picture with a name keeps it", withPicture("![Harbour wall](/images/harbour-wall.webp)"));
@@ -88,8 +122,7 @@ try {
   expect("sizes of a tiny picture", await sizes(), []);
 
   // ---- A picture that the site has (IA2) ------------------------------------------
-  fs.writeFileSync(page, START);
-  await until("the page is as it was", FRAME + 'return !d.querySelector("[data-rp-root] img")');
+  await reset();
   const before = fs.readdirSync(images);
   await caret();
   await press("Enter", "Enter", 13);
@@ -102,6 +135,22 @@ try {
   await becomes("a picture from the site", withPicture("![Harbour wall](/images/harbour-wall.webp)"));
   expect("no new files", fs.readdirSync(images), before);
   expect("the File field offers the pictures of the site", await run(`return [...document.querySelector('#details [aria-label="File"] input').list.options].map((o) => o.value).includes("/images/install.webp")`), true);
+
+  // ---- A picture named after a page says nothing about what it shows -----------------
+  await reset();
+  await caret();
+  await press("Enter", "Enter", 13);
+  await type("/inst");
+  await until("the pasted picture in the menu", 'return [...document.querySelectorAll("#menu button")].some((b) => b.textContent.includes("install.webp"))');
+  await click('[...document.querySelectorAll("#menu button")].find((b) => b.textContent.includes("install.webp"))');
+  await becomes("no description from the name of a page", withPicture("![](/images/install.webp)"));
+
+  // ---- The home page, and what cameras call their pictures ----------------------------
+  await run('location.hash = "content/pages/index.md"');
+  await settled("content/pages/index.md");
+  await caret();
+  await paste("IMG-20240101-WA0001.jpg", 300, 200, "green");
+  await until("the picture of the home page", FRAME + 'return [...d.querySelectorAll("[data-rp-root] img")].some((i) => /\\/home\\.\\w+$/.test(i.getAttribute("src")) && i.alt === "")');
 } catch (error) {
   failures.push(error.message);
 }

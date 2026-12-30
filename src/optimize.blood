@@ -241,13 +241,19 @@ priv fn jpeg_without_notes(d: [u8]) -> Vec<u8> {
 priv fn png_without_notes(d: [u8]) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(d.len())
     let done: u64 = 0u64
+    let end = d.len()
     for c in png_chunks(d) {
+        if has_at(d, c.0 + 4u64, "IEND") {
+            end = c.1
+            break
+        }
         if is_png_note(d, c.0) {
             for b in d[done..c.0] { out.push(b) }
             done = c.1
         }
     }
-    for b in d[done..d.len()] { out.push(b) }
+    // Some programs leave parts of the uncropped picture behind the end.
+    for b in d[done..std.num.max(done, end)] { out.push(b) }
     out
 }
 
@@ -321,8 +327,8 @@ priv fn smaller_jpeg(d: [u8], p: view Prepared, options: ShrinkOptions) -> Vec<u
 
 /// The best single file for a new image, with its extension. `None` keeps `d`.
 pub fn shrink_image(d: [u8], options: ShrinkOptions) -> Option<(Vec<u8>, str)> {
-    if other_without_notes(d) is .Some(clean) { return .Some((clean.0.clone(), clean.1.clone())) }
-    let .Some(p) = prepare_image(d, options) else { return unprepared_without_notes(d) }
+    // An upload is a copy, so its notes go whatever else can be done with it.
+    let .Some(p) = prepare_image(d, options) else { return cleaned(d) }
     try {
         if p.format is .Jpeg {
             let jpeg = smaller_jpeg(d, p, options)?

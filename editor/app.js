@@ -515,6 +515,7 @@ const app = {
       file = await webImage(file);
       const made = await request('upload?name=' + encodeURIComponent(imageName(file)), { method: 'POST', body: file });
       optimized.add(made.url);
+      if (!app.site.images.includes(made.url)) app.site.images.push(made.url);
       if (made.after < made.before * 0.95) toast('Made the image smaller: ' + bytes(made.before) + ' → ' + bytes(made.after));
       return made.url;
     } catch (error) { toast(error.message); return null; }
@@ -916,7 +917,7 @@ function insertItems() {
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },
     ...app.site.components.filter((component) => component.name !== 'figure').map(shortcode).sort((a, b) => (a.group === b.group ? 0 : a.group === 'Blocks' ? -1 : 1)),
-    ...app.site.images.map((url) => ({ label: fileName(url), hint: 'Image on this site', last: true, run: () => showImage(newImage(url, nameToAlt(fileName(url)))) })),
+    ...app.site.images.map((url) => ({ label: fileName(url), hint: 'Image on this site', last: true, run: () => showImage(newImage(url, siteAlt(url))) })),
   ];
 }
 
@@ -955,13 +956,15 @@ async function webImage(file) {
 }
 
 /** Names that say nothing: a pasted picture is `image.png`, a camera counts, and a screenshot has the time. */
-const NAMELESS = /^(image|img|screen ?shot|cleanshot|dscn?|pxl|photo|pasted|clipboard)[\W_\d]*((image|graphic|from|at|am|pm|copy)[\W_\d]*)*(\.\w+)?$/i;
+const NAMELESS = /^(img|image|mvimg|dsc[nf]?|pxl|photo|pasted( image| graphic)?|clipboard|whatsapp image|screen ?shot( from)?|cleanshot)([\W_]*[a-z]?\d{4}.*|[\W_\d]*(copy[\W_\d]*)?(\.\w+)?)$/i;
+
+/** The last part of a page's address, which its pictures are called after. */
+const pageName = (doc) => decodeURI(doc?.url ?? '').split('/').filter(Boolean).at(-1) ?? 'home';
 
 /** The name to save a picture under. One without a name of its own is called after the page it is for. */
 function imageName(file) {
   if (file.name && !NAMELESS.test(file.name)) return file.name;
-  const page = decodeURI(app.doc?.url ?? '').split('/').filter(Boolean).at(-1);
-  return (page ?? 'image') + (/\.\w+$/.exec(file.name)?.[0] ?? '.png');
+  return pageName(app.doc) + (/\.\w+$/.exec(file.name)?.[0] ?? '.png');
 }
 
 function chooseImage() {
@@ -988,8 +991,14 @@ function showImage(p) {
   drawDetails();
 }
 
-const fileName = (url) => decodeURI(url).split('/').at(-1);
+const fileName = (url) => decodeURIComponent(url.split('/').at(-1));
 const nameToAlt = (name) => NAMELESS.test(name) ? '' : words(name.replace(/\.\w+$/, ''));
+
+/** A picture called after a page says nothing about what it shows. */
+function siteAlt(url) {
+  const stem = fileName(url).replace(/\.\w+$/, '').replace(/-\d+$/, '');
+  return stem === 'home' || app.site.docs.some((doc) => pageName(doc) === stem) ? '' : nameToAlt(fileName(url));
+}
 
 /** Where the caret is, and in which text, to see later whether someone went on writing. */
 function caretSpot() {

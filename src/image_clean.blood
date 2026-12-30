@@ -8,6 +8,11 @@ priv fn le32(d: [u8], at: u64) -> u64 {
 
 priv fn put_range(mut out: Vec<u8>, d: [u8], from: u64, to: u64) { for b in d[from..to] { out.push(b) } }
 
+/// EXIF that says how to turn a picture, and nothing else.
+priv fn turn_exif(turn: u32) -> Vec<u8> {
+    [0x49u8, 0x49u8, 42u8, 0u8, 8u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0x12u8, 1u8, 3u8, 0u8, 1u8, 0u8, 0u8, 0u8, turn.to_u8(), 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+}
+
 /// Where a JPEG ends. Phones put more behind it: a second picture, or a short video, with notes of their own.
 priv fn jpeg_end(d: [u8]) -> u64 {
     let at: u64 = 2u64
@@ -41,7 +46,8 @@ priv fn gif_blocks_end(d: [u8], from: u64) -> u64 {
 /// How many bytes of colours the byte `packed` announces.
 priv fn gif_table(packed: u8) -> u64 { if packed & 0x80u8 == 0u8 { 0u64 } else { 3u64 * (2u64 << (packed & 7u8).to_u64()) } }
 
-/// A GIF without comments, XMP, and what is behind its end.
+/// A GIF without comments, without what programs added, and without what is behind its end. A GIF that breaks off
+/// keeps the rest as it is: browsers show those too.
 priv fn gif_without_notes(d: [u8]) -> Option<Vec<u8>> {
     if d.len() < 13u64 { return .None }
     let out: Vec<u8> = Vec.with_capacity(d.len())
@@ -56,15 +62,19 @@ priv fn gif_without_notes(d: [u8]) -> Option<Vec<u8>> {
         }
         let keep = true
         if d[at] == 0x21u8 && at + 2u64 < d.len() {
-            keep = d[at + 1u64] != 0xFEu8 && !(d[at + 1u64] == 0xFFu8 && has_at(d, at + 3u64, "XMP Data"))
+            // Of the blocks of programs, only those for the loop and the colors change the picture.
+            let needed = has_at(d, at + 3u64, "NETSCAPE") || has_at(d, at + 3u64, "ANIMEXTS") || has_at(d, at + 3u64, "ICCRGBG1")
+            keep = d[at + 1u64] != 0xFEu8 && (d[at + 1u64] != 0xFFu8 || needed)
             at = gif_blocks_end(d, at + 2u64)
         } else if d[at] == 0x2Cu8 && at + 10u64 < d.len() {
             at = gif_blocks_end(d, at + 11u64 + gif_table(d[at + 9u64]))
-        } else { return .None }
-        if at == 0u64 { return .None }
+        } else if d[at] == 0u8 {
+            at += 1u64
+        } else { at = 0u64 }
+        if at == 0u64 { at = d.len() }
         if keep { put_range(mut out, d, start, at) }
     }
-    .None
+    if out.len() < d.len() { .Some(out) } else { .None }
 }
 
 /// A WebP without EXIF, XMP, and what is behind its end. How to turn the picture stays.
@@ -75,23 +85,25 @@ priv fn webp_without_notes(d: [u8]) -> Option<Vec<u8>> {
     let at: u64 = 12u64
     let flags: u64 = 0u64
     let turned = false
+    let pictured = false
     while at + 8u64 <= end {
         let length = le32(d, at + 4u64)
         let next = std.num.min(at + 8u64 + length + length % 2u64, end)
         if at + 8u64 + length > end { return .None }
+        if has_at(d, at, "VP8 ") || has_at(d, at, "VP8L") || has_at(d, at, "ANMF") { pictured = true }
         if has_at(d, at, "VP8X") && length >= 10u64 { flags = out.len() + 8u64 }
         if has_at(d, at, "EXIF") {
             let start = if has_at(d, at + 8u64, "Exif") { at + 14u64 } else { at + 8u64 }
             let turn = if start < next { tiff_turn(d[start..next]) } else { 1u32 }
             if turn != 1u32 && !turned {
                 turned = true
-                for b in std.bytes.of_str("EXIF") { out.push(b) }
-                for b in [26u8, 0u8, 0u8, 0u8, 0x49u8, 0x49u8, 42u8, 0u8, 8u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0x12u8, 1u8, 3u8, 0u8, 1u8, 0u8, 0u8, 0u8] { out.push(b) }
-                for b in [turn.to_u8(), 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8] { out.push(b) }
+                for b in [0x45u8, 0x58u8, 0x49u8, 0x46u8, 26u8, 0u8, 0u8, 0u8] { out.push(b) }
+                for b in turn_exif(turn) { out.push(b) }
             }
         } else if !has_at(d, at, "XMP ") { put_range(mut out, d, at, next) }
         at = next
     }
+    if !pictured { return .None }
     if flags > 0u64 { out[flags] = (out[flags] & 0xF3u8) | (if turned { 8u8 } else { 0u8 }) }
     let size = out.len() - 8u64
     for i in 0u64..4u64 { out[4u64 + i] = (size >> (8u64 * i) & 255u64).to_u8() }
@@ -157,6 +169,8 @@ priv fn avif_without_notes(d: [u8]) -> Option<Vec<u8>> {
             let (offset_size, length_size, base_size) = (sizes.0 >> 4u64, sizes.0 & 15u64, sizes.1 >> 4u64)
             let index_size = if version == 0u8 { 0u64 } else { sizes.1 & 15u64 }
             let wide: u64 = if version < 2u8 { 2u64 } else { 4u64 }
+            // Pieces that take no room could be claimed by the billion.
+            if index_size + offset_size + length_size == 0u64 { continue }
             let items = be_sized(d, from + 6u64, wide)
             let at = from + 6u64 + wide
             for _ in 0u64..items {
@@ -200,9 +214,58 @@ priv fn avif_without_notes(d: [u8]) -> Option<Vec<u8>> {
     if out.view_of() == d { .None } else { .Some(out) }
 }
 
+/// Whether the brands of a file name AVIF, as the main one or among the others.
+priv fn is_avif(d: [u8]) -> bool {
+    if !has_at(d, 4u64, "ftyp") { return false }
+    let at: u64 = 8u64
+    while at < be32(d, 0u64) && at < 200u64 {
+        if has_at(d, at, "avif") || has_at(d, at, "avis") { return true }
+        at += 4u64
+    }
+    false
+}
+
 /// `d` without its notes, when it is a WebP, GIF, or AVIF that has any.
 priv fn other_without_notes(d: [u8]) -> Option<(Vec<u8>, str)> {
-    let (clean, kind) = if has_at(d, 0u64, "RIFF") && has_at(d, 8u64, "WEBP") { (webp_without_notes(d), ".webp") } else if has_at(d, 0u64, "GIF8") { (gif_without_notes(d), ".gif") } else if has_at(d, 4u64, "ftypavi") { (avif_without_notes(d), ".avif") } else { return .None }
+    let (clean, kind) = if has_at(d, 0u64, "RIFF") && has_at(d, 8u64, "WEBP") { (webp_without_notes(d), ".webp") } else if has_at(d, 0u64, "GIF8") { (gif_without_notes(d), ".gif") } else if is_avif(d) { (avif_without_notes(d), ".avif") } else { return .None }
     let .Some(bytes) = move clean else { return .None }
     .Some((move bytes, kind.clone()))
+}
+
+/// An image that is not written again, without its notes. It works on broken and huge files too, because it reads
+/// no pixels: browsers show many that redpen can't decode. How to turn the picture stays. `None` changes nothing.
+priv fn cleaned(d: [u8]) -> Option<(Vec<u8>, str)> {
+    if has_at(d, 1u64, "PNG\r\n") && has_at(d, 12u64, "IHDR") && d.len() > 33u64 {
+        let turn = image_notes(d, .Png).turn
+        let out = png_without_notes(d)
+        if turn != 1u32 {
+            let chunk = std.bytes.Bytes.with_capacity(30u64)
+            chunk.push_str("eXIf")
+            chunk.push_bytes(turn_exif(turn))
+            let whole = std.bytes.Bytes.with_capacity(out.len() + 40u64)
+            whole.push_bytes(out[0u64..33u64])
+            whole.push_u32_be(26u32)
+            whole.push_bytes(chunk.view_of())
+            whole.push_u32_be(std.hash.crc32(chunk.view_of()))
+            whole.push_bytes(out[33u64..out.len()])
+            out = std.bytes.Bytes.into_vec(move whole)
+        }
+        return if out.view_of() == d { .None } else { .Some((move out, ".png")) }
+    }
+    if d.len() > 4u64 && d[0] == 0xFFu8 && d[1] == 0xD8u8 && d[2] == 0xFFu8 {
+        let turn = image_notes(d, .Jpeg).turn
+        let out = jpeg_without_notes(d)
+        if turn != 1u32 {
+            let start = after_jfif(out)
+            let whole = std.bytes.Bytes.with_capacity(out.len() + 40u64)
+            whole.push_bytes(out[0u64..start])
+            whole.push_bytes([0xFFu8, 0xE1u8, 0u8, 34u8])
+            whole.push_str("Exif\0\0")
+            whole.push_bytes(turn_exif(turn))
+            whole.push_bytes(out[start..out.len()])
+            out = std.bytes.Bytes.into_vec(move whole)
+        }
+        return if out.view_of() == d { .None } else { .Some((move out, ".jpg")) }
+    }
+    other_without_notes(d)
 }
