@@ -58,14 +58,14 @@ Some files are made from others. Edit the source, then run its script. `scripts/
 
 | You edit | Run | It writes |
 | --- | --- | --- |
-| `theme/` | `scripts/sync-theme.sh` | `theme/templates/partials/styles.html` and the copies in `examples/` |
+| `theme/` | `scripts/sync-theme.sh` | `theme/templates/partials/styles.html`, `src/theme_embed.blood` for `redpen new`, and the copies in `examples/` |
 | `editor/`, `client/` | `scripts/sync-editor.sh` | `src/editor_embed.blood`, `src/client_embed.blood` |
 | `.agents/skills/redpen/SKILL.md` | `scripts/sync-skill.sh` | `src/skill_embed.blood` |
-| `theme/`, `src/scaffold_assets.blood`, `client/` | `scripts/sync-history.sh` | `src/history_embed.blood` |
+| `theme/`, `client/` | `scripts/sync-history.sh` | `src/history_embed.blood` |
 
 Run `scripts/sync-history.sh` last. It needs the release tags (`git fetch --tags`). It gives a changed file a new version, which has `-` for its release until the next run after a release. Then, add a line to `src/theme_notes.blood` that says what is new for the reader of a site; a test asks for it. The release job stops when the history lacks a file of the working tree or of a release; its message says what to run.
 
-`scripts/hero/shoot.sh` remakes the pictures of the editor in the README, on the home page, and in the share image.
+`scripts/hero/shoot.sh` remakes the pictures of the editor in the README, on the home page, and in the share image. `scripts/hero/looks.sh` remakes the pictures of the four looks, from the settings that the home page shows beside them.
 
 ## Example sites
 

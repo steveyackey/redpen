@@ -1,6 +1,10 @@
 // The only script on pages: shortcuts, copy buttons, and loading search when it is wanted.
 (() => {
   const { search, index } = document.currentScript.dataset;
+  // The reader's own choice of light or dark, on sites that have the switch.
+  const style = document.documentElement.style;
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  if (document.querySelector(".scheme-switch")) try { style.colorScheme = localStorage.scheme || ""; } catch {}
   const panel = document.getElementById("search-panel");
   const button = document.querySelector("[popovertarget=search-panel]");
   const field = document.getElementById("search-input");
@@ -37,6 +41,11 @@
     box.append(copy);
   }
   addEventListener("click", async ({ target }) => {
+    if (target.closest(".scheme-switch")) {
+      const now = getComputedStyle(document.documentElement).colorScheme;
+      style.colorScheme = (now.includes(" ") ? dark.matches : now === "dark") ? "light" : "dark";
+      try { localStorage.scheme = style.colorScheme; } catch {}
+    }
     const copy = target.closest(".copy");
     if (!copy) return;
     if (last) say(last, "Copy", "Copy code");

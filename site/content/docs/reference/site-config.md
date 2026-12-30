@@ -69,6 +69,21 @@ updated: "2026-12-30"
 | `image` | none | Social card for pages without their own `image`; a path from the site root or a URL |
 | `image_alt` | none | Description of that image |
 
+## Look and links
+
+The default theme reads these. [Theming](../guides/theming.md#settings) has every setting and its values.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `theme` | none | Colors, fonts, corners, widths, and layout |
+| `nav` | docs, blog, tags | Links in the top bar and the menu: a list of `title` and `url` |
+| `links` | `[]` | Links with an icon: a list of `title`, `url`, and `icon` |
+| `footer` | none | `text`, and `links` with `title` and `url` |
+| `logo` | none | A picture before the site's name |
+| `icon` | `/favicon.svg` | The icon in the browser's tab |
+
+`redpen check` and `redpen build` warn about a setting that the default theme does not know. The build still works, because a theme of your own may use other keys.
+
 ## Topics
 
 `topics` is a list of groups. Each group has a `slug`, an optional `name`, and a list of `tags`:
@@ -101,6 +116,7 @@ All `site.yaml` keys are available on `site`, including unknown keys. redpen als
 | `site.feed_url` | Absolute feed URL, or `""` when `feed_path` is empty |
 | `site.has_docs` | `true` when docs mode is active (`docs_dir` contains Markdown) |
 | `site.docs_url` | `/docs/` style base URL when `has_docs`, else `""` |
+| `site.docs_nav` | The [sections of the docs](template-context.md#docs-navigation), when a template uses them |
 | `site.search_index`, `site.search_ui`, `site.page_script` | Booleans |
 | `site.page_script_tag` | The page script's `<script>` tag, when `page_script: true` |
 | `site.home_url` | Absolute address of the home page, with a slash at the end |

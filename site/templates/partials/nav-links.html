@@ -1,0 +1,3 @@
+<li><a href="/docs/"{% if page.url == "/docs/" %} aria-current="page"{% elif page.is_doc and not ("/docs/guides/" in page.url or "/docs/reference/" in page.url) %} aria-current="true"{% endif %}>Docs</a></li>
+<li><a href="/docs/guides/"{% if page.url == "/docs/guides/" %} aria-current="page"{% elif page.is_doc and "/docs/guides/" in page.url %} aria-current="true"{% endif %}>Guides</a></li>
+<li><a href="/docs/reference/"{% if page.url == "/docs/reference/" %} aria-current="page"{% elif page.is_doc and "/docs/reference/" in page.url %} aria-current="true"{% endif %}>Reference</a></li>

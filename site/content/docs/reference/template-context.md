@@ -152,6 +152,9 @@ When `content/pages/index.md` exists, the home page uses that document's full `p
     title: "Start",
     slug: "start",
     url: "/docs/start/",
+    icon: "bolt",
+    hint: "Install and make a site",
+    group: "Learn",
     collapsed: false,
     pages: [
       { title: "Overview", label: "Overview", url: "/docs/start/", description: "...", order: 1, current: false },
@@ -161,6 +164,8 @@ When `content/pages/index.md` exists, the home page uses that document's full `p
 ]
 ```
 
+- `icon`, `hint`, and `group` are `section_icon`, `section_hint`, and `section_group` of the section `index.md`, or `Null`.
+- `docs_nav` is on docs pages. Every page has the same list as `site.docs_nav` when a template mentions it, with no item `current` outside the docs.
 - Sections with no visible pages are omitted. Hidden pages (`hidden: true` or `sidebar: false`) are omitted.
 - `title` and `label` are the nav label (`sidebar_label` or the page title).
 - `current` is `true` for the page being rendered (always `false` on the docs landing page).

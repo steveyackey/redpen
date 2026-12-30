@@ -5,6 +5,6 @@
   <h1>{{ page.title }}</h1>
   <p class="lead">{{ page.description | default(site.description) }}</p>
   <p><a class="button" href="/">Go back home</a></p>
-  <p class="empty">Or browse the {% if site.blog_path %}<a href="/{{ site.blog_path }}/">blog</a> and {% endif %}<a href="/tags/">tags</a>.</p>
+  {% if site.search_ui %}<p class="empty">Or <a href="{{ site.search_url | default("/search/") }}">search the site</a>.</p>{% endif %}
 </section>
 {% endblock %}

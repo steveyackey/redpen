@@ -215,8 +215,8 @@ test "editor: a page cannot take the address of another page" {
 }
 
 test "a new site shortens the page numbers of a long blog" {
-    assert SCAFFOLD_PAGINATION_HTML.contains("paginator.window")
-    assert SCAFFOLD_PAGINATION_HTML.contains("p.gap")
+    assert THEME_PARTIALS_PAGINATION_HTML.contains("paginator.window")
+    assert THEME_PARTIALS_PAGINATION_HTML.contains("p.gap")
 }
 
 test "editor: links in quotes, with a query, and around fences follow a move" {

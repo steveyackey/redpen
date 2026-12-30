@@ -57,7 +57,7 @@ redpen build my-site    # HTML in my-site/public, ready to upload
 - **Writing:** a visual editor, GitHub-flavored Markdown, highlighted code, callouts, cards, and your own components.
 - **Docs:** a sidebar, breadcrumbs, a table of contents, and previous and next links, all made from your folders.
 - **Blogs:** tags, topics, series, archives, related posts, pagination, and RSS.
-- **Design:** an accessible default theme in light and dark mode, and HTML templates that you can change.
+- **Design:** a default theme for phones and desktops in light and dark mode, a few lines in `site.yaml` to make it yours, and HTML templates that you can change.
 - **Search:** a search page, search on every page, and `redpen search` in the terminal.
 - **Discovery:** a sitemap, structured data, social cards, `llms.txt`, and a Markdown copy of each page.
 - **Checks:** `redpen audit` finds broken links, missing metadata, and accessibility problems before you publish.

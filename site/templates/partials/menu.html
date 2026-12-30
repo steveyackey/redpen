@@ -1,0 +1,25 @@
+<div id="site-menu" class="site-menu" popover role="dialog" aria-label="Menu">
+  <div class="menu-head">
+    <p class="menu-title">redpen<span class="brand-dot">.</span></p>
+    <button type="button" class="icon-button" popovertarget="site-menu" popovertargetaction="hide" aria-label="Close menu" autofocus>{% include "partials/icon.html" with name="close" %}</button>
+  </div>
+  <nav class="menu-body" aria-label="Menu">
+    {% set menu_docs = docs_nav | default(site.docs_nav) %}
+    {% for section in menu_docs %}
+    {% if section.pages and section.icon %}
+    <details{% if section.pages | where("current") %} open{% endif %}>
+      <summary>{% include "partials/menu-section.html" %}{% include "partials/icon.html" with name="down" %}</summary>
+      <ul>
+        {% for item in section.pages %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    {% endfor %}
+    <ul class="menu-more">
+      <li><a href="/docs/"{% if page.url == "/docs/" %} aria-current="page"{% endif %}>All documentation</a></li>
+      <li><a href="https://github.com/steveyackey/redpen/releases" rel="noopener">Releases</a></li>
+      <li><a href="https://github.com/steveyackey/redpen" rel="noopener">GitHub</a></li>
+    </ul>
+  </nav>
+</div>

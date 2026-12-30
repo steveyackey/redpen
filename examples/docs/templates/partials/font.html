@@ -1,0 +1,5 @@
+{% if font == "sans" %}ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif
+{% elif font == "serif" %}ui-serif, "Iowan Old Style", Charter, "Palatino Linotype", "Source Serif 4", Georgia, serif
+{% elif font == "rounded" %}ui-rounded, "SF Pro Rounded", Quicksand, Nunito, "Arial Rounded MT Bold", Calibri, sans-serif
+{% elif font == "mono" %}var(--mono)
+{% else %}{{ font | replace("<", "") | safe }}{% endif %}

@@ -1,22 +1,36 @@
 {% extends "base.html" %}
+{% block main_class %}container container-wide{% endblock %}
 {% block content %}
-<section class="hero">
-  <h1>{{ page.title | default(site.title) }}</h1>
+{% set hero = page.hero %}
+<section class="hero{% if hero.align == "center" or (not hero.align and site.theme.hero == "center") %} hero-center{% endif %}">
+  {% if hero.label %}<p class="hero-label">{{ hero.label }}</p>{% endif %}
+  <h1>{{ hero.title | default(page.title) | default(site.title) }}</h1>
   {% if page.description or site.description %}<p class="lead">{{ page.description | default(site.description) }}</p>{% endif %}
   <div class="hero-actions">
-    {% if site.has_docs %}
-    <a class="button" href="{{ site.docs_url }}">Read the docs</a>
-    {% if site.blog_path %}<a class="button secondary" href="/{{ site.blog_path }}/">Blog</a>{% endif %}
-    {% if site.search_ui %}<a class="button secondary" href="{{ site.search_url | default("/search/") }}">Search</a>{% endif %}
+    {% if hero.actions %}
+    {% for item in hero.actions %}<a class="button{% if not loop.first %} secondary{% endif %}" href="{{ item.url }}">{{ item.title }}</a>
+    {% endfor %}
     {% else %}
-    {% if site.blog_path %}<a class="button" href="/{{ site.blog_path }}/">Read the blog</a>{% endif %}
-    <a class="button secondary" href="/tags/">Browse tags</a>
-    {% if site.feed_url %}<a class="button secondary" href="{{ site.feed_url }}">RSS feed</a>{% endif %}
+    {% if site.has_docs %}<a class="button" href="{{ site.docs_url }}">Read the docs</a>{% endif %}
+    {% if site.blog_path %}<a class="button{% if site.has_docs %} secondary{% endif %}" href="/{{ site.blog_path }}/">Read the blog</a>{% endif %}
     {% endif %}
   </div>
+  {% if hero.image %}<img class="hero-image" src="{{ hero.image }}" alt="{{ hero.image_alt }}"{% if hero.image_width and hero.image_height %} width="{{ hero.image_width }}" height="{{ hero.image_height }}"{% endif %}>{% endif %}
 </section>
+{% if page.features %}
+<div class="cards features">
+  {% for item in page.features %}
+  <{% if item.url %}a class="link-card" href="{{ item.url }}"{% else %}div class="link-card"{% endif %}>
+    {% if item.icon and (item.icon in "bolt book list code terminal palette layers link search mail rss github" or "/" in item.icon) %}<span class="menu-icon" aria-hidden="true">{% include "partials/icon.html" with name=item.icon %}</span>
+    {% elif item.icon %}<span class="card-icon" aria-hidden="true">{{ item.icon }}</span>{% endif %}
+    <span class="link-card-title">{{ item.title }}</span>
+    {% if item.text %}<span class="link-card-description">{{ item.text }}</span>{% endif %}
+  </{% if item.url %}a{% else %}div{% endif %}>
+  {% endfor %}
+</div>
+{% endif %}
 {% if page.content %}
-<div class="prose">{{ page.content }}</div>
+<div class="prose home-prose">{{ page.content }}</div>
 {% endif %}
 {% if posts %}
 <section class="section" aria-labelledby="latest-posts">
@@ -24,8 +38,8 @@
     <h2 id="latest-posts">Latest posts</h2>
     {% if site.blog_path %}<a class="more" href="/{{ site.blog_path }}/">All posts →</a>{% endif %}
   </div>
-  <div class="post-list">
-    {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
+  <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
+    {% for post in posts | limit(6) %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
   </div>
 </section>
 {% elif not site.has_docs %}
