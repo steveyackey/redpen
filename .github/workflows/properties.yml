@@ -1,0 +1,59 @@
+name: properties
+
+# Every pull request runs the same 200 cases of each property test (scripts/check.sh). This looks at
+# 20,000 new ones each night.
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "First seed, to repeat an earlier run (it is in the title of the step summary)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: properties
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    runs-on: ubuntu-24.04
+    outputs:
+      start: ${{ steps.pick.outputs.start }}
+    steps:
+      - id: pick
+        env:
+          START: ${{ inputs.start }}
+        run: |
+          set -euo pipefail
+          start=${START:-$(od -An -N6 -tu8 /dev/urandom | tr -d ' ')}
+          [[ "$start" =~ ^[0-9]{1,18}$ ]] || { echo "::error::The first seed is not a number."; exit 1; }
+          echo "start=$start" >> "$GITHUB_OUTPUT"
+          echo "### Seeds from $start" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  cases:
+    needs: seed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/blood-linux
+      - name: Run 5,000 cases of each property test
+        env:
+          START: ${{ needs.seed.outputs.start }}
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          seeds=$((10#$START + PART * 5000)):5000
+          echo "blood test --seeds $seeds"
+          # A failure names its seed and the command that repeats it.
+          nix develop --accept-flake-config .#release -c blood test --seeds "$seeds" --slowest 20 |
+            { grep -v ': not a seeded test$' || true; }

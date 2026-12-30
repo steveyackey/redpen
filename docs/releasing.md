@@ -30,10 +30,11 @@ Before anything is released, `scripts/sync-history.sh --check` compares `src/his
    | Linux arm64 | `ubuntu-24.04-arm` | `redpen-linux-aarch64.tar.gz` |
    | macOS arm64 | `ubuntu-24.04` | `redpen-macos-arm64.tar.gz` |
 
-   Each Linux job builds the Nix package (cached on Cachix `redpen`), builds a
-   portable release binary with system Clang, verifies it does not link
-   `/nix/store`, writes a `.sha256` checksum, and uploads the tarball +
-   checksum to the GitHub Release.
+   Each Linux job builds a portable release binary with system Clang, verifies
+   it does not link `/nix/store`, writes a `.sha256` checksum, and uploads the
+   tarball + checksum to the GitHub Release. Beside them, the `nix` jobs build
+   the Nix package for both systems and cache it on Cachix `redpen`. **Publish**
+   waits for those too.
 
    The Mac program is built on Linux by `scripts/build-mac.sh`, because GitHub
    is often short of Macs and drops a job that finds none within 15 minutes

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.17.8](https://github.com/steveyackey/redpen/compare/v0.17.7...v0.17.8) (2026-12-30)
+
+### Bug Fixes
+
+* **audit:** read a page that ends inside a closing tag ([7b998f9](https://github.com/steveyackey/redpen/commit/7b998f9e295981f296630fdd46eaa99055de2e04))
+
+### Performance Improvements
+
+* build and audit large sites up to four times as fast ([a2a4f9b](https://github.com/steveyackey/redpen/commit/a2a4f9b855d906cf4e6eb0cc68765f351968253d))
+
 ## [0.17.7](https://github.com/steveyackey/redpen/compare/v0.17.6...v0.17.7) (2026-12-30)
 
 ### Bug Fixes

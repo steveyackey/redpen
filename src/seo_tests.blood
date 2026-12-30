@@ -19,7 +19,7 @@ priv fn seo_config(yaml: str) -> SiteConfig fails { yaml.Error } {
     cfg
 }
 
-priv fn seo_audit() -> AuditReport needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } { audit_site("out", true, false, "2030-01-01", load_config("site")?.base_url)? }
+priv fn seo_audit() -> AuditReport needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } { audit_site("out", true, false, "2030-01-01", load_config("site")?.base_url)? }
 
 priv fn seo_warns(report: AuditReport, message: str) -> bool {
     for w in report.warnings { if w.message.starts_with(message) { return true } }
@@ -124,7 +124,7 @@ test "the sitemap lists indexable pages at their canonical address, with true da
 }
 
 test "audit compares the sitemap with the pages" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         seo_write("out/index.html", seo_page("<link rel=\"canonical\" href=\"https://e.com/\">", ""))?
         seo_write("out/a/index.html", seo_page("<link rel=\"canonical\" href=\"https://e.com/other/\"><meta name=\"robots\" content=\"noindex\">", ""))?
         seo_write("out/b/index.html", seo_page("<link rel=\"canonical\" href=\"https://e.com/b/\">", ""))?
@@ -182,7 +182,7 @@ test "audit warns about pages that are hard to use or find" {
 }
 
 test "audit warns about repeated titles and too many header rules" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
         for p in ["index.html", "a/index.html", "404.html"] { seo_write("out/$p", seo_page("<meta name=\"description\" content=\"D\">", ""))? }
         let rules = ""
         for i in 0u64..101u64 { rules.push("/$i\n  X-A: b\n") }

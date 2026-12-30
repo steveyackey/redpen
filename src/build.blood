@@ -72,6 +72,8 @@ struct SiteOutput {
     used: Set<str>
     /// Leave the path of the site out, for the editor.
     at_top: bool
+    /// The navigation of the docs page before, for the next one with the same.
+    menu: Option<DocsMenu>
 }
 
 pub fn filter_published(move docs: Vec<Doc>, include_drafts: bool) -> Vec<Doc> {
@@ -516,7 +518,7 @@ priv fn emit(b: SiteBuild, mut out: SiteOutput, rel: str, text: str) needs { std
 }
 
 priv fn empty_output(root: str) -> SiteOutput {
-    SiteOutput { root: root.clone(), written: Vec.new(), paths: Set.new(), files: 0, bytes: 0, capture: .None, captured: .None, used: Set.new(), at_top: false }
+    SiteOutput { root: root.clone(), written: Vec.new(), paths: Set.new(), files: 0, bytes: 0, capture: .None, captured: .None, used: Set.new(), at_top: false, menu: .None }
 }
 
 /// One independent unit of output.
@@ -711,13 +713,37 @@ priv fn site_redirects(b: SiteBuild) -> str {
     out
 }
 
-/// Run every job on all cores, each into its own `SiteOutput`, and merge the results in job order.
+/// Docs pages that share a navigation and are done by one thread after another.
+const MENU_PAGES: u64 = 16
+
+/// `jobs` in order, with neighbors together that show the same docs navigation.
+priv fn job_groups(b: SiteBuild, jobs: Vec<Job>) -> Vec<Vec<Job>> {
+    let collapses = collapses_sidebar(b)
+    let groups: Vec<Vec<Job>> = Vec.with_capacity(jobs.len())
+    let docs: Vec<Job> = Vec.new()
+    let section = ""
+    for job in jobs {
+        let own = if job is .Doc(i) && collapses { parent_rel(b.docs[i].source).clone() } else { "" }
+        if !docs.is_empty() && (!(job is .Doc(_)) || own != section || docs.len() == MENU_PAGES) { groups.push(std.mem.take(mut docs)) }
+        if job is .Doc(_) {
+            docs.push(job)
+            section = own
+        } else {
+            groups.push([job])
+        }
+    }
+    if !docs.is_empty() { groups.push(docs) }
+    groups
+}
+
+/// Run every job on all cores, each group into its own `SiteOutput`, and merge the results in job order.
 priv fn run_jobs(b: SiteBuild, jobs: Vec<Job>, mut out: SiteOutput) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, TemplateError } {
     let root = out.root.clone()
-    let parts = std.tasks.par_map_dynamic(jobs, 1u64, { job =>
+    let parts = std.tasks.par_map_dynamic(job_groups(b, jobs), 1u64, { group =>
         let part = empty_output(root)
         let r: Result<SiteOutput, SiteError> = try {
-            run_job(b, job, mut part)?
+            for job in group { run_job(b, job, mut part)? }
+            part.menu = .None
             .Ok(part)
         } catch {
             std.sys.IoError { kind, path } => .Err(.Io(std.sys.IoError { kind: kind, path: path })),
@@ -884,7 +910,6 @@ priv fn render_doc(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs
     let known = for s in b.sections { if s.slug == section { break true } } else { for one in b.docs { if one.url == section_url { break true } } else { false } }
     let crumbs = docs_breadcrumbs(b.cfg, b.docs_base, if known { section.clone() } else { "" }, title, section_url, d)
     let ctx = page_ctx(docs_page(b, d, section, title, crumbs))
-    ctx.insert("docs_nav", docs_nav_value(b.sections, d.url, if collapses_sidebar(b) { .Some(section.clone()) } else { .None }))
     ctx.insert("breadcrumbs", crumbs)
     let prev: Value = .Null
     let next: Value = .Null
@@ -894,7 +919,19 @@ priv fn render_doc(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs
     }
     ctx.insert("prev_doc", prev)
     ctx.insert("next_doc", next)
-    emit_page(b, mut out, d.template, d.output_path, ctx)?
+    if !skips(out, d.output_path) {
+        let only: Option<str> = if collapses_sidebar(b) { .Some(section.clone()) } else { .None }
+        let last = std.mem.replace(mut out.menu, .None)
+        let same = last is .Some(m) && m.only == only
+        let menu = if same && move last is .Some(m) { m } else { DocsMenu.new(b.sections, only) }
+        menu.mark(d.url, true)
+        ctx.insert("docs_nav", std.mem.replace(mut menu.nav, .Null))
+        let html = render_with(b.ts, d.template, b.shared, ctx)?
+        menu.nav = ctx.remove("docs_nav") ?? .Null
+        menu.mark(d.url, false)
+        out.menu = .Some(menu)
+        emit_html(b, mut out, d.output_path, html)?
+    }
     emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))?
 }
 
