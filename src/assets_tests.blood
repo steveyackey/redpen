@@ -239,6 +239,9 @@ test "versions: what a page loads, in every form, and nothing else (A1, N2, N3)"
         ("<link rel=\"preload\" as=\"image\" href=\"/a.png\"><a href=\"/a.png\">x</a>", 0u64),
         ("<link rel=\"preload\" as=\"image\" href=\"/a.png\"><img src=\"/a.png\">", 2u64),
         ("<link rel=\"preload\" as=\"image\" href=\"/a.png\"><img srcset=\"/n.png 1x, /a.png 2x\">", 2u64),
+        ("<link rel=\"preload\" as=\"image\" href=\"/a.png\"><IMG SRC = \"../../a.png\">", 2u64),
+        ("<link rel=\"preload\" as=\"image\" href=\"/a.png\"><svg><image href=\"/a.png\"/></svg>", 2u64),
+        ("<link rel=\"preload\" as=\"image\" href=\"/a.png\" imagesrcset=\"/a.png 1x\">", 0u64),
         ("<base target=\"_blank\"><img src=\"../../a.png\">", 1u64),
     ] {
         let used: Set<str> = Set.new()
@@ -330,16 +333,18 @@ test "versions: every language of a site loads the same files, with and without 
         for (i, base, at) in [(0u64, "https://x.y", ""), (1u64, "https://x.y/team", "/team")] {
             for copies in ["", "fingerprint: true\n"] {
                 let root = "/s$i${copies.len()}"
+                // From `/team/de/about/`, two steps up are the top of the site.
+                let up = if at.is_empty() { "/a.png" } else { "../../a.png" }
                 let _ = scaffold_site(root)?
                 std.sys.write_text("$root/site.yaml", "title: T\nbase_url: $base\nsearch_ui: true\nallow_raw_html: true\nlanguages: [en, de]\n$copies")?
                 std.sys.write_text("$root/static/a.png", "x")?
-                write_text_file(root, "content/translations/de/pages/about.md", "---\ntitle: Info\n---\n<img alt=\"1\" src=\"/a.png\"><img alt=\"2\" src=\"$at/a.png\"><img alt=\"3\" src=\"../a.png\">\n")?
+                write_text_file(root, "content/translations/de/pages/about.md", "---\ntitle: Info\n---\n<img alt=\"1\" src=\"/a.png\"><img alt=\"2\" src=\"$at/a.png\"><img alt=\"3\" src=\"../a.png\"><img alt=\"4\" src=\"$up\">\n")?
                 let _ = build_site(root, .None, false)?
                 let html = std.sys.Fs.read_text("$root/public/de/about/index.html")?
                 let v = address_version(root, "a.png")?
                 if copies.is_empty() {
-                    assert std.text.count(html, "a.png$v\"") == 3u64 && html.contains("href=\"$at/style.css${address_version(root, "style.css")?}\"")
-                } else { assert std.text.count(html, "src=\"$at/_assets/a.") == 3u64 && html.contains("href=\"$at/_assets/style.") }
+                    assert std.text.count(html, "a.png$v\"") == 4u64 && html.contains("href=\"$at/style.css${address_version(root, "style.css")?}\"")
+                } else { assert std.text.count(html, "src=\"$at/_assets/a.") == 4u64 && html.contains("href=\"$at/_assets/style.") }
                 assert audit_site("$root/public", true, false, "", base, [], [], [], "docs", language_configs(load_config(root)?))?.problems.is_empty()
             }
         }

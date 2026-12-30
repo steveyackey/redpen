@@ -239,7 +239,9 @@ priv fn is_raw_text_tag(html: str, start: u64, end: u64) -> bool { is_one_of(htm
 /// Mark what the page `rel` loads with a fingerprint, and note in `used` which files it needs. Links,
 /// text, code, and scripts stay as they are. `language` is the folder that `rel` is in, and `at` the path of the site.
 priv fn with_fingerprints(move html: str, urls: Map<str, str>, mut used: Set<str>, rel: str = "", at: str = "", language: str = "") -> str {
-    let r = Rewrite { out: "", done: 0u64 }
+    let edits: Vec<PageEdit> = Vec.new()
+    // The files of this page, without those that it only preloads.
+    let shown: Set<str> = Set.new()
     let spots: Vec<AttributeSpot> = Vec.new()
     let n = html.len()
     let i: u64 = 0u64
@@ -271,20 +273,44 @@ priv fn with_fingerprints(move html: str, urls: Map<str, str>, mut used: Set<str
         i = next
         // Then a relative address starts somewhere else.
         if is_named(html, start, end, "base") && !attribute_value(html, spots, "href").trim().is_empty() { page.rel = "" }
-        if is_loading_tag(html, start, end) && !loads_module(html, (start, end), spots) && !preloads_for_css(html, (start, end), spots) {
+        if is_loading_tag(html, start, end) && !loads_module(html, (start, end), spots) {
+            let early = is_named(html, start, end, "link") && audit_str_eq_ci(attribute_value(html, spots, "as").trim(), "image")
             let link = is_one_of(html, start, end, ["link", "image", "use", "feImage"])
             for a in spots {
+                let files: Set<str> = Set.new()
                 let text: Option<str> = if a.is(html, "srcset") || a.is(html, "imagesrcset") {
-                    fingerprinted_srcset(urls, html[a.value..a.end].clone(), page, mut used)
+                    fingerprinted_srcset(urls, html[a.value..a.end].clone(), page, mut files)
                 } else if a.is(html, "src") || a.is(html, "poster") || (link && (a.is(html, "href") || a.is(html, "xlink:href"))) || (a.is(html, "data") && is_named(html, start, end, "object")) {
-                    fingerprinted(urls, html[a.value..a.end].clone(), page, mut used)
+                    fingerprinted(urls, html[a.value..a.end].clone(), page, mut files)
                 } else { .None }
-                if text is .Some(next_text) { r.put(html, a.value, a.end, next_text) }
+                let .Some(address) = text else { continue }
+                if !early { for f in files.items() { shown.insert(f.clone()) } }
+                edits.push(PageEdit { start: a.value, end: a.end, text: address, preloads: if early { files.items() } else { Vec.new() } })
             }
         }
         if !closed && is_raw_text_tag(html, start, end) { i = script_end(html, i, html[start..end]) }
     }
+    let r = Rewrite { out: "", done: 0u64 }
+    for e in edits {
+        // An image that no tag shows is one that a stylesheet shows, by its plain address. With another
+        // address here, the browser would load it twice.
+        let wanted = e.preloads.is_empty()
+        for f in e.preloads { if shown.contains(f) { wanted = true } }
+        if !wanted { continue }
+        for f in e.preloads { used.insert(f.clone()) }
+        r.put(html, e.start, e.end, e.text)
+    }
+    for f in shown.items() { used.insert(f.clone()) }
     match r.finish(html) { .Some(done) => done, .None => html }
+}
+
+/// A new address for a place in a page.
+struct PageEdit {
+    start: u64
+    end: u64
+    text: str
+    /// The images that a `preload` names.
+    preloads: Vec<str>
 }
 
 priv fn fingerprinted_srcset(urls: Map<str, str>, value: str, page: LoadingPage, mut used: Set<str>) -> Option<str> {
@@ -300,23 +326,6 @@ priv fn fingerprinted_srcset(urls: Map<str, str>, value: str, page: LoadingPage,
 priv fn loads_module(html: str, tag: (u64, u64), spots: [AttributeSpot]) -> bool {
     if is_named(html, tag.0, tag.1, "script") { return audit_str_eq_ci(attribute_value(html, spots, "type").trim(), "module") }
     is_named(html, tag.0, tag.1, "link") && ascii_lower(attribute_value(html, spots, "rel")).contains("modulepreload")
-}
-
-/// Whether a tag loads an image early that no picture of the page shows. A stylesheet does then, by the plain
-/// address, and the browser would load the image twice.
-priv fn preloads_for_css(html: str, tag: (u64, u64), spots: [AttributeSpot]) -> bool {
-    if !is_named(html, tag.0, tag.1, "link") || !audit_str_eq_ci(attribute_value(html, spots, "as").trim(), "image") { return false }
-    let address = attribute_value(html, spots, "href")
-    if address.is_empty() { return false }
-    let i: u64 = 0u64
-    while find_from(html, i, address) is .Some(at) {
-        // After the quote of `src` or `srcset`, or after a comma in one.
-        let before = html[0u64..at].trim_end()
-        if before.ends_with(",") { return false }
-        for name in ["src", "srcset", "poster"] { for quote in ["=\"", "='", "="] { if before.ends_with("$name$quote") { return false } } }
-        i = at + address.len()
-    }
-    true
 }
 
 /// `html` without the versions that `with_fingerprints` put after addresses, to compare two builds.
