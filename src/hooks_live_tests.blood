@@ -173,14 +173,19 @@ test "live hooks: while a run that was asked for is still to come, the end of an
     }
 }
 
-test "live hooks: a page that someone saved during a run is not taken for the hook's for long (A5)" {
+test "live hooks: a page stays the hook's when a run leaves it alone or fails, until someone writes it (A5)" {
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
-        let p = hl_open("[put content/docs/made.md '# Made']")?
+        let p = hl_open("[once content/docs/made.md '# Made']")?
         let now = 1000000000u64
         hl_tick(mut p, now)
-        assert p.hooks.pace.running
+        // Someone saves in another program during the run, which looks the same.
         pv_write("/s", "posts/mine.md", "title: Mine", "By hand.")?
         hl_rest(mut p, mut now)
+        assert hl_runs() == 2u64 && p.hooks.made[0].contains("content/docs/made.md")
+        write_text_file("/", "broken", "")?
+        pv_write("/s", "posts/mine.md", "title: Mine", "More by hand.")?
+        hl_rest(mut p, mut now)
+        assert p.hooks.results[0] is .Some(r) && r.failed
         assert p.hooks.made[0] == ["content/docs/made.md"]
     }
 }

@@ -95,11 +95,9 @@ struct LiveHooks {
     task: Option<HookTask>
     end: Option<HookEnd>
     results: Vec<Option<HookResult>>
-    /// By hook, the content files that it wrote in its last run.
+    /// By hook, the content files that it wrote, until someone else writes them. One that is saved
+    /// in another program during a run looks like the hook's, so this is likely, not certain.
     made: Vec<Vec<str>>
-    /// The same for the hook that runs. What someone else saves meanwhile looks like it, so a list
-    /// only holds until the next run.
-    making: Vec<str>
     /// Files that changed during the run.
     moved: Vec<str>
     /// Set by the editor after it saved something, or to ask for a run.
@@ -113,7 +111,7 @@ struct LiveHooks {
 priv fn no_live_hooks() -> LiveHooks {
     LiveHooks {
         commands: Vec.new(), allowed: "", on: false, message: "", refusal: "", host: HookHost { root: "", env: Vec.new(), path: "", cmd_exe: "" }, log: "",
-        pace: new_pace(), known: Map.new(), version: 0u64, at: 0u64, task: .None, end: .None, results: Vec.new(), made: Vec.new(), making: Vec.new(), moved: Vec.new(), saved: false, held: false, news: 0u64,
+        pace: new_pace(), known: Map.new(), version: 0u64, at: 0u64, task: .None, end: .None, results: Vec.new(), made: Vec.new(), moved: Vec.new(), saved: false, held: false, news: 0u64,
     }
 }
 
@@ -213,7 +211,6 @@ priv fn note_sources(mut p: Preview) -> (Vec<str>, Vec<str>) needs { std.sys.Fs 
 /// on it.
 priv fn note_made(mut p: Preview, written: [str], by_person: bool) {
     for path in written {
-        if p.hooks.making.contains(path) { continue }
         for i in 0..p.hooks.made.len() {
             let kept: Vec<str> = Vec.new()
             for m in p.hooks.made[i] { if m != path { kept.push(m.clone()) } }
@@ -221,7 +218,7 @@ priv fn note_made(mut p: Preview, written: [str], by_person: bool) {
         }
         let content = false
         for dir in [p.cfg.posts_dir.clone(), p.cfg.pages_dir.clone(), p.cfg.docs_dir.clone()] { if path.starts_with("$dir/") { content = true } }
-        if content && p.hooks.pace.running && !by_person { p.hooks.making.push(path.clone()) }
+        if content && p.hooks.pace.running && !by_person { p.hooks.made[p.hooks.at].push(path.clone()) }
     }
 }
 
@@ -259,7 +256,6 @@ priv fn hooks_step(mut p: Preview, mut child: Vec<std.sys.IoChild>, now: u64) ne
             output = finish_hook(mut t, end)
         }
         p.hooks.results[p.hooks.at] = .Some(HookResult { failed: !(end is .Finished), output: output })
-        p.hooks.made[p.hooks.at] = std.mem.replace(mut p.hooks.making, Vec.new())
         p.hooks.task = .None
         p.hooks.end = .None
         if end is .Finished && p.hooks.at + 1u64 < p.hooks.commands.len() && !p.hooks.held {

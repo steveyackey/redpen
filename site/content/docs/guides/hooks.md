@@ -52,7 +52,7 @@ In `redpen serve` and `redpen edit`, all `before_build` hooks run again after a 
 - They start when files have not changed for a moment, and never run twice at the same time.
 - A program that writes the same content again starts nothing. When files keep changing after five runs in a row, redpen stops, names them, and waits for your next change.
 - When a hook fails, the terminal shows why. The site stays as it is, and the next change tries again.
-- The [editor](editor.md) says so too. **Show why** opens what the command printed, with **Run again** below it. A page that a hook wrote in its last run names the command, because the next run may replace what you change there.
+- The [editor](editor.md) says so too. **Show why** opens what the command printed, with **Run again** below it. A page that a hook wrote names the command, because the next run may replace what you change there.
 - Files that a command doesn't name are not watched. After a change to a script, or to a stylesheet that another one imports, save any page to start the hooks.
 - New commands in `site.yaml` need a new start of redpen, so that it can ask.
 
