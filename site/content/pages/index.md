@@ -1,7 +1,7 @@
 ---
 title: "redpen"
 description: "redpen is a static site generator for docs, sites, and blogs, written in Blood."
-updated: "2026-12-28"
+updated: "2026-12-30"
 ---
 
 {{< hero >}}
@@ -25,6 +25,13 @@ irm https://use-redpen.dev/install.ps1 | iex
 ```
 nix profile install github:steveyackey/redpen
 ```
+{{< /tab >}}
+{{< tab name="Agent" group="install" whole="true" >}}
+```
+Install redpen with the steps at https://use-redpen.dev/docs/start/install/index.md. Run `redpen skill print` and read what it says. Then ask me what kind of site I want, and build it with me.
+```
+
+Paste this into your coding agent. It installs redpen, reads its skill, and asks what you want to make.
 {{< /tab >}}
 {{< /tabs >}}
 {{< /hero-copy >}}

@@ -227,6 +227,11 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 /* Tabs: the choice is a radio button, so arrow keys work and no script is needed. */
 .tabs { display: flex; flex-wrap: wrap; gap: .25rem; }
 .tab { position: relative; display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 .875rem; border-radius: var(--pill); color: var(--muted); font-size: var(--t-s); font-weight: 600; cursor: pointer; }
+@media (max-width: 30rem) {
+  /* Four tabs in one row on a phone. */
+  .hero-copy .tabs { column-gap: 0; }
+  .hero-copy .tab { padding: 0 .5rem; }
+}
 .tab:hover { color: var(--strong); }
 .tab input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .tab-panel { order: 1; width: 100%; min-width: 0; }
@@ -242,6 +247,9 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .home-page pre code { font-size: inherit; }
 .home-page .code-box .copy { top: .625rem; right: .5rem; }
 .split .install { max-width: none; }
+.hero-copy .tab-panel > p { margin: .75rem 0 0; color: var(--muted); font-size: var(--t-s); }
+/* The prompt for an agent covers making the site too. */
+.hero-inner:has(.tab-whole :checked) .hero-more > :not(.small-print) { display: none; }
 .small-print > p { margin: .75rem 0 0; font-weight: 400; color: var(--muted); font-size: var(--t-xs); }
 .small-print a { color: var(--text-soft); }
 
