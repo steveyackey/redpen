@@ -425,7 +425,6 @@ test "languages: a site that uses the names of the settings and values for itsel
 test "languages: addresses work without `base_url`, and none leads to a file that isn't there" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
-        let yaml = std.sys.Fs.read_text("/s/site.yaml")?
         assert new_translation("/s", "de", "posts/p1.md").is_ok()
         pv_write("/s", "translations/de/posts/p1.md", "title: Eins\ndate: 2026-01-01", "Erstens.")?
         let with = dv_outputs("/s")?
