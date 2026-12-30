@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.20.0](https://github.com/steveyackey/redpen/compare/v0.19.0...v0.20.0) (2026-12-30)
+
+### Features
+
+* redpen update brings the site up to date too, and can be undone ([2c7ee1b](https://github.com/steveyackey/redpen/commit/2c7ee1ba4d286bb2b611102be1681cdb1e101403))
+
+### Bug Fixes
+
+* an update knows the site's own files, names lost redirects, and works without curl ([d5d5a88](https://github.com/steveyackey/redpen/commit/d5d5a88927a3d91e08836d53c979deb08c4452e9))
+* undo takes back exactly one update ([0587f1b](https://github.com/steveyackey/redpen/commit/0587f1b02fa657a30036e0f8e2b4896a54089909))
+
 ## [0.19.0](https://github.com/steveyackey/redpen/compare/v0.18.0...v0.19.0) (2026-12-30)
 
 ### Features
