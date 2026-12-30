@@ -75,6 +75,7 @@ async function updateDialog() {
   if (pages.includes('/')) list.value = '/';
   let side = 'after';
   let top = 0;
+  let back = false;
   const draw = () => {
     // A new page has no earlier look.
     now.disabled = added.includes(list.value);
@@ -82,21 +83,30 @@ async function updateDialog() {
     now.setAttribute('aria-pressed', String(side === 'now'));
     after.setAttribute('aria-pressed', String(side === 'after'));
     view.title = side === 'now' ? 'The page now' : 'The page after the update';
+    back = false;
     view.src = trialAddress(side, list.value);
   };
   const turn = (to) => { top = away() ? 0 : view.contentWindow.scrollY; side = to; draw(); };
   const now = h('button', { onclick: () => turn('now') }, 'Now');
   const after = h('button', { onclick: () => turn('after') }, 'After');
   view.onload = () => {
-    // Whoever was faster than this is brought back.
-    if (away()) return draw();
+    // Whoever was faster than this is brought back. Once, because the page may be gone, as when redpen has ended.
+    if (away()) {
+      if (!back) view.src = trialAddress(side, list.value);
+      back = true;
+      return;
+    }
     view.contentWindow.scrollTo(0, top);
     // A link would leave the two builds.
     view.contentDocument.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); }, true);
   };
   const update = h('button', { className: 'primary', onclick: async () => {
     update.disabled = true;
-    try { await changeTheme({}, 'The site has the newer theme.'); dialog.close(); } catch (error) { refuse('This site can’t be updated:', [error.message.replace(/; nothing was changed\.$/, '.')]); }
+    try { await changeTheme({}, 'The site has the newer theme.'); if (view.isConnected) dialog.close(); } catch (error) {
+      // Somebody may have closed the window meanwhile.
+      if (!view.isConnected) return toast(plainWords(error.message));
+      refuse('This site can’t be updated:', [error.message.replace(/; nothing was changed\.$/, '.')]);
+    }
   } }, 'Update site');
   dialog.className = 'full';
   show(
