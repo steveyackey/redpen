@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fast validation gate for redpen: sync checks, Blood check/test/lint, and
 # fresh example builds + audits in temporary directories. Steps that don't need
-# each other run side by side. All of them run to the end, so one run shows every failure.
+# each other run side by side. When one fails, the others beside it still finish and show their results.
 #
 # Usage:
 #   scripts/check.sh           run everything
@@ -21,13 +21,13 @@ usage() {
   cat <<'EOF'
 Usage: scripts/check.sh [--quick]
 
-Fast gate for the redpen repository. Side by side:
+Fast gate for the redpen repository. First, side by side:
   - scripts/sync-skill.sh, sync-theme.sh and sync-editor.sh with --check
   - scripts/sync-history.sh --check, and a test of that check (needs the release tags)
   - scripts/check-versions.sh
   - scripts/test-install.sh (what the installer does with arguments)
   - the stylesheets use their tokens (needs node)
-  - blood check, lint, and test, then 200 fixed cases of each property test
+  - blood check, lint, and test, one after another, then 200 fixed cases of each property test
 Then, unless --quick:
   - build + audit examples/blog, examples/docs, and site/ into temp dirs
   - check the links in the Markdown copies (needs node)

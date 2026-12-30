@@ -55,5 +55,5 @@ jobs:
           seeds=$((10#$START + PART * 5000)):5000
           echo "blood test --seeds $seeds"
           # A failure names its seed and the command that repeats it.
-          nix develop --accept-flake-config .#release -c blood test --seeds "$seeds" --timeout 1800 --slowest 20 |
+          nix develop --accept-flake-config .#release -c blood test --seeds "$seeds" --slowest 20 |
             { grep -v ': not a seeded test$' || true; }

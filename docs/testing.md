@@ -32,7 +32,7 @@
 4. **CLI tests:** run `redpen` commands with `std.sys.Stdio.Capture`, `std.sys.Env.Test`, and `MemFs`/TempDir for `build`, `serve` (local loopback requests where feasible), `search` (human/`--json`/filters/empty exit 0/errors exit 1), `audit` (pass/fail + `--json`), `new` (site/post/page/doc/section flags), `list`, `inspect --json` (docs/config/routes/sidebar), `check`, `bench`, `--json` error output; exit codes 0/1/2.
 5. **Performance checks:** `scripts/bench.sh` for end-to-end builds and A/B comparison, `blood bench` for the hot-path micro-benchmarks in `src/micro_bench.blood` (see `optimization.md`); `redpen bench` smoke test; regression ceiling on synthetic build; assert linear-ish scaling and output file counts. Also run `blood test --release`.
 6. **Built-site gates (examples, audit, sync, e2e):**
-   - `scripts/check.sh`: fast gate: `scripts/sync-skill.sh --check`, `scripts/sync-theme.sh --check`, `scripts/sync-editor.sh --check`, `scripts/sync-history.sh --check`, `blood check`, `blood test`, `blood lint`, side by side, then fresh `examples/blog` + `examples/docs` builds and `redpen audit` in temp dirs (`--quick` skips examples; re-execs via `nix develop` if needed). Run `scripts/sync-skill.sh` after editing the skill and `scripts/sync-theme.sh` after theme edits.
+   - `scripts/check.sh`: fast gate: `scripts/sync-skill.sh --check`, `scripts/sync-theme.sh --check`, `scripts/sync-editor.sh --check`, `scripts/sync-history.sh --check`, `blood check`, `blood lint`, `blood test`, then fresh `examples/blog` + `examples/docs` builds and `redpen audit` in temp dirs (`--quick` skips examples; re-execs via `nix develop` if needed). Run `scripts/sync-skill.sh` after editing the skill and `scripts/sync-theme.sh` after theme edits.
    - `scripts/sync-skill.sh --check` (fails on `src/skill_embed.blood` drift; also `checks.skill-sync` in flake)
    - `blood check`
    - `blood lint`
@@ -71,6 +71,6 @@
 - Fixed dates/fixtures; no network in tests (loopback-only `redpen serve` tests excepted); no wall-clock timestamps embedded in output.
 - Tests use `std.sys.MemFs` or `std.r#test.TempDir` and never write to the repo.
 - Avoid `let mut` (old syntax), use `priv fn` for test helpers when appropriate, avoid assertless tests, keep big tests split into focused cases.
-- A test that takes over a second holds up all others at the end. Share its cases out over several tests, which run side by side, as "a site from any release" in `src/theme_update_tests.blood` does.
+- Tests run side by side, so one long test holds up the whole run. Share the cases of a test that takes seconds out over several, as "a site from any release" in `src/theme_update_tests.blood` does.
 - Every module has sibling `*_tests.blood`; tests are fast and parallelizable.
 - Fixture sites for gates live in test-owned temp dirs / MemFs; examples (`examples/blog`, `examples/docs`) are verified by building + auditing them separately. Generated outputs under `public/` and `examples/*/public/` are never hand-edited or committed as fixtures.
