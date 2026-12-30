@@ -55,7 +55,8 @@ priv fn no_history() -> DocHistory { DocHistory { dir: "", live: Map.new(), seen
 priv fn is_full_path(dir: str, windows: bool) -> bool {
     if dir.starts_with("/") || !windows { return dir.starts_with("/") }
     let path = dir.replace("\\", "/")
-    path.starts_with("//") || (path.len() > 2u64 && path[1..3] == ":/")
+    // By bytes, `:` and `/`, because a slice could cut a letter in two.
+    path.starts_with("//") || (path.len() > 2u64 && path.byte(1u64) == 58u8 && path.byte(2u64) == 47u8)
 }
 
 /// The history of the site at `root`, in the user's folder for what programs keep.
