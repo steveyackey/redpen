@@ -64,6 +64,7 @@ test "page script: the light and dark switch waits for its script, and is only t
         script_site("/s", "page_script: true\ntheme:\n  switch: true\n")?
         let html = std.sys.Fs.read_text("/s/public/code/index.html")?
         assert html.contains("scheme-switch") && html.contains(" blocking=\"render\"")
+        assert html.contains("data-light=\"Switch to dark mode\" data-dark=\"Switch to light mode\"")
         assert audit_site("/s/public", true, true, "")?.problems.is_empty()
     }
 }

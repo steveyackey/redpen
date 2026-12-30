@@ -53,6 +53,8 @@ const THEME_NOTES: str = r#"
 0.15.0 templates/partials/docs-sidebar.html | On small screens, the page list is in the menu of the top bar.
 0.15.0 templates/partials/toc.html templates/partials/pagination.html templates/partials/search-panel.html | The same part as in the default theme, with the new look.
 0.15.0 templates/partials/page-script.html | The search panel and the Copy buttons have the corners of the new look.
+- templates/partials/icon.html templates/partials/scheme-switch.html | The light and dark button shows the mode you are in, and its name and tooltip say what a press does.
+- static/style.css | Only comments changed.
 "#
 
 /// The notes about `path` in `release`.

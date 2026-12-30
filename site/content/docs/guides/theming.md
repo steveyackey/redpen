@@ -41,7 +41,7 @@ theme:
 | `menu` | `icon`, `label` | The menu button on small screens: three lines, or with the word "Menu" |
 | `hero` | `left`, `center` | How the top of the home page is laid out |
 | `posts` | `cards`, `list` | How lists of posts look |
-| `switch` | `true`, `false` | A button for light and dark mode. It needs `page_script: true` |
+| `switch` | `true`, `false` | A button that shows the mode the page is in, and changes it. It needs `page_script: true` |
 | `tokens` | Names and values | Any [token](#css-tokens), such as `radius: 1rem` |
 | `css` | A list of files | [Your own stylesheets](#your-own-css) |
 
