@@ -1,0 +1,164 @@
+/// Rules that hold for any code in any language. The colors themselves are in `code_samples_tests.blood`.
+namespace redpen
+
+/// What is hard to read: marks that open or close something in at least one language, and text around them.
+priv const CODE_PIECES: str = "\"|'|`|\"\"\"|'''|\\|\\\"|\\\\|\n|\n\n|\r\n| |  |\t|/*|*/|//|#|--|--[[|]]|[[|<!--|-->|<![CDATA[|]]>|=begin\n|\n=end|<#|#>|;|:|::|,|.|..|=|==|=>|->|(|)|[|]|{|}|$${|#{|$$(|{$$|$$|@|@\"|\"@|$$\"|%w[|~r/|/|<|>|</|/>|<?php|<?=|?>|<script>|</script>|<style>|</style>|<p class=|<a b=\"|&amp;|&|<<EOF|<<~EOF|<<<EOF|EOF|\nEOF\n|---\n|```|```js\n|~~~|{{<|>}}|](|- |# |###|\n\n{|HTTP/1.1 200 OK|GET /a HTTP/1.1\n|Host: x|name|Name|NAME|a.b|x-y|$$name|@name|:name|name:|name = |if|def f|class|end|return|1|1.5e3|0xFF|10px|#fff|é|日本|🚀|\u{a0}|!|?|!important|@media |&:hover |-eq|-Name|\\\n|\t@echo|url(a|\0"
+
+priv fn random_code(mut state: u64, most: u64) -> str {
+    let pieces = CODE_PIECES.split("|")
+    let out = ""
+    state = prop_next(state)
+    for _ in 0..(state >> 16u64) % most {
+        state = prop_next(state)
+        out.push(pieces[(state >> 16u64) % pieces.len()])
+    }
+    out
+}
+
+/// Check the tags in highlighted code and take them away.
+priv fn code_without_tags(shown: str) -> str {
+    let classes = " keyword string comment number type function property parameter variable constant operator punctuation addition deletion info "
+    let out = ""
+    let at: u64 = 0u64
+    let open = false
+    while find_from(shown, at, "<") is .Some(tag) {
+        out.push(shown[at..tag])
+        if open {
+            assert shown.matches_at(tag, "</span>")
+            at = tag + 7u64
+        } else {
+            assert shown.matches_at(tag, "<span class=\"tok tok-")
+            let end = find_from(shown, tag, "\">") ?? 0u64
+            assert end > tag && classes.contains(" ${shown[tag + 21u64..end]} ")
+            at = end + 2u64
+        }
+        open = !open
+    }
+    assert !open
+    out.push(shown[at..shown.len()])
+    assert !out.contains(">") && !out.contains("\"")
+    html.decode_entities(out)
+}
+
+priv fn code_shown(language: str, code: str) -> str {
+    let open = "<pre><code class=\"language-$language\">"
+    let shown = highlight_code_blocks("$open${escape_html(code)}$CODE_CLOSE")
+    assert shown.starts_with(open) && shown.ends_with(CODE_CLOSE)
+    shown[open.len()..shown.len() - CODE_CLOSE.len()].clone()
+}
+
+/// One of `list`, another for each seed.
+priv fn some_language(mut state: u64, list: Vec<str>) -> str {
+    state = prop_next(state)
+    list[(state >> 16u64) % list.len()].clone()
+}
+
+test "code: any text in any language stays the same without its tags, across seeds" (seed: u64) {
+    let state = prop_next(seed)
+    let language = some_language(mut state, code_languages())
+    let code = random_code(mut state, 40u64)
+    let back = code_without_tags(code_shown(language, code))
+    if back != code { std.test.assert_eq("$language", back, code) }
+}
+
+test "code: more lines change no color above them, across seeds" (seed: u64) {
+    let state = prop_next(seed)
+    let own: Vec<str> = Vec.new()
+    for entry in CODE_NAMES.split("|") { own.push(entry.split(" ")[0].clone()) }
+    let language = some_language(mut state, own)
+    let above = "${random_code(mut state, 24u64)}\n"
+    let all = "$above${random_code(mut state, 24u64)}"
+    let shown = code_shown(language, above)
+    if !code_shown(language, all).starts_with(shown) { std.test.assert_eq("$language: ${dbg_text(all)}", code_shown(language, all), shown) }
+}
+
+priv fn dbg_text(code: str) -> str { code.replace("\n", "\\n").replace("\t", "\\t") }
+
+test "code: a line has its colors before the next one is known" {
+    let cases: Vec<(str, str, str)> = [
+        ("css", "a:hover,\n", "p { color: red }"), ("css", "color: red\n", "{"), ("scss", "a: b\n", "{ c: d }"),
+        ("go", "x := \"open\n", "y := 1 // \"a\""), ("java", "char c = 'x\n", "int y = 'a';"), ("ruby", "x = /open\n", "y /"),
+        ("hcl", "name\n", "= 1"), ("graphql", "id\n", ": ID"), ("ruby", "text = <<~EOF\n", "  a\nEOF\nx = 1"), ("markdown", "a `b\n", "c` d"),
+        ("html", "<p\n", "class=\"a\">"), ("http", "GET /\n", "Host: a"), ("dockerfile", "RUN a \\\n", "FROM b"), ("php", "$$a = 1;\n", "?><b>"),
+    ]
+    for (language, above, below) in cases { assert code_shown(language, "$above$below").starts_with(code_shown(language, above)) }
+    // A string that is never closed ends with its line.
+    std.test.assert_eq("unclosed", marked_code("go", "x := \"open\nreturn nil"), "x := ⟦string \"open⟧\n⟦keyword return⟧ ⟦constant nil⟧")
+}
+
+/// A lexer reads 2 KB in less than 15 million steps, half of them to look up words. One that starts a search over at each byte takes more.
+@budget(max_steps: 15000000)
+priv fn lex_in_step(language: str, code: str) -> u64 {
+    let runs: Vec<(u64, syntax.Tone)> = Vec.new()
+    lex_language(code, 0u64, code.len(), language, mut runs)
+    runs.len()
+}
+
+test "code: time grows with the length of the code" {
+    let pieces: Vec<str> = ["\"", "'", "`", "\\\"", "\"\\\"", "'\\\"", "/", "=/\\/", "<", "</", "<a \"", "<script>", "<!-", "<?", "<?=", "/*", "/* */", "(", "{", "$${\"", "\"#{", "\"$${", "$$(\"", "%w[", "~r/", "<<A\n", "<<~A\n", "<<<A\n", "#", "a:", "a : ", "a  ", "a=", "a.", "`` ` ", "](", "{{<", "```\n", "~~~\n", "- ", "---\n", "###\n", "\n", "\n\n", "\n\n{", "x", "é", "1", "1.", "-", "[", "&", ":", ";", "@", "$$", "://", "@media", "GET\n\n<"]
+    for entry in CODE_NAMES.split("|") {
+        let language = entry.split(" ")[0].clone()
+        for piece in pieces {
+            let code = std.text.repeat(piece, 2048u64 / piece.len())
+            assert lex_in_step(language, code) > 0u64
+        }
+    }
+}
+
+test "code: broken code in the middle of a character" {
+    for language in code_languages() {
+        for code in ["\\é", "\"\\é", "'\\é", "<p class=\"é", "<p type=\"é", "<é", "</é", "<script>é", "<script></é", "`é", "~r/é", "%w[é", "/é", "=/\\é", "#é", "@é", "$$é", ":é", "-é", ".é", "1é", "&é", "<<é", "<<~é", "```é", "---\né", "{{<é", "](é", "é:", "é=é", "É", "/*é", "url(é", "\n\né", "a é", "<?é", "\"$${é", "<a b=</", "<a b=<?php 1 ?>c", "\"$${\"é", "$$\"{é"] {
+            assert code_without_tags(code_shown(language, code)) == code
+        }
+    }
+}
+
+test "code: a list of languages to choose from, and every name on it has colors" {
+    let names = code_languages()
+    for language in ["css", "csharp", "dockerfile", "go", "html", "java", "markdown", "nix", "php", "python", "ruby", "typescript", "xml", "yaml"] { assert names.contains(language) }
+    for name in code_names() {
+        assert !code_language(name).is_empty() || !(syntax.lang_from_name(name) is .Plain) || name == "nix"
+        // Our own never stand in for one that `pkg/syntax` reads.
+        assert code_language(name).is_empty() || syntax.lang_from_name(name) is .Plain
+    }
+    let every: Set<str> = Set.new()
+    for name in code_names() { assert every.insert(name.clone()) }
+    assert code_language("C#") == "csharp" && code_language(" Terraform ") == "hcl" && code_language("golang") == "go"
+    for name in ["", " ", "|", "css|dart", "go golang", "text", "c", "docker-compose"] { assert code_language(name) == "" }
+}
+
+test "code: the languages from before keep their colors" {
+    let state: u64 = 28u64
+    let sum: u64 = 0u64
+    for language in ["blood", "rust", "swift", "kotlin", "javascript", "tsx", "python", "bash", "json", "c", "cpp", "objc", "sql", "yaml", "toml", "diff", "nix", "generic", "fish", "text", "unknown"] {
+        for _ in 0..200 {
+            let code = "${random_code(mut state, 30u64)}\nfn main() { let x: u8 = \"a\"; } # y\nSELECT 'x' FROM t -- z\nkey: [1, true]\n"
+            sum = std.hash.fnv1a("$sum${code_shown(language, code)}")
+        }
+    }
+    // Taken from redpen 0.24.0.
+    std.test.assert_eq("sum", "$sum", "7133640960345193461")
+}
+
+test "code: a misspelled language is told, and a real one is not" {
+    let told: Vec<(str, str)> = [("pyhton", "python"), ("javscript", "javascript"), ("typescrpt", "typescript"), ("Kotln", "kotlin"), ("dokerfile", "dockerfile"), ("jsno", "json"), ("ymal", "yaml"), ("terrafrom", "terraform")]
+    for (typed, meant) in told { std.test.assert_eq(typed, meant_code_language(typed) ?? "", meant) }
+    for name in code_names() { assert meant_code_language(name) is .None }
+    // Languages and names for output that other tools know, and redpen leaves without colors.
+    let real = "text plain plaintext txt none output log ascii mermaid math latex tex typst batch ada apl arduino asm awk ballerina basic bat batch cmd brainfuck cairo clojure clj cmake cobol coffee coffeescript coq rocq crystal csv tsv cuda cue curl cypher d dash delphi pascal djot dot graphviz ebnf bnf elm erlang erl fortran fsharp f# fennel gdscript gleam glsl gnuplot groovy gradle haml handlebars hbs haskell hs haxe hjson hlsl idris imba janet jinja jinja2 django jq jsonl jsonnet julia jl kdl kusto lean less liquid lisp elisp llvm logo matlab mojo move nim nu nushell ocaml odin openscad perl pl pkl plantuml prisma prolog proto protobuf pug puppet purescript qml r racket raku reasonml regex rst razor sas sass scheme solidity sol sparql stylus svelte systemd tcl tcsh twig v vala vb vbnet verilog vhdl vim viml vue wasm wat wgsl wit wolfram xquery angular astro abap actionscript apache applescript bicep bibtex codeowners http hurl po pot make gettext gherkin git-commit gitignore hack helm hy ignore jsx jssm just justfile lit luau marko metal narrat nextflow org polar pony postcss ql qss rel riscv rosmsg ron shaderlab smalltalk splunk ssh-config stata surql talon tasl templ turtle typespec vyper wenyan wikitext xsl zenscript"
+    let wrong: Vec<str> = Vec.new()
+    for name in real.split(" ") { if meant_code_language(name) is .Some(meant) { wrong.push("$name is not $meant") } }
+    std.test.assert_eq(std.text.join(wrong, ", "), "${wrong.len()}", "0")
+}
+
+test "check: a misspelled language is told, once for each page, and check still succeeds" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        assert cli_test_new_site("/site") == 0u8
+        std.sys.write_text("/site/content/pages/code.md", "---\ntitle: Code\n---\n\n```pyhton title=\"a.py\"\nx = 1\n```\n\n```pyhton\ny\n```\n\n```text\nz\n```\n\n```cobol\nz\n```\n")?
+        let checked = cli_test_run(["check", "/site"])
+        assert checked.0 == 0u8
+        assert checked.1.contains("1 warning(s):\n  - a code block has no colors, because its language is `pyhton`. Did you mean `python`?: content/pages/code.md\n")
+        assert cli_test_run(["build", "/site"]).0 == 0u8
+        assert std.sys.Fs.read_text("/site/public/code/index.html")?.contains("<code class=\"language-pyhton\">x = 1\n</code>")
+    }
+}

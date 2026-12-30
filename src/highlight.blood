@@ -62,10 +62,10 @@ priv fn highlight_code(code: str, lang: str, mut out: str) {
     }
 }
 
-/// Nix, which `pkg/syntax` does not lex. A run over several lines gets a span on each.
-priv fn highlight_nix(code: str, mut out: str) {
+/// Write runs of `code`, for languages that `pkg/syntax` does not lex. A run over several lines gets a span on each.
+priv fn highlight_runs(code: str, runs: Vec<(u64, syntax.Tone)>, mut out: str) {
     let from: u64 = 0u64
-    for (end, tone) in nix_runs(code) {
+    for (end, tone) in runs {
         while from < end {
             let line_end = std.num.min(find_from(code, from, "\n") ?? end, end)
             if line_end > from { push_token(mut out, code[from..line_end], tone) }
@@ -79,10 +79,9 @@ priv fn highlight_nix(code: str, mut out: str) {
 }
 
 /// Finds `<pre><code class="language-LANG">...</code></pre>` blocks, decodes
-/// the HTML-escaped code, lexes it with `pkg/syntax`, and re-escapes each token
-/// inside `<span class="tok tok-NAME">`. Blocks with an unsupported language
-/// (including HTML, XML, and CSS, which `pkg/syntax` does not lex) are left
-/// exactly as rendered by Markdown. The fast path returns `src` unchanged when
+/// the HTML-escaped code, lexes it with `pkg/syntax`, `nix_syntax.blood`, or
+/// `code_lexer.blood`, and re-escapes each token inside `<span class="tok tok-NAME">`.
+/// Blocks in an unknown language are left exactly as rendered by Markdown. The fast path returns `src` unchanged when
 /// there are no fenced code blocks.
 pub fn highlight_code_blocks(src: str) -> str {
     if find_from(src, 0u64, CODE_OPEN) is .None { return src.clone() }
@@ -98,7 +97,8 @@ pub fn highlight_code_blocks(src: str) -> str {
         let lang = lang_text.trim().clone()
         let lang_kind = syntax.lang_from_name(lang)
         let is_nix = ascii_lower(lang) == "nix"
-        if lang_kind is .Plain && !is_nix {
+        let own = if lang_kind is .Plain && !is_nix { code_language(lang) } else { "" }
+        if lang_kind is .Plain && !is_nix && own.is_empty() {
             search = attr_end + CODE_ATTR_END.len()
             continue
         }
@@ -107,7 +107,15 @@ pub fn highlight_code_blocks(src: str) -> str {
         out.push(src[cursor..open_pos])
         out.push(src[open_pos..body_start])
         let code = html.decode_entities(src[body_start..body_end].clone())
-        if is_nix { highlight_nix(code, mut out) } else { highlight_code(code, lang, mut out) }
+        if is_nix {
+            highlight_runs(code, nix_runs(code), mut out)
+        } else if !own.is_empty() {
+            let runs: Vec<(u64, syntax.Tone)> = Vec.with_capacity(64u64)
+            lex_language(code, 0u64, code.len(), own, mut runs)
+            highlight_runs(code, runs, mut out)
+        } else {
+            highlight_code(code, lang, mut out)
+        }
         out.push(CODE_CLOSE)
         cursor = body_end + CODE_CLOSE.len()
         search = cursor

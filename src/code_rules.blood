@@ -1,0 +1,376 @@
+/// The languages that code blocks can have, and what the lexer in `code_lexer.blood` has to know of each.
+/// To add one, name it in `CODE_NAMES` and `CODE_LANGUAGES`, and give it rules in `code_rules`.
+namespace redpen
+
+/// The languages of `pkg/syntax`, and Nix, with their other names. Each is `name other other`.
+priv const PACKAGE_NAMES: str = "blood|rust rs|swift|kotlin kt kts|javascript js jsx mjs cjs|typescript ts tsx mts cts|python py python3 py3|bash sh shell zsh ksh fish console|json jsonc json5|c h|cpp c++ cc cxx hpp hxx|objective-c objectivec objc obj-c m mm|sql mysql postgresql postgres sqlite sqlite3 plsql tsql|yaml yml|toml|diff patch udiff|nix"
+
+/// The languages that redpen reads itself, the same way.
+priv const CODE_NAMES: str = "css|csharp cs c#|dart|dockerfile docker containerfile|elixir ex exs|env dotenv|go golang|graphql gql|hcl terraform tf tfvars|html htm xhtml vue svelte|http|ini properties editorconfig gitconfig|java|less|lua|makefile make mk|markdown md mdx|nginx|php|powershell ps1 pwsh posh|ruby rb|scala sc|scss|xml svg rss atom xsd xsl xslt|zig"
+
+/// The language that `name` stands for in `CODE_NAMES`, or nothing.
+priv fn code_language(name: str) -> str {
+    let low = ascii_lower(name.trim())
+    if low.is_empty() || low.contains(" ") || low.contains("|") { return "" }
+    for entry in CODE_NAMES.split("|") {
+        let first = entry.find(" ") ?? entry.len()
+        if entry[0u64..first] == low || " $entry ".contains(" $low ") { return entry[0u64..first].clone() }
+    }
+    ""
+}
+
+/// Every name that gives a code block colors. The first names of `code_languages` are the ones to offer.
+priv fn code_names() -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for entry in "$PACKAGE_NAMES|$CODE_NAMES".split("|") { for name in entry.split(" ") { out.push(name.clone()) } }
+    out
+}
+
+/// The languages with colors, one name for each, for a list to choose from.
+priv fn code_languages() -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for entry in "$PACKAGE_NAMES|$CODE_NAMES".split("|") { out.push(entry[0u64..entry.find(" ") ?? entry.len()].clone()) }
+    out.sort()
+    out
+}
+
+/// Names one slip away from one that has colors, but right as they are.
+priv const NO_COLOR_NAMES: str = " text plain plaintext haml dash cmake sass jsonl jsonnet hjson just fsharp batch scheme racket basic perl pascal latex julia "
+
+/// The name that someone who wrote `name` meant, when it is close to one that has colors.
+priv fn meant_code_language(name: str) -> Option<str> {
+    let low = ascii_lower(name.trim())
+    let letters = search_letters(low, 24u64)
+    if letters.len() < 4u64 || letters.len() > 20u64 || NO_COLOR_NAMES.contains(" $low ") { return .None }
+    let best = ""
+    let least: u64 = if letters.len() < 8u64 { 2u64 } else { 3u64 }
+    for known in code_names() {
+        if known.len() < 4u64 { continue }
+        let (edits, _start) = search_edits(letters, search_letters(known, 24u64))
+        if edits == 0u64 { return .None }
+        if edits < least {
+            least = edits
+            best = known.clone()
+        }
+    }
+    if best.is_empty() { .None } else { .Some(best) }
+}
+
+/// Code blocks of `b` in a language that is misspelled.
+priv fn code_language_warnings(b: SiteBuild) -> Vec<AuditWarning> {
+    let out: Vec<AuditWarning> = Vec.new()
+    for d in site_docs(b) {
+        if !d.stand_in.is_empty() { continue }
+        let at: u64 = 0u64
+        while find_from(d.html, at, CODE_OPEN) is .Some(open) {
+            at = open + CODE_OPEN.len()
+            let end = find_from(d.html, at, "\"") ?? break
+            let name = html.decode_entities(d.html[at..end].clone())
+            if meant_code_language(name) is .Some(meant) { warn_once(mut out, "a code block has no colors, because its language is `$name`. Did you mean `$meant`?", doc_file(b.cfg, d)) }
+            at = end
+        }
+    }
+    for i in 0..b.languages.len() { out.append_move(code_language_warnings(b.languages[i])) }
+    out
+}
+
+/// One kind of string.
+priv struct CodeQuote {
+    open: str
+    close: str
+    /// The byte that takes the meaning from the next one, or 0.
+    escape: u8 = '\\'
+    /// Whether it can go on over a line break.
+    lines: bool = false
+    /// What starts code inside it, such as `${`.
+    hole: str = ""
+}
+
+/// What `lex_code` knows of a language. Lists of words have a space around each word.
+priv struct CodeRules {
+    keywords: str = ""
+    types: str = ""
+    constants: str = " true false null "
+    /// Keywords only at the start of a statement, in lower case. `*` is any word.
+    first: str = ""
+    /// After these, a new statement starts.
+    ends: str = "\n"
+    /// Keywords that a new name follows.
+    defines: str = ""
+    comments: Vec<str>
+    /// Starts like a comment, but is none.
+    no_comment: str = ""
+    /// The marks of a comment that can hold line breaks.
+    block_open: str = ""
+    block_close: str = ""
+    nested: bool = false
+    quotes: Vec<CodeQuote>
+    /// Bytes in names besides letters, digits, and `_`.
+    names: str = ""
+    /// Whether a name after `.` belongs to what is before it.
+    dots: bool = true
+    /// Whether `Name` is a type and `NAME` a constant.
+    capitals: bool = true
+    /// Whether keywords can have capitals.
+    any_case: bool = false
+    /// Whether most of the text is no code: a comment, quote, or number starts only after a space.
+    loose: bool = false
+    /// Whether `$name` is a variable.
+    dollar: bool = false
+    /// What `@name` is, or `.Plain`.
+    at_name: syntax.Tone = .Plain
+    /// What follows a name that gets a value: `:`, `=`, or both.
+    sets: str = ""
+    /// `[section]` lines, with settings only at the start of a line.
+    sections: bool = false
+    /// `:name` is a constant.
+    symbols: bool = false
+    /// `/…/` can be a pattern.
+    patterns: bool = false
+    /// What starts a list or string with its own closing mark, such as `%w[…]`.
+    marked: u8 = 0
+    /// What starts a text that ends at a line with its name, such as `<<EOF`.
+    heredoc: str = ""
+    /// `-name` is a parameter.
+    dashes: bool = false
+    /// `name:` at the start of a line is a target.
+    targets: bool = false
+    /// `#name` at the start of a line is a keyword.
+    hash_words: bool = false
+}
+
+priv fn plain_quote(mark: str) -> CodeQuote { CodeQuote { open: mark.clone(), close: mark.clone() } }
+
+priv fn long_quote(mark: str, hole: str) -> CodeQuote { CodeQuote { open: mark.clone(), close: mark.clone(), lines: true, hole: hole.clone() } }
+
+priv fn slash_comments() -> CodeRules { CodeRules { comments: ["//"], block_open: "/*", block_close: "*/", quotes: [plain_quote("\""), plain_quote("'")] } }
+
+priv fn hash_comments() -> CodeRules { CodeRules { comments: ["#"], quotes: [plain_quote("\""), plain_quote("'")] } }
+
+/// The rules of `language`, a first name in `CODE_NAMES`. Those with a lexer of their own have none.
+priv fn code_rules(language: str) -> CodeRules {
+    match language {
+        "go" => CodeRules {
+            keywords: " break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var ",
+            types: " any bool byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr ",
+            constants: " true false nil iota ",
+            quotes: [plain_quote("\""), CodeQuote { open: "`", close: "`", escape: 0u8, lines: true }, plain_quote("'")],
+            sets: ":",
+            ..slash_comments()
+        },
+        "java" => CodeRules {
+            keywords: " abstract assert break case catch class continue default do else enum extends final finally for goto if implements import instanceof interface native new non-sealed package permits private protected public record return sealed static strictfp super switch synchronized this throw throws transient try var volatile when while yield ",
+            types: " boolean byte char double float int long short void ",
+            at_name: .Function,
+            quotes: [long_quote("\"\"\"", ""), plain_quote("\""), plain_quote("'")],
+            ..slash_comments()
+        },
+        "csharp" => CodeRules {
+            keywords: " abstract as async await base break case catch checked class const continue default delegate do else enum event explicit extern finally fixed for foreach from get global goto group if implicit in init interface internal into is join let lock namespace new not operator or orderby out override params partial private protected public readonly record ref required return scoped sealed select set sizeof stackalloc static struct switch this throw try typeof unchecked unsafe using value var virtual volatile when where while with yield and ",
+            types: " bool byte char decimal double dynamic float int long nint nuint object sbyte short string uint ulong ushort void ",
+            quotes: [
+                CodeQuote { open: "$$\"\"\"", close: "\"\"\"", escape: 0u8, lines: true, hole: "{" },
+                CodeQuote { open: "\"\"\"", close: "\"\"\"", escape: 0u8, lines: true },
+                CodeQuote { open: "$$@\"", close: "\"", escape: 0u8, lines: true, hole: "{" },
+                CodeQuote { open: "@$$\"", close: "\"", escape: 0u8, lines: true, hole: "{" },
+                CodeQuote { open: "@\"", close: "\"", escape: 0u8, lines: true },
+                CodeQuote { open: "$$\"", close: "\"", hole: "{" },
+                plain_quote("\""),
+                plain_quote("'"),
+            ],
+            hash_words: true,
+            ..slash_comments()
+        },
+        "php" => CodeRules {
+            keywords: " abstract and array as break callable case catch class clone const continue declare default do echo else elseif empty enddeclare endfor endforeach endif endswitch endwhile enum exit extends final finally fn for foreach function global goto if implements include include_once instanceof insteadof interface isset list match namespace new or print private protected public readonly require require_once return static switch throw trait try unset use while xor yield ",
+            types: " bool float int iterable mixed never object string void self parent ",
+            constants: " true false null TRUE FALSE NULL ",
+            comments: ["//", "#"],
+            no_comment: "#[",
+            quotes: [CodeQuote { open: "\"", close: "\"", lines: true, hole: "{$$" }, long_quote("'", "")],
+            dollar: true,
+            heredoc: "<<<",
+            dots: false,
+            defines: " function ",
+            ..slash_comments()
+        },
+        "ruby" => CodeRules {
+            keywords: " BEGIN END alias and begin break case class def defined? do else elsif end ensure extend for if in include module next not or prepend private protected public raise redo require require_relative rescue retry return self super then undef unless until when while yield attr_accessor attr_reader attr_writer ",
+            constants: " true false nil __FILE__ __LINE__ ",
+            defines: " def ",
+            block_open: "=begin",
+            block_close: "=end",
+            quotes: [long_quote("\"", "#{"), long_quote("'", ""), CodeQuote { open: "`", close: "`", hole: "#{" }],
+            dollar: true,
+            at_name: .Property,
+            sets: ":",
+            symbols: true,
+            patterns: true,
+            marked: '%',
+            heredoc: "<<",
+            ..hash_comments()
+        },
+        "elixir" => CodeRules {
+            keywords: " after alias and case catch cond def defdelegate defexception defguard defimpl defmacro defmacrop defmodule defoverridable defp defprotocol defstruct do else end fn for if import in not or quote raise receive require rescue super throw try unless unquote use when with ",
+            constants: " true false nil __MODULE__ ",
+            defines: " def defp defmacro defmacrop ",
+            quotes: [long_quote("\"\"\"", "#{"), long_quote("'''", "#{"), long_quote("\"", "#{"), long_quote("'", "#{")],
+            at_name: .Property,
+            sets: ":",
+            symbols: true,
+            marked: '~',
+            ..hash_comments()
+        },
+        "powershell" => CodeRules {
+            keywords: " begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for foreach from function hidden if in param process return static switch throw trap try until using while -eq -ne -gt -ge -lt -le -like -notlike -match -notmatch -contains -notcontains -in -notin -replace -split -join -is -isnot -as -and -or -not -xor -f ",
+            types: " bool byte char datetime decimal double float hashtable int int32 int64 long object pscustomobject psobject regex string switch void xml array guid timespan ",
+            constants: " $$true $$false $$null ",
+            defines: " function ",
+            block_open: "<#",
+            block_close: "#>",
+            quotes: [
+                CodeQuote { open: "@\"", close: "\"@", escape: '`', lines: true, hole: "$$(" },
+                CodeQuote { open: "@'", close: "'@", escape: 0u8, lines: true },
+                CodeQuote { open: "\"", close: "\"", escape: '`', lines: true, hole: "$$(" },
+                CodeQuote { open: "'", close: "'", escape: 0u8, lines: true },
+            ],
+            names: "-",
+            any_case: true,
+            dollar: true,
+            dashes: true,
+            ..hash_comments()
+        },
+        "dockerfile" => CodeRules {
+            keywords: " AS ",
+            first: " add arg cmd copy entrypoint env expose from healthcheck label maintainer onbuild run shell stopsignal user volume workdir ",
+            constants: "",
+            capitals: false,
+            loose: true,
+            dots: false,
+            dollar: true,
+            sets: "=",
+            ..hash_comments()
+        },
+        "hcl" => CodeRules {
+            keywords: " for if in else endif endfor ",
+            first: " resource data variable output provider module terraform locals backend required_providers moved import removed check dynamic lifecycle provisioner connection ",
+            types: " string number bool any list set map object tuple ",
+            comments: ["#", "//"],
+            block_open: "/*",
+            block_close: "*/",
+            quotes: [CodeQuote { open: "\"", close: "\"", hole: "$${" }],
+            names: "-",
+            capitals: false,
+            sets: "=",
+            heredoc: "<<",
+            ..hash_comments()
+        },
+        "ini" => CodeRules {
+            constants: " true false null yes no on off ",
+            comments: ["#", ";"],
+            names: "-.",
+            capitals: false,
+            loose: true,
+            dots: false,
+            sets: ":=",
+            sections: true,
+            ..hash_comments()
+        },
+        "env" => CodeRules {
+            first: " export ",
+            names: "-.",
+            capitals: false,
+            loose: true,
+            dots: false,
+            dollar: true,
+            sets: "=",
+            quotes: [long_quote("\"", ""), long_quote("'", "")],
+            ..hash_comments()
+        },
+        "graphql" => CodeRules {
+            keywords: " directive enum extend fragment implements input interface mutation on query repeatable scalar schema subscription type union ",
+            types: " Boolean Float ID Int String ",
+            quotes: [long_quote("\"\"\"", ""), plain_quote("\"")],
+            dollar: true,
+            at_name: .Function,
+            sets: ":",
+            ..hash_comments()
+        },
+        "lua" => CodeRules {
+            keywords: " and break do else elseif end for function goto if in local not or repeat return then until while ",
+            constants: " true false nil ",
+            comments: ["--"],
+            block_open: "--[[",
+            block_close: "]]",
+            quotes: [plain_quote("\""), plain_quote("'"), CodeQuote { open: "[[", close: "]]", escape: 0u8, lines: true }],
+            capitals: false,
+            ..slash_comments()
+        },
+        "scala" => CodeRules {
+            keywords: " abstract case catch class def derives do else end enum export extends extension final finally for given if implicit import inline lazy match new object opaque open override package private protected return sealed super then this throw trait transparent try type using val var while with yield ",
+            defines: " def ",
+            nested: true,
+            at_name: .Function,
+            quotes: [
+                CodeQuote { open: "s\"\"\"", close: "\"\"\"", escape: 0u8, lines: true, hole: "$${" },
+                CodeQuote { open: "f\"\"\"", close: "\"\"\"", escape: 0u8, lines: true, hole: "$${" },
+                CodeQuote { open: "\"\"\"", close: "\"\"\"", escape: 0u8, lines: true },
+                CodeQuote { open: "s\"", close: "\"", hole: "$${" },
+                CodeQuote { open: "f\"", close: "\"", hole: "$${" },
+                plain_quote("\""),
+                plain_quote("'"),
+            ],
+            ..slash_comments()
+        },
+        "dart" => CodeRules {
+            keywords: " abstract as assert async await base break case catch class const continue covariant default deferred do else enum export extends extension external factory final finally for get hide if implements import in interface is late library mixin new of on operator part required rethrow return sealed set show static super switch sync this throw try typedef var when while with yield ",
+            types: " bool double dynamic int num void ",
+            nested: true,
+            at_name: .Function,
+            sets: ":",
+            quotes: [
+                CodeQuote { open: "r'", close: "'", escape: 0u8 },
+                CodeQuote { open: "r\"", close: "\"", escape: 0u8 },
+                long_quote("'''", "$${"),
+                long_quote("\"\"\"", "$${"),
+                CodeQuote { open: "'", close: "'", hole: "$${" },
+                CodeQuote { open: "\"", close: "\"", hole: "$${" },
+            ],
+            ..slash_comments()
+        },
+        "zig" => CodeRules {
+            keywords: " addrspace align allowzero and anyframe asm break callconv catch comptime const continue defer else enum errdefer error export extern fn for if inline linksection noalias noinline nosuspend opaque or orelse packed pub resume return struct suspend switch test threadlocal try union unreachable var volatile while ",
+            types: " anyerror anyopaque anytype bool comptime_float comptime_int c_char c_int c_long c_uint f16 f32 f64 f80 f128 i8 i16 i32 i64 i128 isize noreturn type u1 u2 u4 u8 u16 u32 u64 u128 usize void ",
+            constants: " true false null undefined ",
+            at_name: .Function,
+            block_open: "",
+            block_close: "",
+            quotes: [plain_quote("\""), plain_quote("'"), CodeQuote { open: "\\\\", close: "\n", escape: 0u8 }],
+            ..slash_comments()
+        },
+        "makefile" => CodeRules {
+            first: " include -include sinclude ifeq ifneq ifdef ifndef else endif define endef export unexport override vpath ",
+            constants: "",
+            names: "-./%",
+            capitals: false,
+            loose: true,
+            dots: false,
+            sets: "=",
+            sections: true,
+            targets: true,
+            ..hash_comments()
+        },
+        "nginx" => CodeRules {
+            first: "*",
+            ends: ";{}",
+            constants: " on off ",
+            capitals: false,
+            loose: true,
+            dots: false,
+            dollar: true,
+            quotes: [long_quote("\"", ""), long_quote("'", "")],
+            ..hash_comments()
+        },
+        _ => slash_comments(),
+    }
+}

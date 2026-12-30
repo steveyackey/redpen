@@ -82,7 +82,7 @@ test "kbd renders escaped inline text without paragraph wrapper" {
 test "shortcodes inside fenced and inline code are not processed" {
     let fenced = render_markdown("```markdown\n{{< kbd >}}Ctrl+K{{< /kbd >}}\n```\n\nAfter {{< kbd >}}OK{{< /kbd >}}")
     assert !fenced.contains("<kbd>Ctrl+K</kbd>")
-    assert fenced.contains("{{&lt; kbd &gt;}}Ctrl+K")
+    assert fenced.contains("<span class=\"tok tok-function\">{{&lt; kbd &gt;}}</span>Ctrl+K")
     assert fenced.contains("<kbd>OK</kbd>")
 
     let inline = render_markdown("Use `{{< kbd >}}raw{{< /kbd >}}` and {{< kbd >}}live{{< /kbd >}}.")
