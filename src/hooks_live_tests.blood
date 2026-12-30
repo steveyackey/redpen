@@ -142,6 +142,28 @@ test "live hooks: a failure is told, the site stays, and the next change tries a
     }
 }
 
+test "live hooks: ones that are added or repaired later say that they wait (A6)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        for (from, why) in [("", ""), ("hooks:\n  before_build: [say one, 'a | b']\n", ""), ("hooks:\n  before_build: say three\n", "not allowed")] {
+            hk_site("/s", from)?
+            let p = Preview.open("/s", true)
+            p.hooks = live_hooks(p.cfg.hooks, hook_host("/s")?, "/log", why)
+            hold_new_commands(mut p)
+            assert p.hooks.message == why
+            let yaml = hk_text("/s/site.yaml")
+            write_text_file("/s", "site.yaml", "${yaml[0..yaml.len() - from.len()]}hooks:\n  before_build: say one\n")?
+            let _ = Preview.refresh(mut p)
+            hold_new_commands(mut p)
+            assert p.hooks.message.contains("start redpen again")
+            write_text_file("/s", "site.yaml", yaml)?
+            let _ = Preview.refresh(mut p)
+            hold_new_commands(mut p)
+            assert p.hooks.message == why
+        }
+        assert !std.sys.Fs.exists("/ran")?
+    }
+}
+
 test "live hooks: other commands in site.yaml wait for a new start (N1)" {
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let p = hl_open("[say one]")?

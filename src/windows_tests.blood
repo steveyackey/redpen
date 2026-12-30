@@ -21,6 +21,11 @@ test "windows: relative paths cannot leave their directory" {
     assert safe_rel_path_on(false, "../x") is .None
 }
 
+test "windows: a folder holds what is below it, with either slash" {
+    assert is_within_on(true, "C:\\u\\s", "C:\\u") && is_within_on(true, "C:/u/s/a.md", "C:\\u\\s") && is_within_on(true, "C:\\u", "C:\\")
+    assert !is_within_on(true, "C:\\users", "C:\\u") && !is_within_on(false, "/u\\s", "/u") && is_within_on(false, "/u/s", "/")
+}
+
 test "windows: backslashes in arguments name content sources" {
     assert cli_slashes(true, "guides\\intro.md") == "guides/intro.md"
     assert cli_slashes(false, "a\\b") == "a\\b"

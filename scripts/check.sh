@@ -129,6 +129,7 @@ finish_steps
 
 if [ "$QUICK" -eq 0 ]; then
   # The blog shows every Markdown feature, bare links included, so warnings may stay there.
+  start "smoke: serve, edit, and hooks over HTTP" scripts/smoke.sh "$TMP/redpen"
   start "build + audit examples/blog" site blog examples/blog
   start "build + audit examples/docs" site docs examples/docs --strict
   start "build + audit site" site site site --strict

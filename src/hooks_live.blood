@@ -81,6 +81,8 @@ struct LiveHooks {
     on: bool
     /// Why they do not run, for people.
     message: str
+    /// Why nobody allowed them.
+    refusal: str
     host: HookHost
     log: str
     pace: HookPace
@@ -105,7 +107,7 @@ struct LiveHooks {
 
 priv fn no_live_hooks() -> LiveHooks {
     LiveHooks {
-        commands: Vec.new(), allowed: "", on: false, message: "", host: HookHost { root: "", env: Vec.new(), path: "", cmd_exe: "" }, log: "",
+        commands: Vec.new(), allowed: "", on: false, message: "", refusal: "", host: HookHost { root: "", env: Vec.new(), path: "", cmd_exe: "" }, log: "",
         pace: new_pace(), known: Map.new(), version: 0u64, at: 0u64, task: .None, end: .None, results: Vec.new(), made: Vec.new(), moved: Vec.new(), saved: false, held: false,
     }
 }
@@ -114,9 +116,11 @@ priv fn no_live_hooks() -> LiveHooks {
 priv fn live_hooks(hooks: Hooks, host: HookHost, log: str, refusal: str) -> LiveHooks {
     let h = no_live_hooks()
     h.commands = hooks.before.clone()
-    h.allowed = hook_commands(hooks)
+    // With a mistake in the settings, not all of them were read.
+    h.allowed = if hooks.problems.is_empty() { hook_commands(hooks) } else { "" }
     h.on = refusal.is_empty() && hooks.problems.is_empty() && !hooks.before.is_empty()
     h.message = refusal.clone()
+    h.refusal = refusal.clone()
     h.host = host.clone()
     h.log = log.clone()
     for _ in hooks.before {
@@ -274,10 +278,13 @@ priv fn hooks_step(mut p: Preview, mut child: Vec<std.sys.IoChild>, now: u64) ne
 
 /// Commands that nobody allowed never run, so other ones in `site.yaml` wait for a new start.
 priv fn hold_new_commands(mut p: Preview) needs { std.sys.Stdio } {
-    let held = p.config_error is .None && hook_commands(p.cfg.hooks) != p.hooks.allowed
+    let now = p.cfg.hooks
+    // Where none may run, only ones that could run are worth a message.
+    let runs = p.hooks.on || (!now.before.is_empty() && now.problems.is_empty())
+    let held = runs && p.config_error is .None && hook_commands(now) != p.hooks.allowed
     if held == p.hooks.held { return }
     p.hooks.held = held
-    p.hooks.message = if held { "`hooks` in site.yaml changed, so no hook runs until you start redpen again." } else { "" }
+    p.hooks.message = if held { "`hooks` in site.yaml changed, so no hook runs until you start redpen again." } else { p.hooks.refusal.clone() }
     if held { cli_eprintln("note: ${p.hooks.message}") }
 }
 
@@ -291,7 +298,7 @@ priv fn start_live_hook(mut p: Preview, mut child: Vec<std.sys.IoChild>, at: u64
         .Ok(cmd) => try {
             // A stand-in in tests has nothing to wait for.
             if std.sys.allows_native_spawn() { child.push_linear(spawn_hook(cmd)?) } else { p.hooks.end = .Some(exit_text(std.sys.Process.run_status(cmd)?.status)) }
-        } catch { std.sys.IoError { kind, path } => p.hooks.end = .Some(.Failed(start_problem(words[0], kind, path))) },
+        } catch { std.sys.IoError { kind, path } => p.hooks.end = .Some(.Failed(start_problem(words[0], p.hooks.host, kind, path))) },
     }
 }
 

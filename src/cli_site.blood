@@ -24,8 +24,11 @@ priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.
         .No(why) => return .Refused(why.clone()),
     }
     if !run { return .Built(build_site(opts.root, opts.out, opts.drafts)?, cli_out_dir(opts, cfg)) }
+    // Before the build starts threads; see `watch_early`.
+    let stop = std.sys.Signals.open(stop_signals(true))?
+    defer std.sys.Signals.close(move stop) ?? ()
     let host = hook_host(opts.root)?
-    match run_hooks(hooks.before, "before_build", "", host)? {
+    match run_hooks(hooks.before, "before_build", "", host, stop)? {
         .Finished => {},
         .Failed(why) => return .Refused(why.clone()),
         .Interrupted => return .Stopped,
@@ -33,8 +36,9 @@ priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.
     let built_as = load_config(opts.root)?
     let out = cli_out_dir(opts, built_as)
     let built = write_site(opts.root, opts.out, opts.drafts, .None)?
+    if told_to_stop(stop) { return .Stopped }
     if hooks.after.len() > 0u64 {
-        match run_after_hooks(hooks, built_as, out, built.hashed, host)? {
+        match run_after_hooks(hooks, built_as, out, built.hashed, host, stop)? {
             .Finished => {},
             .Failed(why) => return .Refused(why.clone()),
             .Interrupted => return .Stopped,
@@ -96,6 +100,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, st
         let start = std.perf.now_ns()
         let source: ServeSource = ServeSource.files("")
         let counts = (0u64, 0u64, 0u64)
+        let early = Vec.new_linear<std.sys.SignalWatcher>()
+        defer early.drain_with { move w => std.sys.Signals.close(move w) ?? () }
         let tmp = std.r#test.TempDir.with_prefix("redpen-serve")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         if opts.out is .Some(out) {
@@ -109,6 +115,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, st
             source.at = site_path(load_config(root)?.base_url)
         } else {
             let hooks = open_live_hooks(opts, load_config(root)?, "${tmp.path()}/output")?
+            // After the question, so that Ctrl+C answers it too.
+            watch_early(hooks.on, mut early)?
             let site = Preview.open(root, opts.drafts)
             if site.error is .Some(message) {
                 // A hook may make what is missing.
@@ -121,6 +129,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, st
         }
         let at = site_path(load_config(root)?.base_url)
         let ready_ns = std.perf.now_ns() - start
+        if early.len() > 0u64 && told_to_stop(early[0u64]) { return 0u8 }
         let plan = plan_listening("serve", opts.host, opts.names, opts.port)?
         let listener = std.sys.Net.listen(plan.address, std.sys.ListenOptions {})?
         let url = "${plan.url}$at/"
@@ -171,13 +180,21 @@ priv fn open_browser(url: str) needs { std.sys.Process, std.sys.Env } {
 priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Signals, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "edit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let json = opts.json
-    let site = Preview.open(opts.root, true)
-    if site.config_error is .Some(message) { return cli_fail(json, message) }
-    let error = site.error.clone()
     try {
         let tmp = std.r#test.TempDir.with_prefix("redpen-edit")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        site.hooks = open_live_hooks(opts, site.cfg, "${tmp.path()}/output")?
+        // `Preview.open` says what is wrong with settings that can't be read.
+        let cfg: Option<SiteConfig> = try { .Some(load_config(opts.root)?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None, yaml.Error { .. } => .None }
+        let hooks = if cfg is .Some(c) { open_live_hooks(opts, c, "${tmp.path()}/output")? } else { no_live_hooks() }
+        // After the question, so that Ctrl+C answers it too.
+        let early = Vec.new_linear<std.sys.SignalWatcher>()
+        defer early.drain_with { move w => std.sys.Signals.close(move w) ?? () }
+        watch_early(hooks.on, mut early)?
+        let site = Preview.open(opts.root, true)
+        if site.config_error is .Some(message) { return cli_fail(json, message) }
+        let error = site.error.clone()
+        site.hooks = hooks
+        if early.len() > 0u64 && told_to_stop(early[0u64]) { return 0u8 }
         let plan = plan_listening("edit", opts.host, opts.names, opts.port)?
         let sign_in = plan.access.always
         if json && sign_in && !plan.own_token { return cli_fail(json, "with --json, set the sign-in token in REDPEN_TOKEN or REDPEN_TOKEN_FILE") }

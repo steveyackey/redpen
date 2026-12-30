@@ -26,8 +26,9 @@ priv fn hp_site(root: str, names: [str], settings: str) needs { std.sys.Fs } fai
 }
 
 test "hooks: they run only for a yes, --hooks, or an answer from before, in all cases (N1, N2, F1)" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
-        hk_tmp()?
+        std.sys.Fs.make_dir_all("/tmp")?
         let ran = 0u64
         let refused = 0u64
         let case = 0u64
@@ -140,7 +141,7 @@ priv fn hp_series(root: str, mut t: Dice, mut count: SeriesCount) -> bool needs 
 }
 
 priv fn hp_all_series(seed: u64, trials: u64) -> SeriesCount needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
-    hk_tmp()?
+    std.sys.Fs.make_dir_all("/tmp")?
     let count = SeriesCount { clash: 0u64, failed: 0u64, pruned: 0u64 }
     let n = 0u64
     let t = Dice { state: seed }
@@ -154,10 +155,12 @@ priv fn hp_all_series(seed: u64, trials: u64) -> SeriesCount needs { std.sys.Fs,
 }
 
 test "hooks: any series of builds leaves its own files and the person's, and nothing else, across seeds (A3, N6, F2, F3)" (seed: u64) {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { let _ = hp_all_series(seed, 5u64)? }
 }
 
 test "hooks: the series of builds have the hard cases in them" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let count = hp_all_series(7u64, 100u64)?
         assert count.clash > 10u64 && count.failed > 10u64 && count.pruned > 10u64
@@ -165,7 +168,7 @@ test "hooks: the series of builds have the hard cases in them" {
 }
 
 priv fn hp_hashed(seed: u64, trials: u64) -> (u64, u64) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
-    hk_tmp()?
+    std.sys.Fs.make_dir_all("/tmp")?
     let failed = 0u64
     let fine = 0u64
     let t = Dice { state: seed }
@@ -201,10 +204,12 @@ priv fn hp_hashed(seed: u64, trials: u64) -> (u64, u64) needs { std.sys.Fs, std.
 }
 
 test "hooks: a build fails exactly when a file with a hashed name changed, across seeds (N5, F4)" (seed: u64) {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { let _ = hp_hashed(seed, 5u64)? }
 }
 
 test "hooks: some of those builds fail, and some do not" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let count = hp_hashed(7u64, 100u64)?
         assert count.0 > 20u64 && count.1 > 20u64
@@ -290,8 +295,9 @@ test "hooks: some of those settings work, and some do not" {
 }
 
 test "hooks: a command is in no output, whatever templates print, across seeds (N3)" (seed: u64) {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
-        hk_tmp()?
+        std.sys.Fs.make_dir_all("/tmp")?
         let parts = ["{{ site }}", "{{ site | json }}", "{{ site.hooks }}", "{{ site.hooks.before_build | json }}", "{% for x in site.hooks %}{{ x }}{% endfor %}", "{{ page | json }}", "{% if site.hooks %}zebra{% endif %}", "{{ site.title }}"]
         let t = Dice { state: seed }
         for _ in 0..5u64 {
@@ -352,6 +358,8 @@ test "hooks: a real program gets exactly the words of the line" {
         let at = tmp.path().clone()
         write_text_file(at, "show.sh", "for w; do printf '[%s]' \"$$w\"; done > got\n")?
         let host = hook_host(at)?
+        let stop = std.sys.Signals.open(stop_signals(true))?
+        defer std.sys.Signals.close(move stop) ?? ()
         let t = Dice { state: 7u64 }
         for _ in 0..25u64 {
             let words = hp_words(mut t)
@@ -362,7 +370,7 @@ test "hooks: a real program gets exactly the words of the line" {
                 .Err(_) => Vec.new(),
             }
             let task = begin_hook("words", run, "$at/log")
-            assert run_hook(run, host, mut task) is .Finished && hk_text("$at/got") == want
+            assert run_hook(run, host, stop, mut task) is .Finished && hk_text("$at/got") == want
         }
     }
 }

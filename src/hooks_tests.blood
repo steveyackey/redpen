@@ -1,7 +1,8 @@
 /// Build hooks. The ids (A1, N1, F1, ...) are those of the plan in the pull request.
 ///
 /// `HookPlay` stands in for other programs where their logic is what matters. The rest start `sh` in
-/// a directory of its own; `src/windows_tests.blood` covers Windows, which has none.
+/// a directory of its own. Neither works on Windows: `HookPlay` needs `MemFs`, which has no folder for
+/// temporary files there. `scripts/smoke.sh` runs real hooks on every system.
 namespace redpen
 
 /// Programs for tests, which work in whatever file system the test has. Each start is added to `/ran`.
@@ -48,12 +49,9 @@ priv fn hk_env(at: str, path: str) needs { std.sys.Fs, std.sys.Env.TestControl }
     std.sys.Env.Test.set("XDG_CONFIG_HOME", "$at/settings")
 }
 
-/// The folders for temporary files, on Windows too.
-priv fn hk_tmp() needs { std.sys.Fs } fails { std.sys.IoError } { for dir in ["/tmp", "C:/Windows/Temp"] { std.sys.Fs.make_dir_all(dir)? } }
-
 /// The site of `pv_site` with `hooks` below its settings.
 priv fn hk_site(root: str, hooks: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    hk_tmp()?
+    std.sys.Fs.make_dir_all("/tmp")?
     pv_site(root)?
     write_text_file(root, "site.yaml", "${std.sys.Fs.read_text("$root/site.yaml") ?? ""}$hooks")?
 }
@@ -103,6 +101,7 @@ test "hooks: one line is a program and its arguments, without a shell" {
 }
 
 test "hooks: what a before hook writes is in the same build (A2)" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         hk_site("/s", "hooks:\n  before_build:\n    - put content/docs/guide/made.md '# Made by a hook'\n    - put static/made.css 'b{}'\n")?
         assert hk_run("build /s --hooks").0 == 0u8
@@ -114,6 +113,7 @@ test "hooks: what a before hook writes is in the same build (A2)" {
 }
 
 test "hooks: files of after hooks are recorded and pruned, those of others are not (A3, N6)" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         // The hook also changes a file that was there, and works in a Git repository.
         hk_site("/s", "hooks:\n  after_build:\n    - put {output}/.well-known/a.txt 1\n    - put '{output}/b c.pdf' 2\n    - put {output}/CNAME 3\n    - put {output}/.git/objects/o 4\n")?
@@ -134,6 +134,7 @@ test "hooks: files of after hooks are recorded and pruned, those of others are n
 }
 
 test "hooks: nothing runs before a person allows exactly these commands (N1, N2, F1)" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         std.sys.Env.Test.set("XDG_CONFIG_HOME", "/settings")
         hk_site("/s", "hooks:\n  before_build: [say before]\n  after_build: ['say {output}']\n")?
@@ -194,6 +195,7 @@ test "hooks: an approval counts for its kind only, and unknown ones stay (N1)" {
 }
 
 test "hooks: a failing or missing one stops the build (A4, N2, F2, F3)" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         for (i, hook, why) in [(0u64, "fail", "exit code 3"), (1u64, "no-such-program", "there is no program `no-such-program`")] {
             // Before: the last output is left as it was, and later hooks do not start.
@@ -256,9 +258,11 @@ test "hooks: real programs get the folder, no secrets, and an end (A4, F2)" {
 
             // Past its limit it ends, with what it started. What it printed until then is shown.
             write_text_file("$at/s", "hook.sh", "echo said; ($HK_BEAT) & sleep 30\n")?
+            let stop = std.sys.Signals.open(stop_signals(true))?
+            defer std.sys.Signals.close(move stop) ?? ()
             let task = begin_hook("slow", ["sh", "hook.sh"], "$at/tmp/log")
             task.limit = 200000000u64
-            assert run_hook(["sh", "hook.sh"], hook_host("$at/s")?, mut task) is .Failed(why) && why.contains("longer than")
+            assert run_hook(["sh", "hook.sh"], hook_host("$at/s")?, stop, mut task) is .Failed(why) && why.contains("longer than")
             assert finish_hook(mut task, .Finished) == "said\n"
             assert hk_ended("$at/s")
         }
@@ -273,20 +277,27 @@ test "hooks: a script that doesn't say what runs it, and a terminal that closes 
         let at = disk.path().clone()
         write_text_file(at, "plain", "echo hi\n")?
         write_text_file(at, "hangup.sh", "($HK_BEAT) & sleep 0.1; kill -HUP $$PPID; sleep 30\n")?
-        assert hk_shell(at, "chmod +x plain")
+        write_text_file(at, "lost", "#!/no/such/program\n")?
+        // A shell that ignores the signal, as below `nohup`, goes on after it.
+        let ignored = hk_shell(at, "chmod +x plain lost && kill -HUP $$$$")
+        let stop = std.sys.Signals.open(stop_signals(true))?
+        defer std.sys.Signals.close(move stop) ?? ()
         let host = hook_host(at)?
         let plain = begin_hook("plain", ["./plain"], "$at/log")
-        assert run_hook(["./plain"], host, mut plain) is .Failed(why) && why.contains("write `sh ./plain`")
-        // Under `nohup` the signal is ignored, and redpen goes on.
-        if !stop_signals(true).contains(std.sys.Signal.Hup) { return }
+        assert run_hook(["./plain"], host, stop, mut plain) is .Failed(why) && why.contains("write `sh ./plain`")
+        let lost = begin_hook("lost", ["./lost"], "$at/log")
+        assert run_hook(["./lost"], host, stop, mut lost) is .Failed(why) && why.contains("first line")
+        assert stop_signals(true).contains(std.sys.Signal.Hup) != ignored
+        if ignored { return }
         let hangup = begin_hook("hangup", ["sh", "hangup.sh"], "$at/log")
-        assert run_hook(["sh", "hangup.sh"], host, mut hangup) is .Interrupted
+        assert run_hook(["sh", "hangup.sh"], host, stop, mut hangup) is .Interrupted
         assert hk_ended(at)
         assert !stop_signals(false).contains(std.sys.Signal.Hup)
     }
 }
 
 test "hooks: in a site that builds into its own folder, what is new stays (N6)" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         // A post that a person saves while the hook runs looks the same as this one.
         for (dir, from, post) in [("/s", ".", "content/posts/mine.md"), ("/u/s", "..", "s/content/posts/mine.md")] {
@@ -301,6 +312,7 @@ test "hooks: in a site that builds into its own folder, what is new stays (N6)" 
 }
 
 test "hooks: the commands reach no page (N3)" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         hk_site("/s", "hooks:\n  before_build: [say zebra-secret]\n")?
         write_text_file("/s", "templates/page.html", "<h1>x</h1>[{{ site.hooks }}][{{ site | json }}]")?
@@ -312,6 +324,7 @@ test "hooks: the commands reach no page (N3)" {
 }
 
 test "hooks: an after hook may not change a file with a hashed name (N5, F4)" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         // The page script and the search index have such names without `fingerprint` too.
         for (i, settings) in [(0u64, "fingerprint: true\npage_script: true\n"), (1u64, "page_script: true\n")] {
@@ -335,6 +348,7 @@ test "hooks: an after hook may not change a file with a hashed name (N5, F4)" {
 }
 
 test "hooks: a mistake in the settings is an error, not a skipped hook (N2)" {
+    if std.os.windows() { return }
     provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         let bad: Vec<(str, str)> = [
             ("hooks: [make]", "before_build"), ("hooks: make", "before_build"), ("hooks:\n  before-build: [make]", "before-build"),

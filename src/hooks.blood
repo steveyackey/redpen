@@ -218,6 +218,13 @@ enum HookEnd {
     Interrupted
 }
 
+/// Watch for the signals that end redpen, if hooks run. Call it before anything starts a thread, and
+/// keep it open: the system gives a signal to any thread that doesn't hold it back, and only threads
+/// that start later do as this one does.
+priv fn watch_early(on: bool, mut early: Vec<std.sys.SignalWatcher>) needs { std.sys.Process, std.sys.Signals } fails { std.sys.IoError } {
+    if on { early.push_linear(std.sys.Signals.open(stop_signals(true))?) }
+}
+
 /// The signals that end redpen. `hooks` says whether one may run then: a hook is in a group of its own,
 /// so a terminal that closes doesn't reach it. `nohup redpen serve` keeps running, as without hooks.
 priv fn stop_signals(hooks: bool) -> Vec<std.sys.Signal> needs { std.sys.Process } {
@@ -389,8 +396,8 @@ priv fn finish_hook(mut t: HookTask, end: HookEnd) -> str needs { std.sys.Fs, st
     std.text.from_utf8_lossy(last_bytes(t.kept, HOOK_OUTPUT_KEPT))
 }
 
-/// Run one hook and wait for it. Ctrl+C ends it, with whatever it started.
-priv fn run_hook(words: [str], host: HookHost, mut task: HookTask) -> HookEnd needs { std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
+/// Run one hook and wait for it. A signal in `stop` ends it, with whatever it started.
+priv fn run_hook(words: [str], host: HookHost, stop: std.sys.SignalWatcher, mut task: HookTask) -> HookEnd needs { std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
     let cmd = match hook_command(words, host, task.log) {
         .Ok(cmd) => cmd.clone(),
         .Err(why) => return .Failed(why.clone()),
@@ -398,8 +405,6 @@ priv fn run_hook(words: [str], host: HookHost, mut task: HookTask) -> HookEnd ne
     try {
         // A stand-in in tests has nothing to wait for.
         if !std.sys.allows_native_spawn() { return exit_text(std.sys.Process.run_status(cmd)?.status) }
-        let stop = std.sys.Signals.open(stop_signals(true))?
-        defer std.sys.Signals.close(move stop) ?? ()
         let child = spawn_hook(cmd)?
         let wait: u64 = 1000000u64
         let end = HookEnd.Interrupted
@@ -414,24 +419,36 @@ priv fn run_hook(words: [str], host: HookHost, mut task: HookTask) -> HookEnd ne
         }
         std.sys.IoChild.abort(move child)
         end
-    } catch { std.sys.IoError { kind, path } => .Failed(start_problem(words[0], kind, path)) }
+    } catch { std.sys.IoError { kind, path } => .Failed(start_problem(words[0], host, kind, path)) }
 }
 
-priv fn start_problem(program: str, kind: std.sys.IoKind, path: str) -> str {
-    if kind == .NotFound && path == program { return "there is no program `$program`" }
+/// Whether redpen was told to end since `stop` was opened.
+priv fn told_to_stop(stop: std.sys.SignalWatcher) -> bool needs { std.sys.Signals } {
+    let signal: Option<std.sys.Signal> = std.sys.Signals.try_recv(stop) catch { std.sys.IoError { .. } => .None }
+    signal is .Some(_)
+}
+
+priv fn start_problem(program: str, host: HookHost, kind: std.sys.IoKind, path: str) -> str needs { std.sys.Fs } {
+    if kind == .NotFound && path == program {
+        let file = if program.starts_with("/") { program.clone() } else { "${host.root}/$program" }
+        // The system has one error for both.
+        if program.contains("/") && serve_path_kind(file) == 1u8 { return "`$program` is there, but not the program that its first line names after `#!`" }
+        return "there is no program `$program`"
+    }
     // What a shell would run anyway, the system calls a wrong format (ENOEXEC).
     if kind is .Other { code } && code == 8i32 && !std.os.windows() { return "`$program` does not say what runs it. Start the file with a line such as `#!/bin/sh`, or write `sh $program`" }
     cli_io_message(kind, path)
 }
 
 /// Run `list` one after another. Returns the end that stopped it, or `Finished`; the reason names the hook.
-priv fn run_hooks(list: [Vec<str>], phase: str, output: str, host: HookHost) -> HookEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn run_hooks(list: [Vec<str>], phase: str, output: str, host: HookHost, stop: std.sys.SignalWatcher) -> HookEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
     let tmp = std.r#test.TempDir.with_prefix("redpen-hook")?
     defer std.r#test.TempDir.close_quiet(move tmp)
     for i in 0..list.len() {
+        if told_to_stop(stop) { return .Interrupted }
         let words = with_output(list[i], output)
         let task = begin_hook("$phase ${i + 1u64} of ${list.len()}", words, "${tmp.path()}/output")
-        let end = run_hook(words, host, mut task)
+        let end = run_hook(words, host, stop, mut task)
         let _ = finish_hook(mut task, end)
         match end {
             .Finished => {},
@@ -458,8 +475,11 @@ priv fn output_files(dir: str, prefix: str, mut out: Set<str>) needs { std.sys.F
     }
 }
 
-/// Whether `path` is `dir` or below it. Both are full paths.
-priv fn is_within(path: str, dir: str) -> bool { path == dir || path.starts_with(if dir.ends_with("/") { dir.clone() } else { "$dir/" }) }
+/// Whether `path` is `dir` or below it. Both are full paths, on Windows with either slash.
+priv fn is_within_on(windows: bool, path: str, dir: str) -> bool {
+    let (p, d) = (cli_slashes(windows, path), cli_slashes(windows, dir))
+    p == d || p.starts_with(if d.ends_with("/") { d.clone() } else { "$d/" })
+}
 
 /// The folders of the site that are in the output folder, for a site that builds into its own folder.
 /// Whatever is new in them can be a person's.
@@ -467,14 +487,14 @@ priv fn sources_in(out: str, root: str, cfg: SiteConfig) -> Vec<str> needs { std
     let found: Vec<str> = Vec.new()
     for dir in [".", cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone(), cfg.templates_dir.clone(), cfg.static_dir.clone()] {
         let path = std.sys.Fs.resolve("$root/$dir") catch { std.sys.IoError { .. } => continue }
-        if is_within(path, out) { found.push(path) }
+        if is_within_on(std.os.windows(), path, out) { found.push(path) }
     }
     found
 }
 
 /// Run the hooks after a build into `out`. `hashed` are the files that have a hash of their content in
 /// their name. Files that the hooks add are put into the manifest, however they end.
-priv fn run_after_hooks(hooks: Hooks, cfg: SiteConfig, out: str, hashed: [str], host: HookHost) -> HookEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn run_after_hooks(hooks: Hooks, cfg: SiteConfig, out: str, hashed: [str], host: HookHost, stop: std.sys.SignalWatcher) -> HookEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
     let written = read_manifest_paths(out)
     let before: Set<str> = Set.new()
     output_files(out, "", mut before)
@@ -482,13 +502,13 @@ priv fn run_after_hooks(hooks: Hooks, cfg: SiteConfig, out: str, hashed: [str], 
     for rel in hashed { made_from.push(content_hash("$out/$rel")) }
     let folder = std.sys.Fs.resolve(out)?
     let sources = sources_in(folder, host.root, cfg)
-    let end = run_hooks(hooks.after, "after_build", folder, host)?
+    let end = run_hooks(hooks.after, "after_build", folder, host, stop)?
     let after: Set<str> = Set.new()
     output_files(out, "", mut after)
     let added = false
     for rel in after.items_view() {
         if before.contains(rel) || safe_rel_path(rel) != .Some(rel.clone()) { continue }
-        if sources.any(|dir| is_within(if folder == "/" { "/$rel" } else { "$folder/$rel" }, dir)) { continue }
+        if sources.any(|dir| is_within_on(std.os.windows(), if folder == "/" { "/$rel" } else { "$folder/$rel" }, dir)) { continue }
         written.push(rel.clone())
         added = true
     }
