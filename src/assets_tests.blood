@@ -25,7 +25,7 @@ test "page script: off means no trace of it" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         script_site("/s", "")?
         let html = std.sys.Fs.read_text("/s/public/code/index.html")?
-        assert !html.contains("_assets") && !html.contains("popover") && !html.contains("code-box") && !html.contains("search-open")
+        assert !html.contains("_assets") && !html.contains("search-panel") && !html.contains("code-box") && !html.contains("search-open")
         assert !std.sys.Fs.exists("/s/public/_assets")?
         assert !std.sys.Fs.read_text("/s/public/_headers")?.contains("_assets")
     }
@@ -41,7 +41,7 @@ test "page script: on writes hashed files, one tag, the panel and boxes for copy
         assert html.contains("<script defer src=\"/_assets/$page\" data-search=\"/_assets/$search\" data-index=\"/_assets/$index\"></script>")
         assert std.text.count(html, "<script") - std.text.count(html, "<script type=\"application/ld+json\"") == 1u64
         assert html.contains("id=\"search-panel\" class=\"search-panel\" popover")
-        assert html.contains("popovertarget=\"search-panel\">Search</button><a href=\"/search/\">Search</a>")
+        assert html.contains("class=\"search-button search-open\" popovertarget=\"search-panel\"") && html.contains("<a class=\"search-button\" href=\"/search/\"")
         // Titled code already has a frame.
         assert std.text.count(html, "<div class=\"code-box\">") == 2u64
         assert !std.sys.Fs.read_text("/s/public/search/index.html")?.contains("id=\"search-panel\"")
@@ -54,6 +54,17 @@ test "page script: on writes hashed files, one tag, the panel and boxes for copy
         let _ = build_site("/s", .None, false)?
         assert asset_named("/s", "search-index")? != index
         assert asset_named("/s", "page")? == page
+    }
+}
+
+test "page script: the light and dark switch waits for its script, and is only there with one" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        script_site("/s", "theme:\n  switch: true\n")?
+        assert !std.sys.Fs.read_text("/s/public/code/index.html")?.contains("scheme-switch")
+        script_site("/s", "page_script: true\ntheme:\n  switch: true\n")?
+        let html = std.sys.Fs.read_text("/s/public/code/index.html")?
+        assert html.contains("scheme-switch") && html.contains(" blocking=\"render\"")
+        assert audit_site("/s/public", true, true, "")?.problems.is_empty()
     }
 }
 

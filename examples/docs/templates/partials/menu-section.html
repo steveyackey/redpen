@@ -1,0 +1,1 @@
+{% if section.icon %}<span class="menu-icon">{% include "partials/icon.html" with name=section.icon %}</span>{% endif %}<span>{{ section.title | default("Overview") }}{% if section.hint %}<small>{{ section.hint }}</small>{% endif %}</span>

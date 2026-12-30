@@ -25,7 +25,7 @@ priv fn theme_newer(a: str, b: str) -> bool {
 /// The number of a release as people know it.
 priv fn release_name(since: str) -> str { if since == NEXT_RELEASE { CLI_VERSION.clone() } else { since.clone() } }
 
-/// The files of the `starter` that `redpen new` writes, or of the `theme` that the example sites use.
+/// The files of the `starter` that `redpen new` writes, or of the `theme` in the repository, which has its styles inline.
 priv fn theme_history(kind: str) -> Vec<ThemeFile> {
     let parts = HISTORY_PARTS.split("\n")
     let out: Vec<ThemeFile> = Vec.new()
@@ -249,6 +249,20 @@ priv fn release_of(files: Vec<ThemeFile>, texts: Vec<Option<str>>) -> (str, u64)
     (best, same)
 }
 
+/// The first release that the site does not have in full, when some of its files waited in an update. A file
+/// that came with it or later was never in the site, so nobody removed it. Empty when all fits `base`.
+priv fn theme_reach(files: Vec<ThemeFile>, texts: Vec<Option<str>>, base: str) -> str {
+    let first = ""
+    for i in 0..files.len() {
+        let .Some(text) = texts[i] else { continue }
+        let .Some(v) = version_of(files[i], text) else { continue }
+        if v + 1u64 == files[i].versions.len() { continue }
+        let next = files[i].versions[v + 1u64].since
+        if !theme_newer(next, base) && (first.is_empty() || theme_newer(first, next)) { first = next.clone() }
+    }
+    first
+}
+
 priv fn make_wait(mut item: ThemeItem, why: str, reason: str) {
     item.state = .Waits
     item.why = why.clone()
@@ -261,20 +275,26 @@ priv fn theme_items(root: str, cfg: SiteConfig) -> Vec<ThemeItem> needs { std.sy
     let texts: Vec<Option<str>> = Vec.new()
     let base = ""
     let most: u64 = 0u64
+    let most_known: u64 = 0u64
     for kind in ["starter", "theme"] {
         let files = theme_history(kind)
         let found: Vec<Option<str>> = Vec.new()
         for f in files { found.push(if text_or_none("$root/${theme_place(cfg, f.path)}") is .Some(t) { .Some(unix_lines(t)) } else { .None }) }
         let (release, same) = release_of(files, found)
+        // Both kinds have the same newest files, so what tells them apart are the older ones that are still there.
+        let known: u64 = 0u64
+        for i in 0..files.len() { if found[i] is .Some(t) && version_of(files[i], t) is .Some(_) { known += 1u64 } }
         // Without a single match, the theme is told by a file that only it has.
-        let fits = same > most || (same == most && kind == "theme" && std.sys.Fs.exists("$root/${theme_place(cfg, "templates/partials/header.html")}")?)
+        let fits = known > most_known || (known == most_known && same > most) || (known == most_known && same == most && kind == "theme" && std.sys.Fs.exists("$root/${theme_place(cfg, "templates/partials/header.html")}")?)
         if chosen.is_empty() || fits {
             chosen = files
             texts = found
             base = release
             most = same
+            most_known = known
         }
     }
+    let had = theme_reach(chosen, texts, base)
     let out: Vec<ThemeItem> = Vec.new()
     let ours = false
     for i in 0..chosen.len() {
@@ -299,7 +319,7 @@ priv fn theme_items(root: str, cfg: SiteConfig) -> Vec<ThemeItem> needs { std.sy
         } else if not_a_file(root, place)? is .Some(why) {
             make_wait(mut item, why, why)
         } else {
-            item.state = if version_in(f, base) is .Some(_) { .Removed } else { .New }
+            item.state = if version_in(f, base) is .Some(_) && (had.is_empty() || theme_newer(had, f.versions[0].since)) { .Removed } else { .New }
             if item.state == .New { item.notes = theme_notes(f.path, f.versions[0].since) }
             if item.state == .New && no_writing(root, place) is .Some(why) { make_wait(mut item, why, why) }
         }
@@ -449,11 +469,17 @@ priv fn note_blocker(mut items: Vec<ThemeItem>, path: str) {
     for i in 0..items.len() { if items[i].path == path && is_theirs(items[i]) { items[i].blocks = true } }
 }
 
-/// The stylesheet that the pages of this site load.
+/// The stylesheet that the pages of this site load. In a new site, `styles.html` only links `style.css`.
 priv fn style_item(items: Vec<ThemeItem>) -> Option<u64> {
     let at: Option<u64> = .None
-    for i in 0..items.len() { if items[i].path == "templates/partials/styles.html" || (items[i].path == "static/style.css" && at is .None) { at = .Some(i) } }
+    for i in 0..items.len() { if (items[i].path == "templates/partials/styles.html" && items[i].new.contains("<style")) || (items[i].path == "static/style.css" && at is .None) { at = .Some(i) } }
     at
+}
+
+/// Whether `text` is the newest version of the file at `path`.
+priv fn has_newest(items: Vec<ThemeItem>, path: str, text: str) -> bool {
+    for i in items { if i.path == path { return i.new == text } }
+    false
 }
 
 /// Let files wait that would not work with one that stays, until everything left fits together.
@@ -472,8 +498,10 @@ priv fn keep_together(mut items: Vec<ThemeItem>, templates: Map<str, str>) {
                 let path = "templates/$name"
                 if path == items[s].path { continue }
                 let had = classes_in(templates.lookup(name) ?? "")
+                // The newest template and the newest styles were made for each other.
+                let newest_too = has_newest(items, path, after.lookup(name) ?? "")
                 for class in classes_in(after.lookup(name) ?? "") {
-                    if updates && mine.contains(class) && !newest.contains(class) {
+                    if updates && !newest_too && mine.contains(class) && !newest.contains(class) {
                         held = hold(mut items, items[s].path, "${path} stays as it is and needs the styles for \".$class\", which the new version does not have", "$path stays as it is and needs styles that the new version does not have") || held
                     }
                     if !updates && newest.contains(class) && !mine.contains(class) && !had.contains(class) {

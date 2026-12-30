@@ -3,6 +3,8 @@ title: "Reference"
 description: "Exact reference for redpen: CLI commands, frontmatter, site.yaml, template syntax, context, outputs, audit, and releases."
 section_title: "Reference"
 section_order: 3
+section_icon: list
+section_hint: "Every command, setting and field"
 order: 1
 updated: "2026-12-27"
 ---

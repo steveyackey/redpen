@@ -1,6 +1,6 @@
 # Design rules
 
-The rules for everything redpen shows: the default theme (`theme/`), new sites (`src/scaffold_assets.blood`), use-redpen.dev (`site/`), and the editor (`editor/`). Each has its own look. They share these rules, and the same names for sizes.
+The rules for everything redpen shows: the default theme (`theme/`), which is also what new sites get, use-redpen.dev (`site/`), and the editor (`editor/`). Each has its own look. They share these rules, and the same names for sizes.
 
 ## Tokens
 
@@ -12,10 +12,11 @@ Set colors, text sizes, corners, and control heights once, in `:root` at the top
 | `--measure` | Width of the column of text in docs, 80 to 85 characters. Posts and pages use `--wrap`, which is as wide in the default theme |
 | `--wrap`, `--gutter` | Width of the page, and the space beside it. The top bar, docs columns, and footer all use them |
 | `--control` | Height of buttons and fields: 44 px on sites; 30 px in the editor, 44 px for touch |
-| `--radius`, `--radius-s`, `--pill` | Corners |
+| `--radius-s`, `--radius`, `--radius-l`, `--pill` | Corners: of small things, boxes, large panels, and tags |
+| `--page`, `--bar` | In the default theme, the width of the top bar and home page, and the height of the top bar |
 | `--field` | Edge of a text field. `--border` is for lines that only decorate |
 
-Margins, padding, and gaps are multiples of 2 px. In the default theme and new sites, keep the token names: people override them.
+Margins, padding, and gaps are multiples of 2 px. In the default theme, keep the token names: people override them, in `theme.tokens` and in CSS of their own. A color has a value for light and one for dark mode in one place, with `light-dark()`.
 
 ## Checklist
 
@@ -39,6 +40,8 @@ Margins, padding, and gaps are multiples of 2 px. In the default theme and new s
 - **Table of contents:** under the title as a closed list on small screens; a plain column that stays in view on wide ones ([NN/g](https://www.nngroup.com/articles/table-of-contents/)). It is the `.toc-box` element in `doc.html` and needs no JavaScript. More than 24 entries, or a window less than 720 px high, and it scrolls with the page instead.
 - **Page list of a docs site:** part of the page, not pinned. A pinned list that is taller than the window hides its last links.
 - **Column of text:** set the width on the column, never on a paragraph, list, or table inside it. Tables fill it. Tables with four or more columns wrap long paths; on phones a table that cannot fit scrolls in its own box.
+- **Navigation on small screens:** one plain button with three lines at the far right of the top bar opens a sheet at the bottom of a phone, near the thumb, or a card on a tablet. It has the links of the top bar and the whole page list. It is a popover, so it needs no JavaScript, closes with Escape or a tap outside, and gives the focus back. The sheet may scroll by itself; the page behind it does not.
+- **Options before templates:** what people often want to change is a setting in `theme` in `site.yaml`, checked in `src/look.blood` and applied in `partials/look.html`. A setting changes tokens where it can. Every setting has to keep the limits above.
 - **Chosen items** need more than a background color, which forced colors remove.
 - **Menus** opened from a button take the focus and give it back when they close. Menus opened by typing leave the focus in the text and say the current choice.
 - **Choices that replace someone's work** offer Undo.

@@ -1,0 +1,15 @@
+{#
+label: "Home: look"
+description: "The settings of a look, beside its picture. The pictures are made by scripts/hero/looks.sh"
+content: true
+fields:
+  picture: {type: text, label: "Name of the picture in static/looks"}
+  alt: {type: text, label: Describe the picture}
+#}
+<div class="look">
+  <div class="look-code">{{ content }}</div>
+  <picture class="look-shot">
+    <source type="image/avif" srcset="/looks/{{ picture }}-800.avif 800w, /looks/{{ picture }}-1600.avif 1600w" sizes="(max-width: 960px) calc(100vw - 3rem), 56vw">
+    <img src="/looks/{{ picture }}-1600.webp" srcset="/looks/{{ picture }}-800.webp 800w, /looks/{{ picture }}-1600.webp 1600w" sizes="(max-width: 960px) calc(100vw - 3rem), 56vw" width="1600" height="1000" loading="lazy" decoding="async" alt="{{ alt }}">
+  </picture>
+</div>

@@ -244,7 +244,7 @@ blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, d
 
 ## Theme sync
 
-`theme/` is canonical; edit `theme/static/style.css` (not the generated `theme/templates/partials/styles.html`) and templates. `scripts/sync-theme.sh` regenerates `partials/styles.html` and copies `theme/templates` + `theme/static` into `examples/blog` and `examples/docs`. `scripts/sync-theme.sh --check` exits 1 on drift; run it in the verification loop.
+`theme/` is canonical; edit `theme/static/style.css` (not the generated `theme/templates/partials/styles.html`) and templates. `scripts/sync-theme.sh` regenerates `partials/styles.html` and copies `theme/templates` + `theme/static` into `examples/blog` and `examples/docs`, and writes `src/theme_embed.blood`, the copy that `redpen new` uses. `scripts/sync-theme.sh --check` exits 1 on drift; run it in the verification loop.
 
 ## Style notes
 

@@ -241,6 +241,7 @@ priv fn config_warnings(cfg: SiteConfig) -> Vec<AuditWarning> {
     let out: Vec<AuditWarning> = Vec.new()
     if base_url_problem(cfg.base_url) is .Some(why) { out.push(AuditWarning { message: why.clone(), pages: ["site.yaml"] }) }
     for entry in cfg.allowed_scripts { if allowed_script_problem(entry) is .Some(why) { out.push(AuditWarning { message: why.clone(), pages: ["site.yaml"] }) } }
+    for why in theme_problems(cfg.raw) { out.push(AuditWarning { message: why.clone(), pages: ["site.yaml"] }) }
     out
 }
 

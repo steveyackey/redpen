@@ -97,12 +97,12 @@ Inside a `for` loop, `loop.index` is 1-based, `loop.index0` is 0-based, and `loo
 
 ## The default theme
 
-The canonical theme lives in `theme/` in the redpen repository. Site templates are copies or adaptations of it.
+`redpen new` gives a site a copy of the default theme. Before you edit a template, see if a [setting in `site.yaml`](theming.md#settings) does what you want.
 
 | Template | Purpose |
 | --- | --- |
 | `base.html` | Head, SEO meta, JSON-LD, skip link, header/footer includes, main landmark |
-| `index.html` | Hero, optional home page content, latest posts, topics |
+| `index.html` | Hero, features, home page content, latest posts, topics |
 | `blog.html` | Post list with pagination |
 | `post.html` | Article, series box, TOC, related posts, newer/older navigation |
 | `page.html` | Standalone page with optional TOC |
@@ -113,13 +113,18 @@ The canonical theme lives in `theme/` in the redpen repository. Site templates a
 | `tag.html`, `tags.html` | Tag post list and tag cloud |
 | `search.html` | List of all pages, plus the search script |
 | `404.html` | Not-found page with `noindex` |
-| `partials/header.html`, `partials/footer.html` | Shared navigation and footer |
+| `partials/header.html`, `partials/footer.html` | The top bar and the footer |
+| `partials/nav-links.html`, `partials/icon-links.html` | The links in the top bar and the menu |
+| `partials/menu.html`, `partials/menu-section.html` | The menu on small screens |
+| `partials/icon.html` | Icons by name: `{% include "partials/icon.html" with name="github" %}` |
+| `partials/look.html`, `partials/font.html` | Styles from `theme` in `site.yaml` |
+| `partials/custom-head.html`, `partials/custom-top.html`, `partials/custom-bottom.html` | Empty files for [your own pieces](theming.md#your-own-pieces) |
 | `partials/post-card.html` | Reusable post summary card |
 | `partials/toc.html` | Renders `page.toc_html` when `page.has_toc` is true |
 | `partials/pagination.html` | Previous/next and numbered paginator links |
 | `partials/docs-sidebar.html` | Docs sidebar from `docs_nav` with `aria-current` |
 | `partials/page-script.html`, `partials/search-panel.html` | The page script and the search panel, with `page_script: true` |
-| `partials/styles.html` | Generated minified CSS embedded inline |
+| `partials/styles.html` | Loads `/style.css` |
 
 See [Theming](theming.md) for layout structure, CSS tokens, and keeping copies in sync.
 
@@ -136,10 +141,6 @@ See [Theming](theming.md) for layout structure, CSS tokens, and keeping copies i
 {{< callout type="danger" title="Never print raw values inside JSON-LD" >}}
 Do not emit `{{ value }}` or `{{ value | json }}` by itself inside a JSON-LD script. Always chain `| json | replace("<", "\\u003c") | safe` (or the equivalent escaped pattern) so quotes and markup are handled safely. `redpen audit` checks that every JSON-LD block parses as JSON, but it cannot catch semantic schema mistakes.
 {{< /callout >}}
-
-## Starter templates vs. the default theme
-
-`redpen new DIR` scaffolds a compact starter whose templates link `/style.css`. The repository's `theme/` is the fuller default theme, with inline CSS and archive and topic pages. You can start from either one and replace any template. [Theming](theming.md) lists the differences.
 
 ## Next
 

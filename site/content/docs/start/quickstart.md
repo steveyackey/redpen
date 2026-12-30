@@ -20,7 +20,7 @@ redpen new my-site
 cd my-site
 ```
 
-`redpen new` refuses to scaffold into a non-empty directory. The starter contains 26 files:
+`redpen new` refuses to scaffold into a non-empty directory. The site has 45 files:
 
 ```text
 my-site/
@@ -35,14 +35,14 @@ my-site/
 │       └── guides/
 │           ├── index.md
 │           └── getting-started.md
-├── templates/          # base, index, post, page, blog, tag, tags, 404,
-│                       # docs, doc, search, and five partials
+├── templates/          # the default theme: a template for each kind of page,
+│                       # and small parts in partials/
 └── static/
     ├── style.css
     └── favicon.svg
 ```
 
-The scaffold enables `search_ui: true`, links a small external `static/style.css`, and includes `AGENTS.md` plus a `CLAUDE.md` that imports it.
+The scaffold enables `search_ui: true`, loads its styles from `static/style.css`, and includes `AGENTS.md` plus a `CLAUDE.md` that imports it.
 
 ## 2. Build the site
 

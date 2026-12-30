@@ -70,6 +70,7 @@ In the [visual editor](editor.md#arrange-docs) you can drag pages and sections i
 | `sidebar_label` | `title` | Short label in the sidebar and landing cards |
 | `section_title` | Derived from folder | Section heading; read from the section `index.md` |
 | `section_order` | `1000` | Section position; read from the section `index.md` or first doc that sets it |
+| `section_icon`, `section_hint`, `section_group` | none | How the section looks in the [menu on small screens](#the-menu-on-small-screens); read from the section `index.md` |
 | `hidden` | `false` | Builds the route and mirror, but removes it from navigation and discovery outputs |
 | `sidebar: false` | `true` | Alias for hidden behavior on docs pages |
 | `toc: false` | Config `toc` (default `true`) | Disables the table of contents for this page |
@@ -89,7 +90,8 @@ Docs pages receive these values in addition to the normal `page` fields:
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `docs_nav` | list | Sections in sidebar order: `{title, slug, url, collapsed, pages}` |
+| `docs_nav` | list | Sections in sidebar order: `{title, slug, url, icon, hint, group, collapsed, pages}` |
+| `site.docs_nav` | list | The same list on every other page, such as the home page and search, when a template uses it |
 | `docs_nav[].pages[]` | map | `{title, label, url, description, order, current}` |
 | `page.is_doc` | bool | `true` for docs pages |
 | `page.doc_section` | string | Section slug; `""` for the root section |
@@ -104,6 +106,22 @@ Docs pages receive these values in addition to the normal `page` fields:
 - `prev_doc` and `next_doc` follow flattened sidebar order and skip hidden pages; they are post-style summaries (`title`, `url`, `permalink`, `description`, `excerpt`, dates, reading time, tags, kind).
 - The docs landing page (`/docs/`) gets `docs_nav`, `docs_sections` (the same list), and the visible docs count as `docs` (and `docs_count`). It has no `prev_doc`/`next_doc`.
 - `site.has_docs`, `site.docs_url` (`/docs/`), `site.docs_title`, and `site.docs_description` let shared templates link to the docs section.
+
+## The menu on small screens
+
+On phones and tablets, the default theme moves the sidebar into a menu that opens from the top bar on every page. Each section is closed until the reader opens it, except the one they are in. Give sections an icon, a few words, and a label above the first section of a group:
+
+```yaml title="content/docs/guides/index.md"
+---
+title: Guides
+section_order: 2
+section_icon: book
+section_hint: How to do one thing at a time
+section_group: Learn
+---
+```
+
+`section_icon` is [a name or the path of a picture](theming.md#logo-and-links).
 
 ## Sidebar, breadcrumbs, TOC, and pager
 

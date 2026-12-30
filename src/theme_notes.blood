@@ -1,4 +1,4 @@
-/// What changed in the starter's and the theme's files, for the people who update a site. Written by hand.
+/// What changed in the theme's files, for the people who update a site. Written by hand.
 namespace redpen
 
 /// Each line: the release, the files, and what changed for the site. `-` stands for the next release.
@@ -39,7 +39,20 @@ const THEME_NOTES: str = r#"
 0.10.0 static/style.css templates/partials/styles.html | Cards have a bold title and the icon on its own line, and closed docs sections read as one list.
 0.10.0 templates/partials/docs-sidebar.html | On large sites, sections other than the one you are in are single links.
 0.10.0 templates/search.html | Past 200 pages, the list has only titles.
-- templates/partials/page-script.html | The end of a long line of code scrolls out from under the Copy button.
+0.14.0 templates/partials/page-script.html | The end of a long line of code scrolls out from under the Copy button.
+- static/style.css templates/partials/styles.html | A new look for the whole site: a top bar that stays in view, a menu that slides up on phones, larger headings, and softer cards. `theme` in site.yaml changes it.
+- static/favicon.svg | The icon of the default theme.
+- templates/base.html | Reads `theme` and `icon` from site.yaml, and loads your own pieces from `partials/custom-head.html`, `custom-top.html`, and `custom-bottom.html`.
+- templates/index.html | The home page has a larger start, and features from the page's frontmatter.
+- templates/blog.html templates/tag.html templates/topic.html templates/topics.html | Posts are cards in rows, or a list with `posts: list`.
+- templates/tags.html templates/post.html templates/doc.html templates/docs.html | The same page as in the default theme, with the new look.
+- templates/page.html | `layout: wide` makes a page as wide as the top bar.
+- templates/404.html templates/search.html | The new look, and words that fit sites without a blog.
+- templates/partials/header.html | Links from `nav` and `links` in site.yaml, search as a button, and a menu on small screens.
+- templates/partials/footer.html | Text and links from `footer` in site.yaml.
+- templates/partials/docs-sidebar.html | On small screens, the page list is in the menu of the top bar.
+- templates/partials/toc.html templates/partials/pagination.html templates/partials/search-panel.html | The same part as in the default theme, with the new look.
+- templates/partials/page-script.html | The search panel and the Copy buttons have the corners of the new look.
 "#
 
 /// The notes about `path` in `release`.

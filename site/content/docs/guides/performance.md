@@ -54,10 +54,10 @@ What to expect:
 
 - **Plain HTML and CSS by default.** The only script on ordinary pages is JSON-LD data.
 - **Optional scripts.** `search_ui: true` adds `/search/` with a small inline script and a full list of pages in the HTML. `page_script: true` adds one deferred script to every page; see [the page script](#the-page-script).
-- **Inline or external CSS choice.** The default theme inlines its minified CSS (about 14 KB in the repository theme) in a `<style>` block, avoiding a render-blocking request. The tradeoff is repeated CSS in every HTML response and no shared cache. Linking `/style.css` (as the starter scaffold does) adds one cacheable request. Both are reasonable; test with your traffic.
+- **Inline or external CSS choice.** New sites link `/style.css`, one request that browsers cache. The theme in the redpen repository puts its minified CSS into each page, avoiding a render-blocking request. The tradeoff is repeated CSS in every HTML response and no shared cache. Both are reasonable; test with your traffic.
 - **System fonts.** The default theme uses system sans-serif and monospace stacks, so text shows at once and does not move.
 - **Self-contained output.** The pages redpen generates refer only to files in the same site.
-- **Accessibility:** skip link, landmarks, one `<h1>`, visible focus styles, `aria-current` docs sidebar, native `<details>` for disclosures, and light/dark colors via `prefers-color-scheme`.
+- **Accessibility:** skip link, landmarks, one `<h1>`, visible focus styles, `aria-current` docs sidebar, native `<details>` for disclosures, and light and dark colors that follow the device.
 - **Clean URLs and static delivery:** directory-style URLs serve `index.html` directly; `_headers` sets content types for Markdown mirrors, llms files, and JSON. See [caching](#caching).
 
 ## The page script

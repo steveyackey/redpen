@@ -12,6 +12,8 @@ struct ScriptUrls {
     search: str
     /// Empty when the site has no search index.
     index: str
+    /// Hold the first picture of the page until the script ran, so a reader's own choice of light or dark never flashes.
+    early: bool
 }
 
 /// `img/logo.svg` as `/_assets/logo.0123456789.svg`.
@@ -25,8 +27,11 @@ priv fn hashed_url(name: str, content: [u8]) -> str {
 
 /// Plain names, for the live preview, where nothing is cached.
 priv fn preview_script_urls(cfg: SiteConfig) -> ScriptUrls {
-    ScriptUrls { page: "/$ASSETS_DIR/page.js", search: "/$ASSETS_DIR/search.js", index: if cfg.search_index { "/search-index.json" } else { "" } }
+    ScriptUrls { page: "/$ASSETS_DIR/page.js", search: "/$ASSETS_DIR/search.js", index: if cfg.search_index { "/search-index.json" } else { "" }, early: has_scheme_switch(cfg) }
 }
+
+/// Whether readers can switch between light and dark: `theme: {switch: true}` with the page script.
+priv fn has_scheme_switch(cfg: SiteConfig) -> bool { cfg.page_script && value_bool_or(value_get(cfg.raw, "theme"), "switch", false) }
 
 /// A search script for a site published at `at`: where it finds the index, and what comes before the
 /// `url` of an entry, which is an address from the top of the site.
@@ -35,18 +40,20 @@ priv fn at_path(script: str, at: str) -> str {
     script.replace("\"/search-index.json\"", "\"$at/search-index.json\"").replace("href: item.url +", "href: \"$at\" + item.url +")
 }
 
-priv fn hashed_script_urls(index_json: str, at: str) -> ScriptUrls {
+priv fn hashed_script_urls(index_json: str, at: str, early: bool = false) -> ScriptUrls {
     ScriptUrls {
         page: hashed_url("page.js", PAGE_JS),
         search: hashed_url("search.js", at_path(SEARCH_PANEL_JS, at)),
         index: if index_json.is_empty() { "" } else { hashed_url("search-index.json", index_json) },
+        early: early,
     }
 }
 
-/// The tag templates print as `site.page_script_tag`. `redpen audit` accepts this form only.
+/// The tag templates print as `site.page_script_tag`. `redpen audit` accepts these forms only.
 priv fn page_script_tag(urls: ScriptUrls) -> str {
     let search = if urls.index.is_empty() { "" } else { " data-search=\"${urls.search}\" data-index=\"${urls.index}\"" }
-    "<script defer src=\"${urls.page}\"$search></script>"
+    let early = if urls.early { " blocking=\"render\"" } else { "" }
+    "<script defer$early src=\"${urls.page}\"$search></script>"
 }
 
 /// Whether `html` has the page script's tag at `at`, exactly as this version writes it for a site at `path`.
@@ -59,7 +66,7 @@ priv fn is_page_script_at(html: str, at: u64, path: str = "") -> bool {
         index = tag[from..find_from(tag, from, "\"") ?? tag.len()].clone()
         if !index.starts_with("$path/$ASSETS_DIR/search-index.") || !index.ends_with(".json") { return false }
     }
-    let urls = ScriptUrls { page: "$path${hashed_url("page.js", PAGE_JS)}", search: "$path${hashed_url("search.js", at_path(SEARCH_PANEL_JS, path))}", index: index }
+    let urls = ScriptUrls { page: "$path${hashed_url("page.js", PAGE_JS)}", search: "$path${hashed_url("search.js", at_path(SEARCH_PANEL_JS, path))}", index: index, early: tag.starts_with("<script defer blocking=") }
     html.matches_at(at, page_script_tag(urls))
 }
 
