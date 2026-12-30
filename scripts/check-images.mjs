@@ -108,7 +108,9 @@ try {
   await choose("Small");
   await choose("Medium");
   await click(`document.querySelector('#details [data-attribute="alt"] input')`);
+  await run(FRAME + 'const picture = d.querySelector("[data-rp-root] img"); window.same = () => picture.isConnected && picture.alt === "A red box here"');
   await type("A red box here");
+  expect("the picture is not loaded again for each letter", await run("return window.same()"), true);
   await run("window.fast()");
   await becomes("no answer of the server is waited for", withPicture('{{< figure src="/images/install.webp" width="440" alt="A red box here" >}}'));
 

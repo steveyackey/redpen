@@ -4590,6 +4590,18 @@ function newFigure(attributes) {
   return buildBlocks([{ kind: 'shortcode', src: openTag('figure', attrs), gap: '', html: figure.outerHTML, name: 'figure', attrs }])[0];
 }
 
+/** Put `made` in the place of `element`, with the same picture in it: a new one would load again, and the page would jump. */
+function swapFigure(element, made) {
+  const old = element.querySelector('img');
+  const fresh = made.querySelector('img');
+  if (old && old.getAttribute('src') === fresh.getAttribute('src')) {
+    for (const { name } of [...old.attributes]) old.removeAttribute(name);
+    for (const { name, value } of [...fresh.attributes]) old.setAttribute(name, value);
+    fresh.replaceWith(old);
+  }
+  element.replaceWith(made);
+}
+
 /** Draw the figure of a form again. When a size is chosen that leaves neither width nor caption, it is plain Markdown again. */
 function redrawFigure(target, attributes, sized) {
   const { element } = target;
@@ -4602,7 +4614,7 @@ function redrawFigure(target, attributes, sized) {
     made.dataset.rpId = id;
     blocksById.set(id, { ...blocksById.get(id), pristine: null, tag: made.tagName });
   }
-  element.replaceWith(made);
+  swapFigure(element, made);
   target.element = made;
   const chosen = settingsFor === element;
   if (picked === element) {
@@ -4622,7 +4634,7 @@ async function makeFigure(image, attributes) {
   if (!element?.isConnected) return null;
   let made;
   if (componentOf('figure')?.custom) made = (await replaceBlock(element, openTag('figure', all)))?.[0];
-  else element.replaceWith(made = newFigure(all));
+  else swapFigure(element, made = newFigure(all));
   if (!made) return null;
   pick(made);
   changed();
