@@ -55,6 +55,10 @@ test "page text: a preview lets go of it, after every page was shown and after a
             preview_clear_text(mut p, "content/posts/p2.md")
             let _ = Preview.refresh(mut p)
         }
+        // A build keeps all text, so it shows what a page has to look like.
+        let _ = build_site(root, .None, p.force_drafts)?
+        let shown = pv_outputs(mut p)?
+        for rel in read_manifest_paths("$root/public") { assert "$rel ${shown.lookup(rel) ?? "missing"}" == "$rel ${std.sys.Fs.read_text("$root/public/$rel")?}" }
     }
 }
 
