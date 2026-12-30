@@ -228,23 +228,23 @@ test "promise: `docs_versions` keeps its meaning, and what its pages get" {
 const PROMISED_VERSIONS: str = r#"
 /manual/use/a/index.html
   page.docs_version = "2.10"
-  page.versions[0].name = "2.10"
-  page.versions[0].url = "/manual/use/a/"
-  page.versions[0].current = true
-  page.versions[0].latest = true
-  page.versions[0].same_page = true
-  page.versions[1].name = "1.0"
-  page.versions[1].url = "/manual/1.0/use/a/"
-  page.versions[1].current = false
-  page.versions[1].latest = false
-  page.versions[1].same_page = true
+  page.docs_versions[0].name = "2.10"
+  page.docs_versions[0].url = "/manual/use/a/"
+  page.docs_versions[0].current = true
+  page.docs_versions[0].latest = true
+  page.docs_versions[0].same_page = true
+  page.docs_versions[1].name = "1.0"
+  page.docs_versions[1].url = "/manual/1.0/use/a/"
+  page.docs_versions[1].current = false
+  page.docs_versions[1].latest = false
+  page.docs_versions[1].same_page = true
 /manual/1.0/use/a/index.html
   page.permalink = "https://all.example/team/manual/use/a/"
   page.docs_version = "1.0"
   page.newer_docs.name = "2.10"
   page.newer_docs.url = "/manual/use/a/"
   page.newer_docs.same_page = true
-  page.versions[1].current = true
+  page.docs_versions[1].current = true
 /manual/1.0/use/old/index.html
   page.permalink = "https://all.example/team/manual/1.0/use/old/"
   page.newer_docs.url = "/manual/"

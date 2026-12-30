@@ -185,7 +185,7 @@ On docs pages of a site with [`docs_versions`](../guides/versions.md), `page` ha
 | Field | Type | Notes |
 | --- | --- | --- |
 | `docs_version` | string | The version that the page belongs to |
-| `versions` | list | One item for each version, the current one first |
+| `docs_versions` | list | One item for each version, the current one first |
 | `newer_docs` | map | The item of the current version, only on pages of older ones |
 
 An item is `{name, url, current, latest, same_page}`. `url` is the address of the same page in that version. When it doesn't have the page, `same_page` is `false` and `url` is that of its first page. `current` marks the version of this page, and `latest` the first in the list. On an old page, `page.permalink` is the address of the current page if there is one, so the canonical link is right.

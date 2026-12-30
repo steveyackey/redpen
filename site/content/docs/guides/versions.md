@@ -41,10 +41,10 @@ No JavaScript is needed for any of it.
 
 Old pages are Markdown files like all others. Edit them in `content/docs-versions/1.0/`, and `redpen serve` shows the change. Nothing you do there changes another version, and nothing you change in `content/docs/` changes an old one.
 
-- Links between files, such as `[Install](../start/install.md)`, lead to the page of the same version. So do links in the copy that were written as addresses, because `redpen new version` rewrites them.
+- Links between files, such as `[Install](../start/install.md)`, lead to the page of the same version. So do links in the copy that were written as addresses, because `redpen new version` rewrites them. `redpen check` names links in old pages that still lead to the current docs.
 - To lead to another version on purpose, write its address: `[In 2.0](/docs/start/install/)`.
 - Pictures in `static/` are shared by all versions. When a picture changes for the new version, give it a new name.
-- `slug` and `aliases` in an old page count from its version: `aliases: [/docs/setup/]` in 1.0 is `/docs/1.0/setup/`.
+- `url`, `slug`, and `aliases` in an old page count from its version: `aliases: [/docs/setup/]` in 1.0 is `/docs/1.0/setup/`. An address outside the docs, such as `/install/`, stays with the current page, and the old page has the address of its file.
 
 ## Remove an old version
 
@@ -60,14 +60,14 @@ To go back to docs without versions, remove `docs_versions`. redpen then ignores
 
 A name is part of an address and of a path, so it has letters, digits, dots, dashes, and underscores: `2.0`, `v2`, or `2026-spring`. It is read as you write it, so `1.10` is not 1.1, with or without quotes.
 
-A folder that isn't in the list, a name in the list without a folder, or a current page at an address such as `/docs/1.0/…` stops the build, and the message says what to do.
+A folder that isn't in the list, a name in the list without a folder, or a page or alias of the current site at an address such as `/docs/1.0/…` stops the build, and the message says what to do.
 
 ## With templates of your own
 
-`redpen update` brings the menu to sites that use the default theme's `doc.html`. In a `doc.html` that you changed, add this line where the menu should be:
+`redpen update` brings the menu to sites that use the default theme's `doc.html`. In a `doc.html` that you changed, run `redpen update` first, then add this line where the menu should be:
 
 ```html title="templates/doc.html"
-{% if page.versions %}{% include "partials/version-menu.html" %}{% endif %}
+{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}
 ```
 
 The values behind it are in the [template context reference](../reference/template-context.md#versions-of-the-docs). `redpen check` tells you when your templates don't show the versions.

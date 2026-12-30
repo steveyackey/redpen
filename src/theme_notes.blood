@@ -57,7 +57,7 @@ const THEME_NOTES: str = r#"
 0.17.2 static/style.css | Only comments changed.
 - templates/partials/version-menu.html | A menu with the versions of the docs, and a note on pages of older ones, on sites with `docs_versions`.
 - templates/doc.html | Loads the version menu on sites with `docs_versions`.
-- templates/search.html templates/partials/header.html templates/partials/search-panel.html | Search in an older version of the docs stays in that version.
+- templates/search.html | Search in an older version of the docs stays in that version.
 "#
 
 /// The notes about `path` in `release`.

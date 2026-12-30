@@ -109,6 +109,8 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     if settings.shift_remove("hooks") is .Some(_) { raw = Value.Map(settings) }
     if !(value_get(raw, "docs_versions") is .Null) {
         cfg.docs_versions = read_versions(text, mut cfg.versions_problems)?
+    }
+    if !cfg.docs_versions.is_empty() {
         // Templates get the names as written too.
         raw = map_value_put(raw, "docs_versions", Value.List(strings_to_values(cfg.docs_versions)))
     }

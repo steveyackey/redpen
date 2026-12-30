@@ -255,7 +255,9 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
     if !b.cfg.docs_versions.is_empty() {
         let docs: Vec<Doc> = Vec.new()
         for s in b.sets { docs.append_move(set_docs(s)) }
-        problems.append_move(version_problems(b.cfg, docs, b.unlisted))
+        let others = b.posts.clone()
+        others.append_move(b.pages.clone())
+        problems.append_move(version_problems(b.cfg, docs, others, b.unlisted))
     }
     for why in setting_problems(b.cfg) { problems.push(why.clone()) }
     if b.ts.components.len() > 0u64 {
@@ -1139,6 +1141,8 @@ priv fn render_search(b: SiteBuild, s: u64, mut out: SiteOutput) needs { std.sys
         // The pages it finds are old, so the page has nothing for a search engine.
         page_robots(mut ctx, "noindex")
         ctx.insert("search_entries", search_entries_value([], [], docs))
+        // The page is the search, so it needs no panel. Templates leave the panel out at `/search/` alone, or without an index.
+        ctx.insert("site", map_value_put(set.shared.lookup("site") ?? .Null, "search_index", Value.Bool(false)))
     }
     // A function scope keeps the names of the script off the page.
     ctx.insert("search_script", Value.Str("(() => {\n${at_path(SEARCH_PAGE_JS, b.path.at, if s == 0u64 { "" } else { set.version.clone() })}})();"))

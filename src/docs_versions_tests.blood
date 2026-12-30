@@ -19,17 +19,25 @@ priv fn dv_random_site(root: str, mut d: Dice, theme: bool) needs { std.sys.Fs }
     write_text_file(root, "site.yaml", "title: T\ndescription: Words\nauthor: A\nbase_url: $base\ndocs_path: $path\nblog_path: \"\"\nsearch_ui: true\npage_script: ${d.roll(2u64) == 0u64}\ndocs_sidebar: ${d.pick(["full", "section"])}\n")?
     pv_write(root, "pages/index.md", "title: Home", "Welcome.")?
     pv_write(root, "pages/about.md", "title: About", "About.")?
+    pv_write(root, "posts/news.md", "title: News\ndate: 2026-01-02\ntags: [a]", "News.")?
     write_text_file(root, "static/pic.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")?
     let files: Vec<str> = ["index.md"]
     for i in 0u64..3u64 + d.roll(6u64) { files.push("${d.pick(["", "a/", "b/", "b/c/"])}p$i.md") }
     for dir in ["a/", "b/"] { if d.roll(2u64) == 0u64 { files.push("${dir}index.md") } }
     let fronts: Vec<str> = Vec.new()
     let urls: Vec<str> = Vec.new()
+    let aliases: Vec<str> = Vec.new()
     for file in files {
         let front = "title: Page ${fronts.len()}\ndescription: About ${fronts.len()}"
         if d.roll(3u64) == 0u64 { front.push("\norder: ${d.roll(5u64)}") }
         if d.roll(6u64) == 0u64 { front.push("\nhidden: true") }
-        if d.roll(4u64) == 0u64 { front.push("\naliases: [/${d.pick([path.clone(), "was"])}/old${fronts.len()}/]") }
+        if d.roll(4u64) == 0u64 {
+            // The same last part at both places is two addresses, and stays two.
+            let n = fronts.len()
+            let list = d.pick(["/$path/old$n/", "/was/old$n/", "/$path/old$n/, /old$n/"])
+            for a in list.split(", ") { aliases.push(a.clone()) }
+            front.push("\naliases: [$list]")
+        }
         if !file.ends_with("index.md") && d.roll(5u64) == 0u64 { front.push("\nurl: /${d.pick([path.clone(), "own"])}/special${fronts.len()}/") }
         urls.push(doc_url(.Doc, file, parse_yaml_value(front)?, path))
         fronts.push(front)
@@ -43,7 +51,7 @@ priv fn dv_random_site(root: str, mut d: Dice, theme: bool) needs { std.sys.Fs }
         for _ in 0u64..d.roll(6u64) {
             let to = d.roll(files.len())
             let own = trim_slashes(urls[to])
-            body.push(match d.roll(9u64) {
+            body.push(match d.roll(15u64) {
                 0 => "[file]($up${files[to]}) ",
                 1 => "[part]($up${files[to]}#part) ",
                 2 => "[from the top](${urls[to]}) ",
@@ -52,6 +60,12 @@ priv fn dv_random_site(root: str, mut d: Dice, theme: bool) needs { std.sys.Fs }
                 5 => "![a picture](${d.pick(["/", top.clone()])}pic.svg) ",
                 6 => "`[code](${urls[to]})` ",
                 7 => "[ref$to]\n\n[ref$to]: ${urls[to]}\n\n",
+                8 => if aliases.is_empty() { "" } else { "[alias](${d.pick(aliases)}#part) " },
+                9 => "[post]($up../posts/news.md) ",
+                10 => "[written](${top}${d.pick(["feed.xml", "search/", "tags/a/", "sitemap.xml", ""])}) ",
+                11 => "[index](${urls[to]}index.html#part) ",
+                12 => "[whole]($base${urls[to]}#part) ",
+                13 => "[whole relative]($top${own}/index.html) ",
                 _ => "[page](/about/) ",
             })
         }
@@ -75,6 +89,7 @@ priv fn dv_links(rel: str, html: str, at: str) -> Vec<str> {
     let _ = audit_scan_page(rel, html, true, true, Vec.new(), at, mut problems, mut ids, mut links)
     let out: Vec<str> = Vec.new()
     for l in links {
+        let l = if l.starts_with("https://t.example/") { l[17u64..l.len()].clone() } else { l.clone() }
         let path = l[0u64..path_end(l)].clone()
         let own = if path.starts_with("/") && !at.is_empty() { below_path(at, path) ?? path } else { path }
         out.push("${if own.is_empty() { rel.clone() } else { audit_resolve_target(rel, own) }}${l[path_end(l)..l.len()]}")
@@ -108,12 +123,14 @@ test "versions: a new version changes nothing about the current docs, and the ol
         for x in set_docs(b.sets[1]) {
             let .Some(was) = now.lookup(x.source) else { assert x.source == "" ; continue }
             assert x.url.starts_with("/${b.cfg.docs_path}/1.0/")
-            assert x.aliases.len() == was.aliases.len()
+            // One outside the docs stays with the current page.
+            assert x.aliases.len() == was.aliases.filter(|a| a.starts_with("/${b.cfg.docs_path}/")).len()
             // One address can't lead to both pages.
             for alias in x.aliases {
                 assert alias.starts_with("/${b.cfg.docs_path}/1.0/")
                 assert (after.lookup("_redirects") ?? "").contains("$at$alias $at${x.url} 301")
             }
+            for alias in was.aliases { moved.insert(url_to_output_path(alias, "index.html"), x.output_path.clone()) }
             moved.insert(was.output_path.clone(), x.output_path.clone())
             moved.insert(was.markdown_path.clone(), x.markdown_path.clone())
         }
@@ -121,7 +138,7 @@ test "versions: a new version changes nothing about the current docs, and the ol
         for (was, is_now) in moved.entries() {
             let new = after.lookup(is_now) ?? "missing $is_now"
             if !was.ends_with(".html") { continue }
-            let old = before.lookup(was) ?? "missing $was"
+            let .Some(old) = before.lookup(was) else { continue }
             // A4: each link leads where it led, in the version.
             let want: Vec<str> = Vec.new()
             for l in dv_links(was, old, at) {
@@ -167,10 +184,15 @@ test "versions: with redpen's templates every link, menu, and script passes the 
         let report = audit_site("/s/public", true, cfg.page_script, "", cfg.base_url, [], [], version_places(cfg), cfg.docs_path)?
         assert std.text.join(report.problems, "\n") == ""
         for w in report.warnings { for page in w.pages { assert !(w.message.contains("sitemap") || w.message.contains("same ")) || !(page.contains("/2.0/") || page.contains("/1.10/")) } }
+        let b_path = site_path(cfg.base_url)
         for (rel, text) in outputs.entries() {
             if !rel.ends_with("index.html") || !rel.starts_with("${cfg.docs_path}/") { continue }
             let old = rel.starts_with("${cfg.docs_path}/2.0/") || rel.starts_with("${cfg.docs_path}/1.10/")
             assert text.contains("class=\"version-menu\"") && text.contains("class=\"version-note\"") == old
+            // Search stays in the version, on each page and in the form of its search page.
+            let search = "${b_path}${if !old { "/search/" } else if rel.starts_with("${cfg.docs_path}/2.0/") { "/search/2.0/" } else { "/search/1.10/" }}"
+            assert text.contains("href=\"$search\"")
+            assert (outputs.lookup(url_to_output_path(search[b_path.len()..search.len()].clone(), "index.html")) ?? "").contains("action=\"$search\"")
         }
         let p = Preview.open("/s", false)
         assert p.error == .None
@@ -186,7 +208,7 @@ test "versions: edits show in the preview as in one that was just opened, across
         let root = tmp.path().clone()
         let d = Dice { state: seed }
         dv_random_site(root, mut d, false)?
-        write_text_file(root, "templates/doc.html", "$DV_DOC{% for v in page.versions %}{{ v.name }} {{ v.url }} {{ v.same_page }}{% endfor %}{{ page.newer_docs | json }}")?
+        write_text_file(root, "templates/doc.html", "$DV_DOC{% for v in page.docs_versions %}{{ v.name }} {{ v.url }} {{ v.same_page }}{% endfor %}{{ page.newer_docs | json }}")?
         assert new_version(root, "2", "1").is_ok()
         let p = Preview.open(root, false)
         for step in 0u64..8u64 {
@@ -220,10 +242,12 @@ test "versions: names are read as they are written, and bad ones are refused" {
     assert dv_read("docs_versions:\n  - \"2.0\"\n  - 0x10\n  - v1_b-2\n") == "2.0 0x10 v1_b-2|"
     assert dv_read("docs_versions: 1.10\n") == "1.10|"
     for text in ["title: x\n", "docs_versions:\n", "docs_versions: []\n", ""] { assert dv_read(text) == "|" }
-    for name in ["..", ".hidden", "a/b", "a b", "", "-x", "x.", "x.html", "x.MD", "ä", "a\\\\b", "%2e"] {
+    for name in ["..", ".hidden", "a/b", "a b", "-x", "x.", "x.html", "x.MD", "ä", "a\\\\b", "%2e"] {
         assert dv_read("docs_versions: [\"2\", \"$name\"]\n").starts_with("|`docs_versions` has `")
     }
-    assert dv_read("docs_versions: [2, {a: 1}]\n").starts_with("|`docs_versions` has ``")
+    assert dv_read("docs_versions: [2, {a: 1}]\n").starts_with("|`docs_versions` has an entry without a name")
+    // A setting that a site made for its own templates before there was this one.
+    assert dv_read("docs_versions:\n  - {name: 2, url: /x/}\n  - {name: 1}\n") == "|"
     assert dv_read("docs_versions: [2.x, 1, 2.X]\n") == "|`docs_versions` has `2.X` twice"
 }
 
@@ -320,6 +344,7 @@ test "versions: a folder and a list that don't match stop the build, the preview
             ("[2, 1]", "content/docs-versions/1/a.md content/docs-versions/0/a.md", "`content/docs-versions/0` is not in `docs_versions`"),
             ("[2]", "content/docs-versions/2/a.md", "holds version 2, but the first entry"),
             ("[2, 1]", "content/docs-versions/1/a.md content/docs/1/b.md", "`content/docs/1/b.md` has the address /docs/1/b/, which belongs to version 1"),
+            ("[2, 1]", "content/docs-versions/1/a.md content/pages/docs/1/p.md", "`content/pages/docs/1/p.md` has the address /docs/1/p/, which belongs to version 1"),
             ("[2, a/b]", "", "`docs_versions` has `a/b`, which can't be a version"),
             ("[2, 2]", "", "`docs_versions` has `2` twice"),
         ]
@@ -332,8 +357,15 @@ test "versions: a folder and a list that don't match stop the build, the preview
             let check = cli_test_run(["check", "/s"])
             assert check.0 == 1u8 && check.2.contains(says)
             if std.sys.Fs.exists("/s/content/docs-versions")? { std.sys.Fs.remove_tree("/s/content/docs-versions")? }
+            if std.sys.Fs.exists("/s/content/pages/docs")? { std.sys.Fs.remove_tree("/s/content/pages/docs")? }
             if std.sys.Fs.exists("/s/content/docs/1")? { std.sys.Fs.remove_tree("/s/content/docs/1")? }
         }
+        // An alias of a page of today, too.
+        write_text_file("/s", "site.yaml", "${yaml}docs_versions: [2, 1]\n")?
+        write_text_file("/s", "content/docs-versions/1/a.md", "Words.\n")?
+        pv_write("/s", "pages/went.md", "title: Went\naliases: [/docs/1/went/]", "x")?
+        assert dv_build_error("/s").contains("`content/pages/went.md` has the address /docs/1/went/, which belongs to version 1")
+        std.sys.Fs.remove("/s/content/pages/went.md")?
         // Without the setting, a folder of that name is not redpen's.
         write_text_file("/s", "site.yaml", yaml)?
         write_text_file("/s", "content/docs-versions/1/a.md", "---\ntitle: [oops\n---\n")?
@@ -352,7 +384,7 @@ test "versions: `new version`, `list`, `check`, and `search` on the command line
         let made = cli_test_run(["new", "version", "2", "--from=1", "--json", "/s"])
         assert made.0 == 0u8 && made.1.starts_with("{\"ok\":true,\"version\":\"2\",\"older\":\"1\",\"dir\":\"content/docs-versions/1\",\"files\":3,")
         // F4: templates that don't know versions still build, and `check` says what is missing.
-        assert made.1.contains("page.versions")
+        assert made.1.contains("page.docs_versions")
         assert cli_test_run(["build", "/s"]).0 == 0u8
         assert cli_test_run(["check", "/s"]).1.contains("readers can't switch between versions")
         let list = cli_test_run(["list", "--json", "/s"]).1
@@ -381,6 +413,96 @@ test "versions: moving a page in the editor leaves every old page as it is" {
         assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("/docs/guide/first/")
         assert dv_tree("$root/content/docs-versions")? == old
         assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs-versions/1.0/guide/one.md\",\"to\":\"content/docs/guide/x.md\"}").0 != 200u16
+        assert pv_drift(mut p)? == Vec.new<str>()
+    }
+}
+
+test "versions: `check` names every template without a menu, whatever other templates have, until pages show it" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        assert new_version("/s", "2", "1").is_ok()
+        assert !cli_test_run(["check", "/s"]).1.contains("versions on pages")
+        let doc = std.sys.Fs.read_text("/s/templates/doc.html")?
+        let line = "{% if page.docs_versions %}{% include \"partials/version-menu.html\" %}{% endif %}"
+        assert doc.contains(line)
+        // An edited doc.html beside the new partial, as `redpen update` leaves it.
+        std.sys.write_text("/s/templates/doc.html", doc.replace(line, ""))?
+        let says = cli_test_run(["check", "/s"]).1
+        assert says.contains("Add `$line` to it") && says.contains("templates/doc.html")
+        // Before the update there is no partial to include.
+        std.sys.Fs.remove("/s/templates/partials/version-menu.html")?
+        assert cli_test_run(["check", "/s"]).1.contains("Run `redpen update`, and if you changed this file, add `$line`")
+        // A menu of the site's own is fine.
+        std.sys.write_text("/s/templates/doc.html", doc.replace(line, "{% for v in page.docs_versions %}<a href='{{ v.url }}'>{{ v.name }}</a>{% endfor %}"))?
+        assert !cli_test_run(["check", "/s"]).1.contains("versions on pages")
+        let search = std.sys.Fs.read_text("/s/templates/search.html")?
+        std.sys.write_text("/s/templates/search.html", search.replace("{{ site.search_url | default(\"/search/\") }}", "/search/"))?
+        assert cli_test_run(["check", "/s"]).1.contains("without JavaScript, a search in an old version")
+    }
+}
+
+test "versions: a setting, a field, and a template from before versions keep working" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        let yaml = std.sys.Fs.read_text("/s/site.yaml")?
+        write_text_file("/s", "site.yaml", "${yaml}docs_versions: [{name: mine}]\n")?
+        write_text_file("/s", "templates/page.html", "{% for v in site.docs_versions %}{{ v.name }}{% endfor %}")?
+        pv_write("/s", "docs/own.md", "title: Own\nversions: [a, b]", "x")?
+        let out = dv_outputs("/s")?
+        assert (out.lookup("about/index.html") ?? "") == "mine"
+        assert !(out.lookup("docs/own/index.html") ?? "version-menu").contains("version-menu")
+    }
+}
+
+test "versions: addresses outside the docs stay with the current page, and no two are one" {
+    assert version_address("/docs/setup/", "docs/1", "1") == .Some("/docs/1/setup/")
+    assert version_address("/docs/", "docs/1", "1") == .Some("/docs/1/")
+    assert version_address("/docs/1/setup/", "docs/1", "1") == .Some("/docs/1/setup/")
+    for url in ["/setup/", "/", "/sub/docs/setup/", "/docsy/x/"] { assert version_address(url, "docs/1", "1") == .None }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        pv_write("/s", "docs/install.md", "title: Install", "x")?
+        pv_write("/s", "docs/start.md", "title: Start\nurl: /install/", "x")?
+        let made = new_version("/s", "2", "1")
+        assert (if made is .Err(why) { why } else { "" }) == ""
+        let out = dv_outputs("/s")?
+        for rel in ["install/index.html", "docs/install/index.html", "docs/1/install/index.html", "docs/1/start/index.html"] { assert out.contains(rel) }
+    }
+}
+
+test "versions: `check` names links in old pages that lead to the current docs, however they are written" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        write_text_file("/s", "site.yaml", "${std.sys.Fs.read_text("/s/site.yaml")?}allow_raw_html: true\n")?
+        assert new_version("/s", "2", "1").is_ok()
+        let base = load_config("/s")?.base_url
+        for link in ["<a href=/docs/guide/one/>x</a>", "[x](/docs/guide/one/index.html)", "[x]($base/docs/guide/one/)", "[x](/docs/guide/one/#a)", "[x](../../guide/one/)"] {
+            pv_write("/s", "docs-versions/1/links.md", "title: Links", link)?
+            let found = version_warnings(load_site("/s", false)?).filter(|w| w.message.contains("leads from an old version"))
+            assert "$link ${found.len()}" == "$link 1"
+        }
+        for link in ["<a href=/docs/1/guide/one/>x</a>", "[x](guide/one.md)", "[x](/about/)", "[x](https://other.example/docs/guide/one/)"] {
+            pv_write("/s", "docs-versions/1/links.md", "title: Links", link)?
+            assert "$link ${version_warnings(load_site("/s", false)?).filter(|w| w.message.contains("leads from an old version")).len()}" == "$link 0"
+        }
+    }
+}
+
+test "versions: a folder that is not in the list shows and goes while the preview is open" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-versions-unlisted")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        assert new_version(root, "2", "1").is_ok()
+        let p = Preview.open(root, false)
+        assert p.error == .None
+        write_text_file(root, "content/docs-versions/0/a.md", "Old")?
+        let _ = Preview.refresh(mut p)
+        assert (p.error ?? "").contains("`content/docs-versions/0` is not in `docs_versions`")
+        std.sys.Fs.remove_tree("$root/content/docs-versions/0")?
+        let _ = Preview.refresh(mut p)
+        assert p.error == .None
         assert pv_drift(mut p)? == Vec.new<str>()
     }
 }

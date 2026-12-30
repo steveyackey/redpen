@@ -554,7 +554,7 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 {{ site.page_script_tag | safe }}
 "#
 
-const SEARCH_PANEL_HTML: str = r#"{% if site.page_script and site.search_ui and site.search_index and page.url != site.search_url %}
+const SEARCH_PANEL_HTML: str = r#"{% if site.page_script and site.search_ui and site.search_index and page.url != "/search/" %}
 <div id="search-panel" class="search-panel" popover role="dialog" aria-label="Search">
   <form action="{{ site.search_url }}" role="search">
     <input name="q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" enterkeyhint="search" autofocus>

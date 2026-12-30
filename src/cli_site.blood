@@ -251,7 +251,9 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         check.add(published)
         let errors = check.problems
         for why in setting_problems(cfg) { errors.push(why.clone()) }
-        errors.append_move(version_problems(cfg, docs_pub, unlisted_versions(root, cfg)))
+        let others = posts_pub.clone()
+        others.append_move(pages_pub.clone())
+        errors.append_move(version_problems(cfg, docs_pub, others, unlisted_versions(root, cfg)))
         if ts.components.len() > 0u64 {
             for d in content.all() {
                 if component_problem(render_markdown_with(d.body, false, ts)) is .Some(why) { errors.push("${doc_label(d)}: $why") }

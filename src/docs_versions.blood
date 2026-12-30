@@ -75,11 +75,14 @@ priv fn doc_label(d: Doc) -> str {
 
 /// The address that `url`, or an alias, from the frontmatter of a page has in an older version, whose
 /// addresses start with `prefix`. So a copy of a page never wants the address of the page it came from.
-priv fn version_address(url: str, prefix: str, version: str) -> str {
+/// `None` for an address outside the docs, which can only be one of the current page.
+priv fn version_address(url: str, prefix: str, version: str) -> Option<str> {
     let own = normalize_url(url)
+    if own.starts_with("/$prefix/") { return .Some(own) }
     let docs = normalize_url(prefix[0u64..prefix.len() - version.len()].clone())
-    let rest = if own.starts_with(docs) { own[docs.len()..own.len()].clone() } else { own[1u64..own.len()].clone() }
-    if rest.is_empty() { "/$prefix/" } else { normalize_url("/$prefix/$rest") }
+    if !own.starts_with(docs) { return .None }
+    let rest = own[docs.len()..own.len()].clone()
+    .Some(if rest.is_empty() { "/$prefix/" } else { normalize_url("/$prefix/$rest") })
 }
 
 // ---- The setting -----------------------------------------------------------
@@ -102,6 +105,7 @@ priv fn read_versions(text: str, mut problems: Vec<str>) -> Vec<str> fails { yam
     }
     if !known { return out }
     if doc.kind(found) is .Seq {
+        if is_own_list(doc, found) { return out }
         let item = doc.first_child(found)
         while item is .Some(id) {
             out.push(written_name(doc, id))
@@ -114,6 +118,17 @@ priv fn read_versions(text: str, mut problems: Vec<str>) -> Vec<str> fails { yam
     }
     // Nothing is looked for under a name that can't be one.
     if problems.is_empty() { out } else { Vec.new() }
+}
+
+/// A list of maps is a setting that a site made for its own templates, before redpen had this one.
+priv fn is_own_list(doc: yaml.Doc, list: yaml.NodeId) -> bool {
+    let item = doc.first_child(list)
+    if item is .None { return false }
+    while item is .Some(id) {
+        if !(doc.kind(id) is .Map) { return false }
+        item = doc.next_child(list, id)
+    }
+    true
 }
 
 priv fn written_name(doc: yaml.Doc, id: yaml.NodeId) -> str {
@@ -132,7 +147,7 @@ priv fn version_name_problem(name: str) -> Option<str> {
     }
     let low = ascii_lower(name)
     if low.ends_with(".html") || low.ends_with(".htm") || low.ends_with(".md") { ok = false }
-    if ok { .None } else { .Some("has `$name`, which can't be a version. Use letters, digits, dots, and dashes, such as `[\"2.0\", \"1.0\"]`") }
+    if ok { .None } else if name.is_empty() { .Some("has an entry without a name. Write a list, such as `[\"2.0\", \"1.0\"]`") } else { .Some("has `$name`, which can't be a version. Use letters, digits, dots, and dashes, such as `[\"2.0\", \"1.0\"]`") }
 }
 
 // ---- Files -----------------------------------------------------------------
@@ -163,9 +178,9 @@ priv fn load_all_docs(root: str, cfg: SiteConfig, ts: TemplateSet) -> Vec<Doc> n
     docs
 }
 
-/// What is wrong with the versions of a site whose published docs are `docs`. `unlisted` are the folders that no
-/// entry names.
-priv fn version_problems(cfg: SiteConfig, docs: [Doc], unlisted: [str]) -> Vec<str> {
+/// What is wrong with the versions of a site whose published docs are `docs`, beside its posts and pages in
+/// `others`. `unlisted` are the folders that no entry names.
+priv fn version_problems(cfg: SiteConfig, docs: [Doc], others: [Doc], unlisted: [str]) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     if cfg.docs_versions.is_empty() { return out }
     let have: Set<str> = Set.new()
@@ -174,10 +189,14 @@ priv fn version_problems(cfg: SiteConfig, docs: [Doc], unlisted: [str]) -> Vec<s
     for place in version_places(cfg) {
         if !have.contains(place.version) { out.push("`docs_versions` has ${place.version}, but `${place_dir(cfg, place)}` has no published pages. Take it off the list, or bring the folder back") }
         let top = ascii_lower("/${place_prefix(cfg, place)}/")
-        for d in docs {
-            if d.version.is_empty() && ascii_lower(d.url).starts_with(top) {
-                out.push("`${doc_file(cfg, d)}` has the address ${d.url}, which belongs to version ${place.version} of the docs. Rename one of the two")
-                break
+        for list in [docs, others] {
+            for d in list {
+                if !d.version.is_empty() { continue }
+                let taken = if ascii_lower(d.url).starts_with(top) { d.url.clone() } else { for a in d.aliases { if ascii_lower(normalize_url(a)).starts_with(top) { break a.clone() } } else { "" } }
+                if !taken.is_empty() {
+                    out.push("`${doc_file(cfg, d)}` has the address $taken, which belongs to version ${place.version} of the docs. Rename one of the two")
+                    break
+                }
             }
         }
     }
@@ -260,30 +279,75 @@ priv fn with_versions(b: SiteBuild, at: u64, source: str, move page: Value) -> V
         list.push(entry)
     }
     page = map_value_put(page, "docs_version", Value.Str(b.sets[at].version.clone()))
-    map_value_put(page, "versions", Value.List(list))
+    map_value_put(page, "docs_versions", Value.List(list))
 }
 
 /// What `check` says about versions besides mistakes that stop a build.
-priv fn version_warnings(b: SiteBuild) -> Vec<AuditWarning> {
+priv fn version_warnings(b: SiteBuild) -> Vec<AuditWarning> needs { std.sys.Fs } {
     let out: Vec<AuditWarning> = Vec.new()
     if b.sets.len() < 2u64 { return out }
-    if !b.ts.mentions("page.versions") {
-        out.push(AuditWarning { message: "readers can't switch between versions, because the templates don't show `page.versions`. Run `redpen update`, or add `{% include \"partials/version-menu.html\" %}` to templates/doc.html", pages: ["${b.cfg.templates_dir}/doc.html"] })
-    }
+    template_warnings(b, mut out)
+    // Where the current docs are, as the files of a build, and what leads to them.
     let current: Set<str> = Set.new()
-    for d in b.sets[0].docs { current.insert(address_key(d.url)) }
-    current.insert(address_key(b.sets[0].base))
+    for d in set_docs(b.sets[0]) {
+        current.insert(d.output_path.clone())
+        for a in d.aliases { current.insert(url_to_output_path(normalize_url(a), "index.html")) }
+    }
+    current.insert(url_to_output_path(b.sets[0].base, "index.html"))
     for i in 1u64..b.sets.len() {
         for d in set_docs(b.sets[i]) {
-            for (start, end) in link_spots(d.body) {
-                let link = d.body[start..end].clone()
-                if !link.starts_with("/") { continue }
-                let path = percent_decode(link[0u64..path_end(link)].clone())
-                let own = if b.path.at.is_empty() { path.clone() } else { below_path(percent_decode(b.path.at), path) ?? path.clone() }
-                if own.ends_with(".md") { own = links_rewrite_href(own, d.url) ?? own }
-                if current.contains(address_key(own)) { warn_once(mut out, "`$link` leads from an old version to the current docs. Start it with ${b.sets[i].base} to stay in the version", doc_file(b.cfg, d)) }
+            let base = link_rewrite_base(d.url, doc_uses_index_dir_url(d))
+            for raw in page_links(d) {
+                let value = decode_entities(file_href(raw, d.file_links) ?? encoded_href(raw, base) ?? raw.clone()).trim().clone()
+                let own = site_link(b, value)
+                let path = percent_decode(own[0u64..path_end(own)].clone())
+                if path.is_empty() || path.starts_with("//") || has_url_scheme(path) { continue }
+                if current.contains(audit_resolve_target(d.output_path, path)) { warn_once(mut out, "`$raw` leads from an old version to the current docs. Start it with ${b.sets[i].base} to stay in the version", doc_file(b.cfg, d)) }
             }
         }
     }
     out
+}
+
+/// The links in the text of a page, as its HTML has them.
+priv fn page_links(d: Doc) -> Vec<str> {
+    let links: Vec<str> = Vec.new()
+    let ids: Set<str> = Set.new()
+    let ignored: Vec<str> = Vec.new()
+    let _ = audit_scan_page(d.output_path, d.html, false, false, Vec.new(), "", mut ignored, mut ids, mut links)
+    links
+}
+
+/// `link` as an address from the top of the site, if it is written with the full address or the path of the site.
+priv fn site_link(b: SiteBuild, link: str) -> str {
+    let home = b.cfg.base_url[0u64..b.cfg.base_url.len() - if b.cfg.base_url.ends_with("/") { 1u64 } else { 0u64 }].clone()
+    if !home.is_empty() && link.starts_with(home) { if below_path(home, link) is .Some(own) { return own } }
+    if b.path.at.is_empty() { link.clone() } else { below_path(b.path.at, link) ?? link.clone() }
+}
+
+/// Templates of the site's own that readers get no version menu from, or that leave a version for a search.
+/// Pages tell more than the text of the templates: a menu that no page includes helps nobody.
+priv fn template_warnings(b: SiteBuild, mut out: Vec<AuditWarning>) needs { std.sys.Fs } {
+    let told: Set<str> = Set.new()
+    for job in build_jobs(b) {
+        let (template, url) = match job {
+            .Doc(s, i) => if s == 0u64 { (b.sets[0].docs[i].template.clone(), b.sets[0].docs[i].url.clone()) } else { continue },
+            .DocsLanding(s) => if s == 0u64 { (docs_landing_template(b.ts, b.sets[0]), b.sets[0].base.clone()) } else { continue },
+            .Search(s) => if s == 1u64 { ("search.html", search_page_url(b, 1u64)) } else { continue },
+            _ => continue,
+        }
+        if template.is_empty() || !told.insert(template.clone()) { continue }
+        // A template that fails is a mistake that others name.
+        let html = render_output(b, job, url_to_output_path(url, "index.html"), true) catch { std.sys.IoError { .. } => continue, TemplateError { .. } => continue } ?? continue
+        let file = "${b.cfg.templates_dir}/$template"
+        if job is .Search(_) {
+            if html.contains("action=\"/search/\"") { out.push(AuditWarning { message: "without JavaScript, a search in an old version leads to the current docs. Run `redpen update`, or if you changed this file, write `action=\"{{ site.search_url }}\"` in its form", pages: [file] }) }
+            continue
+        }
+        let source = if job is .Doc(_, i) { b.sets[0].docs[i].source.clone() } else { "index.md" }
+        let .Some((other, _)) = page_in(b.sets[1], source) else { continue }
+        if html.contains("\"$other\"") || html.contains("'$other'") { continue }
+        let line = "`{% if page.docs_versions %}{% include \"partials/version-menu.html\" %}{% endif %}`"
+        out.push(AuditWarning { message: if b.ts.templates.contains("partials/version-menu.html") { "readers can't switch between versions on pages with this template. Add $line to it, where the menu is to be" } else { "readers can't switch between versions on pages with this template. Run `redpen update`, and if you changed this file, add $line to it after that" }, pages: [file] })
+    }
 }

@@ -464,7 +464,11 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
     }
     let categories = value_string_list(data, "categories")
     let aliases = value_string_list(data, "aliases")
-    if !version.is_empty() { for i in 0..aliases.len() { aliases[i] = version_address(aliases[i], blog_path, version) } }
+    if !version.is_empty() {
+        let own: Vec<str> = Vec.new()
+        for a in aliases { if version_address(a, blog_path, version) is .Some(there) { own.push(there) } }
+        aliases = own
+    }
     let default_tpl = if is_post { "post.html" } else if is_doc { "doc.html" } else { "page.html" }
     // `layout: wide` is for the template of the page. Only a file name picks another template.
     let layout = fm_str(data, ["layout"], "")
@@ -474,7 +478,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
     let updated_raw = fm_str(data, ["updated"], "")
     let updated_iso = if updated_raw.is_empty() { "" } else { date_info(updated_raw).iso }
     let url = doc_url(kind, rel, data, blog_path)
-    if !version.is_empty() && !fm_str(data, ["url", "permalink"], "").is_empty() { url = version_address(url, blog_path, version) }
+    if !version.is_empty() && !fm_str(data, ["url", "permalink"], "").is_empty() { url = version_address(url, blog_path, version) ?? doc_url(kind, rel, Value.Null, blog_path) }
     let output_path = url_to_output_path(url, "index.html")
     let markdown_path = url_to_markdown_path(url)
     let body = fm.body

@@ -560,7 +560,7 @@ const THEME_DOC_HTML: str = r#"{% extends "base.html" %}
 {% block content %}
 <div class="docs-layout">
   {% include "partials/docs-sidebar.html" %}
-  <div class="docs-main">{% if page.versions %}{% include "partials/version-menu.html" %}{% endif %}
+  <div class="docs-main">{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}
     {% if (page.breadcrumbs | length) > 1 %}
     <nav class="breadcrumbs" aria-label="Breadcrumb">
       <ol>
@@ -784,7 +784,7 @@ const THEME_PARTIALS_HEADER_HTML: str = r#"<header class="site-header">
     </nav>
     <div class="header-tools">
       {% if site.search_ui %}
-      {% if site.page_script and site.search_index and page.url != site.search_url %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
+      {% if site.page_script and site.search_index and page.url != "/search/" %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
       <a class="search-button" href="{{ site.search_url | default("/search/") }}" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span></a>
       {% endif %}
       {% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
@@ -958,7 +958,7 @@ const THEME_PARTIALS_VERSION_MENU_HTML: str = r#"<style>
 <details class="version-menu">
   <summary>Version {{ page.docs_version }}</summary>
   <ul>
-    {% for v in page.versions %}<li><a href="{{ v.url }}"{% if v.current %} aria-current="true"{% endif %}>{{ v.name }}{% if v.latest %} (latest){% endif %}</a></li>
+    {% for v in page.docs_versions %}<li><a href="{{ v.url }}"{% if v.current %} aria-current="true"{% endif %}>{{ v.name }}{% if v.latest %} (latest){% endif %}</a></li>
     {% endfor %}
   </ul>
 </details>

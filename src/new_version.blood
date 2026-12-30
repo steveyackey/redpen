@@ -110,25 +110,50 @@ priv fn copy_docs(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace
         moves.files_after.add(LinkFrom.of(d), d.url)
         let .Some(was) = old.lookup(d.source) else { continue }
         moves.moved.insert(address_key(was.url), MovedPage { url: d.url.clone(), md: "" })
-        for i in 0..std.num.min(was.aliases.len(), d.aliases.len()) { moves.moved.insert(address_key(was.aliases[i]), MovedPage { url: d.aliases[i].clone(), md: "" }) }
+        for a in was.aliases { moves.moved.insert(address_key(a), MovedPage { url: d.url.clone(), md: "" }) }
     }
     for docs in copied_docs(before) { for d in docs { let _ = moves.known.insert(address_key(d.url)) } }
     let pictures: Vec<str> = Vec.new()
     list_tree("$root/${cfg.static_dir}", "", mut pictures)
     for name in pictures { let _ = moves.known.insert(address_key("/$name")) }
-    let _ = moves.known.insert("/")
-    if !cfg.blog_path.is_empty() { let _ = moves.known.insert("/${cfg.blog_path}/") }
+    // Tags, the feed, search, and whatever else a build writes.
+    for rel in planned_paths(before, build_jobs(before)) {
+        let short = if rel == "index.html" || rel.ends_with("/index.html") { rel[0u64..rel.len() - 10u64].clone() } else { rel.clone() }
+        let _ = moves.known.insert(address_key("/$short"))
+    }
     for d in copies {
         let .Some(was) = old.lookup(d.source) else { continue }
         let path = "$root/$to/${d.source}"
         let text = std.sys.Fs.read_text(path)?
         let body = split_frontmatter(text)?.body
         let now = (d.url.clone(), doc_uses_index_dir_url(d))
-        if follow_links(body, (was.url.clone(), doc_uses_index_dir_url(was)), now, moves, LinkFrom.of(was), LinkFrom.of(d)) is .Some((followed, _)) {
-            std.sys.write_text(path, "${text[0u64..text.len() - body.len()]}$followed")?
-        }
+        let short = plain_links(before, was, body, moves)
+        let next = if follow_links(short, (was.url.clone(), doc_uses_index_dir_url(was)), now, moves, LinkFrom.of(was), LinkFrom.of(d)) is .Some((followed, _)) { followed } else { short }
+        if next != body { std.sys.write_text(path, "${text[0u64..text.len() - body.len()]}$next")? }
     }
     names.len()
+}
+
+/// `body` with those links to pages that move written as plain addresses that have the address of the site or
+/// `index.html` in them. `follow_links` knows only plain ones.
+priv fn plain_links(b: SiteBuild, d: Doc, body: str, moves: LinkMoves) -> str {
+    let out = ""
+    let last: u64 = 0u64
+    for (start, end) in link_spots(body) {
+        let value = body[start..end].clone()
+        let own = site_link(b, value)
+        let cut = path_end(own)
+        let path = own[0u64..cut].clone()
+        if path.ends_with("/index.html") { path = path[0u64..path.len() - 10u64].clone() }
+        if "$path${own[cut..own.len()]}" == value { continue }
+        let .Some(t) = link_target(path, d.url, doc_uses_index_dir_url(d), LinkFiles.none(), LinkFrom.nowhere()) else { continue }
+        if !moves.moved.contains(t.url) { continue }
+        out.push(body[last..start])
+        out.push("$path${own[cut..own.len()]}")
+        last = end
+    }
+    out.push(body[last..body.len()])
+    out
 }
 
 /// Files in the static folder that the pages of older versions show, which change in all of them at once.

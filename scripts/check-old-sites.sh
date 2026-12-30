@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The promise until 1.0: a site from an earlier release builds, passes `check` and `audit`, and keeps its
-# addresses, and so it does after `redpen update`. This takes examples/* and site/ from every release tag and tries the given redpen on them. It
+# addresses, and so it does after `redpen update` and `redpen new version`. This takes examples/* and site/ from every release tag and tries the given redpen on them. It
 # also finds settings and template values that the docs name and src/promise_tests.blood does not hold.
 #
 # Usage: scripts/check-old-sites.sh path/to/redpen [--save]   (needs the release tags)
@@ -54,6 +54,18 @@ try() {
     path=${path#_redirects:/}
     grep -qF "\"/${path%index.html}\"" "$dir/log" || echo "update: /$path is gone, and it does not say so" > "$dir/failed"
   done
+  # The templates of that release know nothing of versions of the docs, with the page script or without.
+  rm -rf "$dir/site" && mkdir "$dir/site" && git archive "$tree" | tar -xf - -C "$dir/site"
+  if [ -n "$(find "$dir/site/content/docs" -name '*.md' 2> /dev/null | head -n 1)" ]; then
+    grep -q '^page_script:' "$dir/site/site.yaml" || echo 'page_script: true' >> "$dir/site/site.yaml"
+    for step in "new version 9.9 --from 9.8" "check" "build -o $dir/old" "audit -o $dir/old"; do
+      # shellcheck disable=SC2086
+      "$BIN" $step "$dir/site" > "$dir/log" 2>&1 || { echo "with versions, ${step%% *}: $(tail -n 5 "$dir/log")" > "$dir/failed"; return 0; }
+    done
+    addresses "$dir/old" > "$dir/versions"
+    comm -23 "$dir/addresses" "$dir/versions" | sed 's|.*|new version: /& is gone|' > "$dir/lost"
+    if [ -s "$dir/lost" ]; then head -n 5 "$dir/lost" > "$dir/failed"; fi
+  fi
 }
 export -f try addresses
 cut -d' ' -f1 "$WORK/sites" | sort -u | xargs -P 4 -I{} bash -c 'try {}'

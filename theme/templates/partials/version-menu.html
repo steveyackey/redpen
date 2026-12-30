@@ -17,7 +17,7 @@
 <details class="version-menu">
   <summary>Version {{ page.docs_version }}</summary>
   <ul>
-    {% for v in page.versions %}<li><a href="{{ v.url }}"{% if v.current %} aria-current="true"{% endif %}>{{ v.name }}{% if v.latest %} (latest){% endif %}</a></li>
+    {% for v in page.docs_versions %}<li><a href="{{ v.url }}"{% if v.current %} aria-current="true"{% endif %}>{{ v.name }}{% if v.latest %} (latest){% endif %}</a></li>
     {% endfor %}
   </ul>
 </details>
