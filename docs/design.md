@@ -52,7 +52,7 @@ Margins, padding, and gaps are multiples of 2 px. In the default theme, keep the
 
 ```sh
 node scripts/check-design.mjs path/to/redpen          # every rule above, in headless Chrome
-node scripts/check-design.mjs path/to/redpen editor   # only some: site, blog, docs, new, editor, styles
+node scripts/check-design.mjs path/to/redpen editor   # only some: site, blog, docs, new, versions, editor, styles
 SHOTS=folder node scripts/check-design.mjs path/to/redpen   # also keep the pictures
 ```
 

@@ -366,3 +366,21 @@ test "versions: the audit accepts the search script on the search page of a vers
     assert is_search_page("search/index.html", old) && is_search_page("search/1.0/index.html", old)
     for rel in ["search/2.0/index.html", "search/1.0/x/index.html", "docs/1.0/index.html"] { assert !is_search_page(rel, old) }
 }
+
+test "versions: moving a page in the editor leaves every old page as it is" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-versions-editor")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        pv_write(root, "docs/guide/two.md", "title: Two", "See [one](one.md) and [the same](/docs/guide/one/).")?
+        assert new_version(root, "2.0", "1.0").is_ok()
+        let old = dv_tree("$root/content/docs-versions")?
+        let p = Preview.open(root, true)
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/guide/first.md\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")?.contains("/docs/guide/first/")
+        assert dv_tree("$root/content/docs-versions")? == old
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs-versions/1.0/guide/one.md\",\"to\":\"content/docs/guide/x.md\"}").0 != 200u16
+        assert pv_drift(mut p)? == Vec.new<str>()
+    }
+}

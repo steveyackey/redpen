@@ -74,6 +74,19 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 5. **TOC:** headings `h2`–`h6` become `page.toc` (`{level, id, title, url}`), `page.toc_html` (trusted `<nav class="toc">`), `page.has_toc`. Include `partials/toc.html` in `post.html`/`page.html`; the theme's `doc.html` prints `page.toc_html` inside `<details class="toc-box">` under the title. Disable globally with `toc: false` or per page with frontmatter `toc: false`.
 6. **Links:** write relative `.md` links (`[Install](../guides/install.md#verify)`). HTML output rewrites `.md` hrefs in the rendered Markdown body to page URLs (trailing slash, `../`/`./` resolved, fragment kept). A link that doesn't lead to the address of one of the site's Markdown files is read as a path between the files, so `../pages/visit.md` in a post and links to files with their own `slug` or `url` work. Template links (including "Read as Markdown" mirror links and `<link rel="alternate">`) are not rewritten. Markdown mirrors and `llms*.txt` get the same page addresses, also for files next to the page; search `text` keeps links as written. External `http(s)://` and `mailto:` links are untouched; of a `javascript:` link only its text stays.
 
+## Versions of the docs
+
+"2.0 is out, keep the old docs": first ask whether many readers stay on the old release. If not, "New in 2.0" notes on the pages that changed serve them better than a second copy.
+
+1. `redpen new version 2.0 --from 1.0`. `--from` is what the docs so far are about; ask if you can't tell from the site. After the first time, leave it out.
+2. `content/docs/` is now 2.0, at the same addresses. Change it for the new release. The 1.0 docs are in `content/docs-versions/1.0/`, at `/docs/1.0/`.
+3. A picture that changes gets a new file name, because all versions show the same `static/`. `--json` lists the shared ones.
+4. `redpen check` says when a template of the site's own doesn't show the version menu, and how to add it.
+
+- A correction that holds for both versions has to be made in both files. Ask before you change an old version for anything else.
+- Never build a version by hand: the command also keeps the links of the copy in the copy. `redpen search` and the search index have only the current docs; look for old text with `grep` in `content/docs-versions/`.
+- `redpen remove` takes a page of an old version only by its full path or address.
+
 ## Blog: tags, archive, topics
 
 - **Singular `tag`:** frontmatter `tag: "AI"` is appended to `tags` when non-empty and not already present; `tags` order is preserved. Each tag gets `/tags/<slug>/` (+ pagination). Extras like `readTime` and `tagColor` are arbitrary frontmatter exposed as `page.readTime`/`page.tagColor`.

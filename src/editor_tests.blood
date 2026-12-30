@@ -276,6 +276,7 @@ test "serve: the editor saves over HTTP and tells open pages" {
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root = tmp.path().clone()
         pv_site(root)?
+        assert new_version(root, "2.0", "1.0").is_ok()
         let site = Preview.open(root, true)
         let hash = source_hash(std.sys.Fs.read_text("$root/content/posts/p2.md")?)
         let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
@@ -288,13 +289,16 @@ test "serve: the editor saves over HTTP and tells open pages" {
                 let saved = ed_send(port, "POST /_redpen/api/save HTTP/1.1\r\nhost: 127.0.0.1:$port\r\nX-Redpen-Edit: 1\r\nContent-Length: ${body.len()}\r\n\r\n$body")?
                 let foreign = ed_send(port, "POST /_redpen/api/save HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nContent-Length: 2\r\n\r\n{}")?
                 let rebound = ed_send(port, "GET /_redpen/edit HTTP/1.1\r\nHost: rebound.example\r\n\r\n")?
-                let all: Vec<str> = [page, saved, foreign, rebound]
+                let old = ed_send(port, "GET /docs/1.0/guide/one/ HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n")?
+                let all: Vec<str> = [page, saved, foreign, rebound, old]
                 all
             }
-            let served = try serve_listener(move listener, ServeSource.editor(site), 4u64, false)
+            let served = try serve_listener(move listener, ServeSource.editor(site), 5u64, false)
             let replies = std.tasks.Task.join(move client).ok() ?? Vec.new()
             assert served.is_ok()
-            assert replies.len() == 4u64
+            assert replies.len() == 5u64
+            // The editor can't open a page of an older version, so there is no button that says so.
+            assert replies[4].contains("First.") && !replies[4].contains("data-edit")
             assert replies[0].contains("data-edit=\"content/posts/p2.md\"")
             assert replies[1].starts_with("HTTP/1.1 200 ")
             assert replies[2].starts_with("HTTP/1.1 403 ")
