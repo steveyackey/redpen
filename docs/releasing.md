@@ -45,9 +45,9 @@ Before anything is released, `scripts/sync-history.sh --check` compares `src/his
    [`mac-check.yml`](../.github/workflows/mac-check.yml) then runs the program on
    `macos-26`, and builds the Nix package there for the cache. It is a workflow of
    its own, so a Mac that never comes does not mark the release as failed; repeat
-   it with `gh workflow run mac-check.yml -f tag=vX.Y.Z`.
-   Without a tag, and with `--ref BRANCH`, it only builds and tests that branch on a Mac. **Publish** waits up to five minutes for it. A program
+   it with `gh workflow run mac-check.yml -f tag=vX.Y.Z`. **Publish** waits up to five minutes for it. A program
    that fails on a Mac keeps the release a draft; a missing Mac does not.
+   Without a tag, and with `--ref BRANCH`, it only builds and tests that branch on a Mac.
 3. **Publish** downloads the draft's files, verifies the checksums, and runs the
    program, then publishes the release as the latest. Until then the previous
    release stays the latest one. It then downloads everything again through the

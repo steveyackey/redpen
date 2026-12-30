@@ -2,7 +2,7 @@
 # which waits a few minutes for it, or by hand for an existing tag or a branch. GitHub drops it when it finds no
 # Mac within 15 minutes; that says nothing about the program.
 name: mac-check
-run-name: mac-check ${{ inputs.tag || github.ref_name }}
+run-name: mac-check ${{ inputs.tag || format('branch {0}', github.ref_name) }}
 
 on:
   workflow_dispatch:
