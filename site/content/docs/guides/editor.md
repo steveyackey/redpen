@@ -118,9 +118,9 @@ The versions are in your own folder on this computer (`~/.local/state/redpen`, o
 
 ## Get a newer theme
 
-When redpen has a newer theme for your site, the start page of the editor says so. **See what changes** opens your own pages, with a switch between **Now** and **After**, and **What is new** says it in words. **Update site** writes it, and **Undo the update** on the start page puts every file back until you close the editor. After that, `redpen update --undo` does.
+When your site would look different with the theme of your redpen, the start page of the editor says so. **See what changes** opens your own pages, with a switch between **Now** and **After**, and **What is new** says it in words. **Update site** writes it, and **Undo the update** on the start page puts every file back until you close the editor. After that, `redpen update --undo` does.
 
-Theme files that you edited stay as they are, and so does everything you wrote. When the newer theme would break something, the editor says what and changes nothing. redpen itself is updated in the terminal, with [`redpen update`](updating.md).
+If something else builds your site too, such as a deploy workflow, update redpen there as well: an older one [may refuse the site](updating.md#the-version-in-siteyaml) after this. Theme files that you edited stay as they are, and so does everything you wrote. When the newer theme would break something, the editor says what and changes nothing. redpen itself is updated in the terminal, with [`redpen update`](updating.md).
 
 ## Commands of the site
 

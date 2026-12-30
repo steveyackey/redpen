@@ -12,8 +12,11 @@ priv fn eu_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Mal
     scaffold_write(root, "content/pages/about.md", "---\ntitle: About\n---\n\nOne.\n")?
 }
 
-priv fn eu_files(mut p: Preview) -> u64 needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
-    if value_get(ed_call(mut p, "GET", "/_redpen/api/update", "").1, "files") is .UInt(n) { n } else { 999u64 }
+/// Whether the start page offers an update, and Undo.
+priv fn eu_offer(mut p: Preview) -> (bool, bool) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let (status, m) = ed_call(mut p, "GET", "/_redpen/api/update", "")
+    assert status == 200u16
+    (value_bool_or(m, "offer", false), value_bool_or(m, "undo", false))
 }
 
 test "editor update: it updates a site as the command does (UA1)" {
@@ -26,9 +29,19 @@ test "editor update: it updates a site as the command does (UA1)" {
         for root in ["/a", "/b"] { std.sys.write_text("$root/templates/base.html", "${std.sys.Fs.read_text("$root/templates/base.html")?}<!-- mine -->\n")? }
         assert cli_test_run(["update", "/a", "--yes"]).0 == 0u8
         let p = eu_open("/b")
-        assert eu_files(mut p) > 0u64
+        assert eu_offer(mut p) == (true, false)
         assert ed_call(mut p, "POST", "/_redpen/api/update", "{}").0 == 200u16
-        assert su_same(theme_test_files("/a")?, theme_test_files("/b")?)
+        assert su_same(theme_test_files("/a")?, theme_test_files("/b")?) && eu_offer(mut p) == (false, true)
+        // An update from the terminal is not for the editor to undo: one before the editor had a say,
+        let q = eu_open("/a")
+        assert ed_call(mut q, "POST", "/_redpen/api/update", "{}").0 == 200u16 && eu_offer(mut q) == (false, false)
+        let now = theme_test_files("/a")?
+        assert ed_call(mut q, "POST", "/_redpen/api/update", "{\"undo\":true}").0 == 409u16 && su_same(theme_test_files("/a")?, now)
+        // nor one after the editor's own.
+        assert cli_test_run(["update", "/b", "--undo"]).0 == 0u8 && eu_offer(mut p) == (true, false)
+        assert cli_test_run(["update", "/b", "--yes"]).0 == 0u8 && eu_offer(mut p) == (false, false)
+        now = theme_test_files("/b")?
+        assert ed_call(mut p, "POST", "/_redpen/api/update", "{\"undo\":true}").0 == 409u16 && su_same(theme_test_files("/b")?, now)
     }
 }
 
@@ -38,7 +51,7 @@ test "editor update: looking at it writes nothing, and undo gives every byte bac
         let old = theme_test_files("/s")?
         let p = eu_open("/s")
         let (status, seen) = ed_call(mut p, "POST", "/_redpen/api/trial", "{}")
-        assert status == 200u16 && value_get(seen, "error") is .Null
+        assert status == 200u16 && value_get(seen, "error") is .Null && value_bool_or(seen, "moves_on", false)
         assert su_same(theme_test_files("/s")?, old) && !std.sys.Fs.exists("/s/$EDIT_TRASH")?
         let look = value_get(value_get(seen, "pages"), "new_look")
         let words = value_get(value_get(seen, "pages"), "new_words")
@@ -46,7 +59,7 @@ test "editor update: looking at it writes nothing, and undo gives every byte bac
         // Undo is for an update of this editor.
         assert ed_call(mut p, "POST", "/_redpen/api/update", "{\"undo\":true}").0 == 409u16
         assert ed_call(mut p, "POST", "/_redpen/api/update", "{}").0 == 200u16
-        assert !su_same(theme_test_files("/s")?, old) && eu_files(mut p) == 0u64
+        assert !su_same(theme_test_files("/s")?, old) && eu_offer(mut p) == (false, true)
         // A page that was written since stays, and a theme file that was edited stops the undo.
         std.sys.write_text("/s/content/pages/about.md", "---\ntitle: About\n---\n\nTwo.\n")?
         let base = std.sys.Fs.read_text("/s/templates/base.html")?
@@ -57,16 +70,27 @@ test "editor update: looking at it writes nothing, and undo gives every byte bac
         std.sys.write_text("/s/templates/base.html", base)?
         assert ed_call(mut p, "POST", "/_redpen/api/update", "{\"undo\":true}").0 == 200u16
         old.insert("content/pages/about.md", "---\ntitle: About\n---\n\nTwo.\n")
-        assert su_same(theme_test_files("/s")?, old) && eu_files(mut p) > 0u64
+        assert su_same(theme_test_files("/s")?, old) && eu_offer(mut p) == (true, false)
     }
 }
 
-test "editor update: a site with the newest theme gets no offer (UN2)" {
+test "editor update: nobody is offered what they would not see (UN2)" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         std.sys.write_text("/s/site.yaml", with_version_line(std.sys.Fs.read_text("/s/site.yaml")?, "0.20.0") ?? "")?
         let p = eu_open("/s")
-        assert eu_files(mut p) == 0u64
+        assert eu_offer(mut p) == (false, false)
+        // One older file at a time: many are for sites with several versions or languages, which this one is not.
+        let (seen, unseen) = (0u64, 0u64)
+        for f in theme_history("starter") {
+            if f.versions.len() < 2u64 { continue }
+            let newest = std.sys.Fs.read_text("/s/${f.path}")?
+            std.sys.write_text("/s/${f.path}", f.versions[f.versions.len() - 2u64].text)?
+            let changes = plan_theme("/s")? is .Ok(plan) && plan.items.any({ i => will_change(i) })
+            if changes { if eu_offer(mut p).0 { seen += 1u64 } else { unseen += 1u64 } }
+            std.sys.write_text("/s/${f.path}", newest)?
+        }
+        assert seen > 0u64 && unseen > 0u64
     }
 }
 
@@ -80,8 +104,8 @@ test "editor update: the trial gives out its own files only (UN3)" {
         assert ed_call(mut p, "POST", "/_redpen/api/trial", "{}").0 == 200u16
         for side in ["now", "after"] {
             let page = editor_reply(mut p, ed_request("GET", "/_redpen/edit/trial/$side/about/", ""))
-            assert page.status == 200u16 && page.headers.contains("script-src 'none'") && std.text.from_utf8_lossy(page.body).contains("One.")
-            for bad in ["../secret.html", "../../secret.html", "%2e%2e/%2e%2e/secret.html", "..%2f..%2fsecret.html", "//trial/s/secret.html", "about", "nothing.html", "\\..\\..\\secret.html"] { assert "$bad ${ed_call(mut p, "GET", "/_redpen/edit/trial/$side/$bad", "").0}" == "$bad 404" }
+            assert page.status == 200u16 && page.headers.contains("script-src 'none'") && page.headers.contains("form-action 'none'") && std.text.from_utf8_lossy(page.body).contains("One.")
+            for bad in ["../secret.html", "../../secret.html", "%2e%2e/%2e%2e/secret.html", "..%2f..%2fsecret.html", "//trial/s/secret.html", "about", "nothing.html", "\\..\\..\\secret.html", "%00", "x".repeat(300)] { assert "$bad ${ed_call(mut p, "GET", "/_redpen/edit/trial/$side/$bad", "").0}" == "$bad 404" }
         }
         for bad in ["", "now", "before/index.html", "s/index.html"] { assert ed_call(mut p, "GET", "/_redpen/edit/trial/$bad", "").0 == 404u16 }
     }

@@ -150,6 +150,8 @@ priv fn apply_site_update(u: SiteUpdate) -> Result<(), str> needs { std.sys.Fs, 
     m.insert("from", Value.Str(from))
     m.insert("to", Value.Str(u.to.clone()))
     m.insert("files", Value.List(files))
+    // Tells two updates with the same changes apart: the editor takes back only its own.
+    m.insert("id", Value.Str("${std.perf.now_ns()}"))
     // Before the files, so that also an update that was killed half way can be taken back.
     try {
         scaffold_write(u.root, "$EDIT_TRASH/$UPDATE_RECORD", "${value_json(Value.Map(m.clone()))}\n")?

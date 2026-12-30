@@ -190,7 +190,8 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
         // After the question, so that Ctrl+C answers it too.
         let early = Vec.new_linear<std.sys.SignalWatcher>()
         defer early.drain_with { move w => std.sys.Signals.close(move w) ?? () }
-        watch_early(hooks.on, mut early)?
+        // Also without hooks: what is in the temporary folder goes when somebody stops the editor.
+        watch_early(true, mut early)?
         let site = Preview.open(opts.root, true)
         if site.config_error is .Some(message) { return cli_fail(json, message) }
         let error = site.error.clone()

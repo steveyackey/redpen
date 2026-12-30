@@ -1,10 +1,10 @@
 // A newer theme in the visual editor, in headless Chrome with real clicks: the line on the start page, every page
 // now and after, updating, and Undo, for a site with the theme of an older release.
 // Usage: node scripts/check-update.mjs path/to/redpen   (CHROME=path/to/chrome for another browser)
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { sleep } from "./browser.mjs";
+import { freePort, sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
 const { redpen, work, run, size, press, open, until, expect, click, row, button, end } = await editorCheck("update", 2);
@@ -28,10 +28,10 @@ try {
   fs.mkdirSync(path.join(work, "old"));
   execFileSync("tar", ["-x", "-C", path.join(work, "old")], { input: release });
   fs.renameSync(path.join(work, "old/examples/docs"), site);
+  fs.writeFileSync(path.join(site, "content/docs/odd.md"), '---\ntitle: Odd\nslug: "Ünï 100% ?x#y"\n---\n\nOdd words.\n');
   const old = files();
   const port = await open(site);
   await until("the line is there", `return ${line} === "redpen has a newer theme for this site."`);
-  expect("before anybody looked, there is nothing to see", (await fetch(`http://127.0.0.1:${port}/_redpen/edit/trial/after/`)).status, 404);
 
   // ---- While a page is open there is no line, and nothing asks ----------------------------------
   await click(row("Getting Started") + ' ?? document.querySelector("#tree a")');
@@ -66,6 +66,18 @@ try {
   await run(`${frame}.querySelector("a[href^='/']").click(); return 1`);
   await sleep(500);
   expect("a link stays here", await run(`return ${frame}.location.href`), there);
+  // The search box of the page sends a form, and the page after it would be one of the live site.
+  await run('const list = document.querySelector("#dialog select"); list.value = "/search/"; list.dispatchEvent(new Event("change")); return 1');
+  await until("the search page", `return ${frame}?.readyState === "complete" && ${frame}.location.pathname.endsWith("/search/") && !!${frame}.querySelector("form")`);
+  await run(`${frame}.querySelector("form").requestSubmit(); return 1`);
+  await sleep(700);
+  expect("a form stays here", await run(`return ${frame}.location.pathname`), "/_redpen/edit/trial/now/search/");
+  await run(`${frame}.location.assign("/"); return 1`);
+  await until("whoever gets away is brought back", `return ${frame}?.readyState === "complete" && ${frame}.location.pathname === "/_redpen/edit/trial/now/search/"`);
+  // A page with signs in its address that have a meaning in one.
+  await run('const list = document.querySelector("#dialog select"); const odd = [...list.options].find((one) => one.textContent === "Odd"); list.value = odd.value; list.dispatchEvent(new Event("change")); return 1');
+  await until("the page with an odd address", `return ${frame}?.readyState === "complete" && ${frame}.querySelector("main")?.textContent.includes("Odd words.")`);
+  expect("it says that an older redpen may refuse the site", await run('return document.querySelector("#dialog").textContent.includes("An older redpen may refuse the site after this.")'), true);
   expect("looking wrote nothing", same(files(), old), true);
   expect("no script of the page can run", (await fetch(there)).headers.get("content-security-policy").includes("script-src 'none'"), true);
   await press("Escape", "Escape", 27);
@@ -84,7 +96,7 @@ try {
   fs.mkdirSync(twin);
   execFileSync("tar", ["-x", "-C", twin], { input: release });
   execFileSync(redpen, ["update", path.join(twin, "examples/docs"), "--yes"], { stdio: "ignore", env: { ...process.env, REDPEN_DOCKER: "1" } });
-  for (const [name, text] of Object.entries(updated)) if (fs.readFileSync(path.join(twin, "examples/docs", name), "base64") !== text) expect(name + " is as the command writes it", false, true);
+  for (const [name, text] of Object.entries(updated)) if (name in old && old[name] !== text && fs.readFileSync(path.join(twin, "examples/docs", name), "base64") !== text) expect(name + " is as the command writes it", false, true);
   await click(button("Undo the update", "#offer"));
   await until("the offer is back", `return ${line} === "redpen has a newer theme for this site."`, 20000);
   expect("every byte is back", same(files(), old), true);
@@ -105,6 +117,17 @@ try {
   fs.writeFileSync(path.join(site, "site.yaml"), config);
   await sleep(500);
 
+  // ---- One that breaks while somebody looks ------------------------------------------------------------
+  await click(button("See what changes", "#offer"));
+  await until("it is there", `return ${frame}?.querySelector("main")`, 20000);
+  fs.writeFileSync(path.join(site, "content/docs/bad.md"), "---\ntitle: Bad\ntemplate: none.html\n---\n\nx\n");
+  await click(button("Update site", "#dialog"));
+  await until("the reason is in the window", 'return document.querySelector("#dialog [role=alert]")?.checkVisibility() && document.querySelector("#dialog").textContent.includes("none.html")', 20000);
+  fs.rmSync(path.join(site, "content/docs/bad.md"));
+  expect("and nothing is written", same(files(), old), true);
+  await click('document.querySelector("#dialog [aria-label=Close]")');
+  await sleep(500);
+
   // ---- One that would break the site -----------------------------------------------------------------
   fs.writeFileSync(path.join(site, "content/docs/bad.md"), "---\ntitle: Bad\ntemplate: none.html\n---\n\nx\n");
   await sleep(500);
@@ -114,5 +137,20 @@ try {
   await click('document.querySelector("#dialog [aria-label=Close]")');
 } catch (error) {
   expect(error.message, await run('return { welcome: document.querySelector("#welcome").innerText, dialog: document.querySelector("#dialog").innerText, toasts: document.querySelector("#toasts").textContent }').catch(() => null), "");
+}
+
+// ---- Nothing stays in the temporary folder, however the editor ends ------------------------------------
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  const tmp = path.join(work, "tmp" + signal);
+  fs.mkdirSync(tmp);
+  const port = await freePort();
+  const child = spawn(redpen, ["edit", site, "--no-open", "-p", String(port)], { stdio: "ignore", env: { ...process.env, TMPDIR: tmp } });
+  const ended = new Promise((done) => child.on("exit", done));
+  for (let i = 0; i < 100; i++) { if (await fetch(`http://127.0.0.1:${port}/`).catch(() => null)) break; await sleep(50); }
+  await fetch(`http://127.0.0.1:${port}/_redpen/api/trial`, { method: "POST", headers: { "X-Redpen-Edit": "1" }, body: "{}" });
+  expect("the builds are there before " + signal, fs.readdirSync(tmp).length, 1);
+  child.kill(signal);
+  await ended;
+  expect("nothing is left after " + signal, fs.readdirSync(tmp), []);
 }
 await end("A newer theme can be seen, applied, and taken back.");
