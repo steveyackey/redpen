@@ -229,9 +229,17 @@ priv fn yaml_node_value(doc: yaml.Doc, id: yaml.NodeId, depth: u64) -> Value fai
             if u is .Some(uv) { return .UInt(uv) }
             if doc.as_f64(id) is .Some(fv) { return .Float(fv) }
             let s = doc.as_str(id) ?? ""
+            // `yaml` gives no number for an integer past 64 bits. Keep its magnitude, so that comparing and adding still work.
+            if doc.tag(id) is .None && is_decimal_integer(s) && (try std.num.parse_f64(s)) is .Ok(fv) { return .Float(fv) }
             .Str(s.clone())
         },
     }
+}
+
+priv fn is_decimal_integer(s: str) -> bool {
+    let start: u64 = if s.starts_with("-") || s.starts_with("+") { 1 } else { 0 }
+    for i in start..s.len() { if !is_ascii_digit(s.byte(i)) { return false } }
+    s.len() > start
 }
 
 pub fn parse_yaml_value(text: str) -> Value fails { yaml.Error } {

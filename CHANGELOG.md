@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.17.6](https://github.com/steveyackey/redpen/compare/v0.17.5...v0.17.6) (2026-12-30)
+
+### Bug Fixes
+
+* build with Blood 0.0.28 ([0413204](https://github.com/steveyackey/redpen/commit/0413204bf2d3da1ed70dc5a049d40dc271296f14))
+
 ## [0.17.5](https://github.com/steveyackey/redpen/compare/v0.17.4...v0.17.5) (2026-12-30)
 
 ### Bug Fixes
