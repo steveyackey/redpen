@@ -39,6 +39,7 @@ function render() {
   }
   let count;
   let partial = false;
+  let corrected;
   if (failed) {
     const words = fold(query).trim().split(" ");
     const found = catalog.filter((li) => words.every((word) => fold(li.textContent).includes(word)));
@@ -49,10 +50,11 @@ function render() {
     list.replaceChildren();
     for (const hit of result.hits.slice(0, limit)) show(hit, result);
     count = result.hits.length;
-    partial = result.partial;
+    ({ partial, corrected } = result);
   }
   const name = "“" + query + "”";
   if (!count) status.textContent = note + "Nothing found for " + name + ". Check the spelling or try another word.";
+  else if (corrected) status.textContent = "No page has " + name + ". Showing results for “" + corrected + "”.";
   else if (partial) status.textContent = "No page has every word of " + name + ". These have some of them.";
   else status.textContent = note + count + (count === 1 ? " result for " : " results for ") + name + (!failed && count > limit ? ", best " + limit + " shown." : ".");
 }

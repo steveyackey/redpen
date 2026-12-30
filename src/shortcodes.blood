@@ -138,7 +138,7 @@ priv fn sc_skip_fence(src: str, at: u64) -> Option<u64> {
 /// Shortcode names that open block regions with a closing tag (or may be
 /// self-closing when no matching close exists, as with `card`).
 priv fn sc_is_block_name(name: str, ts: TemplateSet) -> bool {
-    ts.components.contains(name) || name == "callout" || name == "details" || name == "card" || name == "cards" || name == "steps"
+    ts.components.contains(name) || name == "callout" || name == "details" || name == "card" || name == "cards" || name == "steps" || name == "tabs" || name == "tab"
 }
 
 /// All shortcode tags outside fenced and inline code, in source order.
@@ -206,7 +206,7 @@ priv fn sc_match_tags(tags: Vec<ScTag>, ts: TemplateSet, any: bool) -> Vec<u64> 
 
 /// Build the replacement for one opening tag, or None when it stays literal
 /// (unknown name, or a container without a close tag). `body` is None when unclosed.
-priv fn sc_expand(tag: ScTag, body: Option<str>, token: str, ts: TemplateSet) -> Option<ShortcodeReplacement> {
+priv fn sc_expand(tag: ScTag, body: Option<str>, token: str, depth: u64, ts: TemplateSet) -> Option<ShortcodeReplacement> {
     if ts.components.get_view(tag.name) is .Some(c) {
         let (before, after) = expand_component(ts, c, tag.attrs, body is .Some(_))
         return .Some(ShortcodeReplacement { token: token.clone(), before: before, body: (body ?? "").clone(), after: after, has_body: body is .Some(_), block: true })
@@ -231,6 +231,10 @@ priv fn sc_expand(tag: ScTag, body: Option<str>, token: str, ts: TemplateSet) ->
         (sc_details_before(tag.attrs), "</details>")
     } else if tag.name == "cards" || tag.name == "steps" {
         ("<div class=\"${tag.name}\">", "</div>")
+    } else if tag.name == "tabs" {
+        tabs_around(tag.attrs, depth)
+    } else if tag.name == "tab" {
+        tab_around(tag.attrs, depth)
     } else if tag.name == "kbd" {
         ("<kbd>${escape_html(inner.trim())}</kbd>", "")
     } else {
@@ -427,7 +431,7 @@ priv fn shortcodes_prepare(src: str, depth: u64, ts: TemplateSet) -> ShortcodePr
         let close = closes[i]
         let body: Option<str> = if close == u64.MAX { .None } else { .Some(src[tags[i].end..tags[close].start].clone()) }
         let token = "${prefix}I${replacements.len()}Z"
-        let .Some(r) = sc_expand(tags[i], body, token, ts) else { continue }
+        let .Some(r) = sc_expand(tags[i], body, token, depth, ts) else { continue }
         out.push(src[pos..tags[i].start])
         let end = if close == u64.MAX { tags[i].end } else { tags[close].end }
         if ts.components.contains(tags[i].name) && !on_own_lines(src, tags[i].start, end) {

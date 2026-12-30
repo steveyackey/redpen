@@ -1,6 +1,6 @@
 ---
 title: "Shortcodes"
-description: "Add callouts, figures, collapsible details, keyboard keys, link cards, cards, steps, and titled code frames to Markdown without raw HTML."
+description: "Add callouts, figures, collapsible details, tabs, keyboard keys, link cards, cards, steps, and titled code frames to Markdown without raw HTML."
 order: 3
 updated: "2026-12-30"
 ---
@@ -74,6 +74,46 @@ This paragraph is visible only after the reader opens the disclosure. It can con
 {{< /details >}}
 
 If `summary` is omitted, the label defaults to "Details".
+
+## Tabs
+
+`tabs` shows one of several choices at a time, such as the steps for each operating system. Put each choice in a `tab` with a `title`:
+
+````markdown
+{{< tabs label="Operating system" >}}
+{{< tab title="NixOS" >}}
+```nix
+programs.git.enable = true;
+```
+{{< /tab >}}
+{{< tab title="Debian" >}}
+```sh
+sudo apt install git
+```
+{{< /tab >}}
+{{< /tabs >}}
+````
+
+{{< tabs label="Operating system" >}}
+{{< tab title="NixOS" >}}
+```nix
+programs.git.enable = true;
+```
+{{< /tab >}}
+{{< tab title="Debian" >}}
+```sh
+sudo apt install git
+```
+{{< /tab >}}
+{{< /tabs >}}
+
+- The first tab is open when the page loads. Readers switch with a click, a tap, or the arrow keys.
+- Tabs are radio buttons and CSS, so they need no JavaScript, and `page_script` can stay off.
+- `label` on `tabs` is optional. Screen readers say it when a reader gets to the tabs.
+- A link to a heading inside a tab shows that tab. On paper, every tab is printed.
+- Markdown copies and `llms*.txt` have every tab, each with its title as a bold line.
+- A page with tabs gets a small stylesheet that works in any theme. It uses the theme's `--border`, `--muted`, `--text`, and `--accent` colors, and is in a cascade layer, so your own rules for `.tabs`, `.tab`, and `.tab-panel` always win.
+- For other HTML, such as tabs that remember the choice, add `templates/components/tabs.html`. A [component of your own](components.md) replaces the built-in shortcode of the same name.
 
 ## Keyboard keys
 
@@ -177,11 +217,10 @@ Untitled fences render as a plain `<pre>` block. Titles are preserved in Markdow
 
 An HTML file in `templates/components/` becomes a shortcode with its own fields. See [Your own components](components.md).
 
-## Patterns for tabs and disclosures
+## Which one to use
 
-Tabs need a script, so use these patterns, which work in plain HTML:
-
-- **Alternatives:** render them as `details` disclosures or visible headings and bold labels.
+- **One of several choices:** `tabs`.
+- **Extra detail that most readers skip:** `details`.
 - **Multi-step workflows:** wrap an ordered list in `steps`.
 - **Navigation:** use `cards` or `link-card`.
 - **Keyboard hints:** use `kbd`.

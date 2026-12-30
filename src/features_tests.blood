@@ -46,6 +46,8 @@ test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs
         let stats = build_site("docsite", .Some("out"), false)?
         assert stats.posts == 0
         assert stats.pages == 0
+        // Hidden ones and the landing page count, as in `redpen check`.
+        assert stats.docs == 10
 
         // Landing page.
         let landing = features_read("out/docs/index.html")?

@@ -254,7 +254,7 @@ priv fn render_markdown(body: str) -> str {
 /// Render Markdown with the custom components of `ts`.
 pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> str {
     let html = render_markdown_depth(body, 0u64, unsafe_html, ts)
-    if body.contains("{{<") { unique_heading_ids(html) } else { html }
+    if body.contains("{{<") { unique_heading_ids(number_tabs(html)) } else { html }
 }
 
 /// Give the boxes of a task list a name for screen readers.

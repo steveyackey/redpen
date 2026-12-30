@@ -169,7 +169,7 @@ priv fn edit_region(src: str, outer_defs: str, depth: u64, unsafe_html: bool, ts
             let next_line = (find_from(src, last_end, "\n") ?? src.len()) + 1u64
             if next_line != tags[i].start { close_run(src, tags, mut run, mut cuts, mut joined) }
         }
-        if depth < SC_MAX_DEPTH && fills_lines(src, tags[i].start, end) && sc_expand(tags[i], if closes[i] == u64.MAX { .None } else { .Some("") }, "", ts) is .Some(_) {
+        if depth < SC_MAX_DEPTH && fills_lines(src, tags[i].start, end) && sc_expand(tags[i], if closes[i] == u64.MAX { .None } else { .Some("") }, "", 0u64, ts) is .Some(_) {
             run.push((i, end))
         } else {
             close_run(src, tags, mut run, mut cuts, mut joined)
@@ -186,8 +186,10 @@ priv fn edit_region(src: str, outer_defs: str, depth: u64, unsafe_html: bool, ts
         push_markdown(src, from, tag.start, joined, defs, unsafe_html, ts, mut gap_from, mut blocks)
         let close = closes[i]
         let end = if close == u64.MAX { tag.end } else { tags[close].end }
-        let .Some(parts) = sc_expand(tag, if close == u64.MAX { .None } else { .Some("") }, "", ts) else { continue }
+        let .Some(parts) = sc_expand(tag, if close == u64.MAX { .None } else { .Some("") }, "", 0u64, ts) else { continue }
         let html = if close == u64.MAX { "${parts.before}${parts.after}" } else { "${parts.before}$EDIT_SLOT${parts.after}" }
+        // The editor would take the notes for text.
+        html = without_tab_notes(html)
         let m = block_value("shortcode", src[tag.start..end].clone(), src[gap_from..tag.start].clone(), html)
         m.insert("name", Value.Str(tag.name.clone()))
         let attrs: Map<str, Value> = Map.new()

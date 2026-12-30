@@ -5,6 +5,7 @@ namespace redpen
 pub struct BuildStats {
     pub pages: u64
     pub posts: u64
+    pub docs: u64
     pub tags: u64
     pub files: u64
     pub bytes: u64
@@ -117,7 +118,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     run_jobs(b, build_jobs(b), mut out)?
     write_fingerprinted(b, "$root/${b.cfg.static_dir}", mut out)?
 
-    if trial is .Some(_) { return BuildStats { pages: 0u64, posts: 0u64, tags: 0u64, files: out.files, bytes: out.bytes, duration_ns: std.perf.now_ns() - t0 } }
+    if trial is .Some(_) { return BuildStats { pages: 0u64, posts: 0u64, docs: 0u64, tags: 0u64, files: out.files, bytes: out.bytes, duration_ns: std.perf.now_ns() - t0 } }
 
     let (static_files, static_bytes) = copy_static_stats_tracked("$root/${b.cfg.static_dir}", "", out_root, b.path, mut out.written)?
     merge_redirects("$root/${b.cfg.static_dir}/_redirects", site_redirects(b), out_root)?
@@ -127,6 +128,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     BuildStats {
         pages: b.pages.len() - first_page(b),
         posts: b.posts.len(),
+        docs: b.docs.len() + if b.landing is .Some(_) { 1u64 } else { 0u64 },
         tags: b.tags.len(),
         files: out.files + static_files + 1u64,
         bytes: out.bytes + static_bytes + manifest_bytes,
@@ -702,6 +704,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
     html = with_reachable_content(with_pictures(html, b.pictures))
     if b.cfg.page_script { html = with_code_boxes(html) }
     if b.sized.contains(rel) { html = with_image_shape(html) }
+    html = with_tabs_style(html)
     if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used) }
     if !out.at_top { html = b.path.html(html) }
     emit(b, mut out, rel, html)?
@@ -761,7 +764,7 @@ priv fn render_post(b: SiteBuild, i: u64, mut out: SiteOutput) needs { std.sys.F
     ctx.insert("newer", if i > 0u64 { b.summaries[i - 1u64].clone() } else { .Null })
     ctx.insert("older", if i + 1u64 < b.posts.len() { b.summaries[i + 1u64].clone() } else { .Null })
     emit_page(b, mut out, d.template, d.output_path, ctx)?
-    emit_markdown(b, mut out, d.markdown_path, doc_markdown(d))?
+    emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))?
 }
 
 priv fn render_page(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
@@ -772,7 +775,7 @@ priv fn render_page(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.F
     } else {
         emit_page(b, mut out, d.template, d.output_path, page_ctx(page))?
     }
-    emit_markdown(b, mut out, d.markdown_path, doc_markdown(d))?
+    emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))?
 }
 
 /// Add the docs-only page fields shared by the landing page and docs pages.
@@ -816,7 +819,7 @@ priv fn render_docs_landing(b: SiteBuild, mut out: SiteOutput) needs { std.sys.F
     ctx.insert("prev_doc", Value.Null)
     ctx.insert("next_doc", Value.Null)
     emit_page(b, mut out, template, path, ctx)?
-    if b.landing is .Some(d) { emit_markdown(b, mut out, d.markdown_path, doc_markdown(d))? }
+    if b.landing is .Some(d) { emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))? }
 }
 
 /// Listing every page on every page makes large docs sites grow quadratically, so `auto` stops
@@ -849,7 +852,7 @@ priv fn render_doc(b: SiteBuild, d: Doc, mut out: SiteOutput) needs { std.sys.Fs
     ctx.insert("prev_doc", prev)
     ctx.insert("next_doc", next)
     emit_page(b, mut out, d.template, d.output_path, ctx)?
-    emit_markdown(b, mut out, d.markdown_path, doc_markdown(d))?
+    emit_markdown(b, mut out, d.markdown_path, copy_markdown(d))?
 }
 
 /// `text`, naming the page of a listing after the first, so no two pages share a title or description.

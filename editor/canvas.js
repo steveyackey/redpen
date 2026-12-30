@@ -37,6 +37,9 @@ const PAGE_STYLE = `
   [data-rp-root] pre code { display: block; min-height: 1.5em; cursor: text; }
   [data-rp-root] figure.code-frame, [data-rp-root] [data-rp-md] { cursor: default; }
   [data-rp-root] details > summary { cursor: pointer; }
+  /* Every panel is open, to write in. */
+  [data-rp-root] :is(.tabs, .tab, .tab-panel) { display: block; }
+  [data-rp-root] .tab > label { display: block; min-height: 0; padding: .75rem 0 .25rem; border: 0; font-weight: 600; cursor: text; }
   .toc, nav.toc { pointer-events: auto; }
   @media (prefers-reduced-motion: no-preference) { .rp-new { animation: rp-in .18s ease-out; } }
   @keyframes rp-in { from { opacity: 0; transform: translateY(4px); } }

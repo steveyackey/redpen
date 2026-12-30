@@ -1,0 +1,65 @@
+namespace redpen
+
+test "tabs: one open tab, and names that hold the group together" {
+    let html = render_markdown("{{< tabs label=\"System & more\" >}}\n{{< tab title=\"Nix <OS>\" >}}\nRun **it**.\n{{< /tab >}}\n{{< tab >}}\nOther\n{{< /tab >}}\n{{< /tabs >}}\n")
+    assert html.trim() == "<div class=\"tabs\" role=\"group\" aria-label=\"System &amp; more\"><div class=\"tab\"><input type=\"radio\" name=\"tabs-1\" id=\"tabs-1-1\" checked><label for=\"tabs-1-1\">Nix &lt;OS&gt;</label><div class=\"tab-panel\"><p>Run <strong>it</strong>.</p></div></div>\n<div class=\"tab\"><input type=\"radio\" name=\"tabs-1\" id=\"tabs-1-2\"><label for=\"tabs-1-2\">Tab</label><div class=\"tab-panel\"><p>Other</p></div></div></div>"
+}
+
+/// The ids of the radio buttons in `html`, with a star at the ones that are on.
+priv fn tb_ids(html: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let at: u64 = 0u64
+    while find_from(html, at, "<input type=\"radio\"") is .Some(start) {
+        at = find_from(html, start, ">") ?? html.len()
+        let tag = audit_parse_tag(html, start)
+        out.push("${attr_text(tag, "id")}${if html[start..at].ends_with(" checked") { "*" } else { "" }}")
+    }
+    out
+}
+
+test "tabs: groups next to and inside each other keep apart" {
+    let two = "{{< tabs >}}\n{{< tab title=\"a\" >}}\nx\n{{< /tab >}}\n{{< tab title=\"b\" >}}\nIN\n{{< /tab >}}\n{{< tab title=\"c\" >}}\nx\n{{< /tab >}}\n{{< /tabs >}}\n"
+    assert tb_ids(render_markdown(two.replace("IN", two.replace("IN", "y")))) == ["tabs-1-1*", "tabs-1-2", "tabs-2-1*", "tabs-2-2", "tabs-2-3", "tabs-1-3"]
+    let lone = "{{< tab title=\"d\" >}}\nx\n{{< /tab >}}\n"
+    assert tb_ids(render_markdown("$two\n{{< callout >}}\n$two\n$lone{{< /callout >}}\n\n$lone")) == ["tabs-1-1*", "tabs-1-2", "tabs-1-3", "tabs-2-1*", "tabs-2-2", "tabs-2-3", "tabs-3-1*", "tabs-4-1*"]
+    // In a list, and with code that shows how to write them.
+    let listed = render_markdown("1. Pick:\n\n   {{< tabs >}}\n   {{< tab title=\"a\" >}}\n   ```sh\n   ls\n   ```\n   {{< /tab >}}\n   {{< /tabs >}}\n\n```md\n{{< tabs >}}\n```\n")
+    assert tb_ids(listed) == ["tabs-1-1*"] && listed.contains("<ol>") && listed.contains("{{&lt; tabs &gt;}}")
+    assert !listed.contains("redpen:tab")
+}
+
+test "tabs: an open tag without its end stays text" {
+    assert render_markdown("{{< tabs >}}\n\ntext\n").contains("{{&lt; tabs &gt;}}")
+    assert number_tabs("a <!--redpen:tab") == "a <!--redpen:tab"
+    assert number_tabs("<!--redpen:table 9--><!--redpen:tab x-->z") == "<!--redpen:table 9--><input type=\"radio\" name=\"tabs-1\" id=\"tabs-1-1\" checked>z"
+}
+
+test "tabs: copies for readers keep every panel under its title" {
+    let body = "Pick one:\n\n{{< tabs label=\"System\" >}}\n{{< tab title=\"Nix\" >}}\nRun `nix`.\n{{< /tab >}}\n{{< tab title=\"Other\" >}}\nRun `sh`.\n{{< /tab >}}\n{{< /tabs >}}\n\nDone.\n"
+    assert reader_markdown(body, TemplateSet.new(), true) == "Pick one:\n\n**Nix**\n\nRun `nix`.\n\n**Other**\n\nRun `sh`.\n\nDone.\n"
+}
+
+test "tabs: only pages that have them get their style, and a component of the site comes first" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/content/pages")?
+        std.sys.Fs.make_dir_all("/s/templates/components")?
+        std.sys.write_text("/s/site.yaml", "title: S\nbase_url: https://example.com\n")?
+        for name in ["index", "page", "404"] { std.sys.write_text("/s/templates/$name.html", "<html><head></head><body>{{ page.content }}</body></html>")? }
+        let tabs = "{{< tabs >}}\n{{< tab title=\"a\" >}}\nx\n{{< /tab >}}\n{{< /tabs >}}\n"
+        std.sys.write_text("/s/content/pages/with.md", "---\ntitle: With\n---\n$tabs")?
+        std.sys.write_text("/s/content/pages/without.md", "---\ntitle: Without\n---\n```html\n<div class=\"tab\">\n```\n")?
+        let _ = provide { std.tasks.PoolTasks } { build_site("/s", .None, false)? }
+        assert std.sys.Fs.read_text("/s/public/with/index.html")?.contains("<head>$TABS_STYLE</head>")
+        assert !std.sys.Fs.read_text("/s/public/without/index.html")?.contains("<style>")
+        std.sys.write_text("/s/templates/components/tabs.html", "<b>{{ content }}</b>")?
+        std.sys.write_text("/s/templates/components/tab.html", "<i>{{ title }}</i>")?
+        let _ = provide { std.tasks.PoolTasks } { build_site("/s", .None, false)? }
+        let own = std.sys.Fs.read_text("/s/public/with/index.html")?
+        assert own.contains("<b>") && own.contains("<i>a</i>") && !own.contains("<style>") && !own.contains("radio")
+    }
+}
+
+test "tabs: the editor gets no notes, which it would save as text" {
+    let json = value_json(edit_blocks("{{< tabs >}}\n{{< tab title=\"a\" >}}\nx\n{{< /tab >}}\n{{< /tabs >}}\n", false, TemplateSet.new()))
+    assert json.contains("tab-panel") && !json.contains("redpen:tab")
+}

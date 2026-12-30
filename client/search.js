@@ -67,7 +67,7 @@ function headingFor(item, terms, phrase) {
 
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-function search(pages, query) {
+function exact(pages, query) {
   const phrase = fold(query);
   const terms = [...new Set(phrase.split(" ").filter(Boolean))].map((text) => ({ text, forms: forms(text) }));
   const hits = pages.map((page) => score(page, terms, phrase)).filter(Boolean);
@@ -81,4 +81,68 @@ function search(pages, query) {
       .filter((hit) => hit.matched === most)
       .sort((a, b) => b.score - a.score || compare(a.item.title, b.item.title) || compare(a.item.url, b.item.url)),
   };
+}
+
+// Every word of the site and how much it says: the points of the places that have it.
+const vocabularies = new WeakMap();
+function vocabulary(pages) {
+  let known = vocabularies.get(pages);
+  if (!known) {
+    vocabularies.set(pages, (known = new Map()));
+    for (const { fields } of pages) for (const [weight, , text] of fields) {
+      for (const word of new Set(text.split(/\s+/))) if (word) known.set(word, (known.get(word) || 0) + weight);
+    }
+  }
+  return known;
+}
+
+// Edits (a letter added, lost, changed, or two swapped) from one word to another,
+// and to the nearest start of it, for someone who is still typing.
+function edits(typed, word) {
+  let before;
+  let last = [0, ...word.map((_, j) => j + 1)];
+  typed.forEach((letter, i) => {
+    const row = [i + 1];
+    word.forEach((other, j) => {
+      row.push(Math.min(last[j + 1] + 1, row[j] + 1, last[j] + (letter !== other),
+        i && j && letter === word[j - 1] && typed[i - 1] === other ? before[j - 1] + 1 : 99));
+    });
+    [before, last] = [last, row];
+  });
+  return [last[word.length], Math.min(...last)];
+}
+
+// The word most like the typed one: one edit from four letters, two from eight.
+function nearest(text, known) {
+  const typed = [...text];
+  const n = typed.length;
+  if (n < 4 || n > 40) return text;
+  const allowed = n < 8 ? 1 : 2;
+  let best = text;
+  let rank = [1e9];
+  for (const [word, weight] of known) {
+    // More letters than this are too many edits, so the rest doesn't matter.
+    const other = [...word].slice(0, n + allowed + 1);
+    if (other.length + allowed < n) continue;
+    const [whole, start] = edits(typed, other);
+    if (start > allowed) continue;
+    // A whole word before the start of one, then the fewest edits. People lose a letter more
+    // often than they add one. Then the word that says most, then the alphabet.
+    const lost = other.length > n ? 0 : other.length === n ? 1 : 2;
+    const now = [whole <= allowed ? whole * 4 + lost : (allowed + start) * 4 + 2, -weight, word];
+    const i = now.findIndex((part, at) => part !== rank[at]);
+    if (now[i] < rank[i] || rank.length === 1) [best, rank] = [word, now];
+  }
+  return best;
+}
+
+// A word that no page has is taken for the nearest one that some page has.
+// `corrected` is then the query that was searched for.
+function search(pages, query) {
+  const found = exact(pages, query);
+  const words = found.terms.map((term) =>
+    pages.some(({ fields }) => fields.some(([, , text]) => quality(text, term))) ? term.text : nearest(term.text, vocabulary(pages)));
+  if (words.every((word, i) => word === found.terms[i].text)) return found;
+  const corrected = words.join(" ");
+  return { ...exact(pages, corrected), corrected };
 }

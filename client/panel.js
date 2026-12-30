@@ -31,6 +31,7 @@ export default (panel, index) => {
     }
     choose(list.firstChild);
     status.textContent = !count ? "Nothing found. Check the spelling or try another word."
+      : result.corrected ? "Showing results for “" + result.corrected + "”."
       : result.partial ? "No page has every word. These have some of them."
       : count > 12 ? "Best 12 of " + count + " results."
       : count + (count === 1 ? " result" : " results");

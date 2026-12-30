@@ -37,6 +37,8 @@ steps: {label: Steps, description: Numbered instructions, content: true}
 cards: {label: Card grid, description: Cards side by side, content: true}
 card: {label: Card, description: Title and text in a box, content: true, fields: {title: text, href: {type: link, label: Link}, icon: text, description: text}}
 link-card: {label: Link card, description: A large link, fields: {title: text, href: {type: link, label: Link}, description: text, icon: text}}
+tabs: {label: Tabs, description: One choice shown at a time, content: true, fields: {label: {type: text, label: What the choice is about}}}
+tab: {label: Tab, description: One choice in a group of tabs, content: true, fields: {title: text}}
 figure: {label: Image with caption, description: Picture and caption, fields: {src: {type: image, label: File}, alt: {type: text, label: Describe the image}, caption: text, width: number, height: number}}
 """
 

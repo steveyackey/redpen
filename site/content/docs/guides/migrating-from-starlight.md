@@ -22,7 +22,7 @@ Starlight is an Astro integration; redpen is a standalone generator with its own
 | `<Aside>` | `callout` shortcode | Types map to note/tip/info/warning/danger; `caution`/`important` also accepted |
 | `<Steps>` | `steps` shortcode around an ordered list | Or keep a plain ordered list |
 | `<LinkCard>` / `<CardGrid>` | `link-card` / `cards` + `card` | `icon` and `description` attributes supported |
-| `<Tabs>` / `<TabItem>` | No tabs shortcode | Use `details` disclosures or visible headings/bold labels; there is no JavaScript tabs component |
+| `<Tabs>` / `<TabItem>` | `tabs` / `tab` shortcodes | `label` becomes `title`. No JavaScript. Tabs with the same `syncKey` do not switch together |
 | `<Badge>` | Text, `icon` attribute on cards, or CSS | No dedicated badge shortcode |
 | `<kbd>` HTML | `kbd` shortcode | Raw HTML is escaped by default |
 | `<details>` HTML | `details` shortcode | Native disclosure, no script |
@@ -59,8 +59,8 @@ Quote dates (`date: "2026-12-27"`). Plural `tags` keep order; a singular `tag` i
 ## Components and content conversion
 
 - **Raw HTML:** redpen escapes raw HTML in Markdown by default. Convert HTML snippets to shortcodes (`kbd`, `details`, `callout`, `figure`) or put layout markup in templates. If a trusted document needs raw HTML, set `raw_html: true` on that page only. Never enable it for untrusted Markdown.
-- **Fence titles:** `title="..."` on a fenced code block works like Starlight/Expressive Code and produces a styled code frame. Syntax highlighting supports Blood, Shell/Bash, JavaScript/TypeScript/JSX/TSX, JSON, YAML/TOML, Python, Rust, SQL, C/C++, Kotlin, Swift, Diff, and a generic mode. HTML, XML, and CSS fences fall back to escaped plain code.
-- **Tabs:** Starlight tabs render with client JavaScript. redpen has no tabs shortcode; render alternatives as separate `###` headings or bold labels, or as `details` disclosures where all content is available without script.
+- **Fence titles:** `title="..."` on a fenced code block works like Starlight/Expressive Code and produces a styled code frame. Syntax highlighting supports Blood, Shell/Bash, JavaScript/TypeScript/JSX/TSX, JSON, YAML/TOML, Python, Rust, SQL, C/C++, Kotlin, Swift, Nix, Diff, and a generic mode. HTML, XML, and CSS fences fall back to escaped plain code.
+- **Tabs:** `tabs` and `tab` are radio buttons and CSS, so they work without a script. There is no `syncKey`: each group remembers nothing. See [Tabs](shortcodes.md#tabs).
 - **Cards:** wrap `link-card` entries or `card` blocks in `cards`. A self-closing `card` with `description` works for simple link cards; block form adds a Markdown body.
 - **Images:** move originals into `static/` (for example `static/images/`). Use the `figure` shortcode with explicit `width`/`height` and lazy loading, or plain Markdown images. Run `redpen optimize-images` to shrink them; `.avif`/`.webp` files next to an image are offered to browsers automatically.
 

@@ -15,7 +15,10 @@ const titles = pages.map((page) => page.item.title);
 const queries = [
   "install", "editor", "Visual Editor", "images", "optimize", "deploy", "shortcode", "callouts", "drafts", "tag",
   "table of contents", "custom domain", "site config", "raw-html", "e", "instal", "deploy nosuchword", "nosuchword", "search-index.json",
+  "instlal", "shrotcodes", "templete", "deplyo guide", "confguration", "zzzzzz qqqqqqqq",
   ...titles, ...titles.map((title) => title.toUpperCase()),
+  // Each title with two letters swapped, or one lost.
+  ...titles.map((title) => title.replace(/(\w{2})(\w)(\w)/, "$1$3$2")), ...titles.map((title) => title.replace(/(\w{3})\w/, "$1")),
 ];
 const show = (hits) => hits.map((hit) => hit.score + " " + hit.url).join("\n");
 let failures = 0;

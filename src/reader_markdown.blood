@@ -184,7 +184,9 @@ priv fn tag_shown(tag: ScTag, closed: bool, ts: TemplateSet, addresses: bool, in
     } else if tag.name == "details" {
         let summary = sc_attr(tag.attrs, "summary").trim().clone()
         out.push(strong_text(escaped_text(if summary.is_empty() { "Details" } else { summary }, false, addresses), addresses))
-    } else if tag.name != "cards" && tag.name != "steps" && tag.name != "kbd" {
+    } else if tag.name == "tab" {
+        out.push(strong_text(escaped_text(tab_title(tag.attrs), false, addresses), addresses))
+    } else if tag.name != "cards" && tag.name != "steps" && tag.name != "tabs" && tag.name != "kbd" {
         return .None
     }
     let before: Vec<str> = Vec.new()
