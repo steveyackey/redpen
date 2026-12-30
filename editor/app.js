@@ -61,12 +61,20 @@ const app = {
     if (!same && $('dialog').open && $('dialog').querySelector('[data-broken]')) brokenDialog();
   },
 
+  /** The hash of the last file that this window wrote in another way than by saving the screen. */
+  ours: '',
+
   /** The open page as it was when it was opened. */
   opened: '',
 
   /** Say that someone else changed the open page, which was `old`. */
-  tellChanged(old) {
-    toast('This page changed outside the editor.', this.mode === 'visual' ? { label: 'Show changes', run: () => this.showChanges(old, 'What someone else changed') } : undefined);
+  tellChanged(old, now) {
+    const { path } = this.doc;
+    toast('This page changed outside the editor.', this.mode === 'visual' ? { label: 'Show changes', run: async () => {
+      // The message is still there on another page.
+      if (this.doc?.path !== path) await this.open(path);
+      if (this.doc?.path === path) this.showChanges(old, 'What someone else changed', now);
+    } } : undefined);
   },
 
   /** Why a link on the open page leads nowhere, or nothing. */
@@ -226,7 +234,7 @@ const app = {
     if (this.dirty) { if (this.autosave && !this.conflict) await this.save(); return; }
     const old = this.doc.source;
     await this.take(there);
-    if (this.viewing) this.drawChanges(); else this.tellChanged(old);
+    if (this.viewing) this.drawChanges(); else if (there.hash !== this.ours) this.tellChanged(old, there.source);
   },
 
   /** Counts what was asked to open, so that only the last one does. */
@@ -675,7 +683,7 @@ const app = {
           const mine = doc.source;
           this.dirty = false;
           await this.take(saved.doc);
-          if (!prefer) this.tellChanged(mine);
+          if (!prefer && saved.theirs !== this.ours) this.tellChanged(mine, saved.source);
         }
       }
       this.status();
@@ -700,15 +708,25 @@ const app = {
   },
 
   /** With autosave off, other pages of the site still show the text as it is now. */
+  /** What saving would write. */
+  async dry() {
+    const { doc } = this;
+    const send = (more) => api('save', { path: doc.path, base: doc.hash, ...this.pending(), ...more, dry: true });
+    return send().catch((error) => { if (error.status !== 409) throw error; return send({ was: doc.source }); });
+  },
+
   async stash() {
     const change = this.pending();
     if (!change || this.conflict) return;
     const { doc } = this;
     try {
-      const { source } = await api('save', { path: doc.path, base: doc.hash, ...change, dry: true });
+      const { source } = await this.dry();
       await api('stash', { path: doc.path, source });
       $('notice').hidden = true;
-    } catch (error) { this.notice(error.message); }
+    } catch (error) {
+      // Someone else changed the same text. Saving asks about it.
+      if (error.status !== 409) this.notice(error.message);
+    }
   },
 
   async refreshPage() {
@@ -746,6 +764,12 @@ const app = {
   async keepGone() {
     try {
       const { doc } = this;
+      const there = await request('doc?path=' + encodeURIComponent(doc.path)).catch((error) => { if (error.status !== 404) throw error; });
+      if (there) {
+        // It is there again, so both sides count.
+        this.conflict = false;
+        return this.pending() ? this.save() : this.takeFile();
+      }
       doc.hash = await emptyHash();
       const source = this.mode === 'markdown' ? $('source').value : doc.source;
       const made = await api('save', { path: doc.path, base: doc.hash, source });
@@ -760,16 +784,22 @@ const app = {
   /** Both sides changed the same text. Only there `side` counts; everything else of both stays. */
   async decide(side) {
     const { path } = this.doc;
+    this.closeChanges();
     let undo;
     try {
-      if (side === 'mine') undo = (await request('doc?path=' + encodeURIComponent(path))).source;
-      else {
-        const change = this.pending();
-        undo = change && (await api('save', { path, base: this.doc.hash, was: this.doc.source, ...change, prefer: 'mine', dry: true })).source;
+      if (!this.pending()) {
+        // Taken out again meanwhile, so there is nothing left to choose.
+        this.conflict = this.dirty = false;
+        $('notice').hidden = true;
+        return this.takeFile();
       }
+      if (side === 'mine') undo = (await request('doc?path=' + encodeURIComponent(path))).source;
+      else undo = (await api('save', { path, base: this.doc.hash, was: this.doc.source, ...this.pending(), prefer: 'mine', dry: true })).source;
     } catch (error) { return toast(error.message); }
     this.conflict = false;
-    if (await this.save(side) && undo) toast(side === 'mine' ? 'Kept your text.' : 'Using the other text.', { label: 'Undo', run: () => this.putBack(path, undo) });
+    if (!await this.save(side)) return;
+    const { hash, source } = this.doc;
+    toast(side === 'mine' ? 'Kept your text.' : 'Using the other text.', { label: 'Undo', run: () => this.putBack(path, undo, { hash, source }) });
   },
 
   /**
@@ -798,22 +828,37 @@ const app = {
     }
     if (!waiting) this.before = there.source;
     const { set } = doc;
+    const fresh = JSON.stringify(doc.fields) !== JSON.stringify(there.fields ?? {}) || !$('details').contains(document.activeElement);
+    if (this.mode === 'visual') for (const name of ['title', 'description']) if (doc.fields[name] !== there.fields?.[name]) forceField(name, String(there.fields?.[name] ?? ''));
     Object.assign(doc, there, { fields: there.fields ?? {}, set });
     this.markBroken();
     drawBar();
-    if (!$('details').contains(document.activeElement)) drawDetails();
+    if (fresh) this.showDetails();
     this.status();
     this.refreshPage();
+  },
+
+  /** Draw the details, and leave whoever is in them where they are. */
+  showDetails() {
+    const all = () => [...$('details').querySelectorAll('input, textarea, select, button')];
+    const at = all().indexOf(document.activeElement);
+    const { value, placeholder } = document.activeElement ?? {};
+    drawDetails();
+    const field = all()[at];
+    if (!field) return;
+    // A tag that is half typed is in no file.
+    if (placeholder === 'Add' && field.placeholder === 'Add') field.value = value;
+    field.focus({ preventScroll: true });
   },
 
   /** What the view of changes compares the page with, or nothing when it is closed. */
   viewing: null,
 
-  /** Show on the page what changed since it was `old`. */
-  async showChanges(old, title) {
+  /** Show on the page what changed from `old` to `now`, or until now. */
+  async showChanges(old, title, now) {
     if (!this.doc || this.mode !== 'visual' || !root) return;
-    if (this.dirty && !this.conflict && !await this.save()) return;
-    this.viewing = { path: this.doc.path, old, title };
+    if (this.dirty && !this.conflict && this.autosave && !await this.save()) return;
+    this.viewing = { path: this.doc.path, old, title, now, live: now === undefined };
     await this.drawChanges();
   },
 
@@ -821,7 +866,12 @@ const app = {
     const { viewing } = this;
     if (!viewing) return;
     let found;
-    try { found = await api('compare', { path: viewing.path, old: viewing.old }); } catch (error) { toast(error.message); return this.closeChanges(); }
+    // Looking saves nothing. Without autosave, the text on the screen is what counts.
+    const only = this.conflict || (viewing.live && this.dirty);
+    try {
+      if (viewing.live) viewing.now = !this.conflict && this.dirty ? (await this.dry()).source : undefined;
+      found = await api('compare', { path: viewing.path, old: viewing.old, now: viewing.now });
+    } catch (error) { toast(error.message); return this.closeChanges(); }
     if (this.viewing !== viewing || !root) return;
     if (!found.head && found.parts.every((part) => part.same)) {
       this.closeChanges();
@@ -832,18 +882,17 @@ const app = {
     hideTools();
     $('handle').hidden = true;
     // While a choice is open, the page has text that no file has.
-    showView(found, this.conflict ? null : async (at) => {
+    showView(found, only ? null : async (at) => {
       try {
-        await api('putback', { path: viewing.path, old: viewing.old, base: found.hash, at });
+        const before = (await request('doc?path=' + encodeURIComponent(viewing.path))).source;
+        const { hash, source, mine } = await this.writing(() => api('putback', { path: viewing.path, old: viewing.old, now: found.source, at }));
+        if (!viewing.live) viewing.now = mine ?? source;
+        toast('Put back.', { label: 'Undo', run: () => this.putBack(viewing.path, before, { hash, source }) });
         await this.takeFile();
-        toast('Put back.', { label: 'Undo', run: () => this.putBack(viewing.path, found.source) });
-      } catch (error) {
-        toast(error.message);
-        if (error.status === 409) this.drawChanges();
-      }
+      } catch (error) { toast(error.message); }
     });
     document.body.classList.add('viewing');
-    $('compare').replaceChildren(h('strong', {}, viewing.title), h('span', { className: 'muted' }, this.conflict ? '' : 'Everything stays unless you put it back.'), h('button', { className: 'primary', onclick: () => { this.closeChanges(); frame.focus(); } }, 'Done'));
+    $('compare').replaceChildren(h('strong', {}, viewing.title), h('span', { className: 'muted' }, only ? '' : 'Everything stays unless you put it back.'), h('button', { className: 'primary', onclick: () => { this.closeChanges(); frame.focus(); } }, 'Done'));
     $('compare').hidden = false;
     if (!frame.contains(document.activeElement)) $('compare').lastElementChild.focus({ preventScroll: true });
   },
@@ -861,20 +910,33 @@ const app = {
   async takeFile() {
     const { doc } = this;
     await this.loadSite();
+    if (this.doc !== doc) return;
     const there = await request('doc?path=' + encodeURIComponent(doc.path));
-    if (this.doc === doc) await this.take(there);
+    if (this.doc !== doc) return;
+    // Someone wrote on meanwhile. Saving brings both together.
+    if (this.pending()) { this.dirty = true; if (this.autosave) await this.save(); else this.status(); } else await this.take(there);
     await this.drawChanges();
   },
 
-  /** Write the version of a page that someone just decided against. */
-  async putBack(path, source) {
+  /** Write to the open page in another way than by saving what is on the screen. Saves wait for it, and it isn't taken for someone else's change. */
+  async writing(work) {
+    while (saving) await saving;
+    let release;
+    saving = new Promise((done) => { release = done; });
     try {
-      const now = await request('doc?path=' + encodeURIComponent(path));
-      await api('save', { path, base: now.hash, source });
-      this.dirty = false;
-      await this.loadSite();
-      await this.show(await request('doc?path=' + encodeURIComponent(path)), true);
-    } catch (error) { toast(error.message); }
+      const done = await work();
+      this.ours = done.hash;
+      return done;
+    } finally { saving = null; release(); }
+  },
+
+  /** Undo a step that made `after` of the text `before`. What was written since then stays. */
+  async putBack(path, before, after) {
+    try {
+      await this.writing(() => api('save', { path, base: after.hash, was: after.source, source: before }));
+      if (this.doc?.path === path) await this.takeFile(); else await this.loadSite();
+      toast(this.doc?.path === path ? 'Undone.' : 'Undone on “' + titleOf(path) + '”.');
+    } catch (error) { toast(error.status === 409 ? 'This text changed again since then, so it stays as it is.' : error.message); }
   },
 };
 

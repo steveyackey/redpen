@@ -68,6 +68,7 @@ const VIEW_STYLE = `
   .rp-gone { background: #d3202f1f; text-decoration: line-through; opacity: .75; }
   .rp-come { background: #1f9d551f; }
   .rp-gone.rp-words, .rp-come.rp-words { background: none; text-decoration: none; opacity: 1; }
+  .rp-gone.rp-words:not(.rp-only) { opacity: .6; }
   ::highlight(rp-gone) { background-color: #d3202f38; text-decoration: line-through; }
   ::highlight(rp-come) { background-color: #1f9d5538; text-decoration: underline; }
   .rp-row { display: block; margin: .5rem 0 1.5rem; }
@@ -126,6 +127,9 @@ function markWords(old, now, marks) {
       marks[name].push(range);
     });
   }
+  // One copy is enough when words were only added or only removed.
+  if (!marks.of(old)) return old.remove();
+  if (!marks.of(now)) { now.remove(); old.classList.add('rp-words', 'rp-only'); return; }
   old.classList.add('rp-words');
   now.classList.add('rp-words');
 }
@@ -145,7 +149,7 @@ function showView(found, back) {
   view.dataset.rpView = '';
   view.tabIndex = -1;
   view.setAttribute('aria-label', 'Changes');
-  const marks = { gone: [], come: [] };
+  const marks = { gone: [], come: [], of: (element) => [...marks.gone, ...marks.come].some((range) => element.contains(range.startContainer) && range.toString().trim()) };
   const row = (at) => {
     const button = page.createElement('button');
     button.type = 'button';
@@ -186,7 +190,7 @@ function showView(found, back) {
   // The page to write on stays as it is, out of sight.
   root.style.setProperty('display', 'none', 'important');
   root.after(view);
-  if (frame.contentWindow.Highlight) for (const [name, ranges] of Object.entries(marks)) page.defaultView.CSS.highlights.set('rp-' + name, new frame.contentWindow.Highlight(...ranges));
+  if (frame.contentWindow.Highlight) for (const [name, ranges] of [['gone', marks.gone], ['come', marks.come]]) page.defaultView.CSS.highlights.set('rp-' + name, new frame.contentWindow.Highlight(...ranges));
   // Links would leave the page.
   view.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); }, true);
   view.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); app.closeChanges(); } });

@@ -64,16 +64,36 @@ priv fn doc_parts(src: str, raw: bool, ts: TemplateSet) -> DocParts fails { yaml
     out
 }
 
-/// The lines of the frontmatter as parts.
-priv fn line_parts(text: str) -> Vec<DocPart> {
+/// The top-level fields of the frontmatter as parts, each with its nested lines, and with the blank lines
+/// and comments below it. Lines of one field never end up in another.
+priv fn field_parts(head: str) -> Vec<DocPart> {
     let out: Vec<DocPart> = Vec.new()
     let at: u64 = 0u64
-    while at < text.len() {
-        let next = (find_from(text, at, "\n") ?? (text.len() - 1u64)) + 1u64
-        out.push(DocPart { before: "", gap: "", text: text[at..next].clone() })
+    while at < head.len() {
+        let next = (find_from(head, at, "\n") ?? (head.len() - 1u64)) + 1u64
+        let line = head[at..next]
+        let word = line.trim()
+        let nested = word.is_empty() || line.starts_with(" ") || line.starts_with("\t") || line.starts_with("#") || word == "-" || line.starts_with("- ")
+        if nested && !out.is_empty() { out[out.len() - 1u64].text.push(line) } else { out.push(DocPart { before: "", gap: "", text: line.clone() }) }
         at = next
     }
     out
+}
+
+/// The day or time in a line such as `updated: "2026-12-30"`.
+priv fn updated_at(field: str) -> str {
+    let out = field["updated:".len()..field.len()].trim()
+    if out.len() > 1u64 && (out.starts_with("\"") || out.starts_with("'")) { out[1..out.len() - 1u64].clone() } else { out.clone() }
+}
+
+/// Both sides note when the page was updated. The later one is true for both, and nobody has to choose.
+priv fn agree_on_updated(mut mine: Vec<DocPart>, mut theirs: Vec<DocPart>) {
+    for i in 0..mine.len() {
+        for j in 0..theirs.len() {
+            if !mine[i].text.starts_with("updated:") || !theirs[j].text.starts_with("updated:") { continue }
+            if updated_at(mine[i].text) > updated_at(theirs[j].text) { theirs[j].text = mine[i].text.clone() } else { mine[i].text = theirs[j].text.clone() }
+        }
+    }
 }
 
 priv fn same_texts(a: [DocPart], b: [DocPart]) -> bool {
@@ -147,6 +167,30 @@ priv fn push_stretch(mut out: Vec<DocHunk>, old: [DocPart], new: [DocPart], from
         } else if best[(i + 1u64) * wide + j] >= best[i * wide + j + 1u64] { i += 1u64 } else { j += 1u64 }
     }
     if a < n || b < m { push_hunk(mut out, from + a, from + n, start + b, start + m) }
+}
+
+/// Whether `all` has every text of `some`, in the same order.
+priv fn has_in_order(all: [DocPart], some: [DocPart]) -> bool {
+    let k: u64 = 0u64
+    for p in all { if k < some.len() && p.text == some[k].text { k += 1u64 } }
+    k == some.len()
+}
+
+/// Whether some text of more than a few words is there more often than either side has it, as when both
+/// moved it to another place.
+priv fn doubled(out: [DocPart], mine: [DocPart], theirs: [DocPart]) -> bool {
+    let count = text_counts(out)
+    let (a, b) = (text_counts(mine), text_counts(theirs))
+    for text in count.keys_view() {
+        if text.len() > 20u64 && (count.lookup(text) ?? 0u64) > std.num.max(a.lookup(text) ?? 0u64, b.lookup(text) ?? 0u64) { return true }
+    }
+    false
+}
+
+priv fn text_counts(parts: [DocPart]) -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new()
+    for p in parts { out.insert(p.text.clone(), (out.lookup(p.text) ?? 0u64) + 1u64) }
+    out
 }
 
 /// What changed from `old` to `new`, in order. A stretch with as many blocks as before is one change for
@@ -239,7 +283,8 @@ priv fn merge_parts(base: [DocPart], mine: [DocPart], theirs: [DocPart], prefer:
         if j < ht.len() && ht[j].from == at && ht[j].to == at {
             let other: Vec<DocPart> = Vec.new()
             for k in ht[j].start..ht[j].end { other.push(theirs[k].clone()) }
-            if !same_texts(added, other) { for p in other { added.push(p.clone()) } }
+            // What both added is there once.
+            if has_in_order(other, added) { added = other } else if !has_in_order(added, other) { for p in other { added.push(p.clone()) } }
             j += 1u64
         }
         for p in added { out.push(p.clone()) }
@@ -294,7 +339,7 @@ priv fn joined_doc(head: str, blocks: [DocPart], tail: str, raw: bool, ts: Templ
     if again.head == head && same_texts(again.blocks, blocks) { .Some(out) } else { .None }
 }
 
-/// Whether frontmatter that was put together line by line can be read, and names nothing twice.
+/// Whether frontmatter that was put together field by field can be read, and names nothing twice.
 priv fn head_is_sound(head: str) -> bool {
     let keys: Set<str> = Set.new()
     for line in head.split("\n") {
@@ -307,9 +352,9 @@ priv fn head_is_sound(head: str) -> bool {
     true
 }
 
-priv fn joined_lines(lines: [DocPart]) -> str {
+priv fn joined_fields(fields: [DocPart]) -> str {
     let out = ""
-    for l in lines { out.push(l.text) }
+    for f in fields { out.push(f.text) }
     out
 }
 
@@ -318,7 +363,9 @@ priv fn joined_lines(lines: [DocPart]) -> str {
 priv fn merge_docs(base: str, mine: str, theirs: str, prefer: DocSide, raw: bool, ts: TemplateSet) -> DocMerge {
     if mine == base || mine == theirs { return .Clean(theirs.clone()) }
     if theirs == base { return .Clean(mine.clone()) }
-    if merged_docs(base, mine, theirs, prefer, raw, ts) is .Some(text) { return .Clean(text) }
+    // A file that someone emptied has no details of its own to keep either.
+    let emptied = theirs.trim().is_empty()
+    if !emptied && merged_docs(base, mine, theirs, prefer, raw, ts) is .Some(text) { return .Clean(text) }
     match prefer {
         .Neither => .Clash,
         .Mine => .Clean(mine.clone()),
@@ -329,8 +376,12 @@ priv fn merge_docs(base: str, mine: str, theirs: str, prefer: DocSide, raw: bool
 priv fn merged_docs(base: str, mine: str, theirs: str, prefer: DocSide, raw: bool, ts: TemplateSet) -> Option<str> {
     let (b, m, t) = try { (doc_parts(base, raw, ts)?, doc_parts(mine, raw, ts)?, doc_parts(theirs, raw, ts)?) } catch { yaml.Error { .. } => return .None }
     let .Some(blocks) = merge_parts(b.blocks, m.blocks, t.blocks, prefer) else { return .None }
-    let .Some(lines) = merge_parts(line_parts(b.head), line_parts(m.head), line_parts(t.head), prefer) else { return .None }
-    let head = joined_lines(lines)
+    if prefer is .Neither && doubled(blocks, m.blocks, t.blocks) { return .None }
+    let mine_fields = field_parts(m.head)
+    let their_fields = field_parts(t.head)
+    agree_on_updated(mut mine_fields, mut their_fields)
+    let .Some(fields) = merge_parts(field_parts(b.head), mine_fields, their_fields, prefer) else { return .None }
+    let head = joined_fields(fields)
     if !head_is_sound(head) {
         // Such as a field that both added.
         head = match prefer {

@@ -79,7 +79,8 @@ try {
   await click(button("Show what changed", "#menu"));
   await until("the changes are shown", `${inPage} return !!view`);
   const shown = await run(`${inPage} return { gone: [...view.querySelectorAll(".rp-gone")].map((e) => e.textContent), come: [...view.querySelectorAll(".rp-come")].length, buttons: view.querySelectorAll("button").length, root: getComputedStyle(root).display }`);
-  expect("what was there when the page was opened", shown, { gone: ["First paragraph.", "Second paragraph with some more words in it.", "Last paragraph."], come: 4, buttons: 4, root: "none" });
+  // Words were only added, so there is no second copy of the old text.
+  expect("what changed since the page was opened", shown, { gone: [], come: 4, buttons: 4, root: "none" });
   expect("looking writes nothing", read(), before);
   await clickIn(3);
   await soon("one change is back", () => read() === before.replace("Last paragraph, also theirs.", "Last paragraph."));
@@ -88,6 +89,83 @@ try {
   await until("Escape closes it", `${inPage} return !view && getComputedStyle(root).display !== "none"`);
   await click(button("Undo", "#toasts"));
   await soon("Undo brings the change again", () => read() === before);
+  await sleep(600);
+
+  // ---- Undo takes back its own step only ---------------------------------------------------------
+  const fresh = async (body, title = "Page") => { write(`---\ntitle: ${title}\n---\n\n${body}\n`); await until("the page is loaded anew", `${inPage} return root?.textContent.replace(/\\s+/g, "") === ${JSON.stringify(body.replace(/\s+/g, ""))}`); await sleep(300); };
+  await fresh("Alpha one.\n\nBeta two.\n\nGamma three.");
+  write(read().replace("Gamma three.", "Gamma three, by an agent."));
+  await until("the message comes", `${inPage} return root.textContent.includes("by an agent")`);
+  await click(button("Show changes", "#toasts"));
+  await until("the change is shown", `${inPage} return view && view.querySelectorAll("button").length === 1`);
+  await clickIn(0);
+  await soon("it is put back", () => read().endsWith("Gamma three.\n"));
+  await until("nothing is left to show", `${inPage} return !view`);
+  await clickBlock(0);
+  await type(" Written after.");
+  await soon("that is saved", () => read().includes("Written after."));
+  await click(button("Undo", "#toasts"));
+  await soon("the agent's text is there again, and the newer words stay", () => read().includes("Alpha one. Written after.") && read().includes("by an agent"));
+
+  // ---- Words typed while something is being put back ---------------------------------------------
+  await fresh("Alpha one.\n\nBeta two.\n\nGamma three.");
+  write(read().replace("Gamma three.", "Gamma three, again."));
+  await until("the message comes", `${inPage} return root.textContent.includes("again.")`);
+  await click(button("Show changes", "#toasts"));
+  await until("the change is shown", `${inPage} return view && view.querySelectorAll("button").length === 1`);
+  await run("window.real = window.fetch; window.fetch = async (...a) => { const r = await real(...a); if (/putback|api.site/.test(a[0])) await new Promise((d) => setTimeout(d, 700)); return r; }; return 1");
+  await clickIn(0);
+  await click(button("Done", "#compare"));
+  await clickBlock(0);
+  await type(" WHILE WAITING");
+  await soon("they are saved", () => read().includes("Alpha one. WHILE WAITING") && read().endsWith("Gamma three.\n"));
+  await run("window.fetch = real; return 1");
+  expect("one's own step is not told as someone else's", await run('return document.querySelector("#toasts").textContent.includes("Put back.")'), true);
+  expect("and on the page", (await text(0)), "Alpha one. WHILE WAITING");
+
+  // ---- A message that is still there on another page -----------------------------------------------
+  await sleep(2000);
+  write(read().replace("Beta two.", "Beta two, new."));
+  await until("the message comes", `${inPage} return root.textContent.includes("Beta two, new.")`);
+  await click('[...document.querySelectorAll("#tree a")].find((a) => a.textContent.includes("Getting Started"))');
+  await until("another page is open", 'return document.querySelector("#where").title !== "content/docs/page.md"');
+  await sleep(500);
+  await click(button("Show changes", "#toasts"));
+  await until("its own page opens with the change", `${inPage} return view && view.textContent.includes("Beta two, new.") && document.querySelector("#where").title === "content/docs/page.md"`);
+  await press("Escape", "Escape", 27);
+  await until("the view is closed", `${inPage} return !view`);
+
+  // ---- The title changes while someone is in its field -----------------------------------------------
+  const field = '[...document.querySelectorAll("#details label")].find((one) => one.textContent.startsWith("Title")).querySelector("input")';
+  await click(field);
+  write(read().replace("title: Page", "title: Renamed"));
+  await until("the field has the new title", `return ${field}.value === "Renamed" && document.activeElement === ${field}`);
+  await press("End", "End", 35);
+  await type("!");
+  await soon("one letter does not bring the old title back", () => /title: "?Renamed!"?\n/.test(read()));
+
+  // ---- The file goes away and comes back ---------------------------------------------------------------
+  await sleep(500);
+  await clickBlock(0);
+  const whole = read();
+  fs.rmSync(file);
+  await until("it says so", 'return document.querySelector("#notice").textContent.startsWith("This file was deleted")');
+  await type(" STILL HERE");
+  write(whole.replace("Gamma three.", "Gamma three.\n\nLast by the agent."));
+  await sleep(500);
+  await click(button("Keep my version", "#notice"));
+  await soon("both are in the file, once", () => read().includes("STILL HERE") && read().split("Last by the agent.").length === 2 && read().split("Gamma three.").length === 2);
+
+  // ---- Taking one's own words out again instead of choosing ------------------------------------------------
+  await sleep(500);
+  await clickBlock(0);
+  await type("XY");
+  write(read().replace("STILL HERE", "STILL THERE"));
+  await until("it asks", 'return !document.querySelector("#notice").hidden && document.querySelector("#notice").textContent.startsWith("Someone else changed the same text.")');
+  await press("Backspace", "Backspace", 8);
+  await press("Backspace", "Backspace", 8);
+  await click(button("Use theirs", "#notice"));
+  await until("their text is on the page and the question is gone", `${inPage} return root.children[0].textContent.includes("STILL THERE") && document.querySelector("#notice").hidden`);
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);
   expect(error.message, state, "");

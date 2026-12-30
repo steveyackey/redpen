@@ -177,6 +177,20 @@ test "changes: what counts as the same block, by example" {
     assert dc_merge(base, dc_doc("T", ["One.", "Two!", "Three."]), dc_doc("New", ["One.", "Two!", "Three."]), .Neither) == dc_doc("New", ["One.", "Two!", "Three."])
     // Both add at the end.
     assert dc_merge(base, dc_doc("T", ["One.", "Two.", "Three.", "Mine."]), dc_doc("T", ["One.", "Two.", "Three.", "Theirs."]), .Neither) == dc_doc("T", ["One.", "Two.", "Three.", "Mine.", "Theirs."])
+    // What both added, and what both moved, is not there twice without a word.
+    assert dc_merge(base, dc_doc("T", ["One.", "New for both.", "Two.", "Three."]), dc_doc("T", ["One.", "New for both.", "More.", "Two.", "Three."]), .Neither) == dc_doc("T", ["One.", "New for both.", "More.", "Two.", "Three."])
+    let four = dc_doc("T", ["A paragraph that will move.", "Two.", "Three.", "Four."])
+    assert dc_merge(four, dc_doc("T", ["Two.", "A paragraph that will move.", "Three.", "Four."]), dc_doc("T", ["Two.", "Three.", "Four.", "A paragraph that will move."]), .Neither) == "clash"
+    // Lines of a field stay with it.
+    let tags = "---\ndescription: Hello\ntags:\n  - a\nupdated: 2026-01-01\n---\n\nOne.\n"
+    assert dc_merge(tags, tags.replace("tags:\n  - a\n", ""), tags.replace("  - a\n", "  - a\n  - b\n"), .Neither) == "clash"
+    let long_text = "---\ntitle: T\ndescription: |\n  one\n  two\n---\n\nOne.\n"
+    assert dc_merge(long_text, long_text.replace("|\n  one\n  two", "Hello"), long_text.replace("  two\n", "  two\n  three\n"), .Neither) == "clash"
+    // Both note the day, and the later one wins.
+    assert dc_merge(tags, tags.replace("2026-01-01", "2026-02-02").replace("One.", "One!"), tags.replace("2026-01-01", "\"2026-02-01\"").replace("Hello", "Hi"), .Neither) == tags.replace("2026-01-01", "2026-02-02").replace("One.", "One!").replace("Hello", "Hi")
+    // Blocks that would run into each other are never written: here two lists, one from each side.
+    let list = dc_doc("T", ["Above.", "Below."])
+    assert dc_merge(list, dc_doc("T", ["Above.", "- mine", "Below."]), dc_doc("T", ["Above.", "- theirs", "Below."]), .Neither) == "clash"
     // Two values for one field are asked about, and so is a file that can't be read.
     assert dc_merge(base, base.replace("order: 3", "order: 3\ndraft: true"), base.replace("---\n\n", "draft: false\n---\n\n"), .Neither) == "clash"
     assert dc_merge(base, base.replace("One", "1"), base.replace("order: 3", "order: ["), .Neither) == "clash"
@@ -213,6 +227,11 @@ test "changes: a save keeps what someone else changed meanwhile, and asks only a
         assert value_str_or(dry, "source", "") == both.replace("by an agent", "by me") && hk_text("/s/$path") == both
         assert dc_send(mut p, base, mine, "$was,\"prefer\":\"theirs\"").0 == 200u16 && hk_text("/s/$path") == both
         assert dc_send(mut p, base, mine, "$was,\"prefer\":\"mine\"").0 == 200u16 && hk_text("/s/$path") == both.replace("by an agent", "by me")
+        // Emptied, it can still be answered.
+        std.sys.write_text("/s/$path", "")?
+        assert dc_send(mut p, base, mine, was).0 == 409u16 && dc_send(mut p, base, mine, "$was,\"prefer\":\"mine\"").0 == 200u16 && hk_text("/s/$path") == base.replace("Three.", "Three, by me.")
+        // The hash of nothing is no way around the question.
+        assert dc_send(mut p, "", mine, "").0 == 409u16
         // A file that is gone is not brought back by itself.
         std.sys.Fs.remove("/s/$path")?
         assert dc_send(mut p, base, mine, was).0 == 409u16 && !std.sys.Fs.exists("/s/$path")?
@@ -234,14 +253,17 @@ test "changes: comparing writes nothing, and putting back wants the file that wa
         assert parts.len() == 4u64 && value_get(seen, "head") is .Map(_)
         let told = "${value_json(value_get(parts[0], "at"))} ${value_json(value_get(parts[3], "at"))} ${value_str_or(value_get(parts[1], "same"), "src", "")}"
         assert told == "0 1 Two."
-        let hash = value_str_or(seen, "hash", "")
-        let back = "{\"path\":\"$path\",\"old\":$was,\"base\":\"$hash\",\"at\":1}"
-        assert ed_call(mut p, "POST", "/_redpen/api/putback", back).0 == 200u16 && hk_text("/s/$path") == now.replace("\n\nFour.", "")
-        assert ed_call(mut p, "POST", "/_redpen/api/putback", back).0 == 409u16
-        let next = source_hash(hk_text("/s/$path"))
-        assert ed_call(mut p, "POST", "/_redpen/api/putback", "{\"path\":\"$path\",\"old\":$was,\"base\":\"$next\",\"at\":\"head\"}").0 == 200u16
-        assert hk_text("/s/$path") == old.replace("One.", "One!")
-        assert ed_call(mut p, "POST", "/_redpen/api/putback", "{\"path\":\"$path\",\"old\":$was,\"base\":\"${source_hash(hk_text("/s/$path"))}\"}").0 == 400u16
+        // An added block at the end is change 1. Someone writes elsewhere before it is put back.
+        let of_now = "{\"path\":\"$path\",\"old\":$was,\"now\":${value_json(Value.Str(now.clone()))}"
+        let later = now.replace("Two.", "Two, later.")
+        std.sys.write_text("/s/$path", later)?
+        assert ed_call(mut p, "POST", "/_redpen/api/putback", "$of_now,\"at\":1}").0 == 200u16 && hk_text("/s/$path") == later.replace("\n\nFour.", "")
+        assert ed_call(mut p, "POST", "/_redpen/api/putback", "$of_now,\"at\":\"head\"}").0 == 200u16 && hk_text("/s/$path") == old.replace("One.", "One!").replace("Two.", "Two, later.")
+        // What someone rewrote meanwhile stays, and so does everything when no change is named.
+        std.sys.write_text("/s/$path", later.replace("One!", "One, by another."))?
+        assert ed_call(mut p, "POST", "/_redpen/api/putback", "$of_now,\"at\":0}").0 == 409u16
+        assert ed_call(mut p, "POST", "/_redpen/api/putback", "$of_now}").0 == 400u16
+        assert hk_text("/s/$path") == later.replace("One!", "One, by another.")
         // Not for other files, and not for frontmatter that nobody can read.
         for action in ["compare", "putback"] {
             assert ed_call(mut p, "POST", "/_redpen/api/$action", "{\"path\":\"site.yaml\",\"old\":\"\",\"base\":\"${source_hash(hk_text("/s/site.yaml"))}\",\"at\":0}").0 == 403u16
