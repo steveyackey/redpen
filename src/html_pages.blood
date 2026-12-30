@@ -13,19 +13,40 @@ priv fn name_key(rel: str) -> str {
     if stem.ends_with("/index") { stem[0u64..stem.len() - 6u64].clone() } else { stem }
 }
 
-/// `names` without each HTML file whose name gives it the address of a Markdown page, which stays the page.
-priv fn without_shadowed(names: Vec<str>) -> Vec<str> {
+/// The addresses that redpen gives to pages of its own, or to those of another collection.
+priv fn kept_addresses(cfg: SiteConfig) -> Vec<str> {
+    let all: Vec<str> = [cfg.blog_path.clone(), cfg.docs_path.clone(), "tags", "topics", "search", "404"]
+    all.filter(|k| !k.is_empty())
+}
+
+/// Whether the file `rel` has one of the addresses `kept` by its name, or one below it.
+priv fn is_kept(rel: str, kept: [str]) -> bool {
+    let key = ascii_lower(name_key(rel))
+    kept.any(|k| key == ascii_lower(k) || key.starts_with("${ascii_lower(k)}/"))
+}
+
+/// `names`, in order, without each HTML file whose name gives it the address of another page.
+priv fn without_shadowed(names: Vec<str>, kept: [str]) -> Vec<str> {
     if !names.any(|n| n.ends_with(".html")) { return names.clone() }
     let taken: Set<str> = Set.new()
     for n in names { if n.ends_with(".md") { taken.insert(name_key(n)) } }
-    names.filter(|n| !(n.ends_with(".html") && taken.contains(name_key(n))))
+    let out: Vec<str> = Vec.with_capacity(names.len())
+    for n in names { if !n.ends_with(".html") || (!is_kept(n, kept) && taken.insert(name_key(n))) { out.push(n.clone()) } }
+    out
 }
 
-/// The HTML page whose place a Markdown file at `path` would take, from the top of the site.
-priv fn html_twin(root: str, pages_dir: str, path: str) -> Option<str> needs { std.sys.Fs } {
-    if !path.starts_with("$pages_dir/") || !path.ends_with(".md") { return .None }
-    let key = name_key(path)
-    for name in ["$key.html", "$key/index.html"] { if std.sys.Fs.exists("$root/$name") ?? false { return .Some(name.clone()) } }
+/// The page in HTML whose place a Markdown file at `path`, from the top of the site, would take.
+priv fn html_twin(root: str, cfg: SiteConfig, path: str) -> Option<str> needs { std.sys.Fs } {
+    for place in site_places(cfg) {
+        let dir = place_dir(cfg, place)
+        if !(place.kind is .Page) || !path.starts_with("$dir/") || !path.ends_with(".md") { continue }
+        let key = name_key(path[dir.len() + 1u64..path.len()].clone())
+        for name in ["$key.html", "$key/index.html"] {
+            if is_kept(name, kept_addresses(cfg)) { continue }
+            let data = std.sys.Fs.read("$root/$dir/$name") catch { std.sys.IoError { .. } => continue }
+            if html_file_problem(data).is_empty() { return .Some("$dir/$name") }
+        }
+    }
     .None
 }
 
@@ -167,6 +188,12 @@ priv fn html_copy_of(body: str, url: str, index_page: bool, ts: TemplateSet, fil
     .Some(ReaderCopy { markdown: linked ?? clean, words: .Some(html_words(body)), before: .None })
 }
 
+/// The copy of the text of `d` for those readers, whichever way the page is written.
+priv fn page_copy_of(d: Doc, raw: bool, ts: TemplateSet, file_links: Map<str, str>) -> Option<ReaderCopy> {
+    let index_page = doc_uses_index_dir_url(d)
+    if is_html_doc(d) { html_copy_of(d.body, d.url, index_page, ts, file_links) } else { reader_copy_of(d.body, d.url, index_page, raw, ts, file_links) }
+}
+
 /// The HTML files among the pages that are not published, with what to do.
 priv fn html_page_warnings(root: str, cfg: SiteConfig) -> Vec<AuditWarning> needs { std.sys.Fs } {
     let out: Vec<AuditWarning> = Vec.new()
@@ -178,10 +205,11 @@ priv fn html_page_warnings(root: str, cfg: SiteConfig) -> Vec<AuditWarning> need
         names = names.filter(|n| n.ends_with(".html") || n.ends_with(".md"))
         names.sort()
         let used: Set<str> = Set.new()
-        for n in without_shadowed(names) { used.insert(n.clone()) }
+        let kept = kept_addresses(cfg)
+        for n in without_shadowed(names, kept) { used.insert(n.clone()) }
         for n in names {
             if !n.ends_with(".html") { continue }
-            let why = if !used.contains(n) { "has the address of a Markdown page" } else { html_file_problem(std.sys.Fs.read("$root/$dir/$n") ?? Vec.new()) }
+            let why = if is_kept(n, kept) { "has an address that redpen keeps for its own pages, such as `/${kept[0]}/`. Give it another name" } else if !used.contains(n) { "has the address of another page" } else { html_file_problem(std.sys.Fs.read("$root/$dir/$n") ?? Vec.new()) }
             if !why.is_empty() { warn_once(mut out, "not published: this file $why", "$dir/$n") }
         }
     }

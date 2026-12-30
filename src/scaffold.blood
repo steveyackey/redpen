@@ -165,7 +165,7 @@ pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOption
             .Err(m) => return .Err(m),
         }
         // A Markdown page would take the place of a page in HTML with the same name.
-        if !e && !is_post && !is_doc && html_twin(root_owned, rel_dir, candidate_rel) is .Some(html) {
+        if !e && !is_post && !is_doc && html_twin(root_owned, cfg, candidate_rel) is .Some(html) {
             if !slug.is_empty() { return .Err("there is a page in HTML with this name: $html") }
             e = true
         }

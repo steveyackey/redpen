@@ -1,7 +1,7 @@
 /// Command-line entry point and shared CLI helpers.
 namespace redpen
 
-pub const CLI_VERSION: str = "0.28.0"
+pub const CLI_VERSION: str = "0.28.1"
 
 pub const CLI_USAGE: str = """
 Usage: redpen <command> [options]
@@ -367,7 +367,7 @@ pub struct SiteContent {
 priv fn load_site_content(root: str, cfg: SiteConfig, ts: TemplateSet) -> SiteContent needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     SiteContent {
         posts: sort_posts(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?),
-        pages: load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?,
+        pages: load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts, "", "", kept_addresses(cfg))?,
         docs: load_all_docs(root, cfg, ts)?,
         translations: all_translations(root, cfg, ts)?,
     }

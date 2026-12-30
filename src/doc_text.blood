@@ -1,0 +1,263 @@
+/// The text of pages in a preview.
+///
+/// A site can be larger than the memory there is for it, so `serve` and `edit` keep what menus, lists, and
+/// addresses need of every page and let go of its text. A page gets it back from its file, or from the
+/// unsaved text, while something that shows it is made. A build has all text at once and needs none of this.
+namespace redpen
+
+/// What a page without its text still knows of it.
+struct TextNotes {
+    /// The component that failed.
+    problem: Option<str>
+    links_tags: bool
+    /// The ids in the text, and its links as they are written.
+    ids: Vec<str>
+    links: Vec<str>
+}
+
+/// How many pages have their text at once while a file about all of them is made.
+const TEXTS_AT_ONCE: u64 = 256
+
+/// `d` without its text.
+priv fn light_doc(move d: Doc) -> Doc {
+    let (ids, links) = text_scan(d)
+    d.notes = .Some(TextNotes { problem: doc_problem(d), links_tags: links_tags(d.body), ids: ids.items(), links: links })
+    d.body = ""
+    d.html = ""
+    d.toc = Vec.new()
+    d.reader_copy = .None
+    d
+}
+
+/// The ids and the links in the text of a page.
+priv fn text_scan(d: Doc) -> (Set<str>, Vec<str>) {
+    let ids: Set<str> = Set.new()
+    if d.notes is .Some(n) {
+        for id in n.ids { ids.insert(id.clone()) }
+        return (ids, n.links.clone())
+    }
+    let ignored: Vec<str> = Vec.new()
+    let links: Vec<str> = Vec.new()
+    let _ = audit_scan_page(d.output_path, d.html, false, false, Vec.new(), "", mut ignored, mut ids, mut links)
+    (ids, links)
+}
+
+/// The component on a page that failed.
+priv fn doc_problem(d: Doc) -> Option<str> {
+    if d.notes is .Some(n) { n.problem.clone() } else if d.body.contains("{{<") { component_problem(d.html) } else { .None }
+}
+
+priv fn text_links_tags(d: Doc) -> bool { if d.notes is .Some(n) { n.links_tags } else { links_tags(d.body) } }
+
+/// The file `rel` in `place` as it is now, or as it stands unsaved in the editor.
+priv fn source_now(p: Preview, place: DocPlace, rel: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "${place_dir(p.cfg, place)}/$rel"
+    source_text(if p.unsaved.get_view(path) is .Some(u) { u.text.clone() } else { std.sys.Fs.read_text("${p.root}/$path")? })
+}
+
+/// The page of a file, nothing for an HTML file that is no page, or a message that names the file and what
+/// is wrong with it.
+priv fn read_doc(p: Preview, place: DocPlace, rel: str, ts: TemplateSet) -> Result<Option<Doc>, str> needs { std.sys.Fs } {
+    try {
+        // The editor has no unsaved text of an HTML page.
+        let found: Option<str> = if is_html_page(place.kind, rel) { page_source("${p.root}/${place_dir(p.cfg, place)}/$rel", place.kind, rel)? } else { .Some(source_now(p, place, rel)?) }
+        .Ok(if found is .Some(text) { .Some(doc_from_source_with(place.kind, rel, text, place_prefix(p.cfg, place), p.cfg.excerpt_len, p.cfg.allow_raw_html, ts, place.version, place.lang)?) } else { .None })
+    } catch {
+        std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
+        std.Malformed { at } => .Err("${place_dir(p.cfg, place)}/$rel: malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => .Err("${place_dir(p.cfg, place)}/$rel: yaml error at line $line, column $col: $msg"),
+    }
+}
+
+/// The Markdown of `d` below its frontmatter, for whoever looks for something in it. Nothing for a file that is
+/// gone, and as much as can be read of a broken one, so that it is in nobody's way and no link is missed.
+priv fn body_now(p: Preview, d: Doc) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if d.notes is .None { return d.body.clone() }
+    let place = doc_place(d)
+    let text = try { source_now(p, place, d.source)? } catch {
+        std.Malformed { .. } => source_text(std.text.from_utf8_lossy(std.sys.Fs.read("${p.root}/${place_dir(p.cfg, place)}/${d.source}")?)),
+        std.sys.IoError { kind: why, path: at } => {
+            // While the site has an error, pages that moved since are still known under their old names.
+            if why is .NotFound && p.error is .None { return "" }
+            fail std.sys.IoError { kind: why, path: at }
+        },
+    }
+    try { split_frontmatter(text)?.body } catch { yaml.Error { .. } => text }
+}
+
+/// `d`, a page of `b`, with its text.
+priv fn whole_doc(p: Preview, b: SiteBuild, d: Doc) -> Doc needs { std.sys.Fs } fails { TemplateError } {
+    if d.notes is .None { return d.clone() }
+    let read = if d.stand_in.is_empty() { read_doc(p, doc_place(d), d.source, b.ts) } else { read_doc(p, doc_place(d), d.source, templates_in(b.ts, p.cfg.ui)) }
+    let text = match move read {
+        .Ok(found) => if move found is .Some(one) { one } else { fail TemplateError { message: "${doc_file(p.cfg, d)} is no longer a page", line: 0u64 } },
+        .Err(why) => fail TemplateError { message: why, line: 0u64 },
+    }
+    let out = d.clone()
+    out.notes = .None
+    out.html = if d.stand_in.is_empty() { text.html } else { stand_in_html(text.html, p.cfg, b.cfg) }
+    out.body = text.body
+    out.toc = text.toc
+    out.reader_copy = text.reader_copy
+    let raw = p.cfg.allow_raw_html || value_bool_or(d.extra, "raw_html", false)
+    if !d.file_links.is_empty() { out.reader_copy = page_copy_of(out, raw, b.ts, d.file_links) }
+    if has_copies(b.cfg) && (!b.path.at.is_empty() || !b.languages.is_empty()) && copy_at(out, b.path, p.cfg.allow_raw_html) is .Some((_, copy)) { out.reader_copy = .Some(copy) }
+    out
+}
+
+/// Put `d` where `job` takes its page from, and return the one that was there.
+priv fn swap_shown(mut b: SiteBuild, job: Job, move d: Doc) -> Option<Doc> {
+    match job {
+        .Post(i) => .Some(std.mem.replace(mut b.posts[i], d)),
+        .Page(i) => .Some(std.mem.replace(mut b.pages[i], d)),
+        .Doc(s, i) => .Some(std.mem.replace(mut b.sets[s].docs[i], d)),
+        .DocsLanding(s) => std.mem.replace(mut b.sets[s].landing, .Some(d)),
+        .Home => std.mem.replace(mut b.home, .Some(d)),
+        _ => .None,
+    }
+}
+
+/// The page that `job` shows.
+priv fn shown_doc(b: SiteBuild, job: Job) -> Option<Doc> {
+    match job {
+        .Post(i) => .Some(b.posts[i].clone()),
+        .Page(i) => .Some(b.pages[i].clone()),
+        .Doc(s, i) => .Some(b.sets[s].docs[i].clone()),
+        .DocsLanding(s) => b.sets[s].landing.clone(),
+        .Home => b.home.clone(),
+        _ => .None,
+    }
+}
+
+/// Render `rel` with the text of its page, which leaves again afterwards. `marked` stands in for the text
+/// where the page shows it, and `at_top` leaves out the path of the site.
+priv fn render_whole(mut p: Preview, at: SiteJob, rel: str, marked: Option<str> = .None, at_top: bool = false) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+    let shown = shown_doc(site_of(p.site, at), at.job)
+    let kept: Option<Doc> = .None
+    if shown is .Some(d) {
+        let whole = whole_doc(p, site_of(p.site, at), d) catch {
+            // The editor brings its own text, also while the file is broken.
+            TemplateError { message, line } => if marked is .Some(_) { d.clone() } else { fail TemplateError { message: message, line: line } },
+        }
+        if marked is .Some(text) { whole.html = text.clone() }
+        kept = if at.at == 0u64 { swap_shown(mut p.site, at.job, whole) } else { swap_shown(mut p.site.languages[at.at - 1u64], at.job, whole) }
+    }
+    let template = if at.job is .Home { home_template(site_of(p.site, at)) } else if at.job is .Page(_) && shown is .Some(d) && value_bool_or(d.extra, "list_posts", false) { d.template.clone() } else { "" }
+    if !template.is_empty() { fill_listing(mut p, at, template) }
+    let made: Result<Option<str>, SiteError> = try { .Ok(render_site_job(p.site, at, rel, at_top)?) } catch {
+        TemplateError { message, line } => .Err(.Template(TemplateError { message: message, line: line })),
+        std.sys.IoError { kind, path } => .Err(.Io(std.sys.IoError { kind: kind, path: path })),
+    }
+    if !template.is_empty() { put_listing(mut p, at, site_of(p.site, at).shared.clone()) }
+    if kept is .Some(d) { let _ = if at.at == 0u64 { swap_shown(mut p.site, at.job, d.clone()) } else { swap_shown(mut p.site.languages[at.at - 1u64], at.job, d.clone()) } }
+    match move made {
+        .Ok(text) => text,
+        .Err(.Io(e)) => fail e,
+        .Err(.Template(e)) => fail e,
+        .Err(_) => .None,
+    }
+}
+
+/// Make the lists of posts that `template` can show.
+priv fn fill_listing(mut p: Preview, at: SiteJob, template: str) {
+    let b = site_of(p.site, at)
+    let years = b.ts.mentions("page.posts_by_year") || most_used(b.ts, template, "posts_by_year") > 0u64
+    let most = if b.ts.mentions("page.posts") { u64.MAX } else { most_used(b.ts, template, "posts") }
+    let count = if years { b.posts.len() } else { std.num.min(most, b.posts.len()) }
+    let summaries: Vec<Value> = Vec.with_capacity(count)
+    for i in 0..count { summaries.push(post_summary(b, i)) }
+    let listing = b.shared.clone()
+    listing.insert("topics", topics_value(b.topics))
+    listing.insert("posts_by_year", if years { posts_by_year_value(summaries) } else { Value.List(Vec.new()) })
+    listing.insert("posts", Value.List(summaries))
+    put_listing(mut p, at, listing)
+}
+
+priv fn put_listing(mut p: Preview, at: SiteJob, move listing: Map<str, Value>) {
+    if at.at == 0u64 { p.site.listing = listing } else { p.site.languages[at.at - 1u64].listing = listing }
+}
+
+/// What a page adds to a file about all pages.
+@derive(Copy)
+enum Share { Search, Feed, FullPost, FullPage, FullDoc }
+
+priv fn share_of(b: SiteBuild, kind: Share, d: Doc) -> str {
+    let out = ""
+    match kind {
+        .Search => {
+            let entry = std.bytes.Bytes.new()
+            push_search_entry(mut entry, d, b.cfg.base_url)
+            out = entry.to_str() ?? ""
+        },
+        .Feed => push_rss_item(mut out, b.cfg, d, b.path),
+        .FullPost => push_full_post(mut out, b.cfg, d),
+        .FullPage => push_full_page(mut out, b.cfg, d),
+        .FullDoc => push_full_doc(mut out, b.cfg, d),
+    }
+    out
+}
+
+/// Add the share of each of `docs` to `out`, a few pages at a time.
+priv fn push_shares(p: Preview, b: SiteBuild, kind: Share, docs: [Doc], between: str, mut out: str) needs { std.sys.Fs, std.tasks.Tasks } fails { TemplateError } {
+    let from: u64 = 0u64
+    let first = true
+    while from < docs.len() {
+        let to = std.num.min(from + TEXTS_AT_ONCE, docs.len())
+        let made = std.tasks.par_map_dynamic(docs[from..to], PAR_TILE, { d =>
+            let r: Result<str, TemplateError> = try { .Ok(share_of(b, kind, whole_doc(p, b, d)?)) } catch { TemplateError { message, line } => .Err(TemplateError { message: message, line: line }) }
+            r
+        })
+        for one in move made {
+            match move one {
+                .Ok(text) => {
+                    if !first { out.push(between) }
+                    first = false
+                    out.push(text)
+                },
+                .Err(e) => fail e,
+            }
+        }
+        from = to
+    }
+}
+
+/// The file `rel` of `at` when it holds the text of many pages, the same as `run_job` makes it. `None` for any other.
+priv fn render_shares(p: Preview, at: SiteJob, rel: str) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } fails { TemplateError } {
+    let b = site_of(p.site, at)
+    let current = b.sets[0]
+    match at.job {
+        .Feed => {
+            let out = rss_start(b.cfg, b.posts)
+            push_shares(p, b, .Feed, b.posts, "", mut out)?
+            out.push(RSS_END)
+            .Some(out)
+        },
+        .SearchIndex(s) => {
+            let set = b.sets[s]
+            let docs: Vec<Doc> = if s == 0u64 { b.posts.clone() } else { Vec.new() }
+            if s == 0u64 { docs.append_move(b.pages.clone()) }
+            docs.append_move(docs_search_order(set.landing, set.sections, set.docs))
+            let out = "["
+            push_shares(p, b, .Search, docs.filter(|d| search_is_indexable(d)), ",", mut out)?
+            out.push("]")
+            .Some(out)
+        },
+        .LlmsFull => {
+            let out = llms_full_start(b.cfg, .None)
+            push_shares(p, b, .FullPost, b.posts.filter(|d| doc_llms_visible(d)), "", mut out)?
+            push_shares(p, b, .FullPage, b.pages.filter(|d| doc_llms_visible(d)), "", mut out)?
+            push_shares(p, b, .FullDoc, full_docs(current.sections, current.landing), "", mut out)?
+            .Some(out)
+        },
+        .Bundles => {
+            for section in current.sections {
+                if "${b.prefix}${docs_bundle_rel(section.slug)}" != rel { continue }
+                let out = llms_full_start(b.cfg, .Some(section.title.clone()))
+                push_shares(p, b, .FullDoc, section_llms_docs(section, current.landing), "", mut out)?
+                return .Some(out)
+            }
+            .None
+        },
+        _ => .None,
+    }
+}

@@ -64,6 +64,9 @@ priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslatio
             let original = found[0].clone()
             let rel = file_in_language(cfg, original, code)
             if std.sys.Fs.exists("$root/$rel")? { return .Err("`$rel` is there already") }
+            // It can be there in the other form.
+            let other: Option<str> = if is_html_doc(original) { .Some("${rel[0u64..rel.len() - 5u64]}.md") } else { html_twin(root, cfg, rel) }
+            if other is .Some(there) && std.sys.Fs.exists("$root/$there")? { return .Err("`$there` is there already") }
             let whole = std.sys.Fs.read_text("$root/${doc_file(cfg, original)}")?
             let body = split_frontmatter(whole)?.body
             let head = whole[0u64..whole.len() - body.len()].clone()

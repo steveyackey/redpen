@@ -254,6 +254,8 @@ priv fn search_entry_value(d: Doc, base_url: str) -> Value {
     Value.Map(m)
 }
 
+priv fn push_search_entry(mut out: std.bytes.Bytes, d: Doc, base_url: str) { value_json_into(search_entry_value(d, base_url), mut out) }
+
 pub fn search_index_json(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, base_url: str) -> str {
     let out = std.bytes.Bytes.with_capacity(65536)
     out.push_byte('[')
@@ -261,7 +263,7 @@ pub fn search_index_json(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, base_
         for d in group {
             if !search_is_indexable(d) { continue }
             if out.len() > 1u64 { out.push_byte(',') }
-            value_json_into(search_entry_value(d, base_url), mut out)
+            push_search_entry(mut out, d, base_url)
         }
     }
     out.push_byte(']')

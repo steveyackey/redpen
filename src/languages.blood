@@ -385,7 +385,7 @@ priv fn load_translations(root: str, cfg: SiteConfig, i: u64, ts: TemplateSet, d
     let own = templates_in(ts, language_config(cfg, i).ui)
     let out: Vec<Doc> = Vec.new()
     for place in language_places(cfg, cfg.languages[i].code) {
-        out.append_move(filter_published(load_collection_with(root, place_dir(cfg, place), place.kind, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, own, place.version, place.lang)?, drafts))
+        out.append_move(filter_published(load_collection_with(root, place_dir(cfg, place), place.kind, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, own, place.version, place.lang, kept_addresses(cfg))?, drafts))
     }
     out
 }
@@ -456,7 +456,7 @@ priv fn language_site(b: SiteBuild, i: u64, move own: Vec<Doc>) -> SiteBuild nee
     link_files(files, cfg, ts, mut posts)
     link_files(files, cfg, ts, mut pages)
     link_files(files, cfg, ts, mut docs)
-    let sub = derive_site(cfg, ts, posts, pages, docs)
+    let sub = derive_site(cfg, ts, posts, pages, docs, b.light)
     sub.own = i
     sub.inherited = inherited
     sub.prefix = "${sub.cfg.lang}/"
@@ -490,20 +490,19 @@ priv fn inherited_order(d: Doc, first: Doc) -> Option<Value> {
 priv fn stand_in(d: Doc, main: SiteConfig, cfg: SiteConfig) -> Doc {
     let out = d.clone()
     out.stand_in = main.language.clone()
-    let notice = ui_with(cfg.ui, "not_translated", "language", main.languages[0].name)
-    out.html = "<aside class=\"callout callout-note\" role=\"note\"><p>${escape_html(notice)}</p></aside>\n<div lang=\"${main.language}\" dir=\"${language_dir(main.language)}\">\n${d.html}</div>\n"
+    if d.notes is .None { out.html = stand_in_html(d.html, main, cfg) }
     // Search and the llms files have the texts of one language.
     out.extra = map_value_put(map_value_put(out.extra, "search", Value.Bool(false)), "llms", Value.Bool(false))
     out
 }
 
-priv fn heading_ids(d: Doc) -> Set<str> {
-    let ids: Set<str> = Set.new()
-    let ignored: Vec<str> = Vec.new()
-    let links: Vec<str> = Vec.new()
-    let _ = audit_scan_page(d.output_path, d.html, false, false, Vec.new(), "", mut ignored, mut ids, mut links)
-    ids
+/// The text of the main language with a note that it is not translated.
+priv fn stand_in_html(html: str, main: SiteConfig, cfg: SiteConfig) -> str {
+    let notice = ui_with(cfg.ui, "not_translated", "language", main.languages[0].name)
+    "<aside class=\"callout callout-note\" role=\"note\"><p>${escape_html(notice)}</p></aside>\n<div lang=\"${main.language}\" dir=\"${language_dir(main.language)}\">\n$html</div>\n"
 }
+
+priv fn heading_ids(d: Doc) -> Set<str> { text_scan(d).0 }
 
 /// The files that links between files lead to, for the language of `cfg`. A translation may name the file
 /// beside it or the original, and both lead to the translation when there is one.

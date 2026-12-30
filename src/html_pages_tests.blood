@@ -48,8 +48,11 @@ test "html pages: the home page in HTML, a page in a folder, and Markdown pages 
         write_text_file("/s", "content/pages/more/index.html", "---\ntitle: More\n---\n<a href=\"sub.md\">s</a>$table")?
         for i in 1..=5 { pv_write("/s", "posts/p$i.md", "title: Post $i\ndate: 2026-01-0$i", "| A |\n| --- |\n| b |")? }
         pv_write("/s", "docs/guide/one.md", "title: One", "| A |\n| --- |\n| b |")?
+        write_text_file("/s", "content/pages/two.html", "---\ntitle: First\n---\n<p>x</p>")?
+        write_text_file("/s", "content/pages/two/index.html", "---\ntitle: Second\n---\n<p>x</p>")?
         let _ = build_site("/s", .None, false)?
         assert std.sys.Fs.read_text("/s/public/index.html")?.contains(table)
+        assert std.sys.Fs.read_text("/s/public/two/index.html")?.contains("First")
         // A name in the same folder comes first, although the site has a page with that name at the top too.
         assert std.sys.Fs.read_text("/s/public/more/index.html")?.contains("<a href=\"/more/sub/\">s</a>$table")
         for name in ["blog/p1", "blog/p5", "docs/guide/one"] { assert std.sys.Fs.read_text("/s/public/$name/index.html")?.contains("role=\"region\"") }
@@ -62,10 +65,11 @@ test "html pages: a whole document, and one beside a Markdown page, stay out, an
         let clean = cli_test_run(["check", "/s"]).1
         let _ = build_site("/s", .None, false)?
         let before = read_manifest_paths("/s/public")
+        let part = "---\nlayout: default\ntitle: Old\n---\n<p>x</p>"
         for (name, text) in [
             ("a", "<!DOCTYPE html>\n<html><body>x</body></html>"), ("b", "\u{feff}<HTML lang=\"en\">x</HTML>"), ("c", "---\ntitle: C\n---\n<!-- made by X -->\n <!doctype html><p>x"),
             // Neither YAML that is none, nor an address that is taken, may stop a build that worked before.
-            ("d", "---\ntitle: {{ x }} : y\n---\n<html><p>x"), ("e", "<p>Preisübersicht</p>"), ("f", ""), ("g", "---\n"), ("docs", "<p>x</p>"), ("index", "<p>x</p>"),
+            ("d", "---\ntitle: {{ x }} : y\n---\n<html><p>x"), ("blog", part.clone()), ("blog/page2/index", part.clone()), ("tags/index", part.clone()), ("search", part.clone()), ("404", "---\npermalink: /404.html\n---\n<p>x"), ("e", "<p>Preisübersicht</p>"), ("f", ""), ("g", "---\n"), ("docs", part.clone()), ("docs/guide/one", part.clone()), ("index", "<p>x</p>"),
         ] { write_text_file("/s", "content/pages/$name.html", text)? }
         std.sys.Fs.write("/s/content/pages/latin.html", [45u8, 45u8, 45u8, 10u8, 45u8, 45u8, 45u8, 10u8, 60u8, 112u8, 62u8, 228u8])?
         write_text_file("/s", "content/pages/about/index.html", "---\ntitle: Other\n---\n<p>Other</p>")?
@@ -75,7 +79,7 @@ test "html pages: a whole document, and one beside a Markdown page, stay out, an
         assert std.sys.Fs.read_text("/s/public/about/index.html")?.contains("About.")
         let said = cli_test_run(["check", "/s"])
         assert said.0 == 0u8 && !clean.contains(".html")
-        for name in ["a", "b", "c", "d", "e", "f", "g", "docs", "index", "latin", "about", "about/index"] {
+        for name in ["a", "b", "c", "d", "e", "f", "g", "blog", "blog/page2/index", "tags/index", "search", "404", "docs", "docs/guide/one", "index", "latin", "about", "about/index"] {
             assert html_page_warnings("/s", load_config("/s")?).any(|w| w.pages.contains("content/pages/$name.html"))
         }
         assert said.1.contains("content/pages/about.html") && said.1.contains("static/")
@@ -154,6 +158,12 @@ test "html pages: the editor never puts a Markdown page in the place of one" {
         let made = create_document_with(root, "page", "Pricing", NewDocOptions { draft: true, description: "", tags: Vec.new(), section: "", order: .None, date: "2026-01-01" })
         assert if made is .Err(why) { why.contains("content/pages/pricing.html") } else { false }
 
+        // One that is no page is in nobody's way.
+        for name in ["old", "blog", "team/index"] { write_text_file(root, "content/pages/$name.html", if name == "blog" { "---\ntitle: B\n---\n<p>x</p>" } else { "<p>x</p>" })? }
+        assert create_document_with(root, "page", "Old", NewDocOptions { draft: true, description: "", tags: Vec.new(), section: "", order: .None, date: "2026-01-01" }) is .Ok(_)
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/pages/old.md\",\"to\":\"content/pages/team.md\"}").0 == 200u16
+
         // Renaming a heading changes the links in other files, but not in this one.
         let post = "content/posts/p2.md"
         let before = "---\ntitle: Two\n---\n\n## Old\n"
@@ -190,6 +200,16 @@ test "html pages: links to and from a page with an address of its own, and trans
         assert Preview.refresh(mut p) == .Pages
         assert pv_drift(mut p)? == Vec.new<str>()
         assert (Preview.render(mut p, "de/plans/index.html")? ?? "").contains("<h2>Neu</h2>")
+
+        // In Markdown in one language, and in HTML in the other.
+        std.sys.Fs.remove("$root/content/translations/de/pages/pricing.html")?
+        write_text_file(root, "content/translations/de/pages/pricing.md", "---\ntitle: Neu\nurl: /plans/\n---\n\nNeu\n")?
+        assert Preview.refresh(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+        let b = load_site(root, false)?
+        assert b.languages[0].pages.any(|d| copy_key(d) == "${kind_label(.Page)}::pricing.md") && b.pages.any(|d| copy_key(d) == "${kind_label(.Page)}::pricing.md")
+        assert new_translation(root, "de", "pages/pricing.html") is .Err(_)
+        assert new_translation(root, "de", "pages/moved.md").is_ok()
     }
 }
 
