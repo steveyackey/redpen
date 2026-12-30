@@ -647,3 +647,62 @@ test "languages: redpen's templates have no English left in any language that re
         }
     }
 }
+
+test "languages: a file with any name is found from a translated page, as from the original" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let names = ["plain", "a#b", "50%", "w?x", "s p", "é", "a&copy", "a&b", "it's", "(1)", "%23", "a%20b", "x#y%3F", "a+b=c;d"]
+        for setting in ["", "fingerprint: true\n"] {
+            pv_site("/s")?
+            let yaml = std.sys.Fs.read_text("/s/site.yaml")?
+            write_text_file("/s", "site.yaml", "$yaml${setting}allow_raw_html: true\nlanguages: [en, de]\n")?
+            let body = ""
+            for name in names {
+                write_text_file("/s", "static/images/$name.png", "png of $name")?
+                let to = encode_file_path("$name.png")
+                body.push("![i](/images/$to)\n\n![r](../../images/$to)\n\n<img src=\"/images/$to\" srcset=\"/images/$to 2x\">\n\n[f](/images/$to?a=1#z) [en](/en/images/$to)\n\n")
+            }
+            // Written without escapes, and in quotes that the name must not end.
+            body.push("[e](/en/images/a&copy.png)\n\n<a href='/en/images/it&#39;s.png'>e</a>\n\n")
+            pv_write("/s", "posts/p1.md", "title: One\ndate: 2026-01-01", body)?
+            pv_write("/s", "translations/de/posts/p1.md", "title: Eins\ndate: 2026-01-01", body)?
+            let out = dv_outputs("/s")?
+            let html = out.lookup("de/blog/p1/index.html") ?? ""
+            let found: Map<str, u64> = Map.new()
+            assert !html.contains("'/images/it's")
+            for quote in ["src=\"", "srcset=\"", "href=\""] {
+                for part in html.split(quote) {
+                    let address = part[0u64..part.find("\"") ?? 0u64].clone()
+                    if !address.contains("images/") && !address.contains("_assets/") { continue }
+                    // As a browser reads it: entities, then the path, then its escapes.
+                    let read = decode_entities(address)
+                    let file = percent_decode(read[0u64..path_end(read)].clone())
+                    while file.starts_with("/") || file.starts_with("../") { file = file[file.find("/")? + 1u64..file.len()].clone() }
+                    if file.ends_with(" 2x") { file = file[0u64..file.len() - 3u64].clone() }
+                    assert "$setting$address ${out.contains(file)}" == "$setting$address true"
+                    let text = out.lookup(file) ?? ""
+                    found.insert(text.clone(), (found.get(text) ?? 0u64) + 1u64)
+                }
+            }
+            for name in names { assert "$name ${(found.get("png of $name") ?? 0u64) >= 6u64}" == "$name true" }
+        }
+    }
+}
+
+test "languages: the `url` that a translated page gives itself stays as it is written, however a link names the original" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        write_text_file("/s", "site.yaml", "${std.sys.Fs.read_text("/s/site.yaml")?}languages: [en, de]\n")?
+        pv_write("/s", "pages/other.md", "title: Other", "x")?
+        pv_write("/s", "translations/de/pages/other.md", "title: Andere\nurl: /andere%20seite/", "x")?
+        let links = ["/other/", "/x/../other/", "/%6Fther/", "../../other/", "/en/other/"]
+        let body = ""
+        for link in links { body.push("[l]($link)\n\n") }
+        pv_write("/s", "translations/de/posts/p1.md", "title: Eins\ndate: 2026-01-01", body)?
+        let main = dv_outputs("/s")?.lookup("de/blog/p1/index.html") ?? ""
+        let found: Vec<str> = Vec.new()
+        for part in main.split("<a href=\"") { if part.contains("\">l</a>") { found.push(part[0u64..part.find("\"") ?? 0u64].clone()) } }
+        // `/en/` asks for the original.
+        let want: Vec<str> = ["/de/andere%20seite/", "/de/andere%20seite/", "/de/andere%20seite/", "/de/andere%20seite/", "/other/"]
+        assert std.text.join(found, " ") == std.text.join(want, " ")
+    }
+}
