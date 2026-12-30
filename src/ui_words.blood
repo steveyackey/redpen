@@ -1,0 +1,1591 @@
+/// The words of the theme, the scripts, and the generated pages in the languages that redpen ships.
+///
+/// Templates read them as `{{ ui.search }}`. A site changes one under `ui` in its `site.yaml`, or in the
+/// `site.yaml` of a language. `{n}` and the like stand for a value. Languages in which a number changes the
+/// word after it have the number at the end, as in "Beiträge: 3", so that one text fits every number.
+namespace redpen
+
+const WORDS_EN: str = """
+skip: Skip to content
+search: Search
+menu: Menu
+close_menu: Close menu
+main_menu: Primary
+footer: Footer
+overview: Overview
+docs: Docs
+documentation: Documentation
+blog: Blog
+tags: Tags
+topics: Topics
+archive: Archive
+language: Language
+pagination: Pagination
+previous: Previous
+next: Next
+docs_navigation: Docs navigation
+post_navigation: Post navigation
+newer: Newer
+older: Older
+breadcrumb: Breadcrumb
+min_read: {n} min read
+words: {n} words
+by: By {name}
+series: Series
+series_name: Series: {name}
+updated: Updated
+read_as_markdown: Read as Markdown
+on_this_page: On this page
+switch_scheme: Switch between light and dark
+to_dark: Switch to dark mode
+to_light: Switch to light mode
+close: Close
+press_enter: Press Enter to search.
+results: Results
+version: Version {version}
+version_latest: {version} (latest)
+old_version: This page is about version {version}.
+same_page_latest: Read it for version {version}, the latest.
+other_page_latest: The latest is version {version}, without this page.
+read_docs: Read the docs
+read_blog: Read the blog
+latest_posts: Latest posts
+all_posts: All posts
+no_posts: No posts yet.
+all_topics: All topics
+one_post: 1 post
+n_posts: {n} posts
+tagged: {posts} tagged “{name}”
+no_tagged_posts: No posts with this tag yet.
+all_tags: All tags
+no_tags: No tags yet.
+no_topic_posts: No posts in this topic yet.
+no_topics: No topics yet.
+related_posts: Related posts
+sitemap: Sitemap
+go_home: Go back home
+search_site: Search this site
+search_lead: Type a word or two, or pick from the list below.
+search_these_docs: Search these docs
+all_pages: All {n} pages.
+nothing_indexed: Nothing indexed yet.
+search_list_note: The list above has every page. The same data is in
+kind_post: post
+kind_page: page
+kind_doc: doc
+tags_description: Browse posts by tag
+tag_title: Tag: {name}
+tag_description: {posts} tagged {name}
+topics_description: Browse posts by topic
+topic_description: Posts tagged {tags}
+not_found: Page not found
+not_found_text: The page you requested does not exist.
+search_version: Search {version}
+search_version_description: Search version {version} of the docs
+page_n: {title}, page {n}
+done: Done
+to_do: To do
+copy: Copy
+copy_code: Copy code
+copied: Copied
+not_copied: Not copied
+results_failed: Results did not load. Press Enter to open the search page.
+loading: Loading…
+nothing_found: Nothing found. Check the spelling or try another word.
+corrected: Showing results for “{query}”.
+partial: No page has every word. These have some of them.
+best_results: Best 12 of {n} results.
+one_result: 1 result
+n_results: {n} results
+index_failed: The full index did not load, so this searches the list of pages only.
+loading_index: Loading the search index…
+nothing_found_for: Nothing found for “{query}”. Check the spelling or try another word.
+not_found_corrected: No page has “{query}”. Showing results for “{corrected}”.
+partial_for: No page has every word of “{query}”. These have some of them.
+results_for: {n} results for “{query}”.
+best_shown: The best 50 are shown.
+not_translated: This page is not translated yet. Here it is in {language}.
+date: {month} {day}, {year}
+months: January | February | March | April | May | June | July | August | September | October | November | December
+"""
+
+const WORDS_DE: str = """
+skip: Zum Inhalt springen
+search: Suche
+menu: Menü
+close_menu: Menü schließen
+main_menu: Hauptmenü
+footer: Fußzeile
+overview: Überblick
+docs: Doku
+documentation: Dokumentation
+blog: Blog
+tags: Schlagwörter
+topics: Themen
+archive: Archiv
+language: Sprache
+pagination: Seiten
+previous: Zurück
+next: Weiter
+docs_navigation: Seiten der Dokumentation
+post_navigation: Weitere Beiträge
+newer: Neuer
+older: Älter
+breadcrumb: Pfad
+min_read: {n} Min. Lesezeit
+words: {n} Wörter
+by: Von {name}
+series: Reihe
+series_name: Reihe: {name}
+updated: Aktualisiert:
+read_as_markdown: Als Markdown lesen
+on_this_page: Auf dieser Seite
+switch_scheme: Zwischen hell und dunkel wechseln
+to_dark: Zur dunklen Ansicht wechseln
+to_light: Zur hellen Ansicht wechseln
+close: Schließen
+press_enter: Drücke die Eingabetaste, um zu suchen.
+results: Ergebnisse
+version: Version {version}
+version_latest: {version} (aktuell)
+old_version: Diese Seite beschreibt Version {version}.
+same_page_latest: Dieselbe Seite für die aktuelle Version {version} lesen.
+other_page_latest: Aktuell ist Version {version}, die diese Seite nicht hat.
+read_docs: Zur Dokumentation
+read_blog: Zum Blog
+latest_posts: Neueste Beiträge
+all_posts: Alle Beiträge
+no_posts: Noch keine Beiträge.
+all_topics: Alle Themen
+one_post: 1 Beitrag
+n_posts: {n} Beiträge
+tagged: {posts} zu „{name}“
+no_tagged_posts: Noch keine Beiträge mit diesem Schlagwort.
+all_tags: Alle Schlagwörter
+no_tags: Noch keine Schlagwörter.
+no_topic_posts: Noch keine Beiträge zu diesem Thema.
+no_topics: Noch keine Themen.
+related_posts: Ähnliche Beiträge
+sitemap: Sitemap
+go_home: Zur Startseite
+search_site: Diese Website durchsuchen
+search_lead: Gib ein oder zwei Wörter ein, oder wähle aus der Liste.
+search_these_docs: Diese Dokumentation durchsuchen
+all_pages: Alle {n} Seiten.
+nothing_indexed: Noch keine Seiten.
+search_list_note: Die Liste oben enthält jede Seite. Dieselben Daten stehen in
+kind_post: Beitrag
+kind_page: Seite
+kind_doc: Doku
+tags_description: Beiträge nach Schlagwort
+tag_title: Schlagwort: {name}
+tag_description: {posts} zu {name}
+topics_description: Beiträge nach Thema
+topic_description: Beiträge zu {tags}
+not_found: Seite nicht gefunden
+not_found_text: Diese Seite gibt es nicht.
+search_version: Suche in {version}
+search_version_description: Dokumentation der Version {version} durchsuchen
+page_n: {title}, Seite {n}
+done: Erledigt
+to_do: Offen
+copy: Kopieren
+copy_code: Code kopieren
+copied: Kopiert
+not_copied: Nicht kopiert
+results_failed: Die Ergebnisse wurden nicht geladen. Die Eingabetaste öffnet die Suchseite.
+loading: Wird geladen…
+nothing_found: Nichts gefunden. Prüfe die Schreibweise, oder versuche ein anderes Wort.
+corrected: Ergebnisse für „{query}“.
+partial: Keine Seite enthält alle Wörter. Diese enthalten einige davon.
+best_results: Die besten 12 von {n} Ergebnissen.
+one_result: 1 Ergebnis
+n_results: {n} Ergebnisse
+index_failed: Der Suchindex wurde nicht geladen, daher wird nur die Liste der Seiten durchsucht.
+loading_index: Der Suchindex wird geladen…
+nothing_found_for: Nichts gefunden für „{query}“. Prüfe die Schreibweise, oder versuche ein anderes Wort.
+not_found_corrected: Keine Seite enthält „{query}“. Ergebnisse für „{corrected}“.
+partial_for: Keine Seite enthält alle Wörter von „{query}“. Diese enthalten einige davon.
+results_for: Ergebnisse für „{query}“: {n}.
+best_shown: Die besten 50 werden gezeigt.
+not_translated: Diese Seite ist noch nicht übersetzt. Sprache des Originals: {language}.
+date: {day}. {month} {year}
+months: Januar | Februar | März | April | Mai | Juni | Juli | August | September | Oktober | November | Dezember
+"""
+
+const WORDS_ES: str = """
+skip: Ir al contenido
+search: Buscar
+menu: Menú
+close_menu: Cerrar el menú
+main_menu: Menú principal
+footer: Pie de página
+overview: Introducción
+docs: Documentación
+documentation: Documentación
+blog: Blog
+tags: Etiquetas
+topics: Temas
+archive: Archivo
+language: Idioma
+pagination: Páginas
+previous: Anterior
+next: Siguiente
+docs_navigation: Páginas de la documentación
+post_navigation: Más artículos
+newer: Más reciente
+older: Más antiguo
+breadcrumb: Ruta
+min_read: {n} min de lectura
+words: {n} palabras
+by: Por {name}
+series: Serie
+series_name: Serie: {name}
+updated: Actualizado:
+read_as_markdown: Leer en Markdown
+on_this_page: En esta página
+switch_scheme: Cambiar entre claro y oscuro
+to_dark: Cambiar al modo oscuro
+to_light: Cambiar al modo claro
+close: Cerrar
+press_enter: Pulsa Intro para buscar.
+results: Resultados
+version: Versión {version}
+version_latest: {version} (actual)
+old_version: Esta página describe la versión {version}.
+same_page_latest: Leer la misma página en la versión actual, {version}.
+other_page_latest: La versión actual es la {version}, que no tiene esta página.
+read_docs: Leer la documentación
+read_blog: Leer el blog
+latest_posts: Últimos artículos
+all_posts: Todos los artículos
+no_posts: Todavía no hay artículos.
+all_topics: Todos los temas
+one_post: 1 artículo
+n_posts: {n} artículos
+tagged: {posts} con la etiqueta «{name}»
+no_tagged_posts: Todavía no hay artículos con esta etiqueta.
+all_tags: Todas las etiquetas
+no_tags: Todavía no hay etiquetas.
+no_topic_posts: Todavía no hay artículos sobre este tema.
+no_topics: Todavía no hay temas.
+related_posts: Artículos relacionados
+sitemap: Mapa del sitio
+go_home: Volver al inicio
+search_site: Buscar en este sitio
+search_lead: Escribe una o dos palabras, o elige de la lista.
+search_these_docs: Buscar en esta documentación
+all_pages: Las {n} páginas.
+nothing_indexed: Todavía no hay páginas.
+search_list_note: La lista de arriba tiene todas las páginas. Los mismos datos están en
+kind_post: artículo
+kind_page: página
+kind_doc: documentación
+tags_description: Artículos por etiqueta
+tag_title: Etiqueta: {name}
+tag_description: {posts} con la etiqueta {name}
+topics_description: Artículos por tema
+topic_description: Artículos con las etiquetas {tags}
+not_found: Página no encontrada
+not_found_text: La página que buscas no existe.
+search_version: Buscar en {version}
+search_version_description: Buscar en la documentación de la versión {version}
+page_n: {title}, página {n}
+done: Hecho
+to_do: Pendiente
+copy: Copiar
+copy_code: Copiar el código
+copied: Copiado
+not_copied: No se ha copiado
+results_failed: No se han cargado los resultados. Pulsa Intro para abrir la página de búsqueda.
+loading: Cargando…
+nothing_found: No hay resultados. Revisa la ortografía o prueba con otra palabra.
+corrected: Resultados para «{query}».
+partial: Ninguna página tiene todas las palabras. Estas tienen algunas.
+best_results: Los 12 mejores de {n} resultados.
+one_result: 1 resultado
+n_results: {n} resultados
+index_failed: No se ha cargado el índice completo, así que solo se busca en la lista de páginas.
+loading_index: Cargando el índice de búsqueda…
+nothing_found_for: No hay resultados para «{query}». Revisa la ortografía o prueba con otra palabra.
+not_found_corrected: Ninguna página tiene «{query}». Resultados para «{corrected}».
+partial_for: Ninguna página tiene todas las palabras de «{query}». Estas tienen algunas.
+results_for: Resultados para «{query}»: {n}.
+best_shown: Se muestran los 50 mejores.
+not_translated: Esta página todavía no está traducida. Idioma del original: {language}.
+date: {day} de {month} de {year}
+months: enero | febrero | marzo | abril | mayo | junio | julio | agosto | septiembre | octubre | noviembre | diciembre
+"""
+
+const WORDS_FR: str = """
+skip: Aller au contenu
+search: Rechercher
+menu: Menu
+close_menu: Fermer le menu
+main_menu: Menu principal
+footer: Pied de page
+overview: Présentation
+docs: Documentation
+documentation: Documentation
+blog: Blog
+tags: Étiquettes
+topics: Thèmes
+archive: Archives
+language: Langue
+pagination: Pages
+previous: Précédent
+next: Suivant
+docs_navigation: Pages de la documentation
+post_navigation: Autres articles
+newer: Plus récent
+older: Plus ancien
+breadcrumb: Fil d’Ariane
+min_read: {n} min de lecture
+words: {n} mots
+by: Par {name}
+series: Série
+series_name: Série : {name}
+updated: Mis à jour :
+read_as_markdown: Lire en Markdown
+on_this_page: Sur cette page
+switch_scheme: Passer du mode clair au mode sombre
+to_dark: Passer en mode sombre
+to_light: Passer en mode clair
+close: Fermer
+press_enter: Appuyez sur Entrée pour rechercher.
+results: Résultats
+version: Version {version}
+version_latest: {version} (actuelle)
+old_version: Cette page décrit la version {version}.
+same_page_latest: Lire la même page pour la version actuelle, {version}.
+other_page_latest: La version actuelle est la {version}, qui n’a pas cette page.
+read_docs: Lire la documentation
+read_blog: Lire le blog
+latest_posts: Derniers articles
+all_posts: Tous les articles
+no_posts: Aucun article pour le moment.
+all_topics: Tous les thèmes
+one_post: 1 article
+n_posts: {n} articles
+tagged: {posts} avec l’étiquette « {name} »
+no_tagged_posts: Aucun article avec cette étiquette pour le moment.
+all_tags: Toutes les étiquettes
+no_tags: Aucune étiquette pour le moment.
+no_topic_posts: Aucun article sur ce thème pour le moment.
+no_topics: Aucun thème pour le moment.
+related_posts: Articles similaires
+sitemap: Plan du site
+go_home: Retour à l’accueil
+search_site: Rechercher sur ce site
+search_lead: Saisissez un ou deux mots, ou choisissez dans la liste.
+search_these_docs: Rechercher dans cette documentation
+all_pages: Les {n} pages.
+nothing_indexed: Aucune page pour le moment.
+search_list_note: La liste ci-dessus contient toutes les pages. Les mêmes données sont dans
+kind_post: article
+kind_page: page
+kind_doc: documentation
+tags_description: Articles par étiquette
+tag_title: Étiquette : {name}
+tag_description: {posts} avec l’étiquette {name}
+topics_description: Articles par thème
+topic_description: Articles avec les étiquettes {tags}
+not_found: Page introuvable
+not_found_text: La page demandée n’existe pas.
+search_version: Rechercher dans {version}
+search_version_description: Rechercher dans la documentation de la version {version}
+page_n: {title}, page {n}
+done: Fait
+to_do: À faire
+copy: Copier
+copy_code: Copier le code
+copied: Copié
+not_copied: Non copié
+results_failed: Les résultats n’ont pas été chargés. Appuyez sur Entrée pour ouvrir la page de recherche.
+loading: Chargement…
+nothing_found: Aucun résultat. Vérifiez l’orthographe ou essayez un autre mot.
+corrected: Résultats pour « {query} ».
+partial: Aucune page ne contient tous les mots. Celles-ci en contiennent certains.
+best_results: Les 12 meilleurs résultats sur {n}.
+one_result: 1 résultat
+n_results: {n} résultats
+index_failed: L’index complet n’a pas été chargé : la recherche porte sur la liste des pages.
+loading_index: Chargement de l’index de recherche…
+nothing_found_for: Aucun résultat pour « {query} ». Vérifiez l’orthographe ou essayez un autre mot.
+not_found_corrected: Aucune page ne contient « {query} ». Résultats pour « {corrected} ».
+partial_for: Aucune page ne contient tous les mots de « {query} ». Celles-ci en contiennent certains.
+results_for: Résultats pour « {query} » : {n}.
+best_shown: Les 50 meilleurs sont affichés.
+not_translated: Cette page n’est pas encore traduite. Langue de l’original : {language}.
+date: {day} {month} {year}
+months: janvier | février | mars | avril | mai | juin | juillet | août | septembre | octobre | novembre | décembre
+"""
+
+const WORDS_IT: str = """
+skip: Vai al contenuto
+search: Cerca
+menu: Menu
+close_menu: Chiudi il menu
+main_menu: Menu principale
+footer: Piè di pagina
+overview: Panoramica
+docs: Documentazione
+documentation: Documentazione
+blog: Blog
+tags: Etichette
+topics: Argomenti
+archive: Archivio
+language: Lingua
+pagination: Pagine
+previous: Precedente
+next: Successivo
+docs_navigation: Pagine della documentazione
+post_navigation: Altri articoli
+newer: Più recente
+older: Meno recente
+breadcrumb: Percorso
+min_read: {n} min di lettura
+words: {n} parole
+by: Di {name}
+series: Serie
+series_name: Serie: {name}
+updated: Aggiornato:
+read_as_markdown: Leggi in Markdown
+on_this_page: In questa pagina
+switch_scheme: Passa da chiaro a scuro
+to_dark: Passa alla modalità scura
+to_light: Passa alla modalità chiara
+close: Chiudi
+press_enter: Premi Invio per cercare.
+results: Risultati
+version: Versione {version}
+version_latest: {version} (attuale)
+old_version: Questa pagina descrive la versione {version}.
+same_page_latest: Leggi la stessa pagina per la versione attuale, {version}.
+other_page_latest: La versione attuale è la {version}, che non ha questa pagina.
+read_docs: Leggi la documentazione
+read_blog: Leggi il blog
+latest_posts: Ultimi articoli
+all_posts: Tutti gli articoli
+no_posts: Ancora nessun articolo.
+all_topics: Tutti gli argomenti
+one_post: 1 articolo
+n_posts: {n} articoli
+tagged: {posts} con l’etichetta «{name}»
+no_tagged_posts: Ancora nessun articolo con questa etichetta.
+all_tags: Tutte le etichette
+no_tags: Ancora nessuna etichetta.
+no_topic_posts: Ancora nessun articolo su questo argomento.
+no_topics: Ancora nessun argomento.
+related_posts: Articoli correlati
+sitemap: Mappa del sito
+go_home: Torna alla pagina iniziale
+search_site: Cerca in questo sito
+search_lead: Scrivi una o due parole, oppure scegli dall’elenco.
+search_these_docs: Cerca in questa documentazione
+all_pages: Tutte le {n} pagine.
+nothing_indexed: Ancora nessuna pagina.
+search_list_note: L’elenco qui sopra ha tutte le pagine. Gli stessi dati sono in
+kind_post: articolo
+kind_page: pagina
+kind_doc: documentazione
+tags_description: Articoli per etichetta
+tag_title: Etichetta: {name}
+tag_description: {posts} con l’etichetta {name}
+topics_description: Articoli per argomento
+topic_description: Articoli con le etichette {tags}
+not_found: Pagina non trovata
+not_found_text: La pagina richiesta non esiste.
+search_version: Cerca in {version}
+search_version_description: Cerca nella documentazione della versione {version}
+page_n: {title}, pagina {n}
+done: Fatto
+to_do: Da fare
+copy: Copia
+copy_code: Copia il codice
+copied: Copiato
+not_copied: Non copiato
+results_failed: I risultati non sono stati caricati. Premi Invio per aprire la pagina di ricerca.
+loading: Caricamento…
+nothing_found: Nessun risultato. Controlla l’ortografia o prova un’altra parola.
+corrected: Risultati per «{query}».
+partial: Nessuna pagina ha tutte le parole. Queste ne hanno alcune.
+best_results: I 12 migliori risultati su {n}.
+one_result: 1 risultato
+n_results: {n} risultati
+index_failed: L’indice completo non è stato caricato, quindi si cerca solo nell’elenco delle pagine.
+loading_index: Caricamento dell’indice di ricerca…
+nothing_found_for: Nessun risultato per «{query}». Controlla l’ortografia o prova un’altra parola.
+not_found_corrected: Nessuna pagina ha «{query}». Risultati per «{corrected}».
+partial_for: Nessuna pagina ha tutte le parole di «{query}». Queste ne hanno alcune.
+results_for: Risultati per «{query}»: {n}.
+best_shown: Sono mostrati i 50 migliori.
+not_translated: Questa pagina non è ancora tradotta. Lingua dell’originale: {language}.
+date: {day} {month} {year}
+months: gennaio | febbraio | marzo | aprile | maggio | giugno | luglio | agosto | settembre | ottobre | novembre | dicembre
+"""
+
+const WORDS_NL: str = """
+skip: Naar de inhoud
+search: Zoeken
+menu: Menu
+close_menu: Menu sluiten
+main_menu: Hoofdmenu
+footer: Voettekst
+overview: Overzicht
+docs: Documentatie
+documentation: Documentatie
+blog: Blog
+tags: Labels
+topics: Onderwerpen
+archive: Archief
+language: Taal
+pagination: Pagina’s
+previous: Vorige
+next: Volgende
+docs_navigation: Pagina’s van de documentatie
+post_navigation: Meer berichten
+newer: Nieuwer
+older: Ouder
+breadcrumb: Kruimelpad
+min_read: {n} min leestijd
+words: {n} woorden
+by: Door {name}
+series: Reeks
+series_name: Reeks: {name}
+updated: Bijgewerkt:
+read_as_markdown: Lezen als Markdown
+on_this_page: Op deze pagina
+switch_scheme: Wisselen tussen licht en donker
+to_dark: Naar de donkere weergave
+to_light: Naar de lichte weergave
+close: Sluiten
+press_enter: Druk op Enter om te zoeken.
+results: Resultaten
+version: Versie {version}
+version_latest: {version} (nieuwste)
+old_version: Deze pagina gaat over versie {version}.
+same_page_latest: Lees dezelfde pagina voor de nieuwste versie, {version}.
+other_page_latest: De nieuwste versie is {version}, die deze pagina niet heeft.
+read_docs: Lees de documentatie
+read_blog: Lees het blog
+latest_posts: Nieuwste berichten
+all_posts: Alle berichten
+no_posts: Nog geen berichten.
+all_topics: Alle onderwerpen
+one_post: 1 bericht
+n_posts: {n} berichten
+tagged: {posts} met het label ‘{name}’
+no_tagged_posts: Nog geen berichten met dit label.
+all_tags: Alle labels
+no_tags: Nog geen labels.
+no_topic_posts: Nog geen berichten over dit onderwerp.
+no_topics: Nog geen onderwerpen.
+related_posts: Verwante berichten
+sitemap: Sitemap
+go_home: Naar de startpagina
+search_site: Deze website doorzoeken
+search_lead: Typ een of twee woorden, of kies uit de lijst.
+search_these_docs: Deze documentatie doorzoeken
+all_pages: Alle {n} pagina’s.
+nothing_indexed: Nog geen pagina’s.
+search_list_note: De lijst hierboven bevat elke pagina. Dezelfde gegevens staan in
+kind_post: bericht
+kind_page: pagina
+kind_doc: documentatie
+tags_description: Berichten per label
+tag_title: Label: {name}
+tag_description: {posts} met het label {name}
+topics_description: Berichten per onderwerp
+topic_description: Berichten met de labels {tags}
+not_found: Pagina niet gevonden
+not_found_text: Deze pagina bestaat niet.
+search_version: Zoeken in {version}
+search_version_description: De documentatie van versie {version} doorzoeken
+page_n: {title}, pagina {n}
+done: Klaar
+to_do: Te doen
+copy: Kopiëren
+copy_code: Code kopiëren
+copied: Gekopieerd
+not_copied: Niet gekopieerd
+results_failed: De resultaten zijn niet geladen. Druk op Enter om de zoekpagina te openen.
+loading: Laden…
+nothing_found: Niets gevonden. Controleer de spelling of probeer een ander woord.
+corrected: Resultaten voor ‘{query}’.
+partial: Geen pagina bevat alle woorden. Deze bevatten er een paar.
+best_results: De beste 12 van {n} resultaten.
+one_result: 1 resultaat
+n_results: {n} resultaten
+index_failed: De volledige index is niet geladen, dus alleen de lijst met pagina’s wordt doorzocht.
+loading_index: De zoekindex wordt geladen…
+nothing_found_for: Niets gevonden voor ‘{query}’. Controleer de spelling of probeer een ander woord.
+not_found_corrected: Geen pagina bevat ‘{query}’. Resultaten voor ‘{corrected}’.
+partial_for: Geen pagina bevat alle woorden van ‘{query}’. Deze bevatten er een paar.
+results_for: Resultaten voor ‘{query}’: {n}.
+best_shown: De beste 50 worden getoond.
+not_translated: Deze pagina is nog niet vertaald. Taal van het origineel: {language}.
+date: {day} {month} {year}
+months: januari | februari | maart | april | mei | juni | juli | augustus | september | oktober | november | december
+"""
+
+const WORDS_PL: str = """
+skip: Przejdź do treści
+search: Szukaj
+menu: Menu
+close_menu: Zamknij menu
+main_menu: Menu główne
+footer: Stopka
+overview: Przegląd
+docs: Dokumentacja
+documentation: Dokumentacja
+blog: Blog
+tags: Tagi
+topics: Tematy
+archive: Archiwum
+language: Język
+pagination: Strony
+previous: Wstecz
+next: Dalej
+docs_navigation: Strony dokumentacji
+post_navigation: Inne wpisy
+newer: Nowszy
+older: Starszy
+breadcrumb: Ścieżka
+min_read: Czas czytania: {n} min
+words: Słowa: {n}
+by: Autor: {name}
+series: Seria
+series_name: Seria: {name}
+updated: Aktualizacja:
+read_as_markdown: Czytaj jako Markdown
+on_this_page: Na tej stronie
+switch_scheme: Przełącz między jasnym a ciemnym motywem
+to_dark: Włącz ciemny motyw
+to_light: Włącz jasny motyw
+close: Zamknij
+press_enter: Naciśnij Enter, aby wyszukać.
+results: Wyniki
+version: Wersja {version}
+version_latest: {version} (najnowsza)
+old_version: Ta strona opisuje wersję {version}.
+same_page_latest: Przeczytaj tę stronę dla najnowszej wersji, {version}.
+other_page_latest: Najnowsza wersja to {version}, która nie ma tej strony.
+read_docs: Czytaj dokumentację
+read_blog: Czytaj blog
+latest_posts: Najnowsze wpisy
+all_posts: Wszystkie wpisy
+no_posts: Nie ma jeszcze wpisów.
+all_topics: Wszystkie tematy
+one_post: Wpisy: 1
+n_posts: Wpisy: {n}
+tagged: Tag „{name}”. {posts}
+no_tagged_posts: Nie ma jeszcze wpisów z tym tagiem.
+all_tags: Wszystkie tagi
+no_tags: Nie ma jeszcze tagów.
+no_topic_posts: Nie ma jeszcze wpisów na ten temat.
+no_topics: Nie ma jeszcze tematów.
+related_posts: Podobne wpisy
+sitemap: Mapa strony
+go_home: Wróć na stronę główną
+search_site: Szukaj w tej witrynie
+search_lead: Wpisz jedno lub dwa słowa albo wybierz z listy.
+search_these_docs: Szukaj w tej dokumentacji
+all_pages: Wszystkie strony: {n}.
+nothing_indexed: Nie ma jeszcze stron.
+search_list_note: Powyższa lista zawiera każdą stronę. Te same dane zawiera
+kind_post: wpis
+kind_page: strona
+kind_doc: dokumentacja
+tags_description: Wpisy według tagów
+tag_title: Tag: {name}
+tag_description: Tag {name}. {posts}
+topics_description: Wpisy według tematów
+topic_description: Wpisy z tagami {tags}
+not_found: Nie znaleziono strony
+not_found_text: Ta strona nie istnieje.
+search_version: Szukaj w {version}
+search_version_description: Szukaj w dokumentacji wersji {version}
+page_n: {title}, strona {n}
+done: Zrobione
+to_do: Do zrobienia
+copy: Kopiuj
+copy_code: Kopiuj kod
+copied: Skopiowano
+not_copied: Nie skopiowano
+results_failed: Nie udało się wczytać wyników. Naciśnij Enter, aby otworzyć stronę wyszukiwania.
+loading: Wczytywanie…
+nothing_found: Brak wyników. Sprawdź pisownię lub wpisz inne słowo.
+corrected: Wyniki dla „{query}”.
+partial: Żadna strona nie zawiera wszystkich słów. Te zawierają niektóre z nich.
+best_results: 12 najlepszych wyników z {n}.
+one_result: Wyniki: 1
+n_results: Wyniki: {n}
+index_failed: Nie udało się wczytać pełnego indeksu, więc przeszukiwana jest tylko lista stron.
+loading_index: Wczytywanie indeksu wyszukiwania…
+nothing_found_for: Brak wyników dla „{query}”. Sprawdź pisownię lub wpisz inne słowo.
+not_found_corrected: Żadna strona nie zawiera „{query}”. Wyniki dla „{corrected}”.
+partial_for: Żadna strona nie zawiera wszystkich słów „{query}”. Te zawierają niektóre z nich.
+results_for: Wyniki dla „{query}”: {n}.
+best_shown: Pokazano 50 najlepszych.
+not_translated: Ta strona nie jest jeszcze przetłumaczona. Język oryginału: {language}.
+date: {day} {month} {year}
+months: stycznia | lutego | marca | kwietnia | maja | czerwca | lipca | sierpnia | września | października | listopada | grudnia
+"""
+
+const WORDS_PT: str = """
+skip: Ir para o conteúdo
+search: Pesquisar
+menu: Menu
+close_menu: Fechar o menu
+main_menu: Menu principal
+footer: Rodapé
+overview: Visão geral
+docs: Documentação
+documentation: Documentação
+blog: Blog
+tags: Etiquetas
+topics: Temas
+archive: Arquivo
+language: Idioma
+pagination: Páginas
+previous: Anterior
+next: Seguinte
+docs_navigation: Páginas da documentação
+post_navigation: Mais artigos
+newer: Mais recente
+older: Mais antigo
+breadcrumb: Caminho
+min_read: {n} min de leitura
+words: {n} palavras
+by: Por {name}
+series: Série
+series_name: Série: {name}
+updated: Atualizado:
+read_as_markdown: Ler em Markdown
+on_this_page: Nesta página
+switch_scheme: Alternar entre claro e escuro
+to_dark: Mudar para o modo escuro
+to_light: Mudar para o modo claro
+close: Fechar
+press_enter: Pressione Enter para pesquisar.
+results: Resultados
+version: Versão {version}
+version_latest: {version} (atual)
+old_version: Esta página descreve a versão {version}.
+same_page_latest: Ler a mesma página para a versão atual, {version}.
+other_page_latest: A versão atual é a {version}, que não tem esta página.
+read_docs: Ler a documentação
+read_blog: Ler o blog
+latest_posts: Últimos artigos
+all_posts: Todos os artigos
+no_posts: Ainda não há artigos.
+all_topics: Todos os temas
+one_post: 1 artigo
+n_posts: {n} artigos
+tagged: {posts} com a etiqueta “{name}”
+no_tagged_posts: Ainda não há artigos com esta etiqueta.
+all_tags: Todas as etiquetas
+no_tags: Ainda não há etiquetas.
+no_topic_posts: Ainda não há artigos sobre este tema.
+no_topics: Ainda não há temas.
+related_posts: Artigos relacionados
+sitemap: Mapa do site
+go_home: Voltar ao início
+search_site: Pesquisar neste site
+search_lead: Escreva uma ou duas palavras, ou escolha na lista.
+search_these_docs: Pesquisar nesta documentação
+all_pages: Todas as {n} páginas.
+nothing_indexed: Ainda não há páginas.
+search_list_note: A lista acima tem todas as páginas. Os mesmos dados estão em
+kind_post: artigo
+kind_page: página
+kind_doc: documentação
+tags_description: Artigos por etiqueta
+tag_title: Etiqueta: {name}
+tag_description: {posts} com a etiqueta {name}
+topics_description: Artigos por tema
+topic_description: Artigos com as etiquetas {tags}
+not_found: Página não encontrada
+not_found_text: A página solicitada não existe.
+search_version: Pesquisar em {version}
+search_version_description: Pesquisar na documentação da versão {version}
+page_n: {title}, página {n}
+done: Feito
+to_do: Por fazer
+copy: Copiar
+copy_code: Copiar o código
+copied: Copiado
+not_copied: Não copiado
+results_failed: Os resultados não foram carregados. Pressione Enter para abrir a página de pesquisa.
+loading: A carregar…
+nothing_found: Nada encontrado. Verifique a ortografia ou tente outra palavra.
+corrected: Resultados para “{query}”.
+partial: Nenhuma página tem todas as palavras. Estas têm algumas.
+best_results: Os 12 melhores de {n} resultados.
+one_result: 1 resultado
+n_results: {n} resultados
+index_failed: O índice completo não foi carregado, por isso só a lista de páginas é pesquisada.
+loading_index: A carregar o índice de pesquisa…
+nothing_found_for: Nada encontrado para “{query}”. Verifique a ortografia ou tente outra palavra.
+not_found_corrected: Nenhuma página tem “{query}”. Resultados para “{corrected}”.
+partial_for: Nenhuma página tem todas as palavras de “{query}”. Estas têm algumas.
+results_for: Resultados para “{query}”: {n}.
+best_shown: São mostrados os 50 melhores.
+not_translated: Esta página ainda não foi traduzida. Idioma do original: {language}.
+date: {day} de {month} de {year}
+months: janeiro | fevereiro | março | abril | maio | junho | julho | agosto | setembro | outubro | novembro | dezembro
+"""
+
+const WORDS_RU: str = """
+skip: Перейти к содержанию
+search: Поиск
+menu: Меню
+close_menu: Закрыть меню
+main_menu: Главное меню
+footer: Нижняя часть страницы
+overview: Обзор
+docs: Документация
+documentation: Документация
+blog: Блог
+tags: Метки
+topics: Темы
+archive: Архив
+language: Язык
+pagination: Страницы
+previous: Назад
+next: Далее
+docs_navigation: Страницы документации
+post_navigation: Другие записи
+newer: Новее
+older: Старее
+breadcrumb: Путь
+min_read: Время чтения: {n} мин
+words: Слов: {n}
+by: Автор: {name}
+series: Серия
+series_name: Серия: {name}
+updated: Обновлено:
+read_as_markdown: Читать в Markdown
+on_this_page: На этой странице
+switch_scheme: Переключить светлую и тёмную тему
+to_dark: Включить тёмную тему
+to_light: Включить светлую тему
+close: Закрыть
+press_enter: Нажмите Enter, чтобы начать поиск.
+results: Результаты
+version: Версия {version}
+version_latest: {version} (последняя)
+old_version: Эта страница описывает версию {version}.
+same_page_latest: Читать эту страницу для последней версии, {version}.
+other_page_latest: Последняя версия — {version}, в ней этой страницы нет.
+read_docs: Читать документацию
+read_blog: Читать блог
+latest_posts: Последние записи
+all_posts: Все записи
+no_posts: Записей пока нет.
+all_topics: Все темы
+one_post: Записей: 1
+n_posts: Записей: {n}
+tagged: Метка «{name}». {posts}
+no_tagged_posts: Записей с этой меткой пока нет.
+all_tags: Все метки
+no_tags: Меток пока нет.
+no_topic_posts: Записей на эту тему пока нет.
+no_topics: Тем пока нет.
+related_posts: Похожие записи
+sitemap: Карта сайта
+go_home: На главную
+search_site: Поиск по сайту
+search_lead: Введите одно-два слова или выберите страницу из списка.
+search_these_docs: Поиск по этой документации
+all_pages: Всего страниц: {n}.
+nothing_indexed: Страниц пока нет.
+search_list_note: В списке выше есть все страницы. Те же данные находятся в
+kind_post: запись
+kind_page: страница
+kind_doc: документация
+tags_description: Записи по меткам
+tag_title: Метка: {name}
+tag_description: Метка {name}. {posts}
+topics_description: Записи по темам
+topic_description: Записи с метками {tags}
+not_found: Страница не найдена
+not_found_text: Такой страницы нет.
+search_version: Поиск в {version}
+search_version_description: Поиск по документации версии {version}
+page_n: {title}, страница {n}
+done: Готово
+to_do: Не готово
+copy: Копировать
+copy_code: Копировать код
+copied: Скопировано
+not_copied: Не скопировано
+results_failed: Результаты не загрузились. Нажмите Enter, чтобы открыть страницу поиска.
+loading: Загрузка…
+nothing_found: Ничего не найдено. Проверьте написание или попробуйте другое слово.
+corrected: Результаты по запросу «{query}».
+partial: Ни на одной странице нет всех слов. На этих есть некоторые из них.
+best_results: Лучшие 12 результатов из {n}.
+one_result: Результатов: 1
+n_results: Результатов: {n}
+index_failed: Полный индекс не загрузился, поэтому поиск идёт только по списку страниц.
+loading_index: Загрузка поискового индекса…
+nothing_found_for: По запросу «{query}» ничего не найдено. Проверьте написание или попробуйте другое слово.
+not_found_corrected: Запроса «{query}» нет ни на одной странице. Результаты по запросу «{corrected}».
+partial_for: Ни на одной странице нет всех слов запроса «{query}». На этих есть некоторые из них.
+results_for: Результатов по запросу «{query}»: {n}.
+best_shown: Показаны лучшие 50.
+not_translated: Эта страница ещё не переведена. Язык оригинала: {language}.
+date: {day} {month} {year} г.
+months: января | февраля | марта | апреля | мая | июня | июля | августа | сентября | октября | ноября | декабря
+"""
+
+const WORDS_TR: str = """
+skip: İçeriğe geç
+search: Ara
+menu: Menü
+close_menu: Menüyü kapat
+main_menu: Ana menü
+footer: Alt bilgi
+overview: Genel bakış
+docs: Belgeler
+documentation: Belgeler
+blog: Blog
+tags: Etiketler
+topics: Konular
+archive: Arşiv
+language: Dil
+pagination: Sayfalar
+previous: Önceki
+next: Sonraki
+docs_navigation: Belge sayfaları
+post_navigation: Diğer yazılar
+newer: Daha yeni
+older: Daha eski
+breadcrumb: Sayfa yolu
+min_read: {n} dk okuma
+words: {n} kelime
+by: Yazan: {name}
+series: Dizi
+series_name: Dizi: {name}
+updated: Güncellendi:
+read_as_markdown: Markdown olarak oku
+on_this_page: Bu sayfada
+switch_scheme: Açık ve koyu görünüm arasında geçiş yap
+to_dark: Koyu görünüme geç
+to_light: Açık görünüme geç
+close: Kapat
+press_enter: Aramak için Enter tuşuna basın.
+results: Sonuçlar
+version: Sürüm {version}
+version_latest: {version} (güncel)
+old_version: Bu sayfa {version} sürümünü anlatıyor.
+same_page_latest: Aynı sayfayı güncel {version} sürümü için okuyun.
+other_page_latest: Güncel sürüm {version}, bu sayfayı içermiyor.
+read_docs: Belgeleri oku
+read_blog: Blogu oku
+latest_posts: Son yazılar
+all_posts: Tüm yazılar
+no_posts: Henüz yazı yok.
+all_topics: Tüm konular
+one_post: 1 yazı
+n_posts: {n} yazı
+tagged: “{name}” etiketli {posts}
+no_tagged_posts: Bu etikette henüz yazı yok.
+all_tags: Tüm etiketler
+no_tags: Henüz etiket yok.
+no_topic_posts: Bu konuda henüz yazı yok.
+no_topics: Henüz konu yok.
+related_posts: İlgili yazılar
+sitemap: Site haritası
+go_home: Ana sayfaya dön
+search_site: Bu sitede ara
+search_lead: Bir iki kelime yazın ya da aşağıdaki listeden seçin.
+search_these_docs: Bu belgelerde ara
+all_pages: {n} sayfanın tümü.
+nothing_indexed: Henüz sayfa yok.
+search_list_note: Yukarıdaki listede tüm sayfalar var. Aynı veriler şurada:
+kind_post: yazı
+kind_page: sayfa
+kind_doc: belge
+tags_description: Etikete göre yazılar
+tag_title: Etiket: {name}
+tag_description: {name} etiketli {posts}
+topics_description: Konuya göre yazılar
+topic_description: {tags} etiketli yazılar
+not_found: Sayfa bulunamadı
+not_found_text: İstediğiniz sayfa yok.
+search_version: {version} içinde ara
+search_version_description: {version} sürümünün belgelerinde ara
+page_n: {title}, sayfa {n}
+done: Yapıldı
+to_do: Yapılacak
+copy: Kopyala
+copy_code: Kodu kopyala
+copied: Kopyalandı
+not_copied: Kopyalanamadı
+results_failed: Sonuçlar yüklenemedi. Arama sayfasını açmak için Enter tuşuna basın.
+loading: Yükleniyor…
+nothing_found: Sonuç bulunamadı. Yazımı kontrol edin ya da başka bir kelime deneyin.
+corrected: “{query}” için sonuçlar.
+partial: Hiçbir sayfada kelimelerin tümü yok. Bunlarda bazıları var.
+best_results: {n} sonucun en iyi 12 tanesi.
+one_result: 1 sonuç
+n_results: {n} sonuç
+index_failed: Tam dizin yüklenemedi, bu yüzden yalnızca sayfa listesinde aranıyor.
+loading_index: Arama dizini yükleniyor…
+nothing_found_for: “{query}” için sonuç bulunamadı. Yazımı kontrol edin ya da başka bir kelime deneyin.
+not_found_corrected: “{query}” hiçbir sayfada yok. “{corrected}” için sonuçlar.
+partial_for: Hiçbir sayfada “{query}” kelimelerinin tümü yok. Bunlarda bazıları var.
+results_for: “{query}” için {n} sonuç.
+best_shown: En iyi 50 tanesi gösteriliyor.
+not_translated: Bu sayfa henüz çevrilmedi. Özgün dili: {language}.
+date: {day} {month} {year}
+months: Ocak | Şubat | Mart | Nisan | Mayıs | Haziran | Temmuz | Ağustos | Eylül | Ekim | Kasım | Aralık
+"""
+
+const WORDS_AR: str = """
+skip: انتقل إلى المحتوى
+search: بحث
+menu: القائمة
+close_menu: إغلاق القائمة
+main_menu: القائمة الرئيسية
+footer: التذييل
+overview: نظرة عامة
+docs: التوثيق
+documentation: التوثيق
+blog: المدونة
+tags: الوسوم
+topics: المواضيع
+archive: الأرشيف
+language: اللغة
+pagination: الصفحات
+previous: السابق
+next: التالي
+docs_navigation: صفحات التوثيق
+post_navigation: مقالات أخرى
+newer: أحدث
+older: أقدم
+breadcrumb: مسار التنقل
+min_read: مدة القراءة بالدقائق: {n}
+words: عدد الكلمات: {n}
+by: بقلم {name}
+series: السلسلة
+series_name: السلسلة: {name}
+updated: آخر تحديث:
+read_as_markdown: اقرأ بصيغة Markdown
+on_this_page: في هذه الصفحة
+switch_scheme: التبديل بين الوضع الفاتح والداكن
+to_dark: التبديل إلى الوضع الداكن
+to_light: التبديل إلى الوضع الفاتح
+close: إغلاق
+press_enter: اضغط Enter للبحث.
+results: النتائج
+version: الإصدار {version}
+version_latest: {version} (الأحدث)
+old_version: تصف هذه الصفحة الإصدار {version}.
+same_page_latest: اقرأ الصفحة نفسها للإصدار الأحدث {version}.
+other_page_latest: الإصدار الأحدث هو {version}، ولا توجد فيه هذه الصفحة.
+read_docs: اقرأ التوثيق
+read_blog: اقرأ المدونة
+latest_posts: أحدث المقالات
+all_posts: كل المقالات
+no_posts: لا توجد مقالات بعد.
+all_topics: كل المواضيع
+one_post: المقالات: 1
+n_posts: المقالات: {n}
+tagged: الوسم «{name}». {posts}
+no_tagged_posts: لا توجد مقالات بهذا الوسم بعد.
+all_tags: كل الوسوم
+no_tags: لا توجد وسوم بعد.
+no_topic_posts: لا توجد مقالات في هذا الموضوع بعد.
+no_topics: لا توجد مواضيع بعد.
+related_posts: مقالات ذات صلة
+sitemap: خريطة الموقع
+go_home: العودة إلى الصفحة الرئيسية
+search_site: ابحث في هذا الموقع
+search_lead: اكتب كلمة أو كلمتين، أو اختر من القائمة أدناه.
+search_these_docs: ابحث في هذا التوثيق
+all_pages: كل الصفحات: {n}.
+nothing_indexed: لا توجد صفحات بعد.
+search_list_note: تضم القائمة أعلاه كل الصفحات. البيانات نفسها موجودة في
+kind_post: مقالة
+kind_page: صفحة
+kind_doc: توثيق
+tags_description: المقالات حسب الوسم
+tag_title: الوسم: {name}
+tag_description: الوسم {name}. {posts}
+topics_description: المقالات حسب الموضوع
+topic_description: مقالات بالوسوم {tags}
+not_found: الصفحة غير موجودة
+not_found_text: الصفحة التي طلبتها غير موجودة.
+search_version: البحث في {version}
+search_version_description: البحث في توثيق الإصدار {version}
+page_n: {title}، الصفحة {n}
+done: تم
+to_do: لم يتم بعد
+copy: نسخ
+copy_code: نسخ الشيفرة
+copied: تم النسخ
+not_copied: لم يتم النسخ
+results_failed: لم يتم تحميل النتائج. اضغط Enter لفتح صفحة البحث.
+loading: جارٍ التحميل…
+nothing_found: لا توجد نتائج. تحقق من الإملاء أو جرّب كلمة أخرى.
+corrected: نتائج البحث عن «{query}».
+partial: لا توجد صفحة تضم كل الكلمات. هذه الصفحات تضم بعضها.
+best_results: أفضل 12 نتيجة من أصل {n}.
+one_result: النتائج: 1
+n_results: النتائج: {n}
+index_failed: لم يتم تحميل الفهرس الكامل، لذا يقتصر البحث على قائمة الصفحات.
+loading_index: جارٍ تحميل فهرس البحث…
+nothing_found_for: لا توجد نتائج للبحث عن «{query}». تحقق من الإملاء أو جرّب كلمة أخرى.
+not_found_corrected: لا توجد صفحة تضم «{query}». نتائج البحث عن «{corrected}».
+partial_for: لا توجد صفحة تضم كل كلمات «{query}». هذه الصفحات تضم بعضها.
+results_for: نتائج البحث عن «{query}»: {n}.
+best_shown: تظهر أفضل 50 نتيجة.
+not_translated: لم تُترجم هذه الصفحة بعد. لغة الأصل: {language}.
+date: {day} {month} {year}
+months: يناير | فبراير | مارس | أبريل | مايو | يونيو | يوليو | أغسطس | سبتمبر | أكتوبر | نوفمبر | ديسمبر
+"""
+
+const WORDS_HE: str = """
+skip: דילוג לתוכן
+search: חיפוש
+menu: תפריט
+close_menu: סגירת התפריט
+main_menu: תפריט ראשי
+footer: תחתית העמוד
+overview: סקירה
+docs: תיעוד
+documentation: תיעוד
+blog: בלוג
+tags: תגיות
+topics: נושאים
+archive: ארכיון
+language: שפה
+pagination: עמודים
+previous: הקודם
+next: הבא
+docs_navigation: עמודי התיעוד
+post_navigation: פוסטים נוספים
+newer: חדש יותר
+older: ישן יותר
+breadcrumb: נתיב
+min_read: זמן קריאה בדקות: {n}
+words: מילים: {n}
+by: מאת {name}
+series: סדרה
+series_name: סדרה: {name}
+updated: עודכן:
+read_as_markdown: קריאה כ-Markdown
+on_this_page: בעמוד הזה
+switch_scheme: מעבר בין מצב בהיר לכהה
+to_dark: מעבר למצב כהה
+to_light: מעבר למצב בהיר
+close: סגירה
+press_enter: יש להקיש Enter כדי לחפש.
+results: תוצאות
+version: גרסה {version}
+version_latest: {version} (העדכנית)
+old_version: העמוד הזה מתאר את גרסה {version}.
+same_page_latest: לקריאת העמוד בגרסה העדכנית, {version}.
+other_page_latest: הגרסה העדכנית היא {version}, והעמוד הזה אינו קיים בה.
+read_docs: לתיעוד
+read_blog: לבלוג
+latest_posts: הפוסטים האחרונים
+all_posts: כל הפוסטים
+no_posts: אין עדיין פוסטים.
+all_topics: כל הנושאים
+one_post: פוסטים: 1
+n_posts: פוסטים: {n}
+tagged: התגית ”{name}“. {posts}
+no_tagged_posts: אין עדיין פוסטים עם התגית הזאת.
+all_tags: כל התגיות
+no_tags: אין עדיין תגיות.
+no_topic_posts: אין עדיין פוסטים בנושא הזה.
+no_topics: אין עדיין נושאים.
+related_posts: פוסטים קשורים
+sitemap: מפת האתר
+go_home: חזרה לעמוד הבית
+search_site: חיפוש באתר
+search_lead: אפשר להקליד מילה או שתיים, או לבחור מהרשימה.
+search_these_docs: חיפוש בתיעוד הזה
+all_pages: כל העמודים: {n}.
+nothing_indexed: אין עדיין עמודים.
+search_list_note: הרשימה שלמעלה כוללת את כל העמודים. אותם נתונים נמצאים בקובץ
+kind_post: פוסט
+kind_page: עמוד
+kind_doc: תיעוד
+tags_description: פוסטים לפי תגית
+tag_title: תגית: {name}
+tag_description: התגית {name}. {posts}
+topics_description: פוסטים לפי נושא
+topic_description: פוסטים עם התגיות {tags}
+not_found: העמוד לא נמצא
+not_found_text: העמוד המבוקש אינו קיים.
+search_version: חיפוש בגרסה {version}
+search_version_description: חיפוש בתיעוד של גרסה {version}
+page_n: {title}, עמוד {n}
+done: בוצע
+to_do: לביצוע
+copy: העתקה
+copy_code: העתקת הקוד
+copied: הועתק
+not_copied: לא הועתק
+results_failed: התוצאות לא נטענו. הקשה על Enter תפתח את עמוד החיפוש.
+loading: בטעינה…
+nothing_found: לא נמצאו תוצאות. כדאי לבדוק את האיות או לנסות מילה אחרת.
+corrected: תוצאות עבור ”{query}“.
+partial: אין עמוד עם כל המילים. באלה יש חלק מהן.
+best_results: 12 התוצאות הטובות ביותר מתוך {n}.
+one_result: תוצאות: 1
+n_results: תוצאות: {n}
+index_failed: האינדקס המלא לא נטען, ולכן החיפוש הוא ברשימת העמודים בלבד.
+loading_index: אינדקס החיפוש בטעינה…
+nothing_found_for: לא נמצאו תוצאות עבור ”{query}“. כדאי לבדוק את האיות או לנסות מילה אחרת.
+not_found_corrected: אין עמוד עם ”{query}“. תוצאות עבור ”{corrected}“.
+partial_for: אין עמוד עם כל המילים של ”{query}“. באלה יש חלק מהן.
+results_for: תוצאות עבור ”{query}“: {n}.
+best_shown: מוצגות 50 הטובות ביותר.
+not_translated: העמוד הזה עדיין לא תורגם. שפת המקור: {language}.
+date: {day} ב{month} {year}
+months: ינואר | פברואר | מרץ | אפריל | מאי | יוני | יולי | אוגוסט | ספטמבר | אוקטובר | נובמבר | דצמבר
+"""
+
+const WORDS_JA: str = """
+skip: 本文へ移動
+search: 検索
+menu: メニュー
+close_menu: メニューを閉じる
+main_menu: メインメニュー
+footer: フッター
+overview: 概要
+docs: ドキュメント
+documentation: ドキュメント
+blog: ブログ
+tags: タグ
+topics: トピック
+archive: アーカイブ
+language: 言語
+pagination: ページ送り
+previous: 前へ
+next: 次へ
+docs_navigation: ドキュメントのページ送り
+post_navigation: 前後の記事
+newer: 新しい記事
+older: 古い記事
+breadcrumb: パンくずリスト
+min_read: 読了時間 {n} 分
+words: {n} 文字
+by: 著者: {name}
+series: シリーズ
+series_name: シリーズ: {name}
+updated: 更新日:
+read_as_markdown: Markdown で読む
+on_this_page: このページの内容
+switch_scheme: ライトとダークを切り替える
+to_dark: ダークモードに切り替える
+to_light: ライトモードに切り替える
+close: 閉じる
+press_enter: Enter キーで検索します。
+results: 検索結果
+version: バージョン {version}
+version_latest: {version}(最新)
+old_version: このページはバージョン {version} の説明です。
+same_page_latest: 最新バージョン {version} の同じページを読む
+other_page_latest: 最新はバージョン {version} ですが、このページはありません。
+read_docs: ドキュメントを読む
+read_blog: ブログを読む
+latest_posts: 最新の記事
+all_posts: すべての記事
+no_posts: 記事はまだありません。
+all_topics: すべてのトピック
+one_post: 記事 1 件
+n_posts: 記事 {n} 件
+tagged: 「{name}」の{posts}
+no_tagged_posts: このタグの記事はまだありません。
+all_tags: すべてのタグ
+no_tags: タグはまだありません。
+no_topic_posts: このトピックの記事はまだありません。
+no_topics: トピックはまだありません。
+related_posts: 関連記事
+sitemap: サイトマップ
+go_home: ホームに戻る
+search_site: このサイトを検索
+search_lead: 語句を入力するか、下の一覧から選んでください。
+search_these_docs: このドキュメントを検索
+all_pages: 全 {n} ページ。
+nothing_indexed: ページはまだありません。
+search_list_note: 上の一覧にはすべてのページがあります。同じデータのファイル:
+kind_post: 記事
+kind_page: ページ
+kind_doc: ドキュメント
+tags_description: タグ別の記事
+tag_title: タグ: {name}
+tag_description: {name} の{posts}
+topics_description: トピック別の記事
+topic_description: {tags} の記事
+not_found: ページが見つかりません
+not_found_text: お探しのページは存在しません。
+search_version: {version} を検索
+search_version_description: バージョン {version} のドキュメントを検索
+page_n: {title}、{n} ページ目
+done: 完了
+to_do: 未完了
+copy: コピー
+copy_code: コードをコピー
+copied: コピーしました
+not_copied: コピーできませんでした
+results_failed: 検索結果を読み込めませんでした。Enter キーで検索ページを開きます。
+loading: 読み込み中…
+nothing_found: 見つかりませんでした。綴りを確かめるか、別の語句をお試しください。
+corrected: 「{query}」の検索結果です。
+partial: すべての語を含むページはありません。一部を含むページです。
+best_results: {n} 件中、上位 12 件。
+one_result: 1 件
+n_results: {n} 件
+index_failed: 検索用データを読み込めなかったため、ページの一覧だけを検索します。
+loading_index: 検索用データを読み込み中…
+nothing_found_for: 「{query}」は見つかりませんでした。綴りを確かめるか、別の語句をお試しください。
+not_found_corrected: 「{query}」を含むページはありません。「{corrected}」の検索結果です。
+partial_for: 「{query}」のすべての語を含むページはありません。一部を含むページです。
+results_for: 「{query}」の検索結果: {n} 件。
+best_shown: 上位 50 件を表示しています。
+not_translated: このページはまだ翻訳されていません。原文の言語: {language}
+date: {year}年{month}月{day}日
+months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
+"""
+
+const WORDS_KO: str = """
+skip: 본문으로 이동
+search: 검색
+menu: 메뉴
+close_menu: 메뉴 닫기
+main_menu: 주 메뉴
+footer: 바닥글
+overview: 개요
+docs: 문서
+documentation: 문서
+blog: 블로그
+tags: 태그
+topics: 주제
+archive: 보관함
+language: 언어
+pagination: 페이지 이동
+previous: 이전
+next: 다음
+docs_navigation: 문서 페이지 이동
+post_navigation: 다른 글
+newer: 다음 글
+older: 이전 글
+breadcrumb: 현재 위치
+min_read: 읽는 시간 {n}분
+words: 단어 {n}개
+by: 글쓴이: {name}
+series: 시리즈
+series_name: 시리즈: {name}
+updated: 수정일:
+read_as_markdown: Markdown으로 읽기
+on_this_page: 이 페이지의 내용
+switch_scheme: 밝은 화면과 어두운 화면 전환
+to_dark: 어두운 화면으로 전환
+to_light: 밝은 화면으로 전환
+close: 닫기
+press_enter: Enter 키를 누르면 검색합니다.
+results: 검색 결과
+version: 버전 {version}
+version_latest: {version}(최신)
+old_version: 이 페이지는 버전 {version}에 관한 내용입니다.
+same_page_latest: 최신 버전 {version}의 같은 페이지 읽기
+other_page_latest: 최신 버전은 {version}이며, 이 페이지는 없습니다.
+read_docs: 문서 읽기
+read_blog: 블로그 읽기
+latest_posts: 최근 글
+all_posts: 모든 글
+no_posts: 아직 글이 없습니다.
+all_topics: 모든 주제
+one_post: 글 1개
+n_posts: 글 {n}개
+tagged: ‘{name}’ 태그의 {posts}
+no_tagged_posts: 이 태그의 글이 아직 없습니다.
+all_tags: 모든 태그
+no_tags: 아직 태그가 없습니다.
+no_topic_posts: 이 주제의 글이 아직 없습니다.
+no_topics: 아직 주제가 없습니다.
+related_posts: 관련 글
+sitemap: 사이트맵
+go_home: 홈으로 돌아가기
+search_site: 이 사이트 검색
+search_lead: 단어를 입력하거나 아래 목록에서 고르세요.
+search_these_docs: 이 문서 검색
+all_pages: 전체 {n}페이지.
+nothing_indexed: 아직 페이지가 없습니다.
+search_list_note: 위 목록에 모든 페이지가 있습니다. 같은 데이터가 있는 파일:
+kind_post: 글
+kind_page: 페이지
+kind_doc: 문서
+tags_description: 태그별 글
+tag_title: 태그: {name}
+tag_description: {name} 태그의 {posts}
+topics_description: 주제별 글
+topic_description: {tags} 태그의 글
+not_found: 페이지를 찾을 수 없습니다
+not_found_text: 요청한 페이지가 없습니다.
+search_version: {version} 검색
+search_version_description: 버전 {version} 문서 검색
+page_n: {title}, {n}페이지
+done: 완료
+to_do: 할 일
+copy: 복사
+copy_code: 코드 복사
+copied: 복사됨
+not_copied: 복사하지 못함
+results_failed: 결과를 불러오지 못했습니다. Enter 키를 누르면 검색 페이지가 열립니다.
+loading: 불러오는 중…
+nothing_found: 결과가 없습니다. 철자를 확인하거나 다른 단어로 검색해 보세요.
+corrected: ‘{query}’ 검색 결과입니다.
+partial: 모든 단어가 있는 페이지는 없습니다. 일부 단어가 있는 페이지입니다.
+best_results: 결과 {n}개 중 상위 12개.
+one_result: 결과 1개
+n_results: 결과 {n}개
+index_failed: 전체 색인을 불러오지 못해 페이지 목록에서만 검색합니다.
+loading_index: 검색 색인을 불러오는 중…
+nothing_found_for: ‘{query}’에 대한 결과가 없습니다. 철자를 확인하거나 다른 단어로 검색해 보세요.
+not_found_corrected: ‘{query}’이(가) 있는 페이지는 없습니다. ‘{corrected}’ 검색 결과입니다.
+partial_for: ‘{query}’의 모든 단어가 있는 페이지는 없습니다. 일부 단어가 있는 페이지입니다.
+results_for: ‘{query}’ 검색 결과 {n}개.
+best_shown: 상위 50개를 표시합니다.
+not_translated: 이 페이지는 아직 번역되지 않았습니다. 원문 언어: {language}
+date: {year}년 {month}월 {day}일
+months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
+"""
+
+const WORDS_ZH: str = """
+skip: 跳到正文
+search: 搜索
+menu: 菜单
+close_menu: 关闭菜单
+main_menu: 主菜单
+footer: 页脚
+overview: 概览
+docs: 文档
+documentation: 文档
+blog: 博客
+tags: 标签
+topics: 主题
+archive: 归档
+language: 语言
+pagination: 分页
+previous: 上一页
+next: 下一页
+docs_navigation: 文档翻页
+post_navigation: 其他文章
+newer: 较新的文章
+older: 较早的文章
+breadcrumb: 当前位置
+min_read: 阅读需 {n} 分钟
+words: {n} 字
+by: 作者:{name}
+series: 系列
+series_name: 系列:{name}
+updated: 更新于
+read_as_markdown: 查看 Markdown 版本
+on_this_page: 本页内容
+switch_scheme: 切换浅色和深色
+to_dark: 切换到深色模式
+to_light: 切换到浅色模式
+close: 关闭
+press_enter: 按 Enter 键搜索。
+results: 搜索结果
+version: 版本 {version}
+version_latest: {version}(最新)
+old_version: 本页介绍的是版本 {version}。
+same_page_latest: 阅读最新版本 {version} 的同一页面
+other_page_latest: 最新版本是 {version},其中没有此页面。
+read_docs: 阅读文档
+read_blog: 阅读博客
+latest_posts: 最新文章
+all_posts: 全部文章
+no_posts: 还没有文章。
+all_topics: 全部主题
+one_post: 1 篇文章
+n_posts: {n} 篇文章
+tagged: “{name}”标签下有 {posts}
+no_tagged_posts: 此标签下还没有文章。
+all_tags: 全部标签
+no_tags: 还没有标签。
+no_topic_posts: 此主题下还没有文章。
+no_topics: 还没有主题。
+related_posts: 相关文章
+sitemap: 站点地图
+go_home: 返回首页
+search_site: 搜索本站
+search_lead: 输入一两个词,或从下面的列表中选择。
+search_these_docs: 搜索此文档
+all_pages: 共 {n} 个页面。
+nothing_indexed: 还没有页面。
+search_list_note: 上面的列表包含所有页面。相同的数据见
+kind_post: 文章
+kind_page: 页面
+kind_doc: 文档
+tags_description: 按标签浏览文章
+tag_title: 标签:{name}
+tag_description: {name} 标签下有 {posts}
+topics_description: 按主题浏览文章
+topic_description: 标签为 {tags} 的文章
+not_found: 找不到页面
+not_found_text: 您访问的页面不存在。
+search_version: 搜索 {version}
+search_version_description: 搜索版本 {version} 的文档
+page_n: {title},第 {n} 页
+done: 已完成
+to_do: 待办
+copy: 复制
+copy_code: 复制代码
+copied: 已复制
+not_copied: 未能复制
+results_failed: 未能加载结果。按 Enter 键打开搜索页面。
+loading: 正在加载…
+nothing_found: 没有找到结果。请检查拼写或换一个词。
+corrected: “{query}”的搜索结果。
+partial: 没有页面包含所有词。以下页面包含其中一部分。
+best_results: 共 {n} 个结果,显示前 12 个。
+one_result: 1 个结果
+n_results: {n} 个结果
+index_failed: 未能加载完整索引,因此只搜索页面列表。
+loading_index: 正在加载搜索索引…
+nothing_found_for: 没有找到“{query}”。请检查拼写或换一个词。
+not_found_corrected: 没有页面包含“{query}”。以下是“{corrected}”的结果。
+partial_for: 没有页面包含“{query}”中的所有词。以下页面包含其中一部分。
+results_for: “{query}”有 {n} 个结果。
+best_shown: 显示前 50 个。
+not_translated: 此页面尚未翻译。原文语言:{language}
+date: {year}年{month}月{day}日
+months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
+"""
+
+/// The words in the language `code`, or nothing when redpen does not ship it.
+priv fn shipped_words(code: str) -> str {
+    match code {
+        "en" => WORDS_EN.clone(),
+        "de" => WORDS_DE.clone(),
+        "es" => WORDS_ES.clone(),
+        "fr" => WORDS_FR.clone(),
+        "it" => WORDS_IT.clone(),
+        "nl" => WORDS_NL.clone(),
+        "pl" => WORDS_PL.clone(),
+        "pt" => WORDS_PT.clone(),
+        "ru" => WORDS_RU.clone(),
+        "tr" => WORDS_TR.clone(),
+        "ar" => WORDS_AR.clone(),
+        "he" => WORDS_HE.clone(),
+        "ja" => WORDS_JA.clone(),
+        "ko" => WORDS_KO.clone(),
+        "zh" => WORDS_ZH.clone(),
+        _ => "",
+    }
+}
+
+/// The languages that redpen ships words for.
+priv fn word_languages() -> Vec<str> { ["en", "de", "es", "fr", "it", "nl", "pl", "pt", "ru", "tr", "ar", "he", "ja", "ko", "zh"] }

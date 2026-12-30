@@ -1,10 +1,10 @@
 {% if site.page_script and site.search_ui and site.search_index and page.url != "/search/" %}
-<div id="search-panel" class="search-panel" popover role="dialog" aria-label="Search">
+<div id="search-panel" class="search-panel" popover role="dialog" aria-label="{{ ui.search }}">
   <form action="{{ site.search_url }}" role="search">
-    <input name="q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" enterkeyhint="search" autofocus>
-    <button type="button" popovertarget="search-panel" popovertargetaction="hide">Close</button>
+    <input name="q" type="search" placeholder="{{ ui.search }}" aria-label="{{ ui.search }}" autocomplete="off" enterkeyhint="search" autofocus>
+    <button type="button" popovertarget="search-panel" popovertargetaction="hide">{{ ui.close }}</button>
   </form>
-  <p role="status">Press Enter to search.</p>
-  <div id="search-results" aria-label="Results"></div>
+  <p role="status">{{ ui.press_enter }}</p>
+  <div id="search-results" aria-label="{{ ui.results }}"></div>
 </div>
 {% endif %}

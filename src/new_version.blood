@@ -43,9 +43,13 @@ priv fn new_version(root: str, name: str, from: str) -> Result<NewVersion, str> 
         let before = load_site(root, true)?
         if versions_site_problem(root, before) is .Some(why) { return .Err("the site has a mistake to correct first: $why") }
         if set_docs(before.sets[0]).is_empty() { return .Err("there are no docs in `${cfg.docs_dir}` yet") }
-        let place = DocPlace { kind: .Doc, version: older.clone() }
+        let place = DocPlace { kind: .Doc, version: older.clone(), lang: "" }
         let dir = place_dir(cfg, place)
         if std.sys.Fs.exists("$root/$dir")? { return .Err("`$dir` is there already. Move it away, or call the present docs something else") }
+        for i in 0..before.languages.len() {
+            let there = place_dir(cfg, DocPlace { kind: .Doc, version: older.clone(), lang: before.languages[i].cfg.lang.clone() })
+            if std.sys.Fs.exists("$root/$there")? { return .Err("`$there` is there already. Move it away, or call the present docs something else") }
+        }
 
         let above = versions_dir(cfg.docs_dir)
         let had_above = std.sys.Fs.exists("$root/$above")?
@@ -53,6 +57,10 @@ priv fn new_version(root: str, name: str, from: str) -> Result<NewVersion, str> 
         let done = NewVersion { name: name.clone(), older: older.clone(), dir: dir.clone(), files: 0u64, shared: Vec.new(), warnings: Vec.new() }
         try {
             done.files = copy_docs(root, cfg, before, place)?
+            for i in 0..before.languages.len() {
+                let there = DocPlace { kind: .Doc, version: older.clone(), lang: before.languages[i].cfg.lang.clone() }
+                if std.sys.Fs.exists("$root/${translated_dir(cfg.docs_dir, there.lang)}")? { done.files += copy_docs(root, cfg, before.languages[i], there)? }
+            }
             if text.is_empty() { std.sys.write_text(file, changed)? } else { replace_text(file, changed)? }
             let after = load_site(root, true)?
             if versions_site_problem(root, after) is .Some(found) { why = found } else {
@@ -71,6 +79,10 @@ priv fn new_version(root: str, name: str, from: str) -> Result<NewVersion, str> 
             if (std.sys.Fs.read_text(file) ?? "") != text { if text.is_empty() { std.sys.Fs.remove(file)? } else { replace_text(file, text)? } }
             let copy = if had_above { "$root/$dir" } else { "$root/$above" }
             if std.sys.Fs.exists(copy)? { std.sys.Fs.remove_tree(copy)? }
+            for i in 0..before.languages.len() {
+                let there = "$root/${place_dir(cfg, DocPlace { kind: .Doc, version: older.clone(), lang: before.languages[i].cfg.lang.clone() })}"
+                if std.sys.Fs.exists(there)? { std.sys.Fs.remove_tree(there)? }
+            }
             true
         } catch { std.sys.IoError { .. } => false }
         .Err(if undone { "$why. Nothing changed" } else { "$why. Remove `$dir`, and take $name off `docs_versions` in site.yaml if it is there" })
@@ -90,17 +102,18 @@ priv fn versions_site_problem(root: str, b: SiteBuild) -> Option<str> needs { st
     planned_conflict(planned_paths(b, build_jobs(b)), copied)
 }
 
-/// Copy the current docs of `before` to `place`, and let links between them stay in the copy. Returns how
+/// Copy the current docs of `before`, which is the site in one language, to `place`, and let links between them stay in the copy. Returns how
 /// many files there are.
 priv fn copy_docs(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace) -> u64 needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     let to = place_dir(cfg, place)
     let names: Vec<str> = Vec.new()
-    list_tree("$root/${cfg.docs_dir}", "", mut names)
+    let docs_dir = translated_dir(cfg.docs_dir, place.lang)
+    list_tree("$root/$docs_dir", "", mut names)
     for name in names {
         std.sys.Fs.make_dir_all(parent_rel("$root/$to/$name").clone())?
-        std.sys.Fs.write("$root/$to/$name", std.sys.Fs.read("$root/${cfg.docs_dir}/$name")?)?
+        std.sys.Fs.write("$root/$to/$name", std.sys.Fs.read("$root/$docs_dir/$name")?)?
     }
-    let copies = load_collection_with(root, to, .Doc, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, before.ts, place.version)?
+    let copies = load_collection_with(root, to, .Doc, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, before.ts, place.version, place.lang)?
     let files = loaded_files(before)
     let moves = LinkMoves { moved: Map.new(), known: Set.new(), at: before.path.at.clone(), files: files.clone(), files_after: files }
     let old: Map<str, Doc> = Map.new()
@@ -110,6 +123,10 @@ priv fn copy_docs(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace
         moves.files_after.add(LinkFrom.of(d), d.url)
         let .Some(was) = old.lookup(d.source) else { continue }
         moves.moved.insert(address_key(was.url), MovedPage { url: d.url.clone(), md: "" })
+    }
+    // The original of a page without a translation moves as well.
+    for d in set_docs(before.sets[0]) {
+        if !d.stand_in.is_empty() && version_address(d.url, place_prefix(cfg, place), place.version) is .Some(url) { moves.moved.insert(address_key(d.url), MovedPage { url: url, md: "" }) }
     }
     for docs in copied_docs(before) { for d in docs { let _ = moves.known.insert(address_key(d.url)) } }
     let pictures: Vec<str> = Vec.new()

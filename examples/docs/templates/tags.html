@@ -9,6 +9,6 @@
   {% for t in tags %}<li><a class="tag" href="{{ t.url }}">{{ t.name }} <span class="tag-count">{{ t.count }}</span></a></li>{% endfor %}
 </ul>
 {% else %}
-<p class="empty">No tags yet.</p>
+<p class="empty">{{ ui.no_tags }}</p>
 {% endif %}
 {% endblock %}

@@ -1,0 +1,649 @@
+/// A site in several languages. The property tests make random docs sites, translate a random part of them,
+/// and compare what a build writes with the plan's rules, which the comments name (A1, N2, …).
+namespace redpen
+
+/// Translate a random part of the site at `root` into `codes`. Each translated file has "Mark-de" in its
+/// text and title, and no other file has.
+priv fn lt_translate(root: str, mut d: Dice, codes: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let cfg = load_config(root)?
+    let yaml = std.sys.Fs.read_text("$root/site.yaml")?
+    write_text_file(root, "site.yaml", "${yaml}languages: [en, ${std.text.join(codes, ", ")}]\n")?
+    let files: Vec<str> = Vec.new()
+    list_tree("$root/content", "", mut files)
+    files.sort()
+    for code in codes {
+        write_text_file(root, "$TRANSLATIONS_DIR/$code/site.yaml", "title: T-$code\ndescription: Site-$code\n")?
+        let n: u64 = 0u64
+        for file in files {
+            if file.starts_with("translations/") || !file.ends_with(".md") || d.roll(2u64) == 0u64 { continue }
+            n += 1u64
+            let text = std.sys.Fs.read_text("$root/content/$file")?
+            let body = split_frontmatter(text)?.body
+            let head = text[0u64..text.len() - body.len()].clone()
+            let fields: Map<str, Value> = Map.new()
+            fields.insert("title", Value.Str("Mark-$code $n"))
+            fields.insert("description", Value.Str("Mark-$code about $n"))
+            fields.insert("aliases", .Null)
+            if d.roll(6u64) == 0u64 { fields.insert("draft", Value.Bool(true)) }
+            if d.roll(2u64) == 0u64 { fields.insert("translation_of", Value.Str("abc")) }
+            // An address of its own, as deep as the other one, so that relative links in the copy still fit.
+            if d.roll(6u64) == 0u64 && !file.ends_with("index.md") && file.starts_with("docs/") && !head.contains("\nurl:") {
+                let dir = parent_rel(file[5u64..file.len()].clone())
+                fields.insert("url", Value.Str("/${cfg.docs_path}/${if dir.is_empty() { "" } else { "$dir/" }}eigen-$code$n/"))
+            }
+            let draft = fields.contains("draft")
+            let marked = if draft { "Secretly-$code\n" } else if d.roll(4u64) == 0u64 { body.replace("## Part", "## Teil") } else { body }
+            write_text_file(root, "$TRANSLATIONS_DIR/$code/$file", "${set_fields(head, fields)? ?? head}$marked\nMark-$code text.\n")?
+        }
+        // One that has no original.
+        if d.roll(2u64) == 0u64 { write_text_file(root, "$TRANSLATIONS_DIR/$code/docs/only.md", "---\ntitle: Mark-$code only\n---\n\nMark-$code text.\n")? }
+    }
+}
+
+/// `codes` for a random site.
+priv fn lt_codes(mut d: Dice) -> Vec<str> { match d.roll(3u64) { 0 => ["de"], 1 => ["de", "ar"], _ => ["he", "fr", "pt-BR"] } }
+
+/// Whether an address that was found in a page has something behind it.
+priv fn lt_leads(outputs: Map<str, str>, at: str, link: str) -> bool {
+    let path = link[0u64..path_end(link)].clone()
+    if outputs.contains(path) || outputs.contains(if path.is_empty() { "index.html" } else { "$path/index.html" }) { return true }
+    let short = if path.ends_with("index.html") { path[0u64..path.len() - 10u64].clone() } else { path }
+    (outputs.lookup("_redirects") ?? "").contains("$at/$short ")
+}
+
+/// The part of a page that is its text.
+priv fn lt_main(html: str) -> str { html[html.find("<main>") ?? 0u64..html.find("</main>") ?? 0u64].clone() }
+
+test "languages: other languages change nothing about the main site, and each page leads where its original does, across seeds" (seed: u64) {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let d = Dice { state: seed }
+        dv_random_site("/s", mut d, false)?
+        for name in ["doc", "page", "post", "index"] { write_text_file("/s", "templates/$name.html", (if name == "doc" { DV_DOC } else { DV_PAGE }).replace("{{ page.content | safe }}", "<main>{{ page.content | safe }}</main>"))? }
+        if d.roll(2u64) == 0u64 { assert new_version("/s", "2.0", "1.0").is_ok() }
+        let before = dv_outputs("/s")?
+        let codes = lt_codes(mut d)
+        lt_translate("/s", mut d, codes)?
+        let after = dv_outputs("/s")?
+        let at = site_path(load_config("/s")?.base_url)
+        // A1: every file that was there has the same bytes, but for those that hold for all languages.
+        for rel in before.keys_view() {
+            if rel == "_redirects" || rel == "sitemap.xml" || rel == "_headers" || rel == "robots.txt" || rel == "llms.txt" { continue }
+            assert "$rel ${after.lookup(rel) ?? "gone"}" == "$rel ${before.lookup(rel) ?? ""}"
+        }
+        for line in (before.lookup("_redirects") ?? "").split("\n") { assert (after.lookup("_redirects") ?? "").contains(line) }
+        for (rel, text) in after.entries() {
+            // N5: no draft of any language.
+            assert !text.contains("Secretly") || rel.is_empty()
+            // A4: what is in one language is only there.
+            if rel == "sitemap.xml" || rel == "_redirects" { continue }
+            for code in codes { assert !text.contains("Mark-$code") || rel.starts_with("$code/") }
+        }
+
+        let b = load_site("/s", false)?
+        let mains: Map<str, Doc> = Map.new()
+        for x in language_docs(b) { mains.insert(copy_key(x), x.clone()) }
+        for i in 0..b.languages.len() {
+            let code = codes[i]
+            // Where each file of the main site went.
+            let moved: Map<str, Doc> = Map.new()
+            for x in language_docs(b.languages[i]) {
+                let .Some(was) = mains.lookup(copy_key(x)) else { continue }
+                moved.insert(was.output_path.clone(), x.clone())
+                if x.stand_in.is_empty() { moved.insert(was.markdown_path.clone(), x.clone()) }
+            }
+            for x in language_docs(b.languages[i]) {
+                let page = after.lookup("$code/${x.output_path}") ?? "missing"
+                // N1, N2: a page in another language says so, is not offered, and names the original.
+                assert page.contains("role=\"note\"") == !x.stand_in.is_empty()
+                if !x.stand_in.is_empty() {
+                    assert !after.contains("$code/${x.markdown_path}")
+                    if x.kind is .Doc && mains.lookup(copy_key(x)) is .Some(first) { assert "${x.version} ${x.url} ${lt_attr(page, "<link rel=\"canonical\"", "href")}" == "${x.version} ${x.url} ${lt_attr(before.lookup(first.output_path) ?? "", "<link rel=\"canonical\"", "href")}" }
+                    assert lt_main(page).contains("<div lang=\"en\" dir=\"ltr\">")
+                }
+                let .Some(was) = mains.lookup(copy_key(x)) else { continue }
+                if !x.template.is_empty() && x.template != was.template { continue }
+                let old = dv_links(was.output_path, lt_main(before.lookup(was.output_path) ?? ""), at)
+                let new = dv_links("$code/${x.output_path}", lt_main(page), at)
+                assert "${x.source} ${new.len()}" == "${x.source} ${old.len()}"
+                // An address with `https://` is meant as it is written.
+                let whole = lt_main(before.lookup(was.output_path) ?? "").contains("https://t.example")
+                for k in 0..old.len() {
+                    if whole && new[k] == old[k] { continue }
+                    let cut = path_end(old[k])
+                    let path = if cut == 0u64 { "index.html" } else { old[k][0u64..cut].clone() }
+                    let hash = old[k][cut..old[k].len()].clone()
+                    let there = if moved.lookup(path) is .Some(to) { "$code/${if path.ends_with(".md") { to.markdown_path.clone() } else { to.output_path.clone() }}" } else { "$code/$path" }
+                    let text = after.lookup(there) ?? ""
+                    // To the original where the language has no such page, or no such heading.
+                    let want = if text.is_empty() || (hash == "#part" && !path.ends_with(".md") && !text.contains("id=\"part\"") && (before.lookup(path) ?? "").contains("id=\"part\"")) { old[k].clone() } else { "$there$hash" }
+                    // An old address of a page leads on from either site.
+                    if !before.contains(path) && !before.contains("$path/index.html") { assert new[k] == old[k] || new[k] == "$code/${old[k]}" } else { assert "${x.source}: ${new[k]}" == "${x.source}: $want" }
+                    if !lt_leads(after, at, new[k]) { assert "${x.source}: ${new[k]}" == "leads nowhere" }
+                }
+            }
+        }
+        // N4: a build writes nothing into the texts, which `dv_tree` would show.
+        let texts = dv_tree("/s/content")?
+        let _ = dv_outputs("/s")?
+        assert dv_tree("/s/content")? == texts
+    }
+}
+
+/// The value after `name="` in the first tag that starts with `tag`.
+priv fn lt_attr(html: str, tag: str, name: str) -> str {
+    let start = html.find(tag) ?? return ""
+    let end = find_from(html, start, ">") ?? html.len()
+    let at = find_from(html, start, " $name=\"") ?? return ""
+    if at > end { return "" }
+    let from = at + name.len() + 3u64
+    html[from..find_from(html, from, "\"") ?? from].clone()
+}
+
+test "languages: with redpen's templates every link, menu, and script passes the audit, and the preview shows the same, across seeds" (seed: u64) {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let d = Dice { state: seed }
+        dv_random_site("/s", mut d, true)?
+        if d.roll(2u64) == 0u64 { assert new_version("/s", "2.0", "1.0").is_ok() }
+        let _ = dv_outputs("/s")?
+        let plain = load_config("/s")?
+        // About one in thirty has a page of its own address where `../index.md` is the home page.
+        if !audit_site("/s/public", true, true, "", plain.base_url, [], [], version_places(plain), plain.docs_path)?.ok { return }
+        let codes = lt_codes(mut d)
+        lt_translate("/s", mut d, codes)?
+        let outputs = dv_outputs("/s")?
+        let cfg = load_config("/s")?
+        let report = audit_site("/s/public", true, cfg.page_script, "", cfg.base_url, [], [], version_places(cfg), cfg.docs_path, language_configs(cfg))?
+        assert std.text.join(report.problems, "\n") == ""
+        let at = site_path(cfg.base_url)
+        let groups: Map<str, str> = Map.new()
+        for (rel, text) in outputs.entries() {
+            if !rel.ends_with(".html") || !text.contains("<html") { continue }
+            let own = "en"
+            for code in codes { if rel.starts_with("$code/") { own = code.clone() } }
+            // A3: the page says its language and direction.
+            assert "$rel ${lt_attr(text, "<html", "lang")}" == "$rel $own"
+            assert (lt_attr(text, "<html", "dir") == "rtl") == (own == "ar" || own == "he")
+            if rel.ends_with("404.html") { continue }
+            // A5: the menu names every language, and leads to pages that are there.
+            let start = text.find("<details class=\"language-menu\">") ?? 0u64
+            assert start > 0u64
+            let menu = text[start..find_from(text, start, "</details>") ?? start].clone()
+            for code in codes { assert menu.contains("hreflang=\"$code\"") }
+            for l in dv_links(rel, menu, at) { assert lt_leads(outputs, at, l) }
+            assert menu.split("aria-current").len() == 2u64
+            // A2: full addresses of pages that are there, the same on each page of the group.
+            let head = text[0u64..text.find("</head>") ?? 0u64].clone()
+            let offers: Vec<str> = Vec.new()
+            for part in head.split("<link rel=\"alternate\" hreflang=\"") {
+                if part.starts_with("<!doctype") { continue }
+                let to = lt_attr("<x $part", "<x", "href")
+                assert to.starts_with("${cfg.base_url}/")
+                offers.push(to.clone())
+                let file = url_to_output_path(to[cfg.base_url.len()..to.len()].clone(), "index.html")
+                assert outputs.contains(file)
+                let line = "$file ${std.text.join(head.split("<link rel=\"alternate\" hreflang=\"").filter(|p| !p.starts_with("<!doctype")).map(|p| p[0u64..p.find(">") ?? 0u64].clone()), " ")}"
+                assert (groups.lookup(file) ?? line) == line
+                groups.insert(file.clone(), line)
+            }
+            if !offers.is_empty() { assert offers.contains("${cfg.base_url}/${if rel.ends_with("index.html") { rel[0u64..rel.len() - 10u64].clone() } else { rel }}") }
+        }
+        // Each page of a group names the group.
+        for file in groups.keys_view() { assert (outputs.lookup(file) ?? "").contains(" hreflang=\"x-default\"") || (outputs.lookup(file) ?? "").contains("<link rel=\"alternate\" hreflang=") }
+
+        let b = load_site("/s", false)?
+        let map = outputs.lookup("sitemap.xml") ?? ""
+        let mains: Map<str, Doc> = Map.new()
+        for x in language_docs(b) { mains.insert(copy_key(x), x.clone()) }
+        for i in 0..b.languages.len() {
+            let code = codes[i]
+            for x in language_docs(b.languages[i]) {
+                // A2, A5: the original and its translation name each other, at the addresses that they have.
+                if mains.lookup(copy_key(x)) is .Some(first) && first.url != "/" {
+                    for (page, to) in [(first.output_path.clone(), "/$code${x.url}"), ("$code/${x.output_path}", first.url.clone())] {
+                        let text = outputs.lookup(page) ?? ""
+                        let menu = text[text.find("<details class=\"language-menu\">") ?? 0u64..text.len()].clone()
+                        assert "$page ${menu[0u64..menu.find("</details>") ?? 0u64].contains("href=\"$at$to\"")}" == "$page true"
+                        if x.stand_in.is_empty() && x.version.is_empty() { assert "$page ${text.contains(" hreflang=\"$code\" href=\"${cfg.base_url}/$code${x.url}\"")}" == "$page true" }
+                    }
+                }
+                let listed = map.contains("<loc>${cfg.base_url}/$code${x.url}</loc>")
+                // N2: only what is translated.
+                if !x.stand_in.is_empty() { assert !listed }
+                if x.stand_in.is_empty() && x.version.is_empty() && is_offered(x) && !doc_is_hidden(x) { assert "${x.url} $listed" == "${x.url} true" }
+            }
+            // A4: search has the pages of the language, and no others.
+            for part in (outputs.lookup("$code/search-index.json") ?? "").split("\"title\":\"") { if !part.starts_with("[") { assert part.starts_with("Mark-$code") } }
+        }
+        let p = Preview.open("/s", false)
+        assert p.error == .None
+        let shown = pv_outputs(mut p)?
+        for (rel, text) in shown.entries() { if rel.starts_with("sitemap") || rel.ends_with(".json") || rel.contains("llms") { assert "$rel ${outputs.lookup(rel) ?? ""}" == "$rel $text" } }
+    }
+}
+
+test "languages: edits show in the preview as in one that was just opened, across seeds" (seed: u64) {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-languages")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        let d = Dice { state: seed }
+        dv_random_site(root, mut d, false)?
+        let menu = "{% for l in languages %}{{ l.url }} {{ l.translated }}{% endfor %}{{ hreflang | json }}"
+        write_text_file(root, "templates/doc.html", "$DV_DOC$menu")?
+        write_text_file(root, "templates/page.html", "$DV_PAGE$menu")?
+        if d.roll(2u64) == 0u64 { assert new_version(root, "2", "1").is_ok() }
+        lt_translate(root, mut d, ["de", "ar"])?
+        let p = Preview.open(root, false)
+        for step in 0u64..4u64 {
+            let dir = d.pick(["docs", "translations/de/docs", "translations/de", "translations/ar", "pages"])
+            let files: Vec<str> = Vec.new()
+            list_tree("$root/content/$dir", "", mut files)
+            files = files.filter(|f| f.ends_with(".md"))
+            let main: Vec<str> = Vec.new()
+            list_tree("$root/content/docs", "", mut main)
+            match d.roll(6u64) {
+                0 => pv_write(root, "translations/${d.pick(["de", "ar"])}/docs/${d.pick(main)}", "title: Neu $step", "Siehe [it](index.md#part).")?,
+                1 => if files.len() > 2u64 && dir != "docs" { std.sys.Fs.remove("$root/content/$dir/${d.pick(files)}")? },
+                2 => if !files.is_empty() { pv_write(root, "$dir/${d.pick(files)}", "title: Named $step\norder: $step", "Text $step.")? },
+                3 => write_text_file(root, "$TRANSLATIONS_DIR/de/site.yaml", "title: Titel $step\nui:\n  search: Suche $step\n")?,
+                4 => if !files.is_empty() {
+                    let file = d.pick(files)
+                    std.sys.write_text("$root/content/$dir/$file", std.sys.Fs.read_text("$root/content/$dir/$file")?.replace("## Part", "## Changed $step"))?
+                },
+                _ => if !files.is_empty() {
+                    let file = d.pick(files)
+                    std.sys.write_text("$root/content/$dir/$file", "${std.sys.Fs.read_text("$root/content/$dir/$file")?}\nMore $step.\n")?
+                },
+            }
+            let _ = Preview.refresh(mut p)
+            assert p.error == .None
+            assert std.text.join(pv_drift(mut p)?, " ") == ""
+        }
+    }
+}
+
+priv fn lt_hash(front: str, body: str) -> str fails { yaml.Error } { original_hash(doc_from_source(.Doc, "a.md", "---\n$front\n---\n\n$body", "blog", 100u64)?) }
+
+test "languages: only another title, description, label, or text makes a translation outdated, across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    let front = "title: ${d.pick(["A", "ä b", "x-y"])}\ndescription: ${d.pick(["One", "Two"])}\nsidebar_label: L\norder: 3\ndate: 2026-01-02"
+    let body = "Text ${d.roll(100u64)}.\n\nMore.\n"
+    let was = lt_hash(front, body)?
+    assert was.len() == 12u64
+    for other in [front.replace("order: 3", "order: 4"), front.replace("2026-01-02", "2026-02-03"), "$front\ndraft: true\nhidden: true\nimage: /x.png\ntags: [a]"] { assert lt_hash(other, body)? == was }
+    assert lt_hash(front.replace("\n", "\r\n"), body.replace("\n", "\r\n"))? == was && lt_hash(front, "\n$body\n\n")? == was
+    for other in [front.replace("title: ", "title: Z"), front.replace("description: ", "description: Z"), front.replace("label: L", "label: M"), front.replace("sidebar_label: L\n", "")] { assert lt_hash(other, body)? != was }
+    let at = d.roll(body.len() - 2u64)
+    assert lt_hash(front, "${body[0u64..at]}q${body[at..body.len()]}")? != was
+}
+
+// ---- Words -----------------------------------------------------------------
+
+priv fn lt_marks(word: str) -> str {
+    let out: Vec<str> = Vec.new()
+    for part in word.split("{") { let end = part.find("}") ?? 0u64
+        if end > 0u64 { out.push(part[0u64..end].clone()) } }
+    out.sort()
+    std.text.join(out, " ")
+}
+
+test "languages: redpen has every word in every language it ships, with the same values in it" {
+    let en = english_words()
+    for code in word_languages() {
+        let words: Map<str, str> = Map.new()
+        parse_words(shipped_words(code), mut words)
+        assert "$code ${words.len()}" == "$code ${en.len()}"
+        for (key, word) in en.entries() {
+            let own = words.lookup(key) ?? ""
+            assert !own.trim().is_empty() && own.trim() == own
+            // A plural that has the number at the end may leave it out of the word for one.
+            assert "$code $key ${lt_marks(own)}" == "$code $key ${lt_marks(word)}" || key == "one_post" || key == "one_result"
+            if key == "months" { assert own.split(" | ").len() == 12u64 }
+        }
+        assert !language_name(code).is_empty()
+    }
+    assert words_for("zh-TW").is_empty() && words_for("pt-BR") == shipped_words("pt") && words_for("tlh").is_empty()
+}
+
+/// The texts of a script that a reader could see, by the space or capital letter in them.
+priv fn lt_script_texts(script: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let parts = script.split("\"")
+    for i in 0..parts.len() { if i % 2u64 == 1u64 && (parts[i].contains(" ") || (!parts[i].is_empty() && parts[i].byte(0u64) >= 'A' && parts[i].byte(0u64) <= 'Z')) { out.push(parts[i].clone()) } }
+    out
+}
+
+test "languages: no English is left in the scripts, and none of a script's code changes" {
+    let en = english_words()
+    // Each word becomes a mark, so what stays in English shows.
+    let marked: Map<str, str> = Map.new()
+    for (key, word) in en.entries() { marked.insert(key.clone(), "§${if lt_marks(word).is_empty() { "" } else { "{${lt_marks(word).replace(" ", "}§{")}}" }}") }
+    let kept: Set<str> = Set.new()
+    for script in [PAGE_JS, SEARCH_PANEL_JS, SEARCH_PAGE_JS] {
+        let own = script_in(script, marked)
+        assert own != script
+        for text in lt_script_texts(own) { if !text.contains("§") { kept.insert(text.clone()) } }
+    }
+    let left: Vec<str> = Vec.new()
+    for text in kept.items_view() { left.push(text.clone()) }
+    left.sort()
+    assert std.text.join(left, "|") == " | › |(prefers-color-scheme: dark)|: |ArrowDown|ArrowUp|Enter"
+    // A word can't end the text it is in, or the script.
+    let bad: Map<str, str> = Map.new()
+    for (key, _) in en.entries() { bad.insert(key.clone(), "\"</script>\\") }
+    assert !script_in(SEARCH_PANEL_JS, bad).contains("</script>")
+    assert script_text("\"</script>\\", "") == "\"\\\"\\u003c/script\\u003e\\\\\""
+}
+
+// ---- The setting, and what goes wrong --------------------------------------
+
+test "languages: the setting is read as it is written, and bad ones are refused" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let read = [
+            ("languages: [en, de]", "en de|"),
+            ("languages:\n  - en\n  - {code: de, name: Schwyzerdütsch}", "en de|"),
+            ("languages: [en, no]", "en no|"),
+            ("languages: [en, pt-BR, zh-Hant]", "en pt-BR zh-Hant|"),
+            ("language: de\nlanguages: [de, en]", "de en|"),
+            // What a site made for its own templates before there was this setting.
+            ("languages:\n  - {label: English, url: /}", "|"),
+            ("languages: English and German", "|"),
+            ("languages: [en, .., de]", "en de|can't be a language"),
+            ("languages: [en, ..]", "|"),
+            // Two names that a site used for itself.
+            ("languages: [Rust, Go]", "|"),
+            ("languages: [en, de, DE]", "en de DE|twice"),
+            ("languages: [en, tlh]", "en tlh|has no name"),
+            ("languages: [en, {code: tlh, name: tlhIngan Hol}]", "en tlh|"),
+            ("language: fr\nlanguages: [en, de]", "en de|have to be the same"),
+            ("languages: [Rust]", "|"),
+            ("languages: [Python 3]", "|"),
+            ("languages: [Go]", "|"),
+            ("languages: [tlh]", "|"),
+            ("language: en-US\nlanguages: [en]", "|"),
+            ("language: en\nlanguages: [en]", "en|"),
+            ("languages:\n  - {code: tlh, name: tlhIngan Hol}", "tlh|"),
+            // Translations are pages of the site already, so the list was the site's own.
+            ("docs_dir: content\nlanguages: [en, de]", "|"),
+            ("pages_dir: content/translations\nlanguages: [en, de]", "|"),
+        ]
+        for code in ["de", "no", "en", "pt-BR", "tlh"] { write_text_file("/s", "content/translations/$code/note.txt", "")? }
+        for (text, want) in read {
+            write_text_file("/s", "site.yaml", "title: x\n$text\n")?
+            let cfg = load_config("/s")?
+            let codes: Vec<str> = Vec.new()
+            for l in cfg.languages { codes.push(l.code.clone()) }
+            let bar = want.find("|") ?? 0u64
+            let why = std.text.join(cfg.language_problems, "; ")
+            assert "$text ${std.text.join(codes, " ")}" == "$text ${want[0u64..bar]}"
+            assert why.contains(want[bar + 1u64..want.len()]) && why.is_empty() == (bar + 1u64 == want.len()) || why == want
+        }
+        // Without the folder the list means nothing yet, so a site that had one keeps its bytes.
+        std.sys.Fs.remove_tree("/s/content")?
+        write_text_file("/s", "site.yaml", "languages: [en, de]\n")?
+        let idle = load_config("/s")?
+        assert idle.languages.is_empty() && idle.languages_idle.contains("Start one with `redpen new translation de`") && idle.language_problems.is_empty()
+        write_text_file("/s", "site.yaml", "language: en\nlanguages: [de, en]\n")?
+        assert load_config("/s")?.languages_idle.contains("Correct one of them")
+        // A folder with another name than the language stops the build, unless the list is the site's own.
+        write_text_file("/s", "content/translations/pt-BR/x.txt", "")?
+        for (list, on) in [("[en, pt]", true), ("[Rust, Go]", false), ("[en, tlh]", false)] {
+            write_text_file("/s", "site.yaml", "languages: $list\n")?
+            assert "$list ${load_config("/s")?.languages_idle.is_empty()}" == "$list $on"
+        }
+        std.sys.Fs.remove_tree("/s/content")?
+        write_text_file("/s", "site.yaml", "languages: [de]\n")?
+        let one = load_config("/s")?
+        assert one.language == "de" && ui_word(one.ui, "search") == "Suche" && one.docs_title == "Doku" || one.docs_title == ui_word(one.ui, "docs")
+    }
+}
+
+/// Every output of a site whose templates print its settings, once with `yaml` and once without `gone` in it.
+priv fn lt_same_without(yaml: str, gone: str) -> str needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error, TemplateError, SiteError } {
+    write_text_file("/s", "site.yaml", yaml)?
+    let with = dv_outputs("/s")?
+    write_text_file("/s", "site.yaml", yaml.replace(gone, ""))?
+    let without = dv_outputs("/s")?
+    for (rel, text) in with.entries() { if without.lookup(rel) != .Some(text.clone()) { return rel.clone() } }
+    if with.len() == without.len() { "" } else { "another number of files" }
+}
+
+test "languages: a site that uses the names of the settings and values for itself stays as it was" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        let yaml = std.sys.Fs.read_text("/s/site.yaml")?
+        for own in ["languages: [Rust]\n", "languages: [Python 3]\n", "languages: [en, de]\n", "languages:\n  - {label: English, url: /}\n"] {
+            assert "$own${lt_same_without("$yaml$own", own)?}" == own
+        }
+        // A folder that was one of pages.
+        write_text_file("/s", "content/pages/mine/x.md", "---\ntitle: X\nlanguages: [Rust]\nhreflang: [x]\nshown_language: rust\n---\n\nx\n")?
+        write_text_file("/s", "site.yaml", yaml)?
+        let page = dv_outputs("/s")?.lookup("mine/x/index.html") ?? ""
+        assert page.contains("<h1") && !page.contains("language-menu") && !page.contains("hreflang") && !page.contains("lang=\"rust\"") && !page.contains("dir=\"ltr\">X")
+        // In several languages, templates get both.
+        write_text_file("/s", "templates/page.html", "{{ page.languages | json }}{% for l in languages %} {{ l.code }}{% endfor %}")?
+        assert new_translation("/s", "de", "").is_ok()
+        assert dv_outputs("/s")?.lookup("mine/x/index.html") == .Some("[\"Rust\"] en de")
+        // The direction that a site set by itself is kept for its own language only.
+        write_text_file("/s", "site.yaml", "${yaml}text_dir: mine\nlanguages: [en, ar]\n")?
+        std.sys.Fs.remove_tree("/s/content/translations/de")?
+        write_text_file("/s", "templates/page.html", "{{ site.text_dir }}")?
+        write_text_file("/s", "content/translations/ar/pages/mine/x.md", "---\ntitle: X\n---\n\nx\n")?
+        let both = dv_outputs("/s")?
+        assert both.lookup("mine/x/index.html") == .Some("mine") && both.lookup("ar/mine/x/index.html") == .Some("rtl")
+    }
+}
+
+test "languages: addresses work without `base_url`, and none leads to a file that isn't there" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        assert new_translation("/s", "de", "posts/p1.md").is_ok()
+        pv_write("/s", "translations/de/posts/p1.md", "title: Eins\ndate: 2026-01-01", "Erstens.")?
+        let with = dv_outputs("/s")?
+        assert (with.lookup("de/llms.txt") ?? "").contains("(https://t.example/sitemap.xml)")
+        write_text_file("/s", "site.yaml", std.sys.Fs.read_text("/s/site.yaml")?.replace("base_url: https://t.example\n", ""))?
+        let out = dv_outputs("/s")?
+        let feed = out.lookup("de/feed.xml") ?? ""
+        assert feed.contains("<link>/de/") && !feed.contains("<link>/blog/") && feed.contains("<link>/de/blog/p1/") && feed.contains("href=\"/de/feed.xml\"")
+        for (rel, text) in out.entries() {
+            if !rel.starts_with("de/llms") { continue }
+            for part in text.split("](") {
+                let end = part.find(")") ?? continue
+                if !part.starts_with("/") { continue }
+                let there = url_to_output_path(part[0u64..end].clone(), "index.html")
+                assert "$rel $there" == "$rel ${if out.contains(there) { there } else { "is not there" }}"
+            }
+            assert !text.contains("URL: /") || text.contains("URL: /de/")
+        }
+    }
+}
+
+test "languages: a new one goes into site.yaml and no other byte changes" {
+    let ok = [
+        ("title: x\n", "title: x\nlanguages: [en, de]\n"),
+        ("title: x", "title: x\nlanguages: [en, de]\n"),
+        ("", "languages: [en, de]\n"),
+        ("a: 1\r\n", "a: 1\r\nlanguages: [en, de]\r\n"),
+        ("languages: [en, fr] # mine\ntitle: x\n", "languages: [en, fr, de] # mine\ntitle: x\n"),
+        ("languages: [en, fr, ]\n", "languages: [en, fr, de]\n"),
+        ("languages: [\n  en,\n  fr\n  ]\n", "languages: [\n  en,\n  fr, de]\n"),
+        ("languages: # mine\n  - en # one\n  - code: fr\n    name: F\n\n# end\ntitle: x\n", "languages: # mine\n  - en # one\n  - code: fr\n    name: F\n  - de\n\n# end\ntitle: x\n"),
+        ("languages:\r\n- en\r\n", "languages:\r\n- en\r\n- de\r\n"),
+        ("languages:\n- en", "languages:\n- en\n- de\n"),
+    ]
+    for (text, want) in ok { assert "$text>${with_language(text, "en", "de") ?? "none"}" == "$text>$want" }
+    assert with_language("title: x\n", "no", "de") == .Some("title: x\nlanguages: [\"no\", de]\n")
+    assert with_language("title: x\n", "en", "no") == .Some("title: x\nlanguages: [en, \"no\"]\n")
+    for text in ["{title: x}\n", "languages: en\n", "languages: &a [en]\n", "title: |\n  text\n...\n"] { assert with_language(text, "en", "de") == .None }
+}
+
+priv fn lt_refused(code: str, page: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let before = dv_tree("/s")?
+    let r = new_translation("/s", code, page)
+    assert dv_tree("/s")? == before
+    match r { .Ok(_) => "ok", .Err(why) => why }
+}
+
+test "new translation: starts a language, copies a page, and whatever goes wrong, the site keeps every byte" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let was = std.sys.Fs.read_text("/s/site.yaml")?
+        for (code, page, why) in [("../x", "", "can't be a language"), ("en", "", "is the language of the site already"), ("tlh", "", "has no name for the language"), ("de", "nothing", "no page matches"), ("de", "one", "no page matches")] { assert lt_refused(code, page)?.contains(why) }
+        // A page of the site is where the language would go.
+        pv_write("/s", "pages/deutsch.md", "title: D\nurl: /de/hallo/", "x")?
+        assert lt_refused("de", "")? == "`content/pages/deutsch.md` has the address /de/hallo/, which belongs to the language `de`. Move it to `content/translations/de`, or give it another `url`. Nothing changed"
+        std.sys.Fs.remove("/s/content/pages/deutsch.md")?
+        // The menu leads to the main language at `/en/`.
+        pv_write("/s", "pages/english.md", "title: E\nurl: /en/", "x")?
+        assert lt_refused("de", "")?.contains("`content/pages/english.md` has the address /en/")
+        std.sys.Fs.remove("/s/content/pages/english.md")?
+        // Nothing can be written there.
+        write_text_file("/s", "content/translations", "a file")?
+        assert lt_refused("de", "")? != "ok"
+        std.sys.Fs.remove("/s/content/translations")?
+        write_text_file("/s", "content/translations/fr/pages/x.md", "x")?
+        assert lt_refused("de", "")?.contains("`content/translations/fr` is not in `languages`")
+        // A folder of the language that was there before keeps what it holds.
+        write_text_file("/s", "content/translations/de/notes.txt", "mine")?
+        pv_write("/s", "pages/deutsch.md", "title: D\nurl: /de/hallo/", "x")?
+        std.sys.Fs.remove_tree("/s/content/translations/fr")?
+        assert lt_refused("de", "")?.contains("belongs to the language `de`")
+        std.sys.Fs.remove("/s/content/pages/deutsch.md")?
+        std.sys.Fs.remove_tree("/s/content/translations")?
+        // Folders that hold the translations.
+        write_text_file("/s", "site.yaml", "${was}pages_dir: content\n")?
+        assert lt_refused("de", "")?.contains("folders of their own")
+        // The list was written first.
+        for (list, code, name) in [("[en, de]", "de", "Deutsch"), ("[en, {code: tlh, name: tlhIngan Hol}]", "tlh", "tlhIngan Hol")] {
+            write_text_file("/s", "site.yaml", "${was}languages: $list\n")?
+            let .Ok(t) = new_translation("/s", code, "") else { assert "$list is refused" == "" ; return }
+            assert t.started && t.name == name && std.sys.Fs.read_text("/s/site.yaml")? == "${was}languages: $list\n"
+            assert dv_outputs("/s")?.contains("$code/index.html")
+            std.sys.Fs.remove_tree("/s/content/translations")?
+        }
+        write_text_file("/s", "site.yaml", "${was}languages: [de, en]\n")?
+        assert lt_refused("de", "")?.contains("is the language of the site already") && new_translation("/s", "en", "").is_ok()
+        // An alias or a file at `/de/` doesn't get in the way of links to the main language.
+        pv_write("/s", "pages/old.md", "title: O\naliases: [/de/]", "x")?
+        write_text_file("/s", "templates/docs.html", "{% for l in languages %}<a href=\"{{ l.url }}\">{{ l.code }}</a>{% endfor %}{{ page | json }}")?
+        let english = dv_outputs("/s")?.lookup("en/docs/index.html") ?? ""
+        assert english.contains("<a href=\"/docs/\">de</a>") && !english.contains("shown")
+        pv_write("/s", "translations/en/pages/about.md", "title: About", "[Start](/de/) [File](/de/a.pdf) [Same](/de/b.pdf)")?
+        for f in ["a.pdf", "b.pdf", "de/a.pdf"] { write_text_file("/s", "static/$f", "x")? }
+        let about = dv_outputs("/s")?.lookup("en/about/index.html") ?? ""
+        assert about.contains("href=\"/\"") && about.contains("href=\"/de/a.pdf\"") && about.contains("href=\"/b.pdf\"")
+        std.sys.Fs.remove_tree("/s/static/de")?
+        std.sys.Fs.remove_tree("/s/content/translations")?
+        std.sys.Fs.remove("/s/content/pages/old.md")?
+        pv_site("/s")?
+
+        pv_write("/s", "docs/guide/one.md", "# mine\ntitle: One\norder: 1\naliases:\n  - /uno/", "First. [Two](two.md)")?
+        let done = new_translation("/s", "de", "docs/guide/one")
+        let .Ok(made) = done else { assert false ; return }
+        assert made.started && std.text.join(made.files, " ") == "content/translations/de/site.yaml content/translations/de/docs/guide/one.md"
+        assert std.sys.Fs.read_text("/s/site.yaml")? == "${was}languages: [en, de]\n"
+        let hash = original_hash(doc_from_source(.Doc, "guide/one.md", "---\ntitle: One\n---\n\nFirst. [Two](two.md)\n", "docs", 100u64)?)
+        assert std.sys.Fs.read_text("/s/content/translations/de/docs/guide/one.md")? == "---\n# mine\ntitle: One\norder: 1\ndraft: true\ntranslation_of: \"$hash\"\n---\n\nFirst. [Two](two.md)\n"
+        assert lt_refused("de", "content/docs/guide/one.md")?.contains("is there already") && lt_refused("de", "")?.contains("has `de` already")
+        assert new_translation("/s", "de", "/about/").is_ok() && new_translation("/s", "de", "posts/p1.md").is_ok()
+        // A draft is in no output, so the pages are still those of the main language.
+        let html = dv_outputs("/s")?.lookup("de/docs/guide/one/index.html") ?? ""
+        assert html.contains("role=\"note\"")
+
+        // What check says.
+        let notes = audit_warnings_text(language_warnings("/s", load_site("/s", true)?))
+        assert notes.contains("not in Deutsch yet") && notes.contains("content/docs/guide/two.md") && !notes.contains("content/docs/guide/one.md") && !notes.contains("changed after")
+        // The one with a draft is not to be copied again, and a file of the site hides no page unseen.
+        let begun = audit_warnings_text(language_warnings("/s", load_site("/s", false)?))
+        assert begun.contains("still a draft, so readers of Deutsch") && begun.contains("content/translations/de/docs/guide/one.md") && !begun.contains("new translation de content/docs/guide/one.md")
+        write_text_file("/s", "static/de/index.html", "x")?
+        assert audit_warnings_text(language_warnings("/s", load_site("/s", true)?)).contains("static/de/index.html")
+        std.sys.Fs.remove("/s/static/de/index.html")?
+        pv_write("/s", "docs/guide/one.md", "title: One\norder: 7", "First, and more. [Two](two.md)")?
+        pv_write("/s", "translations/de/docs/lost.md", "title: Lost", "x")?
+        let later = audit_warnings_text(language_warnings("/s", load_site("/s", true)?))
+        assert later.contains("changed after this translation") && later.contains("translation_of: \"") && later.contains("no page of the main language has this file name") && later.contains("content/translations/de/docs/lost.md")
+        // Templates of the site's own that show no other language.
+        assert later.contains("readers can't switch between languages")
+        assert !later.contains("without `base_url`")
+        write_text_file("/s", "site.yaml", std.sys.Fs.read_text("/s/site.yaml")?.replace("base_url: https://t.example\n", ""))?
+        assert audit_warnings_text(language_warnings("/s", load_site("/s", true)?)).contains("without `base_url`")
+    }
+}
+
+test "new version: translations are kept with it, and an error takes nothing with it" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        assert new_translation("/s", "de", "docs/guide/one").is_ok()
+        pv_write("/s", "translations/de/docs/guide/one.md", "title: Eins", "Erstens. [Zwei](/docs/guide/two/)")?
+        write_text_file("/s", "content/translations/de/docs-versions/1.0/x.txt", "mine")?
+        let before = dv_tree("/s")?
+        assert new_version("/s", "2.0", "1.0") is .Err(_)
+        assert dv_tree("/s")? == before
+        std.sys.Fs.remove_tree("/s/content/translations/de/docs-versions")?
+        assert new_version("/s", "2.0", "1.0").is_ok()
+        assert std.sys.Fs.read_text("/s/content/translations/de/docs-versions/1.0/guide/one.md")?.contains("/docs/1.0/guide/two/")
+        let out = dv_outputs("/s")?
+        assert (out.lookup("de/docs/1.0/guide/one/index.html") ?? "").contains("Erstens") && (out.lookup("de/docs/1.0/guide/two/index.html") ?? "").contains("role=\"note\"")
+    }
+}
+
+test "languages: a build stops and names what is wrong, and a word that is missing is that of the main language" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        assert new_translation("/s", "de", "").is_ok()
+        let yaml = std.sys.Fs.read_text("/s/site.yaml")?
+        write_text_file("/s", "content/translations/de/site.yaml", "title: T\nbase_url: https://de.example\n")?
+        assert dv_build_error("/s").contains("`content/translations/de/site.yaml` has `base_url`, which holds for the whole site")
+        write_text_file("/s", "content/translations/de/site.yaml", "title: T\n")?
+        std.sys.Fs.make_dir_all("/s/content/translations/it")?
+        assert dv_build_error("/s").contains("`content/translations/it` is not in `languages`")
+        write_text_file("/s", "site.yaml", yaml.replace("de]", "de, sv, {code: tlh, name: Klingon}]"))?
+        std.sys.Fs.remove_tree("/s/content/translations/it")?
+        assert dv_build_error("/s") == "built"
+        write_text_file("/s", "content/translations/sv/site.yaml", "ui:\n  search: Sök\n")?
+        let cfgs = language_configs(load_config("/s")?)
+        assert ui_word(cfgs[1].ui, "search") == "Suche" && ui_word(cfgs[2].ui, "search") == "Sök" && ui_word(cfgs[2].ui, "menu") == "Menu" && ui_word(cfgs[3].ui, "search") == "Search"
+        let notes = audit_warnings_text(language_warnings("/s", load_site("/s", false)?))
+        let all = english_words().len()
+        assert notes.contains("buttons in Klingon, and $all of $all are missing") && notes.contains("buttons in Svenska, and ${all - 1u64} of $all are missing") && !notes.contains("buttons in Deutsch") && !notes.contains("no word of that name")
+        write_text_file("/s", "content/translations/de/site.yaml", "title: T\nui:\n  serch: Finden\n")?
+        write_text_file("/s", "site.yaml", "${std.sys.Fs.read_text("/s/site.yaml")?}ui: {nxt: On}\n")?
+        let wrong = audit_warnings_text(language_warnings("/s", load_site("/s", false)?))
+        assert wrong.contains("`ui` has `serch`") && wrong.contains("`ui` has `nxt`")
+        // A preview says what the build says about one language with a folder that nothing names.
+        write_text_file("/s", "site.yaml", yaml.replace("[en, de]", "[en]"))?
+        assert dv_build_error("/s") == "built" && Preview.open("/s", false).error == .None
+        assert audit_warnings_text(language_warnings("/s", load_site("/s", false)?)).contains("this folder is in no language of the site")
+    }
+}
+
+/// Words of the theme that are the same in English and in `code` stay out of the comparison.
+test "languages: redpen's templates have no English left in any language that redpen ships" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let _ = scaffold_site("/s")?
+        std.sys.Fs.remove_tree("/s/content")?
+        for i in 1..=3 { pv_write("/s", "posts/p$i.md", "title: X$i\ndescription: Y$i\ndate: 2026-01-0$i\ntags: [a]\nseries: Z", "## H1\n\nx\n\n## H2\n\n```\nx\n```")? }
+        for f in ["index", "a/one", "a/two"] { pv_write("/s", "docs/$f.md", "title: X\ndescription: Y\nupdated: 2026-01-02", "## H1\n\nx\n\n## H2\n\nx")? }
+        pv_write("/s", "docs-versions/1/index.md", "title: X\ndescription: Y", "x")?
+        let codes = word_languages()
+        write_text_file("/s", "site.yaml", "title: X\ndescription: Y\nbase_url: https://t.example\nsearch_ui: true\npage_script: true\nposts_per_page: 2\npaginate_tags: true\ndocs_versions: [2, 1]\ntopics:\n  - {slug: t, title: X, tags: [a]}\nlanguages: [${std.text.join(codes, ", ")}]\n")?
+        for code in codes { if code != "en" { for f in ["posts/p1", "posts/p2", "posts/p3", "docs/index", "docs/a/one", "docs/a/two", "docs-versions/1/index"] { write_text_file("/s", "$TRANSLATIONS_DIR/$code/$f.md", std.sys.Fs.read_text("/s/content/$f.md")?)? } } }
+        let out = dv_outputs("/s")?
+        let en = english_words()
+        for code in codes {
+            if code == "en" { continue }
+            let own = language_words(code, en, .Null)
+            for (rel, text) in out.entries() {
+                if !rel.starts_with("$code/") || !rel.ends_with(".html") { continue }
+                // Styles and data for machines are not words.
+                let page = ""
+                for part in text.split("<s") { page.push(if part.starts_with("tyle") || part.starts_with("cript") { "" } else { part.clone() }) }
+                for (key, word) in en.entries() {
+                    if word.len() < 5u64 || word.contains("{") || own.lookup(key) == .Some(word.clone()) || key == "months" { continue }
+                    for mark in [">$word<", "\"$word\""] { assert !page.contains(mark) || "$rel has $key: $word" == "" }
+                }
+            }
+        }
+    }
+}

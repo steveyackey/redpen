@@ -3,10 +3,10 @@
 {% block content %}
 <header class="page-header">
   <h1>{{ page.title }}</h1>
-  <p class="lead">{% if paginator and paginator.total_items %}{% if paginator.total_items == 1 %}1 post{% else %}{{ paginator.total_items }} posts{% endif %}{% else %}{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}{% endif %} tagged “{{ tag.name }}” · <a href="/tags/">All tags</a></p>
+  {% if paginator and paginator.total_items %}{% set n = paginator.total_items %}{% else %}{% set n = posts | length %}{% endif %}{% if n == 1 %}{% set count = ui.one_post %}{% else %}{% set count = ui.n_posts | replace("{n}", n) %}{% endif %}<p class="lead">{{ ui.tagged | replace("{posts}", count) | replace("{name}", tag.name) }} · <a href="/tags/">{{ ui.all_tags }}</a></p>
 </header>
 <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
-  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts with this tag yet.</p>{% endfor %}
+  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_tagged_posts }}</p>{% endfor %}
 </div>
 {% include "partials/pagination.html" %}
 {% endblock %}

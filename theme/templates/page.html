@@ -10,7 +10,7 @@
   <div class="prose">{{ page.content }}</div>
   {% if page.markdown_url %}
   <footer class="post-footer">
-    <p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>
+    <p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>
   </footer>
   {% endif %}
 </article>

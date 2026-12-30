@@ -54,6 +54,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `docs_dir` | `content/docs` | Docs collection root |
 | `docs_path` | `docs` | URL prefix (`/docs/...`) |
 | `docs_versions` | none | Versions of the docs, the current one first; older ones are in `<docs_dir>-versions/<name>/` |
+| `languages` | none | Languages of the site, the main one first; translations are in `content/translations/<code>/` |
 | `docs_title` | `Docs` | Docs index title / site label |
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_description` | `Documentation` | Docs index fallback description |

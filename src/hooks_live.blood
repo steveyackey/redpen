@@ -142,7 +142,8 @@ priv fn hooks_wait(h: LiveHooks) -> Option<u64> {
 
 /// The files that a hook may read, as the preview saw them last, and those that a command names.
 priv fn hook_sources(p: Preview) -> Vec<(str, Option<std.sys.Stat>)> needs { std.sys.Fs } {
-    let out: Vec<(str, Option<std.sys.Stat>)> = [("site.yaml", p.seen.config)]
+    let out: Vec<(str, Option<std.sys.Stat>)> = [("site.yaml", if p.seen.config.is_empty() { .None } else { p.seen.config[0] })]
+    for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { if p.seen.config.len() > i + 1u64 { out.push(("${translations_of(p.cfg.languages[i].code)}/site.yaml", p.seen.config[i + 1u64])) } }
     for (dir, marks) in [
         (p.cfg.templates_dir.clone(), p.seen.templates.view_of()), (p.cfg.static_dir.clone(), p.seen.assets.view_of()),
         (p.cfg.posts_dir.clone(), p.seen.posts.view_of()), (p.cfg.pages_dir.clone(), p.seen.pages.view_of()), (p.cfg.docs_dir.clone(), p.seen.docs.view_of()),
@@ -218,7 +219,7 @@ priv fn note_made(mut p: Preview, written: [str], by_person: bool) {
             p.hooks.made[i] = kept
         }
         let content = false
-        for dir in [p.cfg.posts_dir.clone(), p.cfg.pages_dir.clone(), p.cfg.docs_dir.clone(), versions_dir(p.cfg.docs_dir)] { if path.starts_with("$dir/") { content = true } }
+        for dir in [p.cfg.posts_dir.clone(), p.cfg.pages_dir.clone(), p.cfg.docs_dir.clone(), versions_dir(p.cfg.docs_dir), TRANSLATIONS_DIR.clone()] { if path.starts_with("$dir/") { content = true } }
         if content && p.hooks.pace.running && !by_person { p.hooks.made[p.hooks.at].push(path.clone()) }
     }
 }

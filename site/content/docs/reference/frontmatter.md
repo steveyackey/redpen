@@ -42,6 +42,7 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `toc` | bool | config `toc` (`true`) | all | Set `false` to disable TOC extraction for this page. Global `toc: false` disables TOCs everywhere |
 | `llms` | bool | `true` | all | Set `false` to omit the page from `llms*.txt` and docs bundles |
 | `search` | bool | `true` | all | Set `false` to omit the page from `search-index.json`, `/search/`, and `redpen search` |
+| `translation_of` | string | `""` | translations | What the original was when it was [translated](../guides/translations.md#keep-up-with-changes). `redpen new translation` writes it, and `redpen check` names the new value after a change |
 | `list_posts` | bool | `false` | pages | Gives the page `posts`, `posts_by_year`, and `topics` context |
 
 ## Blog fields

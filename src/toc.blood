@@ -132,10 +132,11 @@ pub fn toc_to_value(entries: Vec<TocEntry>, page_url: str) -> Value {
 }
 
 /// Render TOC entries as trusted one-line navigation HTML (empty when none).
-pub fn toc_html(entries: Vec<TocEntry>) -> str {
+pub fn toc_html(entries: Vec<TocEntry>, label: str = "On this page", lang: str = "") -> str {
     if entries.len() == 0u64 { return "" }
     let out = std.text.with_capacity(entries.len() * 128u64 + 128u64)
-    out.push("<nav class=\"toc\" aria-label=\"On this page\"><p class=\"toc-title\">On this page</p><ol class=\"toc-list\">")
+    let name = escape_html(label)
+    out.push("<nav class=\"toc\" aria-label=\"$name\"><p class=\"toc-title\">$name</p><ol class=\"toc-list\"$lang>")
     for i in 0..entries.len() {
         let e = entries[i].clone()
         let id_attr = escape_html(e.id)

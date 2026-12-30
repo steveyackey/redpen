@@ -99,6 +99,7 @@ pub fn doc_summary_value(d: Doc, base_url: str) -> Value {
     m.insert("categories", Value.List(strings_to_values(d.categories)))
     let summary_kind = if d.kind is .Post { "post" } else if d.kind is .Doc { "doc" } else { "page" }
     m.insert("kind", Value.Str(summary_kind.clone()))
+    if !d.stand_in.is_empty() { m.insert("lang", Value.Str(d.stand_in.clone())) }
     Value.Map(m)
 }
 
@@ -198,34 +199,35 @@ pub fn synthetic_docs_page(cfg: SiteConfig, docs_base: str) -> Value {
     Value.Map(m)
 }
 
-pub fn search_entries_value(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>) -> Value {
+pub fn search_entries_value(posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, ui: Map<str, str> = Map.new()) -> Value {
     let entries = Vec.new()
     for i in 0..posts.len() {
         let d = posts[i].clone()
         if search_is_indexable(d) {
-            entries.push(search_entry_ui_value(d))
+            entries.push(search_entry_ui_value(d, ui))
         }
     }
     for i in 0..pages.len() {
         let d = pages[i].clone()
         if search_is_indexable(d) {
-            entries.push(search_entry_ui_value(d))
+            entries.push(search_entry_ui_value(d, ui))
         }
     }
     for i in 0..docs.len() {
         let d = docs[i].clone()
         if search_is_indexable(d) {
-            entries.push(search_entry_ui_value(d))
+            entries.push(search_entry_ui_value(d, ui))
         }
     }
     Value.List(entries)
 }
 
-priv fn search_entry_ui_value(d: Doc) -> Value {
+priv fn search_entry_ui_value(d: Doc, ui: Map<str, str>) -> Value {
     let m = Map.new()
     m.insert("title", Value.Str(d.title.clone()))
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("kind", Value.Str(kind_of(d)))
+    m.insert("label", Value.Str(ui_word(ui, "kind_${kind_of(d)}")))
     m.insert("description", Value.Str(d.description.clone()))
     m.insert("section", Value.Str(search_section_of(d)))
     Value.Map(m)

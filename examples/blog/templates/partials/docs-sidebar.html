@@ -1,26 +1,26 @@
 {% if docs_nav %}
 {% set listed = 0 %}{% for section in docs_nav %}{% set listed = listed + 2 + (section.pages | length) %}{% endfor %}
-<aside class="docs-sidebar{% if listed < 18 %} docs-sidebar-short{% endif %}" aria-label="Documentation">
+<aside class="docs-sidebar{% if listed < 18 %} docs-sidebar-short{% endif %}" aria-label="{{ ui.documentation }}">
   <details class="docs-nav-mobile">
     <summary>
       <svg class="docs-menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <span class="docs-menu-label">Menu</span>
+      <span class="docs-menu-label">{{ ui.menu }}</span>
       {% if page.title %}<span class="docs-menu-page">{{ page.title }}</span>{% endif %}
       <svg class="docs-menu-arrow" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </summary>
-    <nav class="docs-nav" aria-label="Docs">
+    <nav class="docs-nav" aria-label="{{ ui.docs }}">
       {% for section in docs_nav %}
       {% if section.pages %}
       <div class="docs-nav-section">
-        <p class="docs-nav-title">{{ section.title | default("Overview") }}</p>
+        <p class="docs-nav-title">{{ section.title | default(ui.overview) }}</p>
         <ul class="docs-nav-list">
           {% for item in section.pages %}
-          <li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+          <li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.lang %} lang="{{ item.lang }}"{% endif %}>{{ item.label | default(item.title) }}</a></li>
           {% endfor %}
         </ul>
       </div>
       {% elif section.collapsed %}
-      <div class="docs-nav-section docs-nav-closed"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default("Overview") }}</a></div>
+      <div class="docs-nav-section docs-nav-closed"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default(ui.overview) }}</a></div>
       {% endif %}
       {% endfor %}
     </nav>

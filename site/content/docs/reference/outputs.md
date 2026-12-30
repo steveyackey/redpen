@@ -29,6 +29,7 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 | `<docs_path>/<version>/…` | `content/docs-versions/<version>/**/*.md` | As for the docs | Each [older version of the docs](../guides/versions.md) |
 | `search/<version>/index.html` | Synthetic | `search.html` | Each older version, as for `search/index.html`. Its index is `search/<version>/index.json` |
 | `404.html` | Synthetic | `404.html` | `404.html` exists |
+| `<code>/…` | `content/translations/<code>/…`, and docs in the main language where one is missing | As above | Each other language in [`languages`](../guides/translations.md), with its own home page, lists, feed, search, `llms*.txt`, and 404 page |
 
 Notes:
 
@@ -38,6 +39,7 @@ Notes:
 - Hidden docs still produce their HTML page and Markdown mirror. They are omitted from navigation, pager, sitemap, search, and llms outputs.
 - `content/docs/index.md` is the docs landing page and is not repeated as a section page. Section `index.md` files appear first in their section.
 - Older versions of the docs have pages, Markdown mirrors, and redirects. They are not in the sitemap, the llms files, or `search-index.json`.
+- A page in another language that shows the original has no Markdown mirror, and is not in the sitemap, the llms files, or a search index. `sitemap.xml`, `robots.txt`, `_headers`, and `_redirects` are at the top only, and hold for all languages.
 - Titled code fences, shortcodes, and `page.content` link rewriting happen in rendered Markdown content only.
 
 ## Markdown mirrors

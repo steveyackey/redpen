@@ -9,6 +9,7 @@ priv fn cli_doc_inspect_value(d: Doc) -> Value {
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("source", Value.Str(d.source.clone()))
     if !d.version.is_empty() { m.insert("version", Value.Str(d.version.clone())) }
+    if !d.lang.is_empty() { m.insert("language", Value.Str(d.lang.clone())) }
     m.insert("section", Value.Str(cli_doc_section(d)))
     m.insert("order", Value.UInt(doc_page_order(d)))
     m.insert("hidden", Value.Bool(doc_is_hidden(d)))
@@ -147,6 +148,36 @@ priv fn site_routes(cfg: SiteConfig, ts: TemplateSet, content: SiteContent, tags
     routes
 }
 
+/// The files of all other languages.
+priv fn language_routes(b: SiteBuild) -> Vec<Route> {
+    let out: Vec<Route> = Vec.new()
+    for (rel, at) in site_jobs(b) {
+        if at.at == 0u64 { continue }
+        let kind = match at.job {
+            _ if rel.ends_with(".md") => "markdown",
+            .Home => "home",
+            .Post(_) => "post",
+            .Page(_) => "page",
+            .DocsLanding(_) => "docs",
+            .Doc(_, _) => "doc",
+            .Blog(i) => if i == 0u64 { "blog" } else { "blog-page" },
+            .TagIndex => "tags",
+            .Tag(_) => "tag",
+            .TopicIndex => "topics",
+            .Topic(_) => "topic",
+            .Search(_) => "search",
+            .SearchIndex(_) => "search-index",
+            .NotFound => "404",
+            .Feed => "feed",
+            .Scripts => "script",
+            _ => "llms",
+        }
+        let short = if rel == "index.html" || rel.ends_with("/index.html") { rel[0u64..rel.len() - 10u64].clone() } else { rel.clone() }
+        out.push(Route { url: "/$short", path: rel.clone(), kind: kind })
+    }
+    out
+}
+
 priv fn inspect_site_value(cfg: SiteConfig, topics: u64) -> Value {
     let m = Map.new()
     m.insert("title", Value.Str(cfg.title.clone()))
@@ -216,6 +247,12 @@ priv fn inspect_json(cfg: SiteConfig, content: SiteContent, published: Vec<Doc>,
     m.insert("posts", doc_values(content.posts))
     m.insert("pages", doc_values(content.pages))
     m.insert("docs", doc_values(content.docs))
+    if !cfg.languages.is_empty() {
+        let codes: Vec<str> = Vec.new()
+        for l in cfg.languages { codes.push(l.code.clone()) }
+        m.insert("languages", Value.List(strings_to_values(codes)))
+        m.insert("translations", doc_values(content.translated()))
+    }
     m.insert("tags", Value.List(tag_vals))
     m.insert("topics", Value.List(topic_vals))
     m.insert("routes", Value.List(route_vals))
@@ -246,6 +283,7 @@ priv fn inspect_text(cfg: SiteConfig, summary: str, content: SiteContent, tags: 
     push_group(mut out, "Posts", doc_lines(content.posts))
     push_group(mut out, "Pages", doc_lines(content.pages))
     push_group(mut out, "Docs", doc_lines(content.docs))
+    if !content.translations.is_empty() { push_group(mut out, "Translations", doc_lines(content.translated())) }
     let tag_lines = Vec.new()
     for t in tags { tag_lines.push("${t.name} (${t.slug}): ${t.indices.len()} post(s)") }
     push_group(mut out, "Tags", tag_lines)
@@ -271,10 +309,12 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
             posts: filter_published(content.posts.clone(), cfg.include_drafts),
             pages: filter_published(content.pages.clone(), cfg.include_drafts),
             docs: filter_published(content.docs.clone(), cfg.include_drafts),
+            translations: Vec.new(),
         }
         let tags = collect_tags(published.posts)
         let topics = collect_topics(cfg.raw, published.posts)
         let routes = site_routes(cfg, ts, published, tags, topics)
+        if cfg.languages.len() > 1u64 { for r in language_routes(load_site(root, false)?) { routes.push(r.clone()) } }
         if json {
             cli_print("${inspect_json(cfg, content, published.posts, tags, topics, routes)}\n")
         } else {

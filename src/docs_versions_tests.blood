@@ -395,7 +395,7 @@ test "versions: `new version`, `list`, `check`, and `search` on the command line
 }
 
 test "versions: the audit accepts the search script on the search page of a version, and nowhere else" {
-    let old: Vec<DocPlace> = [DocPlace { kind: .Doc, version: "1.0" }]
+    let old: Vec<DocPlace> = [DocPlace { kind: .Doc, version: "1.0", lang: "" }]
     assert is_search_page("search/index.html", old) && is_search_page("search/1.0/index.html", old)
     for rel in ["search/2.0/index.html", "search/1.0/x/index.html", "docs/1.0/index.html"] { assert !is_search_page(rel, old) }
 }

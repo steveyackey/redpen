@@ -574,7 +574,7 @@ priv fn trial_audit(root: str, cfg: SiteConfig, items: Vec<ThemeItem>, dir: str)
     for i in items { if will_change(i) && i.path.starts_with("static/") { files.push(i.path[7u64..i.path.len()].clone()) } }
     let out: Vec<str> = Vec.new()
     // A page may have the same link twice.
-    for p in audit_site(dir, cfg.search_ui, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, files, version_places(cfg), cfg.docs_path)?.problems {
+    for p in audit_site(dir, cfg.search_ui, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, files, version_places(cfg), cfg.docs_path, language_configs(cfg))?.problems {
         // What is inside these files is not read here.
         if p.contains(": missing fragment ") && files.any({ f => p.ends_with(" in \"$f\"") }) { continue }
         if !out.contains(p) { out.push(p.clone()) }

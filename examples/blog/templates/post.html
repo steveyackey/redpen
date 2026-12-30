@@ -4,23 +4,23 @@
   <header class="post-header">
     <h1>{{ page.title }}</h1>
     <p class="post-meta">
-      {% if page.author or site.author %}<span>By {{ page.author | default(site.author) }}</span><span aria-hidden="true">·</span>{% endif %}
+      {% if page.author or site.author %}{% set author = page.author | default(site.author) %}<span>{{ ui.by | replace("{name}", author) }}</span><span aria-hidden="true">·</span>{% endif %}
       {% if page.date_human %}<time datetime="{{ page.date_iso }}">{{ page.date_human }}</time>{% endif %}
       {% if page.date_human and page.reading_time %}<span aria-hidden="true">·</span>{% endif %}
-      {% if page.reading_time %}<span>{{ page.reading_time }} min read</span>{% endif %}
+      {% if page.reading_time %}<span>{{ ui.min_read | replace("{n}", page.reading_time) }}</span>{% endif %}
       {% if page.reading_time and page.word_count %}<span aria-hidden="true">·</span>{% endif %}
-      {% if page.word_count %}<span>{{ page.word_count }} words</span>{% endif %}
+      {% if page.word_count %}<span>{{ ui.words | replace("{n}", page.word_count) }}</span>{% endif %}
     </p>
     {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
     {% if page.tag_links %}
-    <ul class="tags" aria-label="Tags">
+    <ul class="tags" aria-label="{{ ui.tags }}">
       {% for t in page.tag_links %}<li><a class="tag" href="{{ t.url }}">{{ t.name }}</a></li>{% endfor %}
     </ul>
     {% endif %}
   </header>
   {% if page.has_series %}
-  <aside class="series" aria-label="Series">
-    <p class="series-title">Series: {{ page.series_name }}</p>
+  <aside class="series" aria-label="{{ ui.series }}">
+    <p class="series-title">{{ ui.series_name | replace("{name}", page.series_name) }}</p>
     <ol>
       {% for item in page.series %}
       <li>{% if item.url != page.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}<span aria-current="page">{{ item.title }}</span>{% endif %}</li>
@@ -32,20 +32,20 @@
   <div class="prose">{{ page.content }}</div>
   {% if page.updated or page.markdown_url %}
   <footer class="post-footer">
-    {% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
-    {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>{% endif %}
+    {% if page.updated %}<p>{{ ui.updated }} <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+    {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>{% endif %}
   </footer>
   {% endif %}
 </article>
 {% if newer or older %}
-<nav class="post-nav" aria-label="Post navigation">
-  {% if newer %}<a class="post-nav-prev" href="{{ newer.url }}" rel="prev"><span>Newer</span>{{ newer.title }}</a>{% endif %}
-  {% if older %}<a class="post-nav-next" href="{{ older.url }}" rel="next"><span>Older</span>{{ older.title }}</a>{% endif %}
+<nav class="post-nav" aria-label="{{ ui.post_navigation }}">
+  {% if newer %}<a class="post-nav-prev" href="{{ newer.url }}" rel="prev"><span>{{ ui.newer }}</span>{{ newer.title }}</a>{% endif %}
+  {% if older %}<a class="post-nav-next" href="{{ older.url }}" rel="next"><span>{{ ui.older }}</span>{{ older.title }}</a>{% endif %}
 </nav>
 {% endif %}
 {% if page.related %}
 <section class="related" aria-labelledby="related-title">
-  <h2 id="related-title">Related posts</h2>
+  <h2 id="related-title">{{ ui.related_posts }}</h2>
   <ul class="related-list">
     {% for item in page.related %}
     <li class="post-card related-card">

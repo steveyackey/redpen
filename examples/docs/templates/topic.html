@@ -3,10 +3,10 @@
 {% block content %}
 <header class="page-header">
   <h1>{{ page.title }}</h1>
-  <p class="lead">{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}</p>
-  <p class="post-meta"><a href="/topics/">← All topics</a></p>
+  <p class="lead">{% set n = posts | length %}{% if n == 1 %}{{ ui.one_post }}{% else %}{{ ui.n_posts | replace("{n}", n) }}{% endif %}</p>
+  <p class="post-meta"><a href="/topics/">{% if site.text_dir == "rtl" %}→{% else %}←{% endif %} {{ ui.all_topics }}</a></p>
 </header>
 <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
-  {% for post in posts %}{% include "partials/post-card.html" with post=post %}{% else %}<p class="empty">No posts in this topic yet.</p>{% endfor %}
+  {% for post in posts %}{% include "partials/post-card.html" with post=post %}{% else %}<p class="empty">{{ ui.no_topic_posts }}</p>{% endfor %}
 </div>
 {% endblock %}

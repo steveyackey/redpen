@@ -6,7 +6,7 @@
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 </header>
 <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
-  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
+  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_posts }}</p>{% endfor %}
 </div>
 {% include "partials/pagination.html" %}
 {% endblock %}

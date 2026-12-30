@@ -57,8 +57,8 @@ img { max-width: 100%; height: auto; }
 .container { width: min(100% - 2 * var(--gutter), var(--wrap)); margin-inline: auto; }
 /* The top bar, the footer, the home page, and docs are as wide as each other. */
 .container-wide, .header-inner, .footer-inner { width: min(100% - 2 * var(--gutter), var(--page)); }
-.skip-link { position: absolute; left: -9999px; top: 0; z-index: 10; padding: .625rem 1rem; background: var(--text); color: var(--bg); border-radius: 0 0 var(--radius) 0; font-weight: 600; }
-.skip-link:focus { left: 0; }
+.skip-link { position: absolute; inset-inline-start: -9999px; top: 0; z-index: 10; padding: .625rem 1rem; background: var(--text); color: var(--bg); border-radius: 0 0 var(--radius) 0; font-weight: 600; }
+.skip-link:focus { inset-inline-start: 0; }
 
 /* Top bar */
 .site-header { position: sticky; top: 0; z-index: 5; border-bottom: var(--line); background: color-mix(in srgb, var(--bg) 86%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); }
@@ -68,11 +68,11 @@ img { max-width: 100%; height: auto; }
 .brand img { width: auto; height: 1.75rem; }
 /* The padding keeps the gaps even; the margin lines the text up with the page. */
 .site-nav ul, .icon-links { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
-.site-nav ul { margin-left: -.75rem; }
+.site-nav ul { margin-inline-start: -.75rem; }
 .site-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .75rem; color: var(--muted); font-size: var(--t-s); font-weight: 500; text-decoration: none; }
 .site-nav a:hover, .site-nav a[aria-current] { color: var(--text); }
-.header-tools { display: flex; align-items: center; gap: .25rem; margin-left: auto; }
-.header-tools > :is(.icon-links, .icon-button):has(+ .menu-button) { margin-right: -.75rem; }
+.header-tools { display: flex; align-items: center; gap: .25rem; margin-inline-start: auto; }
+.header-tools > :is(.icon-links, .icon-button, .language-menu):has(+ .menu-button) { margin-inline-end: -.75rem; }
 .icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); cursor: pointer; }
 .icon-button:hover { color: var(--text); }
 .icon-button > * { grid-area: 1 / 1; }
@@ -83,13 +83,13 @@ img { max-width: 100%; height: auto; }
 .search-button { display: inline-flex; align-items: center; gap: .5rem; min-width: 44px; min-height: 44px; padding: 0 .75rem; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--t-s); text-decoration: none; cursor: pointer; }
 .search-button:hover { color: var(--text); }
 .search-button .icon { width: 1.125rem; height: 1.125rem; }
-.search-button kbd { margin-left: auto; }
+.search-button kbd { margin-inline-start: auto; }
 /* Only when the header is a menu, too: a browser without popovers shows the links in the bar. */
 .header-tools > .menu-button, .site-menu { display: none; }
 @media (min-width: 56rem) {
-  .search-button { min-width: 13rem; min-height: 2.375rem; margin-right: .25rem; border: var(--line); border-radius: var(--radius-s); background: var(--surface); }
+  .search-button { min-width: 13rem; min-height: 2.375rem; margin-inline-end: .25rem; border: var(--line); border-radius: var(--radius-s); background: var(--surface); }
   .search-button:hover { border-color: var(--field); }
-  .header-tools > .search-button:has(+ .menu-button), .header-tools > .search-open:has(+ .search-button + .menu-button) { margin-right: 0; }
+  .header-tools > .search-button:has(+ .menu-button), .header-tools > .search-open:has(+ .search-button + .menu-button) { margin-inline-end: 0; }
 }
 @media (max-width: 55.99rem) {
   .search-button { justify-content: center; padding: 0; }
@@ -101,8 +101,8 @@ img { max-width: 100%; height: auto; }
 @supports selector(:popover-open) {
   @media (max-width: 55.99rem) {
     /* The lines end where the page does; the area to tap goes on beyond them. */
-    .header-tools > .menu-button { display: inline-grid; margin-right: -.75rem; color: var(--text); }
-    .header-tools > .menu-label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: 0 0 0 .375rem; padding: 0 .875rem 0 .75rem; border: 0; border-radius: var(--pill); background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); font: inherit; font-size: var(--t-s); font-weight: 600; cursor: pointer; }
+    .header-tools > .menu-button { display: inline-grid; margin-inline-end: -.75rem; color: var(--text); }
+    .header-tools > .menu-label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: 0; margin-inline-start: .375rem; padding: 0; padding-inline: .75rem .875rem; border: 0; border-radius: var(--pill); background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); font: inherit; font-size: var(--t-s); font-weight: 600; cursor: pointer; }
     .site-nav, .header-tools > :is(.icon-links, .scheme-switch), body:has(.site-menu) .docs-sidebar { display: none; }
     .site-menu { position: fixed; inset: auto 0 0; flex-direction: column; width: 100%; max-width: none; max-height: min(44rem, 86dvh); margin: 0; padding: 0; border: 0; border-radius: var(--radius-l) var(--radius-l) 0 0; background: var(--bg); box-shadow: 0 0 0 1px var(--border), 0 -1rem 3rem var(--shadow); color: var(--text); }
     .site-menu:popover-open { display: flex; }
@@ -110,7 +110,7 @@ img { max-width: 100%; height: auto; }
     html:has(.site-menu:popover-open) { overflow: hidden; }
   }
   @media (min-width: 40rem) and (max-width: 55.99rem) {
-    .site-menu { inset: calc(var(--bar) + .5rem) var(--gutter) auto auto; width: 22rem; max-height: calc(100dvh - var(--bar) - 1.5rem); border-radius: var(--radius-l); box-shadow: 0 0 0 1px var(--border), 0 1rem 3rem var(--shadow); }
+    .site-menu { inset: calc(var(--bar) + .5rem) auto auto; inset-inline-end: var(--gutter); width: 22rem; max-height: calc(100dvh - var(--bar) - 1.5rem); border-radius: var(--radius-l); box-shadow: 0 0 0 1px var(--border), 0 1rem 3rem var(--shadow); }
   }
   @media (max-width: 55.99rem) and (prefers-reduced-motion: no-preference) {
     .site-menu, .site-menu::backdrop { transition: opacity .2s, transform .28s cubic-bezier(.2, .9, .3, 1), display .28s allow-discrete, overlay .28s allow-discrete; }
@@ -122,7 +122,7 @@ img { max-width: 100%; height: auto; }
     }
   }
 }
-.menu-head { display: flex; align-items: center; justify-content: space-between; padding: .625rem .625rem .375rem 1.25rem; }
+.menu-head { display: flex; align-items: center; justify-content: space-between; padding: .625rem 0 .375rem; padding-inline: 1.25rem .625rem; }
 .menu-title { margin: 0; font-weight: 700; }
 .menu-body { flex: 1; padding: 0 .625rem max(1rem, env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
 .menu-body ul { margin: 0; padding: 0; list-style: none; }
@@ -138,9 +138,9 @@ img { max-width: 100%; height: auto; }
 details[open] > summary .menu-icon { background: var(--accent-soft); color: var(--accent); }
 .menu-docs summary { font-weight: 600; cursor: pointer; list-style: none; }
 .menu-docs summary::-webkit-details-marker { display: none; }
-.menu-docs summary > .icon { width: 1.125rem; height: 1.125rem; margin-left: auto; color: var(--muted); }
+.menu-docs summary > .icon { width: 1.125rem; height: 1.125rem; margin-inline-start: auto; color: var(--muted); }
 .menu-docs details[open] > summary > .icon { transform: rotate(180deg); }
-.menu-docs details ul { margin: 0 0 .5rem .75rem; padding-left: .5rem; border-left: var(--line); }
+.menu-docs details ul { margin: 0 0 .5rem; margin-inline-start: .75rem; padding-inline-start: .5rem; border-inline-start: var(--line); }
 .menu-docs details li > a:not([aria-current]) { color: var(--muted); font-weight: 400; }
 .menu-tools { display: flex; gap: .25rem; margin-top: .5rem; padding-top: .5rem; border-top: var(--line); }
 
@@ -205,10 +205,10 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
 .prose p, .prose ul, .prose ol, .prose blockquote, .prose pre, .prose table, .prose figure { margin: 0 0 1.25rem; }
 .prose h2 { margin: 2.75rem 0 .75rem; font-size: var(--t-xl); }
 .prose h3 { margin: 2rem 0 .5rem; font-size: var(--t-l); }
-.prose ul, .prose ol { padding-left: 1.375rem; }
+.prose ul, .prose ol { padding-inline-start: 1.375rem; }
 .prose li { margin-bottom: .375rem; }
 .prose li::marker { color: var(--muted); }
-.prose blockquote { margin-inline: 0; padding: .125rem 1.25rem; border-left: 2px solid var(--accent); color: var(--muted); }
+.prose blockquote { margin-inline: 0; padding: .125rem 1.25rem; border-inline-start: 2px solid var(--accent); color: var(--muted); }
 .prose blockquote > :last-child { margin-bottom: 0; }
 .prose img { border-radius: var(--radius-s); }
 .prose hr { margin: 2rem 0; border: 0; border-top: var(--line); }
@@ -228,7 +228,7 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
 .table-scroll { margin: 0 0 1.25rem; overflow-x: auto; }
 .prose table { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
 .prose .table-scroll table { margin: 0; }
-.prose th, .prose td { padding: .625rem .75rem; border-bottom: var(--line); text-align: left; vertical-align: top; }
+.prose th, .prose td { padding: .625rem .75rem; border-bottom: var(--line); text-align: start; vertical-align: top; }
 .prose :is(th, td):first-child { min-width: 6rem; }
 @media (min-width: 40rem) {
   .prose :is(th, td):first-child { min-width: 7.5rem; }
@@ -239,8 +239,8 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
   .prose tr:has(> :nth-child(4)) > :nth-child(-n + 2) code { overflow-wrap: anywhere; }
 }
 .prose th { border-color: var(--field); color: var(--text); font-weight: 600; }
-.prose input[type="checkbox"] { margin-right: .375rem; accent-color: var(--accent); }
-.prose li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.25rem; }
+.prose input[type="checkbox"] { margin-inline-end: .375rem; accent-color: var(--accent); }
+.prose li:has(> input[type="checkbox"]) { list-style: none; margin-inline-start: -1.25rem; }
 .post-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; margin-top: 2.5rem; padding-top: 1.25rem; border-top: var(--line); color: var(--muted); font-size: var(--t-s); }
 .post-footer p { margin: 0; }
 .post-nav, .doc-pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-top: 2rem; }
@@ -248,7 +248,7 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
 .post-nav a, .doc-pager a { transition: border-color .15s; }
 .post-nav a:hover, .doc-pager a:hover { border-color: var(--field); color: var(--text); }
 .post-nav a span, .doc-pager a span { color: var(--muted); font-size: var(--t-xs); font-weight: 500; }
-.post-nav-next, .doc-pager-next { margin-left: auto; text-align: right; }
+.post-nav-next, .doc-pager-next { margin-inline-start: auto; text-align: end; }
 
 /* 404 */
 .not-found { padding-block: 2rem; text-align: center; }
@@ -275,7 +275,7 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
 .docs-menu-icon, .docs-menu-arrow { flex: none; }
 .docs-menu-label { font-weight: 700; }
 .docs-menu-page { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
-.docs-menu-arrow { margin-left: auto; }
+.docs-menu-arrow { margin-inline-start: auto; }
 .docs-nav-mobile[open] .docs-menu-arrow { transform: rotate(180deg); }
 .docs-nav-section { margin-bottom: 1.5rem; }
 /* Closed sections in a row read as one list. */
@@ -288,7 +288,7 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
 .docs-nav-link[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .breadcrumbs { margin-bottom: 1rem; color: var(--muted); font-size: var(--t-s); }
 .breadcrumbs ol { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0; padding: 0; list-style: none; }
-.breadcrumbs li + li::before { content: "/"; margin-right: .375rem; }
+.breadcrumbs li + li::before { content: "/"; margin-inline-end: .375rem; }
 .breadcrumbs a { color: var(--muted); text-decoration: none; }
 .docs-cards, .related-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
 .docs-cards { margin-top: 1.25rem; }
@@ -317,7 +317,7 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
 .toc, .series { margin: 0 0 2rem; padding: 1rem 1.25rem; border: var(--line); border-radius: var(--radius); background: var(--surface); font-size: var(--t-s); }
 .toc-title { margin: 0 0 .375rem; color: var(--text); font-weight: 600; }
 .toc ol, .toc ul { margin: 0; padding: 0; list-style: none; }
-.toc ol ol, .toc ol ul, .toc ul ol, .toc ul ul { padding-left: 1rem; }
+.toc ol ol, .toc ol ul, .toc ul ol, .toc ul ul { padding-inline-start: 1rem; }
 .toc li { margin: 0; }
 .toc a { display: block; padding-block: .125rem; color: var(--muted); text-decoration: none; }
 .toc a:hover { color: var(--text); }
@@ -328,7 +328,7 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
 .toc-box { margin: 0 0 1.5rem; border: var(--line); border-radius: var(--radius); }
 .toc-box > summary { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); padding: .375rem 1rem; font-size: var(--t-s); font-weight: 600; cursor: pointer; list-style: none; }
 .toc-box > summary::-webkit-details-marker { display: none; }
-.toc-box > summary::after { content: ""; width: .5rem; height: .5rem; margin: 0 .25rem .25rem 0; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.toc-box > summary::after { content: ""; width: .5rem; height: .5rem; margin: 0 0 .25rem; margin-inline-end: .25rem; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .toc-box[open] > summary::after { margin-bottom: -.25rem; transform: rotate(225deg); }
 .toc-box .toc { margin: 0; padding: 0 1rem .75rem; border: 0; background: none; }
 .toc-box .toc-title { display: none; }
@@ -352,7 +352,7 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
   }
 }
 .series-title { margin: 0 0 .375rem; font-weight: 700; }
-.series ol { margin: 0; padding-left: 1.25rem; }
+.series ol { margin: 0; padding-inline-start: 1.25rem; }
 .related { margin-top: 2rem; }
 
 /* Pagination */
@@ -401,8 +401,8 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
 
 /* Ordered steps with CSS counters */
 .steps > ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
-.steps > ol > li { position: relative; margin: 0 0 1rem; padding-left: 2.5rem; counter-increment: step; }
-.steps > ol > li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border: var(--line); border-radius: var(--pill); background: var(--surface); color: var(--accent); font-size: var(--t-xs); font-weight: 700; line-height: 1; }
+.steps > ol > li { position: relative; margin: 0 0 1rem; padding-inline-start: 2.5rem; counter-increment: step; }
+.steps > ol > li::before { content: counter(step); position: absolute; inset-inline-start: 0; top: 0; display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border: var(--line); border-radius: var(--pill); background: var(--surface); color: var(--accent); font-size: var(--t-xs); font-weight: 700; line-height: 1; }
 
 /* Archive by year */
 .archive-year { margin: 1.75rem 0 .375rem; font-size: var(--t-l); }
@@ -418,7 +418,7 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
 .search-row input { flex: 1 1 14rem; min-width: 0; min-height: var(--control); padding: .375rem .75rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; }
 .search-status, .search-noscript { margin: 0 0 1rem; color: var(--muted); font-size: var(--t-s); }
 .search-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; margin: 0; padding: 0; list-style: none; }
-.search-result .tag { margin-left: .375rem; }
+.search-result .tag { margin-inline-start: .375rem; }
 /* Past 200 pages the list has only titles. */
 .search-results:has(> li:not([class])) { gap: 0; }
 .search-results > li:not([class]) a { display: inline-block; padding: .25rem 0; }
@@ -427,6 +427,9 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
 @media (forced-colors: active) {
   .docs-nav-link[aria-current="page"], .menu-body li > a[aria-current], .pagination a[aria-current="page"] { outline: 2px solid Highlight; }
 }
+
+/* Code reads from left to right in every language. */
+[dir="rtl"] :is(pre, code, kbd, samp) { direction: ltr; text-align: left; unicode-bidi: isolate; }
 "#
 
 const THEME_404_HTML: str = r#"{% extends "base.html" %}
@@ -435,8 +438,8 @@ const THEME_404_HTML: str = r#"{% extends "base.html" %}
   <p class="error-code" aria-hidden="true">404</p>
   <h1>{{ page.title }}</h1>
   <p class="lead">{{ page.description | default(site.description) }}</p>
-  <p><a class="button" href="/">Go back home</a></p>
-  {% if site.search_ui %}<p class="empty">Or <a href="{{ site.search_url | default("/search/") }}">search the site</a>.</p>{% endif %}
+  <p><a class="button" href="/">{{ ui.go_home }}</a></p>
+  {% if site.search_ui %}<p class="empty"><a href="{{ site.search_url | default("/search/") }}">{{ ui.search_site }}</a></p>{% endif %}
 </section>
 {% endblock %}
 "#
@@ -444,7 +447,7 @@ const THEME_404_HTML: str = r#"{% extends "base.html" %}
 const THEME_ARCHIVE_HTML: str = r#"{% extends "base.html" %}
 {% block content %}
 <header class="page-header">
-  <h1>{{ page.title | default("Archive") }}</h1>
+  <h1>{{ page.title | default(ui.archive) }}</h1>
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 </header>
 {% if posts_by_year %}
@@ -462,13 +465,13 @@ const THEME_ARCHIVE_HTML: str = r#"{% extends "base.html" %}
   {% endfor %}
 </div>
 {% else %}
-<p class="empty">No posts yet.</p>
+<p class="empty">{{ ui.no_posts }}</p>
 {% endif %}
 {% endblock %}
 "#
 
 const THEME_BASE_HTML: str = r##"<!doctype html>
-<html lang="{{ site.language | default("en") }}">
+<html lang="{{ site.language | default("en") }}"{% if site.text_dir == "rtl" %} dir="rtl"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -481,7 +484,7 @@ const THEME_BASE_HTML: str = r##"<!doctype html>
   <meta name="generator" content="redpen">
   <link rel="icon" href="{{ site.icon | default("/favicon.svg") }}">
   {% if site.feed_url %}<link rel="alternate" type="application/rss+xml" title="{{ site.title }}" href="{{ site.feed_url }}">{% endif %}
-  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}
+  {% if page.markdown_url %}<link rel="alternate" type="text/markdown" href="{{ page.markdown_url }}">{% endif %}{% for l in hreflang %}<link rel="alternate" hreflang="{{ l.code }}" href="{{ l.url }}">{% endfor %}
   <meta property="og:site_name" content="{{ site.title }}">
   <meta property="og:title" content="{{ page.title | default(site.title) }}">
   <meta property="og:description" content="{{ page.description | default(site.description) }}">
@@ -519,7 +522,7 @@ const THEME_BASE_HTML: str = r##"<!doctype html>
   {% include "partials/custom-head.html" %}
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">{{ ui.skip }}</a>
   {% include "partials/custom-top.html" %}
   {% include "partials/header.html" %}
   <main id="main" class="{% block main_class %}container{% endblock %}">
@@ -539,7 +542,7 @@ const THEME_BLOG_HTML: str = r#"{% extends "base.html" %}
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 </header>
 <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
-  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
+  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_posts }}</p>{% endfor %}
 </div>
 {% include "partials/pagination.html" %}
 {% endblock %}
@@ -549,7 +552,7 @@ const THEME_DOC_HTML: str = r#"{% extends "base.html" %}
 {% block main_class %}container container-wide{% endblock %}
 {% block head %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ site.language | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  {"@context":"https://schema.org","@type":"TechArticle","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(site.description) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | default(page.url) | json | replace("<", "\\u003c") | safe }}},"inLanguage":{{ shown_language | default(site.language) | default("en") | json | replace("<", "\\u003c") | safe }},"author":{"@type":"Person","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% if page.date_iso %},"datePublished":{{ page.date_iso | json | replace("<", "\\u003c") | safe }}{% endif %}{% if page.updated %},"dateModified":{{ page.updated | json | replace("<", "\\u003c") | safe }}{% endif %}}
   </script>
   {% if (page.breadcrumbs | length) > 1 %}
   <script type="application/ld+json">
@@ -562,7 +565,7 @@ const THEME_DOC_HTML: str = r#"{% extends "base.html" %}
   {% include "partials/docs-sidebar.html" %}
   <div class="docs-main">{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}
     {% if (page.breadcrumbs | length) > 1 %}
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <nav class="breadcrumbs" aria-label="{{ ui.breadcrumb }}">
       <ol>
         {% for b in page.breadcrumbs %}<li>{% if loop.last %}<span aria-current="page">{{ b.title }}</span>{% else %}<a href="{{ b.url }}">{{ b.title }}</a>{% endif %}</li>{% endfor %}
       </ol>
@@ -571,12 +574,12 @@ const THEME_DOC_HTML: str = r#"{% extends "base.html" %}
     <div class="{% if page.has_toc %}doc-grid{% endif %}">
       <article class="doc">
         <header class="post-header">
-          <h1>{{ page.title }}</h1>
-          {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+          <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.title }}</h1>
+          {% if page.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description }}</p>{% endif %}
         </header>
         {% if page.has_toc %}
         <details class="toc-box{% if (page.toc | length) > 24 %} toc-long{% endif %}">
-          <summary>On this page</summary>
+          <summary>{{ ui.on_this_page }}</summary>
           {{ page.toc_html | safe }}
         </details>
         {% endif %}
@@ -584,16 +587,16 @@ const THEME_DOC_HTML: str = r#"{% extends "base.html" %}
         {% block doc_extra %}{% endblock %}
         {% if page.updated or page.markdown_url %}
         <footer class="post-footer">
-          {% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
-          {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>{% endif %}
+          {% if page.updated %}<p>{{ ui.updated }} <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+          {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>{% endif %}
         </footer>
         {% endif %}
       </article>
     </div>
     {% if prev_doc or next_doc %}
-    <nav class="doc-pager" aria-label="Docs navigation">
-      {% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>Previous</span>{{ prev_doc.title }}</a>{% endif %}
-      {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>Next</span>{{ next_doc.title }}</a>{% endif %}
+    <nav class="doc-pager" aria-label="{{ ui.docs_navigation }}">
+      {% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>{{ ui.previous }}</span>{% if prev_doc.lang %}<bdi lang="{{ prev_doc.lang }}">{{ prev_doc.title }}</bdi>{% else %}{{ prev_doc.title }}{% endif %}</a>{% endif %}
+      {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>{{ ui.next }}</span>{% if next_doc.lang %}<bdi lang="{{ next_doc.lang }}">{{ next_doc.title }}</bdi>{% else %}{{ next_doc.title }}{% endif %}</a>{% endif %}
     </nav>
     {% endif %}
   </div>
@@ -608,10 +611,10 @@ const THEME_DOCS_HTML: str = r#"{% extends "doc.html" %}
   {% for section in docs_nav %}
   {% if section.pages %}
   <section class="post-card docs-card">
-    <h2 class="post-card-title"><a href="{{ section.url }}">{{ section.title | default("Overview") }}</a></h2>
+    <h2 class="post-card-title"><a href="{{ section.url }}">{{ section.title | default(ui.overview) }}</a></h2>
     <ul>
       {% for item in section.pages %}
-      <li><a href="{{ item.url }}">{{ item.label | default(item.title) }}</a>{% if item.description %}<span>{{ item.description }}</span>{% endif %}</li>
+      <li{% if item.lang %} lang="{{ item.lang }}"{% endif %}><a href="{{ item.url }}">{{ item.label | default(item.title) }}</a>{% if item.description %}<span>{% if item.lang %}<bdi>{{ item.description }}</bdi>{% else %}{{ item.description }}{% endif %}</span>{% endif %}</li>
       {% endfor %}
     </ul>
   </section>
@@ -628,15 +631,15 @@ const THEME_INDEX_HTML: str = r#"{% extends "base.html" %}
 {% set hero = page.hero %}
 <section class="hero{% if hero.align == "center" or (not hero.align and site.theme.hero == "center") %} hero-center{% endif %}">
   {% if hero.label %}<p class="hero-label">{{ hero.label }}</p>{% endif %}
-  <h1>{{ hero.title | default(page.title) | default(site.title) }}</h1>
-  {% if page.description or site.description %}<p class="lead">{{ page.description | default(site.description) }}</p>{% endif %}
+  <h1{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ hero.title | default(page.title) | default(site.title) }}</h1>
+  {% if page.description or site.description %}<p class="lead"{% if shown_language %} lang="{{ shown_language }}" dir="{{ shown_dir }}"{% endif %}>{{ page.description | default(site.description) }}</p>{% endif %}
   <div class="hero-actions">
     {% if hero.actions %}
     {% for item in hero.actions %}<a class="button{% if not loop.first %} secondary{% endif %}" href="{{ item.url }}">{{ item.title }}</a>
     {% endfor %}
     {% else %}
-    {% if site.has_docs %}<a class="button" href="{{ site.docs_url }}">Read the docs</a>{% endif %}
-    {% if site.blog_path %}<a class="button{% if site.has_docs %} secondary{% endif %}" href="/{{ site.blog_path }}/">Read the blog</a>{% endif %}
+    {% if site.has_docs %}<a class="button" href="{{ site.docs_url }}">{{ ui.read_docs }}</a>{% endif %}
+    {% if site.blog_path %}<a class="button{% if site.has_docs %} secondary{% endif %}" href="/{{ site.blog_path }}/">{{ ui.read_blog }}</a>{% endif %}
     {% endif %}
   </div>
   {% if hero.image %}<img class="hero-image" src="{{ hero.image }}" alt="{{ hero.image_alt }}"{% if hero.image_width and hero.image_height %} width="{{ hero.image_width }}" height="{{ hero.image_height }}"{% endif %}>{% endif %}
@@ -659,30 +662,30 @@ const THEME_INDEX_HTML: str = r#"{% extends "base.html" %}
 {% if posts %}
 <section class="section" aria-labelledby="latest-posts">
   <div class="section-head">
-    <h2 id="latest-posts">Latest posts</h2>
-    {% if site.blog_path %}<a class="more" href="/{{ site.blog_path }}/">All posts →</a>{% endif %}
+    <h2 id="latest-posts">{{ ui.latest_posts }}</h2>
+    {% if site.blog_path %}<a class="more" href="/{{ site.blog_path }}/">{{ ui.all_posts }} {% if site.text_dir == "rtl" %}←{% else %}→{% endif %}</a>{% endif %}
   </div>
   <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
-    {% for post in posts | limit(6) %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts yet.</p>{% endfor %}
+    {% for post in posts | limit(6) %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_posts }}</p>{% endfor %}
   </div>
 </section>
 {% elif not site.has_docs %}
 <section class="section" aria-labelledby="latest-posts">
-  <div class="section-head"><h2 id="latest-posts">Latest posts</h2></div>
-  <p class="empty">No posts yet.</p>
+  <div class="section-head"><h2 id="latest-posts">{{ ui.latest_posts }}</h2></div>
+  <p class="empty">{{ ui.no_posts }}</p>
 </section>
 {% endif %}
 {% if topics %}
 <section class="section" aria-labelledby="topics">
   <div class="section-head">
-    <h2 id="topics">Topics</h2>
-    <a class="more" href="/topics/">All topics →</a>
+    <h2 id="topics">{{ ui.topics }}</h2>
+    <a class="more" href="/topics/">{{ ui.all_topics }} {% if site.text_dir == "rtl" %}←{% else %}→{% endif %}</a>
   </div>
   <div class="cards">
     {% for topic in topics %}
     <a class="link-card" href="{{ topic.url }}">
       <span class="link-card-title">{{ topic.name }}</span>
-      <span class="link-card-description">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</span>
+      <span class="link-card-description">{% if topic.count == 1 %}{{ ui.one_post }}{% else %}{{ ui.n_posts | replace("{n}", topic.count) }}{% endif %}</span>
     </a>
     {% endfor %}
   </div>
@@ -703,7 +706,7 @@ const THEME_PAGE_HTML: str = r#"{% extends "base.html" %}
   <div class="prose">{{ page.content }}</div>
   {% if page.markdown_url %}
   <footer class="post-footer">
-    <p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>
+    <p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>
   </footer>
   {% endif %}
 </article>
@@ -721,27 +724,27 @@ const THEME_PARTIALS_CUSTOM_TOP_HTML: str = r#"{# Yours: shown at the top of eve
 
 const THEME_PARTIALS_DOCS_SIDEBAR_HTML: str = r#"{% if docs_nav %}
 {% set listed = 0 %}{% for section in docs_nav %}{% set listed = listed + 2 + (section.pages | length) %}{% endfor %}
-<aside class="docs-sidebar{% if listed < 18 %} docs-sidebar-short{% endif %}" aria-label="Documentation">
+<aside class="docs-sidebar{% if listed < 18 %} docs-sidebar-short{% endif %}" aria-label="{{ ui.documentation }}">
   <details class="docs-nav-mobile">
     <summary>
       <svg class="docs-menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <span class="docs-menu-label">Menu</span>
+      <span class="docs-menu-label">{{ ui.menu }}</span>
       {% if page.title %}<span class="docs-menu-page">{{ page.title }}</span>{% endif %}
       <svg class="docs-menu-arrow" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </summary>
-    <nav class="docs-nav" aria-label="Docs">
+    <nav class="docs-nav" aria-label="{{ ui.docs }}">
       {% for section in docs_nav %}
       {% if section.pages %}
       <div class="docs-nav-section">
-        <p class="docs-nav-title">{{ section.title | default("Overview") }}</p>
+        <p class="docs-nav-title">{{ section.title | default(ui.overview) }}</p>
         <ul class="docs-nav-list">
           {% for item in section.pages %}
-          <li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+          <li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.lang %} lang="{{ item.lang }}"{% endif %}>{{ item.label | default(item.title) }}</a></li>
           {% endfor %}
         </ul>
       </div>
       {% elif section.collapsed %}
-      <div class="docs-nav-section docs-nav-closed"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default("Overview") }}</a></div>
+      <div class="docs-nav-section docs-nav-closed"><a class="docs-nav-link" href="{{ section.url }}">{{ section.title | default(ui.overview) }}</a></div>
       {% endif %}
       {% endfor %}
     </nav>
@@ -760,14 +763,14 @@ const THEME_PARTIALS_FONT_HTML: str = r#"{% if font == "sans" %}ui-sans-serif, s
 const THEME_PARTIALS_FOOTER_HTML: str = r#"<footer class="site-footer">
   <div class="container footer-inner">
     <p>{% if site.footer.text %}{{ site.footer.text }}{% else %}© {{ site.title }}{% if site.author %} · {{ site.author }}{% endif %}{% endif %}</p>
-    <nav aria-label="Footer">
+    <nav aria-label="{{ ui.footer }}">
       <ul class="footer-links">
         {% if site.footer.links %}
         {% for item in site.footer.links %}<li><a href="{{ item.url }}">{{ item.title }}</a></li>
         {% endfor %}
         {% else %}
         {% if site.feed_url %}<li><a href="{{ site.feed_url }}">RSS</a></li>{% endif %}
-        <li><a href="/sitemap.xml">Sitemap</a></li>
+        <li><a href="/sitemap.xml">{{ ui.sitemap }}</a></li>
         <li><a href="/llms.txt">llms.txt</a></li>
         {% endif %}
       </ul>
@@ -779,17 +782,17 @@ const THEME_PARTIALS_FOOTER_HTML: str = r#"<footer class="site-footer">
 const THEME_PARTIALS_HEADER_HTML: str = r#"<header class="site-header">
   <div class="container header-inner">
     <a class="brand" href="/"{% if page.url == "/" %} aria-current="page"{% endif %}>{% if site.logo %}<img src="{{ site.logo }}" alt="">{% endif %}<span>{{ site.title }}</span></a>
-    <nav class="site-nav" aria-label="Primary">
+    <nav class="site-nav" aria-label="{{ ui.main_menu }}">
       <ul>{% include "partials/nav-links.html" %}</ul>
     </nav>
     <div class="header-tools">
       {% if site.search_ui %}
-      {% if site.page_script and site.search_index and page.url != "/search/" %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
-      <a class="search-button" href="{{ site.search_url | default("/search/") }}" aria-label="Search">{% include "partials/icon.html" with name="search" %}<span>Search</span></a>
+      {% if site.page_script and site.search_index and page.url != "/search/" %}<button type="button" class="search-button search-open" popovertarget="search-panel" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span><kbd aria-hidden="true">/</kbd></button>{% endif %}
+      <a class="search-button" href="{{ site.search_url | default("/search/") }}" aria-label="{{ ui.search }}">{% include "partials/icon.html" with name="search" %}<span>{{ ui.search }}</span></a>
       {% endif %}
-      {% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
+      {% if languages %}{% include "partials/language-menu.html" %}{% endif %}{% if site.links %}<ul class="icon-links">{% include "partials/icon-links.html" %}</ul>{% endif %}
       {% if site.page_script and site.theme.switch %}{% include "partials/scheme-switch.html" %}{% endif %}
-      {% if site.theme.menu == "label" %}<button type="button" class="menu-button menu-label" popovertarget="site-menu">{% include "partials/icon.html" with name="menu" %}Menu</button>{% else %}<button type="button" class="icon-button menu-button" popovertarget="site-menu" aria-label="Menu">{% include "partials/icon.html" with name="menu" %}</button>{% endif %}
+      {% if site.theme.menu == "label" %}<button type="button" class="menu-button menu-label" popovertarget="site-menu">{% include "partials/icon.html" with name="menu" %}{{ ui.menu }}</button>{% else %}<button type="button" class="icon-button menu-button" popovertarget="site-menu" aria-label="{{ ui.menu }}">{% include "partials/icon.html" with name="menu" %}</button>{% endif %}
     </div>
   </div>
   {% include "partials/menu.html" %}
@@ -807,6 +810,7 @@ const THEME_PARTIALS_ICON_HTML: str = r#"{% if name == "search" %}<svg class="ic
 {% elif name == "sun" %}<svg class="icon scheme-light" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0-14v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
 {% elif name == "rss" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="6" cy="18" r="1.75" fill="currentColor"/></svg>
 {% elif name == "mail" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm-.5 1.5L12 13l8.5-6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+{% elif name == "language" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0 0c-2.5-2.4-3.8-5.4-3.8-9S9.5 5.4 12 3c2.5 2.4 3.8 5.4 3.8 9s-1.3 6.6-3.8 9ZM3.5 9h17M3.5 15h17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
 {% elif name == "github" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.3 1.9 1.3 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
 {% elif name == "bolt" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
 {% elif name == "book" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 4 5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5Zm0 0v13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -819,13 +823,32 @@ const THEME_PARTIALS_ICON_HTML: str = r#"{% if name == "search" %}<svg class="ic
 {% elif name %}<img class="icon" src="{{ name }}" width="20" height="20" alt="">{% endif %}
 "#
 
+const THEME_PARTIALS_LANGUAGE_MENU_HTML: str = r#"<style>
+.language-menu { position: relative; }
+.language-menu summary { list-style: none; }
+.language-menu summary::-webkit-details-marker { display: none; }
+.language-menu ul { position: absolute; z-index: 5; top: calc(100% + 4px); inset-inline-end: 0; min-width: 11rem; max-height: 70vh; overflow-y: auto; box-sizing: border-box; margin: 0; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius-s, .4rem); background: var(--bg); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .2); list-style: none; }
+.language-menu a { display: flex; align-items: center; min-height: var(--control, 44px); padding: 0 .75rem; border-radius: var(--radius-s, .4rem); color: var(--text, inherit); font-size: var(--t-s, .9rem); text-decoration: none; white-space: nowrap; }
+.language-menu a:hover { background: rgb(128 128 128 / .14); }
+.language-menu [aria-current] { font-weight: 700; }
+.language-menu [aria-current]::after { content: "\2713" / ""; margin-inline-start: .6rem; }
+</style>
+<details class="language-menu">
+  <summary class="icon-button" aria-label="{{ ui.language }}">{% include "partials/icon.html" with name="language" %}</summary>
+  <ul>
+    {% for l in languages %}<li><a href="{{ l.url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.current %} aria-current="true"{% endif %}><bdi>{{ l.name }}</bdi></a></li>
+    {% endfor %}
+  </ul>
+</details>
+"#
+
 const THEME_PARTIALS_LOOK_HTML: str = r#"{# What `theme` in site.yaml changes. The values are yours, so they are written as they are, without "<". #}
 {% if site.theme %}
 {% set t = site.theme %}
 <style>
 {% if t.header == "static" %}.site-header { position: static; }{% endif %}
 {% if t.nav_align == "center" %}@media (min-width: 56rem) { .header-inner { display: grid; grid-template-columns: 1fr auto 1fr; } .header-tools { justify-self: end; } }
-{% elif t.nav_align == "right" %}@media (min-width: 56rem) { .site-nav { margin-left: auto; } .header-tools { margin-left: 0; } }{% endif %}
+{% elif t.nav_align == "right" %}@media (min-width: 56rem) { .site-nav { margin-inline-start: auto; } .header-tools { margin-inline-start: 0; } }{% endif %}
 {% if t.gray == "warm" %}:root { --bg: light-dark(#fdfcfa, #11100e); --surface: light-dark(#f6f4ef, #1b1a17); --text: light-dark(#1c1a17, #eeebe5); --muted: light-dark(#625d54, #aaa498); --border: light-dark(#e6e2da, #2e2b26); --field: light-dark(#8a8478, #787267); --code-bg: light-dark(#f5f2ec, #191815); }
 {% elif t.gray == "cool" %}:root { --bg: light-dark(#fcfdff, #0b0e14); --surface: light-dark(#f3f6fa, #141923); --text: light-dark(#121926, #e6ebf3); --muted: light-dark(#536075, #9ca8bb); --border: light-dark(#dfe5ee, #242c3a); --field: light-dark(#7c889b, #69758a); --code-bg: light-dark(#f2f5fa, #121721); }{% endif %}
 {% if t.corners == "none" %}:root { --radius: 0; --radius-s: 0; --radius-l: 0; --pill: 0; }
@@ -852,15 +875,15 @@ const THEME_PARTIALS_LOOK_HTML: str = r#"{# What `theme` in site.yaml changes. T
 {% endif %}
 "#
 
-const THEME_PARTIALS_MENU_SECTION_HTML: str = r#"{% if section.icon %}<span class="menu-icon">{% include "partials/icon.html" with name=section.icon %}</span>{% endif %}<span>{{ section.title | default("Overview") }}{% if section.hint %}<small>{{ section.hint }}</small>{% endif %}</span>
+const THEME_PARTIALS_MENU_SECTION_HTML: str = r#"{% if section.icon %}<span class="menu-icon">{% include "partials/icon.html" with name=section.icon %}</span>{% endif %}<span>{{ section.title | default(ui.overview) }}{% if section.hint %}<small>{{ section.hint }}</small>{% endif %}</span>
 "#
 
-const THEME_PARTIALS_MENU_HTML: str = r#"<div id="site-menu" class="site-menu" popover role="dialog" aria-label="Menu">
+const THEME_PARTIALS_MENU_HTML: str = r#"<div id="site-menu" class="site-menu" popover role="dialog" aria-label="{{ ui.menu }}">
   <div class="menu-head">
     <p class="menu-title">{{ site.title }}</p>
-    <button type="button" class="icon-button" popovertarget="site-menu" popovertargetaction="hide" aria-label="Close menu" autofocus>{% include "partials/icon.html" with name="close" %}</button>
+    <button type="button" class="icon-button" popovertarget="site-menu" popovertargetaction="hide" aria-label="{{ ui.close_menu }}" autofocus>{% include "partials/icon.html" with name="close" %}</button>
   </div>
-  <nav class="menu-body" aria-label="Menu">
+  <nav class="menu-body" aria-label="{{ ui.menu }}">
     <ul>{% include "partials/nav-links.html" %}</ul>
     {% set menu_docs = docs_nav | default(site.docs_nav) %}
     {% if menu_docs %}
@@ -871,7 +894,7 @@ const THEME_PARTIALS_MENU_HTML: str = r#"<div id="site-menu" class="site-menu" p
       <details{% if section.pages | where("current") %} open{% endif %}>
         <summary>{% include "partials/menu-section.html" %}{% include "partials/icon.html" with name="down" %}</summary>
         <ul>
-          {% for item in section.pages %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+          {% for item in section.pages %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.lang %} lang="{{ item.lang }}"{% endif %}>{{ item.label | default(item.title) }}</a></li>
           {% endfor %}
         </ul>
       </details>
@@ -895,21 +918,21 @@ const THEME_PARTIALS_NAV_LINKS_HTML: str = r#"{% if site.nav %}
 {% for item in site.nav %}<li><a href="{{ item.url }}"{% if page.url == item.url %} aria-current="page"{% elif item.url != "/" and page.url and item.url in page.url %} aria-current="true"{% endif %}>{{ item.title }}</a></li>
 {% endfor %}
 {% else %}
-{% if site.has_docs %}<li><a href="{{ site.docs_url }}"{% if page.url == site.docs_url %} aria-current="page"{% elif page.is_doc %} aria-current="true"{% endif %}>{{ site.docs_title | default("Docs") }}</a></li>{% endif %}
-{% if site.blog_path %}<li><a href="/{{ site.blog_path }}/"{% if page.url == "/" ~ site.blog_path ~ "/" %} aria-current="page"{% elif page.is_post %} aria-current="true"{% endif %}>{{ site.blog_title | default("Blog") }}</a></li>
-<li><a href="/tags/"{% if page.url == "/tags/" %} aria-current="page"{% endif %}>Tags</a></li>{% endif %}
+{% if site.has_docs %}<li><a href="{{ site.docs_url }}"{% if page.url == site.docs_url %} aria-current="page"{% elif page.is_doc %} aria-current="true"{% endif %}>{{ site.docs_title | default(ui.docs) }}</a></li>{% endif %}
+{% if site.blog_path %}<li><a href="/{{ site.blog_path }}/"{% if page.url == "/" ~ site.blog_path ~ "/" %} aria-current="page"{% elif page.is_post %} aria-current="true"{% endif %}>{{ site.blog_title | default(ui.blog) }}</a></li>
+<li><a href="/tags/"{% if page.url == "/tags/" %} aria-current="page"{% endif %}>{{ ui.tags }}</a></li>{% endif %}
 {% endif %}
 "#
 
 const THEME_PARTIALS_PAGINATION_HTML: str = r#"{% if paginator and paginator.total_pages > 1 %}
-<nav class="pagination" aria-label="Pagination">
-  {% if paginator.prev_url %}<a class="pagination-prev" href="{{ paginator.prev_url }}" rel="prev"><span aria-hidden="true">←</span> Previous</a>{% endif %}
+<nav class="pagination" aria-label="{{ ui.pagination }}">
+  {% if paginator.prev_url %}<a class="pagination-prev" href="{{ paginator.prev_url }}" rel="prev"><span aria-hidden="true">{% if site.text_dir == "rtl" %}→{% else %}←{% endif %}</span> {{ ui.previous }}</a>{% endif %}
   <ol class="pagination-pages">
     {% for p in paginator.window %}
     <li>{% if p.gap %}<span class="pagination-gap">…</span>{% else %}<a href="{{ p.url }}"{% if p.current %} aria-current="page"{% endif %}>{{ p.page }}</a>{% endif %}</li>
     {% endfor %}
   </ol>
-  {% if paginator.next_url %}<a class="pagination-next" href="{{ paginator.next_url }}" rel="next">Next <span aria-hidden="true">→</span></a>{% endif %}
+  {% if paginator.next_url %}<a class="pagination-next" href="{{ paginator.next_url }}" rel="next">{{ ui.next }} <span aria-hidden="true">{% if site.text_dir == "rtl" %}←{% else %}→{% endif %}</span></a>{% endif %}
 </nav>
 {% endif %}
 "#
@@ -919,18 +942,18 @@ const THEME_PARTIALS_POST_CARD_HTML: str = r#"<article class="post-card">
   <p class="post-meta">
     {% if post.date_human %}<time datetime="{{ post.date_iso }}">{{ post.date_human }}</time>{% endif %}
     {% if post.date_human and post.reading_time %}<span aria-hidden="true">·</span>{% endif %}
-    {% if post.reading_time %}<span>{{ post.reading_time }} min read</span>{% endif %}
+    {% if post.reading_time %}<span>{{ ui.min_read | replace("{n}", post.reading_time) }}</span>{% endif %}
   </p>
   {% if post.excerpt %}<p class="post-card-excerpt">{{ post.excerpt }}</p>{% endif %}
   {% if post.tag_links %}
-  <ul class="tags" aria-label="Tags">
+  <ul class="tags" aria-label="{{ ui.tags }}">
     {% for t in post.tag_links %}<li><a class="tag" href="{{ t.url }}">{{ t.name }}</a></li>{% endfor %}
   </ul>
   {% endif %}
 </article>
 "#
 
-const THEME_PARTIALS_SCHEME_SWITCH_HTML: str = r#"<button type="button" class="icon-button scheme-switch" aria-label="Switch between light and dark" data-light="Switch to dark mode" data-dark="Switch to light mode">{% include "partials/icon.html" with name="moon" %}{% include "partials/icon.html" with name="sun" %}</button>
+const THEME_PARTIALS_SCHEME_SWITCH_HTML: str = r#"<button type="button" class="icon-button scheme-switch" aria-label="{{ ui.switch_scheme }}" data-light="{{ ui.to_dark }}" data-dark="{{ ui.to_light }}">{% include "partials/icon.html" with name="moon" %}{% include "partials/icon.html" with name="sun" %}</button>
 "#
 
 const THEME_PARTIALS_STYLES_HTML: str = r#"<link rel="stylesheet" href="/style.css">
@@ -943,22 +966,22 @@ const THEME_PARTIALS_VERSION_MENU_HTML: str = r#"<style>
 .version-menu { position: relative; width: fit-content; margin: 0 0 1rem; }
 .version-menu summary { display: flex; align-items: center; gap: .4rem; min-height: var(--control, 44px); padding: 0 .75rem; border: 1px solid var(--field, currentColor); border-radius: var(--radius-s, .4rem); font-size: var(--t-s, .9rem); cursor: pointer; list-style: none; }
 .version-menu summary::-webkit-details-marker { display: none; }
-.version-menu summary::after { content: ""; width: .4em; height: .4em; margin: -.2em 0 0 .2em; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.version-menu summary::after { content: ""; width: .4em; height: .4em; margin: -.2em 0 0; margin-inline-start: .2em; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .version-menu[open] summary::after { margin-top: .2em; transform: rotate(-135deg); }
-.version-menu ul { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 100%; box-sizing: border-box; margin: 0; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius-s, .4rem); background: var(--bg); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .2); list-style: none; }
+.version-menu ul { position: absolute; z-index: 5; top: calc(100% + 4px); inset-inline-start: 0; min-width: 100%; box-sizing: border-box; margin: 0; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius-s, .4rem); background: var(--bg); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .2); list-style: none; }
 .version-menu li { margin: 0; }
 .version-menu a { display: flex; align-items: center; min-height: var(--control, 44px); padding: 0 .75rem; border-radius: var(--radius-s, .4rem); color: inherit; font-size: var(--t-s, .9rem); text-decoration: none; white-space: nowrap; }
 .version-menu a:hover { background: rgb(128 128 128 / .14); }
 .version-menu [aria-current] { font-weight: 700; }
-.version-menu a[aria-current]::after { content: "\2713" / ""; margin-left: .6rem; }
-.version-note { margin: 0 0 1rem; padding: .75rem 1rem; border: 1px solid var(--border); border-left: 4px solid var(--accent, currentColor); border-radius: var(--radius-s, .4rem); }
+.version-menu a[aria-current]::after { content: "\2713" / ""; margin-inline-start: .6rem; }
+.version-note { margin: 0 0 1rem; padding: .75rem 1rem; border: 1px solid var(--border); border-inline-start: 4px solid var(--accent, currentColor); border-radius: var(--radius-s, .4rem); }
 </style>
 <div class="docs-versions">
-{% if page.newer_docs %}<p class="version-note" role="note">This page is about version {{ page.docs_version }}. {% if page.newer_docs.same_page %}<a href="{{ page.newer_docs.url }}">Read it for version {{ page.newer_docs.name }}</a>, the latest.{% else %}The latest is <a href="{{ page.newer_docs.url }}">version {{ page.newer_docs.name }}</a>, which doesn't have this page.{% endif %}</p>{% endif %}
+{% if page.newer_docs %}<p class="version-note" role="note">{{ ui.old_version | replace("{version}", page.docs_version) }} <a href="{{ page.newer_docs.url }}">{% if page.newer_docs.same_page %}{{ ui.same_page_latest | replace("{version}", page.newer_docs.name) }}{% else %}{{ ui.other_page_latest | replace("{version}", page.newer_docs.name) }}{% endif %}</a></p>{% endif %}
 <details class="version-menu">
-  <summary>Version {{ page.docs_version }}</summary>
+  <summary>{{ ui.version | replace("{version}", page.docs_version) }}</summary>
   <ul>
-    {% for v in page.docs_versions %}<li><a href="{{ v.url }}"{% if v.current %} aria-current="true"{% endif %}>{{ v.name }}{% if v.latest %} (latest){% endif %}</a></li>
+    {% for v in page.docs_versions %}<li><a href="{{ v.url }}"{% if v.current %} aria-current="true"{% endif %}>{% if v.latest %}{{ ui.version_latest | replace("{version}", v.name) }}{% else %}{{ v.name }}{% endif %}</a></li>
     {% endfor %}
   </ul>
 </details>
@@ -971,23 +994,23 @@ const THEME_POST_HTML: str = r#"{% extends "base.html" %}
   <header class="post-header">
     <h1>{{ page.title }}</h1>
     <p class="post-meta">
-      {% if page.author or site.author %}<span>By {{ page.author | default(site.author) }}</span><span aria-hidden="true">·</span>{% endif %}
+      {% if page.author or site.author %}{% set author = page.author | default(site.author) %}<span>{{ ui.by | replace("{name}", author) }}</span><span aria-hidden="true">·</span>{% endif %}
       {% if page.date_human %}<time datetime="{{ page.date_iso }}">{{ page.date_human }}</time>{% endif %}
       {% if page.date_human and page.reading_time %}<span aria-hidden="true">·</span>{% endif %}
-      {% if page.reading_time %}<span>{{ page.reading_time }} min read</span>{% endif %}
+      {% if page.reading_time %}<span>{{ ui.min_read | replace("{n}", page.reading_time) }}</span>{% endif %}
       {% if page.reading_time and page.word_count %}<span aria-hidden="true">·</span>{% endif %}
-      {% if page.word_count %}<span>{{ page.word_count }} words</span>{% endif %}
+      {% if page.word_count %}<span>{{ ui.words | replace("{n}", page.word_count) }}</span>{% endif %}
     </p>
     {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
     {% if page.tag_links %}
-    <ul class="tags" aria-label="Tags">
+    <ul class="tags" aria-label="{{ ui.tags }}">
       {% for t in page.tag_links %}<li><a class="tag" href="{{ t.url }}">{{ t.name }}</a></li>{% endfor %}
     </ul>
     {% endif %}
   </header>
   {% if page.has_series %}
-  <aside class="series" aria-label="Series">
-    <p class="series-title">Series: {{ page.series_name }}</p>
+  <aside class="series" aria-label="{{ ui.series }}">
+    <p class="series-title">{{ ui.series_name | replace("{name}", page.series_name) }}</p>
     <ol>
       {% for item in page.series %}
       <li>{% if item.url != page.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}<span aria-current="page">{{ item.title }}</span>{% endif %}</li>
@@ -999,20 +1022,20 @@ const THEME_POST_HTML: str = r#"{% extends "base.html" %}
   <div class="prose">{{ page.content }}</div>
   {% if page.updated or page.markdown_url %}
   <footer class="post-footer">
-    {% if page.updated %}<p>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
-    {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">Read as Markdown</a></p>{% endif %}
+    {% if page.updated %}<p>{{ ui.updated }} <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+    {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>{% endif %}
   </footer>
   {% endif %}
 </article>
 {% if newer or older %}
-<nav class="post-nav" aria-label="Post navigation">
-  {% if newer %}<a class="post-nav-prev" href="{{ newer.url }}" rel="prev"><span>Newer</span>{{ newer.title }}</a>{% endif %}
-  {% if older %}<a class="post-nav-next" href="{{ older.url }}" rel="next"><span>Older</span>{{ older.title }}</a>{% endif %}
+<nav class="post-nav" aria-label="{{ ui.post_navigation }}">
+  {% if newer %}<a class="post-nav-prev" href="{{ newer.url }}" rel="prev"><span>{{ ui.newer }}</span>{{ newer.title }}</a>{% endif %}
+  {% if older %}<a class="post-nav-next" href="{{ older.url }}" rel="next"><span>{{ ui.older }}</span>{{ older.title }}</a>{% endif %}
 </nav>
 {% endif %}
 {% if page.related %}
 <section class="related" aria-labelledby="related-title">
-  <h2 id="related-title">Related posts</h2>
+  <h2 id="related-title">{{ ui.related_posts }}</h2>
   <ul class="related-list">
     {% for item in page.related %}
     <li class="post-card related-card">
@@ -1030,31 +1053,31 @@ const THEME_SEARCH_HTML: str = r#"{% extends "base.html" %}
 {% block content %}
 <header class="page-header">
   <h1>{{ page.title }}</h1>
-  <p class="lead">Type a word or two, or pick from the list below.</p>
+  <p class="lead">{{ ui.search_lead }}</p>
 </header>
 <form class="search-form" action="{{ site.search_url | default("/search/") }}" method="get" role="search">
-  <label for="search-input">Search {% if page.url == "/search/" %}this site{% else %}these docs{% endif %}</label>
+  <label for="search-input">{% if page.url == "/search/" %}{{ ui.search_site }}{% else %}{{ ui.search_these_docs }}{% endif %}</label>
   <div class="search-row">
-    <input id="search-input" name="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" autofocus>
-    <button class="button" type="submit">Search</button>
+    <input id="search-input" name="q" type="search" placeholder="{{ ui.search }}" autocomplete="off" enterkeyhint="search" autofocus>
+    <button class="button" type="submit">{{ ui.search }}</button>
   </div>
 </form>
-<p id="search-status" class="search-status" role="status" aria-live="polite">{% if search_entries %}All {{ search_entries | length }} pages.{% else %}Nothing indexed yet.{% endif %}</p>
+<p id="search-status" class="search-status" role="status" aria-live="polite">{% if search_entries %}{% set n = search_entries | length %}{{ ui.all_pages | replace("{n}", n) }}{% else %}{{ ui.nothing_indexed }}{% endif %}</p>
 <ul id="search-results" class="search-results" data-item="post-card search-result" data-title="post-card-title" data-tag="tag" data-text="post-card-excerpt">
   {% if search_entries | length > 200 %}{% for entry in search_entries %}<li><a href="{{ entry.url }}">{{ entry.title }}</a></li>{% endfor %}{% else %}
   {% for entry in search_entries %}
   <li class="post-card search-result">
     <a class="post-card-title" href="{{ entry.url }}">{{ entry.title }}</a>
-    <span class="tag">{{ entry.kind | default("page") }}</span>
+    <span class="tag">{{ entry.label | default(entry.kind) | default("page") }}</span>
     {% if entry.section %}<span class="tag">{{ entry.section }}</span>{% endif %}
     {% if entry.description %}<p class="post-card-excerpt">{{ entry.description }}</p>{% endif %}
   </li>
   {% else %}
-  <li class="empty">Nothing indexed yet.</li>
+  <li class="empty">{{ ui.nothing_indexed }}</li>
   {% endfor %}
   {% endif %}
 </ul>
-<noscript><p class="search-noscript">The list above has every page. The same data is in <a href="{{ site.search_index_url | default("/search-index.json") }}">search-index.json</a>.</p></noscript>
+<noscript><p class="search-noscript">{{ ui.search_list_note }} <a href="{{ site.search_index_url | default("/search-index.json") }}">search-index.json</a>.</p></noscript>
 <script>{{ search_script | safe }}</script>
 {% endblock %}
 "#
@@ -1064,10 +1087,10 @@ const THEME_TAG_HTML: str = r#"{% extends "base.html" %}
 {% block content %}
 <header class="page-header">
   <h1>{{ page.title }}</h1>
-  <p class="lead">{% if paginator and paginator.total_items %}{% if paginator.total_items == 1 %}1 post{% else %}{{ paginator.total_items }} posts{% endif %}{% else %}{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}{% endif %} tagged “{{ tag.name }}” · <a href="/tags/">All tags</a></p>
+  {% if paginator and paginator.total_items %}{% set n = paginator.total_items %}{% else %}{% set n = posts | length %}{% endif %}{% if n == 1 %}{% set count = ui.one_post %}{% else %}{% set count = ui.n_posts | replace("{n}", n) %}{% endif %}<p class="lead">{{ ui.tagged | replace("{posts}", count) | replace("{name}", tag.name) }} · <a href="/tags/">{{ ui.all_tags }}</a></p>
 </header>
 <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
-  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">No posts with this tag yet.</p>{% endfor %}
+  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_tagged_posts }}</p>{% endfor %}
 </div>
 {% include "partials/pagination.html" %}
 {% endblock %}
@@ -1084,7 +1107,7 @@ const THEME_TAGS_HTML: str = r#"{% extends "base.html" %}
   {% for t in tags %}<li><a class="tag" href="{{ t.url }}">{{ t.name }} <span class="tag-count">{{ t.count }}</span></a></li>{% endfor %}
 </ul>
 {% else %}
-<p class="empty">No tags yet.</p>
+<p class="empty">{{ ui.no_tags }}</p>
 {% endif %}
 {% endblock %}
 "#
@@ -1094,11 +1117,11 @@ const THEME_TOPIC_HTML: str = r#"{% extends "base.html" %}
 {% block content %}
 <header class="page-header">
   <h1>{{ page.title }}</h1>
-  <p class="lead">{% if (posts | length) == 1 %}1 post{% else %}{{ posts | length }} posts{% endif %}</p>
-  <p class="post-meta"><a href="/topics/">← All topics</a></p>
+  <p class="lead">{% set n = posts | length %}{% if n == 1 %}{{ ui.one_post }}{% else %}{{ ui.n_posts | replace("{n}", n) }}{% endif %}</p>
+  <p class="post-meta"><a href="/topics/">{% if site.text_dir == "rtl" %}→{% else %}←{% endif %} {{ ui.all_topics }}</a></p>
 </header>
 <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
-  {% for post in posts %}{% include "partials/post-card.html" with post=post %}{% else %}<p class="empty">No posts in this topic yet.</p>{% endfor %}
+  {% for post in posts %}{% include "partials/post-card.html" with post=post %}{% else %}<p class="empty">{{ ui.no_topic_posts }}</p>{% endfor %}
 </div>
 {% endblock %}
 "#
@@ -1107,7 +1130,7 @@ const THEME_TOPICS_HTML: str = r#"{% extends "base.html" %}
 {% block main_class %}container{% if site.theme.posts != "list" %} container-wide{% endif %}{% endblock %}
 {% block content %}
 <header class="page-header">
-  <h1>{{ page.title | default("Topics") }}</h1>
+  <h1>{{ page.title | default(ui.topics) }}</h1>
   {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
 </header>
 {% if topics %}
@@ -1115,9 +1138,9 @@ const THEME_TOPICS_HTML: str = r#"{% extends "base.html" %}
   {% for topic in topics %}
   <article class="card">
     <h2 class="card-title"><a href="{{ topic.url }}">{{ topic.name }}</a></h2>
-    <p class="post-meta">{{ topic.count }} {% if topic.count == 1 %}post{% else %}posts{% endif %}</p>
+    <p class="post-meta">{% if topic.count == 1 %}{{ ui.one_post }}{% else %}{{ ui.n_posts | replace("{n}", topic.count) }}{% endif %}</p>
     {% if topic.tags %}
-    <ul class="tags" aria-label="Tags">
+    <ul class="tags" aria-label="{{ ui.tags }}">
       {% for t in topic.tags %}<li><span class="tag">{{ t }}</span></li>{% endfor %}
     </ul>
     {% endif %}
@@ -1125,7 +1148,7 @@ const THEME_TOPICS_HTML: str = r#"{% extends "base.html" %}
   {% endfor %}
 </div>
 {% else %}
-<p class="empty">No topics yet.</p>
+<p class="empty">{{ ui.no_topics }}</p>
 {% endif %}
 {% endblock %}
 "#
@@ -1151,6 +1174,7 @@ priv fn write_theme(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoErro
     scaffold_write(dir, "templates/partials/header.html", THEME_PARTIALS_HEADER_HTML)?
     scaffold_write(dir, "templates/partials/icon-links.html", THEME_PARTIALS_ICON_LINKS_HTML)?
     scaffold_write(dir, "templates/partials/icon.html", THEME_PARTIALS_ICON_HTML)?
+    scaffold_write(dir, "templates/partials/language-menu.html", THEME_PARTIALS_LANGUAGE_MENU_HTML)?
     scaffold_write(dir, "templates/partials/look.html", THEME_PARTIALS_LOOK_HTML)?
     scaffold_write(dir, "templates/partials/menu-section.html", THEME_PARTIALS_MENU_SECTION_HTML)?
     scaffold_write(dir, "templates/partials/menu.html", THEME_PARTIALS_MENU_HTML)?
@@ -1169,5 +1193,5 @@ priv fn write_theme(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoErro
     scaffold_write(dir, "templates/tags.html", THEME_TAGS_HTML)?
     scaffold_write(dir, "templates/topic.html", THEME_TOPIC_HTML)?
     scaffold_write(dir, "templates/topics.html", THEME_TOPICS_HTML)?
-    37u64
+    38u64
 }

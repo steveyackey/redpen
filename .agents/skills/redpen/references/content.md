@@ -87,6 +87,19 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 - Never build a version by hand: the command also keeps the links of the copy in the copy. `redpen search` and the search index have only the current docs; look for old text with `grep` in `content/docs-versions/`.
 - `redpen remove` takes a page of an old version only by its full path or address.
 
+## Translations
+
+A site can be in several languages. `languages: [en, de]` in `site.yaml` lists them, the main one first; it keeps its addresses, and German is at `/de/`.
+
+1. `redpen new translation de` starts a language. Translate the texts in `content/translations/de/site.yaml` (title, menu, footer). Settings other than texts stay in the main `site.yaml`.
+2. `redpen new translation de docs/install` copies a page to `content/translations/de/docs/install.md` as a draft. Translate `title`, `description`, `sidebar_label`, and the body, then remove `draft: true`. Keep the file name, `translation_of`, code, and links as they are: a link to an original leads to the translation if there is one.
+3. `redpen check` lists docs that are missing, and translations whose original changed. After you brought one up to date, set `translation_of` to the value in the message. Don't set it without reading what changed.
+
+- Docs that are not translated show the original with a note; posts and pages are left out. So translate the pages that matter first, and don't copy pages without translating them.
+- When you rename an original, rename its translations in the same way. When you change its text, tell the person which translations are now behind, or update them too.
+- `ui` in either `site.yaml` changes a word of the theme, such as `ui: {search: Find}`, and gives the words of a language that redpen has none for; `check` says when it has none.
+- `redpen search --language de` and `redpen remove` with the full path work on translations. The visual editor does not edit them yet.
+
 ## Blog: tags, archive, topics
 
 - **Singular `tag`:** frontmatter `tag: "AI"` is appended to `tags` when non-empty and not already present; `tags` order is preserved. Each tag gets `/tags/<slug>/` (+ pagination). Extras like `readTime` and `tagColor` are arbitrary frontmatter exposed as `page.readTime`/`page.tagColor`.
