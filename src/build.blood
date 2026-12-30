@@ -120,7 +120,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     if trial is .None {
         list_tree("$root/${b.cfg.static_dir}", "", mut planned)
         for hashed in b.fingerprints.values() { planned.push(hashed[1u64..hashed.len()].clone()) }
-        old_manifest = announce_paths(out_root, old_manifest, planned)?
+        announce_paths(out_root, old_manifest, planned)?
     }
     let out = empty_output(out_root)
 
