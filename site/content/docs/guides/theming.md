@@ -158,7 +158,7 @@ Three files in `templates/partials/` are empty and are for you. redpen does not 
 | --- | --- |
 | `custom-head.html` | At the end of `<head>`: fonts, meta tags, or a [script you allow](../reference/audit.md#allow-your-own-scripts) |
 | `custom-top.html` | Above the top bar: an announcement, for example |
-| `custom-bottom.html` | Below the footer |
+| `custom-bottom.html` | Above the footer |
 
 You can also change any other template. The theme is made of small files, so you can replace the footer and leave the rest alone. `redpen update-theme` keeps your version of a file that you edited, and shows what is new in it.
 

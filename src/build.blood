@@ -514,7 +514,7 @@ priv fn output_jobs(b: SiteBuild) -> Vec<Job> {
     if has_blog_index(b) {
         for i in 0..b.blog_pages.len() { jobs.push(.Blog(i)) }
     }
-    if b.ts.templates.contains("tags.html") { jobs.push(.TagIndex) }
+    if has_tag_index(b.cfg, b.ts, b.tags) { jobs.push(.TagIndex) }
     if b.ts.templates.contains("tag.html") {
         for i in 0..b.tags.len() { jobs.push(.Tag(i)) }
     }
@@ -869,6 +869,11 @@ priv fn render_blog_page(b: SiteBuild, slice: PageSlice, mut out: SiteOutput) ne
 
 priv fn has_blog_index(b: SiteBuild) -> bool {
     !b.cfg.blog_path.is_empty() && b.ts.templates.contains("blog.html")
+}
+
+/// A site without a blog and without tags has no use for an empty list of tags.
+priv fn has_tag_index(cfg: SiteConfig, ts: TemplateSet, tags: Vec<TagBucket>) -> bool {
+    ts.templates.contains("tags.html") && (!cfg.blog_path.is_empty() || !tags.is_empty() || ts.links_tags)
 }
 
 priv fn tag_value(t: TagBucket) -> Value {

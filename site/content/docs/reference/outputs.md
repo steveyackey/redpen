@@ -17,7 +17,7 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 | `/<path>/index.html` | `content/pages/**/*.md` | `page.html` | One per non-home page; nested paths preserved; `.../index.md` maps to its directory |
 | `<blog_path>/index.html` | Synthetic | `blog.html` | `blog_path` non-empty and `blog.html` exists |
 | `<blog_path>/page/N/index.html` | Synthetic | `blog.html` | `posts_per_page` > 0 and more than one page of posts; `N` starts at 2 |
-| `tags/index.html` | Synthetic | `tags.html` | `tags.html` exists |
+| `tags/index.html` | Synthetic | `tags.html` | `tags.html` exists, and the site has a blog (`blog_path` is not empty) or tags |
 | `tags/<slug>/index.html` | Synthetic | `tag.html` | `tag.html` exists and a published post uses the tag |
 | `tags/<slug>/page/N/index.html` | Synthetic | `tag.html` | `paginate_tags: true`, `posts_per_page` > 0, and enough posts |
 | `topics/index.html` | Synthetic | `topics.html` | `topics` configured and `topics.html` exists |
@@ -30,6 +30,7 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 
 Notes:
 
+- `tags/index.html` is also written when a template of your own links to `/tags/`, so that the link works. This does not count the menu of the default theme, which shows the link only with a blog.
 - `blog_path: ""` disables the blog index and publishes posts at `/<slug>/`.
 - Drafts are filtered before any route is generated, so no draft HTML, listing entry, feed item, sitemap entry, search entry, llms entry, mirror, or redirect is written unless `--drafts` or `drafts: true`.
 - Hidden docs still produce their HTML page and Markdown mirror. They are omitted from navigation, pager, sitemap, search, and llms outputs.
@@ -90,7 +91,7 @@ Exclusions and ordering:
 - The home page is included in llms outputs and search only when `content/pages/index.md` exists; a synthetic home is not included. The home mirror still exists when mirrors are enabled.
 - `search-index.json` order: posts newest first, then pages (home first when `index.md` exists), then docs in navigation order (landing first). Entries exclude hidden, `search: false`, and (`sidebar: false` docs) pages.
 - In `search-index.json`, `url` is the address from the top of your site, such as `/guides/setup/`, and `permalink` is the full address from `base_url`. When `base_url` has a path, only `permalink` includes it.
-- `llms.txt` sections with no entries print a placeholder line ("No posts yet.", "No docs yet."). `## Feeds & tools` lists the RSS feed only when `feed_path` is set, the sitemap when enabled, `llms-full.txt`, `llms-small.txt`, and `search-index.json` when `search_index` is true.
+- `llms.txt` sections with no entries print a placeholder line ("No posts yet.", "No docs yet."). Without a blog (`blog_path: ""`) and without posts, there is no `## Posts` section. `## Feeds & tools` lists the RSS feed only when `feed_path` is set, the sitemap when enabled, `llms-full.txt`, `llms-small.txt`, and `search-index.json` when `search_index` is true.
 - Bundle headings use the site title, section title, description, canonical site URL, and each doc's title, URL, description, and raw body.
 
 ## Hosting files
