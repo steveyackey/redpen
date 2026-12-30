@@ -533,11 +533,11 @@ priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [Fil
     let parsed = std.tasks.par_map_dynamic(names, PAR_TILE, { rel =>
         let path = "$rel_dir/$rel"
         let r: Result<Option<Doc>, str> = try {
-            let src = source_text(match p.unsaved.get_view(path) {
-                .Some(u) => u.text.clone(),
-                .None => std.sys.Fs.read_text("${p.root}/$path")?,
-            })
-            .Ok(if is_whole_document(kind, rel, src) { .None } else { .Some(doc_from_source_with(kind, rel, src, prefix, excerpt_len, raw_html, own, version, place.lang)?) })
+            let found: Option<str> = match p.unsaved.get_view(path) {
+                .Some(u) => .Some(source_text(u.text.clone())),
+                .None => page_source("${p.root}/$path", kind, rel)?,
+            }
+            .Ok(if found is .Some(src) { .Some(doc_from_source_with(kind, rel, src, prefix, excerpt_len, raw_html, own, version, place.lang)?) } else { .None })
         } catch {
             std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
             std.Malformed { at } => .Err("$path: malformed input at byte $at"),

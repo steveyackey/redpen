@@ -580,8 +580,7 @@ pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: s
     } else { list_markdown(root, rel_dir, mut files)? }
     let loaded = std.tasks.par_map_dynamic(files, PAR_TILE, { f =>
         let r: Result<Option<Doc>, SiteError> = try {
-            let src = source_text(std.sys.Fs.read_text("$root/$rel_dir/$f")?)
-            .Ok(if is_whole_document(kind, f, src) { .None } else { .Some(doc_from_source_with(kind, f, src, blog_path, excerpt_len, allow_raw_html, ts, version, lang)?) })
+            .Ok(if page_source("$root/$rel_dir/$f", kind, f)? is .Some(src) { .Some(doc_from_source_with(kind, f, src, blog_path, excerpt_len, allow_raw_html, ts, version, lang)?) } else { .None })
         } catch {
             std.sys.IoError { kind: why, path } => .Err(.Io(std.sys.IoError { kind: why, path: path })),
             std.Malformed { at } => .Err(.Text(std.Malformed { at: at })),

@@ -64,7 +64,10 @@ fn LinkFiles.path_of(s: LinkFiles, from: LinkFrom) -> str {
 }
 
 pub fn LinkFiles.add(mut s: LinkFiles, from: LinkFrom, url: str) {
-    s.files.insert(s.path_of(from), url.clone())
+    // Links name a page in HTML as if it were in Markdown.
+    let path = s.path_of(from)
+    if is_html_page(from.kind, path) { path = "${path[0u64..path.len() - 5u64]}.md" }
+    s.files.insert(path, url.clone())
     let _ = s.urls.insert(address_key(url))
 }
 
