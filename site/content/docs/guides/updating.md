@@ -34,6 +34,8 @@ redpen update --undo
 
 redpen itself stays at the new version, which builds the site as it is now.
 
+The [visual editor](editor.md#get-a-newer-theme) shows your own pages before and after a newer theme, and can write it and take it back too.
+
 ## What is safe
 
 - **Your work stays.** An update changes only theme files that you have not edited, and the line `redpen:` in `site.yaml`. It never touches your content, other settings, images, or a template that you changed. [What to do with files that you edited](theming.md#files-that-you-edited) is in the theming guide.

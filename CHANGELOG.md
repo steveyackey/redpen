@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.29.0](https://github.com/steveyackey/redpen/compare/v0.28.1...v0.29.0) (2026-12-30)
+
+### Features
+
+* **editor:** see every page with a newer theme before you update the site ([e96b50a](https://github.com/steveyackey/redpen/commit/e96b50a4f2c0ac8c6d26f21810ee2f446c0d55f2))
+
+### Bug Fixes
+
+* **editor:** keep pages that move on by themselves in the comparison ([94e1ad5](https://github.com/steveyackey/redpen/commit/94e1ad57cde49d81c1368e3254a24612565275ba))
+* **editor:** offer an update only when it shows, and undo only the editor's own ([9b16757](https://github.com/steveyackey/redpen/commit/9b167573e9d1104a3d3c82ced4771d36e6a4a8f3))
+* **editor:** stop asking for a page of the comparison when redpen has ended ([d0f2404](https://github.com/steveyackey/redpen/commit/d0f24043c90633017a22b244c23ff58702e09988))
+
 ## [0.28.1](https://github.com/steveyackey/redpen/compare/v0.28.0...v0.28.1) (2026-12-30)
 
 ### Bug Fixes
