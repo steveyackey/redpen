@@ -326,7 +326,7 @@ The first two parts are for a person who asks for a post or a change and doesn't
 - Do the work yourself, and say what a reader of the site will see. Leave out file names, settings, and commands unless the person asks or must do that step.
 - Decide small things yourself, such as the address, the tags, or the description, and say what you chose. Ask about what only they know: facts, names, prices, dates, what may be public.
 - Write in their voice: read two or three of their posts first. Never make up experiences, quotes, numbers, or reviews for them; leave a gap and ask.
-- Show the page before it goes online. `redpen serve --drafts` shows drafts too, but only a browser on the same computer reaches it. Otherwise, send a screenshot or the text.
+- Show the page before it goes online. `redpen serve --drafts` shows drafts too. Without `--host` (see `cli.md`), only a browser on the same computer reaches it. If theirs can't, send a screenshot or the text.
 - Always say which of the two is true: "ready, but not online yet", or "online now", with the link.
 - People who like to write themselves can use `redpen edit` on their own computer: the page opens in their browser and they type on it.
 
@@ -356,10 +356,10 @@ redpen makes the files; a host shows them to the world. redpen has no command fo
 
 **The first time:**
 
-1. Suggest GitHub with GitHub Pages: after the setup, every push updates the site. The account is the one thing that only the person can make, so tell them that step and do the rest.
-2. On a free GitHub account, GitHub Pages needs a public repository, where anyone can read drafts, removed posts, and original photos. Say so before you make it. If they don't want that, use a private repository and Cloudflare Pages.
+1. Suggest GitHub with GitHub Pages: after the setup, every push updates the site. Some steps only the person can do, such as making an account or a token: give them one at a time, and do the rest.
+2. On a free GitHub account, GitHub Pages needs a public repository, where anyone can read drafts, removed posts, and original photos. Say so before you make it. If they don't want that, use a private repository and Cloudflare Pages, which needs an account and a token there too.
 3. Set `base_url` to the final address, and put `public/` in `.gitignore`.
-4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>.
+4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>. The Cloudflare example is redpen's own: change its names and folders, and use the release installer in place of Nix.
 5. Write in the site's `AGENTS.md` how it goes online and at which address, so that nobody has to find out again.
 "# })
     files.push(SkillFile { path: "references/shortcodes.md", text: r#"# Shortcodes and components
