@@ -58,7 +58,7 @@ test "page text: a preview lets go of it, after every page was shown and after a
             let _ = Preview.refresh(mut p)
         }
         // A build keeps all text, so it shows what a page has to look like, and which links are broken (A5).
-        assert tx_broken(shown_broken_links(mut p)) == tx_broken(broken_links(load_site(root, p.force_drafts)?, root, p.assets))
+        assert problem_lines(ed_call(mut p, "GET", "/_redpen/api/problems", "").1) == tx_broken(broken_links(load_site(root, p.force_drafts)?, root, p.assets))
         assert tx_held(p) == Vec.new<str>()
         let _ = build_site(root, .None, p.force_drafts)?
         let shown = pv_outputs(mut p)?
