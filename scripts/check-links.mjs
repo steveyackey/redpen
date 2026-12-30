@@ -1,0 +1,68 @@
+// Links that cannot break unnoticed, in the visual editor in headless Chrome with real clicks and keys: renaming a
+// heading, undoing it, the list of problems, and moving a page to the trash that others link to.
+// Usage: node scripts/check-links.mjs path/to/redpen   (CHROME=path/to/chrome for another browser)
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { sleep } from "./browser.mjs";
+import { editorCheck } from "./editor-check.mjs";
+
+const { redpen, work, failures, send, on, run, size, press, open, until, expect, click, row, button, settled, end } = await editorCheck("links", 1);
+const site = path.join(work, "site");
+const file = (name) => path.join(site, "content/docs", name);
+const read = (name) => fs.readFileSync(file(name), "utf8");
+const put = (name, title, body) => fs.writeFileSync(file(name), `---\ntitle: ${title}\n---\n\n${body}\n`);
+const soon = async (what, test) => { for (let i = 0; i < 100; i++) { if (test()) return; await sleep(50); } throw new Error("this never happened: " + what); };
+
+try {
+  await size(1440, 900);
+  execFileSync(redpen, ["new", site], { stdio: "ignore" });
+  put("target.md", "Target", "Words.\n\n## Set up\n\nMore words.");
+  put("source.md", "Source", "See [the steps](target.md#set-up).\n\n`[code](target.md#set-up)`");
+  put("broken.md", "Broken", "See [nothing](gone.md).");
+  const target = read("target.md"), source = read("source.md");
+  await open(site, "content/docs/target.md");
+  await settled("content/docs/target.md");
+
+  // ---- Renaming a heading (LA1, LN1, LN2) -------------------------------------
+  const asked = [];
+  on("Network.requestWillBeSent", ({ request }) => { if (request.url.endsWith("/api/headings")) asked.push(request.url); });
+  await send("Network.enable", {});
+  const at = await run('const f = document.querySelector("#page"), h = [...f.contentDocument.querySelectorAll("[data-rp-root] h2")].find((h) => h.textContent.includes("Set up")); h.scrollIntoView({ block: "center", behavior: "instant" }); const a = f.getBoundingClientRect(), r = h.getBoundingClientRect(); return { x: a.x + r.x + 20, y: a.y + r.y + r.height / 2 }');
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+  await press("End", "End", 35);
+  for (const letter of " it") { await send("Input.insertText", { text: letter }); await sleep(20); }
+  await soon("the heading is saved", () => read("target.md").includes("## Set up it"));
+  await sleep(300);
+  expect("the other page while the heading is typed", read("source.md"), source);
+  expect("requests while the heading is typed", asked.length, 0);
+  await press("ArrowDown", "ArrowDown", 40);
+  await soon("the link follows", () => read("source.md") !== source);
+  expect("the other page after the caret left", read("source.md"), source.replace("(target.md#set-up).", "(target.md#set-up-it)."));
+  await sleep(300);
+  expect("requests for one heading", asked.length, 1);
+  await click(button("Undo", "#toasts"));
+  await soon("one Undo takes back the links and the heading", () => read("source.md") === source && read("target.md") === target);
+
+  // ---- Problems -------------------------------------------------------------------
+  await click('document.querySelector("#problems")');
+  await click('[...document.querySelectorAll("#dialog button, #dialog a")].find((a) => a.textContent.includes("gone.md"))');
+  await settled("content/docs/broken.md");
+  await until("the broken link is marked on the page", 'return document.querySelector("#page").contentDocument.querySelector("[data-rp-root] a[data-rp-broken]")?.textContent === "nothing"');
+  put("broken.md", "Broken", "All fine.");
+  await until("without problems there is no button for them", 'return document.querySelector("#problems").hidden');
+
+  // ---- The trash says who links to a page ---------------------------------------------
+  await click(row("Target"));
+  await settled("content/docs/target.md");
+  await click(button("Move to trash", "#details"));
+  await until("the pages that link here are named first", 'return document.querySelector("#dialog").open && document.querySelector("#dialog").textContent.includes("Source")');
+  expect("the page is still there while it asks", fs.existsSync(file("target.md")), true);
+  for (const width of [320, 1440]) {
+    await size(width, 900);
+    expect("nothing is wider than the window at " + width, await run("return document.documentElement.scrollWidth <= innerWidth"), true);
+  }
+} catch (error) {
+  failures.push(error.message);
+}
+await end("links ok");
