@@ -24,6 +24,8 @@ priv fn broken_reason(b: BrokenLink) -> str {
 priv struct LinkGoals {
     routes: Map<str, Job>
     files: Set<str>
+    /// Redirects for more than one address.
+    patterns: Vec<str>
     drafts: Set<str>
     /// Whether an output has an id, for those asked before.
     asked: Map<str, bool>
@@ -45,14 +47,15 @@ priv fn current_docs(b: SiteBuild) -> Vec<Doc> {
 
 /// The broken links of all pages in `b`. `root` is the folder of the site and `files` are its static files.
 /// Published pages may not lead to a draft, also when drafts are shown.
-priv fn broken_links(b: SiteBuild, root: str, files: Set<str>, others: Set<str> = Set.new()) -> Vec<BrokenLink> needs { std.sys.Fs } {
+priv fn broken_links(b: SiteBuild, root: str, files: Set<str>, others: Set<str> = Set.new(), patterns: Vec<str> = Vec.new()) -> Vec<BrokenLink> needs { std.sys.Fs } {
     let docs = site_docs(b)
-    let goals = LinkGoals { routes: Map.new(), files: files.clone(), drafts: Set.new(), asked: Map.new() }
+    let goals = LinkGoals { routes: Map.new(), files: files.clone(), patterns: patterns.clone(), drafts: Set.new(), asked: Map.new() }
     // From the site of a language, links lead to the whole main site as well.
     for rel in others.items_view() { goals.files.insert(rel.clone()) }
     for job in build_jobs(b) { for rel in job_paths(b, job) { goals.routes.insert(rel.clone(), job) } }
     for i in 0..b.languages.len() { for rel in planned_paths(b.languages[i], build_jobs(b.languages[i])) { goals.files.insert(rel.clone()) } }
     for rule in redirect_sources("$root/${b.cfg.static_dir}") { goals.files.insert(audit_resolve_target("", rule)) }
+    goals.patterns.append_move(redirect_patterns("$root/${b.cfg.static_dir}"))
     for d in docs {
         for a in d.aliases { goals.files.insert(audit_resolve_target("", percent_decode(normalize_url(a)))) }
         if d.draft && !b.cfg.include_drafts { goals.drafts.insert(d.output_path.clone()) }
@@ -83,7 +86,7 @@ priv fn broken_links(b: SiteBuild, root: str, files: Set<str>, others: Set<str> 
             }
         }
     }
-    for i in 0..b.languages.len() { out.append_move(broken_links(b.languages[i], "$root/-", files, everything)) }
+    for i in 0..b.languages.len() { out.append_move(broken_links(b.languages[i], "$root/-", files, everything, goals.patterns)) }
     out
 }
 
@@ -94,10 +97,11 @@ priv fn missing_part(b: SiteBuild, mut goals: LinkGoals, d: Doc, value: str) -> 
     let path = percent_decode(value[0u64..std.num.min(path_end(value), hash)].clone())
     let there = if path.is_empty() { d.output_path.clone() } else { audit_resolve_target(d.output_path, path) }
     if !path.is_empty() && !(goals.routes.contains(there) || goals.files.contains(there)) {
+        let first = there.clone()
         // Typed with the path of the site.
         let own = if b.path.at.is_empty() { "" } else { below_path(percent_decode(b.path.at), path) ?? "" }
         there = if own.is_empty() { "" } else { audit_resolve_target("", own) }
-        if there.is_empty() || !(goals.routes.contains(there) || goals.files.contains(there)) { return "page" }
+        if there.is_empty() || !(goals.routes.contains(there) || goals.files.contains(there)) { return if is_redirected(goals.patterns, there) || is_redirected(goals.patterns, first) { "" } else { "page" } }
     }
     if !d.draft && goals.drafts.contains(there) { return "draft" }
     if hash + 1u64 >= value.len() || !there.ends_with(".html") { return "" }

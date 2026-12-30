@@ -83,6 +83,8 @@ Some **bold**, *italic*, and `inline code`.
 
 Heading ids come from `pkg/md`. Punctuation and repeated hyphens can produce different slugs than other generators, so after migrating content run `redpen audit`; it reports stale `#fragment` links.
 
+To choose the id yourself, for example to keep an address that other sites link to, write it at the end of the heading: `## Set it up {#setup}`. It does not show on the page, in the table of contents, or in search. An id has no spaces, quotes, or `<>&#{}` in it.
+
 ## Excerpts and reading time
 
 - If frontmatter sets `excerpt`, that text is used.
@@ -110,6 +112,8 @@ Raw HTML in Markdown is escaped by default. Tags such as `<kbd>` or `<div>` appe
 {{< callout type="warning" title="Trusted content only" >}}
 Enable raw HTML per trusted document with `raw_html: true` in frontmatter, or per build with `allow_raw_html: true` in `site.yaml`. Both disable Markdown's safe HTML filtering and pass markup through without sanitizing. Never enable them for user-submitted or untrusted Markdown. Prefer [shortcodes](shortcodes.md) or template markup.
 {{< /callout >}}
+
+A `<script>`, `<style>`, or `<iframe>` goes through too. Start it on a line of its own, because in the middle of a paragraph Markdown changes what is inside it. `redpen audit` reports scripts that [`allowed_scripts`](../reference/site-config.md) does not name.
 
 When raw HTML is enabled, shortcodes, syntax highlighting, and TOC extraction still run. Markdown mirrors and `llms*.txt` keep the HTML as written, without shortcode tags. So does the search `text`.
 

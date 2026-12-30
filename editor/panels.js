@@ -625,10 +625,11 @@ async function redrawCode(element) {
 
 const attributesOf = (element) => JSON.parse(element.dataset.rpAttrs ?? '{}');
 
+/** The opening tag of a shortcode. Only what would end the value, or read as an entity, is written as one. */
 function openTag(name, attributes) {
   const parts = Object.entries(attributes).filter(([, value]) => value !== '' && value !== null && value !== undefined).map(([key, value]) => {
-    const text = String(value).replace(/\s*\n\s*/g, ' ').replaceAll('>}}', '>} }');
-    return ' ' + key + '=' + (text.includes('"') ? (text.includes("'") ? '"' + text.replaceAll('"', '”') + '"' : "'" + text + "'") : '"' + text + '"');
+    const text = String(value).replace(/\s*\n\s*/g, ' ').replace(/&(?!lt;)(?=#?\w+;)/g, '&amp;').replaceAll('>}}', '&gt;}}');
+    return ' ' + key + '=' + (text.includes('"') && !text.includes("'") ? "'" + text + "'" : '"' + text.replaceAll('"', '&quot;') + '"');
   });
   return '{{< ' + name + parts.join('') + ' >}}';
 }

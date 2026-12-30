@@ -404,7 +404,7 @@ priv fn read_config(mut p: Preview) needs { std.sys.Fs } {
     let read: Result<SiteConfig, str> = try { .Ok(load_config(p.root)?) } catch {
         std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
         std.Malformed { at } => .Err("site.yaml: malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => .Err("site.yaml: yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => .Err(yaml_error_text(line, col, msg)),
     }
     match move read {
         .Ok(cfg) => {
@@ -540,7 +540,7 @@ priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [Fil
         } catch {
             std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
             std.Malformed { at } => .Err("$path: malformed input at byte $at"),
-            yaml.Error { line, col, msg, .. } => .Err("$path: yaml error at line $line, column $col: $msg"),
+            yaml.Error { line, col, msg, .. } => .Err(yaml_error_in(path, line, col, msg).msg),
         }
         r
     })

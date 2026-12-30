@@ -1,0 +1,126 @@
+/// Raw HTML on pages that allow it.
+///
+/// The Markdown package follows GitHub, which shows nine tags as text even where raw HTML is allowed: it
+/// turns their `<` into `&lt;`. This file turns it back, and leaves the `&lt;` that somebody wrote alone.
+namespace redpen
+
+const HELD_BACK: [str; 9] = ["title", "textarea", "style", "xmp", "iframe", "noembed", "noframes", "script", "plaintext"]
+
+/// Stands between a written `&lt;` and the name of such a tag while the Markdown is read. Unicode keeps
+/// these characters for use inside programs, and `without_raw_marks` takes them out of what people write.
+const WRITTEN_LT: str = "\u{fdd0}"
+/// Stands for a `<` in a script or a style until the page is whole, so that nothing takes it for a tag.
+const CODE_LT: str = "\u{fdd1}"
+/// Stands before an id that a heading asks for, until all ids of the page are known.
+const ASKED_ID: str = "\u{fdd2}"
+
+priv fn without_raw_marks(body: str) -> str {
+    // All three begin with the same two bytes.
+    if !body.contains("\u{fdd0}") && !body.contains("\u{fdd1}") && !body.contains("\u{fdd2}") { return body.clone() }
+    body.replace("\u{fdd0}", "").replace("\u{fdd1}", "").replace("\u{fdd2}", "")
+}
+
+/// The name of the tag at `at`, after its `<` or `&lt;` and a slash, when it is one that is held back.
+priv fn held_back(s: str, at: u64) -> str {
+    let from = if at < s.len() && s.byte(at) == '/' { at + 1u64 } else { at }
+    let end = from
+    while end < s.len() && end - from < 10u64 && is_ascii_alpha(s.byte(end)) { end += 1u64 }
+    if end == from || (end < s.len() && !is_ws(s.byte(end)) && s.byte(end) != '>' && s.byte(end) != '/') { return "" }
+    let name = ascii_lower(s[from..end])
+    for known in HELD_BACK { if name == known { return name } }
+    ""
+}
+
+/// `src` with a mark in each `&lt;script` and the like that somebody wrote, to know them from the others.
+priv fn mark_written_tags(src: str) -> str {
+    if !src.contains("&lt;") { return src.clone() }
+    let out = std.text.with_capacity(src.len() + 32u64)
+    let from: u64 = 0u64
+    while find_from(src, from, "&lt;") is .Some(at) {
+        let end = at + 4u64
+        out.push(src[from..end])
+        if !held_back(src, end).is_empty() { out.push(WRITTEN_LT) }
+        from = end
+    }
+    out.push(src[from..src.len()])
+    out
+}
+
+/// The end of the tag whose name starts at `at`, behind its `>`. A `>` in quotes does not end it.
+priv fn raw_tag_end(html: str, at: u64) -> u64 {
+    let i = at
+    let quote: u8 = 0u8
+    while i < html.len() {
+        let b = html.byte(i)
+        if quote != 0u8 { if b == quote { quote = 0u8 } } else if b == '>' { return i + 1u64 } else if (b == '"' || b == '\'') && i > at && html.byte(i - 1u64) == '=' { quote = b }
+        i += 1u64
+    }
+    html.len()
+}
+
+/// Whether what follows is the inside of a tag: text that was escaped has no `"` and no `>` before the next tag.
+priv fn is_live_tag(html: str, at: u64) -> bool {
+    for i in at..html.len() {
+        let b = html.byte(i)
+        if b == '<' { return false }
+        if b == '>' || b == '"' { return true }
+    }
+    false
+}
+
+/// The rendered `html` of a page that allows raw HTML, with the tags that the Markdown package held back.
+priv fn let_tags_through(html: str) -> str {
+    if !html.contains("&lt;") { return html.replace(WRITTEN_LT, "") }
+    let out = std.text.with_capacity(html.len())
+    let from: u64 = 0u64
+    let i: u64 = 0u64
+    while i < html.len() {
+        let b = html.byte(i)
+        if b == '<' {
+            // What stands in the attributes of a tag is no tag. In a comment there are none either.
+            let next = if i + 1u64 < html.len() { html.byte(i + 1u64) } else { ' ' }
+            if html.matches_at(i, "<!--") { i = (find_from(html, i + 4u64, "-->") ?? html.len() - 3u64) + 3u64 } else if is_ascii_alpha(next) || next == '/' { i = raw_tag_end(html, i + 1u64) } else { i += 1u64 }
+            continue
+        }
+        if b != '&' || !html.matches_at(i, "&lt;") {
+            i += 1u64
+            continue
+        }
+        let name = held_back(html, i + 4u64)
+        if name.is_empty() || !is_live_tag(html, i + 4u64) {
+            i += 4u64
+            continue
+        }
+        let end = raw_tag_end(html, i + 4u64)
+        out.push(html[from..i])
+        out.push("<")
+        out.push(html[i + 4u64..end])
+        from = end
+        if html.byte(i + 4u64) != '/' {
+            // Up to its closing tag it holds text, not tags.
+            let close = end
+            while close < html.len() {
+                close = find_from(html, close, "&lt;/") ?? html.len()
+                if close == html.len() || held_back(html, close + 4u64) == name { break }
+                close += 5u64
+            }
+            push_code_text(mut out, html[end..close])
+            from = close
+        }
+        i = from
+    }
+    out.push(html[from..html.len()])
+    out.replace(WRITTEN_LT, "")
+}
+
+priv fn push_code_text(mut out: str, text: str) {
+    let from: u64 = 0u64
+    for i in 0..text.len() {
+        let held = text.byte(i) == '&' && text.matches_at(i, "&lt;") && !held_back(text, i + 4u64).is_empty()
+        if !held && text.byte(i) != '<' { continue }
+        out.push(text[from..i])
+        out.push(CODE_LT)
+        from = if held { i + 4u64 } else { i + 1u64 }
+    }
+    out.push(text[from..text.len()])
+}

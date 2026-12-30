@@ -132,6 +132,53 @@ test "optimize: a second run over a directory changes nothing" {
 }
 
 /// `png` with `data` in a chunk `name` behind its header, or before its end.
+/// Dots of two colours in no order: a small file, until scaling mixes the colours.
+priv fn opt_dots(w: u32, h: u32, seed: u64) -> image.Image {
+    let img = opt_picture(w, h)
+    let at = seed % 2147483646u64 + 1u64
+    for i in 0..img.pixels.len() / 4u64 {
+        at = (at * 48271u64) % 2147483647u64
+        let dark = at / 1000u64 % 2u64 == 0u64
+        for c in 0u64..3u64 { img.pixels[i * 4u64 + c] = if dark { 20u8 } else { 230u8 } }
+    }
+    img
+}
+
+test "optimize: a picture that would grow when scaled keeps its size (issue 30)" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        let png = opt_with_chunk(image.png_encode(opt_dots(400u32, 300u32, 1u64))?, "eXIf", opt_exif(1u8), false)
+        std.sys.Fs.write("/s/dots.png", png)?
+        let options = ShrinkOptions { max_width: 300 }
+        let .Some(p) = prepare_image(png, options) else { fail std.NotFound {} }
+        assert image.png_encode(p.img)?.len() > png.len()
+        let done = optimize_file("/s", "dots.png", options, false)?
+        assert done.after < done.before && std.sys.Fs.read("/s/dots.png")?.len() == done.after
+        assert image.decode(std.sys.Fs.read("/s/dots.png")?, IMAGE_CAPS)?.pixels == opt_dots(400u32, 300u32, 1u64).pixels
+        // Its WebP copy shows the same picture in the same size.
+        if done.webp is .Some(n) { assert n < done.after && image.inspect(std.sys.Fs.read("/s/dots.webp")?, IMAGE_CAPS)?.w == 400u32 }
+        assert !optimize_file("/s", "dots.png", options, false)?.changed
+        // An upload never grows either.
+        let .Some((upload, _)) = shrink_image(png, options) else { fail std.NotFound {} }
+        assert upload.len() < png.len() && image.inspect(upload, IMAGE_CAPS)?.w == 400u32
+    }
+}
+
+test "optimize: scaling never makes a file larger, across seeds" (seed: u64) {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        let w = (40u64 + seed % 90u64).to_u32()
+        let img = if seed % 3u64 == 0u64 { opt_picture(w, 40u32) } else { opt_dots(w, 40u32, seed) }
+        let jpeg = seed % 2u64 == 0u64
+        let name = if jpeg { "a.jpg" } else { "a.png" }
+        let d = if jpeg { image.jpeg_encode_420(img, (5u64 + seed / 7u64 % 90u64).to_u32())? } else { image.png_encode(img)? }
+        std.sys.Fs.write("/s/$name", d)?
+        let done = optimize_file("/s", name, ShrinkOptions { max_width: (20u64 + seed / 11u64 % 90u64).to_u32() }, false)?
+        assert done.after <= d.len() && std.sys.Fs.read("/s/$name")?.len() == done.after
+        if shrink_image(d, ShrinkOptions { max_width: 30 }) is .Some(out) { assert out.0.len() <= d.len() }
+    }
+}
+
 priv fn opt_with_chunk(png: Vec<u8>, name: str, data: Vec<u8>, last: bool) -> Vec<u8> {
     let chunk = std.bytes.Bytes.new()
     chunk.push_str(name)

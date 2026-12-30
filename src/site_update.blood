@@ -45,7 +45,7 @@ priv fn plan_site_update(root: str, before: Option<str>, tmp: str) -> SiteUpdate
     } catch {
         std.sys.IoError { kind, path } => fail std.sys.IoError { kind: kind, path: path },
         std.Malformed { at } => u.refusal = "site.yaml: malformed input at byte $at",
-        yaml.Error { line, col, msg, .. } => u.refusal = "site.yaml: yaml error at line $line, column $col: $msg",
+        yaml.Error { line, col, msg, .. } => u.refusal = yaml_error_text(line, col, msg),
     }
     u
 }

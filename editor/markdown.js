@@ -157,6 +157,9 @@ function inlineTokens(nodes, context) {
         out.push(...inner.tokens, { type: 'close', text: mark, mark });
       }
       if (inner.after) out.push({ type: 'text', text: inner.after });
+    } else if (!context.paste && (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'TEXTAREA')) {
+      // On a page that allows HTML. What is inside is not Markdown.
+      out.push({ type: 'raw', text: node.outerHTML });
     } else if (tag === 'INPUT' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE') {
       continue;
     } else if (context.paste || tag === 'SPAN' || tag === 'FONT' || tag === 'LABEL' || tag === 'A' && context.link || isBlock(node)) {
@@ -355,7 +358,9 @@ function plainBlock(element, context = {}) {
   if (isCode(element)) return codeMarkdown(element);
   if (/^H[1-6]$/.test(tag)) {
     const text = inlineMarkdown(element.childNodes, { ...context, oneLine: true });
-    return text ? '#'.repeat(Number(tag[1])) + ' ' + text.replace(/(^|\s)(#+)$/, '$1\\$2') : null;
+    // The id that the author gave it does not show in the page.
+    const anchor = !context.paste && element.dataset.rpAnchor ? ' {#' + element.dataset.rpAnchor + '}' : '';
+    return text ? '#'.repeat(Number(tag[1])) + ' ' + (anchor ? text + anchor : text.replace(/(^|\s)(#+)$/, '$1\\$2')) : null;
   }
   if (tag === 'UL' || tag === 'OL') return listItems(element).length ? listMarkdown(element, context) : null;
   if (tag === 'BLOCKQUOTE') {

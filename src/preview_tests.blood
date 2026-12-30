@@ -159,7 +159,7 @@ test "preview: a broken source is reported by name and the fix is picked up" {
         let p = Preview.open(root, false)
         write_text_file(root, "content/posts/p2.md", "---\ntitle: [oops\n---\n")?
         assert Preview.refresh(mut p) == .Pages
-        assert (p.error ?? "").starts_with("content/posts/p2.md: yaml error at line ")
+        assert (p.error ?? "").starts_with("content/posts/p2.md:")
         assert Preview.refresh(mut p) == .Unchanged
         // Another file changes while the first is still broken: neither edit may be lost.
         pv_write(root, "posts/p4.md", "title: Four\ndate: 2026-01-04", "Edited meanwhile.")?
@@ -173,7 +173,7 @@ test "preview: a broken source is reported by name and the fix is picked up" {
         std.sys.Fs.remove("$root/content/pages/clash.md")?
         assert Preview.refresh(mut p) == .Pages
         write_text_file(root, "site.yaml", "title: [\n")?
-        assert Preview.refresh(mut p) == .Pages && (p.error ?? "").starts_with("site.yaml: ")
+        assert Preview.refresh(mut p) == .Pages && (p.error ?? "").starts_with("site.yaml:")
         write_text_file(root, "site.yaml", "title: Back\n")?
         assert Preview.refresh(mut p) == .Pages
         write_text_file(root, "templates/post.html", "{% if %}")?

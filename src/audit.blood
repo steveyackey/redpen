@@ -378,7 +378,6 @@ priv fn audit_path_is_dir(p: str) -> bool {
     tail == "." || tail == ".."
 }
 
-/// Resolve an internal URL path relative to the output file `current_rel`.
 /// Exact paths that `_redirects` answers, so links to them are not broken.
 priv fn redirect_sources(out_root: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = Vec.new()
@@ -391,6 +390,7 @@ priv fn redirect_sources(out_root: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
+/// Resolve an internal URL path relative to the output file `current_rel`.
 priv fn audit_resolve_target(current_rel: str, path_part: str) -> str {
     let stack: Vec<str> = Vec.new()
     if !path_part.starts_with("/") {
@@ -509,7 +509,7 @@ struct LinkAudit {
 }
 
 /// Follow the links of one page.
-priv fn audit_links(page: PageAudit, at: str, decoded_at: str, all_files: Set<str>, ids_by_page: Map<str, Set<str>>) -> LinkAudit {
+priv fn audit_links(page: PageAudit, at: str, decoded_at: str, all_files: Set<str>, patterns: Vec<str>, ids_by_page: Map<str, Set<str>>) -> LinkAudit {
     let out = LinkAudit { checked: 0, problems: Vec.new(), outside: Vec.new() }
     // Menus repeat their links, so most addresses come more than once.
     let good: Set<str> = Set.new()
@@ -533,13 +533,14 @@ priv fn audit_links(page: PageAudit, at: str, decoded_at: str, all_files: Set<st
             path_part = own
         }
         let target = if path_part.is_empty() { page.rel.clone() } else { audit_resolve_target(page.rel, path_part) }
-        if target.is_empty() || !all_files.contains(target) {
+        if target.is_empty() || !(all_files.contains(target) || is_redirected(patterns, target)) {
             out.problems.push("${page.rel}: broken link \"$raw\"")
             continue
         }
         if hash + 1u64 < v.len() && target.ends_with(".html") {
             let frag = v[hash + 1u64..v.len()].clone()
-            let there = if ids_by_page.get_view(target) is .Some(ids) { ids.contains(frag) || ids.contains(percent_decode(frag)) } else { false }
+            // An address that is redirected has no page here to look in.
+            let there = if ids_by_page.get_view(target) is .Some(ids) { ids.contains(frag) || ids.contains(percent_decode(frag)) } else { true }
             if !there {
                 out.problems.push("${page.rel}: missing fragment \"#$frag\" in \"$target\"")
                 continue
@@ -569,6 +570,7 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     for f in files { all_files.insert(f.clone()) }
     for f in elsewhere { all_files.insert(f.clone()) }
     for source in redirect_sources(out_root) { all_files.insert(audit_resolve_target("", source)) }
+    let patterns = redirect_patterns(out_root)
     html_files.sort()
 
     let problems: Vec<str> = Vec.new()
@@ -598,7 +600,7 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     }
 
     let links_checked: u64 = 0
-    for found in move std.tasks.par_map_dynamic(pages, AUDIT_TILE, { p => audit_links(p, at, decoded_at, all_files, ids_by_page) }) {
+    for found in move std.tasks.par_map_dynamic(pages, AUDIT_TILE, { p => audit_links(p, at, decoded_at, all_files, patterns, ids_by_page) }) {
         links_checked += found.checked
         problems.append_move(found.problems)
         for (raw, page) in found.outside {

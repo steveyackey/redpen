@@ -7,7 +7,7 @@ import path from "node:path";
 import { sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
-const { redpen, work, send, run, size, press, open, until, expect, click, button, settled, end } = await editorCheck("changes", 2);
+const { redpen, work, send, run, size, press, open, until, expect, click, button, settled, end, reach } = await editorCheck("changes", 2);
 const site = path.join(work, "site");
 const file = path.join(site, "content/docs/page.md");
 const read = () => fs.readFileSync(file, "utf8");
@@ -33,6 +33,7 @@ try {
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   write(start);
+  await reach(["openTag"]);
   await open(site, "content/docs/page.md");
   await settled("content/docs/page.md");
 
@@ -496,6 +497,17 @@ try {
   expect("it was a version with an error", await run("return window.answered"), 422);
   expect("the other page has its own text", await run('return document.querySelector("#source").value'), fs.readFileSync(third, "utf8"));
   await run("window.fetch = real; return 1");
+
+  // ---- What the page does not show stays in the file: ids of headings, and tags without Markdown inside -----
+  const ids = path.join(site, "content/docs/ids.md");
+  fs.writeFileSync(ids, "---\ntitle: ids.md\nraw_html: true\n---\n\n## Old name {#kept}\n\nA map <iframe src=\"about:blank\"></iframe><script>let a = 1</script> here\n\n> ### Quoted {#deep}\n>\n> Words\n");
+  await open(site, "content/docs/ids.md");
+  await until("the page shows the new text", `${inPage} return root.children[0]?.textContent === "Old name"`);
+  for (const at of [0, 1, 2]) { await clickBlock(at); await type(" more"); }
+  const wanted = ["## Old name more {#kept}\n", "A map <iframe src=\"about:blank\"></iframe><script>let a = 1</script> here more\n", "> ### Quoted more {#deep}\n"];
+  for (let i = 0; i < 120 && !wanted.every((part) => fs.readFileSync(ids, "utf8").includes(part)); i++) await sleep(50);
+  expect("ids and tags after typing", wanted.filter((part) => !fs.readFileSync(ids, "utf8").includes(part)), []);
+  expect("a value with both kinds of quotes", await run(`return inside.openTag("box", { title: 'A "b" & it\\'s &amp; >}}' })`), `{{< box title="A &quot;b&quot; & it's &amp;amp; &gt;}}" >}}`);
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);
   expect(error.message, state, "");

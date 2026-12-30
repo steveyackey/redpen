@@ -1,0 +1,160 @@
+namespace redpen
+
+// What moving a large site to redpen ran into. Each test failed before its fix; the number is that of the issue.
+
+priv fn mig_site(files: [(str, str)]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = scaffold_site("/s")?
+    for (path, text) in files { reg_write("/s/$path", text)? }
+}
+
+test "shortcodes: a value can hold both kinds of quotes (issue 35)" {
+    let tag = "title=\"The &quot;big&quot; one, it's &amp;gt; here &gt;}}\""
+    assert sc_attr((sc_parse_tag("{{< box $tag >}}", 0u64) ?? fail std.NotFound {}).attrs, "title") == "The \"big\" one, it's &gt; here >}}"
+    let html = render_markdown("{{< callout $tag >}}\nx\n{{< /callout >}}")
+    assert html.contains("<p class=\"callout-title\">The &quot;big&quot; one, it&#39;s &amp;gt; here &gt;}}</p>")
+    // A template may print it as HTML, so no entity makes a tag.
+    for lt in ["&lt;", "&#60;", "&#x3C;"] { assert sc_value("a ${lt}b&gt;") == (if lt == "&lt;" { "a &lt;b>" } else { "a ${lt}b&gt;" }) }
+    // What an entity spells is checked like any other address, and stays text.
+    assert !render_markdown("{{< figure src=\"java&#115;cript:alert(1)\" >}}").contains("<img")
+    assert !render_markdown("{{< card title=\"&lt;script&gt;x\" >}}").contains("<script")
+}
+
+test "raw html: iframes, styles, and scripts go through where a page allows them (issue 31)" {
+    let src = "<div>\n<iframe src=\"/a.html\" title='a > b'></iframe>\n<STYLE>b > i{color:red}</STYLE>\n</div>\n\nText <iframe src=\"/b.html\"></iframe> on.\n\n<script>\nif (1 < 2 && \"<h2>x</h2>\") document.write(\"<iframe src='c'></iframe>\")\n\nlet a = 1\n</script>\n\n<svg><title>Logo</title></svg>\n\n<textarea>a\n</textarea>\n"
+    let html = render_markdown_with(src, true, TemplateSet.new())
+    for part in ["<iframe src=\"/a.html\" title='a > b'></iframe>", "<STYLE>b > i{color:red}</STYLE>", "Text <iframe src=\"/b.html\"></iframe> on.", "<script>\nif (1 < 2 && \"<h2>x</h2>\") document.write(\"<iframe src='c'></iframe>\")\n\nlet a = 1\n</script>", "<title>Logo</title>", "<textarea>a\n</textarea>"] {
+        assert html.contains(part)
+    }
+    assert !html.contains("&lt;") && !html.contains("\u{fdd0}") && !html.contains("\u{fdd1}")
+    // Without the setting all of it is text.
+    let safe = render_markdown(src)
+    assert !safe.contains("<iframe") && !safe.contains("<script") && !safe.contains("<STYLE")
+    // Inside a shortcode too.
+    assert render_markdown_with("{{< details summary=\"S\" >}}\n<iframe src=\"/a.html\"></iframe>\n{{< /details >}}", true, TemplateSet.new()).contains("<iframe src=\"/a.html\"></iframe>")
+}
+
+test "raw html: a tag that is written as text stays text (issue 31)" {
+    let ts = TemplateSet.new()
+    for src in ["`<script src=\"a.js\">`", "Use \\<script> here \"now\"", "Use &lt;script> here", "```html\n<script src=\"a.js\"></script>\n```", "    <iframe src=\"x\">", "<pre>&lt;script src=\"a.js\">alert(1)&lt;/script></pre>", "<p title=\"&lt;script>\">x</p>", "[a](/x \"<script>\")", "`&lt;script>`"] {
+        let html = render_markdown_with(src, true, ts)
+        assert !html.contains("<script") && !html.contains("<iframe") && !html.contains("\u{fdd0}")
+    }
+    assert render_markdown_with("`&lt;script>`", true, ts) == "<p><code>&amp;lt;script&gt;</code></p>\n"
+}
+
+test "raw html: without scripts and frames nothing changes, across seeds" (seed: u64) {
+    let t = Dice { state: seed }
+    let parts = ["<div class=\"a\">", "</div>", "\n\n", "\n", "a < b ", "&lt;", "&lt;b>", "`<b>`", "## T", "<!-- c -->", "<b title='>'>x</b>", "\"q\"", "<", ">", "&amp;", "é"]
+    let src = ""
+    for _ in 0..t.roll(14u64) { src.push(parts[t.roll(parts.len())]) }
+    let opts = md.Options.gfm()
+    opts.unsafe_html = true
+    let html = md.to_html_with(src, opts)
+    assert let_tags_through(md.to_html_with(mark_written_tags(src), opts)) == html
+}
+
+test "headings: {#id} gives a heading its id, and does not show (issue 36)" {
+    let html = render_markdown("## Setup\n\n## Set *it* up {#setup}\n\nText {#no}\n\nOld one {#a.b_c}\n---\n\n### Closed {#end} ###\n\n## `{#code}`\n\n## {#alone}\n\n## Again {#setup}\n")
+    assert html.contains("<h2 id=\"setup-1\">Setup</h2>")
+    assert html.contains("<h2 id=\"setup\">Set <em>it</em> up</h2>")
+    assert html.contains("<p>Text {#no}</p>")
+    assert html.contains("<h2 id=\"a.b_c\">Old one</h2>")
+    assert html.contains("<h3 id=\"end\">Closed</h3>")
+    assert html.contains("<code>{#code}</code></h2>") && html.contains(">{#alone}</h2>")
+    assert html.contains("<h2 id=\"setup-2\">Again</h2>")
+    assert !html.contains("\u{fdd2}") && !html.contains("data-rp")
+    let toc = toc_from_html(html)
+    assert toc[1].id == "setup" && toc[1].title == "Set it up"
+    assert render_markdown("## 日本語 {#start}") == "<h2 id=\"start\">日本語</h2>\n"
+    // An id can't end the attribute, and is no way around the escaping.
+    assert !render_markdown("## A {#x\" onclick=\"y}").contains("onclick=\"")
+    assert excerpt_from_markdown("## Title {#custom}\n", 100u64) == "Title"
+    assert doc_words(doc_from_source(.Page, "a.md", "## Title {#custom}\n\nx {#y}\n", "", 100u64)?) == "## Title\n\nx {#y}\n"
+    let ts = TemplateSet.new()
+    ts.marking = true
+    assert render_markdown_with("## A {#b}", false, ts) == "<h2 id=\"b\" data-rp-anchor=\"b\">A</h2>\n"
+}
+
+test "headings: no two get the same id, and those asked for stay, across seeds" (seed: u64) {
+    let t = Dice { state: seed }
+    let src = ""
+    let asked: Set<str> = Set.new()
+    for _ in 0..1u64 + t.roll(9u64) {
+        let title = ["Set up", "Set up 1", "Next", "日本", "a"][t.roll(5u64)]
+        src.push("## $title")
+        if t.roll(2u64) == 0u64 {
+            let id = ["set-up", "set-up-1", "next", "a", "a-1"][t.roll(5u64)]
+            src.push(" {#$id}")
+            asked.insert(id.clone())
+        }
+        src.push("\n\n")
+    }
+    let html = render_markdown(src)
+    let seen: Set<str> = Set.new()
+    for part in html.split("<h2 id=\"") {
+        if part.is_empty() { continue }
+        assert seen.insert(part[0u64..part.find("\"") ?? 0u64].clone())
+    }
+    for id in asked.items_view() { assert seen.contains(id) }
+    assert !html.contains("{#") && !html.contains("\u{fdd2}")
+}
+
+test "yaml errors: every broken file is named with its line, in one go (issue 32)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_site([("content/pages/bad.md", "---\ntitle: A\ndescription: \"a\u{1}b\"\n---\nx\n")])?
+        let one = try { let _ = build_site("/s", .None, false)?; "" } catch { yaml.Error { line, col, msg, .. } => yaml_error_text(line, col, msg), std.sys.IoError { .. } => "io", std.Malformed { .. } => "text", TemplateError { .. } => "template" }
+        assert one.starts_with("content/pages/bad.md:3:") && !one.contains("\n")
+        reg_write("/s/content/posts/worse.md", "---\ntitle: [\n---\nx\n")?
+        std.sys.Fs.write("/s/content/docs/bytes.md", [0xFFu8, 0xFEu8, 65u8])?
+        let all = try { let _ = build_site("/s", .None, false)?; "" } catch { yaml.Error { line, col, msg, .. } => yaml_error_text(line, col, msg), std.sys.IoError { .. } => "io", std.Malformed { .. } => "text", TemplateError { .. } => "template" }
+        assert all.starts_with("3 files can't be read:\n")
+        for part in ["content/pages/bad.md:3:", "content/posts/worse.md:", "content/docs/bytes.md: malformed input at byte 0"] { assert all.contains(part) }
+        std.sys.write_text("/s/site.yaml", "title: A\nbase_url: [\n")?
+        let settings = try { let _ = load_config("/s")?; "" } catch { yaml.Error { line, col, msg, .. } => yaml_error_text(line, col, msg), std.sys.IoError { .. } => "io", std.Malformed { .. } => "text" }
+        assert settings.starts_with("site.yaml:")
+    }
+}
+
+test "redirects: rules with * and :name count for links, but not every one (issue 33)" {
+    for (pattern, path, fits) in [("/gone/*", "/gone/x/", true), ("/gone/*", "/gone/", true), ("/gone/*", "/gone", false), ("/gone/*", "/other/gone/x", false), ("/:year/:slug/", "/2020/a/", true), ("/:year/:slug/", "/2020/a/b/", false), ("/a/*/z", "/a/z/b/z", true), ("/a/*/z", "/a/z/b", false), ("/a:b", "/axx", false), ("/a:b", "/a:b", true), ("/*.html", "/x/y.html", true)] {
+        assert fits_pattern(pattern, path) == fits
+    }
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_site([("static/_redirects", "/gone/*  /about/:splat\t301\n/lost/* /404.html 404\n/* https://x.y/:splat 302\n"), ("content/pages/r.md", "---\ntitle: R\ndescription: R.\n---\n[a](/gone/x/) [b](/gone/x/#part)\n")])?
+        let _ = build_site("/s", .None, false)?
+        assert audit_site("/s/public", true, false, "")?.problems.is_empty()
+        assert broken_links(load_site("/s", false)?, "/s", Set.new()).is_empty()
+        std.sys.write_text("/s/content/pages/r.md", "---\ntitle: R\ndescription: R.\n---\n[a](/lost/x/) [b](/nowhere/)\n")?
+        let _ = build_site("/s", .None, false)?
+        assert audit_site("/s/public", true, false, "")?.problems.len() == 2u64
+        assert broken_links(load_site("/s", false)?, "/s", Set.new()).len() == 2u64
+    }
+}
+
+test "redirects: a page that a rule sends on is not lost in an update (issue 33)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        for (path, text) in [("/a/old/x/index.html", "<main>x</main>"), ("/a/gone/index.html", "<main>y</main>"), ("/b/index.html", "<main>z</main>"), ("/b/_redirects", "/old/* /:splat 301\n")] { reg_write(path, text)? }
+        assert page_changes("/a", "/b")?.lost == ["/gone/"]
+    }
+}
+
+test "shortcodes: check names mistakes that readers would see (issue 34)" {
+    let ts = TemplateSet.new()
+    ts.add("components/box.html", "<div>{{ content }}</div>")?
+    ts.add("components/note.html", "<p>{% if content %}{{ content }}{% endif %}</p>")?
+    ts.add("components/line.html", "<hr class=\"{{ kind }}\">")?
+    for fine in ["{{< box >}}x{{< /box >}}", "{{< note >}}", "{{< line kind=\"a\" >}}", "{{< card title=\"A\" >}}", "{{< figure src=\"/a.png\" >}}", "{{< kbd >}}K{{< /kbd >}}", "`{{< nosuch >}}`", "```\n{{< nosuch >}}\n```", "{{< tabs >}}\n{{< tab title=\"a\" >}}\nx\n{{< /tab >}}\n{{< /tabs >}}"] {
+        assert shortcode_mistakes(fine, ts).is_empty()
+    }
+    for (bad, count, part) in [("{{< nosuch a=\"b\" >}}\nx\n{{< /nosuch >}}", 1u64, "there is no shortcode or component `nosuch`"), ("{{< box >}}\nx", 1u64, "nothing is inside it"), ("{{< callout >}}\nx", 1u64, "`callout` has no `{{< /callout >}}`"), ("x {{< /box >}}", 1u64, "closes nothing"), ("{{< figure src=\"/a.png\" >}}{{< /figure >}}", 1u64, "closes nothing")] {
+        let found = shortcode_mistakes(bad, ts)
+        assert found.len() == count && found[0].1.contains(part)
+    }
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_site([("content/pages/a.md", "---\r\ntitle: A\r\n---\r\n\r\nHi\r\n\r\n{{< nosuch >}}\r\n"), ("content/posts/b.md", "---\ntitle: B\ndate: 2026-01-01\n---\n{{< nosuch >}}\n")])?
+        let cfg = load_config("/s")?
+        let site = load_templates("/s/${cfg.templates_dir}")?
+        let found = shortcode_warnings("/s", cfg, load_site_content("/s", cfg, site)?.every(), site)
+        assert found.len() == 1u64 && found[0].pages == ["content/posts/b.md:5", "content/pages/a.md:7"]
+    }
+}
