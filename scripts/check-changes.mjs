@@ -473,6 +473,20 @@ try {
   await until("a version with an error can be opened, with what was typed", 'return document.querySelector("#source").value.includes("broken again") && document.querySelector("#source").value.includes("HELP")');
   await sleep(1500);
   expect("and it is not written", read(), kept2);
+  // From one such version to the next: nothing is lost, and nothing is in the list twice.
+  const count = (await versions()).length;
+  await click('document.querySelector("#menu button")');
+  await sleep(1500);
+  expect("opening it again adds no version", (await versions()).length, count);
+  await click('[...document.querySelectorAll("#menu button")].find((one) => one.textContent.endsWith("you") && one !== document.querySelector("#menu button"))');
+  await until("the way back clears the error", 'return !document.querySelector("#source").value.includes("broken again") && document.querySelector("#notice").hidden');
+  await sleep(800);
+  // When the page can't be put back, the editor says why.
+  await run('window.real = window.fetch; window.fetch = async (...a) => /putback/.test(a[0]) ? new Response(JSON.stringify({ error: "Not this time." }), { status: 409, headers: { "content-type": "application/json" } }) : real(...a); return 1');
+  await versions();
+  await click('document.querySelector("#menu button")');
+  await until("it says why", 'return document.querySelector("#toasts").textContent.includes("Not this time.")');
+  await run("window.fetch = real; return 1");
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);
   expect(error.message, state, "");

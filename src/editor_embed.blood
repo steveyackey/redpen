@@ -7083,7 +7083,7 @@ const app = {
       try {
         const { source } = await request('version?path=' + encodeURIComponent(doc.path) + '&at=' + at);
         if (this.doc !== doc) return;
-        if (this.mode === 'markdown') return this.goBackTo(source, at);
+        if (this.mode === 'markdown') return await this.goBackTo(source, at);
         await this.showChanges(source, 'Changes since ' + whenOf(at, true), undefined, true);
       } catch (error) { toast(error.message); }
     } }));
@@ -7094,24 +7094,29 @@ const app = {
     openMenu(items, $('status').getBoundingClientRect());
   },
 
+  /** The version with an error that was opened last. */
+  opened: '',
+
   /** In Markdown there is no view of changes, and a page whose details have an error has only Markdown. */
   async goBackTo(old, at) {
     const unsaved = this.dirty && !await this.save();
     if (this.conflict) return toast('Answer the question above the page first.');
-    // Text with an error in its details can't be saved, but it goes into the list.
-    const typed = unsaved ? this.written() : undefined;
+    // Text with an error in its details can't be saved, but it goes into the list, unless it is from there.
+    const typed = unsaved && this.written() !== this.opened ? this.written() : undefined;
     const { path, source: now, problem } = this.doc;
     let done;
     try { done = await this.writing(() => api('putback', { path, old, now, at: 'page', typed })); } catch (error) {
-      if (error.status !== 422 || unsaved) throw error;
+      if (error.status !== 422) throw error;
       // This version has such an error itself. It is there to be read and mended.
       this.fill(old);
+      this.opened = this.written();
       return this.change();
     }
     const { hash, source } = done;
     if (unsaved) {
       this.fill(now);
       this.dirty = false;
+      $('notice').hidden = true;
     }
     // Nothing writes details with an error, so there is no Undo to them. They are in the list.
     toast('The page is as it was ' + whenOf(at, true) + '.', problem ? undefined : { label: 'Undo', run: () => this.putBack(path, now, { hash, source }) });
