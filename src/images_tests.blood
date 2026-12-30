@@ -47,6 +47,7 @@ test "image sizes: files say how large they are shown" {
     for turn in [0u8, 1u8, 3u8] { assert shown_size("a.png", img_with_exif(img_png(30u32, 20u32)?, turn)) == .Some((30u64, 20u64)) }
     // Browsers do not agree on the size of this one.
     assert shown_size("a.png", img_with_exif(img_png(30u32, 20u32)?, 6u8)) is .None
+    assert shown_size("a.png", opt_with_chunk(img_png(30u32, 20u32)?, "eXIf", opt_exif(6u8), true)) == .Some((30u64, 20u64))
     // A photo that was taken sideways is shown upright.
     let photo = image.jpeg_encode_420(opt_picture(40u32, 16u32), 90u32)?
     assert shown_size("a.jpg", photo) == .Some((40u64, 16u64))
