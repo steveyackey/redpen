@@ -306,6 +306,7 @@ test "update: one that was killed half way can be finished and can be undone" {
             let paths = ["templates/base.html", "static/style.css", "site.yaml", "templates/partials/new.html"]
             // The last thing an update writes is the mark that it is done, so one that was killed has none.
             let record = std.sys.Fs.read_text("/s/$EDIT_TRASH/$UPDATE_RECORD")?
+            assert std.sys.Fs.read_text("/s/$EDIT_TRASH/.gitignore")? == "*\n"
             assert record.contains(",\"done\":true")
             std.sys.write_text("/s/$EDIT_TRASH/$UPDATE_RECORD", record.replace(",\"done\":true", ""))?
             for i in 0u64..4u64 {

@@ -10,6 +10,17 @@ const EDIT_API: str = "/_redpen/api/"
 const EDIT_MARK: str = "<!--redpen:content-->"
 /// Removed documents go here instead of being deleted.
 const EDIT_TRASH: str = ".redpen-trash"
+
+/// The images that the editor takes.
+const IMAGE_EXTENSIONS: str = ".png .jpg .jpeg .gif .webp .avif .svg"
+
+/// Keep the trash out of Git, whatever the site's own `.gitignore` says. Call it once something is in the trash.
+/// A file that is there stays, and a failure is no reason to undo what was asked for.
+priv fn hide_trash(root: str) needs { std.sys.Fs } {
+    let rel = "$EDIT_TRASH/.gitignore"
+    if link_on_way(root, rel) is .Some(_) || stat_or_none("$root/$rel") is .Some(_) { return }
+    let _ = try { std.sys.write_text("$root/$rel", "*\n")?; true } catch { std.sys.IoError { .. } => false }
+}
 /// How many of the last edited documents the start page is told about.
 const EDIT_RECENT: u64 = 12
 
@@ -106,6 +117,22 @@ priv fn last_edited(p: Preview) -> Vec<str> {
     out
 }
 
+/// The addresses of the images in the static directory. A smaller copy that redpen made next to an image is left out.
+priv fn site_images(p: Preview) -> Vec<str> {
+    let originals: Set<str> = Set.new()
+    for f in p.seen.assets { if is_raster(f.rel) { originals.insert(without_extension(f.rel)) } }
+    let out: Vec<str> = Vec.new()
+    for f in p.seen.assets {
+        let ext = ascii_lower(f.rel[(f.rel.rfind(".") ?? f.rel.len())..f.rel.len()])
+        if !IMAGE_EXTENSIONS.split(" ").contains(ext) { continue }
+        if (ext == ".webp" || ext == ".avif") && originals.contains(without_extension(f.rel)) { continue }
+        let url = ""
+        for part in f.rel.split("/") { url.push("/${url_encode(part)}") }
+        out.push(url)
+    }
+    out
+}
+
 /// Everything the sidebar and the pickers show.
 priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     let docs: Vec<Value> = Vec.new()
@@ -139,6 +166,7 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     m.insert("recent", Value.List(strings_to_values(last_edited(p))))
     m.insert("topics", value_get(p.cfg.raw, "topics"))
     m.insert("components", components_value(p.site.ts))
+    m.insert("images", Value.List(strings_to_values(site_images(p))))
     m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })
     json_reply(200u16, m)
 }
@@ -320,17 +348,19 @@ priv fn free_name(root: str, dir: str, stem: str, ext: str) -> str needs { std.s
     }
 }
 
-/// Unlike `free_name`, also avoids the stem of another image: their smaller copies would clash.
-priv fn free_image_name(p: Preview, stem: str, ext: str) -> str {
+/// Where an uploaded image goes, and whether it is there already: the same picture added again keeps its file.
+/// Unlike `free_name`, this also avoids the stem of another image: their smaller copies would clash.
+priv fn image_place(p: Preview, stem: str, ext: str, data: [u8]) -> (str, bool) needs { std.sys.Fs } fails { std.sys.IoError } {
     let taken: Set<str> = Set.new()
     for m in p.seen.assets { taken.insert(without_extension(m.rel)) }
     let rel = "images/$stem"
     let n: u64 = 2u64
     while taken.contains(rel) {
+        if Preview.static_file(p, "$rel$ext") is .Some(old) && stat_or_none(old) is .Some(s) && s.len == data.len() && std.sys.Fs.read(old)?.view_of() == data { return ("$rel$ext", true) }
         rel = "images/$stem-$n"
         n += 1u64
     }
-    "$rel$ext"
+    ("$rel$ext", false)
 }
 
 /// An image on this site and its smaller copies, with their sizes in bytes.
@@ -359,23 +389,17 @@ priv fn image_info(p: Preview, url: str) -> Reply needs { std.sys.Fs } {
 priv fn upload_image(mut p: Preview, name: str, body: std.bytes.Bytes) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let dot = name.rfind(".") ?? 0u64
     let ext = ascii_lower(name[dot..name.len()].clone())
-    for known in [".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg"] {
+    for known in IMAGE_EXTENSIONS.split(" ") {
         if ext == known {
             let stem = slugify(name[0..dot].clone())
             if safe_rel_path("$stem$ext") is .None { stem = "image" }
             let smaller = shrink_image(body.view_of(), ShrinkOptions {})
             let (data, kind) = if smaller is .Some(s) { (s.0.clone(), s.1.clone()) } else { (body.view_of().to_vec(), ext) }
-            // The same picture dropped in again keeps its file.
-            let rel = "images/$stem$kind"
-            let there = Preview.static_file(p, rel)
-            let same = if there is .Some(old) { std.sys.Fs.read(old)? == data } else { false }
+            let (rel, same) = image_place(p, stem, kind, data)?
             let m: Map<str, Value> = Map.new()
             m.insert("before", Value.UInt(body.len()))
             m.insert("after", Value.UInt(data.len()))
-            if !same {
-                rel = free_image_name(p, stem, kind)
-                write_file_vec("${p.root}/${p.cfg.static_dir}", rel, data)?
-            }
+            if !same { write_file_vec("${p.root}/${p.cfg.static_dir}", rel, data)? }
             let _ = Preview.refresh(mut p)
             m.insert("url", Value.Str("/$rel"))
             return json_reply(200u16, m)
@@ -534,6 +558,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
             let kept = "${p.root}/$EDIT_TRASH/${p.cfg.static_dir}/$rel"
             std.sys.Fs.make_dir_all(parent_rel(kept))?
             if !std.sys.Fs.exists(kept)? { let _ = std.sys.Fs.copy_file("$dir/$rel", kept)? }
+            hide_trash(p.root)
             let _ = optimize_file(dir, rel, ShrinkOptions {}, false)?
             let _ = Preview.refresh(mut p)
         }

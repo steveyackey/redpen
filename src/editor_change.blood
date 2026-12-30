@@ -146,7 +146,15 @@ priv fn write_changes(root: str, changes: Vec<Change>) needs { std.sys.Fs, std.t
         })
         for r in move written { if r is .Err(e) && failed is .None { failed = .Some(std.sys.IoError { kind: e.kind, path: e.path.clone() }) } }
     }
-    let .Some(error) = failed else { return }
+    let .Some(error) = failed else {
+        for c in changes {
+            if c.to.starts_with("$EDIT_TRASH/") {
+                hide_trash(root)
+                break
+            }
+        }
+        return
+    }
     let stuck: Vec<str> = Vec.new()
     for i in 0..moved {
         let c = changes[moved - 1u64 - i]

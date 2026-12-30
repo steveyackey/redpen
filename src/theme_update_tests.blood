@@ -82,7 +82,7 @@ priv fn theme_test_update(at: str, kind: str, release: str) needs { std.sys.Fs, 
     let trash = "$root/$EDIT_TRASH/theme-before-$CLI_VERSION"
     if seen.1.contains("Will be updated") {
         let copies = theme_test_files(trash)?
-        assert copies.len() > 0u64
+        assert copies.len() > 0u64 && std.sys.Fs.read_text("$root/$EDIT_TRASH/.gitignore")? == "*\n"
         for path in old.keys() { if now.lookup(path) != old.lookup(path) { assert copies.lookup(path) == old.lookup(path) } }
     }
     assert cli_test_run(["build", root.clone()]).0 == 0u8
