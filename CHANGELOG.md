@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.17.2](https://github.com/steveyackey/redpen/compare/v0.17.1...v0.17.2) (2026-12-30)
+
+### Bug Fixes
+
+* keep the tags page when a site without a blog links to it ([fd8eb8b](https://github.com/steveyackey/redpen/commit/fd8eb8b3c833d66feab03af52cb4ca83bee2f7c4))
+* leave out the tags page and the list of posts on sites without a blog ([1c96800](https://github.com/steveyackey/redpen/commit/1c96800a085a8359a9f1c4a087034fdd995eb448))
+* show and hide the tags page in the live preview as its links come and go ([5bf81e0](https://github.com/steveyackey/redpen/commit/5bf81e0a109db5e01e9aaee006da24cc98bc01bc))
+* **theme:** show the current mode on the light and dark button ([123ae3d](https://github.com/steveyackey/redpen/commit/123ae3d882c06dcecf44bf24b81026e3fde3a100))
+
 ## [0.17.1](https://github.com/steveyackey/redpen/compare/v0.17.0...v0.17.1) (2026-12-30)
 
 ### Bug Fixes
