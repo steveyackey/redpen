@@ -44,7 +44,7 @@ These commands take the site's directory (default `.`), and most take `--json`. 
 
 ## Writing content
 
-- Posts are `content/posts/*.md`, pages `content/pages/*.md` (`index.md` is the home page), docs `content/docs/**/*.md` (a folder is a section).
+- `content/pages/index.md` is the home page. Each folder in `content/docs/` is a section of the docs.
 - Frontmatter starts with `title`, a real one-sentence `description` (used in meta tags, cards, feeds, search, and `llms.txt`), and for posts a quoted `date`. The title is the page's `<h1>`, so headings in the body start at `##`.
 - Link to other pages by their Markdown file, `[Install](../guides/install.md#verify)`; the build turns it into the page address.
 - Built-in shortcodes: `callout`, `figure`, `details`, `kbd`, `link-card`, `card`, `cards`, `steps`, `tabs`. Write them as `{{< callout type="tip" >}}…{{< /callout >}}`. A file `templates/components/NAME.html` adds one of the site's own.

@@ -1,12 +1,23 @@
 # Content
 
-## Files, addresses, and outputs
+Contents:
+
+- Addresses
+- Frontmatter
+- Docs sites
+- Shortcodes
+- Custom components
+- Blog: tags, archive, topics
+- Pagination, related posts, and series
+- Images
+
+## Addresses
 
 - Posts: `content/posts/*.md` → `/blog/<slug>/` (or `/<blog_path>/<slug>/`), template `post.html`.
 - Pages: `content/pages/*.md` → `/<stem>/` (nested directories keep their path), template `page.html`.
 - `content/pages/index.md` → `/` and is rendered with `index.html` unless its frontmatter `template`/`layout` overrides it. Without `index.md`, the home page uses `site.title` + `site.description` and an empty `page.content` (a synthetic home without `index.md` is not indexed).
 - Docs: `content/docs/**/*.md` → `/docs/...` (or `/<docs_path>/...`), template `doc.html`; see **Docs sites** below.
-- Outputs: `public/index.html`, `public/<url>/index.html`, Markdown mirrors at `public/<url>/index.md`, `public/blog/index.html` (+ `page/N/` when paginated), `public/tags/index.html`, `public/tags/<slug>/index.html` (+ `page/N/`), optional `public/topics/index.html` + `public/topics/<slug>/index.html`, `public/docs/...`, `public/404.html`, `public/feed.xml`, `public/sitemap.xml`, `public/robots.txt`, `public/llms.txt`, `public/llms-full.txt`, `public/llms-small.txt`, `public/_llms-txt/docs*.txt`, `public/search-index.json`, optional `public/search/index.html`, `public/_headers`, optional `public/_redirects`, plus everything from `static/`. `.redpen-manifest.json` records written output paths and drives stale-file pruning on the next build.
+- Next to each page's `index.html` is an `index.md`, its Markdown copy. `static/` is copied as it is. `redpen inspect` lists every route.
 - Drafts (`draft: true`) are excluded from every output unless `drafts: true` in `site.yaml` or `--drafts` is passed.
 - Two pages with the same output path (or a URL outside the output directory) fail the build; change one `url`.
 - Posts are sorted newest first by `date` (including its time), then slug. Tag pages are sorted alphabetically by tag name.
@@ -55,8 +66,6 @@ raw_html: true                      # opt-in raw HTML for this trusted doc (or s
 ```
 
 Arbitrary extra frontmatter keys are merged into `page` and usable as `page.<key>` (`readTime`, `tagColor`, etc.). Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Raw HTML in Markdown is escaped by default; for trusted content prefer shortcodes `{{< kbd >}}`, `{{< figure >}}`, `{{< callout >}}`, `{{< details >}}`, `{{< link-card >}}`, `{{< card >}}`, `{{< cards >}}`, `{{< steps >}}`, `{{< tabs >}}` or template markup, or opt in with `raw_html: true` / `allow_raw_html: true`. Fenced code titles use ` ```toml title="file.toml" ` and render a styled `.code-frame`. Write `<!-- more -->` to mark the end of the excerpt source.
-
-The home page (`content/pages/index.md` → `/`, mirror `/index.md`) is **included** in `search-index.json` (first in page order), `/search/`, and `llms.txt`/`llms-full.txt`/`llms-small.txt`. A synthetic home (no `index.md`) is not indexed. Every build writes `.redpen-manifest.json` and prunes stale generated files from the previous build; unknown files (e.g. `CNAME`) are preserved.
 
 ## Docs sites
 
