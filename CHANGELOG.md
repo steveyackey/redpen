@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.25.0](https://github.com/steveyackey/redpen/compare/v0.24.1...v0.25.0) (2026-12-30)
+
+### Features
+
+* **editor:** bring two versions of a page together block by block ([3297181](https://github.com/steveyackey/redpen/commit/3297181ca57dc43ecebbb909513c2a00a4d51f3e))
+* **editor:** keep both sides when a page also changes outside the editor, and show what changed ([d78ab4c](https://github.com/steveyackey/redpen/commit/d78ab4cd50a0b4ac59860d8e5a03b86bc1e7f667))
+
+### Bug Fixes
+
+* **editor:** details and Markdown beside each other know the same, and line ends stay ([3d74640](https://github.com/steveyackey/redpen/commit/3d74640562ae4f5e895faadf8c4f8c4cabf07062))
+* **editor:** keep every word when an answer is undone or a details field is redrawn ([7ff4844](https://github.com/steveyackey/redpen/commit/7ff4844aa718d5abdea5b9c26ec789eedeee63cb))
+* **editor:** keep half-typed details with their page ([f457047](https://github.com/steveyackey/redpen/commit/f4570475e2f0f5285a674edd60ce7605ec17f9be))
+* **editor:** let a change from outside wait for a half-typed details field ([362e528](https://github.com/steveyackey/redpen/commit/362e5286872699083eddc681126f1156dcf7ecaa))
+* **editor:** undo only its own step, and lose no text around a change from outside ([c2de221](https://github.com/steveyackey/redpen/commit/c2de2218ed17b96851c1e0d17221db58f3d9a9a2))
+
 ## [0.24.1](https://github.com/steveyackey/redpen/compare/v0.24.0...v0.24.1) (2026-12-30)
 
 ### Bug Fixes
