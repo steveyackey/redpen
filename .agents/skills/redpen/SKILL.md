@@ -16,7 +16,7 @@ These files are next to this one. `redpen skill print references/content.md` pri
 | [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, links, tags, topics, series, images |
 | [`references/shortcodes.md`](references/shortcodes.md) | want callouts, tabs, steps, cards, figures, or other things that Markdown can't do, or make a component of the site's own |
 | [`references/owners.md`](references/owners.md) | work for someone who doesn't write code, or put a site online: how to talk about it, what common requests need, publishing |
-| [`references/configuration.md`](references/configuration.md) | change `site.yaml` |
+| [`references/configuration.md`](references/configuration.md) | change `site.yaml`, or run a program such as Tailwind at each build (`hooks`) |
 | [`references/templates.md`](references/templates.md) | change the HTML: which template makes which page, overriding one part or all, partials, syntax, filters, the values each template gets |
 | [`references/outputs.md`](references/outputs.md) | work on search, RSS, the sitemap, `llms.txt`, headers, or redirects |
 | [`references/cli.md`](references/cli.md) | need a command's options, install or update redpen, or check a site over HTTP |

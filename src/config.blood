@@ -41,6 +41,8 @@ pub struct SiteConfig {
     pub fingerprint: bool
     pub toc: bool
     pub allow_raw_html: bool
+    pub hooks: Hooks
+    /// The settings as written, for templates. The commands of `hooks` are left out.
     pub raw: Value
 }
 
@@ -81,6 +83,7 @@ pub fn default_config() -> SiteConfig {
         fingerprint: false,
         toc: true,
         allow_raw_html: false,
+        hooks: no_hooks(),
         raw: value_empty_map(),
     }
 }
@@ -91,7 +94,9 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     if !std.sys.Fs.exists(path)? { return cfg }
     let text = source_text(std.sys.Fs.read_text(path)?)
     let raw = parse_yaml_value(text)?
-    if !(raw.clone() is .Map(_)) { return cfg }
+    let .Map(settings) = raw.clone() else { return cfg }
+    cfg.hooks = read_hooks(value_get(raw, "hooks"))
+    if settings.shift_remove("hooks") is .Some(_) { raw = Value.Map(settings) }
     cfg.title = value_str_or(raw, "title", "My Site")
     cfg.description = value_str_or(raw, "description", "")
     cfg.author = value_str_or(raw, "author", "")

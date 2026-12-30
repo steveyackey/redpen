@@ -1,0 +1,532 @@
+/// Build hooks: programs that `site.yaml` names, which run before and after a build, and before hooks
+/// also while someone writes. This file has the settings, the permission, and the runs around a build;
+/// `src/hooks_live.blood` has the runs in `serve` and `edit`.
+///
+/// They run in the commands, never in `write_site`, so a trial build or a benchmark can't start one.
+namespace redpen
+
+/// How long a hook may take.
+const HOOK_LIMIT_NS: u64 = 600000000000
+/// How much of what a hook printed is kept for the editor.
+const HOOK_OUTPUT_KEPT: u64 = 65536
+/// What an approval of hooks is filed under.
+const HOOK_APPROVAL: str = "hooks"
+
+/// `hooks` in `site.yaml`. A hook is a program and its arguments.
+@derive(Eq)
+pub struct Hooks {
+    pub before: Vec<Vec<str>>
+    pub after: Vec<Vec<str>>
+    /// What is wrong with the settings. Nothing runs or builds until that is fixed.
+    pub problems: Vec<str>
+}
+
+pub fn no_hooks() -> Hooks { Hooks { before: Vec.new(), after: Vec.new(), problems: Vec.new() } }
+
+// ---- Settings --------------------------------------------------------------
+
+pub fn read_hooks(value: Value) -> Hooks {
+    let out = no_hooks()
+    match value {
+        .Null => {},
+        .Map(m) => {
+            for key in m.keys_view() {
+                if key != "before_build" && key != "after_build" { out.problems.push("`hooks` has an unknown entry `$key`; it takes `before_build` and `after_build`") }
+            }
+            let problems: Vec<str> = Vec.new()
+            out.before = read_hook_list(value_get(value, "before_build"), "before_build", mut problems)
+            out.after = read_hook_list(value_get(value, "after_build"), "after_build", mut problems)
+            for p in problems { out.problems.push(p.clone()) }
+        },
+        _ => out.problems.push("`hooks` takes the lists `before_build` and `after_build`"),
+    }
+    out
+}
+
+priv fn read_hook_list(value: Value, phase: str, mut problems: Vec<str>) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = Vec.new()
+    let items: Vec<Value> = match value {
+        .Null => return out,
+        .List(items) => items.clone(),
+        other => [other.clone()],
+    }
+    for i in 0..items.len() {
+        let at = "hook ${i + 1u64} of `$phase` in `hooks`"
+        let .Str(line) = items[i] else {
+            problems.push("$at must be one line of text, such as `- node scripts/api.mjs`. If the line has `: ` in it, put single quotes around all of it")
+            continue
+        }
+        match hook_words(line) {
+            .Err(why) => problems.push("$at $why"),
+            .Ok(words) => {
+                if phase == "before_build" {
+                    for w in words { if w.contains("{output}") { problems.push("$at uses `{output}`, which only `after_build` has") } }
+                }
+                out.push(words.clone())
+            },
+        }
+    }
+    out
+}
+
+/// The program and arguments in one line. Spaces separate them, and quotes keep words together. There
+/// is no shell, so what a shell would act on is refused instead of being passed on as text.
+priv fn hook_words(line: str) -> Result<Vec<str>, str> {
+    let words: Vec<str> = Vec.new()
+    let word = std.bytes.Bytes.new()
+    let in_word = false
+    let quote: u8 = 0u8
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b == 0u8 { return .Err("has a NUL character") }
+        if quote != 0u8 {
+            if b == quote { quote = 0u8 } else { word.push_byte(b) }
+        } else if b == '"' || b == 39u8 {
+            quote = b
+            in_word = true
+        } else if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+            if in_word { words.push((word.to_str() ?? "").clone()) }
+            word = std.bytes.Bytes.new()
+            in_word = false
+        } else {
+            for c in ["|", "&", ";", "<", ">", "$$", "`"] {
+                if b == c.byte(0u64) { return .Err("has a `$c`, but hooks run without a shell. Put the line in a script and name that, or put quotes around a `$c` that belongs to a word") }
+            }
+            word.push_byte(b)
+            in_word = true
+        }
+    }
+    if quote != 0u8 { return .Err("has a quote that is not closed") }
+    if in_word { words.push((word.to_str() ?? "").clone()) }
+    if words.is_empty() || words[0].trim().is_empty() { return .Err("names no program") }
+    .Ok(words)
+}
+
+/// The commands as an approval covers them: every program and argument, in order.
+priv fn hook_commands(hooks: Hooks) -> str {
+    let m: Map<str, Value> = Map.new()
+    for (name, list) in [("before_build", hooks.before.view_of()), ("after_build", hooks.after.view_of())] {
+        let runs: Vec<Value> = Vec.new()
+        for words in list { runs.push(Value.List(strings_to_values(words))) }
+        m.insert(name.clone(), Value.List(runs))
+    }
+    value_json(Value.Map(m))
+}
+
+/// `words` with the output folder in place of `{output}`.
+priv fn with_output(words: [str], output: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for w in words { out.push(w.replace("{output}", output)) }
+    out
+}
+
+/// A command for people to read. Anything unusual is quoted, and characters that could hide or
+/// rearrange a part of it on a terminal are written as numbers.
+priv fn hook_line(run: [str]) -> str {
+    let words: Vec<str> = Vec.new()
+    for w in run {
+        let plain = !w.is_empty()
+        for i in 0..w.len() {
+            let b = w.byte(i)
+            let known = is_ascii_alpha(b) || is_ascii_digit(b)
+            for c in ["/", ".", "_", "-", ":", "=", "@", "%", "+", ",", "{", "}"] { if b == c.byte(0u64) { known = true } }
+            if !known { plain = false }
+        }
+        if plain {
+            words.push(w.clone())
+            continue
+        }
+        let out = "\""
+        for c in w.chars() {
+            if c == 34u32 || c == 92u32 {
+                out.push(if c == 34u32 { "\\\"" } else { "\\\\" })
+            } else if c == 10u32 {
+                out.push("\\n")
+            } else if c < 32u32 || (c >= 127u32 && c < 161u32) || c == 0xadu32 || c == 0x61cu32 || (c >= 0x200bu32 && c <= 0x200fu32) || (c >= 0x2028u32 && c <= 0x202eu32) || (c >= 0x2060u32 && c <= 0x206fu32) || c == 0xfeffu32 || c >= 0xe0000u32 {
+                out.push("\\u{${char_number(c)}}")
+            } else {
+                std.text.push_char(mut out, c)
+            }
+        }
+        out.push("\"")
+        words.push(out)
+    }
+    std.text.join(words, " ")
+}
+
+priv fn char_number(c: std.text.Char) -> str {
+    let digits = ""
+    let n = c.to_u64()
+    while n > 0u64 || digits.is_empty() {
+        let d = n % 16u64
+        digits = "${"0123456789abcdef"[d..d + 1u64]}$digits"
+        n = n / 16u64
+    }
+    digits
+}
+
+// ---- Permission ------------------------------------------------------------
+
+/// Whether the hooks of a site run.
+@derive(Eq)
+enum HookAnswer {
+    /// The site has none.
+    Nothing
+    Yes
+    /// With the reason.
+    No(str)
+}
+
+/// Whether the hooks of the site at `root` run, asking a person if there is one. This is the only
+/// place that decides it. `flag` is `--hooks`; `after` says whether the command runs hooks after a
+/// build too; `can_ask` is false when a program reads the output.
+priv fn hooks_answer(root: str, hooks: Hooks, flag: bool, after: bool, can_ask: bool) -> HookAnswer needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    if hooks.before.is_empty() && (!after || hooks.after.is_empty()) { return .Nothing }
+    if flag || is_approved(root, HOOK_APPROVAL, hook_commands(hooks))? { return .Yes }
+    let lines = ""
+    for words in hooks.before { lines.push("  ${hook_line(words)}\n") }
+    for words in hooks.after { lines.push("  ${hook_line(words)}\n") }
+    if !can_ask || !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(2i32) {
+        return .No("this site wants to run programs, and nobody has allowed them on this computer:\n${lines}Run redpen in a terminal to be asked, or pass `--hooks` if you trust them")
+    }
+    std.sys.Stdio.write_err_bytes("This site wants to run:\n${lines}Run these when building? [y/N] ")?
+    let answer = ascii_lower(read_answer())
+    if answer != "y" && answer != "yes" { return .No("the programs in `hooks` were not allowed to run") }
+    if approve(root, HOOK_APPROVAL, hook_commands(hooks))? is .None { cli_eprintln("note: there is no settings folder to remember this in, so redpen asks again next time") }
+    .Yes
+}
+
+/// One line from standard input.
+priv fn read_answer() -> str needs { std.sys.Stdio } {
+    let got = std.bytes.Bytes.new()
+    loop {
+        let n = std.sys.Stdio.read_in(mut got) catch { std.sys.IoError { .. } => 0u64 }
+        if n == 0u64 || got.len() > 4096u64 || std.text.from_utf8_lossy(got).contains("\n") { break }
+    }
+    let text = std.text.from_utf8_lossy(got)
+    text[0..text.find("\n") ?? text.len()].trim().clone()
+}
+
+// ---- Running one -----------------------------------------------------------
+
+@derive(Eq)
+enum HookEnd {
+    Finished
+    /// With the reason, such as "exit code 1".
+    Failed(str)
+    /// Ctrl+C, or a request to stop.
+    Interrupted
+}
+
+/// Watch for the signals that end redpen, if hooks run. Call it before anything starts a thread, and
+/// keep it open: the system gives a signal to any thread that doesn't hold it back, and only threads
+/// that start later do as this one does.
+priv fn watch_early(on: bool, mut early: Vec<std.sys.SignalWatcher>) needs { std.sys.Process, std.sys.Signals } fails { std.sys.IoError } {
+    if on { early.push_linear(std.sys.Signals.open(stop_signals(true))?) }
+}
+
+/// The signals that end redpen. `hooks` says whether one may run then: a hook is in a group of its own,
+/// so a terminal that closes doesn't reach it. `nohup redpen serve` keeps running, as without hooks.
+priv fn stop_signals(hooks: bool) -> Vec<std.sys.Signal> needs { std.sys.Process } {
+    let out: Vec<std.sys.Signal> = [std.sys.Signal.Int, std.sys.Signal.Term]
+    if !hooks || std.os.windows() || !std.sys.allows_native_spawn() { return out }
+    // A program started here ignores the signal exactly when redpen was told to.
+    let probe = std.sys.command("sh")
+    std.sys.arg(mut probe, "-c")
+    std.sys.arg(mut probe, "kill -HUP $$$$")
+    let ended = std.sys.Process.run_status(probe) catch { std.sys.IoError { .. } => return out }
+    if !(ended.status is .Code(0)) { out.push(std.sys.Signal.Hup) }
+    out
+}
+
+/// What every hook of a site gets.
+struct HookHost {
+    /// The folder of the site.
+    root: str
+    /// The environment of redpen, without what is for redpen alone, such as the token of the editor.
+    env: Vec<str>
+    path: str
+    cmd_exe: str
+}
+
+priv fn hook_host(root: str) -> HookHost needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let env: Vec<str> = Vec.new()
+    for e in std.sys.Env.vars_bytes() {
+        let key = e.key.to_str() ?? ""
+        let value = e.value.to_str() ?? "\u{0}"
+        // Nobody could pass on a value that is not text.
+        if !key.is_empty() && value != "\u{0}" && !key.starts_with("REDPEN_") { env.push("$key=$value") }
+    }
+    HookHost { root: std.sys.Fs.resolve(root)?, env: env, path: std.sys.Env.var("PATH") ?? "", cmd_exe: if std.os.windows() { windows_program("cmd.exe") } else { "" } }
+}
+
+/// The program to start on Windows, with the raw arguments for `cmd.exe` when it is a batch file.
+/// `is_file` says whether there is a file at a path.
+priv fn windows_hook(run: [str], root: str, path: str, cmd_exe: str, is_file: |str| -> bool) -> Result<(str, Option<str>), str> {
+    let name = run[0].replace("/", "\\")
+    let places: Vec<str> = Vec.new()
+    if name.contains("\\") || name.contains(":") {
+        places.push(if name.contains(":") || name.starts_with("\\") { name.clone() } else { "${root.replace("/", "\\")}\\$name" })
+    } else {
+        for dir in path.split(";") { if !dir.trim().is_empty() { places.push("${dir.trim()}\\$name") } }
+    }
+    let lower = ascii_lower(name)
+    let known = lower.ends_with(".exe") || lower.ends_with(".com") || lower.ends_with(".cmd") || lower.ends_with(".bat")
+    let found = ""
+    for place in places {
+        for ext in ["", ".com", ".exe", ".bat", ".cmd"] {
+            if found.is_empty() && (ext.is_empty() == known) && is_file("$place$ext") { found = "$place$ext" }
+        }
+    }
+    if found.is_empty() { return .Err("there is no program `${run[0]}`") }
+    let kind = ascii_lower(found)
+    if !kind.ends_with(".cmd") && !kind.ends_with(".bat") { return .Ok((found, .None)) }
+    // cmd.exe reads the line again, and has no safe way to write these.
+    let line = "\"$found\""
+    if found.contains("%") || found.contains("\"") { return .Err("the path `$found` has characters that cmd.exe would change") }
+    for i in 1..run.len() {
+        let w = run[i].clone()
+        for bad in ["\"", "%", "&", "|", "<", ">", "^", "!", "\n", "\r"] {
+            if w.contains(bad) { return .Err("`${base_name(found.replace("\\", "/"))}` is a batch file, and cmd.exe would change the argument ${hook_line([w.clone()])}. Call the program behind it instead, such as `node` with a script") }
+        }
+        let slashes = ""
+        while slashes.len() < w.len() && w.byte(w.len() - 1u64 - slashes.len()) == '\\' { slashes.push("\\") }
+        line.push(" \"$w$slashes\"")
+    }
+    .Ok((cmd_exe.clone(), .Some("/d /s /c \"$line\"")))
+}
+
+/// What was printed to the file at `path` since `from`, passed on to standard error.
+priv fn show_output(path: str, mut from: u64, mut kept: std.bytes.Bytes) needs { std.sys.Fs, std.sys.Stdio } {
+    let got = std.bytes.Bytes.new()
+    // There is no file before the hook starts. What was read until an error is still shown.
+    let _ = try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        while std.sys.Fs.read_at(fd, from + got.len(), 65536u64, mut got)? > 0u64 {}
+    }
+    if got.is_empty() { return }
+    from += got.len()
+    std.sys.Stdio.write_err_bytes(got) ?? ()
+    kept.push_bytes(got)
+    if kept.len() > 2u64 * HOOK_OUTPUT_KEPT { kept = last_bytes(kept, HOOK_OUTPUT_KEPT) }
+}
+
+priv fn last_bytes(all: std.bytes.Bytes, most: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let view = all.view_of()
+    out.push_bytes(view[if view.len() > most { view.len() - most } else { 0u64 }..view.len()])
+    out
+}
+
+priv fn exit_text(status: std.sys.Exit) -> HookEnd {
+    match status {
+        .Code { code } => if code == 0u8 { .Finished } else { .Failed("exit code $code") },
+        .Signal { number } => .Failed("signal $number"),
+        .Unknown => .Failed("an unknown end"),
+    }
+}
+
+/// The command for `words`, with its output in the file `log`, or why there is none.
+priv fn hook_command(words: [str], host: HookHost, log: str) -> Result<std.sys.Command, str> needs { std.sys.Fs, std.sys.Process } {
+    let cmd = std.sys.command(words[0])
+    for i in 1..words.len() { std.sys.arg(mut cmd, words[i]) }
+    if std.os.windows() && std.sys.allows_native_spawn() {
+        match windows_hook(words, host.root, host.path, host.cmd_exe, { path => serve_path_kind(path) == 1u8 }) {
+            .Ok((program, raw)) => {
+                cmd.program = program.clone()
+                cmd.raw_win_args = raw.clone()
+                if raw is .Some(_) { cmd.args = Vec.new() }
+            },
+            .Err(why) => return .Err(why.clone()),
+        }
+    }
+    cmd.cwd = host.root.clone()
+    cmd.env = .Some(host.env.clone())
+    cmd.stdout = .File { path: log.clone(), append: false }
+    cmd.stderr = .MergeStdout
+    cmd.timeout_ns = 0u64
+    .Ok(cmd)
+}
+
+/// Start `cmd` in a group of its own, so that stopping it stops what it started too.
+priv fn spawn_hook(cmd: std.sys.Command) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: cmd.stdout.clone(), stderr: cmd.stderr.clone(), own_group: true, reset_sigpipe: true })?
+}
+
+/// A hook that runs.
+struct HookTask {
+    /// Such as "before_build 1 of 2".
+    name: str
+    log: str
+    began: u64
+    limit: u64
+    /// How much of `log` was passed on.
+    shown: u64
+    kept: std.bytes.Bytes
+}
+
+priv fn begin_hook(name: str, words: [str], log: str) -> HookTask needs { std.sys.Fs, std.sys.Stdio } {
+    cli_eprintln("$name: ${hook_line(words)}")
+    // What an earlier hook printed is not from this one, also when this one can't start.
+    std.sys.Fs.remove(log) ?? ()
+    HookTask { name: name.clone(), log: log.clone(), began: std.perf.now_ns(), limit: HOOK_LIMIT_NS, shown: 0u64, kept: std.bytes.Bytes.new() }
+}
+
+/// Pass on what the hook printed, and say how it ended if it did.
+priv fn look_at_hook(mut t: HookTask, mut child: std.sys.IoChild) -> Option<HookEnd> needs { std.sys.Fs, std.sys.Stdio } {
+    let status = std.sys.IoChild.try_wait(mut child) catch { std.sys.IoError { kind, path } => return .Some(.Failed(cli_io_message(kind, path))) }
+    show_output(t.log, mut t.shown, mut t.kept)
+    if status is .Some(s) { return .Some(exit_text(s)) }
+    if std.perf.now_ns() - t.began > t.limit { return .Some(.Failed("it took longer than 10 minutes")) }
+    .None
+}
+
+/// Print how it ended. Returns the last part of what the hook printed.
+priv fn finish_hook(mut t: HookTask, end: HookEnd) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    show_output(t.log, mut t.shown, mut t.kept)
+    let took = cli_format_ms(std.perf.now_ns() - t.began)
+    // What follows starts on a line of its own.
+    if t.kept.len() > 0u64 && t.kept.view_of()[t.kept.len() - 1u64] != '\n' { cli_eprintln("") }
+    match end {
+        .Finished => cli_eprintln("${t.name} finished in $took"),
+        .Failed(why) => cli_eprintln("${t.name} failed after $took: $why"),
+        .Interrupted => cli_eprintln("${t.name} was stopped"),
+    }
+    std.text.from_utf8_lossy(last_bytes(t.kept, HOOK_OUTPUT_KEPT))
+}
+
+/// Run one hook and wait for it. A signal in `stop` ends it, with whatever it started.
+priv fn run_hook(words: [str], host: HookHost, stop: std.sys.SignalWatcher, mut task: HookTask) -> HookEnd needs { std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
+    let cmd = match hook_command(words, host, task.log) {
+        .Ok(cmd) => cmd.clone(),
+        .Err(why) => return .Failed(why.clone()),
+    }
+    try {
+        // A stand-in in tests has nothing to wait for.
+        if !std.sys.allows_native_spawn() { return exit_text(std.sys.Process.run_status(cmd)?.status) }
+        let child = spawn_hook(cmd)?
+        let wait: u64 = 1000000u64
+        let end = HookEnd.Interrupted
+        loop {
+            if look_at_hook(mut task, mut child) is .Some(e) {
+                // Ctrl+C can reach the hook itself in the moment that it starts.
+                end = if !(e is .Finished) && told_to_stop(stop) { HookEnd.Interrupted } else { e.clone() }
+                break
+            }
+            let signal: Option<std.sys.Signal> = std.sys.Signals.wait(stop, .Some(wait)) catch { std.sys.IoError { .. } => .None }
+            if signal is .Some(_) { break }
+            wait = std.num.min(wait * 2u64, 20000000u64)
+        }
+        std.sys.IoChild.abort(move child)
+        end
+    } catch { std.sys.IoError { kind, path } => .Failed(start_problem(words[0], host, kind, path)) }
+}
+
+/// Whether redpen was told to end since `stop` was opened.
+priv fn told_to_stop(stop: std.sys.SignalWatcher) -> bool needs { std.sys.Signals } {
+    let signal: Option<std.sys.Signal> = std.sys.Signals.try_recv(stop) catch { std.sys.IoError { .. } => .None }
+    signal is .Some(_)
+}
+
+priv fn start_problem(program: str, host: HookHost, kind: std.sys.IoKind, path: str) -> str needs { std.sys.Fs } {
+    if kind == .NotFound && path == program {
+        let file = if program.starts_with("/") { program.clone() } else { "${host.root}/$program" }
+        // The system has one error for both.
+        if program.contains("/") && serve_path_kind(file) == 1u8 { return "`$program` is there, but not the program that its first line names after `#!`" }
+        return "there is no program `$program`"
+    }
+    // What a shell would run anyway, the system calls a wrong format (ENOEXEC).
+    if kind is .Other { code } && code == 8i32 && !std.os.windows() { return "`$program` does not say what runs it. Start the file with a line such as `#!/bin/sh`, or write `sh $program`" }
+    cli_io_message(kind, path)
+}
+
+/// Run `list` one after another. Returns the end that stopped it, or `Finished`; the reason names the hook.
+priv fn run_hooks(list: [Vec<str>], phase: str, output: str, host: HookHost, stop: std.sys.SignalWatcher) -> HookEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("redpen-hook")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    for i in 0..list.len() {
+        if told_to_stop(stop) { return .Interrupted }
+        let words = with_output(list[i], output)
+        let task = begin_hook("$phase ${i + 1u64} of ${list.len()}", words, "${tmp.path()}/output")
+        let end = run_hook(words, host, stop, mut task)
+        let _ = finish_hook(mut task, end)
+        match end {
+            .Finished => {},
+            .Failed(why) => return .Failed(hook_failure(phase, words, why)),
+            .Interrupted => return .Interrupted,
+        }
+    }
+    .Finished
+}
+
+priv fn hook_failure(phase: str, words: [str], why: str) -> str { "the $phase hook `${hook_line(words)}` failed: $why" }
+
+// ---- After a build ---------------------------------------------------------
+
+/// Folders that belong to version control. A hook may commit from the output folder, and pruning what
+/// it wrote there would break the repository.
+const REPOSITORY_DIRS: Vec<str> = [".git", ".hg", ".svn", ".jj"]
+
+/// Every file below `dir`, hidden ones included. Links are not followed.
+priv fn output_files(dir: str, prefix: str, mut out: Set<str>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(dir) ?? Vec.new() {
+        if REPOSITORY_DIRS.contains(e.name) { continue }
+        if e.kind is .Dir { output_files("$dir/${e.name}", "$prefix${e.name}/", mut out) } else if e.kind is .File { let _ = out.insert("$prefix${e.name}") }
+    }
+}
+
+/// Whether `path` is `dir` or below it. Both are full paths, on Windows with either slash.
+priv fn is_within_on(windows: bool, path: str, dir: str) -> bool {
+    let (p, d) = (cli_slashes(windows, path), cli_slashes(windows, dir))
+    p == d || p.starts_with(if d.ends_with("/") { d.clone() } else { "$d/" })
+}
+
+/// The folders of the site that are in the output folder, for a site that builds into its own folder.
+/// Whatever is new in them can be a person's.
+priv fn sources_in(out: str, root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = Vec.new()
+    for dir in [".", cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone(), cfg.templates_dir.clone(), cfg.static_dir.clone()] {
+        let path = std.sys.Fs.resolve("$root/$dir") catch { std.sys.IoError { .. } => continue }
+        if is_within_on(std.os.windows(), path, out) { found.push(path) }
+    }
+    found
+}
+
+/// Run the hooks after a build into `out`. `hashed` are the files that have a hash of their content in
+/// their name. Files that the hooks add are put into the manifest, however they end.
+priv fn run_after_hooks(hooks: Hooks, cfg: SiteConfig, out: str, hashed: [str], host: HookHost, stop: std.sys.SignalWatcher) -> HookEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
+    let written = read_manifest_paths(out)
+    let before: Set<str> = Set.new()
+    output_files(out, "", mut before)
+    let made_from: Vec<str> = Vec.new()
+    for rel in hashed { made_from.push(content_hash("$out/$rel")) }
+    let folder = std.sys.Fs.resolve(out)?
+    let sources = sources_in(folder, host.root, cfg)
+    let end = run_hooks(hooks.after, "after_build", folder, host, stop)?
+    let after: Set<str> = Set.new()
+    output_files(out, "", mut after)
+    let added = false
+    for rel in after.items_view() {
+        if before.contains(rel) || safe_rel_path(rel) != .Some(rel.clone()) { continue }
+        if sources.any(|dir| is_within_on(std.os.windows(), if folder == "/" { "/$rel" } else { "$folder/$rel" }, dir)) { continue }
+        written.push(rel.clone())
+        added = true
+    }
+    if added || !(end is .Finished) || !after.contains(MANIFEST_FILE) { let _ = write_manifest(out, written)? }
+    if end is .Interrupted { return end }
+    let changed: Vec<str> = Vec.new()
+    for i in 0..hashed.len() { if content_hash("$out/${hashed[i]}") != made_from[i] { changed.push("`${hashed[i]}`") } }
+    let why = if end is .Failed(w) { w.clone() } else { "" }
+    if changed.len() > 0u64 {
+        if !why.is_empty() { why.push("; ") }
+        why.push("an after_build hook changed ${std.text.join(changed, ", ")}, whose name stands for the content it had, so browsers would keep the old one. Change such files in `before_build`")
+    }
+    if why.is_empty() { .Finished } else { .Failed("$why. The output in $out is not ready to publish") }
+}
+
+/// A hash of the file at `path`, or an empty text when it can't be read.
+priv fn content_hash(path: str) -> str needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return "" }
+    std.enc.hex_32(std.hash.blake3(bytes))
+}

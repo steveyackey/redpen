@@ -118,6 +118,8 @@ theme:
     radius: 1rem
 ```
 
+To make that file with Tailwind or another tool at every build, use a [hook](hooks.md#tailwind).
+
 ### CSS tokens
 
 Every rule of the theme uses CSS custom properties, set in `:root` at the top of `static/style.css`:

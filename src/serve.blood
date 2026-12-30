@@ -688,14 +688,14 @@ priv fn announce(site: Preview, boot: str, mut poller: std.sys.Poller, mut fds: 
 /// sent piece by piece, as each connection is ready. Sources are scanned for changes before a
 /// request. While a page is open, files being worked on are checked every 50 ms and the rest less
 /// often, depending on how long a full scan takes.
-pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_requests: u64, log: bool) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_requests: u64, log: bool) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError } {
     defer std.sys.Net.close_quiet(move listener)
     let poller = std.sys.Poll.open()?
     defer std.sys.Poll.close(mut poller) ?? ()
     let readable = std.sys.Interest.of(.Readable)
     std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: 0 }, readable)?
     // As the first process of a container nothing else would end this on Ctrl+C or `docker stop`.
-    let stop = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])?
+    let stop = std.sys.Signals.open(stop_signals(source.files is .None && source.site.hooks.on))?
     defer std.sys.Signals.close(move stop) ?? ()
     let wakes = false
     if std.sys.Signals.poll_fd(stop) is .Some(fd) {
@@ -709,11 +709,16 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
     // Tells pages from an earlier run of the server apart.
     let boot = "${std.perf.now_ns()}"
     let live = source.files is .None
+    // The hook that runs in the background.
+    let hook = Vec.new_linear<std.sys.IoChild>()
+    defer hook.drain_with { move child => std.sys.IoChild.abort(move child) }
     let scanned = std.perf.now_ns()
     let served: u64 = 0u64
     let arrived: u64 = 0u64
     while max_requests == 0u64 || served < max_requests || is_sending(open) {
         let wait: Option<u64> = if stream_count(open) > 0u64 { .Some(TOUCHED_EVERY_NS) } else if !wakes { .Some(250000000u64) } else if has_arriving(open) { .Some(1000000000u64) } else { .None }
+        let hooks_need: Option<u64> = if live { hooks_wait(source.site.hooks) } else { .None }
+        if hooks_need is .Some(most) { wait = .Some(std.num.min(wait ?? most, most)) }
         let _ = std.sys.Poll.wait(mut poller, mut events, wait)?
         // Windows has no descriptor that wakes the loop for a signal.
         if !wakes && std.sys.Signals.try_recv(stop)? is .Some(_) { return }
@@ -723,10 +728,12 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
             // Assets of one page arrive together and share a full scan.
             let full_every = if events.is_empty() { std.num.clamp(scan_ns * 40u64, TOUCHED_EVERY_NS, 2000000000u64) } else { std.num.max(scan_ns * 4u64, 10000000u64) }
             let full = age >= full_every
-            if full || Preview.touched(source.site) {
-                refresh_live(mut source.site, boot, mut poller, mut fds, mut open, full, log)
+            let ended = hooks_look(mut source.site, mut hook)
+            if full || ended || Preview.touched(source.site) {
+                refresh_live(mut source.site, boot, mut poller, mut fds, mut open, full || ended, log)
                 scanned = std.perf.now_ns()
             }
+            if source.site.hooks.on { hooks_step(mut source.site, mut hook, std.perf.now_ns()) } else { hold_new_commands(mut source.site) }
         }
         for ev in events {
             if ev.token.raw == u64.MAX { return }

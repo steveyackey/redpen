@@ -409,7 +409,7 @@ test "regression: trying a theme leaves no list of files, also when it fails" {
         assert std.sys.Fs.exists("/trial/index.html")?
         assert !std.sys.Fs.exists("/trial/.redpen-manifest.json")?
         reg_write("s/content/posts/bad.md", "---\ntitle: Bad\ndate: 2026-01-04\ntemplate: none.html\n---\nBad.\n")?
-        let failed: Option<BuildStats> = try write_site("s", .Some("/failed"), false, .Some("s/templates"))
+        let failed: Option<BuiltSite> = try write_site("s", .Some("/failed"), false, .Some("s/templates"))
         assert failed is .None
         assert std.sys.Fs.exists("/failed/index.html")?
         assert !std.sys.Fs.exists("/failed/.redpen-manifest.json")?

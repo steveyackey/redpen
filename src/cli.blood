@@ -7,11 +7,14 @@ pub const CLI_USAGE: str = """
 Usage: redpen <command> [options]
 
 Commands:
-  build [DIR] [-o OUT] [--drafts] [--json]    Build the site
-  serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
+  build [DIR] [-o OUT] [--drafts] [--hooks] [--json]
+                                               Build the site
+  serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts]
+      [--hooks] [--json]
                                                Live preview with hot reload (default port 8080)
                                                With -o: build into OUT once and serve it, without reload
-  edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
+  edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--hooks]
+      [--json]
                                                Visual editor for posts, pages, and docs
   check [DIR] [--json]                        Validate config, templates, and content
   audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
@@ -45,6 +48,7 @@ Options:
   --allowed-hosts NAMES
                   Also answer to these host names (comma-separated; .example.com covers all below it)
   --drafts        Include draft documents in builds, previews, and search
+  --hooks         Run the programs that `hooks` in site.yaml names without asking
   --json          Print machine-readable JSON
 """
 
@@ -259,6 +263,7 @@ priv struct SiteArgs {
     /// `--host`; empty for all addresses.
     host: Option<str>
     names: Vec<str>
+    hooks: bool
 }
 
 priv fn cli_out_dir(args: SiteArgs, cfg: SiteConfig) -> str {
@@ -270,7 +275,7 @@ priv fn cli_out_dir(args: SiteArgs, cfg: SiteConfig) -> str {
 
 /// Parse `[DIR] [-o OUT] [-p PORT] [--drafts] [--json]`; values also accept `--flag=value`.
 priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsageError } {
-    let parsed = SiteArgs { root: ".", json: false, drafts: false, out: .None, port: 8080u16, no_open: false, strict: false, host: .None, names: Vec.new() }
+    let parsed = SiteArgs { root: ".", json: false, drafts: false, out: .None, port: 8080u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: false }
     let have_root = false
     let i: u64 = 0u64
     while i < args.len() {
@@ -282,6 +287,10 @@ priv fn cli_parse_site_args(args: Vec<str>, cmd: str) -> SiteArgs fails { CliUsa
         }
         if a == "--drafts" && cmd != "audit" && cmd != "edit" {
             parsed.drafts = true
+            continue
+        }
+        if a == "--hooks" && cmd != "audit" {
+            parsed.hooks = true
             continue
         }
         if a == "--strict" && cmd == "audit" {

@@ -11,11 +11,14 @@ The `redpen` binary is a thin wrapper around the build library. Commands take an
 Usage: redpen <command> [options]
 
 Commands:
-  build [DIR] [-o OUT] [--drafts] [--json]    Build the site
-  serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
+  build [DIR] [-o OUT] [--drafts] [--hooks] [--json]
+                                               Build the site
+  serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts]
+      [--hooks] [--json]
                                                Live preview with hot reload (default port 8080)
                                                With -o: build into OUT once and serve it, without reload
-  edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
+  edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--hooks]
+      [--json]
                                                Visual editor for posts, pages, and docs
   check [DIR] [--json]                        Validate config, templates, and content
   audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
@@ -49,6 +52,7 @@ Options:
   --allowed-hosts NAMES
                   Also answer to these host names (comma-separated; .example.com covers all below it)
   --drafts        Include draft documents in builds, previews, and search
+  --hooks         Run the programs that `hooks` in site.yaml names without asking
   --json          Print machine-readable JSON
 ```
 
@@ -66,13 +70,14 @@ Options:
 Build the site into `output_dir` (default `public`) or an override.
 
 ```text
-redpen build [DIR] [-o OUT] [--drafts] [--json]
+redpen build [DIR] [-o OUT] [--drafts] [--hooks] [--json]
 ```
 
 | Option | Effect |
 | --- | --- |
 | `-o OUT`, `--out OUT` | Write to `OUT` instead of `<DIR>/<output_dir>` |
 | `--drafts` | Include `draft: true` documents in this build (local preview only) |
+| `--hooks` | Run the site's [hooks](../guides/hooks.md) without asking. Without it, a build asks once in a terminal, and fails elsewhere |
 | `--json` | Print build statistics as JSON |
 
 JSON result:
@@ -102,7 +107,7 @@ JSON result:
 Preview the site from memory with hot reload. Nothing is written to disk.
 
 ```text
-redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--json]
+redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--drafts] [--hooks] [--json]
 ```
 
 | Option | Default | Effect |
@@ -112,12 +117,14 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [-
 | `--host [ADDR]` | `127.0.0.1` | Listen on this IP address, or on all addresses without a value |
 | `--allowed-hosts NAMES` | none | Also answer to these host names, separated by commas. `.example.com` covers all names below it |
 | `--drafts` | off | Include drafts in the preview build |
+| `--hooks` | off | Run the site's [hooks](../guides/hooks.md#while-you-write) without asking |
 | `--json` | off | Print a JSON object before serving |
 
 - Listens on `127.0.0.1` unless you pass `--host`, and prints the address. With `--host`, anyone who can reach it can read the site.
 - When `base_url` has a path, the site is under that path here too, as in `http://127.0.0.1:8080/team/`. The top of the server leads there.
 - Renders each page when it is requested. Responses match what `redpen build` writes, plus one reload script on HTML pages. Built output never contains that script.
 - Watches content, templates, static files, and `site.yaml`. Only changed documents are read again. Open pages reload after an edit; CSS files from `static/` are swapped without a reload.
+- Runs `before_build` [hooks](../guides/hooks.md#while-you-write) at the start and after a change, in the background. `after_build` ones run only with `-o`.
 - Shows build errors in the browser with the file and line, and reloads once they are fixed. If the first load fails, the command exits `1`.
 - Sends `X-Redpen-Source` with the Markdown file behind each page.
 - Serves clean URLs, exact files, and `404.html` with status `404`. Supports `HEAD` and disables caching.
@@ -129,7 +136,7 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [-
 Open the [visual editor](../guides/editor.md) in your browser.
 
 ```text
-redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]
+redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--hooks] [--json]
 ```
 
 | Option | Default | Effect |
@@ -138,6 +145,7 @@ redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] 
 | `--host [ADDR]` | `127.0.0.1` | Listen on this IP address, or on all addresses without a value |
 | `--allowed-hosts NAMES` | none | Also answer to these host names, separated by commas. `.example.com` covers all names below it |
 | `--no-open` | off | Print the address without opening a browser |
+| `--hooks` | off | Run the site's [hooks](../guides/hooks.md#while-you-write) without asking |
 | `--json` | off | Print `{ok, url, port, sign_in, error}` and do not open a browser |
 
 - Listens on `127.0.0.1` without a sign-in, and always includes drafts.
@@ -161,6 +169,7 @@ redpen check [DIR] [--json]
 - Missing `search.html` when `search_ui: true`.
 - Two content files with the same address, a content file with the address of a generated page or file, such as `/tags/` or `/feed.xml`, a file where another page needs a folder, such as `/feed.xml/`, or an address outside the output directory.
 - An error in a [component](../guides/components.md).
+- A mistake in the settings of [hooks](../guides/hooks.md). It runs none.
 - Links in the text of posts, pages, and docs that lead to no page, file, or heading of the site. These are warnings: `check` names the file and the link, and still exits with `0`.
 
 It also counts drafts, tags, topics, and templates. It does **not** check rendered HTML, or the links in templates and frontmatter. For output checks, run `redpen audit` after building.

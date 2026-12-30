@@ -26,7 +26,7 @@ These files are next to this one. `redpen skill print references/content.md` pri
 | [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, links, tags, topics, series, images |
 | [`references/shortcodes.md`](references/shortcodes.md) | want callouts, tabs, steps, cards, figures, or other things that Markdown can't do, or make a component of the site's own |
 | [`references/owners.md`](references/owners.md) | work for someone who doesn't write code, or put a site online: how to talk about it, what common requests need, publishing |
-| [`references/configuration.md`](references/configuration.md) | change `site.yaml` |
+| [`references/configuration.md`](references/configuration.md) | change `site.yaml`, or run a program such as Tailwind at each build (`hooks`) |
 | [`references/templates.md`](references/templates.md) | change the HTML: which template makes which page, overriding one part or all, partials, syntax, filters, the values each template gets |
 | [`references/outputs.md`](references/outputs.md) | work on search, RSS, the sitemap, `llms.txt`, headers, or redirects |
 | [`references/cli.md`](references/cli.md) | need a command's options, install or update redpen, or check a site over HTTP |
@@ -100,9 +100,9 @@ pub fn embedded_skill_files() -> Vec<SkillFile> {
 
 | Command | Purpose |
 | --- | --- |
-| `redpen build [DIR] [-o OUT] [--drafts] [--json]` | Build a site (default `.`; output defaults to `<DIR>/public`) |
-| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--json]` | Live preview from memory with hot reload; writes nothing. Edits show on save, build errors show in the browser, `X-Redpen-Source` names the Markdown file. `-o OUT` builds once and serves those exact files instead |
-| `redpen edit [DIR] [-p/--port 8080] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--json]` | Visual editor for people, on `127.0.0.1`; saves plain Markdown. Also arranges docs sections and changes several pages at once, with undo. In a sandbox whose port is forwarded to a web address, pass `--allowed-hosts <name>` (or `.suffix`) and give the user the printed sign-in link. Agents should edit the files directly: an open editor picks the change up |
+| `redpen build [DIR] [-o OUT] [--drafts] [--hooks] [--json]` | Build a site (default `.`; output defaults to `<DIR>/public`) |
+| `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--hooks] [--json]` | Live preview from memory with hot reload; writes nothing. Edits show on save, build errors show in the browser, `X-Redpen-Source` names the Markdown file. `-o OUT` builds once and serves those exact files instead |
+| `redpen edit [DIR] [-p/--port 8080] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--hooks] [--json]` | Visual editor for people, on `127.0.0.1`; saves plain Markdown. Also arranges docs sections and changes several pages at once, with undo. In a sandbox whose port is forwarded to a web address, pass `--allowed-hosts <name>` (or `.suffix`) and give the user the printed sign-in link. Agents should edit the files directly: an open editor picks the change up |
 | `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output; broken links are warnings, listed in `problems` with `--json` |
 | `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML output (`--strict` fails on warnings too): one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids; `{ok, files, links_checked, problems, warnings}`; non-zero exit on problems |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content locally without building; ranking title > headings > tags > description > body; `--json` → `{query, count, results}`; exits 0 on empty |
@@ -143,6 +143,7 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--jso
 | `posts_dir` / `pages_dir` | `content/posts` / `content/pages` | Markdown collections |
 | `docs_dir` | `content/docs` | Docs collection root; docs mode activates when it has Markdown |
 | `templates_dir` / `static_dir` / `output_dir` | `templates` / `static` / `public` | Paths relative to site root |
+| `hooks` | none | Programs to run before and after a build; see [Hooks](#hooks) |
 | `blog_path` | `blog` | URL prefix for posts and the blog index; empty disables the blog index |
 | `blog_title` | `Blog` | Synthetic blog index title |
 | `docs_path` | `docs` | URL prefix for docs pages |
@@ -170,6 +171,25 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--jso
 Unknown keys are preserved and exposed to templates as `site.<key>`.
 
 The keys that set the look (`theme`, `nav`, `links`, `footer`, `logo`, `icon`) are in **Change the look** in `SKILL.md`.
+
+## Hooks
+
+Programs that run before and after a build, for what redpen has no feature for (Tailwind, pages from code, a PDF). Use redpen's own features first.
+
+```yaml
+hooks:
+  before_build:   # also in serve and edit, at the start and after each change
+    - npx @tailwindcss/cli -i styles/site.css -o static/site.css
+  after_build:    # only after a real build; {output} is the output folder
+    - node scripts/pdf.mjs {output}
+```
+
+- **You can't answer the question** that redpen asks in a terminal, so every `build`, `serve`, and `edit` of such a site stops or leaves the hooks out until you pass `--hooks`. Read the commands and the scripts they call first, and ask the person before you run ones that neither of you wrote. A deploy workflow needs `--hooks` too.
+- One line per hook, in a list with dashes. There is no shell: put pipes, `&&`, and variables in a script and call that.
+- A file that a hook writes is overwritten at the next run. Change its source or the script, not the file.
+- redpen watches content, templates, `static/`, `site.yaml`, and files that a command names, not what those import. After a change to a script, touch a page or start again.
+- Tailwind: import only `tailwindcss/theme` and `tailwindcss/utilities`, because the theme has its own reset, name `../content` and `../templates` with `@source`, and load the result with `theme: css: [/site.css]`.
+- Changing a file with a hash in its name in `after_build` fails the build. Do it in `before_build`.
 "# })
     files.push(SkillFile { path: "references/content.md", text: r##"# Content
 

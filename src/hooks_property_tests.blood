@@ -1,0 +1,442 @@
+/// What must hold for hooks in every case, with ids as in `src/hooks_tests.blood`. Those
+/// "across seeds" also run with many more seeds, as `docs/testing.md` says. Where a hard case could
+/// silently never come up, a test beside it counts them with a fixed seed.
+namespace redpen
+
+/// Every file below `dir` with its content.
+priv fn hp_files(dir: str, prefix: str, mut out: Map<str, str>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(dir) ?? Vec.new() {
+        if e.kind is .Dir { hp_files("$dir/${e.name}", "$prefix${e.name}/", mut out) } else { out.insert("$prefix${e.name}", hk_text("$dir/${e.name}")) }
+    }
+}
+
+priv fn hp_output(dir: str) -> Map<str, str> needs { std.sys.Fs } {
+    let out: Map<str, str> = Map.new()
+    hp_files(dir, "", mut out)
+    out
+}
+
+/// A site that builds fast: a home page and the pages in `names`.
+priv fn hp_site(root: str, names: [str], settings: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_text_file(root, "site.yaml", "title: T\nbase_url: https://t.example\nllms: false\nrobots: false\nmarkdown_mirrors: false\n$settings")?
+    for t in ["index", "page", "404"] { write_text_file(root, "templates/$t.html", "<link rel=\"stylesheet\" href=\"/style.css\">{{ page.title }}{{ site.page_script_tag | safe }}")? }
+    write_text_file(root, "static/style.css", "a{}")?
+    if std.sys.Fs.exists("$root/content/pages")? { for e in std.sys.Fs.list("$root/content/pages")? { std.sys.Fs.remove("$root/content/pages/${e.name}")? } }
+    for name in names { write_text_file(root, "content/pages/$name.md", "# $name\n")? }
+}
+
+test "hooks: they run only for a yes, --hooks, or an answer from before, in all cases (N1, N2, F1)" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        let ran = 0u64
+        let refused = 0u64
+        let case = 0u64
+        for approved in ["", "the same", "another argument", "another kind", "another site"] {
+            for flag in [false, true] { for tty in [false, true] { for answer in ["y\n", "YES\r\n", "n\n", ""] { for command in ["build", "build --json", "live"] {
+                case += 1u64
+                let root = "/s$case"
+                std.sys.Env.Test.set("XDG_CONFIG_HOME", "/settings$case")
+                hp_site(root, ["a"], "hooks:\n  before_build: say one\n  after_build: say two\n")?
+                let hooks = load_config(root)?.hooks
+                let other = hooks.clone()
+                other.after = [["say", "two", ""]]
+                if approved == "the same" { let _ = approve(root, "hooks", hook_commands(hooks))? }
+                if approved == "another argument" { let _ = approve(root, "hooks", hook_commands(other))? }
+                if approved == "another kind" { let _ = approve(root, "plugins", hook_commands(hooks))? }
+                if approved == "another site" { let _ = approve("/tmp", "hooks", hook_commands(hooks))? }
+                std.sys.Stdio.Capture.set_tty(tty)
+                // What an earlier case was not asked for is still there.
+                while std.sys.Stdio.Capture.stdin_left() > 0u64 { let _ = read_answer() }
+                std.sys.Stdio.Capture.feed_text(answer)
+                std.sys.Fs.remove("/ran") ?? ()
+                let expected = flag || approved == "the same" || (tty && command != "build --json" && (answer.starts_with("y") || answer.starts_with("Y")))
+                let more = if flag { " --hooks" } else { "" }
+                if command == "live" {
+                    let opts = cli_parse_site_args([root.clone()], "serve")?
+                    opts.hooks = flag
+                    let live = open_live_hooks(opts, load_config(root)?)?
+                    assert "$case ${live.on} ${live.message.is_empty()}" == "$case $expected $expected"
+                } else {
+                    let r = hk_run("${command.replace("build", "build $root")}$more")
+                    assert "$case ${r.0}" == "$case ${if expected { 0u64 } else { 1u64 }}"
+                    assert hk_text("/ran") == (if expected { "say one\nsay two\n" } else { "" })
+                    assert std.sys.Fs.exists("$root/public")? == expected
+                }
+                if expected { ran += 1u64 } else { refused += 1u64 }
+            } } } }
+        }
+        assert ran > 50u64 && refused > 50u64
+    }
+}
+
+/// How often the hard cases of a series came up.
+struct SeriesCount { clash: u64, failed: u64, pruned: u64 }
+
+const HP_PAGES: Vec<str> = ["a", "b", "c"]
+const HP_FILES: Vec<str> = ["mine.txt", "d/made.txt", ".well-known/x", "b/index.html"]
+
+/// Builds in a row, against what the output has to be.
+priv fn hp_series(root: str, mut t: Dice, mut count: SeriesCount) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+    let out = "$root/public"
+    // Files of the person, and those that a hook added, with their content.
+    let theirs: Map<str, str> = Map.new()
+    let added: Map<str, str> = Map.new()
+    let names: Vec<str> = ["a"]
+    for step in 0..1u64 + t.roll(6u64) {
+        let page = HP_PAGES[t.roll(3u64)].clone()
+        let without: Vec<str> = Vec.new()
+        for n in names { if n != page { without.push(n.clone()) } }
+        if without.len() == names.len() { without.push(page) }
+        names = without
+        let file = HP_FILES[t.roll(HP_FILES.len())].clone()
+        if t.roll(3u64) == 0u64 && !(std.sys.Fs.exists("$out/$file")?) {
+            write_text_file(out, file, "theirs $step")?
+            theirs.insert(file.clone(), "theirs $step")
+        }
+        let before_fails = t.roll(6u64) == 0u64
+        let after: Vec<(str, str)> = Vec.new()
+        for _ in 0..t.roll(4u64) { after.push((HP_FILES[t.roll(HP_FILES.len())].clone(), "hook ${t.roll(3u64)}")) }
+        let after_fails = t.roll(4u64) == 0u64
+        let yaml = "hooks:\n  before_build: ${if before_fails { "fail" } else { "say x" }}\n  after_build:\n    - say x\n"
+        for (path, text) in after { yaml.push("    - put {output}/$path '$text'\n") }
+        if after_fails { yaml.push("    - fail\n    - put {output}/never.txt x\n") }
+        hp_site(root, names, yaml)?
+        let had = hp_output(out)
+        let opts = SiteArgs { root: root.clone(), json: false, drafts: false, out: .None, port: 1u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: true }
+        let built = build_with_hooks(opts)? is .Built(_, _)
+        if built == (before_fails || after_fails) { return false }
+        if before_fails {
+            // Nothing of the last output changed.
+            count.failed += 1u64
+            if hp_output(out) != had { return false }
+            continue
+        }
+        if after_fails { count.failed += 1u64 }
+
+        let _ = build_site(root, .Some("$root/plain"), false)?
+        let want = hp_output("$root/plain")
+        let own = want.clone()
+        // A page wins over a file that was there, as always.
+        for path in theirs.keys() { if own.contains(path) { let _ = theirs.remove(path) } else { want.insert(path.clone(), theirs.lookup(path) ?? "") } }
+        let now: Map<str, str> = Map.new()
+        for (path, text) in after {
+            if theirs.contains(path) {
+                count.clash += 1u64
+                theirs.insert(path.clone(), text.clone())
+            } else if !own.contains(path) { now.insert(path.clone(), text.clone()) }
+            want.insert(path.clone(), text.clone())
+        }
+        for path in added.keys() { if !now.contains(path) { count.pruned += 1u64 } }
+        added = now
+        let got = hp_output(out)
+        let listed = read_manifest_paths(out)
+        let _ = got.remove(MANIFEST_FILE)
+        let _ = want.remove(MANIFEST_FILE)
+        if got != want { return false }
+        for path in theirs.keys() { if listed.contains(path) { return false } }
+        for path in added.keys() { if !listed.contains(path) { return false } }
+    }
+    true
+}
+
+priv fn hp_all_series(seed: u64, trials: u64) -> SeriesCount needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/tmp")?
+    let count = SeriesCount { clash: 0u64, failed: 0u64, pruned: 0u64 }
+    let n = 0u64
+    let t = Dice { state: seed }
+    for _ in 0..trials {
+        n += 1u64
+        let held = hp_series("/s$n", mut t, mut count) ?? false
+        std.sys.Fs.remove_tree("/s$n") ?? ()
+        assert held
+    }
+    count
+}
+
+test "hooks: any series of builds leaves its own files and the person's, and nothing else, across seeds (A3, N6, F2, F3)" (seed: u64) {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { let _ = hp_all_series(seed, 5u64)? }
+}
+
+test "hooks: the series of builds have the hard cases in them" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        let count = hp_all_series(7u64, 100u64)?
+        assert count.clash > 10u64 && count.failed > 10u64 && count.pruned > 10u64
+    }
+}
+
+priv fn hp_hashed(seed: u64, trials: u64) -> (u64, u64) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/tmp")?
+    let failed = 0u64
+    let fine = 0u64
+    let t = Dice { state: seed }
+    for _ in 0..trials {
+        let settings = "fingerprint: ${t.roll(2u64) == 0u64}\npage_script: ${t.roll(2u64) == 0u64}\n"
+        let held: Option<bool> = try {
+            hp_site("/s", ["a", "b"], settings)?
+            let hashed = write_site("/s", .None, false, .None)?.hashed
+            let paths = read_manifest_paths("/s/public")
+            let changed: Vec<str> = Vec.new()
+            let yaml = "${settings}hooks:\n  after_build:\n    - say x\n"
+            for _ in 0..t.roll(3u64) {
+                let path = if hashed.len() > 0u64 && t.roll(2u64) == 0u64 { hashed[t.roll(hashed.len())].clone() } else { paths[t.roll(paths.len())].clone() }
+                changed.push(path.clone())
+                yaml.push("    - more {output}/$path\n")
+            }
+            hp_site("/s", ["a", "b"], yaml)?
+            let opts = SiteArgs { root: "/s", json: false, drafts: false, out: .None, port: 1u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: true }
+            let end = build_with_hooks(opts)?
+            let ok = true
+            let bad = false
+            for path in changed {
+                if !hashed.contains(path) { continue }
+                bad = true
+                if !(end is .Refused(why) && why.contains("`$path`")) { ok = false }
+            }
+            if bad { failed += 1u64 } else { fine += 1u64 }
+            ok && bad == (end is .Refused(_))
+        }
+        assert held ?? false
+    }
+    (failed, fine)
+}
+
+test "hooks: a build fails exactly when a file with a hashed name changed, across seeds (N5, F4)" (seed: u64) {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } { let _ = hp_hashed(seed, 5u64)? }
+}
+
+test "hooks: some of those builds fail, and some do not" {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        let count = hp_hashed(7u64, 100u64)?
+        assert count.0 > 20u64 && count.1 > 20u64
+    }
+}
+
+/// Any value that a settings file can hold.
+priv fn hp_value(mut t: Dice, depth: u64) -> Value {
+    let kind = t.roll(if depth == 0u64 { 6u64 } else { 9u64 })
+    if kind == 0u64 { return .Null }
+    if kind == 1u64 { return Value.Bool(t.roll(2u64) == 0u64) }
+    if kind == 2u64 { return Value.UInt(t.roll(5u64)) }
+    if kind < 6u64 {
+        let texts = ["make", "make docs", "", " ", "a 'b", "a | b", "a '|' b", "x {output}", "é \u{202e}", "before_build", "node 'a b' \"\"", "a\u{0}b"]
+        return Value.Str(texts[t.roll(texts.len())].clone())
+    }
+    if kind < 8u64 {
+        let items: Vec<Value> = Vec.new()
+        for _ in 0..t.roll(4u64) { items.push(hp_value(mut t, depth - 1u64)) }
+        return Value.List(items)
+    }
+    let m: Map<str, Value> = Map.new()
+    for _ in 0..t.roll(3u64) { m.insert(["before_build", "after_build", "before", "run"][t.roll(4u64)].clone(), hp_value(mut t, depth - 1u64)) }
+    Value.Map(m)
+}
+
+const HP_GOOD: Vec<str> = ["make", "make docs", "a '|' b", "é \u{202e}", "before_build", "node 'a b' \"\""]
+
+/// Whether the docs say that `value` works as `before_build` or `after_build`.
+priv fn hp_good(value: Value, after: bool) -> bool {
+    match value {
+        .Null => true,
+        .List(items) => {
+            for v in items { if !(v is .Str(_)) || !hp_good(v, after) { return false } }
+            true
+        },
+        .Str(s) => HP_GOOD.contains(s) || (after && s == "x {output}"),
+        _ => false,
+    }
+}
+
+priv fn hp_settings(seed: u64, trials: u64) -> (u64, u64) needs { std.test.Asserts } {
+    let good = 0u64
+    let bad = 0u64
+    let t = Dice { state: seed }
+    for _ in 0..trials {
+        let value = hp_value(mut t, 3u64)
+        // Half of them have the right outer shape, or nearly nothing would work.
+        if t.roll(2u64) == 0u64 {
+            let m: Map<str, Value> = Map.new()
+            m.insert("before_build", value)
+            m.insert("after_build", hp_value(mut t, 1u64))
+            value = Value.Map(m)
+        }
+        let works = match value {
+            .Null => true,
+            .Map(m) => {
+                let known = true
+                for key in m.keys_view() { if key != "before_build" && key != "after_build" { known = false } }
+                known && hp_good(value_get(value, "before_build"), false) && hp_good(value_get(value, "after_build"), true)
+            },
+            _ => false,
+        }
+        let hooks = read_hooks(value)
+        if works { good += 1u64 } else { bad += 1u64 }
+        let named = true
+        for why in hooks.problems { if !why.contains("`hooks`") { named = false } }
+        // What was read can be shown and compared, whatever it is.
+        let shown = "${hook_commands(hooks)}"
+        for words in hooks.before { if hook_line(words).contains("\u{202e}") { named = false } }
+        assert named && !shown.is_empty() && works == hooks.problems.is_empty()
+    }
+    (good, bad)
+}
+
+test "hooks: settings of any shape work or name the entry that does not, across seeds (A1, F1)" (seed: u64) {
+    let _ = hp_settings(seed, 50u64)
+}
+
+test "hooks: some of those settings work, and some do not" {
+    let count = hp_settings(7u64, 500u64)
+    assert count.0 > 20u64 && count.1 > 20u64
+}
+
+test "hooks: a command is in no output, whatever templates print, across seeds (N3)" (seed: u64) {
+    if std.os.windows() { return }
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        let parts = ["{{ site }}", "{{ site | json }}", "{{ site.hooks }}", "{{ site.hooks.before_build | json }}", "{% for x in site.hooks %}{{ x }}{% endfor %}", "{{ page | json }}", "{% if site.hooks %}zebra{% endif %}", "{{ site.title }}"]
+        let t = Dice { state: seed }
+        for _ in 0..5u64 {
+            let template = ""
+            for _ in 0..1u64 + t.roll(4u64) { template.push(parts[t.roll(parts.len())]) }
+            let held: Option<bool> = try {
+                let phase = if t.roll(2u64) == 0u64 { "before_build" } else { "after_build" }
+                hp_site("/s", ["a"], "hooks:\n  $phase:\n    - say 'zebra ${t.roll(9u64)}'\n")?
+                write_text_file("/s", "templates/page.html", template)?
+                let opts = SiteArgs { root: "/s", json: false, drafts: false, out: .None, port: 1u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: true }
+                build_with_hooks(opts)? is .Built(_, _) && !hk_found("/s/public", "zebra") && hk_text("/ran").contains("zebra")
+            }
+            assert held ?? false
+        }
+    }
+}
+
+/// `words` as a person would write them in one line.
+priv fn hp_line(words: [str], mut t: Dice) -> str {
+    let out = ""
+    for w in words {
+        out.push(if t.roll(3u64) == 0u64 { "  " } else { " " })
+        // Text with one kind of quote goes in the other; with both, piece by piece.
+        for i in 0..w.split("'").len() {
+            if i > 0u64 { out.push("\"'\"") }
+            out.push("'${w.split("'")[i]}'")
+        }
+    }
+    out
+}
+
+priv fn hp_words(mut t: Dice) -> Vec<str> {
+    let pieces = ["a", "-", " ", "'", "\"", "\\", "$$HOME", "|", "&&", "é", "日本", "{", "*", "~", "%PATH%", "\\n", "\t"]
+    let words: Vec<str> = Vec.new()
+    for _ in 0..1u64 + t.roll(4u64) {
+        let w = ""
+        for _ in 0..t.roll(5u64) { w.push(pieces[t.roll(pieces.len())]) }
+        words.push(w)
+    }
+    words
+}
+
+test "hooks: quoted words arrive as they were, across seeds (one line per hook)" (seed: u64) {
+    let t = Dice { state: seed }
+    for _ in 0..50u64 {
+        let words = hp_words(mut t)
+        let all: Vec<str> = ["x"]
+        for w in words { all.push(w.clone()) }
+        assert hook_words("x${hp_line(words, mut t)}") is .Ok(got) && got == all
+    }
+}
+
+test "hooks: a real program gets exactly the words of the line" {
+    if std.os.windows() { return }
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-words")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let at = tmp.path().clone()
+        write_text_file(at, "show.sh", "for w; do printf '[%s]' \"$$w\"; done > got\n")?
+        let host = hook_host(at)?
+        let stop = std.sys.Signals.open(stop_signals(true))?
+        defer std.sys.Signals.close(move stop) ?? ()
+        let t = Dice { state: 7u64 }
+        for _ in 0..25u64 {
+            let words = hp_words(mut t)
+            let want = ""
+            for w in words { want.push("[$w]") }
+            let run = match hook_words("sh show.sh${hp_line(words, mut t)}") {
+                .Ok(got) => got.clone(),
+                .Err(_) => Vec.new(),
+            }
+            let task = begin_hook("words", run, "$at/log")
+            assert run_hook(run, host, stop, mut task) is .Finished && hk_text("$at/got") == want
+        }
+    }
+}
+
+priv fn hp_pace(seed: u64, trials: u64) -> (u64, u64) needs { std.test.Asserts } {
+    let gave_up = 0u64
+    let during = 0u64
+    let t = Dice { state: seed }
+    for _ in 0..trials {
+        let pace = new_pace()
+        let now = 1000000000u64
+        let active = false
+        let ok = true
+        // Edits that no run has started after yet.
+        let saved = false
+        let edited = false
+        let runs = 0u64
+        let stubborn = t.roll(3u64) == 0u64
+        let steps = 1u64 + t.roll(30u64)
+        for step in 0..steps + 60u64 {
+            // At the end nobody edits any more.
+            let event = if step < steps { t.roll(6u64) } else { 5u64 }
+            now += if step < steps { t.roll(500u64) * 1000000u64 } else { 400000000u64 }
+            if event == 0u64 {
+                pace_changed(mut pace, now, true)
+                saved = true
+                runs = 0u64
+                if active { during += 1u64 }
+            } else if event == 1u64 {
+                // An edit in another program looks like a hook's while one runs.
+                pace_changed(mut pace, now, false)
+                edited = true
+                if !active { runs = 0u64 }
+            } else if active && event > 3u64 {
+                if stubborn || (step < steps && t.roll(2u64) == 0u64) { pace_changed(mut pace, now, false) }
+                pace_ended(mut pace)
+                active = false
+            }
+            match pace_next(mut pace, now) {
+                .Start => {
+                    if active { ok = false }
+                    active = true
+                    saved = false
+                    edited = false
+                    runs += 1u64
+                    if runs > HOOK_PAUSES.len() { ok = false }
+                },
+                .GiveUp => {
+                    // It says so, and never leaves out a save in the editor.
+                    if active || saved { ok = false }
+                    edited = false
+                    gave_up += 1u64
+                },
+                .Wait => {},
+            }
+        }
+        assert ok && !saved && !edited && !active && !pace.waiting
+    }
+    (gave_up, during)
+}
+
+test "live hooks: no order of edits and runs overlaps, loops, or forgets an edit, across seeds (A6, N4)" (seed: u64) {
+    let _ = hp_pace(seed, 100u64)
+}
+
+test "live hooks: some of those runs give up, and some edits come while a hook runs" {
+    let count = hp_pace(7u64, 1000u64)
+    assert count.0 > 20u64 && count.1 > 20u64
+}

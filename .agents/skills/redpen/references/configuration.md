@@ -7,6 +7,7 @@
 | `posts_dir` / `pages_dir` | `content/posts` / `content/pages` | Markdown collections |
 | `docs_dir` | `content/docs` | Docs collection root; docs mode activates when it has Markdown |
 | `templates_dir` / `static_dir` / `output_dir` | `templates` / `static` / `public` | Paths relative to site root |
+| `hooks` | none | Programs to run before and after a build; see [Hooks](#hooks) |
 | `blog_path` | `blog` | URL prefix for posts and the blog index; empty disables the blog index |
 | `blog_title` | `Blog` | Synthetic blog index title |
 | `docs_path` | `docs` | URL prefix for docs pages |
@@ -34,3 +35,22 @@
 Unknown keys are preserved and exposed to templates as `site.<key>`.
 
 The keys that set the look (`theme`, `nav`, `links`, `footer`, `logo`, `icon`) are in **Change the look** in `SKILL.md`.
+
+## Hooks
+
+Programs that run before and after a build, for what redpen has no feature for (Tailwind, pages from code, a PDF). Use redpen's own features first.
+
+```yaml
+hooks:
+  before_build:   # also in serve and edit, at the start and after each change
+    - npx @tailwindcss/cli -i styles/site.css -o static/site.css
+  after_build:    # only after a real build; {output} is the output folder
+    - node scripts/pdf.mjs {output}
+```
+
+- **You can't answer the question** that redpen asks in a terminal, so every `build`, `serve`, and `edit` of such a site stops or leaves the hooks out until you pass `--hooks`. Read the commands and the scripts they call first, and ask the person before you run ones that neither of you wrote. A deploy workflow needs `--hooks` too.
+- One line per hook, in a list with dashes. There is no shell: put pipes, `&&`, and variables in a script and call that.
+- A file that a hook writes is overwritten at the next run. Change its source or the script, not the file.
+- redpen watches content, templates, `static/`, `site.yaml`, and files that a command names, not what those import. After a change to a script, touch a page or start again.
+- Tailwind: import only `tailwindcss/theme` and `tailwindcss/utilities`, because the theme has its own reset, name `../content` and `../templates` with `@source`, and load the result with `theme: css: [/site.css]`.
+- Changing a file with a hash in its name in `after_build` fails the build. Do it in `before_build`.

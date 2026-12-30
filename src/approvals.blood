@@ -1,0 +1,55 @@
+/// What a person allowed for the site in one folder, on this computer.
+///
+/// Approvals are kept in the settings folder of the user, one file for each site folder, and never
+/// in the site: a repository can't bring its own. An approval has a kind, such as `hooks`, and holds
+/// for one exact value of that kind.
+namespace redpen
+
+/// The settings folder of the user for redpen, or `None` when the system names none.
+priv fn settings_dir() -> Option<str> needs { std.sys.Env } {
+    for (name, below) in [("XDG_CONFIG_HOME", "redpen"), (if std.os.windows() { "APPDATA" } else { "HOME" }, if std.os.windows() { "redpen" } else { ".config/redpen" })] {
+        if std.sys.Env.var(name) is .Some(dir) && (dir.starts_with("/") || (std.os.windows() && !dir.is_empty())) { return .Some("$dir/$below") }
+    }
+    .None
+}
+
+priv fn approval_hash(text: str) -> str { std.enc.hex_32(std.hash.blake3(std.bytes.of_str(text))) }
+
+/// The file with the approvals for the site at `root`, and the full path of that folder.
+priv fn approval_file(root: str) -> Option<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let .Some(dir) = settings_dir() else { return .None }
+    let folder = std.sys.Fs.resolve(root)?
+    .Some(("$dir/approvals/${approval_hash(folder)}.json", folder))
+}
+
+/// The entries of an approval file. Whatever can't be read allows nothing.
+priv fn approval_entries(file: str) -> Vec<Value> needs { std.sys.Fs } {
+    let read: Option<Value> = try { .Some(parse_yaml_value(std.sys.Fs.read_text(file)?)?) } catch { std.sys.IoError { .. } => .None, yaml.Error { .. } => .None, std.Malformed { .. } => .None }
+    if value_get(read ?? .Null, "approvals") is .List(items) { items } else { Vec.new() }
+}
+
+/// Whether a person allowed `value` as `kind` for the site at `root`.
+priv fn is_approved(root: str, kind: str, value: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let .Some((file, _)) = approval_file(root)? else { return false }
+    let hash = approval_hash(value)
+    for e in approval_entries(file) { if value_str_or(e, "kind", "") == kind && value_str_or(e, "hash", "") == hash { return true } }
+    false
+}
+
+/// Allow `value` as `kind` for the site at `root`, in place of what was allowed before. Entries of
+/// other kinds stay. Returns the file, or `None` when there is no settings folder.
+priv fn approve(root: str, kind: str, value: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let .Some((file, folder)) = approval_file(root)? else { return .None }
+    let kept: Vec<Value> = Vec.new()
+    for e in approval_entries(file) { if value_str_or(e, "kind", "") != kind { kept.push(e.clone()) } }
+    let entry: Map<str, Value> = Map.new()
+    entry.insert("kind", Value.Str(kind.clone()))
+    entry.insert("hash", Value.Str(approval_hash(value)))
+    kept.push(Value.Map(entry))
+    let m: Map<str, Value> = Map.new()
+    m.insert("folder", Value.Str(folder))
+    m.insert("approvals", Value.List(kept))
+    std.sys.Fs.make_dir_all(parent_rel(file).clone())?
+    std.sys.write_text(file, "${value_json(Value.Map(m))}\n")?
+    .Some(file)
+}

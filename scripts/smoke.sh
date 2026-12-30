@@ -44,6 +44,74 @@ case "$(uname -s)" in MINGW*|MSYS*)
 esac
 stop
 
+echo "== hooks"
+HOOKED="hooks site"
+cp -r "$SITE" "$HOOKED"
+printf '@echo off\r\n> "static\\%%~2.txt" echo [%%~1]\r\n' > "$HOOKED/make.cmd"
+printf 'echo "[$1]" > "static/$2.txt"\n' > "$HOOKED/make.sh"
+printf '@echo off\r\n> "%%~1\\after.txt" echo after\r\n' > "$HOOKED/after.cmd"
+echo 'echo after > "$1/after.txt"' > "$HOOKED/after.sh"
+case "$(uname -s)" in MINGW*|MSYS*) RUN=./make.cmd AFTER=./after.cmd ;; *) RUN='sh make.sh' AFTER='sh after.sh' ;; esac
+cp "$HOOKED/site.yaml" plain.yaml
+printf '\nhooks:\n  before_build:\n    - %s "two  words" "made by a hook"\n  after_build:\n    - %s {output}\n' "$RUN" "$AFTER" >> "$HOOKED/site.yaml"
+MADE="$HOOKED/public/made by a hook.txt"
+if "$BIN" build "$HOOKED" < /dev/null 2> refused.log; then fail "a hook nobody allowed did not stop the build"; fi
+grep -q -e '--hooks' refused.log || fail "the refusal does not name --hooks"
+[ ! -e "$HOOKED/static/made by a hook.txt" ] || fail "a hook ran without a yes"
+"$BIN" build "$HOOKED" --hooks > /dev/null
+[ "$(tr -d '\r' < "$MADE")" = "[two  words]" ] || fail "the hook got other words: $(cat "$MADE")"
+grep -q '"after.txt"' "$HOOKED/public/.redpen-manifest.json" || fail "the file of an after_build hook is not in the manifest"
+cp "$HOOKED/site.yaml" hooked.yaml
+printf '\nhooks:\n  before_build: no-such-program-here\n' | cat plain.yaml - > "$HOOKED/site.yaml"
+if "$BIN" build "$HOOKED" --hooks > /dev/null 2> refused.log; then fail "a missing program did not stop the build"; fi
+grep -q 'there is no program' refused.log || fail "a missing program is not named: $(cat refused.log)"
+[ -e "$HOOKED/public/after.txt" ] || fail "a build that failed before it began changed the output"
+"$BIN" build "$SITE" -o "$HOOKED/public" > /dev/null
+[ ! -e "$HOOKED/public/after.txt" ] || fail "the file of a hook that is gone stayed"
+cp hooked.yaml "$HOOKED/site.yaml"
+rm "$HOOKED/static/made by a hook.txt"
+start serve "$HOOKED" --hooks
+wait_for_hook() { for _ in $(seq 1 50); do [ "$(status "$URL/made%20by%20a%20hook.txt")" = 200 ] && return; sleep 0.2; done; cat server.log >&2; fail "the preview did not run the hook $1"; }
+wait_for_hook "at the start"
+rm "$HOOKED/static/made by a hook.txt"
+echo "More text." >> "$HOOKED/content/pages/about.md"
+sleep 1
+wait_for_hook "after a change"
+stop
+
+# A signal ends redpen and its hook. Sites are large enough for redpen to work with several threads.
+case "$(uname -s)" in MINGW*|MSYS*) ;; *)
+  echo "== signals"
+  cp -r "$SITE" many
+  for n in $(seq 60); do printf -- '---\ntitle: "Post %s"\ndate: "2026-01-01"\n---\n\nText.\n' "$n" > "many/content/posts/p$n.md"; done
+  echo '(for i in $(seq 1200); do echo x >> beat; sleep 0.05; done) & sleep 60' > many/slow.sh
+  signal() {
+    local name=$1 sig=$2 key=$3 port=$4 pid; shift 4
+    cp -r many "$name"
+    printf '\nhooks:\n  %s: sh slow.sh\n' "$key" >> "$name/site.yaml"
+    "$BIN" "$1" "$name" --hooks "${@:2}" ${port:+-p "$port"} > "$name.log" 2>&1 &
+    pid=$!
+    for _ in $(seq 100); do [ -s "$name/beat" ] && break; sleep 0.1; done
+    [ -s "$name/beat" ] || { cat "$name.log" >&2; echo "smoke: $name: the hook did not start" >&2; kill "$pid"; return 1; }
+    kill "-$sig" "$pid"
+    for _ in $(seq 100); do kill -0 "$pid" 2> /dev/null || break; sleep 0.1; done
+    if kill -0 "$pid" 2> /dev/null; then echo "smoke: $name: redpen runs on after $sig" >&2; kill "$pid"; return 1; fi
+    wait "$pid" || true
+    local before; before=$(wc -c < "$name/beat"); sleep 0.5
+    [ "$before" = "$(wc -c < "$name/beat")" ] || { echo "smoke: $name: the hook runs on after $sig" >&2; return 1; }
+  }
+  jobs=()
+  signal before-int INT before_build "" build & jobs+=($!)
+  signal after-int INT after_build "" build & jobs+=($!)
+  signal after-term TERM after_build "" build & jobs+=($!)
+  signal after-hup HUP after_build "" build & jobs+=($!)
+  signal serve-int INT before_build $((PORT + 1)) serve & jobs+=($!)
+  signal serve-term TERM before_build $((PORT + 2)) serve & jobs+=($!)
+  signal serve-hup HUP before_build $((PORT + 3)) serve & jobs+=($!)
+  signal edit-hup HUP before_build $((PORT + 4)) edit --no-open & jobs+=($!)
+  for job in "${jobs[@]}"; do wait "$job" || fail "a hook outlived redpen"; done ;;
+esac
+
 echo "== edit"
 start edit "$SITE" --no-open
 API="$URL/_redpen/api"
