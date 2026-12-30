@@ -127,7 +127,7 @@ button.group[aria-expanded="true"]::before { transform: translateY(-1px) rotate(
 .page[aria-current] { background: var(--red-soft); color: var(--red); font-weight: 550; }
 #sidebar > footer { padding: .5rem; border-top: 1px solid var(--line); }
 #sidebar > footer button { padding: 0 calc(.5rem - 1px); }
-#trash small { margin-left: auto; }
+#trash small, #broken small { margin-left: auto; }
 #sidebar > .away { display: none; }
 #selection { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: .5rem; border-top: 1px solid var(--line); }
 #selection small { display: block; }
@@ -207,6 +207,7 @@ label.page input { flex: none; }
 #tools input { width: 20rem; border: 0; outline: 0; background: none; }
 .divider { width: 1px; height: 1.125rem; margin: 0 .25rem; background: var(--line); }
 .address { max-width: 16rem; padding: 0 .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#tools .broken { padding: 0 .5rem; font-weight: 600; color: var(--red); }
 #menu { position: fixed; z-index: 30; width: 17.5rem; max-height: 21rem; overflow-y: auto; padding: .25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); box-shadow: var(--shadow); scrollbar-width: thin; }
 #menu button { width: 100%; justify-content: space-between; gap: 1rem; padding: 0 .5rem; border: 0; background: none; }
 #menu button span, #menu button small { overflow: hidden; text-overflow: ellipsis; }

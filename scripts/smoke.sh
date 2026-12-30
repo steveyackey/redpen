@@ -94,6 +94,8 @@ case "$(uname -s)" in MINGW*|MSYS*) ;; *)
     for _ in $(seq 100); do [ -s "$name/beat" ] && break; sleep 0.1; done
     [ -s "$name/beat" ] || { cat "$name.log" >&2; echo "smoke: $name: the hook did not start" >&2; kill "$pid"; return 1; }
     kill "-$sig" "$pid"
+    for _ in $(seq 100); do kill -0 "$pid" 2> /dev/null || break; sleep 0.1; done
+    if kill -0 "$pid" 2> /dev/null; then echo "smoke: $name: redpen runs on after $sig" >&2; kill "$pid"; return 1; fi
     wait "$pid" || true
     local before; before=$(wc -c < "$name/beat"); sleep 0.5
     [ "$before" = "$(wc -c < "$name/beat")" ] || { echo "smoke: $name: the hook runs on after $sig" >&2; return 1; }

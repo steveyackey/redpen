@@ -410,7 +410,8 @@ priv fn run_hook(words: [str], host: HookHost, stop: std.sys.SignalWatcher, mut 
         let end = HookEnd.Interrupted
         loop {
             if look_at_hook(mut task, mut child) is .Some(e) {
-                end = e.clone()
+                // Ctrl+C can reach the hook itself in the moment that it starts.
+                end = if !(e is .Finished) && told_to_stop(stop) { HookEnd.Interrupted } else { e.clone() }
                 break
             }
             let signal: Option<std.sys.Signal> = std.sys.Signals.wait(stop, .Some(wait)) catch { std.sys.IoError { .. } => .None }

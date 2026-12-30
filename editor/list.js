@@ -395,6 +395,50 @@ function welcome() {
 
 // ---- Trash ---------------------------------------------------------------
 
+/** The links that lead nowhere, each with a way to its page. */
+function brokenDialog() {
+  const dialog = $('dialog');
+  if (!app.broken.length) return dialog.close();
+  dialog.className = 'wide';
+  dialog.replaceChildren(h('div', { className: 'labels', 'data-broken': '' },
+    h('header', {}, h('h2', { id: 'dialog-title' }, 'Broken links'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
+    h('ul', { className: 'rows' }, app.broken.slice(0, 300).map((one) => h('li', {}, h('span', { className: 'what' }, one.link, h('small', {}, BROKEN[one.kind] + ' · in ' + one.title)), h('button', { 'aria-label': 'Go to ' + one.link + ' in ' + one.title, onclick: () => goToLink(one) }, 'Go to it'))))));
+  if (!dialog.open) dialog.showModal();
+  (dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
+  return dialog;
+}
+
+/** Open the page of a link, and put the caret in it. */
+async function goToLink({ path, link }) {
+  $('dialog').close();
+  if (app.doc?.path !== path) await app.open(path);
+  if (app.doc?.path !== path || app.mode !== 'visual') return;
+  const there = [...root.querySelectorAll('a[href], img[src]')].find((one) => (one.getAttribute('href') ?? one.getAttribute('src')) === link);
+  if (!there) return;
+  there.scrollIntoView({ block: 'center' });
+  if (there.tagName === 'IMG' || !there.isContentEditable) return;
+  frame.contentWindow.focus();
+  there.closest('[contenteditable="true"]')?.focus({ preventScroll: true });
+  selection().selectAllChildren(there);
+  selection().collapseToStart();
+}
+
+/** A sentence about the pages that link to those at `paths`, or nothing when no page does. */
+async function linksLost(paths) {
+  const { from } = await api('links', { paths });
+  if (!from.length) return '';
+  const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
+  return from.length === 1 ? names + ' has a link that will lead nowhere.' : 'These pages have links that will lead nowhere: ' + names + '.';
+}
+
+/** Say what trashing a page breaks. Resolves to whether it may. */
+function confirmBreaking(title, links) {
+  return new Promise((done) => {
+    ask('Move “' + title + '” to the trash?', [h('p', {}, links)], 'Move to trash', () => done(true));
+    $('dialog').addEventListener('close', () => done(false), { once: true });
+  });
+}
+
 async function trashDialog(restored = null, again = false) {
   const dialog = $('dialog');
   let items;

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.0](https://github.com/steveyackey/redpen/compare/v0.17.8...v0.18.0) (2026-12-30)
+
+### Features
+
+* **editor:** links follow a renamed heading, and broken links are listed ([0d7fae9](https://github.com/steveyackey/redpen/commit/0d7fae9a36bc18d10771db4b6b51181ab9fbce2e))
+
+### Bug Fixes
+
+* **editor:** say plainly what is wrong with a link ([d9de54b](https://github.com/steveyackey/redpen/commit/d9de54b58ed6ad688facefcd8a285d13ad5d0ef4))
+* undo of a renamed heading keeps everything else, and check reads raw HTML ([24c3446](https://github.com/steveyackey/redpen/commit/24c344607bc388554b6925f05798281f118718f8))
+* undo of a renamed heading never takes back other lines ([bb298af](https://github.com/steveyackey/redpen/commit/bb298afa7a610c092be8fcf472ce8b845233668d))
+
 ## [0.17.8](https://github.com/steveyackey/redpen/compare/v0.17.7...v0.17.8) (2026-12-30)
 
 ### Bug Fixes

@@ -55,7 +55,7 @@ test "hooks: they run only for a yes, --hooks, or an answer from before, in all 
                 if command == "live" {
                     let opts = cli_parse_site_args([root.clone()], "serve")?
                     opts.hooks = flag
-                    let live = open_live_hooks(opts, load_config(root)?, "/log")?
+                    let live = open_live_hooks(opts, load_config(root)?)?
                     assert "$case ${live.on} ${live.message.is_empty()}" == "$case $expected $expected"
                 } else {
                     let r = hk_run("${command.replace("build", "build $root")}$more")

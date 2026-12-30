@@ -506,6 +506,25 @@ priv fn sc_fix_heading_ids(html: str, prefix: str, replacements: Vec<ShortcodeRe
     out
 }
 
+/// Give an id to headings without Latin letters. The Markdown package leaves them out.
+priv fn name_headings(html: str) -> str {
+    let out = ""
+    let from: u64 = 0u64
+    let cursor: u64 = 0u64
+    while find_from(html, cursor, "<h") is .Some(at) {
+        cursor = at + 2u64
+        if cursor >= html.len() || html.byte(cursor) < '1' || html.byte(cursor) > '6' || !html.matches_at(cursor + 1u64, ">") { continue }
+        let id = slugify(decode_entities(toc_strip_tags(html[cursor + 2u64..find_from(html, cursor, "</h") ?? html.len()].clone())))
+        if id.is_empty() { continue }
+        out.push(html[from..cursor + 1u64])
+        out.push(" id=\"${escape_html(id)}\"")
+        from = cursor + 1u64
+    }
+    if from == 0u64 { return html.clone() }
+    out.push(html[from..html.len()])
+    out
+}
+
 /// Headings inside shortcodes are rendered on their own: number the ids that came before.
 priv fn unique_heading_ids(html: str) -> str {
     let out = std.text.with_capacity(html.len())

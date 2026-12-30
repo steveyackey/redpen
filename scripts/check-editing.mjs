@@ -25,6 +25,9 @@ function makeSite(name, posts, sections) {
   return site;
 }
 
+/** Each chapter has a link from another one, so the editor asks first. */
+const trash = async () => { await click(button("Move to trash", "#details")); await click(button("Move to trash", "#dialog")); };
+
 try {
   // ---- Back and Forward --------------------------------------------------
   await size(1440, 900);
@@ -58,7 +61,7 @@ try {
 
   // What is thrown away is the page on the screen.
   const before = await shown();
-  await click(button("Move to trash", "#details"));
+  await trash();
   await sleep(500);
   expect("the page that was on the screen is gone", fs.existsSync(path.join(site, before.view ?? "")), false);
   expect("the other pages are still there", [1, 3].map((n) => fs.existsSync(path.join(site, `content/docs/part-1/page-${n}.md`))), [true, true]);
@@ -186,7 +189,7 @@ try {
   await slow("save");
   await write(" LAST-WORDS");
   await sleep(1000);
-  await click(button("Move to trash", "#details"));
+  await trash();
   await until("the page is in the trash", `return document.querySelector("#where").textContent === "" || !document.querySelector("#welcome").hidden`);
   expect("words typed right before the trash", fs.readFileSync(path.join(site, ".redpen-trash/content/docs/part-2/page-1-2.md"), "utf8").includes("LAST-WORDS"), true);
   expect("no message after the trash", await notice(), "");
@@ -251,7 +254,7 @@ try {
   await click(row("Chapter 1.4"));
   await settled("content/docs/part-1/page-4.md");
   await failAfter("trash", "site");
-  await click(button("Move to trash", "#details"));
+  await trash();
   await closed("the trash");
   await until("the start page after the trash", 'return !document.querySelector("#welcome").hidden && document.querySelector("#notice").hidden');
   await run("window.fetch = realFetch");
@@ -415,12 +418,15 @@ try {
   await click(button("Drafts", "#menu"));
   expect("selected pages that are out of sight are counted", await run('return document.querySelector("#selection small").textContent'), "4 not shown in the list");
   await click(button("Move to trash", "#selection"));
+  await until("the window that asks", 'return document.querySelector("#dialog").open');
   expect("the window names them", await run('return [...document.querySelectorAll("#dialog li")].map((l) => l.textContent)'), ["Chapter 1.2", "Chapter 1.3", "Chapter 1.4", "Chapter 1.5"]);
   await click(button("Cancel", "#dialog"));
   expect("Cancel changes nothing", pages(), untouched);
   await click('document.querySelector("#show")');
   await click(button("All pages", "#menu"));
   await click(button("Move to trash", "#selection"));
+  await until("the window names the pages that link to them", 'return document.querySelector("#dialog").textContent.includes("Chapter 1.1")');
+  await click(button("Move 4 pages", "#dialog"));
   await until("the pages are gone", 'return /Moved 4 pages to the trash/.test(document.querySelector("#toasts").textContent) && document.querySelector("#selection").hidden');
   expect("pages left", Object.keys(pages()).length, 3);
   await undoAll("the trash");
@@ -430,6 +436,7 @@ try {
   await click(group("part-1"));
   expect("selected pages in a closed group are counted", await until("the count", 'return document.querySelector("#selection small")?.textContent'), "4 not shown in the list");
   await click(button("Move to trash", "#selection"));
+  await until("the window that asks about a closed group", 'return document.querySelector("#dialog").open');
   expect("the window names pages in a closed group", await run('return [...document.querySelectorAll("#dialog li")].map((l) => l.textContent)'), ["Chapter 1.2", "Chapter 1.3", "Chapter 1.4", "Chapter 1.5"]);
   await click(button("Cancel", "#dialog"));
   await click(group("part-1"));
@@ -437,6 +444,7 @@ try {
   // A long change says so until it is done. Without an answer, and without a word from the server, nobody claims to know what came of it.
   await run('document.querySelector("#toasts").replaceChildren(); const real = window.fetch; window.fetch = async (url, options) => { if (!String(url).endsWith("/many")) return real(url, options); await new Promise((done) => setTimeout(done, 5200)); window.fetch = real; throw new TypeError("lost"); }');
   await click(button("Move to trash", "#selection"));
+  await click(button("Move 4 pages", "#dialog"));
   await sleep(4800);
   expect("the message during a long change", await run('return document.querySelector("#toasts").textContent'), "Changing 4 pages…");
   await until("what is said about a change without an answer", 'const said = document.querySelector("#toasts").textContent; return said.startsWith("There was no answer to the last change.") && !said.includes("Changing")');
@@ -491,6 +499,7 @@ try {
   // The open page is one of those that go to the trash.
   await click(row("Chapter 1.2"), 8);
   await click(button("Move to trash", "#selection"));
+  await click(button("Move ", "#dialog"));
   await until("the start page after the open page is gone", 'return !document.querySelector("#welcome").hidden && !document.querySelector("#details").textContent');
 
   // ---- Publishing ------------------------------------------------------------

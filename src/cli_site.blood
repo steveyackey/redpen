@@ -47,16 +47,17 @@ priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.
     .Built(built.stats, out)
 }
 
-/// The hooks of a site that is served or edited, before their first run. `log` is where they print to.
-priv fn open_live_hooks(opts: SiteArgs, cfg: SiteConfig, log: str) -> LiveHooks needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+/// The hooks of a site that is served or edited, before their first run. Where they print to
+/// is up to the caller, after the question: Ctrl+C would leave a folder made before it.
+priv fn open_live_hooks(opts: SiteArgs, cfg: SiteConfig) -> LiveHooks needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     // `Preview.open` says what is wrong in the settings. Nobody is asked about a part of the hooks.
-    if cfg.hooks.problems.len() > 0u64 { return live_hooks(cfg.hooks, hook_host(opts.root)?, log, "") }
+    if cfg.hooks.problems.len() > 0u64 { return live_hooks(cfg.hooks, hook_host(opts.root)?, "", "") }
     let refusal = match hooks_answer(opts.root, cfg.hooks, opts.hooks, false, !opts.json)? {
         .No(why) => why.clone(),
         _ => "",
     }
     if !refusal.is_empty() { cli_eprintln("note: $refusal\nThe site is shown without them") }
-    live_hooks(cfg.hooks, hook_host(opts.root)?, log, refusal)
+    live_hooks(cfg.hooks, hook_host(opts.root)?, "", refusal)
 }
 
 priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals, std.tasks.Tasks } {
@@ -102,8 +103,6 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, st
         let counts = (0u64, 0u64, 0u64)
         let early = Vec.new_linear<std.sys.SignalWatcher>()
         defer early.drain_with { move w => std.sys.Signals.close(move w) ?? () }
-        let tmp = std.r#test.TempDir.with_prefix("redpen-serve")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
         if opts.out is .Some(out) {
             let stats = match build_with_hooks(opts)? {
                 .Built(stats, _) => stats,
@@ -114,7 +113,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, st
             source = ServeSource.files(out)
             source.at = site_path(load_config(root)?.base_url)
         } else {
-            let hooks = open_live_hooks(opts, load_config(root)?, "${tmp.path()}/output")?
+            let hooks = open_live_hooks(opts, load_config(root)?)?
             // After the question, so that Ctrl+C answers it too.
             watch_early(hooks.on, mut early)?
             let site = Preview.open(root, opts.drafts)
@@ -130,6 +129,9 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, st
         let at = site_path(load_config(root)?.base_url)
         let ready_ns = std.perf.now_ns() - start
         if early.len() > 0u64 && told_to_stop(early[0u64]) { return 0u8 }
+        let tmp = std.r#test.TempDir.with_prefix("redpen-serve")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        source.site.hooks.log = "${tmp.path()}/output"
         let plan = plan_listening("serve", opts.host, opts.names, opts.port)?
         let listener = std.sys.Net.listen(plan.address, std.sys.ListenOptions {})?
         let url = "${plan.url}$at/"
@@ -181,11 +183,9 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
     let opts = try { cli_parse_site_args(args, "edit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let json = opts.json
     try {
-        let tmp = std.r#test.TempDir.with_prefix("redpen-edit")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
         // `Preview.open` says what is wrong with settings that can't be read.
         let cfg: Option<SiteConfig> = try { .Some(load_config(opts.root)?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None, yaml.Error { .. } => .None }
-        let hooks = if cfg is .Some(c) { open_live_hooks(opts, c, "${tmp.path()}/output")? } else { no_live_hooks() }
+        let hooks = if cfg is .Some(c) { open_live_hooks(opts, c)? } else { no_live_hooks() }
         // After the question, so that Ctrl+C answers it too.
         let early = Vec.new_linear<std.sys.SignalWatcher>()
         defer early.drain_with { move w => std.sys.Signals.close(move w) ?? () }
@@ -195,6 +195,9 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
         let error = site.error.clone()
         site.hooks = hooks
         if early.len() > 0u64 && told_to_stop(early[0u64]) { return 0u8 }
+        let tmp = std.r#test.TempDir.with_prefix("redpen-edit")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        site.hooks.log = "${tmp.path()}/output"
         let plan = plan_listening("edit", opts.host, opts.names, opts.port)?
         let sign_in = plan.access.always
         if json && sign_in && !plan.own_token { return cli_fail(json, "with --json, set the sign-in token in REDPEN_TOKEN or REDPEN_TOKEN_FILE") }
@@ -236,7 +239,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
     try {
         let cfg = load_config(root)?
         let ts = load_templates(join_path(root, cfg.templates_dir))?
-        let content = load_site_content(root, cfg, TemplateSet.new())?
+        let content = load_site_content(root, cfg, ts)?
         let include_drafts = cfg.include_drafts
         let posts_pub = filter_published(content.posts.clone(), include_drafts)
         let pages_pub = filter_published(content.pages.clone(), include_drafts)
@@ -306,6 +309,14 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         let warnings = config_warnings(cfg)
         let tags = collect_tags(posts_pub)
         let topics = collect_topics(cfg.raw, posts_pub)
+        let template_count = ts.len()
+        let names: Vec<str> = Vec.new()
+        list_tree("$root/${cfg.static_dir}", "", mut names)
+        let files: Set<str> = Set.new()
+        for name in names { files.insert(name.clone()) }
+        link_collections(cfg, ts, mut posts_pub, mut pages_pub, mut docs_pub)
+        let broken = broken_links(derive_site(cfg.clone(), ts, posts_pub.clone(), pages_pub.clone(), docs_pub.clone()), root, files)
+        for b in broken { warnings.push(AuditWarning { message: broken_reason(b), pages: [b.path.clone()] }) }
         if json {
             let m = Map.new()
             m.insert("ok", Value.Bool(true))
@@ -316,11 +327,12 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
             m.insert("tags", Value.UInt(tags.len()))
             m.insert("topics", Value.UInt(topics.len()))
             m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
-            m.insert("templates", Value.UInt(ts.len()))
+            m.insert("templates", Value.UInt(template_count))
             m.insert("warnings", audit_warnings_value(warnings))
+            m.insert("problems", broken_value(broken))
             cli_print("${value_json(Value.Map(m))}\n")
         } else {
-            cli_print("check ok: $page_count pages, ${posts_pub.len()} posts, ${docs_pub.len()} docs ($drafts drafts), ${tags.len()} tags, ${ts.len()} templates\n${audit_warnings_text(warnings)}")
+            cli_print("check ok: $page_count pages, ${posts_pub.len()} posts, ${docs_pub.len()} docs ($drafts drafts), ${tags.len()} tags, $template_count templates\n${audit_warnings_text(warnings)}")
         }
         0u8
     } catch {

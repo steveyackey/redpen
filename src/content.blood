@@ -257,7 +257,8 @@ priv fn render_markdown(body: str) -> str {
 /// Render Markdown with the custom components of `ts`.
 pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> str {
     let html = render_markdown_depth(body, 0u64, unsafe_html, ts)
-    if body.contains("{{<") { unique_heading_ids(number_tabs(html)) } else { html }
+    // "Set up", "Set up", "Set up 1": the package numbers the second one, which gives the third the same id.
+    unique_heading_ids(if body.contains("{{<") { number_tabs(html) } else { html })
 }
 
 /// Give the boxes of a task list a name for screen readers.
@@ -272,7 +273,7 @@ priv fn render_markdown_depth(body: str, depth: u64, unsafe_html: bool, ts: Temp
     let opts = md.Options.gfm()
     opts.heading_ids = true
     opts.unsafe_html = unsafe_html
-    let rendered = named_checkboxes(md.to_html_with(code_prep.source, opts))
+    let rendered = name_headings(named_checkboxes(md.to_html_with(code_prep.source, opts)))
     let titled = apply_code_titles(rendered, code_prep.titles)
     shortcodes_postprocess_flags(highlight_code_blocks(titled), prepared, depth, unsafe_html, ts)
 }

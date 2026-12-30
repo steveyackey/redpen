@@ -1,0 +1,349 @@
+/// Links that cannot break unnoticed: headings that are renamed, and one list of problems for the
+/// editor, `redpen check`, and `redpen audit`. The names LA1, LA2, LN1, and LF1 are rules of the editor's design.
+namespace redpen
+
+/// Save `after` over a page as the editor does, then say that the caret has left the heading.
+priv fn hd_rename(mut p: Preview, path: str, before: str, after: str) -> (u16, Value) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let save: Map<str, Value> = Map.new()
+    save.insert("path", Value.Str(path.clone()))
+    save.insert("base", Value.Str(source_hash(before)))
+    save.insert("source", Value.Str(after.clone()))
+    let saved = ed_call(mut p, "POST", "/_redpen/api/save", value_json(Value.Map(save)))
+    if saved.0 != 200u16 { return saved }
+    let left: Map<str, Value> = Map.new()
+    left.insert("path", Value.Str(path.clone()))
+    left.insert("base", Value.Str(source_hash(after)))
+    left.insert("before", Value.Str(before.clone()))
+    ed_call(mut p, "POST", "/_redpen/api/headings", value_json(Value.Map(left)))
+}
+
+priv fn hd_undo(mut p: Preview, done: Value) -> u16 needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let undo: Map<str, Value> = Map.new()
+    undo.insert("files", value_get(done, "files"))
+    ed_call(mut p, "POST", "/_redpen/api/revert", value_json(Value.Map(undo))).0
+}
+
+/// The id of the heading above the paragraph `mark`.
+priv fn hd_id(html: str, mark: str) -> str {
+    let end = html.find("<p>$mark</p>") ?? 0u64
+    let head = html[0..end].clone()
+    let at = head.rfind(" id=\"") ?? u64.MAX
+    if at == u64.MAX { return "no heading above $mark" }
+    let rest = head[at + 5u64..head.len()].clone()
+    rest[0..rest.find("\"") ?? 0u64].clone()
+}
+
+/// Where the link with the text `label` leads.
+priv fn hd_href(html: str, label: str) -> str {
+    let end = html.find(">$label</a>") ?? 0u64
+    let head = html[0..end].clone()
+    let at = head.rfind("href=\"") ?? u64.MAX
+    if at == u64.MAX { return "no link $label" }
+    let rest = head[at + 6u64..head.len()].clone()
+    rest[0..rest.find("\"") ?? 0u64].clone()
+}
+
+const HD_ONE: str = "---\ntitle: One\norder: 1 # first\n---\n\n[up](#set-up)\n\n## Set up\n\nmark a\n\n## Set up\n\nmark b\n\n## Crème `brûlée` now\n\nmark c\n"
+
+priv fn hd_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    pv_site(root)?
+    write_text_file(root, "content/docs/guide/one.md", HD_ONE)?
+    pv_write(root, "docs/guide/two.md", "title: Two\norder: 2 # second", "[a](one.md#set-up), [b](one.md#set-up-1 \"B\"), [c](one.md#crme-brle-now), [page](one.md), [other](../index.md#set-up)\n\n`[code](one.md#set-up)`\n\n```md\n[fenced](one.md#set-up)\n```\n\n[by name]: one.md#set-up")?
+    pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", "[a](/docs/guide/one/#set-up)")?
+}
+
+test "headings: links follow a renamed heading in one step that can be undone (LA1, LN1)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-heading")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        hd_site(root)?
+        let two = std.sys.Fs.read_text("$root/content/docs/guide/two.md")?
+        let post = std.sys.Fs.read_text("$root/content/posts/p2.md")?
+        let p = Preview.open(root, true)
+        // The second heading with the same words loses its number, so links to both change.
+        let after = HD_ONE.replace("## Set up\n\nmark a", "## Install\n\nmark a")
+        let (status, done) = hd_rename(mut p, "content/docs/guide/one.md", HD_ONE, after)
+        assert status == 200u16
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == after.replace("(#set-up)", "(#install)")
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two.replace("[a](one.md#set-up)", "[a](one.md#install)").replace("one.md#set-up-1", "one.md#set-up").replace("[by name]: one.md#set-up", "[by name]: one.md#install")
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")? == post.replace("#set-up", "#install")
+        assert hd_undo(mut p, done) == 200u16
+        // The heading has its old words again, or the links would lead nowhere.
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == HD_ONE
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")? == post
+    }
+}
+
+test "headings: a heading that is taken out changes no other file" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-heading-gone")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        hd_site(root)?
+        let two = std.sys.Fs.read_text("$root/content/docs/guide/two.md")?
+        let p = Preview.open(root, true)
+        let (status, done) = hd_rename(mut p, "content/docs/guide/one.md", HD_ONE, HD_ONE.replace("## Crème `brûlée` now\n\n", ""))
+        assert status == 200u16
+        assert if value_get(done, "files") is .List(files) { files.is_empty() } else { false }
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two
+    }
+}
+
+/// Rename in `one.md`, and say what the link `one.md#LINK` of another page became.
+priv fn hd_turns(before: str, after: str, link: str) -> str needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let tmp = std.r#test.TempDir.with_prefix("redpen-heading-turns")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    let root = tmp.path().clone()
+    pv_site(root)?
+    let head = "---\ntitle: One\n---\n\n"
+    write_text_file(root, "content/docs/guide/one.md", "$head$before")?
+    pv_write(root, "docs/guide/two.md", "title: Two", "[a](one.md#$link)")?
+    let p = Preview.open(root, true)
+    let (status, _) = hd_rename(mut p, "content/docs/guide/one.md", "$head$before", "$head$after")
+    if status != 200u16 { return "status $status" }
+    let two = std.sys.Fs.read_text("$root/content/docs/guide/two.md")?
+    two[(two.find("#") ?? 0u64) + 1u64..two.find(")") ?? 0u64].clone()
+}
+
+test "headings: only a renamed heading takes its links along (LN3)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let three = "## A\n\none\n\n## B\n\ntwo\n\n## C\n\nthree\n"
+        assert hd_turns(three, three.replace("## B", "## Bee"), "b")? == "bee"
+        // Taken out: the first, and one in the middle.
+        assert hd_turns(three, "## B\n\ntwo\n\n## C\n\nthree\n", "a")? == "a"
+        assert hd_turns(three, "## A\n\none\n\n## C\n\nthree\n", "b")? == "b"
+        // Added, alone and with a new name for another.
+        assert hd_turns(three, "## New\n\nzero\n\n$three", "a")? == "a"
+        assert hd_turns(three, "## New\n\nzero\n\n${three.replace("## C", "## Sea")}", "c")? == "c"
+        assert hd_turns("## A\n", "## New\n\n## A\n", "a")? == "a"
+        assert hd_turns("## A\n\n## B\n", "## B\n", "a")? == "a"
+        // Another section in its place.
+        assert hd_turns(three, three.replace("## B\n\ntwo", "## Imprint\n\nother"), "b")? == "b"
+        // Two at once, and two that changed places.
+        assert hd_turns(three, three.replace("## B", "## Bee").replace("## C", "## Sea"), "b")? == "bee"
+        assert hd_turns("## A\n\n## B\n", "## B\n\n## A\n", "a")? == "a"
+    }
+}
+
+test "headings: undoing a rename leaves everything else that was written" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-heading-rest")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        hd_site(root)?
+        let two = std.sys.Fs.read_text("$root/content/docs/guide/two.md")?
+        let p = Preview.open(root, true)
+        let written = HD_ONE.replace("order: 1", "description: New\norder: 1").replace("## Set up\n\nmark a", "New words.\n\n```sh\n# Set up\n```\n\n## Set up\n\nmark a")
+        let (status, done) = hd_rename(mut p, "content/docs/guide/one.md", HD_ONE, written.replace("## Set up\n\nmark a", "## Install\n\nmark a"))
+        assert status == 200u16
+        assert hd_undo(mut p, done) == 200u16
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == written
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two
+    }
+}
+
+test "headings: what else changed in one go is never undone with a rename" {
+    let old = "## A\n\none\n\n> ## Q\n\n    # note\n\n#tag\n\n````md\n```sh\n# deep\n```\n````\n\n## B\n"
+    assert heading_back(old, old.replace("## A", "## Z"), 1u64) == old
+    assert heading_back(old, old.replace("> ## Q", "> ## Z"), 1u64) == old
+    for (from, to) in [("    # note", "    # new"), ("#tag", "#other"), ("# deep", "# new"), ("## B", "### B")] {
+        let now = old.replace("## A", "## Z").replace(from, to)
+        assert heading_back(old, now, 1u64) == now
+    }
+}
+
+test "links: the pages that link to others are named, old addresses included" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-linked-from")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        pv_write(root, "docs/guide/one.md", "title: One\naliases: [\"/legacy/\"]", "[self](one.md)")?
+        pv_write(root, "docs/guide/two.md", "title: Two", "[a](/legacy/#x)")?
+        pv_write(root, "docs/guide/three.md", "title: Three", "[a](one.md)")?
+        let p = Preview.open(root, true)
+        let (_, one) = ed_call(mut p, "POST", "/_redpen/api/links", "{\"paths\":[\"content/docs/guide/one.md\"]}")
+        assert value_json(value_get(one, "from")).contains("Two") && value_json(value_get(one, "from")).contains("Three") && !value_json(value_get(one, "from")).contains("One")
+        // What goes along with it is not told.
+        let (_, both) = ed_call(mut p, "POST", "/_redpen/api/links", "{\"paths\":[\"content/docs/guide/one.md\",\"content/docs/guide/two.md\"]}")
+        assert value_json(value_get(both, "from")) == "[\"Three\"]"
+    }
+}
+
+test "problems: raw HTML has links and ids too (LA2)" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-problems-raw")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        write_text_file(root, "site.yaml", "${std.sys.Fs.read_text("$root/site.yaml")?}allow_raw_html: true\n")?
+        pv_write(root, "docs/guide/one.md", "title: One", "<h2 id=\"install\">Install</h2>\n\n<a name=\"old\"></a><b id='single'>x</b>\n\n[x](#install) [y](#old) [z](#single)\n\n<a href=\"gone.md\">y</a>")?
+        let checked = cli_test_run(["check", "--json", root.clone()])
+        assert problem_lines(parse_yaml_value(checked.1)?) == "content/docs/guide/one.md page gone.md"
+        let p = Preview.open(root, true)
+        assert problem_lines(ed_call(mut p, "GET", "/_redpen/api/problems", "").1) == "content/docs/guide/one.md page gone.md"
+    }
+}
+
+test "headings: when one page cannot be written, no page changes and the reply names it (LF1)" {
+    // Blood cannot make a file read-only on Windows. The check is the same one there.
+    if std.os.windows() { return }
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-heading-stuck")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        hd_site(root)?
+        let post = std.sys.Fs.read_text("$root/content/posts/p2.md")?
+        write_with_mode("$root/content/docs/guide/two.md", std.sys.Fs.read_text("$root/content/docs/guide/two.md")?, 0o444u32)?
+        let p = Preview.open(root, true)
+        let after = HD_ONE.replace("## Set up\n\nmark a", "## Install\n\nmark a")
+        let (status, said) = hd_rename(mut p, "content/docs/guide/one.md", HD_ONE, after)
+        assert status == 403u16
+        assert value_str_or(said, "error", "").contains("content/docs/guide/two.md")
+        assert std.sys.Fs.read_text("$root/content/docs/guide/one.md")? == after
+        assert std.sys.Fs.read_text("$root/content/posts/p2.md")? == post
+    }
+}
+
+/// The links that do not lead to the heading above their mark.
+priv fn hd_astray(mut p: Preview, pages: u64, each: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+    let out = ""
+    for i in 0..pages {
+        let html = Preview.render(mut p, "docs/guide/g$i/index.html")? ?? ""
+        for to in 0..pages {
+            let there = Preview.render(mut p, "docs/guide/g$to/index.html")? ?? ""
+            for h in 0..each {
+                let href = hd_href(html, "to $to-$h")
+                let id = hd_id(there, "mark $to-$h")
+                if percent_decode(href[(href.find("#") ?? 0u64) + 1u64..href.len()].clone()) != id { out.push("g$i: $href, not $id\n") }
+            }
+        }
+    }
+    out
+}
+
+/// Three pages with headings that repeat, hold code, or have accents, and links of every form between
+/// them. After any one of them is renamed, each link still leads to the heading above its mark.
+test "headings: on any site, every link that worked still works after a rename and after its undo (LA1)" (seed: u64) {
+    let state = seed + 77u64
+    let words: Vec<str> = ["Set up", "Set up", "Use `code` here", "Crème brûlée", "Set up 1", "What, now?", "日本語"]
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-heading-any")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let pages: u64 = 3u64
+        let each: u64 = 4u64
+        let heads: Vec<Vec<str>> = Vec.new()
+        for _ in 0..pages {
+            let list: Vec<str> = Vec.new()
+            for _ in 0..each { list.push(words[(prop_next_of(mut state) >> 16u64) % words.len()].clone()) }
+            heads.push(list)
+        }
+        let sections: Vec<str> = Vec.new()
+        for i in 0..pages {
+            let text = ""
+            for h in 0..each { text.push("## ${heads[i][h]}\n\nmark $i-$h\n\n") }
+            sections.push(text)
+            pv_write(root, "docs/guide/g$i.md", "title: G$i", sections[i])?
+        }
+        let p = Preview.open(root, true)
+        // The ids are the ones that redpen makes.
+        for i in 0..pages {
+            let links = ""
+            for to in 0..pages {
+                let html = Preview.render(mut p, "docs/guide/g$to/index.html")? ?? ""
+                for h in 0..each {
+                    let id = hd_id(html, "mark $to-$h")
+                    let form = (prop_next_of(mut state) >> 16u64) % 3u64
+                    let href = if to == i { "#$id" } else if form == 0u64 { "g$to.md#$id" } else if form == 1u64 { "/docs/guide/g$to/#$id" } else { "../g$to/#$id" }
+                    links.push("[to $to-$h]($href)\n\n")
+                }
+            }
+            pv_write(root, "docs/guide/g$i.md", "title: G$i", "${sections[i]}$links")?
+        }
+        let _ = Preview.refresh(mut p)
+        assert hd_astray(mut p, pages, each)? == ""
+        let page = (prop_next_of(mut state) >> 16u64) % pages
+        let head = (prop_next_of(mut state) >> 16u64) % each
+        let name = words[(prop_next_of(mut state) >> 16u64) % words.len()].clone()
+        let path = "content/docs/guide/g$page.md"
+        let before = std.sys.Fs.read_text("$root/$path")?
+        let after = before.replace("## ${heads[page][head]}\n\nmark $page-$head\n", "## $name\n\nmark $page-$head\n")
+        let others: Vec<str> = Vec.new()
+        for i in 0..pages { others.push(std.sys.Fs.read_text("$root/content/docs/guide/g$i.md")?) }
+        let (status, done) = hd_rename(mut p, path, before, after)
+        assert status == 200u16
+        assert hd_astray(mut p, pages, each)? == ""
+        // Nothing to undo when the name was the same, or when it gives the same addresses.
+        let changed = if value_get(done, "files") is .List(files) { !files.is_empty() } else { false }
+        if changed {
+            assert hd_undo(mut p, done) == 200u16
+            for i in 0..pages { assert std.sys.Fs.read_text("$root/content/docs/guide/g$i.md")? == others[i] }
+            assert hd_astray(mut p, pages, each)? == ""
+        }
+    }
+}
+
+priv fn prop_next_of(mut state: u64) -> u64 {
+    state = prop_next(state)
+    state
+}
+
+test "headings: no two have the same address" {
+    let html = render_markdown("## Set up\n\n## Set up\n\n## Set up 1\n")
+    assert html.contains(" id=\"set-up\"") && html.contains(" id=\"set-up-1\"") && html.contains(" id=\"set-up-1-1\"")
+    // The Markdown package gives none to these, so nothing could link there, and "On this page" left them out.
+    html = render_markdown("## 日本語\n\n## `a` & 日本\n\n## 日本語\n\n## !!!\n")
+    assert html.contains("<h2 id=\"日本語\">日本語</h2>") && html.contains("<h2 id=\"日本語-1\">日本語</h2>") && html.contains("<h2>!!!</h2>")
+}
+
+/// Each problem as `path kind link`, in the order of the list.
+priv fn problem_lines(from: Value) -> str {
+    let out: Vec<str> = Vec.new()
+    if value_get(from, "problems") is .List(items) {
+        for item in items { out.push("${value_str_or(item, "path", "")} ${value_str_or(item, "kind", "")} ${value_str_or(item, "link", "")}") }
+    }
+    std.text.join(out, "\n")
+}
+
+test "problems: the editor, check, and audit name the same broken links (LA2)" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-problems")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        write_text_file(root, "static/images/x.png", "not looked at")?
+        pv_write(root, "docs/guide/one.md", "title: One", "## Here\n\n[fine](two.md) [fine](#here) [fine](/images/x.png) [fine](/me/) [out](https://e.example/gone)\n\n[page](gone.md)\n\n[head](two.md#nope)\n\n[own](#nowhere)\n\n![Gone](/images/gone.png)\n\n`[code](gone.md)`")?
+        // Nobody is sent to a draft, and its own links count once it is published.
+        pv_write(root, "posts/hidden.md", "title: Hidden\ndate: 2026-02-01\ndraft: true", "[page](gone.md)")?
+        let at = "content/docs/guide/one.md"
+        let wanted = "$at page gone.md\n$at heading two.md#nope\n$at heading #nowhere\n$at page /images/gone.png"
+        let checked = cli_test_run(["check", "--json", root.clone()])
+        assert checked.0 == 0u8
+        assert problem_lines(parse_yaml_value(checked.1)?) == wanted
+        let said = cli_test_run(["check", root.clone()])
+        assert said.0 == 0u8
+        assert said.1.contains(": $at") && said.1.contains("gone.md") && said.1.contains("two.md#nope")
+        let p = Preview.open(root, false)
+        let (status, listed) = ed_call(mut p, "GET", "/_redpen/api/problems", "")
+        assert status == 200u16
+        assert problem_lines(listed) == wanted
+        // The finished page has the same ones, by their addresses.
+        assert cli_test_run(["build", root.clone()]).0 == 0u8
+        let audit = cli_test_run(["audit", root.clone()])
+        let broken: Vec<str> = Vec.new()
+        for line in "${audit.1}\n${audit.2}".split("\n") {
+            if line.contains("broken link") || line.contains("missing fragment") { broken.push(line.clone()) }
+        }
+        assert broken.len() == 4u64
+        // With drafts on the screen, a published page that links to one is still named.
+        pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", "[soon](hidden.md)")?
+        assert problem_lines(parse_yaml_value(cli_test_run(["check", "--json", root.clone()]).1)?) == "content/posts/p2.md page hidden.md\n$wanted"
+        let all = Preview.open(root, true)
+        let shown = problem_lines(ed_call(mut all, "GET", "/_redpen/api/problems", "").1)
+        assert shown.contains("content/posts/p2.md draft hidden.md") && shown.contains("content/posts/hidden.md page gone.md") && shown.contains(wanted)
+    }
+}

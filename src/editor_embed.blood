@@ -23,7 +23,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
   <div id="tree" role="group" aria-label="Pages" aria-describedby="tree-keys"></div>
   <p id="tree-keys" hidden>The arrow keys move through the list. The right arrow opens a section, and then goes to its menu. In the docs, Alt, Shift, and an arrow key move a page or a section.</p>
   <div id="selection" role="group" aria-label="Selected pages" hidden></div>
-  <footer><button id="labels" class="quiet wide">Tags and categories</button><button id="trash" class="quiet wide" hidden><span>Trash</span><small></small></button></footer>
+  <footer><button id="labels" class="quiet wide">Tags and categories</button><button id="broken" class="quiet wide" hidden><span>Broken links</span><small></small></button><button id="trash" class="quiet wide" hidden><span>Trash</span><small></small></button></footer>
 </nav>
 <main id="stage">
   <header id="bar">
@@ -191,7 +191,7 @@ button.group[aria-expanded="true"]::before { transform: translateY(-1px) rotate(
 .page[aria-current] { background: var(--red-soft); color: var(--red); font-weight: 550; }
 #sidebar > footer { padding: .5rem; border-top: 1px solid var(--line); }
 #sidebar > footer button { padding: 0 calc(.5rem - 1px); }
-#trash small { margin-left: auto; }
+#trash small, #broken small { margin-left: auto; }
 #sidebar > .away { display: none; }
 #selection { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: .5rem; border-top: 1px solid var(--line); }
 #selection small { display: block; }
@@ -271,6 +271,7 @@ label.page input { flex: none; }
 #tools input { width: 20rem; border: 0; outline: 0; background: none; }
 .divider { width: 1px; height: 1.125rem; margin: 0 .25rem; background: var(--line); }
 .address { max-width: 16rem; padding: 0 .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#tools .broken { padding: 0 .5rem; font-weight: 600; color: var(--red); }
 #menu { position: fixed; z-index: 30; width: 17.5rem; max-height: 21rem; overflow-y: auto; padding: .25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); box-shadow: var(--shadow); scrollbar-width: thin; }
 #menu button { width: 100%; justify-content: space-between; gap: 1rem; padding: 0 .5rem; border: 0; background: none; }
 #menu button span, #menu button small { overflow: hidden; text-overflow: ellipsis; }
@@ -945,6 +946,17 @@ async function openPage(path, body, titles) {
   return true;
 }
 
+/** Underline the links of the page that lead nowhere. As a style, this never gets into the text. */
+function markLinks(links) {
+  let style = page.getElementById('rp-broken');
+  if (!style) {
+    style = page.createElement('style');
+    style.id = 'rp-broken';
+    page.head.append(style);
+  }
+  style.textContent = links.map((link) => '[data-rp-root] a[href="' + CSS.escape(link) + '"]').join(', ') + (links.length ? ' { text-decoration: underline wavy #d3202f !important; }' : '');
+}
+
 function findMark(doc) {
   const walker = doc.createTreeWalker(doc.documentElement, 128);
   while (walker.nextNode()) if (walker.currentNode.data === 'redpen:content') return walker.currentNode;
@@ -1432,20 +1444,24 @@ function remember(kind = 'change') {
   future.length = 0;
 }
 
+/** Put the caret where `snapshot` found it. */
+function putCaret(place) {
+  if (!place || !root) return;
+  const [[from, startAt], [to, endAt]] = place;
+  const [start, end] = [nodeAt(from), nodeAt(to)];
+  if (start && end) {
+    elementAt(start).closest('[contenteditable="true"], [contenteditable="plaintext-only"]')?.focus({ preventScroll: true });
+    try { selection().setBaseAndExtent(start, startAt, end, endAt); } catch { /* the caret is lost, the text is not */ }
+  }
+}
+
 function restore(step) {
   picked = null;
   root.innerHTML = step.html;
   for (const node of root.querySelectorAll('.rp-picked, .rp-new')) node.classList.remove('rp-picked', 'rp-new');
   memory.write(step.extra);
   typing = 0;
-  if (step.caret) {
-    const [[from, startAt], [to, endAt]] = step.caret;
-    const [start, end] = [nodeAt(from), nodeAt(to)];
-    if (start && end) {
-      elementAt(start).closest('[contenteditable="true"], [contenteditable="plaintext-only"]')?.focus({ preventScroll: true });
-      try { selection().setBaseAndExtent(start, startAt, end, endAt); } catch { /* the caret is lost, the text is not */ }
-    }
-  }
+  putCaret(step.caret);
   canvas.onSelect(null);
   canvas.onChange();
 }
@@ -5207,6 +5223,50 @@ function welcome() {
 
 // ---- Trash ---------------------------------------------------------------
 
+/** The links that lead nowhere, each with a way to its page. */
+function brokenDialog() {
+  const dialog = $('dialog');
+  if (!app.broken.length) return dialog.close();
+  dialog.className = 'wide';
+  dialog.replaceChildren(h('div', { className: 'labels', 'data-broken': '' },
+    h('header', {}, h('h2', { id: 'dialog-title' }, 'Broken links'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
+    h('ul', { className: 'rows' }, app.broken.slice(0, 300).map((one) => h('li', {}, h('span', { className: 'what' }, one.link, h('small', {}, BROKEN[one.kind] + ' · in ' + one.title)), h('button', { 'aria-label': 'Go to ' + one.link + ' in ' + one.title, onclick: () => goToLink(one) }, 'Go to it'))))));
+  if (!dialog.open) dialog.showModal();
+  (dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
+  return dialog;
+}
+
+/** Open the page of a link, and put the caret in it. */
+async function goToLink({ path, link }) {
+  $('dialog').close();
+  if (app.doc?.path !== path) await app.open(path);
+  if (app.doc?.path !== path || app.mode !== 'visual') return;
+  const there = [...root.querySelectorAll('a[href], img[src]')].find((one) => (one.getAttribute('href') ?? one.getAttribute('src')) === link);
+  if (!there) return;
+  there.scrollIntoView({ block: 'center' });
+  if (there.tagName === 'IMG' || !there.isContentEditable) return;
+  frame.contentWindow.focus();
+  there.closest('[contenteditable="true"]')?.focus({ preventScroll: true });
+  selection().selectAllChildren(there);
+  selection().collapseToStart();
+}
+
+/** A sentence about the pages that link to those at `paths`, or nothing when no page does. */
+async function linksLost(paths) {
+  const { from } = await api('links', { paths });
+  if (!from.length) return '';
+  const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
+  return from.length === 1 ? names + ' has a link that will lead nowhere.' : 'These pages have links that will lead nowhere: ' + names + '.';
+}
+
+/** Say what trashing a page breaks. Resolves to whether it may. */
+function confirmBreaking(title, links) {
+  return new Promise((done) => {
+    ask('Move “' + title + '” to the trash?', [h('p', {}, links)], 'Move to trash', () => done(true));
+    $('dialog').addEventListener('close', () => done(false), { once: true });
+  });
+}
+
 async function trashDialog(restored = null, again = false) {
   const dialog = $('dialog');
   let items;
@@ -5508,13 +5568,15 @@ function deleteSection(slug) {
   const { select, note } = targetChoice(slug);
   const keep = h('input', { type: 'radio', name: 'pages', checked: true });
   const drop = h('input', { type: 'radio', name: 'pages' });
-  const show = () => { select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
+  const links = h('p', { className: 'muted', hidden: true });
+  linksLost(pages).then((text) => { links.textContent = text; show(); }, () => {});
+  const show = () => { links.hidden = !drop.checked || !links.textContent; select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
   keep.addEventListener('change', show);
   drop.addEventListener('change', show);
   ask('Delete “' + old + '”', [
     h('div', { className: 'choices', role: 'radiogroup', 'aria-label': 'Its pages' },
       h('label', {}, keep, h('span', {}, 'Move its ' + plural(pages.length, 'page') + ' to')), select, note,
-      h('label', {}, drop, h('span', {}, 'Move ' + (pages.length === 1 ? 'its page' : 'all ' + pages.length + ' pages') + ' to the trash'))),
+      h('label', {}, drop, h('span', {}, 'Move ' + (pages.length === 1 ? 'its page' : 'all ' + pages.length + ' pages') + ' to the trash')), links),
   ], 'Delete section', () => {
     if (keep.checked && (select.value === ' ' || !select.selectedOptions[0])) return CHOOSE;
     if (keep.checked) mergeInto(slug, select.value, 'Deleted');
@@ -5614,12 +5676,14 @@ function awayNote(docs) {
   return h('div', { className: 'muted' }, h('p', {}, (away.length === 1 ? '1 of the pages is' : away.length + ' of the pages are') + ' not shown in the list now:'), h('ul', {}, names));
 }
 
-function confirmMany(action, docs) {
+async function confirmMany(action, docs) {
   const note = awayNote(docs);
-  if (!note) return changeMany(action, docs);
+  let links = '';
+  if (action === 'trash') try { links = await linksLost(docs.map((doc) => doc.path)); } catch (error) { return toast(error.message); }
+  if (!note && !links) return changeMany(action, docs);
   const count = plural(docs.length, 'page');
   const label = { trash: 'Move ' + count + ' to the trash', publish: 'Publish ' + count, unpublish: 'Unpublish ' + count }[action];
-  return ask(label + '?', [note], label, () => () => { changeMany(action, docs); }, { danger: action === 'trash' });
+  return ask(label + '?', [links && h('p', {}, links), note].filter(Boolean), label, () => () => { changeMany(action, docs); }, { danger: action === 'trash' });
 }
 
 async function changeMany(action, docs, more = {}) {
@@ -5694,6 +5758,96 @@ const app = {
   autosave: localStorage.getItem('redpen.autosave') !== 'off',
   conflict: false,
 
+  /** Links that lead nowhere: `{ path, title, link, kind }`. */
+  broken: [],
+
+  /** Look for broken links in the whole site. The list and the marks on the page follow when they are found. */
+  async findBroken() {
+    const turn = this.looking = {};
+    let found;
+    // Only a hint. Saving says so when the server is gone.
+    try { found = (await request('problems')).problems; } catch { return; }
+    if (this.looking !== turn) return;
+    const same = JSON.stringify(found) === JSON.stringify(this.broken);
+    this.broken = found;
+    $('broken').hidden = !found.length;
+    $('broken').lastElementChild.textContent = String(found.length);
+    $('labels').parentElement.hidden = $('trash').hidden && $('labels').hidden && $('broken').hidden;
+    this.markBroken();
+    if (!same && $('dialog').open && $('dialog').querySelector('[data-broken]')) brokenDialog();
+  },
+
+  /** Why a link on the open page leads nowhere, or nothing. */
+  whyBroken(link) {
+    const one = this.broken.find((one) => one.path === this.doc?.path && one.link === link);
+    return one && BROKEN[one.kind];
+  },
+
+  markBroken() {
+    if (this.doc && this.mode === 'visual' && root) markLinks(this.broken.filter((one) => one.path === this.doc.path).map((one) => one.link));
+  },
+
+  /** The text of the open file when its headings were last looked at. */
+  before: '',
+  /** The heading that the caret is in. */
+  heading: null,
+
+  /** Note that the caret moved. */
+  caretMoved() {
+    const at = caretBlock();
+    const heading = at?.matches('h1, h2, h3, h4, h5, h6') ? at : null;
+    if (heading === this.heading) return;
+    this.heading = heading;
+    // On the way in too, so that only what is written in this heading counts when the caret leaves it.
+    this.headingLeft();
+  },
+
+  /** Let the links to a heading follow once nobody is writing in it. */
+  async headingLeft() {
+    if (!this.doc || this.conflict || this.blocked) return;
+    if (this.dirty && (!this.autosave || !await this.save())) return;
+    await this.followHeading();
+  },
+
+  async followHeading() {
+    const { doc, before } = this;
+    if (!doc || doc.source === before) return;
+    this.before = doc.source;
+    if (headingLines(before) === headingLines(doc.source)) return;
+    const body = { path: doc.path, base: doc.hash, before };
+    try {
+      const { links, own } = await api('headings', { ...body, dry: true });
+      if (!links) return;
+      if (this.doc !== doc) {
+        // The page came back in the meantime. Look again.
+        if (this.doc?.path === doc.path) { this.before = before; this.followHeading(); }
+        return;
+      }
+      let done;
+      if (own) {
+        // This page changes too, so nobody can write in it until it is back.
+        const place = this.mode === 'visual' && root ? snapshot().caret : null;
+        done = await this.send('headings', body);
+        if (this.doc?.path === doc.path) putCaret(place);
+      } else {
+        while (saving || changing) await (saving ?? changing);
+        if (this.doc !== doc) return;
+        done = await api('headings', { ...body, base: doc.hash });
+        await this.loadSite();
+      }
+      if (done?.files.length) toast('Updated ' + plural(done.links, 'link') + ' to this heading.', done.undo ? { label: 'Undo', files: done.files, path: doc.path } : null);
+    } catch (error) {
+      if (error.status === 409 && this.doc?.path === doc.path) {
+        // Another change to this page came first. What it brings back starts this again, if it has not already.
+        this.before = before;
+        if (this.doc.hash !== body.base) return void this.followHeading();
+        if (changing) return;
+      }
+      this.findBroken();
+      toast('The links to this heading still have its old address. ' + error.message);
+    }
+  },
+
   collection(kind) {
     const path = this.site.dirs[kind];
     return path;
@@ -5701,6 +5855,7 @@ const app = {
 
   async loadSite() {
     this.site = await request('site');
+    this.findBroken();
     $('site-title').textContent = this.site.title;
     $('trash').hidden = !this.site.trash;
     $('trash').lastElementChild.textContent = String(this.site.trash);
@@ -5744,6 +5899,7 @@ const app = {
     try {
       while (changing) await changing;
       if (this.doc && this.dirty && !await this.save()) throw null;
+      await this.followHeading();
       doc = await request('doc?path=' + encodeURIComponent(path));
     } catch (error) {
       if (turn !== this.turn) return;
@@ -5764,6 +5920,7 @@ const app = {
     const turn = ++this.turn;
     this.opening = false;
     if (this.doc && this.dirty && !await this.save()) return this.address();
+    await this.followHeading();
     if (turn !== this.turn) return;
     this.forget();
     drawTree();
@@ -5803,7 +5960,12 @@ const app = {
     closeMenu();
     hideTools();
     $('handle').hidden = true;
+    // A heading that was renamed here when the same page came back still has links to look after. One that
+    // another program renames is that program's to follow.
+    const waiting = this.doc?.path === doc.path && headingLines(this.before) !== headingLines(this.doc.source);
     this.doc = { ...doc, fields: doc.fields ?? {}, set: {} };
+    if (!waiting) this.before = doc.source;
+    this.heading = null;
     this.dirty = false;
     this.conflict = false;
     $('notice').hidden = true;
@@ -5823,12 +5985,14 @@ const app = {
       if (keepPlace) $('source').setSelectionRange(at, at);
     }
     this.arrived?.();
+    this.markBroken();
     if (doc.problem) this.notice(doc.problem);
     this.drawMode();
     drawBar();
     drawDetails();
     drawTree();
     this.status();
+    if (waiting) setTimeout(() => this.followHeading());
   },
 
   titles() {
@@ -5849,6 +6013,7 @@ const app = {
   async setMode(mode) {
     if (mode === this.mode || !this.doc) return;
     if (this.dirty && !await this.save()) return;
+    await this.followHeading();
     this.mode = mode;
     const doc = await request('doc?path=' + encodeURIComponent(this.doc.path));
     await this.show(doc);
@@ -6045,6 +6210,10 @@ const app = {
       return toast('Another page was on the screen. This is the page to move to the trash; try again.');
     }
     const title = titleOf(path);
+    let links;
+    try { links = await linksLost([path]); } catch (error) { return toast(error.message); }
+    if (links && !await confirmBreaking(title, links)) return null;
+    if (this.doc?.path !== path) return null;
     let gone;
     try { gone = await this.send('trash', { path }); } catch (error) { return toast(error.message); }
     if (!gone) return null;
@@ -6154,6 +6323,8 @@ const app = {
         if (moved) drawDetails();
       }
       if (this.doc === doc) this.refreshPage();
+      if (!fields.length && change.source === undefined) this.findBroken();
+      if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
     } catch (error) {
       this.dirty = true;
@@ -6253,6 +6424,10 @@ let changing = null;
 let saveTimer = 0;
 let savedBody = '';
 
+const BROKEN = { page: 'No such page', heading: 'No such heading', draft: 'Still a draft' };
+/** What can be a heading in a Markdown file. The server looks properly. */
+const headingLines = (source) => (source.match(/^.*#{1,6} .*$|^.*\n[ >]*(=+|-+)[ \t]*$|<h[1-6].*$/gm) ?? []).join('\n');
+
 const emptyHash = async () => (await request('hash')).hash;
 /** The page that the address bar names. */
 const addressed = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
@@ -6333,7 +6508,7 @@ function hideTools() { $('tools').hidden = true; }
 
 function placeTools(box, content, alongLeft = false) {
   const tools = $('tools');
-  tools.replaceChildren(...content);
+  tools.replaceChildren(...content.filter(Boolean));
   tools.hidden = false;
   const { width, height } = tools.getBoundingClientRect();
   const area = $('canvas').getBoundingClientRect();
@@ -6372,7 +6547,8 @@ function drawTools() {
   }
   if (link && root.contains(link)) {
     const url = link.getAttribute('href');
-    return placeTools(inWindow(link.getBoundingClientRect()), [h('span', { className: 'address' }, url), tool('Edit link', 'Edit', editLink), tool('Open link', 'Open', () => canvas.onOpenLink(link.href)), tool('Remove link', 'Remove', () => { selection().selectAllChildren(link); toggleMark('a'); drawTools(); })]);
+    const why = app.whyBroken(url);
+    return placeTools(inWindow(link.getBoundingClientRect()), [h('span', { className: 'address' }, url), why ? h('strong', { className: 'broken' }, why) : null, tool('Edit link', 'Edit', editLink), tool('Open link', 'Open', () => canvas.onOpenLink(link.href)), tool('Remove link', 'Remove', () => { selection().selectAllChildren(link); toggleMark('a'); drawTools(); })]);
   }
   if (cell && root.contains(cell)) {
     const table = cell.closest('table');
@@ -6741,6 +6917,7 @@ canvas.onOpenLink = (url) => {
 };
 canvas.onScroll = () => { placeHandle(); if (!linking) drawTools(); };
 canvas.onCaret = () => {
+  app.caretMoved();
   if (menu?.typed && menu.typed() === null) closeMenu();
   drawTools();
   const target = settingsTarget();
@@ -6819,6 +6996,7 @@ $('select').onclick = () => { if (chosenPages) stopChoosing(); else startChoosin
 $('new').onclick = () => newDialog(app.doc?.kind);
 $('labels').onclick = () => labelsDialog();
 $('trash').onclick = () => trashDialog();
+$('broken').onclick = () => brokenDialog();
 $('show').onclick = () => openMenu(filterMenuItems(), $('show').getBoundingClientRect());
 $('filter').oninput = drawTree;
 $('filter').onkeydown = (event) => {
@@ -6878,7 +7056,7 @@ addEventListener('hashchange', () => {
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && app.dirty && app.autosave) app.save();
+  if (document.hidden && app.autosave) app.headingLeft();
   if (document.hidden) stopListening(); else listenOutside();
 });
 addEventListener('beforeunload', (event) => { if (app.dirty) { if (app.autosave) app.save(); event.preventDefault(); } });

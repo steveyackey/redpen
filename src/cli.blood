@@ -1,7 +1,7 @@
 /// Command-line entry point and shared CLI helpers.
 namespace redpen
 
-pub const CLI_VERSION: str = "0.17.8"
+pub const CLI_VERSION: str = "0.18.0"
 
 pub const CLI_USAGE: str = """
 Usage: redpen <command> [options]
@@ -359,9 +359,9 @@ pub struct SiteContent {
 /// `ts` holds the custom components, which search needs for the words on a page.
 priv fn load_site_content(root: str, cfg: SiteConfig, ts: TemplateSet) -> SiteContent needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     SiteContent {
-        posts: sort_posts(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, false, ts)?),
-        pages: load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, false, ts)?,
-        docs: load_docs_with(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len, false, ts)?,
+        posts: sort_posts(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?),
+        pages: load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?,
+        docs: load_docs_with(root, cfg.docs_dir, cfg.docs_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?,
     }
 }
 

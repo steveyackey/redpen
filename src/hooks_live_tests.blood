@@ -115,6 +115,11 @@ test "live hooks: a save in the editor always gets its run (A6)" {
         // Text that is only typed starts nothing.
         runs = hl_runs()
         assert ed_call(mut p, "POST", "/_redpen/api/stash", "{\"path\":\"content/posts/p1.md\",\"source\":\"# Typed\"}").0 == 200u16
+        // Neither do questions about links and headings.
+        assert ed_call(mut p, "POST", "/_redpen/api/links", "{\"paths\":[\"content/posts/p1.md\"]}").0 == 200u16
+        let text = hk_text("/s/content/posts/p2.md")
+        assert ed_call(mut p, "POST", "/_redpen/api/headings", "{\"path\":\"content/posts/p2.md\",\"base\":\"${source_hash(text)}\",\"before\":${value_json(Value.Str(text))},\"dry\":true}").0 == 200u16
+        assert !p.hooks.saved
         hl_rest(mut p, mut now)
         assert hl_runs() == runs
     }
