@@ -69,6 +69,15 @@ test "live hooks: a file that a command names counts too (A6)" {
         std.sys.Fs.remove("/s/styles/site.css")?
         hl_rest(mut p, mut now)
         assert hl_runs() == 3u64
+
+        // In an option too.
+        write_text_file("/s", "other.js", "1")?
+        let q = hl_open("['say --config=./other.js --watch=no -x']")?
+        std.sys.Fs.remove("/ran")?
+        hl_rest(mut q, mut now)
+        write_text_file("/s", "other.js", "12")?
+        hl_rest(mut q, mut now)
+        assert hl_runs() == 2u64
     }
 }
 

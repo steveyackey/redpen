@@ -46,7 +46,7 @@ Without a yes or `--hooks`, `redpen build` stops with exit code `1`, because the
 
 ## While you write
 
-In `redpen serve` and `redpen edit`, all `before_build` hooks run again after a change to your content, templates, static files, `site.yaml`, or a file that a command names, such as `styles/site.css`.
+In `redpen serve` and `redpen edit`, all `before_build` hooks run again after a change to your content, templates, static files, `site.yaml`, or a file that a command names, such as `styles/site.css` or the one in `--config=tailwind.config.js`.
 
 - The preview never waits for them. Your edit shows at once, and what the hooks made follows when they are done.
 - They start when files have not changed for a moment, and never run twice at the same time.
@@ -144,7 +144,7 @@ await page.pdf({ path: `${out}/about.pdf` });
 await browser.close();
 ```
 
-Files that a hook adds to the output are listed in [the manifest](../reference/outputs.md#redpen-manifestjson-and-pruning), so a later build removes them when the hook no longer makes them. A file that was there before and isn't redpen's stays yours.
+Files that a hook adds to the output are listed in [the manifest](../reference/outputs.md#redpen-manifestjson-and-pruning), so a later build removes them when the hook no longer makes them. A file that was there before and isn't redpen's stays yours. While a build runs, leave the output folder alone: redpen takes a new file there for one of the hook's. In a site that builds into its own folder, nothing that a hook adds is removed.
 
 With `fingerprint: true` or `page_script: true`, some files have a hash of their content in their name. A hook that changes one after the build makes the build fail, because browsers would keep the old one. Change such files in `before_build`.
 

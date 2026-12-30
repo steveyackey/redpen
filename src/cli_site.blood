@@ -18,7 +18,7 @@ priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.
     // The commands as they were allowed: a hook may change `site.yaml`.
     let hooks = cfg.hooks.clone()
     if hooks.problems.len() > 0u64 { return .Refused("site.yaml: ${std.text.join(hooks.problems, "; ")}") }
-    let run = match hooks_answer(opts.root, hooks, cli_out_dir(opts, cfg), opts.hooks, true, !opts.json)? {
+    let run = match hooks_answer(opts.root, hooks, opts.hooks, true, !opts.json)? {
         .Nothing => false,
         .Yes => true,
         .No(why) => return .Refused(why.clone()),
@@ -30,10 +30,11 @@ priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.
         .Failed(why) => return .Refused(why.clone()),
         .Interrupted => return .Stopped,
     }
-    let out = cli_out_dir(opts, load_config(opts.root)?)
+    let built_as = load_config(opts.root)?
+    let out = cli_out_dir(opts, built_as)
     let built = write_site(opts.root, opts.out, opts.drafts, .None)?
     if hooks.after.len() > 0u64 {
-        match run_after_hooks(hooks, out, built.hashed, host)? {
+        match run_after_hooks(hooks, built_as, out, built.hashed, host)? {
             .Finished => {},
             .Failed(why) => return .Refused(why.clone()),
             .Interrupted => return .Stopped,
@@ -44,7 +45,9 @@ priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.
 
 /// The hooks of a site that is served or edited, before their first run. `log` is where they print to.
 priv fn open_live_hooks(opts: SiteArgs, cfg: SiteConfig, log: str) -> LiveHooks needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
-    let refusal = match hooks_answer(opts.root, cfg.hooks, "", opts.hooks, false, !opts.json)? {
+    // `Preview.open` says what is wrong in the settings. Nobody is asked about a part of the hooks.
+    if cfg.hooks.problems.len() > 0u64 { return live_hooks(cfg.hooks, hook_host(opts.root)?, log, "") }
+    let refusal = match hooks_answer(opts.root, cfg.hooks, opts.hooks, false, !opts.json)? {
         .No(why) => why.clone(),
         _ => "",
     }

@@ -180,12 +180,12 @@ enum HookAnswer {
 /// Whether the hooks of the site at `root` run, asking a person if there is one. This is the only
 /// place that decides it. `flag` is `--hooks`; `after` says whether the command runs hooks after a
 /// build too; `can_ask` is false when a program reads the output.
-priv fn hooks_answer(root: str, hooks: Hooks, output: str, flag: bool, after: bool, can_ask: bool) -> HookAnswer needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn hooks_answer(root: str, hooks: Hooks, flag: bool, after: bool, can_ask: bool) -> HookAnswer needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     if hooks.before.is_empty() && (!after || hooks.after.is_empty()) { return .Nothing }
     if flag || is_approved(root, HOOK_APPROVAL, hook_commands(hooks))? { return .Yes }
     let lines = ""
     for words in hooks.before { lines.push("  ${hook_line(words)}\n") }
-    for words in hooks.after { lines.push("  ${hook_line(with_output(words, output))}\n") }
+    for words in hooks.after { lines.push("  ${hook_line(words)}\n") }
     if !can_ask || !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(2i32) {
         return .No("this site wants to run programs, and nobody has allowed them on this computer:\n${lines}Run redpen in a terminal to be asked, or pass `--hooks` if you trust them")
     }
@@ -216,6 +216,20 @@ enum HookEnd {
     Failed(str)
     /// Ctrl+C, or a request to stop.
     Interrupted
+}
+
+/// The signals that end redpen. `hooks` says whether one may run then: a hook is in a group of its own,
+/// so a terminal that closes doesn't reach it. `nohup redpen serve` keeps running, as without hooks.
+priv fn stop_signals(hooks: bool) -> Vec<std.sys.Signal> needs { std.sys.Process } {
+    let out: Vec<std.sys.Signal> = [std.sys.Signal.Int, std.sys.Signal.Term]
+    if !hooks || std.os.windows() || !std.sys.allows_native_spawn() { return out }
+    // A program started here ignores the signal exactly when redpen was told to.
+    let probe = std.sys.command("sh")
+    std.sys.arg(mut probe, "-c")
+    std.sys.arg(mut probe, "kill -HUP $$$$")
+    let ended = std.sys.Process.run_status(probe) catch { std.sys.IoError { .. } => return out }
+    if !(ended.status is .Code(0)) { out.push(std.sys.Signal.Hup) }
+    out
 }
 
 /// What every hook of a site gets.
@@ -384,7 +398,7 @@ priv fn run_hook(words: [str], host: HookHost, mut task: HookTask) -> HookEnd ne
     try {
         // A stand-in in tests has nothing to wait for.
         if !std.sys.allows_native_spawn() { return exit_text(std.sys.Process.run_status(cmd)?.status) }
-        let stop = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])?
+        let stop = std.sys.Signals.open(stop_signals(true))?
         defer std.sys.Signals.close(move stop) ?? ()
         let child = spawn_hook(cmd)?
         let wait: u64 = 1000000u64
@@ -404,7 +418,10 @@ priv fn run_hook(words: [str], host: HookHost, mut task: HookTask) -> HookEnd ne
 }
 
 priv fn start_problem(program: str, kind: std.sys.IoKind, path: str) -> str {
-    if kind == .NotFound && path == program { "there is no program `$program`" } else { cli_io_message(kind, path) }
+    if kind == .NotFound && path == program { return "there is no program `$program`" }
+    // What a shell would run anyway, the system calls a wrong format (ENOEXEC).
+    if kind is .Other { code } && code == 8i32 && !std.os.windows() { return "`$program` does not say what runs it. Start the file with a line such as `#!/bin/sh`, or write `sh $program`" }
+    cli_io_message(kind, path)
 }
 
 /// Run `list` one after another. Returns the end that stopped it, or `Finished`; the reason names the hook.
@@ -441,20 +458,37 @@ priv fn output_files(dir: str, prefix: str, mut out: Set<str>) needs { std.sys.F
     }
 }
 
+/// Whether `path` is `dir` or below it. Both are full paths.
+priv fn is_within(path: str, dir: str) -> bool { path == dir || path.starts_with(if dir.ends_with("/") { dir.clone() } else { "$dir/" }) }
+
+/// The folders of the site that are in the output folder, for a site that builds into its own folder.
+/// Whatever is new in them can be a person's.
+priv fn sources_in(out: str, root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = Vec.new()
+    for dir in [".", cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone(), cfg.templates_dir.clone(), cfg.static_dir.clone()] {
+        let path = std.sys.Fs.resolve("$root/$dir") catch { std.sys.IoError { .. } => continue }
+        if is_within(path, out) { found.push(path) }
+    }
+    found
+}
+
 /// Run the hooks after a build into `out`. `hashed` are the files that have a hash of their content in
 /// their name. Files that the hooks add are put into the manifest, however they end.
-priv fn run_after_hooks(hooks: Hooks, out: str, hashed: [str], host: HookHost) -> HookEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn run_after_hooks(hooks: Hooks, cfg: SiteConfig, out: str, hashed: [str], host: HookHost) -> HookEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
     let written = read_manifest_paths(out)
     let before: Set<str> = Set.new()
     output_files(out, "", mut before)
     let made_from: Vec<str> = Vec.new()
     for rel in hashed { made_from.push(content_hash("$out/$rel")) }
-    let end = run_hooks(hooks.after, "after_build", std.sys.Fs.resolve(out)?, host)?
+    let folder = std.sys.Fs.resolve(out)?
+    let sources = sources_in(folder, host.root, cfg)
+    let end = run_hooks(hooks.after, "after_build", folder, host)?
     let after: Set<str> = Set.new()
     output_files(out, "", mut after)
     let added = false
     for rel in after.items_view() {
         if before.contains(rel) || safe_rel_path(rel) != .Some(rel.clone()) { continue }
+        if sources.any(|dir| is_within(if folder == "/" { "/$rel" } else { "$folder/$rel" }, dir)) { continue }
         written.push(rel.clone())
         added = true
     }
