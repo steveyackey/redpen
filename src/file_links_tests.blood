@@ -8,7 +8,7 @@ priv fn fl_files(posts: str, pages: str, docs: str) -> LinkFiles {
     LinkFiles.of(cfg)
 }
 
-priv fn fl_from(kind: DocKind, rel: str) -> LinkFrom { LinkFrom { kind: kind, rel: rel.clone(), version: "" } }
+priv fn fl_from(kind: DocKind, rel: str) -> LinkFrom { LinkFrom { kind: kind, rel: rel.clone(), version: "", lang: "" } }
 
 test "file links: a path between files counts when the address of the page leads nowhere" {
     let files = fl_files("content/posts", "./content/pages/", "content/docs")

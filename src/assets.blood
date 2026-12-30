@@ -55,12 +55,12 @@ priv fn index_version(name: str) -> Option<str> {
     if middle.starts_with("-") && dot > 1u64 { .Some(middle[1u64..dot].clone()) } else { .None }
 }
 
-priv fn hashed_script_urls(index_json: str, at: str, early: bool = false, version: str = "") -> ScriptUrls {
+priv fn hashed_script_urls(index_json: str, at: str, cfg: SiteConfig, version: str = "") -> ScriptUrls {
     ScriptUrls {
-        page: hashed_url("page.js", PAGE_JS),
-        search: hashed_url("search.js", at_path(SEARCH_PANEL_JS, at, version)),
+        page: hashed_url("page.js", page_script_for(cfg)),
+        search: hashed_url("search.js", at_path(search_panel_for(cfg), at, version)),
         index: if index_json.is_empty() { "" } else { hashed_url(if version.is_empty() { "search-index.json" } else { "search-index-$version.json" }, index_json) },
-        early: early,
+        early: has_scheme_switch(cfg),
     }
 }
 

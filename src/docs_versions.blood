@@ -31,22 +31,37 @@ struct DocsSet {
 struct DocPlace {
     kind: DocKind
     version: str
+    /// The language of a translation, or empty.
+    lang: str
 }
 
-priv fn doc_place(d: Doc) -> DocPlace { DocPlace { kind: d.kind, version: d.version.clone() } }
+priv fn doc_place(d: Doc) -> DocPlace { DocPlace { kind: d.kind, version: d.version.clone(), lang: d.lang.clone() } }
 
-/// The folders of older versions.
-priv fn version_places(cfg: SiteConfig) -> Vec<DocPlace> {
+/// The folders of older versions, in the language of `cfg`.
+priv fn version_places(cfg: SiteConfig, lang: str = "") -> Vec<DocPlace> {
     let out: Vec<DocPlace> = Vec.new()
-    for i in 1u64..std.num.max(1u64, cfg.docs_versions.len()) { out.push(DocPlace { kind: .Doc, version: cfg.docs_versions[i].clone() }) }
+    for i in 1u64..std.num.max(1u64, cfg.docs_versions.len()) { out.push(DocPlace { kind: .Doc, version: cfg.docs_versions[i].clone(), lang: lang.clone() }) }
     out
 }
 
-/// Every folder of content.
+/// Every folder of content, of all languages.
 priv fn site_places(cfg: SiteConfig) -> Vec<DocPlace> {
+    let out = language_places(cfg, "")
+    for i in 1u64..std.num.max(1u64, cfg.languages.len()) { out.append_move(language_places(cfg, cfg.languages[i].code)) }
+    out
+}
+
+/// Those beside the posts, the pages, and the current docs of the main language.
+priv fn more_places(cfg: SiteConfig) -> Vec<DocPlace> {
+    let all = site_places(cfg)
+    all.slice(3u64, all.len())
+}
+
+/// The folders of content of one language.
+priv fn language_places(cfg: SiteConfig, lang: str) -> Vec<DocPlace> {
     let out: Vec<DocPlace> = Vec.new()
-    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] { out.push(DocPlace { kind: kind, version: "" }) }
-    out.append_move(version_places(cfg))
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] { out.push(DocPlace { kind: kind, version: "", lang: lang.clone() }) }
+    out.append_move(version_places(cfg, lang))
     out
 }
 
@@ -54,7 +69,8 @@ priv fn site_places(cfg: SiteConfig) -> Vec<DocPlace> {
 priv fn versions_dir(docs_dir: str) -> str { "${if docs_dir.ends_with("/") { trim_slashes(docs_dir) } else { docs_dir.clone() }}-versions" }
 
 priv fn place_dir(cfg: SiteConfig, place: DocPlace) -> str {
-    if place.version.is_empty() { docs_dir_of(cfg, place.kind) } else { "${versions_dir(cfg.docs_dir)}/${place.version}" }
+    let dir = translated_dir(docs_dir_of(cfg, place.kind), place.lang)
+    if place.version.is_empty() { dir } else { "${versions_dir(dir)}/${place.version}" }
 }
 
 /// What the addresses of a place start with, without slashes around it.
@@ -70,7 +86,8 @@ priv fn doc_file(cfg: SiteConfig, d: Doc) -> str { "${place_dir(cfg, doc_place(d
 
 /// How messages name a page.
 priv fn doc_label(d: Doc) -> str {
-    if d.version.is_empty() { "${kind_label(d.kind)} `${d.source}`" } else { "${kind_label(d.kind)} `${d.source}` of version ${d.version}" }
+    let name = if d.version.is_empty() { "${kind_label(d.kind)} `${d.source}`" } else { "${kind_label(d.kind)} `${d.source}` of version ${d.version}" }
+    if d.lang.is_empty() { name } else { "$name in `${d.lang}`" }
 }
 
 /// The address that `url`, or an alias, from the frontmatter of a page has in an older version, whose
@@ -156,7 +173,7 @@ priv fn version_name_problem(name: str) -> Option<str> {
 priv fn unlisted_versions(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = Vec.new()
     if cfg.docs_versions.is_empty() { return out }
-    let dir = "$root/${versions_dir(cfg.docs_dir)}"
+    let dir = "$root/${versions_dir(translated_dir(cfg.docs_dir, cfg.lang))}"
     for entry in std.sys.Fs.list(dir) ?? Vec.new() {
         if entry.hidden || entry.name.starts_with(".") || !(entry.kind is .Dir) { continue }
         let known = for i in 1u64..cfg.docs_versions.len() { if cfg.docs_versions[i] == entry.name { break true } } else { false }
@@ -236,7 +253,7 @@ priv fn docs_set(cfg: SiteConfig, ts: TemplateSet, version: str, base: str, at: 
     for d in move all {
         if docs_is_root_index(d) && landing is .None { landing = .Some(d) } else { docs.push(d) }
     }
-    let sections = build_docs_sections(docs, base, landing)
+    let sections = build_docs_sections(docs, base, landing, ui_word(cfg.ui, "overview"))
     let visible_docs = docs_visible_flat(sections)
     let doc_positions: Map<str, u64> = Map.new()
     for i in 0..visible_docs.len() { doc_positions.insert(visible_docs[i].url.clone(), i) }
@@ -274,7 +291,7 @@ priv fn with_versions(b: SiteBuild, at: u64, source: str, move page: Value) -> V
         if i == 0u64 && at > 0u64 {
             page = map_value_put(page, "newer_docs", entry.clone())
             // Search engines are to show the current page. Templates of any age print this address.
-            if same { page = map_value_put(page, "permalink", Value.Str(join_url(b.cfg.base_url, url))) }
+            if same { page = map_value_put(page, "permalink", Value.Str(page_permalink(b, url))) }
         }
         list.push(entry)
     }

@@ -55,7 +55,7 @@ priv fn rss_xml(cfg: SiteConfig, posts: Vec<Doc>, path: SitePath) -> str {
         push_xml_escaped(mut out, d.excerpt)
         out.push("</description>\n")
         out.push("      <content:encoded><![CDATA[")
-        out.push(cdata_safe(path.html(doc_content_html(d))))
+        out.push(cdata_safe(path.html(doc_content_html(d), d.url)))
         out.push("]]></content:encoded>\n")
         for t in d.tags {
             out.push("      <category>")
@@ -176,6 +176,11 @@ priv fn headers_text(cfg: SiteConfig, markdown_paths: Vec<str>, bundle_paths: Ve
 """
     if cfg.page_script || cfg.fingerprint { out.push("/$ASSETS_DIR/*\n  Cache-Control: public, max-age=31536000, immutable\n") }
     // Patterns, not one rule per file: Cloudflare Pages reads only the first 100 rules.
+    for i in 1u64..std.num.max(1u64, cfg.languages.len()) {
+        let at = cfg.languages[i].code
+        if cfg.page_script { out.push("/$at/$ASSETS_DIR/*\n  Cache-Control: public, max-age=31536000, immutable\n") }
+        if cfg.search_index { out.push("/$at/search-index.json\n  Content-Type: application/json; charset=utf-8\n") }
+    }
     if !markdown_paths.is_empty() {
         out.push("/*index.md\n  Content-Type: text/markdown; charset=utf-8\n")
         out.push("  Link: <${join_url(cfg.base_url, "/")}:splat>; rel=\"canonical\"\n")
@@ -193,8 +198,9 @@ priv fn headers_text(cfg: SiteConfig, markdown_paths: Vec<str>, bundle_paths: Ve
 pub fn redirects_text(docs: [Doc], live: Set<str>) -> str { redirects_text_at(docs, live, "") }
 
 /// The new address goes to the browser, which needs the path `at`. The old one is what the host is asked
-/// for: with the path, or without it behind a proxy that takes it off. So each has a rule.
-priv fn redirects_text_at(docs: [Doc], live: Set<str>, at: str) -> str {
+/// for: with the path, or without it behind a proxy that takes it off. So each has a rule. `prefix` is `/de`
+/// for the pages of a language.
+priv fn redirects_text_at(docs: [Doc], live: Set<str>, at: str, prefix: str = "") -> str {
     let out = ""
     for d in docs {
         for a in d.aliases {
@@ -203,7 +209,8 @@ priv fn redirects_text_at(docs: [Doc], live: Set<str>, at: str) -> str {
             // An address of a page or a file that exists, however it is written.
             if live.contains(url_to_output_path(plain, "index.html")) || live.contains(safe_rel_path(plain) ?? "") { continue }
             // A space ends an address in this file.
-            let rule = "${from.replace(" ", "%20")} $at${d.url.replace(" ", "%20")} 301\n"
+            let old = "$prefix${from.replace(" ", "%20")}"
+            let rule = "$old $at$prefix${d.url.replace(" ", "%20")} 301\n"
             out.push(rule)
             if !at.is_empty() { out.push("$at$rule") }
         }

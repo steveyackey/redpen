@@ -139,7 +139,8 @@ priv fn hooks_wait(h: LiveHooks) -> Option<u64> {
 
 /// The files that a hook may read, as the preview saw them last, and those that a command names.
 priv fn hook_sources(p: Preview) -> Vec<(str, Option<std.sys.Stat>)> needs { std.sys.Fs } {
-    let out: Vec<(str, Option<std.sys.Stat>)> = [("site.yaml", p.seen.config)]
+    let out: Vec<(str, Option<std.sys.Stat>)> = [("site.yaml", if p.seen.config.is_empty() { .None } else { p.seen.config[0] })]
+    for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { if p.seen.config.len() > i + 1u64 { out.push(("${translations_of(p.cfg.languages[i].code)}/site.yaml", p.seen.config[i + 1u64])) } }
     for (dir, marks) in [
         (p.cfg.templates_dir.clone(), p.seen.templates.view_of()), (p.cfg.static_dir.clone(), p.seen.assets.view_of()),
         (p.cfg.posts_dir.clone(), p.seen.posts.view_of()), (p.cfg.pages_dir.clone(), p.seen.pages.view_of()), (p.cfg.docs_dir.clone(), p.seen.docs.view_of()),

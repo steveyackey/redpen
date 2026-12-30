@@ -47,10 +47,12 @@ pub struct TemplateSet {
     pub copies: bool
     /// What such an address starts with, when only the copies have the path of `base_url`.
     pub copy_top: str
+    /// The words of the language that pages are read in, on a site with `languages`.
+    pub ui: Map<str, str>
 }
 
 pub fn TemplateSet.new() -> TemplateSet {
-    TemplateSet { templates: Map.new(), words: Set.new(), links_tags: false, components: Map.new(), marking: false, copies: false, copy_top: "" }
+    TemplateSet { templates: Map.new(), words: Set.new(), links_tags: false, components: Map.new(), marking: false, copies: false, copy_top: "", ui: Map.new() }
 }
 
 pub fn TemplateSet.add(mut ts: TemplateSet, name: str, src: str) fails { TemplateError } {

@@ -43,7 +43,7 @@ priv fn new_version(root: str, name: str, from: str) -> Result<NewVersion, str> 
         let before = load_site(root, true)?
         if versions_site_problem(root, before) is .Some(why) { return .Err("the site has a mistake to correct first: $why") }
         if set_docs(before.sets[0]).is_empty() { return .Err("there are no docs in `${cfg.docs_dir}` yet") }
-        let place = DocPlace { kind: .Doc, version: older.clone() }
+        let place = DocPlace { kind: .Doc, version: older.clone(), lang: "" }
         let dir = place_dir(cfg, place)
         if std.sys.Fs.exists("$root/$dir")? { return .Err("`$dir` is there already. Move it away, or call the present docs something else") }
 
