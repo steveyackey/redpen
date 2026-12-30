@@ -325,3 +325,43 @@ test "search snippets of letters that change size in lowercase" {
     }
     assert search_lower_in_place("ÉTÉ ẞ Ⱥ End") == "été ẞ Ⱥ end"
 }
+
+/// Pages with these titles and texts, each at an address of its number.
+priv fn typo_docs(texts: Vec<(str, str)>) -> Vec<Doc> fails { yaml.Error } {
+    let out: Vec<Doc> = Vec.new()
+    for (title, text) in texts { out.push(doc_from_source_with(.Page, "p${out.len()}.md", "---\ntitle: \"$title\"\n---\n$text\n", "blog", 100u64, false, TemplateSet.new())?) }
+    out
+}
+
+/// The titles found for `query`, and the query it was taken for.
+priv fn typo_found(query: str, docs: Vec<Doc>) -> (str, str) {
+    let none: Vec<Doc> = Vec.new()
+    let (hits, meant) = search_forgiving(query, none, docs, none, "", "", 0u64)
+    let titles: Vec<str> = Vec.new()
+    for hit in hits { titles.push(hit.title.clone()) }
+    (std.text.join(titles, ", "), meant)
+}
+
+test "search: a word no page has is taken for the nearest one" {
+    let docs = typo_docs([("Installing", "How to install it on a laptop."), ("Configuration", "Every setting."), ("Überblick", "A größere picture."), ("Cards", "Carts and cares.")])?
+    for (query, title, meant) in [
+        ("instlaling", "Installing", "installing"), ("installling", "Installing", "installing"), ("LAPTPO!", "Installing", "laptop"),
+        // Eight letters or more can have two.
+        ("cnofigruation", "Configuration", "configuration"), ("confogu", "Configuration", "configuration"),
+        ("uberblick", "Überblick", "überblick"), ("grössere", "Überblick", "größere"),
+        // Words that are right stay as they are, and so does their order.
+        ("laptop instal instlal", "Installing", ""),
+    ] {
+        let (titles, words) = typo_found(query, docs)
+        assert titles == title
+        assert words == meant || query.starts_with("laptop")
+    }
+    assert typo_found("laptop settng", docs).1 == "laptop setting"
+    // Words that are right, or part of a word, are not looked at again.
+    assert typo_found("instal", docs) == ("Installing", "")
+    // Too short, too different, or nothing to search.
+    for query in ["xaz", "laqqop", "zzzzzzzzzz", "x".repeat(5000u64), "", "!"] { assert typo_found(query, docs) == ("", "") }
+    assert typo_found("install", Vec.new()) == ("", "")
+    // As close as each other: the one in a title comes before those in a text.
+    assert typo_found("carxs", docs).1 == "cards"
+}

@@ -395,7 +395,7 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         let posts = filter_published(content.posts.clone(), include)
         let pages = filter_published(content.pages.clone(), include)
         let docs = filter_published(content.docs.clone(), include)
-        let hits = search_content(query, posts, pages, docs, kind, tag, limit)
+        let (hits, meant) = search_forgiving(query, posts, pages, docs, kind, tag, limit)
         if json {
             let results = Vec.with_capacity(hits.len())
             for h in hits.clone() {
@@ -410,12 +410,13 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
             }
             let m = Map.new()
             m.insert("query", Value.Str(query.clone()))
+            m.insert("corrected", Value.Str(meant))
             m.insert("count", Value.UInt(hits.len()))
             m.insert("results", Value.List(results))
             cli_print("${value_json(Value.Map(m))}\n")
         } else {
             let out = ""
-            out.push("${hits.len()} result(s) for \"$query\"\n")
+            out.push(if meant.is_empty() { "${hits.len()} result(s) for \"$query\"\n" } else { "${hits.len()} result(s) for \"$meant\", as no page has \"$query\"\n" })
             if hits.len() > 0u64 {
                 out.push("SCORE  KIND  TITLE  URL\n")
                 let top = site_path(cfg.base_url)

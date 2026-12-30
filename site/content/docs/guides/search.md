@@ -148,7 +148,16 @@ A whole word counts four times, the start of a word twice, and the inside of a w
 - When a heading answers the query and the title does not, the result links to that heading.
 - Ties sort by title, then URL.
 
-Hidden pages, `search: false` pages, and drafts are left out unless drafts are enabled. There is no correction of misspelled words.
+Hidden pages, `search: false` pages, and drafts are left out unless drafts are enabled.
+
+### Misspelled words
+
+A word that is on no page is taken for the nearest word that is on one, so `instlal` finds "Install". The search page and the search box say which words they searched for.
+
+- Words of four to seven letters can have one mistake, and longer words two. A mistake is a letter added, left out, or changed, or two neighbors swapped.
+- The start of a longer word counts too, so results come while someone is still typing.
+- When several words are as near, the one that says most about the site wins: a word from a title before one from a text.
+- Words that are on some page, or part of a word there, are never changed.
 
 ### Output
 
@@ -157,6 +166,7 @@ Human output is a short table with score, kind, title, URL, and a snippet. `--js
 ```json
 {
   "query": "shortcodes",
+  "corrected": "",
   "count": 2,
   "results": [
     {
@@ -171,6 +181,7 @@ Human output is a short table with score, kind, title, URL, and a snippet. `--js
 }
 ```
 
+- `corrected` is the query that was searched for when a word was misspelled, or `""`.
 - `anchor` is the id of the heading that answers the query, or `""` for the page itself.
 - The field is `snippet` (about 120 bytes of context around the first match, walking UTF-8 boundaries and adding `…`).
 - An empty result set prints `{"query":"...","count":0,"results":[]}` and exits `0`.

@@ -385,7 +385,20 @@ priv fn search_anchor(title: str, headings: Vec<(str, str)>, terms: Vec<SearchTe
     ""
 }
 
-priv fn search_score_doc(d: Doc, terms: Vec<SearchTerm>, phrase: str, kf: str, tf: str) -> Option<SearchHit> {
+/// A page made ready to search.
+priv struct SearchPage {
+    doc: Doc
+    kind: str
+    body: str
+    title: str
+    headings: Vec<(str, str)>
+    heading_lines: str
+    /// Points per quality step, bonus for the whole phrase, text.
+    fields: Vec<(u64, u64, str)>
+}
+
+/// `None` for a page that the search or its filters leave out.
+priv fn search_page(d: Doc, kf: str, tf: str) -> Option<SearchPage> {
     if !search_is_indexable(d) { return .None }
     let kind = kind_of(d)
     if !kf.is_empty() && kind != kf { return .None }
@@ -403,7 +416,6 @@ priv fn search_score_doc(d: Doc, terms: Vec<SearchTerm>, phrase: str, kf: str, t
     let heading_texts = Vec.with_capacity(headings.len())
     for h in headings { heading_texts.push(h.0.clone()) }
     let heading_lines = search_lines(heading_texts)
-    // Points per quality step, bonus for the whole phrase, text.
     let fields: Vec<(u64, u64, str)> = [
         (60u64, 200u64, title.clone()),
         (12u64, 100u64, heading_lines.clone()),
@@ -411,7 +423,13 @@ priv fn search_score_doc(d: Doc, terms: Vec<SearchTerm>, phrase: str, kf: str, t
         (6u64, 40u64, search_lines([d.description.clone(), d.excerpt.clone()])),
         (2u64, 20u64, search_fold(body)),
     ]
+    .Some(SearchPage { doc: d.clone(), kind: kind, body: body, title: title, headings: headings, heading_lines: heading_lines, fields: fields })
+}
 
+priv fn search_score(page: SearchPage, terms: Vec<SearchTerm>, phrase: str) -> Option<SearchHit> {
+    let d = page.doc
+    let title = page.title
+    let fields = page.fields
     let n = terms.len()
     let score: u64 = 0u64
     let matched: u64 = 0u64
@@ -437,7 +455,7 @@ priv fn search_score_doc(d: Doc, terms: Vec<SearchTerm>, phrase: str, kf: str, t
         }
     }
     if title.starts_with(phrase) { score += 50u64 }
-    if heading_lines.contains("\n${phrase}\n") { score += 30u64 }
+    if page.heading_lines.contains("\n${phrase}\n") { score += 30u64 }
     if title == phrase {
         score += 2000u64 * n
     } else if whole_title {
@@ -447,10 +465,10 @@ priv fn search_score_doc(d: Doc, terms: Vec<SearchTerm>, phrase: str, kf: str, t
     .Some(SearchHit {
         title: d.title.clone(),
         url: d.url.clone(),
-        kind: kind,
+        kind: page.kind.clone(),
         score: score,
-        snippet: search_make_snippet(words, body, d.description, d.excerpt),
-        anchor: search_anchor(title, headings, terms, phrase),
+        snippet: search_make_snippet(words, page.body, d.description, d.excerpt),
+        anchor: search_anchor(title, page.headings, terms, phrase),
         matched: matched,
     })
 }
@@ -470,28 +488,142 @@ priv fn search_hit_precedes(a: SearchHit, b: SearchHit) -> bool {
 /// the start of a word and 1 inside a word. Phrase bonuses favour fields that
 /// hold the whole query, and a title that equals the query always wins. Pages
 /// that have every word are returned; when there are none, those with the most
-/// words. Ties sort by title, then URL. `kind_filter` is
+/// words. Ties sort by title, then URL. A word that no page has is taken for
+/// the nearest one that some page has. `kind_filter` is
 /// "post"/"page"/"doc" or ""; `tag_filter` is an exact case-insensitive tag or
 /// ""; `limit` 0 defaults to 20.
-pub fn search_content(query: str, posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, kind_filter: str, tag_filter: str, limit: u64) -> Vec<SearchHit> {
+priv fn search_content(query: str, posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, kind_filter: str, tag_filter: str, limit: u64) -> Vec<SearchHit> {
+    search_forgiving(query, posts, pages, docs, kind_filter, tag_filter, limit).0
+}
+
+/// `search_content`, and the query it searched for when that has other words than `query`, or `""`.
+pub fn search_forgiving(query: str, posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>, kind_filter: str, tag_filter: str, limit: u64) -> (Vec<SearchHit>, str) {
     let phrase = search_fold(query)
     let terms = search_query_terms(phrase)
-    if terms.is_empty() { return Vec.new() }
+    if terms.is_empty() { return (Vec.new(), "") }
     let kf = ascii_lower(kind_filter.trim().clone())
     let tf = ascii_lower(tag_filter.trim().clone())
 
+    let ready: Vec<SearchPage> = Vec.new()
+    for group in [posts.view_of(), pages.view_of(), docs.view_of()] {
+        for d in group { if search_page(d, kf, tf) is .Some(page) { ready.push(page) } }
+    }
+    let meant = search_spelling(ready, terms)
+    if !meant.is_empty() {
+        phrase = search_fold(meant)
+        terms = search_query_terms(phrase)
+    }
     let found = Vec.new()
     let most: u64 = 0u64
-    for group in [posts.view_of(), pages.view_of(), docs.view_of()] {
-        for d in group {
-            if search_score_doc(d, terms, phrase, kf, tf) is .Some(hit) {
-                if hit.matched > most { most = hit.matched }
-                found.push(hit)
-            }
+    for page in ready {
+        if search_score(page, terms, phrase) is .Some(hit) {
+            if hit.matched > most { most = hit.matched }
+            found.push(hit)
         }
     }
     let hits = found.filter { hit => hit.matched == most }
     hits.sort_by { a, b => if search_hit_precedes(a, b) { .Less } else if search_hit_precedes(b, a) { .Greater } else { .Equal } }
     let lim = if limit == 0u64 { 20u64 } else { limit }
-    hits.slice(0u64, if hits.len() < lim { hits.len() } else { lim })
+    (hits.slice(0u64, if hits.len() < lim { hits.len() } else { lim }), meant)
+}
+
+/// The query with a known word for each that no page has, or `""` when that changes nothing.
+priv fn search_spelling(pages: Vec<SearchPage>, terms: Vec<SearchTerm>) -> str {
+    let words: Vec<str> = Vec.new()
+    let changed = false
+    // How much each word of the site says: the points of the places that have it.
+    let known: Map<str, u64> = Map.new()
+    for term in terms {
+        let has = for page in pages {
+            let here = for f in page.fields { if search_quality(f.2, term) > 0u64 { break true } } else { false }
+            if here { break true }
+        } else { false }
+        let word = term.text.clone()
+        if !has {
+            if known.is_empty() { known = search_vocabulary(pages) }
+            word = search_nearest(term.text, known)
+        }
+        if word != term.text { changed = true }
+        words.push(word)
+    }
+    if changed { std.text.join(words, " ") } else { "" }
+}
+
+priv fn search_vocabulary(pages: Vec<SearchPage>) -> Map<str, u64> {
+    let known: Map<str, u64> = Map.new()
+    for page in pages {
+        for f in page.fields {
+            let seen: Set<str> = Set.new()
+            for line in f.2.split("\n") {
+                for word in line.split(" ") {
+                    if !word.is_empty() && seen.insert(word.clone()) { known.insert(word.clone(), (known.lookup(word) ?? 0u64) + f.0) }
+                }
+            }
+        }
+    }
+    known
+}
+
+/// The characters of `text`, at most `most` of them.
+priv fn search_letters(text: str, most: u64) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    while i < text.len() && out.len() < most {
+        let next = i + std.text.decode_char(text, i).len
+        out.push(text[i..next].clone())
+        i = next
+    }
+    out
+}
+
+/// Edits (a letter added, lost, changed, or two swapped) from `typed` to `word`, and to the nearest
+/// start of `word`, for someone who is still typing.
+priv fn search_edits(typed: Vec<str>, word: Vec<str>) -> (u64, u64) {
+    let n = word.len()
+    let before: Vec<u64> = Vec.new()
+    let last: Vec<u64> = Vec.with_capacity(n + 1u64)
+    for j in 0u64..n + 1u64 { last.push(j) }
+    for i in 0u64..typed.len() {
+        let row: Vec<u64> = Vec.with_capacity(n + 1u64)
+        row.push(i + 1u64)
+        for j in 0u64..n {
+            let least = std.num.min(std.num.min(last[j + 1u64], row[j]) + 1u64, last[j] + if typed[i] == word[j] { 0u64 } else { 1u64 })
+            if i > 0u64 && j > 0u64 && typed[i] == word[j - 1u64] && typed[i - 1u64] == word[j] { least = std.num.min(least, before[j - 1u64] + 1u64) }
+            row.push(least)
+        }
+        before = last
+        last = row
+    }
+    let start = last[0]
+    for d in last { start = std.num.min(start, d) }
+    (last[n], start)
+}
+
+/// The word most like `typed`, or `typed` when none is close: one edit from four letters, two from eight.
+priv fn search_nearest(typed: str, known: Map<str, u64>) -> str {
+    let letters = search_letters(typed, u64.MAX)
+    let n = letters.len()
+    if n < 4u64 || n > 40u64 { return typed.clone() }
+    let allowed: u64 = if n < 8u64 { 1u64 } else { 2u64 }
+    let best = typed.clone()
+    let best_rank = u64.MAX
+    let best_weight: u64 = 0u64
+    for word in known.keys_view() {
+        // More letters than this are too many edits, so the rest doesn't matter.
+        let other = search_letters(word, n + allowed + 1u64)
+        if other.len() + allowed < n { continue }
+        let (whole, start) = search_edits(letters, other)
+        if start > allowed { continue }
+        // A whole word before the start of one, then the fewest edits. People lose a letter more
+        // often than they add one. Then the word that says most, then the alphabet.
+        let lost: u64 = if other.len() > n { 0u64 } else if other.len() == n { 1u64 } else { 2u64 }
+        let rank = if whole <= allowed { whole * 4u64 + lost } else { (allowed + start) * 4u64 + 2u64 }
+        let weight = known.lookup(word) ?? 0u64
+        if rank < best_rank || (rank == best_rank && (weight > best_weight || (weight == best_weight && word < best))) {
+            best = word.clone()
+            best_rank = rank
+            best_weight = weight
+        }
+    }
+    best
 }
