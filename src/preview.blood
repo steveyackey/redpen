@@ -471,7 +471,7 @@ priv fn scan_tree(p: Preview, rel_dir: str, markdown: bool, html: bool = false) 
         }
     }
     names.sort()
-    if html { names = without_shadowed(names, kept_addresses(p.cfg)) }
+    if html { names = without_shadowed(dir, names, kept_addresses(p.cfg)) }
     let stats: Vec<Option<std.sys.Stat>> = Vec.with_capacity(names.len())
     for name in names { stats.push(stat_or_none("$dir/$name")) }
     let marks: Vec<FileMark> = Vec.with_capacity(names.len())

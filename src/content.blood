@@ -579,7 +579,7 @@ pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: s
     if kind is .Page {
         list_markdown_dir(if rel_dir.is_empty() { root.clone() } else { "$root/$rel_dir" }, "", true, mut files)?
         files.sort()
-        files = without_shadowed(files, kept)
+        files = without_shadowed(if rel_dir.is_empty() { root.clone() } else { "$root/$rel_dir" }, files, kept)
     } else { list_markdown(root, rel_dir, mut files)? }
     let loaded = std.tasks.par_map_dynamic(files, PAR_TILE, { f =>
         let r: Result<Option<Doc>, SiteError> = try {

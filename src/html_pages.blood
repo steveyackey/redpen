@@ -16,6 +16,7 @@ priv fn name_key(rel: str) -> str {
 /// The addresses that redpen gives to pages of its own, or to those of another collection.
 priv fn kept_addresses(cfg: SiteConfig) -> Vec<str> {
     let all: Vec<str> = [cfg.blog_path.clone(), cfg.docs_path.clone(), "tags", "topics", "search", "404"]
+    for i in 1u64..std.num.max(1u64, cfg.languages.len()) { all.push(cfg.languages[i].code.clone()) }
     all.filter(|k| !k.is_empty())
 }
 
@@ -25,13 +26,22 @@ priv fn is_kept(rel: str, kept: [str]) -> bool {
     kept.any(|k| key == ascii_lower(k) || key.starts_with("${ascii_lower(k)}/"))
 }
 
-/// `names`, in order, without each HTML file whose name gives it the address of another page.
-priv fn without_shadowed(names: Vec<str>, kept: [str]) -> Vec<str> {
+/// `names` of files in `dir`, in order, without each HTML file whose name gives it the address of another page.
+priv fn without_shadowed(dir: str, names: Vec<str>, kept: [str]) -> Vec<str> needs { std.sys.Fs } {
     if !names.any(|n| n.ends_with(".html")) { return names.clone() }
     let taken: Set<str> = Set.new()
-    for n in names { if n.ends_with(".md") { taken.insert(name_key(n)) } }
+    let indexes: Set<str> = Set.new()
+    for n in names { if n.ends_with(".md") { taken.insert(name_key(n)) } else if n.ends_with("/index.html") { indexes.insert(n.clone()) } }
     let out: Vec<str> = Vec.with_capacity(names.len())
-    for n in names { if !n.ends_with(".html") || (!is_kept(n, kept) && taken.insert(name_key(n))) { out.push(n.clone()) } }
+    for n in names {
+        if n.ends_with(".html") {
+            let key = name_key(n)
+            if is_kept(n, kept) || taken.contains(key) { continue }
+            // `a.html` goes before `a/index.html`, unless it is no page.
+            if n.ends_with("/index.html") || !indexes.contains("$key/index.html") || html_file_problem(std.sys.Fs.read("$dir/$n") ?? Vec.new()).is_empty() { taken.insert(key) }
+        }
+        out.push(n.clone())
+    }
     out
 }
 
@@ -206,7 +216,7 @@ priv fn html_page_warnings(root: str, cfg: SiteConfig) -> Vec<AuditWarning> need
         names.sort()
         let used: Set<str> = Set.new()
         let kept = kept_addresses(cfg)
-        for n in without_shadowed(names, kept) { used.insert(n.clone()) }
+        for n in without_shadowed("$root/$dir", names, kept) { used.insert(n.clone()) }
         for n in names {
             if !n.ends_with(".html") { continue }
             let why = if is_kept(n, kept) { "has an address that redpen keeps for its own pages, such as `/${kept[0]}/`. Give it another name" } else if !used.contains(n) { "has the address of another page" } else { html_file_problem(std.sys.Fs.read("$root/$dir/$n") ?? Vec.new()) }

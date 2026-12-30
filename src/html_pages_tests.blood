@@ -50,9 +50,12 @@ test "html pages: the home page in HTML, a page in a folder, and Markdown pages 
         pv_write("/s", "docs/guide/one.md", "title: One", "| A |\n| --- |\n| b |")?
         write_text_file("/s", "content/pages/two.html", "---\ntitle: First\n---\n<p>x</p>")?
         write_text_file("/s", "content/pages/two/index.html", "---\ntitle: Second\n---\n<p>x</p>")?
+        write_text_file("/s", "content/pages/three.html", "<p>No page</p>")?
+        write_text_file("/s", "content/pages/three/index.html", "---\ntitle: Third\n---\n<p>x</p>")?
         let _ = build_site("/s", .None, false)?
         assert std.sys.Fs.read_text("/s/public/index.html")?.contains(table)
         assert std.sys.Fs.read_text("/s/public/two/index.html")?.contains("First")
+        assert std.sys.Fs.read_text("/s/public/three/index.html")?.contains("Third")
         // A name in the same folder comes first, although the site has a page with that name at the top too.
         assert std.sys.Fs.read_text("/s/public/more/index.html")?.contains("<a href=\"/more/sub/\">s</a>$table")
         for name in ["blog/p1", "blog/p5", "docs/guide/one"] { assert std.sys.Fs.read_text("/s/public/$name/index.html")?.contains("role=\"region\"") }
@@ -210,6 +213,20 @@ test "html pages: links to and from a page with an address of its own, and trans
         assert b.languages[0].pages.any(|d| copy_key(d) == "${kind_label(.Page)}::pricing.md") && b.pages.any(|d| copy_key(d) == "${kind_label(.Page)}::pricing.md")
         assert new_translation(root, "de", "pages/pricing.html") is .Err(_)
         assert new_translation(root, "de", "pages/moved.md").is_ok()
+        // Addresses that redpen keeps, in each language, and that of the language.
+        for name in ["pages/blog", "pages/de", "translations/de/pages/tags/index"] { write_text_file(root, "content/$name.html", "---\ntitle: Old\n---\n<p>x</p>")? }
+        let _ = Preview.refresh(mut p)
+        assert p.error == .None && pv_drift(mut p)? == Vec.new<str>()
+        let _ = build_site(root, .None, false)?
+        assert !read_manifest_paths("$root/public").contains("de/tags/index.html")
+        // The first of two files becomes a page, and stops being one.
+        write_text_file(root, "content/pages/two/index.html", "---\ntitle: Below\n---\n<p>x</p>")?
+        for (text, wanted) in [("<p>x</p>", "Below"), ("---\ntitle: First\n---\n<p>x</p>", "First"), ("<p>x</p>", "Below")] {
+            write_text_file(root, "content/pages/two.html", text)?
+            let _ = Preview.refresh(mut p)
+            assert (Preview.render(mut p, "two/index.html")? ?? "").contains(wanted)
+            assert pv_drift(mut p)? == Vec.new<str>()
+        }
     }
 }
 
