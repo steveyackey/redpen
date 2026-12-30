@@ -3,13 +3,15 @@
 // for every page title and a list of common queries, on one built site.
 //
 // Usage: node scripts/check-search.mjs SITE_DIR BUILT_DIR redpen [args...]
+// SEARCH_LANGUAGE=de checks the pages of another language than the main one.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const [site, out, command, ...args] = process.argv.slice(2);
+const language = process.env.SEARCH_LANGUAGE, top = language ? "/" + language : "";
 const code = readFileSync(new URL("../client/search.js", import.meta.url), "utf8");
 const { prepare, search, headingFor } = new Function(code + "\nreturn { prepare, search, headingFor };")();
-const pages = JSON.parse(readFileSync(out + "/search-index.json", "utf8")).map(prepare);
+const pages = JSON.parse(readFileSync(out + top + "/search-index.json", "utf8")).map(prepare);
 
 const titles = pages.map((page) => page.item.title);
 const queries = [
@@ -24,11 +26,11 @@ const show = (hits) => hits.map((hit) => hit.score + " " + hit.url).join("\n");
 let failures = 0;
 
 for (const query of queries) {
-  const cli = JSON.parse(execFileSync(command, [...args, "search", "--json", "--limit", "1000", query, site], { encoding: "utf8" })).results;
+  const cli = JSON.parse(execFileSync(command, [...args, "search", "--json", "--limit", "1000", ...(language ? ["--language", language] : []), query, site], { encoding: "utf8" })).results;
   const { hits, terms, phrase } = search(pages, query);
   const browser = hits.map(({ item, score }) => {
     const id = item.heading_ids[headingFor(item, terms, phrase)];
-    return { score, url: item.url + (id ? "#" + id : "") };
+    return { score, url: top + item.url + (id ? "#" + id : "") };
   });
   const expected = show(cli.map((hit) => ({ score: hit.score, url: hit.url + (hit.anchor ? "#" + hit.anchor : "") })));
   if (show(browser) !== expected) {
