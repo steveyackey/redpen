@@ -199,7 +199,8 @@ priv fn lex_code(code: str, from: u64, to: u64, r: CodeRules, stop: str, mut out
                 put_run(mut out, i, .StringLit)
             }
             heredocs.clear()
-            if r.ends == "\n" { first = last != '\\' }
+            // An empty line or a comment does not end a statement that goes on after `\`.
+            if r.ends == "\n" && last != 0u8 { first = last != '\\' }
             last = 0u8
             after_word = false
             continue
@@ -212,7 +213,8 @@ priv fn lex_code(code: str, from: u64, to: u64, r: CodeRules, stop: str, mut out
         let apart = !r.loose || i == from || code_blank(bytes[i - 1u64]) || bytes[i - 1u64] == '\n'
         let end = i
         let tone: syntax.Tone = .Plain
-        if apart && !r.block_open.is_empty() && code.matches_at(i, r.block_open) {
+        // `=begin` counts only at the start of a line.
+        if apart && !r.block_open.is_empty() && code.matches_at(i, r.block_open) && (b != '=' || i == from || bytes[i - 1u64] == '\n') {
             i = code_comment_end(code, i, to, r.block_open, r.block_close, r.nested)
             put_run(mut out, i, .Comment)
             continue
@@ -240,7 +242,11 @@ priv fn lex_code(code: str, from: u64, to: u64, r: CodeRules, stop: str, mut out
             }
         }
         if quoted {
-            // A quoted name can get a value too, as in `"a": 1`.
+            // `tone` and `end` are set.
+        } else if r.symbols && b == '?' && i + 1u64 < to && (bytes[i + 1u64] == '"' || bytes[i + 1u64] == '\'') && !(i > from && code_name_byte(bytes[i - 1u64])) && (i + 2u64 >= to || is_ws(bytes[i + 2u64]) || has_byte(",)].;", bytes[i + 2u64])) {
+            // The character `?"`.
+            end = i + 2u64
+            tone = .StringLit
         } else if !r.heredoc.is_empty() && code.matches_at(i, r.heredoc) && heredoc_name(code, bytes, i, to, r.heredoc).1 > i {
             let (name, name_end) = heredoc_name(code, bytes, i, to, r.heredoc)
             heredocs.push(name)
@@ -290,12 +296,13 @@ priv fn lex_code(code: str, from: u64, to: u64, r: CodeRules, stop: str, mut out
             let member = (r.dots && i > from && bytes[i - 1u64] == '.' && !(i > from + 1u64 && bytes[i - 2u64] == '.')) || (i > from + 1u64 && code.matches_at(i - 2u64, "->"))
             if member {
                 tone = if called { .Function } else { .Property }
-            } else if short && first && (r.first == "*" || r.first.contains(" ${ascii_lower(word)} ")) && !code_sets(bytes, end, to, r) {
-                tone = .Keyword
-            } else if code_sets(bytes, end, to, r) && (first || !r.sections) && !r.keywords.contains(" $word ") {
-                tone = .Property
             } else if r.targets && last == 0u8 && i > from && bytes[i - 1u64] == '\t' {
                 // A line of shell.
+            } else if short && first && (r.first == "*" || r.first.contains(" ${ascii_lower(word)} ")) && !code_sets(bytes, end, to, r) {
+                tone = .Keyword
+                after_word = true
+            } else if code_sets(bytes, end, to, r) && (first || word_before || !r.sections) && (r.any_key || !r.keywords.contains(" $word ")) {
+                tone = .Property
             } else if r.targets && first && end < to && bytes[end] == ':' {
                 tone = .Function
             } else if short && r.keywords.contains(" $word ") {
@@ -409,7 +416,9 @@ priv fn lex_markup(code: str, from: u64, to: u64, html: bool, php: bool, mut out
                 i = after_mark(code, i, to, "]]>")
                 put_run(mut out, i, .StringLit)
             } else if next == '!' {
-                i = after_mark(code, i, to, ">")
+                // `<!DOCTYPE a [ … ]>` can hold more tags.
+                let close = after_mark(code, i, to, ">")
+                i = if code[i..close].contains("[") { after_mark(code, i, to, "]>") } else { close }
                 put_run(mut out, i, .Keyword)
             } else if next == '/' || next == '?' || code_name_start(next) {
                 let start = if next == '/' || next == '?' { i + 2u64 } else { i + 1u64 }
@@ -451,6 +460,15 @@ priv fn lex_markup(code: str, from: u64, to: u64, html: bool, php: bool, mut out
             value = false
             i = end
             put_run(mut out, i, .StringLit)
+        } else if html && !php && b == '{' {
+            // Code in Svelte and other templates, such as `{() => go()}`.
+            let depth: u64 = 0u64
+            while i < to {
+                if bytes[i] == '{' { depth += 1u64 } else if bytes[i] == '}' { depth -= 1u64 }
+                i += 1u64
+                if depth == 0u64 { break }
+            }
+            put_run(mut out, i, .StringLit)
         } else if last_is(bytes, i, from, '=') && !code_blank(b) && b != '\n' {
             while i < to && bytes[i] != '>' && bytes[i] != '\n' && !code_blank(bytes[i]) && !(php && code.matches_at(i, "<?")) { i += 1u64 }
             put_run(mut out, i, .StringLit)
@@ -486,16 +504,20 @@ priv fn lex_php(code: str, from: u64, to: u64, mut out: Vec<(u64, syntax.Tone)>)
 
 // ---- Stylesheets ---------------------------------------------------------
 
-/// Whether the name at `from` in a stylesheet gets a value: a `:` follows it, and no `{` comes before the end of the line or `;`.
+/// Whether the name that ends at `end` in a stylesheet gets a value: a `:` follows it, and no `{` comes before the end
+/// of the line or `;`. `a:hover,` is the first line of a longer list of selectors.
 priv fn css_sets(bytes: [u8], end: u64, to: u64) -> bool {
     let i = skip_blanks(bytes, end, to)
     if i >= to || bytes[i] != ':' { return false }
+    let tight = i + 1u64 < to && !is_ws(bytes[i + 1u64])
+    let last: u8 = ' '
     while i < to && bytes[i] != '\n' && bytes[i] != ';' && bytes[i] != '}' {
         // `#{…}` is a value in SCSS.
         if bytes[i] == '{' { return i > 0u64 && bytes[i - 1u64] == '#' }
+        if !code_blank(bytes[i]) { last = bytes[i] }
         i += 1u64
     }
-    true
+    !(tight && last == ',' && (i >= to || bytes[i] == '\n'))
 }
 
 /// Read CSS, SCSS, or Less. `slashes`: whether `//` starts a comment.
@@ -687,6 +709,13 @@ priv fn lex_markdown(code: str, from: u64, to: u64, mut out: Vec<(u64, syntax.To
 
 // ---- HTTP ----------------------------------------------------------------
 
+/// Whether the line starts with a word in capitals, such as `GET` or `HTTP/1.1`. Others are headers.
+priv fn http_starts(bytes: [u8], from: u64, to: u64) -> bool {
+    let i = from
+    while i < to && bytes[i] >= 'A' && bytes[i] <= 'Z' { i += 1u64 }
+    i > from && (i == to || code_blank(bytes[i]) || bytes[i] == '/')
+}
+
 /// Read requests and answers: a first line, headers, and after an empty line the body. `###` starts the next one.
 priv fn lex_http(code: str, from: u64, to: u64, mut out: Vec<(u64, syntax.Tone)>) {
     let bytes: [u8] = code
@@ -698,9 +727,10 @@ priv fn lex_http(code: str, from: u64, to: u64, mut out: Vec<(u64, syntax.Tone)>
         if bytes[i] == '#' {
             put_run(mut out, end, .Comment)
             first = true
-        } else if skip_blanks(bytes, i, end) == end {
+        } else if skip_blanks(bytes, i, end) == end || (first && has_byte("{[<", bytes[i])) {
+            if first && has_byte("{[<", bytes[i]) { next = i }
             put_run(mut out, next, .Plain)
-            if !first {
+            if !first || next == i {
                 let stop = next
                 while stop < to && !code.matches_at(stop, "###") { stop = std.num.min(code_line_end(bytes, stop, to) + 1u64, to) }
                 let start = next
@@ -710,7 +740,7 @@ priv fn lex_http(code: str, from: u64, to: u64, mut out: Vec<(u64, syntax.Tone)>
                 if start < stop && bytes[start] == '<' { lex_markup(code, start, stop, true, false, mut out) }
                 next = stop
             }
-        } else if first {
+        } else if first && http_starts(bytes, i, end) {
             // `GET /path HTTP/1.1` or `HTTP/1.1 200 OK`
             let word = i
             while word < end && !code_blank(bytes[word]) { word += 1u64 }
@@ -722,6 +752,7 @@ priv fn lex_http(code: str, from: u64, to: u64, mut out: Vec<(u64, syntax.Tone)>
             put_run(mut out, code_end, if code.matches_at(i, "HTTP/") { .Number } else { .StringLit })
             first = false
         } else {
+            first = false
             let colon = std.bytes.find_byte(bytes, i, end, ':')
             if colon < end { put_run(mut out, colon, .Property) }
         }

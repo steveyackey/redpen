@@ -6,7 +6,7 @@ namespace redpen
 priv const PACKAGE_NAMES: str = "blood|rust rs|swift|kotlin kt kts|javascript js jsx mjs cjs|typescript ts tsx mts cts|python py python3 py3|bash sh shell zsh ksh fish console|json jsonc json5|c h|cpp c++ cc cxx hpp hxx|objective-c objectivec objc obj-c m mm|sql mysql postgresql postgres sqlite sqlite3 plsql tsql|yaml yml|toml|diff patch udiff|nix"
 
 /// The languages that redpen reads itself, the same way.
-priv const CODE_NAMES: str = "css|csharp cs c#|dart|dockerfile docker containerfile|elixir ex exs|env dotenv|go golang|graphql gql|hcl terraform tf tfvars|html htm xhtml vue svelte|http|ini properties editorconfig gitconfig|java|less|lua|makefile make mk|markdown md mdx|nginx|php|powershell ps1 pwsh posh|ruby rb|scala sc|scss|xml svg rss atom xsd xsl xslt|zig"
+priv const CODE_NAMES: str = "css|csharp cs c#|dart|dockerfile docker containerfile|elixir ex exs|env dotenv|go golang|graphql gql|hcl terraform tf tfvars|html htm html5 xhtml vue svelte|http|ini properties editorconfig gitconfig|java|less|lua|makefile make mk|markdown md mdx|nginx|php|powershell ps1 pwsh posh|ruby rb rake|scala sc|scss|xml svg xaml rss atom xsd xsl xslt|zig"
 
 /// The language that `name` stands for in `CODE_NAMES`, or nothing.
 priv fn code_language(name: str) -> str {
@@ -34,8 +34,8 @@ priv fn code_languages() -> Vec<str> {
     out
 }
 
-/// Names one slip away from one that has colors, but right as they are.
-priv const NO_COLOR_NAMES: str = " text plain plaintext haml dash cmake sass jsonl jsonnet hjson just fsharp batch scheme racket basic perl pascal latex julia "
+/// Names one slip away from one that has colors, but right as they are. From the names that Pygments knows, and others.
+priv const NO_COLOR_NAMES: str = " text haml dash cmake sass jsonl hjson just fsharp batch bson cython dpatch duby gsql hxml ipython jproperties jshell jslt jsonp mako mssql obj-j objective-j objectivej objj pgsql psql python2 qmake rakefile raku raml rconsole rest rhtml t-sql typoscript wdiff "
 
 /// The name that someone who wrote `name` meant, when it is close to one that has colors.
 priv fn meant_code_language(name: str) -> Option<str> {
@@ -43,15 +43,11 @@ priv fn meant_code_language(name: str) -> Option<str> {
     let letters = search_letters(low, 24u64)
     if letters.len() < 4u64 || letters.len() > 20u64 || NO_COLOR_NAMES.contains(" $low ") { return .None }
     let best = ""
-    let least: u64 = if letters.len() < 8u64 { 2u64 } else { 3u64 }
     for known in code_names() {
         if known.len() < 4u64 { continue }
         let (edits, _start) = search_edits(letters, search_letters(known, 24u64))
         if edits == 0u64 { return .None }
-        if edits < least {
-            least = edits
-            best = known.clone()
-        }
+        if edits == 1u64 && best.is_empty() { best = known.clone() }
     }
     if best.is_empty() { .None } else { .Some(best) }
 }
@@ -59,6 +55,7 @@ priv fn meant_code_language(name: str) -> Option<str> {
 /// Code blocks of `b` in a language that is misspelled.
 priv fn code_language_warnings(b: SiteBuild) -> Vec<AuditWarning> {
     let out: Vec<AuditWarning> = Vec.new()
+    let asked: Map<str, str> = Map.new()
     for d in site_docs(b) {
         if !d.stand_in.is_empty() { continue }
         let at: u64 = 0u64
@@ -66,7 +63,9 @@ priv fn code_language_warnings(b: SiteBuild) -> Vec<AuditWarning> {
             at = open + CODE_OPEN.len()
             let end = find_from(d.html, at, "\"") ?? break
             let name = html.decode_entities(d.html[at..end].clone())
-            if meant_code_language(name) is .Some(meant) { warn_once(mut out, "a code block has no colors, because its language is `$name`. Did you mean `$meant`?", doc_file(b.cfg, d)) }
+            if !asked.contains(name) { asked.insert(name.clone(), meant_code_language(name) ?? "") }
+            let meant = asked.lookup(name) ?? ""
+            if !meant.is_empty() { warn_once(mut out, "a code block has no colors, because its language is `$name`. Did you mean `$meant`?", doc_file(b.cfg, d)) }
             at = end
         }
     }
@@ -121,6 +120,8 @@ priv struct CodeRules {
     at_name: syntax.Tone = .Plain
     /// What follows a name that gets a value: `:`, `=`, or both.
     sets: str = ""
+    /// Whether `if:` is a name too, and not a keyword.
+    any_key: bool = false
     /// `[section]` lines, with settings only at the start of a line.
     sections: bool = false
     /// `:name` is a constant.
@@ -169,6 +170,7 @@ priv fn code_rules(language: str) -> CodeRules {
             keywords: " abstract as async await base break case catch checked class const continue default delegate do else enum event explicit extern finally fixed for foreach from get global goto group if implicit in init interface internal into is join let lock namespace new not operator or orderby out override params partial private protected public readonly record ref required return scoped sealed select set sizeof stackalloc static struct switch this throw try typeof unchecked unsafe using value var virtual volatile when where while with yield and ",
             types: " bool byte char decimal double dynamic float int long nint nuint object sbyte short string uint ulong ushort void ",
             quotes: [
+                CodeQuote { open: "$$$$\"\"\"", close: "\"\"\"", escape: 0u8, lines: true, hole: "{{" },
                 CodeQuote { open: "$$\"\"\"", close: "\"\"\"", escape: 0u8, lines: true, hole: "{" },
                 CodeQuote { open: "\"\"\"", close: "\"\"\"", escape: 0u8, lines: true },
                 CodeQuote { open: "$$@\"", close: "\"", escape: 0u8, lines: true, hole: "{" },
@@ -204,6 +206,7 @@ priv fn code_rules(language: str) -> CodeRules {
             dollar: true,
             at_name: .Property,
             sets: ":",
+            any_key: true,
             symbols: true,
             patterns: true,
             marked: '%',
@@ -241,7 +244,7 @@ priv fn code_rules(language: str) -> CodeRules {
             ..hash_comments()
         },
         "dockerfile" => CodeRules {
-            keywords: " AS ",
+            keywords: " AS as ",
             first: " add arg cmd copy entrypoint env expose from healthcheck label maintainer onbuild run shell stopsignal user volume workdir ",
             constants: "",
             capitals: false,
@@ -249,6 +252,7 @@ priv fn code_rules(language: str) -> CodeRules {
             dots: false,
             dollar: true,
             sets: "=",
+            heredoc: "<<",
             ..hash_comments()
         },
         "hcl" => CodeRules {
@@ -294,6 +298,7 @@ priv fn code_rules(language: str) -> CodeRules {
             dollar: true,
             at_name: .Function,
             sets: ":",
+            any_key: true,
             ..hash_comments()
         },
         "lua" => CodeRules {
@@ -302,7 +307,7 @@ priv fn code_rules(language: str) -> CodeRules {
             comments: ["--"],
             block_open: "--[[",
             block_close: "]]",
-            quotes: [plain_quote("\""), plain_quote("'"), CodeQuote { open: "[[", close: "]]", escape: 0u8, lines: true }],
+            quotes: [plain_quote("\""), plain_quote("'"), CodeQuote { open: "[[", close: "]]", escape: 0u8, lines: true }, CodeQuote { open: "[=[", close: "]=]", escape: 0u8, lines: true }, CodeQuote { open: "[==[", close: "]==]", escape: 0u8, lines: true }],
             capitals: false,
             ..slash_comments()
         },

@@ -82,6 +82,22 @@ test "code: a line has its colors before the next one is known" {
         ("html", "<p\n", "class=\"a\">"), ("http", "GET /\n", "Host: a"), ("dockerfile", "RUN a \\\n", "FROM b"), ("php", "$$a = 1;\n", "?><b>"),
     ]
     for (language, above, below) in cases { assert code_shown(language, "$above$below").starts_with(code_shown(language, above)) }
+    let colors: Vec<(str, str, str)> = [
+        ("css", "a:hover,\na:focus { b: c }", "⟦type a⟧⟦keyword :hover⟧,\n⟦type a⟧⟦keyword :focus⟧ { ⟦property b⟧: c }"),
+        ("css", "p:not(:x),\nb { }", "⟦type p⟧⟦keyword :not⟧(⟦keyword :x⟧),\n⟦type b⟧ { }"),
+        ("css", "a {\n  transition: b,\n    c 1s;\n  color:red\n}", "⟦type a⟧ {\n  ⟦property transition⟧: b,\n    c ⟦number 1s⟧;\n  ⟦property color⟧:red\n}"),
+        ("svelte", "<b c={() => { d > 1 }} e>f</b>", "<⟦keyword b⟧ ⟦property c⟧=⟦string {() => { d > 1 }}⟧ ⟦property e⟧>f</⟦keyword b⟧>"),
+        ("http", "Content-Type: a/b\nX: y", "⟦property Content-Type⟧: a/b\n⟦property X⟧: y"),
+        ("http", "{\"a\": true}", "⟦punctuation {⟧⟦property \"a\"⟧⟦punctuation :⟧ ⟦constant true⟧⟦punctuation }⟧"),
+        ("ruby", "c = ?\"\nx =begin\nb if: nil", "c = ⟦string ?\"⟧\nx =⟦keyword begin⟧\nb ⟦property if⟧: ⟦constant nil⟧"),
+        ("graphql", "a(type: B)", "⟦function a⟧(⟦property type⟧: ⟦type B⟧)"),
+        ("dockerfile", "FROM a as b\nRUN c \\\n  # d\n  add e\nRUN <<EOF\nadd f\nEOF\nADD g", "⟦keyword FROM⟧ a ⟦keyword as⟧ b\n⟦keyword RUN⟧ c \\\n  ⟦comment # d⟧\n  add e\n⟦keyword RUN⟧ ⟦string <<EOF⟧\n⟦string add f⟧\n⟦string EOF⟧\n⟦keyword ADD⟧ g"),
+        ("makefile", "export A := b\na:\n\texport C=d", "⟦keyword export⟧ ⟦property A⟧ := b\n⟦function a⟧:\n\texport C=d"),
+        ("csharp", "$$$$\"\"\"{ {{a}} \"\"\";", "⟦string $$$$\"\"\"{ {{a}} \"\"\"⟧;"),
+        ("lua", "a = [==[ ]] ]==] b", "a = ⟦string [==[ ]] ]==]⟧ b"),
+        ("xml", "<!DOCTYPE a [ <!ENTITY b \"c\"> ]><d/>", "⟦keyword <!DOCTYPE a [ <!ENTITY b \"c\"> ]>⟧<⟦keyword d⟧/>"),
+    ]
+    for (language, code, marked) in colors { std.test.assert_eq("$language: $code", marked_code(language, code), marked) }
     // A string that is never closed ends with its line.
     std.test.assert_eq("unclosed", marked_code("go", "x := \"open\nreturn nil"), "x := ⟦string \"open⟧\n⟦keyword return⟧ ⟦constant nil⟧")
 }
@@ -95,7 +111,7 @@ priv fn lex_in_step(language: str, code: str) -> u64 {
 }
 
 test "code: time grows with the length of the code" {
-    let pieces: Vec<str> = ["\"", "'", "`", "\\\"", "\"\\\"", "'\\\"", "/", "=/\\/", "<", "</", "<a \"", "<script>", "<!-", "<?", "<?=", "/*", "/* */", "(", "{", "$${\"", "\"#{", "\"$${", "$$(\"", "%w[", "~r/", "<<A\n", "<<~A\n", "<<<A\n", "#", "a:", "a : ", "a  ", "a=", "a.", "`` ` ", "](", "{{<", "```\n", "~~~\n", "- ", "---\n", "###\n", "\n", "\n\n", "\n\n{", "x", "é", "1", "1.", "-", "[", "&", ":", ";", "@", "$$", "://", "@media", "GET\n\n<"]
+    let pieces: Vec<str> = ["\"", "'", "`", "\\\"", "\"\\\"", "'\\\"", "/", "=/\\/", "<", "</", "<a \"", "<script>", "<!-", "<?", "<?=", "/*", "/* */", "(", "{", "$${\"", "\"#{", "\"$${", "$$(\"", "%w[", "~r/", "<<A\n", "<<~A\n", "<<<A\n", "#", "a:", "a : ", "a  ", "a=", "a.", "`` ` ", "\\``", "{", "<a b={", "<!D [", "](", "{{<", "```\n", "~~~\n", "- ", "---\n", "###\n", "\n", "\n\n", "\n\n{", "x", "é", "1", "1.", "-", "[", "&", ":", ";", "@", "$$", "://", "@media", "GET\n\n<"]
     for entry in CODE_NAMES.split("|") {
         let language = entry.split(" ")[0].clone()
         for piece in pieces {
@@ -107,7 +123,7 @@ test "code: time grows with the length of the code" {
 
 test "code: broken code in the middle of a character" {
     for language in code_languages() {
-        for code in ["\\é", "\"\\é", "'\\é", "<p class=\"é", "<p type=\"é", "<é", "</é", "<script>é", "<script></é", "`é", "~r/é", "%w[é", "/é", "=/\\é", "#é", "@é", "$$é", ":é", "-é", ".é", "1é", "&é", "<<é", "<<~é", "```é", "---\né", "{{<é", "](é", "é:", "é=é", "É", "/*é", "url(é", "\n\né", "a é", "<?é", "\"$${é", "<a b=</", "<a b=<?php 1 ?>c", "\"$${\"é", "$$\"{é"] {
+        for code in ["\\é", "\"\\é", "'\\é", "<p class=\"é", "<p type=\"é", "<é", "</é", "<script>é", "<script></é", "`é", "~r/é", "%w[é", "/é", "=/\\é", "#é", "@é", "$$é", ":é", "-é", ".é", "1é", "&é", "<<é", "<<~é", "```é", "---\né", "{{<é", "](é", "é:", "é=é", "É", "/*é", "url(é", "\n\né", "a é", "<?é", "\"$${é", "<a b=</", "<??>", "<?=?>", "<a <??>", "<a b={é", "?\"é", "$${é", "<a b=<?php 1 ?>c", "\"$${\"é", "$$\"{é"] {
             assert code_without_tags(code_shown(language, code)) == code
         }
     }
@@ -145,7 +161,7 @@ test "code: a misspelled language is told, and a real one is not" {
     for (typed, meant) in told { std.test.assert_eq(typed, meant_code_language(typed) ?? "", meant) }
     for name in code_names() { assert meant_code_language(name) is .None }
     // Languages and names for output that other tools know, and redpen leaves without colors.
-    let real = "text plain plaintext txt none output log ascii mermaid math latex tex typst batch ada apl arduino asm awk ballerina basic bat batch cmd brainfuck cairo clojure clj cmake cobol coffee coffeescript coq rocq crystal csv tsv cuda cue curl cypher d dash delphi pascal djot dot graphviz ebnf bnf elm erlang erl fortran fsharp f# fennel gdscript gleam glsl gnuplot groovy gradle haml handlebars hbs haskell hs haxe hjson hlsl idris imba janet jinja jinja2 django jq jsonl jsonnet julia jl kdl kusto lean less liquid lisp elisp llvm logo matlab mojo move nim nu nushell ocaml odin openscad perl pl pkl plantuml prisma prolog proto protobuf pug puppet purescript qml r racket raku reasonml regex rst razor sas sass scheme solidity sol sparql stylus svelte systemd tcl tcsh twig v vala vb vbnet verilog vhdl vim viml vue wasm wat wgsl wit wolfram xquery angular astro abap actionscript apache applescript bicep bibtex codeowners http hurl po pot make gettext gherkin git-commit gitignore hack helm hy ignore jsx jssm just justfile lit luau marko metal narrat nextflow org polar pony postcss ql qss rel riscv rosmsg ron shaderlab smalltalk splunk ssh-config stata surql talon tasl templ turtle typespec vyper wenyan wikitext xsl zenscript"
+    let real = "text plain plaintext txt none output log ascii mermaid math latex tex typst batch ada apl arduino asm awk ballerina basic bat batch cmd brainfuck cairo clojure clj cmake cobol coffee coffeescript coq rocq crystal csv tsv cuda cue curl cypher d dash delphi pascal djot dot graphviz ebnf bnf elm erlang erl fortran fsharp f# fennel gdscript gleam glsl gnuplot groovy gradle haml handlebars hbs haskell hs haxe hjson hlsl idris imba janet jinja jinja2 django jq jsonl jsonnet julia jl kdl kusto lean less liquid lisp elisp llvm logo matlab mojo move nim nu nushell ocaml odin openscad perl pl pkl plantuml prisma prolog proto protobuf pug puppet purescript qml r racket raku reasonml regex rst razor sas sass scheme solidity sol sparql stylus svelte systemd tcl tcsh twig v vala vb vbnet verilog vhdl vim viml vue wasm wat wgsl wit wolfram xquery angular astro abap actionscript apache applescript bicep bibtex codeowners http hurl po pot make gettext gherkin git-commit gitignore hack helm hy ignore jsx jssm just justfile lit luau marko metal narrat nextflow org polar pony postcss ql qss rel riscv rosmsg ron shaderlab smalltalk splunk ssh-config stata surql talon tasl templ turtle typespec vyper wenyan wikitext xsl zenscript objectivec++ python2 ipython bson cython dpatch duby gsql hxml ipython jproperties jshell jslt jsonp mako mssql obj-j objective-j objectivej objj pgsql psql python2 qmake rakefile raku raml rconsole rest rhtml t-sql typoscript wdiff"
     let wrong: Vec<str> = Vec.new()
     for name in real.split(" ") { if meant_code_language(name) is .Some(meant) { wrong.push("$name is not $meant") } }
     std.test.assert_eq(std.text.join(wrong, ", "), "${wrong.len()}", "0")
