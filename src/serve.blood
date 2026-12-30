@@ -395,8 +395,8 @@ pub fn with_own_links(html: str, base_url: str, at: str = "") -> str {
     out
 }
 
-/// Answer from memory; static files are read from the site's static directory.
-priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: str) -> Reply needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Answer from the preview; static files are read from the site's static directory.
+priv fn live_reply(mut p: Preview, boot: str, decoded: str, rel: str, target: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     if decoded == LIVE_SCRIPT_PATH { return text_reply(200u16, content_type_for(rel), LIVE_SCRIPT) }
     let version = "$boot-${p.version}"
     if Preview.static_file(p, rel) is .Some(full) {

@@ -25,7 +25,7 @@ priv fn pv_write(root: str, rel: str, front: str, body: str) needs { std.sys.Fs 
 }
 
 /// Everything `p` serves, by path.
-priv fn pv_outputs(mut p: Preview) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, TemplateError, std.Malformed } {
+priv fn pv_outputs(mut p: Preview) -> Map<str, str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, TemplateError, std.Malformed } {
     let out: Map<str, str> = Map.new()
     let names: Vec<str> = Vec.new()
     for rel in p.routes.keys_view() { names.push(rel.clone()) }

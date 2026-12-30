@@ -83,33 +83,43 @@ pub fn llms_full_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>) -> str {
     llms_full_txt_with_docs(cfg, posts, pages, Vec.new(), .None)
 }
 
-pub fn llms_full_txt_with_docs(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sections: Vec<DocsSection>, landing: Option<Doc>) -> str {
-    let out = ""
-    out.push("# ${cfg.title}\n\n")
+/// How `llms-full.txt` begins, and with a section the file of that section.
+priv fn llms_full_start(cfg: SiteConfig, section: Option<str>) -> str {
+    let out = if section is .Some(name) { "# ${cfg.title} — $name docs\n\n" } else { "# ${cfg.title}\n\n" }
     if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
     out.push("Canonical site: ${cfg.base_url}\n\n")
     out.push("---\n\n")
-    for d in posts {
-        if !doc_llms_visible(d) { continue }
-        out.push("# ${d.title}\n\n")
-        out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
-        if !d.date_iso.is_empty() { out.push("Date: ${d.date_iso}\n") }
-        if d.tags.len() > 0 { out.push("Tags: ${std.text.join(d.tags, ", ")}\n") }
-        out.push("\n${doc_markdown(d)}\n\n---\n\n")
-    }
-    for d in pages {
-        if !doc_llms_visible(d) { continue }
-        out.push("# ${d.title}\n\n")
-        out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
-        out.push("\n${doc_markdown(d)}\n\n---\n\n")
-    }
-    if landing is .Some(d) && doc_llms_visible(d) { push_full_doc(mut out, cfg, d) }
-    for section in sections {
-        for d in section.pages {
-            if !doc_is_hidden(d) && doc_llms_visible(d) { push_full_doc(mut out, cfg, d) }
-        }
-    }
     out
+}
+
+pub fn llms_full_txt_with_docs(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sections: Vec<DocsSection>, landing: Option<Doc>) -> str {
+    let out = llms_full_start(cfg, .None)
+    for d in posts { if doc_llms_visible(d) { push_full_post(mut out, cfg, d) } }
+    for d in pages { if doc_llms_visible(d) { push_full_page(mut out, cfg, d) } }
+    for d in full_docs(sections, landing) { push_full_doc(mut out, cfg, d) }
+    out
+}
+
+/// The docs in `llms-full.txt`, in its order.
+priv fn full_docs(sections: Vec<DocsSection>, landing: Option<Doc>) -> Vec<Doc> {
+    let out: Vec<Doc> = Vec.new()
+    if landing is .Some(d) && doc_llms_visible(d) { out.push(d.clone()) }
+    for section in sections { for d in section.pages { if !doc_is_hidden(d) && doc_llms_visible(d) { out.push(d.clone()) } } }
+    out
+}
+
+priv fn push_full_post(mut out: str, cfg: SiteConfig, d: Doc) {
+    out.push("# ${d.title}\n\n")
+    out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
+    if !d.date_iso.is_empty() { out.push("Date: ${d.date_iso}\n") }
+    if d.tags.len() > 0 { out.push("Tags: ${std.text.join(d.tags, ", ")}\n") }
+    out.push("\n${doc_markdown(d)}\n\n---\n\n")
+}
+
+priv fn push_full_page(mut out: str, cfg: SiteConfig, d: Doc) {
+    out.push("# ${d.title}\n\n")
+    out.push("URL: ${join_url(cfg.base_url, d.url)}\n")
+    out.push("\n${doc_markdown(d)}\n\n---\n\n")
 }
 
 priv fn push_full_doc(mut out: str, cfg: SiteConfig, d: Doc) {
@@ -163,11 +173,7 @@ pub fn llms_small_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, section
 }
 
 pub fn docs_bundle_text(cfg: SiteConfig, section: DocsSection, docs: Vec<Doc>) -> str {
-    let out = ""
-    out.push("# ${cfg.title} — ${section.title} docs\n\n")
-    if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
-    out.push("Canonical site: ${cfg.base_url}\n\n")
-    out.push("---\n\n")
+    let out = llms_full_start(cfg, .Some(section.title.clone()))
     for i in 0..docs.len() {
         let d = docs[i]
         push_full_doc(mut out, cfg, d)
