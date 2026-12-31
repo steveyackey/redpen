@@ -1,5 +1,5 @@
 # Puts site/ online. The docs must not describe what nobody can install yet, so a change to them goes
-# out at once only while main has no unreleased change to redpen. Otherwise, it goes out with the next
+# out at once only while main has nothing that waits for a release. Otherwise, it goes out with that
 # release. Run it by hand, without a tag, to publish main as it is.
 name: deploy-site
 
@@ -38,11 +38,13 @@ jobs:
           tag=${TAG:-$(gh release view --json tagName --jq .tagName)}
           ref=$GITHUB_SHA
           if [ "$GITHUB_EVENT_NAME" = push ] || [ -n "$TAG" ]; then
-            git diff --quiet "$tag" HEAD -- src ':!src/*_tests.blood' || ref=$TAG
+            # The types that release-please puts into a release.
+            waiting=$(git log --format=%s "$tag..HEAD" | grep -cE '^(feat|fix|perf|revert)(\(|!|:)' || true)
+            [ "$waiting" = 0 ] || ref=$TAG
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           if [ -z "$ref" ]; then
-            echo "::notice::main has changes to redpen since $tag, so the docs go online with the next release. To publish them now, run this workflow by hand."
+            echo "::notice::$waiting changes since $tag wait for a release, so the docs go online with it. To publish them now, run this workflow by hand."
           fi
 
   deploy:

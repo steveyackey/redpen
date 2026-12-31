@@ -92,7 +92,7 @@ blood run -- build site
 blood run -- audit site
 ```
 
-A push to `main` that changes `site/`, and every release, start [`pages.yml`](../.github/workflows/pages.yml). While `main` has changes to redpen that are not released yet, a push waits for the release ([`releasing.md`](releasing.md)). The workflow builds and audits the site, and then deploys it to the Cloudflare Pages project `redpen-docs`. It needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Without them, it skips the deploy and says so.
+A push to `main` that changes `site/`, and every release, start [`pages.yml`](../.github/workflows/pages.yml). While features or fixes on `main` wait for a release, the site waits with them ([`releasing.md`](releasing.md)). The workflow builds and audits the site, and then deploys it to the Cloudflare Pages project `redpen-docs`. It needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Without them, it skips the deploy and says so.
 
 ## Dependencies
 

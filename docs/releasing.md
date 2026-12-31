@@ -26,7 +26,10 @@ promise [below](#until-10), so the title check refuses it. 1.0.0 comes only when
 
 ## Publish a release
 
-1. Open the pull request `chore(release): X.Y.Z` and read the notes. To change a line, or to make several of it, add
+1. Wait until the `release` job for the newest commit on `main` is green, about a minute after a merge. A change
+   that is merged after the last update of the release pull request still ships with it, but stays out of the notes
+   for good.
+2. Open the pull request `chore(release): X.Y.Z` and read the notes. To change a line, or to make several of it, add
    this to the description of the merged pull request it came from. The next push to `main` picks it up:
 
    ```text
@@ -36,9 +39,9 @@ promise [below](#until-10), so the title check refuses it. 1.0.0 comes only when
    fix: a second line
    END_COMMIT_OVERRIDE
    ```
-2. Click **Approve workflows to run** to run the checks. GitHub asks for that because a workflow opened the pull
+3. Click **Approve workflows to run** to run the checks. GitHub asks for that because a workflow opened the pull
    request. Every update of the pull request needs it again, so do this last.
-3. Merge it.
+4. Merge it.
 
 release-please can open the pull request because "Allow GitHub Actions to create and approve pull requests" is on,
 in Settings, Actions, General. Its settings are in `release-please-config.json`, and the last released version is in
@@ -47,13 +50,13 @@ comment `x-release-please-version`.
 
 ## What happens after the merge
 
-Before anything is released, `scripts/sync-history.sh --check` compares `src/history_embed.blood` with every release tag and the working tree. If it stops the run, do what its message says and push again.
+Before anything is released, `scripts/sync-history.sh --check` compares `src/history_embed.blood` with every release tag and the working tree. If it stops the run, do what its message says.
 
 1. **release-please** creates the tag `vX.Y.Z` on the merge, and the GitHub Release as a draft. The workflow attaches
    `scripts/install.sh` and `scripts/install.ps1`. The tag comes at once (`force-tag-creation`), because release-please
    looks for it to know what the next release has to contain.
-   If a run failed or was canceled before the tag, run it again. After the tag, run the workflow by hand with it:
-   `gh workflow run release.yml -f tag=vX.Y.Z`.
+   If a run failed or was canceled before the draft was there, run it again. After that, run the workflow by hand
+   with the tag: `gh workflow run release.yml -f tag=vX.Y.Z`.
 2. **Binary matrix** builds the tagged commit on:
    | Platform | Runner | Asset |
    | --- | --- | --- |
@@ -109,8 +112,8 @@ Before anything is released, `scripts/sync-history.sh --check` compares `src/his
    `gh workflow run docker.yml -f tag=vX.Y.Z` (from the first release that has
    `docker/`).
 6. **Docs site:** [`pages.yml`](../.github/workflows/pages.yml) puts `site/` online, so that a new feature and its
-   docs arrive together. A change to `site/` alone goes online right after its merge, as long as `src/` is the same
-   as in the latest release, apart from tests. Otherwise it waits for the next release. To publish `main` as it is,
+   docs arrive together. A change to `site/` alone goes online right after its merge, as long as
+   no `feat:`, `fix:`, `perf:`, or `revert:` waits for a release. Otherwise it goes online with that release. To publish `main` as it is,
    run `gh workflow run pages.yml`.
 
 Everything runs in one workflow, or is started by it, because a tag or release made with the token of a workflow

@@ -18,15 +18,15 @@ permissions:
   issues: write
   pull-requests: write
 
-# A run that has started always finishes, so a tagged release gets its files. Runs that wait can be
-# replaced by a newer one, which also makes the release of a merged release pull request.
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   release:
     runs-on: ubuntu-24.04
+    # Only this job waits for its turn, not the builds after it, so the release pull request is up to
+    # date a minute after each merge. A run that waits can be replaced by a newer one, which also makes
+    # the release of a merged release pull request.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     outputs:
       tag: ${{ inputs.tag || steps.release.outputs.tag_name }}
     env:

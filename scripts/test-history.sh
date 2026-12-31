@@ -19,7 +19,7 @@ check --check-newest || fail "the newest versions fail: $(cat out.txt)"
 # The release pull request, and the time until its merge has a tag: a version whose commit is known.
 git reset -q
 git config user.name test && git config user.email test@example.com
-release() { sed -i.bak "s/^\( *version: \)\"[^\"]*\"/\1\"$1\"/" package.blood; git add src theme scripts package.blood; git commit -qm "chore(release): $1"; }
+release() { sed -i.bak "s/^\( *version: \)\"[^\"]*\"/\1\"$1\"/" package.blood; git add src theme scripts package.blood; git commit -qm "chore(release): $1" > /dev/null; }
 last=$(git tag -l 'v[0-9]*' | sort -V | tail -n 1)
 release "${last#v}" || true
 git tag -f "$last" > /dev/null
@@ -29,6 +29,7 @@ git commit -q --allow-empty -m "docs: something later"
 check --check || fail "a commit after the release, before its tag, fails: $(cat out.txt)"
 check && fail "a history without the current version was written"
 grep -q "git fetch --tags" out.txt || fail "the message does not say how to get the tag"
+grep -qF "git tag v99.0.0 $(git rev-parse HEAD~1)" out.txt || fail "the message does not say how to write the history before the tag"
 release 99.0.1
 check --check && fail "the tags of two releases are missing, and the check passes"
 grep -qF "$(git rev-parse HEAD)" out.txt || fail "the message does not name the commit of the release"

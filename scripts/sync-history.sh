@@ -150,7 +150,9 @@ if mode != "--check-newest":
             sys.exit("\n".join([
                 "sync-history: the tag v%s of the current version is not here, so its files cannot be checked." % version,
                 "Run: git fetch --tags --unshallow (or without --unshallow in a full clone)",
-                "If it is still missing, the release workflow has not made it yet. When its run for this commit has failed or was canceled, run it again: %s" % (commit or "the merge of the release pull request")]))
+                "If it is still missing, the release workflow has not made it yet. When its run for this commit has failed or was canceled, run it again: %s" % (commit or "the merge of the release pull request"),
+                "When that run failed because this history is out of date, make the tag here only, and don't push it: git tag v%s %s" % (version, commit or "COMMIT"),
+                "Then run scripts/sync-history.sh and commit the result. The workflow makes the real tag."]))
 
 if mode:
     try: source = open(out_path, encoding="utf-8").read()

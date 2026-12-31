@@ -29,7 +29,7 @@ Examples: `feat: add per-section llms bundles`, `fix: prune stale tag pages`. A 
 4. The macOS and Linux programs are built, all on Linux, and uploaded to the draft. The macOS program then runs on a Mac, when GitHub has one free.
 5. A **publish** job downloads the files of the draft, verifies their checksums, and runs the Linux program. It waits up to five minutes for the check on a Mac: a failure there stops the release, and a missing Mac does not. Then, it makes the release the latest one and installs it from the public addresses. If a build failed, the release stays a draft, and the previous release stays the latest.
 6. The Windows zip can follow a little later, and the Docker image is built from the published release.
-7. This site goes online with the release. A correction to the docs alone goes online right after its merge, unless `main` has changes to redpen that nobody can install yet.
+7. This site goes online with the release. A correction to the docs alone goes online right after its merge, unless features or fixes are waiting for a release.
 
 ### Version consistency
 
