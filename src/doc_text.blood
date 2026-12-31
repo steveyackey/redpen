@@ -61,8 +61,8 @@ priv fn read_doc(p: Preview, place: DocPlace, rel: str, ts: TemplateSet) -> Resu
         .Ok(doc_from_source_with(place.kind, rel, source_now(p, place, rel)?, place_prefix(p.cfg, place), p.cfg.excerpt_len, p.cfg.allow_raw_html, ts, place.version, place.lang)?)
     } catch {
         std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
-        std.Malformed { at } => .Err("${place_dir(p.cfg, place)}/$rel: malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => .Err("${place_dir(p.cfg, place)}/$rel: yaml error at line $line, column $col: $msg"),
+        std.Malformed { at } => .Err(not_text_in("${place_dir(p.cfg, place)}/$rel", at).msg),
+        yaml.Error { line, col, msg, .. } => .Err(yaml_error_in("${place_dir(p.cfg, place)}/$rel", line, col, msg).msg),
     }
 }
 

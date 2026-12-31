@@ -290,6 +290,8 @@ priv struct Prepared {
     opaque: bool
     /// Whether the original does not look like this.
     altered: bool
+    /// Whether it was wider.
+    scaled: bool
 }
 
 /// `None` for what must stay as it is: other formats, animations, print colours and broken files.
@@ -310,7 +312,7 @@ priv fn prepare_image(d: [u8], options: ShrinkOptions) -> Option<Prepared> {
         }
         if notes.turn != 1u32 { img = turned(img, notes.turn) }
         let opaque = is_opaque(img)
-        .Some(Prepared { img: move img, format: header.format, profile: move notes.profile, opaque: opaque, altered: wide || notes.turn != 1u32 })
+        .Some(Prepared { img: move img, format: header.format, profile: move notes.profile, opaque: opaque, altered: wide || notes.turn != 1u32, scaled: wide })
     } catch {
         image.Error.Malformed => .None,
         image.Error.Unsupported => .None,
@@ -325,6 +327,10 @@ priv fn smaller_jpeg(d: [u8], p: view Prepared, options: ShrinkOptions) -> Vec<u
     if p.altered || made.len() * 100u64 < d.len() * 85u64 { made } else { jpeg_without_notes(d) }
 }
 
+/// The same without scaling. A picture of few colours gets many more of them when it is scaled, so its
+/// file can grow, and then the original is better.
+priv fn at_full_width(options: ShrinkOptions) -> ShrinkOptions { ShrinkOptions { max_width: 0, quality: options.quality } }
+
 /// The best single file for a new image, with its extension. `None` keeps `d`.
 pub fn shrink_image(d: [u8], options: ShrinkOptions) -> Option<(Vec<u8>, str)> {
     // An upload is a copy, so its notes go whatever else can be done with it.
@@ -332,14 +338,16 @@ pub fn shrink_image(d: [u8], options: ShrinkOptions) -> Option<(Vec<u8>, str)> {
     try {
         if p.format is .Jpeg {
             let jpeg = smaller_jpeg(d, p, options)?
+            if p.altered && jpeg.len() >= d.len() { return if p.scaled { shrink_image(d, at_full_width(options)) } else { cleaned(d) } }
             return .Some((move jpeg, ".jpg"))
         }
         let webp = webp_with_profile(image.webp_encode(p.img)?, p.profile, p.img, p.opaque)
         if p.opaque {
             // A photo saved as PNG. Drawings and screenshots stay exact.
             let jpeg = jpeg_with_profile(image.jpeg_encode_420(p.img, options.quality)?, p.profile)
-            if jpeg.len() * 4u64 < webp.len() { return .Some((move jpeg, ".jpg")) }
+            if jpeg.len() * 4u64 < webp.len() && jpeg.len() < d.len() { return .Some((move jpeg, ".jpg")) }
         }
+        if p.altered && webp.len() >= d.len() { return if p.scaled { shrink_image(d, at_full_width(options)) } else { cleaned(d) } }
         if p.altered || webp.len() < d.len() { .Some((move webp, ".webp")) } else { without_notes(d) }
     } catch {
         image.Error.Malformed => .None,
@@ -374,10 +382,10 @@ pub fn optimize_file(dir: str, name: str, options: ShrinkOptions, dry: bool) -> 
         }
         return out
     }
+    let current = p.format is .Png && made is .Some(s) && stat_or_none(path) is .Some(o) && s.modified.ns >= o.modified.ns
     let next: Option<(Vec<u8>, Vec<u8>)> = try {
         if p.format is .Jpeg { .Some((smaller_jpeg(d, p, options)?, Vec.new())) } else {
             let png = if p.altered { png_with_profile(image.png_encode(p.img)?, p.profile) } else if without_notes(d) is .Some(clean) { clean.0.clone() } else { Vec.new() }
-            let current = made is .Some(s) && stat_or_none(path) is .Some(o) && s.modified.ns >= o.modified.ns
             let webp = if p.altered || !current { webp_with_profile(image.webp_encode(p.img)?, p.profile, p.img, p.opaque) } else { Vec.new() }
             .Some((move png, move webp))
         }
@@ -387,6 +395,13 @@ pub fn optimize_file(dir: str, name: str, options: ShrinkOptions, dry: bool) -> 
         image.Error.PixelLimit { .. } => .None,
     }
     let .Some((picture, webp)) = move next else { return out }
+    if p.altered && picture.len() >= d.len() {
+        if p.scaled { return optimize_file(dir, name, at_full_width(options), dry)? }
+        // Browsers turn it as its note says, so only the other notes go.
+        p.altered = false
+        picture = if cleaned(d) is .Some(clean) { clean.0.clone() } else { Vec.new() }
+        if current { webp = Vec.new() }
+    }
     if !picture.is_empty() && (p.altered || picture.len() < d.len()) {
         out.after = picture.len()
         out.changed = true

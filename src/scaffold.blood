@@ -129,7 +129,7 @@ pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOption
     } catch {
         std.sys.IoError { kind: k, path: p } => .Err(cli_io_message(k, p)),
         std.Malformed { at } => .Err("malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => .Err("yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => .Err(yaml_error_text(line, col, msg)),
     }
     let cfg = match cfg_res {
         .Ok(c) => c,
@@ -234,7 +234,7 @@ pub fn create_section(root: str, title: str, opts: NewDocOptions) -> Result<Crea
     } catch {
         std.sys.IoError { kind: k, path: p } => .Err(cli_io_message(k, p)),
         std.Malformed { at } => .Err("malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => .Err("yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => .Err(yaml_error_text(line, col, msg)),
     }
     let cfg = match cfg_res {
         .Ok(c) => c,

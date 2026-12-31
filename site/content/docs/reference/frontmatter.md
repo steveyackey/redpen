@@ -11,7 +11,7 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 
 - The file must start with `---` on its own line (a UTF-8 BOM is ignored). The block ends at a line containing `---` or `...`. LF and CRLF line endings work.
 - A file with no opening delimiter has empty frontmatter and the whole file is body. Empty or non-map YAML is treated as an empty map.
-- Malformed YAML fails the build/check with a `yaml error at line L, column C: message` message.
+- Malformed YAML fails the build/check with a message that names the file, the line, and the column of each such file: `content/pages/about.md:3:16: yaml error: message`.
 - YAML strings, numbers, booleans, lists, and nested maps are supported. Quote dates such as `"2026-12-27"` and values containing `:` or `#`.
 - Built-in fields override same-named extras on `page`. Unknown keys (for example `readTime`, `tagColor`, custom frontmatter) remain available as `page.<key>`.
 - Frontmatter is never rendered as Markdown; shortcodes do not expand inside it.

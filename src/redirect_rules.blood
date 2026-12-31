@@ -1,0 +1,57 @@
+/// The rules of a `_redirects` file that stand for more than one address: `/old/* /new/:splat 301`.
+namespace redpen
+
+/// The sources with `*` or `:name` in `_redirects` of `dir`. Rules that only change what a missing page
+/// looks like are left out, and so is one for every address: with it no link would ever be broken.
+priv fn redirect_patterns(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = Vec.new()
+    let rules = std.sys.Fs.read_text("$dir/_redirects") ?? ""
+    for line in rules.split("\n") {
+        let words: Vec<str> = Vec.new()
+        for word in line.trim().replace("\t", " ").split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+        if words.len() < 2u64 || !words[0].starts_with("/") || !(words[0].contains("*") || words[0].contains(":")) { continue }
+        let anything = trim_slashes(words[0]) == "*"
+        if !anything && !words.any(|w| w == "404" || w == "404!" || w == "410") { out.push(percent_decode(words[0])) }
+    }
+    out
+}
+
+/// Whether `path` fits `pattern`, where `*` stands for any text and `:name` for one part between slashes.
+priv fn fits_pattern(pattern: str, path: str) -> bool {
+    let p: u64 = 0u64
+    let at: u64 = 0u64
+    // Where to go on when the text after the last `*` does not fit: a longer text for the `*`.
+    let retry = (u64.MAX, 0u64)
+    while true {
+        if p == pattern.len() && at == path.len() { return true }
+        if p < pattern.len() && pattern.byte(p) == '*' {
+            retry = (p + 1u64, at)
+            p += 1u64
+            continue
+        }
+        if p < pattern.len() && at < path.len() {
+            if p > 0u64 && pattern.byte(p) == ':' && pattern.byte(p - 1u64) == '/' && path.byte(at) != '/' {
+                while p < pattern.len() && pattern.byte(p) != '/' { p += 1u64 }
+                while at < path.len() && path.byte(at) != '/' { at += 1u64 }
+                continue
+            }
+            if pattern.byte(p) == path.byte(at) {
+                p += 1u64
+                at += 1u64
+                continue
+            }
+        }
+        if retry.0 == u64.MAX || retry.1 >= path.len() { return false }
+        retry.1 += 1u64
+        p = retry.0
+        at = retry.1
+    }
+    false
+}
+
+/// Whether a rule in `patterns` sends readers on from the address of the output `rel`.
+priv fn is_redirected(patterns: Vec<str>, rel: str) -> bool {
+    if patterns.is_empty() { return false }
+    let path = output_address(rel)
+    patterns.any(|p| fits_pattern(p, path))
+}
