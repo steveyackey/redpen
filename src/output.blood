@@ -47,11 +47,28 @@ priv fn path_trouble(windows: bool, path: str) -> str {
     if windows && safe_rel_path_on(false, path).is_some() { "which Windows cannot store as a file name" } else { "which points outside the output directory" }
 }
 
+/// Whether `path` is the same in an address as in the name of a folder.
+priv fn is_plain_path(path: str) -> bool {
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if !(is_ascii_alpha(c) || is_ascii_digit(c) || c >= 128u8 || c == '-' || c == '_' || c == '.' || c == '/') { return false }
+    }
+    true
+}
+
 pub fn OutputCheck.new_on(windows: bool, cfg: SiteConfig) -> OutputCheck {
     let problems: Vec<str> = Vec.new()
     for (key, path) in [("blog_path", cfg.blog_path.clone()), ("docs_path", cfg.docs_path.clone()), ("feed_path", cfg.feed_path.clone())] {
         if !path.is_empty() && safe_rel_path_on(windows, path) is .None {
             problems.push("`$key` is `$path`, ${path_trouble(windows, path)}")
+        }
+    }
+    // These two stand in addresses as they are written.
+    for (key, path) in [("tags_path", cfg.tags_path.clone()), ("categories_path", cfg.categories_path.clone())] {
+        if path.is_empty() { continue }
+        match safe_rel_path_on(windows, path) {
+            .None => problems.push("`$key` is `$path`, ${path_trouble(windows, path)}"),
+            .Some(clean) => if clean != path || !is_plain_path(path) { problems.push("`$key` is `$path`, but it can only have letters, digits, `-`, `_`, `.`, and `/` between names, such as `blog/tags`") },
         }
     }
     OutputCheck { windows: windows, problems: problems, owners: Map.new() }

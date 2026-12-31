@@ -22,7 +22,7 @@ pub fn bench_template_loop(mut b: std.perf.Bencher) -> u64 {
     let added = try ts.add("t.html", "{% for p in posts %}{% if p.url %}<a href=\"{{ p.url }}\">{{ p.title | upper }}</a>{% endif %}{% endfor %}")
     if added.is_err() { return 0u64 }
     let posts = Vec.new()
-    for d in bench_posts(50u64) { posts.push(doc_summary_value(d, "https://example.com")) }
+    for d in bench_posts(50u64) { posts.push(doc_summary_value(d, default_config())) }
     let ctx = Map.new()
     ctx.insert("posts", Value.List(posts))
     let shared: Map<str, Value> = Map.new()

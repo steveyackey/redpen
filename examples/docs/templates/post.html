@@ -10,6 +10,7 @@
       {% if page.reading_time %}<span>{{ ui.min_read | replace("{n}", page.reading_time) }}</span>{% endif %}
       {% if page.reading_time and page.word_count %}<span aria-hidden="true">·</span>{% endif %}
       {% if page.word_count %}<span>{{ ui.words | replace("{n}", page.word_count) }}</span>{% endif %}
+      {% for c in page.category_links %}<span aria-hidden="true">·</span><a href="{{ c.url }}">{{ c.name }}</a>{% endfor %}
     </p>
     {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
     {% if page.tag_links %}

@@ -12,4 +12,5 @@
 - **Homepage** is included in search/llms (no need to duplicate overview content). **Drafts** never leak into production outputs.
 - **Redirects:** put the old rules in `static/_redirects`. `check` and `audit` read `*` and `:name` in them, so links to old addresses pass; a rule for `/*` does not count.
 - **Heading slugs** can differ from Starlight/GitHub; run `redpen audit` to find stale `#fragment` links and fix them. To keep an id that other sites link to, write it at the end of the heading: `## Set it up {#setup}`.
+- **WordPress addresses:** `tags_path: tag` and `categories_path: category` in `site.yaml` keep `/tag/<slug>/` and `/category/<slug>/`.
 - **Stale outputs** are pruned via `.redpen-manifest.json`; removing templates/content takes effect on rebuild, and unknown files (e.g. `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags) and rebuild: the old `/tags/` pages go.

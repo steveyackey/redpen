@@ -21,7 +21,9 @@
 | `excerpt_length` | `240` | Auto-excerpt length in bytes |
 | `drafts` | `false` | Include drafts in builds |
 | `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
-| `paginate_tags` | `true` | Paginate tag pages too |
+| `paginate_tags` | `true` | Paginate tag and category pages too |
+| `tags_path` | `tags` | Where tag pages are; `tag` keeps WordPress addresses |
+| `categories_path` | empty | Makes category pages there, such as `category`; needs `category.html` |
 | `related_count` | `3` | Related posts shown on a post page |
 | `toc` | `true` | Build TOC from `h2`–`h6` headings |
 | `search_index` | `true` | Write `/search-index.json` |

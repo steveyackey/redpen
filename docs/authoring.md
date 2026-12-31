@@ -66,7 +66,9 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or `https://` addresses |
 | `fingerprint` | not set | Pages load static files with a version (`/style.css?v=HASH`); `true` loads them under content-hashed names in `/_assets/`, `false` by plain addresses |
 | `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
-| `paginate_tags` | `true` | Paginate tag pages too |
+| `paginate_tags` | `true` | Paginate tag and category pages too |
+| `tags_path` | `tags` | Where tag pages are |
+| `categories_path` | empty | Where category pages are; empty makes none |
 | `related_count` | `3` | Related posts per post page |
 | `allow_raw_html` | `false` | Allow raw HTML in all Markdown for this build (trusted content only; prefer per-page `raw_html: true` or shortcodes) |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
