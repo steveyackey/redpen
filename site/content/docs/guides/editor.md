@@ -21,7 +21,7 @@ redpen edit my-site -p 9000 --no-open
 - Rename a heading and the links to it follow, on every page. **Undo** puts back both the heading and the links. When you rewrite a heading and the text below it in one go, in **Markdown** or without saving as you type, redpen can't tell which heading a link meant, so the links stay as they are and show up under [Broken links](#broken-links).
 - Drag a block by its handle to move it, or drag selected text to another place.
 - Use **Markdown** in the top bar to edit the source, and **Visual** to come back.
-- A draft shows **Publish** in the top bar, which removes the draft mark. The page goes online the next time you build and deploy the site.
+- A draft shows **Publish** in the top bar, which removes the draft mark. The page goes online the next time you build and deploy the site, or right away if you let the editor [put the site online](#put-the-site-online).
 - Changes save as you type. If a published page has `updated:`, changing its text, title, or description sets that date to today.
 
 ## Add images
@@ -166,6 +166,34 @@ In GitHub Codespaces redpen knows its public name and prints the whole link. If 
 
 `redpen serve` takes the same options and has no sign-in, because it cannot change anything.
 
+## Put the site online
+
+If your site is in Git and is published whenever something is pushed, as with [Cloudflare Pages or GitHub Pages](deploying.md), **Publish** in the editor can do the whole way. Allow it once, in a terminal:
+
+```sh
+redpen edit --allow-publish
+```
+
+redpen shows the folder, the branch, and the address it would push to, and asks. A yes counts for this site, on this computer, until one of the three changes. To take it back, run the command again and answer no.
+
+From then on **Publish** is always in the top bar:
+
+1. It shows every file that would go online. If the page that is open is a draft, that page is published too. Other drafts stay off the site, but their text goes into Git.
+2. **Put online** builds the site as a test, commits those files, and pushes them. You can go on writing meanwhile.
+
+- **Nothing goes online that the list did not show.** If a text changes after you saw the list, or a Git hook changes one, you get a new list.
+- **Nothing is left out in silence.** Pages that `.gitignore` names stay on your computer, and the window names them.
+- **Files outside the site are left alone.** Commits that somebody made by hand and did not push yet go along, and the list names every file in them.
+- **Someone else was faster:** the editor brings their changes in, tells you which pages they are about, and lets you look before you publish again. If you both changed the same text, nothing goes online and your files stay as they were. Ask Claude to bring the changes together, or run `git pull`.
+- **No connection, or no permission:** your changes are committed, and the editor shows what Git said. **Try again** pushes them later.
+- **You can close the editor meanwhile.** Publishing goes on by itself.
+
+The editor never forces a push, changes earlier commits, or touches Git's settings. Git signs in the way it does in your terminal, but can't ask for a password, so `git push` has to work there without one. Git hooks of the repository run as usual, except for the commit that brings in the changes of others.
+
+{{< callout type="warning" title="Others who use your editor" >}}
+Everyone who [signs in to the editor](#sign-in) can put the site online once you allowed it.
+{{< /callout >}}
+
 ## Write from your phone
 
 ```sh
@@ -186,7 +214,7 @@ The editor asks people to sign in whenever others could reach it.
 - In every other case each request needs a session, for the site and its files as well as for the editor. There is no option to turn that off.
 - The link holds a new random token each time redpen starts. To choose your own, set `REDPEN_TOKEN`, or `REDPEN_TOKEN_FILE` with the path of a file. It needs at least 16 characters, and redpen does not print it.
 - With your own token, ten wrong tries pause signing in for a minute.
-- **Everyone who signs in has full access.** They can change, add, and remove pages, and add HTML where your site allows it. There are no separate accounts.
+- **Everyone who signs in has full access.** They can change, add, and remove pages, add HTML where your site allows it, and [put the site online](#put-the-site-online) if you allowed that. There are no separate accounts.
 
 {{< callout type="warning" title="Forwarders that hide themselves" >}}
 A forwarder that calls redpen as `localhost` and leaves no other trace looks like your own browser. If yours publishes a web address, always pass `--allowed-hosts`: signing in is then required for everyone.

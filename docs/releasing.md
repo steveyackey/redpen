@@ -208,5 +208,5 @@ No commit is marked as breaking until we want 1.0.0. Then:
 ## Version consistency
 
 `scripts/check-versions.sh` (run by `scripts/check.sh` and CI) fails if
-`package.blood`, `flake.nix`, and `src/cli.blood` disagree. Do not hand-edit
+`package.blood`, `flake.nix`, `src/cli.blood`, and `.release-please-manifest.json` disagree. Do not hand-edit
 versions or `CHANGELOG.md`: the release pull request does it.

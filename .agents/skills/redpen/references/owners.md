@@ -34,6 +34,7 @@ redpen makes the files; a host shows them to the world. redpen has no command fo
 2. **Check it:** `redpen check`, `redpen build`, `redpen audit --strict`. Fix what they report; don't pass the messages on. None of them notices a wrong `base_url`, such as the `https://example.com` of a new site, so look at it yourself.
 3. **Get a yes.** Going online is public. "Publish it" is a yes for that page. If other unpublished changes would go with it, name them first.
 4. **Publish** the way the site already does. When a push does it, commit only the files that belong to the change.
+   If they write in `redpen edit` themselves, they can do this step there: `redpen edit --allow-publish` asks once in a terminal, and a person has to answer. **Publish** then shows what would go online, commits it, and pushes it. When the editor says that somebody else changed the same text, merge the upstream branch for them and ask which text stays.
 5. **Look at the live page**, not only at the result of the upload. If it isn't there, find out why before you say that it is online.
 
 **The first time:**

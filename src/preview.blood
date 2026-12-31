@@ -104,6 +104,8 @@ pub struct Preview {
     history: DocHistory
     /// What an update would make of the site, which only the editor shows.
     trial: SiteTrial
+    /// Whether and how the editor puts the site online.
+    publish: Publishing
 }
 
 priv fn no_files() -> SiteFiles {
@@ -144,6 +146,7 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         scan_ns: 0,
         history: no_history(),
         trial: no_trial(),
+        publish: no_publishing(),
         hooks: no_live_hooks(),
     }
 }

@@ -1,0 +1,225 @@
+/// Publishing in the editor: whether it is allowed, what would go online, and the program that does it.
+///
+/// Git can take a while, and typing never waits for it. So `redpen edit --publish-job DIR` makes the list, and
+/// commits and pushes, in a process of its own, which this one starts and looks after.
+namespace redpen
+
+/// What the editor knows about publishing.
+struct Publishing {
+    /// Whether somebody allowed it. Without that, Git is never run.
+    on: bool
+    /// Why it is off although somebody allowed it once, for people.
+    message: str
+    env: Vec<str>
+    /// A folder outside the site for the files of a job.
+    dir: str
+    /// A job that waits for its start.
+    asked: bool
+    running: bool
+    /// How the last job ended, for the editor. A list is an end too.
+    result: Map<str, Value>
+}
+
+priv fn no_publishing() -> Publishing { Publishing { on: false, message: "", env: Vec.new(), dir: "", asked: false, running: false, result: Map.new() } }
+
+// ---- The approval ----------------------------------------------------------
+
+/// Whether the editor may publish the site at `root`. With `ask`, somebody in the terminal is asked, and
+/// a no takes back an earlier yes.
+priv fn open_publishing(root: str, ask: bool, json: bool) -> Result<Publishing, str> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+    let p = no_publishing()
+    // Without a yes, Git is not even looked at. A no is remembered too.
+    if !ask && (!has_approval(root, PUBLISH_APPROVAL)? || is_approved(root, PUBLISH_APPROVAL, "")?) { return .Ok(p) }
+    p.env = hook_host(root)?.env.clone()
+    let place = git_place(git_host(root, p.env))
+    if ask {
+        let at = match place { .Ok(found) => found.clone(), .Err(why) => return .Err("the editor can't publish this site: $why") }
+        if json || !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(2i32) { return .Err("`--allow-publish` asks a question. Run it once in a terminal, without `--json`") }
+        std.sys.Stdio.write_err_bytes("With this, **Publish** in the editor commits what changed in the site and pushes it:\n  folder  ${at.top}\n  branch  ${at.branch}\n  to      ${shown_url(at.url)} (${at.to.replace("refs/heads/", "")})\nAllow it on this computer? [y/N] ".replace("**", ""))?
+        let answer = ascii_lower(read_answer())
+        let yes = answer == "y" || answer == "yes"
+        if approve(root, PUBLISH_APPROVAL, if yes { place_value(at) } else { "" })? is .None && yes { return .Err("there is no settings folder to remember this in. Set XDG_CONFIG_HOME to a folder") }
+        p.on = yes
+        if !yes { cli_eprintln("note: the editor does not publish this site") }
+        return .Ok(p)
+    }
+    match place {
+        .Ok(at) => {
+            p.on = is_approved(root, PUBLISH_APPROVAL, place_value(at))?
+            if !p.on { p.message = sentence(NOT_ALLOWED) }
+        },
+        .Err(why) => p.message = sentence(why),
+    }
+    if !p.message.is_empty() { cli_eprintln("note: the editor does not publish. ${p.message}") }
+    .Ok(p)
+}
+
+// ---- For the editor --------------------------------------------------------
+
+/// `GET publish`: whether something runs, and how the last job ended.
+priv fn publish_value(p: Publishing) -> Map<str, Value> {
+    let m: Map<str, Value> = Map.new()
+    m.insert("on", Value.Bool(p.on))
+    m.insert("message", Value.Str(p.message.clone()))
+    m.insert("running", Value.Bool(p.running || p.asked))
+    m.insert("result", Value.Map(p.result.clone()))
+    m
+}
+
+/// `POST publish`: make the list of what would go online, or with the `token` of a list, put that online.
+priv fn start_publishing(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    if !p.publish.on || p.publish.dir.is_empty() { return edit_error(409u16, "Nobody allowed the editor to publish. `redpen edit --allow-publish` in a terminal does.") }
+    if p.publish.running || p.publish.asked { return edit_error(409u16, "This is still at work.") }
+    p.publish.result = Map.new()
+    let _ = Preview.refresh(mut p)
+    if p.error is .Some(why) {
+        p.publish.result = end_value(.Failed("the site does not build now, so nothing can go online. $why"))
+        return json_reply(200u16, publish_value(p.publish))
+    }
+    let job: Map<str, Value> = Map.new()
+    job.insert("root", Value.Str(std.sys.Fs.resolve(p.root)?))
+    job.insert("seen", Value.Str(value_str_or(input, "token", "")))
+    std.sys.Fs.make_dir_all(p.publish.dir)?
+    std.sys.Fs.remove("${p.publish.dir}/end") ?? ()
+    std.sys.write_text("${p.publish.dir}/job", value_json(Value.Map(job)))?
+    p.publish.asked = true
+    json_reply(200u16, publish_value(p.publish))
+}
+
+priv fn end_value(end: PublishEnd) -> Map<str, Value> {
+    let m: Map<str, Value> = Map.new()
+    match end {
+        .Listed(list) => {
+            m.insert("end", Value.Str("listed"))
+            let files: Vec<Value> = Vec.new()
+            for f in list.files {
+                let one: Map<str, Value> = Map.new()
+                one.insert("path", Value.Str(f.path.clone()))
+                one.insert("state", Value.Str(f.state.clone()))
+                one.insert("id", Value.Str(f.id.clone()))
+                files.push(Value.Map(one))
+            }
+            m.insert("files", Value.List(files))
+            m.insert("others", Value.List(strings_to_values(list.others)))
+            m.insert("ignored", Value.List(strings_to_values(list.ignored)))
+            m.insert("head", Value.Str(list.head.clone()))
+            m.insert("token", Value.Str(list_token(list)))
+        },
+        .Online => m.insert("end", Value.Str("online")),
+        .Moved => m.insert("end", Value.Str("moved")),
+        .Joined(files) => {
+            m.insert("end", Value.Str("joined"))
+            m.insert("files", Value.List(strings_to_values(files)))
+        },
+        .Clash(files) => {
+            m.insert("end", Value.Str("clash"))
+            m.insert("files", Value.List(strings_to_values(files)))
+        },
+        .Kept(why) => {
+            m.insert("end", Value.Str("kept"))
+            m.insert("why", Value.Str(why.clone()))
+        },
+        .Failed(why) => {
+            m.insert("end", Value.Str("failed"))
+            m.insert("why", Value.Str(sentence(why)))
+        },
+    }
+    m
+}
+
+// ---- The job ---------------------------------------------------------------
+
+/// How long the server may sleep.
+priv fn publish_wait(p: Publishing) -> Option<u64> { if p.asked { .Some(1u64) } else if p.running { .Some(50000000u64) } else { .None } }
+
+/// Start a job that waits, and see whether the one that runs has ended. Never waits.
+priv fn publish_step(mut p: Preview, mut child: Vec<std.sys.IoChild>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    if p.publish.asked {
+        p.publish.asked = false
+        p.publish.running = true
+        let cmd = std.sys.command(std.sys.Process.self_path() ?? "redpen")
+        for a in ["edit", "--publish-job", p.publish.dir.clone()] { std.sys.arg(mut cmd, a) }
+        cmd.env = .Some(p.publish.env.clone())
+        try { child.push_linear(std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })?) } catch { std.sys.IoError { kind, .. } => publish_ended(mut p, end_value(.Failed("redpen does not start: ${kind.message()}"))) }
+        return
+    }
+    if !p.publish.running || child.len_linear() == 0u64 { return }
+    let status: Option<std.sys.Exit> = std.sys.IoChild.try_wait(mut child[0u64]) catch { std.sys.IoError { .. } => .None }
+    if status is .None { return }
+    let old = std.mem.replace(mut child, Vec.new_linear<std.sys.IoChild>())
+    old.drain_with { move c => std.sys.IoChild.abort(move c) }
+    let read: Option<Value> = try { .Some(parse_yaml_value(std.sys.Fs.read_text("${p.publish.dir}/end")?)?) } catch { std.sys.IoError { .. } => .None, yaml.Error { .. } => .None, std.Malformed { .. } => .None }
+    let end = if read is .Some(.Map(m)) { m.clone() } else { end_value(.Failed("publishing stopped before it was done. Look at the site with `git status` in a terminal")) }
+    publish_ended(mut p, end)
+}
+
+priv fn publish_ended(mut p: Preview, end: Map<str, Value>) {
+    p.publish.running = false
+    p.publish.result = end.clone()
+}
+
+/// Let a job that runs end by itself: Git that is stopped in a commit leaves a lock behind, and somebody wanted this
+/// online. After a moment it goes on alone, and removes its folder itself.
+priv fn publish_finish(move child: Vec<std.sys.IoChild>, dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let left = false
+    if child.len_linear() > 0u64 {
+        left = !job_ended(mut child, 60u64)
+        if left {
+            // Told first and looked at again, so that one of the two removes the folder.
+            std.sys.write_text("$dir/$ALONE", "") ?? ()
+            left = !job_ended(mut child, 1u64)
+            if left { cli_eprintln("note: publishing goes on by itself. `git status` says how far it is") } else { std.sys.Fs.remove("$dir/$ALONE") ?? () }
+        }
+    }
+    child.drain_with { move c => if left { let_go(move c) } else { std.sys.IoChild.abort(move c) } }
+}
+
+priv fn let_go(move child: std.sys.IoChild) needs { std.sys.Process } {
+    let done = std.sys.IoChild.detach(move child)
+    match move done {
+        .Ok(_) => (),
+        .Err(std.sys.IoDetachError { child: still, .. }) => std.sys.IoChild.abort(move still),
+    }
+}
+
+/// The file that tells a job that nobody waits for it.
+const ALONE: str = "alone"
+
+priv fn job_ended(mut child: Vec<std.sys.IoChild>, tries: u64) -> bool needs { std.sys.Process, std.sys.Clock } {
+    for _ in 0..tries {
+        let status: Option<std.sys.Exit> = std.sys.IoChild.try_wait(mut child[0u64]) catch { std.sys.IoError { .. } => return true }
+        if status is .Some(_) { return true }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    false
+}
+
+/// Remove the folder of the jobs, unless one of them does.
+priv fn close_publishing(dir: str) needs { std.sys.Fs } {
+    if dir.is_empty() || (std.sys.Fs.exists("$dir/$ALONE") ?? true) { return }
+    std.sys.Fs.remove_tree(dir) ?? ()
+}
+
+/// `redpen edit --publish-job DIR`: what the editor starts.
+priv fn cmd_publish_job(dir: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    let end = try {
+        let job = parse_yaml_value(std.sys.Fs.read_text("$dir/job")?)?
+        let root = value_str_or(job, "root", "")
+        let cfg = load_config(root)?
+        // As where it is published: a template that is missing shows only when its page is made.
+        let built = trial_problems(root, cfg, Vec.new(), "$root/${cfg.templates_dir}", "$dir/site")?
+        if std.sys.Fs.exists("$dir/site")? { std.sys.Fs.remove_tree("$dir/site")? }
+        match built {
+            .Err(why) => PublishEnd.Failed("the site does not build now, so nothing can go online. $why"),
+            .Ok(_) => publish_site(root, hook_host(root)?.env, cfg, load_templates(join_path(root, cfg.templates_dir))?, value_str_or(job, "seen", ""), dir)?,
+        }
+    } catch {
+        std.sys.IoError { kind, path } => PublishEnd.Failed(cli_io_message(kind, path)),
+        std.Malformed { .. } => PublishEnd.Failed("a file of the site is not text"),
+        TemplateError { .. } => PublishEnd.Failed("a template can't be read"),
+        yaml.Error { line, msg, .. } => PublishEnd.Failed("site.yaml has an error at line $line: $msg"),
+    }
+    std.sys.write_text("$dir/end", value_json(Value.Map(end_value(end)))) ?? ()
+    if std.sys.Fs.exists("$dir/$ALONE") ?? false { std.sys.Fs.remove_tree(dir) ?? () }
+    0u8
+}

@@ -7,6 +7,8 @@ updated: "2026-12-27"
 
 A build produces a directory of static files, so any host that serves files will work. There is no server runtime or database to run.
 
+When your site is published on every push to Git, [the visual editor can push for you](editor.md#put-the-site-online).
+
 ## Before you deploy
 
 1. Set `base_url` in `site.yaml` to the address of your site, for example `https://use-redpen.dev`. For a site in a folder of a domain, include the folder: `https://example.com/docs/`. See [under a path](#under-a-path). Canonical URLs, feeds, the sitemap, Open Graph, and `llms*.txt` links depend on it.

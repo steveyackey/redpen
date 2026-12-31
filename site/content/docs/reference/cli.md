@@ -18,7 +18,7 @@ Commands:
                                                Live preview with hot reload (default port 8080)
                                                With -o: build into OUT once and serve it, without reload
   edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--hooks]
-      [--json]
+      [--allow-publish] [--json]
                                                Visual editor for posts, pages, and docs
   check [DIR] [--json]                        Validate config, templates, and content
   audit [DIR] [-o OUT] [--strict] [--json]    Audit built HTML output (links, SEO, scripts)
@@ -142,7 +142,7 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [-
 Open the [visual editor](../guides/editor.md) in your browser.
 
 ```text
-redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--hooks] [--json]
+redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--hooks] [--allow-publish] [--json]
 ```
 
 | Option | Default | Effect |
@@ -152,6 +152,7 @@ redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] 
 | `--allowed-hosts NAMES` | none | Also answer to these host names, separated by commas. `.example.com` covers all names below it |
 | `--no-open` | off | Print the address without opening a browser |
 | `--hooks` | off | Run the site's [hooks](../guides/hooks.md#while-you-write) without asking |
+| `--allow-publish` | off | Ask in the terminal whether the editor may [put the site online](../guides/editor.md#put-the-site-online) through Git. The answer is remembered |
 | `--json` | off | Print `{ok, url, port, sign_in, error}` and do not open a browser |
 
 - Listens on `127.0.0.1` without a sign-in, and always includes drafts.

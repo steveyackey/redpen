@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.34.0](https://github.com/steveyackey/redpen/compare/v0.33.1...v0.34.0) (2026-12-31)
+
+### Features
+
+* **editor:** put the site online through Git after one approval in the terminal ([b95586b](https://github.com/steveyackey/redpen/commit/b95586b270117ddee159ccf3d84d873e5524cd18))
+
+### Bug Fixes
+
+* **editor:** keep Git's index right when publishing is stopped, and respect ignored files and merge rules ([84bbdaf](https://github.com/steveyackey/redpen/commit/84bbdaf52f8a340ffffcf42fb65120ca473e7e05))
+* **editor:** let Git's index follow the commit whatever runs beside it ([05f35e6](https://github.com/steveyackey/redpen/commit/05f35e6ef924b68caa8da8cc9817bac283a98384))
+* **editor:** publish exactly what was shown, and merge away from the files ([a6e7494](https://github.com/steveyackey/redpen/commit/a6e7494402656232cdacd1a0bce0081f4eadb9ec))
+
 ## [0.33.1](https://github.com/steveyackey/redpen/compare/v0.33.0...v0.33.1) (2026-12-31)
 
 ### Bug Fixes
