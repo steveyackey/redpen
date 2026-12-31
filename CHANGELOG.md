@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.30.0](https://github.com/steveyackey/redpen/compare/v0.29.0...v0.30.0) (2026-12-31)
+
+### Features
+
+* **editor:** choose the colors of the editor ([0c2511e](https://github.com/steveyackey/redpen/commit/0c2511e5e5ac7a2927a5b853cffc812bdb1a3759))
+
+### Bug Fixes
+
+* **editor:** the chosen colors leave other screens and the page alone ([4762bd8](https://github.com/steveyackey/redpen/commit/4762bd8e77406225993e3ced8f45e40989e11238))
+
 ## [0.29.0](https://github.com/steveyackey/redpen/compare/v0.28.1...v0.29.0) (2026-12-30)
 
 ### Features
