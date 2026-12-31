@@ -79,12 +79,12 @@ priv fn free_name_everywhere(p: Preview, dir: str, stem: str) -> str needs { std
 priv fn is_free_everywhere(p: Preview, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } { !std.sys.Fs.exists("${p.root}/$path")? && translated_paths(p, path).is_empty() }
 
 /// The links of originals follow a page that moves, which changes their text but not their words. A translation that
-/// was up to date with such a page still is. Returns what is wrong when that can't be written.
-priv fn keep_up_to_date(p: Preview, mut plan: Plan) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+/// was up to date with such a page still is, except when the page is among those that were `reworded`. Returns what is wrong when that can't be written.
+priv fn keep_up_to_date(p: Preview, mut plan: Plan, reworded: Vec<str> = []) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if p.cfg.languages.len() < 2u64 { return .None }
     for i in 0..plan.changes.len() {
         let (from, to, before, after) = (plan.changes[i].from.clone(), plan.changes[i].to.clone(), plan.changes[i].before.clone(), plan.changes[i].after.clone())
-        if from.is_empty() || (from == to && before == after) { continue }
+        if from.is_empty() || (from == to && before == after) || reworded.contains(from) { continue }
         let more = translated_paths(p, from)
         if more.is_empty() { continue }
         let .Some(was) = source_hash_of(from, before) else { continue }

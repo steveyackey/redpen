@@ -529,7 +529,7 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
 /// stays in memory, and some requests only ask.
 priv fn asks_for_hooks(r: EditRequest, reply: Reply) -> bool {
     if r.method != "POST" || reply.status != 200u16 { return false }
-    for asking in ["render", "stash", "links", "compare", "trial"] { if r.path == "$EDIT_API$asking" { return false } }
+    for asking in ["render", "stash", "links", "compare", "trial", "places"] { if r.path == "$EDIT_API$asking" { return false } }
     r.path != "${EDIT_API}headings" || !std.text.from_utf8_lossy(reply.body).contains("\"files\":[]")
 }
 
@@ -694,6 +694,8 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if action == "relabel" { return relabel(mut p, input)? }
     if action == "topics" { return save_topics(mut p, input)? }
     if action == "revert" { return revert_files(mut p, input)? }
+    if action == "places" { return places_reply(p, input) }
+    if action == "replace" { return replace_places(mut p, input)? }
     if action == "many" { return change_many(mut p, input)? }
     if action == "links" {
         let m: Map<str, Value> = Map.new()

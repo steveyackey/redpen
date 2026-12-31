@@ -298,6 +298,7 @@ function drawTreeNow() {
   const chosen = drawFilter();
   drawVersion();
   const query = $('filter').value.trim();
+  $('replace').hidden = !query || !!chosenPages;
   const tree = $('tree');
   const scroll = tree.scrollTop;
   const moved = app.doc && scrolledTo !== app.doc.path;
