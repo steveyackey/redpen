@@ -414,18 +414,18 @@ test "tags_path: a page in HTML gives way to the page of tags where that is, and
 }
 
 test "redirects: the first rule that fits says where to go, and nothing else does (issue 33)" {
-    let rules = "# /note/ /x/\n/old/ /about/ 301\n/old/ /second/\n/gone/* /about/:splat 301\n/y/:year/:slug\t/blog/:slug/#:year 302\n/a%20b/ /c%20d/\n/out/* https://x.y/:splat?from=:splat\n/lost/* /404.html 404\n/lost/x /about/\n/app/* /index.html 200\n/de/x /de/ Country=de\n/same /same/\n/top/* /:splat\nno /about/\n/half\n/mail mailto:a@b.c\n"
-    for (path, want) in [("/old/", "/about/"), ("/old", "/about/"), ("/gone/", "/about/"), ("/gone/x/y/", "/about/x/y/"), ("/y/2020/hi", "/blog/hi/#2020"), ("/a b/", "/c%20d/"), ("/out/p q?#", "https://x.y/p%20q%3F%23?from=p%20q%3F%23"), ("/same", "/same/"), ("/top//evil.com/", "/evil.com/"), ("/top/\r\nX: y", "/%0D%0AX:%20y"), ("/mail", "mailto:a@b.c"), ("/top/:splat", "/:splat")] {
+    let rules = "# /note/ /x/\n/old/ /about/ 301\n/old/ /second/\n/gone/* /about/:splat 301\n/y/:year/:slug\t/blog/:slug/#:year 302\n/a%20b/ /c%20d/\n/out/* https://x.y/:splat?from=:splat\n/lost/* /404.html 404\n/lost/x /about/\n/app/* /index.html 200\n/de/x /de/ Country=de\n/de/y /de/ 302 Country=de\n/de/y /other/\n/c/ /about/ 301 # moved in 2020, a=b 404\n/swap/:a/* /:splat/:a\n/host* https://x.y:splat\n/own/* //cdn.x/:splat\n/same /same/\n/top/* /:splat\nno /about/\n/half\n/mail mailto:a@b.c\n"
+    for (path, want) in [("/old/", "/about/"), ("/old", "/about/"), ("/gone/", "/about/"), ("/gone/x/y/", "/about/x/y/"), ("/y/2020/hi", "/blog/hi/#2020"), ("/a b/", "/c%20d/"), ("/out/p q?#", "https://x.y/p%20q%3F%23?from=p%20q%3F%23"), ("/same", "/same/"), ("/top//evil.com/", "/evil.com/"), ("/top/\r\nX: y", "/%0D%0AX:%20y"), ("/mail", "mailto:a@b.c"), ("/top/:splat", "/:splat"), ("/de/y", "/other/"), ("/c/", "/about/"), ("/swap/evil.com/", "/evil.com"), ("/top//", "/"), ("/own/a", "//cdn.x/a"), ("/same/", "/same/")] {
         assert (redirect_goal(rules, path) ?? "none") == want
     }
-    for path in ["/note/", "/lost/x", "/app/x", "/de/x", "/same/", "/half", "/no", "/", "/older/", "/x/old/"] { assert redirect_goal(rules, path) is .None }
+    for path in ["/note/", "/lost/x", "/app/x", "/de/x", "/host.evil.com", "/half", "/no", "/", "/older/", "/x/old/"] { assert redirect_goal(rules, path) is .None }
     assert redirect_goal("", "/a") is .None
 }
 
 test "redirects: the preview follows the rules where there is no page (issue 33)" {
     provide { std.sys.MemFs, std.tasks.PoolTasks, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
         for at in ["", "/sub"] {
-            mig_site([("static/_redirects", "/old/ $at/about/ 301\n/gone/* $at/about/:splat 301\n/blog/ $at/about/\n/robots.txt $at/about/\n"), ("content/pages/r.md", "---\ntitle: R\ndescription: R.\naliases: [/before/]\n---\n[a](/gone/x/) [b](/old/)\n")])?
+            mig_site([("static/_redirects", "/old/ $at/about/ 301\n/gone/* $at/about/:splat 301\n/blog/ $at/about/\n/robots.txt $at/about/\n/loop/* $at/loop/:splat 301\n"), ("content/pages/r.md", "---\ntitle: R\ndescription: R.\naliases: [/before/]\n---\n[a](/gone/x/) [b](/old/)\n")])?
             std.sys.write_text("/s/site.yaml", "title: T\ndescription: D.\nbase_url: https://t.example$at\n")?
             let _ = build_site("/s", .None, false)?
             let built = ServeSource.files("/s/public")
@@ -440,7 +440,9 @@ test "redirects: the preview follows the rules where there is no page (issue 33)
                 }
                 // A page or a file that exists is shown, whatever the rules say.
                 assert sp_get(mut sources[i], "$at/blog/")?.0 == 200u16 && sp_get(mut sources[i], "$at/robots.txt")?.0 == 200u16
-                assert sp_get(mut sources[i], "$at/nothing/")?.0 == 404u16
+                assert sp_get(mut sources[i], "$at/nothing/")?.0 == 404u16 && sp_get(mut sources[i], "$at/loop/x/")?.0 == 404u16
+                // The links are those of the build.
+                assert sp_get(mut sources[i], "$at/r/")?.2.contains("<a href=\"$at/gone/x/\">a</a> <a href=\"$at/old/\">b</a>")
                 if sources[i].files is .None { assert pv_drift(mut sources[i].site)?.is_empty() }
             }
             // A changed rule counts at once.

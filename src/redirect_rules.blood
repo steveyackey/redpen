@@ -3,7 +3,11 @@ namespace redpen
 
 priv fn rule_words(line: str) -> Vec<str> {
     let words: Vec<str> = Vec.new()
-    for word in line.trim().replace("\t", " ").split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+    for word in line.trim().replace("\t", " ").split(" ") {
+        // The rest of the line is a comment.
+        if word.starts_with("#") { break }
+        if !word.is_empty() { words.push(word.clone()) }
+    }
     words
 }
 
@@ -88,9 +92,22 @@ priv fn redirect_goal(rules: str, path: str) -> Option<str> {
         let .Some(texts) = pattern_texts(from, asked) else { continue }
         if more.any(|w| !w.starts_with("3")) { return .None }
         let goal = filled_goal(words[1], texts)
-        return if goal == encode_file_path(path) { .None } else { .Some(goal) }
+        // The texts must not choose the server: not by `//` at the start, and not as a part of its name.
+        if goal.starts_with("//") && !words[1].starts_with("//") { goal = "/${trim_slashes(goal)}${if goal.ends_with("/") && !trim_slashes(goal).is_empty() { "/" } else { "" }}" }
+        if server_of(goal) != server_of(words[1]) { return .None }
+        return .Some(goal)
     }
     .None
+}
+
+/// The part of a full address up to its path, or nothing for a path.
+priv fn server_of(goal: str) -> str {
+    if goal.starts_with("/") && !goal.starts_with("//") { return "" }
+    let start = goal.find("//") ?? u64.MAX
+    if start == u64.MAX { return "" }
+    let end = goal.len()
+    for c in ["/", "?", "#"] { end = std.num.min(end, goal.find_from(c, start + 2u64) ?? end) }
+    goal[0u64..end].clone()
 }
 
 /// `goal` with the texts for `:splat` and each `:name`.
@@ -102,9 +119,7 @@ priv fn filled_goal(goal: str, texts: Map<str, str>) -> str {
         if goal.byte(i) == ':' {
             while end < goal.len() && (is_ascii_alpha(goal.byte(end)) || is_ascii_digit(goal.byte(end)) || goal.byte(end) == '_') { end += 1u64 }
             if texts.lookup(goal[i + 1u64..end].clone()) is .Some(text) {
-                // What a reader asked for must not lead to another server: `//elsewhere/`.
-                let clean = if out.ends_with("/") { std.text.join(text.split("/").filter(|part| !part.is_empty()), "/") } else { text }
-                out.push(encode_file_path(if clean != text && text.ends_with("/") && !clean.is_empty() { "$clean/" } else { clean }))
+                out.push(encode_file_path(text))
                 i = end
                 continue
             }

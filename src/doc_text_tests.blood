@@ -195,3 +195,22 @@ test "page text: a page that moves twice while another file is broken keeps its 
         }
     }
 }
+
+test "page text: nothing moves while a page that was added after an error is not read yet" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-text")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, true)
+        write_text_file(root, "content/posts/p1.md", "---\ntitle: [oops\n---\n")?
+        let _ = Preview.refresh(mut p)
+        pv_write(root, "docs/guide/new.md", "title: New", "[one](one.md)")?
+        let ask = "{\"path\":\"content/docs/guide/one.md\",\"to\":\"content/docs/guide/first.md\"}"
+        assert ed_call(mut p, "POST", "/_redpen/api/move", ask).0 == 422u16 && std.sys.Fs.exists("$root/content/docs/guide/one.md")?
+        pv_write(root, "posts/p1.md", "title: Post 1\ndate: 2026-01-01", "Whole.")?
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", "/_redpen/api/move", ask).0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/docs/guide/new.md")?.contains("[one](first.md)")
+    }
+}

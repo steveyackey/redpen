@@ -333,8 +333,12 @@ priv fn redirect_reply(decoded: str, target: str) -> Reply {
 priv fn rule_reply(source: ServeSource, path: str) -> Option<Reply> needs { std.sys.Fs } {
     let rules = if source.files is .Some(root) { std.sys.Fs.read_text("$root/_redirects") ?? "" } else { Preview.redirect_rules(source.site) }
     let at = percent_decode(if source.files is .Some(_) { source.at.clone() } else { source.site.site.path.at.clone() })
-    if redirect_goal(rules, path) is .Some(to) { return .Some(moved_reply(to)) }
-    if !at.is_empty() && below_path(at, path) is .Some(rest) && redirect_goal(rules, rest) is .Some(to) { return .Some(moved_reply(to)) }
+    let asked: Vec<str> = [path.clone()]
+    if !at.is_empty() && below_path(at, path) is .Some(rest) { asked.push(rest) }
+    for one in asked {
+        // A rule that leads back to the same address would never end.
+        if redirect_goal(rules, one) is .Some(to) && to != encode_file_path(path) { return .Some(moved_reply(to)) }
+    }
     .None
 }
 
