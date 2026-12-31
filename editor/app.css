@@ -223,6 +223,7 @@ iframe { color-scheme: light dark; }
 @container (max-width: 50rem) {
   /* Below the rows, where it can grow without moving them. */
   .listing .choice { order: 1; top: auto; bottom: 0; height: auto; min-height: 3.25rem; flex-wrap: wrap; padding-block: .5rem; border-top: 1px solid var(--line); }
+  .listing:has(.choice button) tbody :is(a, button, input) { scroll-margin-block-end: 11rem; }
 }
 @container (max-width: 44rem) {
   .listing .more { display: none; }

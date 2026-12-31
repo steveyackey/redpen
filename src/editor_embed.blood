@@ -294,6 +294,7 @@ iframe { color-scheme: light dark; }
 @container (max-width: 50rem) {
   /* Below the rows, where it can grow without moving them. */
   .listing .choice { order: 1; top: auto; bottom: 0; height: auto; min-height: 3.25rem; flex-wrap: wrap; padding-block: .5rem; border-top: 1px solid var(--line); }
+  .listing:has(.choice button) tbody :is(a, button, input) { scroll-margin-block-end: 11rem; }
 }
 @container (max-width: 44rem) {
   .listing .more { display: none; }
@@ -6516,7 +6517,7 @@ let lastChosen = null;
 const choosing = () => !!chosenPages && !app.listing;
 /** Changes to more pages than this ask first. */
 const MANY = 5;
-/** Pages that were selected with all others of the wide list, so nobody expects to see each of them. */
+/** Pages that were selected with all others of the wide list, so nobody expects to see each of them. Another list or filter starts anew. */
 let takenAll = new Set();
 /** The pages the list is about now, also those behind a "Show more" button. */
 let inList = [];
@@ -6531,12 +6532,15 @@ function startChoosing(path) {
   say('Select pages. Escape ends the selection.');
 }
 
+/** Where the keyboard goes when what it was on is gone from the wide list. */
+const aboveRows = () => listed.every.disabled ? listed.input : listed.every;
+
 function stopChoosing() {
   if (app.listing) {
     chosenPages.clear();
     markChosen();
     // The button that was pressed is gone.
-    if (document.activeElement === document.body) (listed.every.disabled ? listed.input : listed.every).focus({ preventScroll: true });
+    if (document.activeElement === document.body) aboveRows().focus({ preventScroll: true });
     return;
   }
   chosenPages = null;
@@ -6600,7 +6604,7 @@ function drawChoice() {
       drawChoice();
     } }, rest ? (some ? 'Select these ' : 'Select all ') + inList.length : 'Select none'),
     h('div', { className: 'moves' }, ...actions));
-  if (focused) (bar.querySelector('[name="' + focused + '"]:not(:disabled)') ?? bar.querySelector('[name="done"]') ?? listed.input).focus();
+  if (focused) (bar.querySelector('[name="' + focused + '"]:not(:disabled)') ?? bar.querySelector('[name="done"]') ?? aboveRows()).focus({ preventScroll: true });
 }
 
 const CHANGED = {
@@ -6820,6 +6824,7 @@ function drawListing() {
   if (!listed) startListing(box);
   const fresh = listed.link !== link;
   listed.link = link;
+  if (fresh) takenAll.clear();
   const spot = spots.get(link) ?? { count: LIST_STEP, top: 0 };
   spots.set(link, spot);
   const { rows, known, offers } = listingPages(listing);
@@ -8083,7 +8088,7 @@ const app = {
       frame.hidden = $('source').hidden = true;
       const before = { docs: this.docs, language: this.language };
       Object.assign(this, { docs: listing.docs, language: listing.lang });
-      try { await this.loadSite(); } catch (error) { Object.assign(this, before); toast(error.message); }
+      try { await this.loadSite(); } catch (error) { Object.assign(this, before); Object.assign(listing, { docs: before.docs, lang: before.language }); toast(error.message); }
       if (turn !== this.turn) return;
       this.address();
     }

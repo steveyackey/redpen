@@ -8,7 +8,7 @@ let lastChosen = null;
 const choosing = () => !!chosenPages && !app.listing;
 /** Changes to more pages than this ask first. */
 const MANY = 5;
-/** Pages that were selected with all others of the wide list, so nobody expects to see each of them. */
+/** Pages that were selected with all others of the wide list, so nobody expects to see each of them. Another list or filter starts anew. */
 let takenAll = new Set();
 /** The pages the list is about now, also those behind a "Show more" button. */
 let inList = [];
@@ -23,12 +23,15 @@ function startChoosing(path) {
   say('Select pages. Escape ends the selection.');
 }
 
+/** Where the keyboard goes when what it was on is gone from the wide list. */
+const aboveRows = () => listed.every.disabled ? listed.input : listed.every;
+
 function stopChoosing() {
   if (app.listing) {
     chosenPages.clear();
     markChosen();
     // The button that was pressed is gone.
-    if (document.activeElement === document.body) (listed.every.disabled ? listed.input : listed.every).focus({ preventScroll: true });
+    if (document.activeElement === document.body) aboveRows().focus({ preventScroll: true });
     return;
   }
   chosenPages = null;
@@ -92,7 +95,7 @@ function drawChoice() {
       drawChoice();
     } }, rest ? (some ? 'Select these ' : 'Select all ') + inList.length : 'Select none'),
     h('div', { className: 'moves' }, ...actions));
-  if (focused) (bar.querySelector('[name="' + focused + '"]:not(:disabled)') ?? bar.querySelector('[name="done"]') ?? listed.input).focus();
+  if (focused) (bar.querySelector('[name="' + focused + '"]:not(:disabled)') ?? bar.querySelector('[name="done"]') ?? aboveRows()).focus({ preventScroll: true });
 }
 
 const CHANGED = {

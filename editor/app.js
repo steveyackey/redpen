@@ -349,7 +349,7 @@ const app = {
       frame.hidden = $('source').hidden = true;
       const before = { docs: this.docs, language: this.language };
       Object.assign(this, { docs: listing.docs, language: listing.lang });
-      try { await this.loadSite(); } catch (error) { Object.assign(this, before); toast(error.message); }
+      try { await this.loadSite(); } catch (error) { Object.assign(this, before); Object.assign(listing, { docs: before.docs, lang: before.language }); toast(error.message); }
       if (turn !== this.turn) return;
       this.address();
     }

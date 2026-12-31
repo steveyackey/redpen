@@ -160,6 +160,7 @@ function drawListing() {
   if (!listed) startListing(box);
   const fresh = listed.link !== link;
   listed.link = link;
+  if (fresh) takenAll.clear();
   const spot = spots.get(link) ?? { count: LIST_STEP, top: 0 };
   spots.set(link, spot);
   const { rows, known, offers } = listingPages(listing);

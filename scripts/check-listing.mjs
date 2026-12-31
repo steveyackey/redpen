@@ -137,6 +137,19 @@ try {
   expect("all of them are no surprise", await says(), "1000 selected");
   await click(button("Select none", "#welcome .choice"));
 
+  // Also when it was selected with all pages of a filter that is off now.
+  const old = { tag: "Payroll", author: "Ben", year: "2014" }, taken = posts.filter((post) => post.tags.includes("Payroll") && post.author === "Ben" && post.date.startsWith("2014")).length;
+  if (!taken) throw new Error("no post for this check");
+  await go(link("Posts", old));
+  await click('document.querySelector("#welcome th input")');
+  await go(link("Posts"));
+  expect("pages of a filter that is off are counted", (await says()).split("\n"), [`${taken} selected`, `${taken} not shown in the list`]);
+  await click(button("Move to trash", "#welcome .choice"));
+  await until("they are named", `return document.querySelector("#dialog").open && document.querySelectorAll("#dialog li").length === ${Math.min(taken, 9)}`);
+  await click(button("Cancel", "#dialog"));
+  await click(button("Select none", "#welcome .choice"));
+  expect("the keyboard after Select none", await run("return document.activeElement.name"), "every");
+
   // The link in the bar leads to the top, also from the same list.
   await go(link("Posts"));
   await run('document.querySelector("#welcome").scrollTop = 1500');
@@ -243,6 +256,11 @@ try {
   await until("the drafts, without the bar over them", 'return document.querySelector("#welcome h1").textContent === "Drafts" && document.body.classList.contains("no-sidebar")');
   await click('document.querySelectorAll("#welcome tbody input")[1]');
   expect("all actions are in sight", await run('const w = document.querySelector("#welcome").getBoundingClientRect(); const all = [...document.querySelectorAll("#welcome .choice button")].map((b) => b.getBoundingClientRect()); return [all.length, all.every((r) => r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom)]'), [6, true]);
+  for (let i = 0, hidden = 0; i < 12; i++) {
+    await press("ArrowDown", "ArrowDown", 40);
+    if (await run('return document.activeElement.getBoundingClientRect().bottom > document.querySelector("#welcome .choice").getBoundingClientRect().top')) hidden++;
+    if (i === 11) expect("rows with the keyboard under the actions", hidden, 0);
+  }
   expect("the date can be sorted by", await run('return [...document.querySelectorAll("#welcome [data-sort=date]")].filter((b) => b.checkVisibility()).length'), 1);
   expect("nothing is wider than the phone", await run('const w = document.querySelector("#welcome"); return w.scrollWidth <= w.clientWidth'), true);
 } catch (error) {
