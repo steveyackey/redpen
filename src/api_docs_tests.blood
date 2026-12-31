@@ -161,6 +161,8 @@ test "api docs: a build stops before it writes when the file is wrong, and says 
         for (spec, part) in [
             ("openapi: 3.0.0\npaths: [secret", "line"),
             ("hello: secret", "OpenAPI"),
+            ("openapi: 3.0.0\npaths: {}", "there are no endpoints in it"),
+            ("openapi: 3.0.0\npaths: {/secret: {get: {x-internal: true}}}", "that readers may see"),
             ("swagger: \"2.0\"\npaths: {}", "2.0"),
             (PV_API.replace("#/components/schemas/Thing\"}}}}}}}\n    post", "other.yaml#/secret\"}}}}}}}\n    post"), "other.yaml"),
             (PV_API.replace("schemas: {Thing", "schemas: {Other"), "#/components/schemas/Thing"),
@@ -366,5 +368,15 @@ test "api docs: a group with the name of a folder leaves the folder as it is" {
         assert seen == 1u64 && section_ok(p, "api/things")
         assert edit_site(p).body.to_str()?.contains("\"slug\":\"api/things\"")
         assert pv_drift(mut p)? == Vec.new<str>()
+    }
+}
+
+test "api docs: check names an endpoint whose page can't show all fields" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let fields = ""
+        for i in 0u64..PAGE_FIELDS + 1u64 { fields.push("f$i: {type: string}, ") }
+        write_text_file("/s", "openapi.yaml", "openapi: 3.0.0\npaths: {/big: {get: {responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {$fields}}}}}}}}, /small: {get: {}}}\n")?
+        let file = read_api("/s", "openapi.yaml", .None)
+        assert file.problems.is_empty() && file.notes.len() == 1u64 && file.notes[0].contains("`GET /big` has more fields")
     }
 }

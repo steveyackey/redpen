@@ -17,6 +17,8 @@ struct ApiFile {
     spec: Option<Spec>
     /// Why there are no pages.
     problems: Vec<str>
+    /// What pages leave out, for `check`.
+    notes: Vec<str>
     /// The named types that have a page.
     types: Vec<str>
     /// Whether it says `x-internal` anywhere.
@@ -104,7 +106,7 @@ priv fn load_apis(root: str, cfg: SiteConfig, docs: [Doc], mut kept: Map<str, Ap
 }
 
 priv fn read_api(root: str, path: str, stat: Option<std.sys.Stat>) -> ApiFile needs { std.sys.Fs, std.tasks.Tasks } {
-    let out = ApiFile { path: path.clone(), at: "$root/$path", stat: stat, spec: .None, problems: Vec.new(), types: Vec.new(), mentions_internal: false }
+    let out = ApiFile { path: path.clone(), at: "$root/$path", stat: stat, spec: .None, problems: Vec.new(), notes: Vec.new(), types: Vec.new(), mentions_internal: false }
     let text = try { source_text(std.sys.Fs.read_text("$root/$path")?) } catch {
         std.sys.IoError { kind, .. } => {
             out.problems.push(if kind is .NotFound { "there is no such file" } else { "it can't be read" })
@@ -131,6 +133,7 @@ priv fn survey_api(s: Spec, mut out: ApiFile) needs { std.tasks.Tasks } {
     let start = ApiReader.new()
     let _ = s.start_part(api_place(s, "/", Map.new()), false, "", mut start)
     for why in start.problems { note_problem(mut out.problems, why) }
+    if s.ops.is_empty() { note_problem(mut out.problems, if s.internal { "there are no endpoints in it that readers may see" } else { "there are no endpoints in it" }) }
     let linked: Set<str> = Set.new()
     let next: Vec<str> = Vec.new()
     let found = std.tasks.par_map_dynamic(s.ops, 8u64, { op =>
@@ -138,6 +141,7 @@ priv fn survey_api(s: Spec, mut out: ApiFile) needs { std.tasks.Tasks } {
         let _ = s.endpoint(op, mut r)
         r
     })
+    for i in 0..found.len() { if found[i].room == 0u64 || found[i].steps == 0u64 { note_problem(mut out.notes, "`${s.ops[i].method} ${s.ops[i].path}` has more fields than one page can show, so some are left out. Give its larger types names of their own under `components`") } }
     while true {
         for r in found {
             for why in r.problems { note_problem(mut out.problems, why) }
@@ -181,7 +185,7 @@ priv fn api_warnings(cfg: SiteConfig, apis: Map<str, ApiFile>, docs: [Doc]) -> V
         let .Some(path) = api_path(cfg, d) else { continue }
         if apis.get_view(path) is .Some(file) && file.spec is .Some(s) {
             for clash in s.clashes.view_of() { warn_once(mut out, clash, path) }
-            if s.ops.is_empty() { warn_once(mut out, "there are no endpoints in it", path) }
+            for note in file.notes.view_of() { warn_once(mut out, note, path) }
         }
     }
     out
@@ -331,7 +335,7 @@ priv fn api_docs(cfg: SiteConfig, s: Spec, types: [str], start: Doc, folders: Se
 /// A name for a section that no folder has. It is no part of any address.
 priv fn free_section(wanted: str, folders: Set<str>) -> str {
     let out = wanted.clone()
-    while folders.contains(out) { out.push("~") }
+    while folders.contains(out) { out.push("-api") }
     out
 }
 

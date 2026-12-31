@@ -135,10 +135,16 @@ fn Spec.flag(s: Spec, id: yaml.NodeId, key: str) -> bool { is_true(s.text(id, ke
 priv fn is_true(text: str) -> bool { ascii_lower(text) == "true" }
 
 /// The pairs of a map, in the order of the file.
-fn Spec.pairs(s: Spec, id: yaml.NodeId, depth: u64 = 0u64) -> Vec<(str, yaml.NodeId)> {
+fn Spec.pairs(s: Spec, id: yaml.NodeId) -> Vec<(str, yaml.NodeId)> {
     let map = s.real(id)
     let out: Vec<(str, yaml.NodeId)> = Vec.new()
     if !(s.doc.kind(map) is .Map) { return out }
+    if s.merges && s.doc.get(map, "<<") is .Some(_) {
+        let names: Set<str> = Set.new()
+        let seen: Set<u32> = Set.new()
+        s.take_in(map, mut out, mut names, mut seen, 0u64)
+        return out
+    }
     let cur = s.doc.first_child(map)
     while cur is .Some(key) {
         let .Some(value) = s.doc.next_child(map, key) else { break }
@@ -146,21 +152,23 @@ fn Spec.pairs(s: Spec, id: yaml.NodeId, depth: u64 = 0u64) -> Vec<(str, yaml.Nod
         if !s.hides(there) { out.push((s.scalar(key), there)) }
         cur = s.doc.next_child(map, value)
     }
-    if s.merges && depth < 4u64 && s.doc.get(map, "<<") is .Some(more) { out = s.merged(out, s.real(more), depth) }
     out
 }
 
-/// `own` without its `<<`, and with what that takes in: a map or a list of maps, whose names come after its own.
-fn Spec.merged(s: Spec, own: Vec<(str, yaml.NodeId)>, more: yaml.NodeId, depth: u64) -> Vec<(str, yaml.NodeId)> {
-    let out = own.filter(|p| p.0 != "<<")
-    let names: Set<str> = Set.new()
-    for (name, _) in out { names.insert(name.clone()) }
-    let parts = s.items(more)
-    if s.is_map(more) { parts.push(more) }
-    for part in parts {
-        for (name, value) in s.pairs(part, depth + 1u64) { if out.len() < 10_000u64 && names.insert(name.clone()) { out.push((name.clone(), value)) } }
+/// The pairs of a map that has others in it with `<<`. Its own come first, and win. Each map is read once,
+/// because a small file can name one many times inside itself.
+fn Spec.take_in(s: Spec, map: yaml.NodeId, mut out: Vec<(str, yaml.NodeId)>, mut names: Set<str>, mut seen: Set<u32>, depth: u64) {
+    if !(s.doc.kind(map) is .Map) || depth > REF_HOPS || !seen.insert(map.idx) { return }
+    let more: Vec<yaml.NodeId> = Vec.new()
+    let cur = s.doc.first_child(map)
+    while cur is .Some(key) {
+        let .Some(value) = s.doc.next_child(map, key) else { break }
+        let name = s.scalar(key)
+        let there = s.real(value)
+        if name == "<<" { if s.is_map(there) { more.push(there) } else { more.append_move(s.items(there)) } } else if names.insert(name.clone()) && !s.hides(there) { out.push((name, there)) }
+        cur = s.doc.next_child(map, value)
     }
-    out
+    for part in more { s.take_in(part, mut out, mut names, mut seen, depth + 1u64) }
 }
 
 fn Spec.pairs_at(s: Spec, id: yaml.NodeId, key: str) -> Vec<(str, yaml.NodeId)> { if s.at(id, key) is .Some(found) { s.pairs(found) } else { Vec.new() } }
@@ -194,7 +202,7 @@ fn Spec.follow(s: Spec, id: yaml.NodeId, mut problems: Vec<str>) -> (yaml.NodeId
         }
         let type_of = if ref.starts_with("#/components/schemas/") { pointer_part(ref[21u64..ref.len()].clone()) } else { "" }
         let .Some(next) = if s.types.lookup(type_of) is .Some(known) { Option<yaml.NodeId>.Some(known) } else { s.point(ref) } else {
-            note_problem(mut problems, "it refers to `${short_ref(ref)}`, which is not in it")
+            note_problem(mut problems, "it refers to `${short_ref(ref)}`, which is not in it${if s.internal { ", or is internal" } else { "" }}")
             return (at, name)
         }
         if name.is_empty() && s.types.contains(type_of) { name = type_of }
@@ -307,26 +315,47 @@ priv fn collect_ops(mut s: Spec) {
     s.groups = kept
 }
 
+/// Keys whose map has names that the author of the file chose. In such a map `items` is no list, and
+/// `properties` a field like any other.
+const NAMED_MAPS: Vec<str> = ["properties", "patternProperties", "$$defs", "definitions", "dependentSchemas", "headers", "content", "responses", "examples", "callbacks", "paths", "webhooks", "variables", "encoding", "links", "mapping", "additionalOperations"]
+/// Keys with values of the API itself, which mark nothing.
+const PLAIN_VALUES: Vec<str> = ["example", "default", "enum", "const", "value", "dataValue"]
+
+/// The maps of the file that say something about the API, without those of names.
+fn Spec.telling_maps(s: Spec) -> Vec<yaml.NodeId> {
+    let out: Vec<yaml.NodeId> = Vec.new()
+    // Each node with whether it is a map of names, once for each of the two.
+    let seen: Set<u64> = Set.new()
+    let next: Vec<(yaml.NodeId, bool)> = [(s.root, false)]
+    let at: u64 = 0u64
+    while at < next.len() {
+        let (id, names) = next[at]
+        at += 1u64
+        if !seen.insert(id.idx.to_u64() * 2u64 + (if names { 1u64 } else { 0u64 })) { continue }
+        for one in s.items(id) { next.push((one, false)) }
+        if !s.is_map(id) { continue }
+        if !names { out.push(id) }
+        for (key, value) in s.pairs(id) {
+            if names {
+                next.push((value, false))
+                continue
+            }
+            if key.starts_with("x-") || PLAIN_VALUES.contains(key) { continue }
+            if key == "components" && id == s.root { for (_, part) in s.pairs(value) { next.push((part, true)) } } else { next.push((value, NAMED_MAPS.contains(key) && s.is_map(value))) }
+        }
+    }
+    out
+}
+
 /// Find everything internal, before anything else reads the file. Whether there was any.
 priv fn find_secrets(mut s: Spec) -> bool {
     let count = s.doc.node_count()
     let hide: Vec<bool> = Vec.with_capacity(count)
-    // The maps with names of fields: a field `items` is no list.
-    let named: Vec<bool> = Vec.with_capacity(count)
-    for _ in 0u64..count {
-        hide.push(false)
-        named.push(false)
-    }
-    let maps: Vec<yaml.NodeId> = Vec.new()
-    for i in 0u64..count {
-        let id = yaml.NodeId { idx: i.to_u32() }
-        if !(s.doc.kind(id) is .Map) { continue }
-        maps.push(id)
-        if s.at(id, "properties") is .Some(fields) { named[fields.idx.to_u64()] = true }
-    }
+    for _ in 0u64..count { hide.push(false) }
+    let maps = s.telling_maps()
     let found = false
     for id in maps {
-        if s.internal_node(id, named) {
+        if s.internal_node(id) {
             hide[id.idx.to_u64()] = true
             found = true
         }
@@ -335,7 +364,7 @@ priv fn find_secrets(mut s: Spec) -> bool {
             let list = s.at(id, key) ?? continue
             let inside = s.items(list)
             for (_, one) in s.pairs(list) { inside.push(one) }
-            for one in inside { if s.is_map(one) && s.has_internal_type(one, named) { hide[one.idx.to_u64()] = true } }
+            for one in inside { if s.is_map(one) && s.has_internal_type(one) { hide[one.idx.to_u64()] = true } }
         }
     }
     for tag in s.items_at(s.root, "tags") { if hide[tag.idx.to_u64()] { s.hidden_tags.insert(s.text(tag, "name")) } }
@@ -346,31 +375,50 @@ priv fn find_secrets(mut s: Spec) -> bool {
     found
 }
 
-/// Whether `id`, what it refers to, or what a list of it has in it is marked `x-internal`.
-fn Spec.internal_node(s: Spec, id: yaml.NodeId, named: Vec<bool>, depth: u64 = 0u64) -> bool {
-    if named[s.real(id).idx.to_u64()] { return false }
+/// Whether `id` is marked `x-internal`, or what it refers to, or all that it can be.
+fn Spec.internal_node(s: Spec, id: yaml.NodeId, depth: u64 = 0u64) -> bool {
     if s.flag(id, "x-internal") { return true }
     let ignored: Vec<str> = Vec.new()
     let (at, _) = s.follow(id, mut ignored)
     if s.flag(at, "x-internal") { return true }
-    depth < 4u64 && s.at(at, "items") is .Some(item) && s.is_map(item) && s.internal_node(item, named, depth + 1u64)
+    if depth >= 4u64 { return false }
+    if s.at(at, "items") is .Some(item) && s.is_map(item) { return s.internal_node(item, depth + 1u64) }
+    if s.at(at, "properties") is .Some(_) { return false }
+    // A type is often put in one of these alone, to say more about it.
+    for key in ["allOf", "oneOf", "anyOf"] {
+        let parts = s.items_at(at, key).filter(|one| s.text(one, "type") != "null")
+        if parts.is_empty() { continue }
+        return for one in parts { if !s.internal_node(one, depth + 1u64) { break false } } else { true }
+    }
+    false
 }
 
 /// Whether the type of a parameter, a header, or a kind of content is internal.
-fn Spec.has_internal_type(s: Spec, id: yaml.NodeId, named: Vec<bool>) -> bool {
+fn Spec.has_internal_type(s: Spec, id: yaml.NodeId) -> bool {
     let ignored: Vec<str> = Vec.new()
     let (at, _) = s.follow(id, mut ignored)
-    for key in ["schema", "itemSchema"] { if s.at(at, key) is .Some(of) && s.internal_node(of, named) { return true } }
+    for key in ["schema", "itemSchema"] { if s.at(at, key) is .Some(of) && s.internal_node(of) { return true } }
     // The type of a parameter can also stand in its content.
-    if s.at(at, "in") is .Some(_) { for (_, media) in s.pairs_at(at, "content") { if s.at(media, "schema") is .Some(of) && s.internal_node(of, named) { return true } } }
+    if s.at(at, "in") is .Some(_) { for (_, media) in s.pairs_at(at, "content") { if s.at(media, "schema") is .Some(of) && s.internal_node(of) { return true } } }
     false
 }
 
-/// Whether a text of the file names an internal field.
+/// Whether a text of the file has an internal field with its value in it, as `name=1`, `"name": 1`, or `<name>`.
 fn Spec.tells(s: Spec, text: str) -> bool {
-    if s.internal { for name in s.secrets.items_view() { if text.contains(name) { return true } } }
+    if !s.internal { return false }
+    for name in s.secrets.items_view() {
+        let from: u64 = 0u64
+        while !name.is_empty() && find_from(text, from, name) is .Some(at) {
+            from = at + name.len()
+            let inside = at > 0u64 && is_word_byte(text.byte(at - 1u64))
+            let end = text.skip_bytes(from, { b => b == '"' || b == '\'' || b == ' ' || b == '\\' })
+            if !inside && end < text.len() && (text.byte(end) == '=' || text.byte(end) == ':' || text.byte(end) == '>') { return true }
+        }
+    }
     false
 }
+
+priv fn is_word_byte(b: u8) -> bool { is_ascii_alpha(b) || is_ascii_digit(b) || b == '_' || b == '-' || b >= 0x80u8 }
 
 priv fn op_title(s: Spec, node: yaml.NodeId, method: str, path: str, id: str) -> str {
     let summary = s.text(node, "summary").replace("\n", " ").trim().clone()

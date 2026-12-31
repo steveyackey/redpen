@@ -57,10 +57,11 @@ To write more about one endpoint, write a page of your own and link to it from t
 
 ## What works, and what doesn't
 
-redpen reads OpenAPI 3.0, 3.1, and 3.2, in YAML or JSON. When something is wrong, the build stops before it writes anything and says where.
+redpen reads OpenAPI 3.0, 3.1, and 3.2, in YAML or JSON. When the file is missing, has a mistake, or has no endpoints, the build stops before it writes anything and says what to correct, so a mistake never takes your pages offline.
 
 - **Swagger 2.0** has to be converted once: `npx swagger2openapi swagger.json -o openapi.yaml`.
 - **Several files** that refer to each other have to become one: `npx @redocly/cli bundle openapi.yaml -o bundled.yaml`. A [hook](hooks.md) can do that before each build, and also run the program that writes the file from your code.
+- **Very large endpoints:** a page shows up to 4,000 fields. `redpen check` names an endpoint that has more.
 - **Links in descriptions** that start with `/` lead to your own site. `redpen check` tells you about those that lead nowhere.
 - **Your own page** can't have the address of an endpoint. The build stops and names both.
 

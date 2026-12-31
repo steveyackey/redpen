@@ -206,34 +206,47 @@ priv fn settle_api_html(html: str, level: u64, links: Map<str, str>) -> str {
 
 /// The same for the Markdown of a page: links lead where those of the page do.
 priv fn settle_api_markdown(text: str, links: Map<str, str>) -> str {
-    let out = std.text.with_capacity(text.len() + 64u64)
-    let done: u64 = 0u64
-    let spots = link_spots(text)
-    for (from, to) in spots {
-        if from < done { continue }
+    // What to put in place of which bytes. A picture can stand in the label of a link.
+    let edits: Vec<(u64, u64, str)> = Vec.new()
+    for (from, to) in link_spots(text) {
         let href = decode_entities(text[from..to].clone())
         let there = api_href(href, links)
         if there == href { continue }
-        if there.is_empty() && inline_link(text, from, to) is .Some((start, label_end, end)) && start >= done {
-            out.push(text[done..start])
-            out.push(text[start + (if text.byte(start) == '!' { 2u64 } else { 1u64 })..label_end])
-            done = end
-            continue
+        if there.is_empty() && inline_link(text, from, to) is .Some((start, label_end, end)) {
+            edits.push((start, start + (if text.byte(start) == '!' { 2u64 } else { 1u64 }), ""))
+            edits.push((label_end, end, ""))
+        } else if !there.is_empty() { edits.push((from, to, there)) } else if text[0u64..from].ends_with(": ") {
+            // A definition, such as `[name]: address`.
+            edits.push((from, to, "#"))
         }
+    }
+    edits.sort_by { a, b => a.0.cmp(b.0) }
+    let out = std.text.with_capacity(text.len() + 64u64)
+    let done: u64 = 0u64
+    for (from, to, put) in edits {
+        if from < done { continue }
         out.push(text[done..from])
-        out.push(if there.is_empty() { "#" } else { there })
+        out.push(put)
         done = to
     }
     out.push(text[done..text.len()])
     out
 }
 
-/// Where the link `[label](href)` or image with its address from `from` to `to` starts, where its label ends,
-/// and where it ends.
+/// Where the link `[label](href "title")` or image with its address from `from` to `to` starts, where its
+/// label ends, and where it ends.
 priv fn inline_link(s: str, from: u64, to: u64) -> Option<(u64, u64, u64)> {
-    let open = if from > 0u64 && s.byte(from - 1u64) == '<' { from - 1u64 } else { from }
+    let framed = from > 0u64 && s.byte(from - 1u64) == '<'
+    let open = if framed { from - 1u64 } else { from }
     if open < 3u64 || s.byte(open - 1u64) != '(' || s.byte(open - 2u64) != ']' { return .None }
-    let end = find_from(s, to, ")") ?? return .None
+    let end = s.skip_bytes(if framed { to + 1u64 } else { to }, { b => is_ws(b) })
+    if end < s.len() && (s.byte(end) == '"' || s.byte(end) == '\'' || s.byte(end) == '(') {
+        let mark = if s.byte(end) == '(' { ')' } else { s.byte(end) }
+        end += 1u64
+        while end < s.len() && s.byte(end) != mark { end += if s.byte(end) == '\\' { 2u64 } else { 1u64 } }
+        end = s.skip_bytes(std.num.min(end + 1u64, s.len()), { b => is_ws(b) })
+    }
+    if end >= s.len() || s.byte(end) != ')' { return .None }
     let deep: u64 = 1u64
     let at = open - 2u64
     while at > 0u64 && deep > 0u64 {

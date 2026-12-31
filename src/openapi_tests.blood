@@ -234,6 +234,9 @@ const HUSHED: Vec<(str, str)> = [
     ("beside the reference of a choice", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {oneOf: [{type: integer}, {$$ref: '#/components/schemas/Two', x-internal: true}]}}}}}}"),
     ("beside the reference of a part", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {allOf: [{type: object}, {$$ref: '#/components/schemas/Two', x-internal: true}]}}}}}}"),
     ("example as a plain text", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/components/schemas/Open'}, example: hushField=1}}}}}"),
+    ("field with the name properties", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {type: {type: string}, properties: {type: object, x-internal: true, description: hush, properties: {hush: {type: string}}}}}}}}}}"),
+    ("type in an allOf of its own", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {hush: {description: hush, allOf: [{$$ref: '#/components/schemas/HushType'}]}}}}}}}}"),
+    ("type or null", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {hush: {anyOf: [{$$ref: '#/components/schemas/HushType'}, {type: 'null'}]}}}}}}}}"),
     ("example of an entry", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/components/schemas/Open'}, examples: {a: {x-internal: true, value: hush}}}}}}}"),
     ("path in another place", "$$ref: '#/components/pathItems/Hush'\n    x-internal: true"),
 ]
@@ -275,4 +278,31 @@ test "openapi: a map takes in others with `<<`, and its own values win" {
     let lines: Vec<str> = Vec.new()
     for op in s.ops { lines.push("${op.title} ${s.groups[op.group].name} ${s.flag(op.node, "deprecated")}") }
     assert lines[0u64..2u64].to_vec() == ["Shared one false", "Own one true"]
+}
+
+test "openapi: names that are also words of OpenAPI hide nothing else" {
+    let s = spec_of("openapi: 3.0.0\npaths:\n  /a:\n    get:\n      parameters: [{$$ref: '#/components/parameters/page'}]\n      responses: {'200': {description: x, headers: {items: {x-internal: true, schema: {type: string}}, X-Pub: {schema: {type: string}}}, content: {application/json: {schema: {type: object, properties: {content: {type: object, properties: {schema: {type: string, x-internal: true}, shown1: {type: string}}}, headers: {type: object, properties: {schema: {type: string, x-internal: true}, shown2: {type: string}}}, parameters: {type: object, properties: {schema: {type: string, x-internal: true}, shown3: {type: string}}}}}}}}}\ncomponents: {parameters: {items: {name: hush, in: query, x-internal: true}, page: {name: page, in: query, schema: {type: integer}}}}\n")
+    let r = ApiReader.new()
+    let page = s.endpoint_page(s.ops[0], api_place(s, "/api/", Map.new()), mut r)
+    for name in ["page", "X-Pub", "content", "headers", "parameters", "shown1", "shown2", "shown3"] { assert page.html.contains("<code>$name</code>") }
+    assert !page.html.contains("<code>schema</code>") && !page.html.contains("hush") && r.problems.is_empty()
+}
+
+test "openapi: an example goes only when it has an internal field in it" {
+    let s = spec_of("openapi: 3.0.0\ncomponents: {schemas: {A: {type: object, properties: {id: {type: string, x-internal: true}}}}}\n")
+    for text in ["Madrid", "valid", "https://example.com/video", "id", "paid: yes", "grid=1", "an id of a thing"] { assert !s.tells(text) }
+    for text in ["id=1", "{\"id\": 1}", "{\\\"id\\\": 1}", "<id>1</id>", "a=1&id=2", "id : 3"] { assert s.tells(text) }
+}
+
+test "openapi: maps that take in each other a million times end soon" {
+    let text = "openapi: 3.0.0\nx-a: &a {summary: Deep}\n"
+    let before = "a"
+    for name in ["b", "c", "d", "e", "f", "g", "h"] {
+        text.push("x-$name: &$name {$name: 1, <<: [")
+        for i in 0u64..80u64 { text.push("${if i > 0u64 { ", " } else { "" }}*$before") }
+        text.push("]}\n")
+        before = name.clone()
+    }
+    text.push("paths: {/a: {get: {<<: *h}}}\n")
+    assert spec_of(text).ops[0].title == "Deep"
 }
