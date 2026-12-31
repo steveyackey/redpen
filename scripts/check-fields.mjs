@@ -167,7 +167,7 @@ post_fields:
   const plain = path.join(work, "plain");
   execFileSync(redpen, ["new", plain], { stdio: "ignore" });
   const post = (name) => path.join(plain, `content/posts/${name}.md`);
-  for (const [name, front] of [["one", "author: Ann Lee\nfeatured: true\n"], ["two", "author: Bob\nfeatured:\n"]]) fs.writeFileSync(post(name), `---\ntitle: ${name}\ndescription: D\ndate: 2026-01-01\n${front}---\n\nWords.\n`);
+  for (const [name, front] of [["one", "author: Ann Lee\nfeatured: true\nlabels: [a]\n"], ["two", "author: Bob\nfeatured:\nlabels:\n"]]) fs.writeFileSync(post(name), `---\ntitle: ${name}\ndescription: D\ndate: 2026-01-01\n${front}---\n\nWords.\n`);
   await open(plain, "content/posts/two.md");
   await settled("content/posts/two.md");
   await click(field("author", " input"));
@@ -177,6 +177,11 @@ post_fields:
   for (let i = 0; i < 100 && !fs.readFileSync(post("two"), "utf8").includes("ann lee"); i++) await sleep(50);
   expect("the name as typed, in place of the other", fs.readFileSync(post("two"), "utf8").split("\n").filter((line) => /^(author|featured)/.test(line)), ["author: ann lee", "featured:"]);
   expect("an empty field stays text", await run(`return ${field("featured", " input")}.type`), "text");
+  await click(field("labels", " input"));
+  await type("zz");
+  await press("Tab");
+  for (let i = 0; i < 100 && !fs.readFileSync(post("two"), "utf8").includes("zz"); i++) await sleep(50);
+  expect("an empty field takes the text as it is", fs.readFileSync(post("two"), "utf8").includes("\nlabels: zz\n"), true);
   expect("no marks", await run('return document.querySelectorAll(".needs, .fixed").length'), 0);
 } catch (error) {
   expect("the check", error.message, "no error");

@@ -4552,7 +4552,7 @@ function otherField(name, fixed = false) {
     control = toggle(words(name), !!value, set);
   } else if (name === 'author' && people.length && (Array.isArray(value) ? value.every((item) => typeof item !== 'object') : typeof (value ?? '') !== 'object')) {
     control = grouped('Author', chips('Author', [value ?? []].flat().map(String).filter(Boolean), valuesOf(name), (values) => set(values.length > 1 ? values : values[0] ?? null), people, true));
-  } else if ((value ?? null) === null && type === 'list') {
+  } else if (fixed && (value ?? null) === null && type === 'list') {
     control = grouped(words(name), chips(words(name), [], valuesOf(name), (values) => set(values.length ? values : null), allowed));
   } else if (Array.isArray(value) && value.every((item) => typeof item !== 'object')) {
     control = grouped(words(name), chips(words(name), value.map(String), valuesOf(name), (values) => set(values.length ? values : null), allowed));
