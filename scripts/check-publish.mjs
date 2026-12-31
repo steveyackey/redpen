@@ -1,0 +1,192 @@
+// Putting a site online from the visual editor, in headless Chrome with real clicks, real Git, and a folder as the
+// remote: the question in the terminal, a draft, somebody else who was faster, the same text on both sides, and a
+// push that is refused. Usage: node scripts/check-publish.mjs path/to/redpen   (CHROME=path/to/chrome for another)
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { freePort, sleep } from "./browser.mjs";
+import { editorCheck } from "./editor-check.mjs";
+
+const { redpen, work, run, size, press, open, stop, until, expect, click, row, button, settled, end } = await editorCheck("publish", 2);
+const site = path.join(work, "site"), other = path.join(work, "other"), online = path.join(work, "online.git");
+fs.writeFileSync(path.join(work, "gitconfig"), "[user]\n\tname = T\n\temail = t@t.example\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n");
+Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(work, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: path.join(work, "settings") });
+// The editor's own files, to see that none is left.
+const temporary = path.join(work, "tmp");
+fs.mkdirSync(temporary);
+process.env.TMPDIR = temporary;
+const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+const post = (title, body, more = "") => `---\ntitle: ${title}\ndate: 2026-01-01\n${more}---\n\n${body}\n`;
+const file = (name) => path.join(site, "content/posts", name);
+const text = () => run('return document.querySelector("#dialog").open ? document.querySelector("#dialog").innerText : ""');
+const says = (words, what = words) => until(what, `return document.querySelector("#dialog").open && document.querySelector("#dialog").innerText.includes(${JSON.stringify(words)})`, 15000);
+const toast = (words) => until("the message " + words, `return document.querySelector("#toasts").textContent.includes(${JSON.stringify(words)})`, 15000);
+const rows = () => run('return [...document.querySelectorAll("#dialog .rows li")].map((one) => one.innerText.replace(/\\n+/g, " | "))');
+const publish = 'document.querySelector("#publish")';
+const close = () => click('document.querySelector("#dialog [aria-label=Close]")');
+
+/** Answer the question in a terminal. Returns what stood there. */
+async function answer(word) {
+  const child = spawn("script", ["-qec", `'${redpen}' edit '${site}' --allow-publish --no-open -p ${await freePort()}`, "/dev/null"], { stdio: ["pipe", "pipe", "ignore"] });
+  let out = "";
+  child.stdout.on("data", (data) => { out += data; if (out.includes("[y/N]") && word) { child.stdin.write(word + "\n"); word = ""; } });
+  for (let i = 0; i < 100 && !out.includes("editing "); i++) await sleep(50);
+  child.kill();
+  return out;
+}
+
+try {
+  await size(1280, 800);
+  execFileSync(redpen, ["new", site], { stdio: "ignore" });
+  fs.writeFileSync(file("one.md"), post("One", "First.\n\nSecond."));
+  fs.writeFileSync(file("idea.md"), post("Idea", "Not yet.", "draft: true\n"));
+  git(work, "init", "--quiet", "--bare", online);
+  git(site, "init", "--quiet");
+  git(site, "add", "--all");
+  git(site, "commit", "--quiet", "--message", "start");
+  git(site, "remote", "add", "origin", online);
+  git(site, "push", "--quiet", "--set-upstream", "origin", "main");
+  git(work, "clone", "--quiet", online, other);
+
+  // ---- Nobody allowed it ------------------------------------------------------------------------------
+  await open(site, "content/posts/one.md");
+  await settled("content/posts/one.md");
+  await sleep(300);
+  expect("no button for a page that is published", await run(`return ${publish}.hidden`), true);
+  await stop();
+  const asked = await answer("n");
+  expect("the question names the place", [site, "main", online].every((one) => asked.includes(one)), true);
+  await open(site, "content/posts/one.md");
+  await settled("content/posts/one.md");
+  await sleep(300);
+  expect("a no is a no", await run(`return ${publish}.hidden`), true);
+  await stop();
+  await answer("y");
+
+  // ---- A draft goes online ----------------------------------------------------------------------------
+  await open(site, "content/posts/idea.md");
+  await settled("content/posts/idea.md");
+  await until("the button is there", `return !${publish}.hidden`);
+  fs.writeFileSync(file("two.md"), post("Two", "Another."));
+  fs.writeFileSync(path.join(site, "notes.txt"), "mine");
+  await click(publish);
+  await says("Put online");
+  expect("the list", await rows(), ["Idea | content/posts/idea.md | New on the site", "Two | content/posts/two.md | New"]);
+  await press("Escape", "Escape", 27);
+  await sleep(300);
+  expect("nothing happened yet", [fs.readFileSync(file("idea.md"), "utf8").includes("draft: true"), git(online, "log", "--format=%s", "main")], [true, "start"]);
+  await click(publish);
+  await says("Put online");
+  await click(button("Put online", "#dialog"));
+  await toast("It is on its way.");
+  expect("what is online", [git(online, "log", "--format=%s", "main"), git(online, "show", "--name-only", "--format=", "main")], ["Update “Idea” and 1 more file\nstart", "content/posts/idea.md\ncontent/posts/two.md"]);
+  expect("the page is no draft there", git(online, "show", "main:content/posts/idea.md").includes("draft: true"), false);
+  await click(publish);
+  await says("Everything is online.");
+  await close();
+
+  // ---- Somebody else was faster, while there is unsaved text ----------------------------------------------
+  const theirs = (name, body) => { git(other, "pull", "--quiet"); fs.writeFileSync(path.join(other, "content/posts", name), body); git(other, "commit", "--quiet", "--all", "--message", "theirs"); git(other, "push", "--quiet"); };
+  theirs("two.md", post("Two", "Theirs."));
+  await click(row("One"));
+  await settled("content/posts/one.md");
+  await run('const doc = document.querySelector("#page").contentDocument; const p = doc.querySelector("[data-rp-root] p"); p.firstChild.data = "First, mine."; p.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" })); return 1');
+  await click(publish);
+  await says("Put online");
+  expect("the text on the screen is saved first", fs.readFileSync(file("one.md"), "utf8").includes("First, mine."), true);
+  await click(button("Put online", "#dialog"));
+  await says("Somebody else put changes online meanwhile.");
+  await says("Put online");
+  expect("theirs is named, and mine is in the list", [(await text()).includes("Two"), await rows(), fs.readFileSync(file("two.md"), "utf8").includes("Theirs.")], [true, ["One | content/posts/one.md | Changed"], true]);
+  await click(button("Put online", "#dialog"));
+  await until("both are online", 'return !document.querySelector("#dialog").open', 15000);
+  expect("both are there", [git(online, "show", "main:content/posts/one.md").includes("First, mine."), git(online, "show", "main:content/posts/two.md").includes("Theirs.")], [true, true]);
+
+  // ---- The same text on both sides -------------------------------------------------------------------------
+  theirs("one.md", post("One", "First, theirs.\n\nSecond."));
+  fs.writeFileSync(file("one.md"), post("One", "First, better.\n\nSecond."));
+  await sleep(500);
+  await click(publish);
+  await says("Put online");
+  await click(button("Put online", "#dialog"));
+  await says("Somebody else changed the same text as you");
+  expect("mine is as it was", fs.readFileSync(file("one.md"), "utf8"), post("One", "First, better.\n\nSecond."));
+  await close();
+  git(site, "pull", "--quiet", "--no-rebase", "--strategy-option", "ours", "--no-edit");
+
+  // ---- A push that is refused --------------------------------------------------------------------------------
+  const guard = path.join(online, "hooks/pre-receive");
+  fs.writeFileSync(guard, "#!/bin/sh\nsleep 1\necho Only on Mondays.\nexit 1\n", { mode: 0o755 });
+  await sleep(500);
+  await click(publish);
+  await says("Put online");
+  await click(button("Put online", "#dialog"));
+  await says("You can go on writing.");
+  // The server has time for others while Git works.
+  const before = Date.now();
+  await run('return (await fetch("/_redpen/api/site", { headers: { "X-Redpen-Edit": "1" } })).status');
+  expect("nothing waits for Git", Date.now() - before < 500, true);
+  await says("Only on Mondays.");
+  expect("it is not said to be online", (await text()).includes("Saved, but not online yet."), true);
+  fs.rmSync(guard);
+  await click(button("Try again", "#dialog"));
+  await says("Put online");
+  await click(button("Put online", "#dialog"));
+  await until("the next try works", 'return !document.querySelector("#dialog").open', 15000);
+  expect("it is online", git(online, "rev-parse", "main"), git(site, "rev-parse", "main"));
+  expect("a file outside the site was left alone", git(site, "status", "--porcelain"), "?? notes.txt");
+
+  // ---- The list says one thing, and the file another --------------------------------------------------------------
+  fs.writeFileSync(file("two.md"), post("Two", "Seen."));
+  await sleep(500);
+  await click(publish);
+  await says("Put online");
+  fs.writeFileSync(file("two.md"), post("Two", "Unseen."));
+  await click(button("Put online", "#dialog"));
+  await says("Something changed since you saw the list");
+  expect("the other text is not online", git(online, "show", "main:content/posts/two.md").includes("Unseen."), false);
+
+  // ---- The editor is closed while a hook of the repository works --------------------------------------------------
+  const hook = path.join(site, ".git/hooks/pre-commit");
+  fs.writeFileSync(hook, "#!/bin/sh\nsleep 6\n", { mode: 0o755 });
+  await says("Put online");
+  await click(button("Put online", "#dialog"));
+  await sleep(500);
+  await stop();
+  expect("it is still at work", git(online, "show", "main:content/posts/two.md").includes("Unseen."), false);
+  for (let i = 0; i < 200 && !git(online, "show", "main:content/posts/two.md").includes("Unseen."); i++) await sleep(50);
+  await sleep(200);
+  expect("it ended by itself, and left nothing behind", [git(online, "show", "main:content/posts/two.md").includes("Unseen."), fs.readdirSync(path.join(site, ".git")).filter((name) => name.endsWith(".lock")), git(site, "status", "--porcelain"), fs.readdirSync(temporary)], [true, [], "?? notes.txt", []]);
+  fs.rmSync(hook);
+  await open(site, "content/posts/one.md");
+  await settled("content/posts/one.md");
+  await until("the button is there again", `return !${publish}.hidden`);
+
+  // ---- A draft that Git ignores --------------------------------------------------------------------------------
+  fs.writeFileSync(path.join(site, ".git/info/exclude"), "secret.md\n");
+  fs.writeFileSync(file("secret.md"), post("Secret", "Mine.", "draft: true\n"));
+  await sleep(500);
+  await click(row("Secret"));
+  await settled("content/posts/secret.md");
+  await click(publish);
+  await says("Git was told to ignore these pages");
+  expect("it is not said to go", [await run(`return !!${button("Put online", "#dialog")}`), fs.readFileSync(file("secret.md"), "utf8").includes("draft: true")], [false, true]);
+  await close();
+
+  // ---- A site that doesn't build, and another remote -------------------------------------------------------------
+  fs.writeFileSync(file("bad.md"), post("Bad", "x", "template: none.html\n"));
+  await sleep(500);
+  await click(publish);
+  await says("none.html", "the reason why it can't go online");
+  expect("there is no way to do it", await run(`return !!${button("Put online", "#dialog")}`), false);
+  fs.rmSync(file("bad.md"));
+  await close();
+  git(site, "remote", "set-url", "origin", other);
+  await stop();
+  await open(site);
+  await until("the start page says so", 'return document.querySelector("#welcome").innerText.includes("The editor can’t put the site online")');
+  expect("there is no button", await run(`return ${publish}.hidden`), true);
+} catch (error) {
+  expect(error.message, await run('return { dialog: document.querySelector("#dialog").innerText, toasts: document.querySelector("#toasts").textContent }').catch(() => null), "");
+}
+await end("A site can be put online from the editor.");

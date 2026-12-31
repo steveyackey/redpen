@@ -601,6 +601,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         if action == "trash" { return trash_list(p) }
         if action == "update" { return update_offer(mut p)? }
         if action == "hooks" { return json_reply(200u16, hooks_value(p.hooks)) }
+        if action == "publish" { return json_reply(200u16, publish_value(p.publish)) }
         if action == "problems" {
             let m: Map<str, Value> = Map.new()
             m.insert("problems", broken_value(shown_broken_links(mut p).filter(|b| b.path.ends_with(".md"))))
@@ -627,6 +628,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if action == "upload" { return upload_image(mut p, query_value(r.query, "name"), r.body)? }
     let input = json_value(std.json.Value.parse_bytes(r.body.view_of())?)
     p.asking = value_str_or(input, "id", "")
+    if action == "publish" { return start_publishing(mut p, input)? }
     if action == "render" {
         let raw = p.cfg.allow_raw_html || value_bool_or(input, "raw_html", false)
         let text = copied_links(p, value_str_or(input, "markdown", ""), value_str_or(input, "from", ""), value_str_or(input, "path", ""))
