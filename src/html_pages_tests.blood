@@ -1,7 +1,7 @@
 /// Pages written in HTML: `content/pages/x.html`.
 namespace redpen
 
-const HP_PAGE: str = "---\ntitle: Pricing\ndescription: What it costs\n---\n<style>.plans{color:red}</style>\n<section class=\"plans\">\n\n    <h2 id=\"plans\">Plans *now*</h2>\n    <a href=\"about.md#x\">Ab<b>out</b> us</a> {{ page.title }}\n<!-- hidden note -->\n<script>secretcode()</script>\n</section>\n"
+const HP_PAGE: str = "---\ntitle: Pricing\ndescription: What it costs\n---\n<style>.plans{color:red}</style>\n<section class=\"plans\">\n\n    <h2 id=\"plans\">Plans *now*</h2>\n    <a href=\"about.md#x\">Ab<b>out</b> us</a> {{ page.title }}\n<!-- hidden note <h2 id=\"gone\">hidden note</h2> -->\n<script>secretcode('<a href=\"about.md\">x</a>')</script>\n</section>\n"
 
 test "html pages: the file is the content of a page in the site's design" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
@@ -20,7 +20,7 @@ test "html pages: the file is the content of a page in the site's design" {
             assert html.starts_with("<html><head><title>Pricing</title>")
             // As it is written, without Markdown, shortcodes, or template values. Links to files lead to pages.
             assert html.contains("\n\n    <h2 id=\"plans\">Plans *now*</h2>\n    <a href=\"$at/about/#x\">Ab<b>out</b> us</a> {{ page.title }}\n")
-            assert html.contains("<script>secretcode()</script>")
+            assert html.contains("<script>secretcode('<a href=\"about.md\">x</a>')</script>") && !html.contains("#gone")
             assert std.sys.Fs.read_text("$root/public/more/index.html")?.contains("<h1>More</h1><p><a href=\"$at/about/\">Bare</a></p>\n<table><tr><td>Outer<table><tr><td>Inner</td></tr></table></td><td><pre><code>x</code></pre></td></tr></table>")
             assert std.sys.Fs.read_text("$root/public/sitemap.xml")?.contains("$base/pricing/</loc>")
             assert std.sys.Fs.read_text("$root/public/llms.txt")?.contains("Pricing")
