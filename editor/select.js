@@ -8,6 +8,8 @@ let lastChosen = null;
 const choosing = () => !!chosenPages && !app.listing;
 /** Changes to more pages than this ask first. */
 const MANY = 5;
+/** Pages that were selected with all others of the wide list, so nobody expects to see each of them. */
+let takenAll = new Set();
 /** The pages the list is about now, also those behind a "Show more" button. */
 let inList = [];
 
@@ -25,6 +27,8 @@ function stopChoosing() {
   if (app.listing) {
     chosenPages.clear();
     markChosen();
+    // The button that was pressed is gone.
+    if (document.activeElement === document.body) (listed.every.disabled ? listed.input : listed.every).focus({ preventScroll: true });
     return;
   }
   chosenPages = null;
@@ -54,8 +58,8 @@ function choiceBox(doc, label) {
 /** A row of the bar with a box to check. */
 const choiceRow = (doc, className, ...content) => h('label', { className, title: doc.path }, choiceBox(doc), ...content);
 
-/** Selected pages without a row in the bar now, because of a search or in a closed group, or that a filter keeps out of the wide list. */
-const awayFrom = (docs) => { const shown = new Set(app.listing ? inList.map((doc) => doc.path) : boxesNow().map((box) => box.value)); return docs.filter((doc) => !shown.has(doc.path)); };
+/** Selected pages without a row in the bar now, because of a search or in a closed group, or in the wide list, because of a filter or below its last row. */
+const awayFrom = (docs) => { const shown = new Set([...boxesNow().map((box) => box.value), ...(app.listing ? inList.map((doc) => doc.path).filter((path) => takenAll.has(path)) : [])]); return docs.filter((doc) => !shown.has(doc.path)); };
 
 /** What can be done with the selection, in the place of the buttons under the list. */
 function drawChoice() {
@@ -65,6 +69,7 @@ function drawChoice() {
   const bar = app.listing ? listed.bar : $('selection');
   const there = new Map(app.site.docs.map((doc) => [doc.path, doc]));
   for (const path of chosenPages) if (!there.has(path)) chosenPages.delete(path);
+  for (const path of takenAll) if (!chosenPages.has(path)) takenAll.delete(path);
   const docs = [...chosenPages].map((path) => there.get(path));
   const drafts = docs.filter((doc) => doc.draft).length;
   const away = awayFrom(docs).length;
@@ -77,7 +82,7 @@ function drawChoice() {
     action('publish', 'Publish', drafts, () => confirmMany('publish', docs.filter((doc) => doc.draft))), action('unpublish', 'Unpublish', docs.length - drafts, () => confirmMany('unpublish', docs.filter((doc) => !doc.draft))),
     action('trash', 'Move to trash', docs.length, () => confirmMany('trash', docs), 'danger')];
   if (app.listing) bar.replaceChildren(
-    h('div', { role: 'status' }, docs.length ? h('strong', {}, docs.length + ' selected') : h('span', { className: 'muted' }, inList.length < listed.total ? inList.length + ' of ' + listed.total : plural(inList.length, nounOf())), docs.length && away ? h('small', {}, away + ' not shown in the list') : null),
+    h('div', { role: 'status' }, docs.length ? h('strong', {}, docs.length + ' selected') : h('span', { className: 'muted' }, listed.count < listed.total ? listed.count + ' of ' + listed.total : plural(listed.count, nounOf())), docs.length && away ? h('small', {}, away + ' not shown in the list') : null),
     ...(docs.length ? [h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Select none'), ...actions] : []));
   else bar.replaceChildren(
     h('div', { className: 'row' }, h('div', { role: 'status' }, h('strong', {}, docs.length ? docs.length + ' selected' : 'Select pages'), away ? h('small', {}, away + ' not shown in the list') : docs.length === 1 && inList.length > 2 && matchMedia('(hover: hover)').matches ? h('small', {}, 'Shift+click selects a range') : null), h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Done')),

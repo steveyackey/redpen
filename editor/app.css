@@ -193,7 +193,8 @@ iframe { color-scheme: light dark; }
 #welcome:not(.wide) .quiet { margin: .25rem 0 0 -.75rem; }
 
 /* The wide list. What it leaves out follows its own width, because the bar on the left can be open or not. */
-.listing { container-type: inline-size; padding: 1.5rem 2rem; }
+#welcome.wide { scroll-padding-block: 4rem; }
+.listing { container-type: inline-size; display: flex; flex-direction: column; padding: 1.5rem 2rem; }
 .listing .narrow, .listing .filters, .listing .choice { display: flex; align-items: center; gap: .5rem; }
 .listing .narrow { flex-wrap: wrap; }
 .listing .narrow > input { flex: 1 1 14rem; max-width: 20rem; }
@@ -201,7 +202,7 @@ iframe { color-scheme: light dark; }
 .listing select { width: auto; max-width: 12rem; }
 .listing select.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 550; }
 /* It stays in sight, and is as high without a selection as with one, so that no row moves under the mouse. */
-.listing .choice { position: sticky; z-index: 2; top: 0; height: 3.25rem; overflow-x: auto; background: var(--surface); scrollbar-width: none; }
+.listing .choice { position: sticky; z-index: 2; top: 0; height: 3.25rem; flex: none; background: var(--surface); }
 .listing .choice [role="status"] { display: grid; min-width: max-content; margin-right: .5rem; }
 .listing .choice button { flex: none; }
 .listing table { width: 100%; border-collapse: collapse; }
@@ -219,9 +220,14 @@ iframe { color-scheme: light dark; }
 .listing .found b { color: var(--text); }
 .listing .when { display: none; font-weight: 400; }
 .listing .rest { padding: .75rem .5rem; }
+@container (max-width: 50rem) {
+  /* Below the rows, where it can grow without moving them. */
+  .listing .choice { order: 1; top: auto; bottom: 0; height: auto; min-height: 3.25rem; flex-wrap: wrap; padding-block: .5rem; border-top: 1px solid var(--line); }
+}
 @container (max-width: 44rem) {
   .listing .more { display: none; }
   .listing .when { display: block; }
+  .listing th .when { display: inline; margin-left: .75rem; }
 }
 
 #details { overflow-y: auto; scrollbar-width: thin; }

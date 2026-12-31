@@ -23,6 +23,19 @@ test "editor: words in the text of pages are found" {
     }
 }
 
+test "editor: a list gets all pages with the words, the search only the best" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-find-all")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        for i in 0u64..70u64 { pv_write(root, "posts/z$i.md", "title: Z$i\ndate: 2026-01-02", "A zebra.")? }
+        let p = Preview.open(root, true)
+        assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/text?q=zebra", "").1, "items")) == 50
+        assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/text?q=zebra&all=1", "").1, "items")) == 70
+    }
+}
+
 test "editor: tags, publishing, and the trash work on several pages with one undo" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-many")?

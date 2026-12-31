@@ -225,6 +225,7 @@ const app = {
     this.site = site;
     this.docs = site.docs_version;
     this.language = site.language;
+    if (this.listing) Object.assign(this.listing, { docs: this.docs, lang: this.language });
     this.findBroken();
     $('site-title').textContent = this.site.title;
     $('trash').hidden = !this.site.trash;
@@ -344,6 +345,14 @@ const app = {
     if (turn !== this.turn) return;
     this.forget();
     setListing(listing);
+    if (listing && (listing.docs !== this.docs || listing.lang !== this.language)) {
+      frame.hidden = $('source').hidden = true;
+      const before = { docs: this.docs, language: this.language };
+      Object.assign(this, { docs: listing.docs, language: listing.lang });
+      try { await this.loadSite(); } catch (error) { Object.assign(this, before); toast(error.message); }
+      if (turn !== this.turn) return;
+      this.address();
+    }
     drawTree();
     drawDetails();
     welcome();
@@ -1886,7 +1895,7 @@ $('publish').onclick = () => {
 };
 $('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('input, button')).focus(); };
 $('replace').onclick = () => replaceDialog($('filter').value.trim());
-$('as-list').onclick = () => { location.hash = listingLink({ show: 'All pages', q: $('filter').value.trim() }); };
+$('as-list').onclick = () => { location.hash = listLink({ show: 'All pages', q: $('filter').value.trim() }); };
 $('new').onclick = () => newDialog(app.doc?.kind ?? { Pages: 'page', Docs: 'doc' }[app.listing?.show]);
 $('labels').onclick = () => labelsDialog();
 $('trash').onclick = () => trashDialog();

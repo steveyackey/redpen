@@ -223,10 +223,17 @@ function recentPages() {
   const open = docs.has(app.doc?.path) ? [app.doc.path] : [];
   // What another program wrote since then comes first. What only moved up because a page is gone does not.
   const { recent } = app.site;
-  const known = recent.findIndex((path) => lastEdited.includes(path));
-  const written = recent.slice(0, known > 0 ? known : recent[0] === lastEdited[0] ? 0 : 1);
+  // From the end, the pages nobody touched are in the order they had.
+  let written = recent.length;
+  let before = Infinity;
+  while (written && recent.some((path) => lastEdited.includes(path))) {
+    const at = lastEdited.indexOf(recent[written - 1]);
+    if (at < 0 ? before < Infinity : at > before) break;
+    if (at >= 0) before = at;
+    written--;
+  }
   lastEdited = recent;
-  const all = [...new Set([...recentPaths.includes(open[0]) ? [] : open, ...written.filter((path) => !recentPaths.includes(path)), ...recentPaths, ...recent])].filter((path) => docs.has(path));
+  const all = [...new Set([...recentPaths.includes(open[0]) ? [] : open, ...recent.slice(0, written).filter((path) => !recentPaths.includes(path)), ...recentPaths, ...recent])].filter((path) => docs.has(path));
   recentPaths = all.slice(0, RECENT_PAGES);
   if (open.length && !recentPaths.includes(open[0])) recentPaths[RECENT_PAGES - 1] = open[0];
   return recentPaths.map((path) => docs.get(path));
@@ -235,9 +242,9 @@ function recentPages() {
 /** The way to a wide list, with how many pages it has. */
 function doorRow({ label, keep }) {
   const count = app.site.docs.filter(keep).length;
-  const link = '#?' + new URLSearchParams({ show: label });
+  const link = listLink({ show: label });
   // Back leads to where the list was left. The link leads to its top.
-  return count ? h('a', { href: link, className: 'page door', 'aria-current': app.listing?.show === label ? 'page' : undefined, onclick: () => spots.delete(link) }, h('span', {}, label), h('small', {}, String(count))) : null;
+  return count ? h('a', { href: link, className: 'page door', 'aria-current': app.listing?.show === label ? 'page' : undefined, onclick: () => { spots.delete(link); if (listed?.link === link) { $('welcome').scrollTop = 0; drawListing(); } } }, h('span', {}, label), h('small', {}, String(count))) : null;
 }
 
 const isThere = (doc) => doc.state !== 'missing';
@@ -387,7 +394,7 @@ function welcome() {
     updateLine(),
     online.message ? h('div', {}, h('p', { className: 'muted' }, 'The editor can’t put the site online: ' + plainWords(online.message))) : null,
     h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, app.language ? 'Nothing is in ' + languageName(app.language) + ' yet. Choose a page in the list to translate it.' : 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length || app.language ? 'Write something new' : 'Write the first page'))),
-    list('Drafts', drafts.slice(0, 6), drafts.length > 6 ? h('a', { className: 'button quiet', href: '#?show=Drafts' }, 'All ' + drafts.length + ' drafts') : null),
+    list('Drafts', drafts.slice(0, 6), drafts.length > 6 ? h('a', { className: 'button quiet', href: listLink({ show: 'Drafts' }) }, 'All ' + drafts.length + ' drafts') : null),
     list('Goes online next', next.slice(0, 6)),
     list('Last edited', edited),
     h('div', {}, h('button', { className: 'quiet', onclick: () => colorsDialog() }, 'Editor colors…'))].filter(Boolean));

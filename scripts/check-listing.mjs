@@ -21,7 +21,7 @@ const posts = [];
 for (let i = 0; i < 1000; i++) {
   const post = { path: `content/posts/p${i}.md`, title: `Post ${i} about ${["cash", "forms", "loans"][pick(3)]}`, date: `${2014 + pick(13)}-0${1 + pick(9)}-1${pick(10)}`, tags: tags.filter(() => !pick(4)), author: authors[pick(4)] ?? null, draft: !pick(50) };
   posts.push(post);
-  fs.writeFileSync(path.join(site, post.path), `---\ntitle: ${post.title}\ndate: ${post.date}\ntags: ${JSON.stringify(post.tags)}\n${post.author ? `author: ${post.author}\n` : ""}${post.draft ? "draft: true\n" : ""}---\n\nWords${i === 500 ? " with a wombat in them" : ""}.\n`);
+  fs.writeFileSync(path.join(site, post.path), `---\ntitle: ${post.title}\ndate: ${post.date}\ntags: ${JSON.stringify(post.tags)}\n${post.author ? `author: ${post.author}\n` : ""}${post.draft ? "draft: true\n" : ""}---\n\nWords${i === 500 ? " with a wombat in them" : ""}${i % 9 ? "" : ", and a zebra"}.\n`);
 }
 const config = path.join(site, "site.yaml");
 fs.writeFileSync(config, fs.readFileSync(config, "utf8").replace(/^author:.*\n/m, ""));
@@ -78,6 +78,16 @@ try {
   for (const letter of "wombat") await send("Input.insertText", { text: letter });
   await until("a page is found by its text", 'return document.querySelector("#welcome tbody .found b")?.textContent === "wombat"');
   expect("the page with the word in its text", [await rows(), await run("return document.activeElement.value")], [["content/posts/p500.md"], "wombat"]);
+  // Filters count what a search finds in the text too, however much that is.
+  const zebras = posts.filter((post, i) => !(i % 9));
+  for (const author of [null, ...authors]) {
+    await go(link("Posts", { q: "zebra", ...author && { author } }));
+    const some = author ? zebras.filter((post) => post.author === author) : zebras;
+    await until("zebras of " + author, `return document.querySelector("#welcome [role=status]").innerText === "${some.length} of 1000"`);
+    for (const name of authors) expect(`the number at ${name} in a search`, await run(`return [...document.querySelectorAll("#welcome select[name=author] option")].some((o) => o.textContent === "${name} (${zebras.filter((post) => post.author === name).length})")`), true);
+  }
+  await go(link("Posts", { q: "zebra", sort: "title" }));
+  expect("a search in order of the titles", await rows(), zebras.map((post) => post.path).slice(0, 100));
   await click('document.querySelector("#filter")');
   await send("Input.insertText", { text: "Zoë" });
   const zoe = posts.filter((post) => post.author === "Zoë").length;
@@ -103,9 +113,35 @@ try {
   await until("the list again", 'return document.querySelector("#welcome .listing")?.checkVisibility()');
   await sleep(200);
   expect("the place in the list, and the selection, after going back", [Math.abs(await run('return document.querySelector("#welcome").scrollTop') - place) < 40, (await rows()).length > 100, (await says()).split("\n")[0]], [true, true, "1 selected"]);
+  expect("the keyboard is on the page it came from", await run("return document.activeElement.title"), next);
   await click(door("Drafts"));
   await until("the drafts", 'return document.querySelector("#welcome h1")?.textContent === "Drafts"');
   expect("another list starts without a selection", await says(), `${drafts} pages`);
+  await run("history.back()");
+  await until("the posts of Ana again", 'return document.querySelector("#welcome h1")?.textContent === "Posts"');
+  expect("the place after another list", Math.abs(await run('return document.querySelector("#welcome").scrollTop') - place) < 40, true);
+
+  // A selected page that is only behind "Show more" is named before anything happens to it.
+  await go(link("Posts", { sort: "title" }));
+  await click('document.querySelectorAll("#welcome tbody input")[0]');
+  await go(link("Posts", { sort: "-title" }));
+  expect("a selected page further down is counted", (await says()).split("\n"), ["1 selected", "1 not shown in the list"]);
+  const untouched = JSON.stringify(files());
+  for (const action of ["Unpublish", "Move to trash"]) {
+    await click(button(action, "#welcome .choice"));
+    await until("it is named before " + action, 'return document.querySelector("#dialog").open && document.querySelectorAll("#dialog li").length === 1');
+    await click(button("Cancel", "#dialog"));
+  }
+  expect("nothing happened to it", JSON.stringify(files()) === untouched, true);
+  await click('document.querySelector("#welcome th input")');
+  expect("all of them are no surprise", await says(), "1000 selected");
+  await click(button("Select none", "#welcome .choice"));
+
+  // The link in the bar leads to the top, also from the same list.
+  await go(link("Posts"));
+  await run('document.querySelector("#welcome").scrollTop = 1500');
+  await click(door("Posts"));
+  await until("the top of the list", 'return document.querySelector("#welcome").scrollTop === 0');
 
   // ---- Changes to exactly what is selected -------------------------------------------------------
   const few = { author: "Ben", year: "2020" };
@@ -118,6 +154,17 @@ try {
   expect("all pages of a filter", (await says()).split("\n")[0], `${chosen.length} selected`);
   expect("no row moves when something is selected", await run('return document.querySelector("#welcome tbody").getBoundingClientRect().top'), high);
   const before = JSON.stringify(files());
+  await click(button("Unpublish", "#welcome .choice"));
+  await until("many pages ask before they are unpublished", `return document.querySelector("#dialog").open && /^Unpublish \\d+ pages\\?$/.test(document.querySelector("#dialog h2").textContent)`);
+  await click(button(`Unpublish ${chosen.filter((post) => !post.draft).length} pages`, "#dialog"));
+  await until("they are drafts", 'return document.querySelector("#toasts").textContent.includes("Made drafts of")');
+  await until("the keyboard is still in the list", 'return document.activeElement?.name === "every"');
+  await click('document.querySelector("#welcome th input")');
+  await click(button("Publish", "#welcome .choice"));
+  await until("many pages ask before they are published", `return document.querySelector("#dialog").open && document.querySelector("#dialog h2").textContent === "Publish ${chosen.length} pages?"`);
+  await click(button("Cancel", "#dialog"));
+  await undo(before, "the drafts");
+  if (!await run('return document.querySelector("#welcome th input").checked')) await click('document.querySelector("#welcome th input")');
   await click(button("Move to trash", "#welcome .choice"));
   await until("many pages ask first", `return document.querySelector("#dialog").open && document.querySelector("#dialog h2").textContent.includes("Move ${chosen.length} pages to the trash?")`);
   expect("nothing changes before the answer", JSON.stringify(files()) === before, true);
@@ -162,10 +209,31 @@ try {
   await until("a page from outside in the bar", 'return document.querySelector("#tree").innerText.includes("Written by an agent")');
   expect("the rest of Recent stays in its order", await recent(), ["Written by an agent", ...was.slice(0, 6)]);
 
+  // Many at once, as from an agent or a pull.
+  await sleep(50);
+  for (let i = 0; i < 15; i++) { posts.push({ path: `content/posts/batch${i}.md` }); fs.writeFileSync(path.join(site, `content/posts/batch${i}.md`), `---\ntitle: Batch ${i}\ndate: 2020-01-01\n---\n\nText.\n`); }
+  await until("all of Recent is new", 'const s = [...document.querySelectorAll("#tree section")].find((s) => s.querySelector("h2")?.textContent === "Recent"); return [...s.querySelectorAll("a")].every((a) => a.innerText.startsWith("Batch"))');
+  // A box that is pressed while the list changes is still clicked.
+  await go(link("Posts", { author: "Ben" }));
+  const spot = await run('const r = document.querySelectorAll("#welcome tbody input")[3].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }');
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...spot, button: "left", buttons: 1, clickCount: 1 });
+  fs.appendFileSync(path.join(site, "content/posts/new.md"), "More.\n");
+  await sleep(800);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...spot, button: "left", clickCount: 1 });
+  await until("the pressed box is selected", 'return document.querySelector("#welcome [role=status]").innerText.startsWith("1 selected")');
+  await press("Escape", "Escape", 27);
+
   // An address from before a tag was renamed.
   await go(link("Posts", { tag: "Gone" }));
   await click(button("Show all of posts", "#welcome"));
   await until("all posts again", `return location.hash === ${JSON.stringify(link("Posts"))} && document.querySelectorAll("#welcome tbody tr").length === 100`);
+
+  // Two sections with one title stay two.
+  for (const dir of ["alpha", "beta"]) { fs.mkdirSync(path.join(site, "content/docs", dir, "setup"), { recursive: true }); fs.writeFileSync(path.join(site, "content/docs", dir, "setup/one.md"), "---\ntitle: One\n---\n\nText.\n"); }
+  await go(link("Docs"));
+  await until("both sections in the menu", 'const all = [...document.querySelectorAll("#welcome select[name=section] option")].map((o) => o.textContent); return all.some((o) => /alpha.setup \\(1\\)$/.test(o)) && all.some((o) => /beta.setup \\(1\\)$/.test(o))');
+  await go(link("Docs", { section: "doc/beta/setup" }));
+  await until("one of them", 'const all = document.querySelectorAll("#welcome tbody a"); return all.length === 1 && all[0].title === "content/docs/beta/setup/one.md"');
 
   // ---- A phone -------------------------------------------------------------------------------------------
   await size(390, 844);
@@ -173,6 +241,9 @@ try {
   if (!await run('return document.querySelector("#sidebar").checkVisibility({ visibilityProperty: true })')) await click('document.querySelector("#toggle-sidebar")');
   await click(door("Drafts"));
   await until("the drafts, without the bar over them", 'return document.querySelector("#welcome h1").textContent === "Drafts" && document.body.classList.contains("no-sidebar")');
+  await click('document.querySelectorAll("#welcome tbody input")[1]');
+  expect("all actions are in sight", await run('const w = document.querySelector("#welcome").getBoundingClientRect(); const all = [...document.querySelectorAll("#welcome .choice button")].map((b) => b.getBoundingClientRect()); return [all.length, all.every((r) => r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom)]'), [6, true]);
+  expect("the date can be sorted by", await run('return [...document.querySelectorAll("#welcome [data-sort=date]")].filter((b) => b.checkVisibility()).length'), 1);
   expect("nothing is wider than the phone", await run('const w = document.querySelector("#welcome"); return w.scrollWidth <= w.clientWidth'), true);
 } catch (error) {
   failures.push(error.message);

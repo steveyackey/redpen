@@ -3,6 +3,8 @@ namespace redpen
 
 /// Results of a search in the text. More than this and another word helps more than another result.
 const EDIT_FOUND: u64 = 50
+/// And for a list with filters, which would be wrong if it had only a part of the pages.
+const MAX_FOUND: u64 = 10000
 /// Words of a query that count. Each one is looked for in every page.
 const EDIT_QUERY_WORDS: u64 = 20
 
@@ -58,8 +60,8 @@ priv fn texts_with(p: Preview, docs: [Doc], words: Vec<str>) -> Vec<Option<str>>
     })
 }
 
-/// Pages whose text has every word of a query, those with the whole query first.
-priv fn find_text(p: Preview, query: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } {
+/// Pages whose text has every word of a query, those with the whole query first, and no more than `most`.
+priv fn find_text(p: Preview, query: str, most: u64) -> Reply needs { std.sys.Fs, std.tasks.Tasks } {
     let phrase = search_fold(query)
     let words: Vec<str> = Vec.new()
     let listed: Set<str> = Set.new()
@@ -71,7 +73,7 @@ priv fn find_text(p: Preview, query: str) -> Reply needs { std.sys.Fs, std.tasks
         for docs in [b.posts.view_of(), b.pages.view_of(), b.sets[open_at(p)].docs.view_of()] {
             let texts: Vec<Option<str>> = Vec.new()
             for i in 0..docs.len() {
-                if best.len() >= EDIT_FOUND { break }
+                if best.len() >= most { break }
                 if i % TEXTS_AT_ONCE == 0u64 { texts = texts_with(p, docs[i..std.num.min(i + TEXTS_AT_ONCE, docs.len())], words) }
                 let d = docs[i]
                 if is_html_doc(d) || !d.stand_in.is_empty() { continue }
@@ -80,7 +82,7 @@ priv fn find_text(p: Preview, query: str) -> Reply needs { std.sys.Fs, std.tasks
                 let all = for word in words { if !folded.contains(" $word") { break false } } else { true }
                 if !all { continue }
                 let whole = folded.contains(phrase[0..phrase.len() - 1u64])
-                if !whole && rest.len() >= EDIT_FOUND { continue }
+                if !whole && rest.len() >= most { continue }
                 let m: Map<str, Value> = Map.new()
                 m.insert("path", Value.Str(doc_file(p.cfg, d)))
                 m.insert("text", Value.Str(found_in(if whole { [phrase.trim().clone(), words[0].clone()] } else { words.clone() }, body)))
@@ -88,7 +90,7 @@ priv fn find_text(p: Preview, query: str) -> Reply needs { std.sys.Fs, std.tasks
             }
         }
     }
-    for item in rest { if best.len() < EDIT_FOUND { best.push(item.clone()) } }
+    for item in rest { if best.len() < most { best.push(item.clone()) } }
     let m: Map<str, Value> = Map.new()
     m.insert("items", Value.List(best))
     json_reply(200u16, m)

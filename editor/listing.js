@@ -13,7 +13,8 @@ const LISTS = [
 ];
 /** Filters by name: what a page has for each, and the words for "all" and for "none of them". */
 const FILTERS = {
-  section: { any: 'Any section', of: (doc) => [placeName(doc)] },
+  // Two sections can have the same title, so the folder counts.
+  section: { any: 'Any section', of: (doc) => [doc.kind === 'doc' ? 'doc/' + doc.section : doc.kind] },
   tag: { any: 'Any tag', none: 'No tags', of: (doc) => doc.tags },
   author: { any: 'Any author', none: 'No author', of: (doc) => doc.authors ?? [] },
   year: { any: 'Any year', none: 'No date', of: (doc) => doc.date ? [doc.date.slice(0, 4)] : [] },
@@ -28,11 +29,13 @@ function listingAt(hash) {
   const given = new URLSearchParams(hash.slice(2));
   const show = LISTS.find((one) => one.label === given.get('show'))?.label ?? 'All pages';
   const sort = SORTS.includes(given.get('sort')) ? given.get('sort') : null;
-  return { show, q: given.get('q') ?? '', sort, ...Object.fromEntries(Object.keys(FILTERS).map((name) => [name, given.get(name)])) };
+  return { show, q: given.get('q') ?? '', sort, docs: given.get('docs') ?? '', lang: given.get('lang') ?? '', ...Object.fromEntries(Object.keys(FILTERS).map((name) => [name, given.get(name)])) };
 }
 
 /** The address of a list. A filter that is empty and not null looks for pages without any. */
 const listingLink = (listing) => '#?' + new URLSearchParams(Object.entries(listing).filter(([name, value]) => value !== null && value !== undefined && (value || name in FILTERS)));
+/** The address of a list in the language and the version of the docs that are listed now. */
+const listLink = (listing) => listingLink({ ...listing, docs: app.docs, lang: app.language });
 
 /** How far each list was scrolled and unfolded, by its address, for the way back to it. */
 const spots = new Map();
@@ -68,25 +71,27 @@ function relist(change, step = true) {
   Object.assign(app.listing, change);
   history.replaceState(null, '', link);
   drawListing();
-  say(plural(inList.length, nounOf()) + ' found');
+  say(plural(listed.count, nounOf()) + ' found');
 }
 
-/** The pages of a list in its order, and those that only have the query in their text, with that text. */
+/** The rows of a list in their order: pages, and for those that only have the query in their text, that text. */
 function listingPages(listing) {
   const { keep } = LISTS.find((one) => one.label === listing.show);
   const fits = (doc, but) => Object.entries(FILTERS).every(([name, { of }]) => name === but || listing[name] === null || (listing[name] ? of(doc).includes(listing[name]) : !of(doc).length));
   const query = listing.q.trim();
-  const base = query ? findPages(query, keep) : app.site.docs.filter(keep);
-  const docs = base.filter((doc) => fits(doc));
-  if (listing.show === 'Scheduled' && !query) docs.sort((a, b) => Date.parse(a.publish_at) - Date.parse(b.publish_at));
+  const base = (query ? findPages(query, keep) : app.site.docs.filter(keep)).map((doc) => ({ doc }));
+  // After a change to the site, what was found before stays until the new answer is there.
+  if (query && listText.query === query) {
+    const there = new Map(app.site.docs.map((doc) => [doc.path, doc]));
+    const titles = new Set(base.map(({ doc }) => doc.path));
+    for (const { path, text } of listText.items) if (there.has(path) && !titles.has(path) && keep(there.get(path))) base.push({ doc: there.get(path), text });
+  }
+  const rows = base.filter(({ doc }) => fits(doc));
+  if (listing.show === 'Scheduled' && !query) rows.sort((a, b) => Date.parse(a.doc.publish_at) - Date.parse(b.doc.publish_at));
   const by = listing.sort?.replace('-', '');
   const collator = new Intl.Collator(undefined, { numeric: true });
-  if (by) docs.sort((a, b) => (by === 'title' ? collator.compare(a.title, b.title) : a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * (listing.sort[0] === '-' ? -1 : 1));
-  const there = new Map(app.site.docs.map((doc) => [doc.path, doc]));
-  const titles = new Set(base.map((doc) => doc.path));
-  const known = listText.site === app.site && listText.query === query;
-  const inside = known ? listText.items.filter((item) => there.has(item.path) && !titles.has(item.path)).map((item) => ({ doc: there.get(item.path), text: item.text })).filter(({ doc }) => keep(doc) && fits(doc)) : [];
-  return { docs, inside, known: known || query.length < TEXT_FROM, more: known && listText.items.length >= TEXT_MOST, offers: (name) => base.filter((doc) => fits(doc, name)) };
+  if (by) rows.sort(({ doc: a }, { doc: b }) => (by === 'title' ? collator.compare(a.title, b.title) : a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * (listing.sort[0] === '-' ? -1 : 1));
+  return { rows, known: query.length < TEXT_FROM || listText.site === app.site && listText.query === query, offers: (name) => base.map(({ doc }) => doc).filter((doc) => fits(doc, name)) };
 }
 
 /** Look for the query in the text of the pages too, once nobody types. */
@@ -94,7 +99,7 @@ function askListText(query) {
   clearTimeout(listTimer);
   const { site } = app;
   listTimer = setTimeout(async () => {
-    const answer = await request('text?q=' + encodeURIComponent(query)).catch(() => ({ items: [] }));
+    const answer = await request('text?all=1&q=' + encodeURIComponent(query)).catch(() => ({ items: [] }));
     if (site !== app.site || app.listing?.q.trim() !== query) return;
     listText = { site, query, items: answer.items };
     drawListing();
@@ -115,8 +120,14 @@ function filterField(name, { any, none, of }, docs, chosen) {
   const names = [...counts.keys()];
   if (name === 'year') names.sort().reverse(); else if (name !== 'section') names.sort((a, b) => a.localeCompare(b));
   // A value and its number of pages, with "any" and "none" apart from what someone could have called a tag.
+  const title = (value) => {
+    if (name !== 'section') return value;
+    const slug = value.replace('doc/', '');
+    const label = value === 'post' ? 'Posts' : value === 'page' ? 'Pages' : sectionName(slug);
+    return names.some((one) => one !== value && one.startsWith('doc/') && sectionName(one.slice(4)) === label) ? label + ' · ' + slug : label;
+  };
   const options = [h('option', { value: 'any' }, any), without || chosen === '' ? h('option', { value: 'none', selected: chosen === '' }, none + ' (' + without + ')') : null,
-    ...names.map((value) => h('option', { value: '=' + value, selected: chosen === value }, value + ' (' + counts.get(value) + ')'))];
+    ...names.map((value) => h('option', { value: '=' + value, selected: chosen === value }, title(value) + ' (' + counts.get(value) + ')'))];
   return h('select', { 'aria-label': any.replace('Any ', '').replace(/^./, (c) => c.toUpperCase()), name, className: chosen === null ? '' : 'on', onchange: ({ target }) => relist({ [name]: target.value === 'any' ? null : target.value === 'none' ? '' : target.value.slice(1) }) }, options.filter(Boolean));
 }
 
@@ -128,7 +139,7 @@ function listingRow(doc, columns, text) {
   return h('tr', { className: chosenPages.has(doc.path) ? 'chosen' : '' },
     h('td', {}, isThere(doc) ? choiceBox(doc, 'Select ' + (doc.title || 'Untitled')) : null),
     h('td', {}, isThere(doc) ? h('a', { href: linkOf(doc.path), title: doc.path }, ...title) : h('button', { className: 'missing', title: doc.path, 'aria-haspopup': 'dialog', onclick: () => askTranslate(doc) }, ...title)),
-    ...columns.map((column) => h('td', { className: 'more' }, column === 'date' ? when : FILTERS[column].of(doc).join(', '))));
+    ...columns.map((column) => h('td', { className: 'more' }, column === 'date' ? when : column === 'section' ? placeName(doc) : FILTERS[column].of(doc).join(', '))));
 }
 
 const nounOf = () => app.listing.show === 'Posts' ? 'post' : 'page';
@@ -151,10 +162,10 @@ function drawListing() {
   listed.link = link;
   const spot = spots.get(link) ?? { count: LIST_STEP, top: 0 };
   spots.set(link, spot);
-  const { docs, inside, known, more, offers } = listingPages(listing);
+  const { rows, known, offers } = listingPages(listing);
   const query = listing.q.trim();
   if (!known) askListText(query);
-  inList = [...docs, ...inside.map((one) => one.doc)].filter(isThere);
+  inList = rows.map(({ doc }) => doc).filter(isThere);
 
   const { input, title, filters, bar, table, rest } = listed;
   title.textContent = listing.show;
@@ -165,8 +176,10 @@ function drawListing() {
   const focused = box.contains(document.activeElement) ? document.activeElement : null;
   const [name, path, sorts] = [focused?.name, focused?.closest('tr')?.querySelector('[title]')?.title, focused?.dataset.sort];
   const inBox = focused?.matches('input[type=checkbox]');
-  filters.replaceChildren(...[...Object.entries(FILTERS).map(([key, filter]) => filterField(key, filter, offers(key), listing[key])),
-    query ? h('button', { name: 'replace', className: 'quiet', 'aria-haspopup': 'dialog', title: 'Put other words in their place, in all pages', onclick: () => replaceDialog(query) }, 'Replace…') : null].filter(Boolean));
+  const fields = [...Object.entries(FILTERS).map(([key, filter]) => filterField(key, filter, offers(key), listing[key])),
+    query ? h('button', { name: 'replace', className: 'quiet', 'aria-haspopup': 'dialog', title: 'Put other words in their place, in all pages', onclick: () => replaceDialog(app.listing.q.trim()) }, 'Replace…') : null].filter(Boolean);
+  // A menu that stays the same stays open.
+  if (fields.length !== filters.children.length || fields.some((one, i) => one.textContent !== filters.children[i].textContent || one.value !== filters.children[i].value)) filters.replaceChildren(...fields);
 
   const all = LISTS.find((one) => one.label === listing.show).keep;
   const about = app.site.docs.filter(all);
@@ -176,30 +189,36 @@ function drawListing() {
   const sorter = (by, label) => h('button', { className: 'quiet', 'data-sort': by, onclick: () => relist({ sort: order === by ? '-' + by : order === '-' + by ? by : by === 'date' ? '-date' : by }) }, label, order.endsWith(by) ? h('span', { 'aria-hidden': 'true' }, order[0] === '-' ? '↓' : '↑') : null);
   const sorted = (by) => order === by ? 'ascending' : order === '-' + by ? 'descending' : undefined;
   const head = { section: 'Where', tag: 'Tags', author: 'Author', date: 'Date' };
-  const rows = [...docs.map((doc) => [doc]), ...inside.map(({ doc, text }) => [doc, marked(text, query)])];
   const every = h('input', { type: 'checkbox', name: 'every', onclick: () => {
-    if (inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) chosenPages.delete(doc.path); else for (const doc of inList) chosenPages.add(doc.path);
+    if (inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) chosenPages.delete(doc.path); else {
+      takenAll = new Set(inList.map((doc) => doc.path));
+      for (const path of takenAll) chosenPages.add(path);
+    }
     markChosen();
   } });
   listed.every = every;
   table.hidden = !rows.length;
-  table.replaceChildren(h('thead', {}, h('tr', {}, h('th', {}, every), h('th', { 'aria-sort': sorted('title') }, sorter('title', 'Title')),
+  table.replaceChildren(h('thead', {}, h('tr', {}, h('th', {}, every), h('th', { 'aria-sort': sorted('title') }, sorter('title', 'Title'), columns.includes('date') ? h('span', { className: 'when' }, sorter('date', 'Date')) : null),
     ...columns.map((column) => h('th', { className: 'more', 'aria-sort': column === 'date' ? sorted('date') : undefined }, column === 'date' ? sorter('date', 'Date') : head[column])))),
-  h('tbody', {}, ...rows.slice(0, spot.count).map(([doc, text]) => listingRow(doc, columns, text))));
+  h('tbody', {}, ...rows.slice(0, spot.count).map(({ doc, text }) => listingRow(doc, columns, text && marked(text, query)))));
   const filtered = query || Object.keys(FILTERS).some((key) => listing[key] !== null);
   rest.replaceChildren(...[
     rows.length > spot.count ? h('button', { name: 'more', className: 'quiet', onclick: () => { spot.count += LIST_STEP * 2; drawListing(); } }, 'Show ' + Math.min(rows.length - spot.count, LIST_STEP * 2) + ' more') : null,
     !rows.length && known ? h('p', { className: 'muted' }, filtered ? 'No page matches.' : 'Nothing here.') : null,
-    !rows.length && known && filtered ? h('button', { name: 'clear', onclick: () => relist({ q: '', ...Object.fromEntries(Object.keys(FILTERS).map((key) => [key, null])) }) }, 'Show all of ' + listing.show.toLowerCase()) : null,
-    more ? h('p', { className: 'muted' }, 'Of the pages with these words in their text, only the first ' + TEXT_MOST + ' are looked at. Another word narrows them down.') : null].filter(Boolean));
-  listed.total = about.length;
+    !rows.length && known && filtered ? h('button', { name: 'clear', onclick: () => relist({ q: '', ...Object.fromEntries(Object.keys(FILTERS).map((key) => [key, null])) }) }, 'Show all of ' + listing.show.toLowerCase()) : null].filter(Boolean));
+  // A page that is not translated yet has a row, but nothing to select.
+  Object.assign(listed, { count: rows.length, total: about.length, all: inList.length === about.filter(isThere).length });
   drawChoice();
   markChosen(false);
   if (focused && !focused.isConnected) {
     const row = path && [...table.querySelectorAll('tbody [title]')].find((one) => one.title === path)?.closest('tr');
-    (row ? row.querySelector(inBox ? 'input' : 'a, button') : name ? box.querySelector('[name="' + CSS.escape(name) + '"]') : sorts ? box.querySelector('[data-sort="' + sorts + '"]') : null)?.focus({ preventScroll: true });
+    (row ? row.querySelector(inBox ? 'input' : 'a, button') : name ? box.querySelector('[name="' + CSS.escape(name) + '"]') : sorts ? [...box.querySelectorAll('[data-sort="' + sorts + '"]')].find((one) => one.checkVisibility()) : null)?.focus({ preventScroll: true });
   }
-  if (fresh) box.scrollTop = spot.top;
+  if (!fresh) return;
+  box.scrollTop = spot.top;
+  // Back from a page, the keyboard is where it left the list.
+  const row = spot.opened && !document.activeElement?.matches('input, button, a, select') && [...table.querySelectorAll('tbody a')].find((one) => one.title === spot.opened);
+  if (row) row.focus({ preventScroll: true });
 }
 
 /** Bring the boxes and the line above the list in step with what is selected. */
@@ -209,7 +228,7 @@ function markChosen(bar = true) {
   every.checked = count > 0 && count === inList.length;
   every.indeterminate = count > 0 && count < inList.length;
   every.disabled = !inList.length;
-  const label = every.checked ? 'Select none' : 'Select ' + (inList.length < listed.total ? 'these ' : 'all ') + inList.length;
+  const label = every.checked ? 'Select none' : 'Select ' + (listed.all ? 'all ' : 'these ') + inList.length;
   every.setAttribute('aria-label', label);
   every.title = label;
   for (const box of table.querySelectorAll('tbody input')) {
@@ -232,11 +251,13 @@ function listingKey(event) {
 }
 
 $('welcome').addEventListener('keydown', (event) => { if (app.listing) listingKey(event); });
-$('welcome').addEventListener('pointerdown', (event) => { if (app.listing && event.button === 0 && event.target.closest('a, button')) press(true); });
+$('welcome').addEventListener('pointerdown', (event) => { if (app.listing && event.button === 0 && event.target.closest('a, button, input[type=checkbox]')) press(true); });
 // Shift selects instead of opening, as in the bar.
 $('welcome').addEventListener('click', (event) => {
-  const row = app.listing && event.shiftKey && event.target.closest('tbody a')?.closest('tr');
-  if (!row) return;
+  const link = app.listing && event.target.closest('tbody a');
+  if (!link) return;
+  if (!event.shiftKey) { spots.get(listed.link).opened = link.title; return; }
+  const row = link.closest('tr');
   event.preventDefault();
   row.querySelector('input').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
 });
