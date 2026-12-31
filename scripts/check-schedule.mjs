@@ -82,6 +82,20 @@ try {
   await settled("content/pages/about.md");
   expect("a page has two states", await choices(), ["Draft", "Published"]);
 
+  // ---- A field of the site's own with that name -------------------------------------------------
+  for (const own of ["2024-05-01", "soon"]) {
+    write("live", `draft: true\npublish_at: ${own}\n`);
+    await go("live");
+    await until("a draft with a field of its own", 'return document.querySelector("#details [data-field=draft] [aria-pressed=true]").textContent === "Draft"');
+    await click(button("Published", "#details"));
+    await saved("live", (text) => !text.includes("draft: true") && text.includes(`publish_at: ${own}`) && text.includes("date: 2026-01-01"), "published, and the field and the date stay");
+    await click(button("Draft", "#details"));
+    await saved("live", (text) => text.includes("draft: true") && text.includes(`publish_at: ${own}`) && text.includes("date: 2026-01-01"), "a draft again, and they stay");
+    await until("it is saved", 'return document.querySelector("#status").textContent === "Saved"');
+    await run('location.hash = "content/pages/about.md"; return 1');
+    await settled("content/pages/about.md");
+  }
+
   // ---- Its time comes ------------------------------------------------------------------------------
   const soon = new Date(Date.now() + 4000).toISOString();
   write("live", `draft: true\npublish_at: ${soon}\n`);

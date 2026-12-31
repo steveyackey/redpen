@@ -236,7 +236,9 @@ test "schedule: a translation that starts from a scheduled page does not go onli
     let copy = translation_copy("---\ntitle: A\ndraft: true\npublish_at: 2027-01-05 09:00 -05:00\n---\n\nText\n", "x")?
     assert copy is .Some(text) && !text.contains("publish_at") && text.contains("draft: true") && text.contains("2027-01-05 09:00 -05:00")
     let dated = translation_copy("---\ntitle: A\ndate: 2026-01-01\ndraft: true\npublish_at: 2027-01-05 09:00 -05:00\n---\n\nText\n", "x")?
-    assert dated is .Some(text) && text.contains("date: 2026-01-01") && !text.contains("2027")
+    assert dated is .Some(text) && !text.contains("2026-01-01") && text.contains("2027-01-05 09:00 -05:00") && !text.contains("publish_at")
+    let own = translation_copy("---\ntitle: A\ndate: 2026-01-01\ndraft: true\npublish_at: 2024-05-01\n---\n\nText\n", "x")?
+    assert own is .Some(text) && text.contains("date: 2026-01-01") && text.contains("publish_at: 2024-05-01")
 }
 
 test "schedule: a publish_at from before the field existed changes nothing (A1)" {
@@ -266,6 +268,17 @@ test "schedule: the editor publishes, takes back and moves pages by whether they
             assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"unpublish\",\"paths\":[\"content/posts/z.md\"]}").0 == 200u16
             let back = std.sys.Fs.read_text("/s/content/posts/z.md")?
             assert !back.contains("publish_at") && back.contains("draft: true") && back.contains("date: 2027-01-05")
+            // A published page whose time is only left over: as a draft it would stay online with it.
+            std.sys.write_text("/s/content/posts/z.md", source.replace("draft: true", "draft: false"))?
+            let _ = Preview.refresh(mut p)
+            assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"unpublish\",\"paths\":[\"content/posts/z.md\"]}").0 == 200u16
+            assert !std.sys.Fs.read_text("/s/content/posts/z.md")?.contains("publish_at")
+            // A field of the site's own stays, and so does the date.
+            std.sys.write_text("/s/content/posts/z.md", source.replace("2027-01-05 09:00 -05:00", "2024-05-01"))?
+            let _ = Preview.refresh(mut p)
+            assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"publish\",\"paths\":[\"content/posts/z.md\"],\"today\":\"2027-01-04\"}").0 == 200u16
+            let own = std.sys.Fs.read_text("/s/content/posts/z.md")?
+            assert own.contains("publish_at: 2024-05-01") && own.contains("draft: false") && own.contains("date: 2026-01-01")
         }
     }
 }

@@ -388,7 +388,7 @@ function drawAll(panel, doc) {
   }
   if ((Array.isArray(fields.aliases) && fields.aliases.length) || declared.includes('aliases')) main.push(named('aliases', list('aliases', 'Old addresses')));
 
-  const others = Object.keys(fields).filter((name) => !declared.includes(name)).filter((name) => name !== 'publish_at' || !fields.draft).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
+  const others = Object.keys(fields).filter((name) => !declared.includes(name)).filter((name) => name !== 'publish_at' || !fields.draft || !isSchedule(fields.publish_at)).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
     // Sections change places in the page list.
     .filter((name) => name !== 'section_order' || !isIndex(doc.path))
     // The line above the page and its button are about this one.

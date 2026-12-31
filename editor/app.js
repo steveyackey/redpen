@@ -469,7 +469,8 @@ const app = {
   },
 
   setDraft(draft, quiet) {
-    const { draft: wasDraft, publish_at: time, date } = this.doc.fields;
+    const { draft: wasDraft, publish_at, date } = this.doc.fields;
+    const time = isSchedule(publish_at) ? publish_at : undefined;
     const state = stateOf(this.doc.fields);
     this.published = draft ? null : this.doc.path;
     if (draft) {

@@ -163,16 +163,14 @@ priv fn change_many(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, s
         } else if action == "publish" && draft {
             set.insert("draft", Value.Bool(false))
             // A post without a date has no place in the blog.
-            let timed = !value_text(value_get(data, PUBLISH_AT)).is_empty()
+            let timed = has_schedule(data)
             if timed { set.insert("publish_at", .Null) }
             if post && (timed || value_text(value_get(data, "date")).is_empty()) { set.insert("date", Value.Str(date.clone())) }
         } else if action == "unpublish" && !draft {
             set.insert("draft", Value.Bool(true))
             // Else it would stay online. It keeps the day it went online on.
-            if publish_time(data) is .Some(t) {
-                set.insert("publish_at", .Null)
-                if post { set.insert("date", Value.Str(written_info(t).iso)) }
-            }
+            if has_schedule(data) { set.insert("publish_at", .Null) }
+            if post && publish_time(data) is .Some(t) { set.insert("date", Value.Str(written_info(t).iso)) }
         }
         if set.len() == 0u64 { continue }
         if plan_fields(mut plan, i, set) is .Some(problem) { return edit_error(422u16, problem) }

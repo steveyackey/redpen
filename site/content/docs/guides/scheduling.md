@@ -41,7 +41,7 @@ A `date` in the future does not hold a post back. Only `publish_at` on a draft d
 redpen list --scheduled
 ```
 
-`redpen check` also looks ahead. It reports now what would stop the build once the scheduled posts are online, such as two pages at the same address, and warns about links that will lead nowhere.
+`redpen check` also looks ahead. It reports now what would stop the build once the scheduled posts are online, such as two pages at the same address, and warns about links that will lead nowhere. A link from one scheduled post to a later one is not reported, and leads nowhere until then.
 
 ## Let Cloudflare do it
 
