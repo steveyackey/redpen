@@ -56,7 +56,7 @@ Before anything is released, `scripts/sync-history.sh --check` compares `src/his
    `scripts/install.sh` and `scripts/install.ps1`. The tag comes at once (`force-tag-creation`), because release-please
    looks for it to know what the next release has to contain.
    If a run failed or was canceled before the draft was there, run it again. After that, run the workflow by hand
-   with the tag: `gh workflow run release.yml -f tag=vX.Y.Z`.
+   with the tag: `gh workflow run release.yml -f tag=vX.Y.Z`. Wait until no other run builds the same tag: both would upload.
 2. **Binary matrix** builds the tagged commit on:
    | Platform | Runner | Asset |
    | --- | --- | --- |

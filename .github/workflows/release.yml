@@ -220,6 +220,10 @@ jobs:
   publish:
     needs: [release, binaries, nix, mac, mac-check]
     runs-on: ubuntu-24.04
+    # One release at a time: it decides which one is the latest, and then looks at what is online.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     outputs:
       latest: ${{ steps.publish.outputs.latest }}
     permissions:

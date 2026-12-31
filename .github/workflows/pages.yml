@@ -39,7 +39,8 @@ jobs:
           ref=$GITHUB_SHA
           if [ "$GITHUB_EVENT_NAME" = push ] || [ -n "$TAG" ]; then
             # The types that release-please puts into a release.
-            waiting=$(git log --format=%s "$tag..HEAD" | grep -cE '^(feat|fix|perf|revert)(\(|!|:)' || true)
+            titles=$(git log --format=%s "$tag..HEAD")
+            waiting=$(grep -cE '^(feat|fix|perf|revert)(\(|!|:)' <<< "$titles" || true)
             [ "$waiting" = 0 ] || ref=$TAG
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
