@@ -39,6 +39,8 @@ const NESTED = [
   ["1. one\n   ", "rust {1} linenos=table", "\n   let x = 1;\n   ", "\n\n   - deep\n\n     ```js\n     x\n     ```\n2. two\n", "zig {1} linenos=table", 'zig title="T" {1} linenos=table'],
   ["> hi\n>\n> ", 'rust title="a" {1}', "\n> let x = 1;\n> ", "\n>\n> more\n", 'zig title="a" {1}', null],
   ['{{< callout type="note" >}}\n- one\n\n  ', "rust {1}", "\n  let x = 1;\n  ", "\n{{< /callout >}}\n", "zig {1}", 'zig title="T" {1}'],
+  // Two blocks that are the same: the first one changes.
+  ["- one\n\n  ", "rust {1}", "\n  let x = 1;\n  ", "\n- two\n\n  ```rust {1}\n  let x = 1;\n  ```\n", "zig {1}", 'zig title="T" {1}'],
 ].flatMap(([before, line, code, after, ...now]) => ["```", "~~~~"].map((fence) => [line, ...now].map((one) => one && before + fence + one + code + fence + after)));
 const nest = (text) => "---\ntitle: Nested\n---\n\n" + text;
 const source = (lines) => "---\ntitle: Code\n---\n\n" + lines.map((line, i) => `Block ${i}.\n\n${line}\nlet x${i} = 1;\n\n    two\n${/^[`~]+/.exec(line)[0]}\n`).join("\n");

@@ -374,8 +374,8 @@ function withFirstLines(element, info, context) {
   for (const code of codes) code.dataset.rpInfo = code.dataset.rpFrom;
   const before = plainBlock(element, context);
   codes.forEach((code, i) => { code.dataset.rpInfo = now[i]; });
-  if (before !== info.pristine) return null;
   const lines = info.src.split('\n');
+  if (before !== info.pristine || !codes.every(({ dataset }) => lines[dataset.rpLine]?.replace(/\r$/, '').endsWith(dataset.rpFence + dataset.rpFrom))) return null;
   codes.forEach(({ dataset }, i) => {
     const line = lines[dataset.rpLine];
     const end = /\r?$/.exec(line).index;
