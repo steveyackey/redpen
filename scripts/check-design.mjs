@@ -24,6 +24,11 @@ function styles(name, css) {
     for (const [, selector] of css.matchAll(/^([^\s@/][^{]*) \{/gm)) { if (seen.has(selector)) fail(name, `two rules for "${selector}"`); seen.add(selector); }
   }
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/:root\s*\{[^}]*\}/g, "");
+  // Without this, Safari on iPhones enlarges some code with long lines. No desktop browser shows it. The editor's own text wraps.
+  const html = rules.match(/^html\s*\{([^}]*)\}/m)?.[1] ?? "";
+  if (!name.startsWith("editor/")) for (const property of ["-webkit-text-size-adjust", "text-size-adjust"]) {
+    if (!new RegExp(`(^|[;\\s])${property}:\\s*100%`).test(html)) fail(name, `no "${property}: 100%" on html, so iPhones enlarge code`);
+  }
   for (const [, property, value] of rules.matchAll(/[;{\s]([a-z-]+):\s*([^;{}]+)(?=[;}])/g)) {
     const say = (what) => fail(name, `${what}: "${property}: ${value.trim()}"`);
     if (/#[0-9a-f]{3,8}\b/i.test(value) && !/mask/.test(property)) say("a color outside :root");
