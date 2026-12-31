@@ -28,7 +28,7 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `excerpt` | string | auto | all | Overrides the auto-generated excerpt |
 | `tags` | list of strings | `[]` | all | Generates `/tags/<slug>/` pages when `tag.html` exists; order preserved |
 | `tag` | string | `""` | all | Singular tag appended to `tags` when non-empty and not already present; blanks ignored |
-| `categories` | list of strings | `[]` | all | Exposed to templates; no routes generated |
+| `categories` | list of strings | `[]` | all | Exposed to templates. With [`categories_path`](site-config.md), each category of a post gets a page |
 | `slug` | string | filename stem | all | Overrides the final URL segment; docs keep their section directory |
 | `url`, `permalink` | string | none | all | Root-relative URL override, normalized with leading and trailing slash; `url` wins if both are set |
 | `template`, `layout` | string | `post.html`, `page.html`, `doc.html` | all | Template name; a `layout` that doesn't end in `.html` picks no template and is `page.layout` for the one in use, such as `layout: wide`; `home index.md` uses `index.html` unless a non-`page.html` template is set; docs landing uses `docs.html` when present |

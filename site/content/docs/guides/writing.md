@@ -151,7 +151,7 @@ description: "What each plan costs, side by side."
 - **Scripts** need [`allowed_scripts`](../reference/audit.md#allow-your-own-scripts), as on every page.
 - **Only `content/pages/`** can hold HTML pages.
 
-The frontmatter is what makes the file a page. An `.html` file without it is not published, and neither is one that holds a whole HTML document, one with a `.md` file of the same name, or one with an address that redpen keeps for its own pages: the blog, the docs, `/tags/`, `/topics/`, `/search/`, `/404/`, and the languages, such as `/de/`. `redpen check` names each of them, with the reason.
+The frontmatter is what makes the file a page. An `.html` file without it is not published, and neither is one that holds a whole HTML document, one with a `.md` file of the same name, or one with an address that redpen keeps for its own pages: the blog, the docs, `/tags/` (or where `tags_path` puts it), `/topics/`, `/search/`, `/404/`, and the languages, such as `/de/`. `redpen check` names each of them, with the reason.
 
 For a page without the design of your site, write the whole document, from `<!doctype html>` on, and put it in `static/`: `static/launch/index.html` is published at `/launch/`. It is in no menu, sitemap, or search.
 

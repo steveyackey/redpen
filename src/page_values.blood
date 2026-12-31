@@ -1,7 +1,8 @@
 /// Template values for documents, listings and synthetic pages.
 namespace redpen
 
-pub fn tag_links_value(tags: Vec<str>) -> Value {
+/// The pages of `tags`, or of categories, under `path`.
+pub fn tag_links_value(tags: Vec<str>, path: str = "tags") -> Value {
     let items = Vec.with_capacity(tags.len())
     for t in tags {
         let slug = slugify(t)
@@ -9,7 +10,7 @@ pub fn tag_links_value(tags: Vec<str>) -> Value {
         let m = Map.new()
         m.insert("name", Value.Str(t.clone()))
         m.insert("slug", Value.Str(slug.clone()))
-        m.insert("url", Value.Str("/tags/$slug/"))
+        m.insert("url", Value.Str("/$path/$slug/"))
         items.push(Value.Map(m))
     }
     Value.List(items)
@@ -28,7 +29,7 @@ pub fn doc_page_value(d: Doc, base_url: str, markdown_mirrors: bool) -> Value {
     doc_page_value_with_toc(d, base_url, markdown_mirrors, true)
 }
 
-pub fn doc_page_value_with_toc(d: Doc, base_url: str, markdown_mirrors: bool, toc_enabled: bool) -> Value {
+pub fn doc_page_value_with_toc(d: Doc, base_url: str, markdown_mirrors: bool, toc_enabled: bool, tags_path: str = "tags", categories_path: str = "") -> Value {
     let extra_clone = d.extra.clone()
     let m = match extra_clone {
         .Map(mm) => mm,
@@ -62,8 +63,9 @@ pub fn doc_page_value_with_toc(d: Doc, base_url: str, markdown_mirrors: bool, to
     m.insert("is_post", Value.Bool(d.kind is .Post))
     m.insert("is_doc", Value.Bool(d.kind is .Doc))
     m.insert("tags", Value.List(strings_to_values(d.tags)))
-    m.insert("tag_links", tag_links_value(d.tags))
+    m.insert("tag_links", tag_links_value(d.tags, tags_path))
     m.insert("categories", Value.List(strings_to_values(d.categories)))
+    if !categories_path.is_empty() { m.insert("category_links", tag_links_value(d.categories, categories_path)) }
     m.insert("markdown_url", Value.Str(if markdown_mirrors { "/${d.markdown_path}" } else { "" }.clone()))
     m.insert("source", Value.Str(d.source.clone()))
     m.insert("toc", toc_value)
@@ -78,13 +80,24 @@ pub fn strings_to_values(xs: Vec<str>) -> Vec<Value> {
     out
 }
 
-pub fn doc_summary_value(d: Doc, base_url: str) -> Value {
-    let m = Map.new()
+/// What lists show of a page: its frontmatter, and what redpen knows of it, but not its text.
+pub fn doc_summary_value(d: Doc, cfg: SiteConfig) -> Value {
+    let m = match d.extra.clone() {
+        .Map(fields) => fields,
+        _ => Map.new(),
+    }
+    // Here it means that the page shows a text in another language.
+    let _ = m.shift_remove("lang")
+    // redpen's own marks on a page that stands in for a missing translation.
+    if !d.stand_in.is_empty() { for key in ["search", "llms"] { let _ = m.shift_remove(key) } }
+    // Files are shared by all languages, so their address has no language in it.
+    m.insert("image_url", Value.Str(image_link(cfg.files_url, value_str_or(d.extra, "image", ""))))
+    m.insert("updated", Value.Str(d.updated_iso.clone()))
     m.insert("title", Value.Str(d.title.clone()))
     m.insert("description", Value.Str(d.description.clone()))
     m.insert("slug", Value.Str(d.slug.clone()))
     m.insert("url", Value.Str(d.url.clone()))
-    m.insert("permalink", Value.Str(join_url(base_url, d.url)))
+    m.insert("permalink", Value.Str(join_url(cfg.base_url, d.url)))
     m.insert("excerpt", Value.Str(d.excerpt.clone()))
     m.insert("date", Value.Str(d.date_iso.clone()))
     m.insert("date_iso", Value.Str(d.date_iso.clone()))
@@ -95,8 +108,9 @@ pub fn doc_summary_value(d: Doc, base_url: str) -> Value {
     m.insert("word_count", Value.UInt(d.word_count))
     m.insert("draft", Value.Bool(d.draft))
     m.insert("tags", Value.List(strings_to_values(d.tags)))
-    m.insert("tag_links", tag_links_value(d.tags))
+    m.insert("tag_links", tag_links_value(d.tags, cfg.tags_path))
     m.insert("categories", Value.List(strings_to_values(d.categories)))
+    if !cfg.categories_path.is_empty() { m.insert("category_links", tag_links_value(d.categories, cfg.categories_path)) }
     let summary_kind = if d.kind is .Post { "post" } else if d.kind is .Doc { "doc" } else { "page" }
     m.insert("kind", Value.Str(summary_kind.clone()))
     if !d.stand_in.is_empty() { m.insert("lang", Value.Str(d.stand_in.clone())) }
@@ -150,7 +164,7 @@ pub fn synthetic_page(base_url: str, title: str, description: str, url: str) -> 
 }
 
 pub fn home_page_value(cfg: SiteConfig, home: Option<Doc>) -> Value {
-    if home is .Some(d) { return doc_page_value_with_toc(d, cfg.base_url, cfg.markdown_mirrors, cfg.toc) }
+    if home is .Some(d) { return doc_page_value_with_toc(d, cfg.base_url, cfg.markdown_mirrors, cfg.toc, cfg.tags_path, cfg.categories_path) }
     synthetic_page(cfg.base_url, cfg.title, cfg.description, "/")
 }
 

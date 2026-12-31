@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.33.1](https://github.com/steveyackey/redpen/compare/v0.33.0...v0.33.1) (2026-12-31)
+
+### Bug Fixes
+
+* a rule to a server named like the old address works in the preview ([df6c36b](https://github.com/steveyackey/redpen/commit/df6c36bb9617b5711292b3841360787e5383bbbf))
+* a template block inside one of the same name no longer crashes redpen ([f3dfe6a](https://github.com/steveyackey/redpen/commit/f3dfe6abbdd422ef197685ee2cf55079243d1979))
+* no endless redirects in the preview, however the address is written ([b96a102](https://github.com/steveyackey/redpen/commit/b96a10288520c78dabf6e7b01f7a7de99c0d57d8))
+* rules with comments, loops and odd texts, and moves beside unread pages ([cdd9c14](https://github.com/steveyackey/redpen/commit/cdd9c14bbdf5d61c856b7d9acf96f71d3a0fcaf0))
+* serve and edit follow the site's _redirects ([23c1284](https://github.com/steveyackey/redpen/commit/23c12846bd0f3a5de00c477dfca951effea04380)), closes [#33](https://github.com/steveyackey/redpen/issues/33)
+
+## [0.33.0](https://github.com/steveyackey/redpen/compare/v0.32.0...v0.33.0) (2026-12-31)
+
+### Features
+
+* category pages, a path for tags, and whole frontmatter in lists of posts ([952bb65](https://github.com/steveyackey/redpen/commit/952bb65189c4b62a436e9bcfa9a8f2c27662fe90)), closes [#37](https://github.com/steveyackey/redpen/issues/37) [#38](https://github.com/steveyackey/redpen/issues/38)
+
+### Bug Fixes
+
+* pages in HTML give way to the page of tags where tags_path puts it ([a6b5f29](https://github.com/steveyackey/redpen/commit/a6b5f297b6ec5528d5af8591c0411559994ebdf2))
+* redpen's own menu still shows no page of tags on a site without a blog ([7bdde22](https://github.com/steveyackey/redpen/commit/7bdde228f63b5606132b439fa00c00bbf9177a41))
+* refuse tag and category paths that leave the site or an address ([05eb21f](https://github.com/steveyackey/redpen/commit/05eb21fa80fdbb7d96d8b4f2dd330a2de0e3ddd5))
+
 ## [0.32.0](https://github.com/steveyackey/redpen/compare/v0.31.0...v0.32.0) (2026-12-31)
 
 ### Features

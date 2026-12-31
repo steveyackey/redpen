@@ -20,6 +20,7 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 | `tags/index.html` | Synthetic | `tags.html` | `tags.html` exists, and the site has a blog (`blog_path` is not empty) or tags |
 | `tags/<slug>/index.html` | Synthetic | `tag.html` | `tag.html` exists and a published post uses the tag |
 | `tags/<slug>/page/N/index.html` | Synthetic | `tag.html` | `paginate_tags: true`, `posts_per_page` > 0, and enough posts |
+| `<categories_path>/<slug>/index.html` | Synthetic | `category.html` | `categories_path` is set, `category.html` exists, and a published post has the category. Split into pages like tags |
 | `topics/index.html` | Synthetic | `topics.html` | `topics` configured and `topics.html` exists |
 | `topics/<slug>/index.html` | Synthetic | `topic.html` | `topics` configured and `topic.html` exists |
 | `<docs_path>/index.html` | `content/docs/index.md` or synthetic | `docs.html` if present, else source template or `doc.html` | Docs mode active |
@@ -33,6 +34,7 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 
 Notes:
 
+- `tags_path` puts the pages of tags in another folder than `tags/`.
 - Without a blog and tags, `tags/index.html` is still written when `site.yaml`, your content, or one of your templates links to `/tags/`, so that the link works.
 - `blog_path: ""` disables the blog index and publishes posts at `/<slug>/`.
 - Drafts are filtered before any route is generated, so no draft HTML, listing entry, feed item, sitemap entry, search entry, llms entry, mirror, or redirect is written unless `--drafts` or `drafts: true`.
@@ -138,7 +140,7 @@ For other redirects, such as a short address for a file elsewhere, add your own 
 /install.sh https://example.com/releases/latest/install.sh 302
 ```
 
-The build puts these rules first and adds the ones for aliases after them. `redpen check` and `redpen audit` accept links to addresses that are redirected, also by rules such as `/old/* /new/:splat 301`. A rule for every address (`/*`) does not count, so that they still find broken links.
+The build puts these rules first and adds the ones for aliases after them. `redpen check` and `redpen audit` accept links to addresses that are redirected, also by rules such as `/old/* /new/:splat 301`. A rule for every address (`/*`) does not count, so that they still find broken links. `redpen serve` and `redpen edit` follow the rules too, so you can [try them](cli.md#serve) before you publish.
 
 Rules for aliases are written when a published document has non-empty `aliases`. Each alias becomes a line:
 

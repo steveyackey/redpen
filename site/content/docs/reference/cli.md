@@ -133,6 +133,7 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [-
 - Shows build errors in the browser with the file and line, and reloads once they are fixed. If the first load fails, the command exits `1`.
 - Sends `X-Redpen-Source` with the Markdown file behind each page.
 - Serves clean URLs, exact files, and `404.html` with status `404`. Supports `HEAD` and disables caching.
+- Follows the rules of [`_redirects`](outputs.md#_redirects) where there is no page, always with status `302` so that browsers do not remember them. Rules with status `200` or `404`, and those with a condition such as a country, do nothing here, and neither do rules that put a part of the old address into the name of a server.
 - Runs until you press {{< kbd >}}Ctrl+C{{< /kbd >}}. It is a local preview server, not a production server.
 - With `--json`, prints `{ok, url, live, out, port, pages, posts, files}` and then serves until interrupted. `live` is `false` and `out` is set only with `-o`.
 
@@ -347,7 +348,7 @@ Prints the resolved site configuration, content metadata, tag graph, topic graph
   - `posts`, `pages`, `docs`: arrays of content metadata (`kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `sidebar`, `sidebar_label`, `section_title`, `date`, `updated`, `draft`, `description`, `tags`, `categories`, `template`, `output_path`, `markdown_path`, `word_count`, `reading_time`, `list_posts`).
   - `tags`: list of `{name, slug, url, count, posts}` where `posts` is a list of post URLs.
   - `topics`: list of `{name, slug, url, count, tags, posts}`.
-  - `routes`: list of `{url, path, kind}` covering every planned output (for example `home`, `markdown`, `post`, `page`, `docs`, `doc`, `llms`, `blog`, `blog-page`, `tags`, `tag`, `tag-page`, `topics`, `topic`, `search`, `404`, `feed`, `sitemap`, `robots`, `llms`, `search-index`, `headers`, `redirects`).
+  - `routes`: list of `{url, path, kind}` covering every planned output (for example `home`, `markdown`, `post`, `page`, `docs`, `doc`, `llms`, `blog`, `blog-page`, `tags`, `tag`, `tag-page`, `category`, `category-page`, `topics`, `topic`, `search`, `404`, `feed`, `sitemap`, `robots`, `llms`, `search-index`, `headers`, `redirects`).
 
 `inspect` does not accept `--drafts`; routes and counts use the `drafts` setting from `site.yaml`, while the content arrays list all documents.
 

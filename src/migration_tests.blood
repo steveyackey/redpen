@@ -254,3 +254,203 @@ test "headings: a written \\{#id} changes nothing elsewhere (issue 36)" {
     let html = render_markdown("[a](/about/\\{#z})\n\n```sh\necho \\{#abc}\n```\n")
     assert html.contains("href=\"/about/%7B#z%7D\"") && !html.contains("></span>") && !html.contains("%EF%B7")
 }
+
+/// A site with a post in two categories and four more in one of them.
+priv fn mig_blog(settings: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    mig_site([])?
+    std.sys.write_text("/s/site.yaml", "title: T\ndescription: A site.\nbase_url: https://t.example\nposts_per_page: 2\nsearch_ui: true\n$settings")?
+    for i in 1..=5 { reg_write("/s/content/posts/p$i.md", "---\ntitle: P$i\ndescription: Post $i.\ndate: 2026-01-0$i\ntags: [One two]\ncategories: [${if i == 1 { "Big news, " } else { "" }}Other]\n---\nText.\n")? }
+}
+
+test "tags_path: every address of tags moves, and by itself nothing does (issue 38)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_blog("")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.exists("/s/public/tags/one-two/page/2/index.html")? && !std.sys.Fs.read_text("/s/public/sitemap.xml")?.contains("other")
+        for (rel, text) in [("templates/post.html", "category_links")] { assert std.sys.Fs.read_text("/s/$rel")?.contains(text) }
+        assert !std.sys.Fs.read_text("/s/public/blog/p1/index.html")?.contains("Big news")
+
+        mig_blog("tags_path: /tag/\n")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.exists("/s/public/tag/one-two/page/2/index.html")? && std.sys.Fs.exists("/s/public/tag/index.html")? && !std.sys.Fs.exists("/s/public/tags/index.html")?
+        let names: Vec<str> = Vec.new()
+        list_tree("/s/public", "", mut names)
+        for name in names { if name.ends_with(".html") || name.ends_with(".xml") { assert !std.sys.Fs.read_text("/s/public/$name")?.contains("/tags/") } }
+        assert std.sys.Fs.read_text("/s/public/sitemap.xml")?.contains("https://t.example/tag/one-two/page/2/")
+        assert audit_site("/s/public", true, false, "")?.problems.is_empty()
+        let ts = load_templates("/s/templates")?
+        assert tag_path_warnings("/s", load_config("/s")?, ts)?.is_empty()
+        reg_write("/s/templates/partials/mine.html", "<a href=\"/tags/\">T</a>")?
+        assert tag_path_warnings("/s", load_config("/s")?, ts)?[0].pages == ["templates/partials/mine.html"]
+    }
+}
+
+test "categories_path: categories get pages, split like the others (issue 38)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        for settings in ["categories_path: category\n", "categories_path: category\ntags_path: tag\nlanguages: [en, de]\n"] {
+            mig_blog(settings)?
+            reg_write("/s/content/translations/de/posts/p1.md", "---\ntitle: Eins\ndescription: Eins.\ndate: 2026-01-01\ncategories: [Neues]\n---\nText.\n")?
+            let _ = build_site("/s", .None, false)?
+            let first = std.sys.Fs.read_text("/s/public/category/other/index.html")?
+            assert first.contains("<h1>Other</h1>") && first.contains("5 posts") && first.contains("/category/other/page/3/") && !first.contains(">P1<")
+            assert std.sys.Fs.read_text("/s/public/category/other/page/3/index.html")?.contains(">P1<")
+            assert std.sys.Fs.read_text("/s/public/category/big-news/index.html")?.contains(">P1<")
+            assert std.sys.Fs.read_text("/s/public/blog/p1/index.html")?.contains("href=\"/category/big-news/\"")
+            let map = std.sys.Fs.read_text("/s/public/sitemap.xml")?
+            for at in ["/category/big-news/", "/category/other/page/3/"] { assert map.contains("https://t.example$at<") }
+            let found = load_config("/s")?
+            assert audit_site("/s/public", true, false, "", found.base_url, [], [], [], found.docs_path, language_configs(found))?.problems.is_empty()
+            if settings.contains("languages") { assert std.sys.Fs.read_text("/s/public/de/category/neues/index.html")?.contains("href=\"/de/blog/p1/\"") && std.sys.Fs.read_text("/s/public/de/blog/p1/index.html")?.contains("href=\"/de/category/neues/\"") }
+            let p = Preview.open("/s", false)
+            assert pv_drift(mut p)?.is_empty() && p.routes.contains("category/other/page/2/index.html")
+            // `inspect` names the same pages.
+            let cfg = load_config("/s")?
+            let site = load_site("/s", false)?
+            let content = SiteContent { posts: site.posts.clone(), pages: site.pages.clone(), docs: site.sets[0].docs.clone(), translations: Vec.new() }
+            let kinds: Vec<str> = Vec.new()
+            for r in site_routes(cfg, site.ts, content, site.tags, site.topics) { if r.path.starts_with("category/") { kinds.push("${r.kind.clone()} ${r.url.clone()}") } }
+            assert kinds == ["category /category/big-news/", "category /category/other/", "category-page /category/other/page/2/", "category-page /category/other/page/3/"]
+        }
+        // Without the template there are no pages, and `check` says why.
+        std.sys.Fs.remove("/s/templates/category.html")?
+        let _ = build_site("/s", .None, false)?
+        assert !std.sys.Fs.exists("/s/public/category/other/index.html")? && !std.sys.Fs.read_text("/s/public/blog/p1/index.html")?.contains("/category/")
+        assert tag_path_warnings("/s", load_config("/s")?, load_templates("/s/templates")?)?.len() == 1u64
+        // Two pages with one address stop the build before anything is written.
+        mig_blog("categories_path: tags\n")?
+        reg_write("/s/content/posts/p1.md", "---\ntitle: P1\ndate: 2026-01-01\ntags: [Other]\ncategories: [Other]\n---\nText.\n")?
+        reg_write("/s/public/kept.txt", "kept")?
+        let before: Vec<str> = Vec.new()
+        list_tree("/s/public", "", mut before)
+        let built: Option<BuildStats> = try build_site("/s", .None, false)
+        assert built is .None
+        let after: Vec<str> = Vec.new()
+        list_tree("/s/public", "", mut after)
+        assert before == after
+    }
+}
+
+test "lists of posts: a summary has the fields of the post, and redpen's own win (issue 37)" {
+    let d = doc_from_source(.Post, "a.md", "---\ntitle: A\ndate: 2026-01-02\nupdated: 2026-02-03\nimage: /a.png\nimage_alt: An A\nauthor: Ann\ncolor: red\nnested: {size: 2}\nlang: xx\nurl: /own/\nword_count: 99\n---\nText.\n", "blog", 100u64)?
+    let cfg = default_config()
+    cfg.base_url = "https://t.example/x"
+    cfg.files_url = "https://t.example/x"
+    let s = doc_summary_value(d, cfg)
+    for (key, want) in [("image", "/a.png"), ("image_alt", "An A"), ("author", "Ann"), ("color", "red"), ("image_url", "https://t.example/x/a.png"), ("updated", "2026-02-03"), ("url", "/own/"), ("lang", "none")] { assert value_str_or(s, key, "none") == want }
+    assert value_json(value_get(s, "nested")) == "{\"size\":2}" && value_json(value_get(s, "word_count")) == "1"
+    // Only what is about lists: the text of the post is not in there.
+    assert value_get(s, "content") is .Null && value_get(s, "category_links") is .Null
+}
+
+test "tags_path and categories_path: a path that leaves the site or an address stops the build (issue 38)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        for key in ["tags_path", "categories_path"] {
+            for bad in ["../mine", "../../mine", "a/../../mine", "./tag", "a//b", "t?x", "t#x", "t%41", "my tag", "a\\\\b"] {
+                mig_blog("$key: \"$bad\"\n")?
+                reg_write("/s/mine/other/index.html", "precious")?
+                let built: Option<BuildStats> = try build_site("/s", .None, false)
+                assert built is .None && !std.sys.Fs.exists("/s/public")? && std.sys.Fs.read_text("/s/mine/other/index.html")? == "precious"
+                let problems = OutputCheck.new(load_config("/s")?).problems
+                assert problems.len() == 1u64 && problems[0].contains("`$key`")
+                std.sys.Fs.remove_tree("/s")?
+            }
+            mig_blog("$key: blog/tags-1/größe\n")?
+            let _ = build_site("/s", .None, false)?
+            assert std.sys.Fs.exists("/s/public/blog/tags-1/größe/${if key == "tags_path" { "one-two" } else { "other" }}/index.html")?
+            std.sys.Fs.remove_tree("/s")?
+        }
+    }
+}
+
+test "categories_path: the category of a draft gets no page (issue 38)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_blog("categories_path: category\n")?
+        reg_write("/s/content/posts/d.md", "---\ntitle: D\ndate: 2026-01-01\ndraft: true\ncategories: [Hidden]\n---\nText.\n")?
+        let _ = build_site("/s", .None, false)?
+        assert !std.sys.Fs.exists("/s/public/category/hidden/index.html")? && !std.sys.Fs.read_text("/s/public/sitemap.xml")?.contains("hidden")
+        let _ = build_site("/s", .None, true)?
+        assert std.sys.Fs.exists("/s/public/category/hidden/index.html")?
+    }
+}
+
+test "lists of posts: in another language the picture keeps its address, and redpen's marks stay inside (issue 37)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_blog("languages: [en, de]\n")?
+        reg_write("/s/static/a.png", "x")?
+        reg_write("/s/content/translations/de/posts/p1.md", "---\ntitle: Eins\ndate: 2026-01-01\nimage: /a.png\n---\nText.\n")?
+        reg_write("/s/content/docs/a.md", "---\ntitle: A\norder: 1\n---\nText.\n")?
+        reg_write("/s/content/docs/b.md", "---\ntitle: B\norder: 2\n---\nText.\n")?
+        reg_write("/s/templates/blog.html", "{% for p in posts %}[{{ p.image_url }}]{% endfor %}")?
+        reg_write("/s/templates/doc.html", "{{ next_doc | json }}")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.read_text("/s/public/de/blog/index.html")?.contains("[https://t.example/a.png]")
+        let next = std.sys.Fs.read_text("/s/public/de/docs/a/index.html")?
+        assert next.contains("\"title\":\"B\"") && !next.contains("\"search\"") && !next.contains("\"llms\"")
+    }
+}
+
+test "tags_path: a link written with site.tags_url keeps the page, and a site's own tags_url stays (issue 38)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_site([])?
+        std.sys.write_text("/s/site.yaml", "title: T\nblog_path: \"\"\n")?
+        reg_write("/s/templates/partials/footer.html", "<a href=\"{{ site.tags_url }}\">T</a>")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.exists("/s/public/tags/index.html")?
+        std.sys.write_text("/s/site.yaml", "title: T\ntags_url: /my-tags/\n")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.read_text("/s/public/index.html")?.contains("<a href=\"/my-tags/\">T</a>")
+    }
+}
+
+test "tags_path: a page in HTML gives way to the page of tags where that is, and can have /tags/ (issue 38)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_blog("tags_path: tag\n")?
+        for name in ["tag", "tags"] { reg_write("/s/content/pages/$name.html", "---\ntitle: Mine\ndescription: Mine.\n---\n<p>Own $name</p>\n")? }
+        let _ = build_site("/s", .None, false)?
+        assert !std.sys.Fs.read_text("/s/public/tag/index.html")?.contains("Own tag") && std.sys.Fs.read_text("/s/public/tags/index.html")?.contains("Own tags")
+        let warned = html_page_warnings("/s", load_config("/s")?)
+        assert warned.len() == 1u64 && warned[0].pages == ["content/pages/tag.html"]
+    }
+}
+
+test "redirects: the first rule that fits says where to go, and nothing else does (issue 33)" {
+    let rules = "# /note/ /x/\n/old/ /about/ 301\n/old/ /second/\n/gone/* /about/:splat 301\n/y/:year/:slug\t/blog/:slug/#:year 302\n/a%20b/ /c%20d/\n/out/* https://x.y/:splat?from=:splat\n/lost/* /404.html 404\n/lost/x /about/\n/app/* /index.html 200\n/de/x /de/ Country=de\n/de/y /de/ 302 Country=de\n/de/y /other/\n/c/ /about/ 301 # moved in 2020, a=b 404\n/swap/:a/* /:splat/:a\n/host* https://x.y:splat\n/own/* //cdn.x/:splat\n/idn/ https://exämple.invalid/a\n/same /same/\n/top/* /:splat\nno /about/\n/half\n/mail mailto:a@b.c\n"
+    for (path, want) in [("/old/", "/about/"), ("/old", "/about/"), ("/gone/", "/about/"), ("/gone/x/y/", "/about/x/y/"), ("/y/2020/hi", "/blog/hi/#2020"), ("/a b/", "/c%20d/"), ("/out/p q?#", "https://x.y/p%20q%3F%23?from=p%20q%3F%23"), ("/same", "/same/"), ("/top//evil.com/", "/evil.com/"), ("/top/\r\nX: y", "/%0D%0AX:%20y"), ("/mail", "mailto:a@b.c"), ("/top/:splat", "/:splat"), ("/de/y", "/other/"), ("/c/", "/about/"), ("/swap/evil.com/", "/evil.com"), ("/top//", "/"), ("/own/a", "//cdn.x/a"), ("/idn/", "https://ex%C3%A4mple.invalid/a"), ("/same/", "/same/")] {
+        assert (redirect_goal(rules, path) ?? "none") == want
+    }
+    for path in ["/note/", "/lost/x", "/app/x", "/de/x", "/host.evil.com", "/half", "/no", "/", "/older/", "/x/old/"] { assert redirect_goal(rules, path) is .None }
+    assert redirect_goal("", "/a") is .None
+    assert leads_back("/a//b/?x#y", "/a/b/") && leads_back("/%C3%A4", "/ä") && !leads_back("/a", "/a/") && !leads_back("//cdn.x/a", "/cdn.x/a")
+}
+
+test "redirects: the preview follows the rules where there is no page (issue 33)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        for at in ["", "/sub"] {
+            mig_site([("static/_redirects", "/old/ $at/about/ 301\n/gone/* $at/about/:splat 301\n/blog/ $at/about/\n/robots.txt $at/about/\n/loop/* $at/loop/:splat 301\n/l2/* $at/l2/:splat/ 301\n/l3/* $at/l3/:splat?ref=old\n/l(4)/* $at/l(4)/:splat#top\n"), ("content/pages/r.md", "---\ntitle: R\ndescription: R.\naliases: [/before/]\n---\n[a](/gone/x/) [b](/old/)\n")])?
+            std.sys.write_text("/s/site.yaml", "title: T\ndescription: D.\nbase_url: https://t.example$at\n")?
+            let _ = build_site("/s", .None, false)?
+            let built = ServeSource.files("/s/public")
+            built.at = at.clone()
+            let sources = [built, ServeSource.live(Preview.open("/s", false)), ServeSource.editor(Preview.open("/s", true))]
+            for i in 0..sources.len() {
+                for (from, to) in [("/old/", "/about/"), ("/old", "/about/"), ("/gone/x/?q", "/about/x/"), ("/before/", "/r/")] {
+                    for prefix in ["", at.clone()] {
+                        let got = sp_get(mut sources[i], "$prefix$from")?
+                        assert got.0 == 302u16 && got.1 == "$at$to"
+                    }
+                }
+                // A page or a file that exists is shown, whatever the rules say.
+                assert sp_get(mut sources[i], "$at/blog/")?.0 == 200u16 && sp_get(mut sources[i], "$at/robots.txt")?.0 == 200u16
+                assert sp_get(mut sources[i], "$at/nothing/")?.0 == 404u16
+                for loop_at in ["loop/x/", "l2/x/", "l3/x/", "l(4)/x"] { assert sp_get(mut sources[i], "$at/$loop_at")?.0 == 404u16 }
+                // The links are those of the build.
+                assert sp_get(mut sources[i], "$at/r/")?.2.contains("<a href=\"$at/gone/x/\">a</a> <a href=\"$at/old/\">b</a>")
+                if sources[i].files is .None { assert pv_drift(mut sources[i].site)?.is_empty() }
+            }
+            // A changed rule counts at once.
+            std.sys.write_text("/s/static/_redirects", "/fresh/ $at/about/\n")?
+            let _ = Preview.refresh(mut sources[1].site)
+            assert sp_get(mut sources[1], "$at/fresh/")?.1 == "$at/about/" && sp_get(mut sources[1], "$at/old/")?.0 == 404u16 && sp_get(mut sources[1], "$at/before/")?.0 == 302u16
+        }
+    }
+}

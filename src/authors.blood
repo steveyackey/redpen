@@ -56,7 +56,7 @@ priv fn add_author(cfg: SiteConfig, v: Value, mut seen: Set<str>, mut out: Vec<V
 
 /// What lists show of the post `d`, with its authors when a template asks for those of a post in a list.
 priv fn summary_with_authors(cfg: SiteConfig, ts: TemplateSet, d: Doc) -> Value {
-    let summary = doc_summary_value(d, cfg.base_url)
+    let summary = doc_summary_value(d, cfg)
     if !ts.lists_authors { return summary }
     map_value_put(summary, "author_links", author_links(cfg, d.extra))
 }

@@ -115,6 +115,7 @@ doc: page docs_nav prev_doc next_doc breadcrumbs languages hreflang shown_langua
 docs: page docs_nav docs_sections docs docs_count
 tags: page tags
 tag: page tag posts paginator
+category: page category posts paginator
 topics: page topics
 topic: page topic topics posts
 search: page search_entries
@@ -268,6 +269,38 @@ const PROMISED_VERSIONS: str = r#"
   page.robots = "noindex"
   page.url = "/search/1.0/"
 /search/1.0/index.json
+"#
+
+test "promise: `tags_path` and `categories_path` keep their meaning, and what the pages get" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } { assert promise_broken("$PROMISE_CONFIG\ntags_path: tag\ncategories_path: category\n", PROMISED_PATHS)? == "" }
+}
+
+const PROMISED_PATHS: str = r#"
+/tag/index.html
+  page.url = "/tag/"
+  tags[0].url = "/tag/big-idea/"
+/tag/one/index.html
+  tag.url = "/tag/one/"
+/category/c/index.html
+  page.title = "c"
+  page.url = "/category/c/"
+  category.name = "c"
+  category.slug = "c"
+  category.url = "/category/c/"
+  category.count = 1
+  posts[0].url = "/news/first/"
+  posts[0].category_links[0].url = "/category/c/"
+  paginator.page = 1
+/news/first/index.html
+  page.tag_links[0].url = "/tag/one/"
+  page.category_links[0].name = "c"
+  page.category_links[0].slug = "c"
+  page.category_links[0].url = "/category/c/"
+/index.html
+  site.tags_path = "tag"
+  site.tags_url = "/tag/"
+  site.categories_path = "category"
+no /tags/index.html
 "#
 
 test "promise: `languages` keeps its meaning, and what the pages get" {
@@ -432,6 +465,9 @@ const PROMISED: str = r#"
   site.excerpt_length = 20
   site.posts_per_page = 2
   site.paginate_tags = false
+  site.tags_path = "tags"
+  site.tags_url = "/tags/"
+  site.categories_path = ""
   site.related_count = 1
   site.toc = true
   site.allow_raw_html = true
@@ -507,6 +543,12 @@ const PROMISED: str = r#"
   posts[1].tag_links[2].slug = "two"
   posts[1].tag_links[2].url = "/tags/two/"
   posts[1].categories[0] = "c"
+  posts[1].image = "/first.png"
+  posts[1].image_alt = "One"
+  posts[1].image_url = "https://all.example/team/first.png"
+  posts[1].author = "Bob"
+  posts[1].updated = "2026-01-05"
+  posts[1].mine = 7
   posts[1].kind = "post"
   posts[2].url = "/elsewhere/"
   posts_by_year[0].posts[0].url = "/news/second/"

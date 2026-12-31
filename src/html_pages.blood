@@ -15,7 +15,7 @@ priv fn name_key(rel: str) -> str {
 
 /// The addresses that redpen gives to pages of its own, or to those of another collection.
 priv fn kept_addresses(cfg: SiteConfig) -> Vec<str> {
-    let all: Vec<str> = [cfg.blog_path.clone(), cfg.docs_path.clone(), "tags", "topics", "search", "404"]
+    let all: Vec<str> = [cfg.blog_path.clone(), cfg.docs_path.clone(), cfg.tags_path.clone(), "topics", "search", "404"]
     for i in 1u64..std.num.max(1u64, cfg.languages.len()) { all.push(cfg.languages[i].code.clone()) }
     all.filter(|k| !k.is_empty())
 }
