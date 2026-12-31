@@ -175,7 +175,7 @@ redpen check [DIR] [--json]
 - Missing `index.html` for the home page (home page template override is honored).
 - Missing `doc.html` when docs exist.
 - Missing `search.html` when `search_ui: true`.
-- A `publish_at` that is no exact time, and anything on this list that would only happen once the [scheduled](../guides/scheduling.md) pages are online.
+- A date in `publish_at` without an exact time, and anything on this list that would only happen once the [scheduled](../guides/scheduling.md) pages are online.
 - Two content files with the same address, a content file with the address of a generated page or file, such as `/tags/` or `/feed.xml`, a file where another page needs a folder, such as `/feed.xml/`, or an address outside the output directory.
 - An error in a [component](../guides/components.md).
 - A mistake in the settings of [hooks](../guides/hooks.md). It runs none.

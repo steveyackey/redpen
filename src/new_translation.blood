@@ -130,6 +130,8 @@ priv fn translation_copy(whole: str, hash: str) -> Option<str> fails { yaml.Erro
     // Old addresses of the original never were in this language, and its place in the menu is the one of the original.
     // Nor may the unfinished copy go online by itself.
     for key in ["aliases", "order", "section_order", PUBLISH_AT] { if !(value_get(fm.data, key) is .Null) { fields.insert(key.clone(), .Null) } }
+    // The date of a scheduled page can be only in its time.
+    if value_text(value_get(fm.data, "date")).trim().is_empty() && publish_time(fm.data).is_some() { fields.insert("date", value_get(fm.data, PUBLISH_AT)) }
     let .Some(next) = set_fields(head, fields)? else { return .None }
     .Some("${head_like(head, next, fm.body)}${fm.body}")
 }

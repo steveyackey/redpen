@@ -237,7 +237,7 @@ test "promise: a script that `allowed_scripts` names passes the audit, and `robo
 }
 
 test "promise: `publish_at` holds a draft back until that time, and is its date from then on" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, OnTime, std.tasks.PoolTasks } {
         promise_site("/s", PROMISE_CONFIG)?
         let now = std.sys.Clock.wall()
         let hour = std.time.Timestamp { ns: now.ns + 3600000000000 }

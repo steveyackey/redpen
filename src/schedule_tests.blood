@@ -81,17 +81,22 @@ test "schedule: from its time on, a page is in every output that a published one
 }
 
 test "schedule: with a time that is not exact, a page stays a draft, and check names the file (N2)" {
-    let wrong = ["2020-01-05", "2020-01-05 09:00", "2020-01-05 9:00 AM", "2020-01-05 09:00 America/New_York", "2020-01-05T09:00:00", "2020-13-05 09:00 +00:00", "2020-01-05 25:00 +00:00", "2020-01-05 09:00 -0", "soon", "true", "January 5, 2020 9:00 -05:00"]
+    let wrong = ["2027-01-04", "2027-01-04 09:00", "2027-01-04 9:00 AM", "2027-01-04 09:00 America/New_York", "2027-01-04T09:00:00", "2027-13-04 09:00 +00:00", "2027-01-04 25:00 +00:00", "2027-01-04 09:00 -0", "soon", "true", "January 4, 2027 9:00 -05:00"]
     provide { std.sys.MemFs, OnTime, std.tasks.PoolTasks } {
         for given in wrong {
             sch_site("/s", "draft: true\npublish_at: $given")?
             assert sch_leaks(sch_build("/s")?) == Vec.new()
-            let found = schedule_problems(load_config("/s")?, load_site_content("/s", load_config("/s")?, TemplateSet.new())?.every())
+            let cfg = load_config("/s")?
+            let docs = load_site_content("/s", cfg, TemplateSet.new())?.every()
+            let found = schedule_problems(cfg, docs)
+            // Words can be the older field of a site, so they don't stop its check.
+            for w in schedule_warnings(cfg, docs, std.sys.Clock.wall()) { found.push("${w.pages[0]}: ${w.message}") }
             assert found.len() == 4u64 && found[0].contains("content/posts/zebra.md") && found[0].contains(given)
+            assert schedule_problems(cfg, docs).is_empty() == !given.starts_with("2027-")
         }
     }
-    for right in ["2020-01-05 09:00 -05:00", "2020-01-05 9:00 -0500", "2020-01-05T09:00:00-05:00", " 2020-01-05  14:00Z ", "2020-01-05 14:00 UTC"] {
-        assert exact_time(right) is .Some(t) && std.time.format_rfc3339(t.at) == "2020-01-05T14:00:00Z"
+    for right in ["2027-01-04 09:00 -05:00", "2027-01-04 9:00 -0500", "2027-01-04T09:00:00-05:00", " 2027-01-04  14:00Z ", "2027-01-04 14:00 UTC"] {
+        assert exact_time(right) is .Some(t) && std.time.format_rfc3339(t.at) == "2027-01-04T14:00:00Z"
     }
 }
 
@@ -195,6 +200,10 @@ test "schedule: check says now what would stop the build later (A6)" {
         let _ = build_site("/s", .None, false)?
         let same = cli_test_run(["check", "/s"])
         assert same.0 == 1u8 && same.2.contains("when the scheduled pages go online: ") && same.2.contains("blog/p1")
+        // A link that leads nowhere is a warning, as in every page: it doesn't stop the build.
+        pv_write("/s", "posts/zebra.md", "title: Zebra\n$SCH_TIMED", "See [this](/nowhere/).")?
+        let link = cli_test_run(["check", "/s"])
+        assert link.0 == 0u8 && link.1.contains("when the scheduled pages go online: `/nowhere/` leads to nothing: content/posts/zebra.md")
         pv_write("/s", "posts/zebra.md", "title: Zebra\ntemplate: none.html\n$SCH_TIMED", "Text.")?
         let none = cli_test_run(["check", "/s"])
         assert none.0 == 1u8 && none.2.contains("missing template `none.html`")
@@ -225,7 +234,20 @@ test "schedule: the list for a timer has what waits, soonest first, and the last
 
 test "schedule: a translation that starts from a scheduled page does not go online by itself (N3)" {
     let copy = translation_copy("---\ntitle: A\ndraft: true\npublish_at: 2027-01-05 09:00 -05:00\n---\n\nText\n", "x")?
-    assert copy is .Some(text) && !text.contains("publish_at") && text.contains("draft: true")
+    assert copy is .Some(text) && !text.contains("publish_at") && text.contains("draft: true") && text.contains("2027-01-05 09:00 -05:00")
+    let dated = translation_copy("---\ntitle: A\ndate: 2026-01-01\ndraft: true\npublish_at: 2027-01-05 09:00 -05:00\n---\n\nText\n", "x")?
+    assert dated is .Some(text) && text.contains("date: 2026-01-01") && !text.contains("2027")
+}
+
+test "schedule: a publish_at from before the field existed changes nothing (A1)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, OnTime, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        for (old, says) in [("2024-05-01T09:00:00Z", false), ("2026-12-30 09:00 Z", false), ("2024-05-01", false), ("soon", true), ("[2027-01-01 09:00 Z]", true)] {
+            sch_site("/s", "draft: true\npublish_at: $old")?
+            assert sch_leaks(sch_build("/s")?).is_empty()
+            let (code, out, _) = cli_test_run(["check", "/s"])
+            assert code == 0u8 && out.contains("is no exact time") == says
+        }
+    }
 }
 
 test "schedule: the editor publishes, takes back and moves pages by whether they are online (A4)" {

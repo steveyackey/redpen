@@ -6906,10 +6906,13 @@ async function publishDialog() {
 /** What redpen reads as an exact time: a date, a time, and its difference from UTC. */
 const EXACT = /^(\d{4}-\d\d-\d\d)[Tt ]\s*(\d{1,2}):(\d\d)(?::(\d\d)(?:\.\d*)?)?\s*(Z|z|UTC|GMT|[+-]\d\d:?\d\d)$/;
 
+/** Before this day, sites could have a `publish_at` of their own. It does nothing. */
+const isOlder = (text) => /^\d{4}-\d\d-\d\d/.test(String(text).trim()) && String(text).trim().slice(0, 10) < '2026-12-31';
+
 /** The moment in a `publish_at`, or null when it has no exact one. */
 function momentOf(text) {
   const parts = EXACT.exec(String(text ?? '').trim());
-  if (!parts) return null;
+  if (!parts || isOlder(text)) return null;
   const [, day, hour, minute, second = '00', zone] = parts;
   // JavaScript would take February 30 for March 2.
   if (Number(hour) > 23 || new Date(day + 'T00:00Z').getUTCDate() !== Number(day.slice(8))) return null;
@@ -6918,7 +6921,7 @@ function momentOf(text) {
 }
 
 /** Whether a page is a draft, waits for its time, or is on the site, by its frontmatter. */
-const stateOf = (fields) => !fields.draft ? 'Published' : fields.publish_at === undefined || fields.publish_at === null || fields.publish_at === '' ? 'Draft' : (momentOf(fields.publish_at)?.getTime() ?? Infinity) <= Date.now() ? 'Published' : 'Scheduled';
+const stateOf = (fields) => !fields.draft ? 'Published' : fields.publish_at === undefined || fields.publish_at === null || fields.publish_at === '' || isOlder(fields.publish_at) ? 'Draft' : (momentOf(fields.publish_at)?.getTime() ?? Infinity) <= Date.now() ? 'Published' : 'Scheduled';
 /** The same for a page that the server lists. */
 const waits = (doc) => !!doc?.draft && !!doc.publish_at && Date.parse(doc.publish_at) > Date.now();
 

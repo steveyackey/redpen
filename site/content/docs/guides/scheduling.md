@@ -33,7 +33,7 @@ Date, time, and the difference to UTC are all needed. `-05:00` is New York in wi
 Pictures and other files in `static/` go online with the next build, not with the post. In a public repository, people can read the post itself.
 {{< /callout >}}
 
-A `date` in the future does not hold a post back. Only `publish_at` on a draft does.
+A `date` in the future does not hold a post back. Only `publish_at` on a draft does. Times before 2026-12-31, when redpen learned this, do nothing.
 
 ## See what is waiting
 
@@ -41,7 +41,7 @@ A `date` in the future does not hold a post back. Only `publish_at` on a draft d
 redpen list --scheduled
 ```
 
-`redpen check` also looks ahead. It reports now what would stop the build once the scheduled posts are online, such as two pages at the same address.
+`redpen check` also looks ahead. It reports now what would stop the build once the scheduled posts are online, such as two pages at the same address, and warns about links that will lead nowhere.
 
 ## Let Cloudflare do it
 
@@ -51,7 +51,7 @@ Add three files next to `site.yaml`. The first one builds the site, with the red
 
 ```sh title="build.sh"
 set -eu
-version=$(sed -n 's/^redpen: *"\{0,1\}\([0-9][0-9.]*\).*/\1/p' site.yaml)
+version=$(sed -n "s/^redpen: *[\"']*\([0-9][0-9.]*\).*/\1/p" site.yaml)
 export REDPEN_VERSION="${version:+v$version}"
 curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -60,19 +60,20 @@ export PATH="$HOME/.local/bin:$PATH"
 redpen list --scheduled --json > worker/scheduled.json
 redpen check
 redpen build
-redpen audit
 ```
+
+`redpen audit` is left out on purpose: a single broken link would keep every scheduled post offline until somebody looks. Run it on your computer before you push.
 
 The second one is the timer:
 
 ```js title="worker/timer.js"
 import { waiting } from "./scheduled.json";
 
-// Every 5 minutes: at once, again after 15 minutes, then every hour until the post is online.
+// Looks every 5 minutes: asks for a build from the time of a post on, and after 20 minutes only once an hour.
 export function isDue(posts, now) {
   return posts.some((post) => {
     const minutes = Math.floor((now - Date.parse(post.publish_at)) / 60000);
-    return minutes >= 0 && (minutes % 60 < 5 || (minutes >= 15 && minutes < 20));
+    return minutes >= 0 && (minutes < 20 || minutes % 60 < 5);
   });
 }
 
@@ -112,7 +113,7 @@ Add `worker/scheduled.json` and `public/` to `.gitignore`, and push. Then, once,
 4. Under **Settings > Domains & Routes**, add your domain, the one in `base_url`.
 {{< /steps >}}
 
-To see it work, schedule a post for ten minutes from now and push. From now on every push puts the site online, and so does the timer.
+To see it work, schedule a post for half an hour from now and push. Cloudflare needs up to 15 minutes before a new timer runs for the first time. From now on every push puts the site online, and so does the timer.
 
 A site with [hooks](hooks.md) needs `redpen build --hooks` in `build.sh`. A site on Cloudflare Pages needs this new setup, because Pages has no timer.
 
@@ -180,7 +181,7 @@ jobs:
           redpen list --scheduled --json > "$RUNNER_TEMP/scheduled.json"
           latest=$(jq -r '.latest // empty' "$RUNNER_TEMP/scheduled.json")
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
-      - run: redpen check && redpen build && redpen audit
+      - run: redpen check && redpen build
 
       # Put public/ online. For another host, replace these two steps.
       - uses: actions/upload-pages-artifact@v5
@@ -197,13 +198,13 @@ jobs:
           key: online-${{ steps.list.outputs.latest }}
 ```
 
-It takes the place of the workflow that puts your site online today. In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
+It takes the place of the workflow that puts your site online today, and uses the newest redpen unless you [pin one](deploying.md#pinning-redpen-in-ci). In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
 
 ## When something goes wrong
 
 | What happens | What you see |
 | --- | --- |
 | A look is missed | The next one finds the post |
-| The build fails | The site stays as it was. Cloudflare tries again after 15 minutes and then every hour, GitHub every 30 minutes |
+| The build fails | The site stays as it was. Cloudflare tries again for 20 minutes and then every hour, GitHub every 30 minutes |
 | Nothing is set up yet | The post goes online with the next push after its time |
 | A scheduled post would break the build | `redpen check` fails when you push it, not when it is due |

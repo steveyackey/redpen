@@ -56,13 +56,13 @@ try {
   expect("N4: nothing waits, no build", await run(await load([]), -1440, 1440), []);
   const one = await load([post("2027-03-01T09:00:00-05:00")]);
   expect("N4: no build before the time, N of the day before", await run(one, -1440, 0), []);
-  expect("F1, F2: at its time, after 15 minutes, then hourly", await run(one, 0, 300), [0, 15, 60, 120, 180, 240]);
+  expect("F1, F2: four looks from its time on, then hourly", await run(one, 0, 300), [0, 5, 10, 15, 60, 120, 180, 240]);
   // A time between two runs, and a timer whose runs don't fall on full five minutes.
   const between = await load([post("2027-03-01T09:03:00-05:00")]);
-  expect("a time between two looks", await run(between, -10, 90), [5, 20, 65]);
-  expect("a timer that runs at :02, :07, …", await run(one, -8, 90), [2, 17, 62]);
+  expect("a time between two looks", await run(between, -10, 90), [5, 10, 15, 20, 65]);
+  expect("a timer that runs at :02, :07, …", await run(one, -8, 90), [2, 7, 12, 17, 62]);
   const two = await load([post("2027-03-01T09:00:00-05:00"), post("2027-03-01T09:30:00-05:00")]);
-  expect("a second post while the first one's build fails", await run(two, 0, 100), [0, 15, 30, 45, 60, 90]);
+  expect("a second post while the first one's build fails", await run(two, 0, 100), [0, 5, 10, 15, 30, 35, 40, 45, 60, 90]);
   calls = [];
   await one.scheduled({ scheduledTime: START }, { DEPLOY_HOOK_URL: "https://hook.example/x" });
   expect("the call", calls, [["https://hook.example/x", "POST"]]);
@@ -85,12 +85,12 @@ try {
   execFileSync(redpen, ["new", site], { encoding: "utf8" });
   const write = (name, text) => writeFileSync(join(site, "content/posts", name), text);
   write("later.md", "---\ntitle: Quince waits\ndraft: true\npublish_at: 2199-01-05 09:00 -05:00\n---\nQuince.\n");
-  write("now.md", "---\ntitle: Medlar is out\ndraft: true\npublish_at: 2026-01-05 09:00 -05:00\n---\nMedlar.\n");
+  write("now.md", "---\ntitle: Medlar is out\ndraft: true\npublish_at: 2026-12-31 00:00 +00:00\n---\nMedlar.\n");
   mkdirSync(join(site, "worker"));
   writeFileSync(join(site, "build.sh"), file("build.sh"));
   const version = execFileSync(redpen, ["--version"], { encoding: "utf8" }).match(/\d+\.\d+\.\d+/)[0];
   const yaml = readFileSync(join(site, "site.yaml"), "utf8").replace(/^redpen:.*\n/m, "");
-  for (const [line, want] of [["", ""], [`redpen: ${version}\n`, `v${version}`], [`redpen: "${version}" # note\n`, `v${version}`]]) {
+  for (const [line, want] of [["", ""], [`redpen: ${version}\n`, `v${version}`], [`redpen: "${version}" # note\n`, `v${version}`], [`redpen: '${version}'\n`, `v${version}`]]) {
     writeFileSync(join(site, "site.yaml"), line + yaml);
     sh("sh", ["build.sh"]);
     expect(`the version for ${JSON.stringify(line)}`, readFileSync(join(home, "version"), "utf8"), want);
@@ -120,7 +120,7 @@ try {
     sh("bash", ["-e", "-c", steps[0]], { PATH: `${home}/.local/bin:${env.PATH}`, RUNNER_TEMP: dir, GITHUB_OUTPUT: output });
     return readFileSync(output, "utf8");
   };
-  expect("the last time that has passed", Date.parse(look().trim().slice("latest=".length)), Date.parse("2026-01-05T14:00:00Z"));
+  expect("the last time that has passed", Date.parse(look().trim().slice("latest=".length)), Date.parse("2026-12-31T00:00:00Z"));
   rmSync(join(site, "content/posts/now.md"));
   expect("no time has passed", look(), "latest=\n");
 } finally {

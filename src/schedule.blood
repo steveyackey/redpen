@@ -6,16 +6,32 @@ const PUBLISH_AT: str = "publish_at"
 
 const HOW_TO_SCHEDULE: str = "Write the date, the time, and its difference from UTC, as in `2027-01-05 09:00 -05:00`"
 
+/// The field is as old as this day. Before it, sites could have a `publish_at` of their own, which did nothing,
+/// and an update may not put their drafts online.
+const FIRST_SCHEDULE: str = "2026-12-31"
+
+priv fn is_older_field(raw: str) -> bool { if date_iso_prefix(raw.trim()) is .Some(iso) { iso < FIRST_SCHEDULE } else { false } }
+
+/// Whether `clock` is `H:MM` or `H:MM:SS`, with or without parts of a second. The editor reads the same ones.
+priv fn is_clock(clock: str) -> bool {
+    let parts = clock.split(":")
+    if parts.len() < 2u64 || parts.len() > 3u64 || parts[0].len() > 2u64 || parts[1].len() != 2u64 { return false }
+    if parts.len() == 2u64 { return true }
+    let seconds = parts[2].split(".")
+    seconds.len() <= 2u64 && seconds[0].len() == 2u64
+}
+
 /// The moment that `raw` names. It must have a date, a time, and an offset from UTC: a guess at a part that
 /// is missing could put a page online too early.
 priv fn exact_time(raw: str) -> Option<WrittenDate> {
     let core = raw.trim()
     let .Some(iso) = date_iso_prefix(core) else { return .None }
+    if is_older_field(core) { return .None }
     if core.len() < 12u64 || (core.byte(10u64) != ' ' && core.byte(10u64) != 'T' && core.byte(10u64) != 't') { return .None }
     let rest = core[11u64..core.len()].trim().clone()
     let end: u64 = 0u64
     while end < rest.len() && (is_ascii_digit(rest.byte(end)) || rest.byte(end) == ':' || rest.byte(end) == '.') { end += 1u64 }
-    if rest[end..rest.len()].trim().is_empty() { return .None }
+    if rest[end..rest.len()].trim().is_empty() || !is_clock(rest[0u64..end]) { return .None }
     date_iso_time(iso, rest)
 }
 
@@ -52,21 +68,32 @@ priv fn is_waiting(d: Doc) -> bool { d.draft && d.publish_at.is_some() }
 /// The time of `d` in UTC, for programs.
 priv fn waiting_time(d: Doc) -> str { if d.draft && d.publish_at is .Some(t) { std.time.format_rfc3339(t.at) } else { "" } }
 
-/// What is wrong with the times of `docs`.
+/// What a draft has in place of an exact time, when it is not the older field of a site.
+priv fn inexact_time(d: Doc) -> Option<str> {
+    if !value_bool_or(d.extra, "draft", false) || d.publish_at.is_some() { return .None }
+    let v = value_get(d.extra, PUBLISH_AT)
+    let given = match v { .Null => "", .List(_) | .Map(_) => value_json(v), _ => value_text(v).trim().clone() }
+    if given.is_empty() || is_older_field(given) { .None } else { .Some(given) }
+}
+
+priv fn is_like_date(given: str) -> bool { given.len() > 4u64 && given.byte(4u64) == '-' && is_ascii_digit(given.byte(0u64)) }
+
+priv fn inexact_text(given: str) -> str { "`$PUBLISH_AT: $given` is no exact time, so the page stays a draft. $HOW_TO_SCHEDULE" }
+
+/// What is wrong with the times of `docs`. Words that don't look like a date are only a warning: they can be a site's own.
 priv fn schedule_problems(cfg: SiteConfig, docs: [Doc]) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     for d in docs {
-        if !value_bool_or(d.extra, "draft", false) || d.publish_at.is_some() { continue }
-        let given = value_text(value_get(d.extra, PUBLISH_AT)).trim().clone()
-        if !given.is_empty() { out.push("${doc_file(cfg, d)}: `$PUBLISH_AT: $given` is no exact time, so the page stays a draft. $HOW_TO_SCHEDULE") }
+        if inexact_time(d) is .Some(given) && is_like_date(given) { out.push("${doc_file(cfg, d)}: ${inexact_text(given)}") }
     }
     out
 }
 
-/// Pages with a time ahead that are online already, because they are no drafts.
+/// Pages with a time ahead that are online already, because they are no drafts, and those with words in place of a time.
 priv fn schedule_warnings(cfg: SiteConfig, docs: [Doc], now: std.time.Timestamp) -> Vec<AuditWarning> {
     let out: Vec<AuditWarning> = Vec.new()
     for d in docs {
+        if inexact_time(d) is .Some(given) && !is_like_date(given) { out.push(AuditWarning { message: inexact_text(given), pages: [doc_file(cfg, d)] }) }
         if value_bool_or(d.extra, "draft", false) { continue }
         if exact_time(value_text(value_get(d.extra, PUBLISH_AT))) is .Some(t) && t.at > now {
             out.push(AuditWarning { message: "`$PUBLISH_AT` holds back only drafts, so this page is on the site already. Add `draft: true` to let it wait", pages: [doc_file(cfg, d)] })
@@ -75,18 +102,28 @@ priv fn schedule_warnings(cfg: SiteConfig, docs: [Doc], now: std.time.Timestamp)
     out
 }
 
+const LATER: str = "when the scheduled pages go online: "
+
 /// What would make the build fail once the waiting pages of `content` go online, when nobody is there to see it.
-/// `names` are the static files.
-priv fn later_problems(root: str, cfg: SiteConfig, ts: TemplateSet, content: SiteContent, names: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+/// `later` is the site with those pages, and `names` are the static files.
+priv fn later_problems(cfg: SiteConfig, ts: TemplateSet, content: SiteContent, later: SiteBuild, names: Vec<str>) -> Vec<str> {
     let out: Vec<str> = Vec.new()
-    let waiting = content.every().filter({ d => is_waiting(d) })
-    if waiting.is_empty() { return out }
-    for d in waiting { if d.url != "/" && !ts.templates.contains(d.template) { out.push("${doc_label(d)} uses missing template `${d.template}`") } }
-    let later = load_site(root, false, true)?
+    for d in content.every().filter({ d => is_waiting(d) }) { if d.url != "/" && !ts.templates.contains(d.template) { out.push("${doc_label(d)} uses missing template `${d.template}`") } }
     out.append_move(site_problems(later))
     if cfg.post_fields_problems.is_empty() { out.append_move(post_field_problems(cfg, later.posts)) }
     if out.is_empty() && planned_conflict(planned_paths(later, build_jobs(later)), names) is .Some(why) { out.push(why) }
-    for i in 0u64..out.len() { out[i] = "when the scheduled pages go online: ${out[i]}" }
+    for i in 0u64..out.len() { out[i] = "$LATER${out[i]}" }
+    out
+}
+
+/// The links that will lead nowhere once the waiting pages are online, without those of `now`.
+priv fn later_links(root: str, later: SiteBuild, files: Set<str>, now: [BrokenLink]) -> Vec<AuditWarning> needs { std.sys.Fs } {
+    let known: Set<str> = Set.new()
+    for b in now { known.insert("${b.path} ${b.link}") }
+    let out: Vec<AuditWarning> = Vec.new()
+    for b in broken_links(later, root, files) {
+        if !known.contains("${b.path} ${b.link}") { out.push(AuditWarning { message: "$LATER${broken_reason(b)}", pages: [b.path.clone()] }) }
+    }
     out
 }
 
