@@ -338,9 +338,10 @@ const codeOf = (element) => element.querySelector('pre code, pre') ?? element.qu
 function codeMarkdown(element) {
   const text = codeOf(element).textContent.replace(HOLDERS, '').replace(/\n$/, '');
   const info = element.dataset.rpInfo ?? (/language-(\S+)/.exec(codeOf(element).className)?.[1] ?? '');
-  const mark = element.dataset.rpFence ?? '`';
+  const written = element.dataset.rpFence ?? '```';
+  const mark = written[0];
   const longest = Math.max(2, ...(text.match(mark === '~' ? /~{3,}/g : /`{3,}/g) ?? []).map((run) => run.length));
-  const fence = mark.repeat(longest + 1);
+  const fence = mark.repeat(Math.max(written.length, longest + 1));
   return fence + info + '\n' + text + (text ? '\n' : '') + fence;
 }
 

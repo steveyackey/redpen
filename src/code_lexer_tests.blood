@@ -177,6 +177,13 @@ test "code: a misspelled language is told, and a real one is not" {
     std.test.assert_eq(std.text.join(wrong, ", "), "${wrong.len()}", "0")
 }
 
+test "code: the editor hears of each name whether it has colors, and what was meant" {
+    for (name, colors, plain, meant) in [("rust", true, false, ""), (" JS ", true, false, ""), ("pyhton", false, false, "python"), ("cobol", false, false, ""), ("Text", false, true, "")] {
+        let answer = json_value(std.json.Value.parse_bytes(code_name_reply(name).body.view_of())?)
+        std.test.assert_eq(name, "${value_bool_or(answer, "colors", !colors)} ${value_bool_or(answer, "plain", !plain)} ${value_str_or(answer, "meant", "")}", "$colors $plain $meant")
+    }
+}
+
 test "check: a misspelled language is told, once for each page, and check still succeeds" {
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         assert cli_test_new_site("/site") == 0u8

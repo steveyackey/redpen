@@ -211,7 +211,7 @@ function buildBlock(block) {
   } else if (block.kind === 'code') {
     const fence = /^\s*(`{3,}|~{3,})[ \t]*([^\n]*)/.exec(block.src);
     element.dataset.rpInfo = fence ? fence[2].trim() : '';
-    if (fence) element.dataset.rpFence = fence[1][0];
+    if (fence) element.dataset.rpFence = fence[1];
   } else if (element.tagName === 'DIV' && block.kind !== 'table') {
     // Markup this version of the app does not know stays as it is.
     element.dataset.rpMd = block.src;

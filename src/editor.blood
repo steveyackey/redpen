@@ -122,6 +122,16 @@ priv fn site_images(p: Preview) -> Vec<str> {
     out
 }
 
+/// Whether code in the language `name` gets colors, and what someone who wrote it probably meant.
+priv fn code_name_reply(name: str) -> Reply {
+    let low = ascii_lower(name.trim())
+    let m: Map<str, Value> = Map.new()
+    m.insert("colors", Value.Bool(code_names().contains(low)))
+    m.insert("plain", Value.Bool(" text txt plain plaintext none ".contains(" $low ")))
+    m.insert("meant", if meant_code_language(name) is .Some(other) { Value.Str(other) } else { .Null })
+    json_reply(200u16, m)
+}
+
 /// Everything the sidebar and the pickers show.
 priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     let docs: Vec<Value> = Vec.new()
@@ -166,6 +176,7 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     m.insert("topics", value_get(p.cfg.raw, "topics"))
     m.insert("components", components_value(p.site.ts))
     m.insert("images", Value.List(strings_to_values(site_images(p))))
+    m.insert("code_languages", Value.List(strings_to_values(code_languages())))
     m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })
     json_reply(200u16, m)
 }
@@ -629,6 +640,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         }
         if action == "last" { return answer_to(p, query_value(r.query, "id")) }
         if action == "text" { return find_text(p, query_value(r.query, "q")) }
+        if action == "code" { return code_name_reply(query_value(r.query, "name")) }
         if action == "image" { return image_info(p, query_value(r.query, "url")) }
         if action == "hash" {
             // Of an empty file: the base for a file that does not exist.
