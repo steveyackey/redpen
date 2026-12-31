@@ -1,0 +1,286 @@
+/// Pages written in HTML: `content/pages/x.html`.
+namespace redpen
+
+const HP_PAGE: str = "---\ntitle: Pricing\ndescription: What it costs\n---\n<style>.plans{color:red}</style>\n<section class=\"plans\">\n\n    <h2 id=\"plans\">Plans *now*</h2>\n    <a href=\"about.md#x\">Ab<b>out</b> us</a> {{ page.title }}\n<!-- hidden note <h2 id=\"gone\">hidden note</h2> -->\n<script>secretcode('<a href=\"about.md\">x</a>')</script>\n</section>\n"
+
+test "html pages: the file is the content of a page in the site's design" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        for base in ["https://t.example", "https://t.example/team"] {
+            let root = if base.ends_with("team") { "/b" } else { "/a" }
+            let at = if base.ends_with("team") { "/team" } else { "" }
+            pv_site(root)?
+            write_text_file(root, "site.yaml", "title: T\nbase_url: $base\nsearch_ui: true\n")?
+            write_text_file(root, "content/pages/pricing.html", HP_PAGE)?
+            write_text_file(root, "content/pages/more/index.html", "---\ntitle: More\n---\n<p><a href=\"../about.md\">Bare</a></p>\n<table><tr><td>Outer<table><tr><td>Inner</td></tr></table></td><td><pre><code>x</code></pre></td></tr></table>")?
+            // Only pages: these stay what they were, files that nothing reads.
+            write_text_file(root, "content/posts/p.html", "---\ntitle: P\n---\n<p>x</p>")?
+            write_text_file(root, "content/docs/d.html", "---\ntitle: D\n---\n<p>x</p>")?
+            let _ = build_site(root, .None, false)?
+            let html = std.sys.Fs.read_text("$root/public/pricing/index.html")?
+            assert html.starts_with("<html><head><title>Pricing</title>")
+            // As it is written, without Markdown, shortcodes, or template values. Links to files lead to pages.
+            assert html.contains("\n\n    <h2 id=\"plans\">Plans *now*</h2>\n    <a href=\"$at/about/#x\">Ab<b>out</b> us</a> {{ page.title }}\n")
+            assert html.contains("<script>secretcode('<a href=\"about.md\">x</a>')</script>") && !html.contains("#gone")
+            assert std.sys.Fs.read_text("$root/public/more/index.html")?.contains("<h1>More</h1><p><a href=\"$at/about/\">Bare</a></p>\n<table><tr><td>Outer<table><tr><td>Inner</td></tr></table></td><td><pre><code>x</code></pre></td></tr></table>")
+            assert std.sys.Fs.read_text("$root/public/sitemap.xml")?.contains("$base/pricing/</loc>")
+            assert std.sys.Fs.read_text("$root/public/llms.txt")?.contains("Pricing")
+            for gone in ["blog/p/index.html", "docs/d/index.html"] { assert !std.sys.Fs.exists("$root/public/$gone")? }
+
+            let search = std.sys.Fs.read_text("$root/public/search-index.json")?
+            assert search.contains("Plans *now*\\nAbout us {{ page.title }}")
+            let copy = std.sys.Fs.read_text("$root/public/pricing/index.md")?
+            assert copy.contains("$at/about/#x") && copy.contains("Plans *now*")
+            for text in [search, copy, std.sys.Fs.read_text("$root/public/llms-full.txt")?] {
+                for hidden in ["secretcode", "color:red", "hidden note"] { assert !text.contains(hidden) }
+            }
+        }
+    }
+}
+
+test "html pages: the home page in HTML, a page in a folder, and Markdown pages after them" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        std.sys.Fs.remove("/s/content/pages/index.md")?
+        let table = "<table><tr><td>Outer<table><tr><td>Inner</td></tr></table></td></tr></table>"
+        write_text_file("/s", "content/pages/index.html", "---\ntitle: Home\ntemplate: doc.html\n---\n$table")?
+        pv_write("/s", "pages/sub.md", "title: Top", "Top.")?
+        pv_write("/s", "pages/more/sub.md", "title: Below", "Below.")?
+        write_text_file("/s", "content/pages/more/index.html", "---\ntitle: More\n---\n<a href=\"sub.md\">s</a>$table")?
+        for i in 1..=5 { pv_write("/s", "posts/p$i.md", "title: Post $i\ndate: 2026-01-0$i", "| A |\n| --- |\n| b |")? }
+        pv_write("/s", "docs/guide/one.md", "title: One", "| A |\n| --- |\n| b |")?
+        write_text_file("/s", "content/pages/two.html", "---\ntitle: First\n---\n<p>x</p>")?
+        write_text_file("/s", "content/pages/two/index.html", "---\ntitle: Second\n---\n<p>x</p>")?
+        write_text_file("/s", "content/pages/three.html", "<p>No page</p>")?
+        write_text_file("/s", "content/pages/three/index.html", "---\ntitle: Third\n---\n<p>x</p>")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.read_text("/s/public/index.html")?.contains(table)
+        assert std.sys.Fs.read_text("/s/public/two/index.html")?.contains("First")
+        assert std.sys.Fs.read_text("/s/public/three/index.html")?.contains("Third")
+        // A name in the same folder comes first, although the site has a page with that name at the top too.
+        assert std.sys.Fs.read_text("/s/public/more/index.html")?.contains("<a href=\"/more/sub/\">s</a>$table")
+        for name in ["blog/p1", "blog/p5", "docs/guide/one"] { assert std.sys.Fs.read_text("/s/public/$name/index.html")?.contains("role=\"region\"") }
+    }
+}
+
+test "html pages: a whole document, and one beside a Markdown page, stay out, and check says so" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        let clean = cli_test_run(["check", "/s"]).1
+        let _ = build_site("/s", .None, false)?
+        let before = read_manifest_paths("/s/public")
+        let part = "---\nlayout: default\ntitle: Old\n---\n<p>x</p>"
+        for (name, text) in [
+            ("a", "<!DOCTYPE html>\n<html><body>x</body></html>"), ("b", "\u{feff}<HTML lang=\"en\">x</HTML>"), ("c", "---\ntitle: C\n---\n<!-- made by X -->\n <!doctype html><p>x"),
+            // Neither YAML that is none, nor an address that is taken, may stop a build that worked before.
+            ("d", "---\ntitle: {{ x }} : y\n---\n<html><p>x"), ("blog", part.clone()), ("blog/page2/index", part.clone()), ("tags/index", part.clone()), ("search", part.clone()), ("404", "---\npermalink: /404.html\n---\n<p>x"), ("e", "<p>Preisübersicht</p>"), ("f", ""), ("g", "---\n"), ("docs", part.clone()), ("docs/guide/one", part.clone()), ("index", "<p>x</p>"), ("notes/tag", "---\ntitle: Tag\ndraft: true\n---\n<p>{{< nothing >}}</p>"),
+        ] { write_text_file("/s", "content/pages/$name.html", text)? }
+        std.sys.Fs.write("/s/content/pages/latin.html", [45u8, 45u8, 45u8, 10u8, 45u8, 45u8, 45u8, 10u8, 60u8, 112u8, 62u8, 228u8])?
+        write_text_file("/s", "content/pages/about/index.html", "---\ntitle: Other\n---\n<p>Other</p>")?
+        write_text_file("/s", "content/pages/about.html", "---\ntitle: Other\n---\n<p>Other</p>")?
+        let _ = build_site("/s", .None, false)?
+        assert read_manifest_paths("/s/public") == before
+        assert std.sys.Fs.read_text("/s/public/about/index.html")?.contains("About.")
+        let said = cli_test_run(["check", "/s"])
+        assert said.0 == 0u8 && !clean.contains(".html") && !said.1.contains("shortcode")
+        for name in ["a", "b", "c", "d", "e", "f", "g", "blog", "blog/page2/index", "tags/index", "search", "404", "docs", "docs/guide/one", "index", "latin", "about", "about/index"] {
+            assert html_page_warnings("/s", load_config("/s")?).any(|w| w.pages.contains("content/pages/$name.html"))
+        }
+        assert said.1.contains("content/pages/about.html") && said.1.contains("static/")
+    }
+}
+
+test "html pages: the preview shows what a build writes, after every kind of change" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-html")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, false)
+        let file = "content/pages/pricing.html"
+        // Added, edited, whole, a part again, draft, published, shadowed, alone, gone.
+        for (name, text, there) in [
+            (file.clone(), HP_PAGE, true), (file.clone(), HP_PAGE.replace("Plans", "Offers"), true), (file.clone(), "---\ntitle: W\n---\n<!doctype html><p>Whole</p>", false),
+            (file.clone(), "---\ntitle: Part\n---\n<p>Part again</p>", true), (file.clone(), "<p>No frontmatter</p>", false), (file.clone(), "---\ndraft: true\n---\n<p>D</p>", false), (file.clone(), HP_PAGE, true),
+            ("content/pages/pricing.md", "Markdown wins.", true), ("content/pages/pricing.md", "", true), (file.clone(), "", false),
+        ] {
+            if text.is_empty() { std.sys.Fs.remove("$root/$name")? } else { write_text_file(root, name, text)? }
+            assert Preview.refresh(mut p) == .Pages
+            assert pv_drift(mut p)? == Vec.new<str>()
+            assert Preview.has_output(p, "pricing/index.html") == there
+            let shown = pv_outputs(mut p)?
+            let _ = build_site(root, .None, false)?
+            for rel in read_manifest_paths("$root/public") { assert shown.lookup(rel) == .Some(std.sys.Fs.read_text("$root/public/$rel")?) }
+        }
+    }
+}
+
+test "html pages: the editor neither shows nor changes them" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-html-edit")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let file = "content/pages/pricing.html"
+        let text = "---\ntitle: Pricing\ntags: [a]\ncolor: teal\n---\n<p>Uniqueword <a href=\"/blog/p2/\">two</a> <a href=\"/nowhere/\">n</a></p>\n"
+        write_text_file(root, file, text)?
+        let p = Preview.open(root, true)
+        assert Preview.has_output(p, "pricing/index.html")
+        for ask in ["site", "problems", "text?q=uniqueword"] {
+            let (status, said) = ed_call(mut p, "GET", "/_redpen/api/$ask", "")
+            assert status == 200u16
+            for word in ["pricing", "teal", "Uniqueword"] { assert !value_json(said).contains(word) }
+        }
+        assert ed_call(mut p, "GET", "/_redpen/api/doc?path=$file", "").0 == 403u16
+        assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"$file\",\"base\":\"\",\"source\":\"x\"}").0 == 403u16
+        assert ed_call(mut p, "POST", "/_redpen/api/trash", "{\"path\":\"$file\"}").0 != 200u16
+        assert ed_call(mut p, "POST", "/_redpen/api/relabel", "{\"field\":\"tags\",\"from\":\"a\",\"to\":\"b\"}").0 == 200u16
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/posts/p2.md\",\"to\":\"content/posts/better.md\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/$file")? == text
+        // A new page of the same name would take its place.
+        assert ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"page\",\"title\":\"Pricing\",\"today\":\"2026-02-03\"}").0 == 409u16
+        assert Preview.has_output(p, "pricing/index.html") && (Preview.render(mut p, "pricing/index.html")? ?? "").contains("Uniqueword")
+    }
+}
+
+test "html pages: the editor never puts a Markdown page in the place of one" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-html-place")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let html = "---\ntitle: Pricing\nurl: /plans/\n---\n<p>See <a href=\"/blog/p2/#old\">two</a></p>\n"
+        write_text_file(root, "content/pages/pricing.html", html)?
+        let p = Preview.open(root, true)
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/pages/about.md\",\"to\":\"content/pages/pricing.md\"}").0 == 409u16
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/pages/about.md\",\"to\":\"content/pages/pricing/index.md\"}").0 == 409u16
+        let (_, gone) = ed_call(mut p, "POST", "/_redpen/api/trash", "{\"path\":\"content/pages/about.md\"}")
+        write_text_file(root, "content/pages/about.html", "---\ntitle: New\n---\n<p>New</p>")?
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", "/_redpen/api/restore", "{\"path\":\"content/pages/about.md\",\"from\":\"${value_str_or(gone, "path", "")}\"}").0 == 409u16
+        assert std.sys.Fs.exists("$root/${value_str_or(gone, "path", "")}")? && !std.sys.Fs.exists("$root/content/pages/about.md")?
+        let made = create_document_with(root, "page", "Pricing", NewDocOptions { draft: true, description: "", tags: Vec.new(), section: "", order: .None, date: "2026-01-01" })
+        assert if made is .Err(why) { why.contains("content/pages/pricing.html") } else { false }
+
+        // One that is no page is in nobody's way.
+        for name in ["old", "topics", "team/index"] { write_text_file(root, "content/pages/$name.html", if name == "topics" { "---\ntitle: B\n---\n<p>x</p>" } else { "<p>x</p>" })? }
+        for title in ["Old", "Topics"] { assert create_document_with(root, "page", title, NewDocOptions { draft: true, description: "", tags: Vec.new(), section: "", order: .None, date: "2026-01-01" }) is .Ok(_) }
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/pages/old.md\",\"to\":\"content/pages/team.md\"}").0 == 200u16
+
+        // Renaming a heading changes the links in other files, but not in this one.
+        let post = "content/posts/p2.md"
+        let before = "---\ntitle: Two\n---\n\n## Old\n"
+        let now = before.replace("Old", "New")
+        write_text_file(root, post, now)?
+        write_text_file(root, "content/posts/p1.md", "---\ntitle: One\n---\n\n[x](/blog/p2/#old)\n")?
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", "/_redpen/api/headings", "{\"path\":\"$post\",\"base\":\"${source_hash(now)}\",\"before\":${value_json(Value.Str(before))}}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/posts/p1.md")?.contains("/blog/p2/#new")
+        assert std.sys.Fs.read_text("$root/content/pages/pricing.html")? == html
+    }
+}
+
+test "html pages: links to and from a page with an address of its own, and translations" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-html-links")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        write_text_file(root, "content/pages/pricing.html", "---\ntitle: Pricing\nurl: /plans/\n---\n<h2 id=\"a\">A</h2>\n\n    <a href=\"moved.md\">m</a>\n")?
+        write_text_file(root, "content/pages/moved.md", "---\ntitle: Moved\nurl: /elsewhere/\n---\n\n[p](pricing.md#a)\n")?
+        assert new_translation(root, "de", "pages/pricing.html").is_ok()
+        let there = "$root/content/translations/de/pages/pricing.html"
+        std.sys.write_text(there, std.sys.Fs.read_text(there)?.replace("draft: true\n", "").replace(">A<", ">Preise<"))?
+        let p = Preview.open(root, false)
+        assert p.error == .None
+        let _ = build_site(root, .None, false)?
+        let shown = pv_outputs(mut p)?
+        for rel in read_manifest_paths("$root/public") { assert shown.lookup(rel) == .Some(std.sys.Fs.read_text("$root/public/$rel")?) }
+        assert (shown.lookup("elsewhere/index.html") ?? "").contains("href=\"/plans/#a\"")
+        for rel in ["plans/index.html", "plans/index.md"] { assert (shown.lookup(rel) ?? "").contains("href=\"/elsewhere/\"") }
+        assert (shown.lookup("de/plans/index.html") ?? "").contains(">Preise<")
+        write_text_file(root, "content/translations/de/pages/pricing.html", "---\ntitle: Neu\nurl: /plans/\n---\n<h2>Neu</h2>")?
+        assert Preview.refresh(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+        assert (Preview.render(mut p, "de/plans/index.html")? ?? "").contains("<h2>Neu</h2>")
+
+        // In Markdown in one language, and in HTML in the other.
+        std.sys.Fs.remove("$root/content/translations/de/pages/pricing.html")?
+        write_text_file(root, "content/translations/de/pages/pricing.md", "---\ntitle: Neu\nurl: /plans/\n---\n\nNeu\n")?
+        assert Preview.refresh(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+        let b = load_site(root, false)?
+        assert b.languages[0].pages.any(|d| copy_key(d) == "${kind_label(.Page)}::pricing.md") && b.pages.any(|d| copy_key(d) == "${kind_label(.Page)}::pricing.md")
+        assert new_translation(root, "de", "pages/pricing.html") is .Err(_)
+        assert new_translation(root, "de", "pages/moved.md").is_ok()
+        // Addresses that redpen keeps, in each language, and that of the language.
+        for name in ["pages/blog", "pages/de", "translations/de/pages/tags/index"] { write_text_file(root, "content/$name.html", "---\ntitle: Old\n---\n<p>x</p>")? }
+        let _ = Preview.refresh(mut p)
+        assert p.error == .None && pv_drift(mut p)? == Vec.new<str>()
+        let _ = build_site(root, .None, false)?
+        assert !read_manifest_paths("$root/public").contains("de/tags/index.html")
+        // The first of two files becomes a page, and stops being one.
+        write_text_file(root, "content/pages/two/index.html", "---\ntitle: Below\n---\n<p>x</p>")?
+        for (text, wanted) in [("<p>x</p>", "Below"), ("---\ntitle: First\n---\n<p>x</p>", "First"), ("<p>x</p>", "Below")] {
+            write_text_file(root, "content/pages/two.html", text)?
+            let _ = Preview.refresh(mut p)
+            assert (Preview.render(mut p, "two/index.html")? ?? "").contains(wanted)
+            assert pv_drift(mut p)? == Vec.new<str>()
+        }
+    }
+}
+
+test "html pages: a mistake in the frontmatter stops the build and check" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        write_text_file("/s", "content/pages/bad.html", "---\ntitle: [\n---\n<p>x</p>")?
+        for command in ["build", "check"] {
+            let said = cli_test_run([command.clone(), "/s"])
+            assert said.0 == 1u8 && said.2.contains("content/pages/bad.html")
+        }
+        // With another broken file, both are named, and files that are no pages are not.
+        write_text_file("/s", "content/pages/worse.md", "---\ntitle: [\n---\nx")?
+        write_text_file("/s", "content/pages/blog.html", "---\ntitle: [\n---\nx")?
+        let both = cli_test_run(["check", "/s"]).2
+        assert both.contains("content/pages/bad.html") && both.contains("content/pages/worse.md") && !both.contains("blog.html")
+    }
+}
+
+test "html pages: no file stops redpen, wherever it ends, across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    let bytes: Vec<u8> = Vec.new()
+    let parts = ["---\n", "title: ü\n", "<p>", "é", "</ü>", "</", "<", "<!--", "-->", "<!doct", "<!doctype html>", "<html", "<script>", "</script", "<pre>", "\n", " ", "日本", "</pré>", "<style", "&uuml;", ">", "<a href=\"ü"]
+    for _ in 0u64..d.roll(14u64) { for b in std.bytes.of_str(parts[d.roll(parts.len())]) { bytes.push(b) } }
+    // Cut inside a letter too: then it is no UTF-8.
+    bytes.truncate(d.roll(bytes.len() + 1u64))
+    let readable = html_text(bytes) is .Some(_)
+    assert readable == (html_file_problem(bytes) != "is not in UTF-8")
+    if html_text(bytes) is .Some(text) {
+        assert !html_words(text).contains("<script>")
+        let doc: Option<Doc> = try { .Some(doc_from_source_with(.Page, "x.html", text, "blog", 7u64, false, TemplateSet.new())?) } catch { yaml.Error { .. } => .None }
+        if doc is .Some(one) { assert one.url == "/x/" }
+    }
+}
+
+test "html pages: the text for search has the words that readers see, across seeds" (seed: u64) {
+    let d = Dice { state: seed }
+    let html = ""
+    let words: Vec<str> = Vec.new()
+    for i in 0u64..d.roll(12u64) {
+        words.push("w$i")
+        html.push(match d.roll(6u64) {
+            0 => "<p class=\"a > b\">w$i</p>",
+            1 => "<!-- no$i > <p> -->\n    <div>w$i</div>",
+            2 => "<SCRIPT>if (a < b) no$i()</SCRIPT><h2>w$i</h2>",
+            3 => "<style>no$i{}</style><li>w<b>$i</b></li>",
+            4 => "\n\n    <td>w$i</td>\n",
+            _ => "<pre>\n  w$i\n</pre>",
+        })
+    }
+    let said = html_words(html)
+    let got: Vec<str> = Vec.new()
+    for line in said.split("\n") { for word in line.split(" ") { if !word.is_empty() { got.push(word.clone()) } } }
+    assert got == words
+    // Text that ends anywhere is no reason to stop.
+    let _ = html_words(html[0u64..d.roll(html.len() + 1u64)].clone())
+}

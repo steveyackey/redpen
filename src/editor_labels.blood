@@ -23,7 +23,7 @@ priv fn label_values(v: Value) -> Vec<str> {
 priv fn edit_docs(p: Preview) -> Vec<(DocKind, str, Value)> {
     let out: Vec<(DocKind, str, Value)> = Vec.new()
     for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
-        for d in docs { out.push((d.kind, d.source.clone(), d.extra.clone())) }
+        for d in docs { if !is_html_doc(d) { out.push((d.kind, d.source.clone(), d.extra.clone())) } }
     }
     if p.site.sets[0].landing is .Some(d) {
         let listed = for (kind, source, _) in out { if kind is .Doc && source == d.source { break true } } else { false }
@@ -39,9 +39,12 @@ priv fn field_catalog(p: Preview) -> Value {
     let counts: Map<str, Map<str, u64>> = Map.new()
     for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
         for d in docs {
+            if is_html_doc(d) { continue }
             let .Map(fields) = d.extra else { continue }
             for key in fields.keys_view() {
                 let v = fields.lookup(key) ?? .Null
+                // `redpen new post` leaves fields for the writer to fill. They say nothing about the kind.
+                if v is .Null { continue }
                 let kind = match v {
                     .List(_) => "list",
                     .Bool(_) => "toggle",

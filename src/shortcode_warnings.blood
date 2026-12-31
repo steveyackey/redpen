@@ -34,6 +34,8 @@ priv fn shortcode_warnings(root: str, cfg: SiteConfig, docs: [Doc], ts: Template
     let out: Vec<AuditWarning> = Vec.new()
     let places: Map<str, u64> = Map.new()
     for d in docs {
+        // In HTML they are text on purpose.
+        if is_html_doc(d) { continue }
         let found = shortcode_mistakes(d.body, ts)
         if found.is_empty() { continue }
         let file = doc_file(cfg, d)

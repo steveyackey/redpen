@@ -255,6 +255,8 @@ iframe { color-scheme: light dark; }
 .block-settings { background: var(--surface); }
 .field { display: grid; gap: .25rem; min-width: 0; }
 .field > span:first-child { font-weight: 500; color: var(--muted); }
+.fixed { display: grid; gap: .25rem; min-width: 0; }
+.needs { color: var(--red); }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem; gap: .5rem; }
 .row { display: flex; gap: .375rem; }
 .toggle { display: flex; align-items: center; justify-content: space-between; min-height: 1.75rem; font-weight: 500; color: var(--muted); }
@@ -4364,23 +4366,27 @@ function suggestInput(props, values) {
   return [h('input', { type: 'text', autocomplete: 'off', list: id, ...props }), h('datalist', { id }, values.map((value) => h('option', { value })))];
 }
 
-/** Chips for a list of labels. */
-function chips(label, values, known, onChange) {
+/** Chips for a list of labels. A comma ends one, unless one of `allowed` goes on after it, or they are `names`. */
+function chips(label, values, known, onChange, allowed = [], names = false) {
   const box = h('div', { className: 'chips' });
+  const same = (one, other) => one.toLowerCase() === other.toLowerCase();
+  const goesOn = (text) => names || allowed.some((one) => one.toLowerCase().startsWith(text.trimStart().toLowerCase() + ','));
   const draw = (focus) => {
     const [input, list] = suggestInput({ 'aria-label': 'Add to ' + label.toLowerCase(), placeholder: values.length ? '' : 'Add' }, known.filter((name) => !values.includes(name)));
     const add = (stay) => {
-      const names = input.value.split(',').map((name) => name.trim()).filter(Boolean);
-      if (!names.length) return;
-      // Take the spelling the site already uses.
-      const fresh = names.map((name) => known.find((other) => other.toLowerCase() === name.toLowerCase()) ?? name).filter((name) => !values.includes(name));
+      const typed = input.value.trim();
+      const whole = names || allowed.some((one) => same(one, typed));
+      const added = (whole ? [typed] : typed.split(',')).map((name) => name.trim()).filter(Boolean);
+      if (!added.length) return;
+      // Take the spelling the site already uses. How a person writes their name is up to the writer.
+      const fresh = added.map((name) => (names ? allowed : known).find((other) => same(other, name)) ?? name).filter((name) => !values.includes(name));
       values = [...values, ...fresh];
       onChange(values);
       draw(stay);
     };
     const remove = (at) => { values = values.filter((_, i) => i !== at); onChange(values); draw(true); };
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); add(true); }
+      if (event.key === 'Enter' || (event.key === ',' && !goesOn(input.value))) { event.preventDefault(); add(true); }
       if (event.key === 'Backspace' && !input.value && values.length) remove(values.length - 1);
     });
     input.addEventListener('input', (event) => { if (!event.inputType || event.inputType === 'insertReplacementText') add(true); });
@@ -4400,8 +4406,44 @@ function toggle(label, on, onChange) {
   return h('label', { className: 'toggle' }, h('span', {}, label), h('input', { type: 'checkbox', checked: on, onchange: (event) => onChange(event.target.checked) }));
 }
 
-/** Known values of a field across the site. */
-const valuesOf = (field) => (app.site.fields[field]?.values ?? []).map((value) => value.name);
+/** What `post_fields` in site.yaml says about the page that is open. */
+const postFields = () => app.doc?.kind === 'post' ? app.site.post_fields : [];
+
+/** The values that site.yaml allows for a field, or none. */
+const allowedOf = (field) => postFields().find(({ name }) => name === field)?.values ?? [];
+
+/** Known values of a field: those that are allowed, or else those across the site. */
+const valuesOf = (field) => {
+  const allowed = allowedOf(field);
+  if (allowed.length) return allowed;
+  return [...new Set([...(field === 'author' ? app.site.authors : []), ...(app.site.fields[field]?.values ?? []).map((value) => value.name)])];
+};
+
+/** What is wrong with each field of `post_fields`, as `redpen check` sees it. */
+function fieldProblems() {
+  const { fields } = app.doc;
+  const there = (value) => Array.isArray(value) ? value.some(there) : value !== null && typeof value === 'object' ? Object.keys(value).length > 0 : value !== undefined && value !== null && String(value).trim() !== '';
+  return postFields().map(({ name, required, values }) => {
+    const value = name === 'tags' ? [fields.tags, fields.tag].flat() : name === 'description' ? fields.description || fields.summary : fields[name];
+    const given = [value].flat().map((one) => (one !== null && typeof one === 'object' ? one.name : one) ?? '');
+    // The same rule as `is_allowed` in post_fields.blood: a number counts as such, so 2.5 is 2.50.
+    const fits = (one) => values.includes(String(one).trim()) || (typeof one === 'number' && values.some((other) => /^-?\d+(\.\d+)?$/.test(other) && Number(other) === one));
+    const wrong = values.length ? given.filter((one) => String(one).trim() && !fits(one)) : [];
+    return { name, missing: required && !there(value), wrong };
+  });
+}
+
+/** Say below a field what is wrong with it. That stops nobody from saving or publishing. */
+function markFields() {
+  for (const { name, missing, wrong } of fieldProblems()) {
+    const control = $('details').querySelector('[data-field="' + CSS.escape(name) + '"]');
+    if (!control) continue;
+    let mark = control.querySelector('.needs');
+    if (!mark) control.append(mark = h('small', { className: 'needs' }));
+    mark.textContent = missing ? 'Missing. Every post needs it' : wrong.length ? '“' + wrong.join('”, “') + '” is not one of the choices' : '';
+    mark.hidden = !mark.textContent;
+  }
+}
 
 // ---- Details -------------------------------------------------------------
 
@@ -4436,13 +4478,14 @@ function drawAll(panel, doc) {
   const { fields, kind } = doc;
   const text = (name) => typeof fields[name] === 'string' ? fields[name] : fields[name] === undefined || fields[name] === null ? '' : String(fields[name]);
   const number = (name, label) => labelled(label, h('input', { type: 'number', min: 0, value: text(name), onchange: (event) => app.set(name, event.target.value === '' ? null : Number(event.target.value)) }));
-  const list = (name, label) => grouped(label, chips(label, asList(name), valuesOf(name), (values) => app.set(name, values.length ? values : null)));
+  const list = (name, label) => grouped(label, chips(label, asList(name), valuesOf(name), (values) => app.set(name, values.length ? values : null), allowedOf(name)));
   const asList = (name) => {
     const values = Array.isArray(fields[name]) ? fields[name].map(String) : text(name) ? [text(name)] : [];
     return name === 'tags' && text('tag') && !values.includes(text('tag')) ? [...values, text('tag')] : values;
   };
   const named = (name, control) => { control.dataset.field = name; return control; };
-  const uses = (name) => app.site.fields[name] !== undefined || fields[name] !== undefined;
+  const declared = postFields().map(({ name }) => name);
+  const uses = (name) => app.site.fields[name] !== undefined || fields[name] !== undefined || declared.includes(name);
 
   const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
   const left = h('small');
@@ -4453,19 +4496,21 @@ function drawAll(panel, doc) {
     ...[['Draft', true], ['Published', false]].map(([label, draft]) => h('button', { 'aria-pressed': String(!!fields.draft === draft), onclick: () => { app.setDraft(draft); drawDetails(); } }, label)));
 
   const main = [
-    grouped('Status', status),
-    labelled('Title', h('input', { type: 'text', value: text('title'), placeholder: 'Untitled', oninput: (event) => app.set('title', event.target.value || null) })),
-    labelled('Description', description, left),
+    named('draft', grouped('Status', status)),
+    named('title', labelled('Title', h('input', { type: 'text', value: text('title'), placeholder: 'Untitled', oninput: (event) => app.set('title', event.target.value || null) }))),
+    named('description', labelled('Description', description, left)),
   ];
-  if (kind === 'post' || fields.date) main.push(labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), ...dateEvents((value) => app.set('date', value)) })));
-  if (kind === 'post' || uses('tags')) main.push(list('tags', 'Tags'));
+  if (kind === 'post' || fields.date) main.push(named('date', labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), ...dateEvents((value) => app.set('date', value)) }))));
+  if (kind === 'post' || uses('tags')) main.push(named('tags', list('tags', 'Tags')));
   // A site that has none finds them under "Add a field".
   if (uses('categories')) main.push(named('categories', list('categories', 'Categories')));
-  if (fields.series !== undefined || (kind === 'post' && uses('series'))) {
+  if (fields.series !== undefined || (kind === 'post' && uses('series')) || declared.includes('series_order')) {
     main.push(h('div', { className: 'pair', 'data-field': 'series' },
       labelled('Series', ...suggestInput({ value: text('series'), placeholder: 'None', onchange: (event) => app.set('series', event.target.value.trim() || null) }, valuesOf('series'))),
-      number('series_order', 'Part')));
+      named('series_order', number('series_order', 'Part'))));
   }
+  // These have a control further down or beside another.
+  for (const name of declared) if (!['slug', 'aliases', 'series_order'].includes(name) && !main.some((control) => control.dataset.field === name)) main.push(otherField(name, true));
   if (kind === 'doc') {
     const base = app.collection('doc');
     const here = doc.path.slice(base.length + 1).split('/').slice(0, -1).join('/');
@@ -4484,11 +4529,11 @@ function drawAll(panel, doc) {
     main.push(h('details', { className: 'fold' }, h('summary', {}, 'Order number'), h('input', { type: 'number', min: 0, 'aria-label': 'Order number', value: text('order'), onchange: (event) => app.set('order', event.target.value === '' ? null : Number(event.target.value)) })));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
-    main.push(labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url)));
+    main.push(named('slug', labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url))));
   }
-  if (Array.isArray(fields.aliases) && fields.aliases.length) main.push(list('aliases', 'Old addresses'));
+  if ((Array.isArray(fields.aliases) && fields.aliases.length) || declared.includes('aliases')) main.push(named('aliases', list('aliases', 'Old addresses')));
 
-  const others = Object.keys(fields).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
+  const others = Object.keys(fields).filter((name) => !declared.includes(name)).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
     // Sections change places in the page list.
     .filter((name) => name !== 'section_order' || !isIndex(doc.path));
   const add = h('button', { className: 'quiet', onclick: (event) => {
@@ -4500,8 +4545,9 @@ function drawAll(panel, doc) {
   } }, 'Add a field');
 
   panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main),
-    h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map(otherField), add),
+    h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map((name) => otherField(name)), add),
     h('section', {}, h('button', { className: 'quiet danger', onclick: () => app.trash() }, 'Move to trash'))].filter(Boolean));
+  markFields();
 }
 
 /** Fields that were just added and have no value yet. */
@@ -4519,16 +4565,28 @@ function newField() {
   ask('Add a field', [labelled('Name', name), labelled('Type', type), h('p', { className: 'muted' }, 'Templates read it as page, a dot, and this name.')], 'Add', () => startField(name.value, type.value));
 }
 
-/** A field the details have no fixed place for. */
-function otherField(name) {
-  const value = app.doc.fields[name];
-  const type = app.site.fields[name]?.kind ?? KNOWN_FIELDS[name];
+/** A field the details have no fixed place for. One that every post has is `fixed`: it can be empty, but not go away. */
+function otherField(name, fixed = false) {
+  const allowed = allowedOf(name);
+  // Without a list of authors, a site has one name for each post, as text.
+  const people = allowed.length ? allowed : app.site.authors;
+  let value = app.doc.fields[name];
+  let type = app.site.fields[name]?.kind ?? KNOWN_FIELDS[name];
+  // With values to pick from, what other posts hold does not matter.
+  if (allowed.length && type !== 'list') type = 'text';
+  if (allowed.length && (typeof value === 'number' || typeof value === 'boolean')) value = String(value);
   const set = (next) => app.set(name, next);
   let control;
-  if (typeof value === 'boolean') {
-    control = toggle(words(name), value, set);
+  // The spelling that site.yaml has, whatever the writer's capitals. Without one, the writer decides.
+  const pick = ({ target }) => { target.value = allowed.find((one) => one.toLowerCase() === target.value.trim().toLowerCase()) ?? target.value; set(target.value || null); };
+  if (typeof value === 'boolean' || (fixed && (value ?? null) === null && type === 'toggle')) {
+    control = toggle(words(name), !!value, set);
+  } else if (name === 'author' && people.length && (Array.isArray(value) ? value.every((item) => typeof item !== 'object') : typeof (value ?? '') !== 'object')) {
+    control = grouped('Author', chips('Author', [value ?? []].flat().map(String).filter(Boolean), valuesOf(name), (values) => set(values.length > 1 ? values : values[0] ?? null), people, true));
+  } else if (fixed && (value ?? null) === null && type === 'list') {
+    control = grouped(words(name), chips(words(name), [], valuesOf(name), (values) => set(values.length ? values : null), allowed));
   } else if (Array.isArray(value) && value.every((item) => typeof item !== 'object')) {
-    control = grouped(words(name), chips(words(name), value.map(String), valuesOf(name), (values) => set(values.length ? values : null)));
+    control = grouped(words(name), chips(words(name), value.map(String), valuesOf(name), (values) => set(values.length ? values : null), allowed));
   } else if (value !== null && typeof value === 'object') {
     control = h('p', { className: 'field muted' }, words(name) + ' has nested values. Edit it in Markdown.');
   } else if (typeof value === 'number' || type === 'number') {
@@ -4539,9 +4597,11 @@ function otherField(name) {
     const date = KNOWN_FIELDS[name] === 'date' && (!value || /^\d{4}-\d\d-\d\d$/.test(value));
     control = labelled(words(name), ...(date ? [h('input', { type: 'date', value: value ?? '', ...dateEvents(set) })]
       : (value ?? '').length > 80 || KNOWN_FIELDS[name] === 'lines' ? [h('textarea', { rows: 3, value: value ?? '', onchange: (event) => set(event.target.value || null) })]
-        : suggestInput({ value: value ?? '', onchange: (event) => set(event.target.value || null) }, valuesOf(name))));
+        : suggestInput({ value: value ?? '', onchange: pick }, valuesOf(name))));
   }
+  if (fixed) control = h('div', { className: 'fixed' }, control);
   control.dataset.field = name;
+  if (fixed) return control;
   return h('div', { className: 'removable' }, control, h('button', { className: 'icon', 'aria-label': 'Remove ' + words(name), title: 'Remove', onclick: () => { set(null); drawDetails(); } }, icon('close')));
 }
 
@@ -6477,11 +6537,13 @@ async function publishDialog() {
     const files = list.files.filter((one) => one.path !== page);
     const row = ({ path, state }) => h('li', {}, h('span', { className: 'what' }, nameOf(path), nameOf(path) === path ? null : h('small', {}, path)), h('small', {}, draftAt(path) ? 'Stays a draft' : STATES[state]));
     if (!files.length && !page && !list.others.length) return show(before, h('p', {}, 'Everything is online.'));
+    const needs = page && app.doc?.path === page ? fieldProblems().filter(({ missing, wrong }) => missing || wrong.length).map(({ name }) => words(name)) : [];
     const go = h('button', { className: 'primary', onclick: () => putOnline(list) }, 'Put online');
     show(before,
       h('ul', { className: 'rows' }, page ? h('li', {}, h('span', { className: 'what' }, nameOf(page), h('small', {}, page)), h('small', {}, 'New on the site')) : null, files.slice(0, 300).map(row)),
       files.length > 300 ? h('p', {}, 'And ' + (files.length - 300) + ' more.') : null,
       list.others.length ? h('div', {}, h('p', {}, 'Somebody already committed these other files, so they go along:'), names(list.others)) : null,
+      needs.length ? h('p', {}, '“' + nameOf(page) + '” still needs: ' + needs.join(', ') + '.') : null,
       files.some((one) => draftAt(one.path)) ? h('p', { className: 'muted' }, 'A draft is not on the site. Its text goes to Git with the rest, and whoever can see your repository can read it there.') : null,
       app.broken?.length ? h('p', { className: 'muted' }, 'The site has ' + app.broken.length + (app.broken.length === 1 ? ' broken link.' : ' broken links.')) : null,
       h('div', { className: 'actions' }, go));
@@ -6928,6 +6990,7 @@ const app = {
     if (name === 'description' && doc.fields.summary !== undefined) { delete doc.fields.summary; doc.set.summary = null; }
     if (name === 'title' || name === 'description') showField(name, String(value ?? ''));
     this.change();
+    markFields();
     if (this.mode === 'visual' && root) remember('typing');
     drawUndo();
   },
@@ -6940,7 +7003,8 @@ const app = {
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
       const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
       const { path } = this.doc;
-      if (!quiet) toast(['Published. ', ...ONLINE('It goes'), first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''], { label: 'Undo', run: async () => {
+      const needs = fieldProblems().filter(({ missing, wrong }) => missing || wrong.length).map(({ name }) => words(name));
+      if (!quiet) toast(['Published. ', ...ONLINE('It goes'), first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : '', needs.length ? ' It still needs: ' + needs.join(', ') + '.' : ''], { label: 'Undo', run: async () => {
         if (this.doc?.path !== path) await this.open(path);
         if (this.doc?.path !== path) return;
         this.setDraft(true);

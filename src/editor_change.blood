@@ -358,6 +358,7 @@ priv fn link_from(p: Preview, kind: DocKind, path: str) -> LinkFrom {
 
 /// Update the links in one document.
 priv fn follow_doc(p: Preview, mut plan: Plan, d: Doc, places: Map<str, (str, str, str)>, going: LinkMoves) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if is_html_doc(d) { return .None }
     let path = "${docs_dir_of(p.cfg, d.kind)}/${d.source}"
     let index = doc_uses_index_dir_url(d)
     let (old, new, to) = places.lookup(path) ?? (d.url.clone(), d.url.clone(), path.clone())
@@ -383,6 +384,7 @@ priv fn relocate(mut p: Preview, path: str, to: str, slug: Option<str>) -> Reply
     let .Some(kind) = edit_kind(p, path) else { return edit_error(403u16, "Not a content file.") }
     if edit_kind(p, to) is .Some(k) && k == kind {} else { return edit_error(403u16, "It cannot move there.") }
     if to != path && std.sys.Fs.exists("${p.root}/$to")? { return edit_error(409u16, "There is already a file named $to.") }
+    if to != path && html_twin(p.root, p.cfg, to) is .Some(there) { return edit_error(409u16, "There is already a page in HTML, $there.") }
     if slug is .Some(s) {
         let plain = s.replace(".", "-").replace("_", "-")
         if plain.is_empty() || slugify(plain) != plain || safe_rel_path(s) is .None { return edit_error(422u16, "An address has letters, numbers, dots, and hyphens.") }
@@ -485,6 +487,7 @@ priv fn restore_doc(mut p: Preview, path: str, trashed: str) -> Reply needs { st
     let plan = new_plan()
     let i = plan_file(mut plan, p.root, trashed)?
     let to = free_name(p.root, parent_rel(path), file_stem(path), ".md")?
+    if html_twin(p.root, p.cfg, to) is .Some(there) { return edit_error(409u16, "There is now a page in HTML with this name, $there. Give that one another name first.") }
     plan.changes[i].to = to.clone()
     let m: Map<str, Value> = Map.new()
     m.insert("path", Value.Str(to))

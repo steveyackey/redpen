@@ -1,0 +1,234 @@
+namespace redpen
+
+/// Ways to write a field, what they hold, and whether that is something.
+const PF_WRITTEN: str = """
+none |  | no
+KEY: |  | no
+KEY: "  " |  | no
+KEY: [] |  | no
+KEY: [""] |  | no
+KEY: Ann | Ann | yes
+KEY: " Ann " | Ann | yes
+KEY: ann | ann | yes
+KEY: [Ann, Bob] | Ann,Bob | yes
+KEY: [Ann, Ann, Odd, Odd] | Ann,Odd | yes
+KEY: 7 | 7 | yes
+KEY: 0 | 0 | yes
+KEY: false | false | yes
+"""
+
+priv fn pf_pick(mut state: u64, n: u64) -> u64 {
+    state = prop_next(state)
+    (state >> 16u64) % n
+}
+
+test "post fields: check names exactly the posts that lack a field or have another value, across seeds" (seed: u64) {
+    let state = seed
+    for _ in 0..16 {
+        let cfg = default_config()
+        let names = ["author", "category", "mood"]
+        for name in names {
+            let values: Vec<str> = if pf_pick(mut state, 2u64) == 0u64 { Vec.new() } else { ["Ann", "Bob", "7"] }
+            if pf_pick(mut state, 4u64) > 0u64 { cfg.post_fields.push(PostField { name: name.clone(), required: pf_pick(mut state, 2u64) == 0u64, values: values }) }
+        }
+        let posts: Vec<Doc> = Vec.new()
+        // What was written, as (field, file, values, whether it is there).
+        let written: Vec<(str, str, Vec<str>, bool)> = Vec.new()
+        let ways = PF_WRITTEN.trim().split("\n")
+        for i in 0..5 {
+            let front = "title: T"
+            for name in names {
+                let way = ways[pf_pick(mut state, ways.len())].clone().split(" | ")
+                if way[0] != "none" { front.push("
+${way[0].replace("KEY", name)}") }
+                let values: Vec<str> = Vec.new()
+                for v in way[1].split(",") { if !v.trim().is_empty() { values.push(v.trim().clone()) } }
+                written.push((name.clone(), "p$i.md", values, way[2] == "yes"))
+            }
+            posts.push(doc_from_source(.Post, "p$i.md", "---\n$front\n---\n\nText.\n", "blog", 240u64)?)
+        }
+        let wanted: Set<str> = Set.new()
+        for f in cfg.post_fields {
+            for (name, file, values, there) in written {
+                if name != f.name { continue }
+                if f.required && !there { wanted.insert("$name missing $file") }
+                for v in values { if !f.values.is_empty() && !f.values.contains(v) { wanted.insert("$name $v $file") } }
+            }
+        }
+        let got: Set<str> = Set.new()
+        for said in post_field_problems(cfg, posts) {
+            let parts = said.split_once(": ")?
+            let message = parts.before
+            let files = parts.after
+            let words = message.split("`")
+            for file in files.split(", ") {
+                let name = file.replace("content/posts/", "")
+                assert got.insert(if message.ends_with("is missing") { "${words[1]} missing $name" } else { "${words[1]} ${words[3]} $name" })
+            }
+        }
+        assert got == wanted
+    }
+}
+
+test "post fields: tags and descriptions count by their other names too, and maps by what is in them" {
+    let cfg = default_config()
+    for name in ["tags", "description", "hero", "links"] { cfg.post_fields.push(PostField { name: name.clone(), required: true, values: Vec.new() }) }
+    let full = doc_from_source(.Post, "a.md", "---\ntag: x\nsummary: y\nhero: {image: z}\nlinks: [{url: z}]\n---\n", "blog", 240u64)?
+    assert post_field_problems(cfg, [full]).is_empty()
+    let bare = doc_from_source(.Post, "b.md", "---\ntags: []\nhero: {}\n---\nText\n", "blog", 240u64)?
+    assert post_field_problems(cfg, [bare]).len() == 4u64
+}
+
+test "post fields: many files become a number, and a value in other capitals gets a hint" {
+    let cfg = default_config()
+    cfg.post_fields.push(PostField { name: "kind", required: true, values: ["Größe"] })
+    let posts: Vec<Doc> = Vec.new()
+    for i in 1..=7 { posts.push(doc_from_source(.Post, "p$i.md", "---\ntitle: T\n---\n", "blog", 240u64)?) }
+    posts.push(doc_from_source(.Post, "x.md", "---\nkind: GRÖßE\n---\n", "blog", 240u64)?)
+    let said = post_field_problems(cfg, posts)
+    assert said[0] == "`kind` is missing: content/posts/p1.md, content/posts/p2.md, content/posts/p3.md, content/posts/p4.md, content/posts/p5.md and 2 more"
+    assert said[1] == "`kind` is `GRÖßE`, which is not one of its values (did you mean `Größe`?): content/posts/x.md"
+}
+
+test "post fields: hundreds of other values end in a number" {
+    let cfg = default_config()
+    cfg.post_fields.push(PostField { name: "kind", required: true, values: ["a"] })
+    let posts: Vec<Doc> = Vec.new()
+    for i in 0..300 { posts.push(doc_from_source(.Post, "p$i.md", "---\nkind: k$i\n---\n", "blog", 240u64)?) }
+    let said = post_field_problems(cfg, posts)
+    assert said.len() == 21u64 && said[0].contains("`k0`")
+    assert said[20] == "`kind` has 280 more values that are not one of its values"
+    assert post_field_problems(cfg, posts[0u64..20u64].to_vec()).len() == 20u64
+}
+
+priv fn pf_read(text: str) -> (Vec<PostField>, Vec<str>) fails { yaml.Error } {
+    let problems: Vec<str> = Vec.new()
+    let raw = parse_yaml_value(text)?
+    let fields = read_post_fields(value_get(raw, "post_fields"), read_authors(value_get(raw, "authors")), mut problems)
+    (fields, problems)
+}
+
+test "post fields: settings that can't be read are named, each once" {
+    for (text, word) in [
+        ("post_fields: [author]", "a line for each field"),
+        ("post_fields: author", "a line for each field"),
+        ("post_fields:\n  author: required", "`author`"),
+        ("post_fields:\n  author:\n    requird: true", "`requird`"),
+        ("post_fields:\n  author:\n    required: maybe", "`required` of `author`"),
+        ("post_fields:\n  kind:\n    values: News", "`values` of `kind`"),
+        ("post_fields:\n  kind:\n    values: []", "`values` of `kind`"),
+        ("post_fields:\n  kind:\n    values: [a, null]", "`values` of `kind`"),
+    ] {
+        let (_, problems) = pf_read(text)?
+        assert problems.len() == 1u64
+        assert problems[0].contains(word)
+    }
+    let (fields, problems) = pf_read("post_fields:\n  mood:\n  kind:\n    required: true\n    values: [a, 2]\n")?
+    assert problems.is_empty()
+    assert fields[0].name == "mood" && !fields[0].required && fields[0].values.is_empty()
+    assert fields[1].required && fields[1].values == ["a", "2"]
+}
+
+test "post fields: the values of author are the names in authors, unless it has its own" {
+    let (known, _) = pf_read("authors: [{name: Ann}, Bob]\npost_fields:\n  author:\n")?
+    assert known[0].values == ["Ann", "Bob"]
+    let (own, _) = pf_read("authors: [{name: Ann}, Bob]\npost_fields:\n  author:\n    values: [Cy]\n")?
+    assert own[0].values == ["Cy"]
+    let (free, _) = pf_read("post_fields:\n  author:\n")?
+    assert free[0].values.is_empty()
+}
+
+test "post fields: check fails, a build does not, and only published posts of the main language count" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        assert cli_test_new_site("/s") == 0u8
+        let plain = std.sys.Fs.read_text("/s/site.yaml")?
+        write_text_file("/s", "site.yaml", "$plain\nlanguages: [en, de]\n")?
+        pv_write("/s", "translations/de/posts/hello-world.md", "title: Hallo", "Text.")?
+        pv_write("/s", "posts/later.md", "title: Later\ndate: 2026-01-01\ndraft: true", "Text.")?
+        assert cli_test_run(["check", "/s"]).0 == 0u8
+        assert cli_test_run(["build", "/s", "-o", "/before"]).0 == 0u8
+
+        let rules = "$plain\nlanguages: [en, de]\npost_fields:\n  owner:\n    required: true\n"
+        write_text_file("/s", "site.yaml", rules)?
+        let checked = cli_test_run(["check", "/s"])
+        assert checked.0 == 1u8
+        assert checked.2.trim() == "error: check failed: `owner` is missing: content/posts/hello-world.md"
+        assert cli_test_run(["build", "/s", "-o", "/after"]).0 == 0u8
+        let paths = read_manifest_paths("/before")
+        assert paths == read_manifest_paths("/after") && paths.len() > 20u64
+        for rel in paths { assert std.sys.Fs.read("/before/$rel")? == std.sys.Fs.read("/after/$rel")? }
+
+        write_text_file("/s", "site.yaml", rules.replace("required", "requird"))?
+        let several = cli_test_run(["check", "/s"])
+        assert several.2.trim() == "error: check failed: site.yaml: `owner` in `post_fields` has `requird`, but only `required` and `values` mean something there"
+        let wrong = cli_test_run(["check", "/s", "--json"])
+        assert wrong.0 == 1u8 && wrong.1.contains("site.yaml: `owner` in `post_fields` has `requird`")
+        assert cli_test_run(["build", "/s", "-o", "/after"]).0 == 0u8
+
+        write_text_file("/s", "site.yaml", rules)?
+        let hello = std.sys.Fs.read_text("/s/content/posts/hello-world.md")?
+        write_text_file("/s", "content/posts/hello-world.md", hello.replace("---\n\n", "owner: Ann\n---\n\n"))?
+        assert cli_test_run(["check", "/s"]).0 == 0u8
+
+        // Drafts that the site publishes on purpose are still being written.
+        write_text_file("/s", "site.yaml", "$rules\ndrafts: true\n")?
+        assert cli_test_run(["check", "/s"]).0 == 0u8
+
+        // In the file of a language they would do nothing, without a word.
+        write_text_file("/s", "content/translations/de/site.yaml", "post_fields:\n  owner:\n    required: true\n")?
+        let twice = cli_test_run(["check", "/s"])
+        assert twice.2.trim() == "error: check failed: content/translations/de/site.yaml: `post_fields` does nothing here. It belongs in the `site.yaml` at the top"
+        assert cli_test_run(["build", "/s", "-o", "/after"]).0 == 0u8
+        write_text_file("/s", "content/posts/hello-world.md", hello)?
+        let two = cli_test_run(["check", "/s"])
+        assert two.2.starts_with("error: check failed:\n  content/translations/de/site.yaml: ")
+        assert two.2.contains("at the top\n  `owner` is missing: content/posts/hello-world.md\n")
+        assert cli_test_run(["check", "/s", "--json"]).1.contains("at the top; `owner` is missing")
+    }
+}
+
+test "post fields: a new post has a line for each, which check still calls missing" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        write_text_file("/s", "site.yaml", "post_fields:\n  author:\n    required: true\n  tags:\n  \"a: b\":\n    required: true\n")?
+        assert cli_test_run(["new", "post", "One", "/s"]).0 == 0u8
+        assert cli_test_run(["new", "page", "Two", "/s"]).0 == 0u8
+        let post = std.sys.Fs.read_text("/s/content/posts/one.md")?
+        assert post.contains("description: \"\"\nauthor:\n\"a: b\":\n---\n")
+        assert !std.sys.Fs.read_text("/s/content/pages/two.md")?.contains("author")
+        let p = Preview.open("/s", true)
+        let (made, new) = ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"post\",\"title\":\"Three\",\"today\":\"2026-02-03\"}")
+        assert made == 200u16 && value_json(new).contains("three.md")
+        assert std.sys.Fs.read_text("/s/content/posts/three.md")?.contains("\nauthor:\n\"a: b\":\n---\n")
+        let d = doc_from_source(.Post, "one.md", post, "blog", 240u64)?
+        assert post_field_problems(load_config("/s")?, [d]).len() == 2u64
+    }
+}
+
+test "post fields: the editor gets them with their values, and an empty line says nothing about the kind" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-fields")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        write_text_file(root, "site.yaml", "authors: [{name: Ann}, Bob]\npost_fields:\n  author:\n    required: true\n  size:\n")?
+        pv_write(root, "posts/a.md", "title: A\nsize:", "Text.")?
+        pv_write(root, "posts/b.md", "title: B\nsize: 4", "Text.")?
+        let p = Preview.open(root, true)
+        let (_, site) = ed_call(mut p, "GET", "/_redpen/api/site", "")
+        assert value_json(value_get(site, "post_fields")) == "[{\"name\":\"author\",\"required\":true,\"values\":[\"Ann\",\"Bob\"]},{\"name\":\"size\",\"required\":false,\"values\":[]}]"
+        assert value_json(value_get(site, "authors")) == "[\"Ann\",\"Bob\"]"
+        assert value_str_or(value_get(value_get(site, "fields"), "size"), "kind", "") == "number"
+    }
+}
+
+test "post fields: a number counts as such, and text as it is written" {
+    let cfg = default_config()
+    cfg.post_fields.push(PostField { name: "n", required: false, values: ["7", "1.0", "2.50", "-3", "0x10", "true", " "] })
+    for (given, fine) in [
+        ("7", true), ("7.0", true), ("[7.0]", true), ("1", true), ("1.0", true), ("[1.0]", true), ("{name: 1.0}", true), ("2.5", true), ("2.50", true), ("-3.0", true), ("true", true), ("\"7\"", true),
+        ("8", false), ("16", false), ("0", false), ("\"7.0\"", false), ("\"2.5\"", false), ("false", false), ("[7, 8]", false),
+    ] {
+        let d = doc_from_source(.Post, "a.md", "---\nn: $given\n---\n", "blog", 240u64)?
+        assert post_field_problems(cfg, [d]).is_empty() == fine
+    }
+}

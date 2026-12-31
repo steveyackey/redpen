@@ -124,6 +124,37 @@ raw_html: true
 ---
 ```
 
+## Pages in HTML
+
+Some pages need a layout of their own, such as a price list or a page that comes from another site. Write such a page in HTML and put it in `content/pages/`, next to the Markdown pages. `content/pages/pricing.html` becomes `/pricing/`:
+
+```html title="content/pages/pricing.html"
+---
+title: "Pricing"
+description: "What each plan costs, side by side."
+---
+<style>
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; }
+</style>
+<div class="plans">
+  <div><h2 id="free">Free</h2><p>For one person.</p></div>
+  <div><h2 id="team">Team</h2><p>For everyone. <a href="about.md">Ask us</a>.</p></div>
+</div>
+```
+
+- **What stays the same:** the page has the header, footer, and title of your site, takes the same frontmatter, and is in the sitemap, search, and `llms.txt`.
+- **What is different:** the file is used as it is written. Markdown, shortcodes, and template tags mean nothing in it. redpen changes only links, which can name a `.md` file as on every page, and pictures, which get their size and smaller copies.
+- **Headings:** start with `<h2>`. The `title` is already the `<h1>` of the page. Give headings an `id` to have them in the table of contents.
+- **Links to the page** work as if it were in Markdown: `[Pricing](pricing.md)`, or its address.
+- **More room:** `layout: wide` in the frontmatter makes the page wider, and `toc: false` leaves out the box with its headings.
+- **The editor leaves it alone.** `redpen edit` doesn't list the page or change it, not even its links when you move another page. `redpen check` names links that lead nowhere.
+- **Scripts** need [`allowed_scripts`](../reference/audit.md#allow-your-own-scripts), as on every page.
+- **Only `content/pages/`** can hold HTML pages.
+
+The frontmatter is what makes the file a page. An `.html` file without it is not published, and neither is one that holds a whole HTML document, one with a `.md` file of the same name, or one with an address that redpen keeps for its own pages: the blog, the docs, `/tags/`, `/topics/`, `/search/`, `/404/`, and the languages, such as `/de/`. `redpen check` names each of them, with the reason.
+
+For a page without the design of your site, write the whole document, from `<!doctype html>` on, and put it in `static/`: `static/launch/index.html` is published at `/launch/`. It is in no menu, sitemap, or search.
+
 ## Linking between pages
 
 Write internal links to other Markdown sources as relative `.md` paths:

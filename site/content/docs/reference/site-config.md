@@ -53,6 +53,8 @@ updated: "2026-12-30"
 | `toc` | `true` | Extract and expose table-of-contents data from `h2` through `h6` headings |
 | `allow_raw_html` | `false` | Allow raw HTML in all Markdown for this build. Trusted content only; prefer per-page `raw_html: true` or shortcodes |
 | `topics` | `[]` | Optional topic groups; see below |
+| `authors` | none | People who write for the site, with a photo and a link; see [Authors](#authors) |
+| `post_fields` | none | Fields that every post has: which are required, and what they may be; see [Fields of your posts](#fields-of-your-posts) |
 
 ## Search and outputs
 
@@ -109,6 +111,50 @@ topics:
 - Each configured topic produces `{name, slug, url: "/topics/<slug>/", count, tags}` in the `topics` template context on the home page, pages with `list_posts: true`, and `/topics/`.
 - `/topics/` renders when `templates/topics.html` exists; `/topics/<slug>/` renders when `templates/topic.html` exists. Both are added to the sitemap when rendered.
 - `redpen new` does not add `topics` to the scaffold by default.
+
+## Authors
+
+`author` is the name behind the site. When several people write posts, name each one in the frontmatter, and say once in `authors` who they are:
+
+```yaml title="site.yaml"
+authors:
+  - name: Ann Lee
+    image: /images/ann.jpg
+    url: /about/ann/
+  - name: Bob Ray
+```
+
+```yaml title="content/posts/hello.md"
+author: Ann Lee                # or [Ann Lee, Bob Ray]
+```
+
+- `image` and `url` are optional: a path from the top of the site, or a full `https://` address. The default theme shows the photo and links the name.
+- The name in the post has to be the same as in the list. One that isn't there shows without a photo and link.
+- A post without `author` shows the `author` of the site.
+- Other keys of an entry, such as `role`, are there for your templates: `author_links` has the authors of a page, and `site.authors` the whole list.
+- redpen makes no page for an author. Write one in `content/pages/`, and link to it with `url`.
+
+## Fields of your posts
+
+`post_fields` names the fields that every post on your site has:
+
+```yaml title="site.yaml"
+post_fields:
+  author:
+    required: true
+  category:
+    required: true
+    values: [News, Guides]
+  reviewed_by:
+```
+
+- With `required: true`, a post can't leave the field out or empty.
+- `values` lists what the field may be, in this spelling. When a post has a list there, each entry has to be one of them. For `author`, the names in `authors` are the values, unless you list others.
+- A field with neither, such as `reviewed_by`, is only shown in the editor.
+
+`redpen check` fails when a published post breaks a rule, and names the files. Run it before a deploy to keep such posts offline: `redpen build`, `serve`, and `edit` don't stop for them. Drafts, pages, docs, and translations are not checked.
+
+The [editor](../guides/editor.md#fields-that-every-post-has) shows these fields on every post, and `redpen new post` writes a line for each.
 
 ## How config reaches templates
 

@@ -2,7 +2,7 @@
 title: "CLI reference"
 description: "Every redpen command, option, JSON result shape, and exit code."
 order: 2
-updated: "2026-12-29"
+updated: "2026-12-30"
 ---
 
 The `redpen` binary is a thin wrapper around the build library. Commands take an optional site directory argument (default `.`), print human-readable output, and accept `--json` for machine-readable results.
@@ -176,9 +176,11 @@ redpen check [DIR] [--json]
 - Two content files with the same address, a content file with the address of a generated page or file, such as `/tags/` or `/feed.xml`, a file where another page needs a folder, such as `/feed.xml/`, or an address outside the output directory.
 - An error in a [component](../guides/components.md).
 - A mistake in the settings of [hooks](../guides/hooks.md). It runs none.
+- A published post that lacks a required field, or has a value that [`post_fields`](site-config.md#fields-of-your-posts) does not allow, and mistakes in `post_fields` itself.
 - Links in the text of posts, pages, and docs that lead to no page, file, or heading of the site. These are warnings: `check` names the file and the link, and still exits with `0`.
 - Shortcodes that readers would see as text: an unknown name, or a tag without its other half. Also a component that nothing is inside of, because it is never closed. These warnings name the file and the line. Not for a component that works without content (`{% if content %}`).
 - Code blocks whose language is misspelled, such as `pyhton`, also as warnings.
+- A file of a [page in HTML](../guides/writing.md#pages-in-html) that is not published, and why, also as a warning.
 
 Frontmatter that can't be read stops `check`, like every command that loads the site. The message names each such file with the line and the column: `content/pages/about.md:3:16: yaml error: …`.
 
@@ -202,7 +204,7 @@ It also counts drafts, tags, topics, and templates. It does **not** check render
 
 Each broken link is in `problems`, with the file, its title, the link, and a `kind`: `page` or `heading`, whichever is missing.
 
-Human output: `check ok: N pages, N posts, N docs (N drafts), N tags, N templates`. Failures return `check failed: <details>` with exit `1`. Warnings, such as a `base_url` that the address of a page cannot follow, come after it and leave the exit code at `0`.
+Human output: `check ok: N pages, N posts, N docs (N drafts), N tags, N templates`. Failures return `check failed: <details>` with exit `1`, and with more than one, each has a line of its own. Warnings, such as a `base_url` that the address of a page cannot follow, come after it and leave the exit code at `0`.
 
 ## audit
 

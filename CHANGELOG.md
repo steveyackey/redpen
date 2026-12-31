@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.32.0](https://github.com/steveyackey/redpen/compare/v0.31.0...v0.32.0) (2026-12-31)
+
+### Features
+
+* pages written in HTML ([3ccb429](https://github.com/steveyackey/redpen/commit/3ccb429b63d0695d3a0d94549e3e5368d73c3573))
+
+### Bug Fixes
+
+* a file that is no page hides no page in HTML, and languages keep their address ([3ec289e](https://github.com/steveyackey/redpen/commit/3ec289e6ee7de21fecf89f86f1f44d7b3fd7f206))
+* **audit:** HTML files from static/ need no title, heading, or canonical link ([2c25be4](https://github.com/steveyackey/redpen/commit/2c25be4425fcd57f0cd5f2d27b91101ab9f6fc1a)), closes [#39](https://github.com/steveyackey/redpen/issues/39)
+* **audit:** keep the sitemap warnings of other pages beside HTML from static/ ([41776a4](https://github.com/steveyackey/redpen/commit/41776a43c74833172964ff6a31a73f010f0679f9))
+* headings in HTML comments are in no table of contents, and scripts keep their links ([c5380cf](https://github.com/steveyackey/redpen/commit/c5380cfd8eac1366d3e04c60456b821a3851d0cb))
+* old .html files with frontmatter in content/pages are published now, and the update guide says so ([da71b38](https://github.com/steveyackey/redpen/commit/da71b3851d525646674a6ce41b0ce2dd54e247fa))
+* pages in HTML never stop a build that worked before ([1b3c721](https://github.com/steveyackey/redpen/commit/1b3c72151dc08bb43abea47ca1a3b6a17c08289d))
+
+## [0.31.0](https://github.com/steveyackey/redpen/compare/v0.30.1...v0.31.0) (2026-12-31)
+
+### Features
+
+* authors with photo and link, and fields that every post must have ([92a0eb6](https://github.com/steveyackey/redpen/commit/92a0eb61b105843231f77eab753375932172c9ac))
+
+### Bug Fixes
+
+* **editor:** an empty field of a site without post_fields stays plain text ([2d7addc](https://github.com/steveyackey/redpen/commit/2d7addcca6d2bc8e361ad34bb439607c7fb19d74))
+* keep the writer's capitals and commas, and let bylines take any words ([26aa169](https://github.com/steveyackey/redpen/commit/26aa169f8b9b3171da85d5fb937ce088e63773da))
+* leave the author field of other sites alone, and judge numbers alike ([d74bc09](https://github.com/steveyackey/redpen/commit/d74bc09b64b687429600e8a0fdae17a32e987f35))
+
 ## [0.30.1](https://github.com/steveyackey/redpen/compare/v0.30.0...v0.30.1) (2026-12-31)
 
 ### Bug Fixes

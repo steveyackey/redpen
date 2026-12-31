@@ -55,10 +55,13 @@ priv fn source_now(p: Preview, place: DocPlace, rel: str) -> str needs { std.sys
     source_text(if p.unsaved.get_view(path) is .Some(u) { u.text.clone() } else { std.sys.Fs.read_text("${p.root}/$path")? })
 }
 
-/// The page of a file, or a message that names the file and what is wrong with it.
-priv fn read_doc(p: Preview, place: DocPlace, rel: str, ts: TemplateSet) -> Result<Doc, str> needs { std.sys.Fs } {
+/// The page of a file, nothing for an HTML file that is no page, or a message that names the file and what
+/// is wrong with it.
+priv fn read_doc(p: Preview, place: DocPlace, rel: str, ts: TemplateSet) -> Result<Option<Doc>, str> needs { std.sys.Fs } {
     try {
-        .Ok(doc_from_source_with(place.kind, rel, source_now(p, place, rel)?, place_prefix(p.cfg, place), p.cfg.excerpt_len, p.cfg.allow_raw_html, ts, place.version, place.lang)?)
+        // The editor has no unsaved text of an HTML page.
+        let found: Option<str> = if is_html_page(place.kind, rel) { page_source("${p.root}/${place_dir(p.cfg, place)}/$rel", place.kind, rel)? } else { .Some(source_now(p, place, rel)?) }
+        .Ok(if found is .Some(text) { .Some(doc_from_source_with(place.kind, rel, text, place_prefix(p.cfg, place), p.cfg.excerpt_len, p.cfg.allow_raw_html, ts, place.version, place.lang)?) } else { .None })
     } catch {
         std.sys.IoError { kind: why, path: at } => .Err(cli_io_message(why, at)),
         std.Malformed { at } => .Err(not_text_in("${place_dir(p.cfg, place)}/$rel", at).msg),
@@ -87,7 +90,7 @@ priv fn whole_doc(p: Preview, b: SiteBuild, d: Doc) -> Doc needs { std.sys.Fs } 
     if d.notes is .None { return d.clone() }
     let read = if d.stand_in.is_empty() { read_doc(p, doc_place(d), d.source, b.ts) } else { read_doc(p, doc_place(d), d.source, templates_in(b.ts, p.cfg.ui)) }
     let text = match move read {
-        .Ok(found) => found,
+        .Ok(found) => if move found is .Some(one) { one } else { fail TemplateError { message: "${doc_file(p.cfg, d)} is no longer a page", line: 0u64 } },
         .Err(why) => fail TemplateError { message: why, line: 0u64 },
     }
     let out = d.clone()
@@ -97,7 +100,7 @@ priv fn whole_doc(p: Preview, b: SiteBuild, d: Doc) -> Doc needs { std.sys.Fs } 
     out.toc = text.toc
     out.reader_copy = text.reader_copy
     let raw = p.cfg.allow_raw_html || value_bool_or(d.extra, "raw_html", false)
-    if !d.file_links.is_empty() { out.reader_copy = reader_copy_of(out.body, d.url, doc_uses_index_dir_url(d), raw, b.ts, d.file_links) }
+    if !d.file_links.is_empty() { out.reader_copy = page_copy_of(out, raw, b.ts, d.file_links) }
     if has_copies(b.cfg) && (!b.path.at.is_empty() || !b.languages.is_empty()) && copy_at(out, b.path, p.cfg.allow_raw_html) is .Some((_, copy)) { out.reader_copy = .Some(copy) }
     out
 }

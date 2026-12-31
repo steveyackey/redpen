@@ -57,11 +57,13 @@ async function publishDialog() {
     const files = list.files.filter((one) => one.path !== page);
     const row = ({ path, state }) => h('li', {}, h('span', { className: 'what' }, nameOf(path), nameOf(path) === path ? null : h('small', {}, path)), h('small', {}, draftAt(path) ? 'Stays a draft' : STATES[state]));
     if (!files.length && !page && !list.others.length) return show(before, h('p', {}, 'Everything is online.'));
+    const needs = page && app.doc?.path === page ? fieldProblems().filter(({ missing, wrong }) => missing || wrong.length).map(({ name }) => words(name)) : [];
     const go = h('button', { className: 'primary', onclick: () => putOnline(list) }, 'Put online');
     show(before,
       h('ul', { className: 'rows' }, page ? h('li', {}, h('span', { className: 'what' }, nameOf(page), h('small', {}, page)), h('small', {}, 'New on the site')) : null, files.slice(0, 300).map(row)),
       files.length > 300 ? h('p', {}, 'And ' + (files.length - 300) + ' more.') : null,
       list.others.length ? h('div', {}, h('p', {}, 'Somebody already committed these other files, so they go along:'), names(list.others)) : null,
+      needs.length ? h('p', {}, '“' + nameOf(page) + '” still needs: ' + needs.join(', ') + '.') : null,
       files.some((one) => draftAt(one.path)) ? h('p', { className: 'muted' }, 'A draft is not on the site. Its text goes to Git with the rest, and whoever can see your repository can read it there.') : null,
       app.broken?.length ? h('p', { className: 'muted' }, 'The site has ' + app.broken.length + (app.broken.length === 1 ? ' broken link.' : ' broken links.')) : null,
       h('div', { className: 'actions' }, go));

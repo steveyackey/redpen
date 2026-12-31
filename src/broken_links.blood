@@ -323,6 +323,7 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
         places.insert(address_key(url))
         for d in docs { if d.url == url { for a in d.aliases { places.insert(address_key(a)) } } }
         for d in docs {
+            if is_html_doc(d) { continue }
             let file = "${docs_dir_of(p.cfg, d.kind)}/${d.source}"
             let own = file == path
             let index = doc_uses_index_dir_url(d)

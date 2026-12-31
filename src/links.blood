@@ -99,9 +99,16 @@ pub fn rewrite_md_links(html: str, page_url: str, file_links: Map<str, str> = Ma
     let changed = false
     let scan: u64 = 0
     let n = html.len()
+    let code = code_parts(html)
     while scan < n {
         let q = links_find_href_quote(html, scan)
         if q == u64.MAX { break }
+        // Scripts and comments stay as they are written.
+        let past = past_code(code, q)
+        if past > q {
+            scan = past
+            continue
+        }
         let quote = html.byte(q)
         let vstart = q + 1
         let k = vstart
