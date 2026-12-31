@@ -18,6 +18,11 @@ const audit = fs.readFileSync(path.join(import.meta.dirname, "design-audit.js"),
 
 // ---- Stylesheets: values come from the tokens in :root ----------------------
 function styles(name, css) {
+  // A class name that is used twice changes the look of the other place.
+  if (name.startsWith("editor/")) {
+    const seen = new Set();
+    for (const [, selector] of css.matchAll(/^([^\s@/][^{]*) \{/gm)) { if (seen.has(selector)) fail(name, `two rules for "${selector}"`); seen.add(selector); }
+  }
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/:root\s*\{[^}]*\}/g, "");
   for (const [, property, value] of rules.matchAll(/[;{\s]([a-z-]+):\s*([^;{}]+)(?=[;}])/g)) {
     const say = (what) => fail(name, `${what}: "${property}: ${value.trim()}"`);
@@ -242,7 +247,7 @@ try {
       const where = `editor ${state} ${width} ${dark ? "dark" : "light"}`;
       await measure(where);
       await shoot(`editor-${state}-${width}-${dark ? "dark" : "light"}`);
-      if (width === 1280 && !dark && ["start", "page", "new", "labels"].includes(state)) await walk(where, 45);
+      if (width === 1280 && !dark && ["start", "page", "new", "labels", "colors"].includes(state)) await walk(where, 45);
     }
     // The chosen colors of the editor: the ready themes, and pairs that are hard to read as they are.
     for (const colors of ["light", "dark", "Paper", "Sage", "Midnight", "Forest", "Plum", ["#777777", "#777777"], ["#ffff00", "#ffffff"], ["#0000ff", "#ff0000"], ["#ffffff", "#ffff00"]]) {

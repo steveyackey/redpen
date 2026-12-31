@@ -71,6 +71,12 @@ function useColors(chosen) {
   for (const [name, color] of Object.entries(colors)) look.setProperty('--' + name, color);
 }
 try { useColors(JSON.parse(localStorage.getItem('redpen.colors')) ?? ''); } catch { useColors(''); }
+matchMedia('(prefers-contrast: more)').addEventListener('change', () => useColors(chosenColors));
+
+/** The last two colors of your own, also while another theme is chosen. */
+function lastOwn() {
+  try { const own = JSON.parse(localStorage.getItem('redpen.own-colors')); return Array.isArray(own) && own.length === 2 && own.every(isColor) ? own : null; } catch { return null; }
+}
 
 function colorsDialog() {
   const dialog = $('dialog');
@@ -79,6 +85,7 @@ function colorsDialog() {
     useColors(chosen);
     if (chosenColors) localStorage.setItem('redpen.colors', JSON.stringify(chosenColors)); else localStorage.removeItem('redpen.colors');
     for (const [button, value] of choices) button.setAttribute('aria-pressed', String(value === chosenColors || (value === null && Array.isArray(chosenColors))));
+    if (Array.isArray(chosenColors)) localStorage.setItem('redpen.own-colors', JSON.stringify(chosenColors));
     own.hidden = !Array.isArray(chosenColors);
   };
   const shown = (name) => {
@@ -93,9 +100,9 @@ function colorsDialog() {
   const field = (label) => h('input', { type: 'color', 'aria-label': label, oninput: () => choose([back.value, accent.value]) });
   const back = field('Background');
   const accent = field('Buttons and links');
-  const own = h('div', { className: 'pair' }, h('label', {}, back, 'Background'), h('label', {}, accent, 'Buttons and links'));
-  // Your own starts with what is there.
-  const start = () => { [back.value, accent.value] = Array.isArray(chosenColors) ? chosenColors : THEMES[chosenColors] ?? [shown('chrome'), shown('accent-fill')]; };
+  const own = h('div', { className: 'own-colors' }, h('label', {}, back, 'Background'), h('label', {}, accent, 'Buttons and links'));
+  // Your own are the last ones, or start with what is there.
+  const start = () => { [back.value, accent.value] = Array.isArray(chosenColors) ? chosenColors : lastOwn() ?? THEMES[chosenColors] ?? [shown('chrome'), shown('accent-fill')]; };
   const choice = (label, value, colors) => {
     const swatch = h('span', { className: 'swatch', 'aria-hidden': 'true' });
     const [ground, dot] = colors ?? ['linear-gradient(90deg, #f4c542, #4aa3df)', '#ffffff'];
@@ -110,7 +117,7 @@ function colorsDialog() {
   dialog.className = '';
   dialog.replaceChildren(h('div', { className: 'labels' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Editor colors'), close),
-    h('div', { className: 'choices', role: 'group', 'aria-labelledby': 'dialog-title' }, choices.map(([button]) => button)),
+    h('div', { className: 'themes', role: 'group', 'aria-labelledby': 'dialog-title' }, choices.map(([button]) => button)),
     own,
     h('p', { className: 'muted' }, 'Only for this editor, in this browser. Your site stays as it is.')));
   start();

@@ -80,7 +80,8 @@ const EDITOR_CSS: str = r#":root {
   --red-soft: light-dark(#fbe9ea, #42222a);
   /* Buttons and what is chosen. colors.js sets these and the others for a chosen theme. */
   --accent: var(--red);
-  --accent-fill: #c71f2d;
+  --mark: #c71f2d;
+  --accent-fill: var(--mark);
   --accent-press: #a81723;
   --on-accent: #fff;
   --accent-soft: var(--red-soft);
@@ -90,6 +91,9 @@ const EDITOR_CSS: str = r#":root {
   --pressed: light-dark(#ffffff, #494d56);
   --note: light-dark(#1a1c20, #eceef1);
   --on-note: light-dark(#ffffff, #1a1c20);
+  /* What lies on the page and not on the editor. The page follows the computer, and so do these. */
+  --page-muted: light-dark(#5d636e, #a0a6b1);
+  --page-accent: light-dark(#c71f2d, #ff6b70);
   --shade: #0006;
   --paper: #fff;
   /* Text sizes */
@@ -102,7 +106,7 @@ const EDITOR_CSS: str = r#":root {
 }
 /* Fingers need more room than a mouse. */
 @media (max-width: 760px), (pointer: coarse) { :root { --control: 2.75rem; } }
-@media (prefers-contrast: more) { :root { --muted: var(--text); --line: var(--field); } }
+@media (prefers-contrast: more) { :root { --muted: var(--text); --line: var(--field); --page-muted: light-dark(#1a1c20, #eceef1); } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -145,7 +149,7 @@ textarea { resize: vertical; padding: .5rem .5rem; display: block; }
 input[type="radio"] { border-radius: 50%; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: -1px; }
 input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent-fill); }
-::placeholder { color: var(--muted); opacity: .8; }
+::placeholder { color: var(--muted); opacity: 1; }
 .mono { font: var(--t-s)/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
@@ -270,7 +274,7 @@ iframe { color-scheme: light dark; }
 .chip button:hover { color: var(--red); }
 .chip svg { width: .75rem; height: .75rem; }
 
-#handle { position: fixed; z-index: 10; display: flex; }
+#handle { --muted: var(--page-muted); --accent: var(--page-accent); position: fixed; z-index: 10; display: flex; color-scheme: light dark; }
 #handle button { width: 1.5rem; min-height: 1.75rem; }
 #handle.narrow { flex-direction: column; }
 #handle.narrow button { width: 1.125rem; min-height: 1.5rem; }
@@ -278,6 +282,7 @@ iframe { color-scheme: light dark; }
 #grip:active { cursor: grabbing; }
 .pressing #page { pointer-events: none; }
 #drop-line { position: fixed; z-index: 11; height: 3px; border-radius: var(--radius-s); background: var(--accent-fill); pointer-events: none; }
+#drop-line.on-page { background: var(--mark); }
 #tools { position: fixed; z-index: 20; display: flex; align-items: center; gap: 1px; max-width: calc(100vw - 1rem); padding: .25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); box-shadow: var(--shadow); }
 #tools button { min-width: 1.875rem; padding: 0 .5rem; border: 0; background: none; }
 #tools button:hover { background: var(--hover); }
@@ -312,13 +317,13 @@ dialog.full select { width: auto; max-width: 20rem; }
 dialog.full details ul { max-height: 30vh; margin: .5rem 0 0; overflow-y: auto; }
 dialog.full iframe { flex: 1; width: 100%; min-height: 12rem; border: 1px solid var(--line); border-radius: var(--radius); }
 dialog.full .wrong { padding: .5rem .75rem; border-radius: var(--radius); background: var(--red-soft); }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-.choices button:first-child { grid-column: 1 / -1; }
-.choices button { justify-content: flex-start; white-space: normal; text-align: start; }
-.choices button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }
+.themes { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.themes button { justify-content: flex-start; white-space: normal; text-align: start; }
+.themes button:first-child { grid-column: 1 / -1; }
+.themes button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .swatch { flex: none; width: 1.25rem; height: 1.25rem; border: 1px solid var(--field); border-radius: 50%; background: radial-gradient(circle, var(--dot) 34%, transparent 38%), var(--back); }
-.pair { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
-.pair label { display: flex; align-items: center; gap: .5rem; }
+.own-colors { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.own-colors label { display: flex; align-items: center; gap: .5rem; }
 dialog::backdrop { background: var(--shade); }
 dialog form, .labels { display: grid; gap: 1rem; }
 dialog h2 { font-size: var(--t-l); }
@@ -401,7 +406,7 @@ dialog h2 { font-size: var(--t-l); }
 }
 /* Forced colors drop backgrounds, so what is chosen needs another mark. */
 @media (forced-colors: active) {
-  :is(.segments, .tabs, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :is(.segments, .tabs, .themes, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   #status::before { forced-color-adjust: none; }
   .toast, dialog, #menu, #tools { border: 1px solid CanvasText; }
 }
@@ -5074,6 +5079,12 @@ function useColors(chosen) {
   for (const [name, color] of Object.entries(colors)) look.setProperty('--' + name, color);
 }
 try { useColors(JSON.parse(localStorage.getItem('redpen.colors')) ?? ''); } catch { useColors(''); }
+matchMedia('(prefers-contrast: more)').addEventListener('change', () => useColors(chosenColors));
+
+/** The last two colors of your own, also while another theme is chosen. */
+function lastOwn() {
+  try { const own = JSON.parse(localStorage.getItem('redpen.own-colors')); return Array.isArray(own) && own.length === 2 && own.every(isColor) ? own : null; } catch { return null; }
+}
 
 function colorsDialog() {
   const dialog = $('dialog');
@@ -5082,6 +5093,7 @@ function colorsDialog() {
     useColors(chosen);
     if (chosenColors) localStorage.setItem('redpen.colors', JSON.stringify(chosenColors)); else localStorage.removeItem('redpen.colors');
     for (const [button, value] of choices) button.setAttribute('aria-pressed', String(value === chosenColors || (value === null && Array.isArray(chosenColors))));
+    if (Array.isArray(chosenColors)) localStorage.setItem('redpen.own-colors', JSON.stringify(chosenColors));
     own.hidden = !Array.isArray(chosenColors);
   };
   const shown = (name) => {
@@ -5096,9 +5108,9 @@ function colorsDialog() {
   const field = (label) => h('input', { type: 'color', 'aria-label': label, oninput: () => choose([back.value, accent.value]) });
   const back = field('Background');
   const accent = field('Buttons and links');
-  const own = h('div', { className: 'pair' }, h('label', {}, back, 'Background'), h('label', {}, accent, 'Buttons and links'));
-  // Your own starts with what is there.
-  const start = () => { [back.value, accent.value] = Array.isArray(chosenColors) ? chosenColors : THEMES[chosenColors] ?? [shown('chrome'), shown('accent-fill')]; };
+  const own = h('div', { className: 'own-colors' }, h('label', {}, back, 'Background'), h('label', {}, accent, 'Buttons and links'));
+  // Your own are the last ones, or start with what is there.
+  const start = () => { [back.value, accent.value] = Array.isArray(chosenColors) ? chosenColors : lastOwn() ?? THEMES[chosenColors] ?? [shown('chrome'), shown('accent-fill')]; };
   const choice = (label, value, colors) => {
     const swatch = h('span', { className: 'swatch', 'aria-hidden': 'true' });
     const [ground, dot] = colors ?? ['linear-gradient(90deg, #f4c542, #4aa3df)', '#ffffff'];
@@ -5113,7 +5125,7 @@ function colorsDialog() {
   dialog.className = '';
   dialog.replaceChildren(h('div', { className: 'labels' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Editor colors'), close),
-    h('div', { className: 'choices', role: 'group', 'aria-labelledby': 'dialog-title' }, choices.map(([button]) => button)),
+    h('div', { className: 'themes', role: 'group', 'aria-labelledby': 'dialog-title' }, choices.map(([button]) => button)),
     own,
     h('p', { className: 'muted' }, 'Only for this editor, in this browser. Your site stays as it is.')));
   start();
@@ -5742,7 +5754,7 @@ function dragRow(event) {
   let waiting = null;
   let last = from;
   let scroller = 0;
-  const mark = (box, y) => { line.hidden = false; line.style.cssText = 'left:' + (box.left + 4) + 'px;width:' + (box.width - 8) + 'px;top:' + (y - 1) + 'px'; };
+  const mark = (box, y) => { line.className = ''; line.hidden = false; line.style.cssText = 'left:' + (box.left + 4) + 'px;width:' + (box.width - 8) + 'px;top:' + (y - 1) + 'px'; };
   const into = (key) => { for (const one of tree.querySelectorAll('.into')) one.classList.remove('into'); if (key) key.classList.add('into'); };
   const aim = () => {
     target = null;
@@ -7934,6 +7946,7 @@ function startDrag(event) {
     target = { parent, next, last: blocks.at(-1) };
     const mark = inWindow((next ?? target.last).getBoundingClientRect());
     const line = $('drop-line');
+    line.className = 'on-page';
     line.hidden = false;
     line.style.cssText = 'left:' + mark.left + 'px;width:' + mark.width + 'px;top:' + (next ? mark.top - 5 : mark.bottom + 3) + 'px';
   };

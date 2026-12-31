@@ -61,7 +61,7 @@ try {
   expect("pairs that can't be read", [pairs, bad], [4000, []]);
   // app.css has the same colors, or one would stay as it was in a theme.
   const css = await (await fetch(address + "/app.css")).text();
-  const named = [...css.slice(0, css.indexOf("}")).matchAll(/--([a-z-]+): *(?:light-dark|#|var)/g)].map((one) => one[1]).filter((one) => !["shade", "paper"].includes(one)).sort();
+  const named = [...css.slice(0, css.indexOf("}")).matchAll(/--([a-z-]+): *(?:light-dark|#|var)/g)].map((one) => one[1]).filter((one) => !["shade", "paper", "mark", "page-muted", "page-accent"].includes(one)).sort();
   expect("every color is worked out", await run('return Object.keys(inside.themeColors("#ffffff", "#000000")).sort()'), named);
 
   // ---- Choosing ----------------------------------------------------------------------------------------
@@ -81,6 +81,22 @@ try {
   await computer("dark");
   expect("but with the computer", await dark(), true);
 
+  // The buttons beside a paragraph lie on the page.
+  const hold = (what) => run(`
+    const lum = (c) => c.match(/[\\d.]+/g).slice(0, 3).reduce((sum, v, i) => { v /= 255; return sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
+    const doc = ${page}.document;
+    const paper = [doc.body, doc.documentElement].map((one) => doc.defaultView.getComputedStyle(one).backgroundColor).find((one) => !/, 0\\)$/.test(one)) ?? "rgb(255, 255, 255)";
+    const [a, b] = [lum(${what}), lum(paper)];
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);`);
+  for (const scheme of ["dark", "light"]) {
+    await computer(scheme);
+    await sleep(200);
+    expect("the buttons on the page can be seen, on a computer that is " + scheme, await hold('getComputedStyle(document.querySelector("#grip")).color') >= 4.5, true);
+    await run('document.querySelector("#drop-line").className = "on-page"; return 1');
+    expect("and the line while something is dragged", await hold('getComputedStyle(document.querySelector("#drop-line")).backgroundColor') >= 3, true);
+  }
+  await computer("dark");
+
   // Your own begins with what is there, from the menu of a page.
   await click('document.querySelector("#status")');
   await click(button("Editor colors…", "#menu"));
@@ -88,6 +104,17 @@ try {
   expect("it begins with what is there", await run('return [...document.querySelectorAll("#dialog input")].map((one) => one.value)'), ["#151b2b", "#7aa2f7"]);
   await run('const one = document.querySelector("#dialog input"); one.value = "#fff1f1"; one.dispatchEvent(new Event("input")); return 1');
   expect("the picked color is the background", await ground(), "rgb(255, 241, 241)");
+  // Looking at another theme doesn't lose them.
+  await click(button("Paper", "#dialog"));
+  await click(button("Your own", "#dialog"));
+  expect("your own are still there", [await ground(), await run('return localStorage.getItem("redpen.colors")')], ["rgb(255, 241, 241)", '["#fff1f1","#7aa2f7"]']);
+  // Quiet text gets as strong as other text as soon as the computer asks for more contrast.
+  const quiet = () => run('const style = getComputedStyle(document.documentElement); return style.getPropertyValue("--muted") === style.getPropertyValue("--text")');
+  expect("quiet text is quiet", await quiet(), false);
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "more" }] });
+  await sleep(200);
+  expect("but not with more contrast", await quiet(), true);
+  await computer("dark");
   await press("Escape", "Escape", 27);
 
   // ---- It stays, from the first moment -------------------------------------------------------------------
