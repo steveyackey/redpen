@@ -33,7 +33,7 @@ async function publishDialog() {
   /** Whether this window is still there. */
   const here = () => dialog.open && !!close.isConnected;
   const wait = (text) => { show(h('p', { className: 'muted', role: 'status' }, text)); close.focus(); };
-  const names = (paths) => h('ul', {}, paths.slice(0, 20).map((path) => h('li', {}, nameOf(path))), paths.length > 20 ? h('li', {}, (paths.length - 20) + ' more') : null);
+  const names = (paths) => h('ul', {}, paths.map((path) => h('li', {}, nameOf(path))));
   const again = (label) => h('div', { className: 'actions' }, h('button', { className: 'primary', onclick: () => look() }, label));
   const page = app.doc?.fields.draft ? app.doc.path : null;
   const saved = async () => {
@@ -60,8 +60,7 @@ async function publishDialog() {
     const needs = page && app.doc?.path === page ? fieldProblems().filter(({ missing, wrong }) => missing || wrong.length).map(({ name }) => words(name)) : [];
     const go = h('button', { className: 'primary', onclick: () => putOnline(list) }, 'Put online');
     show(before,
-      h('ul', { className: 'rows' }, page ? h('li', {}, h('span', { className: 'what' }, nameOf(page), h('small', {}, page)), h('small', {}, 'New on the site')) : null, files.slice(0, 300).map(row)),
-      files.length > 300 ? h('p', {}, 'And ' + (files.length - 300) + ' more.') : null,
+      h('ul', { className: 'rows' }, page ? h('li', {}, h('span', { className: 'what' }, nameOf(page), h('small', {}, page)), h('small', {}, 'New on the site')) : null, files.map(row)),
       list.others.length ? h('div', {}, h('p', {}, 'Somebody already committed these other files, so they go along:'), names(list.others)) : null,
       needs.length ? h('p', {}, '“' + nameOf(page) + '” still needs: ' + needs.join(', ') + '.') : null,
       files.some((one) => draftAt(one.path)) ? h('p', { className: 'muted' }, 'A draft is not on the site. Its text goes to Git with the rest, and whoever can see your repository can read it there.') : null,
@@ -80,8 +79,8 @@ async function publishDialog() {
         if (!await saved()) return;
         const next = await publishJob({});
         // Only the page itself may have come to what somebody saw.
-        const key = (one) => one.path === page ? '' : one.state + ' ' + one.path;
-        const same = (a, b) => JSON.stringify([a.files.map(key).filter(Boolean), a.others]) === JSON.stringify([b.files.map(key).filter(Boolean), b.others]);
+        const key = (one) => one.path === page ? '' : one.state + ' ' + one.id + ' ' + one.path;
+        const same = (a, b) => JSON.stringify([a.head, a.files.map(key).filter(Boolean)]) === JSON.stringify([b.head, b.files.map(key).filter(Boolean)]);
         if (next.end !== 'listed') return ended(next);
         if (!same(list, next)) return ended({ end: 'moved' });
         ({ token } = next);

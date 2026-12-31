@@ -209,7 +209,10 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
         site.history = open_history(opts.root)
         site.trial.dir = "${tmp.path()}/update"
         site.publish = publish
-        site.publish.dir = "${tmp.path()}/publish"
+        // A folder of its own, because a push may go on after the editor is closed.
+        if site.publish.on { site.publish.dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("redpen-publish")?) }
+        let jobs = site.publish.dir.clone()
+        defer close_publishing(jobs)
         let plan = plan_listening("edit", opts.host, opts.names, opts.port)?
         let sign_in = plan.access.always
         if json && sign_in && !plan.own_token { return cli_fail(json, "with --json, set the sign-in token in REDPEN_TOKEN or REDPEN_TOKEN_FILE") }

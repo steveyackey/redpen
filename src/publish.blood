@@ -1,7 +1,9 @@
 /// Putting a site online through Git, for the editor.
 ///
-/// redpen commits only the files it listed, pushes one branch, and never forces. Nothing here runs before
-/// somebody allowed it in a terminal, for one folder, branch, and remote.
+/// What was listed is a tree of Git, made in an index of its own, and that tree is what gets committed and pushed.
+/// So nothing else can go online, whatever happens to the files meanwhile. Merging happens the same way, away from
+/// the files that somebody writes in. One branch is pushed, and never forced. Nothing here runs before somebody
+/// allowed it in a terminal, for one folder, branch, and remote.
 namespace redpen
 
 const PUBLISH_APPROVAL: str = "publish"
@@ -33,7 +35,7 @@ priv fn quiet_ssh(g: GitHost) -> GitHost needs { std.sys.Process } {
 /// Run Git. Returns what it printed, or what it says is wrong.
 priv fn git(g: GitHost, args: [str]) -> Result<str, str> needs { std.sys.Process } {
     let cmd = std.sys.command("git")
-    for a in ["--no-pager", "--literal-pathspecs"] { std.sys.arg(mut cmd, a) }
+    std.sys.arg(mut cmd, "--no-pager")
     for a in args { std.sys.arg(mut cmd, a) }
     cmd.cwd = g.dir.clone()
     cmd.env = .Some(g.env.clone())
@@ -81,10 +83,16 @@ priv fn git_place(g: GitHost) -> Result<GitPlace, str> needs { std.sys.Process }
         .Ok(text) => text.trim().clone(),
         .Err(why) => return .Err(if why.contains("not a git repository") { "this folder is not in a Git repository" } else { why.clone() }),
     }
-    let branch = git_line(g, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+    let branch = git_line(g, ["symbolic-ref", "--quiet", "HEAD"]).replace("refs/heads/", "")
     if branch.is_empty() { return .Err("Git is not on a branch. Change to one with `git switch`") }
     let found = git_line(g, ["for-each-ref", "--format=%(upstream:remotename)%09%(upstream:remoteref)%09%(upstream)", "refs/heads/$branch"]).split("\t")
     if found.len() < 3u64 || found[0].is_empty() || found[0] == "." || found[1].is_empty() { return .Err("the branch `$branch` was never pushed. Run `git push -u origin $branch` once") }
+    // `git push` by hand would go somewhere else, such as to a copy of one's own.
+    for key in ["branch.$branch.pushRemote", "remote.pushDefault"] {
+        let to = git_line(g, ["config", "--get", key.clone()])
+        if to == found[0] { break }
+        if !to.is_empty() { return .Err("`$branch` gets changes from `${found[0]}` and pushes to `$to`. The editor can publish only where both are the same") }
+    }
     let url = match git(g, ["remote", "get-url", "--push", "--all", found[0].clone()]) {
         .Ok(text) => text.trim().clone(),
         .Err(why) => return .Err(why.clone()),
@@ -122,77 +130,195 @@ struct PublishFile {
     state: str
     /// Whether it still has to be committed.
     open: bool
-    /// Whether Git doesn't know the file yet.
-    unknown: bool
+    /// The content, as Git names it.
+    id: str
 }
 
 struct PublishList {
     files: Vec<PublishFile>
-    /// Files outside the site's content that somebody committed by hand. They go along.
+    /// Everything else in the commits that somebody made by hand, also what a later one took back. They go along.
     others: Vec<str>
-    /// The folder of the site in the repository, with a slash at the end, or empty.
+    /// The commit that everything starts from, and the tree that would be committed on it.
+    head: str
+    tree: str
+}
+
+/// Changes with every change of what would go online, down to the last letter.
+priv fn list_token(list: PublishList) -> str { "${list.head} ${list.tree}" }
+
+/// One file in a tree of Git. The mode of a file that is gone is `000000`.
+struct TreeEntry {
+    mode: str
+    id: str
+    path: str
+}
+
+/// The folders whose files redpen commits, from the top of the repository.
+struct SiteFolders {
+    /// The folder of the site, with a slash at the end, or empty.
     prefix: str
+    dirs: Vec<str>
+    out: str
 }
 
-/// Changes with every change of what would go online.
-priv fn list_token(list: PublishList) -> str {
-    let out = ""
-    for f in list.files { out.push("${f.state} ${f.path}\u{0}") }
-    for path in list.others { out.push("+ $path\u{0}") }
-    source_hash(out)
+/// `path` without empty parts, `.`, and `..`. What leads out of the repository keeps its `..`.
+priv fn folder_path(path: str) -> str {
+    let out: Vec<str> = Vec.new()
+    for part in path.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." && !out.is_empty() && out[out.len() - 1u64] != ".." { let _ = out.pop() ?? "" } else { out.push(part.clone()) }
+    }
+    std.text.join(out, "/")
 }
 
-/// The files and folders of the site that redpen commits.
-priv fn is_site_file(cfg: SiteConfig, path: str) -> bool {
-    if path == "site.yaml" { return true }
-    if path.starts_with("$EDIT_TRASH/") { return false }
+priv fn site_folders(cfg: SiteConfig, prefix: str) -> Result<SiteFolders, str> {
+    let out = SiteFolders { prefix: prefix.clone(), dirs: Vec.new(), out: folder_path("$prefix${cfg.output_dir}") }
     for dir in ["content", cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone(), cfg.static_dir.clone(), cfg.templates_dir.clone()] {
-        if !dir.is_empty() && path.starts_with("${dir}/") { return true }
+        let plain = folder_path("$prefix$dir")
+        if plain == ".." || plain.starts_with("../") { return .Err("the folder `$dir` of the site is outside its Git repository") }
+        out.dirs.push(plain)
+    }
+    .Ok(out)
+}
+
+/// The files and folders of the site that redpen commits. `path` starts at the top of the repository.
+priv fn is_site_file(at: SiteFolders, path: str) -> bool {
+    if path == "${at.prefix}site.yaml" { return true }
+    if path.starts_with("${at.prefix}$EDIT_TRASH/") || path.starts_with("${at.out}/") { return false }
+    // A link in place of the folder is a file for Git.
+    at.dirs.any({ dir => dir.is_empty() || path == dir || path.starts_with("$dir/") })
+}
+
+/// `g`, with an index of its own, so that what somebody staged stays as it is.
+priv fn own_index(g: GitHost, file: str) -> GitHost {
+    let out = g.clone()
+    out.env.push("GIT_INDEX_FILE=$file")
+    out
+}
+
+/// Run `args` with `paths` at the end, each after `flag` if there is one, some at a time, because a command line has a limit. Returns what went wrong.
+priv fn git_each(g: GitHost, args: [str], flag: str, paths: [str]) -> Option<str> needs { std.sys.Process } {
+    let i: u64 = 0u64
+    while i < paths.len() {
+        let all: Vec<str> = Vec.new()
+        for a in args { all.push(a.clone()) }
+        let size: u64 = 0u64
+        while i < paths.len() && (size == 0u64 || size + paths[i].len() < 20000u64) {
+            if !flag.is_empty() { all.push(flag.clone()) }
+            all.push(paths[i].clone())
+            size += paths[i].len() + flag.len() + 6u64
+            i += 1u64
+        }
+        if git(g, all) is .Err(why) { return .Some(why) }
+    }
+    .None
+}
+
+/// Write `entries` into the index of `g`.
+priv fn set_entries(g: GitHost, entries: [TreeEntry]) -> Option<str> needs { std.sys.Process } {
+    let gone: Vec<str> = Vec.new()
+    let there: Vec<str> = Vec.new()
+    for e in entries { if e.mode == "000000" { gone.push(e.path.clone()) } else { there.push("${e.mode},${e.id},${e.path}") } }
+    if git_each(g, ["update-index", "--force-remove", "--"], "", gone) is .Some(why) { return .Some(why) }
+    git_each(g, ["update-index", "--add", "--replace"], "--cacheinfo", there)
+}
+
+/// What is different in the tree or commit `b`, with its state compared with `a`.
+priv fn tree_changes(g: GitHost, a: str, b: str) -> Result<Vec<(str, TreeEntry)>, str> needs { std.sys.Process } {
+    let parts = match git_paths(g, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--no-relative", "--no-ext-diff", "--ignore-submodules=none", a.clone(), b.clone()]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+    let out: Vec<(str, TreeEntry)> = Vec.new()
+    let i: u64 = 0u64
+    while i + 1u64 < parts.len() {
+        // `:100644 100644 ID ID M`
+        let words = parts[i].split(" ")
+        if words.len() < 5u64 { return .Err("Git answers in a way that redpen doesn't know") }
+        let state = if words[4u64] == "A" { "new" } else if words[4u64] == "D" { "gone" } else { "changed" }
+        out.push((state, TreeEntry { mode: words[1u64].clone(), id: words[3u64].clone(), path: parts[i + 1u64].clone() }))
+        i += 2u64
+    }
+    .Ok(out)
+}
+
+/// Whether Git waits for somebody to finish something.
+priv fn unfinished(g: GitHost) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    // After `git stash pop` or `git merge --squash` only the index knows.
+    if !git_line(g, ["ls-files", "--unmerged", ":/"]).is_empty() { return true }
+    for name in ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"] {
+        let file = git_file(g, name)
+        if !file.is_empty() && std.sys.Fs.exists(file)? { return true }
     }
     false
 }
 
-/// What is different from what is online, as far as this computer knows.
-priv fn publish_list(g: GitHost, at: GitPlace, cfg: SiteConfig) -> Result<PublishList, str> needs { std.sys.Process } {
-    for name in ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
-        if git(g, ["rev-parse", "--quiet", "--verify", name.clone()]) is .Ok(_) { return .Err("Git is in the middle of a merge. Finish it in a terminal, or go back with `git merge --abort`") }
-    }
-    let base = git_line(g, ["merge-base", "HEAD", at.upstream.clone()])
-    if base.is_empty() { return .Err("`${at.branch}` has nothing in common with what is online. Run `git fetch` in a terminal, and look at it there") }
-    let prefix = git_line(g, ["rev-parse", "--show-prefix"])
-    // `--no-relative`, because a setting can leave out what is above the folder of the site.
-    let named = match git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--no-relative", "--name-status", "-z", base.clone(), "--"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
-    let open = match git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--no-relative", "--name-only", "-z", "HEAD", "--"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
-    let done = match git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--no-relative", "--name-only", "-z", base.clone(), "HEAD", "--"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
-    let unknown = match git_paths(g, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+/// Where Git keeps `name`.
+priv fn git_file(g: GitHost, name: str) -> str needs { std.sys.Process } {
+    let path = git_line(g, ["rev-parse", "--git-path", name.clone()])
+    if path.is_empty() || path.starts_with("/") || path.contains(":") { path } else { "${g.dir}/$path" }
+}
 
-    let states: Map<str, str> = Map.new()
+/// What is different from what is online, as far as this computer knows. `g` is at the top of the repository.
+priv fn publish_list(g: GitHost, at: GitPlace, cfg: SiteConfig, prefix: str, dir: str) -> Result<PublishList, str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let folders = match site_folders(cfg, prefix) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+    let list = PublishList { files: Vec.new(), others: Vec.new(), head: git_line(g, ["rev-parse", "HEAD"]), tree: "" }
+    let base = git_line(g, ["merge-base", list.head.clone(), at.upstream.clone()])
+    if base.is_empty() { return .Err("`${at.branch}` has nothing in common with what is online. Run `git fetch` in a terminal, and look at it there") }
+
+    // The files of now, as Git would commit them.
+    let named = match git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--no-relative", "--ignore-submodules=dirty", "--name-status", "-z", list.head.clone(), "--"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+    let unknown = match git_paths(g, ["ls-files", "--others", "--exclude-standard", "-z"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+    let there: Vec<str> = Vec.new()
+    let is_there: Set<str> = Set.new()
+    for path in unknown {
+        if !is_site_file(folders, path) { continue }
+        if path.ends_with("/") { return .Err("`$path` is a Git repository of its own, so its files would be missing online. Move its folder `.git` somewhere else") }
+        there.push(path.clone())
+        is_there.insert(path.clone())
+    }
+    let gone: Vec<str> = Vec.new()
     let i: u64 = 0u64
     while i + 1u64 < named.len() {
-        states.insert(named[i + 1u64].clone(), if named[i] == "D" { "gone" } else if named[i] == "A" { "new" } else { "changed" })
+        let path = named[i + 1u64].clone()
+        // What somebody took out of Git and told it to ignore is still on the disk, and is gone all the same.
+        if is_site_file(folders, path) && !is_there.contains(path) { if named[i] == "D" { gone.push(path) } else { there.push(path) } }
         i += 2u64
     }
-    let is_open: Set<str> = Set.new()
-    for path in open {
-        is_open.insert(path.clone())
-        if !states.contains(path) { states.insert(path.clone(), "changed") }
-    }
-    let is_unknown: Set<str> = Set.new()
-    for path in unknown {
-        is_open.insert(path.clone())
-        is_unknown.insert(path.clone())
-        if states.lookup(path) is .None || states.lookup(path) == .Some("gone") { states.insert(path.clone(), if states.contains(path) { "changed" } else { "new" }) }
-    }
-    let is_done: Set<str> = Set.new()
-    for path in done { is_done.insert(path.clone()) }
+    for path in there { if path.contains("\u{fffd}") { return .Err("the name of the file `$path` has letters that can't be read. Rename it") } }
 
-    let list = PublishList { files: Vec.new(), others: Vec.new(), prefix: prefix.clone() }
-    let paths = states.keys()
-    paths.sort()
-    for path in paths {
-        let ours = path.starts_with(prefix) && is_site_file(cfg, path[prefix.len()..path.len()])
-        if ours { list.files.push(PublishFile { path: path[prefix.len()..path.len()].clone(), state: states.lookup(path) ?? "", open: is_open.contains(path), unknown: is_unknown.contains(path) }) } else if is_done.contains(path) { list.others.push(path.clone()) }
+    let index = "$dir/index"
+    std.sys.Fs.remove(index) ?? ()
+    // With what Git remembers about the files, it doesn't have to read them all.
+    let real = git_file(g, "index")
+    if std.sys.Fs.exists(real)? {
+        // Git compares times to notice a file that changed right after the index was written, so the copy keeps its time.
+        let time = std.sys.Fs.stat(real)?.modified
+        std.sys.Fs.write(index, std.sys.Fs.read(real)?)?
+        std.sys.Fs.set_times(index, .Omit, .At { value: time })?
     }
+    let own = own_index(g, index)
+    if git(own, ["read-tree", "-i", "-m", list.head.clone()]) is .Err(why) { return .Err(last_lines(why)) }
+    if git_each(own, ["update-index", "--force-remove", "--"], "", gone) is .Some(why) { return .Err(last_lines(why)) }
+    if git_each(own, ["update-index", "--add", "--remove", "--replace", "--"], "", there) is .Some(why) { return .Err(last_lines(why)) }
+    list.tree = match git(own, ["write-tree"]) { .Ok(id) => id.trim().clone(), .Err(why) => return .Err(last_lines(why)) }
+
+    let is_open: Set<str> = Set.new()
+    match tree_changes(g, list.head, list.tree) { .Ok(found) => { for (_, e) in found { is_open.insert(e.path.clone()) } }, .Err(why) => return .Err(why.clone()) }
+    let listed: Set<str> = Set.new()
+    match tree_changes(g, base, list.tree) {
+        .Ok(found) => for (state, e) in found {
+            if !is_site_file(folders, e.path) { continue }
+            listed.insert(e.path.clone())
+            list.files.push(PublishFile { path: if e.path.starts_with(prefix) { e.path[prefix.len()..e.path.len()].clone() } else { e.path.clone() }, state: state.clone(), open: is_open.contains(e.path), id: e.id.clone() })
+        },
+        .Err(why) => return .Err(why.clone()),
+    }
+    let done = match git_paths(g, ["log", "--format=", "--no-show-signature", "-c", "--name-only", "-z", "--no-ext-diff", "--no-renames", "--no-relative", "$base..${list.head}", "--"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+    let others: Set<str> = Set.new()
+    for path in done {
+        let plain = path.replace("\n", "")
+        if !plain.is_empty() && !listed.contains(path) { others.insert(path.clone()) }
+    }
+    for path in others.items_view() { list.others.push(path.clone()) }
+    list.others.sort()
     .Ok(list)
 }
 
@@ -247,80 +373,121 @@ priv fn publish_message(root: str, list: PublishList) -> str needs { std.sys.Fs 
     "$verb $name${if more == 0u64 { "" } else if more == 1u64 { " and 1 more file" } else { " and $more more files" }}"
 }
 
-/// Commit what is open in `list`, and nothing else. What somebody staged by hand stays staged. Returns why not.
-priv fn commit_listed(g: GitHost, list: PublishList, message: str, dir: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    let all = ""
-    let new = ""
-    for f in list.files {
-        if f.open { all.push("${list.prefix}${f.path}\u{0}") }
-        if f.unknown { new.push("${list.prefix}${f.path}\u{0}") }
-    }
-    if all.is_empty() { return .None }
-    // In files, because a command line has a limit.
-    std.sys.write_text("$dir/all", all)?
-    std.sys.write_text("$dir/new", new)?
-    if !new.is_empty() && git(g, ["add", "--intent-to-add", "--pathspec-from-file=$dir/new", "--pathspec-file-nul"]) is .Err(why) { return .Some(last_lines(why)) }
-    // A file that somebody took out of Git, and that is the same as before, leaves nothing to commit.
-    let changed = paths_or_none(git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--no-relative", "--name-only", "-z", "HEAD", "--"]))
-    if !list.files.any({ f => f.open && changed.contains("${list.prefix}${f.path}") }) {
-        if !new.is_empty() { let _ = git(g, ["reset", "--quiet", "--pathspec-from-file=$dir/new", "--pathspec-file-nul"]) }
-        return .None
-    }
-    let made = git(g, ["commit", "--quiet", "--only", "--message", message.clone(), "--pathspec-from-file=$dir/all", "--pathspec-file-nul"])
-    if made is .Err(why) {
-        if !new.is_empty() { let _ = git(g, ["reset", "--quiet", "--pathspec-from-file=$dir/new", "--pathspec-file-nul"]) }
-        return .Some(last_lines(why))
-    }
-    .None
+/// Commit the tree of `list`, as `git commit` does it, with the hooks of the repository. Returns the new commit, or why not.
+priv fn commit_listed(g: GitHost, list: PublishList, message: str, dir: str) -> Result<str, str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    // Not from the files in the list: one that somebody changed in a commit and then put back is not in it.
+    if git_line(g, ["rev-parse", "${list.head}^{tree}"]) == list.tree { return .Ok(list.head.clone()) }
+    // Afterwards the index of the repository has to follow.
+    if std.sys.Fs.exists("${git_file(g, "index")}.lock")? { return .Err("another program is using Git here right now. If there is none, one was stopped halfway: remove the file `index.lock` in the folder `.git`") }
+    if git(own_index(g, "$dir/index"), ["commit", "--quiet", "--message", message.clone()]) is .Err(why) { return .Err(last_lines(why)) }
+    let made = git_line(g, ["rev-parse", "HEAD"])
+    let entries: Vec<TreeEntry> = Vec.new()
+    if tree_changes(g, list.head, made) is .Ok(found) { for (_, e) in found { entries.push(e.clone()) } }
+    if set_entries(g, entries) is .Some(why) { return .Err("it is committed, but Git could not take note of it. Run `git reset` in a terminal. ${last_lines(why)}") }
+    .Ok(made)
 }
 
 /// Without `seen`, list what would go online. With the token of a list, commit that and push it. `root` is the
 /// site, and `dir` a folder for files of its own.
 priv fn publish_site(root: str, env: [str], cfg: SiteConfig, ts: TemplateSet, seen: str, dir: str) -> PublishEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     let here = git_host(root, env)
+    if unfinished(here)? { return .Failed("Git is in the middle of bringing two versions together. Finish that in a terminal first: `git status` says how") }
     let at = match git_place(here) { .Ok(found) => found.clone(), .Err(why) => return .Failed(why.clone()) }
     if !is_approved(root, PUBLISH_APPROVAL, place_value(at))? { return .Failed(NOT_ALLOWED) }
-    let list = match publish_list(here, at, cfg) { .Ok(found) => found.clone(), .Err(why) => return .Failed(why.clone()) }
+    let prefix = git_line(here, ["rev-parse", "--show-prefix"])
+    let g = quiet_ssh(git_host(at.top, env))
+    let list = match publish_list(g, at, cfg, prefix, dir)? { .Ok(found) => found.clone(), .Err(why) => return .Failed(why.clone()) }
     if seen.is_empty() { return .Listed(list) }
     if list_token(list) != seen { return .Moved }
-    let g = quiet_ssh(git_host(at.top, env))
-    if commit_listed(g, list, publish_message(root, list), dir)? is .Some(why) { return .Failed(why) }
-    let pushed = git(g, ["push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", at.remote.clone(), "refs/heads/${at.branch}:${at.to}"])
+    let made = match commit_listed(g, list, publish_message(root, list), dir)? { .Ok(id) => id.clone(), .Err(why) => return .Failed(why.clone()) }
+    // A hook can change files or add some. Somebody has to see that first.
+    if git_line(g, ["rev-parse", "$made^{tree}"]) != list.tree || (made != list.head && git_line(g, ["rev-parse", "$made^@"]) != list.head) { return .Moved }
+    let pushed = git(g, ["push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", at.remote.clone(), "$made:${at.to}"])
     if pushed is .Err(why) {
-        if why.contains("[rejected]") && (why.contains("(fetch first)") || why.contains("(non-fast-forward)")) { return bring_in(g, at, cfg, ts, list.prefix)? }
-        return .Kept(last_lines(why))
+        if !why.contains("[rejected]") || !(why.contains("(fetch first)") || why.contains("(non-fast-forward)")) { return .Kept(last_lines(why)) }
+        let end = bring_in(g, at, cfg, ts, prefix, made, dir)?
+        // Where nothing is to be had, the first answer says more.
+        return if end is .Kept(more) && more.is_empty() { .Kept(last_lines(why)) } else { end }
     }
     .Online
 }
 
 const NOT_ALLOWED: str = "the folder, the branch, or the remote is not the one that was allowed. `redpen edit --allow-publish` asks again"
 
-/// Get what others put online, and bring it together with what is here.
-priv fn bring_in(g: GitHost, at: GitPlace, cfg: SiteConfig, ts: TemplateSet, prefix: str) -> PublishEnd needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+/// Get what others put online, and bring it together with the commit `mine`. The files here change only when that
+/// worked out, and only those that others changed. A file that somebody is writing in is never overwritten.
+priv fn bring_in(g: GitHost, at: GitPlace, cfg: SiteConfig, ts: TemplateSet, prefix: str, mine: str, dir: str) -> PublishEnd needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     if git(g, ["fetch", "--quiet", "--no-tags", "--recurse-submodules=no", at.remote.clone(), at.to.clone()]) is .Err(why) { return .Kept(last_lines(why)) }
-    let theirs = paths_or_none(git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "HEAD...FETCH_HEAD", "--"]))
-    let merged = git(g, ["merge", "--quiet", "--no-edit", "--message", "Bring in changes from ${at.remote}", "FETCH_HEAD"])
-    if merged is .Ok(_) { return .Joined(theirs) }
-    let clash = paths_or_none(git_paths(g, ["diff", "--name-only", "--diff-filter=U", "-z", "--"]))
-    let left: Vec<str> = Vec.new()
-    for path in clash { if !settle_file(g, at.top, path, prefix, cfg, ts)? { left.push(path.clone()) } }
-    if !clash.is_empty() && left.is_empty() && git(g, ["commit", "--quiet", "--no-edit"]) is .Ok(_) { return .Joined(theirs) }
-    // Nothing to go back from when Git did not begin.
-    let _ = git(g, ["merge", "--abort"])
-    if !left.is_empty() { return .Clash(left) }
-    .Kept(if merged is .Err(why) { last_lines(why) } else { "" })
+    let theirs = git_line(g, ["rev-parse", "FETCH_HEAD"])
+    let base = git_line(g, ["merge-base", mine.clone(), theirs.clone()])
+    if base.is_empty() { return .Kept("What is online has nothing in common with what is here. Look at it in a terminal.") }
+    if base == theirs { return .Kept("") }
+    let names: Vec<str> = Vec.new()
+    match tree_changes(g, base, theirs) { .Ok(found) => { for (_, e) in found { names.push(e.path.clone()) } }, .Err(why) => return .Kept(last_lines(why)) }
+    let both = theirs.clone()
+    if base != mine {
+        std.sys.Fs.remove("$dir/both") ?? ()
+        let own = own_index(g, "$dir/both")
+        if git(own, ["read-tree", "-i", "-m", "--aggressive", base.clone(), mine.clone(), theirs.clone()]) is .Err(why) { return .Kept(last_lines(why)) }
+        let left = match settle(own, cfg, ts, prefix, dir)? { .Ok(paths) => paths.clone(), .Err(why) => return .Kept(last_lines(why)) }
+        if !left.is_empty() { return .Clash(left) }
+        let tree = match git(own, ["write-tree"]) { .Ok(id) => id.trim().clone(), .Err(why) => return .Kept(last_lines(why)) }
+        let args: Vec<str> = ["commit-tree", tree, "-p", mine.clone(), "-p", theirs.clone(), "-m", "Bring in changes from ${at.remote}"]
+        if git_line(g, ["config", "--type=bool", "--get", "commit.gpgSign"]) == "true" { args.push("-S") }
+        both = match git(g, args) { .Ok(id) => id.trim().clone(), .Err(why) => return .Kept(last_lines(why)) }
+    }
+    // Git itself refuses this where it would overwrite something that is not committed.
+    if git(g, ["-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-squash", both]) is .Err(why) {
+        let now = publish_list(g, at, cfg, prefix, dir)?
+        return if now is .Ok(list) && list.head == mine && list.tree == git_line(g, ["rev-parse", "$mine^{tree}"]) { .Kept(last_lines(why)) } else { .Moved }
+    }
+    .Joined(names)
 }
 
-/// Git compares lines, and redpen blocks of a page: changes to two paragraphs that stand together are none to the same text.
-priv fn settle_file(g: GitHost, top: str, path: str, prefix: str, cfg: SiteConfig, ts: TemplateSet) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    if !path.ends_with(".md") || !path.starts_with(prefix) || !is_site_file(cfg, path[prefix.len()..path.len()]) { return false }
+/// Decide what Git left open in the index of `g`. Returns the files where only a person can.
+priv fn settle(g: GitHost, cfg: SiteConfig, ts: TemplateSet, prefix: str, dir: str) -> Result<Vec<str>, str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let folders = match site_folders(cfg, prefix) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+    let sides: Map<str, Vec<TreeEntry>> = Map.new()
+    let paths: Vec<str> = Vec.new()
+    for line in match git_paths(g, ["ls-files", "--unmerged", "-z"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) } {
+        // `100644 ID 1<tab>path`, in the order of the sides.
+        let tab = line.find("\t") ?? continue
+        let words = line[0u64..tab].clone().split(" ")
+        let path = line[tab + 1u64..line.len()].clone()
+        let known = sides.lookup(path) ?? Vec.new()
+        if known.is_empty() { paths.push(path.clone()) }
+        known.push(TreeEntry { mode: words[0u64].clone(), id: words[1u64].clone(), path: path.clone() })
+        sides.insert(path, known)
+    }
+    let left: Vec<str> = Vec.new()
+    let done: Vec<TreeEntry> = Vec.new()
+    for path in paths {
+        match settle_file(g, sides.lookup(path) ?? Vec.new(), is_site_file(folders, path), cfg, ts, dir)? { .Some(e) => done.push(e.clone()), .None => left.push(path.clone()) }
+    }
+    if left.is_empty() && set_entries(g, done) is .Some(why) { return .Err(why) }
+    .Ok(left)
+}
+
+/// Bring the three `sides` of a file together: what both come from, this one, and theirs. Git compares lines, and
+/// redpen blocks of a page: changes to two paragraphs that stand together are none to the same text.
+priv fn settle_file(g: GitHost, sides: [TreeEntry], ours: bool, cfg: SiteConfig, ts: TemplateSet, dir: str) -> Option<TreeEntry> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if sides.len() != 3u64 || !sides.all({ e => e.mode.starts_with("100") }) { return .None }
     let texts: Vec<str> = Vec.new()
-    for side in ["1", "2", "3"] {
-        let .Ok(text) = git(g, ["show", ":$side:$path"]) else { return false }
-        if text.contains("\u{fffd}") { return false }
+    for i in 0..3 {
+        let .Ok(text) = git(g, ["cat-file", "blob", sides[i].id.clone()]) else { return .None }
+        if text.contains("\u{fffd}") { return .None }
+        std.sys.write_text("$dir/side$i", text)?
         texts.push(text.clone())
     }
-    let .Clean(text) = merge_docs(texts[0], texts[1], texts[2], .Neither, cfg.allow_raw_html, ts) else { return false }
-    std.sys.write_text("$top/$path", text)?
-    git(g, ["add", "--", path.clone()]) is .Ok(_)
+    let text = match git(g, ["merge-file", "-p", "--quiet", "$dir/side1", "$dir/side0", "$dir/side2"]) {
+        .Ok(merged) => merged.clone(),
+        .Err(_) => {
+            if !ours || !sides[0u64].path.ends_with(".md") { return .None }
+            let .Clean(merged) = merge_docs(texts[0u64], texts[1u64], texts[2u64], .Neither, cfg.allow_raw_html, ts) else { return .None }
+            merged.clone()
+        },
+    }
+    std.sys.write_text("$dir/side", text)?
+    let .Ok(id) = git(g, ["hash-object", "-w", "--no-filters", "$dir/side"]) else { return .None }
+    .Some(TreeEntry { mode: if sides[2u64].mode == sides[0u64].mode { sides[1u64].mode.clone() } else { sides[2u64].mode.clone() }, id: id.trim().clone(), path: sides[0u64].path.clone() })
 }

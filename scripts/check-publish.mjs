@@ -11,6 +11,10 @@ const { redpen, work, run, size, press, open, stop, until, expect, click, row, b
 const site = path.join(work, "site"), other = path.join(work, "other"), online = path.join(work, "online.git");
 fs.writeFileSync(path.join(work, "gitconfig"), "[user]\n\tname = T\n\temail = t@t.example\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n");
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(work, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: path.join(work, "settings") });
+// The editor's own files, to see that none is left.
+const temporary = path.join(work, "tmp");
+fs.mkdirSync(temporary);
+process.env.TMPDIR = temporary;
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const post = (title, body, more = "") => `---\ntitle: ${title}\ndate: 2026-01-01\n${more}---\n\n${body}\n`;
 const file = (name) => path.join(site, "content/posts", name);
@@ -131,6 +135,32 @@ try {
   await until("the next try works", 'return !document.querySelector("#dialog").open', 15000);
   expect("it is online", git(online, "rev-parse", "main"), git(site, "rev-parse", "main"));
   expect("a file outside the site was left alone", git(site, "status", "--porcelain"), "?? notes.txt");
+
+  // ---- The list says one thing, and the file another --------------------------------------------------------------
+  fs.writeFileSync(file("two.md"), post("Two", "Seen."));
+  await sleep(500);
+  await click(publish);
+  await says("Put online");
+  fs.writeFileSync(file("two.md"), post("Two", "Unseen."));
+  await click(button("Put online", "#dialog"));
+  await says("Something changed since you saw the list");
+  expect("the other text is not online", git(online, "show", "main:content/posts/two.md").includes("Unseen."), false);
+
+  // ---- The editor is closed while a hook of the repository works --------------------------------------------------
+  const hook = path.join(site, ".git/hooks/pre-commit");
+  fs.writeFileSync(hook, "#!/bin/sh\nsleep 6\n", { mode: 0o755 });
+  await says("Put online");
+  await click(button("Put online", "#dialog"));
+  await sleep(500);
+  await stop();
+  expect("it is still at work", git(online, "show", "main:content/posts/two.md").includes("Unseen."), false);
+  for (let i = 0; i < 200 && !git(online, "show", "main:content/posts/two.md").includes("Unseen."); i++) await sleep(50);
+  await sleep(200);
+  expect("it ended by itself, and left nothing behind", [git(online, "show", "main:content/posts/two.md").includes("Unseen."), fs.readdirSync(path.join(site, ".git")).filter((name) => name.endsWith(".lock")), git(site, "status", "--porcelain"), fs.readdirSync(temporary)], [true, [], "?? notes.txt", []]);
+  fs.rmSync(hook);
+  await open(site, "content/posts/one.md");
+  await settled("content/posts/one.md");
+  await until("the button is there again", `return !${publish}.hidden`);
 
   // ---- A site that doesn't build, and another remote -------------------------------------------------------------
   fs.writeFileSync(file("bad.md"), post("Bad", "x", "template: none.html\n"));

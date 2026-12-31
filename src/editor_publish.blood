@@ -28,7 +28,8 @@ priv fn no_publishing() -> Publishing { Publishing { on: false, message: "", env
 /// a no takes back an earlier yes.
 priv fn open_publishing(root: str, ask: bool, json: bool) -> Result<Publishing, str> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
     let p = no_publishing()
-    if !ask && !has_approval(root, PUBLISH_APPROVAL)? { return .Ok(p) }
+    // Without a yes, Git is not even looked at. A no is remembered too.
+    if !ask && (!has_approval(root, PUBLISH_APPROVAL)? || is_approved(root, PUBLISH_APPROVAL, "")?) { return .Ok(p) }
     p.env = hook_host(root)?.env.clone()
     let place = git_place(git_host(root, p.env))
     if ask {
@@ -45,10 +46,9 @@ priv fn open_publishing(root: str, ask: bool, json: bool) -> Result<Publishing, 
     match place {
         .Ok(at) => {
             p.on = is_approved(root, PUBLISH_APPROVAL, place_value(at))?
-            // A no is remembered too, and needs no message.
-            if !p.on && !is_approved(root, PUBLISH_APPROVAL, "")? { p.message = sentence(NOT_ALLOWED) }
+            if !p.on { p.message = sentence(NOT_ALLOWED) }
         },
-        .Err(why) => { if !is_approved(root, PUBLISH_APPROVAL, "")? { p.message = sentence(why) } },
+        .Err(why) => p.message = sentence(why),
     }
     if !p.message.is_empty() { cli_eprintln("note: the editor does not publish. ${p.message}") }
     .Ok(p)
@@ -96,10 +96,12 @@ priv fn end_value(end: PublishEnd) -> Map<str, Value> {
                 let one: Map<str, Value> = Map.new()
                 one.insert("path", Value.Str(f.path.clone()))
                 one.insert("state", Value.Str(f.state.clone()))
+                one.insert("id", Value.Str(f.id.clone()))
                 files.push(Value.Map(one))
             }
             m.insert("files", Value.List(files))
             m.insert("others", Value.List(strings_to_values(list.others)))
+            m.insert("head", Value.Str(list.head.clone()))
             m.insert("token", Value.Str(list_token(list)))
         },
         .Online => m.insert("end", Value.Str("online")),
@@ -155,16 +157,46 @@ priv fn publish_ended(mut p: Preview, end: Map<str, Value>) {
     p.publish.result = end.clone()
 }
 
-/// Give a job that runs a moment to end by itself: Git that is stopped in a commit leaves a lock behind.
-priv fn publish_finish(move child: Vec<std.sys.IoChild>) needs { std.sys.Process, std.sys.Clock } {
+/// Let a job that runs end by itself: Git that is stopped in a commit leaves a lock behind, and somebody wanted this
+/// online. After a moment it goes on alone, and removes its folder itself.
+priv fn publish_finish(move child: Vec<std.sys.IoChild>, dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let left = false
     if child.len_linear() > 0u64 {
-        for _ in 0..100 {
-            let status: Option<std.sys.Exit> = std.sys.IoChild.try_wait(mut child[0u64]) catch { std.sys.IoError { .. } => break }
-            if status is .Some(_) { break }
-            std.sys.Clock.sleep(std.time.millis(50))
+        left = !job_ended(mut child, 60u64)
+        if left {
+            // Told first and looked at again, so that one of the two removes the folder.
+            std.sys.write_text("$dir/$ALONE", "") ?? ()
+            left = !job_ended(mut child, 1u64)
+            if left { cli_eprintln("note: publishing goes on by itself. `git status` says how far it is") } else { std.sys.Fs.remove("$dir/$ALONE") ?? () }
         }
     }
-    child.drain_with { move c => std.sys.IoChild.abort(move c) }
+    child.drain_with { move c => if left { let_go(move c) } else { std.sys.IoChild.abort(move c) } }
+}
+
+priv fn let_go(move child: std.sys.IoChild) needs { std.sys.Process } {
+    let done = std.sys.IoChild.detach(move child)
+    match move done {
+        .Ok(_) => (),
+        .Err(std.sys.IoDetachError { child: still, .. }) => std.sys.IoChild.abort(move still),
+    }
+}
+
+/// The file that tells a job that nobody waits for it.
+const ALONE: str = "alone"
+
+priv fn job_ended(mut child: Vec<std.sys.IoChild>, tries: u64) -> bool needs { std.sys.Process, std.sys.Clock } {
+    for _ in 0..tries {
+        let status: Option<std.sys.Exit> = std.sys.IoChild.try_wait(mut child[0u64]) catch { std.sys.IoError { .. } => return true }
+        if status is .Some(_) { return true }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    false
+}
+
+/// Remove the folder of the jobs, unless one of them does.
+priv fn close_publishing(dir: str) needs { std.sys.Fs } {
+    if dir.is_empty() || (std.sys.Fs.exists("$dir/$ALONE") ?? true) { return }
+    std.sys.Fs.remove_tree(dir) ?? ()
 }
 
 /// `redpen edit --publish-job DIR`: what the editor starts.
@@ -187,5 +219,6 @@ priv fn cmd_publish_job(dir: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
         yaml.Error { line, msg, .. } => PublishEnd.Failed("site.yaml has an error at line $line: $msg"),
     }
     std.sys.write_text("$dir/end", value_json(Value.Map(end_value(end)))) ?? ()
+    if std.sys.Fs.exists("$dir/$ALONE") ?? false { std.sys.Fs.remove_tree(dir) ?? () }
     0u8
 }

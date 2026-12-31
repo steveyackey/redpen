@@ -722,7 +722,7 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
     defer hook.drain_with { move child => std.sys.IoChild.abort(move child) }
     // The program that lists what would go online, or puts it there.
     let job = Vec.new_linear<std.sys.IoChild>()
-    defer publish_finish(move job)
+    defer publish_finish(move job, source.site.publish.dir)
     let scanned = std.perf.now_ns()
     let served: u64 = 0u64
     let arrived: u64 = 0u64
