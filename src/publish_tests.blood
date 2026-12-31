@@ -471,6 +471,22 @@ test "publish: when Git is stopped or busy right after the commit, the next one 
             assert pb_shown(pb_list(d)?).is_empty() && pb_git(d, "work", "status --porcelain") == "M  README"
             let _ = pb_git(d, "work", "commit --quiet --message hand")
             assert pb_git(d, "work", "show --format= --name-only HEAD") == "README"
+            // Another run looks while this one commits, and the note is gone.
+            write_text_file(d.at, "work/.git/hooks/pre-commit", "#!/bin/sh\ntest -s .git/$INDEX_NOTE && rm .git/$INDEX_NOTE\n")?
+            hk_shell(d.at, "chmod +x work/.git/hooks/pre-commit")
+            write_text_file(d.root, "content/posts/new.md", "---\ntitle: New\n---\n\ny\n")?
+            assert pb_go(d)? == "{\"end\":\"online\"}" && pb_git(d, "work", "status --porcelain").is_empty()
+            std.sys.Fs.remove("${d.at}/work/.git/hooks/pre-commit")?
+            let note = "${d.at}/work/.git/$INDEX_NOTE"
+            std.sys.write_text(note, pb_git(d, "work", "rev-parse HEAD"))?
+            assert pb_shown(pb_list(d)?).is_empty() && std.sys.Fs.exists(note)?
+            // What somebody staged after a run was stopped stays staged.
+            write_text_file("${d.at}/work", "README", "v2\n")?
+            let _ = pb_git(d, "work", "commit --quiet --all --message v2")
+            write_text_file("${d.at}/work", "README", "v3\n")?
+            let _ = pb_git(d, "work", "add README")
+            write_text_file("${d.at}/work", "README", "v4\n")?
+            assert pb_shown(pb_list(d)?) == "+ README" && pb_git(d, "work", "show :README") == "v3" && !std.sys.Fs.exists(note)?
         }
     }
 }
@@ -526,7 +542,7 @@ test "publish: text that can't be read, links, and no news from others are not m
             let d = pb_open(at, path, "")?
             hk_shell(d.at, "printf 'a\\n\\nb\\n\\n\\351\\n' > work/static/latin.txt; ln -s one work/static/link")
             assert pb_go(d)? == "{\"end\":\"online\"}"
-            hk_shell(d.at, "cd other; git pull -q; printf 'a, theirs\\n\\nb\\n\\n\\351\\n' > static/latin.txt; ln -sfn two static/link; git -c user.name=T -c user.email=t@t.example commit -qam theirs; git push -q")
+            hk_shell(d.at, "cd other; git pull -q; printf 'a, theirs\\n\\nb\\n\\n\\351\\n' > static/latin.txt; rm static/link; printf one > static/link; git -c user.name=T -c user.email=t@t.example commit -qam theirs; git push -q")
             hk_shell(d.at, "printf 'a\\n\\nb\\n\\n\\351, mine\\n' > work/static/latin.txt; ln -sfn three work/static/link")
             assert pb_go(d)? == "{\"end\":\"clash\",\"files\":[\"static/latin.txt\",\"static/link\"]}"
             // Changes come from one address and go to another that is ahead: there is nothing to bring in.

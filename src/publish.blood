@@ -280,7 +280,7 @@ priv fn publish_list(g: GitHost, at: GitPlace, cfg: SiteConfig, prefix: str, dir
     if base.is_empty() { return .Err("`${at.branch}` has nothing in common with what is online. Run `git fetch` in a terminal, and look at it there") }
 
     for path in folders.dirs {
-        if is_link(g.dir, path)? { return .Err("the folder `$path` is a link. Git keeps only the link, so its files would be missing online") }
+        if is_link(g.dir, path)? { return .Err("the folder `$path` is a link. Git keeps only the link and not the files. Name the real folder in `site.yaml`, or put the files here") }
     }
     if !follow_commit(g)? { return .Err(GIT_IS_BUSY) }
 
@@ -406,16 +406,24 @@ priv fn commit_listed(g: GitHost, list: PublishList, message: str, dir: str) -> 
     if git_line(g, ["rev-parse", "${list.head}^{tree}"]) == list.tree { return .Ok(list.head.clone()) }
     if std.sys.Fs.exists("${git_file(g, "index")}.lock")? { return .Err(GIT_IS_BUSY) }
     // Until the index of the repository has followed, the next commit by hand would take this one back. The note is
-    // there for the next run, should this one be stopped.
+    // for the next run, should this one be stopped.
     let note = git_file(g, INDEX_NOTE)
+    let noted = std.sys.Fs.exists(note)?
     std.sys.write_text(note, list.head)?
     if git(own_index(g, "$dir/index"), ["commit", "--quiet", "--message", message.clone()]) is .Err(why) {
-        std.sys.Fs.remove(note) ?? ()
+        // Another run may still need it.
+        if !noted { std.sys.Fs.remove(note) ?? () }
         return .Err(last_lines(why))
     }
     let made = git_line(g, ["rev-parse", "HEAD"])
+    let entries: Vec<TreeEntry> = Vec.new()
+    if tree_changes(g, list.head, made) is .Ok(found) { for (_, e) in found { entries.push(e.clone()) } }
     for _ in 0..40 {
-        if follow_commit(g)? { break }
+        if set_entries(g, entries) is .None {
+            std.sys.Fs.remove(note) ?? ()
+            break
+        }
+        // Somebody else uses Git right now.
         std.sys.Clock.sleep(std.time.millis(50))
     }
     .Ok(made)
@@ -424,16 +432,22 @@ priv fn commit_listed(g: GitHost, list: PublishList, message: str, dir: str) -> 
 const INDEX_NOTE: str = "redpen-publish"
 const GIT_IS_BUSY: str = "another program is using Git here right now. If there is none, one was stopped halfway: remove the file `index.lock` in the folder `.git`"
 
-/// Let the index of the repository follow the commit that redpen made. Returns whether nothing is left to do.
+/// Let the index of the repository follow a commit whose run was stopped before it did that. Returns whether that worked.
 priv fn follow_commit(g: GitHost) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let note = git_file(g, INDEX_NOTE)
     if note.is_empty() || !std.sys.Fs.exists(note)? { return true }
-    let before = std.sys.Fs.read_text(note) catch { std.Malformed { .. } => "", _ => ? }
+    let before = std.sys.Fs.read_text(note) catch { std.Malformed { .. } => "HEAD", _ => ? }
+    // Another run may be about to commit.
+    if git_line(g, ["rev-parse", "HEAD"]) == before { return true }
     let entries: Vec<TreeEntry> = Vec.new()
-    // An old commit that is gone, such as after a `git gc`, leaves nothing to compare with.
-    if tree_changes(g, before, "HEAD") is .Ok(found) { for (_, e) in found { entries.push(e.clone()) } }
+    // A commit that is gone, such as after a `git gc`, leaves nothing to compare with.
+    if tree_changes(g, before, "HEAD") is .Ok(found) {
+        // What somebody staged since then stays.
+        let staged = paths_or_none(git_paths(g, ["diff-index", "--cached", "--name-only", "--no-renames", "--no-relative", "-z", before, "--"]))
+        for (_, e) in found { if !staged.contains(e.path) { entries.push(e.clone()) } }
+    }
     if set_entries(g, entries) is .Some(_) { return false }
-    std.sys.Fs.remove(note)?
+    std.sys.Fs.remove(note) ?? ()
     true
 }
 
