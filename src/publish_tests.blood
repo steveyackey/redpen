@@ -680,6 +680,8 @@ test "publish: an address is shown without the password in it" {
     assert shown_url("git@github.com:me/site.git\nhttps://x/y") == "git@github.com:me/site.git, https://x/y"
 }
 
+// Each case starts Git about a hundred times.
+@tag("slow")
 test "publish: whatever is changed, staged, or committed, only the site goes, and all of it (PA1, PN2)" (seed: u64) {
     provide { std.sys.Host } {
         let .Some(path) = pb_path() else {

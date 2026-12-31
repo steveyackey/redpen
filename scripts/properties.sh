@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Many new cases of each property test, for the nightly run (.github/workflows/properties.yml).
+#
+#   scripts/properties.sh START [COUNT]    COUNT cases (5000) from the seed START
+#
+# Tests with @tag("slow") get one case for every 20 of the others. The cases run optimized and in
+# rounds, so the log shows how far a run came. A case that takes over a minute fails with its test
+# and seed. After MINUTES (40) no new round starts: the run fails, and names the slowest tests.
+set -euo pipefail
+
+case "${1:-}" in -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+start="${1:-}" count="${2:-5000}" minutes="${MINUTES:-40}"
+for number in "$start" "$count" "$minutes"; do
+  [[ "$number" =~ ^[0-9]{1,18}$ ]] || { echo "usage: scripts/properties.sh START [COUNT]" >&2; exit 2; }
+done
+start=$((10#$start)) count=$((10#$count)) minutes=$((10#$minutes))
+cd "$(dirname "$0")/.."
+
+log=$(mktemp "${TMPDIR:-/tmp}/redpen-properties.XXXXXX")
+trap 'rm -f "$log"' EXIT
+export BLOOD_TEST_TIMEOUT_MS=60000
+
+slowest() { sed -n '/^slowest tests/,$p' "$log" | sed -n '2,11p'; }
+
+# What failed, each with its seed and the command that repeats it, without the tests that passed.
+failures() {
+  awk '
+    /^slowest tests|^(ok )?listed=/ { exit }
+    /^[^ ].* \(depth / { name = $0; bad = 0; next }
+    name != "" && /^  (fail|timeout) / { bad = 1; print name }
+    bad
+  ' "$log"
+}
+
+# rounds NAME COUNT SIZE FLAG...: COUNT cases of the tests that FLAG picks, SIZE at a time. A failed
+# round doesn't stop the next one, so one broken test doesn't hide what the others find.
+rounds() {
+  local name="$1" total="$2" size="$3" at=0 bad=0 n begin found
+  shift 3
+  while [ "$at" -lt "$total" ]; do
+    if [ "$SECONDS" -ge $((minutes * 60)) ]; then
+      printf '%s: OUT OF TIME after %s of %s cases. The slowest tests of the last round:\n' "$name" "$at" "$total"
+      slowest
+      return 1
+    fi
+    n=$((total - at < size ? total - at : size)) begin=$SECONDS
+    printf '%s: seeds %s:%s ... ' "$name" "$((start + at))" "$n"
+    if blood test --release --seeds "$((start + at)):$n" --slowest 10 "$@" >"$log" 2>&1; then
+      printf 'passed (%s s)\n' "$((SECONDS - begin))"
+    else
+      bad=1 found=$(failures)
+      printf 'FAILED (%s s)\n' "$((SECONDS - begin))"
+      # Not a case, but something like an error in the code: the next round would say the same.
+      if [ -z "$found" ]; then cat "$log"; return 1; fi
+      printf '%s\n' "$found"
+    fi
+    at=$((at + n))
+  done
+  printf '%s: %s cases of each. The slowest tests of the last round:\n' "$name" "$total"
+  slowest
+  return "$bad"
+}
+
+failed=0
+rounds "slow tests" "$(((count + 19) / 20))" 50 --tag slow || failed=1
+rounds "all other tests" "$count" 250 --skip-tag slow || failed=1
+exit "$failed"
