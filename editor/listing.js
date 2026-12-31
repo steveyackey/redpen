@@ -99,9 +99,9 @@ function askListText(query) {
   clearTimeout(listTimer);
   const { site } = app;
   listTimer = setTimeout(async () => {
-    const answer = await request('text?all=1&q=' + encodeURIComponent(query)).catch(() => ({ items: [] }));
+    const answer = await request('text?all=1&q=' + encodeURIComponent(query)).catch((error) => ({ items: [], error: error.message }));
     if (site !== app.site || app.listing?.q.trim() !== query) return;
-    listText = { site, query, items: answer.items };
+    listText = { site, query, ...answer };
     drawListing();
   }, 150);
 }
@@ -199,9 +199,11 @@ function drawListing() {
     ...columns.map((column) => h('th', { className: 'more', 'aria-sort': column === 'date' ? sorted('date') : undefined }, column === 'date' ? sorter('date', 'Date') : head[column])))),
   h('tbody', {}, ...rows.slice(0, spot.count).map(({ doc, text }) => listingRow(doc, columns, text && marked(text, query)))));
   const filtered = query || Object.keys(FILTERS).some((key) => listing[key] !== null);
+  const failed = query && listText.query === query && listText.error;
   rest.replaceChildren(...[
     rows.length > spot.count ? h('button', { name: 'more', className: 'quiet', onclick: () => { spot.count += LIST_STEP * 2; drawListing(); } }, 'Show ' + Math.min(rows.length - spot.count, LIST_STEP * 2) + ' more') : null,
-    !rows.length && known ? h('p', { className: 'muted' }, filtered ? 'No page matches.' : 'Nothing here.') : null,
+    failed ? h('p', { role: 'alert' }, 'The text of the pages was not searched, so pages may be missing here. ' + listText.error) : null,
+    !rows.length && known && !failed ? h('p', { className: 'muted' }, filtered ? 'No page matches.' : 'Nothing here.') : null,
     !rows.length && known && filtered ? h('button', { name: 'clear', onclick: () => relist({ q: '', ...Object.fromEntries(Object.keys(FILTERS).map((key) => [key, null])) }) }, 'Show all of ' + listing.show.toLowerCase()) : null].filter(Boolean));
   // A page that is not translated yet has a row, but nothing to select.
   Object.assign(listed, { count: rows.length, total: about.length, all: inList.length === about.filter(isThere).length });

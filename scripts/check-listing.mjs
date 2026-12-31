@@ -88,6 +88,14 @@ try {
   }
   await go(link("Posts", { q: "zebra", sort: "title" }));
   expect("a search in order of the titles", await rows(), zebras.map((post) => post.path).slice(0, 100));
+  // A search that fails says so. It doesn't look like one that found nothing.
+  await run('window.kept = fetch; window.fetch = (url, ...more) => String(url).includes("/text?") ? Promise.reject(new Error("gone")) : kept(url, ...more)');
+  await go(link("Posts", { q: "wombats" }));
+  await until("the list says that the search failed", 'return document.querySelector("#welcome .rest [role=alert]")?.textContent.includes("was not searched")');
+  await click('document.querySelector("#filter")');
+  await send("Input.insertText", { text: "wombats" });
+  await until("the bar says so too", 'return document.querySelector("#tree [role=alert]")?.textContent.includes("was not searched")');
+  await run('window.fetch = kept; const f = document.querySelector("#filter"); f.value = ""; f.dispatchEvent(new Event("input"))');
   await click('document.querySelector("#filter")');
   await send("Input.insertText", { text: "Zoë" });
   const zoe = posts.filter((post) => post.author === "Zoë").length;
@@ -135,6 +143,10 @@ try {
   expect("nothing happened to it", JSON.stringify(files()) === untouched, true);
   await click('document.querySelector("#welcome th input")');
   expect("all of them are no surprise", await says(), "1000 selected");
+  // Only the drafts among them change, and some of those are out of sight.
+  await click(button("Publish", "#welcome .choice"));
+  await until("drafts further down are named", 'return document.querySelector("#dialog").open && document.querySelectorAll("#dialog li").length > 0');
+  await click(button("Cancel", "#dialog"));
   // All but the rows in sight: nothing on the screen shows those that are left.
   await click('document.querySelectorAll("#welcome tbody input")[0]');
   expect("without one, the rest is counted", (await says()).split("\n"), ["999 selected", "900 not shown in the list"]);

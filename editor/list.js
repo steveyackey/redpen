@@ -158,6 +158,7 @@ function searchText(query, found, box, empty) {
     const items = inText.items.filter((item) => docs.has(item.path) && !titles.has(item.path));
     empty.hidden = found.length > 0 || items.length > 0;
     const more = inText.items.length >= TEXT_MOST;
+    if (inText.error) box.replaceChildren(h('p', { role: 'alert' }, 'The text of the pages was not searched, so pages may be missing here. ' + inText.error));
     if (!items.length) return;
     // Those with the words in their title count first.
     if (!found.length) showFound(items.length + (more ? '+' : ''), 'in text');
@@ -173,9 +174,9 @@ function searchText(query, found, box, empty) {
   empty.hidden = true;
   const { site } = app;
   textTimer = setTimeout(async () => {
-    const answer = await request('text?q=' + encodeURIComponent(query)).catch(() => ({ items: [] }));
+    const answer = await request('text?q=' + encodeURIComponent(query)).catch((error) => ({ items: [], error: error.message }));
     if (site !== app.site || $('filter').value.trim() !== query || !box.isConnected) return;
-    inText = { site, query, items: answer.items };
+    inText = { site, query, ...answer };
     show();
   }, 150);
 }

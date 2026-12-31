@@ -62,8 +62,9 @@ const choiceRow = (doc, className, ...content) => h('label', { className, title:
 /** Selected pages without a row now: because of a search, in a closed group, or in the wide list because of a filter or below its last row. */
 function awayFrom(docs) {
   const shown = new Set(boxesNow().map((box) => box.value));
-  // With the box at the top fully checked, everyone sees that the rows further down are selected too.
-  if (app.listing && inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) shown.add(doc.path);
+  // With the box at the top fully checked, everyone sees that the rows further down are selected too. What changes only some
+  // of them, such as the drafts, still names those.
+  if (app.listing && docs.length === chosenPages.size && inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) shown.add(doc.path);
   return docs.filter((doc) => !shown.has(doc.path));
 }
 

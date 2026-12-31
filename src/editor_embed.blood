@@ -5868,6 +5868,7 @@ function searchText(query, found, box, empty) {
     const items = inText.items.filter((item) => docs.has(item.path) && !titles.has(item.path));
     empty.hidden = found.length > 0 || items.length > 0;
     const more = inText.items.length >= TEXT_MOST;
+    if (inText.error) box.replaceChildren(h('p', { role: 'alert' }, 'The text of the pages was not searched, so pages may be missing here. ' + inText.error));
     if (!items.length) return;
     // Those with the words in their title count first.
     if (!found.length) showFound(items.length + (more ? '+' : ''), 'in text');
@@ -5883,9 +5884,9 @@ function searchText(query, found, box, empty) {
   empty.hidden = true;
   const { site } = app;
   textTimer = setTimeout(async () => {
-    const answer = await request('text?q=' + encodeURIComponent(query)).catch(() => ({ items: [] }));
+    const answer = await request('text?q=' + encodeURIComponent(query)).catch((error) => ({ items: [], error: error.message }));
     if (site !== app.site || $('filter').value.trim() !== query || !box.isConnected) return;
-    inText = { site, query, items: answer.items };
+    inText = { site, query, ...answer };
     show();
   }, 150);
 }
@@ -6571,8 +6572,9 @@ const choiceRow = (doc, className, ...content) => h('label', { className, title:
 /** Selected pages without a row now: because of a search, in a closed group, or in the wide list because of a filter or below its last row. */
 function awayFrom(docs) {
   const shown = new Set(boxesNow().map((box) => box.value));
-  // With the box at the top fully checked, everyone sees that the rows further down are selected too.
-  if (app.listing && inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) shown.add(doc.path);
+  // With the box at the top fully checked, everyone sees that the rows further down are selected too. What changes only some
+  // of them, such as the drafts, still names those.
+  if (app.listing && docs.length === chosenPages.size && inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) shown.add(doc.path);
   return docs.filter((doc) => !shown.has(doc.path));
 }
 
@@ -6765,9 +6767,9 @@ function askListText(query) {
   clearTimeout(listTimer);
   const { site } = app;
   listTimer = setTimeout(async () => {
-    const answer = await request('text?all=1&q=' + encodeURIComponent(query)).catch(() => ({ items: [] }));
+    const answer = await request('text?all=1&q=' + encodeURIComponent(query)).catch((error) => ({ items: [], error: error.message }));
     if (site !== app.site || app.listing?.q.trim() !== query) return;
-    listText = { site, query, items: answer.items };
+    listText = { site, query, ...answer };
     drawListing();
   }, 150);
 }
@@ -6865,9 +6867,11 @@ function drawListing() {
     ...columns.map((column) => h('th', { className: 'more', 'aria-sort': column === 'date' ? sorted('date') : undefined }, column === 'date' ? sorter('date', 'Date') : head[column])))),
   h('tbody', {}, ...rows.slice(0, spot.count).map(({ doc, text }) => listingRow(doc, columns, text && marked(text, query)))));
   const filtered = query || Object.keys(FILTERS).some((key) => listing[key] !== null);
+  const failed = query && listText.query === query && listText.error;
   rest.replaceChildren(...[
     rows.length > spot.count ? h('button', { name: 'more', className: 'quiet', onclick: () => { spot.count += LIST_STEP * 2; drawListing(); } }, 'Show ' + Math.min(rows.length - spot.count, LIST_STEP * 2) + ' more') : null,
-    !rows.length && known ? h('p', { className: 'muted' }, filtered ? 'No page matches.' : 'Nothing here.') : null,
+    failed ? h('p', { role: 'alert' }, 'The text of the pages was not searched, so pages may be missing here. ' + listText.error) : null,
+    !rows.length && known && !failed ? h('p', { className: 'muted' }, filtered ? 'No page matches.' : 'Nothing here.') : null,
     !rows.length && known && filtered ? h('button', { name: 'clear', onclick: () => relist({ q: '', ...Object.fromEntries(Object.keys(FILTERS).map((key) => [key, null])) }) }, 'Show all of ' + listing.show.toLowerCase()) : null].filter(Boolean));
   // A page that is not translated yet has a row, but nothing to select.
   Object.assign(listed, { count: rows.length, total: about.length, all: inList.length === about.filter(isThere).length });
