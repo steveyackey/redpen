@@ -44,9 +44,10 @@ priv fn ev_newer(files: Map<str, str>) -> Map<str, str> {
 priv fn ev_change(p: Preview, mut d: Dice) -> (str, str) needs { std.sys.Fs } fails { std.NotFound, std.sys.IoError, std.Malformed } {
     let docs = p.site.sets[0].docs.clone()
     let paths: Vec<str> = Vec.new()
-    for one in docs { paths.push("content/docs/${one.source}") }
+    // As the app: generated pages, such as the endpoints of an API, are not in its list.
+    for one in docs { if !is_made(one) { paths.push("content/docs/${one.source}") } }
     let slugs: Vec<str> = Vec.new()
-    for s in p.site.sets[0].sections { if !s.slug.is_empty() { slugs.push(s.slug.clone()) } }
+    for s in p.site.sets[0].sections { if !s.slug.is_empty() && s.rank == 0u64 { slugs.push(s.slug.clone()) } }
     if paths.is_empty() || slugs.is_empty() { return ("new", "{\"kind\":\"section\",\"title\":\"Fresh\",\"today\":\"2026-01-05\"}") }
     let path = d.pick(paths)
     let slug = d.pick(slugs)

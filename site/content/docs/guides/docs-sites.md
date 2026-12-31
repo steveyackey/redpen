@@ -202,6 +202,8 @@ redpen new doc "CLI reference" --section reference --order 2 --description "Ever
 
 ## Versions
 
+To show the endpoints of an API in the docs, run `redpen new api openapi.yaml`. See [Docs of an API](api-docs.md).
+
 To keep the docs of an older release beside the current ones, run `redpen new version 2.0 --from 1.0`. See [Versions of your docs](versions.md).
 
 ## Languages

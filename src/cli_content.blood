@@ -142,7 +142,7 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
         }
     }
     if pos.len() == 0u64 {
-        return cli_usage_error("missing DIR (or `post`/`page`/`doc`/`section`/`version`/`translation`) for new")
+        return cli_usage_error("missing DIR (or `post`/`page`/`doc`/`section`/`version`/`translation`/`api`) for new")
     }
     let first = pos[0].clone()
     if first == "version" {
@@ -152,6 +152,10 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
     if first == "translation" {
         if draft || have_desc || have_tags || have_section || have_order || !from.is_empty() { return cli_usage_error("`new translation` takes only `--json`") }
         return cmd_new_translation(pos.slice(1u64, pos.len()), json)
+    }
+    if first == "api" {
+        if draft || have_desc || have_tags || have_section || have_order || !from.is_empty() { return cli_usage_error("`new api` takes only `--json`") }
+        return cmd_new_api(pos.slice(1u64, pos.len()), json)
     }
     if !from.is_empty() { return cli_usage_error("`--from` is only valid for `new version`") }
     if first == "post" || first == "page" || first == "doc" || first == "section" {
@@ -429,6 +433,7 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.
         // Like the search of the site, this finds the current docs.
         let docs: Vec<Doc> = Vec.new()
         for d in filter_published(content.docs.clone(), include) { if d.version.is_empty() { docs.push(d.clone()) } }
+        if language.is_empty() || language == cfg.language { docs = with_api_pages(root, cfg, docs, false) }
         let (hits, meant) = search_forgiving(query, posts, pages, docs, kind, tag, limit)
         if json {
             let results = Vec.with_capacity(hits.len())

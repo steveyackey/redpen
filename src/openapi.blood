@@ -1,0 +1,369 @@
+/// An OpenAPI file, versions 3.0 to 3.2, as the pages of an API are made from it.
+///
+/// The parsed file stays as `yaml` has it, a flat list of nodes: GitHub's, with 1,300 endpoints, takes 24 MB.
+/// Whatever is not where OpenAPI has it counts as absent. Only what would leave a page wrong is a problem.
+namespace redpen
+
+struct Spec {
+    doc: yaml.Doc
+    root: yaml.NodeId
+    ops: Vec<ApiOp>
+    /// In the order of the file. Every operation is in one.
+    groups: Vec<ApiGroup>
+    /// The end of the address of each named type.
+    type_slugs: Map<str, str>
+    /// The named types, because looking one up in a file with thousands takes long.
+    types: Map<str, yaml.NodeId>
+    /// The two endpoints of each address that both would have, for `check`.
+    clashes: Vec<str>
+    /// Whether the file has parts that readers must not see.
+    internal: bool
+    /// The names of those among them that are fields, so that examples can leave them out.
+    secrets: Set<str>
+}
+
+struct ApiOp {
+    /// `GET`, or `HOOK` for a request that the API makes itself.
+    method: str
+    path: str
+    node: yaml.NodeId
+    /// The path item, whose parameters and servers count for all its operations.
+    item: yaml.NodeId
+    title: str
+    slug: str
+    group: u64
+    hook: bool
+}
+
+struct ApiGroup {
+    /// The name of its tag.
+    name: str
+    title: str
+    slug: str
+    about: str
+    ops: Vec<u64>
+}
+
+/// How far references may lead on: `$ref` to `$ref`, and `allOf` in `allOf`.
+const REF_HOPS: u64 = 24
+/// Of an address made from the name of an endpoint. File systems take 255 bytes.
+const API_SLUG_BYTES: u64 = 90
+
+const OPERATIONS: Vec<str> = ["get", "put", "post", "delete", "options", "head", "patch", "trace", "query"]
+
+/// Whether the frontmatter value `openapi` names a file. Other tools write an endpoint there, as `GET /planets`.
+priv fn is_spec_name(name: str) -> bool {
+    let low = ascii_lower(name)
+    (low.ends_with(".yaml") || low.ends_with(".yml") || low.ends_with(".json")) && !name.contains("://") && !name.contains("\n")
+}
+
+/// Read a file, or say what is wrong with it without a word of its content.
+priv fn read_spec(text: str) -> Result<Spec, str> {
+    let options = yaml.Options.default()
+    options.max_nodes = 16_000_000u64
+    let doc = try { yaml.parse_with(text, options)? } catch {
+        yaml.Error { line, col, .. } => return .Err("line $line, column $col can't be read as YAML or JSON"),
+    }
+    let not_one = "it is not an OpenAPI file, which starts with `openapi: 3.1.0` or the like"
+    let .Some(root) = doc.root_id() else { return .Err(not_one) }
+    let spec = Spec { doc: doc, root: root, ops: Vec.new(), groups: Vec.new(), type_slugs: Map.new(), types: Map.new(), clashes: Vec.new(), internal: text.contains("x-internal"), secrets: Set.new() }
+    if !(spec.doc.kind(root) is .Map) { return .Err(not_one) }
+    if spec.at(root, "swagger") is .Some(_) { return .Err("it is Swagger 2.0, and redpen reads OpenAPI 3. Convert it once, for example with `npx swagger2openapi FILE -o openapi.yaml`") }
+    let version = spec.text(root, "openapi")
+    if version.is_empty() { return .Err(not_one) }
+    if !version.starts_with("3.") { return .Err("it is OpenAPI ${plain_version(version)}, and redpen reads 3.0, 3.1, and 3.2") }
+    if spec.internal { spec.internal = find_secrets(mut spec) }
+    collect_types(mut spec)
+    collect_ops(mut spec)
+    .Ok(spec)
+}
+
+/// A version number for a message, or nothing when the file has something else there.
+priv fn plain_version(version: str) -> str {
+    for i in 0..version.len() { if !is_ascii_digit(version.byte(i)) && version.byte(i) != '.' { return "of another version" } }
+    truncate_text(version, 12u64)
+}
+
+// ---- Reading nodes ---------------------------------------------------------
+
+/// The node that an alias stands for.
+fn Spec.real(s: Spec, id: yaml.NodeId) -> yaml.NodeId { s.doc.resolve(id) ?? id }
+
+/// The value of `key` in the map `id`.
+fn Spec.at(s: Spec, id: yaml.NodeId, key: str) -> Option<yaml.NodeId> {
+    let map = s.real(id)
+    if !(s.doc.kind(map) is .Map) { return .None }
+    if s.doc.get(map, key) is .Some(found) { .Some(s.real(found)) } else { .None }
+}
+
+fn Spec.is_map(s: Spec, id: yaml.NodeId) -> bool { s.doc.kind(s.real(id)) is .Map }
+
+/// The text of a scalar, else nothing.
+fn Spec.scalar(s: Spec, id: yaml.NodeId) -> str {
+    let real = s.real(id)
+    if s.doc.kind(real) is .Scalar { s.doc.as_str(real) ?? "" } else { "" }
+}
+
+fn Spec.text(s: Spec, id: yaml.NodeId, key: str) -> str { if s.at(id, key) is .Some(found) { s.scalar(found).trim().clone() } else { "" } }
+
+fn Spec.flag(s: Spec, id: yaml.NodeId, key: str) -> bool { s.text(id, key) == "true" }
+
+/// The pairs of a map, in the order of the file.
+fn Spec.pairs(s: Spec, id: yaml.NodeId) -> Vec<(str, yaml.NodeId)> {
+    let map = s.real(id)
+    let out: Vec<(str, yaml.NodeId)> = Vec.new()
+    if !(s.doc.kind(map) is .Map) { return out }
+    let cur = s.doc.first_child(map)
+    while cur is .Some(key) {
+        let .Some(value) = s.doc.next_child(map, key) else { break }
+        out.push((s.scalar(key), s.real(value)))
+        cur = s.doc.next_child(map, value)
+    }
+    out
+}
+
+fn Spec.pairs_at(s: Spec, id: yaml.NodeId, key: str) -> Vec<(str, yaml.NodeId)> { if s.at(id, key) is .Some(found) { s.pairs(found) } else { Vec.new() } }
+
+fn Spec.items(s: Spec, id: yaml.NodeId) -> Vec<yaml.NodeId> {
+    let list = s.real(id)
+    let out: Vec<yaml.NodeId> = Vec.new()
+    if !(s.doc.kind(list) is .Seq) { return out }
+    let cur = s.doc.first_child(list)
+    while cur is .Some(item) {
+        out.push(s.real(item))
+        cur = s.doc.next_child(list, item)
+    }
+    out
+}
+
+fn Spec.items_at(s: Spec, id: yaml.NodeId, key: str) -> Vec<yaml.NodeId> { if s.at(id, key) is .Some(found) { s.items(found) } else { Vec.new() } }
+
+/// What `id` stands for when it is a reference, and the name of the type when it leads to one.
+/// `problems` gets a reference that leads nowhere.
+fn Spec.follow(s: Spec, id: yaml.NodeId, mut problems: Vec<str>) -> (yaml.NodeId, str) {
+    let at = s.real(id)
+    let name = ""
+    for _ in 0u64..REF_HOPS {
+        let ref = s.text(at, "$$ref")
+        if ref.is_empty() { return (at, name) }
+        if !ref.starts_with("#") {
+            note_problem(mut problems, "`${short_ref(ref)}` is in another file. Put all into one, for example with `npx @redocly/cli bundle FILE -o openapi.yaml`")
+            return (at, name)
+        }
+        let type_of = if ref.starts_with("#/components/schemas/") { pointer_part(ref[21u64..ref.len()].clone()) } else { "" }
+        let .Some(next) = if s.types.lookup(type_of) is .Some(known) { Option<yaml.NodeId>.Some(known) } else { s.point(ref) } else {
+            note_problem(mut problems, "it refers to `${short_ref(ref)}`, which is not in it")
+            return (at, name)
+        }
+        if name.is_empty() && s.types.contains(type_of) { name = type_of }
+        at = next
+    }
+    note_problem(mut problems, "a `$$ref` in it leads back to itself")
+    (at, name)
+}
+
+priv fn short_ref(ref: str) -> str { truncate_text(ref.replace("`", "").replace("\n", " "), 120u64) }
+
+priv fn note_problem(mut problems: Vec<str>, why: str) { if problems.len() < 20u64 && !problems.contains(why) { problems.push(why.clone()) } }
+
+/// One step of a JSON pointer.
+priv fn pointer_part(part: str) -> str { percent_decode(part).replace("~1", "/").replace("~0", "~") }
+
+/// The node that `#/a/b` names.
+fn Spec.point(s: Spec, ref: str) -> Option<yaml.NodeId> {
+    let at = s.root
+    if ref == "#" { return .Some(at) }
+    if !ref.starts_with("#/") { return .None }
+    for part in ref[2u64..ref.len()].clone().split("/") {
+        let key = pointer_part(part)
+        if s.doc.kind(at) is .Seq {
+            let items = s.items(at)
+            let i = std.num.parse_u64(key) ?? u64.MAX
+            if i >= items.len() { return .None }
+            at = items[i]
+        } else {
+            at = s.at(at, key) ?? return .None
+        }
+    }
+    .Some(at)
+}
+
+// ---- What the file has -----------------------------------------------------
+
+priv fn collect_types(mut s: Spec) {
+    let used: Set<str> = Set.new()
+    let found: Vec<(str, yaml.NodeId)> = if s.at(s.root, "components") is .Some(parts) { s.pairs_at(parts, "schemas") } else { Vec.new() }
+    for (name, node) in found {
+        s.types.insert(name.clone(), node)
+        let slug = free_slug(mut used, api_slug(name))
+        s.type_slugs.insert(name.clone(), slug)
+    }
+}
+
+priv fn collect_ops(mut s: Spec) {
+    // Tags with a text come first, in their order; the others as endpoints name them.
+    let used: Set<str> = Set.new()
+    used.insert("types")
+    let places: Map<str, u64> = Map.new()
+    // With a tag, all its endpoints are internal.
+    let hidden_tags: Set<str> = Set.new()
+    let groups: Vec<ApiGroup> = Vec.new()
+    for tag in s.items_at(s.root, "tags") {
+        let name = s.text(tag, "name")
+        if s.hidden(tag) { hidden_tags.insert(name.clone()) }
+        if name.is_empty() || places.contains(name) { continue }
+        let title = s.text(tag, "summary")
+        if title.is_empty() { title = s.text(tag, "x-displayName") }
+        places.insert(name.clone(), groups.len())
+        groups.push(ApiGroup { name: name.clone(), title: if title.is_empty() { named_title(name) } else { title }, slug: free_slug(mut used, api_slug(name)), about: s.text(tag, "description"), ops: Vec.new() })
+    }
+    let slugs: Set<str> = Set.new()
+    slugs.insert("types")
+    let owners: Map<str, str> = Map.new()
+    let ops: Vec<ApiOp> = Vec.new()
+    for hook in [false, true] {
+        for (path, written) in s.pairs_at(s.root, if hook { "webhooks" } else { "paths" }) {
+            let ignored: Vec<str> = Vec.new()
+            let (item, _) = s.follow(written, mut ignored)
+            let found: Vec<(str, yaml.NodeId)> = Vec.new()
+            for (key, node) in s.pairs(item) { if OPERATIONS.contains(ascii_lower(key)) { found.push((ascii_upper(key), node)) } }
+            for (key, node) in s.pairs_at(item, "additionalOperations") { found.push((ascii_upper(key), node)) }
+            if s.hidden(item) { continue }
+            for (method, node) in found {
+                if !s.is_map(node) { continue }
+                if s.hidden(node) { continue }
+                let tag = ""
+                for t in s.items_at(node, "tags") { if tag.is_empty() { tag = s.scalar(t).trim().clone() } }
+                if hidden_tags.contains(tag) { continue }
+                if tag.is_empty() { tag = if hook { "Webhooks" } else { first_segment(path) } }
+                if !places.contains(tag) {
+                    places.insert(tag.clone(), groups.len())
+                    groups.push(ApiGroup { name: tag.clone(), title: named_title(tag), slug: free_slug(mut used, api_slug(tag)), about: "", ops: Vec.new() })
+                }
+                let group = places.lookup(tag) ?? 0u64
+                let id = s.text(node, "operationId")
+                if id.is_empty() && hook { id = path.clone() }
+                let wanted = api_slug(if id.is_empty() { "$method $path" } else { id })
+                let slug = free_slug(mut slugs, wanted)
+                let label = if hook { "the webhook `$path`" } else { "`$method $path`" }
+                if slug != wanted { s.clashes.push(if owners.lookup(wanted) is .Some(other) { "$other and $label would have the same address, so the second one is at `$slug`. Give them different `operationId`s" } else { "$label is at `$slug`, because `$wanted` is taken" }) }
+                owners.insert(slug.clone(), label)
+                groups[group].ops.push(ops.len())
+                ops.push(ApiOp { method: if hook { "HOOK" } else { method.clone() }, path: path.clone(), node: node, item: item, title: op_title(s, node, method, path, id), slug: slug, group: group, hook: hook })
+            }
+        }
+    }
+    s.ops = ops
+    // A tag without endpoints is no group.
+    let kept: Vec<ApiGroup> = Vec.new()
+    for g in move groups {
+        if g.ops.is_empty() { continue }
+        for i in g.ops { s.ops[i].group = kept.len() }
+        kept.push(g)
+    }
+    s.groups = kept
+}
+
+/// Whether anything is internal, and which fields are.
+priv fn find_secrets(mut s: Spec) -> bool {
+    // Every node has a number below that of the last one, so this looks at each map once.
+    let found = false
+    let names: Set<str> = Set.new()
+    for i in 0u64..s.doc.node_count() {
+        let id = yaml.NodeId { idx: i.to_u32() }
+        if !(s.doc.kind(id) is .Map) { continue }
+        if s.doc.get(id, "x-internal") is .Some(mark) && s.scalar(mark) == "true" { found = true }
+        if s.doc.get(id, "properties") is .Some(_) { for (name, node) in s.pairs_at(id, "properties") { if s.hidden(node) { names.insert(name.clone()) } } }
+    }
+    s.secrets = names
+    found
+}
+
+/// Whether readers must not see `id`: it, what it refers to, or what a list has in it is marked `x-internal`.
+fn Spec.hidden(s: Spec, id: yaml.NodeId, depth: u64 = 0u64) -> bool {
+    if !s.internal { return false }
+    if s.flag(id, "x-internal") { return true }
+    let ignored: Vec<str> = Vec.new()
+    let (at, _) = s.follow(id, mut ignored)
+    if s.flag(at, "x-internal") { return true }
+    depth < 4u64 && s.at(at, "items") is .Some(item) && s.is_map(item) && s.hidden(item, depth + 1u64)
+}
+
+priv fn op_title(s: Spec, node: yaml.NodeId, method: str, path: str, id: str) -> str {
+    let summary = s.text(node, "summary").replace("\n", " ").trim().clone()
+    while summary.ends_with(".") { summary = summary[0u64..summary.len() - 1u64].clone() }
+    if !summary.is_empty() { return summary }
+    if id.is_empty() || id.contains("/") { "$method $path" } else { named_title(id) }
+}
+
+/// `updatePlanet` and `update_planet` as people write it: `Update planet`. A name with spaces stays.
+priv fn named_title(name: str) -> str {
+    if name.contains(" ") { return name.clone() }
+    let words = name_words(name)
+    for i in 0..words.len() {
+        if ascii_upper(words[i]) == words[i] && words[i].len() > 1u64 { continue }
+        words[i] = ascii_lower(words[i])
+    }
+    if words.is_empty() { return name.clone() }
+    let first = words[0].clone()
+    if is_ascii_alpha(first.byte(0u64)) { words[0] = "${ascii_upper(first[0u64..1u64])}${first[1u64..first.len()]}" }
+    std.text.join(words, " ")
+}
+
+/// The words of a name in camel case, or with `_`, `-`, `.`, or `/` between them.
+priv fn name_words(name: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let word = ""
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let upper = b >= 'A' && b <= 'Z'
+        let split = b == '_' || b == '-' || b == '.' || b == '/' || b == ' '
+        if upper && i > 0u64 {
+            let before = name.byte(i - 1u64)
+            let after = if i + 1u64 < name.len() { name.byte(i + 1u64) } else { 'A' }
+            // `getID` is two words, and `IDToken` too.
+            if (before >= 'a' && before <= 'z') || is_ascii_digit(before) || (before >= 'A' && before <= 'Z' && after >= 'a' && after <= 'z') { split_word(mut out, mut word) }
+        }
+        if split { split_word(mut out, mut word) } else if b < 0x80u8 { word.push(byte_to_str(b)) } else if name.is_char_boundary(i) {
+            let d = std.text.decode_char(name, i)
+            word.push(name[i..i + d.len])
+        }
+    }
+    split_word(mut out, mut word)
+    out
+}
+
+priv fn split_word(mut out: Vec<str>, mut word: str) {
+    if !word.is_empty() { out.push(word.clone()) }
+    word = ""
+}
+
+/// The first part of a path that says something: not `v1`, `api`, or a parameter.
+priv fn first_segment(path: str) -> str {
+    for part in path.split("/") {
+        let version = part.starts_with("v") && part.len() > 1u64 && is_ascii_digit(part.byte(1u64))
+        if !part.is_empty() && !part.starts_with("{") && part != "api" && !version { return part.clone() }
+    }
+    "API"
+}
+
+/// A name as the end of an address, never empty.
+priv fn api_slug(name: str) -> str {
+    let slug = slugify(std.text.join(name_words(name), " "))
+    if slug.len() > API_SLUG_BYTES {
+        slug = slug[0u64..slug.floor_char_boundary(API_SLUG_BYTES)].clone()
+        while slug.ends_with("-") { slug = slug[0u64..slug.len() - 1u64].clone() }
+    }
+    if slug.is_empty() { "endpoint" } else if !windows_name_ok(slug) || slug == "index" { "$slug-endpoint" } else { slug }
+}
+
+/// `wanted`, or with the first free number behind it.
+priv fn free_slug(mut used: Set<str>, wanted: str) -> str {
+    let slug = wanted.clone()
+    let n: u64 = 2u64
+    while !used.insert(slug.clone()) {
+        slug = "$wanted-$n"
+        n += 1u64
+    }
+    slug
+}

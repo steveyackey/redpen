@@ -34,6 +34,8 @@ Commands:
                                                Keep the docs of now as version OLD, and start NAME
   new translation CODE [PAGE] [--json] [DIR]
                                                Start a language, or copy PAGE to translate it
+  new api FILE [--json] [DIR]
+                                               Show the API in an OpenAPI file in the docs
   list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan
@@ -315,6 +317,14 @@ redpen new translation CODE [PAGE] [--json] [DIR]
 
 Without `PAGE`, adds the language `CODE` to `languages` in `site.yaml` and makes `content/translations/CODE/site.yaml` with the texts of the site. With it, copies that page as a draft to translate, and starts the language if the site doesn't have it. `PAGE` is a file, with or without `content/` and `.md`, or an address. If anything goes wrong, the site stays as it was, and the exit code is 1. `--json` prints `{ok, language, name, started, files, warnings}`. See [Translate your site](../guides/translations.md).
 
+### Add an API
+
+```text
+redpen new api FILE [--json] [DIR]
+```
+
+Writes `content/docs/api/index.md`, a page that shows the API in the OpenAPI file `FILE`. When there is such a page already, the new one is named after the title of the API. `FILE` is a path from where you are, or from the site. Nothing is written when the file has a mistake, and the exit code is 1. `--json` prints `{ok, file, openapi, title, url, endpoints}`. See [Docs of an API](../guides/api-docs.md).
+
 ## list
 
 ```text
@@ -364,7 +374,7 @@ Prints the resolved site configuration, content metadata, tag graph, topic graph
   - `posts`, `pages`, `docs`: arrays of content metadata (`kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `sidebar`, `sidebar_label`, `section_title`, `date`, `updated`, `draft`, `description`, `tags`, `categories`, `template`, `output_path`, `markdown_path`, `word_count`, `reading_time`, `list_posts`).
   - `tags`: list of `{name, slug, url, count, posts}` where `posts` is a list of post URLs.
   - `topics`: list of `{name, slug, url, count, tags, posts}`.
-  - `routes`: list of `{url, path, kind}` covering every planned output (for example `home`, `markdown`, `post`, `page`, `docs`, `doc`, `llms`, `blog`, `blog-page`, `tags`, `tag`, `tag-page`, `category`, `category-page`, `topics`, `topic`, `search`, `404`, `feed`, `sitemap`, `robots`, `llms`, `search-index`, `headers`, `redirects`).
+  - `routes`: list of `{url, path, kind}` covering every planned output (for example `home`, `markdown`, `post`, `page`, `docs`, `doc`, `openapi`, `llms`, `blog`, `blog-page`, `tags`, `tag`, `tag-page`, `category`, `category-page`, `topics`, `topic`, `search`, `404`, `feed`, `sitemap`, `robots`, `llms`, `search-index`, `headers`, `redirects`).
 
 `inspect` does not accept `--drafts`; routes and counts use the `drafts` setting from `site.yaml`, while the content arrays list all documents.
 

@@ -172,6 +172,7 @@ When `content/pages/index.md` exists, the home page uses that document's full `p
 ```
 
 - `icon`, `hint`, and `group` are `section_icon`, `section_hint`, and `section_group` of the section `index.md`, or `Null`.
+- The pages of [an API](../guides/api-docs.md) have `method` too, such as `GET`, `DEL`, or `HOOK`.
 - `docs_nav` is on docs pages. Every page has the same list as `site.docs_nav` when a template mentions it, with no item `current` outside the docs.
 - Sections with no visible pages are omitted. Hidden pages (`hidden: true` or `sidebar: false`) are omitted.
 - `title` and `label` are the nav label (`sidebar_label` or the page title).
@@ -328,6 +329,30 @@ Items of `docs_nav`, `prev_doc`, and `next_doc` have `lang` when their page show
 | `results_for` | {n} results for “{query}”. |
 | `best_shown` | The best 50 are shown. |
 | `not_translated` | This page is not translated yet. Here it is in {language}. |
+| `api_sign_in` | Authentication |
+| `api_any_sign_in` | One of these is enough. |
+| `api_path` | Path parameters |
+| `api_query` | Query parameters |
+| `api_headers` | Headers |
+| `api_cookies` | Cookies |
+| `api_body` | Body |
+| `api_responses` | Responses |
+| `api_fields` | Fields |
+| `api_type_fields` | Fields of {name} |
+| `api_required` | required |
+| `api_default` | Default |
+| `api_values` | One of |
+| `api_deprecated` | deprecated |
+| `api_deprecated_endpoint` | This endpoint is deprecated. Don’t use it in new code. |
+| `api_read_only` | read-only |
+| `api_write_only` | write-only |
+| `api_webhook_note` | The API sends this request to your server. |
+| `api_servers` | Servers |
+| `api_types` | Types |
+| `api_example` | Example |
+| `api_request` | Request |
+| `api_response` | Response |
+| `api_download` | Download {file} |
 | `date` | {month} {day}, {year} |
 | `months` | January / February / March / April / May / June / July / August / September / October / November / December |
 

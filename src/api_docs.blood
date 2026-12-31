@@ -1,0 +1,426 @@
+/// The pages of an API in a site: a page of the docs names an OpenAPI file with `openapi`, and becomes its
+/// start page. Its endpoints and types get pages of their own below it.
+///
+/// These pages have no Markdown file. They are documents like all others, so that the sidebar, search, the
+/// copies, and the sitemap need to know nothing of them, but code that reads or changes files asks `is_made`.
+/// A build has their text at once; a preview keeps only the file, and makes the text of a page when it is shown.
+namespace redpen
+
+/// An OpenAPI file that a page names.
+struct ApiFile {
+    /// From the top of the site: `openapi.yaml`, or `../api/openapi.json` for one outside.
+    path: str
+    /// The same from where redpen runs.
+    at: str
+    /// The file as it was when it was read.
+    stat: Option<std.sys.Stat>
+    spec: Option<Spec>
+    /// Why there are no pages.
+    problems: Vec<str>
+    /// The named types that have a page.
+    types: Vec<str>
+    /// Whether it says `x-internal` anywhere.
+    mentions_internal: bool
+}
+
+/// What a document has to do with an API.
+struct ApiMark {
+    /// The key in `SiteBuild.apis`.
+    file: str
+    part: ApiPart
+    /// Address of the start page in the main language.
+    base: str
+    /// Title of the start page.
+    start: str
+    method: str
+    /// The section that this one comes after in menus, as its slug, its place there, and its title.
+    after: str
+    rank: u64
+    section: str
+    /// For a start page: where readers get the file, or empty.
+    download: str
+}
+
+enum ApiPart {
+    Start
+    /// The number of the operation in the file.
+    Endpoint(u64)
+    Type(str)
+}
+
+/// The end of the source of a page that has no file. No Markdown file can have it.
+const MADE_END: str = ".openapi"
+
+/// Whether `d` is the page of an endpoint or a type, which has no file of its own.
+priv fn is_made(d: Doc) -> bool { d.api is .Some(mark) && !(mark.part is .Start) }
+
+/// The documents that have a file.
+priv fn with_files(docs: [Doc]) -> Vec<Doc> { docs.to_vec().filter(|d| !is_made(d)) }
+
+/// The OpenAPI file that the frontmatter of a page names, from the top of the site. In front of a `/`, the
+/// top is meant; else the folder of the page.
+priv fn api_path(cfg: SiteConfig, d: Doc) -> Option<str> {
+    if !(d.kind is .Doc) || is_made(d) { return .None }
+    let name = value_str_or(d.extra, "openapi", "").trim().clone()
+    if !is_spec_name(name) { return .None }
+    let dir = if name.starts_with("/") { "" } else { parent_rel(doc_file(cfg, d)) }
+    .Some(path_beyond(dir, name))
+}
+
+/// Like `path_from`, but a path may lead out of the site.
+priv fn path_beyond(dir: str, path: str) -> str {
+    let up: u64 = 0u64
+    let parts: Vec<str> = Vec.new()
+    for part in "$dir/$path".split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part != ".." { parts.push(part.clone()) } else if parts.is_empty() { up += 1u64 } else { parts.truncate(parts.len() - 1u64) }
+    }
+    "${std.text.repeat("../", up)}${std.text.join(parts, "/")}"
+}
+
+// ---- Loading ---------------------------------------------------------------
+
+/// Read the files that `docs` name. Those in `kept` that did not change since are taken from there.
+priv fn load_apis(root: str, cfg: SiteConfig, docs: [Doc], mut kept: Map<str, ApiFile>) -> Map<str, ApiFile> needs { std.sys.Fs, std.tasks.Tasks } {
+    let out: Map<str, ApiFile> = Map.new()
+    for d in docs {
+        let .Some(path) = api_path(cfg, d) else { continue }
+        if out.contains(path) { continue }
+        let stat = stat_or_none("$root/$path")
+        let before = kept.remove(path)
+        if before is .Some(old) && stat is .Some(_) && old.stat == stat {
+            out.insert(path.clone(), old.clone())
+            continue
+        }
+        let now = read_api(root, path, stat)
+        // While somebody writes, the pages stay as they were last, with the mistake beside them.
+        if !now.problems.is_empty() && before is .Some(old) && old.spec is .Some(spec) {
+            now.spec = .Some(spec.clone())
+            now.types = old.types.clone()
+        }
+        out.insert(path.clone(), now)
+    }
+    out
+}
+
+priv fn read_api(root: str, path: str, stat: Option<std.sys.Stat>) -> ApiFile needs { std.sys.Fs, std.tasks.Tasks } {
+    let out = ApiFile { path: path.clone(), at: "$root/$path", stat: stat, spec: .None, problems: Vec.new(), types: Vec.new(), mentions_internal: false }
+    let text = try { source_text(std.sys.Fs.read_text("$root/$path")?) } catch {
+        std.sys.IoError { kind, .. } => {
+            out.problems.push(if kind is .NotFound { "there is no such file" } else { "it can't be read" })
+            return out
+        },
+        std.Malformed { .. } => {
+            out.problems.push("it is not UTF-8 text")
+            return out
+        },
+    }
+    out.mentions_internal = text.contains("x-internal")
+    match read_spec(text) {
+        .Err(why) => out.problems.push(why),
+        .Ok(spec) => {
+            survey_api(spec, mut out)
+            out.spec = .Some(spec)
+        },
+    }
+    out
+}
+
+/// Find out which types need a page, and what is wrong in the parts that pages show.
+priv fn survey_api(s: Spec, mut out: ApiFile) needs { std.tasks.Tasks } {
+    let start = ApiReader.new()
+    let _ = s.start_part(api_place(s, "/", Map.new()), false, "", mut start)
+    for why in start.problems { note_problem(mut out.problems, why) }
+    let linked: Set<str> = Set.new()
+    let next: Vec<str> = Vec.new()
+    let found = std.tasks.par_map_dynamic(s.ops, 8u64, { op =>
+        let r = ApiReader.new()
+        let _ = s.endpoint(op, mut r)
+        r
+    })
+    while true {
+        for r in found {
+            for why in r.problems { note_problem(mut out.problems, why) }
+            for name in r.linked { if linked.insert(name.clone()) { next.push(name.clone()) } }
+        }
+        if next.is_empty() { break }
+        found = std.tasks.par_map_dynamic(std.mem.take(mut next), 8u64, { name =>
+            let r = ApiReader.new(1u64)
+            if s.types.lookup(name) is .Some(id) { let _ = s.field("", id, false, mut r, 0u64) }
+            r
+        })
+    }
+    for name in s.types.keys_view() { if linked.contains(name) { out.types.push(name.clone()) } }
+}
+
+/// What is wrong with the files, for a build to stop and for `check` to say.
+priv fn add_api_problems(cfg: SiteConfig, apis: Map<str, ApiFile>, docs: [Doc], mut out: Vec<str>) {
+    for d in docs {
+        let .Some(path) = api_path(cfg, d) else { continue }
+        let .Some(file) = apis.get_view(path) else { continue }
+        for why in file.problems { if out.len() < 20u64 { out.push("`${doc_file(cfg, d)}` names `$path` as its `openapi` file: $why") } }
+    }
+}
+
+/// What is odd about them, though pages can be made.
+priv fn api_warnings(cfg: SiteConfig, apis: Map<str, ApiFile>, docs: [Doc]) -> Vec<AuditWarning> {
+    let out: Vec<AuditWarning> = Vec.new()
+    for d in docs {
+        if is_made(d) { continue }
+        let name = value_str_or(d.extra, "openapi", "").trim().clone()
+        if name.is_empty() { continue }
+        let at = doc_file(cfg, d)
+        if !is_spec_name(name) {
+            if !name.contains("\n") && !name.contains(" ") { warn_once(mut out, "`openapi` does nothing here: it has to name a file that ends in .yaml, .yml, or .json", at) }
+            continue
+        }
+        if !(d.kind is .Doc) {
+            warn_once(mut out, "`openapi` makes pages of an API only from a page in the docs", at)
+            continue
+        }
+        let .Some(path) = api_path(cfg, d) else { continue }
+        if apis.get_view(path) is .Some(file) && file.spec is .Some(s) {
+            for clash in s.clashes.view_of() { warn_once(mut out, clash, path) }
+            if s.ops.is_empty() { warn_once(mut out, "there are no endpoints in it", path) }
+        }
+    }
+    out
+}
+
+/// How the files stand now, for a preview.
+priv fn api_marks(p: Preview) -> Vec<FileMark> needs { std.sys.Fs } {
+    let out: Vec<FileMark> = Vec.new()
+    for path in p.site.apis.keys_view() { out.push(FileMark { rel: path.clone(), stat: stat_or_none("${p.root}/$path"), edit: 0u64 }) }
+    out
+}
+
+/// And how they stood when they were read.
+priv fn read_marks(apis: Map<str, ApiFile>) -> Vec<FileMark> {
+    let out: Vec<FileMark> = Vec.new()
+    for path in apis.keys_view() { if apis.get_view(path) is .Some(file) { out.push(FileMark { rel: path.clone(), stat: file.stat, edit: 0u64 }) } }
+    out
+}
+
+// ---- Making the pages ------------------------------------------------------
+
+/// Add the pages of every API to `docs`, all of one language. `light` leaves out their text.
+priv fn add_api_pages(cfg: SiteConfig, apis: Map<str, ApiFile>, mut docs: Vec<Doc>, light: bool) needs { std.tasks.Tasks } {
+    for i in 0..docs.len() { if docs[i].api is .Some(_) { docs[i].api = .None } }
+    if apis.is_empty() { return }
+    let made: Vec<Doc> = Vec.new()
+    for i in 0..docs.len() {
+        let .Some(path) = api_path(cfg, docs[i]) else { continue }
+        let .Some(file) = apis.get_view(path) else { continue }
+        let .Some(s) = file.spec else { continue }
+        docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)) })
+        let pages = api_docs(cfg, s, file.types, docs[i])
+        if light { made.append_move(pages) } else {
+            with_start_part(cfg.ui, file, mut docs[i])
+            let place = api_place(s, folder_url(docs[i].url), cfg.ui)
+            made.append_move(std.tasks.par_map_dynamic(pages, 4u64, { d => with_api_text(s, place, d) }))
+        }
+    }
+    docs.append_move(made)
+}
+
+/// `docs` with the pages of their APIs, for commands that work without a build.
+priv fn with_api_pages(root: str, cfg: SiteConfig, move docs: Vec<Doc>, light: bool) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } {
+    if !docs.any(|d| api_path(cfg, d) is .Some(_)) { return docs }
+    let none: Map<str, ApiFile> = Map.new()
+    let apis = load_apis(root, cfg, docs, mut none)
+    add_api_pages(cfg, apis, mut docs, light)
+    docs
+}
+
+priv fn folder_url(url: str) -> str { if url.ends_with("/") { url.clone() } else { "$url/" } }
+
+/// Where the file itself is for readers, or nothing when parts of it are not for them.
+priv fn api_file_url(file: ApiFile, base: str) -> str {
+    if file.mentions_internal { return "" }
+    let low = ascii_lower(file.path)
+    "${base}openapi.${if low.ends_with(".json") { "json" } else if low.ends_with(".yml") { "yml" } else { "yaml" }}"
+}
+
+/// Whether a start page needs no description from the file: it has a text, or says the same below its title.
+priv fn has_own_text(s: Spec, d: Doc) -> bool {
+    if !d.body.trim().is_empty() { return true }
+    !d.description.is_empty() && s.at(s.root, "info") is .Some(info) && api_markdown(s.text(info, "description")) == d.description
+}
+
+/// Put the servers and the endpoints below the text of a start page.
+priv fn with_start_part(ui: Map<str, str>, file: ApiFile, mut d: Doc) {
+    let .Some(mark) = d.api else { return }
+    let .Some(s) = file.spec else { return }
+    let r = ApiReader.new()
+    let part = s.start_part(api_place(s, mark.base, ui), has_own_text(s, d), mark.download, mut r)
+    // The copy of a page is made from its Markdown, where this would be a shortcode.
+    let markdown = part.markdown.replace("{{<", "{{ <")
+    d.html = unique_heading_ids("${d.html}${part.html}")
+    if d.reader_copy is .Some(copy) {
+        let next = copy.clone()
+        next.markdown = "${copy.markdown.trim_end()}\n\n$markdown"
+        if copy.words is .Some(words) { next.words = .Some("${words.trim_end()}\n\n$markdown") }
+        d.reader_copy = .Some(next)
+    }
+    d.body = "${d.body.trim_end()}\n\n$markdown"
+    if value_bool_or(d.extra, "toc", true) { d.toc = toc_from_html(d.html) }
+}
+
+/// The text of a page that `api_docs` made.
+priv fn with_api_text(s: Spec, place: ApiPlace, d: Doc) -> Doc {
+    let out = d.clone()
+    let .Some(mark) = d.api else { return out }
+    let page = match mark.part {
+        .Start => return out,
+        .Endpoint(i) => {
+            let r = ApiReader.new()
+            s.endpoint_page(s.ops[i], place, mut r)
+        },
+        .Type(name) => {
+            let r = ApiReader.new(1u64)
+            s.type_page(name, place, mut r)
+        },
+    }
+    out.notes = .None
+    out.html = page.html
+    out.body = page.markdown.clone()
+    out.reader_copy = .Some(ReaderCopy { markdown: page.markdown, words: .Some(page.words), before: .None })
+    out
+}
+
+/// The endpoints and types of the API that starts at `start`, without their text.
+priv fn api_docs(cfg: SiteConfig, s: Spec, types: [str], start: Doc) -> Vec<Doc> {
+    let base = folder_url(start.url)
+    let dir = doc_rel_without_ext(start.source)
+    if dir == "index" { dir = "" } else if dir.ends_with("/index") { dir = dir[0u64..dir.len() - 6u64].clone() }
+    let inside = if dir.is_empty() { "" } else { "$dir/" }
+    let order = doc_section_order_opt(start)
+    let blank = blank_doc(start)
+    // With many types, the menu of each page would name them all. Readers get to them from the endpoints.
+    let listed = types.len() <= FULL_SIDEBAR_PAGES
+    let out: Vec<Doc> = Vec.with_capacity(s.ops.len() + types.len())
+    for g in 0..s.groups.len() {
+        let group = s.groups[g]
+        for k in 0..group.ops.len() {
+            let op = s.ops[group.ops[k]]
+            let about = excerpt_from_markdown(api_markdown(s.text(op.node, "description")), LEAD_LEN)
+            let mark = ApiMark { file: "", part: .Endpoint(group.ops[k]), base: base.clone(), start: start.title.clone(), method: short_method(op.method), after: dir.clone(), rank: g + 1u64, section: group.title.clone(), download: "" }
+            out.push(made_doc(cfg, start, blank, mark, op.title, if about.is_empty() { if op.hook { op.path.clone() } else { "${op.method} ${op.path}" } } else { about }, "$base${op.slug}/", "$inside${group.slug}/${op.slug}$MADE_END", k + 1u64, order))
+        }
+    }
+    for name in types {
+        let slug = s.type_slugs.lookup(name) ?? continue
+        let about = if s.types.lookup(name) is .Some(id) { excerpt_from_markdown(api_markdown(s.text(id, "description")), LEAD_LEN) } else { "" }
+        if about.is_empty() { about = ui_with(cfg.ui, "api_type_fields", "name", name) }
+        let mark = ApiMark { file: "", part: .Type(name.clone()), base: base.clone(), start: start.title.clone(), method: "", after: dir.clone(), rank: s.groups.len() + 1u64, section: ui_word(cfg.ui, "api_types"), download: "" }
+        let page = made_doc(cfg, start, blank, mark, name, about, "${base}types/$slug/", "${inside}types/$slug$MADE_END", 1000u64, order)
+        if !listed { page.extra = map_value_put(page.extra, "sidebar", Value.Bool(false)) }
+        out.push(page)
+    }
+    out
+}
+
+/// `d` without its text and its own fields, as what its endpoints start from.
+priv fn blank_doc(d: Doc) -> Doc {
+    let out = d.clone()
+    out.body = ""
+    out.html = ""
+    out.toc = Vec.new()
+    out.reader_copy = .None
+    out.md_targets = Vec.new()
+    out.file_links = Map.new()
+    out.tags = Vec.new()
+    out.categories = Vec.new()
+    out.aliases = Vec.new()
+    out.publish_at = .None
+    out.word_count = 0u64
+    out.reading_minutes = 0u64
+    // What the start page says of who may see it counts for all of its API.
+    let fields: Map<str, Value> = Map.new()
+    for key in ["hidden", "sidebar", "search", "robots"] {
+        let value = value_get(d.extra, key)
+        if !(value is .Null) { fields.insert(key.clone(), value) }
+    }
+    out.extra = .Map(fields)
+    out.notes = .Some(TextNotes { problem: .None, links_tags: false, ids: Vec.new(), links: Vec.new(), hash: "" })
+    out
+}
+
+priv fn made_doc(cfg: SiteConfig, start: Doc, blank: Doc, move mark: ApiMark, title: str, about: str, url: str, source: str, order: u64, section_order: Option<u64>) -> Doc {
+    let out = blank.clone()
+    if start.api is .Some(of) { mark.file = of.file.clone() }
+    out.title = title.clone()
+    out.slug = base_name(url[0u64..url.len() - 1u64].clone())
+    out.url = url.clone()
+    out.output_path = url_to_output_path(url, "index.html")
+    out.markdown_path = url_to_markdown_path(url)
+    out.source = source.clone()
+    out.description = about.clone()
+    out.excerpt = truncate_text(about, cfg.excerpt_len)
+    let fields = map_value_put(out.extra, "title", Value.Str(title.clone()))
+    fields = map_value_put(fields, "description", Value.Str(about.clone()))
+    fields = map_value_put(fields, "order", Value.UInt(order))
+    fields = map_value_put(fields, "toc", Value.Bool(false))
+    // One file about the API says more than a thousand pages of it.
+    fields = map_value_put(fields, "llms", Value.Bool(false))
+    if section_order is .Some(n) { fields = map_value_put(fields, "section_order", Value.UInt(n)) }
+    out.extra = fields
+    out.api = .Some(mark)
+    out
+}
+
+// ---- The file itself -------------------------------------------------------
+
+/// The OpenAPI files that readers can get, as `(output path, path from the top of the site)`.
+priv fn api_outputs(b: SiteBuild) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new()
+    if b.apis.is_empty() { return out }
+    for s in b.sets {
+        if s.landing is .Some(d) { push_api_output(b, d, mut out) }
+        for d in s.docs { push_api_output(b, d, mut out) }
+    }
+    out
+}
+
+priv fn push_api_output(b: SiteBuild, d: Doc, mut out: Vec<(str, str)>) {
+    let .Some(mark) = d.api else { return }
+    if !(mark.part is .Start) { return }
+    if !mark.download.is_empty() { out.push((mark.download[1u64..mark.download.len()].clone(), mark.file.clone())) }
+}
+
+priv fn api_file_text(b: SiteBuild, path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+    let at = if b.apis.get_view(path) is .Some(file) { file.at.clone() } else { path.clone() }
+    let text = std.sys.Fs.read_text(at) catch { std.Malformed { .. } => fail TemplateError { message: "$path is not UTF-8 text", line: 0u64 }, _ => ? }
+    // It may have changed since the pages were made.
+    if text.contains("x-internal") { fail TemplateError { message: "$path has changed, and has parts that are not for readers", line: 0u64 } }
+    text
+}
+
+/// What is wrong with the OpenAPI files of a site.
+priv fn site_api_problems(b: SiteBuild) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    if b.apis.is_empty() { return out }
+    for s in b.sets {
+        if s.landing is .Some(d) { add_api_problems(b.cfg, b.apis, [d.clone()], mut out) }
+        add_api_problems(b.cfg, b.apis, s.docs, mut out)
+    }
+    out
+}
+
+/// The page of an endpoint or a type in a preview, with its text.
+priv fn whole_api_page(p: Preview, b: SiteBuild, d: Doc) -> Doc {
+    let .Some(mark) = d.api else { return d.clone() }
+    let .Some(file) = p.site.apis.get_view(mark.file) else { return d.clone() }
+    let .Some(s) = file.spec else { return d.clone() }
+    let out = with_api_text(s, api_place(s, mark.base, p.site.cfg.ui), d)
+    if !d.stand_in.is_empty() { out.html = stand_in_html(out.html, p.cfg, b.cfg) }
+    if has_copies(b.cfg) && (!b.path.at.is_empty() || !b.languages.is_empty()) && copy_at(out, b.path, p.cfg.allow_raw_html) is .Some((_, copy)) { out.reader_copy = .Some(copy) }
+    out
+}
+
+/// Whether `d`, a page as its file has it, is the start page of an API, or the translation of one.
+priv fn starts_api(p: Preview, d: Doc) -> bool {
+    if api_path(p.cfg, d) is .Some(_) { return true }
+    if !p.site.has_api || !(d.kind is .Doc) { return false }
+    p.site.sets.any(|s| set_docs(s).any(|one| one.api is .Some(_) && copy_key(one) == copy_key(d)))
+}

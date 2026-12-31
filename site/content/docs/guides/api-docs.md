@@ -1,0 +1,75 @@
+---
+title: "Docs of an API"
+sidebar_label: "API docs"
+description: "Turn an OpenAPI file into reference pages in your docs: one for each endpoint, with examples, search, and the look of your site."
+order: 6
+updated: "2026-12-31"
+---
+
+If your API has an OpenAPI file, redpen makes its reference from it: a start page and a page for each endpoint, inside your docs. They have your menu, your search, and your look, and need no JavaScript.
+
+## Add your API
+
+Put the file anywhere in the folder of your site, and name it:
+
+```sh title="terminal"
+redpen new api openapi.yaml
+```
+
+This writes one page, `content/docs/api/index.md`. The two lines that matter are these, and you can put them into any page of your docs yourself:
+
+```yaml title="content/docs/api/index.md"
+---
+title: "Planets API"
+openapi: "/openapi.yaml"
+---
+```
+
+A name that starts with `/` is looked for from the folder of the site, and any other from the folder of the page. The file can also be outside the site, as in `../../../../server/openapi.json`, so that you don't need a copy of it.
+
+`redpen serve` shows a change to the file at once.
+
+## What readers get
+
+- **A start page** at the address of your page. Your own text comes first, then the servers, how to sign in, and all endpoints. Without a text of your own, it shows the description from the file.
+- **A page for each endpoint,** such as `/docs/api/create-planet/`: what it does, its parameters, its body, its answers, and an example request for curl, JavaScript, and Python.
+- **Pages for types** that are too deep to show on the page of an endpoint. The menu lists them when there are 60 or fewer.
+- **The file itself** to download, at `/docs/api/openapi.yaml`.
+
+The endpoints are in the menu, grouped by their tags, or by the first part of their path when there are none. They are in the search, the sitemap, and have [Markdown copies](seo-and-agents.md). `llms.txt` names the start page only, whose copy lists every endpoint with its address.
+
+## What the file decides
+
+| In the file | On the site |
+| --- | --- |
+| `operationId` | The address: `createPlanet` becomes `create-planet`. Without one, it is made from the method and the path. Keep it the same, and links to the page keep working |
+| `summary` | The title of the page |
+| `description` | The text, as Markdown. The first sentences are what search engines show |
+| `tags` | The groups in the menu, in the order of the list `tags` at the top of the file |
+| `example`, `examples` | The examples. Where there are none, redpen makes one from the types |
+| `deprecated: true` | A note on the page |
+| `webhooks` | Pages too, marked `HOOK` |
+| `x-internal: true` | Nothing: the endpoint, field, parameter, or type is in no page. The file is not offered for download then, because it still has them |
+
+HTML in descriptions is shown as text, except for simple formatting such as `<b>`, `<code>`, and lists.
+
+To write more about one endpoint, write a page of your own and link to it from the `description`.
+
+## What works, and what doesn't
+
+redpen reads OpenAPI 3.0, 3.1, and 3.2, in YAML or JSON. When something is wrong, the build stops before it writes anything and says where.
+
+- **Swagger 2.0** has to be converted once: `npx swagger2openapi swagger.json -o openapi.yaml`.
+- **Several files** that refer to each other have to become one: `npx @redocly/cli bundle openapi.yaml -o bundled.yaml`. A [hook](hooks.md) can do that before each build, and also run the program that writes the file from your code.
+- **Links in descriptions** that start with `/` lead to your own site. `redpen check` tells you about those that lead nowhere.
+- **Your own page** can't have the address of an endpoint. The build stops and names both.
+
+## Several APIs, versions, and languages
+
+- **Another API** is another page with its own file: run `redpen new api` again.
+- **[Versions](versions.md):** `redpen new version` keeps a copy of the file with the old docs, so their endpoints stay as they were.
+- **[Languages](translations.md):** translate the start page as any other. It keeps its API without the line `openapi`. The pages of the endpoints are shown in the language of the file, with the note that they are not translated.
+
+## The look
+
+The pages use the colors and fonts of your theme. The menu shows the method of an endpoint from `item.method` in `templates/partials/docs-sidebar.html`. If you changed that file before this feature existed, the menu works without the methods, and [`redpen update-theme`](theming.md) shows what is new in it.

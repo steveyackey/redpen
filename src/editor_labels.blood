@@ -38,7 +38,7 @@ priv fn field_catalog(p: Preview) -> Value {
     let b = open_site(p)
     for docs in [b.posts.view_of(), b.pages.view_of(), b.sets[open_at(p)].docs.view_of()] {
         for d in docs {
-            if is_html_doc(d) || !d.stand_in.is_empty() { continue }
+            if is_html_doc(d) || is_made(d) || !d.stand_in.is_empty() { continue }
             let .Map(fields) = d.extra else { continue }
             for key in fields.keys_view() {
                 let v = fields.lookup(key) ?? .Null

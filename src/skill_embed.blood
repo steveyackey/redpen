@@ -23,7 +23,7 @@ These files are next to this one. `redpen skill print references/content.md` pri
 
 | File | Read it when you |
 | --- | --- |
-| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, versions of the docs, translations, links, tags, topics, series, images |
+| [`references/content.md`](references/content.md) | write posts, pages, or docs: frontmatter, docs sections and order, an API from its OpenAPI file, versions of the docs, translations, links, tags, topics, series, images |
 | [`references/shortcodes.md`](references/shortcodes.md) | want callouts, tabs, steps, cards, figures, or other things that Markdown can't do, or make a component of the site's own |
 | [`references/owners.md`](references/owners.md) | work for someone who doesn't write code, or put a site online: how to talk about it, what common requests need, publishing |
 | [`references/configuration.md`](references/configuration.md) | change `site.yaml`, or run a program such as Tailwind at each build (`hooks`) |
@@ -112,6 +112,7 @@ pub fn embedded_skill_files() -> Vec<SkillFile> {
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md` |
 | `redpen new version NAME [--from OLD] [--json] [DIR]` | Keep the present docs as version OLD and go on with NAME; see [Versions](content.md#versions-of-the-docs) |
 | `redpen new translation CODE [PAGE] [--json] [DIR]` | Start a language, or copy PAGE as a draft to translate; see [Translations](content.md#translations) |
+| `redpen new api FILE [--json] [DIR]` | Show the API in an OpenAPI file in the docs; see [An API](content.md#an-api) |
 | `redpen list [DIR] [--scheduled] [--json]` | List posts, pages, and docs (`kind: "doc"`). `--scheduled`: only drafts that wait for their `publish_at`, soonest first |
 | `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page, or doc (confirm before destructive use) |
 | `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |
@@ -304,6 +305,16 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 4. **Index page:** `/docs/` uses `templates/docs.html` if present, else `doc.html`; if `content/docs/index.md` is missing, a synthetic index uses `docs_title`/`docs_description`. Docs index context has `docs_nav` (same as `docs_sections`) and `docs` count; docs pages get `breadcrumbs` (`Docs → section → page`), `prev_doc`, `next_doc`, `doc_section`, `doc_section_title`, `is_doc`, `order`.
 5. **TOC:** headings `h2`–`h6` become `page.toc` (`{level, id, title, url}`), `page.toc_html` (trusted `<nav class="toc">`), `page.has_toc`. Include `partials/toc.html` in `post.html`/`page.html`; the theme's `doc.html` prints `page.toc_html` inside `<details class="toc-box">` under the title. Disable globally with `toc: false` or per page with frontmatter `toc: false`.
 6. **Links:** write relative `.md` links (`[Install](../guides/install.md#verify)`). HTML output rewrites `.md` hrefs in the rendered Markdown body to page URLs (trailing slash, `../`/`./` resolved, fragment kept). A link that doesn't lead to the address of one of the site's Markdown files is read as a path between the files, so `../pages/visit.md` in a post and links to files with their own `slug` or `url` work. Template links (including "Read as Markdown" mirror links and `<link rel="alternate">`) are not rewritten. Markdown mirrors and `llms*.txt` get the same page addresses, also for files next to the page; search `text` keeps links as written. External `http(s)://` and `mailto:` links are untouched; of a `javascript:` link only its text stays.
+
+## An API
+
+`redpen new api openapi.yaml` makes reference pages from an OpenAPI 3 file: it writes `content/docs/api/index.md`, whose field `openapi` names the file. Never write pages for endpoints by hand, and don't copy the file into the site when it is in the same repository: name it with a relative path.
+
+- To change what a page says, change the file: `summary` is the title, `description` the text, `tags` the groups in the menu, `operationId` the address. When a program writes the file from code, change it there. Leave `operationId`s as they are, because addresses come from them.
+- The introduction is the text of the page with `openapi`. More about one endpoint goes on a page of its own, linked from the `description`.
+- `x-internal: true` in the file keeps an endpoint, a field, a parameter, or a type out of all pages. Names of internal fields are left out of examples too, but not out of descriptions: read those.
+- Swagger 2.0 and files split over several are refused, with the command that converts them.
+- `redpen list` and `redpen edit` show only the page with `openapi`. `redpen search` and `redpen inspect` know the endpoints.
 
 ## Versions of the docs
 
@@ -667,7 +678,7 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 - `topics`: `{name, slug, url, count, tags}` list on home, `list_posts: true` pages, and `/topics/` (`topics.html`); `topic` on `/topics/<slug>/` (`topic.html`) `{name, slug, url, count, tags}` plus filtered `posts`.
 - `paginator`: on paginated blog/tag pages — see below.
 - `related`, `series`, `series_name`, `has_series`: on `post.html`.
-- `docs_nav` / `docs_sections`: sections `{title, slug, url, collapsed, pages: [{title, label, url, description, order, current}]}`; `prev_doc` / `next_doc` on docs pages; `docs` count on the docs index. Section `url` is the section `index.md` URL when present, else its first visible doc URL.
+- `docs_nav` / `docs_sections`: sections `{title, slug, url, collapsed, pages: [{title, label, url, description, order, current}]}` (`method` too on the pages of an API); `prev_doc` / `next_doc` on docs pages; `docs` count on the docs index. Section `url` is the section `index.md` URL when present, else its first visible doc URL.
 - The fixed words of the theme are `{{ ui.search }}`, `{{ ui.next }}`, and so on; all names are at <https://use-redpen.dev/docs/reference/template-context/#words>. Use them in a template of a site with `languages`, so that they change with the language. Such a site also has `site.text_dir` (`ltr`/`rtl`), `languages` (`[{code, name, dir, url, current, translated}]`), and `hreflang` (`[{code, url}]`). The theme shows the menu with `{% if languages %}{% include "partials/language-menu.html" %}{% endif %}` in `partials/header.html`. In CSS, write `margin-inline-start` rather than `margin-left`, so that right-to-left languages work.
 - With `docs_versions`, docs pages have `page.docs_version`, `page.docs_versions` (`[{name, url, current, latest, same_page}]`, current docs first), and on old pages `page.newer_docs` (one such item). The theme shows them with `{% if page.docs_versions %}{% include "partials/version-menu.html" %}{% endif %}` in `doc.html`. Use `site.search_url` instead of `/search/`, so that search stays in the version.
 - `tags` (`tags.html`): list of `{name, slug, url, count}`; `tag` (`tag.html`): current `{name, slug, url, count}`.

@@ -1,0 +1,75 @@
+/// Tests of `src/openapi_fields.blood`: types, fields, and values.
+namespace redpen
+
+/// The fields of a schema, one per line, indented by level.
+priv fn field_lines(text: str, schema: str, levels: u64 = FIELD_LEVELS) -> str {
+    let s = spec_of(text)
+    let r = ApiReader.new(levels)
+    let f = s.field("top", s.point("#/components/schemas/$schema") ?? s.root, true, mut r, 0u64)
+    let out = ""
+    push_field_lines(mut out, f, "")
+    out
+}
+
+priv fn push_field_lines(mut out: str, f: ApiField, indent: str) {
+    out.push("$indent${if f.name.is_empty() { "-" } else { f.name }}: ${f.kind}${if f.required { "!" } else { "" }}${if f.link.is_empty() { "" } else { " ->${f.link}" }}${if f.choice { " one of" } else { "" }}\n")
+    for c in f.children { push_field_lines(mut out, c, "$indent  ") }
+}
+
+priv fn schemas(text: str) -> str { "openapi: 3.1.0\ncomponents:\n  schemas:\n$text" }
+
+test "openapi fields: types nest two levels, and deeper ones are links" {
+    assert field_lines(PLANETS, "Planet") == "top: object!\n  id: integer\n  name: string!\n  kind: string\n  mass: number\n  star: Star\n    name: string\n    galaxy: Galaxy ->Galaxy\n  moons: Planet[] \n".replace("Planet[] ", "Planet[]\n    id: integer\n    name: string!\n    kind: string\n    mass: number\n    star: Star ->Star\n    moons: Planet[] ->Planet")
+}
+
+test "openapi fields: a type is not shown inside itself" {
+    let text = schemas("    A: {type: object, properties: {b: {$$ref: '#/components/schemas/B'}, self: {$$ref: '#/components/schemas/A'}}}\n    B: {type: object, properties: {a: {$$ref: '#/components/schemas/A'}}}\n    L: {type: array, items: {$$ref: '#/components/schemas/L'}}\n    M: {allOf: [{$$ref: '#/components/schemas/M'}], properties: {m: {$$ref: '#/components/schemas/M'}}}\n    T: {oneOf: [{$$ref: '#/components/schemas/T'}, {type: string}]}\n    R: {$$ref: '#/components/schemas/A'}\n")
+    assert field_lines(text, "R", 9u64) == "top: A!\n  b: B\n    a: A ->A\n  self: A ->A\n"
+    for name in ["L", "M", "T"] { assert field_lines(text, name, 9u64).len() < 400u64 }
+}
+
+test "openapi fields: aliases of YAML that grow without end stay small" {
+    let text = "openapi: 3.0.0\ncomponents:\n  schemas:\n    a: &a {type: object, properties: {x: {type: string}, y: {type: string}}}\n"
+    let before = "a"
+    for name in ["b", "c", "d", "e", "f", "g", "h", "i", "j", "k"] {
+        text.push("    $name: &$name {type: object, properties: {1: *$before, 2: *$before, 3: *$before, 4: *$before, 5: *$before, 6: *$before, 7: *$before, 8: *$before}}\n")
+        before = name.clone()
+    }
+    let s = spec_of(text)
+    let r = ApiReader.new()
+    let f = s.field("top", s.point("#/components/schemas/k") ?? s.root, true, mut r, 0u64)
+    assert r.room == 0u64 && !f.children.is_empty()
+}
+
+test "openapi fields: how types are written" {
+    let kinds = [("{type: string, format: date-time}", "string, date-time"), ("{type: [string, 'null']}", "string | null"), ("{type: integer, nullable: true}", "integer | null"), ("{type: array, items: {type: string}}", "string[]"), ("{type: array, items: {type: [string, integer]}}", "(string | integer)[]"), ("{enum: [a, b]}", "string"), ("{}", "any"), ("true", "any"), ("{properties: {a: {}}}", "object"), ("{oneOf: [{type: string}, {type: 'null'}]}", "string | null"), ("{anyOf: [{type: string}, {$$ref: '#/components/schemas/Named'}]}", "string | Named"), ("{allOf: [{$$ref: '#/components/schemas/Named'}], description: x}", "Named"), ("{type: object, additionalProperties: {type: integer}}", "object"), ("{type: array}", "array")]
+    for (schema, kind) in kinds {
+        let s = spec_of(schemas("    Named: {type: object, properties: {n: {type: string}}}\n    X: $schema\n"))
+        let r = ApiReader.new()
+        let there = s.point("#/components/schemas") ?? s.root
+        assert s.kind_of(s.at(there, "X") ?? s.root, mut r) == kind
+    }
+}
+
+test "openapi fields: allOf is one type, and choices are listed" {
+    let text = schemas("    Base: {type: object, required: [id], properties: {id: {type: string}, kind: {type: string}}}\n    Dog: {allOf: [{$$ref: '#/components/schemas/Base'}, {type: object, required: [bark], properties: {bark: {type: boolean}, kind: {type: integer}}}]}\n    Pet: {oneOf: [{$$ref: '#/components/schemas/Dog'}, {$$ref: '#/components/schemas/Base'}]}\n    Bag: {type: object, properties: {any: {oneOf: [{type: string}, {type: integer}]}, more: {type: object, additionalProperties: {$$ref: '#/components/schemas/Base'}}}}\n")
+    assert field_lines(text, "Dog") == "top: object!\n  id: string!\n  kind: integer\n  bark: boolean!\n"
+    assert field_lines(text, "Pet") == "top: Dog | Base! one of\n  -: Dog\n    id: string!\n    kind: integer\n    bark: boolean!\n  -: Base\n    id: string!\n    kind: string\n"
+    assert field_lines(text, "Bag") == "top: object!\n  any: string | integer\n  more: object\n    *: Base ->Base\n"
+}
+
+test "openapi fields: values and limits are those of the file" {
+    let s = spec_of(schemas("    X: {type: number, minimum: 0.10, maximum: 5, default: 1.50, enum: [1.50, 'yes', no, null, '', {a: 1}], description: 'One <b>number</b>', deprecated: true, readOnly: true}\n"))
+    let r = ApiReader.new()
+    let f = s.field("x", s.point("#/components/schemas/X") ?? s.root, false, mut r, 0u64)
+    assert f.default == "1.50" && f.values == ["1.50", "yes", "no", "null", "\"\"", "{   \"a\": 1 }"]
+    assert f.limits == ["minimum: 0.10", "maximum: 5"] && f.about == "One **number**" && f.marks == ["api_deprecated", "api_read_only"]
+}
+
+test "openapi fields: JSON keeps every value" {
+    let s = spec_of("openapi: 3.0.0\nx: {a: 1.50, b: '1.50', c: 0x1F, d: .5, e: 1e3, f: 12345678901234567890123, g: [], h: {}, i: ~, j: true, k: 'he said \"hi\" <b>\\', l: [1, [2]], m: 2020-01-01, n: -0, o: 007}\n")
+    let out = ""
+    s.push_json(mut out, s.at(s.root, "x") ?? s.root, "", 0u64)
+    let flat = out.replace("\n", "").replace("  ", "")
+    assert flat == "{\"a\": 1.50,\"b\": \"1.50\",\"c\": \"0x1F\",\"d\": \".5\",\"e\": 1e3,\"f\": 12345678901234567890123,\"g\": [],\"h\": {},\"i\": null,\"j\": true,\"k\": \"he said \\\"hi\\\" <b>\\\\\",\"l\": [1,[2]],\"m\": \"2020-01-01\",\"n\": -0,\"o\": \"007\"}"
+}

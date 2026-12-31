@@ -10,6 +10,9 @@ pub struct DocsSection {
     pub icon: str
     pub hint: str
     pub group: str
+    /// For endpoints of an API: the section that they come after, and their place there. Else 0.
+    after: str
+    rank: u64
     pub pages: Vec<Doc>
 }
 
@@ -49,12 +52,18 @@ priv fn docs_page_precedes(a: Doc, b: Doc) -> bool {
 }
 
 priv fn docs_section_precedes(a: DocsSection, b: DocsSection) -> bool {
-    let ar = a.slug.is_empty()
-    let br = b.slug.is_empty()
+    let (ap, bp) = (section_place(a), section_place(b))
+    let ar = ap.is_empty()
+    let br = bp.is_empty()
     if ar != br { return ar }
     if a.order != b.order { return a.order < b.order }
+    if ap != bp { return ap < bp }
+    if a.rank != b.rank { return a.rank < b.rank }
     a.slug < b.slug
 }
+
+/// The section whose place in menus `s` has: its own, or the one with the start page of its API.
+priv fn section_place(s: DocsSection) -> str { if s.rank == 0u64 { s.slug.clone() } else { s.after.clone() } }
 
 priv fn doc_section_order_opt(d: Doc) -> Option<u64> {
     match value_get(d.extra, "section_order") {
@@ -92,8 +101,17 @@ pub fn build_docs_sections(docs: Vec<Doc>, docs_base: str, landing: Option<Doc>,
         pages.sort_by { a, b => if docs_page_precedes(a, b) { .Less } else if docs_page_precedes(b, a) { .Greater } else { .Equal } }
         sections.push(docs_section(slug, pages, docs_base, landing, overview))
     }
+    follow_start_pages(mut sections)
     sections.sort_by { a, b => if docs_section_precedes(a, b) { .Less } else if docs_section_precedes(b, a) { .Greater } else { .Equal } }
     sections
+}
+
+/// Sections of an API have the order of the section with its start page.
+priv fn follow_start_pages(mut sections: Vec<DocsSection>) {
+    if !sections.any(|s| s.rank > 0u64) { return }
+    let orders: Map<str, u64> = Map.new()
+    for s in sections { if s.rank == 0u64 { orders.insert(s.slug.clone(), s.order) } }
+    for i in 0..sections.len() { if sections[i].rank > 0u64 && orders.lookup(sections[i].after) is .Some(n) { sections[i].order = n } }
 }
 
 priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: Option<Doc>, overview: str) -> DocsSection {
@@ -104,8 +122,15 @@ priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: O
     // Without an `index.md` a section links to its first page, never to a missing directory URL.
     let index_url = ""
     let first_visible_url = ""
+    let after = ""
+    let rank: u64 = 0u64
     let about = value_empty_map()
     for p in pages {
+        if rank == 0u64 && p.api is .Some(mark) && mark.rank > 0u64 {
+            after = mark.after.clone()
+            rank = mark.rank
+            if index_url.is_empty() { title = mark.section.clone() }
+        }
         if first_visible_url.is_empty() && !doc_is_hidden(p) { first_visible_url = p.url.clone() }
         let order = doc_section_order_opt(p)
         if first_order is .None { first_order = order }
@@ -132,7 +157,7 @@ priv fn docs_section(slug: str, move pages: Vec<Doc>, docs_base: str, landing: O
         "${docs_base}${slug}/"
     }
     let order = if is_root { 0u64 } else { index_order ?? first_order ?? 1000u64 }
-    DocsSection { slug: slug.clone(), title: title, order: order, url: url, icon: value_str_or(about, "section_icon", ""), hint: value_str_or(about, "section_hint", ""), group: value_str_or(about, "section_group", ""), pages: pages }
+    DocsSection { slug: slug.clone(), title: title, order: order, url: url, icon: value_str_or(about, "section_icon", ""), hint: value_str_or(about, "section_hint", ""), group: value_str_or(about, "section_group", ""), after: after, rank: rank, pages: pages }
 }
 
 pub fn docs_section_title(sections: Vec<DocsSection>, slug: str, overview: str = "Overview") -> str {
@@ -170,6 +195,7 @@ pub fn docs_nav_value(sections: Vec<DocsSection>, current_url: str, only: Option
             m.insert("description", Value.Str(d.description.clone()))
             m.insert("order", Value.UInt(doc_page_order(d)))
             m.insert("current", Value.Bool(d.url == current_url))
+            if d.api is .Some(mark) && !mark.method.is_empty() { m.insert("method", Value.Str(mark.method.clone())) }
             if !d.stand_in.is_empty() { m.insert("lang", Value.Str(d.stand_in.clone())) }
             nav_pages.push(Value.Map(m))
         }

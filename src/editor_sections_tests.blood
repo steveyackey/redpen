@@ -40,7 +40,7 @@ priv fn json_paths(paths: Vec<str>) -> str { value_json(Value.List(strings_to_va
 priv fn sidebar(p: Preview) -> str {
     let out: Vec<str> = Vec.new()
     for s in p.site.sets[0].sections {
-        if s.slug.is_empty() || s.slug == "guide" { continue }
+        if s.slug.is_empty() || s.slug == "guide" || s.slug == "api" || s.slug.starts_with("api/") { continue }
         let pages: Vec<str> = Vec.new()
         for d in s.pages { if !doc_is_hidden(d) { pages.push(file_stem(d.source).clone()) } }
         out.push("${s.slug}: ${std.text.join(pages, " ")}")
@@ -186,7 +186,7 @@ test "editor: sections are placed, named and given another address, with undo" {
         let before = sec_files(root)?
         let at = "/_redpen/api/section"
         // `beta` has no index.md; a hidden one holds its order.
-        let (status, done) = ed_call(mut p, "POST", at, "{\"action\":\"order\",\"section\":\"beta\",\"sections\":[\"beta\",\"alpha\",\"alpha/deep\",\"guide\"]}")
+        let (status, done) = ed_call(mut p, "POST", at, "{\"action\":\"order\",\"section\":\"beta\",\"sections\":[\"beta\",\"alpha\",\"alpha/deep\",\"guide\",\"api\"]}")
         assert status == 200u16
         assert sidebar(p) == "beta: b1 b2 a1; alpha: index a1 a2 a3; alpha/deep: d1"
         assert std.sys.Fs.read_text("$root/content/docs/beta/index.md")?.contains("hidden: true")
@@ -215,6 +215,9 @@ test "editor: sections are placed, named and given another address, with undo" {
             assert ed_call(mut p, "POST", at, "{\"action\":\"address\",\"section\":\"alpha\",\"to\":\"$bad\",\"pages\":$below}").0 >= 400u16
         }
         assert ed_call(mut p, "POST", at, "{\"action\":\"order\",\"section\":\"beta\",\"sections\":[\"beta\",\"alpha\"]}").0 == 409u16
+        // The endpoints of an API have no folder to write to.
+        assert ed_call(mut p, "POST", at, "{\"action\":\"rename\",\"section\":\"api/things\",\"title\":\"X\"}").0 == 403u16
+        assert ed_call(mut p, "POST", at, "{\"action\":\"merge\",\"section\":\"beta\",\"to\":\"api/things\",\"pages\":${json_paths(["content/docs/beta/b1.md", "content/docs/beta/b2.md", "content/docs/beta/a1.md"])}}").0 == 422u16
         assert same_files(sec_files(root)?, before)
     }
 }

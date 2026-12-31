@@ -79,6 +79,16 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 5. **TOC:** headings `h2`–`h6` become `page.toc` (`{level, id, title, url}`), `page.toc_html` (trusted `<nav class="toc">`), `page.has_toc`. Include `partials/toc.html` in `post.html`/`page.html`; the theme's `doc.html` prints `page.toc_html` inside `<details class="toc-box">` under the title. Disable globally with `toc: false` or per page with frontmatter `toc: false`.
 6. **Links:** write relative `.md` links (`[Install](../guides/install.md#verify)`). HTML output rewrites `.md` hrefs in the rendered Markdown body to page URLs (trailing slash, `../`/`./` resolved, fragment kept). A link that doesn't lead to the address of one of the site's Markdown files is read as a path between the files, so `../pages/visit.md` in a post and links to files with their own `slug` or `url` work. Template links (including "Read as Markdown" mirror links and `<link rel="alternate">`) are not rewritten. Markdown mirrors and `llms*.txt` get the same page addresses, also for files next to the page; search `text` keeps links as written. External `http(s)://` and `mailto:` links are untouched; of a `javascript:` link only its text stays.
 
+## An API
+
+`redpen new api openapi.yaml` makes reference pages from an OpenAPI 3 file: it writes `content/docs/api/index.md`, whose field `openapi` names the file. Never write pages for endpoints by hand, and don't copy the file into the site when it is in the same repository: name it with a relative path.
+
+- To change what a page says, change the file: `summary` is the title, `description` the text, `tags` the groups in the menu, `operationId` the address. When a program writes the file from code, change it there. Leave `operationId`s as they are, because addresses come from them.
+- The introduction is the text of the page with `openapi`. More about one endpoint goes on a page of its own, linked from the `description`.
+- `x-internal: true` in the file keeps an endpoint, a field, a parameter, or a type out of all pages. Names of internal fields are left out of examples too, but not out of descriptions: read those.
+- Swagger 2.0 and files split over several are refused, with the command that converts them.
+- `redpen list` and `redpen edit` show only the page with `openapi`. `redpen search` and `redpen inspect` know the endpoints.
+
 ## Versions of the docs
 
 "2.0 is out, keep the old docs": first ask whether many readers stay on the old release. If not, "New in 2.0" notes on the pages that changed serve them better than a second copy.

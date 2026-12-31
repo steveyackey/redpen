@@ -142,7 +142,8 @@ priv fn missing_part(b: SiteBuild, mut goals: LinkGoals, d: Doc, value: str) -> 
 }
 
 /// Whether the text of `d` has the id `id`, which HTML writes as `mark`.
-priv fn text_has_id(d: Doc, id: str, mark: str) -> bool { if d.notes is .Some(n) { n.ids.contains(id) } else { d.html.contains(mark) } }
+/// A preview does not keep the ids of what comes from an OpenAPI file.
+priv fn text_has_id(d: Doc, id: str, mark: str) -> bool { if d.notes is .Some(n) { d.api is .Some(_) || n.ids.contains(id) } else { d.html.contains(mark) } }
 
 /// Whether the output `rel` has the id `id`. With what the template adds, except in a preview.
 priv fn has_anchor(b: SiteBuild, mut goals: LinkGoals, rel: str, id: str) -> bool needs { std.sys.Fs } {

@@ -1,0 +1,73 @@
+/// Tests of `src/openapi_text.blood`: descriptions, which nobody at the site wrote.
+namespace redpen
+
+priv fn shown_text(text: str) -> str { api_html(api_markdown(text), 0u64, Map.new()).trim().clone() }
+
+test "openapi text: simple tags become Markdown" {
+    assert api_markdown("<p>A <strong>big</strong> <em>red</em> one.</p>\n\n<p>Two<br/>lines</p>") == "A **big** *red* one.\n\nTwo\\\nlines"
+    assert api_markdown("<ul><li>one</li><li>two <code>x &lt; y</code></li></ul>after") == "-  one\n-  two `x < y`\n\nafter"
+    assert api_markdown("see <a href=\"https://a.example/?a=1&amp;b=2\">the <b>page</b></a>.") == "see [the **page**](<https://a.example/?a=1&b=2>)."
+    assert api_markdown("<pre><code>a\n  b</code></pre>") == "```\na\n  b\n```"
+    assert api_markdown("| a | b<br>c |\n|---|---|\n") == "| a | b c |\n|---|---|"
+    assert api_markdown("<h2>Hi</h2>there") == "## Hi\n\nthere"
+}
+
+test "openapi text: what is no simple tag shows as text" {
+    assert shown_text("Send <currency> to <account_id>.") == "<p>Send &lt;currency&gt; to &lt;account_id&gt;.</p>"
+    assert shown_text("Use `<p>` here") == "<p>Use <code>&lt;p&gt;</code> here</p>"
+    assert shown_text("5 < 6 and 7 > 2") == "<p>5 &lt; 6 and 7 &gt; 2</p>"
+    assert api_markdown("```\n<p>\n```") == "```\n<p>\n```"
+    assert api_markdown("a <!-- hidden --> b") == "a  b"
+}
+
+test "openapi text: no script, no handler, and no address that runs one" {
+    let nasty = ["<script>alert(1)</script>", "<img src=x onerror=alert(1)>", "<p onclick=\"x()\">a</p>", "[a](javascript:alert(1))", "<a href=\"javascript:alert(1)\">a</a>", "<a href=\"JaVaScRiPt:alert(1)\">a</a>", "<a href=\"data:text/html,x\">a</a>", "![a](javascript:x)", "<a href='https://x.example' onclick='x()'>a</a>", "<svg/onload=x()>", "<iframe src=//x>", "<a href=\"&#106;avascript:x\">a</a>", "[a](https://x.example/\"onmouseover=\"x)", "<https://x.example/\"><script>>"]
+    for text in nasty {
+        let html = shown_text(text)
+        assert !html.contains("<script") && !html.contains("<svg") && !html.contains("<iframe") && !html.contains("<p on")
+        let at: u64 = 0u64
+        while find_from(html, at, "<") is .Some(open) {
+            let close = find_from(html, open, ">") ?? html.len()
+            let tag = ascii_lower(html[open..close])
+            assert !tag.contains("script:") && !tag.contains("data:") && !tag.contains("\" on") && !tag.contains(" onclick")
+            at = close
+        }
+    }
+}
+
+test "openapi text: shortcodes and template code are text" {
+    assert shown_text("{{< callout type=\"note\" >}}hi{{< /callout >}} {{ site.title }}") == "<p>{{&lt; callout type=&quot;note&quot; &gt;}}hi{{&lt; /callout &gt;}} {{ site.title }}</p>"
+}
+
+test "openapi text: links lead somewhere or are plain text" {
+    let links: Map<str, str> = Map.new()
+    links.insert("#tag/Big stars", "/docs/api/#big-stars")
+    assert api_html("[a](#tag/Big%20stars) [b](#section/Gone) [c](other.html) [d](/x/) [e](https://e.example)", 0u64, links) == "<p><a href=\"/docs/api/#big-stars\">a</a> b c <a href=\"/x/\">d</a> <a href=\"https://e.example\">e</a></p>\n"
+    assert api_html("![a map](map.png)", 0u64, links) == "<p>a map</p>\n"
+}
+
+test "openapi text: headings go where the page has room for them" {
+    let two = api_html("# One\n\n## Two", 3u64, Map.new())
+    assert two.contains("<h3 id=\"one\">") && two.contains("</h3>") && two.contains("<h4 id=\"two\">")
+    assert api_html("### Small", 2u64, Map.new()).contains("<h3 ")
+    assert shown_text("# One") == "<p><strong>One</strong></p>"
+}
+
+test "openapi text: any text ends in safe HTML"(seed: u64) {
+    let pieces = ["<p>", "</p>", "<ul>", "<li>", "</ul>", "<code>", "</code>", "<a href=\"", "\">", "</a>", "javascript:x", "`", "```\n", "\n", "\n\n", "|", "<pre>", "</pre>", "<br", ">", "<", "&lt;", "é", "<!--", "-->", "# ", "[a](", ")", "<b>", "\"", " onclick=x", "<img src=", "{{<", "\\", "*", "    "]
+    let rng = seed
+    let text = ""
+    for _ in 0u64..24u64 {
+        rng = rng.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        text.push(pieces[(rng >> 33u64) % pieces.len()])
+    }
+    let html = shown_text(text)
+    let at: u64 = 0u64
+    while find_from(html, at, "<") is .Some(open) {
+        let close = find_from(html, open, ">") ?? html.len()
+        let tag = ascii_lower(html[open..close])
+        assert !tag.starts_with("<script") && !tag.contains("=\"javascript:") && !tag.contains("\" onclick") && !tag.starts_with("<!--")
+        at = close
+    }
+    assert !html.contains("<script")
+}
