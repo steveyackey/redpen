@@ -190,7 +190,7 @@ test "text search finds the same as looking at every byte, across seeds" (seed: 
 }
 
 test "docs pages built in groups are the same as pages built alone" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         write_docs_site("s", "docs_sidebar: section\n")?
         for i in 3u64..=40u64 { std.sys.write_text("s/content/docs/a/p$i.md", "---\ntitle: a$i\nhidden: ${i % 7u64 == 0u64}\n---\nText\n")? }
         for sidebar in ["section", "full"] {

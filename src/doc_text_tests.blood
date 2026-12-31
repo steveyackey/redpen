@@ -153,7 +153,7 @@ test "page text: a template that fails leaves nothing behind (F2)" {
 }
 
 test "page text: a very large output is made each time and not kept (A3)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
         // Above `TEXTS_AT_ONCE` pages, so the files about all of them are made in parts.
         for i in 0..300 { pv_write("/s", "posts/n$i.md", "title: N$i\ndate: 2025-01-01", "See [one](p1.md) and [two](../docs/index.md).")? }

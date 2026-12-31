@@ -332,15 +332,29 @@ function drawAll(panel, doc) {
   const count = () => { left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160' : 'Missing. Search results and lists show it; without it they pick a sentence from the page'; };
   count();
 
+  const state = stateOf(fields);
+  // A page that went online by itself has the date of that day.
+  const timed = !!fields.draft && state === 'Published';
   const status = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Status' },
-    ...[['Draft', true], ['Published', false]].map(([label, draft]) => h('button', { 'aria-pressed': String(!!fields.draft === draft), onclick: () => { app.setDraft(draft); drawDetails(); } }, label)));
+    ...['Draft', kind === 'post' || state === 'Scheduled' ? 'Scheduled' : '', 'Published'].filter(Boolean).map((label) => h('button', { 'aria-pressed': String(state === label), onclick: () => {
+      if (label === state) return;
+      if (label === 'Scheduled') app.schedule(firstTime()); else app.setDraft(label === 'Draft');
+      drawDetails();
+      if (label === 'Scheduled') $('details').querySelector('[data-field="publish_at"] input')?.focus();
+    } }, label)));
 
   const main = [
     named('draft', grouped('Status', status)),
+    ...state === 'Scheduled' ? [named('publish_at', scheduleField(fields))] : [],
     named('title', labelled('Title', h('input', { type: 'text', value: text('title'), placeholder: 'Untitled', oninput: (event) => app.set('title', event.target.value || null) }))),
     named('description', labelled('Description', description, left)),
   ];
-  if (kind === 'post' || fields.date) main.push(named('date', labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(text('date')) || !text('date') ? 'date' : 'text', value: text('date'), ...dateEvents((value) => app.set('date', value)) }))));
+  const date = timed ? text('publish_at').trim().slice(0, 10) : text('date');
+  const setDate = (value) => {
+    if (timed && fields.draft) { app.set('draft', false); app.set('publish_at', null); }
+    app.set('date', value);
+  };
+  if (state !== 'Scheduled' && (kind === 'post' || date)) main.push(named('date', labelled('Date', h('input', { type: /^\d{4}-\d\d-\d\d$/.test(date) || !date ? 'date' : 'text', value: date, ...dateEvents(setDate) }))));
   if (kind === 'post' || uses('tags')) main.push(named('tags', list('tags', 'Tags')));
   // A site that has none finds them under "Add a field".
   if (uses('categories')) main.push(named('categories', list('categories', 'Categories')));
@@ -374,7 +388,7 @@ function drawAll(panel, doc) {
   }
   if ((Array.isArray(fields.aliases) && fields.aliases.length) || declared.includes('aliases')) main.push(named('aliases', list('aliases', 'Old addresses')));
 
-  const others = Object.keys(fields).filter((name) => !declared.includes(name)).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
+  const others = Object.keys(fields).filter((name) => !declared.includes(name)).filter((name) => name !== 'publish_at' || !fields.draft).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
     // Sections change places in the page list.
     .filter((name) => name !== 'section_order' || !isIndex(doc.path))
     // The line above the page and its button are about this one.

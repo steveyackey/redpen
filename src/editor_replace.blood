@@ -668,12 +668,12 @@ priv fn places_reply(p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.
 const PLACES_CHANGED: str = "A page changed since this list was made. Nothing was replaced. Look at the new list."
 
 /// A page that shows when it was updated keeps that true, as when someone types in it.
-priv fn updated_today(source: str, today: str) -> str {
+priv fn updated_today(source: str, today: str) -> str needs { std.sys.Clock } {
     try {
         let (head, body) = split_source(source)?
         let data = split_frontmatter(source)?.data
         let since = value_str_or(data, "updated", "")
-        if since.is_empty() || since.starts_with(today) || value_bool_or(data, "draft", false) { return source.clone() }
+        if since.is_empty() || since.starts_with(today) || is_draft_at(data, std.sys.Clock.wall()) { return source.clone() }
         let set: Map<str, Value> = Map.new()
         set.insert("updated", .Str(today.clone()))
         if set_fields(head, set)? is .Some(now) { "$now$body" } else { source.clone() }

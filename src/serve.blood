@@ -687,7 +687,7 @@ priv fn send_some(mut poller: std.sys.Poller, client: std.os.Fd, mut c: Connecti
 }
 
 /// Refresh the site and tell open pages. `log` prints a line for each change.
-priv fn refresh_live(mut site: Preview, boot: str, mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, mut open: Vec<Connection>, full: bool, log: bool) needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+priv fn refresh_live(mut site: Preview, boot: str, mut poller: std.sys.Poller, mut fds: Vec<std.os.Fd>, mut open: Vec<Connection>, full: bool, log: bool) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     let start = std.perf.now_ns()
     let change = if full { Preview.refresh(mut site) } else { Preview.refresh_touched(mut site) }
     if change is .Unchanged { return }

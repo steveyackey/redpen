@@ -18,7 +18,7 @@ struct NewVersion {
 
 /// Start version `name` of the docs of the site at `root`. `from` is what the present docs are called, which
 /// a site without versions has to say. Returns why nothing changed when that is so.
-priv fn new_version(root: str, name: str, from: str) -> Result<NewVersion, str> needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn new_version(root: str, name: str, from: str) -> Result<NewVersion, str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     try {
         let cfg = load_config(root)?
         if name.is_empty() || version_name_problem(name) is .Some(_) { return .Err("`$name` can't be the name of a version. Use letters, digits, dots, and dashes, such as 2.0") }
@@ -239,7 +239,7 @@ priv fn with_versions_line(text: str, names: Vec<str>) -> Option<str> {
     } catch { yaml.Error { .. } => .None }
 }
 
-priv fn cmd_new_version(names: Vec<str>, from: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+priv fn cmd_new_version(names: Vec<str>, from: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     if names.is_empty() { return cli_usage_error("missing the name for `new version`, such as `redpen new version 2.0`. For a site in a folder of that name, run `redpen new ./version`") }
     if names.len() > 2u64 { return cli_usage_error("unexpected argument `${names[2]}` for `new version`") }
     let done = match new_version(if names.len() == 2u64 { names[1].clone() } else { "." }, names[0], from) {

@@ -3,7 +3,7 @@
 namespace redpen
 
 /// A preview of the site at `/s`, with its hooks allowed.
-priv fn hl_open(hooks: str) -> Preview needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn hl_open(hooks: str) -> Preview needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
     hk_site("/s", "hooks:\n  before_build: $hooks\n")?
     let p = Preview.open("/s", true)
     p.hooks = live_hooks(p.cfg.hooks, hook_host("/s")?, "/log", "")
@@ -11,7 +11,7 @@ priv fn hl_open(hooks: str) -> Preview needs { std.sys.Fs, std.sys.Env, std.task
 }
 
 /// What the serve loop does about hooks, at the time `now`.
-priv fn hl_tick(mut p: Preview, now: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+priv fn hl_tick(mut p: Preview, now: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     let child = Vec.new_linear<std.sys.IoChild>()
     let _ = hooks_look(mut p, mut child)
     let _ = Preview.refresh(mut p)
@@ -20,7 +20,7 @@ priv fn hl_tick(mut p: Preview, now: u64) needs { std.sys.Fs, std.sys.Process, s
 }
 
 /// Let time pass until nothing is left to do.
-priv fn hl_rest(mut p: Preview, mut now: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+priv fn hl_rest(mut p: Preview, mut now: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     for _ in 0..100 {
         now += 100000000u64
         hl_tick(mut p, now)

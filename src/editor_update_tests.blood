@@ -1,7 +1,7 @@
 namespace redpen
 
 /// A site with the theme of an older release, open in the editor.
-priv fn eu_open(root: str) -> Preview needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn eu_open(root: str) -> Preview needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let p = Preview.open(root, true)
     p.trial.dir = "/trial$root"
     p

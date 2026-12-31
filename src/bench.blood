@@ -101,7 +101,7 @@ priv fn bench_setup(dir: str, n: u64) -> () needs { std.sys.Fs } fails { std.sys
 }
 
 /// Run the benchmark command with its arguments (after `bench`).
-pub fn run_bench(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.tasks.Tasks } {
+pub fn run_bench(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.tasks.Tasks } {
     let json = cli_has_flag(args, "--json")
     let n: u64 = 200u64
     let have_n = false

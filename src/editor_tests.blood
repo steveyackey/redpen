@@ -121,7 +121,7 @@ test "components: fields come from the note and from the template" {
 }
 
 test "components: a failing component stops the build and names the page" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
         write_text_file("/s", "templates/components/bad.html", "{% include \"nope.html\" %}")?
         pv_write("/s", "posts/p1.md", "title: Post 1\ndate: 2026-01-01", "{{< bad >}}")?

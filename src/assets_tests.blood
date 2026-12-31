@@ -2,7 +2,7 @@ namespace redpen
 
 const SCRIPT_SITE: str = "title: T\nbase_url: https://x.y\nsearch_index: true\nsearch_ui: true\n"
 
-priv fn script_site(root: str, config: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+priv fn script_site(root: str, config: str) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let _ = scaffold_site(root)?
     std.sys.write_text("$root/site.yaml", "$SCRIPT_SITE$config")?
     std.sys.write_text("$root/content/pages/code.md", "---\ntitle: Code\n---\n```sh\nls\n```\n\n```sh title=\"a\"\npwd\n```\n\n    src=\"/style.css\"\n")?
@@ -22,7 +22,7 @@ priv fn asset_named(root: str, stem: str) -> str needs { std.sys.Fs } fails { st
 }
 
 test "page script: off means no trace of it" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         script_site("/s", "")?
         let html = std.sys.Fs.read_text("/s/public/code/index.html")?
         assert !html.contains("_assets") && !html.contains("search-panel") && !html.contains("code-box") && !html.contains("search-open")
@@ -32,7 +32,7 @@ test "page script: off means no trace of it" {
 }
 
 test "page script: on writes hashed files, one tag, the panel and boxes for copy buttons" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         script_site("/s", "page_script: true\n")?
         let page = asset_named("/s", "page")?
         let search = asset_named("/s", "search")?
@@ -58,7 +58,7 @@ test "page script: on writes hashed files, one tag, the panel and boxes for copy
 }
 
 test "page script: the light and dark switch waits for its script, and is only there with one" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         script_site("/s", "theme:\n  switch: true\n")?
         assert !std.sys.Fs.read_text("/s/public/code/index.html")?.contains("scheme-switch")
         script_site("/s", "page_script: true\ntheme:\n  switch: true\n")?
@@ -70,7 +70,7 @@ test "page script: the light and dark switch waits for its script, and is only t
 }
 
 test "page script: audit takes only the script that redpen writes" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         script_site("/s", "page_script: true\n")?
         assert !audit_site("/s/public", true, false, "")?.problems.is_empty()
         let path = "/s/public/code/index.html"
@@ -94,7 +94,7 @@ test "page script: audit takes only the script that redpen writes" {
 }
 
 test "fingerprint: pages load hashed copies, everything else keeps the plain address" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         script_site("/s", "fingerprint: true\n")?
         let css = asset_named("/s", "style")?
         let html = std.sys.Fs.read_text("/s/public/code/index.html")?
@@ -147,7 +147,7 @@ priv fn address_version(root: str, rel: str) -> str needs { std.sys.Fs } fails {
 }
 
 test "versions: without any setting, a changed file has a new address and the rest of the output is the same (A1, N1, N4)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         std.sys.write_text("/s/site.yaml", SCRIPT_SITE)?
         std.sys.write_text("/s/static/my pic.png", "one")?
@@ -192,7 +192,7 @@ test "versions: without any setting, a changed file has a new address and the re
 }
 
 test "versions: under a path, addresses get both (A3)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         for (i, config) in [(0u64, ""), (1u64, "fingerprint: true\n")] {
             let root = "/s$i"
             let _ = scaffold_site(root)?
@@ -298,7 +298,7 @@ test "versions: only addresses that load a file change, across seeds (A1, N2)" (
 }
 
 test "versions: with copies, scripts and stylesheets that can't move still get a version (A2)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         script_site("/s", "fingerprint: true\nallowed_scripts: [/js/a.js]\n")?
         std.sys.write_text("/s/static/style.css", "@import \"base.css\";")?
         write_text_file("/s", "static/js/a.js", "a()")?
@@ -312,7 +312,7 @@ test "versions: with copies, scripts and stylesheets that can't move still get a
 }
 
 test "versions: the search page asks whether the index changed (A4)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         script_site("/s", "")?
         let html = std.sys.Fs.read_text("/s/public/search/index.html")?
         assert html.contains("readIndex(\"/search-index.json\",") && html.contains("\"no-cache\"")
@@ -320,7 +320,7 @@ test "versions: the search page asks whether the index changed (A4)" {
 }
 
 test "versions: a preview has plain addresses (N5)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         script_site("/s", "")?
         let p = Preview.open("/s", false)
         let html = Preview.render(mut p, "code/index.html")? ?? ""
@@ -329,7 +329,7 @@ test "versions: a preview has plain addresses (N5)" {
 }
 
 test "versions: every language of a site loads the same files, with and without a path (A1, A3)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         for (i, base, at) in [(0u64, "https://x.y", ""), (1u64, "https://x.y/team", "/team")] {
             for copies in ["", "fingerprint: true\n"] {
                 let root = "/s$i${copies.len()}"
@@ -352,7 +352,7 @@ test "versions: every language of a site loads the same files, with and without 
 }
 
 test "versions: a file with any name keeps working, in every form of the setting (A1, A2, A3)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         // Windows allows no `?` or `"` in a name, and this file system does.
         let names = ["C# logo.png", "50% off.png", "q?x.png", "it's.png", "a&b.png", "a\"b.png", "é+@2x.png", "PHOTO.JPG", "a%20b.png"]
         for (i, base, at) in [(0u64, "https://x.y", ""), (1u64, "https://x.y/team", "/team")] {

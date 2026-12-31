@@ -142,7 +142,7 @@ priv fn name_from_before(p: Preview, folder: str, path: str, data: Value) -> Opt
 
 /// Put a page at a place in a section, its own or another one. `pages` is the whole section as it
 /// should be, without its `index.md`, and names the page by the path it has now.
-priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     if !p.language.is_empty() { return edit_error(403u16, "All languages have the same sections, in the same order. Change them in ${language_label(p.cfg, "")}.") }
     let path = value_str_or(input, "path", "")
     let slug = value_str_or(input, "section", "")
@@ -213,7 +213,7 @@ priv fn plan_index(p: Preview, mut plan: Plan, slug: str) -> u64 needs { std.sys
 }
 
 /// Put the sections in the order of `sections`, every slug but the docs directory's own.
-priv fn place_sections(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn place_sections(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let moved = value_str_or(input, "section", "")
     let wanted = value_string_list(input, "sections")
     let there: Map<str, u64> = Map.new()
@@ -243,7 +243,7 @@ priv fn place_sections(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs
 }
 
 /// Change the name of a section, as the sidebar shows it.
-priv fn rename_section(mut p: Preview, slug: str, title: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn rename_section(mut p: Preview, slug: str, title: str) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     if title.is_empty() { return edit_error(422u16, "Give the section a name.") }
     let old = docs_section_title(p.site.sets[open_at(p)].sections, slug)
     let plan = new_plan()
@@ -266,7 +266,7 @@ priv fn docs_below(p: Preview, slug: str) -> Vec<str> {
 }
 
 /// Give a section, with the sections in it, another folder and address.
-priv fn move_section(mut p: Preview, slug: str, to: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn move_section(mut p: Preview, slug: str, to: str) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let dir = docs_prefix(p)
     if to.is_empty() || sanitize_doc_section(to) != to || !section_ok(p, to) { return edit_error(422u16, "An address has letters, numbers, and hyphens.") }
     if to == slug { return edit_error(422u16, "The section has this address already.") }
@@ -308,7 +308,7 @@ priv fn also_named(root: str, path: str, name: str) -> bool needs { std.sys.Fs }
 
 /// Take a section away. Its own pages go to the end of the section `to`, or to the trash. Sections
 /// in it stay.
-priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool, along: bool = false) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool, along: bool = false) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let dir = docs_prefix(p)
     let plan = new_plan()
     let m: Map<str, Value> = Map.new()
@@ -388,7 +388,7 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool, along:
 
 /// Requests about sections: `{action, section, pages, ...}`. `pages` are the paths the app showed, so
 /// that nobody deletes or moves a page they have not seen.
-priv fn change_section(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn change_section(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     if !p.language.is_empty() { return edit_error(403u16, "All languages have the same sections, in the same order. Change them in ${language_label(p.cfg, "")}.") }
     let action = value_str_or(input, "action", "")
     if action == "order" { return place_sections(mut p, input)? }

@@ -307,7 +307,7 @@ priv fn inspect_text(cfg: SiteConfig, summary: str, content: SiteContent, tags: 
     out
 }
 
-priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let parsed = try { cli_parse_simple(args, "inspect", false)? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = parsed.0
     let json = parsed.1

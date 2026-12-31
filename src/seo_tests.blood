@@ -94,7 +94,7 @@ test "a sitemap splits by size" {
 }
 
 test "the sitemap lists indexable pages at their canonical address, with true dates" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         seo_site("base_url: https://e.com/sub/\nposts_per_page: 1")?
         seo_write("site/content/posts/a.md", "---\ntitle: A\ndescription: About a\ndate: 2026-01-02\nupdated: 2026-03-04\ntags: [x]\n---\nA.\n")?
         seo_write("site/content/posts/b.md", "---\ntitle: B\ndescription: About b\ndate: 2026-02-02\nslug: café\ntags: [x]\n---\nB.\n")?
@@ -142,7 +142,7 @@ test "audit compares the sitemap with the pages" {
 }
 
 test "starter pages carry absolute images, one WebSite and absolute breadcrumbs" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         seo_site("base_url: https://e.com\nimage: /card.png\nimage_alt: The card")?
         seo_write("site/content/posts/a.md", "---\ntitle: A\ndescription: About a\ndate: 2026-01-02\nimage: pics/a.png\nimage_alt: A pic\n---\nA.\n")?
         let _ = build_site("site", .Some("out"), false)?

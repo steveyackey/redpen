@@ -1,7 +1,7 @@
 namespace redpen
 
 test "redirects: a site's own rules come before aliases, and audit takes links to them" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         std.sys.write_text("/s/static/_redirects", "/install.sh https://x.y/i.sh 302\n/old/* /new/:splat 301")?
         std.sys.write_text("/s/content/pages/p.md", "---\ntitle: P\naliases: [\"/was/\"]\n---\n[a](/install.sh) [b](/was/)\n")?
@@ -16,7 +16,7 @@ test "redirects: a site's own rules come before aliases, and audit takes links t
 }
 
 test "redirects: a page that exists is never redirected away" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         std.sys.write_text("/s/content/pages/new.md", "---\ntitle: New\naliases: [\"/old/\", \"/gone/\", \"/blog/\"]\n---\nx\n")?
         std.sys.write_text("/s/content/pages/old.md", "---\ntitle: Old\n---\nAnother page at the old address.\n")?

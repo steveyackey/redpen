@@ -460,12 +460,27 @@ const app = {
     drawUndo();
   },
 
+  /** Let the open page go online by itself. */
+  schedule(at) {
+    this.published = null;
+    this.set('draft', true);
+    this.set('publish_at', writtenTime(at));
+    drawBar();
+  },
+
   setDraft(draft, quiet) {
+    const { draft: wasDraft, publish_at: time, date } = this.doc.fields;
+    const state = stateOf(this.doc.fields);
     this.published = draft ? null : this.doc.path;
-    if (draft) this.set('draft', true);
-    else {
+    if (draft) {
+      this.set('draft', true);
+      // It keeps the day it went online on.
+      if (state === 'Published' && wasDraft && this.doc.kind === 'post') this.set('date', String(time).trim().slice(0, 10));
+      if (time !== undefined) this.set('publish_at', null);
+    } else {
       this.set('draft', this.doc.fields.draft === undefined ? null : false);
-      if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
+      if (wasDraft && time !== undefined) this.set('publish_at', null);
+      if (this.doc.kind === 'post' && (!date || (wasDraft && time !== undefined))) this.set('date', today());
       const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
       const { path } = this.doc;
       const needs = fieldProblems().filter(({ missing, wrong }) => missing || wrong.length).map(({ name }) => words(name));
@@ -473,6 +488,7 @@ const app = {
         if (this.doc?.path !== path) await this.open(path);
         if (this.doc?.path !== path) return;
         this.setDraft(true);
+        if (time !== undefined) { this.set('publish_at', time); this.set('date', date ?? null); drawBar(); }
         drawDetails();
       } });
     }
@@ -484,7 +500,7 @@ const app = {
     const { doc } = this;
     if (!slug || slug === doc.url.split('/').filter(Boolean).at(-1)) return drawDetails();
     // The server keeps the links between pages working.
-    return arrange('address', { path: doc.path, slug }, (done) => 'The address is now ' + languageAt(doc.path) + done.url + '.' + linksNote(done) + (doc.fields.draft ? '' : ' The old one leads there too.')).then((done) => { if (!done) drawDetails(); });
+    return arrange('address', { path: doc.path, slug }, (done) => 'The address is now ' + languageAt(doc.path) + done.url + '.' + linksNote(done) + (stateOf(doc.fields) !== 'Published' ? '' : ' The old one leads there too.')).then((done) => { if (!done) drawDetails(); });
   },
 
   /**
@@ -743,7 +759,7 @@ const app = {
     const set = { ...doc.set };
     // A page that shows when it was updated keeps that true. New tags or a new address are no update.
     const edited = body !== savedBody || 'title' in set || 'description' in set;
-    if (edited && doc.fields.updated && !doc.fields.draft && !('updated' in set) && !String(doc.fields.updated).startsWith(today())) set.updated = today();
+    if (edited && doc.fields.updated && stateOf(doc.fields) === 'Published' && !('updated' in set) && !String(doc.fields.updated).startsWith(today())) set.updated = today();
     if (body === savedBody && !Object.keys(set).length) return null;
     return body === savedBody ? { set } : { set, body };
   },
@@ -1197,10 +1213,12 @@ function drawBar() {
   $('view').hidden = !doc?.url;
   if (doc?.url) $('view').href = app.site.at + addressOf(doc);
   const button = $('publish');
-  if (app.published !== doc?.path || doc?.fields.draft) app.published = null;
+  const state = doc ? stateOf(doc.fields) : 'Published';
+  if (app.published !== doc?.path || state !== 'Published') app.published = null;
   // The button stays where it is until another page is opened. Else a second click would land on what moves there.
   const done = !!app.published && !online.on;
-  button.hidden = !online.on && !doc?.fields.draft && !done;
+  // What waits for its time goes along with the rest, and only that needs the button then.
+  button.hidden = !online.on && state !== 'Draft' && !done;
   button.textContent = done ? 'Published' : 'Publish';
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
@@ -1359,7 +1377,7 @@ function editLink() {
     if (!input.value.trim()) return closeMenu(true);
     const address = /^([a-z]+:|\/|#|\.)/i.test(input.value);
     const found = address ? [] : findPages(input.value, (doc) => doc.url && doc.path !== app.doc.path).slice(0, 7);
-    return openMenu(found.map((doc) => ({ label: doc.title, hint: placeOf(doc) + (doc.draft ? ' · Draft' : ''), run: () => finish(linkTo(doc)) })), $('tools').getBoundingClientRect(), { empty: 'Press Enter to use this address', full: true });
+    return openMenu(found.map((doc) => ({ label: doc.title, hint: placeOf(doc) + (waits(doc) ? ' · Scheduled' : doc.draft ? ' · Draft' : ''), run: () => finish(linkTo(doc)) })), $('tools').getBoundingClientRect(), { empty: 'Press Enter to use this address', full: true });
   };
   input.addEventListener('input', suggest);
   input.addEventListener('keydown', (event) => {

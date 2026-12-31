@@ -10,7 +10,7 @@ priv fn build_test_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.I
     std.sys.Fs.read_text(path)?
 }
 
-priv fn build_test_build_fails() -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn build_test_build_fails() -> bool needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let r: Result<BuildStats, ()> = try {
         Result<BuildStats, ()>.Ok(build_site("site", .Some("out"), false)?)
     } catch {
@@ -178,7 +178,7 @@ priv fn build_test_setup() -> () needs { std.sys.Fs } fails { std.sys.IoError } 
 }
 
 test "build_site fixture site on memfs emits all outputs" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         build_test_setup()?
         let stats = build_site("site", .Some("out"), false)?
         assert stats.posts == 2
@@ -434,7 +434,7 @@ test "build_site fixture site on memfs emits all outputs" {
 }
 
 test "build_site include drafts override emits draft everywhere" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         build_test_setup()?
         let stats = build_site("site", .Some("out"), true)?
         assert stats.posts == 3
@@ -484,7 +484,7 @@ test "escapers and rss preserve non-ASCII" {
 }
 
 test "build_site uses default output directory without override" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         build_test_setup()?
         let stats = build_site("site", .None, false)?
         assert stats.posts == 2
@@ -499,7 +499,7 @@ test "build_site uses default output directory without override" {
 }
 
 test "build_site malformed frontmatter fails" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         build_test_setup()?
         build_test_write("site/content/posts/hello.md", "---\ntitle: [unclosed\n---\nBody\n")?
         assert build_test_build_fails()
@@ -507,7 +507,7 @@ test "build_site malformed frontmatter fails" {
 }
 
 test "build_site malformed template fails" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         build_test_setup()?
         build_test_write("site/templates/page.html", "{% if x %}unclosed")?
         assert build_test_build_fails()
@@ -515,7 +515,7 @@ test "build_site malformed template fails" {
 }
 
 test "build_site unknown template fails" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         build_test_setup()?
         build_test_write("site/content/pages/about.md", "---\ntitle: About\ntemplate: missing.html\n---\nBody\n")?
         assert build_test_build_fails()
@@ -572,7 +572,7 @@ test "load_config and robots allow_ai_crawlers option" {
 }
 
 test "build manifest prunes stale files and preserves unknown files" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         build_test_setup()?
         build_site("site", .Some("out"), false)?
         build_test_write("out/CNAME", "example.com\n")?
@@ -613,7 +613,7 @@ test "build manifest prunes stale files and preserves unknown files" {
 }
 
 test "build manifest prune works on TempDir" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks } {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-manifest")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root = tmp.path()
@@ -641,7 +641,7 @@ test "build manifest prune works on TempDir" {
 }
 
 test "build allow_raw_html config renders raw HTML when enabled" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         build_test_setup()?
         build_test_write("site/content/pages/about.md", "---\ntitle: About\ndescription: About this site\n---\nRaw <span class=\"raw-inline\">Hi</span>.\n")?
         build_test_write("site/site.yaml", "base_url: https://example.com\ntitle: Example Site\ndescription: A test site for Blood\n")?
@@ -664,7 +664,7 @@ priv fn blogless_site() needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 test "without a blog and posts, a site has no page of tags and no list of posts" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         blogless_site()?
         build_site("s", .Some("out"), false)?
         assert !std.sys.Fs.exists("out/tags/index.html")?
@@ -688,7 +688,7 @@ test "without a blog and posts, the page of tags stays when anything links to it
         ("content/docs/index.md", "---\ntitle: Docs\n---\n[Tags](../tags/)\n"),
         ("site.yaml", "title: T\nbase_url: https://x.y\nblog_path: \"\"\nnav:\n  - {title: Tags, url: /tags/}\n"),
     ] {
-        provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
             blogless_site()?
             build_test_write("s/$path", text)?
             build_site("s", .Some("out"), false)?

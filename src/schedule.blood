@@ -1,0 +1,134 @@
+/// Pages that go online by themselves. A draft with `publish_at` is published by the first build after that time.
+namespace redpen
+
+/// The frontmatter field.
+const PUBLISH_AT: str = "publish_at"
+
+const HOW_TO_SCHEDULE: str = "Write the date, the time, and its difference from UTC, as in `2027-01-05 09:00 -05:00`"
+
+/// The moment that `raw` names. It must have a date, a time, and an offset from UTC: a guess at a part that
+/// is missing could put a page online too early.
+priv fn exact_time(raw: str) -> Option<WrittenDate> {
+    let core = raw.trim()
+    let .Some(iso) = date_iso_prefix(core) else { return .None }
+    if core.len() < 12u64 || (core.byte(10u64) != ' ' && core.byte(10u64) != 'T' && core.byte(10u64) != 't') { return .None }
+    let rest = core[11u64..core.len()].trim().clone()
+    let end: u64 = 0u64
+    while end < rest.len() && (is_ascii_digit(rest.byte(end)) || rest.byte(end) == ':' || rest.byte(end) == '.') { end += 1u64 }
+    if rest[end..rest.len()].trim().is_empty() { return .None }
+    date_iso_time(iso, rest)
+}
+
+/// When the draft with these fields goes online. Nothing for a page that is no draft, or without a time that can be read.
+priv fn publish_time(data: Value) -> Option<WrittenDate> {
+    if !value_bool_or(data, "draft", false) { return .None }
+    exact_time(value_text(value_get(data, PUBLISH_AT)))
+}
+
+/// Whether the page with these fields is a draft at `now`.
+priv fn is_draft_at(data: Value, now: std.time.Timestamp) -> bool {
+    value_bool_or(data, "draft", false) && !(if publish_time(data) is .Some(t) { t.at <= now } else { false })
+}
+
+/// Take a page whose time has come as published.
+priv fn settle_time(mut d: Doc, now: std.time.Timestamp) {
+    if d.draft && d.publish_at is .Some(t) && t.at <= now { d.draft = false }
+}
+
+priv fn settle_schedule(mut docs: Vec<Doc>, now: std.time.Timestamp) { for i in 0u64..docs.len() { settle_time(mut docs[i], now) } }
+
+/// The pages of `docs` that are published at `now`, or all with `include_drafts`.
+priv fn published_at(move docs: Vec<Doc>, include_drafts: bool, now: std.time.Timestamp) -> Vec<Doc> {
+    settle_schedule(mut docs, now)
+    filter_published(docs, include_drafts)
+}
+
+/// A moment after every time that a page can have.
+priv fn end_of_time() -> std.time.Timestamp { std.time.Timestamp { ns: i64.MAX } }
+
+/// Whether the page waits for its time.
+priv fn is_waiting(d: Doc) -> bool { d.draft && d.publish_at.is_some() }
+
+/// The time of `d` in UTC, for programs.
+priv fn waiting_time(d: Doc) -> str { if d.draft && d.publish_at is .Some(t) { std.time.format_rfc3339(t.at) } else { "" } }
+
+/// What is wrong with the times of `docs`.
+priv fn schedule_problems(cfg: SiteConfig, docs: [Doc]) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for d in docs {
+        if !value_bool_or(d.extra, "draft", false) || d.publish_at.is_some() { continue }
+        let given = value_text(value_get(d.extra, PUBLISH_AT)).trim().clone()
+        if !given.is_empty() { out.push("${doc_file(cfg, d)}: `$PUBLISH_AT: $given` is no exact time, so the page stays a draft. $HOW_TO_SCHEDULE") }
+    }
+    out
+}
+
+/// Pages with a time ahead that are online already, because they are no drafts.
+priv fn schedule_warnings(cfg: SiteConfig, docs: [Doc], now: std.time.Timestamp) -> Vec<AuditWarning> {
+    let out: Vec<AuditWarning> = Vec.new()
+    for d in docs {
+        if value_bool_or(d.extra, "draft", false) { continue }
+        if exact_time(value_text(value_get(d.extra, PUBLISH_AT))) is .Some(t) && t.at > now {
+            out.push(AuditWarning { message: "`$PUBLISH_AT` holds back only drafts, so this page is on the site already. Add `draft: true` to let it wait", pages: [doc_file(cfg, d)] })
+        }
+    }
+    out
+}
+
+/// What would make the build fail once the waiting pages of `content` go online, when nobody is there to see it.
+/// `names` are the static files.
+priv fn later_problems(root: str, cfg: SiteConfig, ts: TemplateSet, content: SiteContent, names: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+    let out: Vec<str> = Vec.new()
+    let waiting = content.every().filter({ d => is_waiting(d) })
+    if waiting.is_empty() { return out }
+    for d in waiting { if d.url != "/" && !ts.templates.contains(d.template) { out.push("${doc_label(d)} uses missing template `${d.template}`") } }
+    let later = load_site(root, false, true)?
+    out.append_move(site_problems(later))
+    if cfg.post_fields_problems.is_empty() { out.append_move(post_field_problems(cfg, later.posts)) }
+    if out.is_empty() && planned_conflict(planned_paths(later, build_jobs(later)), names) is .Some(why) { out.push(why) }
+    for i in 0u64..out.len() { out[i] = "when the scheduled pages go online: ${out[i]}" }
+    out
+}
+
+/// The pages that wait for their time, soonest first, and the last time that has passed.
+priv struct Schedule {
+    waiting: Vec<Doc>
+    latest: Option<std.time.Timestamp>
+}
+
+priv fn schedule_of(docs: Vec<Doc>) -> Schedule {
+    let out = Schedule { waiting: Vec.new(), latest: .None }
+    for d in docs {
+        let .Some(t) = d.publish_at else { continue }
+        if d.draft { out.waiting.push(d.clone()) } else if out.latest is .None || (out.latest is .Some(last) && last < t.at) { out.latest = .Some(t.at) }
+    }
+    out.waiting.sort_by { a, b => {
+        let (x, y) = (waiting_time(a), waiting_time(b))
+        if x < y || (x == y && a.url < b.url) { .Less } else if x == y && a.url == b.url { .Equal } else { .Greater }
+    } }
+    out
+}
+
+priv fn schedule_json(cfg: SiteConfig, s: Schedule) -> str {
+    let m: Map<str, Value> = Map.new()
+    m.insert("latest", if s.latest is .Some(t) { Value.Str(std.time.format_rfc3339(t)) } else { .Null })
+    let items: Vec<Value> = Vec.new()
+    for d in s.waiting {
+        let one: Map<str, Value> = Map.new()
+        one.insert("publish_at", Value.Str(waiting_time(d)))
+        one.insert("title", Value.Str(d.title.clone()))
+        one.insert("url", Value.Str(d.url.clone()))
+        one.insert("file", Value.Str(doc_file(cfg, d)))
+        items.push(Value.Map(one))
+    }
+    m.insert("waiting", Value.List(items))
+    value_json(Value.Map(m))
+}
+
+/// The time of a page as its writer wrote it.
+priv fn schedule_text(s: Schedule) -> str {
+    if s.waiting.is_empty() { return "Nothing is scheduled\n" }
+    let out = ""
+    for d in s.waiting { out.push("${value_text(value_get(d.extra, PUBLISH_AT)).trim()}  ${d.url}  ${d.title}\n") }
+    out
+}

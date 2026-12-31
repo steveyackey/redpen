@@ -21,7 +21,7 @@ function searchIndex() {
       title: wordsOf(doc.title),
       labels: wordsOf([...doc.tags, ...doc.categories, doc.series ?? '', doc.kind === 'doc' ? sectionName(doc.section) : ''].join(' ')),
       path: wordsOf(doc.path.replace(/\.md$/, '') + ' ' + doc.url),
-      more: ' ' + doc.kind + (doc.draft ? ' drafts' : '') + (doc.date ? ' ' + doc.date + ' ' + MONTHS[Number(doc.date.slice(5, 7)) - 1]?.toLowerCase() : ''),
+      more: ' ' + doc.kind + (waits(doc) ? ' scheduled' : doc.draft ? ' drafts' : '') + (doc.date ? ' ' + doc.date + ' ' + MONTHS[Number(doc.date.slice(5, 7)) - 1]?.toLowerCase() : ''),
     })) };
   }
   return indexed.entries;
@@ -84,7 +84,8 @@ function filters() {
   const docs = app.site.docs.filter((doc) => doc.state !== 'missing');
   const years = [...new Set(docs.filter((doc) => doc.kind === 'post' && doc.date).map((doc) => doc.date.slice(0, 4)))].sort().reverse();
   return [
-    { label: 'Drafts', keep: (doc) => doc.draft && doc.state !== 'missing' },
+    { label: 'Drafts', keep: (doc) => doc.draft && !waits(doc) && doc.state !== 'missing' },
+    { label: 'Scheduled', keep: (doc) => waits(doc) && doc.state !== 'missing' },
     { label: 'Not translated', keep: (doc) => doc.state === 'missing' },
     { label: 'Outdated', keep: (doc) => doc.state === 'outdated' },
     { label: 'Posts', keep: (doc) => doc.kind === 'post' },
@@ -149,7 +150,7 @@ let scrolledTo = null;
 const groupOf = (doc) => doc.kind === 'doc' ? 'doc/' + doc.section : doc.kind;
 
 /** What a row says about its page, unless the list is about just that. */
-const stateNotes = (doc) => [doc.state === 'missing' ? 'Not translated' : doc.draft ? 'Draft' : '', doc.state === 'outdated' ? 'Outdated' : ''].filter((note) => note && note !== filter && note + 's' !== filter);
+const stateNotes = (doc) => [doc.state === 'missing' ? 'Not translated' : waits(doc) ? 'Scheduled' : doc.draft ? 'Draft' : '', doc.state === 'outdated' ? 'Outdated' : ''].filter((note) => note && note !== filter && note + 's' !== filter);
 
 /** A page that the listed language lacks. A click asks, and makes nothing. */
 const missingRow = (doc, className, ...content) => h('button', { className: 'page missing' + className, title: doc.path, disabled: !!chosenPages, 'aria-haspopup': 'dialog', onclick: () => askTranslate(doc) }, ...content);
@@ -423,14 +424,16 @@ function welcome() {
   drawUndo();
   const { recent } = app.site;
   const docs = app.site.docs.filter(isThere);
-  const drafts = docs.filter((doc) => doc.draft);
+  const drafts = docs.filter((doc) => doc.draft && !waits(doc));
+  const next = docs.filter(waits).sort((a, b) => Date.parse(a.publish_at) - Date.parse(b.publish_at));
   const edited = recent.map((path) => docs.find((doc) => doc.path === path)).filter((doc) => doc && !doc.draft).slice(0, 6);
-  const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, doc.title || 'Untitled')), more) : null;
+  const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, doc.title || 'Untitled', waits(doc) ? h('small', {}, inShort(new Date(doc.publish_at))) : null)), more) : null;
   box.replaceChildren(...[
     updateLine(),
     online.message ? h('div', {}, h('p', { className: 'muted' }, 'The editor can’t put the site online: ' + plainWords(online.message))) : null,
     h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, app.language ? 'Nothing is in ' + languageName(app.language) + ' yet. Choose a page in the list to translate it.' : 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length || app.language ? 'Write something new' : 'Write the first page'))),
     list('Drafts', drafts.slice(0, 6), drafts.length > 6 && docs.length >= FILTER_FROM ? h('button', { className: 'quiet', onclick: () => { document.body.classList.remove('no-sidebar'); setFilter('Drafts'); $('show').focus(); } }, 'All ' + drafts.length + ' drafts') : null),
+    list('Goes online next', next.slice(0, 6)),
     list('Last edited', edited),
     h('div', {}, h('button', { className: 'quiet', onclick: () => colorsDialog() }, 'Editor colors…'))].filter(Boolean));
 }

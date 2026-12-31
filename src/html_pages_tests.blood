@@ -4,7 +4,7 @@ namespace redpen
 const HP_PAGE: str = "---\ntitle: Pricing\ndescription: What it costs\n---\n<style>.plans{color:red}</style>\n<section class=\"plans\">\n\n    <h2 id=\"plans\">Plans *now*</h2>\n    <a href=\"about.md#x\">Ab<b>out</b> us</a> {{ page.title }}\n<!-- hidden note <h2 id=\"gone\">hidden note</h2> -->\n<script>secretcode('<a href=\"about.md\">x</a>')</script>\n</section>\n"
 
 test "html pages: the file is the content of a page in the site's design" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         for base in ["https://t.example", "https://t.example/team"] {
             let root = if base.ends_with("team") { "/b" } else { "/a" }
             let at = if base.ends_with("team") { "/team" } else { "" }
@@ -38,7 +38,7 @@ test "html pages: the file is the content of a page in the site's design" {
 }
 
 test "html pages: the home page in HTML, a page in a folder, and Markdown pages after them" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
         std.sys.Fs.remove("/s/content/pages/index.md")?
         let table = "<table><tr><td>Outer<table><tr><td>Inner</td></tr></table></td></tr></table>"

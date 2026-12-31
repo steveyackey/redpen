@@ -26,6 +26,7 @@ const STATES = { new: 'New', changed: 'Changed', gone: 'Removed' };
 /** The pages that the last answer named, of all versions of the docs. */
 let namedPages = {};
 const draftAt = (path) => namedPages[path]?.draft;
+const waitAt = (path) => waits(namedPages[path]) ? 'Goes online ' + inShort(new Date(namedPages[path].publish_at)) : '';
 const nameOf = (path) => (namedPages[path] ?? app.site.docs.find((doc) => doc.path === path))?.title || path;
 
 /** The window that puts the site online. With a draft open, that one is published too. */
@@ -38,7 +39,7 @@ async function publishDialog() {
   const wait = (text) => { show(h('p', { className: 'muted', role: 'status' }, text)); close.focus(); };
   const names = (paths) => h('ul', {}, paths.map((path) => h('li', {}, nameOf(path))));
   const again = (label) => h('div', { className: 'actions' }, h('button', { className: 'primary', onclick: () => look() }, label));
-  const draft = app.doc?.fields.draft ? app.doc.path : null;
+  const draft = app.doc && stateOf(app.doc.fields) === 'Draft' ? app.doc.path : null;
   /** The draft that is published too, unless Git ignores it. */
   let page = draft;
   const saved = async () => {
@@ -61,7 +62,7 @@ async function publishDialog() {
   function showList(list, before) {
     page = list.ignored.includes(draft) ? null : draft;
     const files = list.files.filter((one) => one.path !== page);
-    const row = ({ path, state }) => h('li', {}, h('span', { className: 'what' }, nameOf(path), nameOf(path) === path ? null : h('small', {}, path)), h('small', {}, draftAt(path) ? 'Stays a draft' : STATES[state]));
+    const row = ({ path, state }) => h('li', {}, h('span', { className: 'what' }, nameOf(path), nameOf(path) === path ? null : h('small', {}, path)), h('small', {}, waitAt(path) || (draftAt(path) ? 'Stays a draft' : STATES[state])));
     const ignored = list.ignored.length ? h('div', {}, h('p', {}, 'Git was told to ignore these pages, so they stay on this computer:'), names(list.ignored)) : null;
     if (!files.length && !page && !list.others.length) return show(before, h('p', {}, 'Everything is online.'), ignored);
     const needs = page && app.doc?.path === page ? fieldProblems().filter(({ missing, wrong }) => missing || wrong.length).map(({ name }) => words(name)) : [];
@@ -71,7 +72,7 @@ async function publishDialog() {
       list.others.length ? h('div', {}, h('p', {}, 'Somebody already committed these other files, so they go along:'), names(list.others)) : null,
       needs.length ? h('p', {}, '“' + nameOf(page) + '” still needs: ' + needs.join(', ') + '.') : null,
       ignored,
-      files.some((one) => draftAt(one.path)) ? h('p', { className: 'muted' }, 'A draft is not on the site. Its text goes to Git with the rest, and whoever can see your repository can read it there.') : null,
+      files.some((one) => draftAt(one.path)) ? h('p', { className: 'muted' }, 'A draft or a scheduled page is not on the site yet. Its text goes to Git with the rest, and whoever can see your repository can read it there.') : null,
       app.broken?.length ? h('p', { className: 'muted' }, 'The site has ' + app.broken.length + (app.broken.length === 1 ? ' broken link.' : ' broken links.')) : null,
       h('div', { className: 'actions' }, go));
     go.focus();
@@ -81,7 +82,7 @@ async function publishDialog() {
     wait('Going online. You can go on writing.');
     try {
       let { token } = list;
-      if (page && app.doc?.path === page && app.doc.fields.draft) {
+      if (page && app.doc?.path === page && stateOf(app.doc.fields) === 'Draft') {
         app.setDraft(false, true);
         drawDetails();
         if (!await saved()) return;

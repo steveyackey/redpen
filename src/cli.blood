@@ -30,7 +30,7 @@ Commands:
                                                Keep the docs of now as version OLD, and start NAME
   new translation CODE [PAGE] [--json] [DIR]
                                                Start a language, or copy PAGE to translate it
-  list [DIR] [--json]                         List posts, pages, and docs
+  list [DIR] [--scheduled] [--json]           List posts, pages, and docs, or those that wait for their time
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan
   skill print [FILE]                           Print the embedded redpen agent skill, or one of its files
@@ -52,6 +52,7 @@ Options:
   --host [ADDR]   Let other devices reach `serve` and `edit`: listen on ADDR, or on all addresses
   --allowed-hosts NAMES
                   Also answer to these host names (comma-separated; .example.com covers all below it)
+  --scheduled     List only what goes online by itself, soonest first
   --drafts        Include draft documents in builds, previews, and search
   --hooks         Run the programs that `hooks` in site.yaml names without asking
   --allow-publish Ask in the terminal whether the editor may put the site online through Git
@@ -371,7 +372,7 @@ pub struct SiteContent {
 }
 
 /// `ts` holds the custom components, which search needs for the words on a page.
-priv fn load_site_content(root: str, cfg: SiteConfig, ts: TemplateSet) -> SiteContent needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+priv fn load_site_content(root: str, cfg: SiteConfig, ts: TemplateSet) -> SiteContent needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     let Loaded { posts, pages, docs, translations } = load_folders(root, cfg, ts, true)?
     let others: Vec<Doc> = Vec.new()
     for list in move translations { others.append_move(list) }
