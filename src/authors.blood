@@ -1,0 +1,71 @@
+/// Who wrote a page: `author` in its frontmatter, with what `authors` in `site.yaml` says about them.
+namespace redpen
+
+/// The entries of `authors` by name. A site may have had a key of that name in another form, so what is no
+/// author is skipped.
+priv fn read_authors(v: Value) -> Map<str, Value> {
+    let out: Map<str, Value> = Map.new()
+    let .List(items) = v else { return out }
+    for item in items {
+        let name = author_name(item)
+        if !name.is_empty() && !out.contains(name) { out.insert(name, item.clone()) }
+    }
+    out
+}
+
+/// A name alone, or the `name` of an entry with more.
+priv fn author_name(v: Value) -> str {
+    match v {
+        .Map(_) => value_text(value_get(v, "name")).trim().clone(),
+        _ => value_text(v).trim().clone(),
+    }
+}
+
+/// An address of the site from its top, or one elsewhere. Empty when a link must not have it.
+priv fn author_address(url: str) -> str {
+    let given = url.trim().clone()
+    if given.is_empty() || !sc_safe_url(given) { return "" }
+    if has_url_scheme(given) || given.starts_with("/") || given.starts_with("#") { return given }
+    "/${if given.starts_with("./") { given[2..given.len()].clone() } else { given }}"
+}
+
+/// The authors of a page as `[{name, url, image, permalink, ...}]`, with whatever else their entry has.
+priv fn author_links(cfg: SiteConfig, extra: Value) -> Value {
+    let written = value_get(extra, "author")
+    let given: Vec<Value> = if written is .List(items) { items.clone() } else { [written.clone()] }
+    let out: Vec<Value> = Vec.new()
+    let seen: Set<str> = Set.new()
+    for v in given { add_author(cfg, v, mut seen, mut out) }
+    if out.is_empty() { add_author(cfg, Value.Str(cfg.author.clone()), mut seen, mut out) }
+    Value.List(out)
+}
+
+priv fn add_author(cfg: SiteConfig, v: Value, mut seen: Set<str>, mut out: Vec<Value>) {
+    let name = author_name(v)
+    if name.is_empty() || !seen.insert(name.clone()) { return }
+    let entry = cfg.authors.lookup(name) ?? v.clone()
+    let m: Map<str, Value> = if entry is .Map(known) { known.clone() } else { Map.new() }
+    let url = author_address(value_str_or(entry, "url", ""))
+    m.insert("name", Value.Str(name))
+    // The main site has the pages that a language has no translation of.
+    m.insert("permalink", Value.Str(image_link(cfg.files_url, url)))
+    m.insert("url", Value.Str(url))
+    m.insert("image", Value.Str(author_address(value_str_or(entry, "image", ""))))
+    out.push(Value.Map(m))
+}
+
+/// What lists show of the post `d`, with its authors when a template asks for those of a post in a list.
+priv fn summary_with_authors(cfg: SiteConfig, ts: TemplateSet, d: Doc) -> Value {
+    let summary = doc_summary_value(d, cfg)
+    if !ts.lists_authors { return summary }
+    map_value_put(summary, "author_links", author_links(cfg, d.extra))
+}
+
+/// Tell a template who wrote its page. That is not in `page`, where the frontmatter of a site may have the name.
+priv fn tell_authors(b: SiteBuild, mut ctx: Map<str, Value>) {
+    if !b.ts.mentions("author_links") { return }
+    let page = ctx.lookup("page") ?? .Null
+    // A page that redpen makes up, such as that of a tag, has no source and no author.
+    if value_get(page, "source") is .Null { return }
+    ctx.insert("author_links", author_links(b.cfg, page))
+}

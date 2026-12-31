@@ -2,7 +2,7 @@
 title: "Blogs"
 description: "Posts, pagination, tags, topics, archive pages, related posts, and series in redpen."
 order: 6
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 Blogs use the same pipeline as docs: Markdown with frontmatter, HTML templates, deterministic ordering, and the same derived outputs. Posts are optional; a docs-only site can set `blog_path: ""` and `feed_path: ""`.
@@ -30,6 +30,10 @@ series_order: 1
 - `feed_path: ""` disables the RSS feed.
 - Post pages get JSON-LD `BlogPosting` and `article:published_time`, `article:modified_time` (when `updated` is set), and `article:tag` meta tags in the default theme.
 - Extras such as `readTime` and `tagColor` stay available on `page.<key>`.
+
+## Several authors
+
+Name who wrote a post with `author: Ann Lee`, or `author: [Ann Lee, Bob Ray]`. With [`authors`](../reference/site-config.md#authors) in `site.yaml`, the post shows their photos and links to them. To make sure that every post has an author, a category, or a field of your own, see [Fields of your posts](../reference/site-config.md#fields-of-your-posts).
 
 ## Pagination
 

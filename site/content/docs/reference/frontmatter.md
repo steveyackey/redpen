@@ -2,7 +2,7 @@
 title: "Frontmatter reference"
 description: "Every YAML frontmatter field for posts, pages, and docs in redpen, including defaults, aliases, scope, and template exposure."
 order: 2
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a map; recognized fields drive URLs, sorting, listings, docs navigation, and output behavior, while every unknown key is preserved and exposed to templates as `page.<key>`.
@@ -37,7 +37,7 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `image` | string | `""` | all | Social card for `og:image`, `twitter:image`, and JSON-LD: a path from the site root (`/images/card.png`) or a URL. Templates get the absolute form as `page.image_url`; pages without one use `image` from `site.yaml` |
 | `image_alt` | string | `""` | all | Description of `image` for `og:image:alt` |
 | `robots` | string | `""` | all | Content of the robots meta tag, such as `noindex` or `nosnippet`. `noindex` also removes the page from the sitemap. See [Keep a page out](../guides/seo-and-agents.md#keep-a-page-out) |
-| `author` | string | `site.author` | all | Per-page author; the default theme's `BlogPosting` uses `page.author` when set |
+| `author` | string or list | `site.author` | all | Who wrote the page: a name, or several as `[Ann Lee, Bob Ray]`. Posts show them, with the photo and link that [`authors`](site-config.md#authors) has. Templates get them as `author_links` |
 | `raw_html` | bool | `false` | all | Set to `true` to enable raw HTML in the Markdown of a trusted document; never enable it for untrusted content |
 | `toc` | bool | config `toc` (`true`) | all | Set `false` to disable TOC extraction for this page. Global `toc: false` disables TOCs everywhere |
 | `llms` | bool | `true` | all | Set `false` to omit the page from `llms*.txt` and docs bundles |
@@ -165,7 +165,7 @@ The page still builds at its URL and has a Markdown mirror, but does not appear 
 
 ## Validation
 
-Run `redpen check` to validate YAML syntax, template references, and required templates before a build. `redpen build` reports the same YAML and template errors with file/line context where available. Frontmatter has no schema. Unknown fields are accepted and exposed to templates.
+Run `redpen check` to validate YAML syntax, template references, and required templates before a build. `redpen build` reports the same YAML and template errors with file/line context where available. Unknown fields are accepted and exposed to templates. To make a field of your posts required, or allow only some values, name it in [`post_fields`](site-config.md#fields-of-your-posts): `redpen check` then fails for a post that breaks the rule.
 
 ## Next
 

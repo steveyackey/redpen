@@ -36,10 +36,32 @@
 | `image`, `image_alt` | `""` | Social card for pages without their own |
 | `allow_raw_html` | `false` | Raw HTML in all Markdown for this build (security: trusted content only; prefer per-page `raw_html: true`/shortcodes) |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
+| `authors` | none | People who write posts; see [Authors and required fields](#authors-and-required-fields) |
+| `post_fields` | none | Fields that every post has, which are required, and what they may be; see the same part |
 
 Unknown keys are preserved and exposed to templates as `site.<key>`.
 
 The keys that set the look (`theme`, `nav`, `links`, `footer`, `logo`, `icon`) are in **Change the look** in `SKILL.md`.
+
+## Authors and required fields
+
+```yaml
+authors:
+  - name: Ann Lee               # as posts write it: author: Ann Lee, or [Ann Lee, Bob Ray]
+    image: /images/ann.jpg      # optional, like url; other keys are for templates
+    url: /about/ann/
+post_fields:                    # posts only, not pages or docs
+  author:
+    required: true              # its values are the names in authors
+  category:
+    required: true
+    values: [News, Guides]
+```
+
+- `redpen check` fails for a published post that breaks these rules, and names up to five files for each fault. `build`, `serve`, and `edit` go on without a word, so run `check` before you finish, and have the deploy workflow run it before `build`.
+- When `check` says that a value is missing, look for it in the post or ask. Don't make up an author, and don't take a rule out of `site.yaml` to get a `check` through.
+- `redpen new post` writes an empty line for each field: fill it.
+- When a site gets such a rule later, all older posts have to follow it. Find out what they have before you add it.
 
 ## Hooks
 
