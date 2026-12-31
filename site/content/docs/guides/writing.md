@@ -54,7 +54,7 @@ Accepted date inputs include ISO dates, RFC 3339 timestamps, RFC 822 dates, and 
 
 ## Markdown and headings
 
-redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, and fenced code blocks. Math such as `$x^2$` is not supported; redpen treats it as ordinary text.
+redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, [footnotes](#footnotes), and fenced code blocks. Math such as `$x^2$` is not supported; redpen treats it as ordinary text.
 
 Write the language after the opening fence, and the code gets its colors when the site is built, without JavaScript:
 
@@ -84,6 +84,25 @@ Some **bold**, *italic*, and `inline code`.
 Heading ids come from `pkg/md`. Punctuation and repeated hyphens can produce different slugs than other generators, so after migrating content run `redpen audit`; it reports stale `#fragment` links.
 
 To choose the id yourself, for example to keep an address that other sites link to, write it at the end of the heading: `## Set it up {#setup}`. It does not show on the page, in the table of contents, or in search. An id has no spaces, quotes, or `<>&#{}` in it. To end a heading with such text instead, write `\{#setup}`.
+
+## Footnotes
+
+Write `[^1]` where the number goes, and the note on a line of its own, anywhere on the page:
+
+```markdown
+Plain pages load fast.[^1] They also last.[^archive]
+
+[^1]: On a slow phone too.
+[^archive]: The first web page still opens today.
+
+    A second paragraph of a note is indented by four spaces.
+```
+
+The page shows numbers in the order of the text, whatever the names in the file are, so you never have to renumber. The notes stand at the end of the page, each with a link back to its number. The same `[^1]` can be used several times.
+
+A `[^1]` without a note stays as you wrote it, and a note without a number is not shown. `redpen check` tells you about both.
+
+Excerpts and search have the text without the numbers; search also finds the words of the notes. Notes work inside callouts and other components, and a component works in a note. In [`redpen edit`](editor.md#footnotes), type `/footnote`.
 
 ## Excerpts and reading time
 

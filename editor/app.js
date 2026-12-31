@@ -1374,6 +1374,61 @@ function editLink() {
   input.select();
 }
 
+/** Write the note of a number right there. */
+function editNote(piece, fresh = false) {
+  linking = true;
+  closeMenu(true);
+  let note = noteOf(piece);
+  let written = note ? noteText(note) : '';
+  let timer;
+  let last = Promise.resolve();
+  const area = h('textarea', { rows: 3, value: written, placeholder: 'Write the footnote', 'aria-label': 'Footnote' });
+  const save = () => {
+    clearTimeout(timer);
+    const text = area.value.trim();
+    if (text === written || !piece.isConnected) return;
+    written = text;
+    note = noteOf(piece) ?? newNote(piece.dataset.rpNote);
+    const { path } = app.doc;
+    last = last.then(() => app.doc?.path === path && fillNote(note, text)).catch((error) => toast('The footnote was not changed. ' + error.message));
+  };
+  const close = (back) => {
+    if (!linking) return;
+    linking = false;
+    hideTools();
+    if (back && piece.isConnected) { frame.contentWindow.focus(); caretBehind(piece); }
+    if (fresh && !area.value.trim()) removeNote(piece); else save();
+  };
+  const remove = h('button', { type: 'button', onmousedown: (event) => event.preventDefault(), onclick: () => {
+    linking = false;
+    clearTimeout(timer);
+    hideTools();
+    frame.contentWindow.focus();
+    if (piece.isConnected) caretBehind(piece);
+    removeNote(piece);
+  } }, 'Remove');
+  area.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 500); });
+  area.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) { event.preventDefault(); close(true); }
+  });
+  area.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== area && area.isConnected) close(false); }, 150));
+  placeTools(inWindow(piece.getBoundingClientRect()), [h('div', { className: 'note' }, area, h('div', {}, h('small', {}, 'Enter to finish, Shift+Enter for a new line'), remove))]);
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+}
+canvas.onNote = (piece) => editNote(piece);
+/** The last number of a note is gone, so the page does not show the note any more. */
+canvas.onLostNotes = (keys) => {
+  const { path } = app.doc;
+  toast(keys.length === 1 ? 'The number of a footnote is gone. Its note is still at the end of the page.' : 'The numbers of ' + keys.length + ' footnotes are gone. The notes are still at the end of the page.', { label: 'Delete the note' + (keys.length > 1 ? 's' : ''), run: () => {
+    if (app.doc?.path !== path || app.mode !== 'visual') return;
+    const used = new Set(notePieces().map((piece) => noteKey(piece.dataset.rpNote)));
+    for (const note of noteBlocks()) if (keys.includes(noteKey(note.dataset.rpNote)) && !used.has(noteKey(note.dataset.rpNote))) note.remove();
+    changed();
+  } });
+};
+
 // ---- Inserting -----------------------------------------------------------
 
 function insertItems() {
@@ -1385,7 +1440,7 @@ function insertItems() {
   return [
     block('Heading', key('## '), turn('h2'), 'h2 title'), block('Smaller heading', '### ', turn('h3'), 'h3'),
     block('Bulleted list', '- ', turn('ul'), 'ul bullets'), block('Numbered list', '1. ', turn('ol'), 'ol'), block('Checklist', '[] ', turn('todo'), 'todo tasks'),
-    block('Quote', '> ', turn('quote'), 'blockquote'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
+    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
     { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },
@@ -1534,7 +1589,8 @@ canvas.onSlash = (block, range) => {
         if (now.startContainer.nodeType === 3 && at >= left) { now.startContainer.deleteData(at - left, left); break; }
         page.execCommand('delete');
       }
-      if (!block.childNodes.length || !block.textContent) block.replaceChildren(page.createElement('br'));
+      if (block.childNodes.length && block.textContent) return;
+      block.replaceChildren(page.createElement('br'));
       placeCaret(block, true);
     },
   });

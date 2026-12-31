@@ -7,7 +7,8 @@ priv fn ed_join(body: Value) -> str {
         for b in blocks {
             out.push(value_str_or(b, "gap", ""))
             let inner = value_get(b, "inner")
-            if inner is .Null {
+            // The text of a note is indented in the file and not in its blocks, so an untouched note is its own source.
+            if inner is .Null || value_str_or(b, "kind", "") == "note" {
                 out.push(value_str_or(b, "src", ""))
             } else {
                 out.push("${value_str_or(b, "open", "")}${ed_join(inner)}${value_str_or(b, "close", "")}")
@@ -42,6 +43,8 @@ test "editor: joining blocks gives the exact source back" {
         ("- item\n\n  {{< callout >}}\n  in list\n  {{< /callout >}}\n", "source"),
         ("Press {{< kbd >}}K{{< /kbd >}} and {{< nope >}}.\n\n<div>raw</div>\n", "para raw"),
         ("café — “ok”\n\n- ünï\n", "para list"),
+        ("[^b]: First.\n\nA[^1] b[^b].\n[^1]: Note *x*.\n\n    more\n\n\nEnd [x].\n\n[x]: /y\n", "note para note para hidden"),
+        ("{{< callout >}}\nIn[^1]\n\n[^1]: one\n{{< /callout >}}\n\n[^2]:\n    {{< callout >}}\n    x\n    {{< /callout >}}\n", "shortcode note"),
     ]
     let grid = edit_blocks(cases[10].0, false, none)
     assert value_get(grid, "blocks") is .List(top) && ed_kinds(value_get(top[0], "inner")) == "shortcode shortcode"
@@ -344,4 +347,20 @@ test "editor: a byte order mark stays the first thing in a file" {
     assert set_fields("\u{feff}---\ntitle: A\n---\n", set)? == .Some("\u{feff}---\ntitle: A\ndraft: true\n---\n")
     set.insert("draft", .Null)
     assert set_fields("\u{feff}", set)? == .Some("\u{feff}")
+}
+
+test "editor: a footnote is a piece of its paragraph, and its note a block" {
+    let ts = TemplateSet.new()
+    ts.marking = true
+    let body = edit_blocks("A[^One] `[^one]` \\[^one] [^x].\n\n[^one]: Note.\n", false, ts)
+    let assert .List(blocks) = value_get(body, "blocks")
+    let html = value_str_or(blocks[0], "html", "")
+    std.test.assert_eq(html, html.trim(), "<p>A<rp-inline data-rp-md=\"[^One]\" data-rp-note=\"One\" contenteditable=\"false\"><sup class=\"footnote-ref\">One</sup></rp-inline> <code>[^one]</code> [^one] <rp-inline data-rp-md=\"[^x]\" data-rp-note=\"x\" contenteditable=\"false\"><sup class=\"footnote-ref\">x</sup></rp-inline>.</p>")
+    assert value_str_or(blocks[1], "open", "") == "[^one]: " && value_str_or(blocks[1], "note", "") == "one"
+    // Its own blocks have the text without the indent.
+    let assert .List(long) = value_get(edit_blocks("[^1]: a\n\n    b\n\n        code\n", false, ts), "blocks")
+    assert ed_join(value_get(long[0], "inner")).trim_end() == "a\n\nb\n\n    code"
+    // A part of a page knows the names of the rest.
+    assert value_json(edit_blocks_beside("B[^one]", ["one"], false, ts)).contains("data-rp-note")
+    assert !value_json(edit_blocks("B[^one]", false, ts)).contains("data-rp-note")
 }

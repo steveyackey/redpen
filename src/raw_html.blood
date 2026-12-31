@@ -18,8 +18,8 @@ const LITERAL_ID: str = "\u{fdd3}"
 
 priv fn without_raw_marks(body: str) -> str {
     // All begin with the same two bytes.
-    if !body.contains("\u{fdd0}") && !body.contains("\u{fdd1}") && !body.contains("\u{fdd2}") && !body.contains("\u{fdd3}") { return body.clone() }
-    body.replace("\u{fdd0}", "").replace("\u{fdd1}", "").replace("\u{fdd2}", "").replace("\u{fdd3}", "")
+    if !body.contains("\u{fdd0}") && !body.contains("\u{fdd1}") && !body.contains("\u{fdd2}") && !body.contains("\u{fdd3}") && !body.contains("\u{fdd4}") { return body.clone() }
+    body.replace("\u{fdd0}", "").replace("\u{fdd1}", "").replace("\u{fdd2}", "").replace("\u{fdd3}", "").replace("\u{fdd4}", "")
 }
 
 /// The name of the tag at `at`, after its `<` or `&lt;` and a slash, when it is one that is held back.

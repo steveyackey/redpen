@@ -15,7 +15,7 @@ redpen edit my-site -p 9000 --no-open
 ## Write
 
 - Click any text and type. Markdown shortcuts work: `#` for a heading, `-` for a list, `>` for a quote.
-- Press {{< kbd >}}/{{< /kbd >}} to insert a heading, list, table, code block, image, callout, or one of [your own components](components.md).
+- Press {{< kbd >}}/{{< /kbd >}} to insert a heading, list, table, code block, image, callout, [footnote](#footnotes), or one of [your own components](components.md).
 - Click into a code block to choose its language and title in the side panel. The list has every language that redpen [colors](writing.md), those of this page first. For a misspelled name, redpen offers the one you probably meant. There is no title field where the site shows no titles: in quotes, and in lists inside lists. When a list also has code that is only indented, use **Markdown** for both.
 - Type the title of a card, callout, or other component right where you see it. The side panel has the rest of its settings.
 - Paste from another page, a website, Google Docs, or Word: headings, lists, tables, links, bold, and italic come along, while colors and fonts stay behind. Code from VS Code or a web page becomes a code block, and cells from Google Sheets become a table. Links and images in what you copy still lead to the same place on a page in another folder. When you replace all the words of a link with plain text, it stays a link, and the same goes for bold and code. In the title, what you paste becomes a single line of plain text. To leave all formatting behind, paste with {{< kbd >}}Ctrl+Shift+V{{< /kbd >}} ({{< kbd >}}Cmd+Shift+V{{< /kbd >}} on a Mac). Words that you copy from a single line arrive in other programs as plain words, so a command in inline code works in a terminal; several blocks arrive as Markdown.
@@ -24,6 +24,15 @@ redpen edit my-site -p 9000 --no-open
 - Use **Markdown** in the top bar to edit the source, and **Visual** to come back.
 - A draft shows **Publish** in the top bar, which removes the draft mark. The page goes online the next time you build and deploy the site, or right away if you let the editor [put the site online](#put-the-site-online).
 - Changes save as you type. If a published page has `updated:`, changing its text, title, or description sets that date to today.
+
+## Footnotes
+
+Type `/footnote` right after a word and write the note in the box that opens. {{< kbd >}}Enter{{< /kbd >}} brings you back to your sentence. The number and the note at the end of the page take care of themselves: when you add, move, or delete a footnote, the others get their new numbers.
+
+- Click a number to change its note, or change the note at the end of the page.
+- **Remove** in the box takes out the number and its note. When you delete the number in the text, the editor offers to delete the note too.
+- Copied text brings its footnotes along, also to another page.
+- A number without a note, or a note without a number, is underlined. Click the number to write what is missing.
 
 ## Add images
 

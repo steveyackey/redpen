@@ -16,6 +16,13 @@ priv struct BlockRange {
 /// `{blocks, tail}` for a Markdown body.
 pub fn edit_blocks(src: str, unsafe_html: bool, ts: TemplateSet) -> Value { edit_region(src, "", 0u64, unsafe_html, ts) }
 
+/// The same for a part of a page that has footnotes with these names.
+priv fn edit_blocks_beside(src: str, notes: Vec<str>, unsafe_html: bool, ts: TemplateSet) -> Value {
+    let defs = ""
+    for name in notes { if note_start("[^$name]: .") is .Some(_) { defs.push("[^$name]: .\n\n") } }
+    edit_region(src, defs, 0u64, unsafe_html, ts)
+}
+
 priv fn text_is_blank(s: str) -> bool { s.trim().is_empty() }
 
 priv fn edit_line_start(src: str, at: u64) -> u64 {
@@ -122,6 +129,8 @@ priv fn push_markdown(src: str, from: u64, to: u64, joined: Vec<(u64, u64)>, def
         if r.kind.is_empty() { continue }
         let text = src[r.start..r.end]
         let html = render_markdown_with(if defs.is_empty() { text.clone() } else { "$text\n\n$defs" }, unsafe_html, ts)
+        // The notes are blocks of their own.
+        if find_from(html, 0u64, NOTES_OPEN) is .Some(at) { html = html[0u64..at].clone() }
         out.push(Value.Map(block_value(r.kind, text.clone(), src[gap_from..r.start].clone(), html)))
         gap_from = r.end
     }
@@ -148,8 +157,30 @@ priv fn close_run(src: str, tags: Vec<ScTag>, mut run: Vec<(u64, u64)>, mut cuts
     run.clear()
 }
 
+/// The notes from `from` to `to`, with what stands between them. Each is a block that holds the blocks of its text.
+priv fn push_notes(src: str, notes: Vec<Note>, to: u64, joined: Vec<(u64, u64)>, defs: str, depth: u64, unsafe_html: bool, ts: TemplateSet, mut from: u64, mut gap_from: u64, mut blocks: Vec<Value>) {
+    for note in notes {
+        if note.start < from || note.start >= to { continue }
+        let inside = for (a, b) in joined { if note.start < b && a < note.end { break true } } else { false }
+        if inside { continue }
+        push_markdown(src, from, note.start, joined, defs, unsafe_html, ts, mut gap_from, mut blocks)
+        let html = "<section class=\"rp-note\"><span class=\"rp-note-mark\" data-rp-chrome=\"\">${escape_html(note.label)}</span><div>$EDIT_SLOT</div></section>"
+        let m = block_value("note", src[note.start..note.end].clone(), src[gap_from..note.start].clone(), html)
+        m.insert("note", Value.Str(note.label.clone()))
+        m.insert("open", Value.Str(src[note.start..note.text_at].clone()))
+        m.insert("close", Value.Str(""))
+        m.insert("inner", edit_region(note.text, defs, depth + 1u64, unsafe_html, ts))
+        blocks.push(Value.Map(m))
+        gap_from = note.end
+        from = note.end
+    }
+}
+
 priv fn edit_region(src: str, outer_defs: str, depth: u64, unsafe_html: bool, ts: TemplateSet) -> Value {
-    let defs = "$outer_defs${link_definitions(src)}"
+    let notes = notes_in(src)
+    let defs = "$outer_defs${link_definitions(if notes.is_empty() { src } else { source_without_notes(src, notes) })}"
+    // Each block is rendered on its own, and has to know which notes there are.
+    for note in notes { defs.push("\n[^${note.label}]: .\n") }
     let tags = sc_scan_tags(src)
     let closes = sc_match_tags(tags, ts, false)
     let cuts: Vec<u64> = Vec.new()
@@ -162,6 +193,8 @@ priv fn edit_region(src: str, outer_defs: str, depth: u64, unsafe_html: bool, ts
         if tags[i].closing || !block || tags[i].start < pos { continue }
         let end = if closes[i] == u64.MAX { tags[i].end } else { tags[closes[i]].end }
         pos = end
+        // What stands in a note belongs to the note.
+        if for note in notes { if note.start <= tags[i].start && end <= note.end { break true } } else { false } { continue }
         // In running text a component is one piece of its paragraph.
         if ts.components.contains(tags[i].name) && !on_own_lines(src, tags[i].start, end) && !src[tags[i].start..end].contains("\n\n") { continue }
         if !run.is_empty() {
@@ -183,6 +216,7 @@ priv fn edit_region(src: str, outer_defs: str, depth: u64, unsafe_html: bool, ts
     let from: u64 = 0u64
     for i in cuts {
         let tag = tags[i]
+        push_notes(src, notes, tag.start, joined, defs, depth, unsafe_html, ts, mut from, mut gap_from, mut blocks)
         push_markdown(src, from, tag.start, joined, defs, unsafe_html, ts, mut gap_from, mut blocks)
         let close = closes[i]
         let end = if close == u64.MAX { tag.end } else { tags[close].end }
@@ -204,6 +238,7 @@ priv fn edit_region(src: str, outer_defs: str, depth: u64, unsafe_html: bool, ts
         gap_from = end
         from = end
     }
+    push_notes(src, notes, src.len(), joined, defs, depth, unsafe_html, ts, mut from, mut gap_from, mut blocks)
     push_markdown(src, from, src.len(), joined, defs, unsafe_html, ts, mut gap_from, mut blocks)
     let out: Map<str, Value> = Map.new()
     out.insert("blocks", Value.List(blocks))

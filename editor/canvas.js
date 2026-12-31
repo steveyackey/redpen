@@ -17,6 +17,8 @@ const canvas = {
   onOwnText: () => {},
   onLeave: () => {},
   onLeaving: () => {},
+  onNote: () => {},
+  onLostNotes: () => {},
 };
 
 const PAGE_STYLE = `
@@ -91,7 +93,7 @@ async function openPage(path, body, titles) {
   root.setAttribute('aria-label', 'Page content');
   root.setAttribute('aria-description', 'Press Escape, then Tab, to leave the text.');
   const style = page.createElement('style');
-  style.textContent = PAGE_STYLE;
+  style.textContent = PAGE_STYLE + NOTE_STYLE;
   page.head.append(style);
   fillPage(body);
   bindTitles(titles);
@@ -124,6 +126,7 @@ function fillPage(body) {
   if (body.blocks.length && body.tail === '') region.tail = '';
   root.replaceChildren(...buildBlocks(body.blocks));
   settle();
+  numberNotes();
 }
 
 /** Whether an element holds nothing but the mark for the content. */
@@ -141,6 +144,10 @@ function buildBlocks(blocks) {
       info.first = block.inner.blocks[0]?.gap ?? '\n';
       info.tail = block.inner.tail || '\n';
       if (!block.inner.blocks.length) info.first = info.tail = '\n';
+      if (block.kind === 'note') {
+        if (!block.inner.blocks.length) info.first = '';
+        info.tail = '';
+      }
     }
     blocksById.set(id, info);
     openLines(element);
@@ -163,11 +170,14 @@ function buildBlock(block) {
   let element = single ? nodes[0] : page.createElement('div');
   if (!single) element.append(...nodes);
   element = page.adoptNode(element);
-  if (block.kind === 'shortcode') {
-    element.dataset.rpName = block.name;
-    element.dataset.rpAttrs = JSON.stringify(block.attrs);
+  if (block.kind === 'shortcode' || block.kind === 'note') {
     element.contentEditable = 'false';
-    bindTexts(element, block);
+    if (block.kind === 'note') element.dataset.rpNote = block.note;
+    else {
+      element.dataset.rpName = block.name;
+      element.dataset.rpAttrs = JSON.stringify(block.attrs);
+      bindTexts(element, block);
+    }
     const slot = element.querySelector('rp-slot');
     if (block.open !== undefined && slot) {
       const host = slot.parentElement;
@@ -296,9 +306,10 @@ function settle() {
   for (const host of [root, ...root.querySelectorAll('[data-rp-host]')]) {
     if (![...host.children].some((child) => child.dataset.rpChrome === undefined)) host.append(emptyParagraph());
   }
-  const last = root.lastElementChild;
-  // Somewhere to write below a block that takes no text, or keeps its own.
-  if (last && takesNoText(last)) root.append(emptyParagraph());
+  // Somewhere to write below a block that takes no text, or keeps its own, but above the footnotes at the end.
+  const last = [...root.children].findLast((element) => element.dataset.rpNote === undefined);
+  if (!last) root.prepend(emptyParagraph());
+  else if (takesNoText(last)) last.after(emptyParagraph());
 }
 
 /** What counts although it has no text. */
@@ -638,6 +649,7 @@ function restore(step) {
   root.innerHTML = step.html;
   for (const node of root.querySelectorAll('.rp-picked, .rp-new')) node.classList.remove('rp-picked', 'rp-new');
   memory.write(step.extra);
+  numberNotes();
   typing = 0;
   putCaret(step.caret);
   canvas.onSelect(null);
@@ -661,6 +673,7 @@ function redo() {
 function changed(kind) {
   tidy();
   settle();
+  numberNotes(true);
   hint();
   remember(kind);
   canvas.onChange();
@@ -1145,6 +1158,15 @@ function inlineShortcut(range) {
     const match = pattern.exec(text);
     if (match) return make(text.length - match[1].length - size * 2, text.length, page.createElement(tag), match[1]);
   }
+  const note = /\[\^([^\s[\]]+)\]$/.exec(text);
+  if (note) {
+    // A pattern such as [^a-z] is text, unless a footnote has that name.
+    if (!/^\d+$/.test(note[1]) && !noteNames().some((name) => noteKey(name) === noteKey(note[1]))) return false;
+    const piece = newPiece(note[1]);
+    make(text.length - note[0].length, text.length, piece, '');
+    piece.replaceWith(newPiece(note[1]));
+    return true;
+  }
   const link = /(!?)\[([^\]]*)\]\(([^()\s]+)\)$/.exec(text);
   if (link) {
     const element = page.createElement(link[1] ? 'img' : 'a');
@@ -1168,7 +1190,7 @@ function onInput(event) {
   if (event.inputType === 'insertText' && block && !isCode(block)) {
     const before = event.data === ' ' && blockShortcut(block, range);
     if (before) return;
-    if (/[*_~`)]/.test(event.data ?? '') && inlineShortcut(range)) return changed();
+    if (/[*_~`)\]]/.test(event.data ?? '') && inlineShortcut(range)) return changed();
     if (event.data === '/' && /(^|\s)\/$/.test(textBefore(block, range)) && !elementAt(range.startContainer).closest('code, a')) {
       changed('typing');
       return canvas.onSlash(block, range);
@@ -1454,6 +1476,7 @@ function onPickedKey(event) {
     removeBlock(element);
   } else if (event.key === 'Enter') {
     event.preventDefault();
+    if (element.matches('rp-inline[data-rp-note]')) return canvas.onNote(element);
     const block = blockAt(element) ?? element;
     if (block !== element && block.textContent.replace(HOLDERS, '').trim()) return writeAfter(element);
     const p = emptyParagraph();
@@ -1532,7 +1555,7 @@ function changeTable(table, action, cell) {
 }
 
 /** The server's blocks for some Markdown, with raw HTML where this page allows it. */
-const rendered = (markdown, more = {}) => api('render', { markdown, raw_html: app.doc?.fields.raw_html === true, ...more });
+const rendered = (markdown, more = {}) => api('render', { markdown, raw_html: app.doc?.fields.raw_html === true, notes: noteNames(), ...more });
 
 /** Replace a block by new Markdown for it. */
 async function replaceBlock(element, markdown) {
@@ -1577,6 +1600,7 @@ function onClick(event) {
   const image = target.closest('img');
   if (image && !image.closest('[data-rp-md], [data-rp-chrome]')) return pick(image);
   const piece = target.closest('rp-inline');
+  if (piece?.dataset.rpNote !== undefined) { pick(piece); return canvas.onNote(piece); }
   if (piece) return pick(piece);
   const beside = titleBeside(event);
   if (beside) {

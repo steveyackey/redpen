@@ -97,7 +97,7 @@ pub fn toc_from_html(html_text: str) -> Vec<TocEntry> {
                         let close_tag = "</h${byte_to_str(b)}>"
                         if find_from(html_text, inner_start, close_tag) is .Some(close_idx) {
                             let inner = html_text[inner_start..close_idx]
-                            let stripped = toc_strip_tags(inner)
+                            let stripped = toc_strip_tags(without_note_numbers(inner.clone()))
                             let decoded = html.decode_entities(stripped)
                             let title = decoded.trim().clone()
                             let id_raw = match toc_attr_value(attrs, "id") {

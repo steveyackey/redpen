@@ -271,7 +271,8 @@ pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> st
     // `\{#id}` asks for nothing: it is text.
     let literal = body.contains("\\{#")
     let source = without_raw_marks(body)
-    let html = render_markdown_depth(if literal { edit_asked_ids(source, true) } else { source }, 0u64, unsafe_html, ts)
+    let ready = if literal { edit_asked_ids(source, true) } else { source }
+    let html = if ready.contains("[^") { render_with_notes(ready, unsafe_html, ts) } else { render_markdown_depth(ready, 0u64, unsafe_html, ts) }
     if literal { html = html.replace(LITERAL_ID, "") }
     // "Set up", "Set up", "Set up 1": the package numbers the second one, which gives the third the same id.
     let out = unique_heading_ids(if body.contains("{{<") { number_tabs(html) } else { html })
@@ -449,10 +450,14 @@ priv fn reader_copy_of(body: str, url: str, index_page: bool, raw_html: bool, ts
     let copy = if has_tags { reader_markdown(body, ts, true) } else { "" }
     let asks = body.contains("{#")
     let words: Option<str> = if has_tags || asks { .Some(without_asked_ids(if has_tags { reader_markdown(body, ts, false) } else { body.clone() })) } else { .None }
+    if body.contains("[^") {
+        let plain = without_note_marks(words ?? body, true)
+        if plain != body { words = .Some(plain) }
+    }
     if ts.copies && copy_links(if has_tags { copy } else { body }, url, index_page, raw_html, ts.copy_top, file_links) is .Some(linked) {
         return .Some(ReaderCopy { markdown: linked, words: words, before: .None })
     }
-    if has_tags || asks { .Some(ReaderCopy { markdown: if has_tags { copy } else { body.clone() }, words: words, before: .None }) } else { .None }
+    if has_tags || words is .Some(_) { .Some(ReaderCopy { markdown: if has_tags { copy } else { body.clone() }, words: words, before: .None }) } else { .None }
 }
 
 /// The Markdown of a page for its copy and the llms files.
@@ -517,7 +522,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
     } else if written {
         truncate_text(words[0..words.find("\n") ?? words.len()].clone(), excerpt_len)
     } else {
-        excerpt_from_markdown(body, excerpt_len)
+        excerpt_from_markdown(if body.contains("[^") { without_note_marks(body, false) } else { body }, excerpt_len)
     }
     let date_human = if ts.ui.is_empty() { di.human.clone() } else { ui_date(ts.ui, di.iso, di.human) }
     let read = if written { words.clone() } else { body.clone() }
