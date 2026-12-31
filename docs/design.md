@@ -33,6 +33,7 @@ Margins, padding, and gaps are multiples of 2 px. In the default theme, keep the
 | Line length | 85 characters at most, on average over a paragraph's full lines | A little over the 50 to 75 that [Baymard](https://baymard.com/blog/line-length-readability) found best, so tables and code have room |
 | A column of text | Everything in it starts and ends at the same two edges | Different widths in a column look like mistakes |
 | Text size and line height | 12 px at least; running text 1.5 at least | Our own limits |
+| Text size on phones | `text-size-adjust: 100%` on `html` | Safari on iPhones enlarges code with long lines without it |
 | Reader settings | Follow light or dark, reduced motion, more contrast, and forced colors | [NN/g on dark mode](https://www.nngroup.com/articles/dark-mode/) |
 
 ## Patterns
