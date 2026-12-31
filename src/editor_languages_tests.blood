@@ -174,11 +174,14 @@ priv fn el_pairs(p: Preview) -> Map<str, str> needs { std.sys.Fs } fails { std.s
 priv fn el_differences(a: Map<str, str>, b: Map<str, str>, pairs: Map<str, str>, gone: Vec<str>, other: str = "?") -> Vec<str> {
     let out: Vec<str> = Vec.new()
     for key in a.keys_view() {
-        let (was, now) = (a.lookup(key) ?? "", b.lookup(key) ?? "")
+        let was = a.lookup(key) ?? ""
+        let now = b.lookup(key) ?? continue
         // A page without a translation has the text of the original, which can't follow what moves in one language only.
         // There, a redirect to the same page is enough, also to it in the main language.
         if now.ends_with(" redirected") && el_number(now) == el_number(was) && !key.starts_with("en") && !pairs.contains(el_pair(key)) { continue }
-        if now == was || was == "$now redirected" || was.contains("nowhere") || !b.contains(key) || key.contains(other) || gone.contains(key[0u64..key.rfind(" ") ?? 0u64].clone()) || gone.contains(was.replace(" its part", "").replace(" no part", "").replace(" redirected", "")) { continue }
+        // A redirect to a page, and then to it in the language of the link, or without a redirect: no worse than before.
+        if was.ends_with(" redirected") && el_number(now) == el_number(was) && (was.starts_with("en") || !now.starts_with("en")) && !(was.contains(" its part") && now.contains(" no part")) { continue }
+        if now == was || was.contains("nowhere") || key.contains(other) || gone.contains(key[0u64..key.rfind(" ") ?? 0u64].clone()) || gone.contains(was.replace(" its part", "").replace(" no part", "").replace(" redirected", "")) { continue }
         out.push("$key: $was, then $now")
     }
     out.sort()

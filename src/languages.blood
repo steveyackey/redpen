@@ -443,9 +443,10 @@ priv fn language_site(b: SiteBuild, i: u64, move own: Vec<Doc>) -> SiteBuild nee
         cfg.blog_path = ""
         cfg.feed_path = ""
     }
-    keep_free_aliases(b, mut posts)
-    keep_free_aliases(b, mut pages)
-    keep_free_aliases(b, mut docs)
+    let all_aliases: Map<str, Vec<str>> = Map.new()
+    keep_free_aliases(b, mut posts, mut all_aliases)
+    keep_free_aliases(b, mut pages, mut all_aliases)
+    keep_free_aliases(b, mut docs, mut all_aliases)
     let ts = templates_in(b.ts, cfg.ui)
     let files = translated_files(b, cfg, [posts.view_of(), pages.view_of(), docs.view_of()])
     link_files(files, cfg, ts, mut posts)
@@ -454,6 +455,7 @@ priv fn language_site(b: SiteBuild, i: u64, move own: Vec<Doc>) -> SiteBuild nee
     let sub = derive_site(cfg, ts, posts, pages, docs, b.light)
     sub.own = i
     sub.inherited = inherited
+    sub.all_aliases = all_aliases
     sub.prefix = "${sub.cfg.lang}/"
     sub.path = SitePath.of(b.cfg.base_url)
     sub.path.language = .Some(LanguagePath { top: sub.path.at.clone(), main_code: b.cfg.language.clone(), main: Set.new(), moved: moved, ids: ids })
@@ -461,13 +463,16 @@ priv fn language_site(b: SiteBuild, i: u64, move own: Vec<Doc>) -> SiteBuild nee
     sub
 }
 
-/// Take out aliases that are the address of a page of the main site. Links to it lead there.
-priv fn keep_free_aliases(b: SiteBuild, mut docs: Vec<Doc>) {
+/// Take out aliases that are the address of a page of the main site. Links to it lead there. `all` gets what those pages
+/// had, for when the address is free again.
+priv fn keep_free_aliases(b: SiteBuild, mut docs: Vec<Doc>, mut all: Map<str, Vec<str>>) {
     if !has_aliases(docs) { return }
     let live: Set<str> = Set.new()
     for job in output_jobs(b) { for path in job_paths(b, job) { live.insert(path.clone()) } }
     for i in 0..docs.len() {
-        if !docs[i].aliases.is_empty() { docs[i].aliases = docs[i].aliases.filter(|a| !live.contains(url_to_output_path(percent_decode(normalize_url(a)), "index.html"))) }
+        if docs[i].aliases.is_empty() { continue }
+        let free = docs[i].aliases.filter(|a| !live.contains(url_to_output_path(percent_decode(normalize_url(a)), "index.html")))
+        if free.len() < docs[i].aliases.len() { all.insert(copy_key(docs[i]), std.mem.replace(mut docs[i].aliases, free)) }
     }
 }
 
@@ -652,7 +657,9 @@ priv fn swap_stand_ins(mut b: SiteBuild, d: Doc) -> bool {
             continue
         }
         let list: Vec<Doc> = [stand_in(d, b.cfg, b.languages[i].cfg)]
-        keep_free_aliases(b, mut list)
+        // The addresses are the same, so what `all_aliases` has stays true.
+        let known: Map<str, Vec<str>> = Map.new()
+        keep_free_aliases(b, mut list, mut known)
         link_files(files_of_language(b, i), b.languages[i].cfg, b.languages[i].ts, mut list)
         if !swap_body(mut b.languages[i], list[0]) { return false }
     }
@@ -665,7 +672,9 @@ priv fn swap_translation(mut b: SiteBuild, d: Doc) -> bool {
         if b.languages[i].cfg.lang != d.lang { continue }
         let list: Vec<Doc> = [d.clone()]
         for first in language_docs(b) { if copy_key(first) == copy_key(d) && inherited_order(d, first) is .Some(extra) { list[0].extra = extra } }
-        keep_free_aliases(b, mut list)
+        // The addresses are the same, so what `all_aliases` has stays true.
+        let known: Map<str, Vec<str>> = Map.new()
+        keep_free_aliases(b, mut list, mut known)
         link_files(files_of_language(b, i), b.languages[i].cfg, b.languages[i].ts, mut list)
         if !swap_body(mut b.languages[i], list[0]) { return false }
         note_ids(mut b.languages[i], d.url, .Some(heading_ids(d)), .None)

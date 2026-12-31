@@ -450,3 +450,25 @@ test "regression: list items that start with a link definition stay items" {
 test "regression: an email address in underscores is a link" {
     assert render_markdown("_me@example.com_\n").contains("<em><a href=\"mailto:me@example.com\">me@example.com</a></em>")
 }
+
+test "regression: the preview has the redirect of a translation again when the page at its address moves away" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-language-alias")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        pv_write(root, "translations/de/posts/news.md", "title: Neues\ndate: 2026-01-02\naliases: [/blog/old/]", "Neues.")?
+        let p = Preview.open(root, true)
+        let first = pv_outputs(mut p)?.lookup("_redirects") ?? ""
+        assert first.contains("/de/blog/old/ /de/blog/news/ 301")
+        // While a page has that address, links to it lead there.
+        pv_write(root, "posts/old.md", "title: Old\ndate: 2026-01-02", "Old.")?
+        let _ = Preview.refresh(mut p)
+        assert p.error == .None
+        assert !(pv_outputs(mut p)?.lookup("_redirects") ?? "").contains("/de/blog/old/")
+        std.sys.Fs.remove("$root/content/posts/old.md")?
+        let _ = Preview.refresh(mut p)
+        assert p.error == .None
+        assert pv_outputs(mut p)?.lookup("_redirects") == .Some(first)
+    }
+}
