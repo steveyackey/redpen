@@ -122,23 +122,28 @@ priv fn plan_order(p: Preview, mut plan: Plan, i: u64, path: str, field: str, or
 }
 
 /// The text of the original `path` is about to become `after`. Where its place in the menu changes with it, translations
-/// that have a copy of the old place lose that, and so have the new one like their original.
-priv fn drop_copied_places(mut p: Preview, path: str, before: str, after: str) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+/// that have a copy of the old place lose that, and so have the new one like their original. A translation that can't be
+/// changed stays as it is: that must not keep anyone from saving the original.
+priv fn drop_copied_places(mut p: Preview, path: str, before: str, after: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let more = translated_paths(p, path)
-    if more.is_empty() { return .None }
-    let was = try { split_frontmatter(before)?.data } catch { yaml.Error { .. } => return .None }
-    let now = try { split_frontmatter(after)?.data } catch { yaml.Error { .. } => return .None }
+    if more.is_empty() { return }
+    let was = try { split_frontmatter(before)?.data } catch { yaml.Error { .. } => return }
+    let now = try { split_frontmatter(after)?.data } catch { yaml.Error { .. } => return }
     let plan = new_plan()
     for field in ["order", "section_order"] {
         let old = value_get(was, field)
         if old is .Null || value_json(old) == value_json(value_get(now, field)) { continue }
         for there in more {
-            let i = plan_file(mut plan, p.root, there)?
+            if !in_content(p, there) || read_only("${p.root}/$there") { continue }
+            let i = try { plan_file(mut plan, p.root, there)? } catch {
+                std.sys.IoError { .. } => continue,
+                std.Malformed { .. } => continue,
+            }
             let own = try { value_get(split_frontmatter(plan.changes[i].after)?.data, field) } catch { yaml.Error { .. } => .Null }
             if value_json(own) != value_json(old) { continue }
             let none: Map<str, Value> = Map.new()
             none.insert(field.clone(), .Null)
-            if plan_fields(mut plan, i, none) is .Some(problem) { return .Some(problem) }
+            let _ = plan_fields(mut plan, i, none)
         }
     }
     let changes: Vec<Change> = Vec.new()
@@ -148,7 +153,6 @@ priv fn drop_copied_places(mut p: Preview, path: str, before: str, after: str) -
         preview_clear_text(mut p, c.to)
         p.history.wrote.insert(c.to.clone(), source_hash(c.after))
     }
-    .None
 }
 
 // ---- What the app shows ----------------------------------------------------
@@ -255,8 +259,10 @@ priv fn original_page(mut p: Preview, path: str) -> Option<str> needs { std.sys.
     let now = source_now(p, doc_place(first), first.source)?
     let html = ""
     let old_state = page_of(p, path) is .Some(d) && is_outdated(d, first)
-    // Whoever reads it here sees what changed when it changes later.
-    if !is_html_doc(first) { if old_state { saw_text(mut p.history, file, now, history_now()) } else { keep_original(mut p, file, now) } }
+    // Whoever reads it here sees what changed when it changes later. Only the text that the translation was made from is
+    // a version of its own, or the pane would keep one for each pause in the writing.
+    let made_from = if page_of(p, path) is .Some(d) { value_str_or(d.extra, "translation_of", "") } else { "" }
+    if !is_html_doc(first) { if source_hash_of(file, now) == .Some(made_from) { keep_original(mut p, file, now) } else { saw_text(mut p.history, file, now, history_now()) } }
     if page_of(p, path) is .Some(d) && old_state {
         if kept_original(p, file, value_str_or(d.extra, "translation_of", "")) is .Some(old) && !is_html_doc(first) && original_changes(p, first, old, now) is .Some(shown) { html = shown } else {
             html = "<p class=\"rp-note\" role=\"note\">This page changed after it was translated. redpen has no copy from before, so it can't show what changed.</p>"

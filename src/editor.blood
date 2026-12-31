@@ -376,7 +376,7 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
             _ => (),
         }
         // First, because it changes nothing as long as the original has its old place.
-        if drop_copied_places(mut p, path, current, text)? is .Some(problem) { return edit_error(422u16, problem) }
+        drop_copied_places(mut p, path, current, text)?
         std.sys.write_text(full, text)?
         add_version(mut p.history, path, text, true, at)
         // "Up to date": what the original says now is what later changes are compared with.

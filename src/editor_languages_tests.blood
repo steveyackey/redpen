@@ -613,6 +613,15 @@ test "editor languages: what someone writes right after a translation is shown a
         assert el_write(mut p, first, "Told again.")? == 200u16
         let again = std.text.from_utf8_lossy(el_original(mut p, there).body)
         assert again.contains("<p>Told twice.") && again.contains("<p>Told again.") && !again.contains("Told once.")
+        // A translation that doesn't say what it was made from gives no reason to keep each step.
+        std.sys.write_text("$root/$there", "---\ntitle: Zwei\n---\n\nWorte.\n")?
+        let _ = Preview.refresh(mut p)
+        let kept = versions_in(kept_dir(p.history, first)).len()
+        for n in 0u64..6u64 {
+            assert el_write(mut p, first, "Step $n.")? == 200u16
+            assert el_original(mut p, there).status == 200u16
+        }
+        assert versions_in(kept_dir(p.history, first)).len() <= kept + 1u64
     }
 }
 
@@ -640,5 +649,35 @@ test "editor languages: a new order number of an original is one for its transla
         let menu: Vec<str> = Vec.new()
         for section in p.site.languages[0].sets[0].sections { for d in section.pages { menu.push(d.title.clone()) } }
         assert std.text.join(menu, ", ") == "Zwei, Eins"
+    }
+}
+
+test "editor languages: a translation that can't be changed stays as it is when its original is saved" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-language-guards")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        let there = "$root/content/translations/de/docs/k/one.md"
+        let copied = "---\ntitle: Eins\norder: 1\n---\n\nWorte.\n"
+        for what in ["another form", "read-only", "a link"] {
+            if what != "another form" && std.os.windows() { continue }
+            let text = if what == "another form" { "---\n{title: Eins, order: 1}\n---\n\nWorte.\n" } else { copied.clone() }
+            if std.sys.Fs.exists("$root/content/translations/de/docs/k")? { std.sys.Fs.remove_tree("$root/content/translations/de/docs/k")? }
+            if what == "a link" {
+                write_text_file(root, "outside/one.md", text)?
+                std.sys.Fs.symlink("$root/outside", "$root/content/translations/de/docs/k")?
+            } else { write_text_file(root, "content/translations/de/docs/k/one.md", text)? }
+            if what == "read-only" { hk_shell("$root/content", "chmod 444 translations/de/docs/k/one.md") }
+            pv_write(root, "docs/k/one.md", "title: One\norder: 1", "Words.")?
+            let p = Preview.open(root, true)
+            assert "$what: ${translated_paths(p, "content/docs/k/one.md").len()}" == "$what: 1"
+            let now = std.sys.Fs.read_text("$root/content/docs/k/one.md")?
+            let (status, _) = ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"content/docs/k/one.md\",\"base\":\"${source_hash(now)}\",\"set\":{\"order\":9},\"body\":\"\\nMore.\\n\"}")
+            assert "$what: $status" == "$what: 200"
+            let saved = std.sys.Fs.read_text("$root/content/docs/k/one.md")?
+            assert saved.contains("order: 9") && saved.contains("More.")
+            assert "$what: ${std.sys.Fs.read_text(there)?}" == "$what: $text"
+        }
     }
 }
