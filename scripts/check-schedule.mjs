@@ -42,6 +42,7 @@ try {
   await settled("content/posts/idea.md");
   const known = new Map(JSON.parse(execFileSync(redpen, ["list", site, "--scheduled", "--json"], { encoding: "utf8" })).waiting.map((one) => [one.file, Date.parse(one.publish_at)]));
   for (const [i, way] of WAYS.entries()) expect(`“${way}”`, await run(`return window.inside.momentOf(${JSON.stringify(way)})?.getTime() ?? null`), known.get(`content/posts/way-${i}.md`) ?? null);
+  expect("a list is no time", await run('return window.inside.momentOf(["2099-01-05 09:00 Z"])'), null);
   expect("times that redpen reads", known.size, 7);
   await go("way-8");
   expect("a time without an offset", [await status(), (await note()).startsWith("This is not a time that redpen can read")], ["Scheduled", true]);

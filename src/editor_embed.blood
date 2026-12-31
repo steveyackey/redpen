@@ -6907,7 +6907,7 @@ async function publishDialog() {
 const EXACT = /^(\d{4}-\d\d-\d\d)[Tt ]\s*(\d{1,2}):(\d\d)(?::(\d\d)(?:\.\d*)?)?\s*(Z|z|UTC|GMT|[+-]\d\d:?\d\d)$/;
 
 /** Whether somebody who wrote this meant to schedule the page. Before that day, sites could have a `publish_at` of their own: it does nothing, and stays as it is. */
-const isSchedule = (text) => /^\d.{3}-/.test(String(text ?? '').trim()) && String(text).trim() >= '2026-12-31';
+const isSchedule = (text) => typeof text === 'string' && /^\d.{3}-/.test(text.trim()) && text.trim() >= '2026-12-31';
 
 /** The moment in a `publish_at`, or null when it has no exact one. */
 function momentOf(text) {
