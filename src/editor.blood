@@ -164,10 +164,11 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
 /// The page of the file `path` as the site has it now.
 priv fn page_of(p: Preview, path: str) -> Option<Doc> {
     let .Some(place) = edit_place(p, path) else { return .None }
+    let .Some(at) = set_index(p, place.version) else { return .None }
     let rel = rel_in(p, place, path)
-    for d in docs_in(p, place) { if d.source == rel { return .Some(d.clone()) } }
-    if place.kind is .Doc && p.site.sets[set_index(p, place.version)].landing is .Some(d) && d.source == rel { return .Some(d.clone()) }
-    .None
+    let list = match place.kind { .Post => p.site.posts.view_of(), .Page => p.site.pages.view_of(), .Doc => p.site.sets[at].docs.view_of() }
+    for d in list { if d.source == rel { return .Some(d.clone()) } }
+    if place.kind is .Doc && p.site.sets[at].landing is .Some(d) && d.source == rel { .Some(d.clone()) } else { .None }
 }
 
 priv fn site_doc_url(p: Preview, path: str) -> str { if page_of(p, path) is .Some(d) { d.url.clone() } else { "" } }
@@ -588,7 +589,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         if action == "trash" { return trash_list(p) }
         if action == "update" { return update_offer(mut p)? }
         if action == "hooks" { return json_reply(200u16, hooks_value(p.hooks)) }
-        if action == "publish" { return json_reply(200u16, publish_value(p.publish)) }
+        if action == "publish" { return json_reply(200u16, publish_reply(p)) }
         if action == "problems" {
             let m: Map<str, Value> = Map.new()
             m.insert("problems", broken_value(shown_broken_links(mut p).filter(|b| b.path.ends_with(".md"))))
@@ -619,7 +620,8 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     let about = value_str_or(input, "path", "")
     let several = value_string_list(input, "paths")
     if about.is_empty() && !several.is_empty() { about = several[0].clone() }
-    if !turn_to(mut p, about, shown) { return edit_error(409u16, "This site has no version $shown of the docs any more. Nothing was changed.") }
+    // Text can be written where the site has not read the page yet. Anything else needs to know the other pages.
+    if !turn_to(mut p, about, shown) && !(" save stash render compare putback ".contains(" $action ") && edit_kind(p, about).is_some()) { return edit_error(409u16, "This site has no version $shown of the docs any more. Nothing was changed.") }
     if action == "publish" { return start_publishing(mut p, input)? }
     if action == "render" {
         let raw = p.cfg.allow_raw_html || value_bool_or(input, "raw_html", false)

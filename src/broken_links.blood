@@ -358,7 +358,8 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
 priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let gone: Set<str> = Set.new()
     for path in paths { gone.insert(path.clone()) }
-    let docs = open_docs(p)
+    // Pages of all versions, because only their owner can mend links that lead from one to another.
+    let docs = site_docs(p.site)
     let places: Set<str> = Set.new()
     for d in docs {
         if !gone.contains(doc_file(p.cfg, d)) || d.url.is_empty() { continue }

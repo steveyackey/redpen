@@ -6509,12 +6509,15 @@ async function publishJob(body) {
     // The next question may get through.
     now = await request('publish').catch((error) => { if (error.status) throw error; return error.message.includes('not running') ? { result: { end: 'failed', why: error.message } } : now; });
   }
+  namedPages = now.result?.pages ?? {};
   return now.result;
 }
 
 const STATES = { new: 'New', changed: 'Changed', gone: 'Removed' };
-const draftAt = (path) => app.site.docs.find((doc) => doc.path === path)?.draft;
-const nameOf = (path) => app.site.docs.find((doc) => doc.path === path)?.title || path;
+/** The pages that the last answer named, of all versions of the docs. */
+let namedPages = {};
+const draftAt = (path) => namedPages[path]?.draft;
+const nameOf = (path) => (namedPages[path] ?? app.site.docs.find((doc) => doc.path === path))?.title || path;
 
 /** The window that puts the site online. With a draft open, that one is published too. */
 async function publishDialog() {
@@ -6607,8 +6610,10 @@ async function publishDialog() {
 
 /** The version that a file is in: empty for the current docs, or null when it is no docs page. */
 function versionOf(path) {
-  const at = app.site.versions.findIndex(({ dir }) => path.startsWith(dir + '/'));
-  return at < 0 ? null : at ? app.site.versions[at].name : '';
+  const { versions, dirs } = app.site;
+  // A folder can be inside another one. The innermost counts, as for the server.
+  const folders = [...versions.map(({ name, dir }, i) => [dir, i ? name : '']), [dirs.post, null], [dirs.page, null]];
+  return folders.filter(([dir]) => path.startsWith(dir + '/')).sort((a, b) => b[0].length - a[0].length)[0]?.[1] ?? null;
 }
 
 /** " (1.0)" for a file of an older version, in lists of files of all versions. */
@@ -6618,6 +6623,7 @@ function drawVersion() {
   const { versions } = app.site;
   const button = $('docs-version');
   button.hidden = !versions.length;
+  drawOlder();
   if (!versions.length) return;
   button.classList.toggle('old', !!app.docs);
   button.firstElementChild.textContent = 'Docs ' + (app.docs || versions[0].name);
@@ -6629,33 +6635,41 @@ function drawOlder() {
   const version = app.doc && versionOf(app.doc.path);
   const box = $('older');
   if (box.hidden === !version && box.dataset.version === (version || '')) return;
+  if (box.contains(document.activeElement)) $('docs-version').focus();
   box.hidden = !version;
   box.dataset.version = version || '';
   box.replaceChildren(...(version ? [h('span', {}, 'This page is in the docs of version ' + version + '.'), h('button', { onclick: () => chooseVersion('') }, 'Go to ' + app.site.versions[0].name)] : []));
 }
 
-/** List another version, and open the same page there. */
+/** List another version, and open the same page there. What is asked for last counts, as in `open`. */
 async function chooseVersion(version) {
   if (version === app.docs) return;
+  const turn = ++app.turn;
+  app.opening = false;
   const { doc } = app;
   await app.leave();
-  if (app.doc !== doc || (doc && app.dirty && !await app.save())) return;
-  const dirOf = (name) => app.site.versions.find((one, i) => (i ? one.name : '') === name)?.dir;
-  const from = doc?.kind === 'doc' ? dirOf(app.docs) : null;
-  const title = from && titleOf(doc.path);
+  if (turn !== app.turn || (doc && app.dirty && !await app.save()) || turn !== app.turn) return;
   const before = app.docs;
   app.docs = version;
   scrolledTo = null;
-  try { await app.loadSite(); } catch (error) { app.docs = before; return toast(error.message); }
-  if (app.docs !== version) return toast('This site has no version ' + version + ' of the docs any more.');
-  say('Docs ' + (version || app.site.versions[0].name));
-  if (!from || app.doc !== doc) return;
-  const there = dirOf(version) + doc.path.slice(from.length);
+  try { await app.loadSite(); } catch (error) {
+    if (turn === app.turn) app.docs = before;
+    return toast(error.message);
+  }
+  if (turn !== app.turn) return;
+  const name = version || app.site.versions[0]?.name;
+  if (app.docs !== version) return toast('The site has no version ' + version + ' of the docs right now.');
+  say('Docs ' + name);
+  const from = doc && versionOf(doc.path);
+  if (from === null || from === version) return;
+  const dirOf = (one) => app.site.versions.find((other, i) => (i ? other.name : '') === one).dir;
+  const there = dirOf(version) + doc.path.slice(dirOf(from).length);
   if (app.site.docs.some((one) => one.path === there)) return app.open(there, true);
+  const title = doc.fields.title || 'This page';
   await app.close();
-  if (app.doc) return;
+  if (app.doc || app.opening) return;
   app.address(true);
-  toast('“' + title + '” is not in the docs of version ' + (version || app.site.versions[0].name) + '.');
+  toast('“' + title + '” is not in the docs of version ' + name + '.');
 }
 
 $('docs-version').onclick = () => openMenu(app.site.versions.map(({ name }, i) => ({ label: name, hint: i ? '' : 'Current', run: () => chooseVersion(i ? name : '') })), $('docs-version').getBoundingClientRect());
@@ -6895,9 +6909,18 @@ const app = {
     let there;
     try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
       if (error.status === 404 && this.doc?.path === path) this.showConflict(true);
+      if (error.status === 403 && this.doc?.path === path) this.showOut();
       return;
     }
     if (this.doc?.path !== path || saving) return;
+    if (this.out) {
+      // Its folder is back in the settings.
+      this.out = this.conflict = false;
+      $('notice').hidden = true;
+      this.docs = versionOf(path) ?? this.docs;
+      await this.loadSite();
+      if (this.doc?.path !== path || saving) return;
+    }
     if (there.hash === this.doc.hash) {
       if (!$('details').contains(document.activeElement)) drawDetails();
       return this.refreshPage();
@@ -6975,7 +6998,7 @@ const app = {
     $('notice').hidden = true;
     clearTimeout(saveTimer);
     this.doc = null;
-    this.dirty = this.conflict = false;
+    this.dirty = this.conflict = this.out = false;
     root = null;
     this.drawHooks();
     this.arrived?.();
@@ -7488,6 +7511,30 @@ const app = {
       h('button', { onclick: () => this.decide('mine') }, 'Keep mine'),
       h('button', { onclick: () => this.decide('theirs') }, 'Use theirs'),
       h('button', { onclick: () => this.showChanges(this.doc.source, 'What someone else changed') }, 'Show their changes'));
+  },
+
+  /** Whether the settings of the site no longer name the folder of the open page. */
+  out: false,
+
+  /** Such as when `docs_versions` lost the version of the page. Nothing can be saved there, and the file stays. */
+  showOut() {
+    const leave = () => {
+      this.dirty = false;
+      $('notice').hidden = true;
+      this.forget();
+      this.address();
+      drawTree();
+      drawDetails();
+      welcome();
+    };
+    if (!this.dirty && !this.pending()) {
+      leave();
+      return void toast('The page that was open is no longer part of the site. Its file is still there.');
+    }
+    this.out = this.conflict = this.dirty = true;
+    clearTimeout(saveTimer);
+    this.status();
+    return void this.notice('This page is no longer part of the site, so what you wrote can’t be saved. Its file is still there.', h('button', { onclick: leave }, 'Leave without saving'));
   },
 
   /** Write the page again after its file was deleted. */

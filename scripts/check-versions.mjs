@@ -38,7 +38,8 @@ try {
   expect("the menu without versions", await run('return document.querySelector("#docs-version").checkVisibility() || document.querySelector("#older").checkVisibility()'), false);
 
   // ---- They appear while the editor is open ------------------------------------------
-  execFileSync(redpen, ["new", "version", "2.0", "--from", "1.0"], { cwd: site, stdio: "ignore" });
+  execFileSync(redpen, ["new", "version", "1.0", "--from", "0.9"], { cwd: site, stdio: "ignore" });
+  execFileSync(redpen, ["new", "version", "2.0"], { cwd: site, stdio: "ignore" });
   fs.rmSync(path.join(site, now, "start/gone.md"));
   put(now + "/start/install.md", "Install", "Install the new one.", "order: 1\n");
   await until("the menu names the current version", `return ${shown} === "Docs 2.0 Current"`);
@@ -52,6 +53,40 @@ try {
   expect("what stands above it", await run('return document.querySelector("#older span").textContent'), "This page is in the docs of version 1.0.");
   expect("the address of View", await run('return new URL(document.querySelector("#view").href).pathname'), "/docs/1.0/start/install/");
   if (process.env.SHOT) { const { data } = await send("Page.captureScreenshot", {}); fs.writeFileSync(process.env.SHOT, Buffer.from(data, "base64")); }
+
+  // ---- Two choices one after the other: the last one counts, and nothing false is said ---------
+  await run('window.said = []; new MutationObserver(() => said.push(document.querySelector("#toasts").textContent)).observe(document.querySelector("#toasts"), { childList: true, subtree: true })');
+  for (const [first, second, pause] of [["2.0", "1.0", 0], ["2.0", "0.9", 0], ["1.0", "0.9", 5], ["2.0", "1.0", 40]]) {
+    await run(`const pick = (name) => { document.querySelector("#docs-version").click(); [...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === name).click(); }; pick(${JSON.stringify(first)}); await new Promise((done) => setTimeout(done, ${pause})); pick(${JSON.stringify(second)});`);
+    await settled((second === "2.0" ? now : "content/docs-versions/" + second) + "/start/install.md");
+    await until(`${first}, then ${second}: the menu agrees`, `return ${shown} === "Docs ${second} Older"`);
+  }
+  // A page that is opened right after a choice wins too.
+  await run('document.querySelector("#docs-version").click(); [...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === "0.9").click(); location.hash = "content/docs-versions/1.0/start/setup.md";');
+  await settled(old + "/start/setup.md");
+  await sleep(300);
+  expect("the version of the page that was opened last", await run(`return ${shown}`), "Docs 1.0 Older");
+  expect("messages about versions that are there", await run('return said.filter((text) => /not in the docs|no version/.test(text))'), []);
+  await click(row("Install"));
+  await settled(old + "/start/install.md");
+
+  // ---- A page that can't be saved stays, and so does the version ------------------------------
+  const before = read(old + "/start/install.md");
+  await click('document.querySelector("#status")');
+  await click(button("Turn autosave off", "#menu"));
+  await type(" Mine.");
+  put(old + "/start/install.md", "Install", "Install it. Theirs.", "order: 1\n");
+  await sleep(300);
+  await choose("2.0");
+  await until("the clash is named", 'return document.querySelector("#notice").textContent.includes("Someone else changed the same text")');
+  expect("the version while a page can't be saved", await run(`return ${shown}`), "Docs 1.0 Older");
+  expect("the text that can't be saved", (await run(`return ${body}`)).includes("Mine."), true);
+  await click(button("Use theirs", "#notice"));
+  await until("the clash is over", 'return document.querySelector("#notice").hidden && document.querySelector("#status").textContent === "Saved"');
+  await click('document.querySelector("#status")');
+  await click(button("Turn autosave on", "#menu"));
+  fs.writeFileSync(path.join(site, old, "start/install.md"), before);
+  await until("the text is as before", `return ${body}.trim() === "Install it."`);
 
   // ---- Writing -------------------------------------------------------------------------
   await type(" Then restart.");
@@ -105,10 +140,48 @@ try {
     expect("nothing is wider than the window at " + width, await run("return document.documentElement.scrollWidth <= innerWidth"), true);
   }
 
-  // ---- A version that is taken away while it is listed -------------------------------------------
-  fs.writeFileSync(path.join(site, "site.yaml"), read("site.yaml").replace(/^docs_versions:.*\n/m, ""));
-  await until("the menu goes away with the versions", 'return document.querySelector("#docs-version").hidden');
-  expect("the old page is still a file", has(old + "/start/setup.md"), true);
+  // ---- A post in a folder of the docs is no page of the current docs --------------------------------
+  const settings = read("site.yaml");
+  put(now + "/news/item.md", "Item", "A post in a folder of the docs.", "date: 2026-01-01\n");
+  fs.writeFileSync(path.join(site, "site.yaml"), settings.replace(/^posts_dir:.*/m, "posts_dir: content/docs/news"));
+  await until("the post is listed", `return !!${row("Item")}`);
+  await click(row("Item"));
+  await settled(now + "/news/item.md");
+  expect("the version after opening a post", await run(`return ${shown}`), "Docs 1.0 Older");
+  fs.writeFileSync(path.join(site, "site.yaml"), settings);
+  await open(site, old + "/start/setup.md");
+  await settled(old + "/start/setup.md");
+
+  // ---- A version that is taken away while it is listed: with text that is not saved, and without ------
+  const without = settings.replace(/^docs_versions:.*\n/m, "");
+  await click('document.querySelector("#status")');
+  await click(button("Turn autosave off", "#menu"));
+  await type(" Unsaved.");
+  fs.writeFileSync(path.join(site, "site.yaml"), without);
+  await until("the menu goes away with the versions", 'return document.querySelector("#docs-version").hidden && document.querySelector("#older").hidden');
+  await until("the editor says that the page can't be saved", 'return document.querySelector("#notice").textContent.includes("no longer part of the site")');
+  expect("what was written is still on the screen", (await run(`return ${body}`)).includes("Unsaved."), true);
+  fs.writeFileSync(path.join(site, "site.yaml"), settings);
+  await until("the page can be saved again when the version is back", `return document.querySelector("#notice").hidden && ${shown} === "Docs 1.0 Older" && document.querySelector("#older").checkVisibility()`);
+  await click('document.querySelector("#status")');
+  await click(button("Save now", "#menu"));
+  await soon("the text is saved", () => read(old + "/start/setup.md").includes("Unsaved."));
+  await type(" Lost.");
+  fs.writeFileSync(path.join(site, "site.yaml"), without);
+  await click(button("Leave without saving", "#notice"));
+  await until("the start page", 'return !document.querySelector("#welcome").hidden');
+  fs.writeFileSync(path.join(site, "site.yaml"), settings);
+  await until("the versions are back", 'return !document.querySelector("#docs-version").hidden');
+  expect("the message after leaving", await run('return document.querySelector("#notice").hidden'), true);
+  await choose("1.0");
+  await until("the old version is listed", `return ${shown} === "Docs 1.0 Older"`);
+  await click(row("Setup"));
+  await until("the page is open again", 'return document.querySelector("#welcome").hidden');
+  await settled(old + "/start/setup.md");
+  await sleep(300);
+  fs.writeFileSync(path.join(site, "site.yaml"), without);
+  await until("a page without changes closes", 'return !document.querySelector("#welcome").hidden && document.querySelector("#toasts").textContent.includes("no longer part of the site")');
+  expect("the old page is still a file, without what was left", [has(old + "/start/setup.md"), read(old + "/start/setup.md").includes("Lost.")], [true, false]);
 } catch (error) {
   failures.push(error.message);
 }

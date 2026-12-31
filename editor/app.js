@@ -233,9 +233,18 @@ const app = {
     let there;
     try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
       if (error.status === 404 && this.doc?.path === path) this.showConflict(true);
+      if (error.status === 403 && this.doc?.path === path) this.showOut();
       return;
     }
     if (this.doc?.path !== path || saving) return;
+    if (this.out) {
+      // Its folder is back in the settings.
+      this.out = this.conflict = false;
+      $('notice').hidden = true;
+      this.docs = versionOf(path) ?? this.docs;
+      await this.loadSite();
+      if (this.doc?.path !== path || saving) return;
+    }
     if (there.hash === this.doc.hash) {
       if (!$('details').contains(document.activeElement)) drawDetails();
       return this.refreshPage();
@@ -313,7 +322,7 @@ const app = {
     $('notice').hidden = true;
     clearTimeout(saveTimer);
     this.doc = null;
-    this.dirty = this.conflict = false;
+    this.dirty = this.conflict = this.out = false;
     root = null;
     this.drawHooks();
     this.arrived?.();
@@ -826,6 +835,30 @@ const app = {
       h('button', { onclick: () => this.decide('mine') }, 'Keep mine'),
       h('button', { onclick: () => this.decide('theirs') }, 'Use theirs'),
       h('button', { onclick: () => this.showChanges(this.doc.source, 'What someone else changed') }, 'Show their changes'));
+  },
+
+  /** Whether the settings of the site no longer name the folder of the open page. */
+  out: false,
+
+  /** Such as when `docs_versions` lost the version of the page. Nothing can be saved there, and the file stays. */
+  showOut() {
+    const leave = () => {
+      this.dirty = false;
+      $('notice').hidden = true;
+      this.forget();
+      this.address();
+      drawTree();
+      drawDetails();
+      welcome();
+    };
+    if (!this.dirty && !this.pending()) {
+      leave();
+      return void toast('The page that was open is no longer part of the site. Its file is still there.');
+    }
+    this.out = this.conflict = this.dirty = true;
+    clearTimeout(saveTimer);
+    this.status();
+    return void this.notice('This page is no longer part of the site, so what you wrote can’t be saved. Its file is still there.', h('button', { onclick: leave }, 'Leave without saving'));
   },
 
   /** Write the page again after its file was deleted. */

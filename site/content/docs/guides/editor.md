@@ -110,7 +110,7 @@ A new page starts in the section of the page that is open.
 
 On a site with [versions of its docs](versions.md), a menu above the page list says which one is listed. Choose another there, and the same page opens in it. A page of an older version has a colored line above it that says so, with a button back to the current docs.
 
-Everything works as in the current docs, and stays in the version that you see: new pages go into it, links are updated in it and in your posts and pages, and no file of another version changes. A correction that holds for several versions has to be made in each.
+Everything works as in the current docs, and stays in the version that you see: new pages go into it, links are updated in it and in your posts and pages, and no file of another version changes. A correction that holds for several versions has to be made in each. The same is true for a link that leads from one version to a heading in another: when you rename that heading, find the link under **Broken links**.
 
 To start a new version, use [`redpen new version`](versions.md#start-a-new-version).
 

@@ -18,12 +18,15 @@ async function publishJob(body) {
     // The next question may get through.
     now = await request('publish').catch((error) => { if (error.status) throw error; return error.message.includes('not running') ? { result: { end: 'failed', why: error.message } } : now; });
   }
+  namedPages = now.result?.pages ?? {};
   return now.result;
 }
 
 const STATES = { new: 'New', changed: 'Changed', gone: 'Removed' };
-const draftAt = (path) => app.site.docs.find((doc) => doc.path === path)?.draft;
-const nameOf = (path) => app.site.docs.find((doc) => doc.path === path)?.title || path;
+/** The pages that the last answer named, of all versions of the docs. */
+let namedPages = {};
+const draftAt = (path) => namedPages[path]?.draft;
+const nameOf = (path) => (namedPages[path] ?? app.site.docs.find((doc) => doc.path === path))?.title || path;
 
 /** The window that puts the site online. With a draft open, that one is published too. */
 async function publishDialog() {

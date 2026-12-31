@@ -39,14 +39,16 @@ priv fn alias_in(cfg: SiteConfig, place: DocPlace, old: str) -> str {
 }
 
 /// Turn to the version that `path` is in, or for a request that names no docs page, to the one that the app shows.
-/// False when the site no longer has that one.
+/// False when the site has no such version, or has not read it yet because of an error.
 priv fn turn_to(mut p: Preview, path: str, shown: str) -> bool {
-    p.docs_version = shown.clone()
-    if edit_place(p, path) is .Some(place) && place.kind is .Doc { p.docs_version = place.version.clone() }
+    let place = edit_place(p, path)
+    p.docs_version = if place is .Some(at) && at.kind is .Doc { at.version.clone() } else { shown.clone() }
     if p.docs_version.is_empty() { return true }
-    let there = for place in version_places(p.cfg) { if place.version == p.docs_version { break true } } else { false }
-    if !there { p.docs_version = "" }
-    there
+    let listed = for one in version_places(p.cfg) { if one.version == p.docs_version { break true } } else { false }
+    if listed && set_index(p, p.docs_version) is .Some(_) { return true }
+    p.docs_version = ""
+    // A post or a page is in no version, so it can still be changed.
+    if place is .Some(at) { !(at.kind is .Doc) } else { false }
 }
 
 /// The folder of `kind`, in the version that is open.
@@ -54,20 +56,16 @@ priv fn open_place(p: Preview, kind: DocKind) -> DocPlace { DocPlace { kind: kin
 
 priv fn open_dir(p: Preview, kind: DocKind) -> str { place_dir(p.cfg, open_place(p, kind)) }
 
-/// Where the docs of `version` are in the sets of the site. While `site.yaml` has an error, the site is as it was.
-priv fn set_index(p: Preview, version: str) -> u64 {
-    if version.is_empty() { return 0u64 }
-    for i in 1u64..p.site.sets.len() { if p.site.sets[i].version == version { return i } }
-    0u64
+/// Where the docs of `version` are in the sets of the site, which is as it was before an error. `None` when they are
+/// not in it.
+priv fn set_index(p: Preview, version: str) -> Option<u64> {
+    if version.is_empty() { return .Some(0u64) }
+    for i in 1u64..p.site.sets.len() { if p.site.sets[i].version == version { return .Some(i) } }
+    .None
 }
 
 /// Where the docs of the version that is open are in the sets of the site.
-priv fn open_at(p: Preview) -> u64 { set_index(p, p.docs_version) }
-
-/// The pages of a folder of content, without the landing page of the docs.
-priv fn docs_in(p: Preview, place: DocPlace) -> [Doc] {
-    match place.kind { .Post => p.site.posts.view_of(), .Page => p.site.pages.view_of(), .Doc => p.site.sets[set_index(p, place.version)].docs.view_of() }
-}
+priv fn open_at(p: Preview) -> u64 { set_index(p, p.docs_version) ?? 0u64 }
 
 /// The posts, the pages, and the docs that are open. A change to one of them leaves all others alone.
 priv fn open_docs(p: Preview) -> Vec<Doc> { docs_beside(p.site, open_at(p)) }
