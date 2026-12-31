@@ -37,7 +37,7 @@ function bareWords(box) {
 function copied(range) {
   const from = { ...NO_EDGES, page: app.doc?.path };
   if (picked) {
-    const markdown = blockMarkdown(picked);
+    const markdown = blockMarkdown(picked) + notesFor(picked);
     return { markdown, plain: markdown, words: bareWords(picked), html: picked.outerHTML.replaceAll(KEPT, ''), edges: from };
   }
   const box = selectedParts(range);
@@ -57,7 +57,7 @@ function copied(range) {
     before: /^[^\S\xa0]/.test(raw) ? ' ' : '',
     after: /[^\S\xa0]$/.test(raw) ? ' ' : '',
   };
-  const markdown = regionMarkdown(box, '', '').trim();
+  const markdown = regionMarkdown(box, '', '').trim() + notesFor(box);
   const words = bareWords(box);
   // The marks around a few words do harm in a terminal or a search field.
   const line = lineAt(range.startContainer);
@@ -373,7 +373,7 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
       toast('What you pasted was not added: its place is gone.', { label: 'Paste here', run: () => placeMarkdown(markdown, edges, { doc }) });
       return;
     }
-    const elements = buildBlocks(blocks);
+    const { elements, notes } = fitNotes(buildBlocks(blocks));
     const live = caretRange();
     const now = live && copyOf(live);
     const sameStart = (other) => there && other && root.contains(other.startContainer) && !other.compareBoundaryPoints(Range.START_TO_START, there);
@@ -390,6 +390,7 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
     } else if (!there && turn.picked) pick(turn.picked);
     if (from) moveOut(from);
     putBlocks(elements, edges);
+    if (notes.length) endNotes(notes);
     // A second paste at the same place goes after this one.
     const after = caretRange();
     if (after) for (const other of next) other.place = caretPlace(after);

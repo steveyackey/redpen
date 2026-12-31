@@ -524,6 +524,8 @@ function drawBlock() {
   if (element.tagName === 'IMG') return section('Image', ...imageSettings(element));
   if (element.dataset.rpName) return shortcodeSettings(element, section);
   if (isCode(element)) return section('Code', ...codeSettings(element));
+  // A footnote is written where its number is.
+  if (element.dataset.rpNote !== undefined) return null;
   if (element.dataset.rpMd !== undefined) return section(element.tagName === 'RP-INLINE' ? 'Component' : element.dataset.rpKind === 'hidden' ? 'Link targets' : 'Markdown', ...markdownSettings(element));
   return null;
 }

@@ -308,6 +308,10 @@ iframe { color-scheme: light dark; }
 #tools input { width: 20rem; border: 0; outline: 0; background: none; }
 .divider { width: 1px; height: 1.125rem; margin: 0 .25rem; background: var(--line); }
 .address { max-width: 16rem; padding: 0 .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#tools .note { display: grid; gap: .25rem; width: min(24rem, calc(100vw - 2rem)); }
+#tools .note textarea { min-height: 4.5rem; border: 0; outline: 0; background: none; resize: vertical; }
+#tools .note > div { display: flex; align-items: center; justify-content: space-between; padding-inline-start: .5rem; }
+#tools .note small { color: var(--muted); }
 #tools .broken { padding: 0 .5rem; font-weight: 600; color: var(--red); }
 #menu { position: fixed; z-index: 30; width: 17.5rem; max-height: 21rem; overflow-y: auto; padding: .25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); box-shadow: var(--shadow); scrollbar-width: thin; }
 #menu button { width: 100%; justify-content: space-between; gap: 1rem; padding: 0 .5rem; border: 0; background: none; }
@@ -856,6 +860,13 @@ function plainBlock(element, context = {}) {
   if (element.dataset.rpMd !== undefined) return element.dataset.rpMd;
   if (element.dataset.rpOpen !== undefined) {
     const info = blocksById.get(element.dataset.rpId) ?? {};
+    // Below its first line, a footnote is indented.
+    if (element.dataset.rpNote !== undefined) {
+      const written = element.dataset.rpPending;
+      const mark = element.dataset.rpOpen.trimEnd();
+      const text = written === undefined ? regionMarkdown(hostOf(element), info.first ?? '', '', context) : written;
+      return (written === undefined && info.first ? mark : mark + ' ') + text.replace(/\n(?=[^\r\n])/g, '\n    ');
+    }
     return element.dataset.rpOpen + regionMarkdown(hostOf(element), info.first ?? '\n', info.tail ?? '\n', context) + element.dataset.rpClose;
   }
   if (isCode(element)) return codeMarkdown(element);
@@ -993,6 +1004,9 @@ const canvas = {
   onOwnText: () => {},
   onLeave: () => {},
   onLeaving: () => {},
+  onNote: () => {},
+  onNotDrawn: () => {},
+  onLostNotes: () => {},
 };
 
 const PAGE_STYLE = `
@@ -1067,7 +1081,7 @@ async function openPage(path, body, titles) {
   root.setAttribute('aria-label', 'Page content');
   root.setAttribute('aria-description', 'Press Escape, then Tab, to leave the text.');
   const style = page.createElement('style');
-  style.textContent = PAGE_STYLE;
+  style.textContent = PAGE_STYLE + NOTE_STYLE;
   page.head.append(style);
   fillPage(body);
   bindTitles(titles);
@@ -1100,6 +1114,7 @@ function fillPage(body) {
   if (body.blocks.length && body.tail === '') region.tail = '';
   root.replaceChildren(...buildBlocks(body.blocks));
   settle();
+  numberNotes();
 }
 
 /** Whether an element holds nothing but the mark for the content. */
@@ -1117,6 +1132,10 @@ function buildBlocks(blocks) {
       info.first = block.inner.blocks[0]?.gap ?? '\n';
       info.tail = block.inner.tail || '\n';
       if (!block.inner.blocks.length) info.first = info.tail = '\n';
+      if (block.kind === 'note') {
+        if (!block.inner.blocks.length) info.first = '';
+        info.tail = '';
+      }
     }
     blocksById.set(id, info);
     openLines(element);
@@ -1139,11 +1158,14 @@ function buildBlock(block) {
   let element = single ? nodes[0] : page.createElement('div');
   if (!single) element.append(...nodes);
   element = page.adoptNode(element);
-  if (block.kind === 'shortcode') {
-    element.dataset.rpName = block.name;
-    element.dataset.rpAttrs = JSON.stringify(block.attrs);
+  if (block.kind === 'shortcode' || block.kind === 'note') {
     element.contentEditable = 'false';
-    bindTexts(element, block);
+    if (block.kind === 'note') element.dataset.rpNote = block.note;
+    else {
+      element.dataset.rpName = block.name;
+      element.dataset.rpAttrs = JSON.stringify(block.attrs);
+      bindTexts(element, block);
+    }
     const slot = element.querySelector('rp-slot');
     if (block.open !== undefined && slot) {
       const host = slot.parentElement;
@@ -1272,9 +1294,10 @@ function settle() {
   for (const host of [root, ...root.querySelectorAll('[data-rp-host]')]) {
     if (![...host.children].some((child) => child.dataset.rpChrome === undefined)) host.append(emptyParagraph());
   }
-  const last = root.lastElementChild;
-  // Somewhere to write below a block that takes no text, or keeps its own.
-  if (last && takesNoText(last)) root.append(emptyParagraph());
+  // Somewhere to write below a block that takes no text, or keeps its own, but above the footnotes at the end.
+  const last = [...root.children].findLast((element) => element.dataset.rpNote === undefined);
+  if (!last) root.prepend(emptyParagraph());
+  else if (takesNoText(last)) last.after(emptyParagraph());
 }
 
 /** What counts although it has no text. */
@@ -1614,6 +1637,8 @@ function restore(step) {
   root.innerHTML = step.html;
   for (const node of root.querySelectorAll('.rp-picked, .rp-new')) node.classList.remove('rp-picked', 'rp-new');
   memory.write(step.extra);
+  numberNotes();
+  drawNotes();
   typing = 0;
   putCaret(step.caret);
   canvas.onSelect(null);
@@ -1637,6 +1662,7 @@ function redo() {
 function changed(kind) {
   tidy();
   settle();
+  numberNotes(true);
   hint();
   remember(kind);
   canvas.onChange();
@@ -2121,6 +2147,15 @@ function inlineShortcut(range) {
     const match = pattern.exec(text);
     if (match) return make(text.length - match[1].length - size * 2, text.length, page.createElement(tag), match[1]);
   }
+  const note = /\[\^([^\s[\]]+)\]$/.exec(text);
+  if (note) {
+    // A pattern such as [^a-z] is text, unless a footnote has that name.
+    if (!/^\d+$/.test(note[1]) && !noteNames().some((name) => noteKey(name) === noteKey(note[1]))) return false;
+    const piece = newPiece(note[1]);
+    make(text.length - note[0].length, text.length, piece, '');
+    piece.replaceWith(newPiece(note[1]));
+    return true;
+  }
   const link = /(!?)\[([^\]]*)\]\(([^()\s]+)\)$/.exec(text);
   if (link) {
     const element = page.createElement(link[1] ? 'img' : 'a');
@@ -2144,7 +2179,7 @@ function onInput(event) {
   if (event.inputType === 'insertText' && block && !isCode(block)) {
     const before = event.data === ' ' && blockShortcut(block, range);
     if (before) return;
-    if (/[*_~`)]/.test(event.data ?? '') && inlineShortcut(range)) return changed();
+    if (/[*_~`)\]]/.test(event.data ?? '') && inlineShortcut(range)) return changed();
     if (event.data === '/' && /(^|\s)\/$/.test(textBefore(block, range)) && !elementAt(range.startContainer).closest('code, a')) {
       changed('typing');
       return canvas.onSlash(block, range);
@@ -2430,6 +2465,7 @@ function onPickedKey(event) {
     removeBlock(element);
   } else if (event.key === 'Enter') {
     event.preventDefault();
+    if (element.matches('rp-inline[data-rp-note]')) return canvas.onNote(element);
     const block = blockAt(element) ?? element;
     if (block !== element && block.textContent.replace(HOLDERS, '').trim()) return writeAfter(element);
     const p = emptyParagraph();
@@ -2508,7 +2544,7 @@ function changeTable(table, action, cell) {
 }
 
 /** The server's blocks for some Markdown, with raw HTML where this page allows it. */
-const rendered = (markdown, more = {}) => api('render', { markdown, raw_html: app.doc?.fields.raw_html === true, ...more });
+const rendered = (markdown, more = {}) => api('render', { markdown, raw_html: app.doc?.fields.raw_html === true, notes: noteNames(), ...more });
 
 /** Replace a block by new Markdown for it. */
 async function replaceBlock(element, markdown) {
@@ -2553,6 +2589,9 @@ function onClick(event) {
   const image = target.closest('img');
   if (image && !image.closest('[data-rp-md], [data-rp-chrome]')) return pick(image);
   const piece = target.closest('rp-inline');
+  const waiting = event.target.closest('section[data-rp-pending]');
+  if (waiting && !piece) return drawNote(waiting).then(() => { if (hostOf(waiting).isContentEditable) placeCaret(hostOf(waiting).lastElementChild, true); }).catch((error) => canvas.onNotDrawn(error));
+  if (piece?.dataset.rpNote !== undefined) { pick(piece); return canvas.onNote(piece); }
   if (piece) return pick(piece);
   const beside = titleBeside(event);
   if (beside) {
@@ -2651,6 +2690,242 @@ function listen() {
   });
   page.defaultView.addEventListener('scroll', () => canvas.onScroll(), { passive: true });
   page.addEventListener('mousemove', (event) => canvas.onHover(event));
+}
+
+// Footnotes: the numbers in the text, and the notes they lead to. The file keeps its own names for them, `[^name]`;
+// what the page shows are numbers in the order of the text.
+
+const NOTE_STYLE = `
+  .rp-note { display: flex; gap: .625rem; margin: 0; font-size: .9375em; }
+  :not(.rp-note) + .rp-note { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+  .rp-note > div { flex: 1; min-width: 0; }
+  .rp-note > div > p { margin-bottom: .5rem; }
+  .rp-note-mark { min-width: 1.25em; text-align: end; opacity: .7; user-select: none; cursor: default; }
+  .rp-note-mark:not(.rp-loose)::after { content: '.'; }
+  [data-rp-root] rp-inline[data-rp-note] sup { padding: 0 .1em; color: light-dark(#c81e2c, #ff8a90); line-height: 0; }
+  .rp-loose { text-decoration: underline wavy light-dark(#c81e2c, #ff8a90); }
+`;
+
+const noteKey = (name) => name.toLowerCase();
+/** The numbers in `box`, without those in what is only shown. */
+const notePieces = (box = root) => [...box.querySelectorAll('rp-inline[data-rp-note]')].filter((piece) => !piece.parentElement?.closest('[data-rp-md]'));
+const noteBlocks = (box = root) => [...box.querySelectorAll('section[data-rp-note]')];
+/** The note that a number leads to: the first with its name. */
+const noteOf = (piece) => noteBlocks().find((block) => noteKey(block.dataset.rpNote) === noteKey(piece.dataset.rpNote));
+/** All names on the page, which new Markdown for a part of it can use. */
+const noteNames = () => root ? [...new Set([...notePieces(), ...noteBlocks()].map((one) => one.dataset.rpNote))] : [];
+
+/** The names that had a number when someone last looked. */
+let numbered = new Set();
+
+/** Number the footnotes in the order of the text. With `tell`, say when a note lost its last number. */
+function numberNotes(tell = false) {
+  const blocks = new Map();
+  for (const block of noteBlocks()) if (!blocks.has(noteKey(block.dataset.rpNote))) blocks.set(noteKey(block.dataset.rpNote), block);
+  const numbers = new Map();
+  const show = (piece) => {
+    const key = noteKey(piece.dataset.rpNote);
+    if (blocks.has(key) && !numbers.has(key)) numbers.set(key, numbers.size + 1);
+    write(piece, piece.querySelector('sup'), numbers.get(key), 'No footnote has this name. Click to write one.');
+  };
+  const write = (element, mark, number, why) => {
+    const text = number ? String(number) : element.dataset.rpNote;
+    if (mark && mark.textContent !== text) mark.textContent = text;
+    if (mark?.classList.contains('rp-loose') === !number) return;
+    mark?.classList.toggle('rp-loose', !number);
+    if (number) element.removeAttribute('title'); else element.title = why;
+  };
+  const pieces = notePieces();
+  for (const piece of pieces) if (!piece.closest('section[data-rp-note]')) show(piece);
+  // Notes have numbers too, and those come after the numbers of the text.
+  for (const key of numbers.keys()) for (const piece of notePieces(blocks.get(key))) show(piece);
+  for (const piece of pieces) if (piece.closest('section[data-rp-note]')) show(piece);
+  for (const block of noteBlocks()) {
+    const key = noteKey(block.dataset.rpNote);
+    const first = blocks.get(key) === block;
+    write(block, block.querySelector('.rp-note-mark'), first && numbers.get(key), first ? 'No number in the text leads here, so the page does not show this note.' : 'Another footnote has this name, so the page does not show this one.');
+  }
+  const lost = tell ? [...numbered].filter((key) => !numbers.has(key) && blocks.has(key)) : [];
+  numbered = new Set(numbers.keys());
+  if (lost.length) canvas.onLostNotes(lost);
+}
+
+/** A number for the text. */
+function newPiece(name) {
+  const piece = page.createElement('rp-inline');
+  piece.dataset.rpMd = '[^' + name + ']';
+  piece.dataset.rpNote = name;
+  piece.contentEditable = 'false';
+  const mark = page.createElement('sup');
+  mark.className = 'footnote-ref';
+  mark.textContent = name;
+  piece.append(mark);
+  return piece;
+}
+
+/** Give a number or a note another name. */
+function renameNote(element, name) {
+  element.dataset.rpNote = name;
+  if (element.tagName === 'RP-INLINE') element.dataset.rpMd = '[^' + name + ']';
+  else element.dataset.rpOpen = element.dataset.rpOpen.replace(/\[\^[^\]]*\]/, () => '[^' + name + ']');
+}
+
+/** An empty note at the end of the page. */
+function newNote(name) {
+  const open = '[^' + name + ']: ';
+  const mark = page.createElement('span');
+  mark.className = 'rp-note-mark';
+  mark.dataset.rpChrome = '';
+  mark.textContent = name;
+  const [note] = buildBlocks([{ kind: 'note', note: name, src: open, gap: '\n\n', open, close: '', html: '<section class="rp-note">' + mark.outerHTML + '<div><rp-slot></rp-slot></div></section>', inner: { blocks: [], tail: '' } }]);
+  endNotes([note]);
+  return note;
+}
+
+/** Put notes where notes belong: below the others, and those below the text. */
+function endNotes(notes) {
+  const last = [...root.children].findLast((element) => element.dataset.rpNote !== undefined) ?? [...root.children].findLast((element) => !isEmpty(element));
+  if (last) last.after(...notes); else root.append(...notes);
+}
+
+function freeName(taken = noteNames().map(noteKey)) {
+  let n = 1;
+  while (taken.includes(String(n))) n += 1;
+  return String(n);
+}
+
+/** Put a number at the caret, right after the word before it. */
+function insertNote() {
+  let range = caretRange();
+  if (!range) return null;
+  if (!range.collapsed) range.collapse(false);
+  const { startContainer: node, startOffset: at } = range;
+  // The space that was typed before the command goes on after the number.
+  if (node.nodeType === 3 && /[^\s\xa0\u{200b}][ \xa0]$/u.test(node.data.slice(0, at))) {
+    // Before another space or another number, it was only there for the command.
+    if (/^[ \xa0]/.test(node.data.slice(at)) || (at === node.length && node.nextSibling?.dataset?.rpNote !== undefined)) node.deleteData(at - 1, 1);
+    range.setStart(node, at - 1);
+    range.collapse(true);
+  }
+  const name = freeName();
+  const piece = newPiece(name);
+  const line = lineAt(range.startContainer);
+  range.insertNode(piece);
+  // A space at the end of a line has to be seen to stay.
+  if (piece.nextSibling?.data === ' ') piece.nextSibling.data = NBSP;
+  for (const filler of line?.querySelectorAll(':scope > br:last-child') ?? []) if (filler.previousSibling) filler.remove();
+  newNote(name);
+  changed();
+  return piece;
+}
+
+/** Put the caret behind a number. */
+function caretBehind(piece) {
+  if (picked) pick(null);
+  const next = piece.nextSibling;
+  if (next?.nodeType === 3) {
+    elementAt(piece.parentElement).closest('[contenteditable="true"]')?.focus({ preventScroll: true });
+    const at = /^[ \xa0]$/.test(next.data) ? 1 : 0;
+    return selection().collapse(next, at);
+  }
+  const holder = page.createTextNode('\u{200b}');
+  piece.after(holder);
+  piece.closest('[contenteditable="true"]')?.focus({ preventScroll: true });
+  return selection().collapse(holder, 1);
+}
+
+/** The Markdown in a note. */
+const noteText = (note) => note.dataset.rpPending ?? regionMarkdown(hostOf(note), '', '').trim();
+
+/**
+ * Take over what was typed for a note. The file gets it from `data-rp-pending` until `drawNote` shows it on the page.
+ * What the page shows until then is old, so nobody can write in it.
+ */
+function writeNote(note, text) {
+  note.dataset.rpPending = text;
+  hostOf(note).contentEditable = 'false';
+  remember('typing');
+  canvas.onChange();
+}
+
+/** Show what was written for a note. */
+async function drawNote(note) {
+  const text = note.dataset.rpPending;
+  if (text === undefined) return;
+  let { blocks } = text ? await rendered(text) : { blocks: [] };
+  // A note can't start another one. Such a line is text.
+  if (blocks.some((block) => block.kind === 'note')) ({ blocks } = await rendered(text.replace(/^( {0,3})\[\^(?=[^\]\s]+\]:)/gm, '$1\\[^')));
+  if (!root?.contains(note) || note.dataset.rpPending !== text) return;
+  const before = blockMarkdown(note);
+  delete note.dataset.rpPending;
+  const inner = buildBlocks(blocks);
+  const host = hostOf(note);
+  host.contentEditable = 'true';
+  for (const old of blocksIn(host)) old.remove();
+  host.append(...(inner.length ? inner : [emptyParagraph()]));
+  numberNotes();
+  // The text is a step of Undo already, now with the look that belongs to it.
+  past[past.length - 1] = snapshot();
+  // The file has the text already, so there is nothing to save, which would keep someone from leaving the page.
+  if (blockMarkdown(note) !== before) canvas.onChange();
+}
+
+/** Show the notes that could not be shown when they were written. */
+const drawNotes = () => { if (root) for (const note of noteBlocks()) if (note.dataset.rpPending !== undefined) drawNote(note).catch(() => {}); };
+
+/** Take a number out, and its note too when no other number leads there. */
+function removeNote(piece) {
+  const note = noteOf(piece);
+  const key = noteKey(piece.dataset.rpNote);
+  if (picked === piece) pick(null);
+  piece.remove();
+  if (note && !notePieces().some((one) => noteKey(one.dataset.rpNote) === key)) note.remove();
+  changed();
+}
+
+/** The notes for the numbers in `box` that are not in it themselves, as Markdown to copy along. */
+function notesFor(box) {
+  const inside = new Set(noteBlocks(box).map((one) => noteKey(one.dataset.rpNote)));
+  const out = [];
+  const visit = (pieces) => {
+    for (const piece of pieces) {
+      const key = noteKey(piece.dataset.rpNote);
+      const note = inside.has(key) ? null : noteOf(piece);
+      inside.add(key);
+      if (!note) continue;
+      out.push(blockMarkdown(note));
+      visit(notePieces(note));
+    }
+  };
+  visit(box.matches?.('rp-inline[data-rp-note]') ? [box] : notePieces(box));
+  return out.map((text) => '\n\n' + text).join('');
+}
+
+/**
+ * Pasted elements, and the notes among them that this page lacks. A note that the page has already is used again; when
+ * the page has another note of that name, the pasted one gets a new name.
+ */
+function fitNotes(elements) {
+  const box = page.createElement('div');
+  box.append(...elements);
+  // A new name is one that neither the page nor what is pasted has.
+  const taken = [...noteNames().map(noteKey), ...[...notePieces(box), ...noteBlocks(box)].map((one) => noteKey(one.dataset.rpNote))];
+  const fresh = [];
+  for (const note of noteBlocks(box)) {
+    const key = noteKey(note.dataset.rpNote);
+    const here = noteBlocks().find((one) => noteKey(one.dataset.rpNote) === key);
+    if (here && noteText(here) === noteText(note)) { note.remove(); continue; }
+    if (here) {
+      const name = freeName(taken);
+      for (const one of [note, ...notePieces(box)]) if (noteKey(one.dataset.rpNote) === key) renameNote(one, name);
+      taken.push(noteKey(name));
+      const info = blocksById.get(note.dataset.rpId);
+      if (info) info.pristine = null;
+      for (const one of box.querySelectorAll('[data-rp-id]')) if (one.contains(note) || notePieces(one).length) { const own = blocksById.get(one.dataset.rpId); if (own) own.pristine = null; }
+    }
+    if (note.parentElement === box) { note.remove(); fresh.push(note); }
+  }
+  return { elements: [...box.children], notes: fresh };
 }
 
 // What typing and deleting do where browsers do not agree: over a selection, at the edge of a text, and next to
@@ -2776,6 +3051,7 @@ function clearParts(range) {
       whole.selectNode(block);
       const inside = range.compareBoundaryPoints(Range.START_TO_START, whole) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, whole) >= 0;
       if (inside || allOf(block, range)) { block.remove(); continue; }
+      if (block.dataset.rpPending !== undefined) { block.remove(); continue; }
       if (block.dataset.rpOpen !== undefined) { clear(hostOf(block)); continue; }
       if (block.dataset.rpMd !== undefined) continue;
       for (const part of block.tagName === 'TABLE' ? block.querySelectorAll('th, td') : [isCode(block) ? codeOf(block) : block]) {
@@ -3377,7 +3653,7 @@ function bareWords(box) {
 function copied(range) {
   const from = { ...NO_EDGES, page: app.doc?.path };
   if (picked) {
-    const markdown = blockMarkdown(picked);
+    const markdown = blockMarkdown(picked) + notesFor(picked);
     return { markdown, plain: markdown, words: bareWords(picked), html: picked.outerHTML.replaceAll(KEPT, ''), edges: from };
   }
   const box = selectedParts(range);
@@ -3397,7 +3673,7 @@ function copied(range) {
     before: /^[^\S\xa0]/.test(raw) ? ' ' : '',
     after: /[^\S\xa0]$/.test(raw) ? ' ' : '',
   };
-  const markdown = regionMarkdown(box, '', '').trim();
+  const markdown = regionMarkdown(box, '', '').trim() + notesFor(box);
   const words = bareWords(box);
   // The marks around a few words do harm in a terminal or a search field.
   const line = lineAt(range.startContainer);
@@ -3713,7 +3989,7 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
       toast('What you pasted was not added: its place is gone.', { label: 'Paste here', run: () => placeMarkdown(markdown, edges, { doc }) });
       return;
     }
-    const elements = buildBlocks(blocks);
+    const { elements, notes } = fitNotes(buildBlocks(blocks));
     const live = caretRange();
     const now = live && copyOf(live);
     const sameStart = (other) => there && other && root.contains(other.startContainer) && !other.compareBoundaryPoints(Range.START_TO_START, there);
@@ -3730,6 +4006,7 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
     } else if (!there && turn.picked) pick(turn.picked);
     if (from) moveOut(from);
     putBlocks(elements, edges);
+    if (notes.length) endNotes(notes);
     // A second paste at the same place goes after this one.
     const after = caretRange();
     if (after) for (const other of next) other.place = caretPlace(after);
@@ -4780,6 +5057,8 @@ function drawBlock() {
   if (element.tagName === 'IMG') return section('Image', ...imageSettings(element));
   if (element.dataset.rpName) return shortcodeSettings(element, section);
   if (isCode(element)) return section('Code', ...codeSettings(element));
+  // A footnote is written where its number is.
+  if (element.dataset.rpNote !== undefined) return null;
   if (element.dataset.rpMd !== undefined) return section(element.tagName === 'RP-INLINE' ? 'Component' : element.dataset.rpKind === 'hidden' ? 'Link targets' : 'Markdown', ...markdownSettings(element));
   return null;
 }
@@ -6464,7 +6743,9 @@ function samePairs(a, b) {
 function takeIn(body) {
   const old = [...root.children];
   const pairs = samePairs(old.map((element) => blockMarkdown(element)), body.blocks.map((block) => block.src)) ?? [];
-  const kept = new Map(pairs.map(([from, to]) => [to, old[from]]));
+  const fresh = buildBlocks(body.blocks);
+  // Whether `[^name]` is a footnote depends on the rest of the page, so the same text can be another block now.
+  const kept = new Map(pairs.filter(([from, to]) => notePieces(old[from]).length === notePieces(fresh[to]).length).map(([from, to]) => [to, old[from]]));
   const still = new Set(kept.values());
   // An empty line that someone is about to write in is in no file.
   const caret = caretBlock();
@@ -6472,7 +6753,6 @@ function takeIn(body) {
   const height = page.defaultView.innerHeight;
   const anchor = [caretBlock(), ...still].find((element) => still.has(element) && element.getBoundingClientRect().bottom > 0 && element.getBoundingClientRect().top < height);
   const top = anchor?.getBoundingClientRect().top;
-  const fresh = buildBlocks(body.blocks);
   region = { first: body.blocks[0]?.gap ?? '\n', tail: /\n$/.test(body.tail) || (body.blocks.length && body.tail === '') ? body.tail : body.tail + '\n' };
   blocksById.definitions = body.blocks.some((block) => block.kind === 'hidden' && /^\s*\[/.test(block.src));
   for (const node of [...root.childNodes]) if (!still.has(node)) node.remove();
@@ -6493,6 +6773,7 @@ function takeIn(body) {
     next = mine.nextSibling;
   });
   settle();
+  numberNotes();
   if (anchor) page.defaultView.scrollBy({ top: anchor.getBoundingClientRect().top - top, behavior: 'instant' });
 }
 
@@ -7362,6 +7643,7 @@ const app = {
   opening: false,
 
   async open(path, stay = false) {
+    leaveNote();
     const turn = ++this.turn;
     this.opening = true;
     if (innerWidth <= 760 && !stay) document.body.classList.add('no-sidebar');
@@ -7409,6 +7691,7 @@ const app = {
 
   /** What is typed in the details belongs to the page that is still open. */
   async leave() {
+    leaveNote();
     if ($('details').contains(document.activeElement)) document.activeElement.blur();
     while (drawing) await new Promise((done) => setTimeout(done, 20));
     if (this.pending()) this.dirty = true;
@@ -7517,6 +7800,7 @@ const app = {
 
   async setMode(mode) {
     if (mode === this.mode || !this.doc) return;
+    leaveNote();
     if (this.dirty && !await this.save()) return;
     await this.followHeading();
     this.mode = mode;
@@ -7886,7 +8170,7 @@ const app = {
         drawBar();
         if (moved) drawDetails();
       }
-      if (this.doc === doc) { this.refreshPage(); this.drawChanges(); }
+      if (this.doc === doc) { this.refreshPage(); this.drawChanges(); if (this.mode === 'visual') drawNotes(); }
       if (!fields.length && change.source === undefined) this.findBroken();
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
@@ -8458,6 +8742,71 @@ function editLink() {
   input.select();
 }
 
+/** Close the box of a note, if one is open. What is in it is on the page already. */
+let leaveNote = () => {};
+
+/** Write the note of a number right there. */
+function editNote(piece, fresh = false) {
+  leaveNote();
+  linking = true;
+  closeMenu(true);
+  // What is typed here is a step of its own for Undo.
+  typing = 0;
+  const { path } = app.doc;
+  let timer;
+  // The page can be drawn again while the box is open.
+  const now = () => root.contains(piece) ? piece : notePieces().find((one) => noteKey(one.dataset.rpNote) === noteKey(piece.dataset.rpNote));
+  const written = noteOf(piece);
+  const area = h('textarea', { rows: 3, value: written ? noteText(written) : '', placeholder: 'Write the footnote', 'aria-label': 'Footnote' });
+  const show = () => {
+    clearTimeout(timer);
+    const note = root && noteOf(piece);
+    if (note) drawNote(note).then(drawUndo).catch(canvas.onNotDrawn);
+  };
+  const close = (back) => {
+    leaveNote = () => {};
+    linking = false;
+    hideTools();
+    if (!root || app.doc?.path !== path) return;
+    const last = now();
+    if (back && last) { frame.contentWindow.focus(); caretBehind(last); }
+    if (fresh && last && !area.value.trim()) removeNote(last); else show();
+  };
+  const mine = leaveNote = () => close(false);
+  const remove = h('button', { type: 'button', onmousedown: (event) => event.preventDefault(), onclick: () => {
+    close(true);
+    const last = now();
+    if (last) removeNote(last);
+  } }, 'Remove');
+  area.addEventListener('input', () => {
+    if (leaveNote !== mine) return;
+    // The file gets every letter. The page shows them after a pause.
+    writeNote(noteOf(piece) ?? newNote(piece.dataset.rpNote), area.value.trim());
+    clearTimeout(timer);
+    timer = setTimeout(show, 500);
+  });
+  area.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) { event.preventDefault(); close(true); }
+  });
+  area.addEventListener('blur', () => setTimeout(() => { if (leaveNote === mine && document.activeElement !== area) close(false); }, 150));
+  placeTools(inWindow(piece.getBoundingClientRect()), [h('div', { className: 'note' }, area, h('div', {}, h('small', {}, 'Enter to finish, Shift+Enter for a new line'), remove))]);
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+}
+canvas.onNote = (piece) => editNote(piece);
+canvas.onNotDrawn = (error) => toast('The footnote could not be shown yet. Its text is kept. ' + error.message);
+/** The last number of a note is gone, so the page does not show the note any more. */
+canvas.onLostNotes = (keys) => {
+  const { path } = app.doc;
+  toast(keys.length === 1 ? 'The number of a footnote is gone. Its note is still at the end of the page.' : 'The numbers of ' + keys.length + ' footnotes are gone. The notes are still at the end of the page.', { label: 'Delete the note' + (keys.length > 1 ? 's' : ''), run: () => {
+    if (app.doc?.path !== path || app.mode !== 'visual') return;
+    const used = new Set(notePieces().map((piece) => noteKey(piece.dataset.rpNote)));
+    for (const note of noteBlocks()) if (keys.includes(noteKey(note.dataset.rpNote)) && !used.has(noteKey(note.dataset.rpNote))) note.remove();
+    changed();
+  } });
+};
+
 // ---- Inserting -----------------------------------------------------------
 
 function insertItems() {
@@ -8469,7 +8818,7 @@ function insertItems() {
   return [
     block('Heading', key('## '), turn('h2'), 'h2 title'), block('Smaller heading', '### ', turn('h3'), 'h3'),
     block('Bulleted list', '- ', turn('ul'), 'ul bullets'), block('Numbered list', '1. ', turn('ol'), 'ol'), block('Checklist', '[] ', turn('todo'), 'todo tasks'),
-    block('Quote', '> ', turn('quote'), 'blockquote'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
+    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
     { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },
@@ -8618,7 +8967,8 @@ canvas.onSlash = (block, range) => {
         if (now.startContainer.nodeType === 3 && at >= left) { now.startContainer.deleteData(at - left, left); break; }
         page.execCommand('delete');
       }
-      if (!block.childNodes.length || !block.textContent) block.replaceChildren(page.createElement('br'));
+      if (block.childNodes.length && block.textContent) return;
+      block.replaceChildren(page.createElement('br'));
       placeCaret(block, true);
     },
   });
@@ -8758,7 +9108,8 @@ canvas.onChange = () => {
   drawUndo();
   requestAnimationFrame(placeHandle);
 };
-canvas.onSelect = () => { drawDetails(); hideTools(); };
+// A box that someone writes in stays, also when the page changes from outside.
+canvas.onSelect = () => { drawDetails(); if (!linking) hideTools(); };
 canvas.onTitle = (field, text) => {
   app.set(field, text || null);
   const input = [...$('details').querySelectorAll('label.field')].find((label) => label.firstChild.textContent === words(field))?.querySelector('input, textarea');

@@ -36,6 +36,8 @@ series_name: Series: {name}
 updated: Updated
 read_as_markdown: Read as Markdown
 on_this_page: On this page
+footnotes: Footnotes
+footnote_back: Back to the text
 switch_scheme: Switch between light and dark
 to_dark: Switch to dark mode
 to_light: Switch to light mode
@@ -140,6 +142,8 @@ series_name: Reihe: {name}
 updated: Aktualisiert:
 read_as_markdown: Als Markdown lesen
 on_this_page: Auf dieser Seite
+footnotes: Fußnoten
+footnote_back: Zurück zum Text
 switch_scheme: Zwischen hell und dunkel wechseln
 to_dark: Zur dunklen Ansicht wechseln
 to_light: Zur hellen Ansicht wechseln
@@ -244,6 +248,8 @@ series_name: Serie: {name}
 updated: Actualizado:
 read_as_markdown: Leer en Markdown
 on_this_page: En esta página
+footnotes: Notas al pie
+footnote_back: Volver al texto
 switch_scheme: Cambiar entre claro y oscuro
 to_dark: Cambiar al modo oscuro
 to_light: Cambiar al modo claro
@@ -348,6 +354,8 @@ series_name: Série : {name}
 updated: Mis à jour :
 read_as_markdown: Lire en Markdown
 on_this_page: Sur cette page
+footnotes: Notes de bas de page
+footnote_back: Retour au texte
 switch_scheme: Passer du mode clair au mode sombre
 to_dark: Passer en mode sombre
 to_light: Passer en mode clair
@@ -452,6 +460,8 @@ series_name: Serie: {name}
 updated: Aggiornato:
 read_as_markdown: Leggi in Markdown
 on_this_page: In questa pagina
+footnotes: Note a piè di pagina
+footnote_back: Torna al testo
 switch_scheme: Passa da chiaro a scuro
 to_dark: Passa alla modalità scura
 to_light: Passa alla modalità chiara
@@ -556,6 +566,8 @@ series_name: Reeks: {name}
 updated: Bijgewerkt:
 read_as_markdown: Lezen als Markdown
 on_this_page: Op deze pagina
+footnotes: Voetnoten
+footnote_back: Terug naar de tekst
 switch_scheme: Wisselen tussen licht en donker
 to_dark: Naar de donkere weergave
 to_light: Naar de lichte weergave
@@ -660,6 +672,8 @@ series_name: Seria: {name}
 updated: Aktualizacja:
 read_as_markdown: Czytaj jako Markdown
 on_this_page: Na tej stronie
+footnotes: Przypisy
+footnote_back: Powrót do tekstu
 switch_scheme: Przełącz między jasnym a ciemnym motywem
 to_dark: Włącz ciemny motyw
 to_light: Włącz jasny motyw
@@ -764,6 +778,8 @@ series_name: Série: {name}
 updated: Atualizado:
 read_as_markdown: Ler em Markdown
 on_this_page: Nesta página
+footnotes: Notas de rodapé
+footnote_back: Voltar ao texto
 switch_scheme: Alternar entre claro e escuro
 to_dark: Mudar para o modo escuro
 to_light: Mudar para o modo claro
@@ -868,6 +884,8 @@ series_name: Серия: {name}
 updated: Обновлено:
 read_as_markdown: Читать в Markdown
 on_this_page: На этой странице
+footnotes: Сноски
+footnote_back: Назад к тексту
 switch_scheme: Переключить светлую и тёмную тему
 to_dark: Включить тёмную тему
 to_light: Включить светлую тему
@@ -972,6 +990,8 @@ series_name: Dizi: {name}
 updated: Güncellendi:
 read_as_markdown: Markdown olarak oku
 on_this_page: Bu sayfada
+footnotes: Dipnotlar
+footnote_back: Metne dön
 switch_scheme: Açık ve koyu görünüm arasında geçiş yap
 to_dark: Koyu görünüme geç
 to_light: Açık görünüme geç
@@ -1076,6 +1096,8 @@ series_name: السلسلة: {name}
 updated: آخر تحديث:
 read_as_markdown: اقرأ بصيغة Markdown
 on_this_page: في هذه الصفحة
+footnotes: الحواشي
+footnote_back: العودة إلى النص
 switch_scheme: التبديل بين الوضع الفاتح والداكن
 to_dark: التبديل إلى الوضع الداكن
 to_light: التبديل إلى الوضع الفاتح
@@ -1180,6 +1202,8 @@ series_name: סדרה: {name}
 updated: עודכן:
 read_as_markdown: קריאה כ-Markdown
 on_this_page: בעמוד הזה
+footnotes: הערות שוליים
+footnote_back: חזרה לטקסט
 switch_scheme: מעבר בין מצב בהיר לכהה
 to_dark: מעבר למצב כהה
 to_light: מעבר למצב בהיר
@@ -1284,6 +1308,8 @@ series_name: シリーズ: {name}
 updated: 更新日:
 read_as_markdown: Markdown で読む
 on_this_page: このページの内容
+footnotes: 脚注
+footnote_back: 本文に戻る
 switch_scheme: ライトとダークを切り替える
 to_dark: ダークモードに切り替える
 to_light: ライトモードに切り替える
@@ -1388,6 +1414,8 @@ series_name: 시리즈: {name}
 updated: 수정일:
 read_as_markdown: Markdown으로 읽기
 on_this_page: 이 페이지의 내용
+footnotes: 각주
+footnote_back: 본문으로 돌아가기
 switch_scheme: 밝은 화면과 어두운 화면 전환
 to_dark: 어두운 화면으로 전환
 to_light: 밝은 화면으로 전환
@@ -1492,6 +1520,8 @@ series_name: 系列:{name}
 updated: 更新于
 read_as_markdown: 查看 Markdown 版本
 on_this_page: 本页内容
+footnotes: 脚注
+footnote_back: 返回正文
 switch_scheme: 切换浅色和深色
 to_dark: 切换到深色模式
 to_light: 切换到浅色模式

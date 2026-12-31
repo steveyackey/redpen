@@ -1,0 +1,513 @@
+/// Footnotes: `[^name]` in the text, and `[^name]: the note` on a line of its own, as GitHub has them. The Markdown
+/// package leaves them out, so notes are taken out of the source and rendered on their own, and the numbers go into the
+/// rendered text, where code and addresses are easy to tell apart from it.
+namespace redpen
+
+priv struct Note {
+    label: str
+    /// The lines of the note, from its `[^` to the end of its last line.
+    start: u64
+    end: u64
+    /// Where its text starts, after the `:` and the spaces.
+    text_at: u64
+    /// Its text without the indentation of the lines below the first.
+    text: str
+}
+
+/// Names of notes are the same in upper and lower case.
+priv fn note_key(label: str) -> str { std.text.lower(label) }
+
+/// The name at `at` in `[^name]`, and where the bracket ends.
+priv fn note_name(s: str, at: u64) -> Option<(str, u64)> {
+    if !s.matches_at(at, "[^") { return .None }
+    let i = at + 2u64
+    while i < s.len() && s.byte(i) != ']' {
+        if is_ws(s.byte(i)) || s.byte(i) == '[' { return .None }
+        i += 1u64
+    }
+    if i >= s.len() || i == at + 2u64 { .None } else { .Some((s[at + 2u64..i].clone(), i + 1u64)) }
+}
+
+/// The name of the note that starts on `line`, and where its text does.
+priv fn note_start(line: str) -> Option<(str, u64)> {
+    let at = indent_of(line)
+    if at > 3u64 || line[0u64..at].contains("\t") { return .None }
+    let .Some((name, end)) = note_name(line, at) else { return .None }
+    if end >= line.len() || line.byte(end) != ':' { return .None }
+    let from = end + 1u64
+    while from < line.len() && (line.byte(from) == ' ' || line.byte(from) == '\t') { from += 1u64 }
+    .Some((name, from))
+}
+
+/// Whether `line` starts something, so that it can't go on with the paragraph above.
+priv fn starts_block(line: str) -> bool {
+    let t = line.trim()
+    let rule = t.len() > 2u64 && (same_run(t, '*') == t.len() || same_run(t, '_') == t.len())
+    rule || is_heading_line(t, false) || fence_run(t) > 0u64 || inside_containers(t) != t || !raw_html_end(t, true).is_empty() || (t.starts_with("{{<") && t.ends_with(">}}"))
+}
+
+/// The line without the first four columns, when it has no text in them.
+priv fn within_note(line: str) -> Option<str> {
+    let column: u64 = 0u64
+    let i: u64 = 0u64
+    while i < line.len() && column < 4u64 && (line.byte(i) == ' ' || line.byte(i) == '\t') {
+        column += if line.byte(i) == '\t' { 4u64 - column % 4u64 } else { 1u64 }
+        i += 1u64
+    }
+    if column >= 4u64 { .Some(line[i..line.len()].clone()) } else { .None }
+}
+
+/// Which lines are code because they are indented. In a list, indented lines belong to its items.
+priv struct Indented {
+    listed: bool = false
+    /// Whether the line above is empty, or such code.
+    apart: bool = true
+}
+
+/// Whether `line` is indented by so much that nothing starts there. Call it for each line outside of fences.
+priv fn deep_line(mut at: Indented, line: str) -> bool {
+    let t = line.trim()
+    if t.is_empty() { return false }
+    let deep = within_note(line) is .Some(_)
+    if !t.starts_with(">") && inside_containers(t) != t { if !deep || at.listed { at.listed = true } } else if !deep && at.apart && indent_of(line) == 0u64 { at.listed = false }
+    deep && !at.listed
+}
+
+/// The notes of a page in the order of the file. What stands in code or in raw HTML is none, and neither is what stands
+/// in a quote.
+priv fn notes_in(src: str) -> Vec<Note> {
+    let out: Vec<Note> = Vec.new()
+    if !src.contains("[^") || !src.contains("]:") { return out }
+    // The fence of the open code, whether it stands in a quote, and what ends the open raw HTML.
+    let fence = ""
+    let quoted = false
+    let html = ""
+    let open = false
+    // Whether the last line can go on without indentation.
+    let runs = false
+    let blank = true
+    let depth = Indented {}
+    let pos: u64 = 0u64
+    while pos < src.len() {
+        let next = (find_from(src, pos, "\n") ?? (src.len() - 1u64)) + 1u64
+        let line = src[pos..next].clone()
+        let start = pos
+        pos = next
+        let empty = line.trim().is_empty()
+        if !open {
+            if !fence.is_empty() && !(quoted && !line.trim_start().starts_with(">")) {
+                let t = inside_containers(line).trim().clone()
+                if fence_run(t) >= fence.len() && t.byte(0) == fence.byte(0) && fence_run(t) == t.len() { fence = "" }
+                continue
+            }
+            fence = ""
+            if !html.is_empty() {
+                if html == "\n" { if empty { html = "" } } else if line.lower().contains(html) { html = "" }
+                continue
+            }
+        }
+        if open {
+            let last = out.len() - 1u64
+            if empty {
+                out[last].text.push("\n")
+                blank = true
+                continue
+            }
+            let more = within_note(line)
+            if more is .None && runs && !blank && !starts_block(line) && note_start(line) is .None { more = .Some(line.trim_start().clone()) }
+            if more is .Some(text) {
+                out[last].text.push(text)
+                out[last].end = start + line.trim_end().len()
+                // In code of the note, no line goes on by itself.
+                let t = text.trim()
+                if !fence.is_empty() { if fence_run(t) >= fence.len() && t.byte(0) == fence.byte(0) && fence_run(t) == t.len() { fence = "" } } else if fence_run(t) > 0u64 { fence = t[0u64..fence_run(t)].clone() }
+                runs = fence.is_empty() && fence_run(t) == 0u64 && !is_heading_line(t, false)
+                blank = false
+                continue
+            }
+            open = false
+            fence = ""
+        }
+        if note_start(line) is .Some((label, at)) {
+            let rest = line[at..line.len()].clone()
+            out.push(Note { label: label, start: start, end: start + line.trim_end().len(), text_at: start + std.num.min(at, line.trim_end().len()), text: rest.clone() })
+            open = true
+            depth = Indented {}
+            runs = !rest.trim().is_empty() && !starts_block(rest)
+            // `- a` in a note goes on like any other text.
+            if inside_containers(rest) != rest && fence_run(rest.trim()) == 0u64 { runs = true }
+            if fence_run(rest.trim()) > 0u64 { fence = rest.trim()[0u64..fence_run(rest.trim())].clone() }
+            blank = false
+            continue
+        }
+        let t = inside_containers(line).trim_end().clone()
+        let deep = deep_line(mut depth, line)
+        depth.apart = empty
+        if deep {
+            blank = false
+            continue
+        }
+        if fence_run(t) > 0u64 {
+            fence = t[0u64..fence_run(t)].clone()
+            quoted = line.trim_start().starts_with(">")
+        } else {
+            html = raw_html_end(t, !blank)
+            if html != "\n" && !html.is_empty() && line.lower().contains(html) { html = "" }
+        }
+        blank = empty
+    }
+    for i in 0..out.len() { out[i].text = out[i].text.trim_end().clone() }
+    out
+}
+
+/// `src` without its notes, with an empty line for each, so that the text around one stays apart.
+priv fn source_without_notes(src: str, notes: Vec<Note>) -> str {
+    let out = std.text.with_capacity(src.len())
+    let from: u64 = 0u64
+    for note in notes {
+        out.push(src[from..note.start])
+        from = note.end
+    }
+    out.push(src[from..src.len()])
+    out
+}
+
+const NOTES_OPEN: str = "<section class=\"footnotes\" role=\"doc-endnotes\""
+
+/// The numbers of the footnotes of a page.
+priv struct NoteNumbers {
+    /// The place in `order` for each name, and the notes that have a number.
+    at: Map<str, u64>
+    /// Which notes are used, in the order of their numbers, and how often.
+    order: Vec<u64>
+    times: Vec<u64>
+    /// Which note has a name. The first of two notes with one name counts.
+    known: Map<str, u64>
+    /// Whether names without a note count too, as in the editor and in `check`, and those that were found.
+    loose: bool
+    lost: Vec<str>
+    /// The names that have a sign, and the sign for each.
+    names: Vec<str>
+    signs: Map<str, u64>
+    /// The first sign, or 0 when the page has too many letters of that kind for any footnotes.
+    base: u64
+}
+
+priv fn numbers_for(source: str, notes: Vec<Note>, loose: bool) -> NoteNumbers {
+    let n = NoteNumbers { at: Map.new(), order: Vec.new(), times: Vec.new(), known: Map.new(), loose: loose, lost: Vec.new(), names: Vec.new(), signs: Map.new(), base: 0u64 }
+    for i in 0..notes.len() { if !n.known.contains(note_key(notes[i].label)) { n.known.insert(note_key(notes[i].label), i) } }
+    // The signs are letters that the page doesn't have, one of eight parts of what Unicode leaves free. Fonts with
+    // icons use some of them.
+    let taken: Set<u64> = Set.new()
+    for text in [source.clone(), if source.contains("&#") { decode_entities(source) } else { "" }] {
+        for i in 0..text.len() { if text.byte(i) >= 0xf3 && letter_at(text, i) >= 0xf0000 { taken.insert((letter_at(text, i) - 0xf0000) / 0x4000) } }
+    }
+    n.base = for part in [4u64, 5u64, 6u64, 7u64, 0u64, 1u64, 2u64, 3u64] { if !taken.contains(part) { break 0xf0000 + part * 0x4000 } } else { 0u64 }
+    n
+}
+
+/// A name that can only be meant as one, for a footnote that has no note.
+priv fn is_plain_name(label: str) -> bool {
+    for i in 0..label.len() {
+        let c = label.byte(i)
+        let inside = i > 0u64 && i + 1u64 < label.len()
+        if !(c >= 0x80 || std.text.is_ascii_alnum(c) || c == '-' || (inside && (c == '_' || c == '.'))) { return false }
+    }
+    !label.is_empty()
+}
+
+/// Whether `[^label]` in the text is a footnote.
+priv fn is_note_name(label: str, n: NoteNumbers) -> bool {
+    n.known.contains(note_key(label)) || (n.loose && (is_number(label) || (!n.known.is_empty() && is_plain_name(label))))
+}
+
+/// Each `[^name]` in `text` that is a footnote: where it starts and ends, and its name. None in fenced code, and with
+/// `words` none in other code. Without it, those can be there, and only the rendered page tells.
+priv fn note_refs(text: str, n: NoteNumbers, words: bool) -> Vec<(u64, u64, str)> {
+    let out: Vec<(u64, u64, str)> = Vec.new()
+    if !text.contains("[^") { return out }
+    let fence = ""
+    let quoted = false
+    let depth = Indented {}
+    let pos: u64 = 0u64
+    let i: u64 = 0u64
+    while pos < text.len() {
+        let next = (find_from(text, pos, "\n") ?? (text.len() - 1u64)) + 1u64
+        let line = text[pos..next].clone()
+        let start = pos
+        pos = next
+        if i >= next { continue }
+        let t = inside_containers(line).trim().clone()
+        if !fence.is_empty() && !(quoted && !line.trim_start().starts_with(">")) {
+            if fence_run(t) >= fence.len() && t.byte(0) == fence.byte(0) && fence_run(t) == t.len() { fence = "" }
+            i = next
+            continue
+        }
+        fence = ""
+        let deep = deep_line(mut depth, line)
+        // Only an empty line, or more code, can stand above code.
+        if deep && depth.apart {
+            i = next
+            continue
+        }
+        depth.apart = t.is_empty()
+        if fence_run(t) > 0u64 && !deep {
+            fence = t[0u64..fence_run(t)].clone()
+            quoted = line.trim_start().starts_with(">")
+            i = next
+            continue
+        }
+        i = std.num.max(i, start)
+        if !line.contains("[^") && !(words && line.contains("`")) { continue }
+        let below = text[next..find_from(text, next, "\n") ?? text.len()].trim().clone()
+        let heading = is_heading_line(inside_containers(line), false) || (!below.is_empty() && (same_run(below, '=') == below.len() || same_run(below, '-') == below.len()))
+        while i < next {
+            let c = text.byte(i)
+            if c == '\\' {
+                i += 2u64
+            } else if c == '`' && (words || heading) {
+                // Code in a heading is a part of its id.
+                i = code_span_end(text, i, if heading { next } else { find_from(text, i, "\n\n") ?? text.len() })
+            } else if words && c == ']' && i + 1u64 < next && text.byte(i + 1u64) == '(' {
+                // An address.
+                i = std.num.min(find_from(text, i, ")") ?? next, next)
+            } else if note_name(text, i) is .Some((name, end)) {
+                if is_note_name(name, n) && end <= next {
+                    out.push((i, end, name))
+                    i = end
+                } else { i += 2u64 }
+            } else { i += 1u64 }
+        }
+    }
+    out
+}
+
+const SIGNS: u64 = 16000
+
+/// The letter of four bytes at `at`.
+priv fn letter_at(s: str, at: u64) -> u64 {
+    if at + 4u64 > s.len() { return 0u64 }
+    (s.byte(at).to_u64() & 7u64) << 18u64 | (s.byte(at + 1u64).to_u64() & 63u64) << 12u64 | (s.byte(at + 2u64).to_u64() & 63u64) << 6u64 | (s.byte(at + 3u64).to_u64() & 63u64)
+}
+
+priv fn note_sign(n: NoteNumbers, k: u64) -> str { decode_entities("&#${n.base + k};") }
+
+/// `text` with a sign for the name of each footnote. So nothing in a name is taken for Markdown, `\[^name]` stays text,
+/// and a footnote doesn't change the id of its heading.
+priv fn sign_names(text: str, mut n: NoteNumbers) -> str {
+    let refs = note_refs(text, n, false)
+    if refs.is_empty() { return text.clone() }
+    let out = std.text.with_capacity(text.len())
+    let from: u64 = 0u64
+    for (start, end, name) in refs {
+        if !n.signs.contains(name) {
+            if n.base == 0u64 || n.names.len() >= SIGNS { continue }
+            n.signs.insert(name.clone(), n.names.len())
+            n.names.push(name.clone())
+        }
+        out.push(text[from..start])
+        out.push("[^${note_sign(n, n.signs.lookup(name) ?? 0u64)}]")
+        from = end
+    }
+    out.push(text[from..text.len()])
+    out
+}
+
+/// The place in `names` of the sign at `at`.
+priv fn sign_at(html: str, at: u64, n: NoteNumbers) -> Option<u64> {
+    if at + 4u64 > html.len() || html.byte(at) < 0xf3 { return .None }
+    let code = letter_at(html, at)
+    if code >= n.base && code < n.base + n.names.len() { .Some(code - n.base) } else { .None }
+}
+
+/// The names back where the signs were left, as in code.
+priv fn with_names(html: str, n: NoteNumbers) -> str {
+    if n.names.is_empty() { return html.clone() }
+    let out = std.text.with_capacity(html.len())
+    let from: u64 = 0u64
+    let i: u64 = 0u64
+    while i < html.len() {
+        if sign_at(html, i, n) is .Some(k) {
+            out.push(html[from..i])
+            out.push(escape_html(n.names[k]))
+            i += 4u64
+            from = i
+        } else { i += 1u64 }
+    }
+    out.push(html[from..html.len()])
+    // In an address.
+    if out.contains("%F4%") || out.contains("%F3%") { for k in 0..n.names.len() { out = out.replace(encode_file_path(note_sign(n, k)), encode_file_path(n.names[k])) } }
+    out
+}
+
+/// Elements in which a footnote stays text: code, and what is a link or a button already.
+const NOTELESS: str = " a button label option rp-inline title "
+
+/// `html` with a number for each sign in its text that has a note. In the editor, they are pieces to click.
+priv fn number_notes(html: str, mut n: NoteNumbers, marking: bool) -> str {
+    if !html.contains("[^") { return html.clone() }
+    let out = std.text.with_capacity(html.len() + 256u64)
+    let quiet = ""
+    let depth: u64 = 0u64
+    let from: u64 = 0u64
+    let i: u64 = 0u64
+    while i < html.len() {
+        if html.byte(i) == '<' {
+            let name = tag_name_at(html, i)
+            let end = whole_tag_end(html, i)
+            // `<a name>` is a place and no link, and a drawing can be one tag.
+            let open = html[i..end].clone()
+            let nothing = (name == "a" && !open.contains("href")) || ((name == "svg" || name == "math") && open.ends_with("/>"))
+            if quiet.is_empty() && !nothing && !name.is_empty() && (QUIET_TAGS.contains(" $name ") || NOTELESS.contains(" $name ")) {
+                quiet = name.clone()
+                depth = 0u64
+            }
+            if !quiet.is_empty() {
+                if name == quiet { depth += 1u64 } else if name == "/$quiet" { depth -= 1u64 }
+                if depth == 0u64 { quiet = "" }
+            }
+            i = if !name.is_empty() && PLAIN_TAGS.contains(" $name ") { plain_end(html, end, name) } else { end }
+            continue
+        }
+        if quiet.is_empty() && html.matches_at(i, "[^") && sign_at(html, i + 2u64, n) is .Some(k) && html.matches_at(i + 6u64, "]") {
+            let end = i + 7u64
+            let label = n.names[k].clone()
+            let key = note_key(label)
+            let known = n.known.lookup(key)
+            if known is .None && !n.lost.contains(label) { n.lost.push(label.clone()) }
+            if marking {
+                out.push(html[from..i])
+                let name = escape_html(label)
+                out.push("<rp-inline data-rp-md=\"[^$name]\" data-rp-note=\"$name\" contenteditable=\"false\"><sup class=\"footnote-ref\">$name</sup></rp-inline>")
+                i = end
+                from = i
+                continue
+            }
+            if known is .Some(note) {
+                let at = n.at.lookup(key) ?? n.order.len()
+                if at == n.order.len() {
+                    n.at.insert(key, at)
+                    n.order.push(note)
+                    n.times.push(0u64)
+                }
+                n.times[at] += 1u64
+                out.push(html[from..i])
+                let number = at + 1u64
+                out.push("<sup class=\"footnote-ref\" id=\"${note_back(number, n.times[at])}\"><a href=\"#fn:$number\" role=\"doc-noteref\">$number</a></sup>")
+                i = end
+                from = i
+                continue
+            }
+        }
+        i += 1u64
+    }
+    out.push(html[from..html.len()])
+    out
+}
+
+priv fn is_number(s: str) -> bool {
+    for i in 0..s.len() { if !is_ascii_digit(s.byte(i)) { return false } }
+    !s.is_empty()
+}
+
+/// The text of a heading without the numbers of its footnotes.
+priv fn without_note_numbers(html: str) -> str {
+    let out = html.clone()
+    while find_from(out, 0u64, "<sup class=\"footnote-ref\"") is .Some(start) {
+        let end = (find_from(out, start, "</sup>") ?? (out.len() - 6u64)) + 6u64
+        out = "${out[0u64..start]}${out[end..out.len()]}"
+    }
+    out
+}
+
+/// The id of a number in the text: the first, and more of the same note.
+priv fn note_back(number: u64, time: u64) -> str { if time == 1u64 { "fnref:$number" } else { "fnref:$number:$time" } }
+
+/// The Markdown of a page as HTML, with its notes at the end.
+priv fn render_with_notes(source: str, unsafe_html: bool, ts: TemplateSet) -> str {
+    let notes = notes_in(source)
+    if notes.is_empty() && !ts.marking { return render_markdown_depth(source, 0u64, unsafe_html, ts) }
+    let n = numbers_for(source, notes, ts.marking)
+    render_noted(source, notes, unsafe_html, ts, mut n)
+}
+
+priv fn render_noted(source: str, notes: Vec<Note>, unsafe_html: bool, ts: TemplateSet, mut n: NoteNumbers) -> str {
+    let text = source_without_notes(source, notes)
+    let html = number_notes(render_markdown_depth(sign_names(text, mut n), 0u64, unsafe_html, ts), mut n, ts.marking)
+    if ts.marking || n.order.is_empty() { return with_names(html, n) }
+    // Links by name have their address anywhere on the page.
+    let defs = if source.contains("][") || source.contains("]: ") { link_definitions(text) } else { "" }
+    let items: Vec<str> = Vec.new()
+    // A note can have the number of another one, which makes the list longer.
+    while items.len() < n.order.len() {
+        let note = sign_names(notes[n.order[items.len()]].text, mut n)
+        items.push(number_notes(render_markdown_depth(if defs.is_empty() { note } else { "$note\n\n$defs" }, 0u64, unsafe_html, ts), mut n, false))
+    }
+    // How often each number is used is only known now.
+    let out = std.text.with_capacity(html.len() + 1024u64)
+    out.push("${html.trim_end()}\n$NOTES_OPEN aria-label=\"${escape_html(ui_word(ts.ui, "footnotes"))}\">\n<ol>\n")
+    for i in 0..items.len() { out.push(with_way_back("<li id=\"fn:${i + 1u64}\">\n${items[i].trim()}\n</li>\n", i + 1u64, n.times[i], ts)) }
+    out.push("</ol>\n</section>\n")
+    with_names(out, n)
+}
+
+/// A note with links back to its numbers, in its last paragraph when it ends with one.
+priv fn with_way_back(item: str, number: u64, times: u64, ts: TemplateSet) -> str {
+    let back = ""
+    for t in 1u64..times + 1u64 {
+        let more = if t == 1u64 { "" } else { "<sup>$t</sup>" }
+        back.push(" <a class=\"footnote-back\" href=\"#${note_back(number, t)}\" role=\"doc-backlink\" aria-label=\"${escape_html(ui_word(ts.ui, "footnote_back"))}${if t == 1u64 { "" } else { " $t" }}\">↩\u{fe0e}$more</a>")
+    }
+    let end = "</p>\n</li>\n"
+    if item.ends_with(end) { "${item[0u64..item.len() - end.len()]}$back$end" } else { "${item[0u64..item.len() - 6u64]}<p>${back.trim()}</p>\n</li>\n" }
+}
+
+/// The text of a page without the marks of its footnotes, for search and summaries. The notes stay when `keep` says so.
+priv fn without_note_marks(body: str, keep: bool) -> str {
+    let notes = notes_in(body)
+    if notes.is_empty() { return body.clone() }
+    let text = std.text.with_capacity(body.len())
+    let from: u64 = 0u64
+    for note in notes {
+        text.push(body[from..note.start])
+        from = if keep { note.text_at } else { note.end }
+    }
+    text.push(body[from..body.len()])
+    let out = std.text.with_capacity(text.len())
+    from = 0u64
+    for (start, end, _) in note_refs(text, numbers_for("", notes, false), true) {
+        out.push(text[from..start])
+        from = end
+    }
+    out.push(text[from..text.len()])
+    out
+}
+
+/// What is wrong with the footnotes of a page, for `redpen check`.
+priv fn note_problems(body: str, unsafe_html: bool, ts: TemplateSet) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    if !body.contains("[^") { return out }
+    let notes = notes_in(body)
+    let n = numbers_for(body, notes, true)
+    for i in 0..notes.len() {
+        if n.known.lookup(note_key(notes[i].label)) != .Some(i) { out.push("two footnotes have the name `[^${notes[i].label}]`. Only the first is shown") }
+    }
+    render_noted(body, notes, unsafe_html, ts, mut n)
+    for name in n.lost { out.push("the footnote `[^$name]` has no note. Write one on a line of its own: `[^$name]: Your note.`") }
+    for i in 0..notes.len() {
+        let label = notes[i].label.clone()
+        if n.known.lookup(note_key(label)) == .Some(i) && !n.at.contains(note_key(label)) { out.push("nothing in the text leads to the footnote `[^$label]`, so it is not shown. In code, links, and the descriptions of images, `[^$label]` is only text") }
+    }
+    out
+}
+
+/// Footnotes without a note, notes that nothing leads to, and names used twice.
+priv fn footnote_warnings(b: SiteBuild) -> Vec<AuditWarning> {
+    let out: Vec<AuditWarning> = Vec.new()
+    for d in site_docs(b) {
+        if !d.stand_in.is_empty() || is_html_doc(d) { continue }
+        for why in note_problems(d.body, b.cfg.allow_raw_html || value_bool_or(d.extra, "raw_html", false), b.ts) { warn_once(mut out, why, doc_file(b.cfg, d)) }
+    }
+    for i in 0..b.languages.len() { out.append_move(footnote_warnings(b.languages[i])) }
+    out
+}

@@ -278,6 +278,7 @@ const app = {
   opening: false,
 
   async open(path, stay = false) {
+    leaveNote();
     const turn = ++this.turn;
     this.opening = true;
     if (innerWidth <= 760 && !stay) document.body.classList.add('no-sidebar');
@@ -325,6 +326,7 @@ const app = {
 
   /** What is typed in the details belongs to the page that is still open. */
   async leave() {
+    leaveNote();
     if ($('details').contains(document.activeElement)) document.activeElement.blur();
     while (drawing) await new Promise((done) => setTimeout(done, 20));
     if (this.pending()) this.dirty = true;
@@ -433,6 +435,7 @@ const app = {
 
   async setMode(mode) {
     if (mode === this.mode || !this.doc) return;
+    leaveNote();
     if (this.dirty && !await this.save()) return;
     await this.followHeading();
     this.mode = mode;
@@ -802,7 +805,7 @@ const app = {
         drawBar();
         if (moved) drawDetails();
       }
-      if (this.doc === doc) { this.refreshPage(); this.drawChanges(); }
+      if (this.doc === doc) { this.refreshPage(); this.drawChanges(); if (this.mode === 'visual') drawNotes(); }
       if (!fields.length && change.source === undefined) this.findBroken();
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
@@ -1374,6 +1377,71 @@ function editLink() {
   input.select();
 }
 
+/** Close the box of a note, if one is open. What is in it is on the page already. */
+let leaveNote = () => {};
+
+/** Write the note of a number right there. */
+function editNote(piece, fresh = false) {
+  leaveNote();
+  linking = true;
+  closeMenu(true);
+  // What is typed here is a step of its own for Undo.
+  typing = 0;
+  const { path } = app.doc;
+  let timer;
+  // The page can be drawn again while the box is open.
+  const now = () => root.contains(piece) ? piece : notePieces().find((one) => noteKey(one.dataset.rpNote) === noteKey(piece.dataset.rpNote));
+  const written = noteOf(piece);
+  const area = h('textarea', { rows: 3, value: written ? noteText(written) : '', placeholder: 'Write the footnote', 'aria-label': 'Footnote' });
+  const show = () => {
+    clearTimeout(timer);
+    const note = root && noteOf(piece);
+    if (note) drawNote(note).then(drawUndo).catch(canvas.onNotDrawn);
+  };
+  const close = (back) => {
+    leaveNote = () => {};
+    linking = false;
+    hideTools();
+    if (!root || app.doc?.path !== path) return;
+    const last = now();
+    if (back && last) { frame.contentWindow.focus(); caretBehind(last); }
+    if (fresh && last && !area.value.trim()) removeNote(last); else show();
+  };
+  const mine = leaveNote = () => close(false);
+  const remove = h('button', { type: 'button', onmousedown: (event) => event.preventDefault(), onclick: () => {
+    close(true);
+    const last = now();
+    if (last) removeNote(last);
+  } }, 'Remove');
+  area.addEventListener('input', () => {
+    if (leaveNote !== mine) return;
+    // The file gets every letter. The page shows them after a pause.
+    writeNote(noteOf(piece) ?? newNote(piece.dataset.rpNote), area.value.trim());
+    clearTimeout(timer);
+    timer = setTimeout(show, 500);
+  });
+  area.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) { event.preventDefault(); close(true); }
+  });
+  area.addEventListener('blur', () => setTimeout(() => { if (leaveNote === mine && document.activeElement !== area) close(false); }, 150));
+  placeTools(inWindow(piece.getBoundingClientRect()), [h('div', { className: 'note' }, area, h('div', {}, h('small', {}, 'Enter to finish, Shift+Enter for a new line'), remove))]);
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+}
+canvas.onNote = (piece) => editNote(piece);
+canvas.onNotDrawn = (error) => toast('The footnote could not be shown yet. Its text is kept. ' + error.message);
+/** The last number of a note is gone, so the page does not show the note any more. */
+canvas.onLostNotes = (keys) => {
+  const { path } = app.doc;
+  toast(keys.length === 1 ? 'The number of a footnote is gone. Its note is still at the end of the page.' : 'The numbers of ' + keys.length + ' footnotes are gone. The notes are still at the end of the page.', { label: 'Delete the note' + (keys.length > 1 ? 's' : ''), run: () => {
+    if (app.doc?.path !== path || app.mode !== 'visual') return;
+    const used = new Set(notePieces().map((piece) => noteKey(piece.dataset.rpNote)));
+    for (const note of noteBlocks()) if (keys.includes(noteKey(note.dataset.rpNote)) && !used.has(noteKey(note.dataset.rpNote))) note.remove();
+    changed();
+  } });
+};
+
 // ---- Inserting -----------------------------------------------------------
 
 function insertItems() {
@@ -1385,7 +1453,7 @@ function insertItems() {
   return [
     block('Heading', key('## '), turn('h2'), 'h2 title'), block('Smaller heading', '### ', turn('h3'), 'h3'),
     block('Bulleted list', '- ', turn('ul'), 'ul bullets'), block('Numbered list', '1. ', turn('ol'), 'ol'), block('Checklist', '[] ', turn('todo'), 'todo tasks'),
-    block('Quote', '> ', turn('quote'), 'blockquote'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
+    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
     { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },
@@ -1534,7 +1602,8 @@ canvas.onSlash = (block, range) => {
         if (now.startContainer.nodeType === 3 && at >= left) { now.startContainer.deleteData(at - left, left); break; }
         page.execCommand('delete');
       }
-      if (!block.childNodes.length || !block.textContent) block.replaceChildren(page.createElement('br'));
+      if (block.childNodes.length && block.textContent) return;
+      block.replaceChildren(page.createElement('br'));
       placeCaret(block, true);
     },
   });
@@ -1674,7 +1743,8 @@ canvas.onChange = () => {
   drawUndo();
   requestAnimationFrame(placeHandle);
 };
-canvas.onSelect = () => { drawDetails(); hideTools(); };
+// A box that someone writes in stays, also when the page changes from outside.
+canvas.onSelect = () => { drawDetails(); if (!linking) hideTools(); };
 canvas.onTitle = (field, text) => {
   app.set(field, text || null);
   const input = [...$('details').querySelectorAll('label.field')].find((label) => label.firstChild.textContent === words(field))?.querySelector('input, textarea');

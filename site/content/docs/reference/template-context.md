@@ -257,6 +257,8 @@ Items of `docs_nav`, `prev_doc`, and `next_doc` have `lang` when their page show
 | `updated` | Updated |
 | `read_as_markdown` | Read as Markdown |
 | `on_this_page` | On this page |
+| `footnotes` | Footnotes |
+| `footnote_back` | Back to the text |
 | `switch_scheme` | Switch between light and dark |
 | `to_dark` | Switch to dark mode |
 | `to_light` | Switch to light mode |

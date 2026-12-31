@@ -195,9 +195,9 @@ priv fn page_of(p: Preview, path: str) -> Option<Doc> {
 
 priv fn site_doc_url(p: Preview, path: str) -> str { if page_of(p, path) is .Some(d) { d.url.clone() } else { "" } }
 
-priv fn marked_blocks(mut p: Preview, body: str, raw: bool) -> Value {
+priv fn marked_blocks(mut p: Preview, body: str, raw: bool, notes: Vec<str> = []) -> Value {
     p.site.ts.marking = true
-    let out = edit_blocks(body, raw, p.site.ts)
+    let out = edit_blocks_beside(body, notes, raw, p.site.ts)
     p.site.ts.marking = false
     out
 }
@@ -670,7 +670,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if action == "render" {
         let raw = p.cfg.allow_raw_html || value_bool_or(input, "raw_html", false)
         let text = copied_links(p, value_str_or(input, "markdown", ""), value_str_or(input, "from", ""), value_str_or(input, "path", ""))
-        if marked_blocks(mut p, text, raw) is .Map(m) { return json_reply(200u16, m) }
+        if marked_blocks(mut p, text, raw, value_string_list(input, "notes")) is .Map(m) { return json_reply(200u16, m) }
     }
     if action == "optimize" {
         let url = value_str_or(input, "url", "")

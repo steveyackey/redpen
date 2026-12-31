@@ -231,6 +231,12 @@ main { flex: 1 0 auto; padding-block: 2.75rem 5rem; }
 .prose th { border-color: var(--field); color: var(--text); font-weight: 600; }
 .prose input[type="checkbox"] { margin-inline-end: .375rem; accent-color: var(--accent); }
 .prose li:has(> input[type="checkbox"]) { list-style: none; margin-inline-start: -1.25rem; }
+.footnote-ref { line-height: 0; }
+.footnote-ref a { padding: 0 .15em; text-decoration: none; }
+.footnotes { margin-top: 3rem; padding-top: 1.25rem; border-top: var(--line); color: var(--muted); font-size: var(--t-s); }
+.footnotes :is(p, ul, ol, pre, blockquote) { margin-bottom: .5rem; }
+.footnote-back { padding: 0 .25em; text-decoration: none; }
+.footnote-ref:target, .footnotes li:target { background: var(--accent-soft); }
 .post-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; margin-top: 2.5rem; padding-top: 1.25rem; border-top: var(--line); color: var(--muted); font-size: var(--t-s); }
 .post-footer p { margin: 0; }
 .post-nav, .doc-pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-top: 2rem; }

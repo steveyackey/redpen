@@ -32,7 +32,9 @@ function samePairs(a, b) {
 function takeIn(body) {
   const old = [...root.children];
   const pairs = samePairs(old.map((element) => blockMarkdown(element)), body.blocks.map((block) => block.src)) ?? [];
-  const kept = new Map(pairs.map(([from, to]) => [to, old[from]]));
+  const fresh = buildBlocks(body.blocks);
+  // Whether `[^name]` is a footnote depends on the rest of the page, so the same text can be another block now.
+  const kept = new Map(pairs.filter(([from, to]) => notePieces(old[from]).length === notePieces(fresh[to]).length).map(([from, to]) => [to, old[from]]));
   const still = new Set(kept.values());
   // An empty line that someone is about to write in is in no file.
   const caret = caretBlock();
@@ -40,7 +42,6 @@ function takeIn(body) {
   const height = page.defaultView.innerHeight;
   const anchor = [caretBlock(), ...still].find((element) => still.has(element) && element.getBoundingClientRect().bottom > 0 && element.getBoundingClientRect().top < height);
   const top = anchor?.getBoundingClientRect().top;
-  const fresh = buildBlocks(body.blocks);
   region = { first: body.blocks[0]?.gap ?? '\n', tail: /\n$/.test(body.tail) || (body.blocks.length && body.tail === '') ? body.tail : body.tail + '\n' };
   blocksById.definitions = body.blocks.some((block) => block.kind === 'hidden' && /^\s*\[/.test(block.src));
   for (const node of [...root.childNodes]) if (!still.has(node)) node.remove();
@@ -61,6 +62,7 @@ function takeIn(body) {
     next = mine.nextSibling;
   });
   settle();
+  numberNotes();
   if (anchor) page.defaultView.scrollBy({ top: anchor.getBoundingClientRect().top - top, behavior: 'instant' });
 }
 
