@@ -1,5 +1,11 @@
-/// The rules of a `_redirects` file that stand for more than one address: `/old/* /new/:splat 301`.
+/// The rules of a `_redirects` file, such as `/old/ /new/ 301`, and `/old/* /new/:splat 301` for more than one address.
 namespace redpen
+
+priv fn rule_words(line: str) -> Vec<str> {
+    let words: Vec<str> = Vec.new()
+    for word in line.trim().replace("\t", " ").split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+    words
+}
 
 /// The sources with `*` or `:name` in `_redirects` of `dir`. Rules that only change what a missing page
 /// looks like are left out, and so is one for every address: with it no link would ever be broken.
@@ -7,8 +13,7 @@ priv fn redirect_patterns(dir: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = Vec.new()
     let rules = std.sys.Fs.read_text("$dir/_redirects") ?? ""
     for line in rules.split("\n") {
-        let words: Vec<str> = Vec.new()
-        for word in line.trim().replace("\t", " ").split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+        let words = rule_words(line)
         if words.len() < 2u64 || !words[0].starts_with("/") || !(words[0].contains("*") || words[0].contains(":")) { continue }
         let anything = trim_slashes(words[0]) == "*"
         if !anything && !words.any(|w| w == "404" || w == "404!" || w == "410") { out.push(percent_decode(words[0])) }
@@ -17,22 +22,33 @@ priv fn redirect_patterns(dir: str) -> Vec<str> needs { std.sys.Fs } {
 }
 
 /// Whether `path` fits `pattern`, where `*` stands for any text and `:name` for one part between slashes.
-priv fn fits_pattern(pattern: str, path: str) -> bool {
+priv fn fits_pattern(pattern: str, path: str) -> bool { pattern_texts(pattern, path).is_some() }
+
+/// What `*` (as `splat`) and each `:name` of `pattern` stand for in `path`, or `None` when it does not fit.
+priv fn pattern_texts(pattern: str, path: str) -> Option<Map<str, str>> {
+    let texts: Map<str, str> = Map.new()
+    let star: u64 = 0u64
     let p: u64 = 0u64
     let at: u64 = 0u64
     // Where to go on when the text after the last `*` does not fit: a longer text for the `*`.
     let retry = (u64.MAX, 0u64)
     while true {
-        if p == pattern.len() && at == path.len() { return true }
+        if p == pattern.len() && at == path.len() {
+            if retry.0 != u64.MAX { texts.insert("splat", path[star..retry.1].clone()) }
+            return .Some(texts)
+        }
         if p < pattern.len() && pattern.byte(p) == '*' {
             retry = (p + 1u64, at)
+            star = at
             p += 1u64
             continue
         }
         if p < pattern.len() && at < path.len() {
             if p > 0u64 && pattern.byte(p) == ':' && pattern.byte(p - 1u64) == '/' && path.byte(at) != '/' {
+                let (name, text) = (p + 1u64, at)
                 while p < pattern.len() && pattern.byte(p) != '/' { p += 1u64 }
                 while at < path.len() && path.byte(at) != '/' { at += 1u64 }
+                texts.insert(pattern[name..p].clone(), path[text..at].clone())
                 continue
             }
             if pattern.byte(p) == path.byte(at) {
@@ -41,12 +57,12 @@ priv fn fits_pattern(pattern: str, path: str) -> bool {
                 continue
             }
         }
-        if retry.0 == u64.MAX || retry.1 >= path.len() { return false }
+        if retry.0 == u64.MAX || retry.1 >= path.len() { return .None }
         retry.1 += 1u64
         p = retry.0
         at = retry.1
     }
-    false
+    .None
 }
 
 /// Whether a rule in `patterns` sends readers on from the address of the output `rel`.
@@ -54,4 +70,56 @@ priv fn is_redirected(patterns: Vec<str>, rel: str) -> bool {
     if patterns.is_empty() { return false }
     let path = output_address(rel)
     patterns.any(|p| fits_pattern(p, path))
+}
+
+/// Where `rules`, the text of a `_redirects` file, send a reader who asks for the decoded `path`. The first rule
+/// that fits decides. One that shows other content at the same address (`200`, `404`) sends nobody on, and
+/// neither does one with a condition, such as a country.
+priv fn redirect_goal(rules: str, path: str) -> Option<str> {
+    // As in links, the last slash makes no difference.
+    let other = if path.ends_with("/") { path[0u64..path.len() - 1u64].clone() } else { "$path/" }
+    for line in rules.split("\n") {
+        let words = rule_words(line)
+        if words.len() < 2u64 || !words[0].starts_with("/") || !(words[1].starts_with("/") || has_url_scheme(words[1])) { continue }
+        let more = words[2u64..words.len()]
+        if more.any(|w| w.contains("=")) { continue }
+        let from = percent_decode(words[0])
+        let asked = if fits_pattern(from, path) { path } else { other }
+        let .Some(texts) = pattern_texts(from, asked) else { continue }
+        if more.any(|w| !w.starts_with("3")) { return .None }
+        let goal = filled_goal(words[1], texts)
+        return if goal == encode_file_path(path) { .None } else { .Some(goal) }
+    }
+    .None
+}
+
+/// `goal` with the texts for `:splat` and each `:name`.
+priv fn filled_goal(goal: str, texts: Map<str, str>) -> str {
+    let out = ""
+    let i: u64 = 0u64
+    while i < goal.len() {
+        let end = i + 1u64
+        if goal.byte(i) == ':' {
+            while end < goal.len() && (is_ascii_alpha(goal.byte(end)) || is_ascii_digit(goal.byte(end)) || goal.byte(end) == '_') { end += 1u64 }
+            if texts.lookup(goal[i + 1u64..end].clone()) is .Some(text) {
+                // What a reader asked for must not lead to another server: `//elsewhere/`.
+                let clean = if out.ends_with("/") { std.text.join(text.split("/").filter(|part| !part.is_empty()), "/") } else { text }
+                out.push(encode_file_path(if clean != text && text.ends_with("/") && !clean.is_empty() { "$clean/" } else { clean }))
+                i = end
+                continue
+            }
+            end = i + 1u64
+        }
+        while end < goal.len() && goal.byte(end) != ':' { end += 1u64 }
+        out.push(goal[i..end])
+        i = end
+    }
+    encode_path(out)
+}
+
+/// Let `b` know the addresses that the site's own rules in `dir` answer.
+priv fn learn_redirects(mut b: SiteBuild, dir: str) needs { std.sys.Fs } {
+    for rule in redirect_sources(dir) { b.path.known.insert(rule.clone()) }
+    b.path.patterns = redirect_patterns(dir)
+    for i in 0..b.languages.len() { b.languages[i].path.patterns = b.path.patterns.clone() }
 }

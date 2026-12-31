@@ -328,6 +328,16 @@ priv fn redirect_reply(decoded: str, target: str) -> Reply {
     reply
 }
 
+/// Where the site's `_redirects` sends a reader for whom there is no page. Browsers must not remember it, because
+/// the rules change while someone writes them. Hosts are asked for `path` with the path of the site or without it.
+priv fn rule_reply(source: ServeSource, path: str) -> Option<Reply> needs { std.sys.Fs } {
+    let rules = if source.files is .Some(root) { std.sys.Fs.read_text("$root/_redirects") ?? "" } else { Preview.redirect_rules(source.site) }
+    let at = percent_decode(if source.files is .Some(_) { source.at.clone() } else { source.site.site.path.at.clone() })
+    if redirect_goal(rules, path) is .Some(to) { return .Some(moved_reply(to)) }
+    if !at.is_empty() && below_path(at, path) is .Some(rest) && redirect_goal(rules, rest) is .Some(to) { return .Some(moved_reply(to)) }
+    .None
+}
+
 /// On to an address that may change with `base_url`, so browsers must not remember it.
 priv fn moved_reply(address: str) -> Reply {
     let reply = text_reply(302u16, "text/plain; charset=utf-8", "")
@@ -548,10 +558,15 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
             // Pages in the editor have addresses from the top, without the path.
             return (reply_bytes(moved_reply("$at$path"), head_only), false)
         } else if !source.editing || Preview.static_file(source.site, rel) is .None {
+            if rule_reply(source, path) is .Some(reply) { return (reply_bytes(reply, head_only), false) }
             return (reply_bytes(text_reply(404u16, "text/plain; charset=utf-8", "Not Found\nThis site is at $at/, as `base_url` says.\n"), head_only), false)
         }
     }
-    if source.files is .Some(root) { return (reply_bytes(files_reply(root, path, rel, target)?, head_only), false) }
+    if source.files is .Some(root) {
+        let reply = files_reply(root, path, rel, target)?
+        if reply.status == 404u16 { reply = rule_reply(source, path) ?? reply }
+        return (reply_bytes(reply, head_only), false)
+    }
     let now = "$boot-${source.site.version}"
     if path == LIVE_VERSION_PATH { return (reply_bytes(text_reply(200u16, "text/plain; charset=utf-8", now), head_only), false) }
     if path == LIVE_EVENTS_PATH && !head_only {
@@ -564,6 +579,7 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
         return (out, true)
     }
     let reply = live_reply(mut source.site, boot, path, rel, target)?
+    if reply.status == 404u16 { reply = rule_reply(source, path) ?? reply }
     if source.editing && reply.headers.starts_with("X-Redpen-Source: ") {
         let file = reply.headers["X-Redpen-Source: ".len()..reply.headers.len()].trim().clone()
         // The editor doesn't open pages of older versions of the docs yet.

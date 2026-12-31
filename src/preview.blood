@@ -212,13 +212,14 @@ priv fn config_marks(p: Preview) -> Vec<Option<std.sys.Stat>> needs { std.sys.Fs
     out
 }
 
-priv fn show_pictures(mut p: Preview) {
+priv fn show_pictures(mut p: Preview) needs { std.sys.Fs } {
     let files: Vec<(str, u64)> = Vec.new()
     for m in p.seen.assets { files.push((m.rel.clone(), if m.stat is .Some(s) { s.len } else { 0u64 })) }
     p.site.pictures = picture_sources(files)
     share_with_languages(mut p.site)
     if p.site.path.at.is_empty() && p.site.languages.is_empty() { return }
     p.site.path = SitePath.of(p.site.cfg.base_url)
+    learn_redirects(mut p.site, "${p.root}/${p.cfg.static_dir}")
     learn_addresses(mut p.site, p.assets.items())
     share_with_languages(mut p.site)
 }
@@ -362,6 +363,12 @@ pub fn Preview.has_output(p: Preview, rel: str) -> bool { p.routes.contains(rel)
 /// Path of the static file that a build would copy to `rel`. Static files win over generated ones.
 pub fn Preview.static_file(p: Preview, rel: str) -> Option<str> {
     if p.assets.contains(rel) { .Some("${p.root}/${p.cfg.static_dir}/$rel") } else { .None }
+}
+
+/// The rules that a build would write to `_redirects`.
+pub fn Preview.redirect_rules(p: Preview) -> str needs { std.sys.Fs } {
+    let own = if Preview.static_file(p, "_redirects") is .Some(file) { source_text(std.sys.Fs.read_text(file) ?? "") } else { "" }
+    "${own.trim_end()}\n${site_redirects(p.site)}"
 }
 
 /// The Markdown file behind the output at `rel`, relative to the site root.
