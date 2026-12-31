@@ -317,8 +317,7 @@ test "serve: the editor saves over HTTP and tells open pages" {
             let replies = std.tasks.Task.join(move client).ok() ?? Vec.new()
             assert served.is_ok()
             assert replies.len() == 5u64
-            // The editor can't open a page of an older version, so there is no button that says so.
-            assert replies[4].contains("First.") && !replies[4].contains("data-edit")
+            assert replies[4].contains("First.") && replies[4].contains("data-edit=\"content/docs-versions/1.0/guide/one.md\"")
             assert replies[0].contains("data-edit=\"content/posts/p2.md\"")
             assert replies[1].starts_with("HTTP/1.1 200 ")
             assert replies[2].starts_with("HTTP/1.1 403 ")

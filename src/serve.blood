@@ -586,7 +586,7 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
     if reply.status == 404u16 { reply = rule_reply(source, path) ?? reply }
     if source.editing && reply.headers.starts_with("X-Redpen-Source: ") {
         let file = reply.headers["X-Redpen-Source: ".len()..reply.headers.len()].trim().clone()
-        // The editor doesn't open pages of older versions of the docs yet.
+        // The editor doesn't open translations, nor pages in HTML.
         if edit_kind(source.site, percent_decode(file)) is .Some(_) {
             let page = std.text.from_utf8_slice(reply.body) ?? ""
             reply.body = std.bytes.of_str(page.replace("<script src=\"$LIVE_SCRIPT_PATH\"", "<script src=\"$LIVE_SCRIPT_PATH\" data-edit=\"$file\""))

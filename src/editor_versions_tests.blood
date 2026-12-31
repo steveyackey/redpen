@@ -1,0 +1,242 @@
+/// Older versions of the docs in the editor: everything it does to the current docs, it does to the pages of an
+/// older version in the same way, and to no other version.
+namespace redpen
+
+/// The docs of `sec_site` as version 1, and with `both`, other docs of the same names as version 2. Without
+/// `both`, the same docs are the only ones, as a model of how the editor treats them.
+priv fn ev_site(root: str, extra: Vec<(str, str)>, both: bool) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    sec_site(root)?
+    for (name, text) in extra { write_text_file(root, "content/$name", text)? }
+    if !both { return }
+    let files = sec_files(root)?
+    for name in files.keys_view() {
+        let text = files.lookup(name) ?? ""
+        if name.starts_with("docs/") {
+            write_text_file(root, "content/docs-versions/1/${name[5u64..name.len()]}", ev_there(text))?
+            write_text_file(root, "content/$name", "${text.replace("title: ", "title: New ")}\nOld: [there](/docs/1/alpha/a1/), [one](/docs/alpha/a1/).\n")?
+        } else { write_text_file(root, "content/$name", ev_there(text))? }
+    }
+    write_text_file(root, "site.yaml", "${std.sys.Fs.read_text("$root/site.yaml")?}docs_versions: [\"2\", \"1\"]\n")?
+}
+
+/// Text about the only docs of a site, for the site where they are version 1.
+priv fn ev_there(text: str) -> str { text.replace("content/docs/", "content/\u{1}/").replace("/docs/", "/docs/1/").replace("\u{1}", "docs-versions/1") }
+
+/// The files under `content` and in the trash.
+priv fn ev_files(root: str) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Map<str, str> = Map.new()
+    for dir in ["content", "$EDIT_TRASH/content"] {
+        let names: Vec<str> = Vec.new()
+        list_tree("$root/$dir", "", mut names)
+        for name in names { out.insert("$dir/$name", std.sys.Fs.read_text("$root/$dir/$name")?) }
+    }
+    out
+}
+
+/// The files of version 2.
+priv fn ev_newer(files: Map<str, str>) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for name in files.keys_view() { if name.contains("content/docs/") { out.insert(name.clone(), files.lookup(name) ?? "") } }
+    out
+}
+
+/// One change to the docs of the model, as the action and what is sent. It is chosen from what the site has now.
+priv fn ev_change(p: Preview, mut d: Dice) -> (str, str) needs { std.sys.Fs } fails { std.NotFound, std.sys.IoError, std.Malformed } {
+    let docs = p.site.sets[0].docs.clone()
+    let paths: Vec<str> = Vec.new()
+    for one in docs { paths.push("content/docs/${one.source}") }
+    let slugs: Vec<str> = Vec.new()
+    for s in p.site.sets[0].sections { if !s.slug.is_empty() { slugs.push(s.slug.clone()) } }
+    if paths.is_empty() || slugs.is_empty() { return ("new", "{\"kind\":\"section\",\"title\":\"Fresh\",\"today\":\"2026-01-05\"}") }
+    let path = d.pick(paths)
+    let slug = d.pick(slugs)
+    let other = d.pick(slugs)
+    let own: Vec<str> = Vec.new()
+    for one in section_places(p, slug) { own.push(one.path.clone()) }
+    let word = d.pick(["fresh", "a1", "b1", "start", "deep"])
+    match d.roll(12u64) {
+        0 => {
+            let list: Vec<str> = Vec.new()
+            for one in own { if one != path && !is_index_path(one) { list.push(one.clone()) } }
+            list.insert(d.roll(list.len() + 1u64), path.clone())?
+            ("place", "{\"path\":\"$path\",\"section\":\"$slug\",\"pages\":${json_paths(list)}}")
+        },
+        1 => {
+            let list: Vec<str> = Vec.new()
+            for one in slugs { if one != slug { list.push(one.clone()) } }
+            list.insert(d.roll(list.len() + 1u64), slug.clone())?
+            ("section", "{\"action\":\"order\",\"section\":\"$slug\",\"sections\":${json_paths(list)}}")
+        },
+        2 => ("section", "{\"action\":\"rename\",\"section\":\"$slug\",\"title\":\"Named $word\"}"),
+        3 => {
+            let below: Vec<str> = docs_below(p, slug)
+            ("section", "{\"action\":\"address\",\"section\":\"$slug\",\"to\":\"$word\",\"pages\":${json_paths(below)}}")
+        },
+        4 => ("section", "{\"action\":\"${d.pick(["merge", "trash"])}\",\"section\":\"$slug\",\"to\":\"$other\",\"pages\":${json_paths(own)}}"),
+        5 | 6 => ("move", "{\"path\":\"$path\",\"to\":\"content/docs/$slug/$word.md\"}"),
+        7 => ("address", "{\"path\":\"$path\",\"slug\":\"$word\"}"),
+        8 => ("trash", "{\"path\":\"$path\"}"),
+        9 => ("new", "{\"kind\":\"doc\",\"title\":\"$word\",\"section\":\"$slug\",\"today\":\"2026-01-05\"}"),
+        10 => ("many", "{\"action\":\"${d.pick(["publish", "unpublish", "tags"])}\",\"add\":[\"$word\"],\"paths\":${json_paths([path])}}"),
+        _ => {
+            let text = std.sys.Fs.read_text("${p.root}/$path")?
+            let next = "$text\nMore: [w](/docs/$slug/).\n"
+            let m: Map<str, Value> = Map.new()
+            m.insert("path", Value.Str(path))
+            m.insert("base", Value.Str(source_hash(text)))
+            m.insert("source", Value.Str(next))
+            ("save", value_json(Value.Map(m)))
+        },
+    }
+}
+
+test "editor: a page of an older version changes as if its docs were the only ones, and no other version does, across seeds" (seed: u64) {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let d = Dice { state: seed }
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-versions")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let model = "${tmp.path()}/model"
+        let root = "${tmp.path()}/site"
+        let extra: Vec<(str, str)> = Vec.new()
+        extra.push(("pages/uses.md", "---\ntitle: Uses\n---\n\n[A](/docs/alpha/a1/) and [B](/docs/beta/b1/) and [guide](/docs/guide/one/).\n"))
+        if d.roll(2u64) == 0u64 { extra.push(("docs/alpha/own.md", "---\ntitle: Own\nurl: /docs/special/\naliases: [/docs/was/, /docs/beta/own/]\n---\n\n[A](a1.md), [s](/docs/special/)\n")) }
+        if d.roll(2u64) == 0u64 { extra.push(("docs/beta/named.md", "---\ntitle: Named\nslug: other\naliases:\n  - /docs/alpha/named/\n---\n\n[up](index.md) [d](../alpha/deep/d1.md)\n")) }
+        ev_site(model, extra, false)?
+        ev_site(root, extra, true)?
+        let one = Preview.open(model, true)
+        let two = Preview.open(root, true)
+        assert one.error == .None && two.error == .None
+        let begun = sec_files(root)?
+        let newer = ev_newer(ev_files(root)?)
+        let done: Vec<Value> = Vec.new()
+        let undoable = true
+        for _ in 0u64..4u64 {
+            let (action, body) = ev_change(one, mut d)?
+            let sent = ev_there(body)
+            if action == "save" {
+                // The text differs in its links, so its hash does too.
+                let .Map(m) = parse_yaml_value(sent)? else { continue }
+                m.insert("base", Value.Str(source_hash(std.sys.Fs.read_text("$root/${value_str_or(Value.Map(m.clone()), "path", "")}")?)))
+                sent = value_json(Value.Map(m))
+            }
+            let (first, _) = ed_call(mut one, "POST", "/_redpen/api/$action", body)
+            let (second, reply) = ed_call(mut two, "POST", "/_redpen/api/$action?docs=1", sent.clone())
+            assert (action.clone(), body.clone(), first) == (action.clone(), body, second)
+            if second == 200u16 && value_len(value_get(reply, "files")) > 0u64 { done.push(reply) }
+            if action == "new" || action == "save" { undoable = false }
+            let want: Map<str, str> = Map.new()
+            let files = ev_files(model)?
+            for name in files.keys_view() { want.insert(ev_there(name), ev_there(files.lookup(name) ?? "")) }
+            let have = ev_files(root)?
+            assert same_files(ev_newer(have), newer)
+            for name in have.keys_view() { if !name.contains("content/docs/") { assert (name.clone(), have.lookup(name)) == (name.clone(), want.lookup(name)) } }
+            assert have.len() == want.len() + newer.len()
+            assert one.error.is_some() == two.error.is_some()
+        }
+        // Undo needs no word about the version, so it works after the app shows another one.
+        if undoable {
+            for i in 0..done.len() { assert undo_all(mut two, done[done.len() - 1u64 - i]) == 200u16 }
+            // A page that was made on the way is in the trash.
+            assert same_files(sec_files(root)?, begun)
+        }
+        assert same_files(ev_newer(ev_files(root)?), newer)
+    }
+}
+
+test "editor: a version is listed when the app asks for it, and a request about a page is about the version it is in" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-version")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        ev_site(root, Vec.new(), true)?
+        let p = Preview.open(root, true)
+        let (_, current) = ed_call(mut p, "GET", "/_redpen/api/site", "")
+        assert value_str_or(current, "docs_version", "?") == "" && value_len(value_get(current, "versions")) == 2u64
+        assert !value_json(value_get(current, "docs")).contains("docs-versions")
+        let (_, older) = ed_call(mut p, "GET", "/_redpen/api/site?docs=1", "")
+        assert value_str_or(older, "docs_version", "") == "1" && value_str_or(value_get(older, "dirs"), "doc", "") == "content/docs-versions/1"
+        assert !value_json(value_get(older, "docs")).contains("\"content/docs/")
+        // The page says it, whatever the app lists.
+        let (_, page) = ed_call(mut p, "GET", "/_redpen/api/doc?path=content/docs-versions/1/alpha/a1.md", "")
+        assert value_str_or(page, "url", "") == "/docs/1/alpha/a1/"
+        assert ed_call(mut p, "POST", "/_redpen/api/address?docs=1", "{\"path\":\"content/docs/alpha/a1.md\",\"slug\":\"first\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/content/docs/alpha/a1.md")?.contains("slug: \"first\"")
+        assert !std.sys.Fs.read_text("$root/content/docs-versions/1/alpha/a1.md")?.contains("slug")
+
+        // Nothing moves from one version to another, and a folder that is no version is out of reach.
+        let before = ev_files(root)?
+        for to in ["content/docs/alpha/new.md", "content/docs-versions/3/new.md", "content/docs-versions/new.md"] {
+            assert ed_call(mut p, "POST", "/_redpen/api/move?docs=1", "{\"path\":\"content/docs-versions/1/alpha/a1.md\",\"to\":\"$to\"}").0 == 403u16
+        }
+        write_text_file(root, "content/docs-versions/3/x.md", "x")?
+        assert ed_call(mut p, "GET", "/_redpen/api/doc?path=content/docs-versions/3/x.md", "").0 == 403u16
+        std.sys.Fs.remove_tree("$root/content/docs-versions/3")?
+
+        // A version that is gone: the app gets the current docs, and nothing is made in them by mistake.
+        let (_, gone) = ed_call(mut p, "GET", "/_redpen/api/site?docs=3", "")
+        assert value_str_or(gone, "docs_version", "?") == ""
+        assert ed_call(mut p, "POST", "/_redpen/api/new?docs=3", "{\"kind\":\"doc\",\"title\":\"Lost\",\"section\":\"alpha\"}").0 == 409u16
+        assert ed_call(mut p, "POST", "/_redpen/api/section?docs=3", "{\"action\":\"rename\",\"section\":\"alpha\",\"title\":\"Lost\"}").0 == 409u16
+        assert same_files(ev_files(root)?, before)
+
+        // The trash holds the pages of all versions, and each goes back to its own.
+        let (_, thrown) = ed_call(mut p, "POST", "/_redpen/api/trash", "{\"path\":\"content/docs-versions/1/alpha/a2.md\"}")
+        assert value_json(ed_call(mut p, "GET", "/_redpen/api/trash", "").1).contains("content/docs-versions/1/alpha/a2.md")
+        assert ed_call(mut p, "POST", "/_redpen/api/restore", "{\"path\":\"content/docs-versions/1/alpha/a2.md\",\"from\":\"${value_str_or(thrown, "path", "")}\"}").0 == 200u16
+        assert same_files(ev_files(root)?, before)
+    }
+}
+
+test "editor: an alias in an older version that a new version copied means the address in that version" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-version-alias")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        ev_site(root, Vec.new(), true)?
+        // As `redpen new version` leaves it: without the version, but it counts from there.
+        let file = "$root/content/docs-versions/1/alpha/a3.md"
+        std.sys.write_text(file, "---\ntitle: A3\norder: 30\naliases: [/docs/beta/a3/, /docs/gone/]\n---\n\nx\n")?
+        let p = Preview.open(root, true)
+        let v = "content/docs-versions/1"
+        let there = json_paths(["$v/beta/a1.md", "$v/beta/b1.md", "$v/beta/b2.md", "$v/alpha/a3.md"])
+        let (status, moved) = ed_call(mut p, "POST", "/_redpen/api/place?docs=1", "{\"path\":\"$v/alpha/a3.md\",\"section\":\"beta\",\"pages\":$there}")
+        assert status == 200u16 && value_bool_or(moved, "returned", true) == false
+        // It is at its old address again, which needs no redirect any more.
+        assert value_string_list(split_frontmatter(std.sys.Fs.read_text("$root/$v/beta/a3.md")?)?.data, "aliases") == ["/docs/gone/", "/docs/1/alpha/a3/"]
+    }
+}
+
+test "editor: what goes online and what loses its links are named for all versions, and an unread version is not listed" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-version-names")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        ev_site(root, [("docs/alpha/secret.md", "---\ntitle: Secret\ndraft: true\n---\n\nx\n")], true)?
+        let p = Preview.open(root, true)
+        p.publish.result = Map.new()
+        p.publish.result.insert("files", parse_yaml_value("[{path: content/docs-versions/1/alpha/secret.md, state: new}, {path: content/docs/alpha/a1.md, state: new}]")?)
+        let pages = value_get(value_get(Value.Map(publish_reply(p)), "result"), "pages")
+        let secret = value_get(pages, "content/docs-versions/1/alpha/secret.md")
+        assert value_str_or(secret, "title", "") == "Secret" && value_bool_or(secret, "draft", false)
+        assert value_str_or(value_get(pages, "content/docs/alpha/a1.md"), "title", "") == "New A1"
+
+        let (_, links) = ed_call(mut p, "POST", "/_redpen/api/links", "{\"paths\":[\"content/docs-versions/1/alpha/a1.md\"]}")
+        assert value_string_list(links, "from").contains("New A2")
+
+        // While the site has an error, a version that came after it was not read. Its list would be another one's.
+        std.sys.write_text("$root/templates/doc.html", "{% if %}")?
+        std.sys.write_text("$root/site.yaml", std.sys.Fs.read_text("$root/site.yaml")?.replace("[\"2\", \"1\"]", "[\"3\", \"2\", \"1\"]"))?
+        write_text_file(root, "content/docs-versions/2/alpha/a1.md", "---\ntitle: Two\n---\n\nx\n")?
+        let _ = Preview.refresh(mut p)
+        assert p.error.is_some()
+        assert value_str_or(ed_call(mut p, "GET", "/_redpen/api/site?docs=2", "").1, "docs_version", "?") == ""
+        let (_, page) = ed_call(mut p, "GET", "/_redpen/api/doc?path=content/docs-versions/2/alpha/a1.md", "")
+        assert value_str_or(page, "url", "?") == ""
+        let two = "content/docs-versions/2/alpha/a1.md"
+        assert ed_call(mut p, "POST", "/_redpen/api/address", "{\"path\":\"$two\",\"slug\":\"x\"}").0 == 409u16
+        assert ed_call(mut p, "POST", "/_redpen/api/save?docs=2", "{\"path\":\"$two\",\"base\":\"${value_str_or(page, "hash", "")}\",\"body\":\"y\\n\"}").0 == 200u16
+        // A post is in no version, so it can be saved whatever the app lists.
+        let post = std.sys.Fs.read_text("$root/content/posts/p1.md")?
+        assert ed_call(mut p, "POST", "/_redpen/api/save?docs=9", "{\"path\":\"content/posts/p1.md\",\"base\":\"${source_hash(post)}\",\"body\":\"y\\n\"}").0 == 200u16
+    }
+}

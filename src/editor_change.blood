@@ -91,7 +91,7 @@ priv fn trash_kind(p: Preview, path: str) -> Option<DocKind> {
 /// Whether the editor may use `path`: inside a content directory or the trash, and not through a
 /// symbolic link, which could lead anywhere.
 priv fn in_reach(p: Preview, path: str) -> bool needs { std.sys.Fs } {
-    let base = if edit_kind(p, path) is .Some(kind) { docs_dir_of(p.cfg, kind).len() } else if trash_kind(p, path) is .Some(_) { 0u64 } else { return false }
+    let base = if edit_place(p, path) is .Some(place) { place_dir(p.cfg, place).len() } else if trash_kind(p, path) is .Some(_) { 0u64 } else { return false }
     let at = base
     while at < path.len() {
         let next = find_from(path, at + 1u64, "/") ?? path.len()
@@ -185,8 +185,8 @@ priv fn write_changes(root: str, changes: Vec<Change>) needs { std.sys.Fs, std.t
 priv fn drop_empty_folders(p: Preview, changes: Vec<Change>) needs { std.sys.Fs } {
     for c in changes {
         if c.from == c.to { continue }
-        let .Some(kind) = edit_kind(p, c.from) else { continue }
-        let top = docs_dir_of(p.cfg, kind)
+        let .Some(place) = edit_place(p, c.from) else { continue }
+        let top = place_dir(p.cfg, place)
         let dir = parent_rel(c.from).clone()
         while dir.len() > top.len() {
             // Fails, and stops, for a folder that still holds something.
@@ -275,11 +275,11 @@ const MOVED_IN_ERROR: str = "A page moved or was added since the site has an err
 /// Whether the site has pages that redpen has not read, because the site had an error by then. Their links would be
 /// left behind by a move.
 priv fn has_unread_pages(p: Preview) -> bool needs { std.sys.Fs } {
-    for (dir, marks) in [(p.cfg.posts_dir.clone(), p.loaded.posts.view_of()), (p.cfg.pages_dir.clone(), p.loaded.pages.view_of()), (p.cfg.docs_dir.clone(), p.loaded.docs.view_of())] {
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
         let read: Set<str> = Set.new()
-        for m in marks { read.insert(m.rel.clone()) }
+        for m in place_marks(p.loaded, open_place(p, kind)) { read.insert(m.rel.clone()) }
         let names: Vec<str> = Vec.new()
-        list_tree("${p.root}/$dir", "", mut names)
+        list_tree("${p.root}/${open_dir(p, kind)}", "", mut names)
         if names.any(|n| n.ends_with(".md") && !read.contains(n)) { return true }
     }
     false
@@ -292,35 +292,36 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
     let going = LinkMoves { moved: Map.new(), known: Set.new(), at: p.site.path.at.clone() }
     let places: Map<str, (str, str, str)> = Map.new()
     for (path, to, slug) in moves {
-        let .Some(kind) = edit_kind(p, path) else { return .Some("$path is not a content file.") }
-        let same = if edit_kind(p, to) is .Some(k) { k == kind } else { false }
-        if !same { return .Some("It cannot move there.") }
+        let .Some(place) = edit_place(p, path) else { return .Some("$path is not a content file.") }
+        if edit_place(p, to) != .Some(place.clone()) { return .Some("It cannot move there.") }
         let i = plan_file(mut plan, p.root, path)?
         plan.changes[i].to = to.clone()
         let fields: Map<str, Value> = Map.new()
         if slug is .Some(s) { fields.insert("slug", if s.is_empty() { .Null } else { Value.Str(s.clone()) }) }
         if plan_fields(mut plan, i, fields) is .Some(problem) { return .Some(problem) }
         let data = try { split_frontmatter(plan.changes[i].after)?.data } catch { yaml.Error { .. } => return .Some(unsafe_frontmatter(path)) }
-        let base = docs_dir_of(p.cfg, kind).len() + 1u64
-        let prefix = if kind is .Doc { p.cfg.docs_path } else { p.cfg.blog_path }
-        let old = site_doc_url(p, kind, path)
+        let rel = rel_in(p, place, to)
+        let old = site_doc_url(p, path)
         // Its links would be read as from nowhere, and be left behind.
         if old.is_empty() && p.error.is_some() { return .Some(MOVED_IN_ERROR) }
-        let now = doc_url(kind, to[base..to.len()], data, prefix)
+        let now = address_in(p.cfg, place, rel, data)
         places.insert(path.clone(), (old.clone(), now.clone(), to.clone()))
         // The first page of a section links from its folder, other pages from beside it.
         if old.is_empty() || (old == now && is_index_path(path) == is_index_path(to)) { continue }
         // Only an address that follows from the file name can be written as a path to it.
-        let natural = doc_url(kind, to[base..to.len()], value_empty_map(), prefix) == now && kind is .Doc
+        let natural = place.kind is .Doc && address_in(p.cfg, place, rel, value_empty_map()) == now
         going.moved.insert(address_key(old), MovedPage { url: now.clone(), md: if natural { md_path(now, base_name(to) == "index.md") } else { "" } })
         if old == now { continue }
         // The old address keeps working once the page has been public. A page that is back at one of its
         // old addresses needs no redirect from there.
         let draft = value_bool_or(data, "draft", false)
         let aliases = value_string_list(data, "aliases")
-        if draft && !aliases.contains(now) { continue }
+        if draft && !aliases.any(|a| alias_in(p.cfg, place, a) == now) { continue }
         let kept: Vec<Value> = Vec.new()
-        for a in aliases { if a != now && a != old { kept.push(Value.Str(a.clone())) } }
+        for a in aliases {
+            let there = alias_in(p.cfg, place, a)
+            if there != now && there != old { kept.push(Value.Str(a.clone())) }
+        }
         if !draft { kept.push(Value.Str(old.clone())) }
         let set: Map<str, Value> = Map.new()
         set.insert("aliases", Value.List(kept))
@@ -332,8 +333,8 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
     if p.error.is_some() && has_unread_pages(p) { return .Some(MOVED_IN_ERROR) }
     going.files = loaded_files(p.site)
     going.files_after = going.files.clone()
-    for (path, to, _) in moves { if edit_kind(p, path) is .Some(kind) && places.lookup(path) is .Some((old, _, _)) { going.files_after.remove(link_from(p, kind, path), old) } }
-    for (path, to, _) in moves { if edit_kind(p, path) is .Some(kind) && places.lookup(path) is .Some((_, now, _)) { going.files_after.add(link_from(p, kind, to), now) } }
+    for (path, to, _) in moves { if places.lookup(path) is .Some((old, _, _)) { going.files_after.remove(link_from(p, path), old) } }
+    for (path, to, _) in moves { if places.lookup(path) is .Some((_, now, _)) { going.files_after.add(link_from(p, to), now) } }
     going.known = known_addresses(p)
     let taken: Set<str> = Set.new()
     for place in places.values_view() {
@@ -341,18 +342,14 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         if !now.is_empty() && !place.1.is_empty() && !taken.insert(now.clone()) { return .Some("Two of the pages would have the address $now. Nothing was changed.") }
         if address_key(place.0) != now && going.known.contains(now) && !going.moved.contains(now) { return .Some("Another page already has the address $now. Nothing was changed.") }
     }
-    if p.site.sets[0].landing is .Some(d) { if follow_doc(p, mut plan, d, places, going)? is .Some(problem) { return .Some(problem) } }
-    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
-        for d in docs { if follow_doc(p, mut plan, d, places, going)? is .Some(problem) { return .Some(problem) } }
-    }
+    for d in open_docs(p) { if follow_doc(p, mut plan, d, places, going)? is .Some(problem) { return .Some(problem) } }
     .None
 }
 
 /// The addresses of all pages and files of the site.
 priv fn known_addresses(p: Preview) -> Set<str> {
     let known: Set<str> = Set.new()
-    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] { for d in docs { known.insert(address_key(d.url)) } }
-    if p.site.sets[0].landing is .Some(d) { known.insert(address_key(d.url)) }
+    for d in site_docs(p.site) { known.insert(address_key(d.url)) }
     for rel in p.assets.items_view() { known.insert("/$rel") }
     known
 }
@@ -360,31 +357,32 @@ priv fn known_addresses(p: Preview) -> Set<str> {
 /// Text that was copied from the page `from`, for the page `to`: its relative links lead where they did.
 priv fn copied_links(p: Preview, text: str, from: str, to: str) -> str needs { std.sys.Fs } {
     if from.is_empty() || from == to || !in_reach(p, from) || !in_reach(p, to) { return text.clone() }
-    let .Some(from_kind) = edit_kind(p, from) else { return text.clone() }
-    let .Some(to_kind) = edit_kind(p, to) else { return text.clone() }
-    let was = site_doc_url(p, from_kind, from)
-    let now = site_doc_url(p, to_kind, to)
+    let was_from = link_from(p, from)
+    let now_from = link_from(p, to)
+    let was = site_doc_url(p, from)
+    let now = site_doc_url(p, to)
     if was.is_empty() || now.is_empty() || link_spots(text).is_empty() { return text.clone() }
     let files = loaded_files(p.site)
     let moves = LinkMoves { moved: Map.new(), known: known_addresses(p), at: p.site.path.at.clone(), files: files.clone(), files_after: files }
-    if follow_links(text, (was, !(from_kind is .Post) && is_index_path(from)), (now, !(to_kind is .Post) && is_index_path(to)), moves, link_from(p, from_kind, from), link_from(p, to_kind, to)) is .Some((followed, _)) { followed } else { text.clone() }
+    if follow_links(text, (was, !(was_from.kind is .Post) && is_index_path(from)), (now, !(now_from.kind is .Post) && is_index_path(to)), moves, was_from, now_from) is .Some((followed, _)) { followed } else { text.clone() }
 }
 
-/// The file `path` of the collection `kind`, for the links in it.
-priv fn link_from(p: Preview, kind: DocKind, path: str) -> LinkFrom {
-    LinkFrom { kind: kind, rel: path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()].clone(), version: "", lang: "" }
+/// The content file `path`, for the links in it.
+priv fn link_from(p: Preview, path: str) -> LinkFrom {
+    let .Some(place) = edit_place(p, path) else { return LinkFrom.nowhere() }
+    LinkFrom { kind: place.kind, rel: rel_in(p, place, path), version: place.version.clone(), lang: "" }
 }
 
 /// Update the links in one document.
 priv fn follow_doc(p: Preview, mut plan: Plan, d: Doc, places: Map<str, (str, str, str)>, going: LinkMoves) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if is_html_doc(d) { return .None }
-    let path = "${docs_dir_of(p.cfg, d.kind)}/${d.source}"
+    let path = doc_file(p.cfg, d)
     let index = doc_uses_index_dir_url(d)
     let (old, new, to) = places.lookup(path) ?? (d.url.clone(), d.url.clone(), path.clone())
     let was = (old, index)
     let now = (new, !(d.kind is .Post) && is_index_path(to))
     let was_from = LinkFrom.of(d)
-    let now_from = link_from(p, d.kind, to)
+    let now_from = link_from(p, to)
     // The text says cheaply whether the file is worth reading.
     let text = try { body_now(p, d)? } catch {
         std.sys.IoError { kind, path: at } => {
@@ -406,8 +404,8 @@ priv fn follow_doc(p: Preview, mut plan: Plan, d: Doc, places: Map<str, (str, st
 /// Move a document to another file of the same collection. A published page keeps its old address as
 /// an alias, so links from elsewhere still work.
 priv fn relocate(mut p: Preview, path: str, to: str, slug: Option<str>) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
-    let .Some(kind) = edit_kind(p, path) else { return edit_error(403u16, "Not a content file.") }
-    if edit_kind(p, to) is .Some(k) && k == kind {} else { return edit_error(403u16, "It cannot move there.") }
+    let .Some(place) = edit_place(p, path) else { return edit_error(403u16, "Not a content file.") }
+    if edit_place(p, to) != .Some(place.clone()) { return edit_error(403u16, "It cannot move there.") }
     if to != path && std.sys.Fs.exists("${p.root}/$to")? { return edit_error(409u16, "There is already a file named $to.") }
     if to != path && html_twin(p.root, p.cfg, to) is .Some(there) { return edit_error(409u16, "There is already a page in HTML, $there.") }
     if slug is .Some(s) {
@@ -418,13 +416,12 @@ priv fn relocate(mut p: Preview, path: str, to: str, slug: Option<str>) -> Reply
     if plan_moves(p, mut plan, [(path.clone(), to.clone(), slug.clone())])? is .Some(problem) { return edit_error(422u16, problem) }
     let reply = Map.new()
     reply.insert("path", Value.Str(to.clone()))
-    carry_out_with_url(mut p, plan, reply, kind, to)?
+    carry_out_with_url(mut p, plan, reply, place, to)?
 }
 
-priv fn carry_out_with_url(mut p: Preview, plan: Plan, move m: Map<str, Value>, kind: DocKind, to: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn carry_out_with_url(mut p: Preview, plan: Plan, move m: Map<str, Value>, place: DocPlace, to: str) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let data = try { split_frontmatter(plan.changes[0].after)?.data } catch { yaml.Error { .. } => value_empty_map() }
-    let base = docs_dir_of(p.cfg, kind).len() + 1u64
-    m.insert("url", Value.Str(doc_url(kind, to[base..to.len()], data, if kind is .Doc { p.cfg.docs_path } else { p.cfg.blog_path })))
+    m.insert("url", Value.Str(address_in(p.cfg, place, rel_in(p, place, to), data)))
     carry_out(mut p, plan, m)?
 }
 
@@ -453,8 +450,8 @@ priv fn trashed_from(path: str) -> str {
 priv fn trash_files(p: Preview) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = Vec.new()
     let seen: Set<str> = Set.new()
-    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
-        let dir = "$EDIT_TRASH/${docs_dir_of(p.cfg, kind)}"
+    for place in language_places(p.cfg, "") {
+        let dir = "$EDIT_TRASH/${place_dir(p.cfg, place)}"
         let names: Vec<str> = Vec.new()
         list_tree("${p.root}/$dir", "", mut names)
         for name in names { if name.ends_with(".md") && seen.insert("$dir/$name") { out.push("$dir/$name") } }

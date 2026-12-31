@@ -63,27 +63,11 @@ priv fn query_value(query: str, key: str) -> str {
     ""
 }
 
-/// The collection a content path belongs to, or `None` when the editor must not touch it.
-priv fn edit_kind(p: Preview, path: str) -> Option<DocKind> {
-    if safe_rel_path(path) != .Some(path.clone()) || !path.ends_with(".md") { return .None }
-    for seg in path.split("/") { if seg.starts_with(".") || seg.contains("\\") { return .None } }
-    let found: Option<DocKind> = .None
-    let longest: u64 = 0u64
-    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
-        let dir = docs_dir_of(p.cfg, kind)
-        if path.starts_with("$dir/") && dir.len() >= longest {
-            found = .Some(kind)
-            longest = dir.len()
-        }
-    }
-    found
-}
-
 priv fn source_hash(src: str) -> str { std.text.to_hex(std.hash.blake3(std.bytes.of_str(src))[0..12].to_vec()) }
 
 priv fn doc_entry(cfg: SiteConfig, d: Doc) -> Value {
     let m: Map<str, Value> = Map.new()
-    m.insert("path", Value.Str("${docs_dir_of(cfg, d.kind)}/${d.source}"))
+    m.insert("path", Value.Str(doc_file(cfg, d)))
     m.insert("title", Value.Str(d.title.clone()))
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("kind", Value.Str(kind_label(d.kind)))
@@ -101,10 +85,10 @@ priv fn doc_entry(cfg: SiteConfig, d: Doc) -> Value {
 priv fn last_edited(p: Preview) -> Vec<str> {
     let found: Vec<(i64, str)> = Vec.new()
     for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
-        for m in doc_marks(p.seen, kind) {
+        for m in place_marks(p.seen, open_place(p, kind)) {
             if m.stat is .Some(s) && m.rel.ends_with(".md") && (found.len() < EDIT_RECENT || s.modified.ns > found[found.len() - 1u64].0) {
                 let at = found.len()
-                found.push((s.modified.ns, "${docs_dir_of(p.cfg, kind)}/${m.rel}"))
+                found.push((s.modified.ns, "${open_dir(p, kind)}/${m.rel}"))
                 while at > 0u64 && found[at - 1u64].0 < found[at].0 {
                     found.swap(at - 1u64, at)
                     at -= 1u64
@@ -140,27 +124,30 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     for d in p.site.posts { docs.push(doc_entry(p.cfg, d)) }
     for d in p.site.pages { if !is_html_doc(d) { docs.push(doc_entry(p.cfg, d)) } }
     let seen: Set<str> = Set.new()
-    if p.site.sets[0].landing is .Some(d) {
+    let at = open_at(p)
+    if p.site.sets[at].landing is .Some(d) {
         let _ = seen.insert(d.source.clone())
         docs.push(doc_entry(p.cfg, d))
     }
     let sections: Vec<Value> = Vec.new()
-    for s in p.site.sets[0].sections {
+    for s in p.site.sets[at].sections {
         let m: Map<str, Value> = Map.new()
         m.insert("slug", Value.Str(s.slug.clone()))
         m.insert("title", Value.Str(s.title.clone()))
         sections.push(Value.Map(m))
         for d in s.pages { if seen.insert(d.source.clone()) { docs.push(doc_entry(p.cfg, d)) } }
     }
-    for d in p.site.sets[0].docs { if seen.insert(d.source.clone()) { docs.push(doc_entry(p.cfg, d)) } }
+    for d in p.site.sets[at].docs { if seen.insert(d.source.clone()) { docs.push(doc_entry(p.cfg, d)) } }
     let m: Map<str, Value> = Map.new()
     m.insert("title", Value.Str(p.cfg.title.clone()))
     m.insert("at", Value.Str(p.site.path.at.clone()))
     m.insert("docs", Value.List(docs))
     m.insert("version", Value.UInt(p.version))
     let dirs: Map<str, Value> = Map.new()
-    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] { dirs.insert(kind_label(kind), Value.Str(docs_dir_of(p.cfg, kind))) }
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] { dirs.insert(kind_label(kind), Value.Str(open_dir(p, kind))) }
     m.insert("dirs", Value.Map(dirs))
+    m.insert("versions", versions_menu(p))
+    m.insert("docs_version", Value.Str(p.docs_version.clone()))
     m.insert("sections", Value.List(sections))
     m.insert("fields", field_catalog(p))
     m.insert("post_fields", post_fields_value(p.cfg.post_fields))
@@ -174,19 +161,17 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     json_reply(200u16, m)
 }
 
-priv fn site_doc_draft(p: Preview, kind: DocKind, path: str) -> bool {
-    let rel = path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()]
-    let list = match kind { .Post => p.site.posts.view_of(), .Page => p.site.pages.view_of(), .Doc => p.site.sets[0].docs.view_of() }
-    for d in list { if d.source == rel { return d.draft } }
-    false
+/// The page of the file `path` as the site has it now.
+priv fn page_of(p: Preview, path: str) -> Option<Doc> {
+    let .Some(place) = edit_place(p, path) else { return .None }
+    let .Some(at) = set_index(p, place.version) else { return .None }
+    let rel = rel_in(p, place, path)
+    let list = match place.kind { .Post => p.site.posts.view_of(), .Page => p.site.pages.view_of(), .Doc => p.site.sets[at].docs.view_of() }
+    for d in list { if d.source == rel { return .Some(d.clone()) } }
+    if place.kind is .Doc && p.site.sets[at].landing is .Some(d) && d.source == rel { .Some(d.clone()) } else { .None }
 }
 
-priv fn site_doc_url(p: Preview, kind: DocKind, path: str) -> str {
-    let rel = path[docs_dir_of(p.cfg, kind).len() + 1u64..path.len()]
-    let list = match kind { .Post => p.site.posts.view_of(), .Page => p.site.pages.view_of(), .Doc => p.site.sets[0].docs.view_of() }
-    for d in list { if d.source == rel { return d.url.clone() } }
-    if kind is .Doc && p.site.sets[0].landing is .Some(d) && d.source == rel { d.url.clone() } else { "" }
-}
+priv fn site_doc_url(p: Preview, path: str) -> str { if page_of(p, path) is .Some(d) { d.url.clone() } else { "" } }
 
 priv fn marked_blocks(mut p: Preview, body: str, raw: bool) -> Value {
     p.site.ts.marking = true
@@ -210,7 +195,7 @@ priv fn doc_value(mut p: Preview, kind: DocKind, path: str, src: str) -> Map<str
     m.insert("kind", Value.Str(kind_label(kind)))
     m.insert("source", Value.Str(src.clone()))
     m.insert("hash", Value.Str(source_hash(src)))
-    m.insert("url", Value.Str(site_doc_url(p, kind, path)))
+    m.insert("url", Value.Str(site_doc_url(p, path)))
     let fm = try { split_frontmatter(src)? } catch {
         yaml.Error { line, col, msg, .. } => {
             // Still editable as Markdown.
@@ -273,7 +258,7 @@ priv fn put_back_doc(mut p: Preview, path: str, input: Value) -> Reply needs { s
 
 /// The document's own page, with addresses from the top of the site as they are typed, and with `EDIT_MARK` where its content goes, or `None` when no page shows it.
 priv fn edit_page(mut p: Preview, kind: DocKind, path: str) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, TemplateError } {
-    let url = site_doc_url(p, kind, path)
+    let url = site_doc_url(p, path)
     if url.is_empty() { return .None }
     let out = url_to_output_path(url, "index.html")
     let .Some(there) = p.routes.lookup(out) else { return .None }
@@ -396,7 +381,7 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
         m.insert("theirs", Value.Str(source_hash(current)))
         m.insert("doc", Value.Map(doc_value(mut p, kind, path, text)?))
     }
-    m.insert("url", Value.Str(site_doc_url(p, kind, path)))
+    m.insert("url", Value.Str(site_doc_url(p, path)))
     m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })
     tell_history(mut p, mut m)
     json_reply(200u16, m)
@@ -482,7 +467,7 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
     let section = value_str_or(input, "section", "")
     if kind == "doc" && !section_ok(p, section) { return edit_error(403u16, "Not a section of the docs.") }
     let opts = NewDocOptions { draft: true, description: "", tags: Vec.new(), section: section, order: .None, date: date }
-    let made = if kind == "section" { create_section(p.root, title, opts) } else { create_document_with(p.root, kind, title, opts) }
+    let made = if kind == "section" { create_section(p.root, title, opts, p.docs_version) } else { create_document_with(p.root, kind, title, opts, p.docs_version) }
     let doc = match move made {
         .Ok(d) => d,
         .Err(message) => return edit_error(409u16, message),
@@ -578,6 +563,9 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         return if page is .Some(html) { guarded(with_own_links(html, p.cfg.base_url), "script-src 'none'; object-src 'none'; frame-src https:; form-action 'none'") } else { edit_error(404u16, p.error ?? "No page shows this document.") }
     }
     if r.path.starts_with(TRIAL_PATH) { return trial_reply(p, r.path[TRIAL_PATH.len()..r.path.len()].clone()) }
+    let shown = query_value(r.query, "docs")
+    // A version that is gone leaves the current docs, and the reply says so.
+    let _ = turn_to(mut p, asked, shown)
     let action = if r.path.starts_with(EDIT_API) { r.path[EDIT_API.len()..r.path.len()].clone() } else { "" }
     if r.method == "GET" {
         if action == "site" { return edit_site(p) }
@@ -601,7 +589,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         if action == "trash" { return trash_list(p) }
         if action == "update" { return update_offer(mut p)? }
         if action == "hooks" { return json_reply(200u16, hooks_value(p.hooks)) }
-        if action == "publish" { return json_reply(200u16, publish_value(p.publish)) }
+        if action == "publish" { return json_reply(200u16, publish_reply(p)) }
         if action == "problems" {
             let m: Map<str, Value> = Map.new()
             m.insert("problems", broken_value(shown_broken_links(mut p).filter(|b| b.path.ends_with(".md"))))
@@ -628,6 +616,12 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if action == "upload" { return upload_image(mut p, query_value(r.query, "name"), r.body)? }
     let input = json_value(std.json.Value.parse_bytes(r.body.view_of())?)
     p.asking = value_str_or(input, "id", "")
+    // The page that a request is about says which version of the docs it is in, whatever the app shows by now.
+    let about = value_str_or(input, "path", "")
+    let several = value_string_list(input, "paths")
+    if about.is_empty() && !several.is_empty() { about = several[0].clone() }
+    // Text can be written where the site has not read the page yet. Anything else needs to know the other pages.
+    if !turn_to(mut p, about, shown) && !(" save stash render compare putback ".contains(" $action ") && edit_kind(p, about).is_some()) { return edit_error(409u16, "The site does not have this version of the docs right now. Nothing was changed.") }
     if action == "publish" { return start_publishing(mut p, input)? }
     if action == "render" {
         let raw = p.cfg.allow_raw_html || value_bool_or(input, "raw_html", false)

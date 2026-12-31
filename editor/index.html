@@ -18,6 +18,7 @@
     <button id="new" class="primary">New</button>
   </header>
   <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row"><button id="show" class="quiet wide" aria-haspopup="menu" aria-label="Show" hidden><span></span><small></small></button><button id="select" class="quiet" aria-pressed="false" title="Select pages to change them together" hidden>Select</button></div></div>
+  <button id="docs-version" class="quiet" aria-haspopup="menu" hidden><span></span><small></small></button>
   <div id="tree" role="group" aria-label="Pages" aria-describedby="tree-keys"></div>
   <p id="tree-keys" hidden>The arrow keys move through the list. The right arrow opens a section, and then goes to its menu. In the docs, Alt, Shift, and an arrow key move a page or a section.</p>
   <div id="selection" role="group" aria-label="Selected pages" hidden></div>
@@ -38,6 +39,7 @@
     <button id="publish" class="primary" hidden>Publish</button>
     <button id="toggle-details" class="icon" aria-label="Details" aria-controls="details" title="Details"></button>
   </header>
+  <div id="older" role="status" hidden></div>
   <div id="notice" role="alert" hidden></div>
   <div id="hooks" role="status" hidden></div>
   <div id="compare" role="region" aria-label="Changes" hidden></div>

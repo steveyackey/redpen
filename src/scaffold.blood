@@ -136,7 +136,7 @@ priv fn post_field_lines(fields: Vec<PostField>) -> str {
     out
 }
 
-pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOptions) -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
+pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOptions, version: str = "") -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
     let is_post = kind == "post"
     let is_doc = kind == "doc"
     let cfg_res: Result<SiteConfig, str> = try {
@@ -150,8 +150,9 @@ pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOption
         .Ok(c) => c,
         .Err(m) => return .Err(m),
     }
-    let docs_dir = value_str_or(cfg.raw, "docs_dir", "content/docs")
-    let docs_path = trim_slashes(value_str_or(cfg.raw, "docs_path", "docs"))
+    let docs = DocPlace { kind: .Doc, version: version.clone(), lang: "" }
+    let docs_dir = place_dir(cfg, docs)
+    let docs_path = place_prefix(cfg, docs)
     let blog_path = trim_slashes(cfg.blog_path)
     let section = if is_doc { sanitize_doc_section(opts.section) } else { "" }
     let base_dir = if is_post {
@@ -248,7 +249,7 @@ pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOption
     }
 }
 
-pub fn create_section(root: str, title: str, opts: NewDocOptions) -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
+pub fn create_section(root: str, title: str, opts: NewDocOptions, version: str = "") -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
     let cfg_res: Result<SiteConfig, str> = try {
         .Ok(load_config(root)?)
     } catch {
@@ -260,8 +261,9 @@ pub fn create_section(root: str, title: str, opts: NewDocOptions) -> Result<Crea
         .Ok(c) => c,
         .Err(m) => return .Err(m),
     }
-    let docs_dir = value_str_or(cfg.raw, "docs_dir", "content/docs")
-    let docs_path = trim_slashes(value_str_or(cfg.raw, "docs_path", "docs"))
+    let docs = DocPlace { kind: .Doc, version: version.clone(), lang: "" }
+    let docs_dir = place_dir(cfg, docs)
+    let docs_path = place_prefix(cfg, docs)
     let slug = slugify(title)
     let sec_slug = if slug.is_empty() { "section" } else { slug.clone() }
     if safe_rel_path(sec_slug) is .None { return .Err(scaffold_name_error(sec_slug)) }

@@ -1,0 +1,84 @@
+/// Which version of the docs a request of the editor is about. One is open at a time: its pages are listed,
+/// found, moved, and linked together with the posts and pages of the site, and no other version changes.
+namespace redpen
+
+/// The folder of content that `path` is in, or `None` when the editor must not touch it.
+priv fn edit_place(p: Preview, path: str) -> Option<DocPlace> {
+    if safe_rel_path(path) != .Some(path.clone()) || !path.ends_with(".md") { return .None }
+    for seg in path.split("/") { if seg.starts_with(".") || seg.contains("\\") { return .None } }
+    let found: Option<DocPlace> = .None
+    let longest: u64 = 0u64
+    for place in language_places(p.cfg, "") {
+        let dir = place_dir(p.cfg, place)
+        if path.starts_with("$dir/") && dir.len() >= longest {
+            longest = dir.len()
+            found = .Some(place.clone())
+        }
+    }
+    found
+}
+
+/// The collection a content path belongs to, or `None` when the editor must not touch it.
+priv fn edit_kind(p: Preview, path: str) -> Option<DocKind> { if edit_place(p, path) is .Some(place) { .Some(place.kind) } else { .None } }
+
+/// `path` from the folder `place`, which it is in.
+priv fn rel_in(p: Preview, place: DocPlace, path: str) -> str { path[place_dir(p.cfg, place).len() + 1u64..path.len()].clone() }
+
+/// The address of the page `rel` in `place` with the frontmatter `data`, as a build gives it.
+priv fn address_in(cfg: SiteConfig, place: DocPlace, rel: str, data: Value) -> str {
+    let prefix = place_prefix(cfg, place)
+    let url = doc_url(place.kind, rel, data, prefix)
+    if place.version.is_empty() || fm_str(data, ["url", "permalink"], "").is_empty() { return url }
+    version_address(url, prefix, place.version) ?? doc_url(place.kind, rel, .Null, prefix)
+}
+
+/// What the address `old`, an alias in the frontmatter of a page of `place`, means there. One that means nothing
+/// there stays as it is written.
+priv fn alias_in(cfg: SiteConfig, place: DocPlace, old: str) -> str {
+    if place.version.is_empty() { old.clone() } else { version_address(old, place_prefix(cfg, place), place.version) ?? old.clone() }
+}
+
+/// Turn to the version that `path` is in, or for a request that names no docs page, to the one that the app shows.
+/// False when the site has no such version, or has not read it yet because of an error.
+priv fn turn_to(mut p: Preview, path: str, shown: str) -> bool {
+    let place = edit_place(p, path)
+    p.docs_version = if place is .Some(at) && at.kind is .Doc { at.version.clone() } else { shown.clone() }
+    if p.docs_version.is_empty() { return true }
+    let listed = for one in version_places(p.cfg) { if one.version == p.docs_version { break true } } else { false }
+    if listed && set_index(p, p.docs_version) is .Some(_) { return true }
+    p.docs_version = ""
+    // A post or a page is in no version, so it can still be changed.
+    if place is .Some(at) { !(at.kind is .Doc) } else { false }
+}
+
+/// The folder of `kind`, in the version that is open.
+priv fn open_place(p: Preview, kind: DocKind) -> DocPlace { DocPlace { kind: kind, version: if kind is .Doc { p.docs_version.clone() } else { "" }, lang: "" } }
+
+priv fn open_dir(p: Preview, kind: DocKind) -> str { place_dir(p.cfg, open_place(p, kind)) }
+
+/// Where the docs of `version` are in the sets of the site, which is as it was before an error. `None` when they are
+/// not in it.
+priv fn set_index(p: Preview, version: str) -> Option<u64> {
+    if version.is_empty() { return .Some(0u64) }
+    for i in 1u64..p.site.sets.len() { if p.site.sets[i].version == version { return .Some(i) } }
+    .None
+}
+
+/// Where the docs of the version that is open are in the sets of the site.
+priv fn open_at(p: Preview) -> u64 { set_index(p, p.docs_version) ?? 0u64 }
+
+/// The posts, the pages, and the docs that are open. A change to one of them leaves all others alone.
+priv fn open_docs(p: Preview) -> Vec<Doc> { docs_beside(p.site, open_at(p)) }
+
+/// What the menu of versions shows: each name with its folder, the current one first. Empty without versions.
+priv fn versions_menu(p: Preview) -> Value {
+    let out: Vec<Value> = Vec.new()
+    for i in 0..p.cfg.docs_versions.len() {
+        let version = if i == 0u64 { "" } else { p.cfg.docs_versions[i].clone() }
+        let m: Map<str, Value> = Map.new()
+        m.insert("name", Value.Str(p.cfg.docs_versions[i].clone()))
+        m.insert("dir", Value.Str(place_dir(p.cfg, DocPlace { kind: .Doc, version: version, lang: "" })))
+        out.push(Value.Map(m))
+    }
+    .List(out)
+}

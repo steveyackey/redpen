@@ -74,7 +74,7 @@ priv fn start_publishing(mut p: Preview, input: Value) -> Reply needs { std.sys.
     let _ = Preview.refresh(mut p)
     if p.error is .Some(why) {
         p.publish.result = end_value(.Failed("the site does not build now, so nothing can go online. $why"))
-        return json_reply(200u16, publish_value(p.publish))
+        return json_reply(200u16, publish_reply(p))
     }
     let job: Map<str, Value> = Map.new()
     job.insert("root", Value.Str(std.sys.Fs.resolve(p.root)?))
@@ -83,7 +83,29 @@ priv fn start_publishing(mut p: Preview, input: Value) -> Reply needs { std.sys.
     std.sys.Fs.remove("${p.publish.dir}/end") ?? ()
     std.sys.write_text("${p.publish.dir}/job", value_json(Value.Map(job)))?
     p.publish.asked = true
-    json_reply(200u16, publish_value(p.publish))
+    json_reply(200u16, publish_reply(p))
+}
+
+/// `publish_value` with the title of each page it names, of all versions of the docs, and whether it is a draft.
+priv fn publish_reply(p: Preview) -> Map<str, Value> {
+    let m = publish_value(p.publish)
+    let result = value_get(Value.Map(m.clone()), "result")
+    let named: Set<str> = Set.new()
+    for key in ["files", "others", "ignored"] {
+        if value_get(result, key) is .List(items) { for one in items { let _ = named.insert(if one is .Str(path) { path.clone() } else { value_str_or(one, "path", "") }) } }
+    }
+    if named.is_empty() { return m }
+    let pages: Map<str, Value> = Map.new()
+    for d in site_docs(p.site) {
+        let path = doc_file(p.cfg, d)
+        if !named.contains(path) { continue }
+        let one: Map<str, Value> = Map.new()
+        one.insert("title", Value.Str(d.title.clone()))
+        one.insert("draft", Value.Bool(d.draft))
+        pages.insert(path, Value.Map(one))
+    }
+    m.insert("result", map_value_put(result, "pages", Value.Map(pages)))
+    m
 }
 
 priv fn end_value(end: PublishEnd) -> Map<str, Value> {

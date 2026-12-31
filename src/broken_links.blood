@@ -34,16 +34,16 @@ priv struct LinkGoals {
 }
 
 priv fn site_docs(b: SiteBuild) -> Vec<Doc> {
-    let out = current_docs(b)
+    let out = docs_beside(b, 0u64)
     for i in 1u64..b.sets.len() { out.append_move(set_docs(b.sets[i])) }
     out
 }
 
-/// The same without older versions of the docs, which a change to another page leaves alone.
-priv fn current_docs(b: SiteBuild) -> Vec<Doc> {
-    let out: Vec<Doc> = Vec.with_capacity(b.posts.len() + b.pages.len() + b.sets[0].docs.len() + 1u64)
-    for list in [b.posts.view_of(), b.pages.view_of(), b.sets[0].docs.view_of()] { for d in list { out.push(d.clone()) } }
-    if b.sets[0].landing is .Some(d) { out.push(d.clone()) }
+/// The posts, the pages, and the docs of the version `at`.
+priv fn docs_beside(b: SiteBuild, at: u64) -> Vec<Doc> {
+    let out: Vec<Doc> = Vec.with_capacity(b.posts.len() + b.pages.len() + b.sets[at].docs.len() + 1u64)
+    for list in [b.posts.view_of(), b.pages.view_of(), b.sets[at].docs.view_of()] { for d in list { out.push(d.clone()) } }
+    if b.sets[at].landing is .Some(d) { out.push(d.clone()) }
     out
 }
 
@@ -315,16 +315,16 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
         found
     } catch { yaml.Error { .. } => Map.new() }
     let plan = new_plan()
-    let url = site_doc_url(p, kind, path)
+    let url = site_doc_url(p, path)
     if !ids.is_empty() && !url.is_empty() {
-        let docs = current_docs(p.site)
+        let docs = open_docs(p)
         let files = loaded_files(p.site)
         let places: Set<str> = Set.new()
         places.insert(address_key(url))
         for d in docs { if d.url == url { for a in d.aliases { places.insert(address_key(a)) } } }
         for d in docs {
             if is_html_doc(d) { continue }
-            let file = "${docs_dir_of(p.cfg, d.kind)}/${d.source}"
+            let file = doc_file(p.cfg, d)
             let own = file == path
             let index = doc_uses_index_dir_url(d)
             if follow_headings(body_now(p, d)?, d.url, index, own, places, ids, p.site.path.at, files, LinkFrom.of(d)) is .None { continue }
@@ -358,17 +358,18 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
 priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let gone: Set<str> = Set.new()
     for path in paths { gone.insert(path.clone()) }
-    let docs = current_docs(p.site)
+    // Pages of all versions, because only their owner can mend links that lead from one to another.
+    let docs = site_docs(p.site)
     let places: Set<str> = Set.new()
     for d in docs {
-        if !gone.contains("${docs_dir_of(p.cfg, d.kind)}/${d.source}") || d.url.is_empty() { continue }
+        if !gone.contains(doc_file(p.cfg, d)) || d.url.is_empty() { continue }
         places.insert(address_key(d.url))
         for a in d.aliases { places.insert(address_key(a)) }
     }
     let out: Vec<str> = Vec.new()
     let files = loaded_files(p.site)
     for d in docs {
-        if gone.contains("${docs_dir_of(p.cfg, d.kind)}/${d.source}") { continue }
+        if gone.contains(doc_file(p.cfg, d)) { continue }
         // A page that can't be read right now is not known to link anywhere.
         let body = body_now(p, d) catch { std.sys.IoError { .. } => continue }
         for (start, end) in link_spots(body) {

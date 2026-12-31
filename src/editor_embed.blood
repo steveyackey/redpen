@@ -22,6 +22,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
     <button id="new" class="primary">New</button>
   </header>
   <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row"><button id="show" class="quiet wide" aria-haspopup="menu" aria-label="Show" hidden><span></span><small></small></button><button id="select" class="quiet" aria-pressed="false" title="Select pages to change them together" hidden>Select</button></div></div>
+  <button id="docs-version" class="quiet" aria-haspopup="menu" hidden><span></span><small></small></button>
   <div id="tree" role="group" aria-label="Pages" aria-describedby="tree-keys"></div>
   <p id="tree-keys" hidden>The arrow keys move through the list. The right arrow opens a section, and then goes to its menu. In the docs, Alt, Shift, and an arrow key move a page or a section.</p>
   <div id="selection" role="group" aria-label="Selected pages" hidden></div>
@@ -42,6 +43,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
     <button id="publish" class="primary" hidden>Publish</button>
     <button id="toggle-details" class="icon" aria-label="Details" aria-controls="details" title="Details"></button>
   </header>
+  <div id="older" role="status" hidden></div>
   <div id="notice" role="alert" hidden></div>
   <div id="hooks" role="status" hidden></div>
   <div id="compare" role="region" aria-label="Changes" hidden></div>
@@ -164,7 +166,10 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 #select { padding: 0 .5rem; }
 #select[aria-pressed="true"] { color: var(--accent); }
 #show { padding: 0 .5rem 0 calc(.25rem - 1px); }
-#show::after { content: ''; flex: none; width: .375rem; height: .375rem; margin: -.125rem .25rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+#show::after, #docs-version::after { content: ''; flex: none; width: .375rem; height: .375rem; margin: -.125rem .25rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+#docs-version { flex: none; margin: .25rem .75rem; padding: 0 .5rem; }
+#docs-version span { flex: 1; text-align: left; }
+#docs-version.old { border-color: var(--unsaved); box-shadow: inset 3px 0 var(--unsaved); }
 #tree { flex: 1; overflow-y: auto; padding: 0 .5rem 1rem; scrollbar-width: thin; }
 #tree section { margin-top: .5rem; }
 #tree .muted { padding: .5rem; }
@@ -226,7 +231,8 @@ label.page input { flex: none; }
 .segments.wide { display: flex; }
 .segments.wide button { flex: 1; }
 #notice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--red-soft); }
-#notice span, #hooks span { flex: 1 1 14rem; overflow-wrap: anywhere; }
+#older { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); box-shadow: inset 0 3px var(--unsaved); }
+#notice span, #hooks span, #older span { flex: 1 1 14rem; overflow-wrap: anywhere; }
 #hooks p { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
 #compare { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); background: var(--hover); }
 #compare span { flex: 1 1 14rem; }
@@ -4997,16 +5003,20 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
   const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
   const section = h('select', {}, h('option', { value: '' }, topLevel()), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
   const sections = labelled('Section', section);
+  const older = h('p', { className: 'muted' }, 'It goes into the docs of version ' + app.docs + '.');
+  const place = () => { older.hidden = !app.docs || (kind !== 'doc' && kind !== 'section'); };
   const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
     kind = value;
     for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
     sections.hidden = kind !== 'doc';
     about.hidden = kind !== 'section';
+    place();
     title.focus();
   } }, label)));
   sections.hidden = kind !== 'doc';
   const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.');
-  ask('New page', [kinds, labelled('Title', title), sections, about], 'Create', async () => {
+  place();
+  ask('New page', [kinds, labelled('Title', title), sections, about, older], 'Create', async () => {
     try {
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
       await app.loadSite();
@@ -5492,6 +5502,7 @@ function drawTreeNow() {
     if (filter && opened && !filters().find((one) => one.label === filter)?.keep(opened)) filter = null;
   }
   const chosen = drawFilter();
+  drawVersion();
   const query = $('filter').value.trim();
   const tree = $('tree');
   const scroll = tree.scrollTop;
@@ -5637,7 +5648,7 @@ function brokenDialog() {
   dialog.className = 'wide';
   dialog.replaceChildren(h('div', { className: 'labels', 'data-broken': '' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Broken links'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
-    h('ul', { className: 'rows' }, app.broken.slice(0, 300).map((one) => h('li', {}, h('span', { className: 'what' }, one.link, h('small', {}, BROKEN[one.kind] + ' · in ' + one.title)), h('button', { 'aria-label': 'Go to ' + one.link + ' in ' + one.title, onclick: () => goToLink(one) }, 'Go to it'))))));
+    h('ul', { className: 'rows' }, app.broken.slice(0, 300).map((one) => h('li', {}, h('span', { className: 'what' }, one.link, h('small', {}, BROKEN[one.kind] + ' · in ' + one.title + inVersion(one.path))), h('button', { 'aria-label': 'Go to ' + one.link + ' in ' + one.title, onclick: () => goToLink(one) }, 'Go to it'))))));
   if (!dialog.open) dialog.showModal();
   (dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
   return dialog;
@@ -6498,12 +6509,15 @@ async function publishJob(body) {
     // The next question may get through.
     now = await request('publish').catch((error) => { if (error.status) throw error; return error.message.includes('not running') ? { result: { end: 'failed', why: error.message } } : now; });
   }
+  namedPages = now.result?.pages ?? {};
   return now.result;
 }
 
 const STATES = { new: 'New', changed: 'Changed', gone: 'Removed' };
-const draftAt = (path) => app.site.docs.find((doc) => doc.path === path)?.draft;
-const nameOf = (path) => app.site.docs.find((doc) => doc.path === path)?.title || path;
+/** The pages that the last answer named, of all versions of the docs. */
+let namedPages = {};
+const draftAt = (path) => namedPages[path]?.draft;
+const nameOf = (path) => (namedPages[path] ?? app.site.docs.find((doc) => doc.path === path))?.title || path;
 
 /** The window that puts the site online. With a draft open, that one is published too. */
 async function publishDialog() {
@@ -6592,6 +6606,80 @@ async function publishDialog() {
   await look();
 }
 
+// Older versions of the docs. One version is listed at a time, and what is done to a page changes no other version.
+
+/** The version that a file is in: empty for the current docs, or null when it is no docs page. */
+function versionOf(path) {
+  const { versions, dirs } = app.site;
+  // A folder can be inside another one. The innermost counts, as for the server.
+  const folders = [...versions.map(({ name, dir }, i) => [dir, i ? name : '']), [dirs.post, null], [dirs.page, null]];
+  return folders.filter(([dir]) => path.startsWith(dir + '/')).sort((a, b) => b[0].length - a[0].length)[0]?.[1] ?? null;
+}
+
+/** " (1.0)" for a file of an older version, in lists of files of all versions. */
+const inVersion = (path) => versionOf(path) ? ' (' + versionOf(path) + ')' : '';
+
+function drawVersion() {
+  const { versions } = app.site;
+  const button = $('docs-version');
+  button.hidden = !versions.length;
+  drawOlder();
+  if (!versions.length) return;
+  button.classList.toggle('old', !!app.docs);
+  button.firstElementChild.textContent = 'Docs ' + (app.docs || versions[0].name);
+  button.lastElementChild.textContent = app.docs ? 'Older' : 'Current';
+}
+
+/** Say above a page of an older version that it is one. */
+function drawOlder() {
+  const version = app.doc && versionOf(app.doc.path);
+  const box = $('older');
+  if (box.hidden === !version && box.dataset.version === (version || '')) return;
+  if (box.contains(document.activeElement)) $('docs-version').focus();
+  box.hidden = !version;
+  box.dataset.version = version || '';
+  box.replaceChildren(...(version ? [h('span', {}, 'This page is in the docs of version ' + version + '.'), h('button', { onclick: () => chooseVersion('') }, 'Go to ' + app.site.versions[0].name)] : []));
+}
+
+/** List another version, and open the same page there. What is asked for last counts, as in `open`. */
+async function chooseVersion(version) {
+  const turn = ++app.turn;
+  app.opening = false;
+  try { await listVersion(version, turn); } finally {
+    // The address may name a page that was about to open.
+    if (turn === app.turn) app.address();
+  }
+}
+
+async function listVersion(version, turn) {
+  const { doc } = app;
+  await app.leave();
+  if (turn !== app.turn || (doc && app.dirty && !await app.save()) || turn !== app.turn) return;
+  const before = app.docs;
+  app.docs = version;
+  scrolledTo = null;
+  try { await app.loadSite(); } catch (error) {
+    if (turn === app.turn) app.docs = before;
+    return toast(error.message);
+  }
+  if (turn !== app.turn) return;
+  const name = version || app.site.versions[0]?.name;
+  if (app.docs !== version) return toast('The site has no version ' + version + ' of the docs right now.');
+  say('Docs ' + name);
+  const from = doc && versionOf(doc.path);
+  if (from === null || from === version) return;
+  const dirOf = (one) => app.site.versions.find((other, i) => (i ? other.name : '') === one).dir;
+  const there = dirOf(version) + doc.path.slice(dirOf(from).length);
+  if (app.site.docs.some((one) => one.path === there)) return app.open(there, true);
+  const title = doc.fields.title || 'This page';
+  await app.close();
+  if (app.doc || app.opening) return;
+  app.address(true);
+  toast('“' + title + '” is not in the docs of version ' + name + '.');
+}
+
+$('docs-version').onclick = () => openMenu(app.site.versions.map(({ name }, i) => ({ label: name, hint: i ? '' : 'Current', run: () => chooseVersion(i ? name : '') })), $('docs-version').getBoundingClientRect());
+
 // The app: which document is open, saving it, the page list, toolbars and shortcuts.
 
 const BUILTIN_BODY = {
@@ -6614,7 +6702,9 @@ async function request(action, options = {}) {
   // Pictures take as long as they take. Everything else is done in a few seconds, on large sites too.
   const signal = /^(upload|optimize|trial|update)/.test(action) ? null : AbortSignal.timeout(30000);
   try {
-    response = await fetch('/_redpen/api/' + action, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
+    // Which version of the docs the lists are about. A request about a page is about the version it is in.
+    const about = app.docs ? (action.includes('?') ? '&' : '?') + 'docs=' + encodeURIComponent(app.docs) : '';
+    response = await fetch('/_redpen/api/' + action + about, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
   } catch (error) {
     throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : 'The editor is not running. Start "redpen edit" again; your text is still here.');
   }
@@ -6633,6 +6723,8 @@ const app = {
   doc: null,
   mode: 'visual',
   version: 0,
+  /** The older version of the docs that is listed, or empty. */
+  docs: '',
   dirty: false,
   autosave: localStorage.getItem('redpen.autosave') !== 'off',
   conflict: false,
@@ -6795,8 +6887,21 @@ const app = {
     return path;
   },
 
+  /** The number of the last question for the list of pages, and of the newest one that was answered. */
+  asked: 0,
+  answered: 0,
+
   async loadSite() {
-    this.site = await request('site');
+    const { docs } = this;
+    const asked = ++this.asked;
+    const site = await request('site');
+    // An older answer that took longer than a newer one says nothing new.
+    if (asked < this.answered) return;
+    this.answered = asked;
+    // Another version was chosen in the meantime.
+    if (docs !== this.docs) return this.loadSite();
+    this.site = site;
+    this.docs = site.docs_version;
     this.findBroken();
     $('site-title').textContent = this.site.title;
     $('trash').hidden = !this.site.trash;
@@ -6818,9 +6923,20 @@ const app = {
     let there;
     try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
       if (error.status === 404 && this.doc?.path === path) this.showConflict(true);
+      if (error.status === 403 && this.doc?.path === path) this.showOut();
       return;
     }
     if (this.doc?.path !== path || saving) return;
+    if (this.out) {
+      // Its folder is back in the settings.
+      this.out = this.conflict = false;
+      $('notice').hidden = true;
+      this.docs = versionOf(path) ?? this.docs;
+      await this.loadSite();
+      if (this.doc?.path !== path || saving) return;
+      if (this.dirty && this.autosave) return void await this.save();
+      this.status();
+    }
     if (there.hash === this.doc.hash) {
       if (!$('details').contains(document.activeElement)) drawDetails();
       return this.refreshPage();
@@ -6858,6 +6974,12 @@ const app = {
       return;
     }
     if (turn !== this.turn) return;
+    const version = versionOf(path);
+    if (version !== null && version !== this.docs) {
+      this.docs = version;
+      try { await this.loadSite(); } catch (error) { toast(error.message); }
+      if (turn !== this.turn) return;
+    }
     try { await this.show(doc); } catch (error) { this.notice(error.message, h('button', { onclick: () => this.open(path, stay) }, 'Try again')); }
     if (turn === this.turn) this.opening = false;
   },
@@ -6892,7 +7014,7 @@ const app = {
     $('notice').hidden = true;
     clearTimeout(saveTimer);
     this.doc = null;
-    this.dirty = this.conflict = false;
+    this.dirty = this.conflict = this.out = false;
     root = null;
     this.drawHooks();
     this.arrived?.();
@@ -7346,7 +7468,7 @@ const app = {
     } catch (error) {
       this.dirty = true;
       if (error.status === 409) this.showConflict();
-      else { this.notice(error.message); this.status(); }
+      else { if (!this.out) this.notice(error.message); this.status(); }
       return false;
     } finally {
       saving = null;
@@ -7405,6 +7527,30 @@ const app = {
       h('button', { onclick: () => this.decide('mine') }, 'Keep mine'),
       h('button', { onclick: () => this.decide('theirs') }, 'Use theirs'),
       h('button', { onclick: () => this.showChanges(this.doc.source, 'What someone else changed') }, 'Show their changes'));
+  },
+
+  /** Whether the settings of the site no longer name the folder of the open page. */
+  out: false,
+
+  /** Such as when `docs_versions` lost the version of the page. Nothing can be saved there, and the file stays. */
+  showOut() {
+    const leave = () => {
+      this.dirty = false;
+      $('notice').hidden = true;
+      this.forget();
+      this.address();
+      drawTree();
+      drawDetails();
+      welcome();
+    };
+    if (!this.dirty && !this.pending()) {
+      leave();
+      return void toast('The page that was open is no longer part of the site. Its file is still there.');
+    }
+    this.out = this.conflict = this.dirty = true;
+    clearTimeout(saveTimer);
+    this.status();
+    return void this.notice('This page is no longer part of the site, so what you wrote can’t be saved. Its file is still there.', h('button', { onclick: leave }, 'Leave without saving'));
   },
 
   /** Write the page again after its file was deleted. */
@@ -7718,6 +7864,7 @@ function drawBar() {
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
   $('visual').parentElement.hidden = !doc;
+  drawOlder();
 }
 
 /** Whether Undo is about the text of the page, and not about an earlier change to several files. */
@@ -8383,7 +8530,12 @@ let refreshTimer = 0;
 const outside = (event) => {
   if (Number(event.data.split('-')[1]) <= app.version) return;
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(async () => { if (saving) await saving; app.refresh().catch(() => {}); }, 60);
+  const look = async (tries) => {
+    if (saving) await saving;
+    // One question that gets no answer must not hide the change.
+    try { await app.refresh(); } catch { if (tries) refreshTimer = setTimeout(look, 1000, tries - 1); }
+  };
+  refreshTimer = setTimeout(look, 60, 5);
 };
 /** Browsers allow six connections to one host, so tabs in the background give theirs up. */
 let events = null;
@@ -8413,7 +8565,7 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  if (start && app.site.docs.some((doc) => doc.path === start)) await app.open(start);
+  if (start && (app.site.docs.some((doc) => doc.path === start) || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }
 } catch (error) {
   app.notice(error.message);

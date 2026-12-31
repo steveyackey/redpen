@@ -89,6 +89,7 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 
 - A correction that holds for both versions has to be made in both files. Ask before you change an old version for anything else.
 - Never build a version by hand: the command also keeps the links of the copy in the copy. `redpen search` and the search index have only the current docs; look for old text with `grep` in `content/docs-versions/`.
+- In `redpen edit`, the owner chooses the version in the menu above the page list, and what they do stays in it.
 - `redpen remove` takes a page of an old version only by its full path or address.
 
 ## Translations

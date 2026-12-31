@@ -20,7 +20,9 @@ async function request(action, options = {}) {
   // Pictures take as long as they take. Everything else is done in a few seconds, on large sites too.
   const signal = /^(upload|optimize|trial|update)/.test(action) ? null : AbortSignal.timeout(30000);
   try {
-    response = await fetch('/_redpen/api/' + action, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
+    // Which version of the docs the lists are about. A request about a page is about the version it is in.
+    const about = app.docs ? (action.includes('?') ? '&' : '?') + 'docs=' + encodeURIComponent(app.docs) : '';
+    response = await fetch('/_redpen/api/' + action + about, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
   } catch (error) {
     throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : 'The editor is not running. Start "redpen edit" again; your text is still here.');
   }
@@ -39,6 +41,8 @@ const app = {
   doc: null,
   mode: 'visual',
   version: 0,
+  /** The older version of the docs that is listed, or empty. */
+  docs: '',
   dirty: false,
   autosave: localStorage.getItem('redpen.autosave') !== 'off',
   conflict: false,
@@ -201,8 +205,21 @@ const app = {
     return path;
   },
 
+  /** The number of the last question for the list of pages, and of the newest one that was answered. */
+  asked: 0,
+  answered: 0,
+
   async loadSite() {
-    this.site = await request('site');
+    const { docs } = this;
+    const asked = ++this.asked;
+    const site = await request('site');
+    // An older answer that took longer than a newer one says nothing new.
+    if (asked < this.answered) return;
+    this.answered = asked;
+    // Another version was chosen in the meantime.
+    if (docs !== this.docs) return this.loadSite();
+    this.site = site;
+    this.docs = site.docs_version;
     this.findBroken();
     $('site-title').textContent = this.site.title;
     $('trash').hidden = !this.site.trash;
@@ -224,9 +241,20 @@ const app = {
     let there;
     try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
       if (error.status === 404 && this.doc?.path === path) this.showConflict(true);
+      if (error.status === 403 && this.doc?.path === path) this.showOut();
       return;
     }
     if (this.doc?.path !== path || saving) return;
+    if (this.out) {
+      // Its folder is back in the settings.
+      this.out = this.conflict = false;
+      $('notice').hidden = true;
+      this.docs = versionOf(path) ?? this.docs;
+      await this.loadSite();
+      if (this.doc?.path !== path || saving) return;
+      if (this.dirty && this.autosave) return void await this.save();
+      this.status();
+    }
     if (there.hash === this.doc.hash) {
       if (!$('details').contains(document.activeElement)) drawDetails();
       return this.refreshPage();
@@ -264,6 +292,12 @@ const app = {
       return;
     }
     if (turn !== this.turn) return;
+    const version = versionOf(path);
+    if (version !== null && version !== this.docs) {
+      this.docs = version;
+      try { await this.loadSite(); } catch (error) { toast(error.message); }
+      if (turn !== this.turn) return;
+    }
     try { await this.show(doc); } catch (error) { this.notice(error.message, h('button', { onclick: () => this.open(path, stay) }, 'Try again')); }
     if (turn === this.turn) this.opening = false;
   },
@@ -298,7 +332,7 @@ const app = {
     $('notice').hidden = true;
     clearTimeout(saveTimer);
     this.doc = null;
-    this.dirty = this.conflict = false;
+    this.dirty = this.conflict = this.out = false;
     root = null;
     this.drawHooks();
     this.arrived?.();
@@ -752,7 +786,7 @@ const app = {
     } catch (error) {
       this.dirty = true;
       if (error.status === 409) this.showConflict();
-      else { this.notice(error.message); this.status(); }
+      else { if (!this.out) this.notice(error.message); this.status(); }
       return false;
     } finally {
       saving = null;
@@ -811,6 +845,30 @@ const app = {
       h('button', { onclick: () => this.decide('mine') }, 'Keep mine'),
       h('button', { onclick: () => this.decide('theirs') }, 'Use theirs'),
       h('button', { onclick: () => this.showChanges(this.doc.source, 'What someone else changed') }, 'Show their changes'));
+  },
+
+  /** Whether the settings of the site no longer name the folder of the open page. */
+  out: false,
+
+  /** Such as when `docs_versions` lost the version of the page. Nothing can be saved there, and the file stays. */
+  showOut() {
+    const leave = () => {
+      this.dirty = false;
+      $('notice').hidden = true;
+      this.forget();
+      this.address();
+      drawTree();
+      drawDetails();
+      welcome();
+    };
+    if (!this.dirty && !this.pending()) {
+      leave();
+      return void toast('The page that was open is no longer part of the site. Its file is still there.');
+    }
+    this.out = this.conflict = this.dirty = true;
+    clearTimeout(saveTimer);
+    this.status();
+    return void this.notice('This page is no longer part of the site, so what you wrote can’t be saved. Its file is still there.', h('button', { onclick: leave }, 'Leave without saving'));
   },
 
   /** Write the page again after its file was deleted. */
@@ -1124,6 +1182,7 @@ function drawBar() {
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
   $('visual').parentElement.hidden = !doc;
+  drawOlder();
 }
 
 /** Whether Undo is about the text of the page, and not about an earlier change to several files. */
@@ -1789,7 +1848,12 @@ let refreshTimer = 0;
 const outside = (event) => {
   if (Number(event.data.split('-')[1]) <= app.version) return;
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(async () => { if (saving) await saving; app.refresh().catch(() => {}); }, 60);
+  const look = async (tries) => {
+    if (saving) await saving;
+    // One question that gets no answer must not hide the change.
+    try { await app.refresh(); } catch { if (tries) refreshTimer = setTimeout(look, 1000, tries - 1); }
+  };
+  refreshTimer = setTimeout(look, 60, 5);
 };
 /** Browsers allow six connections to one host, so tabs in the background give theirs up. */
 let events = null;
@@ -1819,7 +1883,7 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  if (start && app.site.docs.some((doc) => doc.path === start)) await app.open(start);
+  if (start && (app.site.docs.some((doc) => doc.path === start) || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }
 } catch (error) {
   app.notice(error.message);

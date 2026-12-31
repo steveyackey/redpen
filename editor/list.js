@@ -282,6 +282,7 @@ function drawTreeNow() {
     if (filter && opened && !filters().find((one) => one.label === filter)?.keep(opened)) filter = null;
   }
   const chosen = drawFilter();
+  drawVersion();
   const query = $('filter').value.trim();
   const tree = $('tree');
   const scroll = tree.scrollTop;
@@ -427,7 +428,7 @@ function brokenDialog() {
   dialog.className = 'wide';
   dialog.replaceChildren(h('div', { className: 'labels', 'data-broken': '' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Broken links'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
-    h('ul', { className: 'rows' }, app.broken.slice(0, 300).map((one) => h('li', {}, h('span', { className: 'what' }, one.link, h('small', {}, BROKEN[one.kind] + ' · in ' + one.title)), h('button', { 'aria-label': 'Go to ' + one.link + ' in ' + one.title, onclick: () => goToLink(one) }, 'Go to it'))))));
+    h('ul', { className: 'rows' }, app.broken.slice(0, 300).map((one) => h('li', {}, h('span', { className: 'what' }, one.link, h('small', {}, BROKEN[one.kind] + ' · in ' + one.title + inVersion(one.path))), h('button', { 'aria-label': 'Go to ' + one.link + ' in ' + one.title, onclick: () => goToLink(one) }, 'Go to it'))))));
   if (!dialog.open) dialog.showModal();
   (dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
   return dialog;
