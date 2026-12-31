@@ -37,7 +37,7 @@ priv fn pv_outputs(mut p: Preview) -> Map<str, str> needs { std.sys.Fs, std.task
 }
 
 /// Paths where the updated preview and one opened just now disagree.
-priv fn pv_drift(mut p: Preview) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, TemplateError, std.Malformed } {
+priv fn pv_drift(mut p: Preview) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, TemplateError, std.Malformed } {
     let fresh = Preview.open(p.root, p.force_drafts)
     let wanted = pv_outputs(mut fresh)?
     let got = pv_outputs(mut p)?
@@ -49,7 +49,7 @@ priv fn pv_drift(mut p: Preview) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks
 }
 
 test "preview: every output equals the file a build writes, and nothing is written" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/v")?
         assert new_version("/v", "2.0", "1.0").is_ok()
         let versions = Preview.open("/v", false)
@@ -185,7 +185,7 @@ test "preview: a broken source is reported by name and the fix is picked up" {
 }
 
 test "preview: unsaved text shows without touching the file" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
         let p = Preview.open("/s", false)
         let page = "blog/p2/index.html"
@@ -215,7 +215,7 @@ test "preview: unsaved text shows without touching the file" {
 }
 
 test "preview: source_of finds the Markdown behind pages only" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
         let p = Preview.open("/s", false)
         assert Preview.source_of(p, "index.html") == .Some("content/pages/index.md")

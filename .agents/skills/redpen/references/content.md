@@ -36,6 +36,7 @@ slug: "custom-slug"                 # default: filename stem
 url: "/custom/path/"                # or permalink: overrides the computed URL
 template: "post.html"               # default post.html / page.html / doc.html; layout: works too, if it ends in .html
 draft: false
+publish_at: 2027-03-01 09:00 -05:00 # with draft: true: published from then on, dated so. Date, time, and UTC offset are needed
 aliases: ["/old-path/"]             # 301 redirects emitted to _redirects
 image: "/images/card.png"           # path from the site root or URL; og:image / twitter:image / JSON-LD image
 image_alt: "What the card shows"    # og:image:alt

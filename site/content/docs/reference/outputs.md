@@ -2,7 +2,7 @@
 title: "Generated outputs"
 description: "Every file and path a redpen build writes, including Markdown mirrors, feeds, llms bundles, search index, headers, redirects, and manifest pruning."
 order: 6
-updated: "2026-12-27"
+updated: "2026-12-31"
 ---
 
 A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agent indexes, hosting files, static assets, and `.redpen-manifest.json`. All paths are relative to the output directory (`public/` by default, or `output_dir` / `-o OUT`).
@@ -37,7 +37,7 @@ Notes:
 - `tags_path` puts the pages of tags in another folder than `tags/`.
 - Without a blog and tags, `tags/index.html` is still written when `site.yaml`, your content, or one of your templates links to `/tags/`, so that the link works.
 - `blog_path: ""` disables the blog index and publishes posts at `/<slug>/`.
-- Drafts are filtered before any route is generated, so no draft HTML, listing entry, feed item, sitemap entry, search entry, llms entry, mirror, or redirect is written unless `--drafts` or `drafts: true`.
+- Drafts are filtered before any route is generated, so no draft HTML, listing entry, feed item, sitemap entry, search entry, llms entry, mirror, or redirect is written unless `--drafts` or `drafts: true`. The same goes for [scheduled](../guides/scheduling.md) pages before their time.
 - Hidden docs still produce their HTML page and Markdown mirror. They are omitted from navigation, pager, sitemap, search, and llms outputs.
 - `content/docs/index.md` is the docs landing page and is not repeated as a section page. Section `index.md` files appear first in their section.
 - Older versions of the docs have pages, Markdown mirrors, and redirects. They are not in the sitemap, the llms files, or `search-index.json`.

@@ -24,7 +24,7 @@ test "images: a build offers copies that sit next to the original" {
         std.sys.Fs.make_dir_all("/s/static/images")?
         std.sys.write_text("/s/static/images/cat.jpg", "a large picture")?
         std.sys.write_text("/s/static/images/cat.webp", "small")?
-        let _ = provide { std.tasks.PoolTasks } { build_site("/s", .None, false)? }
+        let _ = provide { std.sys.Clock.Fixed, std.tasks.PoolTasks } { build_site("/s", .None, false)? }
         assert without_versions(std.sys.Fs.read_text("/s/public/pic/index.html")?).contains("<picture><source srcset=\"/images/cat.webp\" type=\"image/webp\"><img src=\"/images/cat.jpg\" alt=\"A cat\"")
         assert std.sys.Fs.read_text("/s/public/pic/index.md")?.contains("![A cat](/images/cat.jpg)")
     }
@@ -83,7 +83,7 @@ test "image sizes: only plain images of the site get what they lack" {
 }
 
 test "image sizes: a build writes them, so the audit has nothing to say" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         std.sys.write_text("/s/content/pages/pic.md", "---\ntitle: Pic\ndescription: A picture.\n---\n![A cat](/images/cat.png)\n\n{{< figure src=\"/images/cat.png\" alt=\"A cat\" width=\"15\" >}}\n")?
         std.sys.Fs.make_dir_all("/s/static/images")?

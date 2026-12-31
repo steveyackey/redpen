@@ -44,6 +44,8 @@ pub struct Doc {
     pub tags: Vec<str>
     pub categories: Vec<str>
     pub draft: bool
+    /// When a draft goes online by itself.
+    publish_at: Option<WrittenDate>
     pub template: str
     pub body: str
     /// The body as readers get it, and its words for search, when it has shortcodes or links to other pages.
@@ -500,8 +502,9 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
     // `layout: wide` is for the template of the page. Only a file name picks another template.
     let layout = fm_str(data, ["layout"], "")
     let template = fm_str(data, ["template"], if layout.ends_with(".html") { layout } else { default_tpl })
-    let date_raw = fm_str(data, ["date"], "")
-    let di = date_info(date_raw)
+    // A page that goes online by itself has the date of that day.
+    let publish_at = publish_time(data)
+    let di = if publish_at is .Some(t) { written_info(t) } else { date_info(fm_str(data, ["date"], "")) }
     let updated_raw = fm_str(data, ["updated"], "")
     let updated_iso = if updated_raw.is_empty() { "" } else { date_info(updated_raw).iso }
     let url = doc_url(kind, named, data, blog_path)
@@ -550,6 +553,7 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
         tags: tags,
         categories: categories,
         draft: draft,
+        publish_at: publish_at,
         template: template,
         reader_copy: if written { html_copy_of(body, url, base_name(named) == "index.md", ts, Map.new()) } else { reader_copy_of(body, url, !is_post && base_name(rel) == "index.md", unsafe_html, ts, Map.new()) },
         body: body,

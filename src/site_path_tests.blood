@@ -139,7 +139,7 @@ test "site path: hostile pages take no longer than their size" {
 
 // ---- Whole sites -----------------------------------------------------------
 
-priv fn sp_build(root: str, base: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+priv fn sp_build(root: str, base: str) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let _ = scaffold_site(root)?
     write_text_file(root, "site.yaml", "title: T\nbase_url: $base\nsearch_index: true\nsearch_ui: true\npage_script: true\nfingerprint: true\nallow_raw_html: true\nimage: /docs-site/images/p.png\n")?
     let base = std.sys.Fs.read_text("$root/templates/base.html")?
@@ -154,7 +154,7 @@ priv fn sp_build(root: str, base: str) needs { std.sys.Fs, std.tasks.Tasks } fai
 }
 
 test "site path: a build has the path everywhere, and the files stay where they were" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         sp_build("/s", "https://example.com/docs-site/")?
         let read = "/s/public"
         let html = std.sys.Fs.read_text("$read/links/index.html")?
@@ -187,7 +187,7 @@ test "site path: a build has the path everywhere, and the files stay where they 
 }
 
 test "site path: a link that can mean two pages is the site's own page, and the audit says so" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         write_text_file("/s", "site.yaml", "title: T\nbase_url: https://example.com/docs\n")?
         write_text_file("/s", "content/docs/index.md", "---\ntitle: Docs\n---\n[one](/docs/setup/) [two](setup.md) [three](/setup/) [four](/docs/setup/#x)")?
@@ -207,7 +207,7 @@ test "site path: a link that can mean two pages is the site's own page, and the 
 }
 
 test "site path: menus and templates that can mean two pages, and old search pages, are named" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         let config = "title: T\nbase_url: https://example.com/docs\ndocs_path: /docs\n"
         write_text_file("/s", "site.yaml", "${config}menu:\n  - title: Home\n    url: /docs/\n  - title: Other\n    url: /about/\n")?
@@ -239,7 +239,7 @@ test "site path: menus and templates that can mean two pages, and old search pag
 }
 
 test "site path: a comparison in a template is no address, and untouched templates are not in doubt" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         for (at, dir) in [("/search", ""), ("/docs", "docs"), ("/blog", ""), ("/tags", "")] {
             let _ = scaffold_site("/s")?
             write_text_file("/s", "site.yaml", "title: T\nbase_url: https://example.com$at\nsearch_ui: true\npage_script: true\n")?
@@ -266,7 +266,7 @@ test "site path: a base_url that an address cannot follow is a warning, and the 
     for fine in ["", "/", "https://e.com", "https://e.com/", "https://e.com//", "https://e.com/docs//", "https://e.com/docs", "https://e.com/a/../", "https://e.com/./", "https://e.com/a..b/.x/", "https://é.com/ü/", "localhost:3000"] { assert base_url_problem(fine) is .None }
     assert site_path("https://e.com/a/../") == "" && site_path("https://e.com/./") == "" && site_path("https://e.com//") == ""
     assert written_path("https://e.com/a/../b") == "/a/../b" && written_path("https://e.com/docs?x") == "/docs" && written_path("https://e.com/docs") == "" && written_path("https://e.com/?x") == ""
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         for base in ["https://e.com/?ref=x", "https://e.com/#", "https://e.com/docs//x", "https://e.com/a/../b"] {
             write_text_file("/s", "site.yaml", "title: T\nbase_url: \"$base\"\n")?
@@ -278,7 +278,7 @@ test "site path: a base_url that an address cannot follow is a warning, and the 
 }
 
 test "site path: the preview gives what a build writes" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
         std.sys.write_text("/s/site.yaml", "title: T\nbase_url: https://t.example/docs-site\nposts_per_page: 2\npaginate_tags: true\nsearch_ui: true\n")?
         pv_write("/s", "pages/links.md", "title: Links", "[a](/about/) [b](about.md) [c](/docs-site/about/)")?

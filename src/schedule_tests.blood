@@ -1,0 +1,284 @@
+/// Pages that go online by themselves: the ids are those of the plan in the pull request of this feature.
+namespace redpen
+
+// 2027-01-05 09:00 in New York, and a second to each side.
+priv layer SecondBefore: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 1799157599000000000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 11 * 3600 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+priv layer OnTime: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 1799157600000000000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { -6 * 3600 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+/// Which second it is comes from a file, so that time can pass in a test.
+priv layer FileClock: std.sys.Clock needs { std.sys.Fs } {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: if (std.sys.Fs.read_text("/late") ?? "-") == "" { 1799157600000000000 } else { 1799157599000000000 } } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+const SCH_FRONT: str = "title: Zebra news\ndescription: Quagga\ntags: [okapi, a]\ncategories: [tapir]\naliases: [/gnu/]\nseries: Ibex\nslug: zebra"
+
+/// A site with every output that names pages. `front` is the frontmatter of one post, one page and one docs page.
+priv fn sch_site(root: str, front: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    pv_site(root)?
+    write_text_file(root, "site.yaml", "title: T\nbase_url: https://t.example\nlanguage: en\nlanguages:\n  - code: en\n    name: English\n  - code: de\n    name: Deutsch\npage_script: true\nrelated_count: 3\ncategories_path: kinds\ntopics:\n  - name: Things\n    slug: things\n    tags: [okapi, a]\n")?
+    for name in ["topics", "topic", "category"] { write_text_file(root, "templates/$name.html", PV_LIST)? }
+    write_text_file(root, "templates/post.html", "<html><body><h1>{{ page.title }}</h1>{{ page.date }} {{ page.date_rfc3339 }} {{ page.draft }}{% for p in related %}{{ p.title }}{% endfor %}{% if newer %}{{ newer.title }}{% endif %}{{ page.content }}</body></html>")?
+    pv_write(root, "posts/zebra.md", "$SCH_FRONT\n$front", "Zebra text.")?
+    pv_write(root, "pages/zebra-page.md", "title: Zebra page\n$front", "Zebra text.")?
+    pv_write(root, "docs/zebra-doc.md", "title: Zebra doc\n$front", "Zebra text.")?
+    pv_write(root, "translations/de/posts/zebra.md", "title: Zebra auf Deutsch\nslug: zebra\n$front", "Zebra Text.")?
+}
+
+/// Every file that a build writes, by path.
+priv fn sch_build(root: str) -> Map<str, str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+    let _ = build_site(root, .None, false)?
+    let out: Map<str, str> = Map.new()
+    for rel in read_manifest_paths("$root/public") { out.insert(rel.clone(), std.sys.Fs.read_text("$root/public/$rel")?) }
+    out
+}
+
+/// The outputs that have anything of the pages of `sch_site`.
+priv fn sch_leaks(files: Map<str, str>) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for rel in files.keys_view() {
+        let text = std.text.lower("$rel ${files.lookup(rel) ?? ""}")
+        if ["zebra", "quagga", "okapi", "tapir", "/gnu", "ibex", "publish_at"].any({ word => text.contains(word) }) { out.push(rel.clone()) }
+    }
+    out
+}
+
+const SCH_TIMED: str = "date: 2026-01-01\ndraft: true\npublish_at: 2027-01-05 09:00 -05:00"
+
+test "schedule: a second before its time, nothing of a page is in any output (N1)" {
+    provide { std.sys.MemFs, SecondBefore, std.tasks.PoolTasks } {
+        sch_site("/s", SCH_TIMED)?
+        assert sch_leaks(sch_build("/s")?) == Vec.new()
+        sch_site("/plain", "draft: true")?
+        assert sch_build("/s")? == sch_build("/plain")?
+    }
+}
+
+test "schedule: from its time on, a page is in every output that a published one is in, with that date (A2, A5)" {
+    provide { std.sys.MemFs, OnTime, std.tasks.PoolTasks } {
+        sch_site("/s", SCH_TIMED)?
+        sch_site("/plain", "date: 2027-01-05 09:00 -05:00")?
+        let out = sch_build("/s")?
+        assert out == sch_build("/plain")?
+        for rel in ["blog/zebra/index.html", "zebra-page/index.html", "docs/zebra-doc/index.html", "de/blog/zebra/index.html", "feed.xml", "sitemap.xml", "llms.txt", "llms-full.txt", "search-index.json", "tags/okapi/index.html", "topics/things/index.html", "blog/zebra/index.md", "_redirects"] {
+            if !sch_leaks(out).contains(rel) { assert rel == "" }
+        }
+        assert (out.lookup("blog/zebra/index.html") ?? "").contains("2027-01-05 2027-01-05T14:00:00Z false")
+    }
+}
+
+test "schedule: with a time that is not exact, a page stays a draft, and check names the file (N2)" {
+    let wrong = ["2027-01-04", "2027-01-04 09:00", "2027-01-04 9:00 AM", "2027-01-04 09:00 America/New_York", "2027-01-04T09:00:00", "2027-13-04 09:00 +00:00", "2027-01-04 25:00 +00:00", "2027-01-04 09:00 -0", "soon", "true", "January 4, 2027 9:00 -05:00"]
+    provide { std.sys.MemFs, OnTime, std.tasks.PoolTasks } {
+        for given in wrong {
+            sch_site("/s", "draft: true\npublish_at: $given")?
+            assert sch_leaks(sch_build("/s")?) == Vec.new()
+            let cfg = load_config("/s")?
+            let docs = load_site_content("/s", cfg, TemplateSet.new())?.every()
+            let found = schedule_problems(cfg, docs)
+            // Words can be the older field of a site, so they don't stop its check.
+            for w in schedule_warnings(cfg, docs, std.sys.Clock.wall()) { found.push("${w.pages[0]}: ${w.message}") }
+            assert found.len() == 4u64 && found[0].contains("content/posts/zebra.md") && found[0].contains(given)
+            assert schedule_problems(cfg, docs).is_empty() == !given.starts_with("2027-")
+        }
+    }
+    for right in ["2027-01-04 09:00 -05:00", "2027-01-04 9:00 -0500", "2027-01-04T09:00:00-05:00", " 2027-01-04  14:00Z ", "2027-01-04 14:00 UTC"] {
+        assert exact_time(right) is .Some(t) && std.time.format_rfc3339(t.at) == "2027-01-04T14:00:00Z"
+    }
+}
+
+test "schedule: any time and offset hold a page until exactly then, and any broken one for good (A5, N2)" (seed: u64) {
+    let state = seed
+    for _ in 0..40 {
+        state = prop_next(state)
+        let k = state >> 20u64
+        let (h, m, off_h, off_m) = (k % 24u64, (k / 24u64) % 60u64, (k / 1440u64) % 15u64, [0u64, 30u64, 45u64][(k / 21600u64) % 3u64])
+        let day = "2027-${date_pad(1u64 + k % 12u64, 2)}-${date_pad(1u64 + (k / 7u64) % 28u64, 2)}"
+        let sign = if (k / 64u64) % 2u64 == 0u64 { "+" } else { "-" }
+        let raw = "$day ${date_pad(h, 2)}:${date_pad(m, 2)} $sign${date_pad(off_h, 2)}:${date_pad(off_m, 2)}"
+        let source = "---\ndraft: true\npublish_at: $raw\n---\n\nText\n"
+        let made = doc_from_source(.Post, "p.md", source, "blog", 100u64)?
+        let .Some(t) = made.publish_at else {
+            assert raw == "a time that can be read"
+            return
+        }
+        let local = std.time.parse_rfc3339("${day}T${date_pad(h, 2)}:${date_pad(m, 2)}:00Z")?
+        let shift = (off_h * 3600u64 + off_m * 60u64).to_i64() * 1000000000
+        assert t.at.ns == (if sign == "+" { local.ns - shift } else { local.ns + shift })
+        assert made.date_iso == day
+        assert published_at([made.clone()], false, std.time.Timestamp { ns: t.at.ns - 1 }).is_empty()
+        let out = published_at([made.clone()], false, t.at)
+        assert out.len() == 1u64 && !out[0].draft
+        assert !is_draft_at(made.extra, t.at) && is_draft_at(made.extra, std.time.Timestamp { ns: t.at.ns - 1 })
+        // Every shorter piece of it lacks something.
+        for cut in 0u64..raw.len() - 5u64 { assert exact_time(raw[0u64..cut].clone()) is .None }
+        let junk = prop_string(mut state, 24u64, "0123456789-: +TZam")
+        if parse_written_date(junk) is .None { assert exact_time(junk) is .None }
+    }
+}
+
+test "schedule: without draft: true the field changes nothing, and check warns while the time is ahead (A1)" {
+    provide { std.sys.MemFs, SecondBefore, std.tasks.PoolTasks } {
+        sch_site("/s", "date: 2026-01-01\npublish_at: 2027-01-05 09:00 -05:00")?
+        sch_site("/plain", "date: 2026-01-01")?
+        let (a, b) = (sch_build("/s")?, sch_build("/plain")?)
+        assert a == b
+        let cfg = load_config("/s")?
+        let docs = load_site_content("/s", cfg, TemplateSet.new())?.every()
+        assert schedule_problems(cfg, docs).is_empty()
+        assert schedule_warnings(cfg, docs, std.sys.Clock.wall()).len() == 4u64
+        assert schedule_warnings(cfg, docs, end_of_time()).is_empty()
+        // A date ahead goes online at once, as ever.
+        sch_site("/ahead", "date: 2030-01-01")?
+        assert sch_leaks(sch_build("/ahead")?).contains("blog/zebra/index.html")
+    }
+}
+
+test "schedule: a preview shows what a build makes, and a page appears in it when its time comes (A4)" {
+    provide { std.sys.MemFs } {
+        provide { FileClock, std.tasks.PoolTasks } {
+            sch_site("/s", SCH_TIMED)?
+            for drafts in [false, true] {
+                std.sys.Fs.remove("/late") ?? ()
+                let p = Preview.open("/s", drafts)
+                assert p.error is .None
+                assert !Preview.touched(p) && Preview.refresh(mut p) is .Unchanged
+                assert p.routes.contains("blog/zebra/index.html") == drafts
+                std.sys.write_text("/late", "")?
+                assert Preview.touched(p)
+                assert Preview.refresh_touched(mut p) is .Pages
+                assert pv_drift(mut p)? == Vec.new()
+                assert p.routes.contains("blog/zebra/index.html")
+                assert (Preview.render(mut p, "blog/zebra/index.html")? ?? "").contains("T14:00:00Z false")
+                assert !Preview.touched(p) && Preview.refresh(mut p) is .Unchanged
+            }
+            // The clock of the site is late now. A page that gets its time while it is open shows at once.
+            pv_write("/s", "posts/hidden.md", "title: Hidden\ndraft: true\npublish_at: 2027-01-01 00:00 Z", "Now.")?
+            let p = Preview.open("/s", false)
+            assert p.routes.contains("blog/hidden/index.html")
+        }
+    }
+}
+
+test "schedule: with an error, a page whose time comes makes no loop, and shows after the fix (F6)" {
+    provide { std.sys.MemFs } {
+        provide { FileClock, std.tasks.PoolTasks } {
+            sch_site("/s", SCH_TIMED)?
+            let p = Preview.open("/s", false)
+            write_text_file("/s", "templates/post.html", "{% if %}")?
+            assert Preview.refresh(mut p) is .Pages && p.error is .Some(_)
+            std.sys.write_text("/late", "")?
+            assert Preview.refresh(mut p) is .Unchanged && !Preview.touched(p)
+            write_text_file("/s", "templates/post.html", PV_BASE)?
+            assert Preview.refresh(mut p) is .Pages && p.error is .None
+            assert p.routes.contains("blog/zebra/index.html")
+            assert pv_drift(mut p)? == Vec.new()
+        }
+    }
+}
+
+test "schedule: check says now what would stop the build later (A6)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, SecondBefore, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        sch_site("/s", SCH_TIMED)?
+        let ok = cli_test_run(["check", "/s"])
+        assert ok.0 == 0u8
+        // The address of another post.
+        pv_write("/s", "posts/zebra.md", "title: Zebra\nslug: p1\n$SCH_TIMED", "Text.")?
+        let _ = build_site("/s", .None, false)?
+        let same = cli_test_run(["check", "/s"])
+        assert same.0 == 1u8 && same.2.contains("when the scheduled pages go online: ") && same.2.contains("blog/p1")
+        // A link that leads nowhere is a warning, as in every page: it doesn't stop the build.
+        pv_write("/s", "posts/zebra.md", "title: Zebra\n$SCH_TIMED", "See [this](/nowhere/).")?
+        let link = cli_test_run(["check", "/s"])
+        assert link.0 == 0u8 && link.1.contains("when the scheduled pages go online: `/nowhere/` leads to nothing: content/posts/zebra.md")
+        pv_write("/s", "posts/zebra.md", "title: Zebra\ntemplate: none.html\n$SCH_TIMED", "Text.")?
+        let none = cli_test_run(["check", "/s"])
+        assert none.0 == 1u8 && none.2.contains("missing template `none.html`")
+        pv_write("/s", "posts/zebra.md", "title: Zebra\n$SCH_TIMED", "Text.")?
+        write_text_file("/s", "site.yaml", "title: T\nbase_url: https://t.example\npost_fields:\n  mood:\n    values: [good]\n")?
+        pv_write("/s", "posts/zebra.md", "title: Zebra\nmood: bad\n$SCH_TIMED", "Text.")?
+        let field = cli_test_run(["check", "/s"])
+        assert field.0 == 1u8 && field.2.contains("`mood` is `bad`")
+    }
+}
+
+test "schedule: the list for a timer has what waits, soonest first, and the last time that passed (N4)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, OnTime, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        assert cli_test_run(["list", "/s", "--scheduled", "--json"]).1 == "{\"latest\":null,\"waiting\":[]}\n"
+        assert cli_test_run(["list", "--scheduled", "/s"]).1 == "Nothing is scheduled\n"
+        pv_write("/s", "posts/a.md", "title: Late\ndraft: true\npublish_at: 2027-01-05 09:00:01 -05:00", "x")?
+        pv_write("/s", "pages/b.md", "title: Later\ndraft: true\npublish_at: 2027-01-06 01:00 +13:00", "x")?
+        pv_write("/s", "posts/c.md", "title: Now\ndraft: true\npublish_at: 2027-01-05 14:00 Z", "x")?
+        pv_write("/s", "posts/d.md", "title: Before\ndraft: true\npublish_at: 2027-01-04 14:00 Z", "x")?
+        pv_write("/s", "posts/e.md", "title: Broken\ndraft: true\npublish_at: 2028-01-04", "x")?
+        let made = cli_test_run(["list", "/s", "--scheduled", "--json"])
+        assert made.0 == 0u8
+        assert made.1 == "{\"latest\":\"2027-01-05T14:00:00Z\",\"waiting\":[{\"publish_at\":\"2027-01-05T14:00:01Z\",\"title\":\"Late\",\"url\":\"/blog/a/\",\"file\":\"content/posts/a.md\"}]}\n"
+        assert cli_test_run(["list", "/s", "--scheduled"]).1.starts_with("2027-01-05 09:00:01 -05:00  /blog/a/  Late\n")
+    }
+}
+
+test "schedule: a translation that starts from a scheduled page does not go online by itself (N3)" {
+    let copy = translation_copy("---\ntitle: A\ndraft: true\npublish_at: 2027-01-05 09:00 -05:00\n---\n\nText\n", "x")?
+    assert copy is .Some(text) && !text.contains("publish_at") && text.contains("draft: true") && text.contains("2027-01-05 09:00 -05:00")
+    let dated = translation_copy("---\ntitle: A\ndate: 2026-01-01\ndraft: true\npublish_at: 2027-01-05 09:00 -05:00\n---\n\nText\n", "x")?
+    assert dated is .Some(text) && !text.contains("2026-01-01") && text.contains("2027-01-05 09:00 -05:00") && !text.contains("publish_at")
+    let own = translation_copy("---\ntitle: A\ndate: 2026-01-01\ndraft: true\npublish_at: 2024-05-01\n---\n\nText\n", "x")?
+    assert own is .Some(text) && text.contains("date: 2026-01-01") && text.contains("publish_at: 2024-05-01")
+}
+
+test "schedule: a publish_at from before the field existed changes nothing (A1)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, OnTime, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        for (old, says) in [("2024-05-01T09:00:00Z", false), ("2026-12-30 09:00 Z", false), ("2024-05-01", false), ("soon", true), ("[2027-01-01 09:00 Z]", true)] {
+            sch_site("/s", "draft: true\npublish_at: $old")?
+            assert sch_leaks(sch_build("/s")?).is_empty()
+            let (code, out, _) = cli_test_run(["check", "/s"])
+            assert code == 0u8 && out.contains("is no exact time") == says
+        }
+    }
+}
+
+test "schedule: the editor publishes, takes back and moves pages by whether they are online (A4)" {
+    provide { std.sys.MemFs } {
+        provide { FileClock, std.tasks.PoolTasks } {
+            pv_site("/s")?
+            pv_write("/s", "posts/z.md", "title: Z\ndate: 2026-01-01\ndraft: true\npublish_at: 2027-01-05 09:00 -05:00", "x")?
+            let source = std.sys.Fs.read_text("/s/content/posts/z.md")?
+            let p = Preview.open("/s", true)
+            assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"publish\",\"paths\":[\"content/posts/z.md\"],\"today\":\"2027-01-04\"}").0 == 200u16
+            let now = std.sys.Fs.read_text("/s/content/posts/z.md")?
+            assert !now.contains("publish_at") && now.contains("draft: false") && now.contains("date: 2027-01-04")
+            std.sys.write_text("/s/content/posts/z.md", source)?
+            std.sys.write_text("/late", "")?
+            let _ = Preview.refresh(mut p)
+            assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"unpublish\",\"paths\":[\"content/posts/z.md\"]}").0 == 200u16
+            let back = std.sys.Fs.read_text("/s/content/posts/z.md")?
+            assert !back.contains("publish_at") && back.contains("draft: true") && back.contains("date: 2027-01-05")
+            // A published page whose time is only left over: as a draft it would stay online with it.
+            std.sys.write_text("/s/content/posts/z.md", source.replace("draft: true", "draft: false"))?
+            let _ = Preview.refresh(mut p)
+            assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"unpublish\",\"paths\":[\"content/posts/z.md\"]}").0 == 200u16
+            assert !std.sys.Fs.read_text("/s/content/posts/z.md")?.contains("publish_at")
+            // A field of the site's own stays, and so does the date.
+            std.sys.write_text("/s/content/posts/z.md", source.replace("2027-01-05 09:00 -05:00", "2024-05-01"))?
+            let _ = Preview.refresh(mut p)
+            assert ed_call(mut p, "POST", "/_redpen/api/many", "{\"action\":\"publish\",\"paths\":[\"content/posts/z.md\"],\"today\":\"2027-01-04\"}").0 == 200u16
+            let own = std.sys.Fs.read_text("/s/content/posts/z.md")?
+            assert own.contains("publish_at: 2024-05-01") && own.contains("draft: false") && own.contains("date: 2026-01-01")
+        }
+    }
+}

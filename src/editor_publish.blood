@@ -67,7 +67,7 @@ priv fn publish_value(p: Publishing) -> Map<str, Value> {
 }
 
 /// `POST publish`: make the list of what would go online, or with the `token` of a list, put that online.
-priv fn start_publishing(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn start_publishing(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     if !p.publish.on || p.publish.dir.is_empty() { return edit_error(409u16, "Nobody allowed the editor to publish. `redpen edit --allow-publish` in a terminal does.") }
     if p.publish.running || p.publish.asked { return edit_error(409u16, "This is still at work.") }
     p.publish.result = Map.new()
@@ -103,6 +103,7 @@ priv fn publish_reply(p: Preview) -> Map<str, Value> {
             let one: Map<str, Value> = Map.new()
             one.insert("title", Value.Str(d.title.clone()))
             one.insert("draft", Value.Bool(d.draft))
+            if d.publish_at is .Some(t) { one.insert("publish_at", Value.Str(std.time.format_rfc3339(t.at))) }
             pages.insert(path, Value.Map(one))
         }
     }

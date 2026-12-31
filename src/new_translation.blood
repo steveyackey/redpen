@@ -34,7 +34,7 @@ priv fn texts_hash(title: str, fields: Value, body: str) -> str {
 
 /// Copy the page that `page` names for the translation to `code`, or only start the language when `page` is
 /// empty. Returns why nothing changed when that is so.
-priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslation, str> needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslation, str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     try {
         let cfg = load_config(root)?
         if !is_language_code(code) { return .Err("`$code` can't be a language. Use a code such as `de`, or `pt-BR`") }
@@ -129,6 +129,10 @@ priv fn translation_copy(whole: str, hash: str) -> Option<str> fails { yaml.Erro
     fields.insert("translation_of", .Str(hash.clone()))
     // Old addresses of the original never were in this language, and its place in the menu is the one of the original.
     for key in ["aliases", "order", "section_order"] { if !(value_get(fm.data, key) is .Null) { fields.insert(key.clone(), .Null) } }
+    // Nor may the unfinished copy go online by itself.
+    if has_schedule(fm.data) { fields.insert(PUBLISH_AT.clone(), .Null) }
+    // The date of a scheduled page is its time.
+    if publish_time(fm.data).is_some() { fields.insert("date", value_get(fm.data, PUBLISH_AT)) }
     let .Some(next) = set_fields(head, fields)? else { return .None }
     .Some("${head_like(head, next, fm.body)}${fm.body}")
 }
@@ -354,7 +358,7 @@ priv fn language_template_warnings(b: SiteBuild) -> Vec<AuditWarning> needs { st
     out
 }
 
-priv fn cmd_new_translation(names: Vec<str>, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+priv fn cmd_new_translation(names: Vec<str>, json: bool) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     if names.is_empty() { return cli_usage_error("missing the language for `new translation`, such as `redpen new translation de`") }
     if names.len() > 3u64 { return cli_usage_error("unexpected argument `${names[3]}` for `new translation`") }
     let page = if names.len() > 1u64 { names[1].clone() } else { "" }

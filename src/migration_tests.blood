@@ -100,7 +100,7 @@ test "headings: no two get the same id, and those asked for stay, across seeds" 
 }
 
 test "yaml errors: every broken file is named with its line, in one go (issue 32)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         mig_site([("content/pages/bad.md", "---\ntitle: A\ndescription: \"a\u{1}b\"\n---\nx\n")])?
         let one = try { let _ = build_site("/s", .None, false)?; "" } catch { yaml.Error { line, col, msg, .. } => yaml_error_text(line, col, msg), std.sys.IoError { .. } => "io", std.Malformed { .. } => "text", TemplateError { .. } => "template" }
         assert one.starts_with("content/pages/bad.md:3:") && !one.contains("\n")
@@ -119,7 +119,7 @@ test "redirects: rules with * and :name count for links, but not every one (issu
     for (pattern, path, fits) in [("/gone/*", "/gone/x/", true), ("/gone/*", "/gone/", true), ("/gone/*", "/gone", false), ("/gone/*", "/other/gone/x", false), ("/:year/:slug/", "/2020/a/", true), ("/:year/:slug/", "/2020/a/b/", false), ("/a/*/z", "/a/z/b/z", true), ("/a/*/z", "/a/z/b", false), ("/a:b", "/axx", false), ("/a:b", "/a:b", true), ("/*.html", "/x/y.html", true)] {
         assert fits_pattern(pattern, path) == fits
     }
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         mig_site([("static/_redirects", "/gone/*  /about/:splat\t301\n/lost/* /404.html 404\n/* https://x.y/:splat 302\n"), ("content/pages/r.md", "---\ntitle: R\ndescription: R.\n---\n[a](/gone/x/) [b](/gone/x/#part)\n")])?
         let _ = build_site("/s", .None, false)?
         assert audit_site("/s/public", true, false, "")?.problems.is_empty()
@@ -150,7 +150,7 @@ test "shortcodes: check names mistakes that readers would see (issue 34)" {
         let found = shortcode_mistakes(bad, ts)
         assert found.len() == count && found[0].1.contains(part)
     }
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         mig_site([("content/pages/a.md", "---\r\ntitle: A\r\n---\r\n\r\nHi\r\n\r\n{{< nosuch >}}\r\n"), ("content/posts/b.md", "---\ntitle: B\ndate: 2026-01-01\n---\n{{< nosuch >}}\n")])?
         let cfg = load_config("/s")?
         let site = load_templates("/s/${cfg.templates_dir}")?
@@ -160,7 +160,7 @@ test "shortcodes: check names mistakes that readers would see (issue 34)" {
 }
 
 test "raw html: what a script holds is not taken for a part of the page (issue 31)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let script = "<script>document.write(\"<img src='/images/a.png' alt=''><h2 id='fake'>Fake</h2>\")</script>"
         mig_site([("content/pages/r.md", "---\ntitle: R\ndescription: R.\nraw_html: true\n---\n## Real\n\n$script\n\n<SCRIPT>let t = \"<img src=\\\"/images/a.png\\\">\"</SCRIPT>\n\n![A](/images/a.png)\n")])?
         write_file_vec("/s", "static/images/a.png", image.png_encode(opt_picture(40u32, 30u32))?)?
@@ -208,7 +208,7 @@ test "headings: search has no {#id} of any kind of heading, and code keeps its t
 
 test "redirects: rules with * and :name get the path of the site, like others (issue 33)" {
     for languages in ["", "languages: [en, de]\n"] {
-        provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
             mig_site([("static/_redirects", "/gone/* /sub/about/ 301\n/y/:n/ /sub/about/ 301\n/:a/:b/z /sub/about/ 301\n"), ("content/pages/r.md", "---\ntitle: R\ndescription: R.\n---\n[a](/gone/x/) [b](/y/2020/#p) [c](/sub/gone/x/) [d](/nowhere/) [e](/sub/r/z)\n")])?
             let settings = std.sys.Fs.read_text("/s/site.yaml")?
             let lines: Vec<str> = Vec.new()
@@ -263,7 +263,7 @@ priv fn mig_blog(settings: str) needs { std.sys.Fs } fails { std.sys.IoError, st
 }
 
 test "tags_path: every address of tags moves, and by itself nothing does (issue 38)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         mig_blog("")?
         let _ = build_site("/s", .None, false)?
         assert std.sys.Fs.exists("/s/public/tags/one-two/page/2/index.html")? && !std.sys.Fs.read_text("/s/public/sitemap.xml")?.contains("other")
@@ -286,7 +286,7 @@ test "tags_path: every address of tags moves, and by itself nothing does (issue 
 }
 
 test "categories_path: categories get pages, split like the others (issue 38)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         for settings in ["categories_path: category\n", "categories_path: category\ntags_path: tag\nlanguages: [en, de]\n"] {
             mig_blog(settings)?
             reg_write("/s/content/translations/de/posts/p1.md", "---\ntitle: Eins\ndescription: Eins.\ndate: 2026-01-01\ncategories: [Neues]\n---\nText.\n")?
@@ -343,7 +343,7 @@ test "lists of posts: a summary has the fields of the post, and redpen's own win
 }
 
 test "tags_path and categories_path: a path that leaves the site or an address stops the build (issue 38)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         for key in ["tags_path", "categories_path"] {
             for bad in ["../mine", "../../mine", "a/../../mine", "./tag", "a//b", "t?x", "t#x", "t%41", "my tag", "a\\\\b"] {
                 mig_blog("$key: \"$bad\"\n")?
@@ -363,7 +363,7 @@ test "tags_path and categories_path: a path that leaves the site or an address s
 }
 
 test "categories_path: the category of a draft gets no page (issue 38)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         mig_blog("categories_path: category\n")?
         reg_write("/s/content/posts/d.md", "---\ntitle: D\ndate: 2026-01-01\ndraft: true\ncategories: [Hidden]\n---\nText.\n")?
         let _ = build_site("/s", .None, false)?
@@ -374,7 +374,7 @@ test "categories_path: the category of a draft gets no page (issue 38)" {
 }
 
 test "lists of posts: in another language the picture keeps its address, and redpen's marks stay inside (issue 37)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         mig_blog("languages: [en, de]\n")?
         reg_write("/s/static/a.png", "x")?
         reg_write("/s/content/translations/de/posts/p1.md", "---\ntitle: Eins\ndate: 2026-01-01\nimage: /a.png\n---\nText.\n")?
@@ -390,7 +390,7 @@ test "lists of posts: in another language the picture keeps its address, and red
 }
 
 test "tags_path: a link written with site.tags_url keeps the page, and a site's own tags_url stays (issue 38)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         mig_site([])?
         std.sys.write_text("/s/site.yaml", "title: T\nblog_path: \"\"\n")?
         reg_write("/s/templates/partials/footer.html", "<a href=\"{{ site.tags_url }}\">T</a>")?
@@ -403,7 +403,7 @@ test "tags_path: a link written with site.tags_url keeps the page, and a site's 
 }
 
 test "tags_path: a page in HTML gives way to the page of tags where that is, and can have /tags/ (issue 38)" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         mig_blog("tags_path: tag\n")?
         for name in ["tag", "tags"] { reg_write("/s/content/pages/$name.html", "---\ntitle: Mine\ndescription: Mine.\n---\n<p>Own $name</p>\n")? }
         let _ = build_site("/s", .None, false)?

@@ -2,12 +2,12 @@
 title: "Deploying"
 description: "Publish redpen output to Cloudflare Pages, GitHub Pages, or any static host, using Nix or prebuilt binaries, and keep it updated."
 order: 12
-updated: "2026-12-27"
+updated: "2026-12-31"
 ---
 
 A build produces a directory of static files, so any host that serves files will work. There is no server runtime or database to run.
 
-When your site is published on every push to Git, [the visual editor can push for you](editor.md#put-the-site-online).
+When your site is published on every push to Git, [the visual editor can push for you](editor.md#put-the-site-online). For posts that go online at a set time, and a complete setup on Cloudflare without GitHub Actions, see [Scheduled posts](scheduling.md#let-cloudflare-do-it).
 
 ## Before you deploy
 

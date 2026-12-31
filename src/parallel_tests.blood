@@ -58,7 +58,7 @@ priv fn write_docs_site(root: str, config: str) needs { std.sys.Fs } fails { std
 }
 
 test "docs_sidebar section lists only the current section's pages" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         write_docs_site("full", "")?
         let _ = build_site("full", .Some("out-full"), false)?
         assert std.sys.Fs.read_text("out-full/docs/a/p1/index.html")? == "[a a1* a2][b b1 b2]"

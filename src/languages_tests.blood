@@ -477,7 +477,7 @@ test "languages: a new one goes into site.yaml and no other byte changes" {
     for text in ["{title: x}\n", "languages: en\n", "languages: &a [en]\n", "title: |\n  text\n...\n"] { assert with_language(text, "en", "de") == .None }
 }
 
-priv fn lt_refused(code: str, page: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn lt_refused(code: str, page: str) -> str needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let before = dv_tree("/s")?
     let r = new_translation("/s", code, page)
     assert dv_tree("/s")? == before

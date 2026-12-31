@@ -155,17 +155,22 @@ priv fn change_many(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, s
     for path in paths {
         let i = plan_file(mut plan, p.root, path)?
         let data = try { split_frontmatter(plan.changes[i].after)?.data } catch { yaml.Error { .. } => return edit_error(422u16, unsafe_frontmatter(path)) }
-        let draft = value_bool_or(data, "draft", false)
+        let draft = is_draft_at(data, std.sys.Clock.wall())
+        let post = if edit_kind(p, path) is .Some(kind) { kind is .Post } else { false }
         let set: Map<str, Value> = Map.new()
         if action == "tags" {
             set = retagged(data, add, remove)
         } else if action == "publish" && draft {
             set.insert("draft", Value.Bool(false))
             // A post without a date has no place in the blog.
-            let post = if edit_kind(p, path) is .Some(kind) { kind is .Post } else { false }
-            if post && value_text(value_get(data, "date")).is_empty() { set.insert("date", Value.Str(date.clone())) }
+            let timed = has_schedule(data)
+            if timed { set.insert("publish_at", .Null) }
+            if post && (timed || value_text(value_get(data, "date")).is_empty()) { set.insert("date", Value.Str(date.clone())) }
         } else if action == "unpublish" && !draft {
             set.insert("draft", Value.Bool(true))
+            // Else it would stay online. It keeps the day it went online on.
+            if has_schedule(data) { set.insert("publish_at", .Null) }
+            if post && publish_time(data) is .Some(t) { set.insert("date", Value.Str(written_info(t).iso)) }
         }
         if set.len() == 0u64 { continue }
         if plan_fields(mut plan, i, set) is .Some(problem) { return edit_error(422u16, problem) }

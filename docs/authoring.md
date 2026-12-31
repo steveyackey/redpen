@@ -89,6 +89,7 @@ llms: false                         # omit from llms outputs
 search: false                       # omit from search-index.json and /search/
 raw_html: true                      # opt-in raw HTML for this trusted doc (default false; or site allow_raw_html: true)
 draft: true                         # excluded from every output unless --drafts (local preview) / config drafts
+publish_at: 2027-03-01 09:00 -05:00 # with draft: true: published from this time on, with this date
 aliases: ["/old-install/"]          # 301 rules in _redirects
 ---
 ```

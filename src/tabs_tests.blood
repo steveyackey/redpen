@@ -48,12 +48,12 @@ test "tabs: only pages that have them get their style, and a component of the si
         let tabs = "{{< tabs >}}\n{{< tab title=\"a\" >}}\nx\n{{< /tab >}}\n{{< /tabs >}}\n"
         std.sys.write_text("/s/content/pages/with.md", "---\ntitle: With\n---\n$tabs")?
         std.sys.write_text("/s/content/pages/without.md", "---\ntitle: Without\n---\n```html\n<div class=\"tab\">\n```\n")?
-        let _ = provide { std.tasks.PoolTasks } { build_site("/s", .None, false)? }
+        let _ = provide { std.sys.Clock.Fixed, std.tasks.PoolTasks } { build_site("/s", .None, false)? }
         assert std.sys.Fs.read_text("/s/public/with/index.html")?.contains("<head>$TABS_STYLE</head>")
         assert !std.sys.Fs.read_text("/s/public/without/index.html")?.contains("<style>")
         std.sys.write_text("/s/templates/components/tabs.html", "<b>{{ content }}</b>")?
         std.sys.write_text("/s/templates/components/tab.html", "<i>{{ title }}</i>")?
-        let _ = provide { std.tasks.PoolTasks } { build_site("/s", .None, false)? }
+        let _ = provide { std.sys.Clock.Fixed, std.tasks.PoolTasks } { build_site("/s", .None, false)? }
         let own = std.sys.Fs.read_text("/s/public/with/index.html")?
         assert own.contains("<b>") && own.contains("<i>a</i>") && !own.contains("<style>") && !own.contains("radio")
     }

@@ -279,7 +279,7 @@ priv fn dv_tree(root: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, 
     out
 }
 
-priv fn dv_refused(name: str, from: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn dv_refused(name: str, from: str) -> str needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let before = dv_tree("/s")?
     let r = new_version("/s", name, from)
     assert dv_tree("/s")? == before
@@ -287,7 +287,7 @@ priv fn dv_refused(name: str, from: str) -> str needs { std.sys.Fs, std.tasks.Ta
 }
 
 test "new version: whatever goes wrong, the site keeps every byte" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
         assert dv_refused("2.0", "")?.contains("redpen new version 2.0 --from 1.0")
         for (name, from) in [("../x", "1"), ("", "1"), ("2", "a/b"), ("2", "."), ("con x", "1")] { assert dv_refused(name, from)?.contains("can't be the name of a version") }
@@ -483,7 +483,7 @@ test "versions: addresses outside the docs stay with the current page, and no tw
 }
 
 test "versions: `check` names links in old pages that lead to the current docs, however they are written" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
         pv_write("/s", "docs/moved.md", "title: Moved\naliases: [/docs/was/, /about/, /search/]", "x")?
         write_text_file("/s", "site.yaml", "${std.sys.Fs.read_text("/s/site.yaml")?}allow_raw_html: true\n")?

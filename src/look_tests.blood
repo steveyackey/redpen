@@ -17,7 +17,7 @@ test "look: nothing to say about a site without settings, or with good ones" {
 }
 
 test "look: settings reach the page, and no settings leave no trace" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         std.sys.write_text("/s/site.yaml", "title: T\nbase_url: https://x.y\n")?
         let _ = build_site("/s", .None, false)?
@@ -31,7 +31,7 @@ test "look: settings reach the page, and no settings leave no trace" {
 }
 
 test "docs nav: the menu lists the docs on every page, with icons, hints and groups" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/s")?
         std.sys.write_text("/s/content/docs/guides/index.md", "---\ntitle: Guides\nsection_icon: book\nsection_hint: How to\nsection_group: Learn\n---\nText.\n")?
         let _ = build_site("/s", .None, false)?

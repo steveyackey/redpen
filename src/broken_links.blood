@@ -368,7 +368,7 @@ priv fn plan_heading_links(p: Preview, renamed: Vec<(str, Map<str, str>)>, mut p
 
 /// A heading of `path` got another text, and the caret has left it: links to it follow, in all files or in none.
 /// `before` is the text of the file as it was then. Undoing this brings its headings back too.
-priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let .Some(kind) = edit_kind(p, path) else { return edit_error(403u16, "Not a content file.") }
     let now = std.sys.Fs.read_text("${p.root}/$path")?
     if source_hash(now) != value_str_or(input, "base", "") { return edit_error(409u16, "This file changed on disk after you opened it.") }

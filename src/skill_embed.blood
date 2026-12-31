@@ -58,7 +58,7 @@ These commands take the site's directory (default `.`), and most take `--json`. 
 
 - **Never edit `public/` (or any build output) by hand.** Change content, `site.yaml`, templates, or static files and rebuild.
 - **Raw HTML in Markdown is escaped by default.** For trusted content, you can enable it per document with frontmatter `raw_html: true` or per build with `allow_raw_html: true` in `site.yaml` — security warning: this disables safe HTML filtering, so never enable it for untrusted/user Markdown. Prefer shortcodes or template markup. Shortcodes/highlighting/TOC still run when raw HTML is enabled.
-- **Drafts (`draft: true`) are excluded from production builds** — HTML, home/blog/tag/topic pages, RSS, sitemap, search index/page, `llms*.txt`/bundles, `_redirects`. Use `--drafts` (`redpen serve --drafts`) only for local preview (or `drafts: true` in `site.yaml`).
+- **Drafts (`draft: true`) are excluded from production builds** — HTML, home/blog/tag/topic pages, RSS, sitemap, search index/page, `llms*.txt`/bundles, `_redirects`. Use `--drafts` (`redpen serve --drafts`) only for local preview (or `drafts: true` in `site.yaml`). A draft with `publish_at` is published from that time on, if something builds the site then; see [`references/owners.md`](references/owners.md).
 - **JavaScript is opt-in.** Besides `<script type="application/ld+json">` data, only two scripts are allowed: the inline one on `/search/index.html` (`search_ui: true`) and the page script (`page_script: true`, instant search panel and copy buttons). redpen writes both; `redpen audit` rejects any other, except files the site names in `allowed_scripts` (add one only when the user wants that script). No inline event handlers, no `javascript:` URLs.
 - **Never weaken autoescaping.** Use `| safe` only for trusted rendered HTML (`page.content`, `page.toc_html`, already `Raw`) or deliberately pre-escaped JSON-LD strings.
 - **Rebuilds prune stale generated files safely.** Every build writes `<output>/.redpen-manifest.json` (all output paths it wrote) and deletes prior manifest paths that were not written this build. Files only; unsafe paths and missing files are ignored; unknown files (e.g. `CNAME`) are never touched.
@@ -112,7 +112,7 @@ pub fn embedded_skill_files() -> Vec<SkillFile> {
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md` |
 | `redpen new version NAME [--from OLD] [--json] [DIR]` | Keep the present docs as version OLD and go on with NAME; see [Versions](content.md#versions-of-the-docs) |
 | `redpen new translation CODE [PAGE] [--json] [DIR]` | Start a language, or copy PAGE as a draft to translate; see [Translations](content.md#translations) |
-| `redpen list [DIR] [--json]` | List posts, pages, and docs (`kind: "doc"`) |
+| `redpen list [DIR] [--scheduled] [--json]` | List posts, pages, and docs (`kind: "doc"`). `--scheduled`: only drafts that wait for their `publish_at`, soonest first |
 | `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page, or doc (confirm before destructive use) |
 | `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |
 | `redpen bench [N] [--json]` | Synthetic build benchmark (default 200 posts) |
@@ -262,6 +262,7 @@ slug: "custom-slug"                 # default: filename stem
 url: "/custom/path/"                # or permalink: overrides the computed URL
 template: "post.html"               # default post.html / page.html / doc.html; layout: works too, if it ends in .html
 draft: false
+publish_at: 2027-03-01 09:00 -05:00 # with draft: true: published from then on, dated so. Date, time, and UTC offset are needed
 aliases: ["/old-path/"]             # 301 redirects emitted to _redirects
 image: "/images/card.png"           # path from the site root or URL; og:image / twitter:image / JSON-LD image
 image_alt: "What the card shows"    # og:image:alt
@@ -424,6 +425,7 @@ The first two parts are for a person who asks for a post or a change and doesn't
 | --- | --- |
 | "Write a post about …" | `redpen new post "Title" --draft`. It stays a draft until they have read it |
 | "Publish it" | Remove `draft: true`, set the `date` of a new post to today (one that was online before keeps its date), then [put it online](#put-it-online). A date in the future doesn't hold a post back: without `draft: true`, the next build publishes it |
+| "Publish it on Monday at nine" | Keep `draft: true` and add `publish_at: 2027-03-01 09:00 -05:00`, with the UTC offset of their place on that day (ask where, and mind summer time). Then put the site online, since the time has to be there too. It only works when something builds the site at that time: look for a timer in the host's files, such as `worker/timer.js` or `schedule:` in a workflow. If there is none, set one up from <https://use-redpen.dev/docs/guides/scheduling/>, or say that the post goes online with the first push after its time. Pictures in `static/` are public with the next build |
 | "Take it down" | Set `draft: true`, so that the text is kept, fix the links to it that `redpen audit` names, then put the site online again. In a public repository, the text stays readable there, also in the history: say so if it was taken down for privacy. Delete only when they say delete |
 | "Change the title" | Change `title`. The address comes from the file name and stays the same |
 | "Change the address" | Rename the file or set `slug`, and add the old address to `aliases`, so that old links still work where the host reads `_redirects` |

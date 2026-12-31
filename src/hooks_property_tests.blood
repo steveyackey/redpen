@@ -77,7 +77,7 @@ const HP_PAGES: Vec<str> = ["a", "b", "c"]
 const HP_FILES: Vec<str> = ["mine.txt", "d/made.txt", ".well-known/x", "b/index.html"]
 
 /// Builds in a row, against what the output has to be.
-priv fn hp_series(root: str, mut t: Dice, mut count: SeriesCount) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+priv fn hp_series(root: str, mut t: Dice, mut count: SeriesCount) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let out = "$root/public"
     // Files of the person, and those that a hook added, with their content.
     let theirs: Map<str, str> = Map.new()
@@ -140,7 +140,7 @@ priv fn hp_series(root: str, mut t: Dice, mut count: SeriesCount) -> bool needs 
     true
 }
 
-priv fn hp_all_series(seed: u64, trials: u64) -> SeriesCount needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+priv fn hp_all_series(seed: u64, trials: u64) -> SeriesCount needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/tmp")?
     let count = SeriesCount { clash: 0u64, failed: 0u64, pruned: 0u64 }
     let n = 0u64
@@ -167,7 +167,7 @@ test "hooks: the series of builds have the hard cases in them" {
     }
 }
 
-priv fn hp_hashed(seed: u64, trials: u64) -> (u64, u64) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+priv fn hp_hashed(seed: u64, trials: u64) -> (u64, u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/tmp")?
     let failed = 0u64
     let fine = 0u64

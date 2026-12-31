@@ -13,7 +13,7 @@ priv enum HookedBuild {
 }
 
 /// Build the site of `opts` with its hooks around it.
-priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let cfg = load_config(opts.root)?
     // The commands as they were allowed: a hook may change `site.yaml`.
     let hooks = cfg.hooks.clone()
@@ -61,7 +61,7 @@ priv fn open_live_hooks(opts: SiteArgs, cfg: SiteConfig) -> LiveHooks needs { st
     live_hooks(cfg.hooks, hook_host(opts.root)?, "", refusal)
 }
 
-priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals, std.tasks.Tasks } {
+priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals, std.tasks.Tasks } {
     let opts = try { cli_parse_site_args(args, "build")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let json = opts.json
     try {
@@ -253,7 +253,7 @@ priv fn check_failed(json: bool, errors: Vec<str>) -> u8 needs { std.sys.Stdio }
     cli_fail(json, "check failed:${if errors.len() > 1u64 && !json { apart } else { " " }}${std.text.join(errors, apart)}")
 }
 
-priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let parsed = try { cli_parse_simple(args, "check", false)? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = parsed.0
     let json = parsed.1
@@ -277,6 +277,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         let others = posts_pub.clone()
         others.append_move(pages_pub.clone())
         errors.append_move(version_problems(cfg, docs_pub, others, unlisted_versions(root, cfg)))
+        errors.append_move(schedule_problems(cfg, content.every()))
         if ts.components.len() > 0u64 {
             for d in content.every() {
                 if is_html_doc(d) { continue }
@@ -333,8 +334,13 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         list_tree("$root/${cfg.static_dir}", "", mut names)
         errors = site_problems(site)
         if errors.is_empty() && planned_conflict(planned_paths(site, build_jobs(site)), names) is .Some(why) { errors.push(why) }
+        // The site with the pages that wait, when there are any.
+        let later: Vec<SiteBuild> = Vec.new()
+        if errors.is_empty() && content.every().any({ d => is_waiting(d) }) { later.push(load_site(root, false, true)?) }
+        for i in 0u64..later.len() { errors.append_move(later_problems(cfg, ts, content, later[i], names)) }
         if errors.len() > 0u64 { return check_failed(json, errors) }
         let warnings = config_warnings(cfg)
+        warnings.append_move(schedule_warnings(cfg, content.every(), std.sys.Clock.wall()))
         let tags = collect_tags(posts_pub)
         let topics = collect_topics(cfg.raw, posts_pub)
         let template_count = ts.len()
@@ -343,6 +349,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         warnings.append_move(shortcode_warnings(root, cfg, content.every(), ts))
         let broken = broken_links(site, root, files)
         for b in broken { warnings.push(AuditWarning { message: broken_reason(b), pages: [b.path.clone()] }) }
+        for i in 0u64..later.len() { warnings.append_move(later_links(root, later[i], files, broken)) }
         warnings.append_move(tag_path_warnings(root, cfg, ts)?)
         warnings.append_move(html_page_warnings(root, cfg))
         warnings.append_move(version_warnings(site))
@@ -412,7 +419,7 @@ priv fn audit_warnings_value(warnings: Vec<AuditWarning>) -> Value {
 }
 
 /// The links that components of published pages were not given. Pages or templates that can't be read are for `redpen check` to report.
-priv fn refused_in_site(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn refused_in_site(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let out: Vec<str> = Vec.new()
     let read: Option<TemplateSet> = try load_templates(join_path(root, cfg.templates_dir))
     let .Some(ts) = read else { return out }
@@ -504,7 +511,7 @@ priv fn setting_texts(value: Value, key: str, mut out: Vec<str>) {
 /// Links typed from the top that name one page with the path of the site and another one without it, in
 /// Markdown, templates, and `site.yaml`. The site's own page wins, which its author may not expect.
 /// Also templates whose own script looks for the search index at the top of the domain.
-priv fn path_warnings(root: str, cfg: SiteConfig, out_root: str) -> Vec<AuditWarning> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn path_warnings(root: str, cfg: SiteConfig, out_root: str) -> Vec<AuditWarning> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     let out: Vec<AuditWarning> = Vec.new()
     let at = site_path(cfg.base_url)
     if at.is_empty() { return out }

@@ -172,7 +172,7 @@ test "regression: config paths ignore surrounding slashes" {
 }
 
 test "regression: builds refuse paths outside the output directory and collisions" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         reg_site("/s")?
         reg_write("/s/content/pages/evil.md", "---\ntitle: E\nurl: /../../escaped/\n---\nx")?
         let escaped = try { build_site("/s", .None, false)?.files } catch { TemplateError { .. } => 0u64, _ => ? }
@@ -189,7 +189,7 @@ test "regression: builds refuse paths outside the output directory and collision
 }
 
 test "regression: a failed build leaves no output directory" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let failed = try { build_site("/nope", .None, false)?.files } catch { std.sys.IoError { .. } => 0u64, _ => ? }
         assert failed == 0u64
         assert !std.sys.Fs.exists("/nope/public")?
@@ -254,7 +254,7 @@ test "regression: serve answers while another connection sits idle" {
 }
 
 test "regression: a page never silently loses its path to a generated page" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         reg_site("s")?
         reg_write("s/content/pages/tags.md", "---\ntitle: My tags\n---\nMine.\n")?
         let message = try {
@@ -273,7 +273,7 @@ test "regression: an integer literal past i64 keeps its magnitude" {
 }
 
 test "regression: links by file lead from posts to pages and docs, in the HTML and the copies" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         reg_site("s")?
         reg_write("s/content/pages/visit.md", "---\ntitle: Visit\n---\nSee [the news](../posts/open-day.md#when) and [the docs](../docs/index.md).\n")?
         reg_write("s/content/posts/open-day.md", "---\ntitle: Open day\ndate: 2026-01-02\n---\nCome and [visit](../pages/visit.md), or read [how](../docs/guides/getting-started.md?v=1).\n\n{{< link-card href=\"../pages/visit.md\" title=\"Visit\" >}}\n")?
@@ -289,7 +289,7 @@ test "regression: links by file lead from posts to pages and docs, in the HTML a
 }
 
 test "regression: a link by file finds a page with an address of its own, and a link by address stays" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         reg_site("s")?
         reg_write("s/content/posts/2026-a.md", "---\ntitle: A\ndate: 2026-01-02\nslug: a\n---\n[b](b.md) [v](../pages/v.md) [i](<../pages/it's here.md>)\n")?
         reg_write("s/content/posts/b.md", "---\ntitle: B\ndate: 2026-01-01\nurl: /posts/b/\n---\n[a](2026-a.md)\n")?
@@ -305,7 +305,7 @@ test "regression: a link by file finds a page with an address of its own, and a 
 }
 
 test "regression: layout: wide keeps the template of a page" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         reg_site("s")?
         reg_write("s/content/pages/visit.md", "---\ntitle: Visit\nlayout: wide\n---\nCome.\n")?
         let _ = build_site("s", .None, false)?
@@ -338,7 +338,7 @@ test "regression: a page at the address of a generated file stops check, and a b
 }
 
 test "regression: what a build wrote before it failed goes away with its page" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         reg_site("s")?
         let _ = build_site("s", .None, false)?
         // One post that builds, and one that stops the build when its turn comes.
@@ -358,7 +358,7 @@ test "regression: what a build wrote before it failed goes away with its page" {
 }
 
 test "regression: after a failed build, a file a person puts where it stopped stays theirs" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         reg_site("s")?
         let _ = build_site("s", .None, false)?
         let before = std.sys.Fs.read_text("s/public/.redpen-manifest.json")?
@@ -379,7 +379,7 @@ test "regression: after a failed build, a file a person puts where it stopped st
 }
 
 test "regression: static files and hashed files of a build that failed go away" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         reg_site("s")?
         let config = std.sys.Fs.read_text("s/site.yaml")?
         let _ = build_site("s", .None, false)?
@@ -403,7 +403,7 @@ test "regression: static files and hashed files of a build that failed go away" 
 }
 
 test "regression: trying a theme leaves no list of files, also when it fails" {
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         reg_site("s")?
         let _ = write_site("s", .Some("/trial"), false, .Some("s/templates"))?
         assert std.sys.Fs.exists("/trial/index.html")?

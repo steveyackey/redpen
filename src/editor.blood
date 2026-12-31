@@ -76,6 +76,8 @@ priv fn doc_entry(p: Preview, d: Doc, originals: Map<str, Doc>) -> Value {
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("kind", Value.Str(kind_label(d.kind)))
     m.insert("draft", Value.Bool(d.draft))
+    // The editor knows the time itself, and goes on while nothing changes here.
+    if d.publish_at is .Some(t) { m.insert("publish_at", Value.Str(std.time.format_rfc3339(t.at))) }
     m.insert("date", Value.Str(d.date_iso.clone()))
     m.insert("tags", Value.List(strings_to_values(d.tags)))
     m.insert("categories", Value.List(strings_to_values(d.categories)))
@@ -468,7 +470,7 @@ priv fn image_info(p: Preview, url: str) -> Reply needs { std.sys.Fs } {
     json_reply(200u16, m)
 }
 
-priv fn upload_image(mut p: Preview, name: str, body: std.bytes.Bytes) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn upload_image(mut p: Preview, name: str, body: std.bytes.Bytes) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     let dot = name.rfind(".") ?? 0u64
     let ext = ascii_lower(name[dot..name.len()].clone())
     for known in IMAGE_EXTENSIONS.split(" ") {

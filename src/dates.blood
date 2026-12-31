@@ -168,6 +168,10 @@ pub fn date_info(raw: str) -> DateInfo {
         let core = raw.trim().clone()
         return DateInfo { iso: core.clone(), rfc3339: core.clone(), rfc822: core.clone(), human: core }
     }
+    written_info(d)
+}
+
+priv fn written_info(d: WrittenDate) -> DateInfo {
     let here = std.time.at_offset(d.at, d.offset)
     DateInfo {
         iso: std.time.format_date(here.date),

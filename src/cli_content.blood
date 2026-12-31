@@ -15,6 +15,7 @@ priv fn cli_doc_list_value(d: Doc) -> Value {
     m.insert("hidden", Value.Bool(doc_is_hidden(d)))
     m.insert("date", Value.Str(d.date_iso.clone()))
     m.insert("draft", Value.Bool(d.draft))
+    if is_waiting(d) { m.insert("publish_at", Value.Str(waiting_time(d))) }
     m.insert("description", Value.Str(d.description.clone()))
     m.insert("tags", Value.List(strings_to_values(d.tags)))
     Value.Map(m)
@@ -238,8 +239,9 @@ priv fn cmd_new(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys
     }
 }
 
-priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
-    let parsed = try { cli_parse_simple(args, "list", true)? } catch { CliUsageError { message } => return cli_usage_error(message) }
+priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let scheduled = args.contains("--scheduled")
+    let parsed = try { cli_parse_simple(args.filter({ a => a != "--scheduled" }), "list", true)? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let root = parsed.0
     let json = parsed.1
     try {
@@ -247,7 +249,10 @@ priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.ta
         let cfg = load_config(root)?
         let content = load_site_content(root, cfg, TemplateSet.new())?
         let all = content.every()
-        if json {
+        if scheduled {
+            let found = schedule_of(all)
+            cli_print(if json { "${schedule_json(cfg, found)}\n" } else { schedule_text(found) })
+        } else if json {
             let items = Vec.with_capacity(all.len())
             for d in all { items.push(cli_doc_list_value(d)) }
             cli_print("${value_json(Value.List(items))}\n")
@@ -278,7 +283,7 @@ priv fn cli_list_row(d: Doc, max_url: u64) -> str {
     "$kind  ${cli_pad_right(draft_text, 5u64)}  ${cli_pad_right(date, 10u64)}  ${cli_pad_right(d.url, max_url)}  ${d.title}\n"
 }
 
-priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let json = cli_has_flag(args, "--json")
     let rest = Vec.new()
     for i in 0..args.len() {
@@ -333,7 +338,7 @@ priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     }
 }
 
-priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let json = false
     let kind = ""
     let tag = ""

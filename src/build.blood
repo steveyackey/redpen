@@ -96,7 +96,7 @@ pub fn filter_published(move docs: Vec<Doc>, include_drafts: bool) -> Vec<Doc> {
 }
 
 /// Render a full site from `root` into its configured output directory (or `output_override`).
-pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -> BuildStats needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+pub fn build_site(root: str, output_override: Option<str>, force_drafts: bool) -> BuildStats needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     write_site(root, output_override, force_drafts, .None)?.stats
 }
 
@@ -108,7 +108,7 @@ struct BuiltSite {
 }
 
 /// Build with the site's templates, or try it with those in the directory `trial` and without the static files.
-priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, trial: Option<str>) -> BuiltSite needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, trial: Option<str>) -> BuiltSite needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let t0 = std.perf.now_ns()
     let b = load_site_with(root, force_drafts, trial, true)?
     // A trial is how an update finds out whether the site works with another release.
@@ -353,32 +353,35 @@ priv struct Loaded {
     translations: Vec<Vec<Doc>>
 }
 
-priv fn load_folders(root: str, cfg: SiteConfig, ts: TemplateSet, drafts: bool) -> Loaded needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+/// `ahead` also takes in the pages that go online by themselves later.
+priv fn load_folders(root: str, cfg: SiteConfig, ts: TemplateSet, drafts: bool, ahead: bool = false) -> Loaded needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    // One moment for the whole site.
+    let now = if ahead { end_of_time() } else { std.sys.Clock.wall() }
     try {
         let out = Loaded {
-            posts: filter_published(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts),
-            pages: filter_published(load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts, "", "", kept_addresses(cfg))?, drafts),
-            docs: filter_published(load_all_docs(root, cfg, ts)?, drafts),
+            posts: published_at(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts, now),
+            pages: published_at(load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts, "", "", kept_addresses(cfg))?, drafts, now),
+            docs: published_at(load_all_docs(root, cfg, ts)?, drafts, now),
             translations: Vec.new(),
         }
-        for i in 1u64..std.num.max(1u64, cfg.languages.len()) { out.translations.push(load_translations(root, cfg, i, ts, drafts)?) }
+        for i in 1u64..std.num.max(1u64, cfg.languages.len()) { out.translations.push(load_translations(root, cfg, i, ts, drafts, now)?) }
         out
     } catch { yaml.Error { msg, .. } => fail all_unreadable(root, cfg, msg)?, _ => ? }
 }
 
 priv fn has_copies(cfg: SiteConfig) -> bool { cfg.markdown_mirrors || cfg.llms }
 
-priv fn load_site(root: str, force_drafts: bool) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } { load_site_with(root, force_drafts, .None, false)? }
+priv fn load_site(root: str, force_drafts: bool, ahead: bool = false) -> SiteBuild needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } { load_site_with(root, force_drafts, .None, false, ahead)? }
 
 /// `sizes` puts the width and height of image files into the pages.
-priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, sizes: bool) -> SiteBuild needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, sizes: bool, ahead: bool = false) -> SiteBuild needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
     let cfg = load_config(root)?
     let drafts = force_drafts || cfg.include_drafts
     let ts = load_templates(templates ?? "$root/${cfg.templates_dir}")?
     ts.copies = has_copies(cfg)
     ts.copy_top = written_path(cfg.base_url)
     if !cfg.languages.is_empty() { ts.ui = cfg.ui.clone() }
-    let Loaded { posts, pages, docs, translations } = load_folders(root, cfg, ts, drafts)?
+    let Loaded { posts, pages, docs, translations } = load_folders(root, cfg, ts, drafts, ahead)?
     link_collections(cfg, ts, mut posts, mut pages, mut docs)
     let at = site_path(cfg.base_url)
     if !at.is_empty() {

@@ -55,7 +55,7 @@ test "windows: a build names the pages it cannot store" {
 test "windows: line ends and byte order marks do not change a site" {
     assert source_text("\u{feff}a\r\nb\n\rc") == "a\nb\n\rc"
     assert source_text("a\nb") == "a\nb"
-    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let _ = scaffold_site("/unix")?
         let _ = scaffold_site("/windows")?
         for name in ["site.yaml", "content/posts/hello-world.md", "content/pages/about.md", "content/docs/guides/index.md", "templates/base.html", "templates/post.html", "templates/partials/toc.html"] {

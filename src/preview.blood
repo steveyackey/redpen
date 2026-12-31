@@ -82,6 +82,8 @@ pub struct Preview {
     has_site: bool
     /// Parsed documents the site leaves out because they are drafts.
     drafts: Vec<Doc>
+    /// When the next page goes online by itself.
+    next_due: Option<std.time.Timestamp>
     routes: Map<str, SiteJob>
     assets: Set<str>
     cache: Map<str, str>
@@ -117,7 +119,7 @@ priv fn no_files() -> SiteFiles {
 }
 
 /// Load the site at `root`. Problems in its sources are reported in `error`.
-pub fn Preview.open(root: str, force_drafts: bool) -> Preview needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Preview.open(root: str, force_drafts: bool) -> Preview needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let p = empty_preview(root, force_drafts)
     read_config(mut p)
     let _ = Preview.refresh(mut p)
@@ -136,6 +138,7 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         site: derive_site(default_config(), TemplateSet.new(), Vec.new(), Vec.new(), Vec.new(), true),
         has_site: false,
         drafts: Vec.new(),
+        next_due: .None,
         routes: Map.new(),
         assets: Set.new(),
         cache: Map.new(),
@@ -158,12 +161,12 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
 }
 
 /// Pick up edits, additions and removals since the last call. Looks at every source file.
-pub fn Preview.refresh(mut p: Preview) -> PreviewChange needs { std.sys.Fs, std.tasks.Tasks } { refresh_files(mut p, true) }
+pub fn Preview.refresh(mut p: Preview) -> PreviewChange needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } { refresh_files(mut p, true) }
 
 /// Pick up edits to the files `touched` looks at, and nothing else.
-pub fn Preview.refresh_touched(mut p: Preview) -> PreviewChange needs { std.sys.Fs, std.tasks.Tasks } { refresh_files(mut p, false) }
+pub fn Preview.refresh_touched(mut p: Preview) -> PreviewChange needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } { refresh_files(mut p, false) }
 
-priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let start = std.perf.now_ns()
     let config = config_marks(p)
     let everything = full || config != p.seen.config
@@ -179,7 +182,8 @@ priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.s
     }
     let files = if everything { scan_site(p, config) } else { scan_touched(p) }
     if everything { p.scan_ns = std.perf.now_ns() - start }
-    if p.version > 0u64 && files == p.seen { return .Unchanged }
+    let due = is_due(p)
+    if p.version > 0u64 && files == p.seen && !due { return .Unchanged }
     let before = std.mem.replace(mut p.seen, move files)
     p.version += 1u64
     if p.version > 1u64 {
@@ -195,7 +199,7 @@ priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.s
         p.error = .Some(message.clone())
         return .Pages
     }
-    if p.has_site && same_sources(p.seen, p.loaded) {
+    if p.has_site && !due && same_sources(p.seen, p.loaded) {
         // An edit that broke the build was undone, or only static files changed.
         if had_error {
             p.error = p.conflict.clone()
@@ -238,11 +242,17 @@ priv fn show_pictures(mut p: Preview) needs { std.sys.Fs } {
     share_with_languages(mut p.site)
 }
 
+/// Whether the time of a page has come since the site was loaded.
+/// With an error nothing can be shown anew, so that waits for the next change.
+priv fn is_due(p: Preview) -> bool needs { std.sys.Clock } { p.error is .None && time_has_come(p, std.sys.Clock.wall()) }
+
+priv fn time_has_come(p: Preview, now: std.time.Timestamp) -> bool { if p.next_due is .Some(t) { t <= now } else { false } }
+
 /// Whether a file someone is likely working on changed: configuration, templates, stylesheets, and
 /// documents viewed or edited lately. Much cheaper than `refresh` on a large site, which has to
 /// look at every file.
-pub fn Preview.touched(p: Preview) -> bool needs { std.sys.Fs } {
-    if config_marks(p) != p.seen.config { return true }
+pub fn Preview.touched(p: Preview) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    if is_due(p) || config_marks(p) != p.seen.config { return true }
     for m in p.seen.templates {
         if stat_or_none("${p.root}/${p.cfg.templates_dir}/${m.rel}") != m.stat { return true }
     }
@@ -554,7 +564,7 @@ priv fn parse_changed(p: Preview, place: DocPlace, ts: TemplateSet, loaded: [Fil
 }
 
 /// Rebuild `site` from `seen`, parsing only what changed. On failure the old site stays.
-priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     let keep = p.has_site && p.seen.config == p.loaded.config
     let base = if keep { std.mem.replace(mut p.loaded, no_files()) } else { no_files() }
     let reuse_templates = keep && base.templates == p.seen.templates
@@ -586,6 +596,9 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     for place in site_places(p.cfg) {
         if problem is .None { problem = parse_changed(p, place, ts, place_marks(old, place), place_marks(p.seen, place), mut parsed, mut left_out) }
     }
+    let now = std.sys.Clock.wall()
+    let due = time_has_come(p, now)
+    settle_schedule(mut parsed, now)
     settle_images(site_path(p.cfg.base_url), p.assets, mut parsed)
     if problem is .Some(message) {
         if reuse_templates { p.site.ts = ts }
@@ -593,7 +606,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
         return .Some(message.clone())
     }
 
-    let same = reuse_templates && left_out.is_empty() && same_names(base, p.seen)
+    let same = !due && reuse_templates && left_out.is_empty() && same_names(base, p.seen)
     if same { link_files(loaded_files(p.site), p.cfg, ts, mut parsed) }
     if same && swap_bodies(mut p, parsed) {
         p.site.ts = ts
@@ -625,6 +638,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
         for d in move drafts { pool.insert(pool_key(doc_place(d), d.source), d) }
     }
     for d in move parsed { pool.insert(pool_key(doc_place(d), d.source), d) }
+    p.next_due = .None
     for key in left_out { let _ = pool.remove(key) }
     let posts: Vec<Doc> = Vec.new()
     let pages: Vec<Doc> = Vec.new()
@@ -632,7 +646,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.tasks
     let translations: Vec<Vec<Doc>> = Vec.new()
     for _ in 1u64..std.num.max(1u64, p.cfg.languages.len()) { translations.push(Vec.new()) }
     for place in site_places(p.cfg) {
-        let found = published_from(mut p, mut pool, place, place_marks(p.seen, place).to_vec())
+        let found = published_from(mut p, mut pool, place, place_marks(p.seen, place).to_vec(), now)
         let there = for i in 1u64..std.num.max(1u64, p.cfg.languages.len()) { if p.cfg.languages[i].code == place.lang { break i } } else { 0u64 }
         if there > 0u64 {
             translations[there - 1u64].append_move(found)
@@ -686,11 +700,14 @@ priv fn same_names(a: SiteFiles, b: SiteFiles) -> bool {
     true
 }
 
-priv fn published_from(mut p: Preview, mut pool: Map<str, Doc>, place: DocPlace, marks: Vec<FileMark>) -> Vec<Doc> {
+priv fn published_from(mut p: Preview, mut pool: Map<str, Doc>, place: DocPlace, marks: Vec<FileMark>, now: std.time.Timestamp) -> Vec<Doc> {
     let drafts = p.force_drafts || p.cfg.include_drafts
     let out: Vec<Doc> = Vec.with_capacity(marks.len())
     for m in marks {
         if pool.remove(pool_key(place, m.rel)) is .Some(d) {
+            settle_time(mut d, now)
+            // One that is shown as a draft waits for its time too.
+            if is_waiting(d) && d.publish_at is .Some(t) { p.next_due = .Some(if p.next_due is .Some(first) && first <= t.at { first } else { t.at }) }
             if drafts || !d.draft { out.push(d) } else { p.drafts.push(d) }
         }
     }

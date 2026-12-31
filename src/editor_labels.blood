@@ -2,7 +2,7 @@
 namespace redpen
 
 /// Fields the app has its own controls for.
-const EDIT_KNOWN_FIELDS: str = " title description summary date updated draft tags tag categories series series_order slug order aliases toc template layout url permalink raw_html search hidden section_title section_order section_icon section_hint section_group sidebar sidebar_label nav_title excerpt image author "
+const EDIT_KNOWN_FIELDS: str = " title description summary date updated draft publish_at tags tag categories series series_order slug order aliases toc template layout url permalink raw_html search hidden section_title section_order section_icon section_hint section_group sidebar sidebar_label nav_title excerpt image author "
 /// Suggestions kept per field; past that it is free text.
 const EDIT_MAX_VALUES: u64 = 200
 
@@ -125,7 +125,7 @@ priv fn config_with(text: str, key: str, value: Value) -> Option<str> fails { ya
 
 /// Rename, merge or remove one value of a field in every document. The reply holds what each file
 /// was before, so the app can undo it.
-priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let field = value_str_or(input, "field", "tags")
     let from = value_str_or(input, "from", "")
     let to = value_str_or(input, "to", "").trim().clone()
@@ -169,7 +169,7 @@ priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.t
 }
 
 /// Replace the topic list in `site.yaml`.
-priv fn save_topics(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn save_topics(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let topics: Vec<Value> = Vec.new()
     let slugs: Set<str> = Set.new()
     if value_get(input, "topics") is .List(items) {
