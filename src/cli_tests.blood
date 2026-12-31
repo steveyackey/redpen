@@ -889,3 +889,17 @@ test "cli: check and audit name the page and the field of a refused link" {
         }
     }
 }
+
+test "cli: an HTML file in static/ passes the strict audit without a title or heading" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        assert cli_test_new_site("/site") == 0u8
+        assert cli_test_run(["build", "/site"]).0 == 0u8
+        let before = cli_test_run(["audit", "/site", "--strict"])
+        std.sys.Fs.make_dir_all("/site/static/widget")?
+        std.sys.write_text("/site/static/widget/index.html", "<b>Hi</b><script>x()</script>")?
+        assert cli_test_run(["build", "/site"]).0 == 0u8
+        let after = cli_test_run(["audit", "/site", "--strict"])
+        assert after.0 == before.0
+        assert !after.1.contains("widget")
+    }
+}

@@ -79,6 +79,8 @@ struct SiteOutput {
     used: Set<str>
     /// Leave the path of the site out, for the editor.
     at_top: bool
+    /// The page is one in HTML: its tables and code keep the tags they have.
+    as_written: bool
     /// The navigation of the docs page before, for the next one with the same.
     menu: Option<DocsMenu>
 }
@@ -321,11 +323,9 @@ priv fn unreadable_files(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys
     let out: Vec<str> = Vec.new()
     for place in site_places(cfg) {
         let dir = place_dir(cfg, place)
-        let names: Vec<str> = Vec.new()
-        list_markdown(root, dir, mut names)?
-        for name in names {
+        for name in content_files(root, dir, place.kind, kept_addresses(cfg))? {
             let why = try {
-                let _ = split_frontmatter(source_text(std.sys.Fs.read_text("$root/$dir/$name")?))?
+                if page_source("$root/$dir/$name", place.kind, name)? is .Some(text) { let _ = split_frontmatter(text)? }
                 ""
             } catch {
                 std.sys.IoError { kind, path } => cli_io_message(kind, path),
@@ -357,7 +357,7 @@ priv fn load_folders(root: str, cfg: SiteConfig, ts: TemplateSet, drafts: bool) 
     try {
         let out = Loaded {
             posts: filter_published(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts),
-            pages: filter_published(load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?, drafts),
+            pages: filter_published(load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts, "", "", kept_addresses(cfg))?, drafts),
             docs: filter_published(load_all_docs(root, cfg, ts)?, drafts),
             translations: Vec.new(),
         }
@@ -576,7 +576,11 @@ priv fn put_copies(mut b: SiteBuild, placed: Map<str, ReaderCopy>) {
     }
 }
 
-priv fn copy_key(d: Doc) -> str { "${kind_label(d.kind)}:${d.version}:${d.source}" }
+/// Pairs a page with its translations. One of them can be in HTML and the other in Markdown.
+priv fn copy_key(d: Doc) -> str {
+    let source = if is_html_doc(d) { "${d.source[0u64..d.source.len() - 5u64]}.md" } else { d.source.clone() }
+    "${kind_label(d.kind)}:${d.version}:$source"
+}
 
 priv fn put_copy(mut d: Doc, placed: Map<str, ReaderCopy>) {
     if placed.lookup(copy_key(d)) is .Some(copy) { d.reader_copy = .Some(copy) }
@@ -585,7 +589,7 @@ priv fn put_copy(mut d: Doc, placed: Map<str, ReaderCopy>) {
 /// The copy of `d` with the path of the site, by its key, or `None` when it stays.
 priv fn copy_at(d: Doc, site: SitePath, raw: bool) -> Option<(str, ReaderCopy)> {
     let before = if d.reader_copy is .Some(c) && c.before is .Some(text) { text.clone() } else { doc_markdown(d) }
-    let next = site.markdown(before, raw || value_bool_or(d.extra, "raw_html", false), d.url) ?? before
+    let next = site.markdown(before, raw || is_html_doc(d) || value_bool_or(d.extra, "raw_html", false), d.url) ?? before
     if next == doc_markdown(d) { return .None }
     let words: Option<str> = if d.reader_copy is .Some(c) { c.words.clone() } else { .None }
     .Some((copy_key(d), ReaderCopy { markdown: next, words: words, before: .Some(before) }))
@@ -714,7 +718,7 @@ priv fn emit(b: SiteBuild, mut out: SiteOutput, rel: str, text: str) needs { std
 }
 
 priv fn empty_output(root: str) -> SiteOutput {
-    SiteOutput { root: root.clone(), written: Vec.new(), paths: Set.new(), files: 0, bytes: 0, capture: .None, captured: .None, used: Set.new(), at_top: false, menu: .None }
+    SiteOutput { root: root.clone(), written: Vec.new(), paths: Set.new(), files: 0, bytes: 0, capture: .None, captured: .None, used: Set.new(), at_top: false, as_written: false, menu: .None }
 }
 
 /// One independent unit of output. Those of the docs name their set first.
@@ -800,6 +804,11 @@ priv fn output_jobs(b: SiteBuild) -> Vec<Job> {
 }
 
 priv fn run_job(b: SiteBuild, job: Job, mut out: SiteOutput) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
+    out.as_written = match job {
+        .Page(i) => is_html_doc(b.pages[i]),
+        .Home => if b.home is .Some(d) { is_html_doc(d) } else { false },
+        _ => false,
+    }
     match job {
         .Scripts => {
             for f in script_files(b) { emit(b, mut out, f.0, f.1)? }
@@ -1030,8 +1039,9 @@ priv fn run_jobs(b: SiteBuild, jobs: Vec<Job>, mut out: SiteOutput) needs { std.
 }
 
 priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
-    html = with_reachable_content(with_pictures(html, b.pictures))
-    if b.cfg.page_script { html = with_code_boxes(html) }
+    html = with_pictures(html, b.pictures)
+    if !out.as_written { html = with_reachable_content(html) }
+    if b.cfg.page_script && !out.as_written { html = with_code_boxes(html) }
     if b.sized.contains(rel) { html = with_image_shape(html) }
     html = with_tabs_style(html)
     // Static files are at the top, above the folder of a language.

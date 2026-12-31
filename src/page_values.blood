@@ -119,7 +119,7 @@ pub fn link_rewrite_base(url: str, index_page: bool) -> str {
 
 pub fn doc_uses_index_dir_url(d: Doc) -> bool {
     if d.kind is .Post { return false }
-    base_name(d.source) == "index.md"
+    base_name(d.source) == "index.md" || is_html_doc(d) && base_name(d.source) == "index.html"
 }
 
 /// Rendered Markdown with `.md` links pointing at built pages.

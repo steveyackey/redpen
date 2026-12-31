@@ -73,6 +73,7 @@ priv fn find_text(p: Preview, query: str) -> Reply needs { std.sys.Fs, std.tasks
                 if best.len() >= EDIT_FOUND { break }
                 if i % TEXTS_AT_ONCE == 0u64 { texts = texts_with(p, docs[i..std.num.min(i + TEXTS_AT_ONCE, docs.len())], words) }
                 let d = docs[i]
+                if is_html_doc(d) { continue }
                 let .Some(body) = texts[i % TEXTS_AT_ONCE] else { continue }
                 let folded = search_fold(body)
                 let all = for word in words { if !folded.contains(" $word") { break false } } else { true }

@@ -268,6 +268,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         errors.append_move(version_problems(cfg, docs_pub, others, unlisted_versions(root, cfg)))
         if ts.components.len() > 0u64 {
             for d in content.every() {
+                if is_html_doc(d) { continue }
                 if component_problem(render_markdown_with(d.body, false, ts)) is .Some(why) { errors.push("${doc_label(d)}: $why") }
                 for why in refused_links(d.body, ts) { errors.push("${doc_label(d)}: $why") }
             }
@@ -331,6 +332,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         warnings.append_move(shortcode_warnings(root, cfg, content.every(), ts))
         let broken = broken_links(site, root, files)
         for b in broken { warnings.push(AuditWarning { message: broken_reason(b), pages: [b.path.clone()] }) }
+        warnings.append_move(html_page_warnings(root, cfg))
         warnings.append_move(version_warnings(site))
         warnings.append_move(language_warnings(root, site))
         warnings.append_move(code_language_warnings(site))
@@ -405,6 +407,7 @@ priv fn refused_in_site(root: str, cfg: SiteConfig) -> Vec<str> needs { std.sys.
     let content: Option<SiteContent> = try load_site_content(root, cfg, TemplateSet.new())
     let .Some(found) = content else { return out }
     for d in filter_published(found.every(), cfg.include_drafts) {
+        if is_html_doc(d) { continue }
         for why in refused_links(d.body, ts) { out.push("${doc_label(d)}: $why") }
     }
     out
@@ -558,7 +561,9 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
             return cli_fail(json, "output directory not found: $out_path (run `redpen build` first)")
         }
         let allow_search = cfg.search_ui
-        let report = audit_site(out_path, allow_search, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, [], version_places(cfg), cfg.docs_path, language_configs(cfg))?
+        let static_files: Vec<str> = Vec.new()
+        list_tree(join_path(root, cfg.static_dir), "", mut static_files)
+        let report = audit_site(out_path, allow_search, cfg.page_script, latest_today(), cfg.base_url, cfg.allowed_scripts, [], version_places(cfg), cfg.docs_path, language_configs(cfg), static_files)?
         report.warnings.append_move(config_warnings(cfg))
         report.warnings.append_move(path_warnings(root, cfg, out_path)?)
         let refused = refused_in_site(root, cfg)

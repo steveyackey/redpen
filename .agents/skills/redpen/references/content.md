@@ -13,10 +13,11 @@ Contents:
 
 - Posts: `content/posts/*.md` → `/blog/<slug>/` (or `/<blog_path>/<slug>/`), template `post.html`.
 - Pages: `content/pages/*.md` → `/<stem>/` (nested directories keep their path), template `page.html`.
+- A page with a layout of its own can be `content/pages/<stem>.html`: frontmatter, then plain HTML (its own `<style>` too) inside the site's design. No Markdown, shortcodes, or template tags; no `<h1>`, since the `title` is one; headings with an `id` are in the table of contents. Link to it as `<stem>.md`. The editor doesn't show it. An `.html` file isn't published without frontmatter, with a `.md` of the same name, with an address of redpen's own (`blog`, `docs`, `tags`, `topics`, `search`, `404`), or as a whole document, which belongs in `static/`; `check` names it.
 - `content/pages/index.md` → `/` and is rendered with `index.html` unless its frontmatter `template`/`layout` overrides it. Without `index.md`, the home page uses `site.title` + `site.description` and an empty `page.content` (a synthetic home without `index.md` is not indexed).
 - The standard home page shows, in this order: the hero (its text is the page's `description`; without `hero.actions` it gets buttons to the docs and the blog), `features`, the body, the latest posts, and topics.
 - Docs: `content/docs/**/*.md` → `/docs/...` (or `/<docs_path>/...`), template `doc.html`; see **Docs sites** below.
-- Next to each page's `index.html` is an `index.md`, its Markdown copy. `static/` is copied as it is. `redpen inspect` lists every route.
+- Next to each page's `index.html` is an `index.md`, its Markdown copy. `static/` is copied as it is. A page written wholly in HTML goes there: `static/launch/index.html` is at `/launch/`, without the theme, and not in the editor, sitemap, or search; `audit` checks only its links. `redpen inspect` lists every route.
 - Two pages with the same output path (or a URL outside the output directory) fail the build; change one `url`.
 - Posts are sorted newest first by `date` (including its time), then slug. Tag pages are sorted alphabetically by tag name.
 

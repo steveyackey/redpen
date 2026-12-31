@@ -387,7 +387,7 @@ priv fn load_translations(root: str, cfg: SiteConfig, i: u64, ts: TemplateSet, d
     let own = templates_in(ts, language_config(cfg, i).ui)
     let out: Vec<Doc> = Vec.new()
     for place in language_places(cfg, cfg.languages[i].code) {
-        out.append_move(filter_published(load_collection_with(root, place_dir(cfg, place), place.kind, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, own, place.version, place.lang)?, drafts))
+        out.append_move(filter_published(load_collection_with(root, place_dir(cfg, place), place.kind, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, own, place.version, place.lang, kept_addresses(cfg))?, drafts))
     }
     out
 }
