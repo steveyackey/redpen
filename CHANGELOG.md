@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.33.0](https://github.com/steveyackey/redpen/compare/v0.32.0...v0.33.0) (2026-12-31)
+
+### Features
+
+* category pages, a path for tags, and whole frontmatter in lists of posts ([952bb65](https://github.com/steveyackey/redpen/commit/952bb65189c4b62a436e9bcfa9a8f2c27662fe90)), closes [#37](https://github.com/steveyackey/redpen/issues/37) [#38](https://github.com/steveyackey/redpen/issues/38)
+
+### Bug Fixes
+
+* pages in HTML give way to the page of tags where tags_path puts it ([a6b5f29](https://github.com/steveyackey/redpen/commit/a6b5f297b6ec5528d5af8591c0411559994ebdf2))
+* redpen's own menu still shows no page of tags on a site without a blog ([7bdde22](https://github.com/steveyackey/redpen/commit/7bdde228f63b5606132b439fa00c00bbf9177a41))
+* refuse tag and category paths that leave the site or an address ([05eb21f](https://github.com/steveyackey/redpen/commit/05eb21fa80fdbb7d96d8b4f2dd330a2de0e3ddd5))
+
 ## [0.32.0](https://github.com/steveyackey/redpen/compare/v0.31.0...v0.32.0) (2026-12-31)
 
 ### Features
