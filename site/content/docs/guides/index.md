@@ -6,7 +6,7 @@ section_order: 2
 section_icon: book
 section_hint: "How to do one thing at a time"
 order: 1
-updated: "2026-12-27"
+updated: "2026-12-31"
 ---
 
 These guides cover the work after your first build: writing Markdown, editing templates, setting up docs and blogs, and publishing the output.
@@ -28,6 +28,7 @@ These guides cover the work after your first build: writing Markdown, editing te
 | [SEO and agents](seo-and-agents.md) | Search engines, AI crawlers, share images, RSS, sitemap, robots, JSON-LD, `llms*.txt`, mirrors, `_headers`, `_redirects` |
 | [Theming](theming.md) | Theme structure, CSS tokens, inline styles, sync script |
 | [Hooks](hooks.md) | Your own programs before and after a build: Tailwind, pages from code, diagrams, PDFs |
+| [Scheduled posts](scheduling.md) | Posts that go online by themselves, with Cloudflare or GitHub Actions |
 | [Updating](updating.md) | redpen and your site in one step, with a question first and a way back |
 | [Deploying](deploying.md) | Cloudflare Pages, GitHub Pages, GitLab Pages, Docker, Nix, redirects |
 | [Migrating from Starlight](migrating-from-starlight.md) | Mapping Astro/Starlight concepts to redpen, checklist |

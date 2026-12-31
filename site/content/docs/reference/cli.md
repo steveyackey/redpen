@@ -2,7 +2,7 @@
 title: "CLI reference"
 description: "Every redpen command, option, JSON result shape, and exit code."
 order: 2
-updated: "2026-12-30"
+updated: "2026-12-31"
 ---
 
 The `redpen` binary is a thin wrapper around the build library. Commands take an optional site directory argument (default `.`), print human-readable output, and accept `--json` for machine-readable results.
@@ -56,6 +56,7 @@ Options:
   --host [ADDR]   Let other devices reach `serve` and `edit`: listen on ADDR, or on all addresses
   --allowed-hosts NAMES
                   Also answer to these host names (comma-separated; .example.com covers all below it)
+  --scheduled     List only what goes online by itself, soonest first
   --drafts        Include draft documents in builds, previews, and search
   --hooks         Run the programs that `hooks` in site.yaml names without asking
   --json          Print machine-readable JSON
@@ -174,6 +175,7 @@ redpen check [DIR] [--json]
 - Missing `index.html` for the home page (home page template override is honored).
 - Missing `doc.html` when docs exist.
 - Missing `search.html` when `search_ui: true`.
+- A `publish_at` that is no exact time, and anything on this list that would only happen once the [scheduled](../guides/scheduling.md) pages are online.
 - Two content files with the same address, a content file with the address of a generated page or file, such as `/tags/` or `/feed.xml`, a file where another page needs a folder, such as `/feed.xml/`, or an address outside the output directory.
 - An error in a [component](../guides/components.md).
 - A mistake in the settings of [hooks](../guides/hooks.md). It runs none.
@@ -315,13 +317,26 @@ Without `PAGE`, adds the language `CODE` to `languages` in `site.yaml` and makes
 ## list
 
 ```text
-redpen list [DIR] [--json]
+redpen list [DIR] [--scheduled] [--json]
 ```
 
 Lists posts, pages, and docs (all of them, including drafts and hidden docs) with kind, title, slug, URL, source, section, order, hidden flag, date, draft flag, description, and tags.
 
 - Human output is a table (`KIND  DRAFT  DATE  URL  TITLE`) followed by counts such as `N posts, N pages (N drafts), N docs`.
-- `--json` returns a JSON array of items with fields: `kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `date`, `draft`, `description`, `tags`. Pages of an [older version of the docs](../guides/versions.md) also have `version`, and [translations](../guides/translations.md) have `language`.
+- `--json` returns a JSON array of items with fields: `kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `date`, `draft`, `description`, `tags`. Pages of an [older version of the docs](../guides/versions.md) also have `version`, and [translations](../guides/translations.md) have `language`. A page that waits for its time has `publish_at`.
+
+`--scheduled` lists only the pages that wait for their [time](../guides/scheduling.md), soonest first. With `--json`, it prints what a timer needs:
+
+```json
+{
+  "latest": "2027-01-05T14:00:00Z",
+  "waiting": [
+    {"publish_at": "2027-03-01T14:00:00Z", "title": "Our spring sale", "url": "/blog/spring-sale/", "file": "content/posts/spring-sale.md"}
+  ]
+}
+```
+
+`latest` is the last time that has passed, or `null`.
 
 ## remove
 

@@ -23,6 +23,7 @@ redpen edit my-site -p 9000 --no-open
 - Drag a block by its handle to move it, or drag selected text to another place.
 - Use **Markdown** in the top bar to edit the source, and **Visual** to come back.
 - A draft shows **Publish** in the top bar, which removes the draft mark. The page goes online the next time you build and deploy the site, or right away if you let the editor [put the site online](#put-the-site-online).
+- To publish later, choose **Scheduled** under **Status** and pick the day and time in your time zone. The page list shows what waits. Something has to build the site at that time: see [Scheduled posts](scheduling.md).
 - Changes save as you type. If a published page has `updated:`, changing its text, title, or description sets that date to today.
 
 ## Add images
@@ -79,7 +80,7 @@ On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}
 
 ## Organize
 
-The side panel holds the title, description, date, draft status, tags, and address. Docs also have a section and an order.
+The side panel holds the title, description, date, status, tags, and address. Docs also have a section and an order.
 
 Categories and series appear once your site uses them. Until then, find them under **Add a field**.
 
@@ -209,7 +210,7 @@ redpen shows the folder, the branch, and the address it would push to, and asks.
 
 From then on **Publish** is always in the top bar:
 
-1. It shows every file that would go online. If the page that is open is a draft, that page is published too. Other drafts stay off the site, but their text goes into Git.
+1. It shows every file that would go online. If the page that is open is a draft, that page is published too. Other drafts stay off the site, but their text goes into Git. A scheduled page keeps its time.
 2. **Put online** builds the site as a test, commits those files, and pushes them. You can go on writing meanwhile.
 
 - **Nothing goes online that the list did not show.** If a text changes after you saw the list, or a Git hook changes one, you get a new list.

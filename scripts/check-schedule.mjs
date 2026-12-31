@@ -92,6 +92,8 @@ try {
   expect("nothing was written", read("live").includes(soon) && read("live").includes("draft: true"), true);
   await click(button("Draft", "#details"));
   await saved("live", (text) => /draft: true/.test(text) && !text.includes("publish_at") && text.includes(`date: ${soon.slice(0, 10)}`), "taken back, it keeps the day");
+  // Chrome would ask before it leaves a page that is not saved.
+  await until("the editor is done", 'return document.querySelector("#status").textContent === "Saved"');
   await stop();
 
   // ---- Through Git ----------------------------------------------------------------------------------

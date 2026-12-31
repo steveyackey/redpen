@@ -35,6 +35,7 @@ Then, unless --quick:
   - build + audit examples/blog, examples/docs, and site/ into temp dirs
   - check the links in the Markdown copies (needs node)
   - check that the search page and `redpen search` rank alike (needs node)
+  - run the files of the guide on scheduled posts (needs node)
 
 Options:
   --quick     skip the example builds/audits
@@ -142,6 +143,7 @@ if [ "$QUICK" -eq 0 ]; then
   if [ "$NODE" -eq 1 ]; then
     start "links in the Markdown copies" node scripts/check-copies.mjs "$TMP/blog" "$TMP/docs" "$TMP/site"
     start "search order: browser vs redpen search" node scripts/check-search.mjs site "$TMP/site" "$TMP/redpen"
+    start "the timer in the guide on scheduled posts" node scripts/check-timer.mjs "$TMP/redpen"
     finish_steps
   fi
 fi

@@ -2,7 +2,7 @@
 title: "Frontmatter reference"
 description: "Every YAML frontmatter field for posts, pages, and docs in redpen, including defaults, aliases, scope, and template exposure."
 order: 2
-updated: "2026-12-30"
+updated: "2026-12-31"
 ---
 
 Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a map; recognized fields drive URLs, sorting, listings, docs navigation, and output behavior, while every unknown key is preserved and exposed to templates as `page.<key>`.
@@ -33,6 +33,7 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `url`, `permalink` | string | none | all | Root-relative URL override, normalized with leading and trailing slash; `url` wins if both are set |
 | `template`, `layout` | string | `post.html`, `page.html`, `doc.html` | all | Template name; a `layout` that doesn't end in `.html` picks no template and is `page.layout` for the one in use, such as `layout: wide`; `home index.md` uses `index.html` unless a non-`page.html` template is set; docs landing uses `docs.html` when present |
 | `draft` | bool | `false` | all | Excluded from every output unless `--drafts` or config `drafts: true` |
+| `publish_at` | date, time, and offset | none | all | With `draft: true`: from this time on the page is published, with this date. Such as `2027-03-01 09:00 -05:00`. See [Scheduled posts](../guides/scheduling.md) |
 | `aliases` | list of strings | `[]` | all | Emits `301` rules in `_redirects` from each alias to the document URL |
 | `image` | string | `""` | all | Social card for `og:image`, `twitter:image`, and JSON-LD: a path from the site root (`/images/card.png`) or a URL. Templates get the absolute form as `page.image_url`; pages without one use `image` from `site.yaml` |
 | `image_alt` | string | `""` | all | Description of `image` for `og:image:alt` |
