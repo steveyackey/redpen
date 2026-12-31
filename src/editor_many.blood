@@ -67,7 +67,7 @@ priv fn find_text(p: Preview, query: str) -> Reply needs { std.sys.Fs, std.tasks
     let best: Vec<Value> = Vec.new()
     let rest: Vec<Value> = Vec.new()
     if !words.is_empty() {
-        for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
+        for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[open_at(p)].docs.view_of()] {
             let texts: Vec<Option<str>> = Vec.new()
             for i in 0..docs.len() {
                 if best.len() >= EDIT_FOUND { break }
@@ -81,7 +81,7 @@ priv fn find_text(p: Preview, query: str) -> Reply needs { std.sys.Fs, std.tasks
                 let whole = folded.contains(phrase[0..phrase.len() - 1u64])
                 if !whole && rest.len() >= EDIT_FOUND { continue }
                 let m: Map<str, Value> = Map.new()
-                m.insert("path", Value.Str("${docs_dir_of(p.cfg, d.kind)}/${d.source}"))
+                m.insert("path", Value.Str(doc_file(p.cfg, d)))
                 m.insert("text", Value.Str(found_in(if whole { [phrase.trim().clone(), words[0].clone()] } else { words.clone() }, body)))
                 if whole { best.push(Value.Map(m)) } else { rest.push(Value.Map(m)) }
             }

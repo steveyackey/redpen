@@ -96,6 +96,8 @@ pub struct Preview {
     recent: Vec<SourceFile>
     /// The name the app gave to the change it asks for, and the answers to the last few.
     asking: str
+    /// The older version of the docs that the request of the editor is about, or empty.
+    docs_version: str
     answers: Vec<ChangeAnswer>
     /// How long the last look through all source files took.
     scan_ns: u64
@@ -142,6 +144,7 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         loaded: no_files(),
         recent: Vec.new(),
         asking: "",
+        docs_version: "",
         answers: Vec.new(),
         scan_ns: 0,
         history: no_history(),

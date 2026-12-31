@@ -22,10 +22,10 @@ priv fn label_values(v: Value) -> Vec<str> {
 /// Every document the editor lists.
 priv fn edit_docs(p: Preview) -> Vec<(DocKind, str, Value)> {
     let out: Vec<(DocKind, str, Value)> = Vec.new()
-    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
+    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[open_at(p)].docs.view_of()] {
         for d in docs { if !is_html_doc(d) { out.push((d.kind, d.source.clone(), d.extra.clone())) } }
     }
-    if p.site.sets[0].landing is .Some(d) {
+    if p.site.sets[open_at(p)].landing is .Some(d) {
         let listed = for (kind, source, _) in out { if kind is .Doc && source == d.source { break true } } else { false }
         if !listed { out.push((d.kind, d.source.clone(), d.extra.clone())) }
     }
@@ -37,7 +37,7 @@ priv fn edit_docs(p: Preview) -> Vec<(DocKind, str, Value)> {
 priv fn field_catalog(p: Preview) -> Value {
     let kinds: Map<str, str> = Map.new()
     let counts: Map<str, Map<str, u64>> = Map.new()
-    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[0].docs.view_of()] {
+    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[open_at(p)].docs.view_of()] {
         for d in docs {
             if is_html_doc(d) { continue }
             let .Map(fields) = d.extra else { continue }
@@ -134,7 +134,7 @@ priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.t
     let keys: Vec<str> = if field == "tags" { ["tags", "tag"] } else { [field.clone()] }
     let plan = new_plan()
     for (kind, source, extra) in edit_docs(p) {
-        let path = "${docs_dir_of(p.cfg, kind)}/$source"
+        let path = "${open_dir(p, kind)}/$source"
         let set: Map<str, Value> = Map.new()
         for key in keys { if relabeled(value_get(extra, key), from, to) is .Some(v) { set.insert(key.clone(), v) } }
         if set.len() == 0u64 { continue }

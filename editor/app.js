@@ -20,7 +20,9 @@ async function request(action, options = {}) {
   // Pictures take as long as they take. Everything else is done in a few seconds, on large sites too.
   const signal = /^(upload|optimize|trial|update)/.test(action) ? null : AbortSignal.timeout(30000);
   try {
-    response = await fetch('/_redpen/api/' + action, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
+    // Which version of the docs the lists are about. A request about a page is about the version it is in.
+    const about = app.docs ? (action.includes('?') ? '&' : '?') + 'docs=' + encodeURIComponent(app.docs) : '';
+    response = await fetch('/_redpen/api/' + action + about, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
   } catch (error) {
     throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : 'The editor is not running. Start "redpen edit" again; your text is still here.');
   }
@@ -39,6 +41,8 @@ const app = {
   doc: null,
   mode: 'visual',
   version: 0,
+  /** The older version of the docs that is listed, or empty. */
+  docs: '',
   dirty: false,
   autosave: localStorage.getItem('redpen.autosave') !== 'off',
   conflict: false,
@@ -202,7 +206,12 @@ const app = {
   },
 
   async loadSite() {
-    this.site = await request('site');
+    const { docs } = this;
+    const site = await request('site');
+    // Another version was chosen in the meantime.
+    if (docs !== this.docs) return this.loadSite();
+    this.site = site;
+    this.docs = site.docs_version;
     this.findBroken();
     $('site-title').textContent = this.site.title;
     $('trash').hidden = !this.site.trash;
@@ -264,6 +273,12 @@ const app = {
       return;
     }
     if (turn !== this.turn) return;
+    const version = versionOf(path);
+    if (version !== null && version !== this.docs) {
+      this.docs = version;
+      try { await this.loadSite(); } catch (error) { toast(error.message); }
+      if (turn !== this.turn) return;
+    }
     try { await this.show(doc); } catch (error) { this.notice(error.message, h('button', { onclick: () => this.open(path, stay) }, 'Try again')); }
     if (turn === this.turn) this.opening = false;
   },
@@ -1124,6 +1139,7 @@ function drawBar() {
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
   $('visual').parentElement.hidden = !doc;
+  drawOlder();
 }
 
 /** Whether Undo is about the text of the page, and not about an earlier change to several files. */
@@ -1819,7 +1835,7 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  if (start && app.site.docs.some((doc) => doc.path === start)) await app.open(start);
+  if (start && (app.site.docs.some((doc) => doc.path === start) || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }
 } catch (error) {
   app.notice(error.message);

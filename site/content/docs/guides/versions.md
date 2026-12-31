@@ -3,7 +3,7 @@ title: "Versions of your docs"
 sidebar_label: "Docs versions"
 description: "Keep the docs of older releases online beside the current ones, with one command and a menu to switch."
 order: 5
-updated: "2026-12-30"
+updated: "2026-12-31"
 ---
 
 Most docs need one version. If all your readers use the newest release, or a release changes little, write "New in 2.1" where it matters and stop here. Keep versions when people stay on an older release for months and its docs would mislead them otherwise.
@@ -39,7 +39,7 @@ No JavaScript is needed for any of it.
 
 ## Correct an old version
 
-Old pages are Markdown files like all others. Edit them in `content/docs-versions/1.0/`, and `redpen serve` shows the change. Nothing you do there changes another version, and nothing you change in `content/docs/` changes an old one.
+Old pages are Markdown files like all others. Edit them in `content/docs-versions/1.0/`, or choose the version above the page list of [`redpen edit`](editor.md#older-versions-of-the-docs). Nothing you do there changes another version, and nothing you change in `content/docs/` changes an old one.
 
 - Links between files, such as `[Install](../start/install.md)`, lead to the page of the same version. So do links in the copy that were written as addresses, because `redpen new version` rewrites them. `redpen check` names links in old pages that still lead to the current docs.
 - To lead to another version on purpose, write its address: `[In 2.0](/docs/start/install/)`.

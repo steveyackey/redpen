@@ -835,16 +835,20 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
   const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
   const section = h('select', {}, h('option', { value: '' }, topLevel()), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
   const sections = labelled('Section', section);
+  const older = h('p', { className: 'muted' }, 'It goes into the docs of version ' + app.docs + '.');
+  const place = () => { older.hidden = !app.docs || (kind !== 'doc' && kind !== 'section'); };
   const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
     kind = value;
     for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
     sections.hidden = kind !== 'doc';
     about.hidden = kind !== 'section';
+    place();
     title.focus();
   } }, label)));
   sections.hidden = kind !== 'doc';
   const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.');
-  ask('New page', [kinds, labelled('Title', title), sections, about], 'Create', async () => {
+  place();
+  ask('New page', [kinds, labelled('Title', title), sections, about, older], 'Create', async () => {
     try {
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
       await app.loadSite();

@@ -2,7 +2,7 @@
 title: "Visual editor"
 description: "Write posts, pages, and docs on the real page with redpen edit: blocks, images, components, tags, categories, and drafts, saved as plain Markdown."
 order: 2
-updated: "2026-12-30"
+updated: "2026-12-31"
 ---
 
 `redpen edit` opens your site in the browser and lets you write on the page itself, in your own theme. It saves ordinary Markdown files, so you can switch between the editor, a text editor, and an agent whenever you like.
@@ -105,6 +105,14 @@ The **⋯** button next to a section's name has the rest: a new page in it, anot
 When you move a page to another section or change its address, redpen updates the links in it and the links to it from your other pages. A published page also gets a redirect from its old address. **Undo** puts every file back. If one of the files changes on disk in the meantime, nothing is written.
 
 A new page starts in the section of the page that is open.
+
+## Older versions of the docs
+
+On a site with [versions of its docs](versions.md), a menu above the page list says which one is listed. Choose another there, and the same page opens in it. A page of an older version has a colored line above it that says so, with a button back to the current docs.
+
+Everything works as in the current docs, and stays in the version that you see: new pages go into it, links are updated in it and in your posts and pages, and no file of another version changes. A correction that holds for several versions has to be made in each.
+
+To start a new version, use [`redpen new version`](versions.md#start-a-new-version).
 
 ## Broken links
 
