@@ -735,7 +735,8 @@ async function redrawCode(element) {
   if (id === undefined) delete made.dataset.rpId;
   else made.dataset.rpId = id;
   made.dataset.rpDrawn = markdown;
-  for (const name of ['rpFrom', 'rpLine', 'rpBare', 'rpGuess', ...(element.dataset.rpFrom === undefined ? [] : ['rpFence'])]) if (element.dataset[name] !== undefined) made.dataset[name] = element.dataset[name];
+  // In a list or quote, the block still has its place in the file, and the fence from there.
+  if (id === undefined) for (const name of ['rpFrom', 'rpLine', 'rpBare', 'rpGuess', 'rpFence', 'rpKnown']) if (element.dataset[name] === undefined) delete made.dataset[name]; else made.dataset[name] = element.dataset[name];
   element.replaceWith(made);
   past[past.length - 1] = snapshot();
   return made;

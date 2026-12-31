@@ -769,13 +769,23 @@ function tableMarkdown(table, context) {
 const isCode = (element) => element.tagName === 'PRE' || element.matches('figure.code-frame');
 const codeOf = (element) => element.querySelector('pre code, pre') ?? element.querySelector('code') ?? element;
 
+/** The lines of code that could end its block. */
+const endLines = (text, mark) => text.split('\n').filter((line) => (mark === '~' ? /^\s*~{3,}\s*$/ : /^\s*`{3,}\s*$/).test(line));
+/** Take the fence of a block from the file. */
+function setFence(element, fence) {
+  element.dataset.rpFence = fence;
+  const known = endLines(codeOf(element).textContent, fence[0]);
+  if (known.length) element.dataset.rpKnown = known.join('\n');
+}
+
 function codeMarkdown(element) {
   const text = codeOf(element).textContent.replace(HOLDERS, '').replace(/\n$/, '');
   const info = element.dataset.rpInfo ?? (/language-(\S+)/.exec(codeOf(element).className)?.[1] ?? '');
   const written = element.dataset.rpFence ?? '```';
   const mark = written[0];
-  // Only a line with nothing else on it would end the block. Any other keeps the fence as it is.
-  const longest = Math.max(2, ...(text.match(mark === '~' ? /^ {0,3}~{3,}[ \t]*$/gm : /^ {0,3}`{3,}[ \t]*$/gm) ?? []).map((line) => line.trim().length));
+  // Lines that the file has in this block did not end it. How far a new one may be indented depends on what is around it.
+  const known = element.dataset.rpKnown?.split('\n') ?? [];
+  const longest = Math.max(2, ...endLines(text, mark).filter((line) => !known.includes(line)).map((line) => line.trim().length));
   const fence = mark.repeat(Math.max(written.length, longest + 1));
   return fence + info + (element.dataset.rpCr === undefined ? '\n' : '\r\n') + text + (text ? '\n' : '') + fence;
 }
@@ -793,9 +803,11 @@ function fencesIn(src, codes) {
     if (!open) continue;
     const [, lead, fence, info] = open;
     const start = i;
-    do i += 1; while (i < lines.length && !(new RegExp('^[ \\t>]*' + fence[0] + '{' + fence.length + ',}[ \\t\\r]*$')).test(lines[i]));
-    const text = codes[found.length] && codeOf(codes[found.length]).textContent.replace(/\n$/, '');
-    if (text === undefined || text.split('\n').map(plain).join('\n') !== lines.slice(start + 1, i).map(plain).join('\n')) return null;
+    const code = codes[found.length] && codeOf(codes[found.length]).textContent.replace(/\n$/, '').split('\n').map(plain).join('\n');
+    const ends = new RegExp('^[ \\t>]*' + fence[0] + '{' + fence.length + ',}[ \\t\\r]*$');
+    // A line that looks like the end may be code, so what is in between has to be the code.
+    do i += 1; while (i < lines.length && !(ends.test(lines[i]) && lines.slice(start + 1, i).map(plain).join('\n') === code));
+    if (code === undefined || (i === lines.length && lines.slice(start + 1).map(plain).join('\n') !== code)) return null;
     found.push({ fence, info, line: start, bare: !/^ {0,3}$/.test(lead) });
   }
   return found.length === codes.length ? found : null;
@@ -875,7 +887,7 @@ function patchedSource(info, next) {
   const middle = [];
   for (const line of now.slice(head, now.length - tail)) {
     if (line.trim() && !indents.has(indent(line))) return next;
-    middle.push(line.trim() ? indents.get(indent(line)) + line.trimStart() : line);
+    middle.push(line.trim() ? indents.get(indent(line)) + line.slice(indent(line).length) : line);
   }
   return [...source.slice(0, head), ...middle, ...source.slice(source.length - tail)].join('\n');
 }
@@ -1166,7 +1178,7 @@ function buildBlock(block) {
     element.dataset.rpInfo = fence ? fence[2] : '';
     // Undo keeps the page as HTML, which has no such character.
     if (fence?.[3]) element.dataset.rpCr = '';
-    if (fence) element.dataset.rpFence = fence[1];
+    if (fence) setFence(element, fence[1]);
   } else if (element.tagName === 'DIV' && block.kind !== 'table') {
     // Markup this version of the app does not know stays as it is.
     element.dataset.rpMd = block.src;
@@ -1222,7 +1234,8 @@ function prepare(element, src) {
     if (code.dataset.rpInfo === undefined) {
       if (fences) {
         const { fence, info, line, bare } = fences[i];
-        Object.assign(code.dataset, { rpFence: fence, rpInfo: info, rpFrom: info, rpLine: line });
+        Object.assign(code.dataset, { rpInfo: info, rpFrom: info, rpLine: line });
+        setFence(code, fence);
         if (bare) code.dataset.rpBare = '';
       } else {
         const language = /language-(\S+)/.exec((code.querySelector('code') ?? inner).className)?.[1] ?? '';
@@ -4967,7 +4980,8 @@ async function redrawCode(element) {
   if (id === undefined) delete made.dataset.rpId;
   else made.dataset.rpId = id;
   made.dataset.rpDrawn = markdown;
-  for (const name of ['rpFrom', 'rpLine', 'rpBare', 'rpGuess', ...(element.dataset.rpFrom === undefined ? [] : ['rpFence'])]) if (element.dataset[name] !== undefined) made.dataset[name] = element.dataset[name];
+  // In a list or quote, the block still has its place in the file, and the fence from there.
+  if (id === undefined) for (const name of ['rpFrom', 'rpLine', 'rpBare', 'rpGuess', 'rpFence', 'rpKnown']) if (element.dataset[name] === undefined) delete made.dataset[name]; else made.dataset[name] = element.dataset[name];
   element.replaceWith(made);
   past[past.length - 1] = snapshot();
   return made;
@@ -6367,7 +6381,7 @@ function takeIn(body) {
     // Code in it has its first lines where the new source has them.
     const [codes, places] = [mine, element].map((one) => [...one.querySelectorAll('[data-rp-info]')]);
     if (codes.length === places.length && !isCode(mine)) codes.forEach((code, i) => {
-      for (const name of ['rpInfo', 'rpFence', 'rpFrom', 'rpLine', 'rpBare', 'rpGuess']) if (places[i].dataset[name] === undefined) delete code.dataset[name]; else code.dataset[name] = places[i].dataset[name];
+      for (const name of ['rpInfo', 'rpFence', 'rpKnown', 'rpFrom', 'rpLine', 'rpBare', 'rpGuess']) if (places[i].dataset[name] === undefined) delete code.dataset[name]; else code.dataset[name] = places[i].dataset[name];
     });
     const info = blocksById.get(element.dataset.rpId);
     info.tag = mine.tagName;

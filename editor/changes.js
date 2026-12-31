@@ -53,7 +53,7 @@ function takeIn(body) {
     // Code in it has its first lines where the new source has them.
     const [codes, places] = [mine, element].map((one) => [...one.querySelectorAll('[data-rp-info]')]);
     if (codes.length === places.length && !isCode(mine)) codes.forEach((code, i) => {
-      for (const name of ['rpInfo', 'rpFence', 'rpFrom', 'rpLine', 'rpBare', 'rpGuess']) if (places[i].dataset[name] === undefined) delete code.dataset[name]; else code.dataset[name] = places[i].dataset[name];
+      for (const name of ['rpInfo', 'rpFence', 'rpKnown', 'rpFrom', 'rpLine', 'rpBare', 'rpGuess']) if (places[i].dataset[name] === undefined) delete code.dataset[name]; else code.dataset[name] = places[i].dataset[name];
     });
     const info = blocksById.get(element.dataset.rpId);
     info.tag = mine.tagName;

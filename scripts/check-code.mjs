@@ -7,7 +7,7 @@ import path from "node:path";
 import { sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
-const { redpen, work, send, run, size, press, open, until, expect, click, button, settled, end } = await editorCheck("code", 2);
+const { redpen, work, send, run, size, press, open, until, expect, click, button, settled, end } = await editorCheck("code", 4);
 const site = path.join(work, "site");
 const page = "content/pages/code.md";
 const file = path.join(site, page);
@@ -33,7 +33,7 @@ const LINES = [
   ["``` rust {1}  ", "``` zig {1}  ", '``` zig title="New \\"one\\"" {1}  '],
   ["~~~~cobol", "~~~~zig", '~~~~zig title="New \\"one\\""'],
 ];
-/** The same in lists and quotes: what is around the first line, the line, and what it becomes. Quotes show no titles. */
+/** The same in lists and quotes: what is around the first line, the line, and what it becomes. Quotes, and code four spaces in, show no titles. */
 const NESTED = [
   ["- one\n\n  ", 'rust title="a \\"b\\"" {1,3}', "\n  let x = 1;\n\n    y\n  ", "\n- two\n", 'zig title="a \\"b\\"" {1,3}', 'zig title="T" {1,3}'],
   ["1. one\n   ", "rust {1} linenos=table", "\n   let x = 1;\n   ", "\n\n   - deep\n\n     ```js\n     x\n     ```\n2. two\n", "zig {1} linenos=table", 'zig title="T" {1} linenos=table'],
@@ -43,6 +43,9 @@ const NESTED = [
   ["", "js {1}", "\n  x = '```' + '~~~~'\n", "\n\nend\n", "zig {1}", 'zig title="T" {1}'],
   ["- one\n\n  ", "js {1}", "\n  x = '```' + '~~~~'\n  ", "\n\nend\n", "zig {1}", 'zig title="T" {1}'],
   ["> ", "js {1}", "\n> x = '```' + '~~~~'\n> ", "\n>\n> more\n\nend\n", "zig {1}", null],
+  // Neither does a line that the file has here, whatever it looks like.
+  ["", "js {1}", "\n    ```\n    ~~~~\nx\n", "\n\nend\n", "zig {1}", 'zig title="T" {1}'],
+  ["10. one\n\n    ", "js {1}", "\n    \t```\n    \t~~~~\n    x\n    ", "\n\nend\n", "zig {1}", null],
   // Two blocks that are the same: the first one changes.
   ["- one\n\n  ", "rust {1}", "\n  let x = 1;\n  ", "\n- two\n\n  ```rust {1}\n  let x = 1;\n  ```\n", "zig {1}", 'zig title="T" {1}'],
 ].flatMap(([before, line, code, after, ...now]) => ["```", "~~~~"].map((fence) => [line, ...now].map((one) => one && before + fence + one + code + fence + after)));
@@ -70,6 +73,8 @@ try {
   fs.writeFileSync(file, source(lines));
   await open(site, page);
   await settled(page);
+  // Save sooner than for a person, so that the check does not wait for that after each change.
+  await run('const later = window.setTimeout; window.setTimeout = (does, wait, ...rest) => later(does, wait === 800 ? 100 : wait, ...rest);');
 
   // ---- The list -----------------------------------------------------------------------
   await choose(1);
@@ -150,9 +155,25 @@ try {
     }
     await write("Language", "zig");
     await becomes("language", language);
-    if (title) { await write("Title", "T"); await becomes("title", title); } else expect("no title in a quote", await run('return [...document.querySelectorAll("#details .block-settings label.field")].length'), 1);
+    if (title) { await write("Title", "T"); await becomes("title", title); } else expect("no field for a title that would not show", await run('return [...document.querySelectorAll("#details .block-settings label.field")].length'), 1);
     for (let n = title ? 2 : 1; n > 0; n--) { await sleep(60); await click('document.querySelector("#undo")'); }
     await becomes("Undo", was);
+  }
+
+  // ---- Code that would end its own block, as it is typed or pasted -----------------------------------------------
+  for (const [i, [before, lead, line]] of [["", "", "```"], ["", "", "\u00a0```"], ["- one\n\n  ", "  ", "\t```"], ["> ", "> ", "\t```"], ["> ", "> ", " \t```  "]].entries()) {
+    const at = `content/pages/ends-${i}.md`;
+    const now = () => fs.readFileSync(path.join(site, at), "utf8");
+    fs.writeFileSync(path.join(site, at), nest(`${before}\`\`\`js\n${lead}z\n${lead}\`\`\`\n\nend\n`));
+    await sleep(700);
+    await run(`location.hash = ${JSON.stringify("#" + at)}`);
+    await settled(at);
+    await choose(0);
+    await press("End", "End", 35);
+    for (const text of [line, "b"]) { await press("Enter", "Enter", 13); await send("Input.insertText", { text }); }
+    const wanted = nest(`${before}\`\`\`\`js\n${lead}z\n${lead}${line}\n${lead}b\n${lead}\`\`\`\`\n\nend\n`);
+    for (let n = 0; n < 60 && now() !== wanted; n++) await sleep(50);
+    expect(`a longer fence around ${JSON.stringify(before + line)}`, now(), wanted);
   }
 
   // ---- Indented code in a list has no first line, and may look like a fence -----------------------------------

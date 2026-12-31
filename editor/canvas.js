@@ -213,7 +213,7 @@ function buildBlock(block) {
     element.dataset.rpInfo = fence ? fence[2] : '';
     // Undo keeps the page as HTML, which has no such character.
     if (fence?.[3]) element.dataset.rpCr = '';
-    if (fence) element.dataset.rpFence = fence[1];
+    if (fence) setFence(element, fence[1]);
   } else if (element.tagName === 'DIV' && block.kind !== 'table') {
     // Markup this version of the app does not know stays as it is.
     element.dataset.rpMd = block.src;
@@ -269,7 +269,8 @@ function prepare(element, src) {
     if (code.dataset.rpInfo === undefined) {
       if (fences) {
         const { fence, info, line, bare } = fences[i];
-        Object.assign(code.dataset, { rpFence: fence, rpInfo: info, rpFrom: info, rpLine: line });
+        Object.assign(code.dataset, { rpInfo: info, rpFrom: info, rpLine: line });
+        setFence(code, fence);
         if (bare) code.dataset.rpBare = '';
       } else {
         const language = /language-(\S+)/.exec((code.querySelector('code') ?? inner).className)?.[1] ?? '';
