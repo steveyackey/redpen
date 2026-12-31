@@ -121,6 +121,21 @@ pub fn latest_today() -> str needs { std.sys.Clock } {
     std.time.format_date(std.time.at_offset(std.sys.Clock.wall(), 14 * 3600).date)
 }
 
+/// A line without a value for each field that posts of the site have.
+priv fn post_field_lines(fields: Vec<PostField>) -> str {
+    let out = ""
+    for f in fields {
+        if " title date draft tags description ".contains(" ${f.name} ") { continue }
+        let plain = !f.name.is_empty() && is_ascii_alpha(f.name.byte(0u64))
+        for i in 0..f.name.len() {
+            let b = f.name.byte(i)
+            if !is_ascii_alpha(b) && !is_ascii_digit(b) && b != '_' && b != '-' { plain = false }
+        }
+        out.push("${if plain { f.name.clone() } else { scaffold_yaml_quote(f.name) }}:\n")
+    }
+    out
+}
+
 pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOptions) -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
     let is_post = kind == "post"
     let is_doc = kind == "doc"
@@ -200,7 +215,7 @@ pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOption
         }
         "---\ntitle: $q\ndate: $date\ndraft: $draft_text\ndescription: $desc_q\norder: $order\n$tags_yaml\n---\n\n$placeholder\n"
     } else {
-        "---\ntitle: $q\ndate: $date\ndraft: $draft_text\n$tags_yaml\ndescription: $desc_q\n---\n\n$placeholder\n"
+        "---\ntitle: $q\ndate: $date\ndraft: $draft_text\n$tags_yaml\ndescription: $desc_q\n${if is_post { post_field_lines(cfg.post_fields) } else { "" }}---\n\n$placeholder\n"
     }
     let parent = parent_rel(rel).clone()
     let write_res: Result<bool, str> = try {

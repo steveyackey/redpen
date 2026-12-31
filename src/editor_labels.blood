@@ -43,6 +43,8 @@ priv fn field_catalog(p: Preview) -> Value {
             let .Map(fields) = d.extra else { continue }
             for key in fields.keys_view() {
                 let v = fields.lookup(key) ?? .Null
+                // `redpen new post` leaves fields for the writer to fill. They say nothing about the kind.
+                if v is .Null { continue }
                 let kind = match v {
                     .List(_) => "list",
                     .Bool(_) => "toggle",

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.31.0](https://github.com/steveyackey/redpen/compare/v0.30.1...v0.31.0) (2026-12-31)
+
+### Features
+
+* authors with photo and link, and fields that every post must have ([92a0eb6](https://github.com/steveyackey/redpen/commit/92a0eb61b105843231f77eab753375932172c9ac))
+
+### Bug Fixes
+
+* **editor:** an empty field of a site without post_fields stays plain text ([2d7addc](https://github.com/steveyackey/redpen/commit/2d7addcca6d2bc8e361ad34bb439607c7fb19d74))
+* keep the writer's capitals and commas, and let bylines take any words ([26aa169](https://github.com/steveyackey/redpen/commit/26aa169f8b9b3171da85d5fb937ce088e63773da))
+* leave the author field of other sites alone, and judge numbers alike ([d74bc09](https://github.com/steveyackey/redpen/commit/d74bc09b64b687429600e8a0fdae17a32e987f35))
+
 ## [0.30.1](https://github.com/steveyackey/redpen/compare/v0.30.0...v0.30.1) (2026-12-31)
 
 ### Bug Fixes

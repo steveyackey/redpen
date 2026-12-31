@@ -64,6 +64,15 @@ footer:
 logo: /logo.svg
 icon: /icon.svg
 my_own: kept
+authors:
+  - name: Bob
+    image: bob.png
+    url: /elsewhere/
+    role: Editor
+post_fields:
+  mine:
+    required: true
+    values: [7]
 redpen: 0.19.0
 """
 
@@ -100,9 +109,9 @@ drafts: true
 const PROMISE_TEMPLATES: str = """
 index: site page posts posts_by_year topics
 blog: page posts paginator
-post: page related series series_name has_series newer older
-page: page posts posts_by_year topics
-doc: page docs_nav prev_doc next_doc breadcrumbs languages hreflang shown_language shown_dir
+post: page related series series_name has_series newer older author_links
+page: page posts posts_by_year topics author_links
+doc: page docs_nav prev_doc next_doc breadcrumbs languages hreflang shown_language shown_dir author_links
 docs: page docs_nav docs_sections docs docs_count
 tags: page tags
 tag: page tag posts paginator
@@ -701,6 +710,11 @@ const PROMISED: str = r#"
   page.image_alt = "One"
   page.robots = "nosnippet"
   page.author = "Bob"
+  author_links[0].name = "Bob"
+  author_links[0].url = "/elsewhere/"
+  author_links[0].image = "/bob.png"
+  author_links[0].permalink = "https://all.example/team/elsewhere/"
+  author_links[0].role = "Editor"
   page.series[0].title = "Second"
   page.series[0].url = "/news/second/"
   page.series[1].title = "First"

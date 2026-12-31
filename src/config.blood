@@ -58,6 +58,11 @@ pub struct SiteConfig {
     pub lang: str
     /// The words of the theme and of generated pages.
     pub ui: Map<str, str>
+    /// The entries of `authors`, by name.
+    pub authors: Map<str, Value>
+    pub post_fields: Vec<PostField>
+    /// What is wrong with `post_fields`. Only `redpen check` asks.
+    pub post_fields_problems: Vec<str>
     /// `base_url` of the site, for the static files, when `base_url` is that of a language.
     pub files_url: str
     /// Why this redpen does not build the site, from the version in `redpen`, or empty.
@@ -112,6 +117,9 @@ pub fn default_config() -> SiteConfig {
         languages_idle: "",
         lang: "",
         ui: english_words(),
+        authors: Map.new(),
+        post_fields: Vec.new(),
+        post_fields_problems: Vec.new(),
         files_url: "",
         version_problem: "",
         raw: value_empty_map(),
@@ -170,6 +178,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     read_languages(root, mut cfg)?
     cfg.files_url = cfg.base_url.clone()
     read_texts(mut cfg)
+    cfg.post_fields = read_post_fields(value_get(cfg.raw, "post_fields"), cfg.authors, mut cfg.post_fields_problems)
     cfg
 }
 

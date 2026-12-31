@@ -2,7 +2,7 @@
 title: "Template context"
 description: "Every variable redpen makes available to templates: site, page, docs navigation, posts, tags, topics, paginator, related posts, series, and search entries."
 order: 5
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
 Every template render starts with `site` and `page`. Depending on the template, redpen adds lists and maps such as `posts`, `docs_nav`, `tags`, `topics`, `paginator`, `related`, and `search_entries`. Missing variables resolve to `Null` and print empty.
@@ -86,7 +86,8 @@ Post summary lists (`posts`, `related`, `series`, `newer`, `older`, `posts_by_ye
 ```text
 {title, description, slug, url, permalink, excerpt,
  date, date_iso, date_rfc3339, date_rfc822, date_human,
- reading_time, word_count, draft, tags, tag_links, categories, kind}
+ reading_time, word_count, draft, tags, tag_links,
+ author_links, categories, kind}
 ```
 
 `prev_doc` and `next_doc` use the same summary shape (with `kind: "doc"`). The pages in `docs_nav` have [their own shape](#docs-navigation).
@@ -190,6 +191,14 @@ On docs pages of a site with [`docs_versions`](../guides/versions.md), `page` ha
 | `newer_docs` | map | The item of the current version, only on pages of older ones |
 
 An item is `{name, url, current, latest, same_page}`. `url` is the address of the same page in that version. When it doesn't have the page, `same_page` is `false` and `url` is that of its first page. `current` marks the version of this page, and `latest` the first in the list. On an old page, `page.permalink` is the address of the current page if there is one, so the canonical link is right.
+
+### Authors
+
+`author_links` stands beside `page` on every page from a Markdown file, and each item of a post list has its own as `post.author_links`: a list of `{name, url, image, permalink}` with who wrote it, or else the `author` of the site. `url` and `image` come from [`authors`](site-config.md#authors), with any other keys there, and are empty for a name that isn't in it. `permalink` is `url` with the domain.
+
+```html
+{% for a in author_links %}<a href="{{ a.url }}">{{ a.name }}</a>{% endfor %}
+```
 
 ### Languages
 

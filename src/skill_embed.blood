@@ -104,7 +104,7 @@ pub fn embedded_skill_files() -> Vec<SkillFile> {
 | `redpen build [DIR] [-o OUT] [--drafts] [--hooks] [--json]` | Build a site (default `.`; output defaults to `<DIR>/public`) |
 | `redpen serve [DIR] [-o/--out OUT] [-p/--port 8080] [--drafts] [--hooks] [--json]` | Live preview from memory with hot reload; writes nothing. Edits show on save, build errors show in the browser, `X-Redpen-Source` names the Markdown file. `-o OUT` builds once and serves those exact files instead |
 | `redpen edit [DIR] [-p/--port 8080] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] [--hooks] [--json]` | Visual editor for people, on `127.0.0.1`; saves plain Markdown. Also arranges docs sections and changes several pages at once, with undo. In a sandbox whose port is forwarded to a web address, pass `--allowed-hosts <name>` (or `.suffix`) and give the user the printed sign-in link. Agents should edit the files directly: an open editor picks the change up |
-| `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output; broken links and misspelled code languages are warnings; `problems` in `--json` lists the links |
+| `redpen check [DIR] [--json]` | Validate config, templates, and content (including docs) without writing output; it fails for posts that break `post_fields`; broken links and misspelled code languages are warnings; `problems` in `--json` lists the links |
 | `redpen audit [DIR] [-o OUT] [--strict] [--json]` | Audit existing built HTML output (`--strict` fails on warnings too): one `<h1>`, meta description, canonical (except 404), JSON-LD parses, no stray executable `<script>`, internal links/fragments/duplicate ids; `{ok, files, links_checked, problems, warnings}`; non-zero exit on problems |
 | `redpen search <query> [DIR] [--json] [--kind post\|page\|doc] [--tag TAG] [--limit N]` | Search content locally without building; ranking title > headings > tags > description > body; `--json` → `{query, count, results}`; exits 0 on empty |
 | `redpen new DIR [--json]` | Scaffold a starter site (`search_ui: true`, starter docs section, `AGENTS.md`, `CLAUDE.md`, authoring notes) |
@@ -176,10 +176,32 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--jso
 | `image`, `image_alt` | `""` | Social card for pages without their own |
 | `allow_raw_html` | `false` | Raw HTML in all Markdown for this build (security: trusted content only; prefer per-page `raw_html: true`/shortcodes) |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
+| `authors` | none | People who write posts; see [Authors and required fields](#authors-and-required-fields) |
+| `post_fields` | none | Fields that every post has, which are required, and what they may be; see the same part |
 
 Unknown keys are preserved and exposed to templates as `site.<key>`.
 
 The keys that set the look (`theme`, `nav`, `links`, `footer`, `logo`, `icon`) are in **Change the look** in `SKILL.md`.
+
+## Authors and required fields
+
+```yaml
+authors:
+  - name: Ann Lee               # as posts write it: author: Ann Lee, or [Ann Lee, Bob Ray]
+    image: /images/ann.jpg      # optional, like url; other keys are for templates
+    url: /about/ann/
+post_fields:                    # posts only, not pages or docs
+  author:
+    required: true              # its values are the names in authors
+  category:
+    required: true
+    values: [News, Guides]
+```
+
+- `redpen check` fails for a published post that breaks these rules, and names up to five files for each fault. `build`, `serve`, and `edit` go on without a word, so run `check` before you finish, and have the deploy workflow run it before `build`.
+- When `check` says that a value is missing, look for it in the post or ask. Don't make up an author, and don't take a rule out of `site.yaml` to get a `check` through.
+- `redpen new post` writes an empty line for each field: fill it.
+- When a site gets such a rule later, all older posts have to follow it. Find out what they have before you add it.
 
 ## Hooks
 
@@ -248,6 +270,7 @@ tag: "AI"                           # optional singular tag; appended to tags if
 readTime: 4                         # arbitrary extra exposed as page.readTime
 tagColor: "#6b5bd2"                 # arbitrary extra exposed as page.tagColor
 raw_html: true                      # opt-in raw HTML for THIS trusted document (default false)
+author: "Ann Lee"                   # or a list; default site.author. Photo and link come from `authors` in site.yaml
 list_posts: true                    # page gets `posts` + `posts_by_year` (e.g. archive pages)
 ---
 ```
@@ -265,6 +288,8 @@ llms: false                         # omit from llms outputs
 search: false                       # omit from search-index.json and /search/
 raw_html: true                      # opt-in raw HTML for this trusted doc (or site allow_raw_html: true)
 ```
+
+A site can make fields required on posts, or allow only some values: look for `post_fields` in `site.yaml`.
 
 Any other key is there for templates as `page.<key>`, lists and maps too. Text that a template prints, from there or its own, is not in search, the Markdown copies, or `llms*.txt`, so put what readers must find in the body or the `description`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Fenced code takes a title: ```` ```toml title="file.toml" ````. For anything that Markdown can't do, use [shortcodes and components](shortcodes.md), not raw HTML. Write `<!-- more -->` to mark the end of the excerpt source.
 
@@ -347,6 +372,7 @@ A site can be in several languages. `languages: [en, de]` in `site.yaml` lists t
 - **Cards:** `{{< cards >}}` wrapping `{{< link-card … >}}` and/or `{{< card … >}}…{{< /card >}}`; a Markdown link remains fine for simple lists.
 - **Fence titles:** Starlight/Expressive Code ` ```toml title="file.toml" ` works directly (`.code-frame`/`.code-title`); bold code labels above fences are no longer needed.
 - **Frontmatter:** singular `tag` merges into `tags`; extras like `readTime`/`tagColor` are available as `page.*`; set `list_posts: true` + `template: archive.html` for an archive; configure `topics` in `site.yaml` for topic hubs.
+- **Several authors** (WordPress above all): put the display name in `author` of each post, and the people in `authors` in `site.yaml`; see `configuration.md`. Set the fields that every post must have in `post_fields` before you convert, and `redpen check` lists the posts where something got lost.
 - **Docs sections without `index.md`** now render in nav with a derived title and link their first visible doc (no broken `/docs/<section>/` breadcrumbs); add a hidden section `index.md` for a custom `section_title` or route. `section_order` may also be set on a doc.
 - **Homepage** is included in search/llms (no need to duplicate overview content). **Drafts** never leak into production outputs.
 - **Redirects:** put the old rules in `static/_redirects`. `check` and `audit` read `*` and `:name` in them, so links to old addresses pass; a rule for `/*` does not count.
@@ -627,7 +653,8 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 
 - `site`: every `site.yaml` key plus `title`, `description`, `base_url`, `url`, `author`, `language`, `blog_path`, `blog_title`, `docs_path`, `feed_url` (absolute, or empty), `has_docs`, `docs_url`, `docs_title`, `search_index`, `search_ui`, `toc`, `allow_raw_html`, `topics` (list when configured).
 - `page`: frontmatter extras plus `title`, `description`, `slug`, `url` (root-relative, trailing slash), `permalink` (absolute), `content` (trusted HTML, Raw), `excerpt`, `date_iso`, `date_rfc3339`, `date_rfc822`, `date_human`, `updated` (ISO or empty), `reading_time`, `word_count`, `draft`, `kind` (`"post"`/`"page"`/`"doc"`), `is_post`, `tags`, `tag_links` (`{name, slug, url}`), `categories`, `markdown_url` (`/blog/<slug>/index.md` or empty), `source`, `toc`, `toc_html` (Raw), `has_toc`; docs pages add `is_doc`, `doc_section`, `doc_section_title`, `order`, `breadcrumbs` (`[{title, url}]`). Arbitrary extras (`readTime`, `tagColor`, …) stay on `page.<key>`.
-- `posts`: post summaries on `index.html`, `blog.html`, `tag.html`, and `list_posts: true` pages (paginated subset on blog/tag; all published posts on `list_posts` pages): `title`, `description`, `slug`, `url`, `permalink`, `excerpt`, `date_*`, `reading_time`, `word_count`, `draft`, `tags`, `tag_links`, `categories`, `kind`.
+- `posts`: post summaries on `index.html`, `blog.html`, `tag.html`, and `list_posts: true` pages (paginated subset on blog/tag; all published posts on `list_posts` pages): `title`, `description`, `slug`, `url`, `permalink`, `excerpt`, `date_*`, `reading_time`, `word_count`, `draft`, `tags`, `tag_links`, `author_links`, `categories`, `kind`.
+- `author_links`: beside `page`, not in it: who wrote the page, or `site.author`; `{name, url, image, permalink}` and the other keys of their entry in `authors`. `url` and `image` can be empty. Items of post lists have their own.
 - `posts_by_year`: `{year, posts: [summaries]}` list on home, `list_posts: true` pages, and archive pages; years desc, posts newest-first.
 - `topics`: `{name, slug, url, count, tags}` list on home, `list_posts: true` pages, and `/topics/` (`topics.html`); `topic` on `/topics/<slug>/` (`topic.html`) `{name, slug, url, count, tags}` plus filtered `posts`.
 - `paginator`: on paginated blog/tag pages — see below.
