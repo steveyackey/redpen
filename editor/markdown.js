@@ -340,7 +340,8 @@ function codeMarkdown(element) {
   const info = element.dataset.rpInfo ?? (/language-(\S+)/.exec(codeOf(element).className)?.[1] ?? '');
   const written = element.dataset.rpFence ?? '```';
   const mark = written[0];
-  const longest = Math.max(2, ...(text.match(mark === '~' ? /~{3,}/g : /`{3,}/g) ?? []).map((run) => run.length));
+  // Only a line with nothing else on it would end the block. Any other keeps the fence as it is.
+  const longest = Math.max(2, ...(text.match(mark === '~' ? /^ {0,3}~{3,}[ \t]*$/gm : /^ {0,3}`{3,}[ \t]*$/gm) ?? []).map((line) => line.trim().length));
   const fence = mark.repeat(Math.max(written.length, longest + 1));
   return fence + info + (element.dataset.rpCr === undefined ? '\n' : '\r\n') + text + (text ? '\n' : '') + fence;
 }

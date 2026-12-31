@@ -39,6 +39,10 @@ const NESTED = [
   ["1. one\n   ", "rust {1} linenos=table", "\n   let x = 1;\n   ", "\n\n   - deep\n\n     ```js\n     x\n     ```\n2. two\n", "zig {1} linenos=table", 'zig title="T" {1} linenos=table'],
   ["> hi\n>\n> ", 'rust title="a" {1}', "\n> let x = 1;\n> ", "\n>\n> more\n", 'zig title="a" {1}', null],
   ['{{< callout type="note" >}}\n- one\n\n  ', "rust {1}", "\n  let x = 1;\n  ", "\n{{< /callout >}}\n", "zig {1}", 'zig title="T" {1}'],
+  // Marks inside a line of the code end nothing, so the fence stays as long as it is.
+  ["", "js {1}", "\n  x = '```' + '~~~~'\n", "\n\nend\n", "zig {1}", 'zig title="T" {1}'],
+  ["- one\n\n  ", "js {1}", "\n  x = '```' + '~~~~'\n  ", "\n\nend\n", "zig {1}", 'zig title="T" {1}'],
+  ["> ", "js {1}", "\n> x = '```' + '~~~~'\n> ", "\n>\n> more\n\nend\n", "zig {1}", null],
   // Two blocks that are the same: the first one changes.
   ["- one\n\n  ", "rust {1}", "\n  let x = 1;\n  ", "\n- two\n\n  ```rust {1}\n  let x = 1;\n  ```\n", "zig {1}", 'zig title="T" {1}'],
 ].flatMap(([before, line, code, after, ...now]) => ["```", "~~~~"].map((fence) => [line, ...now].map((one) => one && before + fence + one + code + fence + after)));
@@ -136,6 +140,14 @@ try {
     await run(`location.hash = ${JSON.stringify("#" + at)}`);
     await settled(at);
     await choose(0);
+    // Away and back: the block is colored again when the caret leaves it.
+    if (was.endsWith("end\n")) {
+      const end = await run('const f = document.querySelector("#page"), a = f.getBoundingClientRect(), r = [...f.contentDocument.querySelectorAll("[data-rp-root] > p")].at(-1).getBoundingClientRect(); return { x: a.x + r.x + 10, y: a.y + r.y + r.height / 2 }');
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...end, button: "left", clickCount: 1 });
+      await until("the details of the block are gone", 'return !document.querySelector("#details .block-settings")');
+      await sleep(300);
+      await choose(0);
+    }
     await write("Language", "zig");
     await becomes("language", language);
     if (title) { await write("Title", "T"); await becomes("title", title); } else expect("no title in a quote", await run('return [...document.querySelectorAll("#details .block-settings label.field")].length'), 1);

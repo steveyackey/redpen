@@ -735,7 +735,7 @@ async function redrawCode(element) {
   if (id === undefined) delete made.dataset.rpId;
   else made.dataset.rpId = id;
   made.dataset.rpDrawn = markdown;
-  for (const name of ['rpFrom', 'rpLine', 'rpBare', 'rpGuess']) if (element.dataset[name] !== undefined) made.dataset[name] = element.dataset[name];
+  for (const name of ['rpFrom', 'rpLine', 'rpBare', 'rpGuess', ...(element.dataset.rpFrom === undefined ? [] : ['rpFence'])]) if (element.dataset[name] !== undefined) made.dataset[name] = element.dataset[name];
   element.replaceWith(made);
   past[past.length - 1] = snapshot();
   return made;
