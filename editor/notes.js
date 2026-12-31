@@ -8,8 +8,8 @@ const NOTE_STYLE = `
   .rp-note > div > p { margin-bottom: .5rem; }
   .rp-note-mark { min-width: 1.25em; text-align: end; opacity: .7; user-select: none; cursor: default; }
   .rp-note-mark:not(.rp-loose)::after { content: '.'; }
-  [data-rp-root] rp-inline[data-rp-note] sup { padding: 0 .1em; color: #d3202f; line-height: 0; }
-  .rp-loose { text-decoration: underline wavy #d3202f; }
+  [data-rp-root] rp-inline[data-rp-note] sup { padding: 0 .1em; color: light-dark(#c81e2c, #ff8a90); line-height: 0; }
+  .rp-loose { text-decoration: underline wavy light-dark(#c81e2c, #ff8a90); }
 `;
 
 const noteKey = (name) => name.toLowerCase();
@@ -108,7 +108,8 @@ function insertNote() {
   const { startContainer: node, startOffset: at } = range;
   // The space that was typed before the command goes on after the number.
   if (node.nodeType === 3 && /[^\s\xa0\u{200b}][ \xa0]$/u.test(node.data.slice(0, at))) {
-    if (/^[ \xa0]/.test(node.data.slice(at))) node.deleteData(at - 1, 1);
+    // Before other text or another number, it was only there for the command.
+    if (/^[ \xa0]/.test(node.data.slice(at)) || (at === node.length && node.nextSibling && node.nextSibling.nodeName !== 'BR')) node.deleteData(at - 1, 1);
     range.setStart(node, at - 1);
     range.collapse(true);
   }
@@ -140,17 +141,28 @@ function caretBehind(piece) {
 }
 
 /** The Markdown in a note. */
-const noteText = (note) => regionMarkdown(hostOf(note), '', '').trim();
+const noteText = (note) => note.dataset.rpText ?? regionMarkdown(hostOf(note), '', '').trim();
 
-/** Write another text into a note. */
-async function fillNote(note, text) {
-  const body = text.trim() ? await rendered(text) : { blocks: [] };
-  if (!note.isConnected) return false;
-  const inner = buildBlocks(body.blocks.filter((block) => block.kind !== 'note'));
-  for (const old of blocksIn(hostOf(note))) old.remove();
-  hostOf(note).append(...(inner.length ? inner : [emptyParagraph()]));
-  changed();
-  return true;
+/** Show what was written for a note: `data-rp-text` is its Markdown until then. */
+async function drawNote(note, quiet = false) {
+  const text = note.dataset.rpText;
+  if (text === undefined) return;
+  let { blocks } = text ? await rendered(text) : { blocks: [] };
+  // A note can't start another one. Such a line is text.
+  if (blocks.some((block) => block.kind === 'note')) ({ blocks } = await rendered(text.replace(/^( {0,3})\[\^(?=[^\]\s]+\]:)/gm, '$1\\[^')));
+  if (!root?.contains(note) || note.dataset.rpText !== text) return;
+  const before = blockMarkdown(note);
+  delete note.dataset.rpText;
+  const inner = buildBlocks(blocks);
+  const host = hostOf(note);
+  const inside = host.contains(selection().anchorNode);
+  for (const old of blocksIn(host)) old.remove();
+  host.append(...(inner.length ? inner : [emptyParagraph()]));
+  if (inside) placeCaret(host.lastElementChild, true);
+  numberNotes();
+  if (!quiet) remember();
+  // The file has the text already, so there is nothing to save, which would keep someone from leaving the page.
+  if (blockMarkdown(note) !== before) canvas.onChange();
 }
 
 /** Take a number out, and its note too when no other number leads there. */
@@ -188,20 +200,21 @@ function notesFor(box) {
 function fitNotes(elements) {
   const box = page.createElement('div');
   box.append(...elements);
-  const taken = noteNames().map(noteKey);
+  // A new name is one that neither the page nor what is pasted has.
+  const taken = [...noteNames().map(noteKey), ...[...notePieces(box), ...noteBlocks(box)].map((one) => noteKey(one.dataset.rpNote))];
   const fresh = [];
   for (const note of noteBlocks(box)) {
     const key = noteKey(note.dataset.rpNote);
-    const mine = noteBlocks().find((one) => noteKey(one.dataset.rpNote) === key);
-    if (mine && noteText(mine) === noteText(note)) { note.remove(); continue; }
-    if (mine) {
+    const here = noteBlocks().find((one) => noteKey(one.dataset.rpNote) === key);
+    if (here && noteText(here) === noteText(note)) { note.remove(); continue; }
+    if (here) {
       const name = freeName(taken);
       for (const one of [note, ...notePieces(box)]) if (noteKey(one.dataset.rpNote) === key) renameNote(one, name);
       taken.push(noteKey(name));
       const info = blocksById.get(note.dataset.rpId);
       if (info) info.pristine = null;
       for (const one of box.querySelectorAll('[data-rp-id]')) if (one.contains(note) || notePieces(one).length) { const own = blocksById.get(one.dataset.rpId); if (own) own.pristine = null; }
-    } else taken.push(key);
+    }
     if (note.parentElement === box) { note.remove(); fresh.push(note); }
   }
   return { elements: [...box.children], notes: fresh };

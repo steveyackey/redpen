@@ -650,6 +650,7 @@ function restore(step) {
   for (const node of root.querySelectorAll('.rp-picked, .rp-new')) node.classList.remove('rp-picked', 'rp-new');
   memory.write(step.extra);
   numberNotes();
+  for (const note of noteBlocks()) drawNote(note, true).catch(() => {});
   typing = 0;
   putCaret(step.caret);
   canvas.onSelect(null);

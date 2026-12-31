@@ -7,7 +7,7 @@ import path from "node:path";
 import { sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
-const { redpen, work, failures, send, on, run, size, press, open, until, expect, click, row, button, settled, end } = await editorCheck("footnotes", 2);
+const { redpen, work, failures, send, on, run, size, press, open, until, expect, click, row, button, settled, end } = await editorCheck("footnotes", 3);
 const site = path.join(work, "site");
 const HEAD = "---\ntitle: Notes\n---\n\n";
 const file = (name) => path.join(site, "content/pages", name);
@@ -184,6 +184,81 @@ try {
   await type("In a list");
   await enter();
   await says("in a heading and a list", "## Kappa[^1]\n\n- Item[^2]\n\n[^1]: On a heading\n\n[^2]: In a list\n");
+
+  // ---- The box is open, and something else happens (nobody's text gets lost) --------------------------------------
+  const theirs = HEAD.replace("Notes", "Other") + "Other words[^1].\n\n[^1]: Theirs.\n\n[^2]: Alone.\n";
+  const rewrite = async (text) => { await clickNumber(0); await writing(); await run(`${box}.select()`); await type(text); };
+  let turn = 0;
+  for (const [way, leave] of [["a click in the list", () => click(row("Other"))], ["the address", () => run('location.hash = "#content/pages/other.md"; return 1')]]) {
+    fs.writeFileSync(file("other.md"), theirs);
+    await start(`Lambda${++turn}[^1] x.\n\n[^1]: Old.\n`);
+    await rewrite("Typed");
+    await leave();
+    await settled("content/pages/other.md");
+    expect("the box is closed after " + way, await run(`return !!${box}?.checkVisibility()`), false);
+    await sleep(400);
+    await says("the note is saved, by " + way, `Lambda${turn}[^1] x.\n\n[^1]: Typed\n`);
+    await says("the other page stays, by " + way, theirs, "other.md");
+    await click(row("Notes"));
+    await settled("content/pages/notes.md");
+  }
+  await start("Mu y.\n");
+  await caret("Mu");
+  await insert();
+  await click(row("Other"));
+  await settled("content/pages/other.md");
+  await sleep(400);
+  await says("an empty footnote is gone after leaving", "Mu y.\n");
+  await says("the other page keeps its note", theirs, "other.md");
+  await click(row("Notes"));
+  await settled("content/pages/notes.md");
+
+  await start("Nu[^1] x.\n\n[^1]: Old.\n");
+  await rewrite("Typed");
+  await click('document.querySelector("#markdown")');
+  await says("the note is saved before Markdown opens", "Nu[^1] x.\n\n[^1]: Typed\n");
+  expect("the note in Markdown", await until("the source", 'const one = document.querySelector("#source"); return one.checkVisibility() && one.value.split("\\n\\n").at(-1)'), "[^1]: Typed\n");
+  await click('document.querySelector("#visual")');
+  await until("the page again", `${FRAME} return root?.querySelector("rp-inline[data-rp-note]")`);
+
+  await start("Xi[^1] x.\n\n[^1]: Old.\n");
+  await rewrite("Typed");
+  await says("saved while the box is open", "Xi[^1] x.\n\n[^1]: Typed\n");
+  fs.writeFileSync(file("notes.md"), HEAD + "Xi[^1] x changed.\n\n[^1]: Typed\n");
+  await until("the change from outside", `${FRAME} return root.textContent.includes("changed")`);
+  await type(" on");
+  await enter();
+  await says("typed on after a change from outside", "Xi[^1] x changed.\n\n[^1]: Typed on\n");
+
+  await rewrite("See");
+  await press("Enter", "Enter", 13, 8);
+  await type("[^2]: more");
+  await enter();
+  await says("a line like a note is text", "Xi[^1] x changed.\n\n[^1]: See\n    \\[^2]: more\n");
+
+  // ---- Right before another number --------------------------------------------------------------------------------------
+  await start("Pi[^1] x.\n\n[^1]: Old.\n");
+  await caret("Pi");
+  await insert();
+  await type("New");
+  await enter();
+  await says("a number before a number", "Pi[^2][^1] x.\n\n[^1]: Old.\n\n[^2]: New\n");
+
+  // ---- Two notes at once, and names that look like Markdown ------------------------------------------------------------
+  await start("Omi one[^1] two[^2] end.\n\n[^1]: N-one.\n[^2]: N-two.\n");
+  await caret("Omi", " end");
+  await chord("c", "copy");
+  await click(row("Other"));
+  await settled("content/pages/other.md");
+  await caret(" words");
+  await chord("v", "paste");
+  await says("two notes, one with a name that is taken", HEAD.replace("Notes", "Other") + "Other words one[^3] two[^4] end[^1].\n\n[^1]: Theirs.\n\n[^2]: Alone.\n\n[^3]: N-one.\n\n[^4]: N-two.\n", "other.md");
+  await click(row("Notes"));
+  await settled("content/pages/notes.md");
+  await start("Rho [^*] b[^*] [^*foo*] [^`foo`] end\n\n[^*]: Star.\n");
+  await caret("Rho");
+  await type("x");
+  await says("names stay as they are", "Rhox [^*] b[^*] \\[^*foo*] \\[^`foo`] end\n\n[^*]: Star.\n");
 
   expect("errors in the page", errors, []);
 } catch (error) {

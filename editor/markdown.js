@@ -412,7 +412,12 @@ function plainBlock(element, context = {}) {
   if (element.dataset.rpOpen !== undefined) {
     const info = blocksById.get(element.dataset.rpId) ?? {};
     // Below its first line, a footnote is indented.
-    if (element.dataset.rpNote !== undefined) return element.dataset.rpOpen.replace(/:$/, info.first ? ':' : ': ') + regionMarkdown(hostOf(element), info.first ?? '', '', context).replace(/\n(?=[^\r\n])/g, '\n    ');
+    if (element.dataset.rpNote !== undefined) {
+      const written = element.dataset.rpText;
+      const mark = element.dataset.rpOpen.trimEnd();
+      const text = written === undefined ? regionMarkdown(hostOf(element), info.first ?? '', '', context) : written;
+      return (written === undefined && info.first ? mark : mark + ' ') + text.replace(/\n(?=[^\r\n])/g, '\n    ');
+    }
     return element.dataset.rpOpen + regionMarkdown(hostOf(element), info.first ?? '\n', info.tail ?? '\n', context) + element.dataset.rpClose;
   }
   if (isCode(element)) return codeMarkdown(element);

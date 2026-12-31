@@ -100,9 +100,9 @@ Plain pages load fast.[^1] They also last.[^archive]
 
 The page shows numbers in the order of the text, whatever the names in the file are, so you never have to renumber. The notes stand at the end of the page, each with a link back to its number. The same `[^1]` can be used several times.
 
-A `[^1]` without a note stays as you wrote it, and a note without a number is not shown. `redpen check` tells you about both.
+A `[^1]` without a note stays as you wrote it, and a note without a number is not shown. `redpen check` tells you about both. In code, in the text of a link, and after a backslash (`\[^1]`), it is only text.
 
-Excerpts and search have the text without the numbers; search also finds the words of the notes. Notes work inside callouts and other components, and a component works in a note. In [`redpen edit`](editor.md#footnotes), type `/footnote`.
+Excerpts and search have the text without the numbers; search also finds the words of the notes. Notes work inside callouts and other components, and a component works in a note. In [`redpen edit`](editor.md#write), type `/footnote`.
 
 ## Excerpts and reading time
 
