@@ -327,9 +327,9 @@ A site can be in several languages. `languages: [en, de]` in `site.yaml` lists t
 3. `redpen check` lists docs that are missing, and translations whose original changed. After you brought one up to date, set `translation_of` to the value in the message. Don't set it without reading what changed.
 
 - Docs that are not translated show the original with a note; posts and pages are left out. So translate the pages that matter first, and don't copy pages without translating them.
-- When you rename an original, rename its translations in the same way. When you change its text, tell the person which translations are now behind, or update them too.
+- When you rename an original, rename its translations in the same way. A translation needs no `order`: it stands where its original does. When you change its text, tell the person which translations are now behind, or update them too.
 - `ui` in either `site.yaml` changes a word of the theme, such as `ui: {search: Find}`, and gives the words of a language that redpen has none for; `check` says when it has none.
-- `redpen search --language de` and `redpen remove` with the full path work on translations. The visual editor does not edit them yet.
+- `redpen search --language de` and `redpen remove` with the full path work on translations. In `redpen edit`, a person picks the language above the page list, translates with the original beside the page, and chooses **Up to date** when the original changed.
 
 ## Blog: tags, archive, topics
 

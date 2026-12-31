@@ -274,7 +274,8 @@ function deleteSection(slug) {
   const keep = h('input', { type: 'radio', name: 'pages', checked: true });
   const drop = h('input', { type: 'radio', name: 'pages' });
   const links = h('p', { className: 'muted', hidden: true });
-  linksLost(pages).then((text) => { links.textContent = text; show(); }, () => {});
+  let along = false;
+  linksLost(pages).then((lost) => { links.textContent = lost.text; ({ along } = lost); show(); }, () => {});
   const show = () => { links.hidden = !drop.checked || !links.textContent; select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
   keep.addEventListener('change', show);
   drop.addEventListener('change', show);
@@ -285,7 +286,7 @@ function deleteSection(slug) {
   ], 'Delete section', () => {
     if (keep.checked && (select.value === ' ' || !select.selectedOptions[0])) return CHOOSE;
     if (keep.checked) mergeInto(slug, select.value, 'Deleted');
-    else arrange('section', { action: 'trash', section: slug, pages }, () => 'Deleted “' + old + '”. Its pages are in the trash.');
+    else arrange('section', { action: 'trash', section: slug, pages, along }, () => 'Deleted “' + old + '”. Its pages are in the trash.');
     return undefined;
   }, { danger: true });
 }

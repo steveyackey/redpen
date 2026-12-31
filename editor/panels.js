@@ -309,6 +309,8 @@ let drawnFor;
 let stale = false;
 $('details').addEventListener('change', (event) => { if (stale) event.stopPropagation(); }, true);
 
+const sidebarName = (text) => labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) }));
+
 function drawAll(panel, doc) {
   if (!doc) return panel.replaceChildren();
   const block = drawBlock();
@@ -349,7 +351,8 @@ function drawAll(panel, doc) {
   }
   // These have a control further down or beside another.
   for (const name of declared) if (!['slug', 'aliases', 'series_order'].includes(name) && !main.some((control) => control.dataset.field === name)) main.push(otherField(name, true));
-  if (kind === 'doc') {
+  // Where a page stands is for all languages, and changes in the main one.
+  if (kind === 'doc' && app.language) main.push(sidebarName(text)); else if (kind === 'doc') {
     const base = app.collection('doc');
     const here = doc.path.slice(base.length + 1).split('/').slice(0, -1).join('/');
     const folders = [...new Set(['', ...app.site.sections.map((section) => section.slug), here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])];
@@ -358,7 +361,7 @@ function drawAll(panel, doc) {
       main.push(labelled('Section', h('select', { onchange: (event) => placePage(doc.path, event.target.value, null).then((moved) => { if (!moved) drawDetails(); }) },
         folders.map((folder) => h('option', { value: folder, selected: folder === here }, name(folder))))));
     }
-    main.push(labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) })));
+    main.push(sidebarName(text));
     const there = movableIn(here);
     const at = there.indexOf(doc.path);
     if (at >= 0 && there.length > 1) main.push(h('div', { className: 'moves', role: 'group', 'aria-label': 'Place in the section' },
@@ -367,13 +370,15 @@ function drawAll(panel, doc) {
     main.push(h('details', { className: 'fold' }, h('summary', {}, 'Order number'), h('input', { type: 'number', min: 0, 'aria-label': 'Order number', value: text('order'), onchange: (event) => app.set('order', event.target.value === '' ? null : Number(event.target.value)) })));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
-    main.push(named('slug', labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url))));
+    main.push(named('slug', labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, addressOf(doc)))));
   }
   if ((Array.isArray(fields.aliases) && fields.aliases.length) || declared.includes('aliases')) main.push(named('aliases', list('aliases', 'Old addresses')));
 
   const others = Object.keys(fields).filter((name) => !declared.includes(name)).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
     // Sections change places in the page list.
-    .filter((name) => name !== 'section_order' || !isIndex(doc.path));
+    .filter((name) => name !== 'section_order' || !isIndex(doc.path))
+    // The line above the page and its button are about this one.
+    .filter((name) => name !== 'translation_of' || !doc.original);
   const add = h('button', { className: 'quiet', onclick: (event) => {
     const known = { ...Object.fromEntries(Object.entries(app.site.fields).filter(([, field]) => field.custom && field.kind !== 'map').map(([name, field]) => [name, field.kind])), ...KNOWN_FIELDS };
     openMenu([
@@ -382,7 +387,7 @@ function drawAll(panel, doc) {
     ], event.target.getBoundingClientRect());
   } }, 'Add a field');
 
-  panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main),
+  panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main), doc.languages ? languageRows(doc) : null,
     h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map((name) => otherField(name)), add),
     h('section', {}, h('button', { className: 'quiet danger', onclick: () => app.trash() }, 'Move to trash'))].filter(Boolean));
   markFields();
@@ -464,7 +469,7 @@ async function imageSize(input, line) {
   try { draw(await request('image?url=' + encodeURIComponent(decodeURI(url)))); } catch { /* The size is only a hint. */ }
 }
 
-const pictureUrl = (src) => new URL(src, new URL(app.doc?.url || '/', location.origin)).href;
+const pictureUrl = (src) => new URL(src, new URL(addressOf(app.doc) || '/', location.origin)).href;
 
 function imageInput(value, onChange) {
   const [input, known] = suggestInput({ value, placeholder: '/images/photo.jpg', spellcheck: false, onchange: (event) => { show(); onChange(event.target.value); } }, app.site.images);
@@ -805,6 +810,7 @@ function markdownSettings(element) {
 
 /** A dialog with a form. submit may return a message that keeps it open. */
 function ask(title, content, action, submit, options = {}) {
+  const [label, run] = options.other ?? [];
   const dialog = $('dialog');
   const problem = h('p', { className: 'problem', role: 'alert', hidden: true });
   // What was wrong is being put right.
@@ -820,7 +826,7 @@ function ask(title, content, action, submit, options = {}) {
       if (typeof message === 'function') message();
     }
   } }, h('h2', { id: 'dialog-title' }, title), ...content, problem, h('div', { className: 'actions' },
-    h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'), h('button', { className: options.danger ? 'primary danger' : 'primary' }, action)));
+    h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'), label ? h('button', { type: 'button', onclick: () => { dialog.close(); run(); } }, label) : null, h('button', { className: options.danger ? 'primary danger' : 'primary' }, action)));
   dialog.className = '';
   dialog.replaceChildren(form);
   if (!dialog.open) dialog.showModal();
@@ -832,12 +838,18 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
   const hasDocs = app.site.docs.some((doc) => doc.kind === 'doc');
   const hasPosts = app.site.docs.some((doc) => doc.kind === 'post');
   if (kind === 'post' && !hasPosts && hasDocs) kind = 'doc';
+  // The docs are the same in all languages, so they start in the main one.
+  if (app.language && kind !== 'page') kind = 'post';
   const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
   const section = h('select', {}, h('option', { value: '' }, topLevel()), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
   const sections = labelled('Section', section);
-  const older = h('p', { className: 'muted' }, 'It goes into the docs of version ' + app.docs + '.');
-  const place = () => { older.hidden = !app.docs || (kind !== 'doc' && kind !== 'section'); };
-  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
+  const older = h('p', { className: 'muted' });
+  const place = () => {
+    const isDoc = kind === 'doc' || kind === 'section';
+    older.textContent = app.language ? 'It is only in ' + languageName(app.language) + '. A page that you want in several languages starts in ' + languageName('') + '.' : app.docs && isDoc ? 'It goes into the docs of version ' + app.docs + '.' : '';
+    older.hidden = !older.textContent;
+  };
+  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].filter(([value]) => !app.language || value === 'post' || value === 'page').map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
     kind = value;
     for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
     sections.hidden = kind !== 'doc';

@@ -20,8 +20,9 @@ async function request(action, options = {}) {
   // Pictures take as long as they take. Everything else is done in a few seconds, on large sites too.
   const signal = /^(upload|optimize|trial|update)/.test(action) ? null : AbortSignal.timeout(30000);
   try {
-    // Which version of the docs the lists are about. A request about a page is about the version it is in.
-    const about = app.docs ? (action.includes('?') ? '&' : '?') + 'docs=' + encodeURIComponent(app.docs) : '';
+    // Which version and language the lists are about. A request about a page is about those it is in.
+    const listed = Object.entries({ docs: app.docs, lang: app.language }).filter(([, value]) => value).map(([name, value]) => name + '=' + encodeURIComponent(value)).join('&');
+    const about = listed && (action.includes('?') ? '&' : '?') + listed;
     response = await fetch('/_redpen/api/' + action + about, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
   } catch (error) {
     throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : 'The editor is not running. Start "redpen edit" again; your text is still here.');
@@ -43,6 +44,8 @@ const app = {
   version: 0,
   /** The older version of the docs that is listed, or empty. */
   docs: '',
+  /** The language that is listed, or empty for the main one. */
+  language: '',
   dirty: false,
   autosave: localStorage.getItem('redpen.autosave') !== 'off',
   conflict: false,
@@ -201,8 +204,7 @@ const app = {
   },
 
   collection(kind) {
-    const path = this.site.dirs[kind];
-    return path;
+    return this.site.dirs[kind];
   },
 
   /** The number of the last question for the list of pages, and of the newest one that was answered. */
@@ -210,16 +212,17 @@ const app = {
   answered: 0,
 
   async loadSite() {
-    const { docs } = this;
+    const { docs, language } = this;
     const asked = ++this.asked;
     const site = await request('site');
     // An older answer that took longer than a newer one says nothing new.
     if (asked < this.answered) return;
     this.answered = asked;
-    // Another version was chosen in the meantime.
-    if (docs !== this.docs) return this.loadSite();
+    // Another version or language was chosen in the meantime.
+    if (docs !== this.docs || language !== this.language) return this.loadSite();
     this.site = site;
     this.docs = site.docs_version;
+    this.language = site.language;
     this.findBroken();
     $('site-title').textContent = this.site.title;
     $('trash').hidden = !this.site.trash;
@@ -242,6 +245,8 @@ const app = {
     try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
       if (error.status === 404 && this.doc?.path === path) this.showConflict(true);
       if (error.status === 403 && this.doc?.path === path) this.showOut();
+      // Without an answer nobody knows how the page is now, so this is asked again.
+      if (!error.status) throw error;
       return;
     }
     if (this.doc?.path !== path || saving) return;
@@ -249,13 +254,14 @@ const app = {
       // Its folder is back in the settings.
       this.out = this.conflict = false;
       $('notice').hidden = true;
-      this.docs = versionOf(path) ?? this.docs;
+      this.goTo(path);
       await this.loadSite();
       if (this.doc?.path !== path || saving) return;
       if (this.dirty && this.autosave) return void await this.save();
       this.status();
     }
     if (there.hash === this.doc.hash) {
+      this.takeLanguages(there);
       if (!$('details').contains(document.activeElement)) drawDetails();
       return this.refreshPage();
     }
@@ -292,14 +298,29 @@ const app = {
       return;
     }
     if (turn !== this.turn) return;
-    const version = versionOf(path);
-    if (version !== null && version !== this.docs) {
-      this.docs = version;
+    if (this.goTo(path)) {
       try { await this.loadSite(); } catch (error) { toast(error.message); }
       if (turn !== this.turn) return;
     }
     try { await this.show(doc); } catch (error) { this.notice(error.message, h('button', { onclick: () => this.open(path, stay) }, 'Try again')); }
     if (turn === this.turn) this.opening = false;
+  },
+
+  /** List the version and the language that a file is in. Returns whether that is another one than before. */
+  goTo(path) {
+    const place = whereIs(path);
+    if (!place) return false;
+    const { docs, language } = this;
+    if (place.kind === 'doc') this.docs = place.version;
+    this.language = place.language;
+    return docs !== this.docs || language !== this.language;
+  },
+
+  /** Take over how the page is in other languages, which changes without a change to its file. */
+  takeLanguages({ languages, original }) {
+    if (!this.doc) return;
+    Object.assign(this.doc, { languages, original });
+    drawAbove();
   },
 
   /** What is typed in the details belongs to the page that is still open. */
@@ -463,7 +484,7 @@ const app = {
     const { doc } = this;
     if (!slug || slug === doc.url.split('/').filter(Boolean).at(-1)) return drawDetails();
     // The server keeps the links between pages working.
-    return arrange('address', { path: doc.path, slug }, (done) => 'The address is now ' + done.url + '.' + linksNote(done) + (doc.fields.draft ? '' : ' The old one leads there too.')).then((done) => { if (!done) drawDetails(); });
+    return arrange('address', { path: doc.path, slug }, (done) => 'The address is now ' + languageAt(doc.path) + done.url + '.' + linksNote(done) + (doc.fields.draft ? '' : ' The old one leads there too.')).then((done) => { if (!done) drawDetails(); });
   },
 
   /**
@@ -567,6 +588,7 @@ const app = {
     }
     if (this.doc !== doc) return;
     if (changed || there.hash !== doc.hash || !this.onScreen()) return this.show(there, true);
+    this.takeLanguages(there);
     drawDetails();
     this.refreshPage();
   },
@@ -612,12 +634,12 @@ const app = {
       return toast('Another page was on the screen. This is the page to move to the trash; try again.');
     }
     const title = titleOf(path);
-    let links;
-    try { links = await linksLost([path]); } catch (error) { return toast(error.message); }
-    if (links && !await confirmBreaking(title, links)) return null;
+    let lost;
+    try { lost = await linksLost([path]); } catch (error) { return toast(error.message); }
+    if (lost.text && !await confirmBreaking(title, lost.text)) return null;
     if (this.doc?.path !== path) return null;
     let gone;
-    try { gone = await this.send('trash', { path }); } catch (error) { return toast(error.message); }
+    try { gone = await this.send('trash', { path, along: lost.along }); } catch (error) { return toast(error.message); }
     if (!gone) return null;
     if (!this.doc) {
       drawDetails();
@@ -761,6 +783,7 @@ const app = {
       if (change.source !== undefined && this.doc === doc) this.takeFields(saved.fields);
       const moved = saved.url !== doc.url;
       doc.url = saved.url;
+      if (this.doc === doc) this.takeLanguages(saved);
       if (saved.error) this.notice(saved.error); else if (!doc.problem) $('notice').hidden = true;
       if (saved.doc && this.doc === doc) {
         // While someone writes on, the page takes in the rest with the next save.
@@ -1172,7 +1195,7 @@ function drawBar() {
   const entry = doc && app.site.docs.find((one) => one.path === doc.path);
   document.title = (entry?.title ?? 'Editor') + ' · ' + app.site.title;
   $('view').hidden = !doc?.url;
-  if (doc?.url) $('view').href = app.site.at + doc.url;
+  if (doc?.url) $('view').href = app.site.at + addressOf(doc);
   const button = $('publish');
   if (app.published !== doc?.path || doc?.fields.draft) app.published = null;
   // The button stays where it is until another page is opened. Else a second click would land on what moves there.
@@ -1182,7 +1205,7 @@ function drawBar() {
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
   $('visual').parentElement.hidden = !doc;
-  drawOlder();
+  drawAbove();
 }
 
 /** Whether Undo is about the text of the page, and not about an earlier change to several files. */
@@ -1680,11 +1703,14 @@ memory.fresh = () => { app.undone.length = 0; };
 canvas.onFiles = addImages;
 canvas.onOpenLink = (url) => {
   const { origin, pathname } = new URL(url, location.href);
+  const { at } = app.site.languages.find((one) => one.code === app.language) ?? { at: '' };
   const path = pathname.replace(/\.md$/, '/').replace(/index\/$/, '');
   const find = (path) => app.site.docs.find((one) => one.url === path || one.url === path + '/');
   // A link may be typed with the path that the site is published under.
-  const doc = origin === location.origin && (find(path) ?? (app.site.at && path.startsWith(app.site.at + '/') && find(path.slice(app.site.at.length))));
-  if (doc) app.open(doc.path); else window.open(url, '_blank', 'noopener');
+  const below = (top, path) => top && path.startsWith(top + '/') ? path.slice(top.length) : path;
+  const doc = origin === location.origin && (find(path) ?? find(below(at, below(app.site.at, path))));
+  // What the language lacks is the original there.
+  if (doc) app.open(doc.state === 'missing' ? inPlace(doc.path, { language: '' }) : doc.path); else window.open(url, '_blank', 'noopener');
 };
 canvas.onScroll = () => { placeHandle(); if (!linking) drawTools(); };
 canvas.onCaret = () => {
@@ -1778,7 +1804,7 @@ let entered = {};
 for (const type of ['focusin', 'change']) $('details').addEventListener(type, ({ target }) => { entered = { field: target, value: target.value }; });
 for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => app.left()));
 $('filter').onkeydown = (event) => {
-  if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
+  if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input, .missing'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }
 };
 $('tree').onpointerdown = dragRow;
@@ -1883,7 +1909,7 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  if (start && (app.site.docs.some((doc) => doc.path === start) || versionOf(start))) await app.open(start);
+  if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }
 } catch (error) {
   app.notice(error.message);

@@ -15,6 +15,8 @@ priv struct LinkMoves {
     known: Set<str>
     /// The path of the site. An address may be typed with it.
     at: str
+    /// What moved for such an address, where that differs: it is not in the language of its page.
+    typed: Option<Map<str, MovedPage>> = .None
     /// The Markdown files, before and after the move.
     files: LinkFiles = LinkFiles.none()
     files_after: LinkFiles = LinkFiles.none()
@@ -312,6 +314,14 @@ priv fn link_spots(body: str) -> Vec<(u64, u64)> {
     kept
 }
 
+/// The same for a page that is written in HTML when `html` is set.
+priv fn page_link_spots(body: str, html: bool) -> Vec<(u64, u64)> {
+    if !html { return link_spots(body) }
+    let out: Vec<(u64, u64)> = Vec.new()
+    push_inline_links(body, 0u64, body.len(), true, mut out)
+    out
+}
+
 /// The links of `body`, which starts at `offset` in the page and lies in `depth` components.
 priv fn push_link_spots(body: str, offset: u64, depth: u64, mut out: Vec<(u64, u64)>) {
     let found: Vec<(u64, u64)> = Vec.new()
@@ -580,23 +590,24 @@ priv fn md_path(url: str, index: bool) -> str {
 
 /// `body` of the page that was at `was` and is now at `now`, each with whether it is an `index.md`, with its links leading where they did, and
 /// how many of them had to change. `None` when none did. `was_from` and `now_from` are its file, before and after.
-priv fn follow_links(body: str, was: (str, bool), now: (str, bool), moves: LinkMoves, was_from: LinkFrom = LinkFrom.nowhere(), now_from: LinkFrom = LinkFrom.nowhere()) -> Option<(str, u64)> {
+priv fn follow_links(body: str, was: (str, bool), now: (str, bool), moves: LinkMoves, was_from: LinkFrom = LinkFrom.nowhere(), now_from: LinkFrom = LinkFrom.nowhere(), html: bool = false) -> Option<(str, u64)> {
     let out = ""
     let last: u64 = 0u64
     let count: u64 = 0u64
-    for (start, end) in link_spots(body) {
+    for (start, end) in page_link_spots(body, html) {
         let value = body[start..end].clone()
         let .Some(t) = link_target(value, was.0, was.1, moves.files, was_from) else { continue }
         // Typed with the path of the site: the rest is the address, unless the site has the whole.
         let at = ""
+        let hit = moves.moved.lookup(t.url)
         if !moves.known.contains(t.url) && !moves.at.is_empty() && value.starts_with("${moves.at}/") {
             let own = value[moves.at.len()..value.len()].clone()
             let .Some(typed) = link_target(own, was.0, was.1, moves.files, was_from) else { continue }
             at = moves.at.clone()
             value = own
             t = typed
+            hit = if moves.typed is .Some(all) { all.lookup(t.url) } else { moves.moved.lookup(t.url) }
         }
-        let hit = moves.moved.get_view(t.url)
         // The same words may still lead there.
         let want = if hit is .Some(m) { address_key(m.url) } else { t.url.clone() }
         let by_name = if hit is .Some(m) { !m.md.is_empty() } else { false }

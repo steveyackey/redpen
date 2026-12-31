@@ -19,15 +19,13 @@ priv fn label_values(v: Value) -> Vec<str> {
     }
 }
 
-/// Every document the editor lists.
-priv fn edit_docs(p: Preview) -> Vec<(DocKind, str, Value)> {
-    let out: Vec<(DocKind, str, Value)> = Vec.new()
-    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[open_at(p)].docs.view_of()] {
-        for d in docs { if !is_html_doc(d) { out.push((d.kind, d.source.clone(), d.extra.clone())) } }
-    }
-    if p.site.sets[open_at(p)].landing is .Some(d) {
-        let listed = for (kind, source, _) in out { if kind is .Doc && source == d.source { break true } } else { false }
-        if !listed { out.push((d.kind, d.source.clone(), d.extra.clone())) }
+/// The path and the fields of every document that the editor lists.
+priv fn edit_docs(p: Preview) -> Vec<(str, Value)> {
+    let out: Vec<(str, Value)> = Vec.new()
+    let listed: Set<str> = Set.new()
+    for d in open_docs(p, language_index(p, p.language) ?? 0u64) {
+        let path = doc_file(p.cfg, d)
+        if !is_html_doc(d) && listed.insert(path.clone()) { out.push((path, d.extra.clone())) }
     }
     out
 }
@@ -37,9 +35,10 @@ priv fn edit_docs(p: Preview) -> Vec<(DocKind, str, Value)> {
 priv fn field_catalog(p: Preview) -> Value {
     let kinds: Map<str, str> = Map.new()
     let counts: Map<str, Map<str, u64>> = Map.new()
-    for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[open_at(p)].docs.view_of()] {
+    let b = open_site(p)
+    for docs in [b.posts.view_of(), b.pages.view_of(), b.sets[open_at(p)].docs.view_of()] {
         for d in docs {
-            if is_html_doc(d) { continue }
+            if is_html_doc(d) || !d.stand_in.is_empty() { continue }
             let .Map(fields) = d.extra else { continue }
             for key in fields.keys_view() {
                 let v = fields.lookup(key) ?? .Null
@@ -133,8 +132,7 @@ priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.t
     if from.is_empty() || field.is_empty() { return edit_error(422u16, "Nothing to rename.") }
     let keys: Vec<str> = if field == "tags" { ["tags", "tag"] } else { [field.clone()] }
     let plan = new_plan()
-    for (kind, source, extra) in edit_docs(p) {
-        let path = "${open_dir(p, kind)}/$source"
+    for (path, extra) in edit_docs(p) {
         let set: Map<str, Value> = Map.new()
         for key in keys { if relabeled(value_get(extra, key), from, to) is .Some(v) { set.insert(key.clone(), v) } }
         if set.len() == 0u64 { continue }
@@ -145,9 +143,9 @@ priv fn relabel(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.t
             if set_fields(head, set)? is .Some(h) { .Some("${head_like(head, h, body)}$body") } else { .None }
         } catch { yaml.Error { .. } => .None }
         let .Some(text) = after else { return edit_error(422u16, "$path has frontmatter that cannot be changed safely. Nothing was changed.") }
-        plan.changes.push(Change { from: path.clone(), to: path, before: before, after: text })
+        plan.changes.push(Change { from: path.clone(), to: path.clone(), before: before, after: text })
     }
-    if field == "tags" && std.sys.Fs.exists("${p.root}/site.yaml")? {
+    if field == "tags" && p.language.is_empty() && std.sys.Fs.exists("${p.root}/site.yaml")? {
         // Topics pick posts by tag.
         let before = std.sys.Fs.read_text("${p.root}/site.yaml")?
         let after: Option<str> = try {

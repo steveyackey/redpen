@@ -1,0 +1,558 @@
+/// Translations in the editor. The comments name the rules of the plan (T1, N2, …).
+namespace redpen
+
+/// A page of a random site: its number, which its translations share, and where it is.
+priv struct Numbered { id: u64, path: str, kind: DocKind }
+
+/// Random docs, posts and pages, partly translated. Each page says "Mark[7]" for its number, and each link has a
+/// number too, so that a test can tell where the link L3 of the page 7 leads.
+priv fn el_site(root: str, mut d: Dice) -> Vec<Numbered> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    sec_site(root)?
+    for name in ["doc", "docs", "post", "page"] { write_text_file(root, "templates/$name.html", "<html><head></head><body><main>{{ page.content }}</main></body></html>")? }
+    write_text_file(root, "templates/index.html", "<html><head></head><body><main>{{ page.content }}</main></body></html>")?
+    std.sys.Fs.remove_tree("$root/content")?
+    let codes: Vec<str> = if d.roll(3u64) == 0u64 { ["de"] } else { ["de", "ja"] }
+    let settings = std.sys.Fs.read_text("$root/site.yaml")?
+    let origin = if d.roll(3u64) == 0u64 { "https://t.example/sub" } else { "https://t.example" }
+    write_text_file(root, "site.yaml", "${settings.replace("https://t.example", origin)}allow_raw_html: true\nlanguages: [en, ${std.text.join(codes, ", ")}]\n")?
+    let all: Vec<Numbered> = Vec.new()
+    for name in ["docs/index.md", "docs/alpha/index.md", "docs/alpha/a1.md", "docs/alpha/a2.md", "docs/alpha/deep/d1.md", "docs/beta/b1.md", "docs/beta/a1.md", "docs/top.md", "posts/news.md", "posts/more.md", "pages/about.md", "pages/index.md", "pages/raw.html"] {
+        if d.roll(6u64) == 0u64 && name != "docs/alpha/a1.md" { continue }
+        all.push(Numbered { id: all.len(), path: name.clone(), kind: if name.starts_with("docs/") { .Doc } else if name.starts_with("posts/") { .Post } else { .Page } })
+    }
+    // First the pages without links, to learn their addresses.
+    let heads: Vec<str> = Vec.new()
+    for one in all {
+        let head = "title: Page ${one.id}"
+        if one.kind is .Post { head.push("\ndate: 2026-01-02") }
+        if one.kind is .Doc && d.roll(2u64) == 0u64 { head.push("\norder: ${d.roll(4u64) * 10u64}") }
+        if one.path.ends_with("alpha/index.md") { head.push("\nsection_title: Alpha\nsection_order: 10") }
+        if !one.path.ends_with("index.md") && d.roll(4u64) == 0u64 { head.push("\nslug: own${one.id}") }
+        if one.kind is .Doc && d.roll(5u64) == 0u64 { head.push("\naliases: [/docs/was${one.id}/]") }
+        write_text_file(root, "content/${one.path}", "---\n$head\n---\n\nMark[${one.id}]\n")?
+        heads.push(head)
+    }
+    let there: Vec<(str, u64, str)> = Vec.new()
+    for code in codes {
+        write_text_file(root, "$TRANSLATIONS_DIR/$code/site.yaml", "title: T-$code\n")?
+        for i in 0..all.len() {
+            if d.roll(2u64) == 0u64 { continue }
+            let head = heads[i].replace("title: Page", "title: $code").replace("slug: own", "slug: eigen").replace("aliases: [/docs/was", "aliases: [/docs/war")
+            if !all[i].path.ends_with("index.md") && !head.contains("slug:") && d.roll(3u64) == 0u64 { head.push("\nslug: neu${all[i].id}") }
+            if d.roll(6u64) == 0u64 { head.push("\ndraft: true") }
+            let path = "$TRANSLATIONS_DIR/$code/${all[i].path}"
+            write_text_file(root, path, "---\n$head\n---\n\nMark[${all[i].id}]\n")?
+            there.push((path, i, head))
+        }
+    }
+    let p = Preview.open(root, true)
+    assert p.error == .None
+    for i in 0..all.len() { write_text_file(root, "content/${all[i].path}", "---\n${heads[i]}\n---\n\n${el_body(p, mut d, all, i, "", origin)}")? }
+    for (path, i, head) in there {
+        // Up to date, outdated, or nobody knows.
+        let first = std.sys.Fs.read_text("$root/content/${all[i].path}")?
+        let from = match d.roll(4u64) { 0 => "\ntranslation_of: abc", 1 => "", _ => "\ntranslation_of: \"${source_hash_of("content/${all[i].path}", first) ?? ""}\"" }
+        let body = first[(first.find("\n---\n\n") ?? 0u64) + 6u64..first.len()].clone()
+        // A translation says the same with the same links, or it has links of its own.
+        if d.roll(2u64) == 0u64 { body = el_body(p, mut d, all, i, path[TRANSLATIONS_DIR.len() + 1u64..TRANSLATIONS_DIR.len() + 3u64].clone(), origin) }
+        write_text_file(root, path, "---\n$head$from\n---\n\n$body")?
+    }
+    all
+}
+
+/// The text of the page `i` in the language `code`: its number, a heading, and random links.
+priv fn el_body(p: Preview, mut d: Dice, all: Vec<Numbered>, i: u64, code: str, origin: str) -> str {
+    let html = all[i].path.ends_with(".html")
+    let out = if html { "<h2 id=\"part\">Part</h2>\n<p>Mark[$i]</p>\n" } else { "## Part\n\nMark[$i]\n" }
+    let up = "../".repeat(all[i].path.split("/").len() - 1u64)
+    for n in 0u64..2u64 + d.roll(5u64) {
+        let to = d.roll(all.len())
+        let main = if page_of(p, "content/${all[to].path}") is .Some(x) { x.url.clone() } else { "/" }
+        // The address that it has in this language, where it has one.
+        let own = if !code.is_empty() && page_of(p, "$TRANSLATIONS_DIR/$code/${all[to].path}") is .Some(x) { x.url.clone() } else { main.clone() }
+        let near = origin[17u64..origin.len()].clone()
+        // Its address in any language.
+        let other = d.pick(["de", "ja"])
+        let far = if page_of(p, "$TRANSLATIONS_DIR/$other/${all[to].path}") is .Some(x) { "/$other${x.url}" } else { "/$other$main" }
+        let href = match d.roll(10u64) {
+            // A page in HTML is linked as if it were in Markdown.
+            0 | 1 => "$up${all[to].path.replace(".html", ".md")}",
+            2 => main.clone(),
+            3 => own.clone(),
+            4 => "$near$main",
+            5 => "$near$own",
+            6 => "$near/en$main",
+            7 => if code.is_empty() { main.clone() } else { "$near/$code$own" },
+            8 => "$near$far",
+            _ => "$main",
+        }
+        if d.roll(3u64) == 0u64 { href.push("#part") }
+        out.push(if html { "<p><a href=\"$href\">L$n</a></p>\n" } else { "\n[L$n]($href)\n" })
+    }
+    out
+}
+
+/// Where each link of each page leads: `de/docs/1 7 L3` is the link 3 of page 7 in German and in version 1.
+priv fn el_links(outputs: Map<str, str>, at: str) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    let moved: Map<str, str> = Map.new()
+    for line in (outputs.lookup("_redirects") ?? "").split("\n") {
+        let words = line.split(" ")
+        if words.len() > 1u64 { moved.insert(words[0].clone(), words[1].clone()) }
+    }
+    for rel in outputs.keys_view() {
+        let html = outputs.lookup(rel) ?? ""
+        let from = el_mark(html)
+        if !rel.ends_with(".html") || from.is_empty() { continue }
+        let i: u64 = 0u64
+        loop {
+            let end = find_from(html, i, "\">L") ?? break
+            i = end + 3u64
+            let begin = html[0u64..end].rfind("href=\"") ?? continue
+            let href = html[begin + 6u64..end].clone()
+            let name = html[end + 2u64..find_from(html, end, "<") ?? end + 3u64].clone()
+            if href.starts_with("https://t.example") { href = href[17u64..href.len()].clone() }
+            let path = href[0u64..path_end(href)].clone()
+            let own = if path.starts_with("/") && !at.is_empty() { below_path(at, path) ?? path } else { path }
+            let to = if own.is_empty() { rel.clone() } else { audit_resolve_target(rel, own) }
+            let how = ""
+            if !outputs.contains(to) && !outputs.contains("$to/index.html") && moved.lookup("$at/${if to.is_empty() { "" } else { "$to/" }}") is .Some(next) {
+                how = " redirected"
+                to = audit_resolve_target(rel, below_path(at, next) ?? next)
+            }
+            let page = outputs.lookup(to) ?? outputs.lookup(if to.is_empty() { "index.html" } else { "$to/index.html" }) ?? ""
+            let part = if !href.contains("#") { "" } else if page.contains("id=\"${href[path_end(href) + 1u64..href.len()]}\"") { " its part" } else { " no part" }
+            out.insert("${el_place(rel)} $from $name", "${el_place(to)} ${if page.is_empty() { "nowhere" } else { el_mark(page) }}$part$how")
+        }
+    }
+    out
+}
+
+/// The number of the page that `html` shows. Empty for lists.
+priv fn el_mark(html: str) -> str {
+    let i = html.find("Mark[") ?? return ""
+    if find_from(html, i + 5u64, "Mark[") is .Some(_) { return "" }
+    html[i + 5u64..find_from(html, i, "]") ?? i + 5u64].clone()
+}
+
+/// The language of an output, with `-1` for docs of version 1 and `-0` for the current ones.
+priv fn el_place(rel: str) -> str {
+    let lang = if rel.starts_with("de/") { "de" } else if rel.starts_with("ja/") { "ja" } else { "en" }
+    if rel.contains("docs/1/") || rel.ends_with("docs/1") { "$lang-1" } else if rel.contains("docs/") || rel.ends_with("docs") { "$lang-0" } else { lang }
+}
+
+/// For each translation, by language, version and number: whether its original has the same number, and whether it is outdated.
+priv fn el_pairs(p: Preview) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Map<str, str> = Map.new()
+    for i in 0..p.site.languages.len() {
+        for d in site_docs(p.site.languages[i]) {
+            if !d.stand_in.is_empty() { continue }
+            let path = doc_file(p.cfg, d)
+            let id = el_mark(std.sys.Fs.read_text("${p.root}/$path")?)
+            if id.is_empty() { continue }
+            let state = "alone"
+            if original_of(p, path) is .Some(first) {
+                state = "of ${el_mark(std.sys.Fs.read_text("${p.root}/${doc_file(p.cfg, first)}")?)}${if is_outdated(d, first) { " outdated" } else { "" }}"
+            }
+            out.insert("${d.lang} ${d.version} $id", state)
+        }
+    }
+    out
+}
+
+/// What is different in `b`, for keys that both have. Docs of the `other` version stay as they are, by design.
+priv fn el_differences(a: Map<str, str>, b: Map<str, str>, gone: Vec<str>, other: str = "?") -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for key in a.keys_view() {
+        let (was, now) = (a.lookup(key) ?? "", b.lookup(key) ?? "")
+        if now == was || was.contains("nowhere") || !b.contains(key) || key.contains(other) || gone.contains(key[0u64..key.rfind(" ") ?? 0u64].clone()) || gone.contains(was.replace(" its part", "").replace(" no part", "").replace(" redirected", "")) { continue }
+        out.push("$key: $was, then $now")
+    }
+    out.sort()
+    out
+}
+
+/// The files that the reply of an action names.
+priv fn el_named(done: Value) -> Set<str> {
+    let out: Set<str> = Set.new()
+    if value_get(done, "files") is .List(items) {
+        for one in items {
+            let _ = out.insert(value_str_or(one, "path", ""))
+            let _ = out.insert(value_str_or(one, "was", ""))
+        }
+    }
+    out
+}
+
+/// One random change, as the action and what is sent.
+priv fn el_change(p: Preview, mut d: Dice) -> (str, str) needs { std.sys.Fs } fails { std.NotFound, std.sys.IoError, std.Malformed } {
+    let others: Vec<str> = Vec.new()
+    let translations: Vec<str> = Vec.new()
+    let lacks: Vec<str> = Vec.new()
+    for x in p.site.posts { others.push(doc_file(p.cfg, x)) }
+    for x in p.site.pages { if !is_html_doc(x) { others.push(doc_file(p.cfg, x)) } }
+    for i in 0..p.site.languages.len() {
+        for x in site_docs(p.site.languages[i]) {
+            if is_html_doc(x) { continue }
+            if x.stand_in.is_empty() { translations.push(doc_file(p.cfg, x)) } else { lacks.push(in_language_of(p, doc_file(p.cfg, x), x.lang)) }
+        }
+    }
+    // The app neither moves a single `index.md` nor offers an address for it: it has the one of its directory.
+    let own: Vec<str> = Vec.new()
+    let own_translated: Vec<str> = Vec.new()
+    for path in others { if !path.ends_with("/index.md") { own.push(path.clone()) } }
+    for path in translations { if !path.ends_with("/index.md") { own_translated.push(path.clone()) } }
+    let word = d.pick(["fresh", "a1", "b1", "about", "news"])
+    // Not the name of a file: a `.md` link leads to the page with that address first (`src/file_links.blood`).
+    let slug = d.pick(["fresh", "own2", "eigen2", "eigen3"])
+    match d.roll(10u64) {
+        0 => if !own.is_empty() {
+            let path = d.pick(own)
+            ("move", "{\"path\":\"$path\",\"to\":\"${parent_rel(path)}/$word.md\"}")
+        } else { ev_change(p, mut d)? },
+        1 => if !lacks.is_empty() { ("translate", "{\"path\":\"${d.pick(lacks)}\"}") } else { ev_change(p, mut d)? },
+        2 => if !own_translated.is_empty() { ("address", "{\"path\":\"${d.pick(own_translated)}\",\"slug\":\"$slug\"}") } else { ev_change(p, mut d)? },
+        3 => if !translations.is_empty() { (d.pick(["trash", "move"]), "{\"path\":\"${d.pick(translations)}\",\"to\":\"content/docs/$word.md\"}") } else { ev_change(p, mut d)? },
+        4 => if !own.is_empty() { (d.pick(["trash", "address"]), "{\"path\":\"${d.pick(own)}\",\"slug\":\"$slug\",\"along\":true}") } else { ev_change(p, mut d)? },
+        _ => {
+            let (action, body) = ev_change(p, mut d)?
+            while (action == "move" || action == "address") && body.contains("/index.md\"") {
+                let next = ev_change(p, mut d)?
+                action = next.0.clone()
+                body = next.1.clone()
+            }
+            // Without it, the refusal is what happens (N2).
+            if d.roll(4u64) > 0u64 { (action, "${body[0u64..body.len() - 1u64]},\"along\":true}") } else { (action, body) }
+        },
+    }
+}
+
+test "editor languages: translations stay with their originals, and links lead where they led, whatever changes, across seeds" (seed: u64) {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let d = Dice { state: seed }
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-languages")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        let _ = el_site(root, mut d)?
+        let versions = d.roll(3u64) == 0u64
+        if versions { assert new_version(root, "2", "1").is_ok() }
+        let p = Preview.open(root, true)
+        assert p.error == .None
+        let begun = ev_files(root)?
+        let done: Vec<Value> = Vec.new()
+        let undoable = true
+        for _ in 0u64..5u64 {
+            let (action, body) = el_change(p, mut d)?
+            let query = ""
+            if versions && action != "save" && d.roll(2u64) == 0u64 {
+                body = body.replace("content/docs/", "content/docs-versions/1/")
+                for code in ["de", "ja"] { body = body.replace("$TRANSLATIONS_DIR/$code/docs/", "$TRANSLATIONS_DIR/$code/docs-versions/1/") }
+                query = "?docs=1"
+            }
+            let (before, links, pairs) = (ev_files(root)?, el_links(pv_outputs(mut p)?, p.site.path.at), el_pairs(p)?)
+            // The links are really there to be followed.
+            let alive: u64 = 0u64
+            for key in links.keys_view() { if !(links.lookup(key) ?? "").contains("nowhere") { alive += 1u64 } }
+            assert "$alive of ${links.len()}: ${alive >= 5u64}" == "$alive of ${links.len()}: true"
+            let (status, reply) = ed_call(mut p, "POST", "/_redpen/api/$action$query", body.clone())
+            let what = "$action $body"
+            assert "$what: ${p.error ?? ""}" == "$what: "
+            let after = ev_files(root)?
+            if status != 200u16 {
+                // T6: a refusal changes nothing.
+                assert "$what: ${same_files(before, after)}" == "$what: true"
+                continue
+            }
+            if action == "new" || action == "save" { undoable = false } else {
+                let named = el_named(reply)
+                for name in after.keys_view() { if before.lookup(name) != after.lookup(name) { assert "$what: $name ${named.contains(name)}" == "$what: $name true" } }
+                for name in before.keys_view() { if !after.contains(name) { assert "$what: $name ${named.contains(name)}" == "$what: $name true" } }
+                if value_len(value_get(reply, "files")) > 0u64 { done.push(reply.clone()) }
+            }
+            let (links_now, pairs_now) = (el_links(pv_outputs(mut p)?, p.site.path.at), el_pairs(p)?)
+            // T1. The text of a page that was saved is another one, so its translations may be outdated by that.
+            for key in pairs.keys_view() {
+                let was = pairs.lookup(key) ?? ""
+                let now = pairs_now.lookup(key) ?? was
+                if action == "save" {
+                    was = was.replace(" outdated", "")
+                    now = now.replace(" outdated", "")
+                }
+                assert "$what: $key is $now" == "$what: $key is $was"
+            }
+            // T2. A page that is gone, or that now has a translation, is somewhere else on purpose.
+            let gone: Vec<str> = Vec.new()
+            for name in before.keys_view() {
+                if after.contains(name) || !what.contains("trash") { continue }
+                for place in ["en", "de", "ja", "en-0", "de-0", "ja-0", "en-1", "de-1", "ja-1"] { gone.push("$place ${el_mark(before.lookup(name) ?? "")}") }
+            }
+            if action != "translate" {
+                let wrong = el_differences(links, links_now, gone, if query.is_empty() { "-1 " } else { "-0 " })
+                assert "$what: ${std.text.join(wrong, "; ")}" == "$what: "
+            }
+            if d.roll(3u64) == 0u64 && done.len() > 0u64 && action != "new" && action != "save" && value_len(value_get(reply, "files")) > 0u64 {
+                let _ = done.pop()?
+                assert (what.clone(), undo_all(mut p, reply)) == (what.clone(), 200u16)
+                for name in before.keys_view() { if !name.starts_with(".redpen-trash/") { assert (what.clone(), std.sys.Fs.read_text("$root/$name")?) == (what.clone(), before.lookup(name) ?? "") } }
+                assert "$what: ${std.text.join(el_differences(links, el_links(pv_outputs(mut p)?, p.site.path.at), Vec.new()), "; ")}" == "$what: "
+            }
+        }
+        if undoable {
+            for i in 0..done.len() { assert undo_all(mut p, done[done.len() - 1u64 - i]) == 200u16 }
+            let now = ev_files(root)?
+            for name in begun.keys_view() { assert (name.clone(), now.lookup(name)) == (name.clone(), begun.lookup(name)) }
+        }
+    }
+}
+
+/// The paths that the app lists with `state`, of the language `code`.
+priv fn el_listed(mut p: Preview, code: str, state: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let out: Vec<str> = Vec.new()
+    if value_get(ed_call(mut p, "GET", "/_redpen/api/site?lang=$code", "").1, "docs") is .List(items) {
+        for one in items { if value_str_or(one, "state", "") == state { out.push(value_str_or(one, "path", "")) } }
+    }
+    out.sort()
+    out
+}
+
+test "editor languages: the list marks the pages that check names, and a translation starts as the command starts it, across seeds" (seed: u64) {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let d = Dice { state: seed }
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-languages-list")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        let _ = el_site(root, mut d)?
+        let p = Preview.open(root, true)
+        // T3
+        let b = load_site(root, true)?
+        let notes = language_warnings(root, b)
+        for i in 1u64..b.cfg.languages.len() {
+            let (code, name) = (b.cfg.languages[i].code.clone(), b.cfg.languages[i].name.clone())
+            let missing: Vec<str> = Vec.new()
+            let outdated: Vec<str> = Vec.new()
+            for note in notes {
+                if note.message.starts_with("not in $name yet") { for path in note.pages { missing.push(path.replace("content/", "$TRANSLATIONS_DIR/$code/")) } }
+                if note.message.starts_with("the original changed") { for path in note.pages { if path.starts_with("$TRANSLATIONS_DIR/$code/") { outdated.push(path.clone()) } } }
+            }
+            missing.sort()
+            outdated.sort()
+            // The home page is shown too, and check leaves it alone.
+            let listed: Vec<str> = Vec.new()
+            for path in el_listed(mut p, code, "missing") { if path != "$TRANSLATIONS_DIR/$code/pages/index.md" { listed.push(path.clone()) } }
+            assert listed == missing
+            // The app lists no pages in HTML.
+            let markdown: Vec<str> = Vec.new()
+            for path in outdated { if path.ends_with(".md") { markdown.push(path.clone()) } }
+            assert el_listed(mut p, code, "outdated") == markdown
+        }
+        // T4
+        let code = b.cfg.languages[1u64].code.clone()
+        let first = "content/docs/alpha/a1.md"
+        let there = in_language_of(p, first, code)
+        if std.sys.Fs.exists("$root/$there")? { std.sys.Fs.remove("$root/$there")? }
+        let _ = Preview.refresh(mut p)
+        let before = ev_files(root)?
+        let (status, done) = ed_call(mut p, "POST", "/_redpen/api/translate", "{\"path\":\"$there\"}")
+        assert "$status ${value_str_or(done, "error", "")}" == "200 " && value_str_or(done, "path", "") == there
+        let ours = std.sys.Fs.read_text("$root/$there")?
+        assert undo_all(mut p, done) == 200u16 && !std.sys.Fs.exists("$root/$there")?
+        for name in before.keys_view() { assert std.sys.Fs.read_text("$root/$name")? == (before.lookup(name) ?? "") }
+        assert new_translation(root, code, first).is_ok()
+        assert std.sys.Fs.read_text("$root/$there")? == ours
+    }
+}
+
+/// Two docs, a post and a page in English and German. `docs/two.md` and the page have no translation.
+priv fn el_small(root: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    pv_site(root)?
+    std.sys.Fs.remove_tree("$root/content")?
+    write_text_file(root, "site.yaml", "${std.sys.Fs.read_text("$root/site.yaml")?}allow_raw_html: true\nlanguages: [en, de]\n")?
+    pv_write(root, "docs/one.md", "title: One\norder: 1", "Words.\n\n## Part\n\nSee [two](two.md).")?
+    pv_write(root, "docs/two.md", "title: Two\norder: 2", "See [one](one.md#part), <b>raw</b>.")?
+    pv_write(root, "posts/news.md", "title: News\ndate: 2026-01-02", "News.")?
+    pv_write(root, "pages/about.md", "title: About", "About.")?
+    write_text_file(root, "$TRANSLATIONS_DIR/de/site.yaml", "title: T-de\n")?
+    pv_write(root, "translations/de/posts/news.md", "title: Neues\ndate: 2026-01-02", "Neues.")?
+    pv_write(root, "translations/de/docs/one.md", "title: Eins\ntranslation_of: \"${source_hash_of("content/docs/one.md", std.sys.Fs.read_text("$root/content/docs/one.md")?) ?? ""}\"", "Worte.\n\n## Teil\n\nSiehe [zwei](two.md).")?
+}
+
+test "editor languages: a request is about the language that its page is in, and what belongs to the original changes there" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-language")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        let p = Preview.open(root, true)
+        let api = "/_redpen/api"
+        let de = "content/translations/de"
+        // T5: the page says it, whatever the app lists.
+        let (_, one) = ed_call(mut p, "GET", "$api/doc?path=$de/docs/one.md", "")
+        assert value_str_or(value_get(one, "original"), "path", "") == "content/docs/one.md" && value_len(value_get(one, "languages")) == 2u64
+        let (_, english) = ed_call(mut p, "GET", "$api/doc?path=content/docs/two.md&lang=de", "")
+        assert value_get(english, "original") is .Null && value_json(value_get(english, "languages")).contains("\"missing\"")
+        assert value_str_or(ed_call(mut p, "GET", "$api/site?lang=de", "").1, "language", "?") == "de"
+        assert value_str_or(ed_call(mut p, "GET", "$api/site?lang=fr", "").1, "language", "?") == ""
+        let (_, made) = ed_call(mut p, "POST", "$api/new?lang=de", "{\"kind\":\"post\",\"title\":\"Nur hier\",\"today\":\"2026-01-05\"}")
+        assert value_str_or(made, "path", "") == "$de/posts/nur-hier.md"
+        // Pages of the whole site are found and labeled in the language that is listed.
+        assert value_json(ed_call(mut p, "GET", "$api/text?q=Worte&lang=de", "").1).contains("$de/docs/one.md") && !value_json(ed_call(mut p, "GET", "$api/text?q=Worte", "").1).contains("one.md")
+
+        let before = ev_files(root)?
+        for (action, body, status) in [
+            // N5: a translation stays in its language, under the name of its original.
+            ("move", "{\"path\":\"$de/docs/one.md\",\"to\":\"$de/docs/eins.md\"}", 403u16),
+            ("move", "{\"path\":\"$de/docs/one.md\",\"to\":\"content/docs/eins.md\"}", 403u16),
+            ("move", "{\"path\":\"content/docs/two.md\",\"to\":\"$de/docs/two.md\"}", 403u16),
+            ("place", "{\"path\":\"$de/docs/one.md\",\"section\":\"\",\"pages\":[\"$de/docs/one.md\"]}", 403u16),
+            ("section", "{\"action\":\"rename\",\"section\":\"\",\"title\":\"X\"}", 403u16),
+            ("new", "{\"kind\":\"doc\",\"title\":\"X\",\"section\":\"\"}", 403u16),
+            ("new", "{\"kind\":\"section\",\"title\":\"X\"}", 403u16),
+            // N2: nothing goes along unsaid.
+            ("trash", "{\"path\":\"content/docs/one.md\"}", 409u16),
+            ("many", "{\"action\":\"trash\",\"paths\":[\"content/docs/two.md\",\"content/docs/one.md\"]}", 409u16),
+            ("translate", "{\"path\":\"$de/docs/one.md\"}", 409u16),
+            ("translate", "{\"path\":\"content/docs/one.md\"}", 422u16),
+            ("translate", "{\"path\":\"$de/docs/none.md\"}", 404u16),
+            ("translate", "{\"path\":\"templates/doc.html\"}", 403u16),
+        ] {
+            let (seen, said) = ed_call(mut p, "POST", "$api/$action?lang=de", body.clone())
+            assert "$action $body $seen" == "$action $body $status"
+            if status == 409u16 && action == "trash" { assert value_str_or(said, "error", "").contains("Deutsch") }
+        }
+        assert same_files(ev_files(root)?, before)
+        assert value_string_list(ed_call(mut p, "POST", "$api/links", "{\"paths\":[\"content/docs/one.md\"]}").1, "languages") == ["Deutsch"]
+
+        // F1: something else is where the translation would go, or has its address.
+        write_text_file(root, "$de/docs/eins.md", "---\ntitle: Eins\nslug: drei\n---\n\nx\n")?
+        write_text_file(root, "$de/docs/uno.md", "---\ntitle: Uno\nslug: zwei\n---\n\nx\n")?
+        let _ = Preview.refresh(mut p)
+        let (status, said) = ed_call(mut p, "POST", "$api/move", "{\"path\":\"content/docs/one.md\",\"to\":\"content/docs/uno.md\"}")
+        assert status == 409u16 && value_str_or(said, "error", "").contains("$de/docs/uno.md")
+        assert std.sys.Fs.exists("$root/content/docs/one.md")? && std.sys.Fs.exists("$root/$de/docs/one.md")?
+        assert value_str_or(ed_call(mut p, "POST", "$api/move", "{\"path\":\"content/docs/one.md\",\"to\":\"content/docs/drei.md\"}").1, "error", "").contains("/de/docs/drei/")
+        for name in ["uno", "eins"] { std.sys.Fs.remove("$root/$de/docs/$name.md")? }
+
+        // F3: the language is taken away. The main one is listed, and the app is told about what it sends.
+        std.sys.write_text("$root/site.yaml", std.sys.Fs.read_text("$root/site.yaml")?.replace("languages: [en, de]\n", ""))?
+        let _ = Preview.refresh(mut p)
+        let (_, site) = ed_call(mut p, "GET", "$api/site?lang=de", "")
+        assert value_str_or(site, "language", "?") == "" && value_len(value_get(site, "languages")) == 0u64
+        assert ed_call(mut p, "POST", "$api/new?lang=de", "{\"kind\":\"post\",\"title\":\"Wo\"}").0 == 409u16
+        assert ed_call(mut p, "GET", "$api/doc?path=$de/docs/one.md", "").0 == 403u16
+        // T7
+        let (_, plain) = ed_call(mut p, "GET", "$api/doc?path=content/docs/one.md", "")
+        assert value_get(plain, "languages") is .Null && value_get(plain, "original") is .Null
+        assert ed_call(mut p, "POST", "$api/trash", "{\"path\":\"content/docs/one.md\"}").0 == 200u16
+    }
+}
+
+/// The page with the original of `path`, as its frame asks for it.
+priv fn el_original(mut p: Preview, path: str) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    editor_reply(mut p, ed_request("GET", "/_redpen/edit/original?path=$path", ""))
+}
+
+test "editor languages: the original beside a translation shows what changed since, and can do nothing" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-original")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        let p = Preview.open(root, true)
+        p.history = no_history()
+        p.history.dir = "$root/history"
+        let de = "content/translations/de"
+        let plain = el_original(mut p, "$de/docs/one.md")
+        let html = std.text.from_utf8_lossy(plain.body)
+        assert plain.status == 200u16 && html.contains("Words.") && !html.contains("Worte.") && !html.contains("rp-gone\"")
+        // N4
+        assert plain.headers.contains("script-src 'none'") && plain.headers.contains("form-action 'none'")
+
+        // Whoever saw the original there sees later what changed in it.
+        let file = "$root/content/docs/one.md"
+        std.sys.write_text(file, std.sys.Fs.read_text(file)?.replace("Words.", "Other words."))?
+        let _ = Preview.refresh(mut p)
+        let (_, one) = ed_call(mut p, "GET", "/_redpen/api/doc?path=$de/docs/one.md", "")
+        assert value_json(value_get(one, "languages")).contains("\"outdated\"")
+        let changed = std.text.from_utf8_lossy(el_original(mut p, "$de/docs/one.md").body)
+        assert changed.contains("class=\"rp-gone\" role=\"deletion\"><p>Words.") && changed.contains("class=\"rp-come\" role=\"insertion\"><p>Other words.")
+
+        // F5: from another computer, there is no such text.
+        let there = "$root/$de/docs/one.md"
+        let text = std.sys.Fs.read_text(there)?
+        let hash = value_str_or(split_frontmatter(text)?.data, "translation_of", "")
+        std.sys.write_text(there, text.replace(hash, "0123456789ab"))?
+        let _ = Preview.refresh(mut p)
+        let unknown = std.text.from_utf8_lossy(el_original(mut p, "$de/docs/one.md").body)
+        assert unknown.contains("can't show what changed") && unknown.contains("Other words.")
+
+        // F4: "Up to date" names the original that was on the screen. A hash of digits only stays text.
+        let (_, seen) = ed_call(mut p, "GET", "/_redpen/api/doc?path=$de/docs/one.md", "")
+        for value in [value_str_or(value_get(seen, "original"), "hash", ""), "123456789012", "12345678e012"] {
+            let now = std.sys.Fs.read_text(there)?
+            let (status, _) = ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"$de/docs/one.md\",\"base\":\"${source_hash(now)}\",\"set\":{\"translation_of\":\"$value\"}}")
+            assert status == 200u16 && value_str_or(split_frontmatter(std.sys.Fs.read_text(there)?)?.data, "translation_of", "") == value
+        }
+        assert ed_call(mut p, "GET", "/_redpen/api/doc?path=content/docs/none.md", "").0 != 200u16
+        assert el_original(mut p, "content/docs/one.md").status == 404u16
+    }
+}
+
+test "editor languages: a renamed heading and a moved page are followed in pages of all languages" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-language-links")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        let de = "content/translations/de"
+        // `one` is in German with a heading of its own; `two` is not, so its heading is the English one there too.
+        write_text_file(root, "content/docs/two.md", "---\ntitle: Two\n---\n\n## Old\n")?
+        write_text_file(root, "$de/pages/links.md", "---\ntitle: Links\n---\n\n[a](/docs/one/#part) [b](/docs/two/#old) [c](/de/docs/two/#old) [d](/en/docs/two/#old)\n")?
+        write_text_file(root, "content/pages/raw.html", "---\ntitle: Raw\n---\n<p><a href=\"/docs/two/#old\">x</a> <a href=\"/de/docs/two/\">y</a></p>\n")?
+        let p = Preview.open(root, true)
+        let before = std.sys.Fs.read_text("$root/content/docs/two.md")?
+        let now = before.replace("Old", "New")
+        write_text_file(root, "content/docs/two.md", now)?
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", "/_redpen/api/headings", "{\"path\":\"content/docs/two.md\",\"base\":\"${source_hash(now)}\",\"before\":${value_json(Value.Str(before))}}").0 == 200u16
+        let links = std.sys.Fs.read_text("$root/$de/pages/links.md")?
+        assert links.contains("[a](/docs/one/#part) [b](/docs/two/#new) [c](/de/docs/two/#new) [d](/en/docs/two/#new)")
+        assert std.sys.Fs.read_text("$root/content/pages/raw.html")?.contains("href=\"/docs/two/#new\"")
+        let (_, done) = ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/docs/two.md\",\"to\":\"content/docs/zwei.md\"}")
+        assert std.sys.Fs.read_text("$root/$de/pages/links.md")?.contains("[b](/docs/zwei/#new) [c](/de/docs/zwei/#new) [d](/en/docs/zwei/#new)")
+        assert std.sys.Fs.read_text("$root/$de/docs/one.md")?.contains("[zwei](zwei.md)")
+        assert std.sys.Fs.read_text("$root/content/pages/raw.html")?.contains("<a href=\"/docs/zwei/#new\">x</a> <a href=\"/de/docs/zwei/\">y</a>")
+        // The German page was up to date with `one`, in which only a link changed.
+        assert !value_json(value_get(ed_call(mut p, "GET", "/_redpen/api/doc?path=$de/docs/one.md", "").1, "languages")).contains("outdated")
+        assert undo_all(mut p, done) == 200u16
+        assert std.sys.Fs.read_text("$root/$de/pages/links.md")? == links
+    }
+}
+
+test "editor languages: an address typed with the path of the site is not in the language of its page" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-language-paths")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        let settings = std.sys.Fs.read_text("$root/site.yaml")?
+        write_text_file(root, "site.yaml", settings.replace("https://t.example", "https://t.example/sub"))?
+        let de = "content/translations/de"
+        // Both have the same address, each in its language.
+        write_text_file(root, "content/docs/two.md", "---\ntitle: Two\n---\n\n## Old\n")?
+        write_text_file(root, "$de/docs/two.md", "---\ntitle: Zwei\n---\n\n## Old\n")?
+        write_text_file(root, "$de/pages/links.md", "---\ntitle: Links\n---\n\n[a](/docs/two/#old) [b](/sub/docs/two/#old) [c](/sub/de/docs/two/#old)\n")?
+        let p = Preview.open(root, true)
+        assert p.error == .None
+        assert p.site.path.at == "/sub"
+        let before = std.sys.Fs.read_text("$root/$de/docs/two.md")?
+        let now = before.replace("Old", "Neu")
+        write_text_file(root, "$de/docs/two.md", now)?
+        let _ = Preview.refresh(mut p)
+        assert ed_call(mut p, "POST", "/_redpen/api/headings", "{\"path\":\"$de/docs/two.md\",\"base\":\"${source_hash(now)}\",\"before\":${value_json(Value.Str(before))}}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/$de/pages/links.md")?.contains("[a](/docs/two/#neu) [b](/sub/docs/two/#old) [c](/sub/de/docs/two/#neu)")
+        assert ed_call(mut p, "POST", "/_redpen/api/address", "{\"path\":\"$de/docs/two.md\",\"slug\":\"zwei\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/$de/pages/links.md")?.contains("[a](/docs/zwei/#neu) [b](/sub/docs/two/#old) [c](/sub/de/docs/zwei/#neu)")
+        // This link would be broken without the original.
+        assert linked_from(p, ["content/docs/two.md"]).any(|title| title.starts_with("Links"))
+    }
+}

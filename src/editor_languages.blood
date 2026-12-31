@@ -1,0 +1,276 @@
+/// Translations in the editor: which file is the translation of which, and what the app shows about them. A
+/// translation has the file name of its original, and nothing else connects the two.
+namespace redpen
+
+/// How messages name the language `code`, which is empty for the main one.
+priv fn language_label(cfg: SiteConfig, code: str) -> str {
+    for i in 0..cfg.languages.len() { if cfg.languages[i].code == code || (i == 0u64 && code.is_empty()) { return cfg.languages[i].name.clone() } }
+    code.clone()
+}
+
+/// The files with the translations of the page `path`. None for a page that is a translation itself.
+priv fn translated_paths(p: Preview, path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = Vec.new()
+    if p.cfg.languages.len() < 2u64 { return out }
+    let .Some(place) = content_place(p, path) else { return out }
+    if !place.lang.is_empty() { return out }
+    for i in 1u64..p.cfg.languages.len() {
+        let there = in_language_of(p, path, p.cfg.languages[i].code)
+        if stat_or_none("${p.root}/$there") is .Some(s) && s.kind is .File {
+            out.push(there)
+            continue
+        }
+        // The translation can be written in the other form.
+        let other = other_form(place.kind, there)
+        if !other.is_empty() && page_of(p, other) is .Some(_) { out.push(other) }
+    }
+    out
+}
+
+/// `a.html` for the page `a.md`, and the other way round.
+priv fn other_form(kind: DocKind, path: str) -> str {
+    if !(kind is .Page) { return "" }
+    let (stem, ext) = name_parts(path)
+    "$stem${if ext == ".md" { ".html" } else { ".md" }}"
+}
+
+/// The file that the page `path` has in the language `code`, empty for the main one.
+priv fn in_language_of(p: Preview, path: str, code: str) -> str {
+    let .Some(place) = content_place(p, path) else { return "" }
+    let rel = rel_in(p, place, path)
+    place.lang = code.clone()
+    "${place_dir(p.cfg, place)}/$rel"
+}
+
+/// Where the translation `there` goes when its original goes to `to`.
+priv fn translated_to(p: Preview, there: str, to: str) -> str {
+    let moved = in_language_of(p, to, lang_of(p, there))
+    if moved.is_empty() { "" } else { "${name_parts(moved).0}${name_parts(there).1}" }
+}
+
+/// The page of the main language that the page `path` is a translation of.
+priv fn original_of(p: Preview, path: str) -> Option<Doc> {
+    let .Some(place) = content_place(p, path) else { return .None }
+    if place.lang.is_empty() { return .None }
+    let first = in_language_of(p, path, "")
+    if page_of(p, first) is .Some(d) { return .Some(d) }
+    let other = other_form(place.kind, first)
+    if other.is_empty() { .None } else { page_of(p, other) }
+}
+
+priv fn original_path(p: Preview, path: str) -> Option<str> { if original_of(p, path) is .Some(d) { .Some(doc_file(p.cfg, d)) } else { .None } }
+
+priv fn translations_left(p: Preview, path: str, more: Vec<str>) -> str {
+    let names: Vec<str> = Vec.new()
+    for there in more { names.push(language_label(p.cfg, lang_of(p, there))) }
+    "$path has translations (${std.text.join(names, ", ")}), which would be left without an original. Nothing was changed."
+}
+
+/// A name in `dir` that is free in all languages: `stem.md`, then `stem-2.md` and so on.
+priv fn free_name_everywhere(p: Preview, dir: str, stem: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let n: u64 = 1u64
+    loop {
+        let path = if n == 1u64 { "$dir/$stem.md" } else { "$dir/$stem-$n.md" }
+        if is_free_everywhere(p, path)? { return path }
+        n += 1u64
+    }
+}
+
+priv fn is_free_everywhere(p: Preview, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } { !std.sys.Fs.exists("${p.root}/$path")? && translated_paths(p, path).is_empty() }
+
+/// The links of originals follow a page that moves, which changes their text but not their words. A translation that
+/// was up to date with such a page still is. Returns what is wrong when that can't be written.
+priv fn keep_up_to_date(p: Preview, mut plan: Plan) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if p.cfg.languages.len() < 2u64 { return .None }
+    for i in 0..plan.changes.len() {
+        let (from, to, before, after) = (plan.changes[i].from.clone(), plan.changes[i].to.clone(), plan.changes[i].before.clone(), plan.changes[i].after.clone())
+        if from.is_empty() || (from == to && before == after) { continue }
+        let more = translated_paths(p, from)
+        if more.is_empty() { continue }
+        let .Some(was) = source_hash_of(from, before) else { continue }
+        let .Some(now) = source_hash_of(to, after) else { continue }
+        if was == now { continue }
+        for there in more {
+            let k = plan_file(mut plan, p.root, there)?
+            let made_from = try { value_get(split_frontmatter(plan.changes[k].after)?.data, "translation_of") } catch { yaml.Error { .. } => .Null }
+            let up_to_date = made_from is .Str(hash) && hash == was
+            if !up_to_date { continue }
+            let set: Map<str, Value> = Map.new()
+            set.insert("translation_of", .Str(now.clone()))
+            if plan_fields(mut plan, k, set) is .Some(problem) { return .Some(problem) }
+        }
+    }
+    .None
+}
+
+/// Give the page at `path` another place in the menu, in all languages. A translation has the place of its original
+/// unless it has a number of its own, and one that is only a copy of the original's goes.
+priv fn plan_order(p: Preview, mut plan: Plan, i: u64, path: str, field: str, order: u64) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let was = try { value_get(split_frontmatter(plan.changes[i].after)?.data, field) } catch { yaml.Error { .. } => return .Some(unsafe_frontmatter(path)) }
+    let set: Map<str, Value> = Map.new()
+    set.insert(field.clone(), Value.UInt(order))
+    if plan_fields(mut plan, i, set) is .Some(problem) { return .Some(problem) }
+    for there in translated_paths(p, path) {
+        let k = plan_file(mut plan, p.root, there)?
+        let own = try { value_get(split_frontmatter(plan.changes[k].after)?.data, field) } catch { yaml.Error { .. } => .Null }
+        if own is .Null || value_json(own) != value_json(was) { continue }
+        let none: Map<str, Value> = Map.new()
+        none.insert(field.clone(), .Null)
+        if plan_fields(mut plan, k, none) is .Some(problem) { return .Some(problem) }
+    }
+    .None
+}
+
+// ---- What the app shows ----------------------------------------------------
+
+/// The languages of the site, the main one first with an empty code. Empty on a site without `languages`.
+priv fn languages_menu(p: Preview) -> Value {
+    let out: Vec<Value> = Vec.new()
+    if p.cfg.languages.len() < 2u64 { return .List(out) }
+    for i in 0..p.cfg.languages.len() {
+        let l = p.cfg.languages[i]
+        let m: Map<str, Value> = Map.new()
+        m.insert("code", Value.Str(if i == 0u64 { "" } else { l.code.clone() }))
+        m.insert("name", Value.Str(l.name.clone()))
+        // What its addresses start with.
+        m.insert("at", Value.Str(if i == 0u64 { "" } else { "/${l.code}" }))
+        out.push(Value.Map(m))
+    }
+    .List(out)
+}
+
+/// `missing`, `outdated`, or nothing: how a page of another language is with regard to its original.
+priv fn translation_state(p: Preview, d: Doc, originals: Map<str, Doc>) -> str {
+    if !d.stand_in.is_empty() { return "missing" }
+    if !d.lang.is_empty() && originals.get_view(copy_key(d)) is .Some(first) && is_outdated(d, first) { "outdated" } else { "" }
+}
+
+/// The originals by what connects them with their translations.
+priv fn originals_by_key(p: Preview) -> Map<str, Doc> {
+    let out: Map<str, Doc> = Map.new()
+    for d in site_docs(p.site) { out.insert(copy_key(d), d.clone()) }
+    out
+}
+
+/// What the app shows about the page `path` in all languages: `languages`, with the file and the state of each, and for
+/// a translation its `original`.
+priv fn tell_translations(p: Preview, path: str, mut m: Map<str, Value>) needs { std.sys.Fs } {
+    if p.cfg.languages.len() < 2u64 { return }
+    let .Some(place) = content_place(p, path) else { return }
+    let first = if place.lang.is_empty() { page_of(p, path) } else { original_of(p, path) }
+    let rows: Vec<Value> = Vec.new()
+    for i in 0..p.cfg.languages.len() {
+        let code = if i == 0u64 { "" } else { p.cfg.languages[i].code.clone() }
+        let row: Map<str, Value> = Map.new()
+        row.insert("code", Value.Str(code.clone()))
+        row.insert("name", Value.Str(p.cfg.languages[i].name.clone()))
+        let there = if i == 0u64 && first is .Some(d) { doc_file(p.cfg, d) } else { in_language_of(p, path, code) }
+        let found = page_of(p, there)
+        if found is .None && i > 0u64 && other_form(place.kind, there) != "" && page_of(p, other_form(place.kind, there)) is .Some(d) {
+            there = doc_file(p.cfg, d)
+            found = .Some(d.clone())
+        }
+        row.insert("path", Value.Str(there.clone()))
+        row.insert("state", Value.Str(if found is .Some(d) { if first is .Some(o) && i > 0u64 && is_outdated(d, o) { "outdated" } else if d.draft { "draft" } else { "" } } else { "missing" }))
+        rows.push(Value.Map(row))
+    }
+    m.insert("languages", Value.List(rows))
+    if !place.lang.is_empty() && first is .Some(d) {
+        let o: Map<str, Value> = Map.new()
+        o.insert("path", Value.Str(doc_file(p.cfg, d)))
+        o.insert("title", Value.Str(d.title.clone()))
+        o.insert("hash", Value.Str(original_hash(d)))
+        o.insert("language", Value.Str(language_label(p.cfg, "")))
+        // Docs of an older version stay as they were.
+        o.insert("old", Value.Bool(!d.version.is_empty()))
+        m.insert("original", Value.Map(o))
+    }
+}
+
+/// Start the translation at `path` with a copy of its original, as `redpen new translation` does.
+priv fn translate_page(mut p: Preview, path: str) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    if lang_of(p, path).is_empty() { return edit_error(422u16, "This page is in the main language of the site.") }
+    let there = in_language_of(p, path, "")
+    let .Some(first) = page_of(p, there) else { return edit_error(404u16, "There is no page $there to translate.") }
+    if std.sys.Fs.exists("${p.root}/$path")? { return edit_error(409u16, "$path is there already. Nothing was changed.") }
+    if html_twin(p.root, p.cfg, path) is .Some(html) { return edit_error(409u16, "$html is there already. Nothing was changed.") }
+    let whole = std.sys.Fs.read_text("${p.root}/$there")?
+    let copy = try { translation_copy(whole, source_hash_of(there, whole) ?? "")? } catch { yaml.Error { .. } => .None }
+    let .Some(text) = copy else { return edit_error(422u16, unsafe_frontmatter(doc_file(p.cfg, first))) }
+    // Kept, so that redpen can show what changed in the original after this.
+    saw_text(mut p.history, there, whole, history_now())
+    let plan = new_plan()
+    plan.changes.push(Change { from: "", to: path.clone(), before: "", after: text })
+    let m: Map<str, Value> = Map.new()
+    m.insert("path", Value.Str(path.clone()))
+    carry_out(mut p, plan, m)?
+}
+
+// ---- The original beside its translation -----------------------------------
+
+/// Only the content of the original is shown, without what the site has around it.
+const ORIGINAL_STYLE: str = "<style>body, body :has(#rp-original) { display: block !important; position: static !important; float: none !important; width: auto !important; max-width: none !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; transform: none !important } body :not(:has(#rp-original), #rp-original, #rp-original *) { display: none !important } #rp-original { padding: 1.5rem !important; overflow-wrap: anywhere } #rp-original .rp-gone { background: #d3202f1f; text-decoration: line-through; opacity: .75; border-radius: 2px } #rp-original .rp-come { background: #1f9d551f; border-radius: 2px } #rp-original .rp-note { margin: 0 0 1.5rem; padding: .5rem .75rem; border: 1px solid; border-radius: 6px; font-size: .875rem }</style>"
+
+/// The page with the original of the translation at `path`. When the original changed after the translation, it shows
+/// what, if redpen kept the text from then.
+priv fn original_page(mut p: Preview, path: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed, TemplateError } {
+    let .Some(first) = original_of(p, path) else { return .None }
+    let file = doc_file(p.cfg, first)
+    let now = source_now(p, doc_place(first), first.source)?
+    // Whoever reads it here sees what changed when it changes later.
+    if !is_html_doc(first) { saw_text(mut p.history, file, now, history_now()) }
+    let html = ""
+    if page_of(p, path) is .Some(d) && is_outdated(d, first) {
+        if kept_original(p, file, value_str_or(d.extra, "translation_of", "")) is .Some(old) && !is_html_doc(first) && original_changes(p, first, old, now) is .Some(shown) { html = shown } else {
+            html = "<p class=\"rp-note\" role=\"note\">This page changed after it was translated. redpen has no copy from before, so it can't show what changed.</p>"
+        }
+    }
+    if !html.contains("data-rp-changes") { html = "$html${original_head(first.title, value_str_or(first.extra, "description", ""))}${whole_doc(p, p.site, first)?.html}" }
+    let out = url_to_output_path(first.url, "index.html")
+    let .Some(there) = p.routes.lookup(out) else { return .None }
+    let page = render_whole(mut p, there, out, .Some("<div id=\"rp-original\">$html</div>"), true)? ?? return .None
+    let head = page.find("<head") ?? return .Some("$ORIGINAL_STYLE$page")
+    let at = (find_from(page, head, ">") ?? head) + 1u64
+    let end = find_from(page, at, "</head") ?? at
+    .Some("${page[0u64..at]}<base href=\"${escape_html(first.url)}\">${page[at..end]}$ORIGINAL_STYLE${page[end..page.len()]}")
+}
+
+priv fn original_head(title: str, description: str) -> str { "<h1>${escape_html(title)}</h1>${if description.is_empty() { "" } else { "<p>${escape_html(description)}</p>" }}" }
+
+/// The text of `file` that a translation with `hash` was made from, among the versions that redpen keeps.
+priv fn kept_original(p: Preview, file: str, hash: str) -> Option<str> needs { std.sys.Fs } {
+    let dir = kept_dir(p.history, file)
+    for v in versions_in(dir) {
+        let text = kept_text(kept_file(dir, v))
+        if !text.is_empty() && source_hash_of(file, text) == .Some(hash.clone()) { return .Some(text) }
+    }
+    .None
+}
+
+/// The page `first` with what is different since it was `old`.
+priv fn original_changes(p: Preview, first: Doc, old: str, now: str) -> Option<str> {
+    let raw = p.cfg.allow_raw_html || value_bool_or(first.extra, "raw_html", false)
+    let changes = doc_changes_value(old, now, raw, p.site.ts) ?? return .None
+    let before = try { split_frontmatter(source_text(old.clone()))?.data } catch { yaml.Error { .. } => return .None }
+    let out = "<div data-rp-changes>"
+    let (was, is) = (original_head(value_str_or(before, "title", first.title), value_str_or(before, "description", "")), original_head(first.title, value_str_or(first.extra, "description", "")))
+    out.push(if was == is { is.clone() } else { "<div class=\"rp-gone\" role=\"deletion\">$was</div><div class=\"rp-come\" role=\"insertion\">$is</div>" })
+    if value_get(Value.Map(changes), "parts") is .List(parts) {
+        for part in parts {
+            if !(value_get(part, "same") is .Null) {
+                out.push(shown_block(value_get(part, "same"), raw, p.site.ts))
+                continue
+            }
+            for (key, name, role) in [("old", "rp-gone", "deletion"), ("new", "rp-come", "insertion")] {
+                if value_get(part, key) is .List(blocks) { for b in blocks { out.push("<div class=\"$name\" role=\"$role\">${shown_block(b, raw, p.site.ts)}</div>") } }
+            }
+        }
+    }
+    .Some("$out</div>")
+}
+
+/// A block of the editor to look at. One that has blocks in it has no HTML of its own.
+priv fn shown_block(block: Value, raw: bool, ts: TemplateSet) -> str {
+    let html = value_str_or(block, "html", "")
+    if html.is_empty() { render_markdown_with(value_str_or(block, "src", ""), raw, ts) } else { html }
+}

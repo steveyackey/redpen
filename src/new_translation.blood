@@ -16,8 +16,19 @@ struct NewTranslation {
 const TRANSLATED_SETTINGS: Vec<str> = ["title", "description", "blog_title", "docs_title", "docs_description", "nav", "footer"]
 
 /// What a translation was made from: a short name for the texts of the original, which changes when they do.
-priv fn original_hash(d: Doc) -> str {
-    let texts = "${d.title}\u{1f}${value_str_or(d.extra, "description", "")}\u{1f}${value_str_or(d.extra, "sidebar_label", "")}\u{1f}${d.body.replace("\r\n", "\n").trim()}"
+priv fn original_hash(d: Doc) -> str { if d.notes is .Some(n) { n.hash.clone() } else { texts_hash(d.title, d.extra, d.body) } }
+
+/// The same for the file `rel` with the text `source`, or `None` when its frontmatter has an error.
+priv fn source_hash_of(rel: str, source: str) -> Option<str> {
+    let named = if rel.ends_with(".html") { "${rel[0u64..rel.len() - 5u64]}.md" } else { rel.clone() }
+    try {
+        let fm = split_frontmatter(source_text(source.clone()))?
+        .Some(texts_hash(fm_str(fm.data, ["title"], title_from_stem(file_stem(named))), fm.data, fm.body))
+    } catch { yaml.Error { .. } => .None }
+}
+
+priv fn texts_hash(title: str, fields: Value, body: str) -> str {
+    let texts = "$title\u{1f}${value_str_or(fields, "description", "")}\u{1f}${value_str_or(fields, "sidebar_label", "")}\u{1f}${body.replace("\r\n", "\n").trim()}"
     std.enc.hex_32(std.hash.blake3(std.bytes.of_str(texts)))[0u64..12u64].clone()
 }
 
@@ -68,15 +79,8 @@ priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslatio
             let other: Option<str> = if is_html_doc(original) { .Some("${rel[0u64..rel.len() - 5u64]}.md") } else { html_twin(root, cfg, rel) }
             if other is .Some(there) && std.sys.Fs.exists("$root/$there")? { return .Err("`$there` is there already") }
             let whole = std.sys.Fs.read_text("$root/${doc_file(cfg, original)}")?
-            let body = split_frontmatter(whole)?.body
-            let head = whole[0u64..whole.len() - body.len()].clone()
-            let fields: Map<str, Value> = Map.new()
-            fields.insert("draft", .Bool(true))
-            fields.insert("translation_of", .Str(original_hash(original)))
-            // Old addresses of the original never were in this language.
-            if !(value_get(split_frontmatter(whole)?.data, "aliases") is .Null) { fields.insert("aliases", .Null) }
-            let .Some(next) = set_fields(head, fields)? else { return .Err("`${doc_file(cfg, original)}` has frontmatter that redpen can't change safely. Copy it to `$rel` yourself") }
-            made.push((rel, "${head_like(head, next, body)}$body"))
+            let .Some(copy) = translation_copy(whole, original_hash(original))? else { return .Err("`${doc_file(cfg, original)}` has frontmatter that redpen can't change safely. Copy it to `$rel` yourself") }
+            made.push((rel, copy))
         }
 
         let had = std.sys.Fs.exists("$root/$TRANSLATIONS_DIR")?
@@ -114,6 +118,25 @@ priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslatio
         yaml.Error { msg, .. } => .Err(msg),
         TemplateError { message, line } => .Err(cli_template_message(message, line)),
     }
+}
+
+/// The text that a translation of the page `whole` starts with. `None` when its frontmatter can't be changed safely.
+priv fn translation_copy(whole: str, hash: str) -> Option<str> fails { yaml.Error } {
+    let fm = split_frontmatter(whole)?
+    let head = whole[0u64..whole.len() - fm.body.len()].clone()
+    let fields: Map<str, Value> = Map.new()
+    fields.insert("draft", .Bool(true))
+    fields.insert("translation_of", .Str(hash.clone()))
+    // Old addresses of the original never were in this language, and its place in the menu is the one of the original.
+    for key in ["aliases", "order", "section_order"] { if !(value_get(fm.data, key) is .Null) { fields.insert(key.clone(), .Null) } }
+    let .Some(next) = set_fields(head, fields)? else { return .None }
+    .Some("${head_like(head, next, fm.body)}${fm.body}")
+}
+
+/// Whether the translation `d` was made from another text than `first` has now. Nobody can tell without `translation_of`.
+priv fn is_outdated(d: Doc, first: Doc) -> bool {
+    let made_from = value_str_or(d.extra, "translation_of", "")
+    d.version.is_empty() && !made_from.is_empty() && made_from != original_hash(first)
 }
 
 /// Where the page `d` is in the language `code`, or in the main one when that is empty.
@@ -245,10 +268,8 @@ priv fn language_warnings(root: str, b: SiteBuild) -> Vec<AuditWarning> needs { 
                 continue
             }
             // Docs of an older version stay as they were.
-            if !d.version.is_empty() { continue }
-            let made_from = value_str_or(d.extra, "translation_of", "")
             let now = original_hash(first)
-            if !made_from.is_empty() && made_from != now { out.push(AuditWarning { message: "the original changed after this translation. When the translation is up to date again, write `translation_of: \"$now\"` in it", pages: [rel] }) }
+            if is_outdated(d, first) { out.push(AuditWarning { message: "the original changed after this translation. When the translation is up to date again, write `translation_of: \"$now\"` in it", pages: [rel] }) }
         }
         if !missing.is_empty() { out.push(AuditWarning { message: "not in ${l.name} yet, so its readers see the original with a note. Copy one with `redpen new translation ${l.code} ${missing[0]}`", pages: missing }) }
         if !begun.is_empty() { out.push(AuditWarning { message: "still a draft, so readers of ${l.name} see the original with a note. Take `draft: true` out when the translation is done", pages: begun }) }

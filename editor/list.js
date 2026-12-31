@@ -80,16 +80,19 @@ const FILTER_FROM = 30;
 let filter = null;
 
 function filters() {
-  const { docs } = app.site;
+  // What a language lacks is no page of it yet.
+  const docs = app.site.docs.filter((doc) => doc.state !== 'missing');
   const years = [...new Set(docs.filter((doc) => doc.kind === 'post' && doc.date).map((doc) => doc.date.slice(0, 4)))].sort().reverse();
   return [
-    { label: 'Drafts', keep: (doc) => doc.draft },
+    { label: 'Drafts', keep: (doc) => doc.draft && doc.state !== 'missing' },
+    { label: 'Not translated', keep: (doc) => doc.state === 'missing' },
+    { label: 'Outdated', keep: (doc) => doc.state === 'outdated' },
     { label: 'Posts', keep: (doc) => doc.kind === 'post' },
     { label: 'Pages', keep: (doc) => doc.kind === 'page' },
     { label: 'Docs', keep: (doc) => doc.kind === 'doc' },
     { label: 'Untagged posts', keep: (doc) => doc.kind === 'post' && !doc.tags.length },
     ...years.map((year) => ({ label: year, group: 'Year', keep: (doc) => doc.kind === 'post' && doc.date.startsWith(year) })),
-  ].map((one) => ({ ...one, count: docs.filter(one.keep).length })).filter((one) => one.count && one.count < docs.length);
+  ].map((one) => ({ ...one, count: app.site.docs.filter(one.keep).length })).filter((one) => one.count && one.count < app.site.docs.length);
 }
 
 function setFilter(label) {
@@ -145,15 +148,23 @@ let scrolledTo = null;
 
 const groupOf = (doc) => doc.kind === 'doc' ? 'doc/' + doc.section : doc.kind;
 
+/** What a row says about its page, unless the list is about just that. */
+const stateNotes = (doc) => [doc.state === 'missing' ? 'Not translated' : doc.draft ? 'Draft' : '', doc.state === 'outdated' ? 'Outdated' : ''].filter((note) => note && note !== filter && note + 's' !== filter);
+
+/** A page that the listed language lacks. A click asks, and makes nothing. */
+const missingRow = (doc, className, ...content) => h('button', { className: 'page missing' + className, title: doc.path, disabled: !!chosenPages, 'aria-haspopup': 'dialog', onclick: () => askTranslate(doc) }, ...content);
+
 function pageRow(doc, similar) {
   // A section has the name of its first page, which would else seem to be in there twice.
-  const notes = [doc.kind === 'doc' && doc.section && isIndex(doc.path) ? 'First page' : '', doc.draft && filter !== 'Drafts' ? 'Draft' : ''].filter(Boolean);
+  const notes = [doc.kind === 'doc' && doc.section && doc.state !== 'missing' && isIndex(doc.path) ? 'First page' : '', ...stateNotes(doc)].filter(Boolean);
   const content = [h('span', {}, doc.title || 'Untitled', similar && doc.date ? h('small', {}, dayOf(doc.date)) : null), notes.length ? h('small', {}, notes.join(' · ')) : null];
+  if (doc.state === 'missing') return missingRow(doc, similar ? ' full' : '', ...content);
   if (chosenPages) return choiceRow(doc, 'page' + (similar ? ' full' : ''), ...content);
   return h('a', {
     href: linkOf(doc.path), className: 'page' + (doc.draft ? ' draft' : '') + (similar ? ' full' : ''),
     'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path,
-    'data-page': doc.kind === 'doc' ? doc.path : undefined, 'aria-keyshortcuts': doc.kind === 'doc' && !isIndex(doc.path) ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined,
+    // Where a page stands is for all languages, and changes in the main one.
+    'data-page': doc.kind === 'doc' && !app.language ? doc.path : undefined, 'aria-keyshortcuts': doc.kind === 'doc' && !app.language && !isIndex(doc.path) ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined,
   }, ...content);
 }
 
@@ -168,7 +179,8 @@ function marked(text, query) {
 const showFound = (count, how = 'found') => { $('show').lastElementChild.textContent = count + ' ' + how; };
 
 function resultRow(doc, text) {
-  const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? placeOf(doc) + (doc.draft && filter !== 'Drafts' ? ' · Draft' : '')));
+  const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? [placeOf(doc), ...stateNotes(doc)].join(' · ')));
+  if (doc.state === 'missing') return missingRow(doc, ' full', content);
   if (chosenPages) return choiceRow(doc, 'page full', content);
   return h('a', { href: linkOf(doc.path), className: 'page full', 'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path }, content);
 }
@@ -242,7 +254,7 @@ function firstOf(key, entries, draw) {
 function pageGroup(key, label, entries, open, draw) {
   const shown = visited.has(key) || (chosenGroups[key] ?? open);
   const slug = key.startsWith('doc/') ? key.slice(4) : null;
-  const more = slug === null ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section' + (hintKey('x') ? ' (→ from its name)' : ''), 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
+  const more = slug === null || app.language ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section' + (hintKey('x') ? ' (→ from its name)' : ''), 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
   // The first page speaks for the section: without it only the pages are published.
   const draft = slug && entries.some((doc) => isIndex(doc.path) && doc.draft);
   return h('section', { className: shown ? '' : 'closed' }, h('div', { className: 'head' }, h('button', { className: 'group', 'aria-expanded': String(shown), onclick: () => {
@@ -251,7 +263,7 @@ function pageGroup(key, label, entries, open, draw) {
     localStorage.setItem('redpen.groups', JSON.stringify(chosenGroups));
     drawTree();
     [...$('tree').querySelectorAll('.group')].find((button) => button.dataset.key === key)?.focus();
-  }, 'data-key': key, 'aria-keyshortcuts': slug ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined }, h('span', {}, label), draft ? h('small', {}, 'Draft') : null, h('small', {}, String(entries.length))), more), ...(shown ? draw(entries) : []));
+  }, 'data-key': key, 'aria-keyshortcuts': slug && !app.language ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined }, h('span', {}, label), draft ? h('small', {}, 'Draft') : null, h('small', {}, String(entries.length))), more), ...(shown ? draw(entries) : []));
 }
 
 /** Posts under their years, or under months when they are all from one year. */
@@ -275,6 +287,8 @@ function recentPosts(posts) {
     h('button', { className: 'quiet more', onclick: () => { $('show').focus(); setFilter('Posts'); } }, 'All ' + posts.length + ' posts')];
 }
 
+const isThere = (doc) => doc.state !== 'missing';
+
 function drawTreeNow() {
   // A page from elsewhere, opened by a link or the Back button: show where it is.
   if (app.doc && scrolledTo !== app.doc.path) {
@@ -291,7 +305,7 @@ function drawTreeNow() {
   let textSearch = null;
   if (query) {
     const found = findPages(query, chosen?.keep);
-    inList = found;
+    inList = found.filter(isThere);
     const elsewhere = chosen && !found.length ? findPages(query).length : 0;
     showFound(found.length);
     const near = found.length ? [] : nearPages(query, chosen?.keep);
@@ -305,7 +319,7 @@ function drawTreeNow() {
     textSearch = () => searchText(query, found, chosen?.keep, box, empty);
   } else {
     const docs = chosen ? app.site.docs.filter(chosen.keep) : app.site.docs;
-    inList = docs;
+    inList = docs.filter(isThere);
     if (moved) visited.add(groupOf(app.site.docs.find((doc) => doc.path === app.doc.path) ?? { kind: '' }));
     const posts = docs.filter((doc) => doc.kind === 'post');
     const pages = docs.filter((doc) => doc.kind === 'page');
@@ -406,14 +420,15 @@ function welcome() {
   drawBar();
   app.status();
   drawUndo();
-  const { docs, recent } = app.site;
+  const { recent } = app.site;
+  const docs = app.site.docs.filter(isThere);
   const drafts = docs.filter((doc) => doc.draft);
   const edited = recent.map((path) => docs.find((doc) => doc.path === path)).filter((doc) => doc && !doc.draft).slice(0, 6);
   const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, doc.title || 'Untitled')), more) : null;
   box.replaceChildren(...[
     updateLine(),
     online.message ? h('div', {}, h('p', { className: 'muted' }, 'The editor can’t put the site online: ' + plainWords(online.message))) : null,
-    h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length ? 'Write something new' : 'Write the first page'))),
+    h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, app.language ? 'Nothing is in ' + languageName(app.language) + ' yet. Choose a page in the list to translate it.' : 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length || app.language ? 'Write something new' : 'Write the first page'))),
     list('Drafts', drafts.slice(0, 6), drafts.length > 6 && docs.length >= FILTER_FROM ? h('button', { className: 'quiet', onclick: () => { document.body.classList.remove('no-sidebar'); setFilter('Drafts'); $('show').focus(); } }, 'All ' + drafts.length + ' drafts') : null),
     list('Last edited', edited),
     h('div', {}, h('button', { className: 'quiet', onclick: () => colorsDialog() }, 'Editor colors…'))].filter(Boolean));
@@ -475,9 +490,15 @@ async function goToLink({ path, link }) {
   selection().collapseToStart();
 }
 
-/** A sentence about the pages that link to those at `paths`, or nothing when no page does. */
+/** What else goes with the pages at `paths`, in words: the links to them, and their translations, which go `along`. */
 async function linksLost(paths) {
-  const { from } = await api('links', { paths });
+  const { from, languages } = await api('links', { paths });
+  const along = languages.length > 0;
+  return { along, text: [along ? (paths.length > 1 ? 'Their translations go along: ' : languages.length > 1 ? 'Its translations go along: ' : 'Its translation goes along: ') + languages.join(', ') + '.' : '', linksTo(from)].filter(Boolean).join(' ') };
+}
+
+/** A sentence about pages with links to what goes, or nothing when there are none. */
+function linksTo(from) {
   if (!from.length) return '';
   const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
   return from.length === 1 ? names + ' has a link that will lead nowhere.' : 'These pages have links that will lead nowhere: ' + names + '.';
@@ -511,7 +532,7 @@ async function trashDialog(restored = null, again = false) {
   dialog.replaceChildren(h('div', { className: 'labels' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Trash'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
     restored ? h('p', { className: 'restored', role: 'status' }, h('span', {}, 'Restored “' + restored.title + '”.'), h('button', { onclick: () => { dialog.close(); app.open(restored.path); } }, 'Open')) : null,
-    items.length ? h('ul', { className: 'rows' }, items.slice(0, 300).map((item) => h('li', {}, h('span', { className: 'what' }, item.title, h('small', {}, item.from + ' · ' + (when(item.at) === today() ? 'today' : dayOf(when(item.at))))), h('button', { 'aria-label': 'Restore ' + item.title, onclick: () => restore(item) }, 'Restore')))) : h('p', { className: 'muted' }, 'The trash is empty.'),
+    items.length ? h('ul', { className: 'rows' }, items.slice(0, 300).map((item) => h('li', {}, h('span', { className: 'what' }, item.title, h('small', {}, (item.language ? item.language + ' · ' : '') + item.from + ' · ' + (when(item.at) === today() ? 'today' : dayOf(when(item.at))))), h('button', { 'aria-label': 'Restore ' + item.title, onclick: () => restore(item) }, 'Restore')))) : h('p', { className: 'muted' }, 'The trash is empty.'),
     items.length ? h('p', { className: 'muted' }, 'These files are in the folder .redpen-trash of the site. They are not part of the published site.') : null));
   if (!dialog.open) dialog.showModal();
   (dialog.querySelector('.restored button') ?? dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();

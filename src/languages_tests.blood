@@ -543,7 +543,7 @@ test "new translation: starts a language, copies a page, and whatever goes wrong
         assert made.started && std.text.join(made.files, " ") == "content/translations/de/site.yaml content/translations/de/docs/guide/one.md"
         assert std.sys.Fs.read_text("/s/site.yaml")? == "${was}languages: [en, de]\n"
         let hash = original_hash(doc_from_source(.Doc, "guide/one.md", "---\ntitle: One\n---\n\nFirst. [Two](two.md)\n", "docs", 100u64)?)
-        assert std.sys.Fs.read_text("/s/content/translations/de/docs/guide/one.md")? == "---\n# mine\ntitle: One\norder: 1\ndraft: true\ntranslation_of: \"$hash\"\n---\n\nFirst. [Two](two.md)\n"
+        assert std.sys.Fs.read_text("/s/content/translations/de/docs/guide/one.md")? == "---\n# mine\ntitle: One\ndraft: true\ntranslation_of: \"$hash\"\n---\n\nFirst. [Two](two.md)\n"
         assert lt_refused("de", "content/docs/guide/one.md")?.contains("is there already") && lt_refused("de", "")?.contains("has `de` already")
         assert new_translation("/s", "de", "/about/").is_ok() && new_translation("/s", "de", "posts/p1.md").is_ok()
         // A draft is in no output, so the pages are still those of the main language.

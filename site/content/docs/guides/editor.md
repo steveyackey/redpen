@@ -114,6 +114,18 @@ Everything works as in the current docs, and stays in the version that you see: 
 
 To start a new version, use [`redpen new version`](versions.md#start-a-new-version).
 
+## Translations
+
+On a site in [several languages](translations.md), a menu above the page list has all of them. Choose one, and the list shows its pages. Docs that it lacks are there too, as **Not translated**. Click one to start its translation: a draft with the text of the original, for you to write over.
+
+While you translate, the original is beside the page. Close it there, and bring it back under **Languages** in the side panel, which also leads to the same page in every other language.
+
+When someone changes the original later, the translation is marked **Outdated**. A line above the page says so, and the original beside it shows what changed. Bring your text up to date, then choose **Up to date**.
+
+The original decides about the file name, the section, and the order. Change them there, and all translations follow. When an original goes to the trash, its translations go along, and the editor names them before. The address, tags, and all other details belong to each language.
+
+To add a language to the site, use [`redpen new translation`](translations.md#start-a-language).
+
 ## Broken links
 
 A link that leads to no page or heading has a wavy underline. Put the cursor in it to see what is wrong and to edit it. **Broken links** at the bottom left lists all of them in the site, and is there only when there are some. Before a page goes to the trash, the editor names the pages that link to it.

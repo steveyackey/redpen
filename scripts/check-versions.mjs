@@ -35,7 +35,7 @@ try {
   // ---- A site without versions has no menu ---------------------------------------
   await open(site, now + "/start/install.md");
   await settled(now + "/start/install.md");
-  expect("the menu without versions", await run('return document.querySelector("#docs-version").checkVisibility() || document.querySelector("#older").checkVisibility()'), false);
+  expect("the menu without versions", await run('return document.querySelector("#docs-version").checkVisibility() || document.querySelector("#above").checkVisibility()'), false);
 
   // ---- They appear while the editor is open ------------------------------------------
   execFileSync(redpen, ["new", "version", "1.0", "--from", "0.9"], { cwd: site, stdio: "ignore" });
@@ -50,7 +50,7 @@ try {
   await settled(old + "/start/install.md");
   await until("the menu names the old version", `return ${shown} === "Docs 1.0 Older"`);
   expect("the text of the old page", await run(`return ${body}.trim()`), "Install it.");
-  expect("what stands above it", await run('return document.querySelector("#older span").textContent'), "This page is in the docs of version 1.0.");
+  expect("what stands above it", await run('return document.querySelector("#above span").textContent'), "This page is in the docs of version 1.0.");
   expect("the address of View", await run('return new URL(document.querySelector("#view").href).pathname'), "/docs/1.0/start/install/");
   if (process.env.SHOT) { const { data } = await send("Page.captureScreenshot", {}); fs.writeFileSync(process.env.SHOT, Buffer.from(data, "base64")); }
 
@@ -121,7 +121,7 @@ try {
   // ---- A page that the other version does not have ----------------------------------------
   await click(row("Only before"));
   await settled(old + "/start/gone.md");
-  await click(button("Go to 2.0", "#older"));
+  await click(button("Go to 2.0", "#above"));
   await until("the start page of the current docs", `return ${shown} === "Docs 2.0 Current" && !document.querySelector("#welcome").hidden && document.querySelector("#toasts").textContent.includes("“Only before” is not in the docs of version 2.0.")`);
   expect("a page of the old version in the list", await run('return [...document.querySelectorAll("#tree a")].some((one) => one.textContent.includes("Only before"))'), false);
 
@@ -137,7 +137,7 @@ try {
   await until("the current docs are listed", `return ${shown} === "Docs 2.0 Current"`);
   await click(button("Undo", "#toasts"));
   await soon("Undo brings it back to its version", () => has(old + "/start/gone.md"));
-  await until("it is open in its version", `return ${shown} === "Docs 1.0 Older" && !document.querySelector("#older").hidden`);
+  await until("it is open in its version", `return ${shown} === "Docs 1.0 Older" && !document.querySelector("#above").hidden`);
   expect("the current docs at the end", files(now), current);
 
   // ---- A link straight to an old page, and small windows ---------------------------------------
@@ -167,11 +167,11 @@ try {
   await click(button("Turn autosave off", "#menu"));
   await type(" Unsaved.");
   fs.writeFileSync(path.join(site, "site.yaml"), without);
-  await until("the menu goes away with the versions", 'return document.querySelector("#docs-version").hidden && document.querySelector("#older").hidden');
+  await until("the menu goes away with the versions", 'return document.querySelector("#docs-version").hidden && document.querySelector("#above").hidden');
   await until("the editor says that the page can't be saved", 'return document.querySelector("#notice").textContent.includes("no longer part of the site")');
   expect("what was written is still on the screen", (await run(`return ${body}`)).includes("Unsaved."), true);
   fs.writeFileSync(path.join(site, "site.yaml"), settings);
-  await until("the page can be saved again when the version is back", `return document.querySelector("#notice").hidden && ${shown} === "Docs 1.0 Older" && document.querySelector("#older").checkVisibility()`);
+  await until("the page can be saved again when the version is back", `return document.querySelector("#notice").hidden && ${shown} === "Docs 1.0 Older" && document.querySelector("#above").checkVisibility()`);
   await click('document.querySelector("#status")');
   await click(button("Save now", "#menu"));
   await soon("the text is saved", () => read(old + "/start/setup.md").includes("Unsaved."));
