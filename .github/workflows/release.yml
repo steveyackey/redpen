@@ -1,3 +1,6 @@
+# Every push to main updates the release pull request, which collects what was merged since the last
+# release. Merging that pull request makes the tag and a draft, and the jobs below fill and publish it.
+# A tag made with the token of a workflow starts no other workflow, so they are all in this one.
 name: release
 
 on:
@@ -6,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to build/upload binaries for (skips semantic-release)"
+        description: "Existing release tag to build/upload files for, such as v0.34.0"
         required: true
         type: string
 
@@ -15,57 +18,44 @@ permissions:
   issues: write
   pull-requests: write
 
-# A run that has started always finishes, so a tagged release gets its files. Runs that wait can be
-# replaced by a newer one, which releases their commits too.
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   release:
     runs-on: ubuntu-24.04
+    # Only this job waits for its turn, not the builds after it, so the release pull request is up to
+    # date a minute after each merge. A run that waits can be replaced by a newer one, which also makes
+    # the release of a merged release pull request.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     outputs:
-      tag: ${{ steps.semantic.outputs.tag }}
+      tag: ${{ inputs.tag || steps.release.outputs.tag_name }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-
-      - name: Configure git
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       # `redpen update-theme` in the new version has to know every file that a release had.
       - name: Check the history of the theme
         if: github.event_name == 'push'
         run: scripts/sync-history.sh --check
 
-      - name: Install release tooling
+      - name: Update the release pull request, or make the release of a merged one
+        id: release
         if: github.event_name == 'push'
-        run: npm ci
+        uses: googleapis/release-please-action@v5
 
-      - name: Semantic release or resolve existing tag
-        id: semantic
+      - name: Attach the install scripts
+        if: inputs.tag || steps.release.outputs.tag_name
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || steps.release.outputs.tag_name }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            tag="${{ inputs.tag }}"
-          else
-            npx semantic-release
-            tag=""
-            if git log -1 --pretty=%s | grep -qE '^chore\(release\):'; then
-              tag=$(git tag --points-at HEAD | grep -E '^v[0-9]' | head -n 1 || true)
-            fi
-          fi
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          git fetch -q --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git checkout -q "$TAG"
+          gh release upload "$TAG" --clobber \
+            "scripts/install.sh#Install script" "scripts/install.ps1#Install script for Windows"
 
   binaries:
     needs: release
@@ -230,6 +220,12 @@ jobs:
   publish:
     needs: [release, binaries, nix, mac, mac-check]
     runs-on: ubuntu-24.04
+    # One release at a time: it decides which one is the latest, and then looks at what is online.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    outputs:
+      latest: ${{ steps.publish.outputs.latest }}
     permissions:
       contents: write
       actions: read
@@ -367,3 +363,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release.outputs.tag }}
         run: gh workflow run docker.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
+
+  # The docs of a new feature go online with it.
+  site:
+    needs: [release, publish]
+    if: needs.publish.outputs.latest == 'true'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Start the site workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"

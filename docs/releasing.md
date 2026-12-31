@@ -1,28 +1,62 @@
 # Releasing redpen
 
-Releases are automated on every push to `main` by
-[`.github/workflows/release.yml`](../.github/workflows/release.yml).
-Commit messages are the release input: **use Conventional Commits**
-(`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, and `!` or
-`BREAKING CHANGE:` for breaking changes).
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) runs on every push to `main`.
+[release-please](https://github.com/googleapis/release-please) keeps one **release pull request** open, named
+`chore(release): X.Y.Z`. It collects what was merged since the last release, with the next version and the
+changelog. **Merging it publishes the release.** Until then, nothing reaches users.
 
-## What happens on push to `main`
+## How a change gets into a release
 
-Before anything is released, `scripts/sync-history.sh --check` compares `src/history_embed.blood` with every release tag and the working tree. If it stops the run, do what its message says and push again. If a release stopped after its commit and before its tag, the message has the command that creates the tag.
+A pull request is merged with **Squash and merge**, so its title becomes one commit on `main` and one line in the
+release notes. `title.yml` checks that the title is a Conventional Commit:
 
-1. **semantic-release** (`.releaserc.json`) analyzes commits since the last
-   `vX.Y.Z` tag:
-   - `fix:` is a patch release, `feat:` is a minor release, and a breaking change is a major release.
-   - Updates `CHANGELOG.md`, and runs `scripts/set-version.sh <version>` to
-     update `package.blood`, `flake.nix`, and `src/cli.blood`.
-   - Commits `chore(release): <version>` and pushes the tag `v<version>`.
-   - Creates the GitHub Release as a draft with generated notes and attaches
-     `scripts/install.sh` and `scripts/install.ps1`.
-   - If there are no releasable commits, nothing is released.
-   - `package.json` replaces `@semantic-release/npm` with a tiny package that is
-     already installed. redpen is not published to npm, and that plugin brings
-     in a full copy of npm. Remove the override before adding the plugin to
-     `.releaserc.json`.
+| Title | Effect |
+| --- | --- |
+| `feat: …` | The next release is a minor one: 0.33.1 becomes 0.34.0 |
+| `fix: …`, `perf: …`, `revert: …` | A patch release: 0.33.1 becomes 0.33.2 |
+| `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `style:` | None, and not in the notes |
+
+Don't use merge commits. release-please reads the commits of `main` by date and stops at the last release, so it
+misses the commits of a branch that are older than that release, without a word. In the repository settings,
+squash merging is the only way to merge, and its commit takes only the title.
+
+A breaking change (`feat!:`) before 1.0 makes a minor release (`bump-minor-pre-major`), but it still breaks the
+promise [below](#until-10), so the title check refuses it. 1.0.0 comes only when somebody asks for it: add
+`"release-as": "1.0.0"` to the package in `release-please-config.json`, and remove it after the release.
+
+## Publish a release
+
+1. Wait until the `release` job for the newest commit on `main` is green, about a minute after a merge. A change
+   that is merged after the last update of the release pull request still ships with it, but stays out of the notes
+   for good.
+2. Open the pull request `chore(release): X.Y.Z` and read the notes. To change a line, or to make several of it, add
+   this to the description of the merged pull request it came from. The next push to `main` picks it up:
+
+   ```text
+   BEGIN_COMMIT_OVERRIDE
+   feat: what the notes should say
+
+   fix: a second line
+   END_COMMIT_OVERRIDE
+   ```
+3. Click **Approve workflows to run** to run the checks. GitHub asks for that because a workflow opened the pull
+   request. Every update of the pull request needs it again, so do this last.
+4. Merge it.
+
+release-please can open the pull request because "Allow GitHub Actions to create and approve pull requests" is on,
+in Settings, Actions, General. Its settings are in `release-please-config.json`, and the last released version is in
+`.release-please-manifest.json`. It finds the version in `package.blood`, `flake.nix`, and `src/cli.blood` by the
+comment `x-release-please-version`.
+
+## What happens after the merge
+
+Before anything is released, `scripts/sync-history.sh --check` compares `src/history_embed.blood` with every release tag and the working tree. If it stops the run, do what its message says.
+
+1. **release-please** creates the tag `vX.Y.Z` on the merge, and the GitHub Release as a draft. The workflow attaches
+   `scripts/install.sh` and `scripts/install.ps1`. The tag comes at once (`force-tag-creation`), because release-please
+   looks for it to know what the next release has to contain.
+   If a run failed or was canceled before the draft was there, run it again. After that, run the workflow by hand
+   with the tag: `gh workflow run release.yml -f tag=vX.Y.Z`. Wait until no other run builds the same tag: both would upload.
 2. **Binary matrix** builds the tagged commit on:
    | Platform | Runner | Asset |
    | --- | --- | --- |
@@ -77,8 +111,13 @@ Before anything is released, `scripts/sync-history.sh --check` compares `src/his
    `X.Y`, and `latest`. To publish or repeat an existing release:
    `gh workflow run docker.yml -f tag=vX.Y.Z` (from the first release that has
    `docker/`).
-6. Releases follow SemVer from the `v0.1.0` baseline tag; a breaking change
-   promotes to `1.0.0`.
+6. **Docs site:** [`pages.yml`](../.github/workflows/pages.yml) puts `site/` online, so that a new feature and its
+   docs arrive together. A change to `site/` alone goes online right after its merge, as long as
+   no `feat:`, `fix:`, `perf:`, or `revert:` waits for a release. Otherwise it goes online with that release. To publish `main` as it is,
+   run `gh workflow run pages.yml`.
+
+Everything runs in one workflow, or is started by it, because a tag or release made with the token of a workflow
+starts no other workflow.
 
 Cachix cache `redpen` (`https://redpen.cachix.org`) is configured in
 `flake.nix` and receives builds from the workflow; `CACHIX_AUTH_TOKEN` is a
@@ -159,7 +198,7 @@ and addresses. `scripts/check-old-sites.sh` builds the sites of all release tags
 `scripts/check-old-sites.sh path/to/redpen --save`; until then the check prints a note and passes. Renaming
 something means that the old name keeps working.
 
-A commit marked as breaking publishes 1.0.0, so none is, until that is what we want. Then:
+No commit is marked as breaking until we want 1.0.0. Then:
 
 - A site without `redpen:` in its `site.yaml`, or with a 0.x version there, stops building until `redpen update`
   ran in it. That includes `site/`, `examples/`, and sites in tests.
@@ -169,6 +208,5 @@ A commit marked as breaking publishes 1.0.0, so none is, until that is what we w
 ## Version consistency
 
 `scripts/check-versions.sh` (run by `scripts/check.sh` and CI) fails if
-`package.blood`, `flake.nix`, and `src/cli.blood` disagree. Do not hand-edit
-versions or `CHANGELOG.md` during normal development; push a Conventional
-Commit and let the release workflow do it.
+`package.blood`, `flake.nix`, `src/cli.blood`, and `.release-please-manifest.json` disagree. Do not hand-edit
+versions or `CHANGELOG.md`: the release pull request does it.

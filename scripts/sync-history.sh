@@ -66,7 +66,7 @@ def pick(kind, files):
     return {(kind, path): text for path, text in files.items() if path.startswith(kept)}
 
 def at_tag(tag):
-    with tarfile.open(fileobj=io.BytesIO(git("archive", "v" + tag, "src", "theme"))) as tar:
+    with tarfile.open(fileobj=io.BytesIO(git("archive", refs[tag], "src", "theme"))) as tar:
         files = {m.name: tar.extractfile(m).read().decode("utf-8") for m in tar if m.isfile()}
     found = pick("starter", starter_files([t for n, t in files.items() if n.endswith(".blood") and "history_embed" not in n]))
     found.update(pick("theme", {n[6:]: t for n, t in files.items() if n.startswith("theme/")}))
@@ -121,19 +121,38 @@ def decode(source):
         history.setdefault((kind, path), []).append((since, join(how, parts)))
     return history
 
+def version_at(commit):
+    m = re.search(r'^\s*version: "([^"]+)"', git("show", commit + ":package.blood").decode(), re.M)
+    return m and m[1]
+
+def release_commit(version):
+    """The commit on main that will get the tag of this version: the merged release pull request."""
+    try:
+        for commit in git("rev-list", "--first-parent", "HEAD", "--", "package.blood").decode().split():
+            if version_at(commit) == version != version_at(commit + "^1"): return commit
+    except (OSError, subprocess.CalledProcessError): pass
+    return None
+
 tags, now = release_tags() if mode != "--check-newest" else [], in_tree()
+refs = {tag: "v" + tag for tag in tags}
 
 if mode != "--check-newest":
     # A release that is missing here would drop out of the history without a word.
     version = re.search(r'^\s*version: "([^"]+)"', open(os.path.join(root, "package.blood"), encoding="utf-8").read(), re.M)[1]
     if version not in tags:
-        try: commit = git("log", "-1", "--format=%h", "--fixed-strings", "--grep=chore(release): " + version).decode().strip()
-        except (OSError, subprocess.CalledProcessError): commit = ""
-        sys.exit("\n".join([
-            "sync-history: the tag v%s of the current version is not here, so its files cannot be checked." % version,
-            "Run: git fetch --tags --unshallow (or without --unshallow in a full clone)",
-            "If it is still missing, the release stopped before its tag was pushed. Then create the tag on the release commit:",
-            "git tag v%s %s && git push origin v%s" % (version, commit or "COMMIT", version)]))
+        # The release pull request and the first minutes after its merge have a version without a tag.
+        # A check takes the commit that will get the tag; writing waits for the tag.
+        commit = release_commit(version)
+        if mode == "--check" and commit and version_at(commit + "^1") in tags:
+            tags.append(version)
+            refs[version] = commit
+        else:
+            sys.exit("\n".join([
+                "sync-history: the tag v%s of the current version is not here, so its files cannot be checked." % version,
+                "Run: git fetch --tags --unshallow (or without --unshallow in a full clone)",
+                "If it is still missing, the release workflow has not made it yet. When its run for this commit has failed or was canceled, run it again: %s" % (commit or "the merge of the release pull request"),
+                "When that run failed because this history is out of date, make the tag here only, and don't push it: git tag v%s %s" % (version, commit or "COMMIT"),
+                "Then run scripts/sync-history.sh and commit the result. The workflow makes the real tag."]))
 
 if mode:
     try: source = open(out_path, encoding="utf-8").read()

@@ -1,0 +1,22 @@
+# The title of a pull request becomes its commit on main, and release-please reads those: a title it
+# can't read would be missing from the release and its notes.
+name: title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|revert|docs|refactor|test|build|ci|chore|style)(\([^()]+\))?: [^ ]'
+          if ! [[ "$TITLE" =~ $pattern ]]; then
+            echo "::error::Start the title with a type, such as 'fix: ' or 'feat(editor): ', and without '!': sites keep working until 1.0. docs/releasing.md has the types."
+            exit 1
+          fi

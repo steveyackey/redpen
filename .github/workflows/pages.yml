@@ -1,3 +1,6 @@
+# Puts site/ online. The docs must not describe what nobody can install yet, so a change to them goes
+# out at once only while main has nothing that waits for a release. Otherwise, it goes out with that
+# release. Run it by hand, without a tag, to publish main as it is.
 name: deploy-site
 
 on:
@@ -7,19 +10,56 @@ on:
       - "site/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release that was just published (release.yml sets it). Empty: publish main as it is"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-site
-  cancel-in-progress: true
-
 jobs:
-  deploy:
+  # Which commit to publish; none when the change has to wait.
+  pick:
     runs-on: ubuntu-24.04
+    outputs:
+      ref: ${{ steps.pick.outputs.ref }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag=${TAG:-$(gh release view --json tagName --jq .tagName)}
+          ref=$GITHUB_SHA
+          if [ "$GITHUB_EVENT_NAME" = push ] || [ -n "$TAG" ]; then
+            # The types that release-please puts into a release.
+            titles=$(git log --format=%s "$tag..HEAD")
+            waiting=$(grep -cE '^(feat|fix|perf|revert)(\(|!|:)' <<< "$titles" || true)
+            [ "$waiting" = 0 ] || ref=$TAG
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          if [ -z "$ref" ]; then
+            echo "::notice::$waiting changes since $tag wait for a release, so the docs go online with it. To publish them now, run this workflow by hand."
+          fi
+
+  deploy:
+    needs: pick
+    if: needs.pick.outputs.ref != ''
+    runs-on: ubuntu-24.04
+    # Only here: a run that has nothing to publish must not cancel one that has.
+    concurrency:
+      group: deploy-site
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.pick.outputs.ref }}
 
       - name: Install Nix
         uses: cachix/install-nix-action@v32
