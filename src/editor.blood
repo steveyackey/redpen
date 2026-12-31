@@ -102,7 +102,7 @@ priv fn last_edited(p: Preview) -> Vec<str> {
     let found: Vec<(i64, str)> = Vec.new()
     for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
         for m in doc_marks(p.seen, kind) {
-            if m.stat is .Some(s) && (found.len() < EDIT_RECENT || s.modified.ns > found[found.len() - 1u64].0) {
+            if m.stat is .Some(s) && m.rel.ends_with(".md") && (found.len() < EDIT_RECENT || s.modified.ns > found[found.len() - 1u64].0) {
                 let at = found.len()
                 found.push((s.modified.ns, "${docs_dir_of(p.cfg, kind)}/${m.rel}"))
                 while at > 0u64 && found[at - 1u64].0 < found[at].0 {
@@ -138,7 +138,7 @@ priv fn site_images(p: Preview) -> Vec<str> {
 priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     let docs: Vec<Value> = Vec.new()
     for d in p.site.posts { docs.push(doc_entry(p.cfg, d)) }
-    for d in p.site.pages { docs.push(doc_entry(p.cfg, d)) }
+    for d in p.site.pages { if !is_html_doc(d) { docs.push(doc_entry(p.cfg, d)) } }
     let seen: Set<str> = Set.new()
     if p.site.sets[0].landing is .Some(d) {
         let _ = seen.insert(d.source.clone())
@@ -603,7 +603,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         if action == "hooks" { return json_reply(200u16, hooks_value(p.hooks)) }
         if action == "problems" {
             let m: Map<str, Value> = Map.new()
-            m.insert("problems", broken_value(shown_broken_links(mut p)))
+            m.insert("problems", broken_value(shown_broken_links(mut p).filter(|b| b.path.ends_with(".md"))))
             return json_reply(200u16, m)
         }
         if action == "last" { return answer_to(p, query_value(r.query, "id")) }

@@ -231,7 +231,7 @@ priv fn allowed_script_problem(entry: str) -> Option<str> {
     .Some("`allowed_scripts` has `$entry`, which allows nothing. Write a file as `/js/name.js`, from the top of the site, or a full `https://` address")
 }
 
-priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, at: str, mut problems: Vec<str>, mut ids: Set<str>, mut links: Vec<str>, own: RedpenScripts = redpen_scripts()) -> (u64, bool, bool) {
+priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, at: str, mut problems: Vec<str>, mut ids: Set<str>, mut links: Vec<str>, own: RedpenScripts = redpen_scripts(), from_static: bool = false) -> (u64, bool, bool) {
     let n = html.len()
     let i: u64 = 0
     let h1: u64 = 0
@@ -292,7 +292,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     i = if k < n { k + 1 } else { n }
                 }
             } else {
-                if !allow_search_script && !(page_script && is_page_script_at(html, lt, at, own)) {
+                if from_static { links.push(attr_text(tag, "src")) } else if !allow_search_script && !(page_script && is_page_script_at(html, lt, at, own)) {
                     let src = attr_text(tag, "src")
                     // In an SVG, `src` means nothing: the code inside the tag or an `href` runs.
                     let code = html[i..std.num.min(n, audit_find_ci(html, i, "</script"))].trim()
@@ -454,6 +454,8 @@ struct PageAudit {
     links: Vec<str>
     facts: PageFacts
     found: Findings
+    /// Copied from `static/` as it is, such as a widget for an iframe: only its links are checked.
+    from_static: bool
 }
 
 /// One language of the site that is looked at.
@@ -488,17 +490,21 @@ priv fn audited_site(sites: Vec<AuditedSite>, rel: str) -> u64 {
 /// `rel` from the top of its language.
 priv fn own_rel(site: AuditedSite, rel: str) -> str { rel[site.prefix.len()..rel.len()].clone() }
 
-priv fn audit_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, site: AuditedSite) -> PageAudit {
+priv fn audit_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, site: AuditedSite, from_static: bool) -> PageAudit {
     let problems: Vec<str> = Vec.new()
     let ids: Set<str> = Set.new()
     let links: Vec<str> = Vec.new()
-    let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, allowed, site.at, mut problems, mut ids, mut links, site.scripts)
+    let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, allowed, site.at, mut problems, mut ids, mut links, site.scripts, from_static)
     if h1 != 1 { problems.push("$rel: expected exactly one <h1>, found $h1") }
     if !has_desc { problems.push("$rel: missing meta description") }
     if own_rel(site, rel) != "404.html" && !has_canonical { problems.push("$rel: missing canonical link") }
     let found = no_findings()
     let facts = page_warnings(mut found, rel, html)
-    PageAudit { rel: rel.clone(), problems: problems, ids: ids, links: links, facts: facts, found: found }
+    if from_static {
+        problems = Vec.new()
+        found = no_findings()
+    }
+    PageAudit { rel: rel.clone(), problems: problems, ids: ids, links: links, facts: facts, found: found, from_static: from_static }
 }
 
 struct LinkAudit {
@@ -556,7 +562,8 @@ priv fn audit_links(page: PageAudit, at: str, decoded_at: str, all_files: Set<st
 /// site is published: links from the top of the domain have to start with it. `allowed` names the script
 /// files of the site's own that may run. `elsewhere` names files that will be in the output and are not yet.
 /// `older` are the older versions of the docs, which are at `docs_path`. `languages` are the settings of each language.
-pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "", allowed: Vec<str> = [], elsewhere: Vec<str> = [], older: Vec<DocPlace> = [], docs_path: str = "docs", languages: Vec<SiteConfig> = []) -> AuditReport needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+/// `static_files` are the files of `static/`: of the HTML files among them, only the links are checked.
+pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, today: str, base_url: str = "", allowed: Vec<str> = [], elsewhere: Vec<str> = [], older: Vec<DocPlace> = [], docs_path: str = "docs", languages: Vec<SiteConfig> = [], static_files: Vec<str> = []) -> AuditReport needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let at = site_path(base_url)
     let decoded_at = percent_decode(at)
     let sites = audited_sites(base_url, languages)
@@ -572,6 +579,8 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     for source in redirect_sources(out_root) { all_files.insert(audit_resolve_target("", source)) }
     let patterns = redirect_patterns(out_root)
     html_files.sort()
+    let copied: Set<str> = Set.new()
+    for f in static_files { copied.insert(f.clone()) }
 
     let problems: Vec<str> = Vec.new()
     if page_script {
@@ -582,7 +591,7 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     let scans = std.tasks.par_map_dynamic(html_files, AUDIT_TILE, { rel =>
         let k = audited_site(sites, rel)
         let r: Result<PageAudit, std.sys.IoError> = try {
-            .Ok(audit_page(rel, audit_read_text(join_path(out_root, rel))?, allow_search_script && is_search_page(own_rel(sites[k], rel), older), page_script, allowed, sites[k]))
+            .Ok(audit_page(rel, audit_read_text(join_path(out_root, rel))?, allow_search_script && is_search_page(own_rel(sites[k], rel), older), page_script, allowed, sites[k], copied.contains(rel)))
         } catch { std.sys.IoError { kind, path } => .Err(std.sys.IoError { kind: kind, path: path }) }
         r
     })
@@ -619,5 +628,5 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
     }
 
     let ok = problems.is_empty()
-    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems, warnings: audit_warnings(out_root, pages, today, older, docs_path, sites)? }
+    AuditReport { ok: ok, files: html_files.len(), links_checked: links_checked, problems: problems, warnings: audit_warnings(out_root, pages, today, older, docs_path, sites, base_url)? }
 }

@@ -67,7 +67,7 @@ priv fn raw_tag_end(html: str, at: u64) -> u64 {
     html.len()
 }
 
-/// Where `html` holds scripts, styles, and other text that looks like tags and is none.
+/// Where `html` holds comments, scripts, styles, and other text that looks like tags and is none.
 priv fn code_parts(html: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = Vec.new()
     let from: u64 = 0u64
@@ -76,6 +76,7 @@ priv fn code_parts(html: str) -> Vec<(u64, u64)> {
         if from >= html.len() { break }
         if html.matches_at(at, "<!--") {
             from = find_from(html, at + 4u64, "-->") ?? html.len()
+            out.push((at, from))
             continue
         }
         if !is_ascii_alpha(html.byte(from)) { continue }

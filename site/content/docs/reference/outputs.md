@@ -14,7 +14,7 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 | `index.html` | `content/pages/index.md` | `index.html` unless frontmatter template overrides | Always; synthetic when no `index.md` |
 | `index.md` | Home page Markdown mirror | none | `markdown_mirrors: true` |
 | `<blog_path>/<slug>/index.html` | `content/posts/<slug>.md` | `post.html` | One per published post |
-| `/<path>/index.html` | `content/pages/**/*.md` | `page.html` | One per non-home page; nested paths preserved; `.../index.md` maps to its directory |
+| `/<path>/index.html` | `content/pages/**/*.md` | `page.html` | One per non-home page; nested paths preserved; `.../index.md` maps to its directory. [Pages in HTML](../guides/writing.md#pages-in-html) (`.html`) work the same way |
 | `<blog_path>/index.html` | Synthetic | `blog.html` | `blog_path` non-empty and `blog.html` exists |
 | `<blog_path>/page/N/index.html` | Synthetic | `blog.html` | `posts_per_page` > 0 and more than one page of posts; `N` starts at 2 |
 | `tags/index.html` | Synthetic | `tags.html` | `tags.html` exists, and the site has a blog (`blog_path` is not empty) or tags |
