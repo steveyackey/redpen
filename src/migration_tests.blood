@@ -420,6 +420,7 @@ test "redirects: the first rule that fits says where to go, and nothing else doe
     }
     for path in ["/note/", "/lost/x", "/app/x", "/de/x", "/host.evil.com", "/half", "/no", "/", "/older/", "/x/old/"] { assert redirect_goal(rules, path) is .None }
     assert redirect_goal("", "/a") is .None
+    assert leads_back("/a//b/?x#y", "/a/b/") && leads_back("/%C3%A4", "/ä") && !leads_back("/a", "/a/") && !leads_back("//cdn.x/a", "/cdn.x/a")
 }
 
 test "redirects: the preview follows the rules where there is no page (issue 33)" {

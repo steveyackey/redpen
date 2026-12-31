@@ -102,6 +102,7 @@ priv fn redirect_goal(rules: str, path: str) -> Option<str> {
 
 /// Whether `goal` is the address `path` itself, however it is written.
 priv fn leads_back(goal: str, path: str) -> bool {
+    if !server_of(goal).is_empty() { return false }
     let end = std.num.min(goal.find("?") ?? goal.len(), goal.find("#") ?? goal.len())
     single_slashes(percent_decode(goal[0u64..end].clone())) == single_slashes(path.clone())
 }
