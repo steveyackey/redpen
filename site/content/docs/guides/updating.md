@@ -71,7 +71,7 @@ A site without the line works with every version before 1.0. If you publish with
 There are two exceptions, both for things that redpen passed over before:
 
 - **A setting of your own that has the name of a new one.** `redpen` is such a name: if your site used `redpen:` for something else, give it another name.
-- **An old `.html` file in `content/pages/` that starts with frontmatter**, such as one left over from Jekyll. Releases up to 0.29 ignored it. Newer ones publish it as a [page in HTML](writing.md#pages-in-html), and stop if its frontmatter has a mistake or its address is taken. If you don't want the page, move the file out of `content/pages/`, or add `draft: true`.
+- **An old `.html` file in `content/pages/` that starts with frontmatter**, such as one left over from Jekyll. Releases up to 0.30 ignored it. Newer ones publish it as a [page in HTML](writing.md#pages-in-html), and stop if its frontmatter has a mistake or its address is taken. If you don't want the page, move the file out of `content/pages/`, or add `draft: true`.
 
 Every change to redpen is tested against this: its own docs and examples, as they were in each release so far, have to build, pass the audit, and keep their addresses, before and after `redpen update`.
 
