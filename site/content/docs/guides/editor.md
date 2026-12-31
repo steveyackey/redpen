@@ -52,6 +52,7 @@ With 30 pages or more, the left side stays short. **Posts**, **Pages**, **Docs**
 
 - Narrow a list down by tag, author, or year, or search in it. Click **Title** or **Date** to sort.
 - The Back button of the browser brings you from a page to the same place in the list. The address keeps the filters, so you can bookmark a list.
+- If the text of a page can't be searched, the list says so and names the page.
 - After a search on the left, **Open as a list** shows everything it found in the middle, with the same filters.
 
 ## Replace words in all pages

@@ -95,7 +95,16 @@ try {
   await click('document.querySelector("#filter")');
   await send("Input.insertText", { text: "wombats" });
   await until("the bar says so too", 'return document.querySelector("#tree [role=alert]")?.textContent.includes("was not searched")');
-  await run('window.fetch = kept; const f = document.querySelector("#filter"); f.value = ""; f.dispatchEvent(new Event("input"))');
+  expect("and nothing that sounds like a result", await run('return [document.querySelector("#found").textContent, document.querySelector("#tree").innerText.includes("No page matches"), document.querySelector("#welcome").innerText.includes("No page matches")]'), ["", false, false]);
+  await run("window.fetch = kept");
+  await run('document.querySelector("#welcome [name=again]").click(); document.querySelector("#tree [name=again]").click()');
+  await until("Try again searches again", 'return !document.querySelector("#welcome [role=alert], #tree [role=alert]") && document.querySelector("#welcome").innerText.includes("No page matches")');
+  await go("#?show=Posts&lang=xx");
+  await until("a language that is not there is named", 'return document.querySelector("#toasts").textContent.includes("does not have the language xx")');
+  await go("#?show=posts");
+  await until("a list that is not there is named", 'return document.querySelector("#toasts").textContent.includes("show=posts")');
+  await go(link("Posts"));
+  await run('const f = document.querySelector("#filter"); f.value = ""; f.dispatchEvent(new Event("input"))');
   await click('document.querySelector("#filter")');
   await send("Input.insertText", { text: "Zoë" });
   const zoe = posts.filter((post) => post.author === "Zoë").length;

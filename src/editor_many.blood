@@ -4,7 +4,7 @@ namespace redpen
 /// Results of a search in the text. More than this and another word helps more than another result.
 const EDIT_FOUND: u64 = 50
 /// And for a list with filters, which would be wrong if it had only a part of the pages.
-const MAX_FOUND: u64 = 10000
+const MAX_FOUND: u64 = u64.MAX
 /// Words of a query that count. Each one is looked for in every page.
 const EDIT_QUERY_WORDS: u64 = 20
 
@@ -48,14 +48,15 @@ priv fn found_in(terms: Vec<str>, body: str) -> str {
     search_make_snippet(terms, if search_first_match(search_lower_in_place(plain), terms) is .Some(_) { plain } else { body.clone() }, "", "")
 }
 
-/// The texts of `docs` that may have all `words`. Cheap, and nearly always enough to rule a page out.
-priv fn texts_with(p: Preview, docs: [Doc], words: Vec<str>) -> Vec<Option<str>> needs { std.sys.Fs, std.tasks.Tasks } {
+/// The texts of `docs` that may have all `words`, and whether a page could be read at all. Cheap, and nearly always
+/// enough to rule a page out.
+priv fn texts_with(p: Preview, docs: [Doc], words: Vec<str>) -> Vec<(Option<str>, bool)> needs { std.sys.Fs, std.tasks.Tasks } {
     std.tasks.par_map_dynamic(docs, PAR_TILE, { d =>
-        let r: Option<str> = try {
+        let r: (Option<str>, bool) = try {
             let body = body_now(p, d)?
             let lower = std.text.lower(body)
-            for word in words { if !lower.contains(word) { break .None } } else { .Some(body) }
-        } catch { std.sys.IoError { .. } => .None }
+            for word in words { if !lower.contains(word) { break (.None, true) } } else { (.Some(body), true) }
+        } catch { std.sys.IoError { .. } => (.None, false) }
         r
     })
 }
@@ -68,16 +69,20 @@ priv fn find_text(p: Preview, query: str, most: u64) -> Reply needs { std.sys.Fs
     for word in phrase.split(" ") { if !word.is_empty() && words.len() < EDIT_QUERY_WORDS && listed.insert(word.clone()) { words.push(word.clone()) } }
     let best: Vec<Value> = Vec.new()
     let rest: Vec<Value> = Vec.new()
+    // Pages that nobody could look into. They may have the words.
+    let unread: Vec<Value> = Vec.new()
     if !words.is_empty() {
         let b = open_site(p)
         for docs in [b.posts.view_of(), b.pages.view_of(), b.sets[open_at(p)].docs.view_of()] {
-            let texts: Vec<Option<str>> = Vec.new()
+            let texts: Vec<(Option<str>, bool)> = Vec.new()
             for i in 0..docs.len() {
                 if best.len() >= most { break }
                 if i % TEXTS_AT_ONCE == 0u64 { texts = texts_with(p, docs[i..std.num.min(i + TEXTS_AT_ONCE, docs.len())], words) }
                 let d = docs[i]
                 if is_html_doc(d) || !d.stand_in.is_empty() { continue }
-                let .Some(body) = texts[i % TEXTS_AT_ONCE] else { continue }
+                let (text, readable) = texts[i % TEXTS_AT_ONCE].clone()
+                if !readable { unread.push(Value.Str(doc_file(p.cfg, d))) }
+                let .Some(body) = text else { continue }
                 let folded = search_fold(body)
                 let all = for word in words { if !folded.contains(" $word") { break false } } else { true }
                 if !all { continue }
@@ -93,6 +98,7 @@ priv fn find_text(p: Preview, query: str, most: u64) -> Reply needs { std.sys.Fs
     for item in rest { if best.len() < most { best.push(item.clone()) } }
     let m: Map<str, Value> = Map.new()
     m.insert("items", Value.List(best))
+    if !unread.is_empty() { m.insert("unread", Value.List(unread)) }
     json_reply(200u16, m)
 }
 

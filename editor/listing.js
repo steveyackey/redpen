@@ -29,6 +29,8 @@ function listingAt(hash) {
   const given = new URLSearchParams(hash.slice(2));
   const show = LISTS.find((one) => one.label === given.get('show'))?.label ?? 'All pages';
   const sort = SORTS.includes(given.get('sort')) ? given.get('sort') : null;
+  const unknown = [given.has('show') && given.get('show') !== show && 'show', given.has('sort') && !sort && 'sort'].filter(Boolean).map((name) => name + '=' + given.get(name));
+  if (unknown.length) toast('The address of this list has something that the editor does not know: ' + unknown.join(', '));
   return { show, q: given.get('q') ?? '', sort, docs: given.get('docs') ?? '', lang: given.get('lang') ?? '', ...Object.fromEntries(Object.keys(FILTERS).map((name) => [name, given.get(name)])) };
 }
 
@@ -164,7 +166,8 @@ function drawListing() {
   spots.set(link, spot);
   const { rows, known, offers } = listingPages(listing);
   const query = listing.q.trim();
-  if (!known) askListText(query);
+  // Another list asks again for what failed.
+  if (!known || fresh && listText.error) askListText(query);
   inList = rows.map(({ doc }) => doc).filter(isThere);
 
   const { input, title, filters, bar, table, rest } = listed;
@@ -199,10 +202,10 @@ function drawListing() {
     ...columns.map((column) => h('th', { className: 'more', 'aria-sort': column === 'date' ? sorted('date') : undefined }, column === 'date' ? sorter('date', 'Date') : head[column])))),
   h('tbody', {}, ...rows.slice(0, spot.count).map(({ doc, text }) => listingRow(doc, columns, text && marked(text, query)))));
   const filtered = query || Object.keys(FILTERS).some((key) => listing[key] !== null);
-  const failed = query && listText.query === query && listText.error;
+  const failed = query && listText.query === query ? searchTrouble(listText, () => { listText = { site: null, query: '', items: [] }; drawListing(); }) : null;
   rest.replaceChildren(...[
     rows.length > spot.count ? h('button', { name: 'more', className: 'quiet', onclick: () => { spot.count += LIST_STEP * 2; drawListing(); } }, 'Show ' + Math.min(rows.length - spot.count, LIST_STEP * 2) + ' more') : null,
-    failed ? h('p', { role: 'alert' }, 'The text of the pages was not searched, so pages may be missing here. ' + listText.error) : null,
+    failed,
     !rows.length && known && !failed ? h('p', { className: 'muted' }, filtered ? 'No page matches.' : 'Nothing here.') : null,
     !rows.length && known && filtered ? h('button', { name: 'clear', onclick: () => relist({ q: '', ...Object.fromEntries(Object.keys(FILTERS).map((key) => [key, null])) }) }, 'Show all of ' + listing.show.toLowerCase()) : null].filter(Boolean));
   // A page that is not translated yet has a row, but nothing to select.

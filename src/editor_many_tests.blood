@@ -23,6 +23,23 @@ test "editor: words in the text of pages are found" {
     }
 }
 
+test "editor: a search names the pages that it can't read" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-find-unread")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        for name in ["one", "two"] { pv_write(root, "posts/$name.md", "title: $name\ndate: 2026-01-02", "A giraffe.")? }
+        let p = Preview.open(root, true)
+        // A folder in its place can't be read on any system, by any user.
+        std.sys.Fs.remove("$root/content/posts/one.md")?
+        std.sys.Fs.make_dir_all("$root/content/posts/one.md")?
+        let found = find_text(p, "giraffe", MAX_FOUND)
+        let body = parse_yaml_value(std.text.from_utf8_slice(found.body) ?? "")?
+        assert value_json(value_get(body, "items")).contains("two.md") && value_json(value_get(body, "unread")) == "[\"content/posts/one.md\"]"
+    }
+}
+
 test "editor: a list gets all pages with the words, the search only the best" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-find-all")?

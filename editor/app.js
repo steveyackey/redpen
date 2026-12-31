@@ -348,8 +348,13 @@ const app = {
     if (listing && (listing.docs !== this.docs || listing.lang !== this.language)) {
       frame.hidden = $('source').hidden = true;
       const before = { docs: this.docs, language: this.language };
-      Object.assign(this, { docs: listing.docs, language: listing.lang });
-      try { await this.loadSite(); } catch (error) { Object.assign(this, before); Object.assign(listing, { docs: before.docs, lang: before.language }); toast(error.message); }
+      const { docs, lang } = listing;
+      Object.assign(this, { docs, language: lang });
+      try {
+        await this.loadSite();
+        if (turn === this.turn && docs !== this.docs) toast('The site has no version ' + docs + ' of the docs right now.');
+        if (turn === this.turn && lang !== this.language) toast('The site does not have the language ' + lang + ' right now.');
+      } catch (error) { Object.assign(this, before); Object.assign(listing, { docs: before.docs, lang: before.language }); toast(error.message); }
       if (turn !== this.turn) return;
       this.address();
     }
@@ -2016,7 +2021,8 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  if (listingAt(location.hash)) await app.close(listingAt(location.hash));
+  const list = listingAt(location.hash);
+  if (list) await app.close(list);
   else if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }
 } catch (error) {

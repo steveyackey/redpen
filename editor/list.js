@@ -149,6 +149,13 @@ function endSearch() {
   drawTree();
 }
 
+/** What a search in the text could not do, in words, or nothing. Pages it leaves out would look like pages without the words. */
+function searchTrouble({ error, unread = [] }, again) {
+  if (!error && !unread.length) return null;
+  const names = unread.slice(0, 5).join(', ') + (unread.length > 5 ? ' and ' + (unread.length - 5) + ' more' : '');
+  return h('div', { role: 'alert' }, h('p', {}, error ? 'The text of the pages was not searched, so pages may be missing here. ' + error : 'The text of ' + plural(unread.length, 'page') + ' can’t be read, so nobody knows if the words are in it: ' + names), h('button', { name: 'again', onclick: again }, 'Try again'));
+}
+
 /** Pages with the query in their text, under those that have it in the title. */
 function searchText(query, found, box, empty) {
   clearTimeout(textTimer);
@@ -156,15 +163,15 @@ function searchText(query, found, box, empty) {
     const titles = new Set(found.map((doc) => doc.path));
     const docs = new Map(app.site.docs.map((doc) => [doc.path, doc]));
     const items = inText.items.filter((item) => docs.has(item.path) && !titles.has(item.path));
-    empty.hidden = found.length > 0 || items.length > 0;
+    const trouble = searchTrouble(inText, () => { inText = { site: null, query: '', items: [] }; drawTree(); });
+    empty.hidden = found.length > 0 || items.length > 0 || !!trouble;
     const more = inText.items.length >= TEXT_MOST;
-    if (inText.error) box.replaceChildren(h('p', { role: 'alert' }, 'The text of the pages was not searched, so pages may be missing here. ' + inText.error));
-    if (!items.length) return;
+    if (!items.length) { if (trouble) { if (!found.length) $('found').textContent = ''; box.replaceChildren(trouble); oneStop(); } return; }
     // Those with the words in their title count first.
     if (!found.length) showFound(items.length + (more ? '+' : ''), 'in text');
     if (!app.listing) inList = [...found, ...items.map((item) => docs.get(item.path))];
     box.replaceChildren(h('h2', {}, 'In the text'), ...items.map((item) => resultRow(docs.get(item.path), marked(item.text, query))),
-      more ? h('p', { className: 'muted' }, 'These are the first ' + TEXT_MOST + '. Another word narrows them down.') : '');
+      more ? h('p', { className: 'muted' }, 'These are the first ' + TEXT_MOST + '. Another word narrows them down.') : '', trouble ?? '');
     oneStop();
     if (choosing()) drawChoice();
     say(plural(found.length, 'page') + ' found, and ' + items.length + ' in the text');
