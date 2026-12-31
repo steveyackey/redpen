@@ -29,6 +29,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `search_index_url` | string | `"/search-index.json"`, or `"/search/1.0/index.json"` on pages of an older version |
 | `toc`, `allow_raw_html` | bool | TOC and raw-HTML switches |
 | `posts_per_page`, `paginate_tags`, `related_count` | number/bool | Content settings |
+| `tags_path`, `tags_url`, `categories_path` | string | Where tag and category pages are. Link to all tags with `tags_url` (`/tags/` by default) |
 
 ## `page`
 
@@ -50,8 +51,9 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `kind` | string | `"post"`, `"page"`, or `"doc"` |
 | `is_post`, `is_doc` | bool | Convenience flags |
 | `tags` | list of string | Tags after singular `tag` merge |
-| `tag_links` | list of `{name, slug, url}` | Tag name, URL slug, and `/tags/<slug>/` URL |
+| `tag_links` | list of `{name, slug, url}` | Tag name, URL slug, and `/tags/<slug>/` URL, or the one under `tags_path` |
 | `categories` | list of string | Frontmatter categories |
+| `category_links` | list of `{name, slug, url}` | The pages of the categories. Only with `categories_path` |
 | `markdown_url` | string | Mirror URL such as `/blog/hello/index.md`, or `""` when mirrors are off |
 | `source` | string | Source path relative to the collection directory (for example `guides/install.md`) |
 | `toc` | list of `{level, id, title, url}` | Table-of-contents entries; `url` is `<page_url>#<id>` |
@@ -81,13 +83,16 @@ Post templates also receive `related`, `series`, `series_name`, and `has_series`
 
 ### Summaries
 
-Post summary lists (`posts`, `related`, `series`, `newer`, `older`, `posts_by_year[].posts`) use a lighter map:
+Post summary lists (`posts`, `related`, `series`, `newer`, `older`, `posts_by_year[].posts`) hold every field of the page's frontmatter, such as `image`, `image_alt`, `author`, and your own, and these values, which win:
 
 ```text
 {title, description, slug, url, permalink, excerpt,
- date, date_iso, date_rfc3339, date_rfc822, date_human,
- reading_time, word_count, draft, tags, tag_links, categories, kind}
+ date, date_iso, date_rfc3339, date_rfc822, date_human, updated,
+ reading_time, word_count, draft, tags, tag_links, categories, kind,
+ image_url}
 ```
+
+`image_url` is the absolute address of `image`. With `categories_path`, there are also `category_links`. The text of the page is not in a summary.
 
 `prev_doc` and `next_doc` use the same summary shape (with `kind: "doc"`). The pages in `docs_nav` have [their own shape](#docs-navigation).
 
@@ -125,6 +130,7 @@ The 404 page, and `/tags/` on a site without tags, also have `robots: "noindex"`
 | `/` when no `content/pages/index.md` | `title` = `site.title`, `description` = `site.description`, `url` = `/` |
 | `/blog/` and `/blog/page/N/` | `title` = `blog_title`, `description` = "Latest posts", `url` = slice URL |
 | `/tags/` | `title` = "Tags", `description` = "Browse posts by tag", `url` = `/tags/` |
+| `/<categories_path>/<slug>/` and page N | `title` = the category, `description` = `<name>: <N> posts`, `url` = slice URL |
 | `/tags/<slug>/` and page N | `title` = `Tag: <name>`, `description` = `<N> posts tagged <name>`, with ", page N" after the first page, `url` = slice URL |
 | `/topics/` | `title` = "Topics", `description` = "Browse posts by topic", `url` = `/topics/` |
 | `/topics/<slug>/` | `title` = topic name, `description` = `Posts tagged <tags>`, `url` = `/topics/<slug>/` |

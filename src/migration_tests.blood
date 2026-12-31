@@ -254,3 +254,81 @@ test "headings: a written \\{#id} changes nothing elsewhere (issue 36)" {
     let html = render_markdown("[a](/about/\\{#z})\n\n```sh\necho \\{#abc}\n```\n")
     assert html.contains("href=\"/about/%7B#z%7D\"") && !html.contains("></span>") && !html.contains("%EF%B7")
 }
+
+/// A site with a post in two categories and four more in one of them.
+priv fn mig_blog(settings: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    mig_site([])?
+    std.sys.write_text("/s/site.yaml", "title: T\ndescription: A site.\nbase_url: https://t.example\nposts_per_page: 2\nsearch_ui: true\n$settings")?
+    for i in 1..=5 { reg_write("/s/content/posts/p$i.md", "---\ntitle: P$i\ndescription: Post $i.\ndate: 2026-01-0$i\ntags: [One two]\ncategories: [${if i == 1 { "Big news, " } else { "" }}Other]\n---\nText.\n")? }
+}
+
+test "tags_path: every address of tags moves, and by itself nothing does (issue 38)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_blog("")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.exists("/s/public/tags/one-two/page/2/index.html")? && !std.sys.Fs.read_text("/s/public/sitemap.xml")?.contains("other")
+        for (rel, text) in [("templates/post.html", "category_links")] { assert std.sys.Fs.read_text("/s/$rel")?.contains(text) }
+        assert !std.sys.Fs.read_text("/s/public/blog/p1/index.html")?.contains("Big news")
+
+        mig_blog("tags_path: /tag/\n")?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.exists("/s/public/tag/one-two/page/2/index.html")? && std.sys.Fs.exists("/s/public/tag/index.html")? && !std.sys.Fs.exists("/s/public/tags/index.html")?
+        let names: Vec<str> = Vec.new()
+        list_tree("/s/public", "", mut names)
+        for name in names { if name.ends_with(".html") || name.ends_with(".xml") { assert !std.sys.Fs.read_text("/s/public/$name")?.contains("/tags/") } }
+        assert std.sys.Fs.read_text("/s/public/sitemap.xml")?.contains("https://t.example/tag/one-two/page/2/")
+        assert audit_site("/s/public", true, false, "")?.problems.is_empty()
+        let ts = load_templates("/s/templates")?
+        assert tag_path_warnings("/s", load_config("/s")?, ts)?.is_empty()
+        reg_write("/s/templates/partials/mine.html", "<a href=\"/tags/\">T</a>")?
+        assert tag_path_warnings("/s", load_config("/s")?, ts)?[0].pages == ["templates/partials/mine.html"]
+    }
+}
+
+test "categories_path: categories get pages, split like the others (issue 38)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        for settings in ["categories_path: category\n", "categories_path: category\ntags_path: tag\nlanguages: [en, de]\n"] {
+            mig_blog(settings)?
+            reg_write("/s/content/translations/de/posts/p1.md", "---\ntitle: Eins\ndescription: Eins.\ndate: 2026-01-01\ncategories: [Neues]\n---\nText.\n")?
+            let _ = build_site("/s", .None, false)?
+            let first = std.sys.Fs.read_text("/s/public/category/other/index.html")?
+            assert first.contains("<h1>Other</h1>") && first.contains("5 posts") && first.contains("/category/other/page/3/") && !first.contains(">P1<")
+            assert std.sys.Fs.read_text("/s/public/category/other/page/3/index.html")?.contains(">P1<")
+            assert std.sys.Fs.read_text("/s/public/category/big-news/index.html")?.contains(">P1<")
+            assert std.sys.Fs.read_text("/s/public/blog/p1/index.html")?.contains("href=\"/category/big-news/\"")
+            let map = std.sys.Fs.read_text("/s/public/sitemap.xml")?
+            for at in ["/category/big-news/", "/category/other/page/3/"] { assert map.contains("https://t.example$at<") }
+            let found = load_config("/s")?
+            assert audit_site("/s/public", true, false, "", found.base_url, [], [], [], found.docs_path, language_configs(found))?.problems.is_empty()
+            if settings.contains("languages") { assert std.sys.Fs.read_text("/s/public/de/category/neues/index.html")?.contains("href=\"/de/blog/p1/\"") && std.sys.Fs.read_text("/s/public/de/blog/p1/index.html")?.contains("href=\"/de/category/neues/\"") }
+            let p = Preview.open("/s", false)
+            assert pv_drift(mut p)?.is_empty() && p.routes.contains("category/other/page/2/index.html")
+            // `inspect` names the same pages.
+            let cfg = load_config("/s")?
+            let site = load_site("/s", false)?
+            let content = SiteContent { posts: site.posts.clone(), pages: site.pages.clone(), docs: site.sets[0].docs.clone(), translations: Vec.new() }
+            let kinds: Vec<str> = Vec.new()
+            for r in site_routes(cfg, site.ts, content, site.tags, site.topics) { if r.path.starts_with("category/") { kinds.push("${r.kind.clone()} ${r.url.clone()}") } }
+            assert kinds == ["category /category/big-news/", "category /category/other/", "category-page /category/other/page/2/", "category-page /category/other/page/3/"]
+        }
+        // Without the template there are no pages, and `check` says why.
+        std.sys.Fs.remove("/s/templates/category.html")?
+        let _ = build_site("/s", .None, false)?
+        assert !std.sys.Fs.exists("/s/public/category/other/index.html")?
+        assert tag_path_warnings("/s", load_config("/s")?, load_templates("/s/templates")?)?.len() == 1u64
+        // Two pages with one address stop the build before anything is written.
+        mig_blog("categories_path: tags\n")?
+        reg_write("/s/content/posts/p1.md", "---\ntitle: P1\ndate: 2026-01-01\ntags: [Other]\ncategories: [Other]\n---\nText.\n")?
+        let built: Option<BuildStats> = try build_site("/s", .None, false)
+        assert built is .None
+    }
+}
+
+test "lists of posts: a summary has the fields of the post, and redpen's own win (issue 37)" {
+    let d = doc_from_source(.Post, "a.md", "---\ntitle: A\ndate: 2026-01-02\nupdated: 2026-02-03\nimage: /a.png\nimage_alt: An A\nauthor: Ann\ncolor: red\nnested: {size: 2}\nlang: xx\nurl: /own/\nword_count: 99\n---\nText.\n", "blog", 100u64)?
+    let s = doc_summary_value(d, "https://t.example/x")
+    for (key, want) in [("image", "/a.png"), ("image_alt", "An A"), ("author", "Ann"), ("color", "red"), ("image_url", "https://t.example/x/a.png"), ("updated", "2026-02-03"), ("url", "/own/"), ("lang", "none")] { assert value_str_or(s, key, "none") == want }
+    assert value_json(value_get(s, "nested")) == "{\"size\":2}" && value_json(value_get(s, "word_count")) == "1"
+    // Only what is about lists: the text of the post is not in there.
+    assert value_get(s, "content") is .Null && value_get(s, "category_links") is .Null
+}

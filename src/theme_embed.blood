@@ -548,6 +548,20 @@ const THEME_BLOG_HTML: str = r#"{% extends "base.html" %}
 {% endblock %}
 "#
 
+const THEME_CATEGORY_HTML: str = r#"{% extends "base.html" %}
+{% block main_class %}container{% if site.theme.posts != "list" %} container-wide{% endif %}{% endblock %}
+{% block content %}
+<header class="page-header">
+  <h1>{{ page.title }}</h1>
+  {% if paginator and paginator.total_items %}{% set n = paginator.total_items %}{% else %}{% set n = posts | length %}{% endif %}{% if n == 1 %}{% set count = ui.one_post %}{% else %}{% set count = ui.n_posts | replace("{n}", n) %}{% endif %}<p class="lead">{{ count }}</p>
+</header>
+<div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
+  {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_posts }}</p>{% endfor %}
+</div>
+{% include "partials/pagination.html" %}
+{% endblock %}
+"#
+
 const THEME_DOC_HTML: str = r#"{% extends "base.html" %}
 {% block main_class %}container container-wide{% endblock %}
 {% block head %}
@@ -920,7 +934,7 @@ const THEME_PARTIALS_NAV_LINKS_HTML: str = r#"{% if site.nav %}
 {% else %}
 {% if site.has_docs %}<li><a href="{{ site.docs_url }}"{% if page.url == site.docs_url %} aria-current="page"{% elif page.is_doc %} aria-current="true"{% endif %}>{{ site.docs_title | default(ui.docs) }}</a></li>{% endif %}
 {% if site.blog_path %}<li><a href="/{{ site.blog_path }}/"{% if page.url == "/" ~ site.blog_path ~ "/" %} aria-current="page"{% elif page.is_post %} aria-current="true"{% endif %}>{{ site.blog_title | default(ui.blog) }}</a></li>
-<li><a href="/tags/"{% if page.url == "/tags/" %} aria-current="page"{% endif %}>{{ ui.tags }}</a></li>{% endif %}
+<li><a href="{{ site.tags_url }}"{% if page.url == site.tags_url %} aria-current="page"{% endif %}>{{ ui.tags }}</a></li>{% endif %}
 {% endif %}
 "#
 
@@ -1002,6 +1016,11 @@ const THEME_POST_HTML: str = r#"{% extends "base.html" %}
       {% if page.word_count %}<span>{{ ui.words | replace("{n}", page.word_count) }}</span>{% endif %}
     </p>
     {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+    {% if page.category_links %}
+    <ul class="tags">
+      {% for c in page.category_links %}<li><a class="tag" href="{{ c.url }}">{{ c.name }}</a></li>{% endfor %}
+    </ul>
+    {% endif %}
     {% if page.tag_links %}
     <ul class="tags" aria-label="{{ ui.tags }}">
       {% for t in page.tag_links %}<li><a class="tag" href="{{ t.url }}">{{ t.name }}</a></li>{% endfor %}
@@ -1087,7 +1106,7 @@ const THEME_TAG_HTML: str = r#"{% extends "base.html" %}
 {% block content %}
 <header class="page-header">
   <h1>{{ page.title }}</h1>
-  {% if paginator and paginator.total_items %}{% set n = paginator.total_items %}{% else %}{% set n = posts | length %}{% endif %}{% if n == 1 %}{% set count = ui.one_post %}{% else %}{% set count = ui.n_posts | replace("{n}", n) %}{% endif %}<p class="lead">{{ ui.tagged | replace("{posts}", count) | replace("{name}", tag.name) }} · <a href="/tags/">{{ ui.all_tags }}</a></p>
+  {% if paginator and paginator.total_items %}{% set n = paginator.total_items %}{% else %}{% set n = posts | length %}{% endif %}{% if n == 1 %}{% set count = ui.one_post %}{% else %}{% set count = ui.n_posts | replace("{n}", n) %}{% endif %}<p class="lead">{{ ui.tagged | replace("{posts}", count) | replace("{name}", tag.name) }} · <a href="{{ site.tags_url }}">{{ ui.all_tags }}</a></p>
 </header>
 <div class="post-list{% if site.theme.posts == "list" %} post-rows{% endif %}">
   {% for post in posts %}{% include "partials/post-card.html" %}{% else %}<p class="empty">{{ ui.no_tagged_posts }}</p>{% endfor %}
@@ -1161,6 +1180,7 @@ priv fn write_theme(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoErro
     scaffold_write(dir, "templates/archive.html", THEME_ARCHIVE_HTML)?
     scaffold_write(dir, "templates/base.html", THEME_BASE_HTML)?
     scaffold_write(dir, "templates/blog.html", THEME_BLOG_HTML)?
+    scaffold_write(dir, "templates/category.html", THEME_CATEGORY_HTML)?
     scaffold_write(dir, "templates/doc.html", THEME_DOC_HTML)?
     scaffold_write(dir, "templates/docs.html", THEME_DOCS_HTML)?
     scaffold_write(dir, "templates/index.html", THEME_INDEX_HTML)?
@@ -1193,5 +1213,5 @@ priv fn write_theme(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoErro
     scaffold_write(dir, "templates/tags.html", THEME_TAGS_HTML)?
     scaffold_write(dir, "templates/topic.html", THEME_TOPIC_HTML)?
     scaffold_write(dir, "templates/topics.html", THEME_TOPICS_HTML)?
-    38u64
+    39u64
 }

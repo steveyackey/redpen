@@ -42,6 +42,7 @@ series_order: 1
 | `/tags/` | `tags.html` exists, and `blog_path` is non-empty, a post has a tag, or something on your site links to it |
 | `/tags/<slug>/` | A published post uses the tag; `tag.html` exists |
 | `/tags/<slug>/page/N/` | `paginate_tags: true` (default), `posts_per_page` > 0, and enough posts |
+| `/category/<slug>/`, and pages like tags | `categories_path: category` is set, a published post has the category, and `category.html` exists |
 
 Paginated pages receive the page's `posts` subset and a `paginator` map:
 
@@ -63,7 +64,22 @@ Tags come from `tags: [A, B]` plus an optional singular `tag: "C"`, which is app
 - `tags.html` gets `tags`: a list of `{name, slug, url, count}`.
 - `tag.html` gets `tag`: `{name, slug, url, count}` plus the page's `posts` subset and `paginator`.
 - `page.tag_links` on any content page is a list of `{name, slug, url}` for the page's tags.
-- Tag pages live at `/tags/<slug>/` and are included in the sitemap. Drafts never contribute tags.
+- Tag pages live at `/tags/<slug>/`, or under the `tags_path` of `site.yaml`, and are included in the sitemap. Drafts never contribute tags.
+
+## Categories
+
+Posts can name `categories: [News]` in their frontmatter. They get pages of their own once `site.yaml` says where:
+
+```yaml title="site.yaml"
+categories_path: category
+```
+
+- `/category/news/` lists the posts, newest first, and splits them into pages like tags do. Posts link to their categories.
+- `category.html` gets `category`: `{name, slug, url, count}` plus the page's `posts` subset and `paginator`.
+- `page.category_links` is a list of `{name, slug, url}`.
+- There is no page with all categories. Link to the ones that you want in `nav`.
+
+A blog that comes from WordPress keeps its addresses with `tags_path: tag` and `categories_path: category`. Templates of your own should then link to all tags with `{{ site.tags_url }}`; `redpen check` names those that still say `/tags/`.
 
 ## Topics
 

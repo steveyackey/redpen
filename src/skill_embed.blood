@@ -163,7 +163,9 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--jso
 | `excerpt_length` | `240` | Auto-excerpt length in bytes |
 | `drafts` | `false` | Include drafts in builds |
 | `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
-| `paginate_tags` | `true` | Paginate tag pages too |
+| `paginate_tags` | `true` | Paginate tag and category pages too |
+| `tags_path` | `tags` | Where tag pages are; `tag` keeps WordPress addresses |
+| `categories_path` | empty | Makes category pages there, such as `category`; needs `category.html` |
 | `related_count` | `3` | Related posts shown on a post page |
 | `toc` | `true` | Build TOC from `h2`–`h6` headings |
 | `search_index` | `true` | Write `/search-index.json` |
@@ -232,7 +234,7 @@ updated: "2026-12-18"               # optional; used for article:modified_time +
 description: "One-sentence summary used for meta description, cards, and feeds"
 excerpt: "Optional custom excerpt"  # otherwise derived from description or first paragraph
 tags: [Performance, Design]         # strings; each becomes /tags/<slug>/
-categories: [Engineering]
+categories: [Engineering]           # pages only with `categories_path` in site.yaml
 slug: "custom-slug"                 # default: filename stem
 url: "/custom/path/"                # or permalink: overrides the computed URL
 template: "post.html"               # default post.html / page.html / doc.html; layout: works too, if it ends in .html
@@ -349,6 +351,7 @@ A site can be in several languages. `languages: [en, de]` in `site.yaml` lists t
 - **Homepage** is included in search/llms (no need to duplicate overview content). **Drafts** never leak into production outputs.
 - **Redirects:** put the old rules in `static/_redirects`. `check` and `audit` read `*` and `:name` in them, so links to old addresses pass; a rule for `/*` does not count.
 - **Heading slugs** can differ from Starlight/GitHub; run `redpen audit` to find stale `#fragment` links and fix them. To keep an id that other sites link to, write it at the end of the heading: `## Set it up {#setup}`.
+- **WordPress addresses:** `tags_path: tag` and `categories_path: category` in `site.yaml` keep `/tag/<slug>/` and `/category/<slug>/`.
 - **Stale outputs** are pruned via `.redpen-manifest.json`; removing templates/content takes effect on rebuild, and unknown files (e.g. `CNAME`) are preserved. On a site without posts, set `blog_path: ""` (the default menu then leaves out Blog and Tags) and rebuild: the old `/tags/` pages go.
 "# })
     files.push(SkillFile { path: "references/outputs.md", text: r#"# Search, SEO, and files for agents
@@ -625,7 +628,8 @@ Filters bind tightly (`posts | length == 1` works; parenthesize when mixing oper
 
 - `site`: every `site.yaml` key plus `title`, `description`, `base_url`, `url`, `author`, `language`, `blog_path`, `blog_title`, `docs_path`, `feed_url` (absolute, or empty), `has_docs`, `docs_url`, `docs_title`, `search_index`, `search_ui`, `toc`, `allow_raw_html`, `topics` (list when configured).
 - `page`: frontmatter extras plus `title`, `description`, `slug`, `url` (root-relative, trailing slash), `permalink` (absolute), `content` (trusted HTML, Raw), `excerpt`, `date_iso`, `date_rfc3339`, `date_rfc822`, `date_human`, `updated` (ISO or empty), `reading_time`, `word_count`, `draft`, `kind` (`"post"`/`"page"`/`"doc"`), `is_post`, `tags`, `tag_links` (`{name, slug, url}`), `categories`, `markdown_url` (`/blog/<slug>/index.md` or empty), `source`, `toc`, `toc_html` (Raw), `has_toc`; docs pages add `is_doc`, `doc_section`, `doc_section_title`, `order`, `breadcrumbs` (`[{title, url}]`). Arbitrary extras (`readTime`, `tagColor`, …) stay on `page.<key>`.
-- `posts`: post summaries on `index.html`, `blog.html`, `tag.html`, and `list_posts: true` pages (paginated subset on blog/tag; all published posts on `list_posts` pages): `title`, `description`, `slug`, `url`, `permalink`, `excerpt`, `date_*`, `reading_time`, `word_count`, `draft`, `tags`, `tag_links`, `categories`, `kind`.
+- `posts`: post summaries on `index.html`, `blog.html`, `tag.html`, and `list_posts: true` pages (paginated subset on blog/tag/category; all published posts on `list_posts` pages). Each has the post's whole frontmatter (`image`, `image_alt`, `author`, your own fields) plus `title`, `description`, `slug`, `url`, `permalink`, `excerpt`, `date_*`, `reading_time`, `word_count`, `draft`, `tags`, `tag_links`, `categories`, `kind`, `updated`, `image_url` (absolute), and `category_links` with `categories_path`. No text.
+- `category.html` gets `category` (`{name, slug, url, count}`), `posts`, `paginator`. Link to all tags with `{{ site.tags_url }}`, not `/tags/`.
 - `posts_by_year`: `{year, posts: [summaries]}` list on home, `list_posts: true` pages, and archive pages; years desc, posts newest-first.
 - `topics`: `{name, slug, url, count, tags}` list on home, `list_posts: true` pages, and `/topics/` (`topics.html`); `topic` on `/topics/<slug>/` (`topic.html`) `{name, slug, url, count, tags}` plus filtered `posts`.
 - `paginator`: on paginated blog/tag pages — see below.

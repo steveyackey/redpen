@@ -48,7 +48,9 @@ updated: "2026-12-30"
 | --- | --- | --- |
 | `drafts` | `false` | Include `draft: true` documents in builds. Intended for local preview only |
 | `posts_per_page` | `10` | Blog and tag pagination page size. `0` disables splitting |
-| `paginate_tags` | `true` | Paginate tag pages as well as the blog index |
+| `paginate_tags` | `true` | Paginate tag and category pages as well as the blog index |
+| `tags_path` | `tags` | URL prefix for tag pages. `tag` keeps the addresses of a WordPress site: `/tag/<slug>/` |
+| `categories_path` | empty | URL prefix for category pages, such as `category`. Empty makes none |
 | `related_count` | `3` | Maximum related posts shown on a post page |
 | `toc` | `true` | Extract and expose table-of-contents data from `h2` through `h6` headings |
 | `allow_raw_html` | `false` | Allow raw HTML in all Markdown for this build. Trusted content only; prefer per-page `raw_html: true` or shortcodes |
@@ -129,6 +131,7 @@ All `site.yaml` keys are available on `site`, including unknown keys. redpen als
 | `site.image_url` | `image` as an absolute URL, or empty |
 | `site.search_url`, `site.search_index_url` | `"/search/"` and `"/search-index.json"`. On pages of an [older version of the docs](../guides/versions.md), those of that version |
 | `site.toc`, `site.allow_raw_html` | Booleans |
+| `site.tags_path`, `site.tags_url`, `site.categories_path` | Where tag and category pages are. `site.tags_url` is `/tags/` by default |
 | `site.posts_per_page`, `site.paginate_tags`, `site.related_count` | Numbers/boolean |
 
 The `page`, list, and docs context values are documented in the [template context reference](template-context.md).

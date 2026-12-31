@@ -30,7 +30,7 @@ updated: "2026-12-18"               # optional; used for article:modified_time +
 description: "One-sentence summary used for meta description, cards, and feeds"
 excerpt: "Optional custom excerpt"  # otherwise derived from description or first paragraph
 tags: [Performance, Design]         # strings; each becomes /tags/<slug>/
-categories: [Engineering]
+categories: [Engineering]           # pages only with `categories_path` in site.yaml
 slug: "custom-slug"                 # default: filename stem
 url: "/custom/path/"                # or permalink: overrides the computed URL
 template: "post.html"               # default post.html / page.html / doc.html; layout: works too, if it ends in .html

@@ -30,6 +30,10 @@ pub struct SiteConfig {
     pub docs_description: str
     pub posts_per_page: u64
     pub paginate_tags: bool
+    /// Where the pages of tags are.
+    pub tags_path: str
+    /// Where the pages of categories are, or empty: then there are none.
+    pub categories_path: str
     pub related_count: u64
     pub search_index: bool
     pub search_ui: bool
@@ -95,6 +99,8 @@ pub fn default_config() -> SiteConfig {
         docs_description: "Documentation",
         posts_per_page: 10u64,
         paginate_tags: true,
+        tags_path: "tags",
+        categories_path: "",
         related_count: 3u64,
         search_index: true,
         search_ui: false,
@@ -157,6 +163,9 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.docs_sidebar = value_str_or(raw, "docs_sidebar", "auto")
     cfg.posts_per_page = value_u64_or(raw, "posts_per_page", 10u64)
     cfg.paginate_tags = value_bool_or(raw, "paginate_tags", true)
+    cfg.tags_path = trim_slashes(value_str_or(raw, "tags_path", "tags"))
+    if cfg.tags_path.is_empty() { cfg.tags_path = "tags" }
+    cfg.categories_path = trim_slashes(value_str_or(raw, "categories_path", ""))
     cfg.related_count = value_u64_or(raw, "related_count", 3u64)
     cfg.search_index = value_bool_or(raw, "search_index", true)
     cfg.search_ui = value_bool_or(raw, "search_ui", false)
@@ -183,6 +192,9 @@ priv fn setting_problems(cfg: SiteConfig) -> Vec<str> {
     for why in cfg.language_problems { out.push("site.yaml: $why") }
     out
 }
+
+/// The page with all tags, `/tags/` by default.
+pub fn tags_url(cfg: SiteConfig) -> str { "/${cfg.tags_path}/" }
 
 /// Root-relative docs base URL (`/docs/` by default).
 pub fn docs_url_base(docs_path: str) -> str {
@@ -221,6 +233,9 @@ pub fn site_value_with_docs(cfg: SiteConfig, feed_url: str, has_docs: bool) -> V
     m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
     m.insert("posts_per_page", Value.UInt(cfg.posts_per_page))
     m.insert("paginate_tags", Value.Bool(cfg.paginate_tags))
+    m.insert("tags_path", Value.Str(cfg.tags_path.clone()))
+    m.insert("tags_url", Value.Str(tags_url(cfg)))
+    m.insert("categories_path", Value.Str(cfg.categories_path.clone()))
     m.insert("related_count", Value.UInt(cfg.related_count))
     m.insert("feed_url", Value.Str(feed_url.clone()))
     // A site may have had a `text_dir` of its own. It is right for the main language only.

@@ -110,12 +110,17 @@ priv fn site_routes(cfg: SiteConfig, ts: TemplateSet, content: SiteContent, tags
         route_page(mut routes, url, "blog")
         route_later_pages(mut routes, url, content.posts.len(), cfg.posts_per_page, "blog-page")
     }
-    if has_tag_index(cfg, ts, tags, { => docs_link_tags(content.posts) || docs_link_tags(content.pages) || docs_link_tags(content.docs) }) { route_page(mut routes, "/tags/", "tags") }
+    if has_tag_index(cfg, ts, tags, { => docs_link_tags(content.posts) || docs_link_tags(content.pages) || docs_link_tags(content.docs) }) { route_page(mut routes, tags_url(cfg), "tags") }
     if ts.templates.contains("tag.html") {
         for t in tags {
-            let url = "/tags/${t.slug}/"
-            route_page(mut routes, url, "tag")
-            if cfg.paginate_tags { route_later_pages(mut routes, url, t.indices.len(), cfg.posts_per_page, "tag-page") }
+            route_page(mut routes, t.url, "tag")
+            if cfg.paginate_tags { route_later_pages(mut routes, t.url, t.indices.len(), cfg.posts_per_page, "tag-page") }
+        }
+    }
+    if ts.templates.contains("category.html") {
+        for c in collect_categories(content.posts, cfg.categories_path) {
+            route_page(mut routes, c.url, "category")
+            if cfg.paginate_tags { route_later_pages(mut routes, c.url, c.indices.len(), cfg.posts_per_page, "category-page") }
         }
     }
     if topics.len() > 0u64 {
@@ -163,6 +168,7 @@ priv fn language_routes(b: SiteBuild) -> Vec<Route> {
             .Blog(i) => if i == 0u64 { "blog" } else { "blog-page" },
             .TagIndex => "tags",
             .Tag(_) => "tag",
+            .Category(_) => "category",
             .TopicIndex => "topics",
             .Topic(_) => "topic",
             .Search(_) => "search",
@@ -205,6 +211,8 @@ priv fn inspect_site_value(cfg: SiteConfig, topics: u64) -> Value {
     m.insert("headers_file", Value.Bool(cfg.headers_file))
     m.insert("posts_per_page", Value.UInt(cfg.posts_per_page))
     m.insert("paginate_tags", Value.Bool(cfg.paginate_tags))
+    m.insert("tags_path", Value.Str(cfg.tags_path.clone()))
+    m.insert("categories_path", Value.Str(cfg.categories_path.clone()))
     m.insert("related_count", Value.UInt(cfg.related_count))
     m.insert("search_index", Value.Bool(cfg.search_index))
     m.insert("search_ui", Value.Bool(cfg.search_ui))
@@ -313,7 +321,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
             docs: filter_published(content.docs.clone(), cfg.include_drafts),
             translations: Vec.new(),
         }
-        let tags = collect_tags(published.posts)
+        let tags = collect_tags(published.posts, cfg.tags_path)
         let topics = collect_topics(cfg.raw, published.posts)
         let routes = site_routes(cfg, ts, published, tags, topics)
         if cfg.languages.len() > 1u64 { for r in language_routes(load_site(root, false)?) { routes.push(r.clone()) } }

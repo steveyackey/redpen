@@ -344,7 +344,7 @@ Prints the resolved site configuration, content metadata, tag graph, topic graph
   - `posts`, `pages`, `docs`: arrays of content metadata (`kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `sidebar`, `sidebar_label`, `section_title`, `date`, `updated`, `draft`, `description`, `tags`, `categories`, `template`, `output_path`, `markdown_path`, `word_count`, `reading_time`, `list_posts`).
   - `tags`: list of `{name, slug, url, count, posts}` where `posts` is a list of post URLs.
   - `topics`: list of `{name, slug, url, count, tags, posts}`.
-  - `routes`: list of `{url, path, kind}` covering every planned output (for example `home`, `markdown`, `post`, `page`, `docs`, `doc`, `llms`, `blog`, `blog-page`, `tags`, `tag`, `tag-page`, `topics`, `topic`, `search`, `404`, `feed`, `sitemap`, `robots`, `llms`, `search-index`, `headers`, `redirects`).
+  - `routes`: list of `{url, path, kind}` covering every planned output (for example `home`, `markdown`, `post`, `page`, `docs`, `doc`, `llms`, `blog`, `blog-page`, `tags`, `tag`, `tag-page`, `category`, `category-page`, `topics`, `topic`, `search`, `404`, `feed`, `sitemap`, `robots`, `llms`, `search-index`, `headers`, `redirects`).
 
 `inspect` does not accept `--drafts`; routes and counts use the `drafts` setting from `site.yaml`, while the content arrays list all documents.
 

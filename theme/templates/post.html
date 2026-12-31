@@ -12,6 +12,11 @@
       {% if page.word_count %}<span>{{ ui.words | replace("{n}", page.word_count) }}</span>{% endif %}
     </p>
     {% if page.description %}<p class="lead">{{ page.description }}</p>{% endif %}
+    {% if page.category_links %}
+    <ul class="tags">
+      {% for c in page.category_links %}<li><a class="tag" href="{{ c.url }}">{{ c.name }}</a></li>{% endfor %}
+    </ul>
+    {% endif %}
     {% if page.tag_links %}
     <ul class="tags" aria-label="{{ ui.tags }}">
       {% for t in page.tag_links %}<li><a class="tag" href="{{ t.url }}">{{ t.name }}</a></li>{% endfor %}
