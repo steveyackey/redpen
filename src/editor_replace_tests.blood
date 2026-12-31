@@ -7,7 +7,7 @@ priv fn rp_all(source: str, old: str, words: str, raw: bool = false) -> (str, u6
     let .Some(found) = places_of(source, old, words, raw, ts) else { return (source.clone(), 0u64) }
     let all: Set<u64> = Set.new()
     for k in 0u64..found.fields.len() + found.spots.len() { all.insert(k) }
-    (with_places(found, old, words, all, raw, ts) ?? "REFUSED", found.others)
+    (with_places(found, old, words, all, raw, ts) ?? "REFUSED", found.others + found.unfit)
 }
 
 test "replace: only what readers see changes, whatever is around it (RN1)" {
@@ -33,6 +33,8 @@ test "replace: only what readers see changes, whatever is around it (RN1)" {
         ("**foo** b", "foo", "日*本*", "**日\\*本\\*** b", 0u64),
         ("foo & foo", "foo", "a & b", "a & b & a & b", 0u64),
         ("a foo&amp;b", "foo&", "x", "a foo&amp;b", 1u64),
+        // Each is a plain sign alone, and both are marks together.
+        ("a foo1 2foo b", "foo", "*", "a \\*1 2\\* b", 0u64),
         ("- [ ] foo\n- foo", "foo", "[x] y", "- [ ] [x] y\n- \\[x\\] y", 0u64),
     ]
     let wrong = ""
@@ -43,6 +45,51 @@ test "replace: only what readers see changes, whatever is around it (RN1)" {
     std.test.assert_eq(wrong, "${wrong.len()}", "0")
     // With HTML allowed, a tag is one, and new words never make one.
     std.test.assert_eq("html", rp_all("<b class=\"foo\">foo</b> <!-- foo -->", "foo", "<i>", true).0, "<b class=\"foo\">\\<i\\></b> <!-- foo -->")
+}
+
+test "replace: code in HTML stays, however its tag is written (RN1)" {
+    let wrong = ""
+    for tag in ["script\ttype=\"x\"", "script\n  src=\"foo.js\"", "SCRIPT", "style\n", "STYLE", "Pre", "CODE", "textarea rows=\"2\"", "svg", "iframe"] {
+        let name = tag.split("\t")[0].split("\n")[0].split(" ")[0].clone()
+        let inner = if PLAIN_TAGS.contains(" ${ascii_lower(name)} ") { "if (a<b) foo = 'foo</b>'" } else { "foo" }
+        let page = "<$tag>$inner</$name >\n\nA foo.\n"
+        let now = rp_all(page, "foo", "bar", true).0
+        if now != page.replace("A foo", "A bar") { wrong.push("\n$now") }
+    }
+    std.test.assert_eq(wrong, "${wrong.len()}", "0")
+    std.test.assert_eq("inner", rp_all("<svg><svg>foo</svg><text>foo</text></svg> foo", "foo", "bar", true).0, "<svg><svg>foo</svg><text>foo</text></svg> bar")
+    // Something like a mark in the page is no reason to stop.
+    std.test.assert_eq("mark", rp_all("qz&#57;x99999999999999999999999999999999x9zq foo", "foo", "bar").0, "qz&#57;x99999999999999999999999999999999x9zq bar")
+}
+
+test "replace: on a page with very many places, all that are text change (RA1)" {
+    let lines: Vec<str> = Vec.new()
+    for i in 0..700 { lines.push("Line $i with foo and a [foo] link.") }
+    let refs = "${std.text.join(lines, "\n\n")}\n\n[foo]: https://a.com\n"
+    std.test.assert_eq("links", rp_all(refs, "foo", "bar").0, refs.replace("with foo", "with bar"))
+    for (line, words) in [("in foo line", "*x*"), ("foo line", "- x")] {
+        let page = "$line\n\n".repeat(200)
+        std.test.assert_eq(words, rp_all(page, "foo", words).0.replace("\\", ""), page.replace("foo", words))
+    }
+    // Words that can't be there are counted as that, and not as code.
+    let found = places_of("`foo` a foo", "foo", "\tb", false, TemplateSet.new())
+    if found is .Some(there) { std.test.assert_eq("unfit", "${there.spots.len() + there.unfit} ${there.others}", "1 1") } else { assert false }
+}
+
+test "replace: a letter with an accent and an emoji are one sign" {
+    for page in ["cafe\u{301}", "\u{1f468}\u{200d}\u{1f469}", "\u{1f469}\u{200d}\u{1f468}", "\u{1f44d}\u{1f3fd}"] {
+        for old in ["cafe", "\u{1f468}", "\u{1f44d}"] { std.test.assert_eq(page, rp_all(page, old, "bar").0, page) }
+    }
+    std.test.assert_eq("alone", rp_all("\u{1f468}é", "\u{1f468}", "bar").0, "baré")
+}
+
+test "replace: the top of a page keeps its layout" {
+    for page in ["description: |\n  One foo\n\n  two foo\ntitle: T", "title: The foo   # foo is here", "title: 'a foo'\t# foo\r\nslug: foo", "description: >-   # foo\n  a\n  foo\n# foo\ntitle: T", "excerpt: foo\nsection_title: \"foo\"", "title: &t foo\nslug: *t"] {
+        let text = "---\n$page\n---\n\nx\n"
+        let now = rp_all(text, "foo", "bar").0
+        let wanted = "---\n${page.replace("One foo", "One bar").replace("two foo", "two bar").replace("The foo", "The bar").replace("a foo", "a bar").replace("\n  foo", "\n  bar").replace("excerpt: foo", "excerpt: bar").replace("\"foo\"", "\"bar\"")}\n---\n\nx\n"
+        std.test.assert_eq(page, now, wanted)
+    }
 }
 
 test "replace: titles and descriptions change, and other settings stay as they are written" {
@@ -137,6 +184,16 @@ test "replace: all pages at once, links to headings follow, one undo, and nothin
         let wanted: Vec<str> = [before[0].replace("title: Acme", "title: Zoom").replace("set-up-acme", "set-up-zoom"), before[1].replace("up Acme", "up Zoom").replace("and Acme", "and Zoom").replace("set-up-acme", "set-up-zoom"), before[2].replace("set-up-acme", "set-up-zoom")]
         for i in 0..names.len() { std.test.assert_eq(names[i], std.sys.Fs.read_text("$root/content/${names[i]}")?, wanted[i]) }
 
+        // The numbers mean places of this list: with other words, or with another list, nothing changes.
+        let after: Vec<str> = Vec.new()
+        for name in names { after.push(std.sys.Fs.read_text("$root/content/$name")?) }
+        let (_, again) = ed_call(mut p, "POST", "/_redpen/api/places", "{\"from\":\"Zoom\",\"to\":\"Acme\"}")
+        let hash = value_str_or(value_index(value_get(again, "pages"), 0), "hash", "")
+        for (from, to, sum) in [("Zoo", "Acme", hash.clone()), ("Zoom", "Acm", hash.clone()), ("Zoom", "Acme", hash_a.clone()), ("Zoom", "Acme", source_hash(after[0]))] {
+            assert ed_call(mut p, "POST", "/_redpen/api/replace", "{\"from\":\"$from\",\"to\":\"$to\",\"pages\":[{\"path\":\"content/posts/a.md\",\"hash\":\"$sum\",\"places\":[0]}]}").0 == 409u16
+        }
+        for i in 0..names.len() { assert std.sys.Fs.read_text("$root/content/${names[i]}")? == after[i] }
+
         // The list is old now, and one old page is enough to change none.
         let (old, _) = ed_call(mut p, "POST", "/_redpen/api/replace", ask)
         assert old == 409u16
@@ -149,5 +206,30 @@ test "replace: all pages at once, links to headings follow, one undo, and nothin
         assert std.sys.Fs.read_text("$root/content/posts/a.md")? == before[0]
         for bad in ["{\"from\":\" \",\"to\":\"x\"}", "{\"from\":\"a\",\"to\":\"\",\"pages\":[]}", "{\"from\":\"a\",\"to\":\"b\",\"pages\":[]}"] { assert ed_call(mut p, "POST", "/_redpen/api/replace", bad).0 == 422u16 }
         assert ed_call(mut p, "POST", "/_redpen/api/replace", "{\"from\":\"T\",\"to\":\"b\",\"pages\":[{\"path\":\"site.yaml\",\"hash\":\"\",\"places\":[0]}]}").0 == 409u16
+    }
+}
+
+test "replace: ids from components, headings that swap, and the date of an update follow" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-replace")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        std.sys.Fs.make_dir_all("$root/templates/components")?
+        std.sys.write_text("$root/templates/components/term.html", "<dt id=\"{{ name | slugify }}\">{{ name }}</dt>")?
+        pv_write(root, "docs/a.md", "title: A\nupdated: 2026-01-01", "## Foo one\n\n{{< term name=\"Foo two\" >}}")?
+        pv_write(root, "docs/b.md", "title: B\nupdated: 2026-01-01\ndraft: true", "## Foo one\n\n[a](a.md#foo-one) [b](a.md#foo-two) [c](#foo-one) [d](c.md#foo-one)")?
+        pv_write(root, "docs/c.md", "title: C\nupdated: 2026-01-01", "## Other\n\n[a](a.md#foo-one) [b](b.md#foo-one)")?
+        let p = Preview.open(root, true)
+        let (_, list) = ed_call(mut p, "POST", "/_redpen/api/places", "{\"from\":\"Foo\",\"to\":\"Bar\"}")
+        let pages: Vec<str> = Vec.new()
+        if value_get(list, "pages") is .List(all) { for page in all { pages.push("{\"path\":\"${value_str_or(page, "path", "")}\",\"hash\":\"${value_str_or(page, "hash", "")}\",\"places\":[${if value_str_or(page, "path", "").ends_with("a.md") { "0,1" } else { "0" }}]}") } }
+        assert pages.len() == 2
+        let (done, reply) = ed_call(mut p, "POST", "/_redpen/api/replace", "{\"from\":\"Foo\",\"to\":\"Bar\",\"today\":\"2026-03-04\",\"pages\":[${std.text.join(pages, ",")}]}")
+        std.test.assert_eq(value_json(reply), "$done", "200")
+        let (a, b, c) = (std.sys.Fs.read_text("$root/content/docs/a.md")?, std.sys.Fs.read_text("$root/content/docs/b.md")?, std.sys.Fs.read_text("$root/content/docs/c.md")?)
+        assert a.contains("updated: 2026-03-04") && a.contains("## Bar one") && a.contains("name=\"Bar two\"")
+        std.test.assert_eq("b: $b", b, "---\ntitle: B\nupdated: 2026-01-01\ndraft: true\n---\n\n## Bar one\n\n[a](a.md#bar-one) [b](a.md#bar-two) [c](#bar-one) [d](c.md#foo-one)\n")
+        std.test.assert_eq("c", c, "---\ntitle: C\nupdated: 2026-01-01\n---\n\n## Other\n\n[a](a.md#bar-one) [b](b.md#bar-one)\n")
     }
 }

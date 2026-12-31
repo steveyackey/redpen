@@ -5,11 +5,13 @@ namespace redpen
 
 /// More places than this are not listed: nobody would look through them.
 const REPLACE_MOST: u64 = 5000
-/// How often one page may be rendered to find out which of its places can change.
+/// How much Markdown of one page may be rendered to find out which of its places can change, in bytes, and how often a
+/// short page may be at least.
+const REPLACE_WORK: u64 = 12000000
 const REPLACE_TRIES: u64 = 96
 
 /// Fields that readers see as text. All others are settings.
-const READ_FIELDS: str = "title description summary sidebar_label"
+const READ_FIELDS: str = "title description summary excerpt sidebar_label section_title"
 
 /// A place with the words that were looked for.
 @derive(Copy)
@@ -29,6 +31,8 @@ priv struct FoundPlaces {
     spots: Vec<Spot>
     /// How many other places have the words.
     others: u64
+    /// How many places are text, but can't have the new words, or the page is too long to find out.
+    unfit: u64
 }
 
 /// Where `words` ends when it stands at `at`. A line may end where it has a space.
@@ -49,12 +53,21 @@ priv fn words_end(s: str, at: u64, words: str) -> Option<u64> {
     .Some(i)
 }
 
+/// Whether the sign before `start` or after `end` is one with its neighbor: an accent on its own, or a part of an emoji.
+priv fn joined(s: str, start: u64, end: u64) -> bool {
+    if start >= 3u64 && s.matches_at(start - 3u64, "\u{200d}") { return true }
+    if end + 1u64 >= s.len() || s.byte(end) < 128 { return false }
+    let (a, b, c) = (s.byte(end), s.byte(end + 1u64), if end + 2u64 < s.len() { s.byte(end + 2u64) } else { 0 })
+    let accent = a == 0xcc || (a == 0xcd && b < 0xb0) || (a == 0xe2 && b == 0x83 && c >= 0x90)
+    accent || s.matches_at(end, "\u{200d}") || (a == 0xef && b == 0xb8 && c < 0x90) || (a == 0xf0 && b == 0x9f && c == 0x8f && end + 3u64 < s.len() && s.byte(end + 3u64) >= 0xbb)
+}
+
 priv fn spots_of(s: str, words: str) -> Vec<Spot> {
     let out: Vec<Spot> = Vec.new()
     let first = words[0u64..std.num.min(words.len(), find_from(words, 1u64, " ") ?? words.len())].clone()
     let at: u64 = 0u64
     while find_from(s, at, first) is .Some(start) {
-        if words_end(s, start, words) is .Some(end) {
+        if words_end(s, start, words) is .Some(end) && !joined(s, start, end) {
             out.push(Spot { start: start, end: end, care: 0u64 })
             at = end
         } else {
@@ -77,7 +90,8 @@ priv fn mark_at(s: str, at: u64) -> Option<(u64, u64)> {
     if !s.matches_at(at, PLACE_MARK) { return .None }
     let i = at + PLACE_MARK.len()
     let k: u64 = 0u64
-    while i < s.len() && is_ascii_digit(s.byte(i)) {
+    // Longer numbers are none of ours.
+    while i < s.len() && i < at + 12u64 && is_ascii_digit(s.byte(i)) {
         k = k * 10u64 + (s.byte(i) - '0').to_u64()
         i += 1u64
     }
@@ -93,6 +107,28 @@ priv fn whole_tag_end(html: str, at: u64) -> u64 {
         let c = html.byte(i)
         if quote != 0 { if c == quote { quote = 0 } } else if c == '"' || c == '\'' { quote = c } else if c == '>' { return i + 1u64 }
         i += 1u64
+    }
+    html.len()
+}
+
+/// Elements whose text is code or a drawing, and those of them in which `<` starts no tag.
+const QUIET_TAGS: str = " code pre svg math template script style textarea iframe "
+const PLAIN_TAGS: str = " script style textarea iframe "
+
+/// The name of the tag at `at` in small letters. It starts with `/` when the tag ends an element.
+priv fn tag_name_at(html: str, at: u64) -> str {
+    let i = at + 1u64
+    if i < html.len() && html.byte(i) == '/' { i += 1u64 }
+    while i < html.len() && (std.text.is_ascii_alnum(html.byte(i)) || html.byte(i) == '-' || html.byte(i) == ':') { i += 1u64 }
+    ascii_lower(html[at + 1u64..i])
+}
+
+/// Where the element `name` ends whose text starts at `from`: at its end tag, whatever stands before that.
+priv fn plain_end(html: str, from: u64, name: str) -> u64 {
+    let i = from
+    while find_from(html, i, "</") is .Some(at) {
+        if tag_name_at(html, at) == "/$name" { return at }
+        i = at + 2u64
     }
     html.len()
 }
@@ -114,7 +150,9 @@ priv fn seen_page(html: str, count: u64) -> (str, Vec<bool>) {
     let out = std.text.with_capacity(html.len())
     let times: Vec<u64> = Vec.new()
     for _ in 0..count { times.push(0u64) }
+    // The element with code that is open, and how many of its kind are open in it.
     let quiet = ""
+    let depth: u64 = 0u64
     let i: u64 = 0u64
     let from: u64 = 0u64
     while i < html.len() {
@@ -129,15 +167,27 @@ priv fn seen_page(html: str, count: u64) -> (str, Vec<bool>) {
                 if mark_at(tag, there) is .Some((k, _)) && k < count { times[k] += 2u64 }
                 at = there + 1u64
             }
-            if quiet.is_empty() {
-                for name in ["code", "pre", "script", "style", "svg", "math", "textarea"] {
-                    if tag.starts_with("<$name>") || tag.starts_with("<$name ") { quiet = name.clone() }
-                }
-            } else if tag == "</$quiet>" {
-                quiet = ""
+            let name = tag_name_at(html, i)
+            if quiet.is_empty() && !name.is_empty() && QUIET_TAGS.contains(" $name ") {
+                quiet = name.clone()
+                depth = 0u64
+            }
+            if !quiet.is_empty() {
+                if name == quiet { depth += 1u64 } else if name == "/$quiet" { depth -= 1u64 }
+                if depth == 0u64 { quiet = "" }
             }
             out.push(tag)
             i = end
+            if !name.is_empty() && PLAIN_TAGS.contains(" $name ") {
+                // Nothing in here is a tag or a place.
+                i = plain_end(html, end, name)
+                at = end
+                while find_from(html, at, PLACE_MARK) is .Some(there) && there < i {
+                    if mark_at(html, there) is .Some((k, _)) && k < count { times[k] += 2u64 }
+                    at = there + 1u64
+                }
+                out.push(html[end..i])
+            }
             from = i
             continue
         }
@@ -222,7 +272,16 @@ priv struct PlaceTrial {
     /// The page as it is.
     seen: str
     tries: u64
+    /// Places that were not looked at, because the page has too many.
+    left: u64
 }
+
+priv fn PlaceTrial.new(body: str, raw: bool, ts: TemplateSet) -> PlaceTrial {
+    PlaceTrial { body: body.clone(), raw: raw, seen: seen_page(render_markdown_with(body, raw, ts), 0u64).0, tries: 0u64, left: 0u64 }
+}
+
+/// Whether `part` of 4 of the work for the page is done.
+priv fn worked(t: PlaceTrial, part: u64) -> bool { t.tries * 4u64 >= part * std.num.max(REPLACE_TRIES, REPLACE_WORK / (t.body.len() + 1u64)) }
 
 priv fn trial_page(mut t: PlaceTrial, ts: TemplateSet, text: str) -> str {
     t.tries += 1u64
@@ -257,23 +316,35 @@ priv fn marked_page(mut t: PlaceTrial, ts: TemplateSet, spots: Vec<Spot>) -> Opt
 }
 
 /// The spots that are text a reader sees.
-priv fn read_spots(mut t: PlaceTrial, ts: TemplateSet, spots: Vec<Spot>) -> Vec<Spot> {
-    let out: Vec<Spot> = Vec.new()
-    let open: Vec<(u64, u64)> = [(0u64, spots.len())]
+priv fn read_spots(mut t: PlaceTrial, ts: TemplateSet, all: Vec<Spot>) -> Vec<Spot> {
+    // Words that are all there is in brackets are mostly the name of a link. They are looked at apart from the others,
+    // which then need fewer tries.
+    let spots: Vec<Spot> = Vec.new()
+    let named: Vec<Spot> = Vec.new()
+    for spot in all {
+        if spot.start > 0u64 && t.body.byte(spot.start - 1u64) == '[' && spot.end < t.body.len() && t.body.byte(spot.end) == ']' { named.push(spot) } else { spots.push(spot) }
+    }
+    let open: Vec<(u64, u64)> = [(spots.len(), all.len()), (0u64, spots.len())]
+    spots.append_move(named)
+    let seen: Set<u64> = Set.new()
     while !open.is_empty() {
         let (from, to) = open[open.len() - 1u64]
         open.truncate(open.len() - 1u64)
-        if from == to || t.tries >= REPLACE_TRIES { continue }
+        if from == to { continue }
+        if worked(t, 2u64) {
+            t.left += to - from
+            continue
+        }
         let these = spots[from..to].to_vec()
         if marked_page(mut t, ts, these) is .Some((_, there)) {
-            for k in 0..these.len() { if there[k] { out.push(these[k]) } }
+            for k in 0..these.len() { if there[k] { seen.insert(these[k].start) } }
         } else if to - from > 1u64 {
             let middle = (from + to) / 2u64
             open.push((middle, to))
             open.push((from, middle))
         }
     }
-    out
+    all.filter(|spot| seen.contains(spot.start))
 }
 
 /// Whether `words` in each of `spots` give the page as it is with just those words there.
@@ -289,39 +360,57 @@ priv fn words_fit(mut t: PlaceTrial, ts: TemplateSet, spots: Vec<Spot>, words: s
     seen_page(trial_page(mut t, ts, with_texts(t.body, spots, texts)), 0u64).0 == unmarked(page, seen)
 }
 
-/// Those of `spots` that can have `words`, and how they are written there.
+/// Those of `spots` that can have `words`, and how they are written there. At first, only the places that need a backslash
+/// get one. On a page with very many, all that stand together do.
 priv fn fitting_spots(mut t: PlaceTrial, ts: TemplateSet, spots: Vec<Spot>, words: str) -> Vec<Spot> {
     let out: Vec<Spot> = Vec.new()
+    if spots.is_empty() { return out }
+    let start = t.tries
     let open: Vec<(u64, u64)> = [(0u64, spots.len())]
     while !open.is_empty() {
         let (from, to) = open[open.len() - 1u64]
         open.truncate(open.len() - 1u64)
-        if from == to || t.tries >= REPLACE_TRIES * 3u64 { continue }
+        if worked(t, 4u64) {
+            t.left += to - from
+            continue
+        }
         let these = spots[from..to].to_vec()
         if words_fit(mut t, ts, these, words) {
             out.append_move(these)
-        } else if to - from > 1u64 {
-            let middle = (from + to) / 2u64
-            open.push((middle, to))
-            open.push((from, middle))
-        } else {
+            continue
+        }
+        if to - from == 1u64 || t.tries >= start + REPLACE_TRIES / 2u64 {
+            let fits = false
             for care in 1u64..3u64 {
-                let spot = Spot { start: these[0].start, end: these[0].end, care: care }
-                if careful(words, care) != careful(words, care - 1u64) && words_fit(mut t, ts, [spot], words) {
-                    out.push(spot)
+                if careful(words, care) == careful(words, care - 1u64) { continue }
+                let more = with_care(these, care)
+                fits = words_fit(mut t, ts, more, words)
+                if fits {
+                    out.append_move(more)
                     break
                 }
             }
+            if fits { continue }
+        }
+        if to - from > 1u64 {
+            let middle = (from + to) / 2u64
+            open.push((middle, to))
+            open.push((from, middle))
         }
     }
+    out
+}
+
+priv fn with_care(spots: Vec<Spot>, care: u64) -> Vec<Spot> {
+    let out: Vec<Spot> = Vec.new()
+    for spot in spots { out.push(Spot { start: spot.start, end: spot.end, care: std.num.max(care, spot.care) }) }
     out
 }
 
 /// `spots` written so that they fit together: two that are plain text on their own can be marks as a pair.
 priv fn fit_together(mut t: PlaceTrial, ts: TemplateSet, spots: Vec<Spot>, words: str) -> Option<Vec<Spot>> {
     for care in 0u64..3u64 {
-        let these: Vec<Spot> = Vec.new()
-        for spot in spots { these.push(Spot { start: spot.start, end: spot.end, care: std.num.max(care, spot.care) }) }
+        let these = with_care(spots, care)
         if words_fit(mut t, ts, these, words) { return .Some(these) }
     }
     .None
@@ -333,25 +422,44 @@ priv fn raw_page(allowed: bool, data: Value) -> bool { allowed || value_bool_or(
 priv fn places_of(source: str, old: str, words: str, allowed: bool, ts: TemplateSet) -> Option<FoundPlaces> {
     let all = spots_of(source, old).len()
     if all == 0u64 { return .None }
-    let found = FoundPlaces { source: source.clone(), fields: Vec.new(), spots: Vec.new(), others: all }
+    let found = FoundPlaces { source: source.clone(), fields: Vec.new(), spots: Vec.new(), others: all, unfit: 0u64 }
     // A page that has the marks already can't be told apart from one with places in it.
     if source.contains(PLACE_MARK) || words.contains(PLACE_MARK) || old.contains(PLACE_MARK) { return .Some(found) }
     let fm = try { split_frontmatter(source)? } catch { yaml.Error { .. } => return .Some(found) }
+    let head = try { split_source(source)?.0 } catch { yaml.Error { .. } => return .Some(found) }
     for name in READ_FIELDS.split(" ") {
-        if value_get(fm.data, name) is .Str(value) { for spot in spots_of(value, old) { found.fields.push((name.clone(), spot)) } }
+        let value = value_str_or(fm.data, name, "")
+        let spots = spots_of(value, old)
+        if spots.is_empty() { continue }
+        // Some ways to write a field can't be changed without touching more.
+        if head_with(head, name, old, words, spots, spots.map(|_| true), with_texts(value, spots, spots.map(|_| words.clone()))) is .None {
+            found.unfit += spots.len()
+            continue
+        }
+        for spot in spots { found.fields.push((name.clone(), spot)) }
     }
     let spots = spots_of(fm.body, old)
     if !spots.is_empty() {
         let raw = raw_page(allowed, fm.data)
-        let t = PlaceTrial { body: fm.body.clone(), raw: raw, seen: seen_page(render_markdown_with(fm.body, raw, ts), 0u64).0, tries: 0u64 }
+        let t = PlaceTrial.new(fm.body, raw, ts)
         let read = read_spots(mut t, ts, spots)
+        found.unfit += t.left + read.len()
         found.spots = if words.is_empty() { read } else { fit_together(mut t, ts, fitting_spots(mut t, ts, read, words), words) ?? Vec.new() }
     }
-    found.others = all - std.num.min(all, found.fields.len() + found.spots.len())
+    found.unfit -= std.num.min(found.unfit, found.spots.len())
+    found.others = all - std.num.min(all, found.fields.len() + found.spots.len() + found.unfit)
     .Some(found)
 }
 
 // ---- Changing them -------------------------------------------------------
+
+/// Where the line at `at` ends, with its end.
+priv fn line_end(s: str, at: u64) -> u64 { (find_from(s, at, "\n") ?? (s.len() - 1u64)) + 1u64 }
+
+/// The text of a page's top with `texts` in `spots` of what is written from `start` to `end`.
+priv fn head_part(head: str, start: u64, end: u64, spots: Vec<Spot>, texts: Vec<str>) -> str {
+    "${head[0u64..start]}${with_texts(head[start..end].clone(), spots, texts)}${head[end..head.len()]}"
+}
 
 /// The frontmatter with `value` for the field `name`. The words change where they stand when that is all it takes,
 /// so quotes and comments stay as they are.
@@ -359,28 +467,39 @@ priv fn head_with(head: str, name: str, old: str, words: str, spots: Vec<Spot>, 
     try {
         let set: Map<str, Value> = Map.new()
         set.insert(name.clone(), .Str(value.clone()))
-        let made = set_fields(head, set)?
-        let wanted = if made is .Some(text) { value_json(split_frontmatter(text)?.data) } else { return .None }
+        let before = split_frontmatter(head)?.data
+        let wanted = value_json(map_value_put(before, name, .Str(value.clone())))
         let start: u64 = 0u64
-        while start < head.len() && !head.matches_at(start, "$name:") { start = (find_from(head, start, "\n") ?? (head.len() - 1u64)) + 1u64 }
+        while start < head.len() && !head.matches_at(start, "$name:") { start = line_end(head, start) }
         if start < head.len() {
-            let end = (find_from(head, start, "\n") ?? (head.len() - 1u64)) + 1u64
-            while end < head.len() && (head.byte(end) == ' ' || head.byte(end) == '\t') { end = (find_from(head, end, "\n") ?? (head.len() - 1u64)) + 1u64 }
-            let written = spots_of(head[start + name.len() + 1u64..end].clone(), old)
-            if written.len() == spots.len() {
-                let there: Vec<Spot> = Vec.new()
-                let texts: Vec<str> = Vec.new()
-                for k in 0..written.len() {
-                    if !chosen[k] { continue }
-                    there.push(written[k])
+            let end = line_end(head, start)
+            while end < head.len() && (head[end..line_end(head, end)].trim().is_empty() || head.byte(end) == ' ' || head.byte(end) == '\t') { end = line_end(head, end) }
+            start += name.len() + 1u64
+            // Marks tell which of the written places are in the value, and not in a comment.
+            let written = spots_of(head[start..end].clone(), old)
+            let marks: Vec<str> = Vec.new()
+            for k in 0..written.len() { marks.push(place_mark(k)) }
+            let marked = value_str_or(split_frontmatter(head_part(head, start, end, written, marks))?.data, name, "")
+            let there: Vec<Spot> = Vec.new()
+            let texts: Vec<str> = Vec.new()
+            let k: u64 = 0u64
+            let at: u64 = 0u64
+            while find_from(marked, at, PLACE_MARK) is .Some(found) {
+                at = found + 1u64
+                let .Some((n, _)) = mark_at(marked, found) else { continue }
+                if k < chosen.len() && n < written.len() && chosen[k] {
+                    there.push(written[n])
                     texts.push(words.clone())
                 }
-                let next = "${head[0u64..start + name.len() + 1u64]}${with_texts(head[start + name.len() + 1u64..end].clone(), there, texts)}${head[end..head.len()]}"
+                k += 1u64
+            }
+            if k == spots.len() {
+                let next = head_part(head, start, end, there, texts)
                 let same = try { value_json(split_frontmatter(next)?.data) == wanted } catch { yaml.Error { .. } => false }
                 if same { return .Some(next) }
             }
         }
-        made
+        set_fields(head, set)?
     } catch { yaml.Error { .. } => .None }
 }
 
@@ -416,7 +535,7 @@ priv fn with_places(found: FoundPlaces, old: str, words: str, chosen: Set<u64>, 
     for i in 0..found.spots.len() { if chosen.contains(found.fields.len() + i) { spots.push(found.spots[i]) } }
     if !spots.is_empty() {
         let raw = raw_page(allowed, data)
-        let t = PlaceTrial { body: body.clone(), raw: raw, seen: seen_page(render_markdown_with(body, raw, ts), 0u64).0, tries: 0u64 }
+        let t = PlaceTrial.new(body, raw, ts)
         let .Some(fitting) = fit_together(mut t, ts, spots, words) else { return .None }
         spots = fitting
         let texts: Vec<str> = Vec.new()
@@ -426,20 +545,40 @@ priv fn with_places(found: FoundPlaces, old: str, words: str, chosen: Set<u64>, 
     .Some("$head$body")
 }
 
-/// The headings that have another id since their words changed.
+/// The ids in a rendered page: those of headings, and those that a component makes from its words.
+priv fn page_ids(html: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let at: u64 = 0u64
+    while find_from(html, at, "<") is .Some(start) {
+        at = whole_tag_end(html, start)
+        let tag = html[start..at].clone()
+        if find_from(tag, 0u64, " id=\"") is .Some(id) && find_from(tag, id + 5u64, "\"") is .Some(end) { out.push(decode_entities(tag[id + 5u64..end].clone())) }
+    }
+    out
+}
+
+/// What has another id since its words changed.
 priv fn reworded_ids(before: str, after: str, allowed: bool, ts: TemplateSet) -> Map<str, str> {
     let out: Map<str, str> = Map.new()
     let was = try { split_frontmatter(before)? } catch { yaml.Error { .. } => return out }
     let now = try { split_frontmatter(after)? } catch { yaml.Error { .. } => return out }
     if was.body == now.body { return out }
     let raw = raw_page(allowed, was.data)
-    let old = heading_list(render_markdown_with(was.body, raw, ts))
-    let new = heading_list(render_markdown_with(now.body, raw, ts))
+    let old = page_ids(render_markdown_with(was.body, raw, ts))
+    let new = page_ids(render_markdown_with(now.body, raw, ts))
     if old.len() != new.len() { return out }
-    // Raw HTML can use an id twice. A link leads to the first.
+    // An id can be there twice. A link leads to the first.
     let seen: Set<str> = Set.new()
-    for i in 0..old.len() { if seen.insert(old[i].id.clone()) && old[i].id != new[i].id && !new[i].id.is_empty() { out.insert(old[i].id.clone(), new[i].id.clone()) } }
+    for i in 0..old.len() { if seen.insert(old[i].clone()) && old[i] != new[i] && !new[i].is_empty() { out.insert(old[i].clone(), new[i].clone()) } }
     out
+}
+
+/// What a list was made from: the page, the words, and where the places are. Numbers from another list mean other places.
+priv fn list_hash(found: FoundPlaces, old: str, words: str) -> str {
+    let all = "${source_hash(found.source)}\n$old\n$words"
+    for (name, spot) in found.fields { all.push("\n$name ${spot.start}") }
+    for spot in found.spots { all.push("\n${spot.start} ${spot.care}") }
+    source_hash(all)
 }
 
 // ---- The requests --------------------------------------------------------
@@ -500,8 +639,10 @@ priv fn places_reply(p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.
     let pages: Vec<Value> = Vec.new()
     let count: u64 = 0u64
     let others: u64 = 0u64
+    let unfit: u64 = 0u64
     for i in 0..docs.len() {
         let .Some(found) = looked[i] else { continue }
+        unfit += found.unfit
         others += found.others
         count += found.fields.len() + found.spots.len()
         if found.fields.is_empty() && found.spots.is_empty() { continue }
@@ -513,51 +654,68 @@ priv fn places_reply(p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.
         let m: Map<str, Value> = Map.new()
         m.insert("path", .Str(doc_file(p.cfg, docs[i])))
         m.insert("title", .Str(docs[i].title.clone()))
-        m.insert("hash", .Str(source_hash(found.source)))
+        m.insert("hash", .Str(list_hash(found, old, words)))
         m.insert("places", .List(places))
         pages.push(.Map(m))
     }
     let m: Map<str, Value> = Map.new()
     m.insert("pages", .List(pages))
     m.insert("others", .UInt(others))
+    m.insert("unfit", .UInt(unfit))
     json_reply(200u16, m)
 }
 
 const PLACES_CHANGED: str = "A page changed since this list was made. Nothing was replaced. Look at the new list."
 
+/// A page that shows when it was updated keeps that true, as when someone types in it.
+priv fn updated_today(source: str, today: str) -> str {
+    try {
+        let (head, body) = split_source(source)?
+        let data = split_frontmatter(source)?.data
+        let since = value_str_or(data, "updated", "")
+        if since.is_empty() || since.starts_with(today) || value_bool_or(data, "draft", false) { return source.clone() }
+        let set: Map<str, Value> = Map.new()
+        set.insert("updated", .Str(today.clone()))
+        if set_fields(head, set)? is .Some(now) { "$now$body" } else { source.clone() }
+    } catch { yaml.Error { .. } => source.clone() }
+}
+
 /// Put the words `to` in the places that were chosen from the list: in all of them or in none. Links to headings follow.
-priv fn replace_places(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn replace_places(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
     let .Some((old, words)) = asked_words(input) else { return edit_error(422u16, "Write the words to look for.") }
     if words.is_empty() { return edit_error(422u16, "Write the new words.") }
     let known: Set<str> = Set.new()
     for d in docs_to_replace_in(p) { known.insert(doc_file(p.cfg, d)) }
     let plan = new_plan()
     let paths: Vec<str> = Vec.new()
+    let done: Set<str> = Set.new()
+    let today = try { std.time.format_date(std.time.parse_date(value_str_or(input, "today", ""))?) } catch { std.Malformed { .. } => local_today() }
     let count: u64 = 0u64
     let renamed: Vec<(str, Map<str, str>)> = Vec.new()
     if value_get(input, "pages") is .List(pages) {
         for page in pages {
             let path = value_str_or(page, "path", "")
-            if !known.contains(path) || paths.contains(path) { return edit_error(409u16, PLACES_CHANGED) }
+            if !known.contains(path) || done.contains(path) { return edit_error(409u16, PLACES_CHANGED) }
             let chosen: Set<u64> = Set.new()
             if value_get(page, "places") is .List(numbers) { for n in numbers { if n is .UInt(k) { chosen.insert(k) } } }
             if chosen.is_empty() { continue }
             if !is_text(p.root, path)? { return edit_error(422u16, no_text(path)) }
             let i = plan_file(mut plan, p.root, path)?
             let source = plan.changes[i].before.clone()
-            if source_hash(source) != value_str_or(page, "hash", "") { return edit_error(409u16, PLACES_CHANGED) }
             let .Some(found) = places_of(source, old, words, p.cfg.allow_raw_html, p.site.ts) else { return edit_error(409u16, PLACES_CHANGED) }
+            if list_hash(found, old, words) != value_str_or(page, "hash", "") { return edit_error(409u16, PLACES_CHANGED) }
             for k in chosen.items_view() { if k >= found.fields.len() + found.spots.len() { return edit_error(409u16, PLACES_CHANGED) } }
             let .Some(after) = with_places(found, old, words, chosen, p.cfg.allow_raw_html, p.site.ts) else { return edit_error(422u16, "The new words can't stand in all of these places of $path. Nothing was replaced.") }
-            plan.changes[i].after = after.clone()
+            plan.changes[i].after = updated_today(after, today)
             let ids = reworded_ids(source, after, p.cfg.allow_raw_html, p.site.ts)
             if !ids.is_empty() { renamed.push((path.clone(), ids)) }
             count += chosen.len()
+            done.insert(path.clone())
             paths.push(path)
         }
     }
     if paths.is_empty() { return edit_error(422u16, "Choose a place first.") }
-    for (path, ids) in renamed { if plan_heading_links(p, path, ids, mut plan)? is .Some(problem) { return edit_error(422u16, problem) } }
+    if plan_heading_links(p, renamed, mut plan)? is .Some(problem) { return edit_error(422u16, problem) }
     if keep_up_to_date(p, mut plan, paths)? is .Some(problem) { return edit_error(422u16, problem) }
     let m: Map<str, Value> = Map.new()
     m.insert("places", .UInt(count))

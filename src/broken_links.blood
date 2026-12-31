@@ -258,9 +258,8 @@ priv fn heading_back(before: str, now: str, renamed: u64) -> str {
     std.text.join(new, "\n")
 }
 
-/// `body` with its links to the renamed headings of one page, whose addresses are `places`, or `typed` after the path
-/// of the site, and how many changed.
-priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set<str>, typed_places: Set<str>, ids: Map<str, str>, at: str, files: LinkFiles, from: LinkFrom, html: bool = false) -> Option<(str, u64)> {
+/// `body` with its links to headings that were `renamed`, those of the page itself in `own`, and how many changed.
+priv fn follow_headings(body: str, url: str, index: bool, renamed: RenamedIds, own: Map<str, str>, at: str, files: LinkFiles, from: LinkFrom, html: bool = false) -> Option<(str, u64)> {
     if !body.contains("#") { return .None }
     let out = ""
     let last: u64 = 0u64
@@ -270,15 +269,17 @@ priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set
         let hash = value.find("#") ?? u64.MAX
         if hash == u64.MAX { continue }
         let id = value[hash + 1u64..value.len()].clone()
-        let .Some(next) = ids.lookup(if ids.contains(id) { id.clone() } else { percent_decode(id) }) else { continue }
-        let here = if hash == 0u64 { own } else {
+        if !renamed.known.contains(id) { id = percent_decode(id) }
+        if !renamed.known.contains(id) { continue }
+        let next: Option<str> = .None
+        if hash == 0u64 { next = own.lookup(id) } else {
             let there = if link_target(value, url, index, files, from) is .Some(t) { t.url.clone() } else { "" }
-            let typed = if at.is_empty() { "" } else { address_key(below_path(at, there) ?? "") }
-            places.contains(there) || (!typed.is_empty() && typed_places.contains(typed))
+            if renamed.places.lookup(there) is .Some(ids) { next = ids.lookup(id) }
+            if next is .None && !at.is_empty() && renamed.typed.lookup(address_key(below_path(at, there) ?? "")) is .Some(ids) { next = ids.lookup(id) }
         }
-        if !here { continue }
+        let .Some(now) = next else { continue }
         out.push(body[last..start + hash + 1u64])
-        out.push(next)
+        out.push(now)
         last = end
         count += 1u64
     }
@@ -287,66 +288,78 @@ priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set
     .Some((out, count))
 }
 
+/// Ids that became others, as links in the pages of one language find them.
+priv struct RenamedIds {
+    /// All old ids.
+    known: Set<str>
+    /// The new id for each old one, for each address of a page.
+    places: Map<str, Map<str, str>>
+    /// The same for addresses that are typed with the path of the site in front.
+    typed: Map<str, Map<str, str>>
+}
+
+priv fn add_ids(mut to: Map<str, Map<str, str>>, address: str, ids: Map<str, str>) {
+    if address.is_empty() || ids.is_empty() { return }
+    let all = to.lookup(address) ?? Map.new()
+    for (old, new) in ids.entries() { if !all.contains(old) { all.insert(old.clone(), new.clone()) } }
+    to.insert(address.clone(), all)
+}
+
 /// The code of the language at `k`, where 0 is the main one.
 priv fn language_code(p: Preview, k: u64) -> str { if k == 0u64 { p.cfg.language.clone() } else { p.site.languages[k - 1u64].cfg.lang.clone() } }
 
-/// Let the links to headings of `path` follow in all pages: `ids` has the new id for each old one. Returns what is
-/// wrong when that can't be done.
-priv fn plan_heading_links(p: Preview, path: str, ids: Map<str, str>, mut plan: Plan) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let url = site_doc_url(p, path)
-    if url.is_empty() { return .None }
-    let at = language_index(p, lang_of(p, path)) ?? 0u64
-    let names: Vec<str> = [url.clone()]
-    if page_of(p, path) is .Some(d) { for a in d.aliases { names.push(a.clone()) } }
-    // What was renamed for links to this page in each language. A language without a translation shows the original,
-    // and so does a link to a heading that the translation lacks.
-    let renamed: Vec<Map<str, str>> = Vec.new()
-    for k in 0u64..p.site.languages.len() + 1u64 {
-        let wanted: Map<str, str> = if k == at || at == 0u64 { ids.clone() } else { Map.new() }
-        if k != at && at == 0u64 {
-            for one in translated_paths(p, path) { if language_index(p, lang_of(p, one)) == .Some(k) && page_of(p, one) is .Some(d) { for id in text_scan(d).0.items_view() { let _ = wanted.remove(id) } } }
-        }
-        renamed.push(wanted)
-    }
-    // With the path of the site in front, an address is the same in every language.
-    let typed: Vec<Set<str>> = Vec.new()
-    for k in 0u64..p.site.languages.len() + 1u64 {
-        let there: Set<str> = Set.new()
-        for name in names {
-            if k == 0u64 { there.insert(address_key(name)) }
-            if !p.site.languages.is_empty() { there.insert("/${language_code(p, k)}${address_key(name)}") }
-        }
-        typed.push(there)
-    }
-    for i in 0u64..p.site.languages.len() + 1u64 {
-        let docs = open_docs(p, i)
-        let files = files_at(p, i)
-        // The addresses that pages of the language at `i` have for this page in each language.
-        let places: Vec<Set<str>> = Vec.new()
-        for k in 0u64..p.site.languages.len() + 1u64 {
-            let there: Set<str> = Set.new()
-            for name in names {
-                if i == k { there.insert(address_key(name)) }
-                if !p.site.languages.is_empty() { there.insert("/${language_code(p, k)}${address_key(name)}") }
+/// Let the links to headings follow in all pages: `renamed` has pages, each with the new id for each old one. Every page
+/// is read once, however many were renamed. Returns what is wrong when that can't be done.
+priv fn plan_heading_links(p: Preview, renamed: Vec<(str, Map<str, str>)>, mut plan: Plan) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let own: Map<str, Map<str, str>> = Map.new()
+    let found: Vec<RenamedIds> = Vec.new()
+    let languages = p.site.languages.len() + 1u64
+    for _ in 0u64..languages { found.push(RenamedIds { known: Set.new(), places: Map.new(), typed: Map.new() }) }
+    for (path, ids) in renamed {
+        let .Some(page) = page_of(p, path) else { continue }
+        if page.url.is_empty() { continue }
+        own.insert(path.clone(), ids.clone())
+        for i in 0u64..languages { for id in ids.keys_view() { found[i].known.insert(id.clone()) } }
+        let at = language_index(p, lang_of(p, path)) ?? 0u64
+        let names: Vec<str> = [address_key(page.url)]
+        for a in page.aliases { names.push(address_key(a)) }
+        for k in 0u64..languages {
+            // What was renamed for links to this page in this language. A language without a translation shows the original,
+            // and so does a link to a heading that the translation lacks.
+            if k != at && at != 0u64 { continue }
+            let wanted = ids.clone()
+            if k != at {
+                for one in translated_paths(p, path) { if language_index(p, lang_of(p, one)) == .Some(k) && page_of(p, one) is .Some(d) { for id in text_scan(d).0.items_view() { let _ = wanted.remove(id) } } }
             }
-            places.push(there)
+            for name in names {
+                // Without a language in front, an address is in the language of the page that has the link. With the path of
+                // the site in front, it is the same in every language.
+                add_ids(mut found[k].places, name, wanted)
+                let coded = if p.site.languages.is_empty() { "" } else { "/${language_code(p, k)}$name" }
+                for i in 0u64..languages {
+                    add_ids(mut found[i].places, coded, wanted)
+                    add_ids(mut found[i].typed, coded, wanted)
+                    if k == 0u64 { add_ids(mut found[i].typed, name, wanted) }
+                }
+            }
         }
-        for d in docs {
+    }
+    if own.is_empty() { return .None }
+    for i in 0u64..languages {
+        let files = files_at(p, i)
+        for d in open_docs(p, i) {
             let html = is_html_doc(d)
             let file = doc_file(p.cfg, d)
             let index = doc_uses_index_dir_url(d)
-            let text = body_now(p, d)?
-            for k in 0..renamed.len() {
-                let own = file == path && k == at
-                // The text says cheaply whether the file is worth reading.
-                if renamed[k].is_empty() || follow_headings(text, d.url, index, own, places[k], typed[k], renamed[k], p.site.path.at, files, LinkFrom.of(d), html) is .None { continue }
-                let c = plan_file(mut plan, p.root, file)?
-                let split: Option<(str, str)> = try { .Some(split_source(plan.changes[c].after)?) } catch { yaml.Error { .. } => .None }
-                let .Some((head, body)) = split else { return .Some(unsafe_frontmatter(file)) }
-                if follow_headings(body, d.url, index, own, places[k], typed[k], renamed[k], p.site.path.at, files, LinkFrom.of(d), html) is .Some((followed, count)) {
-                    plan.changes[c].after = "$head$followed"
-                    plan.links += count
-                }
+            let here = own.lookup(file) ?? Map.new()
+            // The text says cheaply whether the file is worth reading.
+            if follow_headings(body_now(p, d)?, d.url, index, found[i], here, p.site.path.at, files, LinkFrom.of(d), html) is .None { continue }
+            let c = plan_file(mut plan, p.root, file)?
+            let split: Option<(str, str)> = try { .Some(split_source(plan.changes[c].after)?) } catch { yaml.Error { .. } => .None }
+            let .Some((head, body)) = split else { return .Some(unsafe_frontmatter(file)) }
+            if follow_headings(body, d.url, index, found[i], here, p.site.path.at, files, LinkFrom.of(d), html) is .Some((followed, count)) {
+                plan.changes[c].after = "$head$followed"
+                plan.links += count
             }
         }
     }
@@ -383,7 +396,7 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
     } catch { yaml.Error { .. } => Map.new() }
     let plan = new_plan()
     if !ids.is_empty() {
-        if plan_heading_links(p, path, ids, mut plan)? is .Some(problem) { return edit_error(422u16, problem) }
+        if plan_heading_links(p, [(path.clone(), ids)], mut plan)? is .Some(problem) { return edit_error(422u16, problem) }
         if keep_up_to_date(p, mut plan)? is .Some(problem) { return edit_error(422u16, problem) }
     }
     let m: Map<str, Value> = Map.new()

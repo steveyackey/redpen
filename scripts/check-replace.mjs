@@ -53,6 +53,21 @@ try {
     if (width === 320) await shot("replace-small");
   }
 
+  // ---- Nothing can be replaced with an old list, and what was left out stays out -------------------
+  const box = 'document.querySelectorAll("#dialog .places label:not(.whole) input")[1]';
+  await click(box);
+  await ready("Replace 5 places");
+  for (const [n, wrong, right] of [[0, "cme", "Acme"], [1, "Zoom", "Zoom*"]]) {
+    const set = (text) => `const field = document.querySelectorAll("#dialog input[type=text]")[${n}]; field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event("input"));`;
+    expect("while a list is on its way, a click on a place changes nothing", await run(`${set(wrong)} ${box}.click(); ${box}.click(); return ${action}.disabled`), true);
+    await sleep(400);
+    await run(set(right));
+    await ready("Replace 5 places");
+    expect("the place is still left out", await run(`return ${box}.checked`), false);
+  }
+  await click(box);
+  await ready("Replace 6 places");
+
   // ---- Leaving places out, then one step to undo ---------------------------------------------------
   await click('document.querySelectorAll("#dialog .places label:not(.whole) input")[1]');
   await ready("Replace 5 places");
@@ -91,7 +106,7 @@ try {
   // ---- Words that are nowhere, and none ------------------------------------------------------------------------
   await run('const f = document.querySelector("#filter"); f.value = "zooms"; f.dispatchEvent(new Event("input"));');
   await click(button("Replace", ".search"));
-  await until("nothing is found", 'return document.querySelector("#dialog [role=status]")?.textContent === "No page has “zooms”. Upper and lower case count."');
+  await until("nothing is found", 'return document.querySelector("#dialog [role=status]")?.textContent === "“zooms” is on none of the pages in the list. Upper and lower case count."');
   await fill(0, "");
   await sleep(400);
   expect("nothing to look for", [await rows(), await run(`return ${action}.disabled`)], [[], true]);
