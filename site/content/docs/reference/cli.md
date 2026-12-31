@@ -183,6 +183,7 @@ redpen check [DIR] [--json]
 - Links in the text of posts, pages, and docs that lead to no page, file, or heading of the site. These are warnings: `check` names the file and the link, and still exits with `0`.
 - Shortcodes that readers would see as text: an unknown name, or a tag without its other half. Also a component that nothing is inside of, because it is never closed. These warnings name the file and the line. Not for a component that works without content (`{% if content %}`).
 - Code blocks whose language is misspelled, such as `pyhton`, also as warnings.
+- [Footnotes](../guides/writing.md#footnotes) without a note, notes that no number leads to, and two notes with one name, also as warnings.
 - A file of a [page in HTML](../guides/writing.md#pages-in-html) that is not published, and why, also as a warning.
 
 Frontmatter that can't be read stops `check`, like every command that loads the site. The message names each such file with the line and the column: `content/pages/about.md:3:16: yaml error: …`.

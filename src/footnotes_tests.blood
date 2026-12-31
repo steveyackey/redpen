@@ -1,0 +1,216 @@
+/// Footnotes on the finished page.
+namespace redpen
+
+priv fn fn_html(body: str) -> str { render_markdown_with(body, false, TemplateSet.new()) }
+
+/// The numbers in the text, and the texts of the notes, as `1 2 1 | one | two`.
+priv fn fn_short(body: str) -> str {
+    let html = fn_html(body)
+    let cut = find_from(html, 0u64, "<section class=\"footnotes\"") ?? html.len()
+    let out: Vec<str> = Vec.new()
+    let numbers: Vec<str> = Vec.new()
+    let at: u64 = 0u64
+    while find_from(html, at, " href=\"#fn:") is .Some(start) && start < cut {
+        at = find_from(html, start + 11u64, "\"") ?? html.len()
+        numbers.push(html[start + 11u64..at].clone())
+    }
+    out.push(std.text.join(numbers, " "))
+    for item in html[cut..html.len()].clone().split("<li id=\"fn:") {
+        if item.starts_with("<") || item.is_empty() { continue }
+        out.push(toc_strip_tags(item[find_from(item, 0u64, ">") ?? 0u64..item.len()].clone()).replace(">", "").replace("↩\u{fe0e}", "^").replace("\n", " ").trim().clone())
+    }
+    std.text.join(out, " | ")
+}
+
+test "footnotes: numbers follow the text, and the names in the file don't matter (FA1)" {
+    let html = fn_html("One[^b], two[^a].\n\n[^a]: First *note*.\n[^b]: Second.\n")
+    std.test.assert_eq(html, html, "<p>One<sup class=\"footnote-ref\" id=\"fnref:1\"><a href=\"#fn:1\" role=\"doc-noteref\">1</a></sup>, two<sup class=\"footnote-ref\" id=\"fnref:2\"><a href=\"#fn:2\" role=\"doc-noteref\">2</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\" aria-label=\"Footnotes\">\n<ol>\n<li id=\"fn:1\">\n<p>Second. <a class=\"footnote-back\" href=\"#fnref:1\" role=\"doc-backlink\" aria-label=\"Back to the text\">↩\u{fe0e}</a></p>\n</li>\n<li id=\"fn:2\">\n<p>First <em>note</em>. <a class=\"footnote-back\" href=\"#fnref:2\" role=\"doc-backlink\" aria-label=\"Back to the text\">↩\u{fe0e}</a></p>\n</li>\n</ol>\n</section>\n")
+    let cases: Vec<(str, str)> = [
+        // The cases of GitHub's cmark-gfm.
+        ("a[^1] b[^x]\n\n[^1]: one\n\n[^x]: two", "1 2 | one ^ | two ^"),
+        ("a[^1] b[^1]\n\n[^1]: one", "1 1 | one ^ ^2"),
+        ("a[^1]\n\n[^1]: one\n\n    more\n\n    `code`\n\nafter", "1 | one more code ^"),
+        ("a[^1]\n\n[^1]:\n    one", "1 | one ^"),
+        ("a[^1]\n\n[^1]: one\ntwo\n\nafter", "1 | one two ^"),
+        ("a[^1]\n[^1]: one", "1 | one ^"),
+        ("[^1]: one\n\na[^1]", "1 | one ^"),
+        ("a[^1]\n\n[^1]: - one\n    - two", "1 | one two  ^"),
+        ("a[^1]\n\n[^1]: one\n- list", "1 | one ^"),
+        ("a[^1]\n\n[^1]: one\n# Head", "1 | one ^"),
+        // Notes in notes, also around in a circle.
+        ("a[^1]\n\n[^1]: one[^2]\n[^2]: two[^1]", "1 | one2 ^ ^2 | two1 ^"),
+        // Names: any sign but spaces, upper and lower case alike.
+        ("a[^Big-one] b[^ünï]\n\n[^big-ONE]: one\n[^ÜNÏ]: two", "1 2 | one ^ | two ^"),
+        ("a[^a b]\n\n[^a b]: one", ""),
+        // No note, no number. No number, no note.
+        ("a[^1] b[^2]\n\n[^1]: one\n[^3]: three", "1 | one ^"),
+        // The first of two.
+        ("a[^1]\n\n[^1]: one\n[^1]: two", "1 | one ^"),
+        // Code, addresses, and a written backslash.
+        ("`[^1]` \\[^1] a[^1]\n\n```\n[^1]\n[^1]: no\n```\n\n    [^1]: no\n\n[^1]: one", "1 | one ^"),
+        ("[a[^1]](/x) ![b[^1]](/y.png) **c[^1]**\n\n[^1]: one", "1 | one ^"),
+        ("- ```\n  [^1]: no\n  ```\n\na[^1]\n\n[^1]: yes", "1 | yes ^"),
+        ("> ```\n> no\n\na[^1]\n\n[^1]: yes", "1 | yes ^"),
+        // In a table, a heading, a list, a quote, and next to another.
+        ("| a[^1] |\n|---|\n| b[^2] |\n\n## c[^3]\n\n- d[^1][^2]\n\n> e[^3]\n\n[^1]: one\n[^2]: two\n[^3]: three", "1 2 3 1 2 3 | one ^ ^2 | two ^ ^2 | three ^ ^2"),
+        // Links by name work in a note, and an address alone is a note too.
+        ("a[^1] b[^2]\n\n[^1]: See [it][x].\n[^2]: https://b.com\n\n[x]: https://a.com", "1 2 | See it. ^ | https://b.com ^"),
+        ("{{< callout type=\"note\" >}}\nIn[^1]\n\n[^1]: one\n{{< /callout >}}\n\nout[^2]\n\n[^2]: {{< kbd >}}K{{< /kbd >}}", "1 2 | one ^ | K ^"),
+        ("a[^1]\r\n\r\n[^1]: one\r\n    two\r\n", "1 | one two ^"),
+        // Code that is indented starts no fence, but a fence can stand in a list.
+        ("a\n\n    ```\n\ntext[^1]\n\n[^1]: n", "1 | n ^"),
+        ("a\n    ```\ntext[^1]\n\n[^1]: n", "1 | n ^"),
+        ("10. a\n\n    ```\n    [^1]: no\n    ```\n\ntext[^1]\n\n[^1]: n", "1 | n ^"),
+        ("- a[^1]\n\n    b[^2]\n\n[^1]: n\n[^2]: m", "1 2 | n ^ | m ^"),
+        // Names that would be Markdown.
+        ("a[^*] b[^**] c[^*]\n\n[^*]: one\n[^**]: two", "1 2 1 | one ^ ^2 | two ^"),
+        ("a[^__init__] b[^`x`] c[^a|b] d[^x~~] e[^<b>] f[^__init__]\n\n[^__init__]: one\n[^`x`]: two\n[^a|b]: three\n[^x~~]: four\n[^<b>]: five", "1 2 3 4 5 1 | one ^ ^2 | two ^ | three ^ | four ^ | five ^"),
+        ("\\\\[^1] a\n\n[^1]: <li id=\"fn:2\">", "1 | &lt;li id=&quot;fn:2&quot;&gt; ^"),
+        ("```js title=\"[^1]\"\nx\n```\n\na[^1]\n\n[^1]: one", "1 | one ^"),
+        ("a[^1]\n\n[^1]: ```\n    [^1]: x\n    ```\n[^2]: y", "1 | [^1]: x  ^"),
+    ]
+    let wrong = ""
+    for (body, wanted) in cases {
+        let now = fn_short(body)
+        if now.split(" ").len() != wanted.split(" ").len() || now != wanted { wrong.push("\n--- $body\nis  $now\nnot $wanted\n${fn_html(body)}\n") }
+    }
+    std.test.assert_eq(wrong, "${wrong.len()}", "0")
+}
+
+test "footnotes: a page without notes stays as it is" {
+    for body in ["a[^1] and [^x]: b", "[^a-z]+ is a pattern", "`[^1]`\n", "\\[^1]\n\n[x]: /y\n"] {
+        std.test.assert_eq(body, fn_html(body), render_markdown_depth(body, 0u64, false, TemplateSet.new()))
+    }
+}
+
+test "footnotes: the contents, search, and the summary have the words without the marks" {
+    let page = "---\ntitle: T\n---\n\nFirst words[^1] here.\n\n## Set up[^1]\n\n[^1]: The note.\n"
+    let d = doc_from_source(.Doc, "a.md", page, "/blog", 200u64)?
+    std.test.assert_eq("toc", d.toc[0u64].title, "Set up")
+    std.test.assert_eq("excerpt", d.excerpt, "First words here.")
+    let words = doc_words(d)
+    std.test.assert_eq("headings", search_extract_headings(d.html)[0u64].0, "Set up")
+    assert words.contains("First words here.") && words.contains("The note.") && !words.contains("[^")
+    // The copy in Markdown keeps the form that GitHub shows.
+    assert doc_markdown(d).contains("words[^1] here") && doc_markdown(d).contains("[^1]: The note.")
+}
+
+test "footnotes: what is only text keeps its form" {
+    for (body, wanted) in [
+        ("a[^1] `[^1]` [^*x*] [b](/[^1])\n\n[^1]: one", "<code>[^1]</code> [^<em>x</em>] <a href=\"/%5B%5E1%5D\">b</a>"),
+        ("a[^\u{100000}\u{f0000}] \u{100000} `[^\u{100000}\u{f0000}]`\n\n[^\u{100000}\u{f0000}]: one", " \u{100000} <code>[^\u{100000}\u{f0000}]</code>"),
+        ("a[^1] \u{100000} \u{f0000} &#x104000;\n\n[^1]: one", " \u{100000} \u{f0000} \u{104000}"),
+        ("## A `[^1]`\n\na[^1]\n\n[^1]: one", "<code>[^1]</code>"),
+    ] {
+        let html = fn_html(body)
+        std.test.assert_eq(html, "${html.contains(wanted)} ${html.contains("href=\"#fn:1\"")}", "true true")
+    }
+    // A place in raw HTML that is never closed, and a drawing in one tag.
+    let ts = TemplateSet.new()
+    for raw in ["<a name='x'>", "<svg id=\"y\" />"] { assert render_markdown_with("b $raw a[^1]\n\n[^1]: one", true, ts).contains("href=\"#fn:1\"") }
+    // In search and in summaries, code keeps its text, and names are the same in upper and lower case.
+    std.test.assert_eq("code", without_note_marks("a[^1]\n\n    let a = [^1];\n\n[b[^1]](/a[^1]c)\n\n[^1]: N.", false).trim(), "a\n\n    let a = [^1];\n\n[b](/a[^1]c)")
+    std.test.assert_eq("words", without_note_marks("A[^Big] `[^big]` \\[^big]\n\n```\n/[^big]+/\n```\n\n[^big]: N.", true), "A `[^big]` \\[^big]\n\n```\n/[^big]+/\n```\n\nN.")
+}
+
+test "footnotes: the editor gets each name as it is in the file" {
+    let ts = TemplateSet.new()
+    ts.marking = true
+    let html = render_markdown_with("a[^*x*] b[^*foo*] c[^`foo`] d[^none]\n\n[^*x*]: one", false, ts)
+    assert html.contains("data-rp-md=\"[^*x*]\"") && html.contains("b[^<em>foo</em>]") && html.contains("c[^<code>foo</code>]") && html.contains("data-rp-md=\"[^none]\"")
+}
+
+test "footnotes: check names what is not right (FF1)" {
+    let ts = TemplateSet.new()
+    std.test.assert_eq("fine", "${note_problems("a[^1]\n\n[^1]: one[^2]\n[^2]: two\n\n`[^3]`", false, ts).len()}", "0")
+    std.test.assert_eq("pattern", "${note_problems("Use [^a-z] here.", false, ts).len()}", "0")
+    for body in ["Write `[^1]` so.\n\n[^1]: one", "[see[^1]](/)\n\n[^1]: one", "a\n\n[^1]: one[^1]", "![a[^1]](/x.png)\n\n[^1]: one"] { assert std.text.join(note_problems(body, false, ts), "\n").contains("nothing in the text leads to the footnote `[^1]`") }
+    let found = std.text.join(note_problems("a[^1] b[^x] c[^x]\n\n[^2]: two\n\n[^2]: more", false, ts), "\n")
+    std.test.assert_eq(found, "${found.split("\n").len()}", "4")
+    assert found.contains("`[^1]` has no note") && found.contains("`[^x]` has no note") && found.contains("`[^2]`, so it is not shown") && found.contains("two footnotes have the name `[^2]`")
+}
+
+test "footnotes: every number has its note, every note its way back, and the rest stays, across seeds (FA1)" (seed: u64) {
+    let d = Dice { state: seed }
+    let names: Vec<str> = ["1", "2", "a", "B-b", "ü", "long_name", "*", "**", "_x_"]
+    let bits: Vec<str> = ["word", "**bold**", "`[^1]`", "\\[^a]", "[link](/x)", "x <b>", "2 * 3", "[^none]", "{{< kbd >}}K{{< /kbd >}}", "&amp;"]
+    let blocks: Vec<str> = ["T", "T\nT", "## T", "- T\n- T", "> T", "```\n[^1]: T\n```", "| T |\n|---|\n| T |", "{{< callout type=\"tip\" >}}\nT\n{{< /callout >}}", "1. T\n\n   T"]
+    let source = ""
+    let plain = ""
+    let used: Vec<str> = Vec.new()
+    let text = ""
+    for _ in 0..1u64 + d.roll(7u64) {
+        let block = d.pick(blocks)
+        let bare = block.clone()
+        while block.contains("T") {
+            let at = block.find("T") ?? 0u64
+            let line = d.pick(bits)
+            let same = line.clone()
+            for _ in 0..d.roll(4u64) {
+                let bit = " ${d.pick(bits)}"
+                line.push(bit)
+                same.push(bit)
+                if d.roll(2u64) == 0u64 && !block.starts_with("```") {
+                    let name = d.pick(names)
+                    used.push(name.clone())
+                    line.push("[^$name]")
+                }
+            }
+            block = "${block[0u64..at]}$line${block[at + 1u64..block.len()]}"
+            let there = bare.find("T") ?? 0u64
+            bare = "${bare[0u64..there]}$same${bare[there + 1u64..bare.len()]}"
+        }
+        text.push("$block\n\n")
+        plain.push("$bare\n\n")
+    }
+    // The notes in any order, before, between, or after the text.
+    source.push(text)
+    let left = names.clone()
+    while !left.is_empty() {
+        let i = d.roll(left.len())
+        let name = left[i].clone()
+        left = left.filter(|one| one != name)
+        let note = "[^$name]: Note `$name`.${d.pick(["", "\nmore", "\n\n    more", "\n    - more"])}\n\n"
+        source = if d.roll(3u64) == 0u64 { "$note$source" } else { "$source$note" }
+    }
+    let html = fn_html(source)
+    let cut = find_from(html, 0u64, "<section class=\"footnotes\"") ?? html.len()
+    let order: Vec<str> = Vec.new()
+    for name in used { if !order.contains(name) { order.push(name.clone()) } }
+    // The text without its numbers is the page without footnotes.
+    std.test.assert_eq(source, without_note_numbers(html[0u64..cut].clone()).trim(), fn_html(plain).trim())
+    std.test.assert_eq("$source\n$html", "${html.split("<li id=\"fn:").len() - 1u64}", "${order.len()}")
+    for i in 0..order.len() {
+        let from = find_from(html, 0u64, "<li id=\"fn:${i + 1u64}\">") ?? html.len()
+        let item = html[from..find_from(html, from, "\n</li>\n<li id") ?? html.len()].clone()
+        assert item.contains("Note <code>${order[i]}</code>.")
+        let times: u64 = 0u64
+        for name in used { if name == order[i] { times += 1u64 } }
+        assert item.split("href=\"#fnref:").len() == times + 1u64
+        for t in 1u64..times + 1u64 {
+            let id = note_back(i + 1u64, t)
+            assert html.split(" id=\"$id\"").len() == 2u64 && item.contains("href=\"#$id\"")
+        }
+    }
+    assert !html.contains("\u{100000}")
+}
+
+test "footnotes: a site has them on pages, in the feed, and in the Markdown copy, and check names the lost ones (FF1)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        assert cli_test_new_site("/site") == 0u8
+        std.sys.write_text("/site/content/posts/noted.md", "---\ntitle: Noted\ndate: 2026-01-02\n---\n\nWords[^a].\n\n[^a]: Of the note.\n")?
+        let fine = cli_test_run(["check", "/site"])
+        assert fine.0 == 0u8 && !fine.1.contains("footnote")
+        std.sys.write_text("/site/content/pages/lost.md", "---\ntitle: Lost\n---\n\nWords[^1] and `[^2]`.\n\n[^3]: Alone.\n")?
+        let checked = cli_test_run(["check", "/site"])
+        assert checked.0 == 0u8 && checked.1.contains("2 warning(s):\n")
+        assert checked.1.contains("the footnote `[^1]` has no note. Write one on a line of its own: `[^1]: Your note.`: content/pages/lost.md\n")
+        assert checked.1.contains("nothing in the text leads to the footnote `[^3]`, so it is not shown. In code, links, and the descriptions of images, `[^3]` is only text: content/pages/lost.md\n")
+        assert cli_test_run(["build", "/site"]).0 == 0u8
+        assert std.sys.Fs.read_text("/site/public/blog/noted/index.html")?.contains("Words<sup class=\"footnote-ref\" id=\"fnref:1\">")
+        let feed = std.sys.Fs.read_text("/site/public/feed.xml")?
+        assert !feed.contains("[^a]")
+        assert std.sys.Fs.read_text("/site/public/blog/noted/index.md")?.contains("Words[^a].\n\n[^a]: Of the note.")
+        assert std.sys.Fs.read_text("/site/public/lost/index.html")?.contains("Words[^1] and <code>[^2]</code>.")
+    }
+}

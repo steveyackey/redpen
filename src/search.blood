@@ -180,8 +180,8 @@ pub fn search_extract_headings(html: str) -> Vec<(str, str)> {
         let content_start = gt + 1u64
         let .Some(close) = find_from(html, content_start, "</h") else { break }
         let .Some(close_gt) = find_from(html, close + 3u64, ">") else { break }
-        let raw = html[content_start..close]
-        let stripped = search_strip_tags(raw)
+        let raw = html[content_start..close].clone()
+        let stripped = search_strip_tags(if raw.contains("footnote-ref") { without_note_numbers(raw) } else { raw })
         let decoded = decode_entities(stripped)
         let plain = search_collapse_ws(decoded)
         if !plain.is_empty() { out.push((plain, search_id_of(html[open..gt]))) }

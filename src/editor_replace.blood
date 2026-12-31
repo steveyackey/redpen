@@ -98,41 +98,6 @@ priv fn mark_at(s: str, at: u64) -> Option<(u64, u64)> {
     if s.matches_at(i, PLACE_END) { .Some((k, i + PLACE_END.len())) } else { .None }
 }
 
-/// Where the tag at `at` ends.
-priv fn whole_tag_end(html: str, at: u64) -> u64 {
-    if html.matches_at(at, "<!--") { return if find_from(html, at, "-->") is .Some(end) { end + 3u64 } else { html.len() } }
-    let i = at + 1u64
-    let quote: u8 = 0
-    while i < html.len() {
-        let c = html.byte(i)
-        if quote != 0 { if c == quote { quote = 0 } } else if c == '"' || c == '\'' { quote = c } else if c == '>' { return i + 1u64 }
-        i += 1u64
-    }
-    html.len()
-}
-
-/// Elements whose text is code or a drawing, and those of them in which `<` starts no tag.
-const QUIET_TAGS: str = " code pre svg math template script style textarea iframe "
-const PLAIN_TAGS: str = " script style textarea iframe "
-
-/// The name of the tag at `at` in small letters. It starts with `/` when the tag ends an element.
-priv fn tag_name_at(html: str, at: u64) -> str {
-    let i = at + 1u64
-    if i < html.len() && html.byte(i) == '/' { i += 1u64 }
-    while i < html.len() && (std.text.is_ascii_alnum(html.byte(i)) || html.byte(i) == '-' || html.byte(i) == ':') { i += 1u64 }
-    ascii_lower(html[at + 1u64..i])
-}
-
-/// Where the element `name` ends whose text starts at `from`: at its end tag, whatever stands before that.
-priv fn plain_end(html: str, from: u64, name: str) -> u64 {
-    let i = from
-    while find_from(html, i, "</") is .Some(at) {
-        if tag_name_at(html, at) == "/$name" { return at }
-        i = at + 2u64
-    }
-    html.len()
-}
-
 /// A tag without the ids that come from the words of a heading or a label, and without what leads to them.
 priv fn without_ids(tag: str) -> str {
     let out = tag.clone()
