@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.33.1](https://github.com/steveyackey/redpen/compare/v0.33.0...v0.33.1) (2026-12-31)
+
+### Bug Fixes
+
+* a rule to a server named like the old address works in the preview ([df6c36b](https://github.com/steveyackey/redpen/commit/df6c36bb9617b5711292b3841360787e5383bbbf))
+* a template block inside one of the same name no longer crashes redpen ([f3dfe6a](https://github.com/steveyackey/redpen/commit/f3dfe6abbdd422ef197685ee2cf55079243d1979))
+* no endless redirects in the preview, however the address is written ([b96a102](https://github.com/steveyackey/redpen/commit/b96a10288520c78dabf6e7b01f7a7de99c0d57d8))
+* rules with comments, loops and odd texts, and moves beside unread pages ([cdd9c14](https://github.com/steveyackey/redpen/commit/cdd9c14bbdf5d61c856b7d9acf96f71d3a0fcaf0))
+* serve and edit follow the site's _redirects ([23c1284](https://github.com/steveyackey/redpen/commit/23c12846bd0f3a5de00c477dfca951effea04380)), closes [#33](https://github.com/steveyackey/redpen/issues/33)
+
 ## [0.33.0](https://github.com/steveyackey/redpen/compare/v0.32.0...v0.33.0) (2026-12-31)
 
 ### Features
