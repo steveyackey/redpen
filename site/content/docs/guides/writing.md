@@ -113,7 +113,7 @@ Raw HTML in Markdown is escaped by default. Tags such as `<kbd>` or `<div>` appe
 Enable raw HTML per trusted document with `raw_html: true` in frontmatter, or per build with `allow_raw_html: true` in `site.yaml`. Both disable Markdown's safe HTML filtering and pass markup through without sanitizing. Never enable them for user-submitted or untrusted Markdown. Prefer [shortcodes](shortcodes.md) or template markup.
 {{< /callout >}}
 
-A `<script>`, `<style>`, or `<iframe>` goes through too. Start it on a line of its own, because in the middle of a paragraph Markdown changes what is inside it. `redpen audit` reports scripts that [`allowed_scripts`](../reference/site-config.md) does not name. While you edit, scripts do not run and frames show only pages from other sites (`https://`), so nothing in a page can use the editor. The preview and the built site show everything.
+A `<script>`, `<style>`, or `<iframe>` goes through too. Start it on a line of its own, because in the middle of a paragraph Markdown changes what is inside it. `redpen audit` reports scripts that [`allowed_scripts`](../reference/site-config.md) does not name. While you edit, scripts do not run and frames show only pages from other sites (`https://`), so that nothing in a page can use the editor. The preview runs them as the built site does: a script there can do what you can do in the editor. So allow HTML only for text that you trust.
 
 When raw HTML is enabled, shortcodes, syntax highlighting, and TOC extraction still run. Markdown mirrors and `llms*.txt` keep the HTML as written, without shortcode tags. So does the search `text`.
 

@@ -240,3 +240,31 @@ test "yaml errors: a site.yaml that is no text is named (issue 32)" {
         assert why.starts_with("site.yaml: malformed input at byte 3")
     }
 }
+
+test "raw html: the page in the editor can't lead to another one (issue 31)" {
+    let ts = TemplateSet.new()
+    ts.marking = true
+    for tag in ["<meta http-equiv=\"refresh\" content=\"0;url=/x/\">", "<META\ncontent= \"a>b\" HTTP-EQUIV=refresh>"] {
+        let html = render_markdown_with("$tag\n\n`<meta http-equiv>` http-equiv\n", true, ts)
+        assert !ascii_lower(html).contains(" http-equiv=") && !html.contains("/http-equiv=") && html.contains("data-rp-")
+        assert html.contains("&lt;meta http-equiv&gt;</code> http-equiv")
+        ts.marking = false
+        assert !render_markdown_with(tag, true, ts).contains("data-rp-")
+        ts.marking = true
+    }
+    assert without_refresh("<meta/http-equiv=refresh>") == "<meta/data-rp-http-equiv=refresh>"
+}
+
+test "raw html: a comment or an attribute that names a script hides nothing behind it (issue 31)" {
+    let sources: Map<str, str> = Map.new()
+    sources.insert("/a.png", "<source srcset=\"/a.webp\">")
+    for before in ["<!-- no <script> here -->", "<p title=\"<style>\">x</p>", "<!-- <title> --><script>let a = '<!--'</script>"] {
+        assert with_pictures("$before<img src=\"/a.png\">", sources) == "$before<picture><source srcset=\"/a.webp\"><img src=\"/a.png\"></picture>"
+    }
+    assert toc_from_html("<!-- <script> --><h2 id=\"a\">A</h2>").len() == 1u64
+}
+
+test "headings: a written \\{#id} changes nothing elsewhere (issue 36)" {
+    let html = render_markdown("[a](/about/\\{#z})\n\n```sh\necho \\{#abc}\n```\n")
+    assert html.contains("href=\"/about/%7B#z%7D\"") && !html.contains("></span>") && !html.contains("%EF%B7")
+}

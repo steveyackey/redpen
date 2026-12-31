@@ -557,7 +557,10 @@ priv fn run_of(line: str, at: u64, b: u8) -> u64 {
 }
 
 /// `body` without the `{#id}` of its headings, which no reader sees. Code keeps its own.
-priv fn without_asked_ids(body: str) -> str {
+priv fn without_asked_ids(body: str) -> str { edit_asked_ids(body, false) }
+
+/// The lines of `body` that are headings: without their `{#id}`, or with a mark in the `\{#id}` that is text.
+priv fn edit_asked_ids(body: str, mark: bool) -> str {
     if !body.contains("{#") { return body.clone() }
     let lines = body.split("\n")
     let out: Vec<str> = Vec.with_capacity(lines.len())
@@ -577,7 +580,13 @@ priv fn without_asked_ids(body: str) -> str {
             let end = line.trim_end().len()
             // `## Title {#id} ##`
             if level > 0u64 { while end > start && line.byte(end - 1u64) == '#' { end -= 1u64 } }
-            if (level > 0u64 && level < 7u64 || underlined) && asked_id(line[0u64..end]) is .Some((stop, _)) { line = line[0u64..stop].trim_end().clone() }
+            if level > 0u64 && level < 7u64 || underlined {
+                let text = line[0u64..end]
+                if mark {
+                    let at = text.rfind(" \\{#") ?? u64.MAX
+                    if at != u64.MAX { line = "${line[0u64..at + 3u64]}$LITERAL_ID${line[at + 3u64..line.len()]}" }
+                } else if asked_id(text) is .Some((stop, _)) { line = line[0u64..stop].trim_end().clone() }
+            }
         }
         out.push(line)
     }

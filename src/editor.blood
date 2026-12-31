@@ -573,7 +573,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if r.path == "$EDIT_PATH/page" {
         let .Some(kind) = edit_kind(p, asked) else { return edit_error(403u16, "Not a content file.") }
         let page = edit_page(mut p, kind, asked)?
-        return if page is .Some(html) { guarded(with_own_links(html, p.cfg.base_url), "script-src 'none'; object-src 'none'; frame-src https:") } else { edit_error(404u16, p.error ?? "No page shows this document.") }
+        return if page is .Some(html) { guarded(with_own_links(html, p.cfg.base_url), "script-src 'none'; object-src 'none'; frame-src https:; form-action 'none'") } else { edit_error(404u16, p.error ?? "No page shows this document.") }
     }
     let action = if r.path.starts_with(EDIT_API) { r.path[EDIT_API.len()..r.path.len()].clone() } else { "" }
     if r.method == "GET" {

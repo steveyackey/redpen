@@ -500,13 +500,18 @@ try {
 
   // ---- What the page does not show stays in the file: ids of headings, and tags without Markdown inside -----
   const ids = path.join(site, "content/docs/ids.md");
-  fs.writeFileSync(ids, "---\ntitle: ids.md\nraw_html: true\n---\n\n## Old name {#kept}\n\nA map <iframe src=\"about:blank\"></iframe><script>let a = 1</script> here\n\n> ### Quoted {#deep}\n>\n> Words\n");
+  fs.writeFileSync(ids, "---\ntitle: ids.md\nraw_html: true\n---\n\n## Old name {#kept}\n\nA map <iframe src=\"about:blank\"></iframe><script>let a = 1</script> here\n\n> ### Quoted {#deep}\n>\n> Words\n\n## Text \\{#lit}\n");
   await open(site, "content/docs/ids.md");
   await until("the page shows the new text", `${inPage} return root.children[0]?.textContent === "Old name"`);
-  for (const at of [0, 1, 2]) { await clickBlock(at); await type(" more"); }
-  const wanted = ["## Old name more {#kept}\n", "A map <iframe src=\"about:blank\"></iframe><script>let a = 1</script> here more\n", "> ### Quoted more {#deep}\n"];
+  for (const at of [0, 1, 2, 3]) { await clickBlock(at); await type(" more"); }
+  const wanted = ["## Old name more {#kept}\n", "A map <iframe src=\"about:blank\"></iframe><script>let a = 1</script> here more\n", "> ### Quoted more {#deep}\n", "## Text {#lit} more"];
   for (let i = 0; i < 120 && !wanted.every((part) => fs.readFileSync(ids, "utf8").includes(part)); i++) await sleep(50);
   expect("ids and tags after typing", wanted.filter((part) => !fs.readFileSync(ids, "utf8").includes(part)), []);
+  // Text that looks like an id stays text when it ends the heading.
+  await press("Backspace", "Backspace", 8);
+  for (let i = 0; i < 4; i++) await press("Backspace", "Backspace", 8);
+  for (let i = 0; i < 120 && !fs.readFileSync(ids, "utf8").endsWith("## Text \\{#lit}\n"); i++) await sleep(50);
+  expect("text that looks like an id", fs.readFileSync(ids, "utf8").split("\n").at(-2), "## Text \\{#lit}");
   expect("a value with both kinds of quotes", await run(`return inside.openTag("box", { title: 'A "b" & it\\'s &amp; >}}' })`), `{{< box title="A &quot;b&quot; & it's &amp;amp; &gt;}}" >}}`);
 
   // ---- A script of another page can't write files through a frame, or when the page goes there by itself ----
@@ -517,6 +522,7 @@ try {
     await open(site, "content/docs/host.md").catch(() => {});
     await sleep(1500);
     expect(`no page came from ${way}`, fs.existsSync(path.join(site, "content/pages/pwned.md")), false);
+    expect(`the page is still there with ${way}`, await run(`${inPage} return root.innerText.includes("Hello")`), true);
   }
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);

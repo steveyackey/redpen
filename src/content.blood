@@ -271,11 +271,12 @@ pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> st
     // `\{#id}` asks for nothing: it is text.
     let literal = body.contains("\\{#")
     let source = without_raw_marks(body)
-    let html = render_markdown_depth(if literal { source.replace("\\{#", "\\{$LITERAL_ID#") } else { source }, 0u64, unsafe_html, ts)
+    let html = render_markdown_depth(if literal { edit_asked_ids(source, true) } else { source }, 0u64, unsafe_html, ts)
     if literal { html = html.replace(LITERAL_ID, "") }
     // "Set up", "Set up", "Set up 1": the package numbers the second one, which gives the third the same id.
     let out = unique_heading_ids(if body.contains("{{<") { number_tabs(html) } else { html })
-    if unsafe_html && out.contains(CODE_LT) { out.replace(CODE_LT, "<") } else { out }
+    let page = if unsafe_html && out.contains(CODE_LT) { out.replace(CODE_LT, "<") } else { out }
+    if unsafe_html && ts.marking { without_refresh(page) } else { page }
 }
 
 /// Give the boxes of a task list a name for screen readers.
