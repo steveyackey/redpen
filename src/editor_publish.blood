@@ -101,6 +101,7 @@ priv fn end_value(end: PublishEnd) -> Map<str, Value> {
             }
             m.insert("files", Value.List(files))
             m.insert("others", Value.List(strings_to_values(list.others)))
+            m.insert("ignored", Value.List(strings_to_values(list.ignored)))
             m.insert("head", Value.Str(list.head.clone()))
             m.insert("token", Value.Str(list_token(list)))
         },

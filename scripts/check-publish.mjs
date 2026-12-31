@@ -162,6 +162,17 @@ try {
   await settled("content/posts/one.md");
   await until("the button is there again", `return !${publish}.hidden`);
 
+  // ---- A draft that Git ignores --------------------------------------------------------------------------------
+  fs.writeFileSync(path.join(site, ".git/info/exclude"), "secret.md\n");
+  fs.writeFileSync(file("secret.md"), post("Secret", "Mine.", "draft: true\n"));
+  await sleep(500);
+  await click(row("Secret"));
+  await settled("content/posts/secret.md");
+  await click(publish);
+  await says("Git was told to ignore these pages");
+  expect("it is not said to go", [await run(`return !!${button("Put online", "#dialog")}`), fs.readFileSync(file("secret.md"), "utf8").includes("draft: true")], [false, true]);
+  await close();
+
   // ---- A site that doesn't build, and another remote -------------------------------------------------------------
   fs.writeFileSync(file("bad.md"), post("Bad", "x", "template: none.html\n"));
   await sleep(500);

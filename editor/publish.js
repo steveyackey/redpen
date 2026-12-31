@@ -35,7 +35,9 @@ async function publishDialog() {
   const wait = (text) => { show(h('p', { className: 'muted', role: 'status' }, text)); close.focus(); };
   const names = (paths) => h('ul', {}, paths.map((path) => h('li', {}, nameOf(path))));
   const again = (label) => h('div', { className: 'actions' }, h('button', { className: 'primary', onclick: () => look() }, label));
-  const page = app.doc?.fields.draft ? app.doc.path : null;
+  const draft = app.doc?.fields.draft ? app.doc.path : null;
+  /** The draft that is published too, unless Git ignores it. */
+  let page = draft;
   const saved = async () => {
     if (await app.save()) return true;
     if (here()) show(h('p', { role: 'alert' }, 'The page is not saved, so nothing went online. Look at what the editor says about it first.'));
@@ -54,15 +56,18 @@ async function publishDialog() {
   }
 
   function showList(list, before) {
+    page = list.ignored.includes(draft) ? null : draft;
     const files = list.files.filter((one) => one.path !== page);
     const row = ({ path, state }) => h('li', {}, h('span', { className: 'what' }, nameOf(path), nameOf(path) === path ? null : h('small', {}, path)), h('small', {}, draftAt(path) ? 'Stays a draft' : STATES[state]));
-    if (!files.length && !page && !list.others.length) return show(before, h('p', {}, 'Everything is online.'));
+    const ignored = list.ignored.length ? h('div', {}, h('p', {}, 'Git was told to ignore these pages, so they stay on this computer:'), names(list.ignored)) : null;
+    if (!files.length && !page && !list.others.length) return show(before, h('p', {}, 'Everything is online.'), ignored);
     const needs = page && app.doc?.path === page ? fieldProblems().filter(({ missing, wrong }) => missing || wrong.length).map(({ name }) => words(name)) : [];
     const go = h('button', { className: 'primary', onclick: () => putOnline(list) }, 'Put online');
     show(before,
       h('ul', { className: 'rows' }, page ? h('li', {}, h('span', { className: 'what' }, nameOf(page), h('small', {}, page)), h('small', {}, 'New on the site')) : null, files.map(row)),
       list.others.length ? h('div', {}, h('p', {}, 'Somebody already committed these other files, so they go along:'), names(list.others)) : null,
       needs.length ? h('p', {}, '“' + nameOf(page) + '” still needs: ' + needs.join(', ') + '.') : null,
+      ignored,
       files.some((one) => draftAt(one.path)) ? h('p', { className: 'muted' }, 'A draft is not on the site. Its text goes to Git with the rest, and whoever can see your repository can read it there.') : null,
       app.broken?.length ? h('p', { className: 'muted' }, 'The site has ' + app.broken.length + (app.broken.length === 1 ? ' broken link.' : ' broken links.')) : null,
       h('div', { className: 'actions' }, go));

@@ -182,12 +182,13 @@ From then on **Publish** is always in the top bar:
 2. **Put online** builds the site as a test, commits those files, and pushes them. You can go on writing meanwhile.
 
 - **Nothing goes online that the list did not show.** If a text changes after you saw the list, or a Git hook changes one, you get a new list.
+- **Nothing is left out in silence.** Pages that `.gitignore` names stay on your computer, and the window names them.
 - **Files outside the site are left alone.** Commits that somebody made by hand and did not push yet go along, and the list names every file in them.
 - **Someone else was faster:** the editor brings their changes in, tells you which pages they are about, and lets you look before you publish again. If you both changed the same text, nothing goes online and your files stay as they were. Ask Claude to bring the changes together, or run `git pull`.
 - **No connection, or no permission:** your changes are committed, and the editor shows what Git said. **Try again** pushes them later.
 - **You can close the editor meanwhile.** Publishing goes on by itself.
 
-The editor never forces a push, changes earlier commits, or touches Git's settings. Git signs in the way it does in your terminal, but can't ask for a password, so `git push` has to work there without one. Git hooks of the repository run as usual.
+The editor never forces a push, changes earlier commits, or touches Git's settings. Git signs in the way it does in your terminal, but can't ask for a password, so `git push` has to work there without one. Git hooks of the repository run as usual, except for the commit that brings in the changes of others.
 
 {{< callout type="warning" title="Others who use your editor" >}}
 Everyone who [signs in to the editor](#sign-in) can put the site online once you allowed it.
