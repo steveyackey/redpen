@@ -33,7 +33,7 @@ targets = [
     ("editor", "The visual editor app", [
         ("EDITOR_HTML", ["index.html"]),
         ("EDITOR_CSS", ["app.css"]),
-        ("EDITOR_JS", ["markdown.js", "canvas.js", "edit.js", "paste.js", "panels.js", "colors.js", "list.js", "sections.js", "select.js", "changes.js", "update.js", "publish.js", "languages.js", "versions.js", "app.js"]),
+        ("EDITOR_JS", ["markdown.js", "canvas.js", "edit.js", "paste.js", "panels.js", "colors.js", "list.js", "sections.js", "select.js", "replace.js", "changes.js", "update.js", "publish.js", "languages.js", "versions.js", "app.js"]),
     ]),
     ("client", "The scripts that built sites use,", [
         ("SEARCH_PAGE_JS", ["search.js", "results.js", "search-page.js"]),

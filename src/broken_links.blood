@@ -290,6 +290,69 @@ priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set
 /// The code of the language at `k`, where 0 is the main one.
 priv fn language_code(p: Preview, k: u64) -> str { if k == 0u64 { p.cfg.language.clone() } else { p.site.languages[k - 1u64].cfg.lang.clone() } }
 
+/// Let the links to headings of `path` follow in all pages: `ids` has the new id for each old one. Returns what is
+/// wrong when that can't be done.
+priv fn plan_heading_links(p: Preview, path: str, ids: Map<str, str>, mut plan: Plan) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let url = site_doc_url(p, path)
+    if url.is_empty() { return .None }
+    let at = language_index(p, lang_of(p, path)) ?? 0u64
+    let names: Vec<str> = [url.clone()]
+    if page_of(p, path) is .Some(d) { for a in d.aliases { names.push(a.clone()) } }
+    // What was renamed for links to this page in each language. A language without a translation shows the original,
+    // and so does a link to a heading that the translation lacks.
+    let renamed: Vec<Map<str, str>> = Vec.new()
+    for k in 0u64..p.site.languages.len() + 1u64 {
+        let wanted: Map<str, str> = if k == at || at == 0u64 { ids.clone() } else { Map.new() }
+        if k != at && at == 0u64 {
+            for one in translated_paths(p, path) { if language_index(p, lang_of(p, one)) == .Some(k) && page_of(p, one) is .Some(d) { for id in text_scan(d).0.items_view() { let _ = wanted.remove(id) } } }
+        }
+        renamed.push(wanted)
+    }
+    // With the path of the site in front, an address is the same in every language.
+    let typed: Vec<Set<str>> = Vec.new()
+    for k in 0u64..p.site.languages.len() + 1u64 {
+        let there: Set<str> = Set.new()
+        for name in names {
+            if k == 0u64 { there.insert(address_key(name)) }
+            if !p.site.languages.is_empty() { there.insert("/${language_code(p, k)}${address_key(name)}") }
+        }
+        typed.push(there)
+    }
+    for i in 0u64..p.site.languages.len() + 1u64 {
+        let docs = open_docs(p, i)
+        let files = files_at(p, i)
+        // The addresses that pages of the language at `i` have for this page in each language.
+        let places: Vec<Set<str>> = Vec.new()
+        for k in 0u64..p.site.languages.len() + 1u64 {
+            let there: Set<str> = Set.new()
+            for name in names {
+                if i == k { there.insert(address_key(name)) }
+                if !p.site.languages.is_empty() { there.insert("/${language_code(p, k)}${address_key(name)}") }
+            }
+            places.push(there)
+        }
+        for d in docs {
+            let html = is_html_doc(d)
+            let file = doc_file(p.cfg, d)
+            let index = doc_uses_index_dir_url(d)
+            let text = body_now(p, d)?
+            for k in 0..renamed.len() {
+                let own = file == path && k == at
+                // The text says cheaply whether the file is worth reading.
+                if renamed[k].is_empty() || follow_headings(text, d.url, index, own, places[k], typed[k], renamed[k], p.site.path.at, files, LinkFrom.of(d), html) is .None { continue }
+                let c = plan_file(mut plan, p.root, file)?
+                let split: Option<(str, str)> = try { .Some(split_source(plan.changes[c].after)?) } catch { yaml.Error { .. } => .None }
+                let .Some((head, body)) = split else { return .Some(unsafe_frontmatter(file)) }
+                if follow_headings(body, d.url, index, own, places[k], typed[k], renamed[k], p.site.path.at, files, LinkFrom.of(d), html) is .Some((followed, count)) {
+                    plan.changes[c].after = "$head$followed"
+                    plan.links += count
+                }
+            }
+        }
+    }
+    .None
+}
+
 /// A heading of `path` got another text, and the caret has left it: links to it follow, in all files or in none.
 /// `before` is the text of the file as it was then. Undoing this brings its headings back too.
 priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
@@ -319,63 +382,8 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
         found
     } catch { yaml.Error { .. } => Map.new() }
     let plan = new_plan()
-    let url = site_doc_url(p, path)
-    if !ids.is_empty() && !url.is_empty() {
-        let at = language_index(p, lang_of(p, path)) ?? 0u64
-        let names: Vec<str> = [url.clone()]
-        if page_of(p, path) is .Some(d) { for a in d.aliases { names.push(a.clone()) } }
-        // What was renamed for links to this page in each language. A language without a translation shows the original,
-        // and so does a link to a heading that the translation lacks.
-        let renamed: Vec<Map<str, str>> = Vec.new()
-        for k in 0u64..p.site.languages.len() + 1u64 {
-            let wanted: Map<str, str> = if k == at || at == 0u64 { ids.clone() } else { Map.new() }
-            if k != at && at == 0u64 {
-                for one in translated_paths(p, path) { if language_index(p, lang_of(p, one)) == .Some(k) && page_of(p, one) is .Some(d) { for id in text_scan(d).0.items_view() { let _ = wanted.remove(id) } } }
-            }
-            renamed.push(wanted)
-        }
-        // With the path of the site in front, an address is the same in every language.
-        let typed: Vec<Set<str>> = Vec.new()
-        for k in 0u64..p.site.languages.len() + 1u64 {
-            let there: Set<str> = Set.new()
-            for name in names {
-                if k == 0u64 { there.insert(address_key(name)) }
-                if !p.site.languages.is_empty() { there.insert("/${language_code(p, k)}${address_key(name)}") }
-            }
-            typed.push(there)
-        }
-        for i in 0u64..p.site.languages.len() + 1u64 {
-            let docs = open_docs(p, i)
-            let files = files_at(p, i)
-            // The addresses that pages of the language at `i` have for this page in each language.
-            let places: Vec<Set<str>> = Vec.new()
-            for k in 0u64..p.site.languages.len() + 1u64 {
-                let there: Set<str> = Set.new()
-                for name in names {
-                    if i == k { there.insert(address_key(name)) }
-                    if !p.site.languages.is_empty() { there.insert("/${language_code(p, k)}${address_key(name)}") }
-                }
-                places.push(there)
-            }
-            for d in docs {
-                let html = is_html_doc(d)
-                let file = doc_file(p.cfg, d)
-                let index = doc_uses_index_dir_url(d)
-                let text = body_now(p, d)?
-                for k in 0..renamed.len() {
-                    let own = file == path && k == at
-                    // The text says cheaply whether the file is worth reading.
-                    if renamed[k].is_empty() || follow_headings(text, d.url, index, own, places[k], typed[k], renamed[k], p.site.path.at, files, LinkFrom.of(d), html) is .None { continue }
-                    let c = plan_file(mut plan, p.root, file)?
-                    let split: Option<(str, str)> = try { .Some(split_source(plan.changes[c].after)?) } catch { yaml.Error { .. } => .None }
-                    let .Some((head, body)) = split else { return edit_error(422u16, unsafe_frontmatter(file)) }
-                    if follow_headings(body, d.url, index, own, places[k], typed[k], renamed[k], p.site.path.at, files, LinkFrom.of(d), html) is .Some((followed, count)) {
-                        plan.changes[c].after = "$head$followed"
-                        plan.links += count
-                    }
-                }
-            }
-        }
+    if !ids.is_empty() {
+        if plan_heading_links(p, path, ids, mut plan)? is .Some(problem) { return edit_error(422u16, problem) }
         if keep_up_to_date(p, mut plan)? is .Some(problem) { return edit_error(422u16, problem) }
     }
     let m: Map<str, Value> = Map.new()

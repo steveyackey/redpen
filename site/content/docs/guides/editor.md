@@ -50,6 +50,15 @@ The list always shows the page that is open. On a site with 30 pages or more, it
 - offers drafts, posts, pages, docs, untagged posts, and single years in the menu under the search field;
 - keeps docs sections closed until you open them or a page in them, once there are more than 60 docs.
 
+## Replace words in all pages
+
+Search for the words in **Find a page**, choose **Replace…**, and write the new ones. The window shows every place with the old and the new words, and you can leave places out. Nothing changes before you confirm, and **Undo** brings everything back.
+
+- It finds exactly what you typed, also inside longer words. Upper and lower case count.
+- Titles, descriptions, and the text of pages change. Code, addresses, and settings don't, and new words never turn into formatting. Words of which only a part is bold or a link are not found.
+- When a heading changes, the links to it follow.
+- It changes the pages in the list: those of the language and the version of the docs that you have open. Translations of a changed page show as outdated.
+
 ## Keyboard shortcuts
 
 On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}}.

@@ -1,0 +1,153 @@
+/// Replacing words in all pages.
+namespace redpen
+
+/// The page with every place replaced, and how many stay.
+priv fn rp_all(source: str, old: str, words: str, raw: bool = false) -> (str, u64) {
+    let ts = TemplateSet.new()
+    let .Some(found) = places_of(source, old, words, raw, ts) else { return (source.clone(), 0u64) }
+    let all: Set<u64> = Set.new()
+    for k in 0u64..found.fields.len() + found.spots.len() { all.insert(k) }
+    (with_places(found, old, words, all, raw, ts) ?? "REFUSED", found.others)
+}
+
+test "replace: only what readers see changes, whatever is around it (RN1)" {
+    // The text, what is looked for, what comes instead, the text after that, and how many places stay.
+    let cases: Vec<(str, str, str, str, u64)> = [
+        ("One foo and Foo, food.", "foo", "bar", "One bar and Foo, bard.", 0u64),
+        ("**foo** _foo_ [foo](foo.md) ![foo](foo.png)", "foo", "bar", "**bar** _bar_ [bar](foo.md) ![foo](foo.png)", 3u64),
+        ("`foo` and foo\n\n```js\nfoo\n```\n\n    foo\n\nfoo\n", "foo", "bar", "`foo` and bar\n\n```js\nfoo\n```\n\n    foo\n\nbar\n", 3u64),
+        ("| foo | b |\n| --- | --- |\n| foo | `foo` |\n", "foo", "a|b", "| a\\|b | b |\n| --- | --- |\n| a\\|b | `foo` |\n", 1u64),
+        ("A foo.", "foo", "*b* <i> [x](y)", "A \\*b\\* \\<i\\> \\[x\\](y).", 0u64),
+        ("foo is first", "foo", "# Title", "\\# Title is first", 0u64),
+        ("foo\nis", "foo", "1.", "1\\.\nis", 0u64),
+        ("## The foo\n\n[see](#the-foo)", "foo", "bar", "## The bar\n\n[see](#the-foo)", 1u64),
+        ("## Name {#foo}\n\nfoo", "foo", "bar", "## Name {#foo}\n\nbar", 1u64),
+        ("[foo]\n\n[foo]: https://foo.com", "foo", "bar", "[foo]\n\n[foo]: https://foo.com", 3u64),
+        ("https://foo.com is foo", "foo", "bar", "https://foo.com is bar", 1u64),
+        ("One\ntwo, one two.", "ne two", "ew", "Oew, oew.", 0u64),
+        ("> One\n> two", "One two", "x", "> x", 0u64),
+        ("One **two** three", "One two", "x", "One **two** three", 0u64),
+        ("{{< callout type=\"note\" title=\"A note\" >}}\nThis note\n{{< /callout >}}", "note", "word", "{{< callout type=\"note\" title=\"A word\" >}}\nThis word\n{{< /callout >}}", 1u64),
+        ("<b class=\"foo\">foo</b>", "foo", "bar", "<b class=\"bar\">bar</b>", 0u64),
+        ("naïve café foo\u{301}", "café", "日本", "naïve 日本 foo\u{301}", 0u64),
+        ("**foo** b", "foo", "日*本*", "**日\\*本\\*** b", 0u64),
+        ("foo & foo", "foo", "a & b", "a & b & a & b", 0u64),
+        ("a foo&amp;b", "foo&", "x", "a foo&amp;b", 1u64),
+        ("- [ ] foo\n- foo", "foo", "[x] y", "- [ ] [x] y\n- \\[x\\] y", 0u64),
+    ]
+    let wrong = ""
+    for (text, old, words, wanted, others) in cases {
+        let (now, stay) = rp_all(text, old, words)
+        if now != wanted || stay != others { wrong.push("\n$text\n--- is, with $stay places that stay\n$now\n--- not, with $others\n$wanted\n") }
+    }
+    std.test.assert_eq(wrong, "${wrong.len()}", "0")
+    // With HTML allowed, a tag is one, and new words never make one.
+    std.test.assert_eq("html", rp_all("<b class=\"foo\">foo</b> <!-- foo -->", "foo", "<i>", true).0, "<b class=\"foo\">\\<i\\></b> <!-- foo -->")
+}
+
+test "replace: titles and descriptions change, and other settings stay as they are written" {
+    let page = "---\ntitle: 'The foo'   # it's\ndescription: >\n  Long foo\n  text.\ntags: [foo]\nslug: foo # foo\n---\n\nfoo\n"
+    let (now, stay) = rp_all(page, "foo", "bar")
+    std.test.assert_eq("page: $now", now, page.replace("The foo", "The bar").replace("Long foo", "Long bar").replace("\nfoo\n", "\nbar\n"))
+    std.test.assert_eq("others", "$stay", "3")
+    // Where the words mean something in YAML, the value gets quotes.
+    let quoted = rp_all("---\ntitle: foo\n---\n", "foo", "a: # \"b\"").0
+    std.test.assert_eq(quoted, value_str_or(split_frontmatter(quoted)?.data, "title", ""), "a: # \"b\"")
+    // A page with an error at its top stays.
+    std.test.assert_eq("error", rp_all("---\ntitle: [\n---\nfoo", "foo", "bar").0, "---\ntitle: [\n---\nfoo")
+}
+
+/// The tags of a page, and the text between them.
+priv fn rp_parts(html: str) -> (str, str) {
+    let tags = ""
+    let text = ""
+    let i: u64 = 0u64
+    while i < html.len() {
+        let next = find_from(html, i, "<") ?? html.len()
+        text.push(html[i..next])
+        if next == html.len() { break }
+        i = whole_tag_end(html, next)
+        tags.push(without_ids(html[next..i].clone()))
+    }
+    (tags, decode_entities(text))
+}
+
+test "replace: tags, code, and addresses stay, and replacing back gives the file, across seeds (RA1, RN1)" (seed: u64) {
+    let d = Dice { state: seed }
+    let bits: Vec<str> = ["foo", "a foo b", "**foo**", "*x foo*", "`foo`", "``a ` foo``", "[foo](foo.md \"foo\")", "[a][foo]", "[foo]", "![foo](/foo.png)", "<b>foo</b>", "<foo>", "https://foo.com/foo", "foo_foo_foo", "\\foo", "foo.", "(foo)", "&foo;", "~~foo~~", "{foo}", "foofoo", "Foo", "été foo", "word", "1", "{{< kbd >}}foo{{< /kbd >}}", "<!-- foo -->", "foo\\\nfoo", "foo  \nb"]
+    let blocks: Vec<str> = ["# T foo", "## foo {#foo}", "foo\n---", "```foo\nfoo\n```", "~~~\nfoo\n\nfoo\n~~~", "    foo", "- T\n- [ ] foo\n\n  T", "1. T\n   > T", "> T\n> foo", "| foo | T |\n|---|:-:|\n| foo | foo |", "[foo]: /foo", "{{< callout type=\"tip\" title=\"foo\" >}}\nT\n\nfoo\n{{< /callout >}}", "<div class=\"foo\">\n\nT\n\n</div>", "T", "T", "T\nT"]
+    let source = ""
+    for _ in 0..1u64 + d.roll(8u64) {
+        let block = d.pick(blocks)
+        while block.contains("T") {
+            let at = block.find("T") ?? 0u64
+            let line = d.pick(bits)
+            for _ in 0..d.roll(4u64) { line.push(d.pick([" ", " ", "", "\n"])); line.push(d.pick(bits)) }
+            if block.starts_with("|") || block.starts_with("#") || block.starts_with(">") { line = line.replace("\n", " ") }
+            block = "${block[0u64..at]}$line${block[at + 1u64..block.len()]}"
+        }
+        source.push("$block\n\n")
+    }
+    let raw = d.roll(2u64) == 0u64
+    let words = d.pick(["zebra", "*", "**z**", "_", "`z`", "[z](z)", "<z>", "<b>z</b>", "&amp;", "# z", "1. z", "- z", "|", "\\", "z ", " z", "{{< kbd >}}", "[z]: z", "https://z.com", "éz", "\"z\"", "z{#z}", "---", "~~~", "~", ":", "!", "z  ", "    z"])
+    let (now, stay) = rp_all(source, "foo", words, raw)
+    assert now != "REFUSED"
+    let ts = TemplateSet.new()
+    let (tags, text) = rp_parts(render_markdown_with(source, raw, ts))
+    let (now_tags, now_text) = rp_parts(render_markdown_with(now, raw, ts))
+    if tags != now_tags { std.test.assert_eq("$source\n--- with $words\n$now", now_tags, tags) }
+    // As many new words as places, and all other text is the same.
+    let places = source.split("foo").len() - 1u64 - stay
+    let (had, has) = (text.split("foo").len() - 1u64, now_text.split("foo").len() - 1u64)
+    // Signs that the text has beside the place can't be told from the new ones.
+    let clear = words.contains("z") || !text.contains(words.trim()[0u64..1u64])
+    if had != has + places || (clear && now_text.replace(words, "").replace("foo", "") != text.replace(words, "").replace("foo", "")) { std.test.assert_eq("$source\n--- with $words\n$now\n--- $places places, text was\n$text\n--- and is\n$now_text", "", "x") }
+    if words == "zebra" { std.test.assert_eq(now, rp_all(now, "zebra", "foo", raw).0, source) }
+}
+
+test "replace: all pages at once, links to headings follow, one undo, and nothing when a page changed (RA1, RF1)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-replace")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        pv_write(root, "posts/a.md", "title: Acme news\ndate: 2026-01-02", "Acme is here. See [setup](../docs/b.md#set-up-acme).")?
+        pv_write(root, "docs/b.md", "title: B\ndraft: true", "## Set up Acme\n\n`Acme` and Acme.\n\n[Up](#set-up-acme)")?
+        pv_write(root, "docs/c.md", "title: C", "Only [a link](b.md#set-up-acme).")?
+        let names: Vec<str> = ["posts/a.md", "docs/b.md", "docs/c.md"]
+        let before: Vec<str> = Vec.new()
+        for name in names { before.push(std.sys.Fs.read_text("$root/content/$name")?) }
+        let p = Preview.open(root, true)
+        let (status, list) = ed_call(mut p, "POST", "/_redpen/api/places", "{\"from\":\"Acme\",\"to\":\"Zoom\"}")
+        assert status == 200u16
+        let pages = value_get(list, "pages")
+        assert value_len(pages) == 2
+        let (a, b) = (value_index(pages, 0), value_index(pages, 1))
+        assert value_len(value_get(a, "places")) == 2 && value_len(value_get(b, "places")) == 2
+        assert value_str_or(value_index(value_get(a, "places"), 0), "field", "") == "title"
+        assert value_str_or(value_index(value_get(b, "places"), 0), "before", "").trim() == "Set up"
+        assert value_json(value_get(list, "others")) == "1"
+        for i in 0..names.len() { assert std.sys.Fs.read_text("$root/content/${names[i]}")? == before[i] }
+
+        // One place is left out.
+        let (hash_a, hash_b) = (value_str_or(a, "hash", ""), value_str_or(b, "hash", ""))
+        let ask = "{\"from\":\"Acme\",\"to\":\"Zoom\",\"pages\":[{\"path\":\"content/posts/a.md\",\"hash\":\"$hash_a\",\"places\":[0]},{\"path\":\"content/docs/b.md\",\"hash\":\"$hash_b\",\"places\":[0,1]}]}"
+        let (done, reply) = ed_call(mut p, "POST", "/_redpen/api/replace", ask)
+        std.test.assert_eq(value_json(reply), "$done", "200")
+        let wanted: Vec<str> = [before[0].replace("title: Acme", "title: Zoom").replace("set-up-acme", "set-up-zoom"), before[1].replace("up Acme", "up Zoom").replace("and Acme", "and Zoom").replace("set-up-acme", "set-up-zoom"), before[2].replace("set-up-acme", "set-up-zoom")]
+        for i in 0..names.len() { std.test.assert_eq(names[i], std.sys.Fs.read_text("$root/content/${names[i]}")?, wanted[i]) }
+
+        // The list is old now, and one old page is enough to change none.
+        let (old, _) = ed_call(mut p, "POST", "/_redpen/api/replace", ask)
+        assert old == 409u16
+        let undo: Map<str, Value> = Map.new()
+        undo.insert("files", value_get(reply, "files"))
+        assert ed_call(mut p, "POST", "/_redpen/api/revert", value_json(Value.Map(undo))).0 == 200u16
+        for i in 0..names.len() { assert std.sys.Fs.read_text("$root/content/${names[i]}")? == before[i] }
+        pv_write(root, "docs/b.md", "title: B", "Acme")?
+        assert ed_call(mut p, "POST", "/_redpen/api/replace", ask).0 == 409u16
+        assert std.sys.Fs.read_text("$root/content/posts/a.md")? == before[0]
+        for bad in ["{\"from\":\" \",\"to\":\"x\"}", "{\"from\":\"a\",\"to\":\"\",\"pages\":[]}", "{\"from\":\"a\",\"to\":\"b\",\"pages\":[]}"] { assert ed_call(mut p, "POST", "/_redpen/api/replace", bad).0 == 422u16 }
+        assert ed_call(mut p, "POST", "/_redpen/api/replace", "{\"from\":\"T\",\"to\":\"b\",\"pages\":[{\"path\":\"site.yaml\",\"hash\":\"\",\"places\":[0]}]}").0 == 409u16
+    }
+}

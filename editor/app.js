@@ -1792,6 +1792,7 @@ $('publish').onclick = () => {
   setTimeout(() => { if (app.published) $('publish').classList.add('over'); }, 1500);
 };
 $('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('button')).focus(); };
+$('replace').onclick = () => replaceDialog($('filter').value.trim());
 $('select').onclick = () => { if (chosenPages) stopChoosing(); else startChoosing(); };
 $('new').onclick = () => newDialog(app.doc?.kind);
 $('labels').onclick = () => labelsDialog();
