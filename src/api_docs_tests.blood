@@ -207,13 +207,17 @@ test "api docs: an older version keeps its API, wherever the file is" {
 
 test "api docs: a translated start page has the API without naming the file" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
-        ad_site("/s", PV_API, "languages: [en, de]\n")?
+        // A description that links to a group leads to the start page of the same language.
+        ad_site("/s", PV_API.replace("operationId: listThings,", "operationId: listThings, description: 'See [all](#tag/things).',"), "languages: [en, de]\n")?
         write_text_file("/s", "content/translations/de/docs/api/index.md", "---\ntitle: Die API\n---\n\nHallo.\n")?
         let files = ad_built("/s")?
         let start = files.lookup("de/docs/api/index.html") ?? ""
         assert start.contains("Hallo.") && start.contains("href=\"/sub/de/docs/api/list-things/\"") && start.contains("href=\"/sub/docs/api/openapi.yaml\"")
         let page = files.lookup("de/docs/api/list-things/index.html") ?? ""
         assert page.contains("List things") && page.contains("hreflang")
+        assert page.contains("href=\"/sub/de/docs/api/#tag-things\"") && !page.contains("href=\"/sub/docs/api/#tag-things\"")
+        let copy = files.lookup("docs/api/list-things/index.md") ?? ""
+        assert copy.contains("docs/api/#tag-things)") && !copy.contains("(#tag/things)")
         assert ad_audit("/s")? == Vec.new<str>()
         // And a preview has the same.
         let p = Preview.open("/s", false)
@@ -324,5 +328,43 @@ test "api docs: menus of very large APIs do not name every type" {
             assert ad_names(files, "docs/api/types/").len() == count * 2u64
             assert page.split_once("class=\"docs-main")?.before.contains("/types/k1/") == listed
         }
+    }
+}
+
+test "api docs: code in a description has its colors once" {
+    let spec = "openapi: 3.0.3\ninfo:\n  description: |\n    ```json\n    {\"s\": 1}\n    ```\npaths:\n  /a:\n    get:\n      operationId: a\n      description: |\n        Two.\n\n        ```json\n        {\"e\": 1}\n        ```\n      responses: {'200': {description: x, content: {application/json: {example: {r: 1}}}}}\n"
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", spec)?
+        write_text_file("/s", "content/docs/api/index.md", "---\ntitle: A\nopenapi: /openapi.yaml\n---\n")?
+        let files = ad_built("/s")?
+        for rel in ["docs/api/index.html", "docs/api/a/index.html"] {
+            let html = files.lookup(rel) ?? ""
+            assert html.contains("class=\"tok") && !html.contains("&lt;span") && !html.contains("&quot;tok")
+        }
+    }
+}
+
+test "api docs: a group with the name of a folder leaves the folder as it is" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-api-folder")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        ad_site(root, PV_API)?
+        // The group of the API is `things`, and so is the folder.
+        pv_write(root, "docs/api/things/real.md", "title: Real page", "x")?
+        let p = Preview.open(root, true)
+        assert p.error == .None && Preview.has_output(p, "docs/api/list-things/index.html")
+        let seen = 0u64
+        for s in p.site.sets[0].sections {
+            let made = s.pages.filter(|d| is_made(d)).len()
+            assert made == 0u64 || made == s.pages.len()
+            if s.slug == "api/things" {
+                seen += 1u64
+                assert s.rank == 0u64 && s.pages.len() == 1u64
+            }
+        }
+        assert seen == 1u64 && section_ok(p, "api/things")
+        assert edit_site(p).body.to_str()?.contains("\"slug\":\"api/things\"")
+        assert pv_drift(mut p)? == Vec.new<str>()
     }
 }

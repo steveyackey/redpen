@@ -217,3 +217,62 @@ components:
     assert !ascii_lower(all).contains("hush") && !all.contains("inside")
     assert all.contains("https://open.example") && all.contains("X-Key") && all.contains("fine") && r.problems.is_empty()
 }
+
+/// Each place where a file can mark something as internal, with `hush` in every word of it. `Open` and the rest stay.
+const HUSHED: Vec<(str, str)> = [
+    ("another way to write true", "get: {operationId: hushOne, x-internal: True}"),
+    ("one of many tags", "get: {operationId: hushOne, tags: [open, hush-tag]}"),
+    ("body", "post: {operationId: open, requestBody: {x-internal: true, description: hush, content: {application/json: {schema: {type: object, properties: {hush: {type: string}}}}}}}"),
+    ("content of a body", "post: {operationId: open, requestBody: {content: {application/json: {x-internal: true, schema: {type: object, properties: {hush: {type: string}}}}}}}"),
+    ("type of a parameter", "get: {operationId: open, parameters: [{name: hush, in: query, required: true, schema: {$$ref: '#/components/schemas/HushType'}}]}"),
+    ("type in the content of a parameter", "get: {operationId: open, parameters: [{name: hush, in: query, required: true, content: {application/json: {schema: {$$ref: '#/components/schemas/HushType'}}}}]}"),
+    ("beside the reference of a parameter", "get: {operationId: open, parameters: [{$$ref: '#/components/parameters/Hush', x-internal: true}]}"),
+    ("beside the reference of an answer", "get: {operationId: open, responses: {'200': {$$ref: '#/components/responses/Hush', x-internal: true}}}"),
+    ("type of a header", "get: {operationId: open, responses: {'200': {description: x, headers: {X-Hush: {schema: {$$ref: '#/components/schemas/HushType'}}}}}}"),
+    ("fields with any name", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, additionalProperties: {$$ref: '#/components/schemas/HushType'}}}}}}}"),
+    ("fields with any name, inline", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, additionalProperties: {type: object, x-internal: true, properties: {hush: {type: string}}}}}}}}}"),
+    ("beside the reference of a choice", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {oneOf: [{type: integer}, {$$ref: '#/components/schemas/Two', x-internal: true}]}}}}}}"),
+    ("beside the reference of a part", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {allOf: [{type: object}, {$$ref: '#/components/schemas/Two', x-internal: true}]}}}}}}"),
+    ("example as a plain text", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/components/schemas/Open'}, example: hushField=1}}}}}"),
+    ("example of an entry", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/components/schemas/Open'}, examples: {a: {x-internal: true, value: hush}}}}}}}"),
+    ("path in another place", "$$ref: '#/components/pathItems/Hush'\n    x-internal: true"),
+]
+
+test "openapi: what is internal stays out wherever a file can mark it" {
+    for (what, path) in HUSHED {
+        let s = spec_of("openapi: 3.1.0\ntags: [{name: hush-tag, x-internal: true}, {name: open}]\npaths:\n  /open:\n    $path\ncomponents:\n  pathItems: {Hush: {get: {operationId: hushItem}}}\n  parameters: {Hush: {name: hush, in: query, required: true, schema: {type: string}}}\n  responses: {Hush: {description: hush}}\n  schemas:\n    HushType: {type: object, x-internal: true, enum: [hush], properties: {hush: {type: string}}}\n    Two: {type: object, properties: {hush: {type: string}}}\n    Open: {type: object, properties: {fine: {type: string}, hushField: {type: string, x-internal: true}}}\n")
+        let place = api_place(s, "/api/", Map.new())
+        let r = ApiReader.new()
+        let all = ""
+        for op in s.ops {
+            let page = s.endpoint_page(op, place, mut r)
+            all.push("${page.html}${page.markdown}${page.words}")
+        }
+        let start = s.start_part(place, false, "", mut r)
+        let left: u64 = if path.contains("hushOne") || path.contains("pathItems") { 0 } else { 1 }
+        assert "$what: ${ascii_lower("$all${start.html}${start.markdown}").contains("hush")} ${s.internal} ${r.problems.len()} ${s.ops.len()}" == "$what: false true 0 $left"
+    }
+}
+
+test "openapi: a field with the name `items` or `schema` hides only itself" {
+    let s = spec_of("openapi: 3.0.0\npaths: {/a: {get: {responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {items: {$$ref: '#/components/schemas/Hush'}, schema: {$$ref: '#/components/schemas/Hush'}, fine: {type: string}}}}}}}}}}\ncomponents: {schemas: {Hush: {x-internal: true, type: string}}}\n")
+    let r = ApiReader.new()
+    let page = s.endpoint_page(s.ops[0], api_place(s, "/api/", Map.new()), mut r)
+    assert page.html.contains("<code>fine</code>") && !page.html.contains("<code>items</code>") && !page.html.contains("<code>schema</code>")
+}
+
+test "openapi: a path that leads to another file or to nothing is a problem, not a gap" {
+    for (ref, says) in [("./paths/a.yaml", "is in another file"), ("#/components/pathItems/nope", "which is not in it")] {
+        let s = spec_of("openapi: 3.1.0\npaths: {/a: {$$ref: '$ref'}, /b: {get: {}}}\n")
+        let r = ApiReader.new()
+        let _ = s.start_part(api_place(s, "/", Map.new()), false, "", mut r)
+        assert s.ops.len() == 1u64 && r.problems.len() == 1u64 && r.problems[0].contains(ref) && r.problems[0].contains(says)
+    }
+}
+
+test "openapi: a map takes in others with `<<`, and its own values win" {
+    let s = spec_of("openapi: 3.0.0\nx-a: &a {summary: Shared, tags: [one]}\nx-b: &b {summary: Later, deprecated: true}\npaths:\n  /x: {get: {<<: *a}, put: {<<: [*a, *b], summary: Own}}\n  /y: {get: &loop {summary: Loop, <<: *loop}}\n")
+    let lines: Vec<str> = Vec.new()
+    for op in s.ops { lines.push("${op.title} ${s.groups[op.group].name} ${s.flag(op.node, "deprecated")}") }
+    assert lines[0u64..2u64].to_vec() == ["Shared one false", "Own one true"]
+}

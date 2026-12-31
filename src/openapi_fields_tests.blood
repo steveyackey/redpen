@@ -73,3 +73,24 @@ test "openapi fields: JSON keeps every value" {
     let flat = out.replace("\n", "").replace("  ", "")
     assert flat == "{\"a\": 1.50,\"b\": \"1.50\",\"c\": \"0x1F\",\"d\": \".5\",\"e\": 1e3,\"f\": 12345678901234567890123,\"g\": [],\"h\": {},\"i\": null,\"j\": true,\"k\": \"he said \\\"hi\\\" <b>\\\\\",\"l\": [1,[2]],\"m\": \"2020-01-01\",\"n\": -0,\"o\": \"007\"}"
 }
+
+test "openapi fields: choices, lists, and objects inside each other a million times end soon" {
+    for wrap in ["oneOf: [", "anyOf: [", "allOf: ["] {
+        let text = "openapi: 3.0.0\ncomponents:\n  schemas:\n    a: &a {type: array, items: {type: string}}\n"
+        let before = "a"
+        for name in ["b", "c", "d", "e", "f", "g"] {
+            text.push("    $name: &$name {$wrap")
+            for i in 0u64..16u64 { text.push("${if i > 0u64 { ", " } else { "" }}{items: *$before}") }
+            text.push("]}\n")
+            before = name.clone()
+        }
+        let s = spec_of(text)
+        let r = ApiReader.new()
+        r.steps = 5000u64
+        let _ = s.field("top", s.point("#/components/schemas/g") ?? s.root, true, mut r, 0u64)
+        assert r.steps < 5000u64
+        // With no steps left, no type is looked at.
+        r.steps = 0u64
+        assert s.kind_of(s.point("#/components/schemas/g") ?? s.root, mut r) == "object"
+    }
+}

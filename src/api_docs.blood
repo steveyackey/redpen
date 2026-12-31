@@ -208,12 +208,18 @@ priv fn add_api_pages(cfg: SiteConfig, apis: Map<str, ApiFile>, mut docs: Vec<Do
     for i in 0..docs.len() { if docs[i].api is .Some(_) { docs[i].api = .None } }
     if apis.is_empty() { return }
     let made: Vec<Doc> = Vec.new()
+    // An endpoint is never in the section of a folder that is there.
+    let folders: Set<str> = Set.new()
+    for d in docs {
+        let dir = parent_rel(d.source)
+        while !dir.is_empty() && folders.insert(dir.clone()) { dir = parent_rel(dir) }
+    }
     for i in 0..docs.len() {
         let .Some(path) = api_path(cfg, docs[i]) else { continue }
         let .Some(file) = apis.get_view(path) else { continue }
         let .Some(s) = file.spec else { continue }
         docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)) })
-        let pages = api_docs(cfg, s, file.types, docs[i])
+        let pages = api_docs(cfg, s, file.types, docs[i], folders)
         if light { made.append_move(pages) } else {
             with_start_part(cfg.ui, file, mut docs[i])
             let place = api_place(s, folder_url(docs[i].url), cfg.ui)
@@ -289,7 +295,7 @@ priv fn with_api_text(s: Spec, place: ApiPlace, d: Doc) -> Doc {
 }
 
 /// The endpoints and types of the API that starts at `start`, without their text.
-priv fn api_docs(cfg: SiteConfig, s: Spec, types: [str], start: Doc) -> Vec<Doc> {
+priv fn api_docs(cfg: SiteConfig, s: Spec, types: [str], start: Doc, folders: Set<str>) -> Vec<Doc> {
     let base = folder_url(start.url)
     let dir = doc_rel_without_ext(start.source)
     if dir == "index" { dir = "" } else if dir.ends_with("/index") { dir = dir[0u64..dir.len() - 6u64].clone() }
@@ -301,22 +307,31 @@ priv fn api_docs(cfg: SiteConfig, s: Spec, types: [str], start: Doc) -> Vec<Doc>
     let out: Vec<Doc> = Vec.with_capacity(s.ops.len() + types.len())
     for g in 0..s.groups.len() {
         let group = s.groups[g]
+        let place = free_section("$inside${group.slug}", folders)
         for k in 0..group.ops.len() {
             let op = s.ops[group.ops[k]]
             let about = excerpt_from_markdown(api_markdown(s.text(op.node, "description")), LEAD_LEN)
             let mark = ApiMark { file: "", part: .Endpoint(group.ops[k]), base: base.clone(), start: start.title.clone(), method: short_method(op.method), after: dir.clone(), rank: g + 1u64, section: group.title.clone(), download: "" }
-            out.push(made_doc(cfg, start, blank, mark, op.title, if about.is_empty() { if op.hook { op.path.clone() } else { "${op.method} ${op.path}" } } else { about }, "$base${op.slug}/", "$inside${group.slug}/${op.slug}$MADE_END", k + 1u64, order))
+            out.push(made_doc(cfg, start, blank, mark, op.title, if about.is_empty() { if op.hook { op.path.clone() } else { "${op.method} ${op.path}" } } else { about }, "$base${op.slug}/", "$place/${op.slug}$MADE_END", k + 1u64, order))
         }
     }
+    let type_place = free_section("${inside}types", folders)
     for name in types {
         let slug = s.type_slugs.lookup(name) ?? continue
         let about = if s.types.lookup(name) is .Some(id) { excerpt_from_markdown(api_markdown(s.text(id, "description")), LEAD_LEN) } else { "" }
         if about.is_empty() { about = ui_with(cfg.ui, "api_type_fields", "name", name) }
         let mark = ApiMark { file: "", part: .Type(name.clone()), base: base.clone(), start: start.title.clone(), method: "", after: dir.clone(), rank: s.groups.len() + 1u64, section: ui_word(cfg.ui, "api_types"), download: "" }
-        let page = made_doc(cfg, start, blank, mark, name, about, "${base}types/$slug/", "${inside}types/$slug$MADE_END", 1000u64, order)
+        let page = made_doc(cfg, start, blank, mark, name, about, "${base}types/$slug/", "$type_place/$slug$MADE_END", 1000u64, order)
         if !listed { page.extra = map_value_put(page.extra, "sidebar", Value.Bool(false)) }
         out.push(page)
     }
+    out
+}
+
+/// A name for a section that no folder has. It is no part of any address.
+priv fn free_section(wanted: str, folders: Set<str>) -> str {
+    let out = wanted.clone()
+    while folders.contains(out) { out.push("~") }
     out
 }
 

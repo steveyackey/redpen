@@ -18,9 +18,19 @@ struct Spec {
     clashes: Vec<str>
     /// Whether the file has parts that readers must not see.
     internal: bool
+    /// Which nodes those are, by number. Nothing that reads the file gets to see one.
+    hide: Vec<bool>
     /// The names of those among them that are fields, so that examples can leave them out.
     secrets: Set<str>
+    /// Tags whose endpoints are internal.
+    hidden_tags: Set<str>
+    /// Whether the file may use `<<`, with which a map takes in another one.
+    merges: bool
+    /// Why endpoints are missing.
+    problems: Vec<str>
 }
+
+priv fn bare_spec(move doc: yaml.Doc, root: yaml.NodeId) -> Spec { Spec { doc: doc, root: root, ops: Vec.new(), groups: Vec.new(), type_slugs: Map.new(), types: Map.new(), clashes: Vec.new(), internal: false, hide: Vec.new(), secrets: Set.new(), hidden_tags: Set.new(), merges: false, problems: Vec.new() } }
 
 struct ApiOp {
     /// `GET`, or `HOOK` for a request that the API makes itself.
@@ -66,14 +76,19 @@ priv fn read_spec(text: str) -> Result<Spec, str> {
     }
     let not_one = "it is not an OpenAPI file, which starts with `openapi: 3.1.0` or the like"
     let .Some(root) = doc.root_id() else { return .Err(not_one) }
-    let spec = Spec { doc: doc, root: root, ops: Vec.new(), groups: Vec.new(), type_slugs: Map.new(), types: Map.new(), clashes: Vec.new(), internal: text.contains("x-internal"), secrets: Set.new() }
+    let spec = bare_spec(doc, root)
+    spec.internal = text.contains("x-internal")
+    spec.merges = text.contains("<<")
     if !(spec.doc.kind(root) is .Map) { return .Err(not_one) }
     if spec.at(root, "swagger") is .Some(_) { return .Err("it is Swagger 2.0, and redpen reads OpenAPI 3. Convert it once, for example with `npx swagger2openapi FILE -o openapi.yaml`") }
     let version = spec.text(root, "openapi")
     if version.is_empty() { return .Err(not_one) }
     if !version.starts_with("3.") { return .Err("it is OpenAPI ${plain_version(version)}, and redpen reads 3.0, 3.1, and 3.2") }
-    if spec.internal { spec.internal = find_secrets(mut spec) }
     collect_types(mut spec)
+    if spec.internal {
+        spec.internal = find_secrets(mut spec)
+        collect_types(mut spec)
+    }
     collect_ops(mut spec)
     .Ok(spec)
 }
@@ -89,11 +104,19 @@ priv fn plain_version(version: str) -> str {
 /// The node that an alias stands for.
 fn Spec.real(s: Spec, id: yaml.NodeId) -> yaml.NodeId { s.doc.resolve(id) ?? id }
 
+/// Whether readers must not see the node `id`.
+fn Spec.hides(s: Spec, id: yaml.NodeId) -> bool { !s.hide.is_empty() && s.hide[id.idx.to_u64()] }
+
 /// The value of `key` in the map `id`.
 fn Spec.at(s: Spec, id: yaml.NodeId, key: str) -> Option<yaml.NodeId> {
     let map = s.real(id)
     if !(s.doc.kind(map) is .Map) { return .None }
-    if s.doc.get(map, key) is .Some(found) { .Some(s.real(found)) } else { .None }
+    if s.doc.get(map, key) is .Some(found) {
+        let there = s.real(found)
+        return if s.hides(there) { .None } else { .Some(there) }
+    }
+    if s.merges && s.doc.get(map, "<<") is .Some(_) { for (name, value) in s.pairs(map) { if name == key { return .Some(value) } } }
+    .None
 }
 
 fn Spec.is_map(s: Spec, id: yaml.NodeId) -> bool { s.doc.kind(s.real(id)) is .Map }
@@ -106,18 +129,36 @@ fn Spec.scalar(s: Spec, id: yaml.NodeId) -> str {
 
 fn Spec.text(s: Spec, id: yaml.NodeId, key: str) -> str { if s.at(id, key) is .Some(found) { s.scalar(found).trim().clone() } else { "" } }
 
-fn Spec.flag(s: Spec, id: yaml.NodeId, key: str) -> bool { s.text(id, key) == "true" }
+fn Spec.flag(s: Spec, id: yaml.NodeId, key: str) -> bool { is_true(s.text(id, key)) }
+
+/// YAML also has `True` and `TRUE`.
+priv fn is_true(text: str) -> bool { ascii_lower(text) == "true" }
 
 /// The pairs of a map, in the order of the file.
-fn Spec.pairs(s: Spec, id: yaml.NodeId) -> Vec<(str, yaml.NodeId)> {
+fn Spec.pairs(s: Spec, id: yaml.NodeId, depth: u64 = 0u64) -> Vec<(str, yaml.NodeId)> {
     let map = s.real(id)
     let out: Vec<(str, yaml.NodeId)> = Vec.new()
     if !(s.doc.kind(map) is .Map) { return out }
     let cur = s.doc.first_child(map)
     while cur is .Some(key) {
         let .Some(value) = s.doc.next_child(map, key) else { break }
-        out.push((s.scalar(key), s.real(value)))
+        let there = s.real(value)
+        if !s.hides(there) { out.push((s.scalar(key), there)) }
         cur = s.doc.next_child(map, value)
+    }
+    if s.merges && depth < 4u64 && s.doc.get(map, "<<") is .Some(more) { out = s.merged(out, s.real(more), depth) }
+    out
+}
+
+/// `own` without its `<<`, and with what that takes in: a map or a list of maps, whose names come after its own.
+fn Spec.merged(s: Spec, own: Vec<(str, yaml.NodeId)>, more: yaml.NodeId, depth: u64) -> Vec<(str, yaml.NodeId)> {
+    let out = own.filter(|p| p.0 != "<<")
+    let names: Set<str> = Set.new()
+    for (name, _) in out { names.insert(name.clone()) }
+    let parts = s.items(more)
+    if s.is_map(more) { parts.push(more) }
+    for part in parts {
+        for (name, value) in s.pairs(part, depth + 1u64) { if out.len() < 10_000u64 && names.insert(name.clone()) { out.push((name.clone(), value)) } }
     }
     out
 }
@@ -130,7 +171,8 @@ fn Spec.items(s: Spec, id: yaml.NodeId) -> Vec<yaml.NodeId> {
     if !(s.doc.kind(list) is .Seq) { return out }
     let cur = s.doc.first_child(list)
     while cur is .Some(item) {
-        out.push(s.real(item))
+        let there = s.real(item)
+        if !s.hides(there) { out.push(there) }
         cur = s.doc.next_child(list, item)
     }
     out
@@ -205,12 +247,9 @@ priv fn collect_ops(mut s: Spec) {
     let used: Set<str> = Set.new()
     used.insert("types")
     let places: Map<str, u64> = Map.new()
-    // With a tag, all its endpoints are internal.
-    let hidden_tags: Set<str> = Set.new()
     let groups: Vec<ApiGroup> = Vec.new()
     for tag in s.items_at(s.root, "tags") {
         let name = s.text(tag, "name")
-        if s.hidden(tag) { hidden_tags.insert(name.clone()) }
         if name.is_empty() || places.contains(name) { continue }
         let title = s.text(tag, "summary")
         if title.is_empty() { title = s.text(tag, "x-displayName") }
@@ -221,20 +260,23 @@ priv fn collect_ops(mut s: Spec) {
     slugs.insert("types")
     let owners: Map<str, str> = Map.new()
     let ops: Vec<ApiOp> = Vec.new()
+    let problems: Vec<str> = Vec.new()
     for hook in [false, true] {
         for (path, written) in s.pairs_at(s.root, if hook { "webhooks" } else { "paths" }) {
-            let ignored: Vec<str> = Vec.new()
-            let (item, _) = s.follow(written, mut ignored)
+            let (item, _) = s.follow(written, mut problems)
             let found: Vec<(str, yaml.NodeId)> = Vec.new()
             for (key, node) in s.pairs(item) { if OPERATIONS.contains(ascii_lower(key)) { found.push((ascii_upper(key), node)) } }
             for (key, node) in s.pairs_at(item, "additionalOperations") { found.push((ascii_upper(key), node)) }
-            if s.hidden(item) { continue }
             for (method, node) in found {
                 if !s.is_map(node) { continue }
-                if s.hidden(node) { continue }
                 let tag = ""
-                for t in s.items_at(node, "tags") { if tag.is_empty() { tag = s.scalar(t).trim().clone() } }
-                if hidden_tags.contains(tag) { continue }
+                let hidden = false
+                for t in s.items_at(node, "tags") {
+                    let name = s.scalar(t).trim().clone()
+                    if s.hidden_tags.contains(name) { hidden = true }
+                    if tag.is_empty() { tag = name }
+                }
+                if hidden { continue }
                 if tag.is_empty() { tag = if hook { "Webhooks" } else { first_segment(path) } }
                 if !places.contains(tag) {
                     places.insert(tag.clone(), groups.len())
@@ -254,6 +296,7 @@ priv fn collect_ops(mut s: Spec) {
         }
     }
     s.ops = ops
+    s.problems = problems
     // A tag without endpoints is no group.
     let kept: Vec<ApiGroup> = Vec.new()
     for g in move groups {
@@ -264,29 +307,69 @@ priv fn collect_ops(mut s: Spec) {
     s.groups = kept
 }
 
-/// Whether anything is internal, and which fields are.
+/// Find everything internal, before anything else reads the file. Whether there was any.
 priv fn find_secrets(mut s: Spec) -> bool {
-    // Every node has a number below that of the last one, so this looks at each map once.
-    let found = false
-    let names: Set<str> = Set.new()
-    for i in 0u64..s.doc.node_count() {
+    let count = s.doc.node_count()
+    let hide: Vec<bool> = Vec.with_capacity(count)
+    // The maps with names of fields: a field `items` is no list.
+    let named: Vec<bool> = Vec.with_capacity(count)
+    for _ in 0u64..count {
+        hide.push(false)
+        named.push(false)
+    }
+    let maps: Vec<yaml.NodeId> = Vec.new()
+    for i in 0u64..count {
         let id = yaml.NodeId { idx: i.to_u32() }
         if !(s.doc.kind(id) is .Map) { continue }
-        if s.doc.get(id, "x-internal") is .Some(mark) && s.scalar(mark) == "true" { found = true }
-        if s.doc.get(id, "properties") is .Some(_) { for (name, node) in s.pairs_at(id, "properties") { if s.hidden(node) { names.insert(name.clone()) } } }
+        maps.push(id)
+        if s.at(id, "properties") is .Some(fields) { named[fields.idx.to_u64()] = true }
     }
+    let found = false
+    for id in maps {
+        if s.internal_node(id, named) {
+            hide[id.idx.to_u64()] = true
+            found = true
+        }
+        // Whatever has an internal type is internal too: a parameter, a header, and the content of an answer.
+        for key in ["parameters", "headers", "content"] {
+            let list = s.at(id, key) ?? continue
+            let inside = s.items(list)
+            for (_, one) in s.pairs(list) { inside.push(one) }
+            for one in inside { if s.is_map(one) && s.has_internal_type(one, named) { hide[one.idx.to_u64()] = true } }
+        }
+    }
+    for tag in s.items_at(s.root, "tags") { if hide[tag.idx.to_u64()] { s.hidden_tags.insert(s.text(tag, "name")) } }
+    let names: Set<str> = Set.new()
+    for id in maps { for (name, node) in s.pairs_at(id, "properties") { if hide[node.idx.to_u64()] { names.insert(name.clone()) } } }
     s.secrets = names
+    s.hide = hide
     found
 }
 
-/// Whether readers must not see `id`: it, what it refers to, or what a list has in it is marked `x-internal`.
-fn Spec.hidden(s: Spec, id: yaml.NodeId, depth: u64 = 0u64) -> bool {
-    if !s.internal { return false }
+/// Whether `id`, what it refers to, or what a list of it has in it is marked `x-internal`.
+fn Spec.internal_node(s: Spec, id: yaml.NodeId, named: Vec<bool>, depth: u64 = 0u64) -> bool {
+    if named[s.real(id).idx.to_u64()] { return false }
     if s.flag(id, "x-internal") { return true }
     let ignored: Vec<str> = Vec.new()
     let (at, _) = s.follow(id, mut ignored)
     if s.flag(at, "x-internal") { return true }
-    depth < 4u64 && s.at(at, "items") is .Some(item) && s.is_map(item) && s.hidden(item, depth + 1u64)
+    depth < 4u64 && s.at(at, "items") is .Some(item) && s.is_map(item) && s.internal_node(item, named, depth + 1u64)
+}
+
+/// Whether the type of a parameter, a header, or a kind of content is internal.
+fn Spec.has_internal_type(s: Spec, id: yaml.NodeId, named: Vec<bool>) -> bool {
+    let ignored: Vec<str> = Vec.new()
+    let (at, _) = s.follow(id, mut ignored)
+    for key in ["schema", "itemSchema"] { if s.at(at, key) is .Some(of) && s.internal_node(of, named) { return true } }
+    // The type of a parameter can also stand in its content.
+    if s.at(at, "in") is .Some(_) { for (_, media) in s.pairs_at(at, "content") { if s.at(media, "schema") is .Some(of) && s.internal_node(of, named) { return true } } }
+    false
+}
+
+/// Whether a text of the file names an internal field.
+fn Spec.tells(s: Spec, text: str) -> bool {
+    if s.internal { for name in s.secrets.items_view() { if text.contains(name) { return true } } }
+    false
 }
 
 priv fn op_title(s: Spec, node: yaml.NodeId, method: str, path: str, id: str) -> str {

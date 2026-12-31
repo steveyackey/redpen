@@ -4,10 +4,13 @@
 /// that no tag of the file ever reaches a page: what is left of the HTML shows as text. Shortcodes are text too.
 namespace redpen
 
+/// Longer descriptions show their HTML as text: finding the end of each tag would take too long.
+const HTML_TEXT_BYTES: u64 = 262_144
+
 /// `text` with simple HTML as Markdown. All other tags stay as they are written.
 priv fn api_markdown(text: str) -> str {
     let source = without_raw_marks(source_text(text.clone()))
-    if !source.contains("<") { return source.trim().clone() }
+    if !source.contains("<") || source.len() > HTML_TEXT_BYTES { return source.trim().clone() }
     let out = std.text.with_capacity(source.len())
     // One entry for each open list: whether it has numbers.
     let lists: Vec<bool> = Vec.new()
@@ -68,7 +71,7 @@ priv fn simple_tag(s: str, at: u64) -> (str, bool, u64) {
 
 /// Write what the tag from `at` to `end` means, and return where to go on.
 priv fn push_simple_tag(s: str, name: str, close: bool, at: u64, end: u64, mut lists: Vec<bool>, mut out: str) -> u64 {
-    let line = out[line_from(out)..out.len()].clone()
+    let line = if name == "p" || name == "div" || name == "br" { out[line_from(out)..out.len()].clone() } else { "" }
     // A row of a table is one line.
     let row = line.trim().starts_with("|")
     match name {
@@ -199,6 +202,47 @@ priv fn settle_api_html(html: str, level: u64, links: Map<str, str>) -> str {
     }
     out.push(html[done..html.len()])
     out
+}
+
+/// The same for the Markdown of a page: links lead where those of the page do.
+priv fn settle_api_markdown(text: str, links: Map<str, str>) -> str {
+    let out = std.text.with_capacity(text.len() + 64u64)
+    let done: u64 = 0u64
+    let spots = link_spots(text)
+    for (from, to) in spots {
+        if from < done { continue }
+        let href = decode_entities(text[from..to].clone())
+        let there = api_href(href, links)
+        if there == href { continue }
+        if there.is_empty() && inline_link(text, from, to) is .Some((start, label_end, end)) && start >= done {
+            out.push(text[done..start])
+            out.push(text[start + (if text.byte(start) == '!' { 2u64 } else { 1u64 })..label_end])
+            done = end
+            continue
+        }
+        out.push(text[done..from])
+        out.push(if there.is_empty() { "#" } else { there })
+        done = to
+    }
+    out.push(text[done..text.len()])
+    out
+}
+
+/// Where the link `[label](href)` or image with its address from `from` to `to` starts, where its label ends,
+/// and where it ends.
+priv fn inline_link(s: str, from: u64, to: u64) -> Option<(u64, u64, u64)> {
+    let open = if from > 0u64 && s.byte(from - 1u64) == '<' { from - 1u64 } else { from }
+    if open < 3u64 || s.byte(open - 1u64) != '(' || s.byte(open - 2u64) != ']' { return .None }
+    let end = find_from(s, to, ")") ?? return .None
+    let deep: u64 = 1u64
+    let at = open - 2u64
+    while at > 0u64 && deep > 0u64 {
+        at -= 1u64
+        if at > 0u64 && s.byte(at - 1u64) == '\\' { continue }
+        if s.byte(at) == ']' { deep += 1u64 } else if s.byte(at) == '[' { deep -= 1u64 }
+    }
+    if deep > 0u64 { return .None }
+    .Some((if at > 0u64 && s.byte(at - 1u64) == '!' { at - 1u64 } else { at }, open - 2u64, end + 1u64))
 }
 
 /// Where a link in a description leads, or nothing: a path without a `/` in front is meant from a page that

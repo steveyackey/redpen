@@ -43,7 +43,7 @@ fn Spec.given_value(s: Spec, shape: Shape) -> Option<yaml.NodeId> {
 
 fn Spec.push_example(s: Spec, mut out: str, id: yaml.NodeId, indent: str, goal: ExampleFor, mut r: ApiReader, mut open: Vec<str>) {
     let (shape, name) = s.shape(id, mut r)
-    if s.given_value(shape) is .Some(value) {
+    if s.given_value(shape) is .Some(value) && !s.tells(s.scalar(value)) {
         // A text such as 1.0 is often written without quotes.
         if shape.kinds == ["string"] && s.doc.kind(value) is .Scalar { push_json_text(mut out, s.scalar(value)) } else { s.push_json(mut out, value, indent, 0u64) }
         return
@@ -124,8 +124,8 @@ fn Spec.push_example_object(s: Spec, mut out: str, shape: Shape, indent: str, go
     let needed: Vec<(str, yaml.NodeId)> = Vec.new()
     for (name, node) in shape.props {
         let (field, _) = s.shape(node, mut r)
-        if s.part_text(field, if goal == .Request { "readOnly" } else { "writeOnly" }) == "true" { continue }
-        if goal == .Request && s.part_text(field, "deprecated") == "true" && !shape.required.contains(name) { continue }
+        if is_true(s.part_text(field, if goal == .Request { "readOnly" } else { "writeOnly" })) { continue }
+        if goal == .Request && is_true(s.part_text(field, "deprecated")) && !shape.required.contains(name) { continue }
         let most = if goal == .Request { REQUEST_FIELDS } else { EXAMPLE_FIELDS }
         if chosen.len() < most { chosen.push((name.clone(), node)) }
         if shape.required.contains(name) || s.part_node(field, "example") is .Some(_) { needed.push((name.clone(), node)) }
@@ -268,8 +268,11 @@ priv fn python_value(json: str) -> str {
         }
         let word = if json.matches_at(i, "true") { ("true", "True") } else if json.matches_at(i, "false") { ("false", "False") } else if json.matches_at(i, "null") { ("null", "None") } else { ("", "") }
         if word.0.is_empty() {
-            out.push(json[i..i + 1u64])
-            i += 1u64
+            // Up to where a word or a text can start. A text of the file can be anything, not only JSON.
+            let end = i + 1u64
+            while end < json.len() && !(json.byte(end) == '"' || json.byte(end) == 't' || json.byte(end) == 'f' || json.byte(end) == 'n') { end += 1u64 }
+            out.push(json[i..end])
+            i = end
         } else {
             out.push(word.1)
             i += word.0.len()
@@ -283,7 +286,7 @@ priv fn form_fields(json: str) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = Vec.new()
     let doc = try { yaml.parse(json)? } catch { yaml.Error { .. } => return out }
     let .Some(root) = doc.root_id() else { return out }
-    let s = Spec { doc: doc, root: root, ops: Vec.new(), groups: Vec.new(), type_slugs: Map.new(), types: Map.new(), clashes: Vec.new(), internal: false, secrets: Set.new() }
+    let s = bare_spec(doc, root)
     for (name, node) in s.pairs(root) { s.push_form_field(mut out, name, node) }
     out
 }

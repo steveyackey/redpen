@@ -41,7 +41,7 @@ const EXAMPLE_BYTES: u64 = 40000
 
 /// The first server of an operation, with the default of each variable.
 fn Spec.server_url(s: Spec, op: ApiOp) -> str {
-    for id in [op.node, op.item, s.root] { for server in s.items_at(id, "servers") { if !s.hidden(server) { return s.server_address(server) } } }
+    for id in [op.node, op.item, s.root] { for server in s.items_at(id, "servers") { return s.server_address(server) } }
     ""
 }
 
@@ -54,8 +54,7 @@ fn Spec.server_address(s: Spec, server: yaml.NodeId) -> str {
 
 /// The type of a body, or of each part of one that comes in parts.
 fn Spec.media_schema(s: Spec, media: yaml.NodeId) -> Option<yaml.NodeId> {
-    let found: Option<yaml.NodeId> = if s.at(media, "schema") is .Some(id) { .Some(id) } else { s.at(media, "itemSchema") }
-    if found is .Some(id) && s.hidden(id) { .None } else { found }
+    if s.at(media, "schema") is .Some(id) { .Some(id) } else { s.at(media, "itemSchema") }
 }
 
 /// Which of the content types a page shows. JSON says the most.
@@ -110,7 +109,6 @@ fn Spec.add_sign_in(s: Spec, node: yaml.NodeId, mut out: ApiEndpoint, mut call: 
         used += 1u64
         for (name, scopes) in ways {
             let .Some(scheme) = s.sign_in_scheme(name, mut r) else { continue }
-            if s.hidden(scheme) { continue }
             if used == 1u64 { s.sign_in_call(scheme, mut call, mut query) }
             if !named.insert(name.clone()) { continue }
             let field = s.sign_in_field(name, scheme, !optional)
@@ -183,7 +181,7 @@ fn Spec.add_params(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall, 
             let (p, _) = s.follow(listed, mut r.problems)
             let key = "${s.text(p, "in")}:${s.text(p, "name")}"
             found = found.filter(|f| f.0 != key)
-            if !s.hidden(p) { found.push((key, p)) }
+            found.push((key, p))
         }
     }
     let path = if op.hook { "" } else { op.path.clone() }
@@ -202,10 +200,10 @@ fn Spec.add_params(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall, 
             fields.push(field)
             let written = s.written_example(p, mut r)
             let values = s.param_values(name, schema, written, mut r)
-            if place == "path" { path = path.replace("{$name}", url_encode(values[0])) } else if s.flag(p, "required") {
-                if place == "query" { for v in values { query.push("${url_encode(name)}=${url_encode(v)}") } }
-                if place == "header" { call.headers.push((name.clone(), values[0].clone())) }
-                if place == "cookie" { call.headers.push(("Cookie", "$name=${values[0]}")) }
+            if place == "path" { path = path.replace("{$name}", url_encode(value_list(values, true))) } else if s.flag(p, "required") {
+                if place == "query" { query.append_move(query_parts(name, values, s.text(p, "style"), s.text(p, "explode"))) }
+                if place == "header" { call.headers.push((name.clone(), value_list(values, true))) }
+                if place == "cookie" { call.headers.push(("Cookie", "$name=${value_list(values, true)}")) }
             }
         }
         if fields.is_empty() { continue }
@@ -214,8 +212,31 @@ fn Spec.add_params(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall, 
     path
 }
 
-/// Example values of a parameter, at least one. A text without an example has its own name, as in `/users/NAME`.
-fn Spec.param_values(s: Spec, name: str, schema: Option<yaml.NodeId>, written: Option<yaml.NodeId>, mut r: ApiReader) -> Vec<str> {
+/// Values with their keys as a server reads them from one text: `a,b`, or `key,value,key,value`.
+priv fn value_list(values: Vec<(str, str)>, keys: bool, between: str = ",") -> str {
+    let out: Vec<str> = Vec.new()
+    for (key, value) in values {
+        if keys && !key.is_empty() && key != "[]" { out.push(key[1u64..key.len() - 1u64].clone()) }
+        out.push(value.clone())
+    }
+    std.text.join(out, between)
+}
+
+/// A parameter in an address, in the way that its `style` and `explode` ask for.
+priv fn query_parts(name: str, values: Vec<(str, str)>, style: str, explode: str) -> Vec<str> {
+    let between = if style == "spaceDelimited" { " " } else if style == "pipeDelimited" { "|" } else { "," }
+    let apart = if explode.is_empty() { between == "," } else { is_true(explode) }
+    if !apart && style != "deepObject" { return ["${url_encode(name)}=${url_encode(value_list(values, true, between)).replace("%2c", ",")}"] }
+    let out: Vec<str> = Vec.new()
+    for (key, value) in values {
+        let label = if key.is_empty() || key == "[]" { url_encode(name) } else if style == "deepObject" { url_encode("$name$key") } else { url_encode(key[1u64..key.len() - 1u64].clone()) }
+        out.push("$label=${url_encode(value)}")
+    }
+    out
+}
+
+/// Example values of a parameter, at least one, each with its key: `[]` in a list, `[key]` in an object. A text without an example has its own name, as in `/users/NAME`.
+fn Spec.param_values(s: Spec, name: str, schema: Option<yaml.NodeId>, written: Option<yaml.NodeId>, mut r: ApiReader) -> Vec<(str, str)> {
     let given = written
     let made = ""
     if schema is .Some(id) {
@@ -225,13 +246,14 @@ fn Spec.param_values(s: Spec, name: str, schema: Option<yaml.NodeId>, written: O
         if !(texts && shape.format.is_empty()) { made = s.schema_example(id, .Request, mut r) }
     }
     if given is .Some(value) {
-        let out: Vec<str> = Vec.new()
-        for one in s.items(value) { out.push(s.shown_value(one)) }
-        return if out.is_empty() { [s.shown_value(value)] } else { out }
+        if s.doc.kind(value) is .Scalar { if !s.tells(s.scalar(value)) { return [("", s.shown_value(value))] } } else {
+            made = ""
+            s.push_json(mut made, value, "", 0u64)
+        }
     }
-    let plain: Vec<str> = Vec.new()
-    if !made.is_empty() { for (_, value) in form_fields("{\"v\": $made}") { plain.push(value.clone()) } }
-    if plain.is_empty() { [ascii_upper(std.text.join(name_words(name), "_"))] } else { plain }
+    let plain: Vec<(str, str)> = Vec.new()
+    if !made.is_empty() { for (key, value) in form_fields("{\"v\": $made}") { plain.push((key[1u64..key.len()].clone(), value.clone())) } }
+    if plain.is_empty() { [("", ascii_upper(std.text.join(name_words(name), "_")))] } else { plain }
 }
 
 // ---- Body and answers ------------------------------------------------------
@@ -278,14 +300,13 @@ priv fn plain_text_of(json: str) -> str {
 
 /// The example of a body or an answer, as JSON or as the text that the file has.
 fn Spec.media_example(s: Spec, media: yaml.NodeId, goal: ExampleFor, mut r: ApiReader) -> str {
-    if s.at(media, "schema") is .Some(id) && s.hidden(id) { return "" }
     if s.written_example(media, mut r) is .Some(value) {
         // Some write JSON as a text.
-        if s.doc.kind(value) is .Scalar && !(s.doc.scalar_style(value) is .Plain) {
+        if s.doc.kind(value) is .Scalar {
             let text = s.scalar(value)
-            let known = s.internal && { for name in s.secrets.items_view() { if text.contains(name) { break true } } else { false } }
-            if known { return if s.media_schema(media) is .Some(id) { s.schema_example(id, goal, mut r) } else { "" } }
-            if text.trim().starts_with("{") || text.trim().starts_with("[") || text.trim().starts_with("<") { return trim_newlines(text) }
+            if s.tells(text) { return if s.media_schema(media) is .Some(id) { s.schema_example(id, goal, mut r) } else { "" } }
+            let plain = s.doc.scalar_style(value) is .Plain
+            if plain {} else if text.trim().starts_with("{") || text.trim().starts_with("[") || text.trim().starts_with("<") { return trim_newlines(text) }
         }
         let out = ""
         s.push_json(mut out, value, "", 0u64)
@@ -300,7 +321,6 @@ fn Spec.add_answers(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall,
     for (code, written) in s.pairs_at(op.node, "responses") {
         if code.starts_with("x-") { continue }
         let (answer, _) = s.follow(written, mut r.problems)
-        if s.hidden(answer) { continue }
         let one = ApiAnswer { code: code.clone(), about: api_markdown(s.text(answer, "description")), kind: "", field: .None, headers: Vec.new(), example: "", lang: "" }
         let content = s.pairs_at(answer, "content")
         if main_content(content) is .Some(i) {
@@ -317,7 +337,6 @@ fn Spec.add_answers(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall,
         }
         if code.starts_with("2") { found = true }
         for (name, header) in s.pairs_at(answer, "headers") {
-            if s.hidden(header) { continue }
             let (h, _) = s.follow(header, mut r.problems)
             if s.at(h, "schema") is .Some(id) {
                 let field = s.field(name, id, false, mut r, 1u64)

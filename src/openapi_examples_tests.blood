@@ -59,3 +59,31 @@ test "openapi examples: forms, files, and names with a password" {
     c.method = "QUERY"
     assert python_code(c).contains("requests.request(\n    \"QUERY\",")
 }
+
+test "openapi examples: a text that only looks like JSON is no trouble" {
+    assert python_value("{ é: 1, “a”: tru, \"b\": true } // null é") == "{ é: 1, “a”: tru, \"b\": True } // None é"
+    assert python_value("é") == "é" && python_value("\"é") == "\"é" && python_value("\"a\\") == "\"a\\"
+}
+
+test "openapi examples: any text in place of a body makes a sample"(seed: u64) {
+    let pieces = ["\"", "\\", "é", "“", "true", "null", "f", "{", "}", ":", ",", "😀", " ", "\n", "1", "'"]
+    let rng = seed
+    let text = ""
+    for _ in 0u64..20u64 {
+        rng = rng.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        text.push(pieces[(rng >> 33u64) % pieces.len()])
+    }
+    // Only words outside of texts change, so without them nothing does.
+    let plain = text.replace("true", "").replace("null", "")
+    assert python_value(plain) == plain
+    assert python_value(text).replace("True", "true").replace("None", "null") == text
+}
+
+test "openapi examples: lists and objects in an address follow `style` and `explode`" {
+    let list: Vec<(str, str)> = [("[]", "a b"), ("[]", "c")]
+    let map: Vec<(str, str)> = [("[x]", "1"), ("[y]", "2")]
+    assert query_parts("p", list, "", "") == ["p=a%20b", "p=c"] && query_parts("p", list, "form", "false") == ["p=a%20b,c"]
+    assert query_parts("p", list, "pipeDelimited", "") == ["p=a%20b%7cc"] && query_parts("p", list, "spaceDelimited", "true") == ["p=a%20b", "p=c"]
+    assert query_parts("p", map, "", "") == ["x=1", "y=2"] && query_parts("p", map, "deepObject", "true") == ["p%5bx%5d=1", "p%5by%5d=2"] && query_parts("p", map, "form", "False") == ["p=x,1,y,2"]
+    assert query_parts("p", [("", "1,2")], "", "") == ["p=1%2c2"] && value_list(list, true) == "a b,c"
+}

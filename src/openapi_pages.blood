@@ -50,7 +50,7 @@ fn ApiPlace.type_url(p: ApiPlace, s: Spec, name: str) -> str { "${p.base}types/$
 
 // ---- Parts of a page -------------------------------------------------------
 
-priv fn code_block(lang: str, code: str) -> str { "<pre><code class=\"language-${if lang.is_empty() { "text" } else { escape_html(lang) }}\">${escape_html(code)}\n</code></pre>" }
+priv fn code_block(lang: str, code: str) -> str { highlight_code_blocks("<pre><code class=\"language-${if lang.is_empty() { "text" } else { escape_html(lang) }}\">${escape_html(code)}\n</code></pre>") }
 
 /// The methods with a color of their own are left to the theme: the word says enough.
 priv fn method_badge(method: str) -> str { "<span class=\"api-method\">${escape_html(short_method(method))}</span>" }
@@ -212,7 +212,8 @@ fn Spec.endpoint_page(s: Spec, op: ApiOp, p: ApiPlace, mut r: ApiReader) -> ApiP
         for a in answers { page.markdown.push("${a.title}:\n\n${code_fenced(a.lang, a.code)}") }
     }
     page.html.push("</div>\n")
-    page.html = highlight_code_blocks(number_tabs(page.html))
+    page.html = number_tabs(page.html)
+    page.markdown = settle_api_markdown(page.markdown, p.links)
     page
 }
 
@@ -297,13 +298,15 @@ fn Spec.type_page(s: Spec, name: str, p: ApiPlace, mut r: ApiReader) -> ApiPage 
         page.markdown.push("## ${ui_word(p.ui, "api_example")}\n\n${code_fenced("json", example)}")
     }
     page.html.push("</div>\n")
-    page.html = highlight_code_blocks(number_tabs(page.html))
+    page.html = number_tabs(page.html)
+    page.markdown = settle_api_markdown(page.markdown, p.links)
     page
 }
 
 /// What the start page has below the text of the site: the servers, how to sign in, and the endpoints.
 /// `file` is the address of the OpenAPI file, or empty when readers don't get it.
 fn Spec.start_part(s: Spec, p: ApiPlace, own_text: bool, file: str, mut r: ApiReader) -> ApiPage {
+    for why in s.problems { note_problem(mut r.problems, why) }
     let page = ApiPage { html: "", markdown: "", words: "" }
     let info = s.at(s.root, "info") ?? s.root
     if !own_text { p.push_about(mut page, api_markdown(s.text(info, "description")), 2u64) }
@@ -324,7 +327,7 @@ fn Spec.start_part(s: Spec, p: ApiPlace, own_text: bool, file: str, mut r: ApiRe
         page.html.push("<p>${std.text.join(facts, " · ")}</p>\n")
         page.markdown.push("${std.text.join(plain, " · ")}\n\n")
     }
-    let servers = s.items_at(s.root, "servers").filter(|one| !s.hidden(one))
+    let servers = s.items_at(s.root, "servers")
     if !servers.is_empty() {
         push_heading(mut page, "servers", ui_word(p.ui, "api_servers"))
         page.html.push("<ul class=\"api-list\">\n")
@@ -342,7 +345,6 @@ fn Spec.start_part(s: Spec, p: ApiPlace, own_text: bool, file: str, mut r: ApiRe
     if s.at(s.root, "components") is .Some(parts) {
         for (name, scheme) in s.pairs_at(parts, "securitySchemes") {
             let (real, _) = s.follow(scheme, mut r.problems)
-            if s.hidden(real) { continue }
             schemes.push(s.sign_in_field(name, real, false))
         }
     }
@@ -363,5 +365,6 @@ fn Spec.start_part(s: Spec, p: ApiPlace, own_text: bool, file: str, mut r: ApiRe
         page.html.push("</ul>\n")
         page.markdown.push("\n")
     }
+    page.markdown = settle_api_markdown(page.markdown, p.links)
     page
 }

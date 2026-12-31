@@ -71,3 +71,10 @@ test "openapi text: any text ends in safe HTML"(seed: u64) {
     }
     assert !html.contains("<script")
 }
+
+test "openapi text: links of the copy lead where those of the page do" {
+    let links: Map<str, str> = Map.new()
+    links.insert("#tag/pets", "/docs/api/#tag-pets")
+    assert settle_api_markdown("[a](#tag/pets) [b [c]](javascript:x) ![d](e.png) `[f](g)` [h](/i/) [j](<k.html>) <https://l.example>", links) == "[a](/docs/api/#tag-pets) b [c] d `[f](g)` [h](/i/) j <https://l.example>"
+    assert settle_api_markdown("```\n[a](b)\n```\n", links) == "```\n[a](b)\n```\n"
+}
