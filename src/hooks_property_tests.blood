@@ -103,7 +103,7 @@ priv fn hp_series(root: str, mut t: Dice, mut count: SeriesCount) -> bool needs 
         if after_fails { yaml.push("    - fail\n    - put {output}/never.txt x\n") }
         hp_site(root, names, yaml)?
         let had = hp_output(out)
-        let opts = SiteArgs { root: root.clone(), json: false, drafts: false, out: .None, port: 1u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: true }
+        let opts = SiteArgs { root: root.clone(), json: false, drafts: false, out: .None, port: 1u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: true, publish: false }
         let built = build_with_hooks(opts)? is .Built(_, _)
         if built == (before_fails || after_fails) { return false }
         if before_fails {
@@ -186,7 +186,7 @@ priv fn hp_hashed(seed: u64, trials: u64) -> (u64, u64) needs { std.sys.Fs, std.
                 yaml.push("    - more {output}/$path\n")
             }
             hp_site("/s", ["a", "b"], yaml)?
-            let opts = SiteArgs { root: "/s", json: false, drafts: false, out: .None, port: 1u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: true }
+            let opts = SiteArgs { root: "/s", json: false, drafts: false, out: .None, port: 1u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: true, publish: false }
             let end = build_with_hooks(opts)?
             let ok = true
             let bad = false
@@ -307,7 +307,7 @@ test "hooks: a command is in no output, whatever templates print, across seeds (
                 let phase = if t.roll(2u64) == 0u64 { "before_build" } else { "after_build" }
                 hp_site("/s", ["a"], "hooks:\n  $phase:\n    - say 'zebra ${t.roll(9u64)}'\n")?
                 write_text_file("/s", "templates/page.html", template)?
-                let opts = SiteArgs { root: "/s", json: false, drafts: false, out: .None, port: 1u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: true }
+                let opts = SiteArgs { root: "/s", json: false, drafts: false, out: .None, port: 1u16, no_open: false, strict: false, host: .None, names: Vec.new(), hooks: true, publish: false }
                 build_with_hooks(opts)? is .Built(_, _) && !hk_found("/s/public", "zebra") && hk_text("/ran").contains("zebra")
             }
             assert held ?? false

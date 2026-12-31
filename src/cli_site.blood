@@ -181,13 +181,19 @@ priv fn open_browser(url: str) needs { std.sys.Process, std.sys.Env } {
 }
 
 priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.sys.Signals, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Poll, std.tasks.Tasks } {
+    // What the editor itself starts to publish.
+    if args.len() == 2u64 && args[0] == "--publish-job" { return cmd_publish_job(args[1]) }
     let opts = try { cli_parse_site_args(args, "edit")? } catch { CliUsageError { message } => return cli_usage_error(message) }
     let json = opts.json
     try {
         // `Preview.open` says what is wrong with settings that can't be read.
         let cfg: Option<SiteConfig> = try { .Some(load_config(opts.root)?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None, yaml.Error { .. } => .None }
         let hooks = if cfg is .Some(c) { open_live_hooks(opts, c)? } else { no_live_hooks() }
-        // After the question, so that Ctrl+C answers it too.
+        let publish = match open_publishing(opts.root, opts.publish, json)? {
+            .Ok(found) => found.clone(),
+            .Err(why) => return cli_fail(json, why),
+        }
+        // After the questions, so that Ctrl+C answers them too.
         let early = Vec.new_linear<std.sys.SignalWatcher>()
         defer early.drain_with { move w => std.sys.Signals.close(move w) ?? () }
         // Also without hooks: what is in the temporary folder goes when somebody stops the editor.
@@ -202,6 +208,8 @@ priv fn cmd_edit(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Random, std.
         site.hooks.log = "${tmp.path()}/output"
         site.history = open_history(opts.root)
         site.trial.dir = "${tmp.path()}/update"
+        site.publish = publish
+        site.publish.dir = "${tmp.path()}/publish"
         let plan = plan_listening("edit", opts.host, opts.names, opts.port)?
         let sign_in = plan.access.always
         if json && sign_in && !plan.own_token { return cli_fail(json, "with --json, set the sign-in token in REDPEN_TOKEN or REDPEN_TOKEN_FILE") }

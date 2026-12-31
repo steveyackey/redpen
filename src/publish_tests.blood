@@ -1,0 +1,300 @@
+/// Publishing with real Git, and with folders as remotes. The ids are from the plan in the pull request.
+namespace redpen
+
+/// A repository `work` with the site of `pv_site` in `folder`, pushed to `online.git`, and `other`, somebody else's copy.
+struct PubDesk {
+    at: str
+    root: str
+    env: Vec<str>
+}
+
+/// Run Git by hand in `dir`, and return what it says.
+priv fn pb_git(d: PubDesk, dir: str, line: str) -> str needs { std.sys.Process } {
+    match git(git_host("${d.at}/$dir", d.env), line.split(" ")) { .Ok(text) => text.trim().clone(), .Err(why) => "error: $why" }
+}
+
+priv fn pb_open(at: str, path: str, folder: str) -> PubDesk needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Env.TestControl } fails { std.sys.IoError } {
+    hk_env(at, path)?
+    let d = PubDesk { at: at.clone(), root: "$at/work$folder", env: ["PATH=$path", "HOME=$at", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=$at/gitconfig"] }
+    std.sys.write_text("$at/gitconfig", "[user]\n\tname = T\n\temail = t@t.example\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n")?
+    for dir in ["online.git", "work"] { std.sys.Fs.make_dir_all("$at/$dir")? }
+    let _ = pb_git(d, "online.git", "init --quiet --bare")
+    let _ = pb_git(d, "work", "init --quiet")
+    pv_site(d.root)?
+    write_text_file("$at/work", "README", "By hand.\n")?
+    write_text_file("$at/work", ".gitignore", "public/\nsecret.txt\n")?
+    let _ = pb_git(d, "work", "add --all")
+    let _ = pb_git(d, "work", "commit --quiet --message start")
+    let _ = pb_git(d, "work", "remote add origin $at/online.git")
+    let _ = pb_git(d, "work", "push --quiet --set-upstream origin main")
+    let _ = pb_git(d, "", "clone --quiet online.git other")
+    pb_allow(d)?
+    d
+}
+
+priv fn pb_allow(d: PubDesk) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    if git_place(git_host(d.root, d.env)) is .Ok(at) { assert approve(d.root, PUBLISH_APPROVAL, place_value(at))? is .Some(_) } else { assert false }
+}
+
+priv fn pb_run(d: PubDesk, seen: str) -> PublishEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${d.at}/job")?
+    let cfg = load_config(d.root) catch { _ => default_config() }
+    publish_site(d.root, d.env, cfg, TemplateSet.new(), seen, "${d.at}/job")?
+}
+
+priv fn pb_list(d: PubDesk) -> PublishList needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    match pb_run(d, "")? {
+        .Listed(list) => list.clone(),
+        end => {
+            assert value_json(Value.Map(end_value(end))) == "a list"
+            PublishList { files: Vec.new(), others: Vec.new(), prefix: "" }
+        },
+    }
+}
+
+/// List, and publish that. Returns the end as the editor gets it.
+priv fn pb_go(d: PubDesk) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    value_json(Value.Map(end_value(pb_run(d, list_token(pb_list(d)?))?)))
+}
+
+priv fn pb_shown(list: PublishList) -> str {
+    let out: Vec<str> = Vec.new()
+    for f in list.files { out.push("${f.state} ${f.path}") }
+    for path in list.others { out.push("+ $path") }
+    std.text.join(out, "\n")
+}
+
+/// Somebody else changes a file and puts it online.
+priv fn pb_other(d: PubDesk, path: str, text: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let _ = pb_git(d, "other", "pull --quiet")
+    write_text_file("${d.at}/other", path, text)?
+    let _ = pb_git(d, "other", "add --all")
+    let _ = pb_git(d, "other", "commit --quiet --message theirs")
+    assert !pb_git(d, "other", "push --quiet").starts_with("error")
+}
+
+/// Where programs are, or nothing where there is no Git, such as where a package is built.
+priv fn pb_path() -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    let path = std.sys.Env.var("PATH") ?? ""
+    if git(git_host("", ["PATH=$path"]), ["--version"]) is .Err(_) { .None } else { .Some(path) }
+}
+
+test "publish: what was listed goes online, and nothing else (PA1, PN1, PN2)" {
+    provide { std.sys.Host } {
+        for folder in ["", "/sites/one"] {
+            let .Some(path) = pb_path() else { return }
+            let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
+            defer std.r#test.TempDir.close_quiet(move disk)
+            let at = std.sys.Fs.resolve(disk.path())?
+            provide { std.sys.Env.Test } {
+                let d = pb_open(at, path, folder)?
+                let config = hk_text("${d.at}/work/.git/config")
+                let first = pb_git(d, "work", "rev-parse HEAD")
+                assert pb_shown(pb_list(d)?).is_empty() && pb_go(d)? == "{\"end\":\"online\"}"
+                write_text_file(d.root, "content/posts/p1.md", "---\ntitle: \"Post “1”\"\n---\n\nNew words.\n")?
+                write_text_file(d.root, "content/posts/-odd *name ü.md", "---\ntitle: Odd\n---\n\nx\n")?
+                write_text_file(d.root, "static/images/a.svg", "<svg/>")?
+                std.sys.Fs.remove("${d.root}/content/posts/p2.md")?
+                // Work of somebody's own, in every state that Git knows.
+                write_text_file("${d.at}/work", "README", "Changed by hand.\n")?
+                write_text_file("${d.at}/work", "staged.txt", "staged\n")?
+                let _ = pb_git(d, "work", "add staged.txt")
+                write_text_file("${d.at}/work", "staged.txt", "and changed again\n")?
+                for path in ["junk.txt", "secret.txt", "public/index.html", "$EDIT_TRASH/content/posts/old.md"] { write_text_file(d.root, path, "no\n")? }
+                let list = pb_list(d)?
+                assert pb_shown(list) == "new content/posts/-odd *name ü.md\nchanged content/posts/p1.md\ngone content/posts/p2.md\nnew static/images/a.svg"
+                assert pb_go(d)? == "{\"end\":\"online\"}"
+                assert pb_git(d, "online.git", "log --format=%s main") == "Add “Odd” and 3 more files\nstart"
+                let prefix = if folder.is_empty() { "" } else { "sites/one/" }
+                assert paths_or_none(git_paths(git_host("${d.at}/online.git", d.env), ["diff", "--name-only", "--no-renames", "-z", first, "main"])) == ["${prefix}content/posts/-odd *name ü.md", "${prefix}content/posts/p1.md", "${prefix}content/posts/p2.md", "${prefix}static/images/a.svg"]
+                assert pb_git(d, "work", "show :staged.txt") == "staged" && hk_text("${d.at}/work/staged.txt") == "and changed again\n"
+                assert pb_git(d, "work", "diff --cached --name-only") == "staged.txt" && pb_git(d, "work", "diff --name-only") == "README\nstaged.txt"
+                assert hk_text("${d.at}/work/.git/config") == config
+                assert pb_shown(pb_list(d)?).is_empty()
+                // Something else than what somebody saw doesn't go online.
+                let seen = list_token(pb_list(d)?)
+                write_text_file(d.root, "content/posts/p3.md", "---\ntitle: P3\n---\n\nz\n")?
+                let head = pb_git(d, "work", "rev-parse HEAD")
+                assert pb_run(d, "x$seen")? is .Moved && pb_run(d, seen)? is .Moved && pb_git(d, "work", "rev-parse HEAD") == head
+            }
+        }
+    }
+}
+
+test "publish: commits made by hand are listed, whatever the settings of Git (PN2)" {
+    provide { std.sys.Host } {
+        let .Some(path) = pb_path() else { return }
+        let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
+        defer std.r#test.TempDir.close_quiet(move disk)
+        let at = std.sys.Fs.resolve(disk.path())?
+        provide { std.sys.Env.Test } {
+            let d = pb_open(at, path, "/sites/one")?
+            std.sys.write_text("${d.at}/gitconfig", "${hk_text("${d.at}/gitconfig")}[diff]\n\trelative = true\n\trenames = copies\n\tnoprefix = true\n\texternal = false\n[core]\n\tquotepath = true\n[push]\n\tdefault = matching\n\tfollowTags = true\n[color]\n\tui = always\n[status]\n\tshowUntrackedFiles = no\n")?
+            write_text_file("${d.at}/work", "README", "Committed by hand.\n")?
+            write_text_file(d.root, "content/posts/p1.md", "---\ntitle: One\n---\n\nBy hand.\n")?
+            let _ = pb_git(d, "work", "commit --quiet --all --message hand")
+            let _ = pb_git(d, "work", "tag --annotate --message t mine")
+            let _ = pb_git(d, "work", "branch side")
+            write_text_file(d.root, "content/posts/ü.md", "---\ntitle: U\n---\n\nx\n")?
+            assert pb_shown(pb_list(d)?) == "changed content/posts/p1.md\nnew content/posts/ü.md\n+ README"
+            assert pb_go(d)? == "{\"end\":\"online\"}"
+            assert pb_git(d, "online.git", "for-each-ref --format=%(refname)") == "refs/heads/main"
+            assert pb_git(d, "online.git", "log --format=%s main") == "Add “U”\nhand\nstart"
+        }
+    }
+}
+
+test "publish: what others put online comes first, and nothing of theirs or yours is lost (PF1)" {
+    provide { std.sys.Host } {
+        let .Some(path) = pb_path() else { return }
+        let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
+        defer std.r#test.TempDir.close_quiet(move disk)
+        let at = std.sys.Fs.resolve(disk.path())?
+        provide { std.sys.Env.Test } {
+            let d = pb_open(at, path, "")?
+            let p1 = "---\ntitle: Post 1\n---\n\nFirst.\n\nSecond.\n\nThird.\n"
+            pb_other(d, "content/posts/p1.md", p1)?
+            write_text_file(d.root, "content/posts/p2.md", "---\ntitle: Mine\n---\n\nMine.\n")?
+            assert pb_go(d)? == "{\"end\":\"joined\",\"files\":[\"content/posts/p1.md\"]}"
+            assert hk_text("${d.root}/content/posts/p1.md") == p1 && !pb_git(d, "online.git", "log --format=%s main").contains("Mine")
+            assert pb_shown(pb_list(d)?) == "changed content/posts/p2.md" && pb_go(d)? == "{\"end\":\"online\"}"
+            // Two paragraphs that stand together are two places for redpen, and one for Git.
+            pb_other(d, "content/posts/p1.md", p1.replace("Second.", "Second, theirs."))?
+            write_text_file(d.root, "content/posts/p1.md", p1.replace("First.", "First, mine.").replace("Third.", "Third, mine."))?
+            assert pb_go(d)? == "{\"end\":\"joined\",\"files\":[\"content/posts/p1.md\"]}"
+            let both = "---\ntitle: Post 1\n---\n\nFirst, mine.\n\nSecond, theirs.\n\nThird, mine.\n"
+            assert hk_text("${d.root}/content/posts/p1.md") == both && pb_go(d)? == "{\"end\":\"online\"}"
+            // The same paragraph: nobody but a person can say.
+            pb_other(d, "content/posts/p1.md", both.replace("First, mine.", "First, theirs."))?
+            let mine = both.replace("First, mine.", "First, better.")
+            write_text_file(d.root, "content/posts/p1.md", mine)?
+            write_text_file("${d.at}/work", "README", "Not committed.\n")?
+            let online = pb_git(d, "online.git", "rev-parse main")
+            assert pb_go(d)? == "{\"end\":\"clash\",\"files\":[\"content/posts/p1.md\"]}"
+            assert hk_text("${d.root}/content/posts/p1.md") == mine && hk_text("${d.at}/work/README") == "Not committed.\n"
+            assert pb_git(d, "work", "status --porcelain") == "M README" && pb_git(d, "online.git", "rev-parse main") == online
+            // Every commit is still there, in the order in which it was made.
+            let _ = pb_git(d, "work", "fetch --quiet")
+            assert pb_git(d, "work", "merge-base --is-ancestor origin/main~1 main").is_empty()
+        }
+    }
+}
+
+test "publish: a refused push, a cut line, and a hook that says no (PF2)" {
+    if std.os.windows() { return }
+    provide { std.sys.Host } {
+        let .Some(path) = pb_path() else { return }
+        let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
+        defer std.r#test.TempDir.close_quiet(move disk)
+        let at = std.sys.Fs.resolve(disk.path())?
+        provide { std.sys.Env.Test } {
+            let d = pb_open(at, path, "")?
+            write_text_file(d.root, "content/posts/p1.md", "---\ntitle: One\n---\n\nx\n")?
+            write_text_file("${d.at}/online.git", "hooks/pre-receive", "#!/bin/sh\necho Only on Mondays.\nexit 1\n")?
+            hk_shell(d.at, "chmod +x online.git/hooks/pre-receive")
+            let refused = pb_go(d)?
+            assert refused.contains("\"end\":\"kept\"") && refused.contains("Only on Mondays.")
+            std.sys.Fs.remove("${d.at}/online.git/hooks/pre-receive")?
+            hk_shell(d.at, "mv online.git away.git")
+            assert pb_go(d)?.contains("\"end\":\"kept\"")
+            hk_shell(d.at, "mv away.git online.git")
+            // It is committed once, and goes online with the next try.
+            assert pb_shown(pb_list(d)?) == "changed content/posts/p1.md" && pb_go(d)? == "{\"end\":\"online\"}"
+            assert pb_git(d, "online.git", "log --format=%s main") == "Update “One”\nstart"
+
+            write_text_file("${d.at}/work", ".git/hooks/pre-commit", "#!/bin/sh\necho Spelling.\nexit 1\n")?
+            hk_shell(d.at, "chmod +x work/.git/hooks/pre-commit")
+            write_text_file(d.root, "content/posts/p1.md", "---\ntitle: One\n---\n\ny\n")?
+            write_text_file(d.root, "content/posts/new.md", "---\ntitle: New\n---\n\ny\n")?
+            let before = pb_git(d, "work", "status --porcelain")
+            let failed = pb_go(d)?
+            assert failed.contains("\"end\":\"failed\"") && failed.contains("Spelling.") && pb_git(d, "work", "status --porcelain") == before
+        }
+    }
+}
+
+test "publish: only the folder, branch, and remote that were allowed (PN1)" {
+    provide { std.sys.Host } {
+        let .Some(path) = pb_path() else { return }
+        let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
+        defer std.r#test.TempDir.close_quiet(move disk)
+        let at = std.sys.Fs.resolve(disk.path())?
+        provide { std.sys.Env.Test } {
+            let d = pb_open(at, path, "")?
+            write_text_file(d.root, "content/posts/p1.md", "---\ntitle: One\n---\n\nx\n")?
+            let head = pb_git(d, "work", "rev-parse HEAD")
+            for (change, back) in [
+                ("remote set-url --push origin ${d.at}/other", "remote set-url --push origin ${d.at}/online.git"),
+                ("switch --quiet --create side --track origin/main", "switch --quiet main"),
+                ("config branch.main.merge refs/heads/live", "config branch.main.merge refs/heads/main"),
+            ] {
+                let _ = pb_git(d, "work", change)
+                assert pb_run(d, "")? is .Failed(_) && pb_run(d, "x")? is .Failed(_)
+                let _ = pb_git(d, "work", back)
+            }
+            assert pb_shown(pb_list(d)?) == "changed content/posts/p1.md" && pb_git(d, "work", "rev-parse HEAD") == head
+            // States that somebody has to end first.
+            let _ = pb_git(d, "work", "switch --quiet --detach")
+            assert pb_run(d, "")? is .Failed(why) && why.contains("not on a branch")
+            let _ = pb_git(d, "work", "switch --quiet main")
+            let _ = pb_git(d, "work", "branch --unset-upstream")
+            assert pb_run(d, "")? is .Failed(why) && why.contains("git push -u origin main")
+            assert git_place(git_host(d.at, d.env)) is .Err(why) && why.contains("not in a Git repository")
+        }
+    }
+}
+
+test "publish: without a yes in the terminal no program starts (PN1)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, HookPlay, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/settings")
+        hk_site("/s", "")?
+        assert open_publishing("/s", false, false)? is .Ok(p) && !p.on && p.message.is_empty()
+        let p = Preview.open("/s", true)
+        assert ed_call(mut p, "POST", "/_redpen/api/publish", "{\"token\":\"x\",\"on\":true}").0 == 409u16 && !p.publish.asked
+        assert !std.sys.Fs.exists("/ran")?
+    }
+}
+
+test "publish: an address is shown without the password in it" {
+    assert shown_url("https://me:pass@example.com/a@b.git") == "https://example.com/a@b.git"
+    assert shown_url("git@github.com:me/site.git\nhttps://x/y") == "git@github.com:me/site.git, https://x/y"
+}
+
+test "publish: whatever is changed, staged, or committed, only the site goes, and all of it (PA1, PN2)" (seed: u64) {
+    provide { std.sys.Host } {
+        let .Some(path) = pb_path() else { return }
+        let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
+        defer std.r#test.TempDir.close_quiet(move disk)
+        let at = std.sys.Fs.resolve(disk.path())?
+        provide { std.sys.Env.Test } {
+            let d = pb_open(at, path, "")?
+            let dice = Dice { state: seed + 1u64 }
+            let site = ["content/posts/p1.md", "content/posts/p2.md", "content/pages/about.md", "content/posts/new.md", "static/style.css", "site.yaml"]
+            let outside = ["README", "notes.txt", "src/tool.js"]
+            for _ in 0..2 {
+                for i in 0..dice.roll(12u64) {
+                    let path = if dice.roll(3u64) == 0u64 { dice.pick(outside) } else { dice.pick(site) }
+                    match dice.roll(6u64) {
+                        0u64 => { if path != "site.yaml" { std.sys.Fs.remove("${d.at}/work/$path") ?? () } },
+                        1u64 => { let _ = pb_git(d, "work", "add --all -- $path") },
+                        2u64 => { let _ = pb_git(d, "work", "commit --quiet --message hand") },
+                        3u64 => { let _ = pb_git(d, "work", "rm --quiet --cached -- $path") },
+                        _ => { write_text_file("${d.at}/work", path, "title: T$i${dice.roll(4u64)}\n")? },
+                    }
+                }
+                let held: Vec<str> = Vec.new()
+                for path in outside { held.push("${pb_git(d, "work", "show :$path")}|${hk_text("${d.at}/work/$path")}") }
+                let list = pb_list(d)?
+                assert pb_go(d)? == "{\"end\":\"online\"}"
+                // The site online is the site here.
+                for path in site {
+                    let there = git(git_host("${d.at}/online.git", d.env), ["show", "main:$path"])
+                    assert if std.sys.Fs.exists("${d.at}/work/$path")? { there is .Ok(text) && text == hk_text("${d.at}/work/$path") } else { there is .Err(_) }
+                }
+                for i in 0..outside.len() { assert "${pb_git(d, "work", "show :${outside[i]}")}|${hk_text("${d.at}/work/${outside[i]}")}" == held[i] }
+                assert pb_git(d, "online.git", "rev-parse main") == pb_git(d, "work", "rev-parse main") && pb_shown(pb_list(d)?).is_empty()
+                for path in list.others { assert outside.any({ one => one == path }) }
+            }
+        }
+    }
+}

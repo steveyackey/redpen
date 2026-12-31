@@ -1,0 +1,324 @@
+/// Putting a site online through Git, for the editor.
+///
+/// redpen commits only the files it listed, pushes one branch, and never forces. Nothing here runs before
+/// somebody allowed it in a terminal, for one folder, branch, and remote.
+namespace redpen
+
+const PUBLISH_APPROVAL: str = "publish"
+
+/// How Git is called: from `dir`, with nothing that could ask a question.
+struct GitHost {
+    dir: str
+    env: Vec<str>
+}
+
+priv fn git_host(dir: str, env: [str]) -> GitHost {
+    // The messages are read, so they stay in English.
+    let out: Vec<str> = ["LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true"]
+    for one in env {
+        // The folder decides which repository this is, also when redpen was started by a hook of another one.
+        if ["LC_ALL=", "LANGUAGE=", "GIT_TERMINAL_PROMPT=", "GIT_EDITOR=", "GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_PREFIX="].any({ name => one.starts_with(name) }) { continue }
+        out.push(one.clone())
+    }
+    GitHost { dir: dir.clone(), env: out }
+}
+
+/// `g`, with an SSH that fails instead of asking for a password where nobody would see the question.
+priv fn quiet_ssh(g: GitHost) -> GitHost needs { std.sys.Process } {
+    let out = g.clone()
+    if !g.env.any({ one => one.starts_with("GIT_SSH=") || one.starts_with("GIT_SSH_COMMAND=") }) && git_line(g, ["config", "--get", "core.sshCommand"]).is_empty() { out.env.push("GIT_SSH_COMMAND=ssh -o BatchMode=yes") }
+    out
+}
+
+/// Run Git. Returns what it printed, or what it says is wrong.
+priv fn git(g: GitHost, args: [str]) -> Result<str, str> needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    for a in ["--no-pager", "--literal-pathspecs"] { std.sys.arg(mut cmd, a) }
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd.cwd = g.dir.clone()
+    cmd.env = .Some(g.env.clone())
+    try { .Ok(std.sys.Process.run(cmd)?.stdout) } catch {
+        std.sys.Nonzero { output } => .Err("${output.stderr}\n${output.stdout}".trim().clone()),
+        std.sys.IoError { kind, .. } => .Err(if kind == .NotFound { "Git is not installed." } else { "Git does not start: ${kind.message()}" }),
+    }
+}
+
+priv fn git_line(g: GitHost, args: [str]) -> str needs { std.sys.Process } { if git(g, args) is .Ok(text) { text.trim().clone() } else { "" } }
+
+/// Paths that Git printed with `-z`.
+priv fn git_paths(g: GitHost, args: [str]) -> Result<Vec<str>, str> needs { std.sys.Process } {
+    match git(g, args) {
+        .Err(why) => .Err(why.clone()),
+        .Ok(text) => {
+            let out: Vec<str> = Vec.new()
+            for path in text.split("\u{0}") { if !path.is_empty() { out.push(path.clone()) } }
+            .Ok(out)
+        },
+    }
+}
+
+priv fn paths_or_none(found: Result<Vec<str>, str>) -> Vec<str> { if found is .Ok(paths) { paths.clone() } else { Vec.new() } }
+
+// ---- Where to --------------------------------------------------------------
+
+/// What an approval is for.
+@derive(Eq)
+struct GitPlace {
+    /// The folder of the repository.
+    top: str
+    branch: str
+    remote: str
+    /// The branch there, such as `refs/heads/main`.
+    to: str
+    /// The remote branch as Git knows it here, such as `refs/remotes/origin/main`.
+    upstream: str
+    url: str
+}
+
+/// The place that the branch of now goes to, or what somebody has to do first.
+priv fn git_place(g: GitHost) -> Result<GitPlace, str> needs { std.sys.Process } {
+    let top = match git(g, ["rev-parse", "--show-toplevel"]) {
+        .Ok(text) => text.trim().clone(),
+        .Err(why) => return .Err(if why.contains("not a git repository") { "this folder is not in a Git repository" } else { why.clone() }),
+    }
+    let branch = git_line(g, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+    if branch.is_empty() { return .Err("Git is not on a branch. Change to one with `git switch`") }
+    let found = git_line(g, ["for-each-ref", "--format=%(upstream:remotename)%09%(upstream:remoteref)%09%(upstream)", "refs/heads/$branch"]).split("\t")
+    if found.len() < 3u64 || found[0].is_empty() || found[0] == "." || found[1].is_empty() { return .Err("the branch `$branch` was never pushed. Run `git push -u origin $branch` once") }
+    let url = match git(g, ["remote", "get-url", "--push", "--all", found[0].clone()]) {
+        .Ok(text) => text.trim().clone(),
+        .Err(why) => return .Err(why.clone()),
+    }
+    .Ok(GitPlace { top: top, branch: branch, remote: found[0].clone(), to: found[1].clone(), upstream: found[2].clone(), url: url })
+}
+
+priv fn place_value(at: GitPlace) -> str { "${at.top}\n${at.branch}\n${at.remote}\n${at.to}\n${at.url}" }
+
+/// The address of the remote without a name or a password in it.
+priv fn shown_url(url: str) -> str {
+    let lines: Vec<str> = Vec.new()
+    for line in url.split("\n") {
+        let start = if line.contains("://") { (line.find("://") ?? 0u64) + 3u64 } else { 0u64 }
+        let rest = line[start..line.len()]
+        let end = rest.find("/") ?? rest.len()
+        let host = if start > 0u64 && rest[0u64..end].contains("@") { rest[(rest[0u64..end].rfind("@") ?? 0u64) + 1u64..rest.len()].clone() } else { rest.clone() }
+        lines.push("${line[0u64..start]}$host")
+    }
+    std.text.join(lines, ", ")
+}
+
+/// Whether somebody was asked at all. Until then Git is not even looked at.
+priv fn has_approval(root: str, kind: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let .Some((file, _)) = approval_file(root)? else { return false }
+    approval_entries(file).any({ e => value_str_or(e, "kind", "") == kind })
+}
+
+// ---- What would go online --------------------------------------------------
+
+struct PublishFile {
+    /// From the folder of the site.
+    path: str
+    /// `new`, `changed`, or `gone`, compared with what is online.
+    state: str
+    /// Whether it still has to be committed.
+    open: bool
+    /// Whether Git doesn't know the file yet.
+    unknown: bool
+}
+
+struct PublishList {
+    files: Vec<PublishFile>
+    /// Files outside the site's content that somebody committed by hand. They go along.
+    others: Vec<str>
+    /// The folder of the site in the repository, with a slash at the end, or empty.
+    prefix: str
+}
+
+/// Changes with every change of what would go online.
+priv fn list_token(list: PublishList) -> str {
+    let out = ""
+    for f in list.files { out.push("${f.state} ${f.path}\u{0}") }
+    for path in list.others { out.push("+ $path\u{0}") }
+    source_hash(out)
+}
+
+/// The files and folders of the site that redpen commits.
+priv fn is_site_file(cfg: SiteConfig, path: str) -> bool {
+    if path == "site.yaml" { return true }
+    if path.starts_with("$EDIT_TRASH/") { return false }
+    for dir in ["content", cfg.posts_dir.clone(), cfg.pages_dir.clone(), cfg.docs_dir.clone(), cfg.static_dir.clone(), cfg.templates_dir.clone()] {
+        if !dir.is_empty() && path.starts_with("${dir}/") { return true }
+    }
+    false
+}
+
+/// What is different from what is online, as far as this computer knows.
+priv fn publish_list(g: GitHost, at: GitPlace, cfg: SiteConfig) -> Result<PublishList, str> needs { std.sys.Process } {
+    for name in ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
+        if git(g, ["rev-parse", "--quiet", "--verify", name.clone()]) is .Ok(_) { return .Err("Git is in the middle of a merge. Finish it in a terminal, or go back with `git merge --abort`") }
+    }
+    let base = git_line(g, ["merge-base", "HEAD", at.upstream.clone()])
+    if base.is_empty() { return .Err("`${at.branch}` has nothing in common with what is online. Run `git fetch` in a terminal, and look at it there") }
+    let prefix = git_line(g, ["rev-parse", "--show-prefix"])
+    // `--no-relative`, because a setting can leave out what is above the folder of the site.
+    let named = match git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--no-relative", "--name-status", "-z", base.clone(), "--"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+    let open = match git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--no-relative", "--name-only", "-z", "HEAD", "--"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+    let done = match git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--no-relative", "--name-only", "-z", base.clone(), "HEAD", "--"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+    let unknown = match git_paths(g, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"]) { .Ok(v) => v.clone(), .Err(why) => return .Err(why.clone()) }
+
+    let states: Map<str, str> = Map.new()
+    let i: u64 = 0u64
+    while i + 1u64 < named.len() {
+        states.insert(named[i + 1u64].clone(), if named[i] == "D" { "gone" } else if named[i] == "A" { "new" } else { "changed" })
+        i += 2u64
+    }
+    let is_open: Set<str> = Set.new()
+    for path in open {
+        is_open.insert(path.clone())
+        if !states.contains(path) { states.insert(path.clone(), "changed") }
+    }
+    let is_unknown: Set<str> = Set.new()
+    for path in unknown {
+        is_open.insert(path.clone())
+        is_unknown.insert(path.clone())
+        if states.lookup(path) is .None || states.lookup(path) == .Some("gone") { states.insert(path.clone(), if states.contains(path) { "changed" } else { "new" }) }
+    }
+    let is_done: Set<str> = Set.new()
+    for path in done { is_done.insert(path.clone()) }
+
+    let list = PublishList { files: Vec.new(), others: Vec.new(), prefix: prefix.clone() }
+    let paths = states.keys()
+    paths.sort()
+    for path in paths {
+        let ours = path.starts_with(prefix) && is_site_file(cfg, path[prefix.len()..path.len()])
+        if ours { list.files.push(PublishFile { path: path[prefix.len()..path.len()].clone(), state: states.lookup(path) ?? "", open: is_open.contains(path), unknown: is_unknown.contains(path) }) } else if is_done.contains(path) { list.others.push(path.clone()) }
+    }
+    .Ok(list)
+}
+
+// ---- Doing it --------------------------------------------------------------
+
+/// How publishing ended.
+enum PublishEnd {
+    /// Nothing was done yet: this would go online.
+    Listed(PublishList)
+    Online
+    /// Something else would go online than what somebody saw.
+    Moved
+    /// Others were faster. Their files are here now, and nothing of this went online.
+    Joined(Vec<str>)
+    /// Others changed the same text in these files. Everything here is as it was.
+    Clash(Vec<str>)
+    /// Committed, and not online.
+    Kept(str)
+    /// Nothing was changed.
+    Failed(str)
+}
+
+/// The lines of `text` that say something, at most the last ten. `To` and `Done` are what a push says around the reason.
+priv fn last_lines(text: str) -> str {
+    let lines: Vec<str> = Vec.new()
+    for line in text.split("\n") { if !line.trim().is_empty() && !line.starts_with("hint:") && !line.starts_with("To ") && line.trim() != "Done" { lines.push(line.clone()) } }
+    let from = if lines.len() > 10u64 { lines.len() - 10u64 } else { 0u64 }
+    std.text.join(lines.slice(from, lines.len()), "\n")
+}
+
+/// What the commit says, such as `Update “Hello” and 2 more files`.
+priv fn publish_message(root: str, list: PublishList) -> str needs { std.sys.Fs } {
+    let open: Vec<PublishFile> = Vec.new()
+    for f in list.files { if f.open { open.push(f.clone()) } }
+    if open.is_empty() { return "Update the site" }
+    let first = open[0u64].clone()
+    for f in open {
+        if f.path.ends_with(".md") {
+            first = f.clone()
+            break
+        }
+    }
+    let name = first.path.clone()
+    // One line, whatever a title holds.
+    let title: str = try { value_str_or(split_frontmatter(std.sys.Fs.read_text("$root/${first.path}")?)?.data, "title", "") } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "", yaml.Error { .. } => "" }
+    title = title.replace("\n", " ").replace("\r", " ").trim().clone()
+    if first.path.ends_with(".md") && !title.is_empty() { name = "“$title”" }
+    let verb = if first.state == "new" { "Add" } else if first.state == "gone" { "Remove" } else { "Update" }
+    let more = open.len() - 1u64
+    "$verb $name${if more == 0u64 { "" } else if more == 1u64 { " and 1 more file" } else { " and $more more files" }}"
+}
+
+/// Commit what is open in `list`, and nothing else. What somebody staged by hand stays staged. Returns why not.
+priv fn commit_listed(g: GitHost, list: PublishList, message: str, dir: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let all = ""
+    let new = ""
+    for f in list.files {
+        if f.open { all.push("${list.prefix}${f.path}\u{0}") }
+        if f.unknown { new.push("${list.prefix}${f.path}\u{0}") }
+    }
+    if all.is_empty() { return .None }
+    // In files, because a command line has a limit.
+    std.sys.write_text("$dir/all", all)?
+    std.sys.write_text("$dir/new", new)?
+    if !new.is_empty() && git(g, ["add", "--intent-to-add", "--pathspec-from-file=$dir/new", "--pathspec-file-nul"]) is .Err(why) { return .Some(last_lines(why)) }
+    // A file that somebody took out of Git, and that is the same as before, leaves nothing to commit.
+    let changed = paths_or_none(git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--no-relative", "--name-only", "-z", "HEAD", "--"]))
+    if !list.files.any({ f => f.open && changed.contains("${list.prefix}${f.path}") }) {
+        if !new.is_empty() { let _ = git(g, ["reset", "--quiet", "--pathspec-from-file=$dir/new", "--pathspec-file-nul"]) }
+        return .None
+    }
+    let made = git(g, ["commit", "--quiet", "--only", "--message", message.clone(), "--pathspec-from-file=$dir/all", "--pathspec-file-nul"])
+    if made is .Err(why) {
+        if !new.is_empty() { let _ = git(g, ["reset", "--quiet", "--pathspec-from-file=$dir/new", "--pathspec-file-nul"]) }
+        return .Some(last_lines(why))
+    }
+    .None
+}
+
+/// Without `seen`, list what would go online. With the token of a list, commit that and push it. `root` is the
+/// site, and `dir` a folder for files of its own.
+priv fn publish_site(root: str, env: [str], cfg: SiteConfig, ts: TemplateSet, seen: str, dir: str) -> PublishEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let here = git_host(root, env)
+    let at = match git_place(here) { .Ok(found) => found.clone(), .Err(why) => return .Failed(why.clone()) }
+    if !is_approved(root, PUBLISH_APPROVAL, place_value(at))? { return .Failed(NOT_ALLOWED) }
+    let list = match publish_list(here, at, cfg) { .Ok(found) => found.clone(), .Err(why) => return .Failed(why.clone()) }
+    if seen.is_empty() { return .Listed(list) }
+    if list_token(list) != seen { return .Moved }
+    let g = quiet_ssh(git_host(at.top, env))
+    if commit_listed(g, list, publish_message(root, list), dir)? is .Some(why) { return .Failed(why) }
+    let pushed = git(g, ["push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", at.remote.clone(), "refs/heads/${at.branch}:${at.to}"])
+    if pushed is .Err(why) {
+        if why.contains("[rejected]") && (why.contains("(fetch first)") || why.contains("(non-fast-forward)")) { return bring_in(g, at, cfg, ts, list.prefix)? }
+        return .Kept(last_lines(why))
+    }
+    .Online
+}
+
+const NOT_ALLOWED: str = "the folder, the branch, or the remote is not the one that was allowed. `redpen edit --allow-publish` asks again"
+
+/// Get what others put online, and bring it together with what is here.
+priv fn bring_in(g: GitHost, at: GitPlace, cfg: SiteConfig, ts: TemplateSet, prefix: str) -> PublishEnd needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if git(g, ["fetch", "--quiet", "--no-tags", "--recurse-submodules=no", at.remote.clone(), at.to.clone()]) is .Err(why) { return .Kept(last_lines(why)) }
+    let theirs = paths_or_none(git_paths(g, ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "HEAD...FETCH_HEAD", "--"]))
+    let merged = git(g, ["merge", "--quiet", "--no-edit", "--message", "Bring in changes from ${at.remote}", "FETCH_HEAD"])
+    if merged is .Ok(_) { return .Joined(theirs) }
+    let clash = paths_or_none(git_paths(g, ["diff", "--name-only", "--diff-filter=U", "-z", "--"]))
+    let left: Vec<str> = Vec.new()
+    for path in clash { if !settle_file(g, at.top, path, prefix, cfg, ts)? { left.push(path.clone()) } }
+    if !clash.is_empty() && left.is_empty() && git(g, ["commit", "--quiet", "--no-edit"]) is .Ok(_) { return .Joined(theirs) }
+    // Nothing to go back from when Git did not begin.
+    let _ = git(g, ["merge", "--abort"])
+    if !left.is_empty() { return .Clash(left) }
+    .Kept(if merged is .Err(why) { last_lines(why) } else { "" })
+}
+
+/// Git compares lines, and redpen blocks of a page: changes to two paragraphs that stand together are none to the same text.
+priv fn settle_file(g: GitHost, top: str, path: str, prefix: str, cfg: SiteConfig, ts: TemplateSet) -> bool needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if !path.ends_with(".md") || !path.starts_with(prefix) || !is_site_file(cfg, path[prefix.len()..path.len()]) { return false }
+    let texts: Vec<str> = Vec.new()
+    for side in ["1", "2", "3"] {
+        let .Ok(text) = git(g, ["show", ":$side:$path"]) else { return false }
+        if text.contains("\u{fffd}") { return false }
+        texts.push(text.clone())
+    }
+    let .Clean(text) = merge_docs(texts[0], texts[1], texts[2], .Neither, cfg.allow_raw_html, ts) else { return false }
+    std.sys.write_text("$top/$path", text)?
+    git(g, ["add", "--", path.clone()]) is .Ok(_)
+}

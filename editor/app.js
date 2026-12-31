@@ -404,7 +404,7 @@ const app = {
     drawUndo();
   },
 
-  setDraft(draft) {
+  setDraft(draft, quiet) {
     this.published = draft ? null : this.doc.path;
     if (draft) this.set('draft', true);
     else {
@@ -412,7 +412,7 @@ const app = {
       if (this.doc.kind === 'post' && !this.doc.fields.date) this.set('date', today());
       const first = this.doc.kind === 'doc' && docsIn(this.site.docs.find((doc) => doc.path === this.doc.path)?.section).find((doc) => isIndex(doc.path) && doc.draft && doc.path !== this.doc.path);
       const { path } = this.doc;
-      toast(['Published. ', ...ONLINE('It goes'), first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''], { label: 'Undo', run: async () => {
+      if (!quiet) toast(['Published. ', ...ONLINE('It goes'), first ? ' The first page of its section, “' + first.title + '”, is still a draft.' : ''], { label: 'Undo', run: async () => {
         if (this.doc?.path !== path) await this.open(path);
         if (this.doc?.path !== path) return;
         this.setDraft(true);
@@ -1104,7 +1104,7 @@ const emptyHash = async () => (await request('hash')).hash;
 /** The page that the address bar names. */
 const addressed = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
 /** What is left to do after publishing. */
-const ONLINE = (start) => [start + ' online the next time you ', h('a', { href: 'https://use-redpen.dev/docs/guides/deploying/', target: '_blank', rel: 'noopener' }, 'build and deploy the site'), '.'];
+const ONLINE = (start) => online.on ? [start + ' online when you choose Publish.'] : [start + ' online the next time you ', h('a', { href: 'https://use-redpen.dev/docs/guides/deploying/', target: '_blank', rel: 'noopener' }, 'build and deploy the site'), '.'];
 const today = () => { const now = new Date(); return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-'); };
 
 function drawBar() {
@@ -1116,8 +1116,8 @@ function drawBar() {
   const button = $('publish');
   if (app.published !== doc?.path || doc?.fields.draft) app.published = null;
   // The button stays where it is until another page is opened. Else a second click would land on what moves there.
-  const done = !!app.published;
-  button.hidden = !doc?.fields.draft && !done;
+  const done = !!app.published && !online.on;
+  button.hidden = !online.on && !doc?.fields.draft && !done;
   button.textContent = done ? 'Published' : 'Publish';
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
@@ -1696,6 +1696,7 @@ $('redo').onclick = redoLatest;
 $('visual').onclick = () => app.setMode('visual');
 $('markdown').onclick = () => app.setMode('markdown');
 $('publish').onclick = () => {
+  if (online.on) return publishDialog();
   if (app.published) return;
   app.setDraft(false);
   drawDetails();
@@ -1759,6 +1760,7 @@ $('source').onkeydown = (event) => {
 $('status').onclick = () => openMenu([
   // Narrow windows have no room for the buttons.
   ...[['undo', undoLatest], ['redo', redoLatest]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
+  ...(!$('view').hidden && !$('view').checkVisibility() ? [{ label: 'View the page', run: () => window.open($('view').href, '_blank') }] : []),
   { label: 'Save now', hint: key('Mod+S'), run: () => app.save() },
   ...(app.doc ? [{ label: 'Earlier versions…', run: () => app.showVersions() }] : []),
   { label: app.autosave ? 'Turn autosave off' : 'Turn autosave on', run: () => {
@@ -1809,6 +1811,7 @@ try {
   await app.loadSite();
   app.version = app.site.version;
   listenOutside();
+  findPublishing();
   if (innerWidth <= 1100) document.body.classList.add('no-details');
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();

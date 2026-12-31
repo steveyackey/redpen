@@ -718,6 +718,9 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
     // The hook that runs in the background.
     let hook = Vec.new_linear<std.sys.IoChild>()
     defer hook.drain_with { move child => std.sys.IoChild.abort(move child) }
+    // The program that lists what would go online, or puts it there.
+    let job = Vec.new_linear<std.sys.IoChild>()
+    defer publish_finish(move job)
     let scanned = std.perf.now_ns()
     let served: u64 = 0u64
     let arrived: u64 = 0u64
@@ -725,6 +728,7 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
         let wait: Option<u64> = if stream_count(open) > 0u64 { .Some(TOUCHED_EVERY_NS) } else if !wakes { .Some(250000000u64) } else if has_arriving(open) { .Some(1000000000u64) } else { .None }
         let hooks_need: Option<u64> = if live { hooks_wait(source.site.hooks) } else { .None }
         if hooks_need is .Some(most) { wait = .Some(std.num.min(wait ?? most, most)) }
+        if publish_wait(source.site.publish) is .Some(most) { wait = .Some(std.num.min(wait ?? most, most)) }
         let _ = std.sys.Poll.wait(mut poller, mut events, wait)?
         // Windows has no descriptor that wakes the loop for a signal.
         if !wakes && std.sys.Signals.try_recv(stop)? is .Some(_) { return }
@@ -741,6 +745,7 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
             }
             let news = source.site.hooks.news
             if source.site.hooks.on { hooks_step(mut source.site, mut hook, std.perf.now_ns()) } else { hold_new_commands(mut source.site) }
+            publish_step(mut source.site, mut job)
             if source.site.hooks.news != news { announce(source.site, boot, mut poller, mut fds, mut open, "hooks") }
         }
         for ev in events {
