@@ -38,7 +38,7 @@ priv fn pb_allow(d: PubDesk) needs { std.sys.Fs, std.sys.Env, std.sys.Process } 
 
 priv fn pb_run(d: PubDesk, seen: str) -> PublishEnd needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("${d.at}/job")?
-    let cfg = load_config(d.root) catch { _ => default_config() }
+    let cfg = load_config(d.root) catch { std.Malformed { .. } => default_config(), yaml.Error { .. } => default_config(), _ => ? }
     publish_site(d.root, d.env, cfg, TemplateSet.new(), seen, "${d.at}/job")?
 }
 
@@ -82,7 +82,11 @@ priv fn pb_path() -> Option<str> needs { std.sys.Env, std.sys.Process } {
 test "publish: what was listed goes online, and nothing else (PA1, PN1, PN2)" {
     provide { std.sys.Host } {
         for folder in ["", "/sites/one"] {
-            let .Some(path) = pb_path() else { return }
+            let .Some(path) = pb_path() else {
+            // Without Git, nothing is offered.
+            assert git_place(git_host(".", ["PATH="])) is .Err(_)
+            return
+        }
             let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
             defer std.r#test.TempDir.close_quiet(move disk)
             let at = std.sys.Fs.resolve(disk.path())?
@@ -123,7 +127,11 @@ test "publish: what was listed goes online, and nothing else (PA1, PN1, PN2)" {
 
 test "publish: commits made by hand are listed, whatever the settings of Git (PN2)" {
     provide { std.sys.Host } {
-        let .Some(path) = pb_path() else { return }
+        let .Some(path) = pb_path() else {
+            // Without Git, nothing is offered.
+            assert git_place(git_host(".", ["PATH="])) is .Err(_)
+            return
+        }
         let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
         defer std.r#test.TempDir.close_quiet(move disk)
         let at = std.sys.Fs.resolve(disk.path())?
@@ -146,7 +154,11 @@ test "publish: commits made by hand are listed, whatever the settings of Git (PN
 
 test "publish: what others put online comes first, and nothing of theirs or yours is lost (PF1)" {
     provide { std.sys.Host } {
-        let .Some(path) = pb_path() else { return }
+        let .Some(path) = pb_path() else {
+            // Without Git, nothing is offered.
+            assert git_place(git_host(".", ["PATH="])) is .Err(_)
+            return
+        }
         let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
         defer std.r#test.TempDir.close_quiet(move disk)
         let at = std.sys.Fs.resolve(disk.path())?
@@ -183,7 +195,11 @@ test "publish: what others put online comes first, and nothing of theirs or your
 test "publish: a refused push, a cut line, and a hook that says no (PF2)" {
     if std.os.windows() { return }
     provide { std.sys.Host } {
-        let .Some(path) = pb_path() else { return }
+        let .Some(path) = pb_path() else {
+            // Without Git, nothing is offered.
+            assert git_place(git_host(".", ["PATH="])) is .Err(_)
+            return
+        }
         let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
         defer std.r#test.TempDir.close_quiet(move disk)
         let at = std.sys.Fs.resolve(disk.path())?
@@ -215,7 +231,11 @@ test "publish: a refused push, a cut line, and a hook that says no (PF2)" {
 
 test "publish: only the folder, branch, and remote that were allowed (PN1)" {
     provide { std.sys.Host } {
-        let .Some(path) = pb_path() else { return }
+        let .Some(path) = pb_path() else {
+            // Without Git, nothing is offered.
+            assert git_place(git_host(".", ["PATH="])) is .Err(_)
+            return
+        }
         let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
         defer std.r#test.TempDir.close_quiet(move disk)
         let at = std.sys.Fs.resolve(disk.path())?
@@ -262,7 +282,11 @@ test "publish: an address is shown without the password in it" {
 
 test "publish: whatever is changed, staged, or committed, only the site goes, and all of it (PA1, PN2)" (seed: u64) {
     provide { std.sys.Host } {
-        let .Some(path) = pb_path() else { return }
+        let .Some(path) = pb_path() else {
+            // Without Git, nothing is offered.
+            assert git_place(git_host(".", ["PATH="])) is .Err(_)
+            return
+        }
         let disk = std.r#test.TempDir.with_prefix("redpen-publish")?
         defer std.r#test.TempDir.close_quiet(move disk)
         let at = std.sys.Fs.resolve(disk.path())?

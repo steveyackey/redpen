@@ -237,9 +237,11 @@ priv fn publish_message(root: str, list: PublishList) -> str needs { std.sys.Fs 
     }
     let name = first.path.clone()
     // One line, whatever a title holds.
-    let title: str = try { value_str_or(split_frontmatter(std.sys.Fs.read_text("$root/${first.path}")?)?.data, "title", "") } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "", yaml.Error { .. } => "" }
+    // The file's name where there is no title to read, such as for a page that is gone.
+    let none = name.clone()
+    let title: str = try { value_str_or(split_frontmatter(std.sys.Fs.read_text("$root/${first.path}")?)?.data, "title", "") } catch { std.sys.IoError { .. } => none, std.Malformed { .. } => none, yaml.Error { .. } => none }
     title = title.replace("\n", " ").replace("\r", " ").trim().clone()
-    if first.path.ends_with(".md") && !title.is_empty() { name = "“$title”" }
+    if first.path.ends_with(".md") && !title.is_empty() && title != name { name = "“$title”" }
     let verb = if first.state == "new" { "Add" } else if first.state == "gone" { "Remove" } else { "Update" }
     let more = open.len() - 1u64
     "$verb $name${if more == 0u64 { "" } else if more == 1u64 { " and 1 more file" } else { " and $more more files" }}"
