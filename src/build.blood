@@ -128,9 +128,7 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     if placed {
         let names: Vec<str> = Vec.new()
         list_tree("$root/${b.cfg.static_dir}", "", mut names)
-        for rule in redirect_sources("$root/${b.cfg.static_dir}") { b.path.known.insert(rule.clone()) }
-        b.path.patterns = redirect_patterns("$root/${b.cfg.static_dir}")
-        for i in 0..b.languages.len() { b.languages[i].path.patterns = b.path.patterns.clone() }
+        learn_redirects(mut b, "$root/${b.cfg.static_dir}")
         learn_addresses(mut b, names)
     }
     if !b.cfg.plain_addresses {

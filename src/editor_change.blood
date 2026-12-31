@@ -269,6 +269,22 @@ priv fn revert_files(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, 
 
 // ---- Moving --------------------------------------------------------------
 
+/// While the site has an error, redpen knows its pages as they were before that.
+const MOVED_IN_ERROR: str = "A page moved or was added since the site has an error, so redpen can't tell where all links lead. Fix the error first. Nothing was changed."
+
+/// Whether the site has pages that redpen has not read, because the site had an error by then. Their links would be
+/// left behind by a move.
+priv fn has_unread_pages(p: Preview) -> bool needs { std.sys.Fs } {
+    for (dir, marks) in [(p.cfg.posts_dir.clone(), p.loaded.posts.view_of()), (p.cfg.pages_dir.clone(), p.loaded.pages.view_of()), (p.cfg.docs_dir.clone(), p.loaded.docs.view_of())] {
+        let read: Set<str> = Set.new()
+        for m in marks { read.insert(m.rel.clone()) }
+        let names: Vec<str> = Vec.new()
+        list_tree("${p.root}/$dir", "", mut names)
+        if names.any(|n| n.ends_with(".md") && !read.contains(n)) { return true }
+    }
+    false
+}
+
 /// Move documents, or give them another address, and keep every link between pages working. Each
 /// item is a path, its new path, and its new `slug` field if that changes. Returns what is wrong when
 /// that is not possible.
@@ -288,6 +304,8 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         let base = docs_dir_of(p.cfg, kind).len() + 1u64
         let prefix = if kind is .Doc { p.cfg.docs_path } else { p.cfg.blog_path }
         let old = site_doc_url(p, kind, path)
+        // Its links would be read as from nowhere, and be left behind.
+        if old.is_empty() && p.error.is_some() { return .Some(MOVED_IN_ERROR) }
         let now = doc_url(kind, to[base..to.len()], data, prefix)
         places.insert(path.clone(), (old.clone(), now.clone(), to.clone()))
         // The first page of a section links from its folder, other pages from beside it.
@@ -311,6 +329,7 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
     // A file can move and keep its address. Links that are paths between files still change.
     let stays = for (path, to, _) in moves { if path != to { break false } } else { true }
     if going.moved.is_empty() && stays { return .None }
+    if p.error.is_some() && has_unread_pages(p) { return .Some(MOVED_IN_ERROR) }
     going.files = loaded_files(p.site)
     going.files_after = going.files.clone()
     for (path, to, _) in moves { if edit_kind(p, path) is .Some(kind) && places.lookup(path) is .Some((old, _, _)) { going.files_after.remove(link_from(p, kind, path), old) } }
@@ -367,7 +386,13 @@ priv fn follow_doc(p: Preview, mut plan: Plan, d: Doc, places: Map<str, (str, st
     let was_from = LinkFrom.of(d)
     let now_from = link_from(p, d.kind, to)
     // The text says cheaply whether the file is worth reading.
-    if follow_links(body_now(p, d)?, was, now, going, was_from, now_from) is .None { return .None }
+    let text = try { body_now(p, d)? } catch {
+        std.sys.IoError { kind, path: at } => {
+            if kind is .NotFound { return .Some(MOVED_IN_ERROR) }
+            fail std.sys.IoError { kind: kind, path: at }
+        },
+    }
+    if follow_links(text, was, now, going, was_from, now_from) is .None { return .None }
     let i = plan_file(mut plan, p.root, path)?
     let split: Option<(str, str)> = try { .Some(split_source(plan.changes[i].after)?) } catch { yaml.Error { .. } => .None }
     let .Some((head, body)) = split else { return .Some(unsafe_frontmatter(path)) }

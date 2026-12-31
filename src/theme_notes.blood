@@ -66,9 +66,9 @@ const THEME_NOTES: str = r#"
 0.24.0 templates/partials/nav-links.html templates/archive.html templates/blog.html templates/docs.html templates/index.html templates/page.html templates/partials/docs-sidebar.html templates/partials/footer.html templates/partials/menu-section.html templates/partials/menu.html templates/partials/page-script.html templates/partials/pagination.html templates/partials/post-card.html templates/partials/scheme-switch.html templates/partials/search-panel.html templates/partials/version-menu.html templates/post.html templates/search.html templates/tag.html templates/tags.html templates/topic.html templates/topics.html | Fixed words such as "Search" come from redpen in the language of the site, which `ui` in site.yaml can change.
 0.31.0 templates/post.html templates/base.html | A post can have several authors, with the photo and link that `authors` in site.yaml has for them.
 0.31.0 static/style.css templates/partials/styles.html | Author photos are round.
-- templates/category.html | Pages for the categories of posts, on sites with `categories_path`.
-- templates/post.html | Links to the categories of the post, on sites with `categories_path`.
-- templates/tag.html templates/partials/nav-links.html | The link to all tags follows `tags_path`.
+0.33.0 templates/category.html | Pages for the categories of posts, on sites with `categories_path`.
+0.33.0 templates/post.html | Links to the categories of the post, on sites with `categories_path`.
+0.33.0 templates/tag.html templates/partials/nav-links.html | The link to all tags follows `tags_path`.
 "#
 
 /// The notes about `path` in `release`.

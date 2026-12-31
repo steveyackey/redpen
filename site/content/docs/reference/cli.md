@@ -133,6 +133,7 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [-
 - Shows build errors in the browser with the file and line, and reloads once they are fixed. If the first load fails, the command exits `1`.
 - Sends `X-Redpen-Source` with the Markdown file behind each page.
 - Serves clean URLs, exact files, and `404.html` with status `404`. Supports `HEAD` and disables caching.
+- Follows the rules of [`_redirects`](outputs.md#_redirects) where there is no page, always with status `302` so that browsers do not remember them. Rules with status `200` or `404`, and those with a condition such as a country, do nothing here, and neither do rules that put a part of the old address into the name of a server.
 - Runs until you press {{< kbd >}}Ctrl+C{{< /kbd >}}. It is a local preview server, not a production server.
 - With `--json`, prints `{ok, url, live, out, port, pages, posts, files}` and then serves until interrupted. `live` is `false` and `out` is set only with `-o`.
 

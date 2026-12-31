@@ -140,7 +140,7 @@ For other redirects, such as a short address for a file elsewhere, add your own 
 /install.sh https://example.com/releases/latest/install.sh 302
 ```
 
-The build puts these rules first and adds the ones for aliases after them. `redpen check` and `redpen audit` accept links to addresses that are redirected, also by rules such as `/old/* /new/:splat 301`. A rule for every address (`/*`) does not count, so that they still find broken links.
+The build puts these rules first and adds the ones for aliases after them. `redpen check` and `redpen audit` accept links to addresses that are redirected, also by rules such as `/old/* /new/:splat 301`. A rule for every address (`/*`) does not count, so that they still find broken links. `redpen serve` and `redpen edit` follow the rules too, so you can [try them](cli.md#serve) before you publish.
 
 Rules for aliases are written when a published document has non-empty `aliases`. Each alias becomes a line:
 

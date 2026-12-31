@@ -383,8 +383,9 @@ priv fn redirect_sources(out_root: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = Vec.new()
     let rules = std.sys.Fs.read_text("$out_root/_redirects") ?? ""
     for line in rules.split("\n") {
-        let rule = line.trim()
-        let source = rule[0u64..rule.find(" ") ?? rule.len()]
+        let words = rule_words(line)
+        if words.is_empty() { continue }
+        let source = words[0].clone()
         if source.starts_with("/") && !source.contains("*") && !source.contains(":") { out.push(source.clone()) }
     }
     out

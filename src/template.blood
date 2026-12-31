@@ -259,6 +259,8 @@ pub struct NodeParser {
     pub toks: Vec<Tok>
     pub pos: u64
     pub extends_name: Option<str>
+    /// The names of the blocks around what is read now.
+    pub around: Vec<str>
 }
 
 pub fn is_stop_tag(tag: str) -> bool {
@@ -367,7 +369,7 @@ priv fn parse_include_tag(rest: str, line: u64) -> (str, Vec<(str, Expr)>, bool)
 
 pub fn parse_template(src: str) -> Template fails { TemplateError } {
     let toks = lex_template(src)?
-    let p = NodeParser { toks: toks, pos: 0u64, extends_name: .None }
+    let p = NodeParser { toks: toks, pos: 0u64, extends_name: .None, around: Vec.new() }
     let (nodes, stop) = parse_nodes(mut p)?
     if !stop.is_empty() {
         let line = parser_stop_line(p)
@@ -406,13 +408,17 @@ pub fn parse_nodes(mut p: NodeParser) -> (Vec<Node>, str) fails { TemplateError 
                     nodes.push(node)
                 } else if kw == "block" {
                     let name = trim_ws(rest)
+                    let inside_itself = p.around.contains(name)
+                    p.around.push(name.clone())
                     let (body, stop) = parse_nodes(mut p)?
+                    p.around.truncate(p.around.len() - 1u64)
                     let sw = first_word(stop).0
                     if sw != "endblock" {
                         fail TemplateError { message: "expected `endblock` for block `$name`, found `$stop`", line: line }
                     }
                     p.pos += 1
-                    nodes.push(Node.Block { name: name, body: body })
+                    // A block inside one of the same name is only its content: it would replace itself without end.
+                    nodes.push(if inside_itself { Node.If { branches: Vec.new(), otherwise: body } } else { Node.Block { name: name, body: body } })
                 } else if kw == "extends" {
                     let parent = parse_string_arg_at(rest, line)?
                     p.extends_name = .Some(parent)
