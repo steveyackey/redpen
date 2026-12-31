@@ -39,6 +39,8 @@ pub struct TemplateSet {
     words: Set<str>
     /// A template links to `/tags/` whether or not there is a blog, as in themes before 0.15.0.
     pub links_tags: bool
+    /// A template reads `author_links` of something, such as a post in a list, and not only of its own page.
+    pub lists_authors: bool
     /// Custom shortcodes, from the files in `components/`.
     components: Map<str, Component>
     /// Keep the source of components in running text next to their HTML, for the editor.
@@ -52,7 +54,7 @@ pub struct TemplateSet {
 }
 
 pub fn TemplateSet.new() -> TemplateSet {
-    TemplateSet { templates: Map.new(), words: Set.new(), links_tags: false, components: Map.new(), marking: false, copies: false, copy_top: "", ui: Map.new() }
+    TemplateSet { templates: Map.new(), words: Set.new(), links_tags: false, lists_authors: false, components: Map.new(), marking: false, copies: false, copy_top: "", ui: Map.new() }
 }
 
 /// Whether `src` is the menu that redpen ships now, or the one from before its words could be in any language.
@@ -71,6 +73,7 @@ pub fn TemplateSet.add(mut ts: TemplateSet, name: str, src: str) fails { Templat
         let tag = name[COMPONENT_DIR.len()..name.len() - 5u64].clone()
         ts.components.insert(tag.clone(), read_component(tag, src)?)
     }
+    for before in [".", "\"", "'"] { if src.contains("${before}author_links") { ts.lists_authors = true } }
     let start: u64 = 0
     for i in 0..src.len() + 1 {
         if i < src.len() && (is_ascii_alpha(src.byte(i)) || is_ascii_digit(src.byte(i)) || src.byte(i) == '_') { continue }

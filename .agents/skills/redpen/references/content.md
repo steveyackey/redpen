@@ -45,6 +45,7 @@ tag: "AI"                           # optional singular tag; appended to tags if
 readTime: 4                         # arbitrary extra exposed as page.readTime
 tagColor: "#6b5bd2"                 # arbitrary extra exposed as page.tagColor
 raw_html: true                      # opt-in raw HTML for THIS trusted document (default false)
+author: "Ann Lee"                   # or a list; default site.author. Photo and link come from `authors` in site.yaml
 list_posts: true                    # page gets `posts` + `posts_by_year` (e.g. archive pages)
 ---
 ```
@@ -62,6 +63,8 @@ llms: false                         # omit from llms outputs
 search: false                       # omit from search-index.json and /search/
 raw_html: true                      # opt-in raw HTML for this trusted doc (or site allow_raw_html: true)
 ```
+
+A site can make fields required on posts, or allow only some values: look for `post_fields` in `site.yaml`.
 
 Any other key is there for templates as `page.<key>`, lists and maps too. Text that a template prints, from there or its own, is not in search, the Markdown copies, or `llms*.txt`, so put what readers must find in the body or the `description`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, fenced code with language classes, and heading anchors. Fenced code takes a title: ```` ```toml title="file.toml" ````. For anything that Markdown can't do, use [shortcodes and components](shortcodes.md), not raw HTML. Write `<!-- more -->` to mark the end of the excerpt source.
 
