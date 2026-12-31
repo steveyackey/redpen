@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.35.0](https://github.com/steveyackey/redpen/compare/v0.34.0...v0.35.0) (2026-12-31)
+
+
+### Features
+
+* **editor:** offer every language that redpen colors for a code block ([#54](https://github.com/steveyackey/redpen/issues/54)) ([afa0d27](https://github.com/steveyackey/redpen/commit/afa0d2741a1210080460d7a15721c9acecc1b583))
+* **editor:** open and edit older versions of the docs ([#51](https://github.com/steveyackey/redpen/issues/51)) ([f19b748](https://github.com/steveyackey/redpen/commit/f19b748452ccc75c58ca16afe3a82d551cc996d5))
+* **editor:** replace words in all pages, with every place shown first ([#55](https://github.com/steveyackey/redpen/issues/55)) ([e4aef1e](https://github.com/steveyackey/redpen/commit/e4aef1edeb65c76c663a7be8d9fe94a8aa89a33e))
+* **editor:** translate pages, see what is missing or outdated, and keep translations with their originals ([#53](https://github.com/steveyackey/redpen/issues/53)) ([3bda824](https://github.com/steveyackey/redpen/commit/3bda82419b8f41a604267c7b25d2f28b77af3570))
+* footnotes on pages, and in the editor ([#57](https://github.com/steveyackey/redpen/issues/57)) ([455a51e](https://github.com/steveyackey/redpen/commit/455a51e0d47e8f787559227fe57221977372a573))
+* scheduled posts that go online by themselves ([#58](https://github.com/steveyackey/redpen/issues/58)) ([8b7e139](https://github.com/steveyackey/redpen/commit/8b7e139e5baa69723bef7453abe2103ae58f7aca))
+
 ## [0.34.0](https://github.com/steveyackey/redpen/compare/v0.33.1...v0.34.0) (2026-12-31)
 
 ### Features
