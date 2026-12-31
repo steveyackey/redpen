@@ -30,4 +30,4 @@ description: Changes redpen itself, the static site generator in this repository
 
 ## Releases
 
-A push to `main` with a `feat:`, `fix:`, or breaking commit publishes a release, so merging is releasing: merge only when the user says so. `docs/releasing.md` says what to do when a run stops halfway.
+Merges to `main` collect in the release pull request, `chore(release): X.Y.Z`. Merging that one publishes, so only the user does. Merge others when the user says so, always with squash: a merge commit can leave changes out of the release. `docs/releasing.md` says what to do when a run stops halfway.

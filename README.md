@@ -170,7 +170,7 @@ scripts/check.sh                 # run every check before you push
 - [Roadmap](docs/roadmap.md): what is planned.
 - [AGENTS.md](AGENTS.md): the rules for coding agents.
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org/). A `fix:` or `feat:` commit on `main` makes a release for macOS, Linux, Windows, and Docker. [Releasing](docs/releasing.md) describes the steps, and the [changelog](CHANGELOG.md) lists what changed.
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/). Changes on `main` collect in a release pull request; merging it makes a release for macOS, Linux, Windows, and Docker. [Releasing](docs/releasing.md) describes the steps, and the [changelog](CHANGELOG.md) lists what changed.
 
 ## License
 

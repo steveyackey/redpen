@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail when package.blood, flake.nix and src/cli.blood disagree on version.
+# Fail when package.blood, flake.nix, src/cli.blood and .release-please-manifest.json disagree on version.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -17,6 +17,11 @@ flake_count=$(sed -n 's/^[[:space:]]*version = "\([^"]*\)".*/\1/p' flake.nix | w
 flake_unique=$(printf '%s\n' "$flake_versions" | wc -l | tr -d ' ')
 if [ "$flake_count" -lt 2 ] || [ "$flake_unique" -ne 1 ] || [ "$pkg" != "$cli" ] || [ "$pkg" != "$flake_versions" ]; then
   printf 'check-versions: mismatch package.blood=%s cli=%s flake=%s\n' "$pkg" "$cli" "$flake_versions" >&2
+  exit 1
+fi
+released=$(sed -n 's/.*"\.": "\([^"]*\)".*/\1/p' .release-please-manifest.json)
+if [ "$released" != "$pkg" ]; then
+  printf 'check-versions: mismatch package.blood=%s .release-please-manifest.json=%s\n' "$pkg" "$released" >&2
   exit 1
 fi
 printf 'versions ok: %s\n' "$pkg"
