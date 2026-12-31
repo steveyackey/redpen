@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "include-component-in-tag": false,
+      "bump-minor-pre-major": true,
+      "draft": true,
+      "force-tag-creation": true,
+      "extra-files": ["package.blood", "flake.nix", "src/cli.blood"]
+    }
+  },
+  "separate-pull-requests": true,
+  "pull-request-title-pattern": "chore(release): ${version}",
+  "pull-request-header": "Merging this publishes the release. Until then, it collects what was merged to `main`."
+}

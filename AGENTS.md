@@ -29,7 +29,7 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 | `theme/`, `client/`, and the release tags | `scripts/sync-history.sh`, always last | `src/history_embed.blood` |
 
 - `sync-history.sh` needs every release tag. Run `git fetch --tags origin` first: with only some of the tags, it drops old theme versions without a word. Describe the change for site owners in `src/theme_notes.blood`.
-- semantic-release writes `CHANGELOG.md` and every version number. Any `public/` is build output.
+- release-please writes `CHANGELOG.md`, `.release-please-manifest.json`, and every version number. Any `public/` is build output.
 - The dev shell owns the `blood` skill links in `.claude/skills/` and `.agents/skills/`.
 
 ## Rules
@@ -43,9 +43,9 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 - **JavaScript is opt-in.** Besides JSON-LD data, the only scripts are the inline one on `/search/` (`search_ui: true`), the page script (`page_script: true`), and files that a site names in `allowed_scripts`. With them off, the output has no trace of them. No inline handlers, no `javascript:` addresses, no `innerHTML`.
 - **Escaping holds.** Raw HTML in Markdown stays escaped unless the site opts in. JSON-LD values use `{{ value | json | replace("<", "\\u003c") | safe }}`. Every write route of the editor goes through its Host, Origin, and header check.
 - **People's files are safe.** Builds prune only what the manifest says redpen wrote. Keep unknown frontmatter fields. Never delete posts, images, or originals to make a build pass, and ask before `redpen remove` or a `--force` cleanup.
-- **Sites keep working until 1.0.** What works in one 0.x release works in every later one: settings, fields, template values, commands, and addresses. Renaming something means that the old name stays. Don't mark a commit as breaking: that publishes 1.0.0. `docs/releasing.md` says more.
+- **Sites keep working until 1.0.** What works in one 0.x release works in every later one: settings, fields, template values, commands, and addresses. Renaming something means that the old name stays. Don't mark a commit as breaking. `docs/releasing.md` says more.
 - **Drafts** are in no output unless `--drafts` or `drafts: true` says so.
-- **Git:** Conventional Commits, because they decide the released version. Commit, force-push, rewrite history, or delete branches only when the user asks.
+- **Git:** Conventional Commits. The title of a pull request is one too: with squash merging it becomes the commit on `main`, and decides the version and the release notes. Commit, force-push, rewrite history, or delete branches only when the user asks.
 - `docs/roadmap.md` is the plan. `docs/roadmap-v2.md`, `docs/roadmap-v3.md`, and `research_notes/` are history: don't work from them.
 
 ## Review
@@ -54,4 +54,4 @@ Every change gets an independent review before it merges. Run the `redpen-review
 
 - Fix what it finds, run the checks again, and have the fixes looked at too. If you disagree with a finding, say why in the pull request.
 - A finding that breaks sites, loses content, or weakens security, a failing check, or something important that the review could not verify means: do not merge.
-- A clean review is not permission to merge. Merging to `main` can publish a release, so the user decides.
+- A clean review is not permission to merge. The user decides, and only the user merges the release pull request (`chore(release): X.Y.Z`): that publishes.

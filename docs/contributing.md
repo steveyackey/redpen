@@ -52,7 +52,7 @@ nix build && ./result/bin/redpen build examples/blog   # the release binary
 | `.agents/skills/redpen-plan/` | The agent skill for planning a feature: its invariants and its tests. `.claude/skills/redpen-plan` links to it |
 | `.claude/agents/redpen-reviewer.md` | The agent that reviews changes before they merge |
 | `research_notes/`, `reports/` | Background reading; not kept up to date |
-| `package.json` | Release tooling only |
+| `release-please-config.json`, `.release-please-manifest.json` | Settings of the release pull request, and the last released version |
 
 [`architecture.md`](architecture.md) describes the files in `src/` and how a build works.
 
@@ -92,7 +92,7 @@ blood run -- build site
 blood run -- audit site
 ```
 
-A push to `main` that changes `site/` starts [`pages.yml`](../.github/workflows/pages.yml). It builds and audits the site, and then deploys it to the Cloudflare Pages project `redpen-docs`. The workflow needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Without them, it skips the deploy and says so.
+A push to `main` that changes `site/`, and every release, start [`pages.yml`](../.github/workflows/pages.yml). While `main` has changes to redpen that are not released yet, a push waits for the release ([`releasing.md`](releasing.md)). The workflow builds and audits the site, and then deploys it to the Cloudflare Pages project `redpen-docs`. It needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Without them, it skips the deploy and says so.
 
 ## Dependencies
 
@@ -116,6 +116,6 @@ Blood is pinned by the `blood-nix` flake, which follows new releases by itself.
 
 ## Commits and releases
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org/). On `main`, `fix:` and `feat:` make a release; `docs:`, `test:`, and `chore:` do not. See [`releasing.md`](releasing.md).
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/). Pull requests are squashed, so the title is what counts: `fix:` and `feat:` go into the next release and its notes; `docs:`, `test:`, and `chore:` do not. See [`releasing.md`](releasing.md).
 
 When you change a command, a setting, a template value, or an output file, update its page in `site/content/docs/` in the same commit. The README only needs a change when its short summary is no longer true.

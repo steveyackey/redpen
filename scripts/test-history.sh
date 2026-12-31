@@ -16,14 +16,24 @@ check() { scripts/sync-history.sh "$@" > out.txt 2>&1; }
 check --check || fail "a history in sync fails: $(cat out.txt)"
 check --check-newest || fail "the newest versions fail: $(cat out.txt)"
 
-version=$(sed -n 's/^[[:space:]]*version: "\([^"]*\)".*/\1/p' package.blood | head -n 1)
-git tag -d "v$version" > /dev/null
-check --check && fail "the tag of the current version is missing, and the check passes"
-grep -q "git fetch --tags" out.txt || fail "the message does not say how to get the tag"
-commit=$(git log -1 --format=%h --fixed-strings --grep="chore(release): $version")
-grep -qF "git tag v$version $commit && git push origin v$version" out.txt || fail "the message does not say how to create the tag"
+# The release pull request, and the time until its merge has a tag: a version whose commit is known.
+git reset -q
+git config user.name test && git config user.email test@example.com
+release() { sed -i.bak "s/^\( *version: \)\"[^\"]*\"/\1\"$1\"/" package.blood; git add src theme scripts package.blood; git commit -qm "chore(release): $1"; }
+last=$(git tag -l 'v[0-9]*' | sort -V | tail -n 1)
+release "${last#v}" || true
+git tag -f "$last" > /dev/null
+release 99.0.0
+check --check || fail "the release pull request fails: $(cat out.txt)"
+git commit -q --allow-empty -m "docs: something later"
+check --check || fail "a commit after the release, before its tag, fails: $(cat out.txt)"
 check && fail "a history without the current version was written"
-git fetch -q --tags origin
+grep -q "git fetch --tags" out.txt || fail "the message does not say how to get the tag"
+release 99.0.1
+check --check && fail "the tags of two releases are missing, and the check passes"
+grep -qF "$(git rev-parse HEAD)" out.txt || fail "the message does not name the commit of the release"
+git tag v99.0.0 HEAD~2 && git tag v99.0.1
+check --check || fail "the check fails with the tags of all releases: $(cat out.txt)"
 
 printf '<!-- new -->\n' >> theme/templates/404.html
 for mode in --check --check-newest; do

@@ -1,44 +1,39 @@
 ---
 title: "Releases"
-description: "How redpen versions, tags, builds, and distributes releases: Conventional Commits, semantic-release, binary assets, Cachix, and redpen update."
+description: "How redpen versions, tags, builds, and distributes releases: the release pull request, binary assets, Cachix, and redpen update."
 order: 9
-updated: "2026-12-27"
+updated: "2026-12-30"
 ---
 
-redpen uses SemVer and automates releases on every push to `main`. Commit messages are the release input; maintainers do not hand-edit versions or `CHANGELOG.md`. Release tags follow SemVer from the `v0.1.0` baseline; a breaking change promotes to `1.0.0`.
+redpen uses SemVer. Changes merged to `main` collect in a release pull request, and merging that one publishes them. The titles of pull requests decide the version; nobody edits versions or `CHANGELOG.md` by hand.
 
 ## Conventional Commits
 
-Use Conventional Commits for every change merged to `main`:
+Pull requests are squashed, so the title of each becomes one commit on `main` and one line in the release notes:
 
-| Commit type | Release effect |
+| Title | Release effect |
 | --- | --- |
-| `fix:` | Patch release |
+| `fix:`, `perf:`, `revert:` | Patch release |
 | `feat:` | Minor release |
-| Any type with `!` or a `BREAKING CHANGE:` footer | Major release |
-| `docs:`, `refactor:`, `test:`, `chore:`, `ci:`, `style:`, `perf:` | No release unless marked breaking |
+| `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `style:` | None, and not in the notes |
 
-Examples: `feat: add per-section llms bundles`, `fix: prune stale tag pages`, `feat!: rename configuration key`.
+Examples: `feat: add per-section llms bundles`, `fix: prune stale tag pages`. A check refuses other titles, and also breaking changes (`feat!:`): until 1.0, sites keep working with every new release.
 
 ## Release workflow
 
-`.github/workflows/release.yml` runs on pushes to `main` and on manual `workflow_dispatch` (with an existing tag to rebuild/upload binaries without running semantic-release).
+`.github/workflows/release.yml` runs on pushes to `main` and on manual `workflow_dispatch` (with an existing tag, to build and upload its files again).
 
-On a push:
-
-1. **semantic-release** analyzes commits since the last `vX.Y.Z` tag (configured in the repository's release config).
-2. It updates `CHANGELOG.md` and runs `scripts/set-version.sh <version>` to update the three version files:
-   - `package.blood`
-   - `flake.nix`
-   - `src/cli.blood` (`CLI_VERSION`)
-3. It commits `chore(release): <version>`, creates and pushes tag `v<version>`, and creates the GitHub Release as a draft with generated notes, `scripts/install.sh`, and `scripts/install.ps1`. If there are no releasable commits, nothing is released and no binaries are built.
+1. **release-please** opens or updates the pull request `chore(release): X.Y.Z`. It holds the new `CHANGELOG.md` entry and the version in `package.blood`, `flake.nix`, and `src/cli.blood` (`CLI_VERSION`). When nothing since the last release belongs in the notes, there is no pull request.
+2. A maintainer reads it and merges it.
+3. release-please creates the tag `vX.Y.Z` and the GitHub Release as a draft with these notes. The workflow attaches `scripts/install.sh` and `scripts/install.ps1`.
 4. The macOS and Linux programs are built, all on Linux, and uploaded to the draft. The macOS program then runs on a Mac, when GitHub has one free.
 5. A **publish** job downloads the files of the draft, verifies their checksums, and runs the Linux program. It waits up to five minutes for the check on a Mac: a failure there stops the release, and a missing Mac does not. Then, it makes the release the latest one and installs it from the public addresses. If a build failed, the release stays a draft, and the previous release stays the latest.
 6. The Windows zip can follow a little later, and the Docker image is built from the published release.
+7. This site goes online with the release. A correction to the docs alone goes online right after its merge, unless `main` has changes to redpen that nobody can install yet.
 
 ### Version consistency
 
-`scripts/check-versions.sh` fails if `package.blood`, `flake.nix`, and `src/cli.blood` disagree. It runs inside `scripts/check.sh` and CI. Do not hand-edit versions or `CHANGELOG.md` during normal development; push a Conventional Commit and let the release workflow update them. `scripts/set-version.sh` exists for release automation and local testing only.
+`scripts/check-versions.sh` fails if `package.blood`, `flake.nix`, and `src/cli.blood` disagree. It runs inside `scripts/check.sh` and CI. Do not edit versions or `CHANGELOG.md` by hand: the release pull request does it. `scripts/set-version.sh` is for tests.
 
 ## Binary assets
 
@@ -113,9 +108,9 @@ Illustrative JSON results, outside a site:
 
 ## Maintainer checklist
 
-1. Use Conventional Commit messages and keep version files untouched.
+1. Give each pull request a Conventional Commit title, and keep version files untouched.
 2. Run the local gate before merging: `scripts/check.sh` (sync checks, version check, `blood check`, `blood test`, `blood lint`, example builds, and audits).
-3. Merge to `main`; wait for the release workflow to finish.
+3. Squash and merge. To release, merge the release pull request, and wait for the release workflow to finish.
 4. Confirm the GitHub Release has the tag, `CHANGELOG.md` entry, `install.sh`, `install.ps1`, three tarballs, one zip, and four `.sha256` files.
 5. Smoke-test installation and `redpen update --check` from a release binary if needed.
 

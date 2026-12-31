@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Bump the redpen version everywhere it is tracked. Called by semantic-release.
+# Bump the redpen version everywhere it is tracked. release-please does this for a release, by the
+# x-release-please-version comments; this script is for tests.
 set -euo pipefail
 
 V="${1:-}"
