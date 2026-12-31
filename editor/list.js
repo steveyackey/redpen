@@ -413,7 +413,8 @@ function welcome() {
     updateLine(),
     h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length ? 'Write something new' : 'Write the first page'))),
     list('Drafts', drafts.slice(0, 6), drafts.length > 6 && docs.length >= FILTER_FROM ? h('button', { className: 'quiet', onclick: () => { document.body.classList.remove('no-sidebar'); setFilter('Drafts'); $('show').focus(); } }, 'All ' + drafts.length + ' drafts') : null),
-    list('Last edited', edited)].filter(Boolean));
+    list('Last edited', edited),
+    h('div', {}, h('button', { className: 'quiet', onclick: () => colorsDialog() }, 'Editor colors…'))].filter(Boolean));
 }
 
 // ---- Trash ---------------------------------------------------------------

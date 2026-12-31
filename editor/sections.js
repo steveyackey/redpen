@@ -101,7 +101,7 @@ function dragRow(event) {
   let waiting = null;
   let last = from;
   let scroller = 0;
-  const mark = (box, y) => { line.hidden = false; line.style.cssText = 'left:' + (box.left + 4) + 'px;width:' + (box.width - 8) + 'px;top:' + (y - 1) + 'px'; };
+  const mark = (box, y) => { line.className = ''; line.hidden = false; line.style.cssText = 'left:' + (box.left + 4) + 'px;width:' + (box.width - 8) + 'px;top:' + (y - 1) + 'px'; };
   const into = (key) => { for (const one of tree.querySelectorAll('.into')) one.classList.remove('into'); if (key) key.classList.add('into'); };
   const aim = () => {
     target = null;
