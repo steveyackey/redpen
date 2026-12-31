@@ -8,8 +8,6 @@ let lastChosen = null;
 const choosing = () => !!chosenPages && !app.listing;
 /** Changes to more pages than this ask first. */
 const MANY = 5;
-/** Pages that were selected with all others of the wide list, so nobody expects to see each of them. Another list or filter starts anew. */
-let takenAll = new Set();
 /** The pages the list is about now, also those behind a "Show more" button. */
 let inList = [];
 
@@ -61,8 +59,13 @@ function choiceBox(doc, label) {
 /** A row of the bar with a box to check. */
 const choiceRow = (doc, className, ...content) => h('label', { className, title: doc.path }, choiceBox(doc), ...content);
 
-/** Selected pages without a row in the bar now, because of a search or in a closed group, or in the wide list, because of a filter or below its last row. */
-const awayFrom = (docs) => { const shown = new Set([...boxesNow().map((box) => box.value), ...(app.listing ? inList.map((doc) => doc.path).filter((path) => takenAll.has(path)) : [])]); return docs.filter((doc) => !shown.has(doc.path)); };
+/** Selected pages without a row now: because of a search, in a closed group, or in the wide list because of a filter or below its last row. */
+function awayFrom(docs) {
+  const shown = new Set(boxesNow().map((box) => box.value));
+  // With the box at the top fully checked, everyone sees that the rows further down are selected too.
+  if (app.listing && inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) shown.add(doc.path);
+  return docs.filter((doc) => !shown.has(doc.path));
+}
 
 /** What can be done with the selection, in the place of the buttons under the list. */
 function drawChoice() {
@@ -72,7 +75,6 @@ function drawChoice() {
   const bar = app.listing ? listed.bar : $('selection');
   const there = new Map(app.site.docs.map((doc) => [doc.path, doc]));
   for (const path of chosenPages) if (!there.has(path)) chosenPages.delete(path);
-  for (const path of takenAll) if (!chosenPages.has(path)) takenAll.delete(path);
   const docs = [...chosenPages].map((path) => there.get(path));
   const drafts = docs.filter((doc) => doc.draft).length;
   const away = awayFrom(docs).length;

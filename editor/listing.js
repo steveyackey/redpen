@@ -160,7 +160,6 @@ function drawListing() {
   if (!listed) startListing(box);
   const fresh = listed.link !== link;
   listed.link = link;
-  if (fresh) takenAll.clear();
   const spot = spots.get(link) ?? { count: LIST_STEP, top: 0 };
   spots.set(link, spot);
   const { rows, known, offers } = listingPages(listing);
@@ -191,10 +190,7 @@ function drawListing() {
   const sorted = (by) => order === by ? 'ascending' : order === '-' + by ? 'descending' : undefined;
   const head = { section: 'Where', tag: 'Tags', author: 'Author', date: 'Date' };
   const every = h('input', { type: 'checkbox', name: 'every', onclick: () => {
-    if (inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) chosenPages.delete(doc.path); else {
-      takenAll = new Set(inList.map((doc) => doc.path));
-      for (const path of takenAll) chosenPages.add(path);
-    }
+    if (inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) chosenPages.delete(doc.path); else for (const doc of inList) chosenPages.add(doc.path);
     markChosen();
   } });
   listed.every = every;

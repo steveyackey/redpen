@@ -135,6 +135,14 @@ try {
   expect("nothing happened to it", JSON.stringify(files()) === untouched, true);
   await click('document.querySelector("#welcome th input")');
   expect("all of them are no surprise", await says(), "1000 selected");
+  // All but the rows in sight: nothing on the screen shows those that are left.
+  await click('document.querySelectorAll("#welcome tbody input")[0]');
+  expect("without one, the rest is counted", (await says()).split("\n"), ["999 selected", "900 not shown in the list"]);
+  await click('document.querySelectorAll("#welcome tbody input")[99]', 8);
+  expect("without those in sight", (await says()).split("\n"), ["900 selected", "900 not shown in the list"]);
+  await click(button("Move to trash", "#welcome .choice"));
+  await until("some are named, and the rest counted", 'return document.querySelector("#dialog").open && [...document.querySelectorAll("#dialog li")].at(-1)?.textContent === "and 892 more"');
+  await click(button("Cancel", "#dialog"));
   await click(button("Select none", "#welcome .choice"));
 
   // Also when it was selected with all pages of a filter that is off now.
