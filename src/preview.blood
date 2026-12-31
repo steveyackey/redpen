@@ -397,7 +397,7 @@ priv fn read_config(mut p: Preview) needs { std.sys.Fs } {
     let read: Result<SiteConfig, str> = try { .Ok(load_config(p.root)?) } catch {
         std.sys.IoError { kind, path } => .Err(cli_io_message(kind, path)),
         std.Malformed { at } => .Err("site.yaml: malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => .Err("site.yaml: yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => .Err(yaml_error_text(line, col, msg)),
     }
     match move read {
         .Ok(cfg) => {

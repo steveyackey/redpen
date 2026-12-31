@@ -157,6 +157,9 @@ function inlineTokens(nodes, context) {
         out.push(...inner.tokens, { type: 'close', text: mark, mark });
       }
       if (inner.after) out.push({ type: 'text', text: inner.after });
+    } else if (!context.paste && /^(SCRIPT|STYLE|IFRAME|TEXTAREA|TITLE|XMP|NOEMBED|NOFRAMES)$/.test(tag)) {
+      // On a page that allows HTML. What is inside is not Markdown.
+      out.push({ type: 'raw', text: asWritten(node.outerHTML) });
     } else if (tag === 'INPUT' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE') {
       continue;
     } else if (context.paste || tag === 'SPAN' || tag === 'FONT' || tag === 'LABEL' || tag === 'A' && context.link || isBlock(node)) {
@@ -164,7 +167,7 @@ function inlineTokens(nodes, context) {
       out.push(...inlineTokens(node.childNodes, context));
     } else {
       // HTML that is allowed on this page.
-      const shell = node.cloneNode(false).outerHTML;
+      const shell = asWritten(node.cloneNode(false).outerHTML);
       const end = '</' + tag.toLowerCase() + '>';
       const closes = shell.endsWith(end);
       out.push({ type: 'raw', text: closes ? shell.slice(0, -end.length) : shell });
@@ -344,6 +347,9 @@ function codeMarkdown(element) {
 /** The element a container keeps its content in. */
 const hostOf = (element) => element.matches('[data-rp-host]') ? element : element.querySelector('[data-rp-host]');
 
+/** HTML as it is in the file. buildBlock renames an attribute that would lead the page away. */
+const asWritten = (html) => html.replace(/\sdata-rp-(?=http-equiv=")/g, ' ');
+
 /** One block from its content alone. Null when it is empty. */
 function plainBlock(element, context = {}) {
   const tag = element.tagName;
@@ -355,7 +361,9 @@ function plainBlock(element, context = {}) {
   if (isCode(element)) return codeMarkdown(element);
   if (/^H[1-6]$/.test(tag)) {
     const text = inlineMarkdown(element.childNodes, { ...context, oneLine: true });
-    return text ? '#'.repeat(Number(tag[1])) + ' ' + text.replace(/(^|\s)(#+)$/, '$1\\$2') : null;
+    // The id that the author gave it does not show in the page.
+    const anchor = !context.paste && element.dataset.rpAnchor ? ' {#' + element.dataset.rpAnchor + '}' : '';
+    return text ? '#'.repeat(Number(tag[1])) + ' ' + (anchor ? text + anchor : text.replace(/(^|\s)(#+|\{#[^\s{}]+\})$/, '$1\\$2')) : null;
   }
   if (tag === 'UL' || tag === 'OL') return listItems(element).length ? listMarkdown(element, context) : null;
   if (tag === 'BLOCKQUOTE') {
@@ -366,7 +374,7 @@ function plainBlock(element, context = {}) {
   if (tag === 'TABLE') return tableMarkdown(element, context);
   if (tag === 'P') return inlineMarkdown(element.childNodes, context) || null;
   if (context.paste || tag === 'DIV') return regionMarkdown(element, '', '', context) || null;
-  return element.outerHTML;
+  return asWritten(element.outerHTML);
 }
 
 /** New text for a block, keeping the source line of every line that did not change. */

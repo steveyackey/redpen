@@ -177,7 +177,10 @@ redpen check [DIR] [--json]
 - An error in a [component](../guides/components.md).
 - A mistake in the settings of [hooks](../guides/hooks.md). It runs none.
 - Links in the text of posts, pages, and docs that lead to no page, file, or heading of the site. These are warnings: `check` names the file and the link, and still exits with `0`.
+- Shortcodes that readers would see as text: an unknown name, or a tag without its other half. Also a component that nothing is inside of, because it is never closed. These warnings name the file and the line. Not for a component that works without content (`{% if content %}`).
 - Code blocks whose language is misspelled, such as `pyhton`, also as warnings.
+
+Frontmatter that can't be read stops `check`, like every command that loads the site. The message names each such file with the line and the column: `content/pages/about.md:3:16: yaml error: …`.
 
 It also counts drafts, tags, topics, and templates. It does **not** check rendered HTML, or the links in templates and frontmatter. For output checks, run `redpen audit` after building.
 
@@ -399,7 +402,7 @@ Works on `<static_dir>/images` if it exists, otherwise `<static_dir>`. A missing
 
 - **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the color profile is kept.
 - **PNG files** wider than the limit are scaled. Every PNG loses its location. One that isn't scaled or turned keeps its other text, such as the drawing that draw.io saves in it. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
-- A file is only rewritten when that helps, so a second run changes nothing. SVG, GIF, WebP, and AVIF files are left alone.
+- A file is only rewritten when that helps, so a second run changes nothing. A drawing with few colors can get larger when it is scaled; it keeps its size then. SVG, GIF, WebP, and AVIF files are left alone.
 
 ## update
 

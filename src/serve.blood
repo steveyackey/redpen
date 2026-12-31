@@ -572,6 +572,8 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
             reply.body = std.bytes.of_str(page.replace("<script src=\"$LIVE_SCRIPT_PATH\"", "<script src=\"$LIVE_SCRIPT_PATH\" data-edit=\"$file\""))
         }
     }
+    // In a frame, a page of the site is a stranger to the editor: its scripts could write files otherwise.
+    if source.editing && header_value(head, "sec-fetch-dest") == "iframe" { reply.headers = "Content-Security-Policy: sandbox allow-scripts\r\n${reply.headers}" }
     (reply_bytes(reply, head_only), false)
 }
 

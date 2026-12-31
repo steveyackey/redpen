@@ -1,7 +1,7 @@
 /// Command-line entry point and shared CLI helpers.
 namespace redpen
 
-pub const CLI_VERSION: str = "0.29.0"
+pub const CLI_VERSION: str = "0.30.1"
 
 pub const CLI_USAGE: str = """
 Usage: redpen <command> [options]
@@ -372,12 +372,10 @@ pub struct SiteContent {
 
 /// `ts` holds the custom components, which search needs for the words on a page.
 priv fn load_site_content(root: str, cfg: SiteConfig, ts: TemplateSet) -> SiteContent needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
-    SiteContent {
-        posts: sort_posts(load_collection_with(root, cfg.posts_dir, .Post, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?),
-        pages: load_collection_with(root, cfg.pages_dir, .Page, cfg.blog_path, cfg.excerpt_len, cfg.allow_raw_html, ts)?,
-        docs: load_all_docs(root, cfg, ts)?,
-        translations: all_translations(root, cfg, ts)?,
-    }
+    let Loaded { posts, pages, docs, translations } = load_folders(root, cfg, ts, true)?
+    let others: Vec<Doc> = Vec.new()
+    for list in move translations { others.append_move(list) }
+    SiteContent { posts: sort_posts(posts), pages: pages, docs: docs, translations: others }
 }
 
 /// The same with the pages of every language, at their addresses from the top of the site.

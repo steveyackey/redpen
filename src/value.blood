@@ -248,6 +248,17 @@ pub fn parse_yaml_value(text: str) -> Value fails { yaml.Error } {
     yaml_to_value(doc, root)?
 }
 
+/// The same error with its place in front, for a person: `content/pages/a.md:3:16: yaml error: …`. Its line is 0, so that
+/// `yaml_error_text` adds nothing.
+priv fn yaml_error_in(file: str, line: u64, col: u64, msg: str) -> yaml.Error {
+    yaml.Error { kind: .Syntax, line: 0, col: 0, offset: 0, msg: if line == 0u64 { msg.clone() } else { "$file:$line:$col: yaml error: $msg" } }
+}
+
+priv fn not_text_in(file: str, at: u64) -> yaml.Error { yaml_error_in(file, 0u64, 0u64, "$file: malformed input at byte $at. Save it as UTF-8 text") }
+
+/// How commands tell a `yaml.Error`.
+priv fn yaml_error_text(line: u64, col: u64, msg: str) -> str { if line == 0u64 { msg.clone() } else { "yaml error at line $line, column $col: $msg" } }
+
 pub fn parse_yaml_or_null(text: str) -> Value {
     try { parse_yaml_value(text)? } catch { yaml.Error { .. } => .Null }
 }
