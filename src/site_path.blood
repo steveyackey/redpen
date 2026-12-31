@@ -13,6 +13,8 @@ struct SitePath {
     origin: str
     /// Addresses of pages, files, and aliases from the top of the site.
     known: Set<str>
+    /// Redirects for more than one address.
+    patterns: Vec<str>
     /// On the site of another language than the main one, whose pages it leads to as well.
     language: Option<LanguagePath>
 }
@@ -90,7 +92,7 @@ priv fn path_start(base_url: str) -> u64 {
 
 pub fn SitePath.of(base_url: str) -> SitePath {
     let start = path_start(base_url)
-    SitePath { at: site_path(base_url), origin: if start == u64.MAX { base_url.clone() } else { base_url[0..start].clone() }, known: Set.new(), language: .None }
+    SitePath { at: site_path(base_url), origin: if start == u64.MAX { base_url.clone() } else { base_url[0..start].clone() }, known: Set.new(), patterns: Vec.new(), language: .None }
 }
 
 /// Take in the output or static file at `rel`, under each address a host answers for it.
@@ -112,6 +114,11 @@ priv fn below_path(at: str, address: str) -> Option<str> {
     if !address.starts_with(at) { return .None }
     let rest = address[at.len()..address.len()]
     if rest.is_empty() { .Some("/") } else if rest.starts_with("/") { .Some(rest.clone()) } else { .None }
+}
+
+/// Whether a redirect for more than one address answers `path`, which was not typed with `at`.
+fn SitePath.sends_on(site: SitePath, path: str, at: str) -> bool {
+    !site.patterns.is_empty() && (at.is_empty() || below_path(at, path) is .None) && { let plain = percent_decode(path); site.patterns.any(|p| fits_pattern(p, plain)) }
 }
 
 /// `path` as browsers read it: decoded, with `\` as `/` and without `.` and `..`.
@@ -168,7 +175,7 @@ fn SitePath.address(site: SitePath, raw: str, entities: bool, from: str = "") ->
     if broken { read = read.replace("\n", "").replace("\t", "").replace("\r", "") }
     if !read.starts_with("/") || (read.len() > 1u64 && (read.byte(1u64) == '/' || read.byte(1u64) == '\\')) { return .None }
     let path = read[0..path_end(read)].clone()
-    if !site.known.contains(path) {
+    if !site.known.contains(path) && !site.sends_on(path, site.at) {
         if !is_odd_path(path) { return .None }
         let plain = plain_path(path)
         if !site.known.contains(plain) { return .None }
@@ -225,7 +232,7 @@ fn SitePath.language_place(site: SitePath, l: LanguagePath, path: str, id: str) 
         return .Some((site.at.clone(), path.clone()))
     }
     if l.moved.get_view(key) is .Some(url) && l.main.contains(path) { return site.language_place(l, url.to_owned(), id) }
-    if l.main.contains(path) { .Some((l.top.clone(), path.clone())) } else { .None }
+    if l.main.contains(path) || site.sends_on(path, l.top) { .Some((l.top.clone(), path.clone())) } else { .None }
 }
 
 /// Collects a text with some parts exchanged.

@@ -97,7 +97,10 @@ pub fn split_frontmatter(src: str) -> Frontmatter fails { yaml.Error } {
         return Frontmatter { data: value_empty_map(), body: text.clone() }
     }
     let yaml_src = text[start..yaml_end]
-    let parsed = parse_yaml_value(yaml_src)?
+    let parsed = parse_yaml_value(yaml_src) catch {
+        // Lines count from the top of the file.
+        yaml.Error { kind, line, col, offset, msg } => fail yaml.Error { kind: kind, line: line + 1u64, col: col, offset: offset + start, msg: msg.clone() },
+    }
     let data = match parsed {
         .Map(_) => parsed,
         _ => value_empty_map(),
@@ -211,6 +214,7 @@ priv fn excerpt_strip_inline(s: str) -> str {
 
 priv fn excerpt_strip_line(line: str) -> str {
     let clean = line.clone()
+    if clean.starts_with("#") && asked_id(clean) is .Some((end, _)) { clean = clean[0u64..end].clone() }
     while clean.starts_with("#") { clean = clean[1..clean.len()].clone() }
     if clean.starts_with(">") { clean = clean[1..clean.len()].clone() }
     if clean.starts_with("- ") || clean.starts_with("* ") || clean.starts_with("+ ") { clean = clean[2..clean.len()].clone() }
@@ -264,9 +268,14 @@ priv fn render_markdown(body: str) -> str {
 
 /// Render Markdown with the custom components of `ts`.
 pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> str {
-    let html = render_markdown_depth(body, 0u64, unsafe_html, ts)
+    // `\{#id}` asks for nothing: it is text.
+    let literal = body.contains("\\{#")
+    let source = without_raw_marks(body)
+    let html = render_markdown_depth(if literal { edit_asked_ids(source, true) } else { source }, 0u64, unsafe_html, ts)
+    if literal { html = html.replace(LITERAL_ID, "") }
     // "Set up", "Set up", "Set up 1": the package numbers the second one, which gives the third the same id.
-    unique_heading_ids(if body.contains("{{<") { number_tabs(html) } else { html })
+    let out = unique_heading_ids(if body.contains("{{<") { number_tabs(html) } else { html })
+    if unsafe_html && out.contains(CODE_LT) { out.replace(CODE_LT, "<") } else { out }
 }
 
 /// Give the boxes of a task list a name for screen readers.
@@ -283,7 +292,8 @@ priv fn render_markdown_depth(body: str, depth: u64, unsafe_html: bool, ts: Temp
     let opts = md.Options.gfm()
     opts.heading_ids = true
     opts.unsafe_html = unsafe_html
-    let rendered = name_headings(named_checkboxes(ts.ui, md.to_html_with(code_prep.source, opts)))
+    let made = if unsafe_html { let_tags_through(md.to_html_with(mark_written_tags(code_prep.source), opts)) } else { md.to_html_with(code_prep.source, opts) }
+    let rendered = name_headings(named_checkboxes(ts.ui, made), ts.marking)
     let titled = apply_code_titles(rendered, code_prep.titles)
     shortcodes_postprocess_flags(highlight_code_blocks(titled), prepared, depth, unsafe_html, ts)
 }
@@ -437,11 +447,12 @@ pub struct ReaderCopy {
 priv fn reader_copy_of(body: str, url: str, index_page: bool, raw_html: bool, ts: TemplateSet, file_links: Map<str, str>) -> Option<ReaderCopy> {
     let has_tags = body.contains("{{<")
     let copy = if has_tags { reader_markdown(body, ts, true) } else { "" }
-    let words: Option<str> = if has_tags { .Some(reader_markdown(body, ts, false)) } else { .None }
+    let asks = body.contains("{#")
+    let words: Option<str> = if has_tags || asks { .Some(without_asked_ids(if has_tags { reader_markdown(body, ts, false) } else { body.clone() })) } else { .None }
     if ts.copies && copy_links(if has_tags { copy } else { body }, url, index_page, raw_html, ts.copy_top, file_links) is .Some(linked) {
         return .Some(ReaderCopy { markdown: linked, words: words, before: .None })
     }
-    if has_tags { .Some(ReaderCopy { markdown: copy, words: words, before: .None }) } else { .None }
+    if has_tags || asks { .Some(ReaderCopy { markdown: if has_tags { copy } else { body.clone() }, words: words, before: .None }) } else { .None }
 }
 
 /// The Markdown of a page for its copy and the llms files.
@@ -570,24 +581,28 @@ pub fn list_markdown(root: str, rel_dir: str, mut out: Vec<str>) -> () needs { s
     out.sort()
 }
 
+/// The files of a collection. For pages, those in HTML too, but none with an address in `kept`.
+priv fn content_files(root: str, rel_dir: str, kind: DocKind, kept: [str]) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let files: Vec<str> = Vec.new()
+    let dir = if rel_dir.is_empty() { root.clone() } else { "$root/$rel_dir" }
+    list_markdown_dir(dir, "", kind is .Page, mut files)?
+    files.sort()
+    if kind is .Page { without_shadowed(dir, files, kept) } else { files }
+}
+
 priv fn load_collection(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
     load_collection_with(root, rel_dir, kind, blog_path, excerpt_len, false, TemplateSet.new())?
 }
 
 pub fn load_collection_with(root: str, rel_dir: str, kind: DocKind, blog_path: str, excerpt_len: u64, allow_raw_html: bool, ts: TemplateSet, version: str = "", lang: str = "", kept: Vec<str> = Vec.new()) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
-    let files = Vec.new()
-    if kind is .Page {
-        list_markdown_dir(if rel_dir.is_empty() { root.clone() } else { "$root/$rel_dir" }, "", true, mut files)?
-        files.sort()
-        files = without_shadowed(if rel_dir.is_empty() { root.clone() } else { "$root/$rel_dir" }, files, kept)
-    } else { list_markdown(root, rel_dir, mut files)? }
+    let files = content_files(root, rel_dir, kind, kept)?
     let loaded = std.tasks.par_map_dynamic(files, PAR_TILE, { f =>
         let r: Result<Option<Doc>, SiteError> = try {
             .Ok(if page_source("$root/$rel_dir/$f", kind, f)? is .Some(src) { .Some(doc_from_source_with(kind, f, src, blog_path, excerpt_len, allow_raw_html, ts, version, lang)?) } else { .None })
         } catch {
             std.sys.IoError { kind: why, path } => .Err(.Io(std.sys.IoError { kind: why, path: path })),
-            std.Malformed { at } => .Err(.Text(std.Malformed { at: at })),
-            yaml.Error { kind: why, line, col, offset, msg } => .Err(.Yaml(yaml.Error { kind: why, line: line, col: col, offset: offset, msg: msg })),
+            std.Malformed { at } => .Err(.Yaml(not_text_in("$rel_dir/$f", at))),
+            yaml.Error { line, col, msg, .. } => .Err(.Yaml(yaml_error_in("$rel_dir/$f", line, col, msg))),
         }
         r
     })

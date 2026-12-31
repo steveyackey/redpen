@@ -159,8 +159,11 @@ priv fn search_id_of(tag: str) -> str {
 pub fn search_extract_headings(html: str) -> Vec<(str, str)> {
     let out = Vec.new()
     let i: u64 = 0u64
+    let code = if html.contains("<h") { code_parts(html) } else { Vec.new() }
     while i < html.len() {
         let .Some(open) = find_from(html, i, "<h") else { break }
+        i = past_code(code, open)
+        if i != open { continue }
         if open + 3u64 >= html.len() { break }
         let lvl = html.byte(open + 2u64)
         if lvl < '2' || lvl > '6' {

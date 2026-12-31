@@ -54,16 +54,17 @@ priv fn page_changes(before: str, after: str) -> PageChanges needs { std.sys.Fs,
     let known: Set<str> = Set.new()
     for rel in old { known.insert(rel.clone()) }
     for source in redirect_sources(after) { there.insert(audit_resolve_target("", source)) }
+    let patterns = redirect_patterns(after)
     let out = PageChanges { same: 0u64, restyled: Vec.new(), reworded: Vec.new(), added: Vec.new(), lost: Vec.new() }
     let both: Vec<str> = Vec.new()
     for rel in old {
         if !has_address(rel) { continue }
-        if !there.contains(rel) { out.lost.push(output_address(rel)) } else if rel.ends_with(".html") && std.sys.Fs.exists("$after/$rel")? { both.push(rel.clone()) }
+        if !there.contains(rel) { if !is_redirected(patterns, rel) { out.lost.push(output_address(rel)) } } else if rel.ends_with(".html") && std.sys.Fs.exists("$after/$rel")? { both.push(rel.clone()) }
     }
     // An address that led on to another one.
     for source in redirect_sources(before) {
         let rel = audit_resolve_target("", source)
-        if !there.contains(rel) && !known.contains(rel) && !out.lost.contains(source) { out.lost.push(source.clone()) }
+        if !there.contains(rel) && !known.contains(rel) && !is_redirected(patterns, rel) && !out.lost.contains(source) { out.lost.push(source.clone()) }
     }
     for rel in new { if rel.ends_with(".html") && !known.contains(rel) { out.added.push(output_address(rel)) } }
     let kinds = std.tasks.par_map_dynamic(both, 16u64, { rel =>

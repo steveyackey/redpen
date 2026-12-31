@@ -90,7 +90,7 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
         TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
-        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, yaml_error_text(line, col, msg)),
     }
 }
 
@@ -161,7 +161,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, st
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
         TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
-        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, yaml_error_text(line, col, msg)),
         CliUsageError { message } => cli_usage_error(message),
     }
 }
@@ -320,6 +320,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         let template_count = ts.len()
         let files: Set<str> = Set.new()
         for name in names { files.insert(name.clone()) }
+        warnings.append_move(shortcode_warnings(root, cfg, content.every(), ts))
         let broken = broken_links(site, root, files)
         for b in broken { warnings.push(AuditWarning { message: broken_reason(b), pages: [b.path.clone()] }) }
         warnings.append_move(html_page_warnings(root, cfg))
@@ -348,7 +349,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.t
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
         TemplateError { message, line } => cli_fail(json, cli_template_message(message, line)),
-        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, yaml_error_text(line, col, msg)),
     }
 }
 
@@ -449,7 +450,7 @@ priv fn template_addresses(text: str, at: str) -> Vec<str> {
         let value = markup[start..end].clone()
         if out.contains(value) { continue() }
         // It counts when a page with it would lead somewhere else under another path.
-        let site = SitePath { at: "/-", origin: "", known: Set.new(), language: .None }
+        let site = SitePath { at: "/-", origin: "", known: Set.new(), patterns: Vec.new(), language: .None }
         site.known.insert(value[0..path_end(value)].clone())
         if site.html(markup.clone()) != markup { out.push(value) }
         continue()
@@ -586,6 +587,6 @@ priv fn cmd_audit(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     } catch {
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, yaml_error_text(line, col, msg)),
     }
 }

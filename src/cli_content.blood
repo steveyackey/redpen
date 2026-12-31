@@ -267,7 +267,7 @@ priv fn cmd_list(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.ta
     } catch {
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, yaml_error_text(line, col, msg)),
     }
 }
 
@@ -329,7 +329,7 @@ priv fn cmd_remove(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     } catch {
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, yaml_error_text(line, col, msg)),
     }
 }
 
@@ -461,6 +461,6 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     } catch {
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, yaml_error_text(line, col, msg)),
     }
 }

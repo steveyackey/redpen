@@ -642,7 +642,7 @@ priv fn undo_update(o: UpdateArgs) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.
     let done: Result<(str, u64), str> = try { undo_site_update(o.root)? } catch {
         std.sys.IoError { kind, path } => .Err("${cli_io_message(kind, path)}; nothing was changed"),
         std.Malformed { .. } => .Err("site.yaml is not text; nothing was changed"),
-        yaml.Error { line, msg, .. } => .Err("yaml error at line $line: $msg; nothing was changed"),
+        yaml.Error { line, col, msg, .. } => .Err("${yaml_error_text(line, col, msg)}; nothing was changed"),
     }
     match done {
         .Err(why) => cli_fail(o.json, why),

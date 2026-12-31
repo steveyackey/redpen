@@ -1,0 +1,53 @@
+/// Shortcodes that readers see as text, or without what belongs inside: `redpen check` names them.
+namespace redpen
+
+/// What is wrong with the shortcodes of `body`, with the place of each.
+priv fn shortcode_mistakes(body: str, ts: TemplateSet) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = Vec.new()
+    if !body.contains("{{<") { return out }
+    let tags = sc_scan_tags(body)
+    let closes = sc_match_tags(tags, ts, false)
+    let closed: Set<u64> = Set.new()
+    for close in closes { closed.insert(close) }
+    let unknown: Set<str> = Set.new()
+    for i in 0..tags.len() {
+        let name = tags[i].name.clone()
+        let single = name == "figure" || name == "link-card"
+        if !single && name != "kbd" && !sc_is_block_name(name, ts) {
+            // Its closing tag is the same mistake.
+            if !tags[i].closing || !unknown.contains(name) { out.push((tags[i].start, "there is no shortcode or component `$name`, so readers see its tag as text")) }
+            unknown.insert(name.clone())
+        } else if tags[i].closing {
+            if single || !closed.contains(i) { out.push((tags[i].start, "`{{< /$name >}}` closes nothing, so readers see it as text")) }
+        } else if closes[i] == u64.MAX && !single {
+            let own = ts.components.get_view(name)
+            if own is .Some(c) {
+                if c.needs_content { out.push((tags[i].start, "the component `$name` has no `{{< /$name >}}`, so nothing is inside it")) }
+            } else if name != "card" { out.push((tags[i].start, "`$name` has no `{{< /$name >}}`, so readers see its tag as text")) }
+        }
+    }
+    out
+}
+
+/// The same for all of `docs`, with the file and the line of each.
+priv fn shortcode_warnings(root: str, cfg: SiteConfig, docs: [Doc], ts: TemplateSet) -> Vec<AuditWarning> needs { std.sys.Fs } {
+    let out: Vec<AuditWarning> = Vec.new()
+    let places: Map<str, u64> = Map.new()
+    for d in docs {
+        // In HTML they are text on purpose.
+        if is_html_doc(d) { continue }
+        let found = shortcode_mistakes(d.body, ts)
+        if found.is_empty() { continue }
+        let file = doc_file(cfg, d)
+        let whole = source_text(std.sys.Fs.read_text("$root/$file") ?? "")
+        let head = if whole.ends_with(d.body) { whole.len() - d.body.len() } else { 0u64 }
+        for (at, message) in move found {
+            let place = "$file:${std.text.count(whole[0u64..std.num.min(whole.len(), head + at)], "\n") + 1u64}"
+            if places.lookup(message) is .Some(i) { out[i].pages.push(place) } else {
+                places.insert(message.clone(), out.len())
+                out.push(AuditWarning { message: message.clone(), pages: [place] })
+            }
+        }
+    }
+    out
+}

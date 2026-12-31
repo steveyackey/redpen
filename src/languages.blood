@@ -134,7 +134,8 @@ priv fn read_languages(root: str, mut cfg: SiteConfig) needs { std.sys.Fs } fail
     for i in 1u64..std.num.max(1u64, found.len()) {
         let file = "${translations_of(found[i].code)}/site.yaml"
         if !std.sys.Fs.exists("$root/$file")? { continue }
-        found[i].texts = parse_yaml_value(source_text(std.sys.Fs.read_text("$root/$file")?))?
+        let written = source_text(std.sys.Fs.read_text("$root/$file")?)
+        found[i].texts = parse_yaml_value(written) catch { yaml.Error { line, col, msg, .. } => fail yaml_error_in(file, line, col, msg) }
         let .Map(settings) = found[i].texts else {
             found[i].texts = value_empty_map()
             continue
@@ -387,13 +388,6 @@ priv fn load_translations(root: str, cfg: SiteConfig, i: u64, ts: TemplateSet, d
     for place in language_places(cfg, cfg.languages[i].code) {
         out.append_move(filter_published(load_collection_with(root, place_dir(cfg, place), place.kind, place_prefix(cfg, place), cfg.excerpt_len, cfg.allow_raw_html, own, place.version, place.lang, kept_addresses(cfg))?, drafts))
     }
-    out
-}
-
-/// The pages of all other languages, drafts too.
-priv fn all_translations(root: str, cfg: SiteConfig, ts: TemplateSet) -> Vec<Doc> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, yaml.Error } {
-    let out: Vec<Doc> = Vec.new()
-    for i in 1u64..std.num.max(1u64, cfg.languages.len()) { out.append_move(load_translations(root, cfg, i, ts, true)?) }
     out
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.30.1](https://github.com/steveyackey/redpen/compare/v0.30.0...v0.30.1) (2026-12-31)
+
+### Bug Fixes
+
+* **editor:** a page in the editor can't lead to one whose scripts could write files ([574ca43](https://github.com/steveyackey/redpen/commit/574ca4372e950692ba5da125b3b4c56a897ab8f3))
+* **editor:** take the refresh out of a page where the editor builds it ([dd25952](https://github.com/steveyackey/redpen/commit/dd2595248d603a4f617d0da971ae79129da5d400))
+* merge main and what the review of the migration fixes found ([751245e](https://github.com/steveyackey/redpen/commit/751245ea65479235ac8baac01ba35ebe0e6f4397))
+* what moving a large site to redpen ran into ([a23c384](https://github.com/steveyackey/redpen/commit/a23c3847abd1647d9999929fe5e1148d16265d11))
+
 ## [0.30.0](https://github.com/steveyackey/redpen/compare/v0.29.0...v0.30.0) (2026-12-31)
 
 ### Features
