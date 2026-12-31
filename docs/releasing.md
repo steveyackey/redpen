@@ -39,8 +39,9 @@ promise [below](#until-10), so the title check refuses it. 1.0.0 comes only when
    fix: a second line
    END_COMMIT_OVERRIDE
    ```
-3. Click **Approve workflows to run** to run the checks. GitHub asks for that because a workflow opened the pull
-   request. Every update of the pull request needs it again, so do this last.
+3. Wait until `check` and `windows` are green. `release.yml` starts them after each update of the pull request. GitHub
+   also shows **Approve workflows to run**, because a workflow opened the pull request. That button only repeats the
+   checks. Click it when they did not start.
 4. Merge it.
 
 release-please can open the pull request because "Allow GitHub Actions to create and approve pull requests" is on,
