@@ -61,6 +61,15 @@ try {
     await settled((second === "2.0" ? now : "content/docs-versions/" + second) + "/start/install.md");
     await until(`${first}, then ${second}: the menu agrees`, `return ${shown} === "Docs ${second} Older"`);
   }
+  // A choice ends the opening of a page, and the address names the page that is there.
+  await click(row("Hello, World!"));
+  await settled("content/posts/hello-world.md");
+  await run('location.hash = "content/docs/start/setup.md"; await new Promise((done) => setTimeout(done)); document.querySelector("#docs-version").click(); [...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === "0.9").click();');
+  await until("the chosen version", `return ${shown} === "Docs 0.9 Older"`);
+  await sleep(300);
+  expect("the address and the page", await run('return decodeURIComponent(location.hash.slice(1)) === document.querySelector("#where").title'), true);
+  await run('location.hash = "content/docs-versions/1.0/start/install.md"');
+  await settled(old + "/start/install.md");
   // A page that is opened right after a choice wins too.
   await run('document.querySelector("#docs-version").click(); [...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === "0.9").click(); location.hash = "content/docs-versions/1.0/start/setup.md";');
   await settled(old + "/start/setup.md");
@@ -166,6 +175,25 @@ try {
   await click('document.querySelector("#status")');
   await click(button("Save now", "#menu"));
   await soon("the text is saved", () => read(old + "/start/setup.md").includes("Unsaved."));
+  // With autosave, what was written while the version was gone is saved once it is back.
+  await click('document.querySelector("#status")');
+  await click(button("Turn autosave on", "#menu"));
+  fs.writeFileSync(path.join(site, "site.yaml"), without);
+  await until("the page closes", 'return !document.querySelector("#welcome").hidden');
+  fs.writeFileSync(path.join(site, "site.yaml"), settings);
+  await until("the versions are back", 'return !document.querySelector("#docs-version").hidden');
+  await run(`location.hash = ${JSON.stringify(old + "/start/setup.md")}`);
+  await until("the page is open again", 'return document.querySelector("#welcome").hidden');
+  await settled(old + "/start/setup.md");
+  await sleep(300);
+  await type(" Again.");
+  fs.writeFileSync(path.join(site, "site.yaml"), without);
+  await until("the editor says that the page can't be saved", 'return document.querySelector("#notice").checkVisibility() && document.querySelector("#notice button")?.textContent === "Leave without saving"');
+  fs.writeFileSync(path.join(site, "site.yaml"), settings);
+  await soon("autosave goes on", () => read(old + "/start/setup.md").includes("Again."));
+  await settled(old + "/start/setup.md");
+  await click('document.querySelector("#status")');
+  await click(button("Turn autosave off", "#menu"));
   await type(" Lost.");
   fs.writeFileSync(path.join(site, "site.yaml"), without);
   await click(button("Leave without saving", "#notice"));

@@ -35,9 +35,15 @@ function drawOlder() {
 
 /** List another version, and open the same page there. What is asked for last counts, as in `open`. */
 async function chooseVersion(version) {
-  if (version === app.docs) return;
   const turn = ++app.turn;
   app.opening = false;
+  try { await listVersion(version, turn); } finally {
+    // The address may name a page that was about to open.
+    if (turn === app.turn) app.address();
+  }
+}
+
+async function listVersion(version, turn) {
   const { doc } = app;
   await app.leave();
   if (turn !== app.turn || (doc && app.dirty && !await app.save()) || turn !== app.turn) return;

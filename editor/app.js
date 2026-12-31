@@ -205,9 +205,17 @@ const app = {
     return path;
   },
 
+  /** The number of the last question for the list of pages, and of the newest one that was answered. */
+  asked: 0,
+  answered: 0,
+
   async loadSite() {
     const { docs } = this;
+    const asked = ++this.asked;
     const site = await request('site');
+    // An older answer that took longer than a newer one says nothing new.
+    if (asked < this.answered) return;
+    this.answered = asked;
     // Another version was chosen in the meantime.
     if (docs !== this.docs) return this.loadSite();
     this.site = site;
@@ -244,6 +252,8 @@ const app = {
       this.docs = versionOf(path) ?? this.docs;
       await this.loadSite();
       if (this.doc?.path !== path || saving) return;
+      if (this.dirty && this.autosave) return void await this.save();
+      this.status();
     }
     if (there.hash === this.doc.hash) {
       if (!$('details').contains(document.activeElement)) drawDetails();
@@ -776,7 +786,7 @@ const app = {
     } catch (error) {
       this.dirty = true;
       if (error.status === 409) this.showConflict();
-      else { this.notice(error.message); this.status(); }
+      else { if (!this.out) this.notice(error.message); this.status(); }
       return false;
     } finally {
       saving = null;
@@ -1838,7 +1848,12 @@ let refreshTimer = 0;
 const outside = (event) => {
   if (Number(event.data.split('-')[1]) <= app.version) return;
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(async () => { if (saving) await saving; app.refresh().catch(() => {}); }, 60);
+  const look = async (tries) => {
+    if (saving) await saving;
+    // One question that gets no answer must not hide the change.
+    try { await app.refresh(); } catch { if (tries) refreshTimer = setTimeout(look, 1000, tries - 1); }
+  };
+  refreshTimer = setTimeout(look, 60, 5);
 };
 /** Browsers allow six connections to one host, so tabs in the background give theirs up. */
 let events = null;

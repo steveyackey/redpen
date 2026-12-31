@@ -165,9 +165,14 @@ priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.s
     let config = config_marks(p)
     let everything = full || config != p.seen.config
     if config != p.seen.config {
-        read_config(mut p)
-        // It may name other languages now.
-        config = config_marks(p)
+        for i in 0u64..3u64 {
+            read_config(mut p)
+            // It may name other languages now, or have changed again since it was read.
+            let now = config_marks(p)
+            if now == config { break }
+            // What is noted is never newer than what was read, so that the next look finds the rest.
+            if i < 2u64 { config = now }
+        }
     }
     let files = if everything { scan_site(p, config) } else { scan_touched(p) }
     if everything { p.scan_ns = std.perf.now_ns() - start }

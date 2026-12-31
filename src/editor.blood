@@ -621,7 +621,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     let several = value_string_list(input, "paths")
     if about.is_empty() && !several.is_empty() { about = several[0].clone() }
     // Text can be written where the site has not read the page yet. Anything else needs to know the other pages.
-    if !turn_to(mut p, about, shown) && !(" save stash render compare putback ".contains(" $action ") && edit_kind(p, about).is_some()) { return edit_error(409u16, "This site has no version $shown of the docs any more. Nothing was changed.") }
+    if !turn_to(mut p, about, shown) && !(" save stash render compare putback ".contains(" $action ") && edit_kind(p, about).is_some()) { return edit_error(409u16, "The site does not have this version of the docs right now. Nothing was changed.") }
     if action == "publish" { return start_publishing(mut p, input)? }
     if action == "render" {
         let raw = p.cfg.allow_raw_html || value_bool_or(input, "raw_html", false)
