@@ -4,8 +4,9 @@
 #   scripts/properties.sh START [COUNT]    COUNT cases (5000) from the seed START
 #
 # Tests with @tag("slow") get one case for every 20 of the others. The cases run optimized and in
-# rounds, so the log shows how far a run came. A case that takes over a minute fails with its test
-# and seed. After MINUTES (40) no new round starts: the run fails, and names the slowest tests.
+# rounds, so the log shows how far a run came. A case that takes over 20 seconds fails with its test
+# and seed, which can take a few minutes to find. After MINUTES (40) no new round starts: the run
+# fails, and names the slowest tests.
 set -euo pipefail
 
 case "${1:-}" in -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
@@ -18,7 +19,7 @@ cd "$(dirname "$0")/.."
 
 log=$(mktemp "${TMPDIR:-/tmp}/redpen-properties.XXXXXX")
 trap 'rm -f "$log"' EXIT
-export BLOOD_TEST_TIMEOUT_MS=60000
+export BLOOD_TEST_TIMEOUT_MS=20000
 
 slowest() { sed -n '/^slowest tests/,$p' "$log" | sed -n '2,11p'; }
 

@@ -43,14 +43,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3]
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/blood-linux
-      - name: Run 5,000 cases of each property test
+      - name: Run 2,500 cases of each property test
         env:
           START: ${{ needs.seed.outputs.start }}
           PART: ${{ matrix.part }}
         run: |
           set -euo pipefail
-          nix develop --accept-flake-config .#release -c scripts/properties.sh "$((10#$START + PART * 5000))" 5000
+          nix develop --accept-flake-config .#release -c scripts/properties.sh "$((10#$START + PART * 2500))" 2500
