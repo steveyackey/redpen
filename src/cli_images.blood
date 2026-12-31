@@ -94,6 +94,6 @@ priv fn cmd_optimize_images(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.St
     } catch {
         std.sys.IoError { kind, path } => cli_fail(json, cli_io_message(kind, path)),
         std.Malformed { at } => cli_fail(json, "malformed input at byte $at"),
-        yaml.Error { line, col, msg, .. } => cli_fail(json, "yaml error at line $line, column $col: $msg"),
+        yaml.Error { line, col, msg, .. } => cli_fail(json, yaml_error_text(line, col, msg)),
     }
 }

@@ -1683,6 +1683,7 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('mousedown', (event) => { if (menu && !$('menu').contains(event.target) && !$('tools').contains(event.target)) closeMenu(); });
 frame.addEventListener('load', () => {
   const doc = frame.contentDocument;
+  if (!doc) return;
   doc.addEventListener('mousedown', () => { pointerDown = true; closeMenu(); });
   doc.addEventListener('mouseup', () => { pointerDown = false; setTimeout(drawTools, 0); });
 });

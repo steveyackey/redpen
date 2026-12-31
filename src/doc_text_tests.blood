@@ -125,7 +125,7 @@ test "page text: a page whose file is gone or broken says so, and comes back (F1
         }
         write_text_file(root, "content/posts/p3.md", "---\ntitle: [oops\n---\n")?
         let broken = live_reply(mut p, "boot", "/blog/p3/", "blog/p3/index.html", "/blog/p3/")?
-        assert broken.status == 500u16 && (std.text.from_utf8_slice(broken.body) ?? "").contains("content/posts/p3.md: yaml error at line ")
+        assert broken.status == 500u16 && (std.text.from_utf8_slice(broken.body) ?? "").contains("content/posts/p3.md:") && (std.text.from_utf8_slice(broken.body) ?? "").contains(": yaml error: ")
         assert live_reply(mut p, "boot", "/blog/p4/", "blog/p4/index.html", "/blog/p4/")?.status == 200u16
         assert tx_held(p) == Vec.new<str>()
 

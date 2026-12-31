@@ -10,10 +10,10 @@ Shortcodes are small markers written in Markdown. At render time redpen expands 
 A few rules apply to every shortcode:
 
 - Shortcodes are not expanded inside fenced code blocks or inline code.
-- Attribute values are HTML-escaped.
+- Attribute values are plain text, and are HTML-escaped on the page. HTML entities work in them, except `&lt;`: write `title="The &quot;big&quot; one, it's here"` for a value with both kinds of quotes.
 - `href` and `src` accept only relative, `http`, and `https` URLs. Protocol-relative `//` URLs and other schemes are rejected.
 - Block shortcodes can nest up to 8 levels deep.
-- An unknown shortcode name is left as literal text.
+- An unknown shortcode name is left as literal text. `redpen check` warns about it, with the file and the line.
 
 ## Callouts
 

@@ -48,7 +48,8 @@ priv fn edit_error(status: u16, message: str) -> Reply {
     json_reply(status, m)
 }
 
-/// A page of the editor. Scripts in content never run next to the editor's own.
+/// A page of the editor. Scripts in content never run next to the editor's own, and
+/// neither do those of another page of the site that content shows in a frame: a policy does not reach into frames.
 priv fn guarded(html: str, policy: str) -> Reply {
     let reply = text_reply(200u16, "text/html; charset=utf-8", html)
     reply.headers = "Content-Security-Policy: $policy; frame-ancestors 'self'\r\n"
@@ -574,7 +575,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if r.path == "$EDIT_PATH/page" {
         let .Some(kind) = edit_kind(p, asked) else { return edit_error(403u16, "Not a content file.") }
         let page = edit_page(mut p, kind, asked)?
-        return if page is .Some(html) { guarded(with_own_links(html, p.cfg.base_url), "script-src 'none'; object-src 'none'") } else { edit_error(404u16, p.error ?? "No page shows this document.") }
+        return if page is .Some(html) { guarded(with_own_links(html, p.cfg.base_url), "script-src 'none'; object-src 'none'; frame-src https:; form-action 'none'") } else { edit_error(404u16, p.error ?? "No page shows this document.") }
     }
     if r.path.starts_with(TRIAL_PATH) { return trial_reply(p, r.path[TRIAL_PATH.len()..r.path.len()].clone()) }
     let action = if r.path.starts_with(EDIT_API) { r.path[EDIT_API.len()..r.path.len()].clone() } else { "" }

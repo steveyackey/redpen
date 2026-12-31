@@ -79,8 +79,11 @@ pub fn toc_from_html(html_text: str) -> Vec<TocEntry> {
     let entries: Vec<TocEntry> = Vec.new()
     let pos: u64 = 0u64
     let n = html_text.len()
+    let code = if html_text.contains("<h") { code_parts(html_text) } else { Vec.new() }
     while pos < n {
         let .Some(cand) = find_from(html_text, pos, "<h") else { break }
+        pos = past_code(code, cand)
+        if pos != cand { continue }
         let mut_ok = false
         if cand + 3u64 < n {
             let b = html_text.byte(cand + 2u64)

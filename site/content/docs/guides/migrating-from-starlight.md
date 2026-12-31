@@ -68,7 +68,7 @@ Quote dates (`date: "2026-12-27"`). Plural `tags` keep order; a singular `tag` i
 
 Write internal links as relative `.md` paths such as `[Install](../start/install.md)` or `[CLI](../reference/cli.md)`. redpen rewrites them to page URLs in the HTML, the Markdown mirrors, and the llms files.
 
-Heading anchor ids come from `pkg/md` and can differ from GitHub/Starlight slugs, especially with punctuation or repeated hyphens. After migrating, run `redpen audit`. It checks every `#fragment` against the target page's ids and reports stale anchors. Fix the link or add an explicit heading id if your Markdown renderer supports it; do not guess slugs by hand.
+Heading anchor ids come from `pkg/md` and can differ from GitHub/Starlight slugs, especially with punctuation or repeated hyphens. After migrating, run `redpen audit`. It checks every `#fragment` against the target page's ids and reports stale anchors. Fix the link, or give the heading the id it had: `## Set it up {#setup}`. Do not guess slugs by hand.
 
 ## Search
 
