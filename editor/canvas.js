@@ -209,15 +209,17 @@ function buildBlock(block) {
       element.append(chip);
     }
   } else if (block.kind === 'code') {
-    const fence = /^\s*(`{3,}|~{3,})[ \t]*([^\n]*)/.exec(block.src);
-    element.dataset.rpInfo = fence ? fence[2].trim() : '';
+    const fence = /^\s*?(?<![ \t]{4})(`{3,}|~{3,})([^\r\n]*)(\r?)/.exec(block.src);
+    element.dataset.rpInfo = fence ? fence[2] : '';
+    // Undo keeps the page as HTML, which has no such character.
+    if (fence?.[3]) element.dataset.rpCr = '';
     if (fence) element.dataset.rpFence = fence[1];
   } else if (element.tagName === 'DIV' && block.kind !== 'table') {
     // Markup this version of the app does not know stays as it is.
     element.dataset.rpMd = block.src;
     element.contentEditable = 'false';
   }
-  prepare(element);
+  prepare(element, block.src);
   markSpaces(element);
   return element;
 }
@@ -254,19 +256,27 @@ function bindTexts(element, block) {
   }
 }
 
-/** Make the parts of a rendered block that need it editable. */
-function prepare(element) {
+/** Make the parts of a rendered block that need it editable. Code in a list or quote gets its first line from `src`. */
+function prepare(element, src) {
   const codes = isCode(element) ? [element] : [...element.querySelectorAll('pre, figure.code-frame')].filter((code) => !code.parentElement.closest('figure.code-frame'));
-  for (const code of codes) {
+  const fences = codes.some((code) => code.dataset.rpInfo === undefined) && src !== undefined ? fencesIn(src, codes) : null;
+  for (const [i, code] of codes.entries()) {
     if (code.closest('[data-rp-md]')) continue;
     code.contentEditable = 'false';
     const inner = codeOf(code);
     inner.setAttribute('contenteditable', 'plaintext-only');
     inner.spellcheck = false;
     if (code.dataset.rpInfo === undefined) {
-      const language = /language-(\S+)/.exec(inner.className)?.[1] ?? '';
-      const title = code.querySelector('figcaption')?.textContent;
-      code.dataset.rpInfo = language + (title ? (language ? ' ' : '') + 'title="' + title + '"' : '');
+      if (fences) {
+        const { fence, info, line, bare } = fences[i];
+        Object.assign(code.dataset, { rpFence: fence, rpInfo: info, rpFrom: info, rpLine: line });
+        if (bare) code.dataset.rpBare = '';
+      } else {
+        const language = /language-(\S+)/.exec((code.querySelector('code') ?? inner).className)?.[1] ?? '';
+        const title = code.querySelector('figcaption')?.textContent;
+        code.dataset.rpInfo = [language, title && 'title=' + quoted(title)].filter(Boolean).join(' ');
+        code.dataset.rpGuess = '';
+      }
     }
   }
   for (const box of element.querySelectorAll('input[type="checkbox"]')) box.disabled = false;

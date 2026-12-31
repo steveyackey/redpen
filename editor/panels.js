@@ -504,6 +504,8 @@ function settingsTarget() {
     if (isEmpty(below) && sibling(below, -1)?.contains(freshImage)) return freshImage.closest('[data-rp-name="figure"]') ?? freshImage;
     freshImage = null;
   }
+  // The caret is gone from code that was colored again, while someone still fills in its details.
+  if (settingsFor && root?.contains(settingsFor) && isCode(settingsFor) && $('details').contains(document.activeElement)) return settingsFor;
   const range = root?.isConnected && caretRange();
   if (!range) return null;
   const element = elementAt(range.startContainer);
@@ -643,71 +645,89 @@ function imageSettings(image) {
   ];
 }
 
-/** The words of a fence's first line, as `code_parse_info` in redpen reads them: `{ text, start, end }`. */
-const infoWords = (info) => [...info.matchAll(/(?:[^\s"']|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?)+/g)].map((found) => ({ text: found[0], start: found.index, end: found.index + found[0].length }));
-/** The language is the first word that sets nothing. Marks for lines, such as `{1,3}`, are for other programs and stay. */
-const languageIn = (info) => infoWords(info).find((word) => !word.text.includes('=') && !word.text.startsWith('{'));
+/** The words of a fence's first line as `code_parse_info` in redpen reads them: `{ text, start, end }`. */
+const infoWords = (info) => [...info.matchAll(/title=(?:"(?:\\["\\]|[^"])*"?|'(?:\\['\\]|[^'])*'?|[^ \t\r]*)|(?:[^ \t\r"']|"[^"]*"?|'[^']*'?)+/g)].map((found) => ({ text: found[0], start: found.index, end: found.index + found[0].length }));
 const titleIn = (info) => infoWords(info).find((word) => word.text.startsWith('title='));
+/** The word that redpen takes for the language, if it is one. Marks for lines, such as `{1,3}`, are for other programs. */
+function languageIn(info, bare) {
+  const words = infoWords(info);
+  // Only in a block with a title does redpen look further than the first word.
+  const word = !bare && titleIn(info) ? words.find((one) => !one.text.startsWith('title=') && !one.text.replace(/"[^"]*"?|'[^']*'?/g, '').includes('=')) : words[0];
+  return word && !/^\{|=/.test(word.text) ? word : undefined;
+}
 
-/** `info` with `text` in the place of `word`, or as a new word at `at`. Every other character stays. */
-function withWord(info, word, text, at = 0) {
-  if (word && text) return info.slice(0, word.start) + text + info.slice(word.end);
-  if (word) return (info.slice(0, word.start) + info.slice(word.end).trimStart()).trimEnd();
+/** `info` with `text` in the place of `word`, or as a new word after `last`. Every other character stays. */
+function withWord(info, word, text, last) {
+  const [start, end] = word ? [word.start, word.end] : last ? [last.end, last.end] : [0, 0].fill(/^[ \t]*/.exec(info)[0].length);
+  const [before, after] = [info.slice(0, start), info.slice(end)];
+  if (word && text) return before + text + after;
+  if (word) return before.trim() ? before.trimEnd() + after : before + after.replace(/^[ \t]+/, '');
   if (!text) return info;
-  return [info.slice(0, at).trimEnd(), text, info.slice(at).trimStart()].filter(Boolean).join(' ');
+  return before + (last ? ' ' : '') + text + (/^[^ \t\r]/.test(after) ? ' ' : '') + after;
 }
 
 const titleText = (word) => {
   const value = word?.text.slice(6) ?? '';
-  const quote = /^["']/.exec(value)?.[0];
-  return quote ? value.slice(1, value.length > 1 && value.endsWith(quote) ? -1 : undefined).replace(/\\(["'\\])/g, (all, sign) => (sign === quote || sign === '\\' ? sign : all)) : value;
+  const [, sign, text] = /^(["'])((?:\\(?:\1|\\)|(?!\1)[^])*)/.exec(value) ?? [];
+  return sign ? text.replace(/\\(["'\\])/g, (all, one) => (one === sign || one === '\\' ? one : all)) : value;
 };
 
 function codeSettings(element) {
-  const info = element.dataset.rpInfo ?? '';
-  const language = languageIn(info);
-  const title = titleIn(info);
-  const name = language?.text ?? '';
+  if (element.dataset.rpGuess !== undefined) return [h('p', { className: 'muted' }, 'Switch to Markdown to change the language or title of this one.')];
+  // The site shows no titles in quotes.
+  const bare = element.dataset.rpBare !== undefined || !!element.closest('blockquote');
+  const infoNow = () => element.dataset.rpInfo ?? '';
+  const nameNow = () => languageIn(infoNow(), bare)?.text ?? '';
+  // Both fields stay as they are meanwhile: someone may be typing in the other one.
   const apply = (next) => whileDrawing(async () => {
+    if (next === infoNow()) return;
     element.dataset.rpInfo = next;
-    const made = await redrawCode(element);
     changed();
-    if (made) pickCode(made);
+    hintName();
+    const made = await redrawCode(element);
+    if (!made || made === element) return;
+    if (settingsFor === element) settingsFor = made;
+    element = made;
   });
-  // A name is one word, and a backtick would end the block.
-  const setLanguage = (value) => apply(withWord(info, language, value.trim().split(/\s/)[0].replace(/[`"'=]|^\{+/g, '')));
+  const setLanguage = (value) => {
+    // A name is one word, and these characters would end the block or start something else.
+    const text = value.trim().split(/\s/)[0].replace(/[`"'=]|^[{~]+/g, '');
+    const word = languageIn(infoNow(), bare);
+    const marks = text.includes('{') ? '' : /\{.*/.exec(word?.text ?? '')?.[0] ?? '';
+    language.value = text;
+    if (text !== word?.text) apply(withWord(infoNow(), word, [text, marks].filter(Boolean).join(' ')));
+  };
   const setTitle = (value) => {
-    const text = value.trim().replaceAll('`', "'").replace(/["\\]/g, '\\$&');
-    apply(withWord(info, title, text && 'title="' + text + '"', language?.end));
+    const text = value.trim().replaceAll('`', "'");
+    title.value = text;
+    if (text !== titleText(titleIn(infoNow()))) apply(withWord(infoNow(), titleIn(infoNow()), text && 'title=' + quoted(text), languageIn(infoNow(), bare)));
   };
   const all = app.site.code_languages;
   // Those that this page already has come first.
   const here = new Set([...root?.querySelectorAll('[data-rp-info]') ?? []].map((one) => languageIn(one.dataset.rpInfo)?.text).filter((one) => all.includes(one)).sort());
   const note = h('small', { role: 'status', hidden: true });
-  if (name && !all.includes(name)) {
+  const hintName = () => {
+    const name = nameNow();
+    note.hidden = true;
+    if (!name || all.includes(name)) return;
     request('code?name=' + encodeURIComponent(name)).then(({ colors, meant, plain }) => {
-      if (colors || plain) return;
+      if (colors || plain || name !== nameNow()) return;
       note.hidden = false;
       note.replaceChildren('redpen has no colors for “' + name + '”. ', meant ? h('button', { type: 'button', className: 'quiet', onclick: () => setLanguage(meant) }, 'Use ' + meant) : 'The code shows without them.');
     }).catch(() => { /* Only a hint. */ });
-  }
-  return [
-    labelled('Language', ...suggestInput({ value: name, placeholder: 'Plain text', onchange: (event) => setLanguage(event.target.value) }, [...here, ...all.filter((one) => !here.has(one))])),
-    note,
-    labelled('Title', h('input', { type: 'text', value: titleText(title), placeholder: 'config.toml', onchange: (event) => setTitle(event.target.value) })),
-  ];
-}
-
-function pickCode(element) {
-  settingsFor = element;
-  drawDetails();
+  };
+  const [language, list] = suggestInput({ value: nameNow(), placeholder: 'Plain text', onchange: (event) => setLanguage(event.target.value) }, [...here, ...all.filter((one) => !here.has(one))]);
+  const title = h('input', { type: 'text', value: titleText(titleIn(infoNow())), placeholder: 'config.toml', onchange: (event) => setTitle(event.target.value) });
+  hintName();
+  return [labelled('Language', language, list), note, bare ? null : labelled('Title', title)];
 }
 
 /** Color a code block again after it changed. */
 async function redrawCode(element) {
   if (!element.isConnected) return null;
   const markdown = codeMarkdown(element);
-  if (element.dataset.rpDrawn === markdown) return element;
+  // In a quote, the site leaves a title out.
+  if (element.dataset.rpDrawn === markdown || (element.closest('blockquote') && titleIn(element.dataset.rpInfo ?? ''))) return element;
   const id = element.dataset.rpId;
   const body = await rendered(markdown);
   if (!element.isConnected || element.contains(caretRange()?.startContainer ?? null) || codeMarkdown(element) !== markdown || body.blocks.length !== 1) return element;
@@ -715,6 +735,7 @@ async function redrawCode(element) {
   if (id === undefined) delete made.dataset.rpId;
   else made.dataset.rpId = id;
   made.dataset.rpDrawn = markdown;
+  for (const name of ['rpFrom', 'rpLine', 'rpBare', 'rpGuess']) if (element.dataset[name] !== undefined) made.dataset[name] = element.dataset[name];
   element.replaceWith(made);
   past[past.length - 1] = snapshot();
   return made;

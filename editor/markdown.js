@@ -342,8 +342,49 @@ function codeMarkdown(element) {
   const mark = written[0];
   const longest = Math.max(2, ...(text.match(mark === '~' ? /~{3,}/g : /`{3,}/g) ?? []).map((run) => run.length));
   const fence = mark.repeat(Math.max(written.length, longest + 1));
-  return fence + info + '\n' + text + (text ? '\n' : '') + fence;
+  return fence + info + (element.dataset.rpCr === undefined ? '\n' : '\r\n') + text + (text ? '\n' : '') + fence;
 }
+
+/**
+ * The first lines of the code blocks in a list or quote, in the order of `codes`: `{ fence, info, line, bare }`. Null when
+ * they can't be told apart for sure, as with indented code. The site shows no title for a `bare` one.
+ */
+function fencesIn(src, codes) {
+  const lines = src.split('\n');
+  const found = [];
+  const plain = (line) => line.replace(/^[ \t>]+/, '').trimEnd();
+  for (let i = 0; i < lines.length; i += 1) {
+    const open = /^((?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*)(`{3,}(?=[^`]*$)|~{3,})([^\r]*)\r?$/.exec(lines[i]);
+    if (!open) continue;
+    const [, lead, fence, info] = open;
+    const start = i;
+    do i += 1; while (i < lines.length && !(new RegExp('^[ \\t>]*' + fence[0] + '{' + fence.length + ',}[ \\t\\r]*$')).test(lines[i]));
+    const text = codes[found.length] && codeOf(codes[found.length]).textContent.replace(/\n$/, '');
+    if (text === undefined || text.split('\n').map(plain).join('\n') !== lines.slice(start + 1, i).map(plain).join('\n')) return null;
+    found.push({ fence, info, line: start, bare: !/^ {0,3}$/.test(lead) });
+  }
+  return found.length === codes.length ? found : null;
+}
+
+/** The source of a block in which only first lines of code changed: every other character stays. Null when more did. */
+function withFirstLines(element, info, context) {
+  const codes = [...element.querySelectorAll('[data-rp-line]')].filter((code) => code.dataset.rpInfo !== code.dataset.rpFrom);
+  if (!codes.length) return null;
+  const now = codes.map((code) => code.dataset.rpInfo);
+  for (const code of codes) code.dataset.rpInfo = code.dataset.rpFrom;
+  const before = plainBlock(element, context);
+  codes.forEach((code, i) => { code.dataset.rpInfo = now[i]; });
+  if (before !== info.pristine) return null;
+  const lines = info.src.split('\n');
+  codes.forEach(({ dataset }, i) => {
+    const line = lines[dataset.rpLine];
+    const end = /\r?$/.exec(line).index;
+    lines[dataset.rpLine] = line.slice(0, end - dataset.rpFrom.length) + now[i] + line.slice(end);
+  });
+  return lines.join('\n');
+}
+
+const quoted = (text) => '"' + text.replace(/["\\]/g, '\\$&') + '"';
 
 /** The element a container keeps its content in. */
 const hostOf = (element) => element.matches('[data-rp-host]') ? element : element.querySelector('[data-rp-host]');
@@ -415,7 +456,7 @@ function blockMarkdown(element, context = {}) {
   if (info.pristine === null) return next;
   // The content of a container already kept what it could.
   if (element.dataset.rpOpen !== undefined || element.tagName !== info.tag) return next;
-  return patchedSource(info, next);
+  return withFirstLines(element, info, { ...context, ...styleOf(info) }) ?? patchedSource(info, next);
 }
 
 /** How the author writes lists and emphasis, read off the source. */
