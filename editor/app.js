@@ -1543,6 +1543,7 @@ function startDrag(event) {
     target = { parent, next, last: blocks.at(-1) };
     const mark = inWindow((next ?? target.last).getBoundingClientRect());
     const line = $('drop-line');
+    line.className = 'on-page';
     line.hidden = false;
     line.style.cssText = 'left:' + mark.left + 'px;width:' + mark.width + 'px;top:' + (next ? mark.top - 5 : mark.bottom + 3) + 'px';
   };
@@ -1767,6 +1768,7 @@ $('status').onclick = () => openMenu([
     localStorage.setItem('redpen.autosave', app.autosave ? 'on' : 'off');
     if (app.autosave && app.dirty) app.save(); else app.status();
   } },
+  { label: 'Editor colors…', run: () => colorsDialog() },
 ], $('status').getBoundingClientRect());
 addEventListener('hashchange', () => {
   const path = addressed();

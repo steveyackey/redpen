@@ -128,6 +128,12 @@ When your site would look different with the theme of your redpen, the start pag
 
 If something else builds your site too, such as a deploy workflow, update redpen there as well: an older one [may refuse the site](updating.md#the-version-in-siteyaml) after this. Theme files that you edited stay as they are, and so does everything you wrote. When the newer theme would break something, the editor says what and changes nothing. redpen itself is updated in the terminal, with [`redpen update`](updating.md).
 
+## Choose the colors of the editor
+
+The editor is light or dark like your computer. **Editor colors…**, on its start page and in the **Saved** menu, has other choices: light, dark, a few ready themes, and **Your own**. For your own you pick two colors, the background and the buttons, and the editor works out the others. Text stays easy to read with any two colors, so a button can come out a little lighter or darker than the color you picked.
+
+The choice is kept in this browser. It changes only the editor: the page that you write on looks as your readers see it.
+
 ## Commands of the site
 
 When a site has [hooks](hooks.md) and one fails, a line above the page says so. **Show why** opens what it printed, with **Run again** below it. The editor can't add, change, or allow a hook.

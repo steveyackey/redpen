@@ -11,6 +11,8 @@ const EDITOR_HTML: str = r#"<!doctype html>
 <title>Editor</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23d3202f'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/_redpen/edit/app.css">
+<!-- Nothing is painted before it ran, so that the chosen colors are there from the start. -->
+<script type="module" blocking="render" src="/_redpen/edit/app.js"></script>
 </head>
 <body>
 <button id="skip" class="skip">Skip to the page</button>
@@ -59,7 +61,6 @@ const EDITOR_HTML: str = r#"<!doctype html>
 <div id="said" class="said" role="status"></div>
 <div id="toasts" role="status" aria-live="polite"></div>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
-<script type="module" src="/_redpen/edit/app.js"></script>
 </body>
 </html>
 "#
@@ -76,16 +77,23 @@ const EDITOR_CSS: str = r#":root {
   --text: light-dark(#1a1c20, #eceef1);
   --muted: light-dark(#5d636e, #a0a6b1);
   --red: light-dark(#c71f2d, #ff6b70);
-  --red-fill: #c71f2d;
-  --red-press: #a81723;
-  --on-red: #fff;
   --red-soft: light-dark(#fbe9ea, #42222a);
+  /* Buttons and what is chosen. colors.js sets these and the others for a chosen theme. */
+  --accent: var(--red);
+  --mark: #c71f2d;
+  --accent-fill: var(--mark);
+  --accent-press: #a81723;
+  --on-accent: #fff;
+  --accent-soft: var(--red-soft);
   --shadow: 0 1px 2px light-dark(#0000000f, #0006), 0 8px 28px light-dark(#0000001f, #0009);
   --saved: light-dark(#2f9e5b, #5fcf8b);
   --unsaved: light-dark(#d98a00, #f2b544);
   --pressed: light-dark(#ffffff, #494d56);
   --note: light-dark(#1a1c20, #eceef1);
   --on-note: light-dark(#ffffff, #1a1c20);
+  /* What lies on the page and not on the editor. The page follows the computer, and so do these. */
+  --page-muted: light-dark(#5d636e, #a0a6b1);
+  --page-accent: light-dark(#c71f2d, #ff6b70);
   --shade: #0006;
   --paper: #fff;
   /* Text sizes */
@@ -98,7 +106,7 @@ const EDITOR_CSS: str = r#":root {
 }
 /* Fingers need more room than a mouse. */
 @media (max-width: 760px), (pointer: coarse) { :root { --control: 2.75rem; } }
-@media (prefers-contrast: more) { :root { --muted: var(--text); --line: var(--field); } }
+@media (prefers-contrast: more) { :root { --muted: var(--text); --line: var(--field); --page-muted: light-dark(#1a1c20, #eceef1); } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -125,8 +133,8 @@ button:disabled { opacity: .4; cursor: default; }
 button.primary[aria-disabled="true"], button.primary[aria-disabled="true"]:hover { background: none; border-color: var(--line); color: var(--muted); cursor: default; }
 .skip { position: fixed; z-index: 50; top: .5rem; left: .5rem; }
 .skip:not(:focus) { clip-path: inset(50%); }
-button.primary { background: var(--red-fill); border-color: transparent; color: var(--on-red); }
-button.primary:hover { background: var(--red-press); }
+button.primary { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
+button.primary:hover { background: var(--accent-press); }
 button.small { min-height: 1.625rem; padding: 0 .625rem; }
 button.quiet, button.icon { border-color: transparent; background: none; }
 button.quiet { color: var(--muted); }
@@ -134,14 +142,14 @@ button.quiet:hover, button.icon:hover { background: var(--hover); color: var(--t
 button.icon { width: var(--control); padding: 0; color: var(--muted); }
 button.wide { width: 100%; justify-content: flex-start; }
 button.danger:not(.primary) { color: var(--red); }
-:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 input:not([type="checkbox"], [type="radio"], [type="color"]), textarea, select { width: 100%; min-height: var(--control); padding: .25rem .5rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
 textarea { resize: vertical; padding: .5rem .5rem; display: block; }
 input[type="radio"] { border-radius: 50%; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: -1px; }
-input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin: 0; accent-color: var(--red-fill); }
-::placeholder { color: var(--muted); opacity: .8; }
+input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent-fill); }
+::placeholder { color: var(--muted); opacity: 1; }
 .mono { font: var(--t-s)/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
@@ -154,7 +162,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 .search .row { gap: 0; }
 .search .row #show { flex: 1; min-width: 0; width: auto; }
 #select { padding: 0 .5rem; }
-#select[aria-pressed="true"] { color: var(--red); }
+#select[aria-pressed="true"] { color: var(--accent); }
 #show { padding: 0 .5rem 0 calc(.25rem - 1px); }
 #show::after { content: ''; flex: none; width: .375rem; height: .375rem; margin: -.125rem .25rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 #tree { flex: 1; overflow-y: auto; padding: 0 .5rem 1rem; scrollbar-width: thin; }
@@ -176,7 +184,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 /* While a page or a section is dragged. */
 .arranging, .arranging * { cursor: grabbing !important; user-select: none; }
 .dragged { opacity: .4; }
-.into { outline: 2px solid var(--red); outline-offset: -2px; border-radius: var(--radius); }
+.into { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
 button.group { width: 100%; justify-content: space-between; min-height: var(--control); padding: 0 .5rem; border: 0; background: none; color: var(--muted); font-weight: 600; }
 button.group:hover { background: none; color: var(--text); }
 button.group::before { content: ''; flex: none; width: .375rem; height: .375rem; margin-right: .125rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
@@ -190,7 +198,7 @@ button.group[aria-expanded="true"]::before { transform: translateY(-1px) rotate(
 .page.full span { display: grid; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 #tree .gap { padding: 0 .5rem; color: var(--muted); }
 #tree .more { padding: 0 calc(.5rem - 1px); }
-.page[aria-current] { background: var(--red-soft); color: var(--red); font-weight: 550; }
+.page[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
 #sidebar > footer { padding: .5rem; border-top: 1px solid var(--line); }
 #sidebar > footer button { padding: 0 calc(.5rem - 1px); }
 #trash small, #broken small { margin-left: auto; }
@@ -224,6 +232,8 @@ label.page input { flex: none; }
 #compare span { flex: 1 1 14rem; }
 #hooks .wrong { background: var(--red-soft); }
 #canvas { position: relative; flex: 1; min-height: 0; }
+/* The page follows the computer and not the colors of the editor. */
+iframe { color-scheme: light dark; }
 #page { width: 100%; height: 100%; border: 0; display: block; background: var(--paper); }
 #source { width: 100%; height: 100%; padding: 2rem max(2rem, calc(50% - 24rem)); border: 0; border-radius: 0; outline: 0; resize: none; font: var(--t-m)/1.65 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2; }
 #welcome { height: 100%; overflow-y: auto; padding: 5rem 2rem; display: flex; flex-direction: column; gap: 2rem; }
@@ -233,7 +243,7 @@ label.page input { flex: none; }
 #welcome h1 { margin-bottom: 1rem; font-size: var(--t-xl); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
 #welcome h2 { margin-bottom: .25rem; color: var(--muted); }
 #welcome a { display: block; padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: var(--t-m); text-decoration: none; }
-#welcome a:hover { color: var(--red); }
+#welcome a:hover { color: var(--accent); }
 #welcome .muted { margin-bottom: 1rem; }
 #welcome .quiet { margin: .25rem 0 0 -.75rem; }
 
@@ -259,25 +269,26 @@ label.page input { flex: none; }
 #details .size .quiet { margin: 0; }
 .size:empty { display: none; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; min-height: var(--control); gap: .25rem; padding: .125rem .25rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); }
-.chips:focus-within { outline: 2px solid var(--red); outline-offset: -1px; }
+.chips:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
 .chips input { flex: 1; width: 2.5rem; min-width: 2.5rem; min-height: 1.5rem; padding: 0 .25rem; border: 0; outline: 0; }
 .chip { display: inline-flex; align-items: center; max-width: 100%; padding-left: .5rem; border-radius: var(--radius-s); background: var(--hover); overflow-wrap: anywhere; }
 .chip button { min-width: 1.5rem; min-height: 1.5rem; padding: 0; border: 0; background: none; color: var(--muted); }
 .chip button:hover { color: var(--red); }
 .chip svg { width: .75rem; height: .75rem; }
 
-#handle { position: fixed; z-index: 10; display: flex; }
+#handle { --muted: var(--page-muted); --accent: var(--page-accent); position: fixed; z-index: 10; display: flex; color-scheme: light dark; }
 #handle button { width: 1.5rem; min-height: 1.75rem; }
 #handle.narrow { flex-direction: column; }
 #handle.narrow button { width: 1.125rem; min-height: 1.5rem; }
 #grip { cursor: grab; touch-action: none; }
 #grip:active { cursor: grabbing; }
 .pressing #page { pointer-events: none; }
-#drop-line { position: fixed; z-index: 11; height: 3px; border-radius: var(--radius-s); background: var(--red-fill); pointer-events: none; }
+#drop-line { position: fixed; z-index: 11; height: 3px; border-radius: var(--radius-s); background: var(--accent-fill); pointer-events: none; }
+#drop-line.on-page { background: var(--mark); }
 #tools { position: fixed; z-index: 20; display: flex; align-items: center; gap: 1px; max-width: calc(100vw - 1rem); padding: .25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); box-shadow: var(--shadow); }
 #tools button { min-width: 1.875rem; padding: 0 .5rem; border: 0; background: none; }
 #tools button:hover { background: var(--hover); }
-#tools button[aria-pressed="true"] { background: var(--red-soft); color: var(--red); }
+#tools button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 #tools .hint { padding: 0 .5rem; color: var(--muted); }
 #tools input { width: 20rem; border: 0; outline: 0; background: none; }
 .divider { width: 1px; height: 1.125rem; margin: 0 .25rem; background: var(--line); }
@@ -308,6 +319,13 @@ dialog.full select { width: auto; max-width: 20rem; }
 dialog.full details ul { max-height: 30vh; margin: .5rem 0 0; overflow-y: auto; }
 dialog.full iframe { flex: 1; width: 100%; min-height: 12rem; border: 1px solid var(--line); border-radius: var(--radius); }
 dialog.full .wrong { padding: .5rem .75rem; border-radius: var(--radius); background: var(--red-soft); }
+.themes { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.themes button { justify-content: flex-start; white-space: normal; text-align: start; }
+.themes button:first-child { grid-column: 1 / -1; }
+.themes button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.swatch { flex: none; width: 1.25rem; height: 1.25rem; border: 1px solid var(--field); border-radius: 50%; background: radial-gradient(circle, var(--dot) 34%, transparent 38%), var(--back); }
+.own-colors { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.own-colors label { display: flex; align-items: center; gap: .5rem; }
 dialog::backdrop { background: var(--shade); }
 dialog form, .labels { display: grid; gap: 1rem; }
 dialog h2 { font-size: var(--t-l); }
@@ -390,7 +408,7 @@ dialog h2 { font-size: var(--t-l); }
 }
 /* Forced colors drop backgrounds, so what is chosen needs another mark. */
 @media (forced-colors: active) {
-  :is(.segments, .tabs, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :is(.segments, .tabs, .themes, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; outline-color: CanvasText; }
   #status::before { forced-color-adjust: none; }
   .toast, dialog, #menu, #tools { border: 1px solid CanvasText; }
 }
@@ -5048,6 +5066,134 @@ function labelsDialog(field = 'tags') {
   if (!dialog.open) dialog.showModal();
 }
 
+// The colors of the editor: those of the computer, a ready theme, or two colors of your own. Everything else
+// is worked out from the two, so that text can be read whatever somebody picks. The site is not touched.
+
+/** The background of the lists and bars, and the color of buttons and of what is chosen. */
+const THEMES = {
+  Paper: ['#f4ecdc', '#9c4a1a'],
+  Sage: ['#e4ebe2', '#2f6b4a'],
+  Midnight: ['#151b2b', '#7aa2f7'],
+  Forest: ['#17211c', '#86c79b'],
+  Plum: ['#241a2b', '#d59ae0'],
+};
+
+const parts = (color) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+/** `a` with a share of `b`, from 0 to 1. */
+const blend = (a, b, share) => '#' + parts(a).map((one, i) => Math.round(one + (parts(b)[i] - one) * share).toString(16).padStart(2, '0')).join('');
+const light = (color) => {
+  const [r, g, b] = parts(color).map((one) => one / 255 <= .04045 ? one / 255 / 12.92 : ((one / 255 + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b;
+};
+/** The contrast of two colors as WCAG counts it, from 1 to 21. */
+const contrast = (a, b) => { const [low, high] = [light(a), light(b)].sort((x, y) => x - y); return (high + .05) / (low + .05); };
+/** Black or white, whichever reads better there. At least one always has 4.5. */
+const inkOn = (color) => contrast(color, '#ffffff') >= contrast(color, '#000000') ? '#ffffff' : '#000000';
+
+/** Every color of app.css from the two that somebody picked. */
+function themeColors(back, accent) {
+  const ink = inkOn(back);
+  const other = ink === '#ffffff' ? '#000000' : '#ffffff';
+  const dark = ink === '#ffffff';
+  // Fields and buttons stand out from the background. A middle tone has no room towards the text, so they go away from it.
+  const room = contrast(ink, blend(back, ink, .22)) >= 4.6;
+  const step = (share) => blend(back, room ? ink : other, share);
+  const surface = dark ? step(.05) : blend(back, other, .75);
+  const raised = dark ? step(.09) : surface;
+  /** A ground with a touch of a color, as far as text can be read on it. */
+  const tint = (color) => { let share = .16; while (share > 0 && contrast(ink, blend(surface, color, share)) < 4.6) share -= .02; return blend(surface, color, Math.max(share, 0)); };
+  const [hover, pressed] = [step(.08), dark ? step(.22) : surface];
+  const danger = dark ? '#ff6b70' : '#c71f2d';
+  const [accentSoft, redSoft] = [tint(accent), tint(danger)];
+  const grounds = [back, surface, raised, hover, pressed, accentSoft, redSoft];
+  /** The color, moved towards the text until it has this contrast on every ground. */
+  const clear = (color, least) => { let share = 0; while (share < 1 && grounds.some((ground) => contrast(blend(color, ink, share), ground) < least)) share += .04; return blend(color, ink, Math.min(share, 1)); };
+  const fill = clear(accent, 3);
+  const onFill = inkOn(fill);
+  const text = clear(blend(ink, back, .08), 4.5);
+  return {
+    chrome: back, surface, raised, hover, pressed, text,
+    line: step(.16), field: clear(blend(ink, back, .55), 3), muted: clear(blend(ink, back, .4), 4.5),
+    accent: clear(accent, 4.5), 'accent-fill': fill, 'accent-press': blend(fill, onFill === '#ffffff' ? '#000000' : '#ffffff', .15), 'on-accent': onFill, 'accent-soft': accentSoft,
+    red: clear(danger, 4.5), 'red-soft': redSoft,
+    saved: clear(dark ? '#5fcf8b' : '#2f9e5b', 3), unsaved: clear(dark ? '#f2b544' : '#d98a00', 3),
+    note: text, 'on-note': back,
+  };
+}
+
+/** What is chosen: '' for the colors of the computer, 'light', 'dark', the name of a theme, or two colors. */
+let chosenColors = '';
+const isColor = (value) => /^#[0-9a-f]{6}$/i.test(value);
+
+/** Show what is chosen. Anything else, such as from another version, is as if nothing was. */
+function useColors(chosen) {
+  const own = Array.isArray(chosen) && chosen.length === 2 && chosen.every(isColor);
+  chosenColors = own || chosen === 'light' || chosen === 'dark' || (typeof chosen === 'string' && Object.hasOwn(THEMES, chosen)) ? chosen : '';
+  const look = document.documentElement.style;
+  look.cssText = '';
+  const pair = own ? chosen : THEMES[chosenColors];
+  if (!pair) { look.colorScheme = chosenColors; return; }
+  const colors = themeColors(...pair);
+  if (matchMedia('(prefers-contrast: more)').matches) Object.assign(colors, { muted: colors.text, line: colors.field });
+  look.colorScheme = inkOn(pair[0]) === '#ffffff' ? 'dark' : 'light';
+  for (const [name, color] of Object.entries(colors)) look.setProperty('--' + name, color);
+}
+try { useColors(JSON.parse(localStorage.getItem('redpen.colors')) ?? ''); } catch { useColors(''); }
+matchMedia('(prefers-contrast: more)').addEventListener('change', () => useColors(chosenColors));
+
+/** The last two colors of your own, also while another theme is chosen. */
+function lastOwn() {
+  try { const own = JSON.parse(localStorage.getItem('redpen.own-colors')); return Array.isArray(own) && own.length === 2 && own.every(isColor) ? own : null; } catch { return null; }
+}
+
+function colorsDialog() {
+  const dialog = $('dialog');
+  const close = h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'));
+  const choose = (chosen) => {
+    useColors(chosen);
+    if (chosenColors) localStorage.setItem('redpen.colors', JSON.stringify(chosenColors)); else localStorage.removeItem('redpen.colors');
+    for (const [button, value] of choices) button.setAttribute('aria-pressed', String(value === chosenColors || (value === null && Array.isArray(chosenColors))));
+    if (Array.isArray(chosenColors)) localStorage.setItem('redpen.own-colors', JSON.stringify(chosenColors));
+    own.hidden = !Array.isArray(chosenColors);
+  };
+  const shown = (name) => {
+    // The browser turns names and light-dark() into numbers.
+    const probe = h('i', { hidden: true });
+    probe.style.color = 'var(--' + name + ')';
+    dialog.append(probe);
+    const color = '#' + getComputedStyle(probe).color.match(/\d+/g).slice(0, 3).map((one) => Number(one).toString(16).padStart(2, '0')).join('');
+    probe.remove();
+    return color;
+  };
+  const field = (label) => h('input', { type: 'color', 'aria-label': label, oninput: () => choose([back.value, accent.value]) });
+  const back = field('Background');
+  const accent = field('Buttons and links');
+  const own = h('div', { className: 'own-colors' }, h('label', {}, back, 'Background'), h('label', {}, accent, 'Buttons and links'));
+  // Your own are the last ones, or start with what is there.
+  const start = () => { [back.value, accent.value] = Array.isArray(chosenColors) ? chosenColors : lastOwn() ?? THEMES[chosenColors] ?? [shown('chrome'), shown('accent-fill')]; };
+  const choice = (label, value, colors) => {
+    const swatch = h('span', { className: 'swatch', 'aria-hidden': 'true' });
+    const [ground, dot] = colors ?? ['linear-gradient(90deg, #f4c542, #4aa3df)', '#ffffff'];
+    swatch.style.setProperty('--back', ground);
+    swatch.style.setProperty('--dot', dot);
+    return [h('button', { onclick: () => { if (value === null) { start(); choose([back.value, accent.value]); } else choose(value); } }, swatch, label), value];
+  };
+  const choices = [
+    choice('Like this computer', '', ['linear-gradient(90deg, #f3f4f6 50%, #17181b 50%)', '#c71f2d']), choice('Light', 'light', ['#f3f4f6', '#c71f2d']), choice('Dark', 'dark', ['#17181b', '#c71f2d']),
+    ...Object.entries(THEMES).map(([name, colors]) => choice(name, name, colors)),
+    choice('Your own', null)];
+  dialog.className = '';
+  dialog.replaceChildren(h('div', { className: 'labels' },
+    h('header', {}, h('h2', { id: 'dialog-title' }, 'Editor colors'), close),
+    h('div', { className: 'themes', role: 'group', 'aria-labelledby': 'dialog-title' }, choices.map(([button]) => button)),
+    own,
+    h('p', { className: 'muted' }, 'Only for this editor, in this browser. Your site stays as it is.')));
+  start();
+  choose(chosenColors);
+  dialog.showModal();
+  dialog.querySelector('[aria-pressed="true"]').focus();
+}
+
 // The page list: finding, filtering and grouping the pages of a site.
 
 /** Text without accents and case, for comparing. */
@@ -5463,7 +5609,8 @@ function welcome() {
     updateLine(),
     h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length ? 'Write something new' : 'Write the first page'))),
     list('Drafts', drafts.slice(0, 6), drafts.length > 6 && docs.length >= FILTER_FROM ? h('button', { className: 'quiet', onclick: () => { document.body.classList.remove('no-sidebar'); setFilter('Drafts'); $('show').focus(); } }, 'All ' + drafts.length + ' drafts') : null),
-    list('Last edited', edited)].filter(Boolean));
+    list('Last edited', edited),
+    h('div', {}, h('button', { className: 'quiet', onclick: () => colorsDialog() }, 'Editor colors…'))].filter(Boolean));
 }
 
 // ---- Trash ---------------------------------------------------------------
@@ -5667,7 +5814,7 @@ function dragRow(event) {
   let waiting = null;
   let last = from;
   let scroller = 0;
-  const mark = (box, y) => { line.hidden = false; line.style.cssText = 'left:' + (box.left + 4) + 'px;width:' + (box.width - 8) + 'px;top:' + (y - 1) + 'px'; };
+  const mark = (box, y) => { line.className = ''; line.hidden = false; line.style.cssText = 'left:' + (box.left + 4) + 'px;width:' + (box.width - 8) + 'px;top:' + (y - 1) + 'px'; };
   const into = (key) => { for (const one of tree.querySelectorAll('.into')) one.classList.remove('into'); if (key) key.classList.add('into'); };
   const aim = () => {
     target = null;
@@ -7861,6 +8008,7 @@ function startDrag(event) {
     target = { parent, next, last: blocks.at(-1) };
     const mark = inWindow((next ?? target.last).getBoundingClientRect());
     const line = $('drop-line');
+    line.className = 'on-page';
     line.hidden = false;
     line.style.cssText = 'left:' + mark.left + 'px;width:' + mark.width + 'px;top:' + (next ? mark.top - 5 : mark.bottom + 3) + 'px';
   };
@@ -8085,6 +8233,7 @@ $('status').onclick = () => openMenu([
     localStorage.setItem('redpen.autosave', app.autosave ? 'on' : 'off');
     if (app.autosave && app.dirty) app.save(); else app.status();
   } },
+  { label: 'Editor colors…', run: () => colorsDialog() },
 ], $('status').getBoundingClientRect());
 addEventListener('hashchange', () => {
   const path = addressed();
