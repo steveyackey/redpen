@@ -406,7 +406,7 @@ dialog h2 { font-size: var(--t-l); }
 }
 /* Forced colors drop backgrounds, so what is chosen needs another mark. */
 @media (forced-colors: active) {
-  :is(.segments, .tabs, .themes, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :is(.segments, .tabs, .themes, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; outline-color: CanvasText; }
   #status::before { forced-color-adjust: none; }
   .toast, dialog, #menu, #tools { border: 1px solid CanvasText; }
 }

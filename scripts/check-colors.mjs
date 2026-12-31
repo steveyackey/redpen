@@ -69,6 +69,14 @@ try {
   await click(button("Editor colors…", "#welcome"));
   await click(button("Midnight", "#dialog"));
   expect("it shows at once", await ground(), "rgb(21, 27, 43)");
+  // The dialog begins on the chosen one, and that shows.
+  const outline = 'const style = getComputedStyle(document.querySelector("#dialog [aria-pressed=true]")); return style.outlineStyle + style.outlineWidth';
+  await press("Tab", "Tab", 9);
+  await run('document.querySelector("#dialog [aria-pressed=true]").focus(); return 1');
+  const focused = await run(outline);
+  await run('document.querySelector("#dialog [aria-label=Close]").focus(); return 1');
+  expect("the focus shows on the chosen one", [focused, await run(outline) === focused], ["solid2px", false]);
+  expect("the grey text in an empty field is as strong as other quiet text", await run('const style = getComputedStyle(document.querySelector("#filter"), "::placeholder"); const probe = getComputedStyle(document.querySelector("#labels")); return [style.opacity, style.color === probe.color]'), ["1", true]);
   expect("one is chosen", await run('return [...document.querySelectorAll("#dialog [aria-pressed=true]")].map((one) => one.textContent)'), ["Midnight"]);
   await press("Escape", "Escape", 27);
   await click(row("Hello"));
@@ -92,9 +100,18 @@ try {
     await computer(scheme);
     await sleep(200);
     expect("the buttons on the page can be seen, on a computer that is " + scheme, await hold('getComputedStyle(document.querySelector("#grip")).color') >= 4.5, true);
-    await run('document.querySelector("#drop-line").className = "on-page"; return 1');
-    expect("and the line while something is dragged", await hold('getComputedStyle(document.querySelector("#drop-line")).backgroundColor') >= 3, true);
   }
+  // A real drag, back to where it began, so that nothing moves.
+  const mouse = (type, x, y) => send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+  const at = await run(`const f = document.querySelector("#page").getBoundingClientRect(), p = ${page}.document.querySelector("[data-rp-root] p").getBoundingClientRect(); return [f.x + p.x + 40, f.y + p.y + 10]`);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+  const grip = await until("the buttons are there", 'const g = document.querySelector("#grip"); if (!g.checkVisibility()) return null; const r = g.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]');
+  await mouse("mousePressed", ...grip);
+  for (const by of [10, 40, 90, 140]) await mouse("mouseMoved", grip[0], grip[1] + by);
+  await until("the line is there", 'return !document.querySelector("#drop-line").hidden');
+  expect("the line while something is dragged can be seen", await hold('getComputedStyle(document.querySelector("#drop-line")).backgroundColor') >= 3, true);
+  await mouse("mouseMoved", ...grip);
+  await mouse("mouseReleased", ...grip);
   await computer("dark");
 
   // Your own begins with what is there, from the menu of a page.
