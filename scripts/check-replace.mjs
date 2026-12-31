@@ -112,7 +112,7 @@ try {
   expect("nothing to look for", [await rows(), await run(`return ${action}.disabled`)], [[], true]);
   await press("Escape", "Escape", 27);
   await run('const f = document.querySelector("#filter"); f.value = ""; f.dispatchEvent(new Event("input"));');
-  expect("the button goes with the search", await run('return document.querySelector("#replace").hidden'), true);
+  expect("the button goes with the search", await run('return document.querySelector("#replace").checkVisibility()'), false);
 } catch (error) {
   expect("the check", error.message, "no error");
 }

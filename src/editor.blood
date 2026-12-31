@@ -81,6 +81,7 @@ priv fn doc_entry(p: Preview, d: Doc, originals: Map<str, Doc>) -> Value {
     m.insert("date", Value.Str(d.date_iso.clone()))
     m.insert("tags", Value.List(strings_to_values(d.tags)))
     m.insert("categories", Value.List(strings_to_values(d.categories)))
+    if d.kind is .Post { m.insert("authors", Value.List(strings_to_values(author_names(p.cfg, d.extra)))) }
     m.insert("series", value_get(d.extra, "series"))
     m.insert("order", value_get(d.extra, "order"))
     m.insert("section", Value.Str(if d.kind is .Doc { parent_rel(d.source).clone() } else { "" }))

@@ -44,17 +44,19 @@ To put an image from the site on a page, type `/` and a part of its file name. N
 
 ## Find a page
 
-Type in **Find a page**, or press {{< kbd >}}Ctrl+P{{< /kbd >}}. Give the words in any order and leave out accents if you like: `brulee creme` finds “Crème brûlée”. Tags, categories, section names, a year or month, and `draft` work as well. The link picker searches the same way. Below the titles, **In the text** lists pages that have your words in their text. When no title matches, pages with a similar title are offered.
+Type in **Find a page**, or press {{< kbd >}}Ctrl+P{{< /kbd >}}. Give the words in any order and leave out accents if you like: `brulee creme` finds “Crème brûlée”. Tags, categories, authors, section names, a year or month, and `draft` work as well. The link picker searches the same way. Below the titles, **In the text** lists pages that have your words in their text. When no title matches, pages with a similar title are offered.
 
-The list always shows the page that is open. On a site with 30 pages or more, it also:
+The list always shows the page that is open. Once there are more than 60 docs, it keeps their sections closed until you open them or a page in them.
 
-- shows the newest posts, with **All posts** for the rest by year;
-- offers drafts, posts, pages, docs, untagged posts, and single years in the menu under the search field;
-- keeps docs sections closed until you open them or a page in them, once there are more than 60 docs.
+With 30 pages or more, the left side stays short. **Posts**, **Pages**, **Docs**, **Drafts**, and **Scheduled** each open a list in the middle, and **Recent** has the posts and pages that you opened or changed last.
+
+- Narrow a list down by tag, author, or year, or search in it. Click **Title** or **Date** to sort.
+- The Back button of the browser brings you from a page to the same place in the list. The address keeps the filters, so you can bookmark a list.
+- After a search on the left, **Open as a list** shows everything it found in the middle, with the same filters.
 
 ## Replace words in all pages
 
-Search for the words in **Find a page**, choose **Replace…**, and write the new ones. The window shows every place with the old and the new words, and you can leave places out. Nothing changes before you confirm, and **Undo** brings everything back.
+Search for the words in **Find a page**, choose **Replace…** (on a large site, **Open as a list** first), and write the new ones. The window shows every place with the old and the new words, and you can leave places out. Nothing changes before you confirm, and **Undo** brings everything back.
 
 - It finds exactly what you typed, also inside longer words. Upper and lower case count.
 - Titles, descriptions, excerpts, and the text of pages change. Code, addresses, image descriptions, and settings don't, and new words never turn into formatting. Words of which only a part is bold or a link are not found.
@@ -74,7 +76,7 @@ On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}
 | {{< kbd >}}Ctrl+Z{{< /kbd >}}, {{< kbd >}}Ctrl+Shift+Z{{< /kbd >}} | Undo and redo, starting with the latest change. That is text in the open page, or a change to other pages, such as a move. The last 20 of those are kept until you close the editor |
 | {{< kbd >}}Escape{{< /kbd >}}, then {{< kbd >}}Tab{{< /kbd >}} or {{< kbd >}}Shift+Tab{{< /kbd >}} | Leave the text for the side panel or the page list. In the text, {{< kbd >}}Tab{{< /kbd >}} alone indents list items and goes through the cells of a table |
 | {{< kbd >}}Alt+Shift+↑{{< /kbd >}}, {{< kbd >}}Alt+Shift+↓{{< /kbd >}} | Move the block up or down; in the page list, the page or section |
-| {{< kbd >}}↑{{< /kbd >}}, {{< kbd >}}↓{{< /kbd >}}, {{< kbd >}}→{{< /kbd >}}, {{< kbd >}}←{{< /kbd >}} | In the page list: go through it, open a section or its menu, and close the section |
+| {{< kbd >}}↑{{< /kbd >}}, {{< kbd >}}↓{{< /kbd >}}, {{< kbd >}}→{{< /kbd >}}, {{< kbd >}}←{{< /kbd >}} | In the page list: go through it, open a section or its menu, and close the section. In a list in the middle, {{< kbd >}}↑{{< /kbd >}} and {{< kbd >}}↓{{< /kbd >}} go through the pages |
 | {{< kbd >}}Ctrl+D{{< /kbd >}} | Duplicate the block |
 | {{< kbd >}}Ctrl+P{{< /kbd >}} | Find a page to open |
 | {{< kbd >}}Ctrl+S{{< /kbd >}} | Save now |
@@ -95,13 +97,13 @@ With [`post_fields`](../reference/site-config.md#fields-of-your-posts) in `site.
 
 ## Change several pages
 
-Hold {{< kbd >}}Shift{{< /kbd >}} and click a page in the list to select it, then select more. {{< kbd >}}Shift{{< /kbd >}} also selects everything between two pages. With 30 pages or more, there is also a **Select** button under the search field, for touch screens. **Select all** takes every page of the current filter or search.
+In a [list of pages](#find-a-page), check the boxes of the pages you want. The box at the top takes every page that the filters leave, and says how many. On the left, hold {{< kbd >}}Shift{{< /kbd >}} and click a page to select it, then select more. In both, {{< kbd >}}Shift{{< /kbd >}} also selects everything between two pages.
 
 You can add tags, remove tags, publish, unpublish, and move the pages to the trash. **Undo** puts all of them back.
 
 - Selected pages stay selected when you filter or search. The editor says how many of them the list does not show, also in a closed group, and names them before it changes them.
+- With more than five pages, the editor asks before it publishes, unpublishes, or moves them to the trash.
 - The selection ends with each change.
-
 - Publishing gives a post without a date today's date.
 - If one of the pages cannot be changed safely, none of them is.
 

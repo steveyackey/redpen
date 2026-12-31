@@ -44,6 +44,8 @@ const app = {
   version: 0,
   /** The older version of the docs that is listed, or empty. */
   docs: '',
+  /** What the wide list shows, or null: see `listingAt`. */
+  listing: null,
   /** The language that is listed, or empty for the main one. */
   language: '',
   dirty: false,
@@ -332,8 +334,8 @@ const app = {
     if (this.pending()) this.dirty = true;
   },
 
-  /** Go to the start page. */
-  async close() {
+  /** Go to the start page, or to a list of pages. */
+  async close(listing = null) {
     const turn = ++this.turn;
     this.opening = false;
     await this.leave();
@@ -341,6 +343,7 @@ const app = {
     await this.followHeading();
     if (turn !== this.turn) return;
     this.forget();
+    setListing(listing);
     drawTree();
     drawDetails();
     welcome();
@@ -363,8 +366,8 @@ const app = {
 
   /** Name the open page in the address bar. A page that was not there yet becomes a step for the Back button. */
   address(step = false) {
-    const wanted = this.doc ? linkOf(this.doc.path) : '';
-    if (addressed() === (this.doc?.path ?? '')) return;
+    const wanted = this.doc ? linkOf(this.doc.path) : this.listing ? listingLink(this.listing) : '';
+    if (this.doc ? addressed() === this.doc.path : location.hash === wanted) return;
     history[step ? 'pushState' : 'replaceState'](null, '', wanted || location.pathname);
   },
 
@@ -391,6 +394,7 @@ const app = {
     this.dirty = false;
     this.conflict = false;
     $('notice').hidden = true;
+    setListing(null);
     $('welcome').hidden = true;
     this.address(true);
     if (doc.problem) this.mode = 'markdown';
@@ -1213,7 +1217,7 @@ const today = () => { const now = new Date(); return [now.getFullYear(), now.get
 function drawBar() {
   const { doc } = app;
   const entry = doc && app.site.docs.find((one) => one.path === doc.path);
-  document.title = (entry?.title ?? 'Editor') + ' · ' + app.site.title;
+  document.title = (entry?.title ?? app.listing?.show ?? 'Editor') + ' · ' + app.site.title;
   $('view').hidden = !doc?.url;
   if (doc?.url) $('view').href = app.site.at + addressOf(doc);
   const button = $('publish');
@@ -1880,14 +1884,13 @@ $('publish').onclick = () => {
   // On a phone there is only room for one of the two, so View comes back after a moment.
   setTimeout(() => { if (app.published) $('publish').classList.add('over'); }, 1500);
 };
-$('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('button')).focus(); };
+$('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('input, button')).focus(); };
 $('replace').onclick = () => replaceDialog($('filter').value.trim());
-$('select').onclick = () => { if (chosenPages) stopChoosing(); else startChoosing(); };
-$('new').onclick = () => newDialog(app.doc?.kind);
+$('as-list').onclick = () => { location.hash = listingLink({ show: 'All pages', q: $('filter').value.trim() }); };
+$('new').onclick = () => newDialog(app.doc?.kind ?? { Pages: 'page', Docs: 'doc' }[app.listing?.show]);
 $('labels').onclick = () => labelsDialog();
 $('trash').onclick = () => trashDialog();
 $('broken').onclick = () => brokenDialog();
-$('show').onclick = () => openMenu(filterMenuItems(), $('show').getBoundingClientRect());
 $('filter').oninput = drawTree;
 // What a field of the details had when it was entered, or when it was last stored.
 let entered = {};
@@ -1902,12 +1905,15 @@ $('tree').onpointerdown = dragRow;
 $('tree').ondragstart = (event) => event.preventDefault();
 // Shift selects instead of opening, with the mouse and with Enter.
 $('tree').addEventListener('click', (event) => {
-  const row = event.shiftKey && !chosenPages && event.target.closest('a.page');
+  const row = event.shiftKey && !choosing() && event.target.closest('a.page:not(.door)');
   if (!row) return;
   event.preventDefault();
-  startChoosing(decodeURIComponent(row.getAttribute('href').slice(1)));
+  const path = decodeURIComponent(row.getAttribute('href').slice(1));
+  if (!app.listing) return startChoosing(path);
+  chosenPages.add(path);
+  markChosen();
 });
-$('sidebar').addEventListener('keydown', (event) => { if (event.key === 'Escape' && chosenPages && !menu && event.target !== $('filter')) { event.stopPropagation(); stopChoosing(); } });
+$('sidebar').addEventListener('keydown', (event) => { if (event.key === 'Escape' && choosing() && !menu && event.target !== $('filter')) { event.stopPropagation(); stopChoosing(); } });
 $('tree').onkeydown = (event) => { if (event.altKey) arrangeKey(event); else listKey(event); };
 // Tab comes back to where it left the list.
 $('tree').addEventListener('focusin', (event) => { if (event.target.matches('a, button, input')) oneStop(event.target); });
@@ -1949,8 +1955,10 @@ $('status').onclick = () => openMenu([
   { label: 'Editor colors…', run: () => colorsDialog() },
 ], $('status').getBoundingClientRect());
 addEventListener('hashchange', () => {
+  const listing = listingAt(location.hash);
+  if (listing) { if (innerWidth <= 760) document.body.classList.add('no-sidebar'); return void app.close(listing); }
   const path = addressed();
-  if (!path) { if (app.doc || app.opening) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
+  if (!path) { if (app.doc || app.opening || app.listing) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
@@ -1999,7 +2007,8 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);
+  if (listingAt(location.hash)) await app.close(listingAt(location.hash));
+  else if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }
 } catch (error) {
   app.notice(error.message);
