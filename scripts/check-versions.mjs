@@ -38,7 +38,7 @@ try {
   expect("the menu without versions", await run('return document.querySelector("#docs-version").checkVisibility() || document.querySelector("#above").checkVisibility()'), false);
 
   // ---- They appear while the editor is open ------------------------------------------
-  execFileSync(redpen, ["new", "version", "1.0", "--from", "0.9"], { cwd: site, stdio: "ignore" });
+  execFileSync(redpen, ["new", "version", "1.0", "--from", "1.0.1"], { cwd: site, stdio: "ignore" });
   execFileSync(redpen, ["new", "version", "2.0"], { cwd: site, stdio: "ignore" });
   fs.rmSync(path.join(site, now, "start/gone.md"));
   put(now + "/start/install.md", "Install", "Install the new one.", "order: 1\n");
@@ -56,22 +56,24 @@ try {
 
   // ---- Two choices one after the other: the last one counts, and nothing false is said ---------
   await run('window.said = []; new MutationObserver(() => said.push(document.querySelector("#toasts").textContent)).observe(document.querySelector("#toasts"), { childList: true, subtree: true })');
-  for (const [first, second, pause] of [["2.0", "1.0", 0], ["2.0", "0.9", 0], ["1.0", "0.9", 5], ["2.0", "1.0", 40]]) {
+  for (const [first, second, pause] of [["2.0", "1.0", 0], ["2.0", "1.0.1", 0], ["1.0", "1.0.1", 5], ["2.0", "1.0.1", 40], ["1.0.1", "1.0", 40]]) {
     await run(`const pick = (name) => { document.querySelector("#docs-version").click(); [...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === name).click(); }; pick(${JSON.stringify(first)}); await new Promise((done) => setTimeout(done, ${pause})); pick(${JSON.stringify(second)});`);
     await settled((second === "2.0" ? now : "content/docs-versions/" + second) + "/start/install.md");
     await until(`${first}, then ${second}: the menu agrees`, `return ${shown} === "Docs ${second} Older"`);
+    // One name can start like another.
+    await until(`${first}, then ${second}: the line above the page agrees`, `return document.querySelector("#above span").textContent === "This page is in the docs of version ${second}."`);
   }
   // A choice ends the opening of a page, and the address names the page that is there.
   await click(row("Hello, World!"));
   await settled("content/posts/hello-world.md");
-  await run('location.hash = "content/docs/start/setup.md"; await new Promise((done) => setTimeout(done)); document.querySelector("#docs-version").click(); [...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === "0.9").click();');
-  await until("the chosen version", `return ${shown} === "Docs 0.9 Older"`);
+  await run('location.hash = "content/docs/start/setup.md"; await new Promise((done) => setTimeout(done)); document.querySelector("#docs-version").click(); [...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === "1.0.1").click();');
+  await until("the chosen version", `return ${shown} === "Docs 1.0.1 Older"`);
   await sleep(300);
   expect("the address and the page", await run('return decodeURIComponent(location.hash.slice(1)) === document.querySelector("#where").title'), true);
   await run('location.hash = "content/docs-versions/1.0/start/install.md"');
   await settled(old + "/start/install.md");
   // A page that is opened right after a choice wins too.
-  await run('document.querySelector("#docs-version").click(); [...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === "0.9").click(); location.hash = "content/docs-versions/1.0/start/setup.md";');
+  await run('document.querySelector("#docs-version").click(); [...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === "1.0.1").click(); location.hash = "content/docs-versions/1.0/start/setup.md";');
   await settled(old + "/start/setup.md");
   await sleep(300);
   expect("the version of the page that was opened last", await run(`return ${shown}`), "Docs 1.0 Older");

@@ -121,6 +121,36 @@ priv fn plan_order(p: Preview, mut plan: Plan, i: u64, path: str, field: str, or
     .None
 }
 
+/// The text of the original `path` is about to become `after`. Where its place in the menu changes with it, translations
+/// that have a copy of the old place lose that, and so have the new one like their original.
+priv fn drop_copied_places(mut p: Preview, path: str, before: str, after: str) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    let more = translated_paths(p, path)
+    if more.is_empty() { return .None }
+    let was = try { split_frontmatter(before)?.data } catch { yaml.Error { .. } => return .None }
+    let now = try { split_frontmatter(after)?.data } catch { yaml.Error { .. } => return .None }
+    let plan = new_plan()
+    for field in ["order", "section_order"] {
+        let old = value_get(was, field)
+        if old is .Null || value_json(old) == value_json(value_get(now, field)) { continue }
+        for there in more {
+            let i = plan_file(mut plan, p.root, there)?
+            let own = try { value_get(split_frontmatter(plan.changes[i].after)?.data, field) } catch { yaml.Error { .. } => .Null }
+            if value_json(own) != value_json(old) { continue }
+            let none: Map<str, Value> = Map.new()
+            none.insert(field.clone(), .Null)
+            if plan_fields(mut plan, i, none) is .Some(problem) { return .Some(problem) }
+        }
+    }
+    let changes: Vec<Change> = Vec.new()
+    for c in plan.changes { if c.before != c.after { changes.push(Change { from: c.from.clone(), to: c.to.clone(), before: c.before.clone(), after: c.after.clone() }) } }
+    write_changes(p.root, changes)?
+    for c in changes {
+        preview_clear_text(mut p, c.to)
+        p.history.wrote.insert(c.to.clone(), source_hash(c.after))
+    }
+    .None
+}
+
 // ---- What the app shows ----------------------------------------------------
 
 /// The languages of the site, the main one first with an empty code. Empty on a site without `languages`.
@@ -187,6 +217,13 @@ priv fn tell_translations(p: Preview, path: str, mut m: Map<str, Value>) needs {
     }
 }
 
+/// Keep the original `file` as it is now, so that redpen can show what changed in it after this. It is a version of its own:
+/// what someone writes next, however soon, doesn't replace it.
+priv fn keep_original(mut p: Preview, file: str, text: str) needs { std.sys.Fs, std.sys.Clock } {
+    saw_text(mut p.history, file, text, history_now())
+    end_version(mut p.history, file)
+}
+
 /// Start the translation at `path` with a copy of its original, as `redpen new translation` does.
 priv fn translate_page(mut p: Preview, path: str) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     if lang_of(p, path).is_empty() { return edit_error(422u16, "This page is in the main language of the site.") }
@@ -197,8 +234,7 @@ priv fn translate_page(mut p: Preview, path: str) -> Reply needs { std.sys.Fs, s
     let whole = std.sys.Fs.read_text("${p.root}/$there")?
     let copy = try { translation_copy(whole, source_hash_of(there, whole) ?? "")? } catch { yaml.Error { .. } => .None }
     let .Some(text) = copy else { return edit_error(422u16, unsafe_frontmatter(doc_file(p.cfg, first))) }
-    // Kept, so that redpen can show what changed in the original after this.
-    saw_text(mut p.history, there, whole, history_now())
+    keep_original(mut p, there, whole)
     let plan = new_plan()
     plan.changes.push(Change { from: "", to: path.clone(), before: "", after: text })
     let m: Map<str, Value> = Map.new()
@@ -217,10 +253,11 @@ priv fn original_page(mut p: Preview, path: str) -> Option<str> needs { std.sys.
     let .Some(first) = original_of(p, path) else { return .None }
     let file = doc_file(p.cfg, first)
     let now = source_now(p, doc_place(first), first.source)?
-    // Whoever reads it here sees what changed when it changes later.
-    if !is_html_doc(first) { saw_text(mut p.history, file, now, history_now()) }
     let html = ""
-    if page_of(p, path) is .Some(d) && is_outdated(d, first) {
+    let old_state = page_of(p, path) is .Some(d) && is_outdated(d, first)
+    // Whoever reads it here sees what changed when it changes later.
+    if !is_html_doc(first) { if old_state { saw_text(mut p.history, file, now, history_now()) } else { keep_original(mut p, file, now) } }
+    if page_of(p, path) is .Some(d) && old_state {
         if kept_original(p, file, value_str_or(d.extra, "translation_of", "")) is .Some(old) && !is_html_doc(first) && original_changes(p, first, old, now) is .Some(shown) { html = shown } else {
             html = "<p class=\"rp-note\" role=\"note\">This page changed after it was translated. redpen has no copy from before, so it can't show what changed.</p>"
         }

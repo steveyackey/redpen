@@ -100,6 +100,13 @@ try {
   await until("Undo brings the line back", `return ${above}.checkVisibility()`);
   await soon("and the file", () => read(german + "/start/install.md") === was);
 
+  // ---- A question about the page that gets no answer is asked again -----------------------------
+  await run('const real = window.fetch; window.failed = 0; window.fetch = (to, ...more) => String(to).includes("doc?path=") && failed < 1 ? (failed++, Promise.reject(new TypeError("no answer"))) : real(to, ...more)');
+  fs.writeFileSync(path.join(site, german + "/start/install.md"), was.replace("Install it.", "Installieren."));
+  await until("the page is up to date after an answer got lost", `return failed === 1 && ${body}.includes("Installieren.")`);
+  fs.writeFileSync(path.join(site, german + "/start/install.md"), was);
+  await until("the page as it was", `return !${body}.includes("Installieren.")`);
+
   // ---- The original in its frame leads nowhere --------------------------------------------------
   await run(`const link = ${pane}.createElement("a"); link.href = "/"; link.textContent = "x"; ${pane}.querySelector("#rp-original").append(link); link.click();`);
   await sleep(200);

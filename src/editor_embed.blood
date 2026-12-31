@@ -6799,7 +6799,7 @@ function drawAbove() {
   const text = version ? 'This page is in the docs of version ' + version + '.' : outdated ? 'The ' + doc.original.language + ' page changed since this was translated.' : '';
   const box = $('above');
   drawOriginal();
-  if (box.textContent.startsWith(text) && box.hidden === !text) return;
+  if ((box.firstElementChild?.textContent ?? '') === text && box.hidden === !text) return;
   if (box.contains(document.activeElement)) (version === '' && !$('docs-version').hidden ? $('docs-version') : $('status')).focus();
   box.hidden = !text;
   box.replaceChildren(...(text ? [h('span', {}, text), version ? h('button', { onclick: () => chooseVersion('') }, 'Go to ' + app.site.versions[0].name) : h('button', { onclick: upToDate, title: 'You have brought the translation up to date' }, 'Up to date')] : []));

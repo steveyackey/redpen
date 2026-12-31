@@ -375,8 +375,15 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
             "theirs" => dropped_text(mut p.history, path, mine, true, at),
             _ => (),
         }
+        // First, because it changes nothing as long as the original has its old place.
+        if drop_copied_places(mut p, path, current, text)? is .Some(problem) { return edit_error(422u16, problem) }
         std.sys.write_text(full, text)?
         add_version(mut p.history, path, text, true, at)
+        // "Up to date": what the original says now is what later changes are compared with.
+        if !(value_get(value_get(input, "set"), "translation_of") is .Null) && original_of(p, path) is .Some(first) {
+            let there = doc_file(p.cfg, first)
+            keep_original(mut p, there, std.sys.Fs.read_text("${p.root}/$there")?)
+        }
     } else if value_str_or(input, "prefer", "") == "theirs" {
         dropped_text(mut p.history, path, mine, true, history_now())
         saw_text(mut p.history, path, text, history_now())

@@ -373,14 +373,16 @@ priv fn lang_of(p: Preview, path: str) -> str { if content_place(p, path) is .So
 
 /// The address of the new file `path` with `text` if a page has it that is in none of the files `leaving`, in any language
 /// that shows the new page.
-priv fn new_address_taken(p: Preview, path: str, text: str, leaving: Vec<str>) -> Option<str> {
+priv fn new_address_taken(p: Preview, path: str, text: str, leaving: Vec<str>) -> Option<str> needs { std.sys.Fs } {
     let .Some(place) = content_place(p, path) else { return .None }
     let data = try { split_frontmatter(text)?.data } catch { yaml.Error { .. } => return .None }
     let now = address_in(p.cfg, place, rel_in(p, place, path), data)
     let first = original_path(p, path) ?? ""
+    let own = translated_paths(p, path)
     for i in 0u64..p.site.languages.len() + 1u64 {
-        // The other languages show docs of the main one.
-        if site_at(p, i).cfg.lang != place.lang && !(place.kind is .Doc && place.lang.is_empty()) { continue }
+        // The other languages show docs of the main one, unless a translation of the new page is there already.
+        let lang = site_at(p, i).cfg.lang.clone()
+        if lang != place.lang && (!(place.kind is .Doc && place.lang.is_empty()) || own.any(|there| lang_of(p, there) == lang)) { continue }
         for d in site_docs(site_at(p, i)) {
             let file = doc_file(p.cfg, d)
             // Its translation has the place of the original.
@@ -529,6 +531,11 @@ priv fn relocate(mut p: Preview, path: str, to: str, slug: Option<str>) -> Reply
     if edit_place(p, to) != .Some(place.clone()) { return edit_error(403u16, "It cannot move there.") }
     if to != path && original_path(p, path) is .Some(first) { return edit_error(403u16, "The file name connects this page with $first. Rename that one, and this one follows.") }
     if to != path && std.sys.Fs.exists("${p.root}/$to")? { return edit_error(409u16, "There is already a file named $to.") }
+    if to != path && place.lang.is_empty() {
+        // It would become the translation of this page.
+        let others = translated_paths(p, to)
+        if !others.is_empty() { return edit_error(409u16, "${others[0]} is another page, and would count as the translation of this one. Choose another name.") }
+    }
     if to != path && html_twin(p.root, p.cfg, to) is .Some(there) { return edit_error(409u16, "There is already a page in HTML, $there.") }
     if slug is .Some(s) {
         let plain = s.replace(".", "-").replace("_", "-")

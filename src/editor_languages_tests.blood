@@ -556,3 +556,89 @@ test "editor languages: an address typed with the path of the site is not in the
         assert linked_from(p, ["content/docs/two.md"]).any(|title| title.starts_with("Links"))
     }
 }
+
+test "editor languages: an original and its translation come back from the trash in any order, and nothing else becomes a translation" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-language-trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        let p = Preview.open(root, true)
+        let (first, there) = ("content/docs/one.md", "content/translations/de/docs/one.md")
+        let begun = ev_files(root)?
+        for order in [[first.clone(), there.clone()], [there.clone(), first.clone()]] {
+            assert ed_call(mut p, "POST", "/_redpen/api/trash", "{\"path\":\"$first\",\"along\":true}").0 == 200u16
+            for path in order {
+                let (status, reply) = ed_call(mut p, "POST", "/_redpen/api/restore", "{\"path\":\"$path\",\"from\":\"$EDIT_TRASH/$path\"}")
+                assert "$status ${value_str_or(reply, "error", "")} ${value_str_or(reply, "path", "")}" == "200  $path"
+            }
+            assert same_files(begun, ev_files(root)?)
+        }
+        // The original of a translation that was left alone can be written again.
+        std.sys.Fs.remove("$root/$first")?
+        let _ = Preview.refresh(mut p)
+        let (made, new) = ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"doc\",\"title\":\"One\",\"section\":\"\",\"today\":\"2026-01-05\"}")
+        assert "$made ${value_str_or(new, "path", "")}" == "200 $first"
+
+        // A page that is only in German doesn't become the translation of a page that gets its name.
+        pv_write(root, "translations/de/pages/impressum.md", "title: Impressum", "Wir.")?
+        let _ = Preview.refresh(mut p)
+        let before = ev_files(root)?
+        let (status, reply) = ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/pages/about.md\",\"to\":\"content/pages/impressum.md\"}")
+        assert status == 409u16 && value_str_or(reply, "error", "").contains("content/translations/de/pages/impressum.md")
+        assert same_files(before, ev_files(root)?)
+        assert !is_free_everywhere(p, "content/pages/impressum.md")? && is_free_everywhere(p, "content/pages/other.md")?
+    }
+}
+
+test "editor languages: what someone writes right after a translation is shown as changed" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-language-kept")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        let p = Preview.open(root, true)
+        p.history = no_history()
+        p.history.dir = "$root/history"
+        let (first, there) = ("content/docs/two.md", "content/translations/de/docs/two.md")
+        for text in ["Draft.", "Told once."] { assert el_write(mut p, first, text)? == 200u16 }
+        assert ed_call(mut p, "POST", "/_redpen/api/translate", "{\"path\":\"$there\"}").0 == 200u16
+        assert el_write(mut p, first, "Told twice.")? == 200u16
+        let shown = std.text.from_utf8_lossy(el_original(mut p, there).body)
+        assert shown.contains("<p>Told once.") && shown.contains("<p>Told twice.") && shown.contains("rp-gone\"")
+        // The same after "Up to date".
+        let hash = value_str_or(value_get(ed_call(mut p, "GET", "/_redpen/api/doc?path=$there", "").1, "original"), "hash", "")
+        let now = std.sys.Fs.read_text("$root/$there")?
+        assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"$there\",\"base\":\"${source_hash(now)}\",\"set\":{\"translation_of\":\"$hash\"}}").0 == 200u16
+        assert el_write(mut p, first, "Told again.")? == 200u16
+        let again = std.text.from_utf8_lossy(el_original(mut p, there).body)
+        assert again.contains("<p>Told twice.") && again.contains("<p>Told again.") && !again.contains("Told once.")
+    }
+}
+
+/// Save the page `path` with another text.
+priv fn el_write(mut p: Preview, path: str, text: str) -> u16 needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"$path\",\"base\":\"${source_hash(std.sys.Fs.read_text("${p.root}/$path")?)}\",\"body\":\"\\n$text\\n\"}").0
+}
+
+test "editor languages: a new order number of an original is one for its translations" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-language-order")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        // As translations were made before they followed: with a copy of the number, and one that has its own.
+        pv_write(root, "translations/de/docs/one.md", "title: Eins\norder: 1", "Worte.")?
+        pv_write(root, "translations/de/docs/two.md", "title: Zwei\norder: 7", "Worte.")?
+        let p = Preview.open(root, true)
+        for path in ["content/docs/one.md", "content/docs/two.md"] {
+            let now = std.sys.Fs.read_text("$root/$path")?
+            assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"$path\",\"base\":\"${source_hash(now)}\",\"set\":{\"order\":9}}").0 == 200u16
+        }
+        assert std.sys.Fs.read_text("$root/content/translations/de/docs/one.md")? == "---\ntitle: Eins\n---\n\nWorte.\n"
+        assert std.sys.Fs.read_text("$root/content/translations/de/docs/two.md")?.contains("order: 7")
+        let menu: Vec<str> = Vec.new()
+        for section in p.site.languages[0].sets[0].sections { for d in section.pages { menu.push(d.title.clone()) } }
+        assert std.text.join(menu, ", ") == "Zwei, Eins"
+    }
+}
