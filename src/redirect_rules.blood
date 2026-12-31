@@ -94,10 +94,16 @@ priv fn redirect_goal(rules: str, path: str) -> Option<str> {
         let goal = filled_goal(words[1], texts)
         // The texts must not choose the server: not by `//` at the start, and not as a part of its name.
         if goal.starts_with("//") && !words[1].starts_with("//") { goal = "/${trim_slashes(goal)}${if goal.ends_with("/") && !trim_slashes(goal).is_empty() { "/" } else { "" }}" }
-        if server_of(goal) != server_of(words[1]) { return .None }
+        if server_of(goal) != server_of(encode_path(words[1])) { return .None }
         return .Some(goal)
     }
     .None
+}
+
+/// Whether `goal` is the address `path` itself, however it is written.
+priv fn leads_back(goal: str, path: str) -> bool {
+    let end = std.num.min(goal.find("?") ?? goal.len(), goal.find("#") ?? goal.len())
+    single_slashes(percent_decode(goal[0u64..end].clone())) == single_slashes(path.clone())
 }
 
 /// The part of a full address up to its path, or nothing for a path.

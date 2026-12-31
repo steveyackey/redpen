@@ -337,7 +337,7 @@ priv fn rule_reply(source: ServeSource, path: str) -> Option<Reply> needs { std.
     if !at.is_empty() && below_path(at, path) is .Some(rest) { asked.push(rest) }
     for one in asked {
         // A rule that leads back to the same address would never end.
-        if redirect_goal(rules, one) is .Some(to) && to != encode_file_path(path) { return .Some(moved_reply(to)) }
+        if redirect_goal(rules, one) is .Some(to) && !leads_back(to, path) { return .Some(moved_reply(to)) }
     }
     .None
 }
