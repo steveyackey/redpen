@@ -358,3 +358,13 @@ test "template errors include source line numbers" {
     }
     assert line4 == 2
 }
+
+test "template blocks inside a block of the same name are only their content" {
+    let ts = TemplateSet.new()
+    ts.add("base.html", "<{% block a %}1{% block a %}2{% endblock %}3{% endblock %}|{% block b %}b{% endblock %}>")?
+    ts.add("child.html", "{% extends \"base.html\" %}{% block a %}4{% block b %}5{% if x %}{% block a %}6{% block b %}7{% endblock %}{% endblock %}{% endif %}{% endblock %}{% endblock %}")?
+    ts.add("plain.html", "{% extends \"base.html\" %}{% block a %}8{% endblock %}")?
+    let ctx: Map<str, Value> = Map.new()
+    ctx.insert("x", Value.Bool(true))
+    for (name, want) in [("base.html", "<123|b>"), ("child.html", "<4567|567>"), ("plain.html", "<8|b>")] { assert render_template(ts, name, Value.Map(ctx.clone()))? == want }
+}

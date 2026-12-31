@@ -38,7 +38,7 @@ Autoescaping is always on for ordinary values. `| safe` and `| raw` are explicit
 | Include with args | `{% include "partials/card.html" with title=page.title, count=3 %}` | Arguments are evaluated in the caller context |
 | Isolated include | `{% include "partials/meta.html" with page=page only %}` | `only` starts from an empty context instead of the current one |
 | Inheritance | `{% extends "base.html" %}` | Must appear as a top-level tag; child blocks override the parent |
-| Block | `{% block content %}...{% endblock %}` | Defines an overridable block; blocks can nest |
+| Block | `{% block content %}...{% endblock %}` | Defines an overridable block; blocks can nest. Inside a block of the same name, it is only its content |
 | Raw | `{% raw %}...{% endraw %}` | Literal output |
 
 Loops have no `break` or `continue`. Shape sequences before looping with `limit`, `slice`, `where`, `sort`, or `reverse`.
