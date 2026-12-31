@@ -401,3 +401,14 @@ test "tags_path: a link written with site.tags_url keeps the page, and a site's 
         assert std.sys.Fs.read_text("/s/public/index.html")?.contains("<a href=\"/my-tags/\">T</a>")
     }
 }
+
+test "tags_path: a page in HTML gives way to the page of tags where that is, and can have /tags/ (issue 38)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        mig_blog("tags_path: tag\n")?
+        for name in ["tag", "tags"] { reg_write("/s/content/pages/$name.html", "---\ntitle: Mine\ndescription: Mine.\n---\n<p>Own $name</p>\n")? }
+        let _ = build_site("/s", .None, false)?
+        assert !std.sys.Fs.read_text("/s/public/tag/index.html")?.contains("Own tag") && std.sys.Fs.read_text("/s/public/tags/index.html")?.contains("Own tags")
+        let warned = html_page_warnings("/s", load_config("/s")?)
+        assert warned.len() == 1u64 && warned[0].pages == ["content/pages/tag.html"]
+    }
+}
