@@ -18,7 +18,7 @@ const BUILTIN_ATTRIBUTES = {
 async function request(action, options = {}) {
   let response;
   // Pictures take as long as they take. Everything else is done in a few seconds, on large sites too.
-  const signal = /^(upload|optimize)/.test(action) ? null : AbortSignal.timeout(30000);
+  const signal = /^(upload|optimize|trial|update)/.test(action) ? null : AbortSignal.timeout(30000);
   try {
     response = await fetch('/_redpen/api/' + action, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
   } catch (error) {

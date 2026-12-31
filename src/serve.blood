@@ -703,7 +703,7 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
     let readable = std.sys.Interest.of(.Readable)
     std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: 0 }, readable)?
     // As the first process of a container nothing else would end this on Ctrl+C or `docker stop`.
-    let stop = std.sys.Signals.open(stop_signals(source.files is .None && source.site.hooks.on))?
+    let stop = std.sys.Signals.open(stop_signals(source.files is .None && (source.site.hooks.on || source.editing)))?
     defer std.sys.Signals.close(move stop) ?? ()
     let wakes = false
     if std.sys.Signals.poll_fd(stop) is .Some(fd) {

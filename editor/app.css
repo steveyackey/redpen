@@ -162,6 +162,8 @@ label.page input { flex: none; }
 #source { width: 100%; height: 100%; padding: 2rem max(2rem, calc(50% - 24rem)); border: 0; border-radius: 0; outline: 0; resize: none; font: var(--t-m)/1.65 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2; }
 #welcome { height: 100%; overflow-y: auto; padding: 5rem 2rem; display: flex; flex-direction: column; gap: 2rem; }
 #welcome > div { width: 100%; max-width: 30rem; margin: 0 auto; }
+#offer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+#offer span { flex: 1 1 14rem; }
 #welcome h1 { margin-bottom: 1rem; font-size: var(--t-xl); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
 #welcome h2 { margin-bottom: .25rem; color: var(--muted); }
 #welcome a { display: block; padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: var(--t-m); text-decoration: none; }
@@ -231,6 +233,13 @@ label.page input { flex: none; }
 
 dialog { width: min(26rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); color: var(--text); box-shadow: var(--shadow); }
 dialog.wide { width: min(40rem, calc(100vw - 2rem)); }
+dialog.full { width: calc(100vw - 2rem); max-width: none; height: calc(100vh - 2rem); max-height: none; }
+dialog.full .labels { display: flex; flex-direction: column; height: 100%; }
+dialog.full .row { flex-wrap: wrap; align-items: center; }
+dialog.full select { width: auto; max-width: 20rem; }
+dialog.full details ul { max-height: 30vh; margin: .5rem 0 0; overflow-y: auto; }
+dialog.full iframe { flex: 1; width: 100%; min-height: 12rem; border: 1px solid var(--line); border-radius: var(--radius); }
+dialog.full .wrong { padding: .5rem .75rem; border-radius: var(--radius); background: var(--red-soft); }
 dialog::backdrop { background: var(--shade); }
 dialog form, .labels { display: grid; gap: 1rem; }
 dialog h2 { font-size: var(--t-l); }

@@ -19,9 +19,13 @@ export async function editorCheck(name, minutes) {
     await send("Fetch.enable", { patterns: [{ urlPattern: "*/_redpen/edit/app.js*" }] });
   }
 
+  let editor;
+  /** End the editor that `open` started last. */
+  const stop = () => new Promise((done) => { editor.on("exit", done); editor.kill(); });
+
   async function open(site, hash = "", options = []) {
     const port = await freePort();
-    start(redpen, ["edit", site, "--no-open", "-p", String(port), ...options]);
+    editor = start(redpen, ["edit", site, "--no-open", "-p", String(port), ...options]);
     for (let i = 0; i < 100; i++) { if (await fetch(`http://127.0.0.1:${port}/`).catch(() => null)) break; await sleep(50); }
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/_redpen/edit${hash ? "#" + hash : ""}` });
     await until("the editor opens", 'return document.querySelector("#tree a, #tree p") && (!document.querySelector("#welcome").hidden || document.querySelector("#page").contentDocument?.querySelector("[data-rp-root]"))');
@@ -60,5 +64,5 @@ export async function editorCheck(name, minutes) {
     else console.log(ok);
     await finish(failures.length ? 1 : 0);
   };
-  return { redpen, work, failures, send, on, run, size, press, open, reach, until, expect, click, row, button, shown, settled, end };
+  return { redpen, work, failures, send, on, run, size, press, open, stop, reach, until, expect, click, row, button, shown, settled, end };
 }
