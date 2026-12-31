@@ -57,6 +57,22 @@ priv fn within_note(line: str) -> Option<str> {
     if column >= 4u64 { .Some(line[i..line.len()].clone()) } else { .None }
 }
 
+/// Which lines are code because they are indented. In a list, indented lines belong to its items.
+priv struct Indented {
+    listed: bool = false
+    /// Whether the line above is empty, or such code.
+    apart: bool = true
+}
+
+/// Whether `line` is indented by so much that nothing starts there. Call it for each line outside of fences.
+priv fn deep_line(mut at: Indented, line: str) -> bool {
+    let t = line.trim()
+    if t.is_empty() { return false }
+    let deep = within_note(line) is .Some(_)
+    if !t.starts_with(">") && inside_containers(t) != t { if !deep || at.listed { at.listed = true } } else if !deep && at.apart && indent_of(line) == 0u64 { at.listed = false }
+    deep && !at.listed
+}
+
 /// The notes of a page in the order of the file. What stands in code or in raw HTML is none, and neither is what stands
 /// in a quote.
 priv fn notes_in(src: str) -> Vec<Note> {
@@ -70,6 +86,7 @@ priv fn notes_in(src: str) -> Vec<Note> {
     // Whether the last line can go on without indentation.
     let runs = false
     let blank = true
+    let depth = Indented {}
     let pos: u64 = 0u64
     while pos < src.len() {
         let next = (find_from(src, pos, "\n") ?? (src.len() - 1u64)) + 1u64
@@ -115,6 +132,7 @@ priv fn notes_in(src: str) -> Vec<Note> {
             let rest = line[at..line.len()].clone()
             out.push(Note { label: label, start: start, end: start + line.trim_end().len(), text_at: start + std.num.min(at, line.trim_end().len()), text: rest.clone() })
             open = true
+            depth = Indented {}
             runs = !rest.trim().is_empty() && !starts_block(rest)
             // `- a` in a note goes on like any other text.
             if inside_containers(rest) != rest && fence_run(rest.trim()) == 0u64 { runs = true }
@@ -123,6 +141,12 @@ priv fn notes_in(src: str) -> Vec<Note> {
             continue
         }
         let t = inside_containers(line).trim_end().clone()
+        let deep = deep_line(mut depth, line)
+        depth.apart = empty
+        if deep {
+            blank = false
+            continue
+        }
         if fence_run(t) > 0u64 {
             fence = t[0u64..fence_run(t)].clone()
             quoted = line.trim_start().starts_with(">")
@@ -165,15 +189,20 @@ priv struct NoteNumbers {
     /// The names that have a sign, and the sign for each.
     names: Vec<str>
     signs: Map<str, u64>
-    /// The first sign.
+    /// The first sign, or 0 when the page has too many letters of that kind for any footnotes.
     base: u64
 }
 
 priv fn numbers_for(source: str, notes: Vec<Note>, loose: bool) -> NoteNumbers {
-    let n = NoteNumbers { at: Map.new(), order: Vec.new(), times: Vec.new(), known: Map.new(), loose: loose, lost: Vec.new(), names: Vec.new(), signs: Map.new(), base: 0x100000 }
+    let n = NoteNumbers { at: Map.new(), order: Vec.new(), times: Vec.new(), known: Map.new(), loose: loose, lost: Vec.new(), names: Vec.new(), signs: Map.new(), base: 0u64 }
     for i in 0..notes.len() { if !n.known.contains(note_key(notes[i].label)) { n.known.insert(note_key(notes[i].label), i) } }
-    // The signs are letters that the page doesn't have. Fonts with icons use the other ones.
-    for i in 0..source.len() { if source.byte(i) == 0xf4 { n.base = 0xf0000 } }
+    // The signs are letters that the page doesn't have, one of eight parts of what Unicode leaves free. Fonts with
+    // icons use some of them.
+    let taken: Set<u64> = Set.new()
+    for text in [source.clone(), if source.contains("&#") { decode_entities(source) } else { "" }] {
+        for i in 0..text.len() { if text.byte(i) >= 0xf3 && letter_at(text, i) >= 0xf0000 { taken.insert((letter_at(text, i) - 0xf0000) / 0x4000) } }
+    }
+    n.base = for part in [4u64, 5u64, 6u64, 7u64, 0u64, 1u64, 2u64, 3u64] { if !taken.contains(part) { break 0xf0000 + part * 0x4000 } } else { 0u64 }
     n
 }
 
@@ -199,6 +228,7 @@ priv fn note_refs(text: str, n: NoteNumbers, words: bool) -> Vec<(u64, u64, str)
     if !text.contains("[^") { return out }
     let fence = ""
     let quoted = false
+    let depth = Indented {}
     let pos: u64 = 0u64
     let i: u64 = 0u64
     while pos < text.len() {
@@ -214,7 +244,14 @@ priv fn note_refs(text: str, n: NoteNumbers, words: bool) -> Vec<(u64, u64, str)
             continue
         }
         fence = ""
-        if fence_run(t) > 0u64 {
+        let deep = deep_line(mut depth, line)
+        // Only an empty line, or more code, can stand above code.
+        if deep && depth.apart {
+            i = next
+            continue
+        }
+        depth.apart = t.is_empty()
+        if fence_run(t) > 0u64 && !deep {
             fence = t[0u64..fence_run(t)].clone()
             quoted = line.trim_start().starts_with(">")
             i = next
@@ -231,6 +268,9 @@ priv fn note_refs(text: str, n: NoteNumbers, words: bool) -> Vec<(u64, u64, str)
             } else if c == '`' && (words || heading) {
                 // Code in a heading is a part of its id.
                 i = code_span_end(text, i, if heading { next } else { find_from(text, i, "\n\n") ?? text.len() })
+            } else if words && c == ']' && i + 1u64 < next && text.byte(i + 1u64) == '(' {
+                // An address.
+                i = std.num.min(find_from(text, i, ")") ?? next, next)
             } else if note_name(text, i) is .Some((name, end)) {
                 if is_note_name(name, n) && end <= next {
                     out.push((i, end, name))
@@ -240,6 +280,14 @@ priv fn note_refs(text: str, n: NoteNumbers, words: bool) -> Vec<(u64, u64, str)
         }
     }
     out
+}
+
+const SIGNS: u64 = 16000
+
+/// The letter of four bytes at `at`.
+priv fn letter_at(s: str, at: u64) -> u64 {
+    if at + 4u64 > s.len() { return 0u64 }
+    (s.byte(at).to_u64() & 7u64) << 18u64 | (s.byte(at + 1u64).to_u64() & 63u64) << 12u64 | (s.byte(at + 2u64).to_u64() & 63u64) << 6u64 | (s.byte(at + 3u64).to_u64() & 63u64)
 }
 
 priv fn note_sign(n: NoteNumbers, k: u64) -> str { decode_entities("&#${n.base + k};") }
@@ -253,7 +301,7 @@ priv fn sign_names(text: str, mut n: NoteNumbers) -> str {
     let from: u64 = 0u64
     for (start, end, name) in refs {
         if !n.signs.contains(name) {
-            if n.names.len() >= 60000u64 { continue }
+            if n.base == 0u64 || n.names.len() >= SIGNS { continue }
             n.signs.insert(name.clone(), n.names.len())
             n.names.push(name.clone())
         }
@@ -268,7 +316,7 @@ priv fn sign_names(text: str, mut n: NoteNumbers) -> str {
 /// The place in `names` of the sign at `at`.
 priv fn sign_at(html: str, at: u64, n: NoteNumbers) -> Option<u64> {
     if at + 4u64 > html.len() || html.byte(at) < 0xf3 { return .None }
-    let code: u64 = (html.byte(at).to_u64() & 7u64) << 18u64 | (html.byte(at + 1u64).to_u64() & 63u64) << 12u64 | (html.byte(at + 2u64).to_u64() & 63u64) << 6u64 | (html.byte(at + 3u64).to_u64() & 63u64)
+    let code = letter_at(html, at)
     if code >= n.base && code < n.base + n.names.len() { .Some(code - n.base) } else { .None }
 }
 
@@ -288,8 +336,7 @@ priv fn with_names(html: str, n: NoteNumbers) -> str {
     }
     out.push(html[from..html.len()])
     // In an address.
-    let first = if n.base == 0x100000 { "%F4%8" } else { "%F3%B" }
-    if out.contains(first) { for k in 0..n.names.len() { out = out.replace(encode_file_path(note_sign(n, k)), encode_file_path(n.names[k])) } }
+    if out.contains("%F4%") || out.contains("%F3%") { for k in 0..n.names.len() { out = out.replace(encode_file_path(note_sign(n, k)), encode_file_path(n.names[k])) } }
     out
 }
 

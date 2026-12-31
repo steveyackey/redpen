@@ -805,7 +805,7 @@ const app = {
         drawBar();
         if (moved) drawDetails();
       }
-      if (this.doc === doc) { this.refreshPage(); this.drawChanges(); }
+      if (this.doc === doc) { this.refreshPage(); this.drawChanges(); if (this.mode === 'visual') drawNotes(); }
       if (!fields.length && change.source === undefined) this.findBroken();
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
@@ -1385,6 +1385,8 @@ function editNote(piece, fresh = false) {
   leaveNote();
   linking = true;
   closeMenu(true);
+  // What is typed here is a step of its own for Undo.
+  typing = 0;
   const { path } = app.doc;
   let timer;
   // The page can be drawn again while the box is open.
@@ -1394,7 +1396,7 @@ function editNote(piece, fresh = false) {
   const show = () => {
     clearTimeout(timer);
     const note = root && noteOf(piece);
-    if (note) drawNote(note).then(drawUndo).catch((error) => toast('The footnote is saved, but could not be shown. ' + error.message));
+    if (note) drawNote(note).then(drawUndo).catch(canvas.onNotDrawn);
   };
   const close = (back) => {
     leaveNote = () => {};
@@ -1414,8 +1416,7 @@ function editNote(piece, fresh = false) {
   area.addEventListener('input', () => {
     if (leaveNote !== mine) return;
     // The file gets every letter. The page shows them after a pause.
-    (noteOf(piece) ?? newNote(piece.dataset.rpNote)).dataset.rpText = area.value.trim();
-    app.change();
+    writeNote(noteOf(piece) ?? newNote(piece.dataset.rpNote), area.value.trim());
     clearTimeout(timer);
     timer = setTimeout(show, 500);
   });
@@ -1429,6 +1430,7 @@ function editNote(piece, fresh = false) {
   area.setSelectionRange(area.value.length, area.value.length);
 }
 canvas.onNote = (piece) => editNote(piece);
+canvas.onNotDrawn = (error) => toast('The footnote could not be shown yet. Its text is kept. ' + error.message);
 /** The last number of a note is gone, so the page does not show the note any more. */
 canvas.onLostNotes = (keys) => {
   const { path } = app.doc;

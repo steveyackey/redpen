@@ -862,7 +862,7 @@ function plainBlock(element, context = {}) {
     const info = blocksById.get(element.dataset.rpId) ?? {};
     // Below its first line, a footnote is indented.
     if (element.dataset.rpNote !== undefined) {
-      const written = element.dataset.rpText;
+      const written = element.dataset.rpPending;
       const mark = element.dataset.rpOpen.trimEnd();
       const text = written === undefined ? regionMarkdown(hostOf(element), info.first ?? '', '', context) : written;
       return (written === undefined && info.first ? mark : mark + ' ') + text.replace(/\n(?=[^\r\n])/g, '\n    ');
@@ -1005,6 +1005,7 @@ const canvas = {
   onLeave: () => {},
   onLeaving: () => {},
   onNote: () => {},
+  onNotDrawn: () => {},
   onLostNotes: () => {},
 };
 
@@ -1637,7 +1638,7 @@ function restore(step) {
   for (const node of root.querySelectorAll('.rp-picked, .rp-new')) node.classList.remove('rp-picked', 'rp-new');
   memory.write(step.extra);
   numberNotes();
-  for (const note of noteBlocks()) drawNote(note, true).catch(() => {});
+  drawNotes();
   typing = 0;
   putCaret(step.caret);
   canvas.onSelect(null);
@@ -2588,6 +2589,8 @@ function onClick(event) {
   const image = target.closest('img');
   if (image && !image.closest('[data-rp-md], [data-rp-chrome]')) return pick(image);
   const piece = target.closest('rp-inline');
+  const waiting = event.target.closest('section[data-rp-pending]');
+  if (waiting && !piece) return drawNote(waiting).then(() => { if (hostOf(waiting).isContentEditable) placeCaret(hostOf(waiting).lastElementChild, true); }).catch((error) => canvas.onNotDrawn(error));
   if (piece?.dataset.rpNote !== undefined) { pick(piece); return canvas.onNote(piece); }
   if (piece) return pick(piece);
   const beside = titleBeside(event);
@@ -2799,8 +2802,8 @@ function insertNote() {
   const { startContainer: node, startOffset: at } = range;
   // The space that was typed before the command goes on after the number.
   if (node.nodeType === 3 && /[^\s\xa0\u{200b}][ \xa0]$/u.test(node.data.slice(0, at))) {
-    // Before other text or another number, it was only there for the command.
-    if (/^[ \xa0]/.test(node.data.slice(at)) || (at === node.length && node.nextSibling && node.nextSibling.nodeName !== 'BR')) node.deleteData(at - 1, 1);
+    // Before another space or another number, it was only there for the command.
+    if (/^[ \xa0]/.test(node.data.slice(at)) || (at === node.length && node.nextSibling?.dataset?.rpNote !== undefined)) node.deleteData(at - 1, 1);
     range.setStart(node, at - 1);
     range.collapse(true);
   }
@@ -2832,29 +2835,43 @@ function caretBehind(piece) {
 }
 
 /** The Markdown in a note. */
-const noteText = (note) => note.dataset.rpText ?? regionMarkdown(hostOf(note), '', '').trim();
+const noteText = (note) => note.dataset.rpPending ?? regionMarkdown(hostOf(note), '', '').trim();
 
-/** Show what was written for a note: `data-rp-text` is its Markdown until then. */
-async function drawNote(note, quiet = false) {
-  const text = note.dataset.rpText;
+/**
+ * Take over what was typed for a note. The file gets it from `data-rp-pending` until `drawNote` shows it on the page.
+ * What the page shows until then is old, so nobody can write in it.
+ */
+function writeNote(note, text) {
+  note.dataset.rpPending = text;
+  hostOf(note).contentEditable = 'false';
+  remember('typing');
+  canvas.onChange();
+}
+
+/** Show what was written for a note. */
+async function drawNote(note) {
+  const text = note.dataset.rpPending;
   if (text === undefined) return;
   let { blocks } = text ? await rendered(text) : { blocks: [] };
   // A note can't start another one. Such a line is text.
   if (blocks.some((block) => block.kind === 'note')) ({ blocks } = await rendered(text.replace(/^( {0,3})\[\^(?=[^\]\s]+\]:)/gm, '$1\\[^')));
-  if (!root?.contains(note) || note.dataset.rpText !== text) return;
+  if (!root?.contains(note) || note.dataset.rpPending !== text) return;
   const before = blockMarkdown(note);
-  delete note.dataset.rpText;
+  delete note.dataset.rpPending;
   const inner = buildBlocks(blocks);
   const host = hostOf(note);
-  const inside = host.contains(selection().anchorNode);
+  host.contentEditable = 'true';
   for (const old of blocksIn(host)) old.remove();
   host.append(...(inner.length ? inner : [emptyParagraph()]));
-  if (inside) placeCaret(host.lastElementChild, true);
   numberNotes();
-  if (!quiet) remember();
+  // The text is a step of Undo already, now with the look that belongs to it.
+  past[past.length - 1] = snapshot();
   // The file has the text already, so there is nothing to save, which would keep someone from leaving the page.
   if (blockMarkdown(note) !== before) canvas.onChange();
 }
+
+/** Show the notes that could not be shown when they were written. */
+const drawNotes = () => { if (root) for (const note of noteBlocks()) if (note.dataset.rpPending !== undefined) drawNote(note).catch(() => {}); };
 
 /** Take a number out, and its note too when no other number leads there. */
 function removeNote(piece) {
@@ -3034,6 +3051,7 @@ function clearParts(range) {
       whole.selectNode(block);
       const inside = range.compareBoundaryPoints(Range.START_TO_START, whole) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, whole) >= 0;
       if (inside || allOf(block, range)) { block.remove(); continue; }
+      if (block.dataset.rpPending !== undefined) { block.remove(); continue; }
       if (block.dataset.rpOpen !== undefined) { clear(hostOf(block)); continue; }
       if (block.dataset.rpMd !== undefined) continue;
       for (const part of block.tagName === 'TABLE' ? block.querySelectorAll('th, td') : [isCode(block) ? codeOf(block) : block]) {
@@ -8152,7 +8170,7 @@ const app = {
         drawBar();
         if (moved) drawDetails();
       }
-      if (this.doc === doc) { this.refreshPage(); this.drawChanges(); }
+      if (this.doc === doc) { this.refreshPage(); this.drawChanges(); if (this.mode === 'visual') drawNotes(); }
       if (!fields.length && change.source === undefined) this.findBroken();
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
@@ -8732,6 +8750,8 @@ function editNote(piece, fresh = false) {
   leaveNote();
   linking = true;
   closeMenu(true);
+  // What is typed here is a step of its own for Undo.
+  typing = 0;
   const { path } = app.doc;
   let timer;
   // The page can be drawn again while the box is open.
@@ -8741,7 +8761,7 @@ function editNote(piece, fresh = false) {
   const show = () => {
     clearTimeout(timer);
     const note = root && noteOf(piece);
-    if (note) drawNote(note).then(drawUndo).catch((error) => toast('The footnote is saved, but could not be shown. ' + error.message));
+    if (note) drawNote(note).then(drawUndo).catch(canvas.onNotDrawn);
   };
   const close = (back) => {
     leaveNote = () => {};
@@ -8761,8 +8781,7 @@ function editNote(piece, fresh = false) {
   area.addEventListener('input', () => {
     if (leaveNote !== mine) return;
     // The file gets every letter. The page shows them after a pause.
-    (noteOf(piece) ?? newNote(piece.dataset.rpNote)).dataset.rpText = area.value.trim();
-    app.change();
+    writeNote(noteOf(piece) ?? newNote(piece.dataset.rpNote), area.value.trim());
     clearTimeout(timer);
     timer = setTimeout(show, 500);
   });
@@ -8776,6 +8795,7 @@ function editNote(piece, fresh = false) {
   area.setSelectionRange(area.value.length, area.value.length);
 }
 canvas.onNote = (piece) => editNote(piece);
+canvas.onNotDrawn = (error) => toast('The footnote could not be shown yet. Its text is kept. ' + error.message);
 /** The last number of a note is gone, so the page does not show the note any more. */
 canvas.onLostNotes = (keys) => {
   const { path } = app.doc;

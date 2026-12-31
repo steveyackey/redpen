@@ -413,7 +413,7 @@ function plainBlock(element, context = {}) {
     const info = blocksById.get(element.dataset.rpId) ?? {};
     // Below its first line, a footnote is indented.
     if (element.dataset.rpNote !== undefined) {
-      const written = element.dataset.rpText;
+      const written = element.dataset.rpPending;
       const mark = element.dataset.rpOpen.trimEnd();
       const text = written === undefined ? regionMarkdown(hostOf(element), info.first ?? '', '', context) : written;
       return (written === undefined && info.first ? mark : mark + ' ') + text.replace(/\n(?=[^\r\n])/g, '\n    ');

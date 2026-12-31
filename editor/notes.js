@@ -108,8 +108,8 @@ function insertNote() {
   const { startContainer: node, startOffset: at } = range;
   // The space that was typed before the command goes on after the number.
   if (node.nodeType === 3 && /[^\s\xa0\u{200b}][ \xa0]$/u.test(node.data.slice(0, at))) {
-    // Before other text or another number, it was only there for the command.
-    if (/^[ \xa0]/.test(node.data.slice(at)) || (at === node.length && node.nextSibling && node.nextSibling.nodeName !== 'BR')) node.deleteData(at - 1, 1);
+    // Before another space or another number, it was only there for the command.
+    if (/^[ \xa0]/.test(node.data.slice(at)) || (at === node.length && node.nextSibling?.dataset?.rpNote !== undefined)) node.deleteData(at - 1, 1);
     range.setStart(node, at - 1);
     range.collapse(true);
   }
@@ -141,29 +141,43 @@ function caretBehind(piece) {
 }
 
 /** The Markdown in a note. */
-const noteText = (note) => note.dataset.rpText ?? regionMarkdown(hostOf(note), '', '').trim();
+const noteText = (note) => note.dataset.rpPending ?? regionMarkdown(hostOf(note), '', '').trim();
 
-/** Show what was written for a note: `data-rp-text` is its Markdown until then. */
-async function drawNote(note, quiet = false) {
-  const text = note.dataset.rpText;
+/**
+ * Take over what was typed for a note. The file gets it from `data-rp-pending` until `drawNote` shows it on the page.
+ * What the page shows until then is old, so nobody can write in it.
+ */
+function writeNote(note, text) {
+  note.dataset.rpPending = text;
+  hostOf(note).contentEditable = 'false';
+  remember('typing');
+  canvas.onChange();
+}
+
+/** Show what was written for a note. */
+async function drawNote(note) {
+  const text = note.dataset.rpPending;
   if (text === undefined) return;
   let { blocks } = text ? await rendered(text) : { blocks: [] };
   // A note can't start another one. Such a line is text.
   if (blocks.some((block) => block.kind === 'note')) ({ blocks } = await rendered(text.replace(/^( {0,3})\[\^(?=[^\]\s]+\]:)/gm, '$1\\[^')));
-  if (!root?.contains(note) || note.dataset.rpText !== text) return;
+  if (!root?.contains(note) || note.dataset.rpPending !== text) return;
   const before = blockMarkdown(note);
-  delete note.dataset.rpText;
+  delete note.dataset.rpPending;
   const inner = buildBlocks(blocks);
   const host = hostOf(note);
-  const inside = host.contains(selection().anchorNode);
+  host.contentEditable = 'true';
   for (const old of blocksIn(host)) old.remove();
   host.append(...(inner.length ? inner : [emptyParagraph()]));
-  if (inside) placeCaret(host.lastElementChild, true);
   numberNotes();
-  if (!quiet) remember();
+  // The text is a step of Undo already, now with the look that belongs to it.
+  past[past.length - 1] = snapshot();
   // The file has the text already, so there is nothing to save, which would keep someone from leaving the page.
   if (blockMarkdown(note) !== before) canvas.onChange();
 }
+
+/** Show the notes that could not be shown when they were written. */
+const drawNotes = () => { if (root) for (const note of noteBlocks()) if (note.dataset.rpPending !== undefined) drawNote(note).catch(() => {}); };
 
 /** Take a number out, and its note too when no other number leads there. */
 function removeNote(piece) {

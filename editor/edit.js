@@ -121,6 +121,7 @@ function clearParts(range) {
       whole.selectNode(block);
       const inside = range.compareBoundaryPoints(Range.START_TO_START, whole) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, whole) >= 0;
       if (inside || allOf(block, range)) { block.remove(); continue; }
+      if (block.dataset.rpPending !== undefined) { block.remove(); continue; }
       if (block.dataset.rpOpen !== undefined) { clear(hostOf(block)); continue; }
       if (block.dataset.rpMd !== undefined) continue;
       for (const part of block.tagName === 'TABLE' ? block.querySelectorAll('th, td') : [isCode(block) ? codeOf(block) : block]) {

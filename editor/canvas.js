@@ -18,6 +18,7 @@ const canvas = {
   onLeave: () => {},
   onLeaving: () => {},
   onNote: () => {},
+  onNotDrawn: () => {},
   onLostNotes: () => {},
 };
 
@@ -650,7 +651,7 @@ function restore(step) {
   for (const node of root.querySelectorAll('.rp-picked, .rp-new')) node.classList.remove('rp-picked', 'rp-new');
   memory.write(step.extra);
   numberNotes();
-  for (const note of noteBlocks()) drawNote(note, true).catch(() => {});
+  drawNotes();
   typing = 0;
   putCaret(step.caret);
   canvas.onSelect(null);
@@ -1601,6 +1602,8 @@ function onClick(event) {
   const image = target.closest('img');
   if (image && !image.closest('[data-rp-md], [data-rp-chrome]')) return pick(image);
   const piece = target.closest('rp-inline');
+  const waiting = event.target.closest('section[data-rp-pending]');
+  if (waiting && !piece) return drawNote(waiting).then(() => { if (hostOf(waiting).isContentEditable) placeCaret(hostOf(waiting).lastElementChild, true); }).catch((error) => canvas.onNotDrawn(error));
   if (piece?.dataset.rpNote !== undefined) { pick(piece); return canvas.onNote(piece); }
   if (piece) return pick(piece);
   const beside = titleBeside(event);

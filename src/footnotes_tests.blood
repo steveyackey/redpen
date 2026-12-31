@@ -57,6 +57,11 @@ test "footnotes: numbers follow the text, and the names in the file don't matter
         ("a[^1] b[^2]\n\n[^1]: See [it][x].\n[^2]: https://b.com\n\n[x]: https://a.com", "1 2 | See it. ^ | https://b.com ^"),
         ("{{< callout type=\"note\" >}}\nIn[^1]\n\n[^1]: one\n{{< /callout >}}\n\nout[^2]\n\n[^2]: {{< kbd >}}K{{< /kbd >}}", "1 2 | one ^ | K ^"),
         ("a[^1]\r\n\r\n[^1]: one\r\n    two\r\n", "1 | one two ^"),
+        // Code that is indented starts no fence, but a fence can stand in a list.
+        ("a\n\n    ```\n\ntext[^1]\n\n[^1]: n", "1 | n ^"),
+        ("a\n    ```\ntext[^1]\n\n[^1]: n", "1 | n ^"),
+        ("10. a\n\n    ```\n    [^1]: no\n    ```\n\ntext[^1]\n\n[^1]: n", "1 | n ^"),
+        ("- a[^1]\n\n    b[^2]\n\n[^1]: n\n[^2]: m", "1 2 | n ^ | m ^"),
         // Names that would be Markdown.
         ("a[^*] b[^**] c[^*]\n\n[^*]: one\n[^**]: two", "1 2 1 | one ^ ^2 | two ^"),
         ("a[^__init__] b[^`x`] c[^a|b] d[^x~~] e[^<b>] f[^__init__]\n\n[^__init__]: one\n[^`x`]: two\n[^a|b]: three\n[^x~~]: four\n[^<b>]: five", "1 2 3 4 5 1 | one ^ ^2 | two ^ | three ^ | four ^ | five ^"),
@@ -84,6 +89,7 @@ test "footnotes: the contents, search, and the summary have the words without th
     std.test.assert_eq("toc", d.toc[0u64].title, "Set up")
     std.test.assert_eq("excerpt", d.excerpt, "First words here.")
     let words = doc_words(d)
+    std.test.assert_eq("headings", search_extract_headings(d.html)[0u64].0, "Set up")
     assert words.contains("First words here.") && words.contains("The note.") && !words.contains("[^")
     // The copy in Markdown keeps the form that GitHub shows.
     assert doc_markdown(d).contains("words[^1] here") && doc_markdown(d).contains("[^1]: The note.")
@@ -93,6 +99,7 @@ test "footnotes: what is only text keeps its form" {
     for (body, wanted) in [
         ("a[^1] `[^1]` [^*x*] [b](/[^1])\n\n[^1]: one", "<code>[^1]</code> [^<em>x</em>] <a href=\"/%5B%5E1%5D\">b</a>"),
         ("a[^\u{100000}\u{f0000}] \u{100000} `[^\u{100000}\u{f0000}]`\n\n[^\u{100000}\u{f0000}]: one", " \u{100000} <code>[^\u{100000}\u{f0000}]</code>"),
+        ("a[^1] \u{100000} \u{f0000} &#x104000;\n\n[^1]: one", " \u{100000} \u{f0000} \u{104000}"),
         ("## A `[^1]`\n\na[^1]\n\n[^1]: one", "<code>[^1]</code>"),
     ] {
         let html = fn_html(body)
@@ -102,6 +109,7 @@ test "footnotes: what is only text keeps its form" {
     let ts = TemplateSet.new()
     for raw in ["<a name='x'>", "<svg id=\"y\" />"] { assert render_markdown_with("b $raw a[^1]\n\n[^1]: one", true, ts).contains("href=\"#fn:1\"") }
     // In search and in summaries, code keeps its text, and names are the same in upper and lower case.
+    std.test.assert_eq("code", without_note_marks("a[^1]\n\n    let a = [^1];\n\n[b[^1]](/a[^1]c)\n\n[^1]: N.", false).trim(), "a\n\n    let a = [^1];\n\n[b](/a[^1]c)")
     std.test.assert_eq("words", without_note_marks("A[^Big] `[^big]` \\[^big]\n\n```\n/[^big]+/\n```\n\n[^big]: N.", true), "A `[^big]` \\[^big]\n\n```\n/[^big]+/\n```\n\nN.")
 }
 

@@ -244,6 +244,40 @@ try {
   await enter();
   await says("a number before a number", "Pi[^2][^1] x.\n\n[^1]: Old.\n\n[^2]: New\n");
 
+  await start("Rst **bold** end\n");
+  await run(FRAME + 'const t = root.querySelector("p").firstChild; t.parentElement.closest(\'[contenteditable="true"]\').focus(); d.getSelection().collapse(t, t.length)');
+  await type("/footnote");
+  await until("the menu", 'return !document.querySelector("#menu").hidden');
+  await enter();
+  await writing();
+  await type("N");
+  await enter();
+  await says("a space between words stays", "Rst[^1] **bold** end\n\n[^1]: N\n");
+
+  // ---- Undo with the box open ----------------------------------------------------------------------------------------
+  await start("Sigma[^1] x.\n\nMore.\n\n[^1]: Old.\n");
+  await caret("More");
+  await type("EDIT");
+  await rewrite("Typed");
+  await click('document.querySelector("#undo")');
+  await says("Undo takes back the note alone", "Sigma[^1] x.\n\nMoreEDIT.\n\n[^1]: Old.\n");
+  await sleep(300);
+  await click('document.querySelector("#redo")');
+  await says("Redo brings the note back", "Sigma[^1] x.\n\nMoreEDIT.\n\n[^1]: Typed\n");
+  await until("the note is shown", `${FRAME} return root.querySelector("section").textContent.includes("Typed")`);
+
+  // ---- The server is slow, or gone for a while ---------------------------------------------------------------------------
+  await run(`window.realFetch = window.fetch; window.fetch = (url, ...more) => String(url).includes("/render") ? Promise.reject(new TypeError("no server")) : window.realFetch(url, ...more); return 1`);
+  await rewrite("Brandnew");
+  await enter();
+  await says("a note that can't be shown is saved", "Sigma[^1] x.\n\nMoreEDIT.\n\n[^1]: Brandnew\n");
+  await run("window.fetch = window.realFetch; return 1");
+  const place = await run(`${FRAME} const p = root.querySelector("section p"); const a = f.getBoundingClientRect(), r = p.getBoundingClientRect(); return { x: a.x + r.x + 5, y: a.y + r.y + r.height / 2 }`);
+  for (const kind of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type: kind, ...place, button: "left", clickCount: 1 });
+  await until("a click shows it", `${FRAME} return root.querySelector("section").textContent.includes("Brandnew")`);
+  await type(" direct");
+  await says("and it can be written in", "Sigma[^1] x.\n\nMoreEDIT.\n\n[^1]: Brandnew direct\n");
+
   // ---- Two notes at once, and names that look like Markdown ------------------------------------------------------------
   await start("Omi one[^1] two[^2] end.\n\n[^1]: N-one.\n[^2]: N-two.\n");
   await caret("Omi", " end");
