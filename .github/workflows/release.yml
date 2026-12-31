@@ -27,6 +27,11 @@ jobs:
     concurrency:
       group: release
       cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
     outputs:
       tag: ${{ inputs.tag || steps.release.outputs.tag_name }}
     env:
@@ -56,6 +61,17 @@ jobs:
           git checkout -q "$TAG"
           gh release upload "$TAG" --clobber \
             "scripts/install.sh#Install script" "scripts/install.ps1#Install script for Windows"
+
+      # GitHub holds the checks of a pull request that a workflow opened until somebody approves them. A
+      # workflow may start others by hand, though, and their results show up on the same commit.
+      - name: Start the checks of the release pull request
+        if: steps.release.outputs.prs_created == 'true'
+        env:
+          BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
+        run: |
+          for workflow in check.yml windows.yml; do
+            gh workflow run "$workflow" --ref "$BRANCH" || echo "::warning::$workflow did not start for $BRANCH."
+          done
 
   binaries:
     needs: release
