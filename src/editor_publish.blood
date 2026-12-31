@@ -86,7 +86,7 @@ priv fn start_publishing(mut p: Preview, input: Value) -> Reply needs { std.sys.
     json_reply(200u16, publish_reply(p))
 }
 
-/// `publish_value` with the title of each page it names, of all versions of the docs, and whether it is a draft.
+/// `publish_value` with the title of each page it names, of all versions and languages, and whether it is a draft.
 priv fn publish_reply(p: Preview) -> Map<str, Value> {
     let m = publish_value(p.publish)
     let result = value_get(Value.Map(m.clone()), "result")
@@ -96,13 +96,15 @@ priv fn publish_reply(p: Preview) -> Map<str, Value> {
     }
     if named.is_empty() { return m }
     let pages: Map<str, Value> = Map.new()
-    for d in site_docs(p.site) {
-        let path = doc_file(p.cfg, d)
-        if !named.contains(path) { continue }
-        let one: Map<str, Value> = Map.new()
-        one.insert("title", Value.Str(d.title.clone()))
-        one.insert("draft", Value.Bool(d.draft))
-        pages.insert(path, Value.Map(one))
+    for i in 0u64..p.site.languages.len() + 1u64 {
+        for d in site_docs(site_at(p, i)) {
+            let path = doc_file(p.cfg, d)
+            if !d.stand_in.is_empty() || !named.contains(path) { continue }
+            let one: Map<str, Value> = Map.new()
+            one.insert("title", Value.Str(d.title.clone()))
+            one.insert("draft", Value.Bool(d.draft))
+            pages.insert(path, Value.Map(one))
+        }
     }
     m.insert("result", map_value_put(result, "pages", Value.Map(pages)))
     m

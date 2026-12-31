@@ -3,7 +3,7 @@ title: "Translate your site"
 sidebar_label: "Translations"
 description: "Put a site online in several languages, one page at a time, with a language menu and search in each language."
 order: 6
-updated: "2026-12-30"
+updated: "2026-12-31"
 ---
 
 A redpen site can be in several languages. The main one keeps its addresses, and each other one has its own part of the site, such as `/de/` for German. You can translate one page today and the next one in a month: readers always get a whole site.
@@ -28,7 +28,9 @@ It also makes `content/translations/de/site.yaml` with the texts of your site: i
 redpen new translation de docs/install
 ```
 
-This copies the page to the same place below `content/translations/de/`. The copy is a draft, so nobody sees it yet. Translate its title, description, and text, then remove `draft: true`.
+This copies the page to the same place below `content/translations/de/`. The copy is a draft, so nobody sees it yet. Translate its title, description, and text, then remove `draft: true`. The [visual editor](editor.md#translations) does the same with a click, and shows the original beside the page.
+
+The copy has no `order` and no `section_order`: a translation stands where its original does.
 
 | Original | German |
 | --- | --- |
@@ -53,7 +55,7 @@ No JavaScript is needed for any of it.
 
 `redpen check` lists, for each language, the docs that are not translated, drafts of translations, translations whose original has changed since, translations whose original is gone, and words that redpen has none for in that language. None of these stops a build.
 
-It knows that an original has changed from `translation_of` in the translation, which `redpen new translation` writes. When you have brought a translation up to date, copy the new value from the message into it. redpen never changes a translation by itself.
+It knows that an original has changed from `translation_of` in the translation, which `redpen new translation` writes. When you have brought a translation up to date, copy the new value from the message into it, or choose **Up to date** in the [visual editor](editor.md#translations). redpen never changes a translation by itself.
 
 ## The words of redpen
 

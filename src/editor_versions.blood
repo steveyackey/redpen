@@ -1,22 +1,26 @@
-/// Which version of the docs a request of the editor is about. One is open at a time: its pages are listed,
-/// found, moved, and linked together with the posts and pages of the site, and no other version changes.
+/// Which version of the docs, and which language, a request of the editor is about. One of each is open at a time:
+/// its pages are listed, found, and linked, and what is done to a page changes no other version. A page that
+/// moves takes its translations along.
 namespace redpen
 
-/// The folder of content that `path` is in, or `None` when the editor must not touch it.
-priv fn edit_place(p: Preview, path: str) -> Option<DocPlace> {
-    if safe_rel_path(path) != .Some(path.clone()) || !path.ends_with(".md") { return .None }
+/// The folder of content that the page `path` is in, of all versions and languages, also for a page in HTML.
+priv fn content_place(p: Preview, path: str) -> Option<DocPlace> {
+    if safe_rel_path(path) != .Some(path.clone()) || !(path.ends_with(".md") || path.ends_with(".html")) { return .None }
     for seg in path.split("/") { if seg.starts_with(".") || seg.contains("\\") { return .None } }
     let found: Option<DocPlace> = .None
     let longest: u64 = 0u64
-    for place in language_places(p.cfg, "") {
+    for place in site_places(p.cfg) {
         let dir = place_dir(p.cfg, place)
         if path.starts_with("$dir/") && dir.len() >= longest {
             longest = dir.len()
             found = .Some(place.clone())
         }
     }
-    found
+    if found is .Some(place) && !path.ends_with(".md") && !(place.kind is .Page) { .None } else { found }
 }
+
+/// The same for a page that the editor opens, or `None` when it must not touch it.
+priv fn edit_place(p: Preview, path: str) -> Option<DocPlace> { if path.ends_with(".md") { content_place(p, path) } else { .None } }
 
 /// The collection a content path belongs to, or `None` when the editor must not touch it.
 priv fn edit_kind(p: Preview, path: str) -> Option<DocKind> { if edit_place(p, path) is .Some(place) { .Some(place.kind) } else { .None } }
@@ -38,37 +42,65 @@ priv fn alias_in(cfg: SiteConfig, place: DocPlace, old: str) -> str {
     if place.version.is_empty() { old.clone() } else { version_address(old, place_prefix(cfg, place), place.version) ?? old.clone() }
 }
 
-/// Turn to the version that `path` is in, or for a request that names no docs page, to the one that the app shows.
-/// False when the site has no such version, or has not read it yet because of an error.
-priv fn turn_to(mut p: Preview, path: str, shown: str) -> bool {
+/// Turn to the version and the language that `path` is in, or for a request that names no page of the docs, or none
+/// at all, to those that the app shows. False when the site has no such version or language, or has not read it yet
+/// because of an error.
+priv fn turn_to(mut p: Preview, path: str, version: str, language: str) -> bool {
     let place = edit_place(p, path)
-    p.docs_version = if place is .Some(at) && at.kind is .Doc { at.version.clone() } else { shown.clone() }
+    p.docs_version = if place is .Some(at) && at.kind is .Doc { at.version.clone() } else { version.clone() }
+    p.language = if place is .Some(at) { at.lang.clone() } else { language.clone() }
+    if language_index(p, p.language) is .None {
+        p.language = ""
+        p.docs_version = ""
+        return false
+    }
     if p.docs_version.is_empty() { return true }
     let listed = for one in version_places(p.cfg) { if one.version == p.docs_version { break true } } else { false }
-    if listed && set_index(p, p.docs_version) is .Some(_) { return true }
+    if listed && set_index(open_site(p), p.docs_version) is .Some(_) { return true }
     p.docs_version = ""
     // A post or a page is in no version, so it can still be changed.
     if place is .Some(at) { !(at.kind is .Doc) } else { false }
 }
 
-/// The folder of `kind`, in the version that is open.
-priv fn open_place(p: Preview, kind: DocKind) -> DocPlace { DocPlace { kind: kind, version: if kind is .Doc { p.docs_version.clone() } else { "" }, lang: "" } }
+/// Where the site of a language is: 0 for the main one, and otherwise its place in `languages` of the site and one
+/// more. `None` when the site has no such language, or has not read it yet because of an error.
+priv fn language_index(p: Preview, code: str) -> Option<u64> {
+    if code.is_empty() { return .Some(0u64) }
+    for i in 1u64..p.cfg.languages.len() {
+        if p.cfg.languages[i].code != code { continue }
+        for k in 0..p.site.languages.len() { if p.site.languages[k].cfg.lang == code { return .Some(k + 1u64) } }
+    }
+    .None
+}
+
+/// The site of the language at `i`.
+priv fn site_at(p: Preview, i: u64) -> view SiteBuild from { p } { if i == 0u64 { p.site } else { p.site.languages[i - 1u64] } }
+
+/// The site of the language that is open.
+priv fn open_site(p: Preview) -> view SiteBuild from { p } { site_at(p, language_index(p, p.language) ?? 0u64) }
+
+/// The folder of `kind`, in the version and the language that are open.
+priv fn open_place(p: Preview, kind: DocKind) -> DocPlace { DocPlace { kind: kind, version: if kind is .Doc { p.docs_version.clone() } else { "" }, lang: p.language.clone() } }
 
 priv fn open_dir(p: Preview, kind: DocKind) -> str { place_dir(p.cfg, open_place(p, kind)) }
 
-/// Where the docs of `version` are in the sets of the site, which is as it was before an error. `None` when they are
+/// Where the docs of `version` are in the sets of a site, which is as it was before an error. `None` when they are
 /// not in it.
-priv fn set_index(p: Preview, version: str) -> Option<u64> {
+priv fn set_index(b: SiteBuild, version: str) -> Option<u64> {
     if version.is_empty() { return .Some(0u64) }
-    for i in 1u64..p.site.sets.len() { if p.site.sets[i].version == version { return .Some(i) } }
+    for i in 1u64..b.sets.len() { if b.sets[i].version == version { return .Some(i) } }
     .None
 }
 
 /// Where the docs of the version that is open are in the sets of the site.
-priv fn open_at(p: Preview) -> u64 { set_index(p, p.docs_version) ?? 0u64 }
+priv fn open_at(p: Preview) -> u64 { set_index(open_site(p), p.docs_version) ?? 0u64 }
 
-/// The posts, the pages, and the docs that are open. A change to one of them leaves all others alone.
-priv fn open_docs(p: Preview) -> Vec<Doc> { docs_beside(p.site, open_at(p)) }
+/// The posts, the pages, and the docs of the version that is open, in the language at `i`. Pages that the language
+/// lacks are not among them, though the site shows the originals there. A change leaves all other docs alone.
+priv fn open_docs(p: Preview, i: u64) -> Vec<Doc> {
+    let b = site_at(p, i)
+    docs_beside(b, set_index(b, p.docs_version) ?? 0u64).filter(|d| d.stand_in.is_empty())
+}
 
 /// What the menu of versions shows: each name with its folder, the current one first. Empty without versions.
 priv fn versions_menu(p: Preview) -> Value {
@@ -77,7 +109,21 @@ priv fn versions_menu(p: Preview) -> Value {
         let version = if i == 0u64 { "" } else { p.cfg.docs_versions[i].clone() }
         let m: Map<str, Value> = Map.new()
         m.insert("name", Value.Str(p.cfg.docs_versions[i].clone()))
-        m.insert("dir", Value.Str(place_dir(p.cfg, DocPlace { kind: .Doc, version: version, lang: "" })))
+        m.insert("dir", Value.Str(place_dir(p.cfg, DocPlace { kind: .Doc, version: version, lang: p.language.clone() })))
+        out.push(Value.Map(m))
+    }
+    .List(out)
+}
+
+/// The folders of content with what is in each, so that the app can tell where a file belongs.
+priv fn places_value(p: Preview) -> Value {
+    let out: Vec<Value> = Vec.new()
+    for place in site_places(p.cfg) {
+        let m: Map<str, Value> = Map.new()
+        m.insert("dir", Value.Str(place_dir(p.cfg, place)))
+        m.insert("kind", Value.Str(kind_label(place.kind)))
+        m.insert("version", Value.Str(place.version.clone()))
+        m.insert("language", Value.Str(place.lang.clone()))
         out.push(Value.Map(m))
     }
     .List(out)

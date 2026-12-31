@@ -258,13 +258,14 @@ priv fn heading_back(before: str, now: str, renamed: u64) -> str {
     std.text.join(new, "\n")
 }
 
-/// `body` with its links to the renamed headings of one page, whose addresses are `places`, and how many changed.
-priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set<str>, ids: Map<str, str>, at: str, files: LinkFiles, from: LinkFrom) -> Option<(str, u64)> {
+/// `body` with its links to the renamed headings of one page, whose addresses are `places`, or `typed` after the path
+/// of the site, and how many changed.
+priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set<str>, typed_places: Set<str>, ids: Map<str, str>, at: str, files: LinkFiles, from: LinkFrom, html: bool = false) -> Option<(str, u64)> {
     if !body.contains("#") { return .None }
     let out = ""
     let last: u64 = 0u64
     let count: u64 = 0u64
-    for (start, end) in link_spots(body) {
+    for (start, end) in page_link_spots(body, html) {
         let value = body[start..end].clone()
         let hash = value.find("#") ?? u64.MAX
         if hash == u64.MAX { continue }
@@ -273,7 +274,7 @@ priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set
         let here = if hash == 0u64 { own } else {
             let there = if link_target(value, url, index, files, from) is .Some(t) { t.url.clone() } else { "" }
             let typed = if at.is_empty() { "" } else { address_key(below_path(at, there) ?? "") }
-            places.contains(there) || (!typed.is_empty() && places.contains(typed))
+            places.contains(there) || (!typed.is_empty() && typed_places.contains(typed))
         }
         if !here { continue }
         out.push(body[last..start + hash + 1u64])
@@ -285,6 +286,9 @@ priv fn follow_headings(body: str, url: str, index: bool, own: bool, places: Set
     out.push(body[last..body.len()])
     .Some((out, count))
 }
+
+/// The code of the language at `k`, where 0 is the main one.
+priv fn language_code(p: Preview, k: u64) -> str { if k == 0u64 { p.cfg.language.clone() } else { p.site.languages[k - 1u64].cfg.lang.clone() } }
 
 /// A heading of `path` got another text, and the caret has left it: links to it follow, in all files or in none.
 /// `before` is the text of the file as it was then. Undoing this brings its headings back too.
@@ -317,25 +321,62 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
     let plan = new_plan()
     let url = site_doc_url(p, path)
     if !ids.is_empty() && !url.is_empty() {
-        let docs = open_docs(p)
-        let files = loaded_files(p.site)
-        let places: Set<str> = Set.new()
-        places.insert(address_key(url))
-        for d in docs { if d.url == url { for a in d.aliases { places.insert(address_key(a)) } } }
-        for d in docs {
-            if is_html_doc(d) { continue }
-            let file = doc_file(p.cfg, d)
-            let own = file == path
-            let index = doc_uses_index_dir_url(d)
-            if follow_headings(body_now(p, d)?, d.url, index, own, places, ids, p.site.path.at, files, LinkFrom.of(d)) is .None { continue }
-            let i = plan_file(mut plan, p.root, file)?
-            let split: Option<(str, str)> = try { .Some(split_source(plan.changes[i].after)?) } catch { yaml.Error { .. } => .None }
-            let .Some((head, body)) = split else { return edit_error(422u16, unsafe_frontmatter(file)) }
-            if follow_headings(body, d.url, index, own, places, ids, p.site.path.at, files, LinkFrom.of(d)) is .Some((text, count)) {
-                plan.changes[i].after = "$head$text"
-                plan.links += count
+        let at = language_index(p, lang_of(p, path)) ?? 0u64
+        let names: Vec<str> = [url.clone()]
+        if page_of(p, path) is .Some(d) { for a in d.aliases { names.push(a.clone()) } }
+        // What was renamed for links to this page in each language. A language without a translation shows the original,
+        // and so does a link to a heading that the translation lacks.
+        let renamed: Vec<Map<str, str>> = Vec.new()
+        for k in 0u64..p.site.languages.len() + 1u64 {
+            let wanted: Map<str, str> = if k == at || at == 0u64 { ids.clone() } else { Map.new() }
+            if k != at && at == 0u64 {
+                for one in translated_paths(p, path) { if language_index(p, lang_of(p, one)) == .Some(k) && page_of(p, one) is .Some(d) { for id in text_scan(d).0.items_view() { let _ = wanted.remove(id) } } }
+            }
+            renamed.push(wanted)
+        }
+        // With the path of the site in front, an address is the same in every language.
+        let typed: Vec<Set<str>> = Vec.new()
+        for k in 0u64..p.site.languages.len() + 1u64 {
+            let there: Set<str> = Set.new()
+            for name in names {
+                if k == 0u64 { there.insert(address_key(name)) }
+                if !p.site.languages.is_empty() { there.insert("/${language_code(p, k)}${address_key(name)}") }
+            }
+            typed.push(there)
+        }
+        for i in 0u64..p.site.languages.len() + 1u64 {
+            let docs = open_docs(p, i)
+            let files = files_at(p, i)
+            // The addresses that pages of the language at `i` have for this page in each language.
+            let places: Vec<Set<str>> = Vec.new()
+            for k in 0u64..p.site.languages.len() + 1u64 {
+                let there: Set<str> = Set.new()
+                for name in names {
+                    if i == k { there.insert(address_key(name)) }
+                    if !p.site.languages.is_empty() { there.insert("/${language_code(p, k)}${address_key(name)}") }
+                }
+                places.push(there)
+            }
+            for d in docs {
+                let html = is_html_doc(d)
+                let file = doc_file(p.cfg, d)
+                let index = doc_uses_index_dir_url(d)
+                let text = body_now(p, d)?
+                for k in 0..renamed.len() {
+                    let own = file == path && k == at
+                    // The text says cheaply whether the file is worth reading.
+                    if renamed[k].is_empty() || follow_headings(text, d.url, index, own, places[k], typed[k], renamed[k], p.site.path.at, files, LinkFrom.of(d), html) is .None { continue }
+                    let c = plan_file(mut plan, p.root, file)?
+                    let split: Option<(str, str)> = try { .Some(split_source(plan.changes[c].after)?) } catch { yaml.Error { .. } => .None }
+                    let .Some((head, body)) = split else { return edit_error(422u16, unsafe_frontmatter(file)) }
+                    if follow_headings(body, d.url, index, own, places[k], typed[k], renamed[k], p.site.path.at, files, LinkFrom.of(d), html) is .Some((followed, count)) {
+                        plan.changes[c].after = "$head$followed"
+                        plan.links += count
+                    }
+                }
             }
         }
+        if keep_up_to_date(p, mut plan)? is .Some(problem) { return edit_error(422u16, problem) }
     }
     let m: Map<str, Value> = Map.new()
     let own = plan.at.contains(path)
@@ -358,26 +399,48 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
 priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let gone: Set<str> = Set.new()
     for path in paths { gone.insert(path.clone()) }
-    // Pages of all versions, because only their owner can mend links that lead from one to another.
-    let docs = site_docs(p.site)
-    let places: Set<str> = Set.new()
-    for d in docs {
-        if !gone.contains(doc_file(p.cfg, d)) || d.url.is_empty() { continue }
-        places.insert(address_key(d.url))
-        for a in d.aliases { places.insert(address_key(a)) }
-    }
     let out: Vec<str> = Vec.new()
-    let files = loaded_files(p.site)
-    for d in docs {
-        if gone.contains(doc_file(p.cfg, d)) { continue }
-        // A page that can't be read right now is not known to link anywhere.
-        let body = body_now(p, d) catch { std.sys.IoError { .. } => continue }
-        for (start, end) in link_spots(body) {
-            let .Some(t) = link_target(body[start..end].clone(), d.url, doc_uses_index_dir_url(d), files, LinkFrom.of(d)) else { continue }
-            let typed = if p.site.path.at.is_empty() { "" } else { address_key(below_path(p.site.path.at, t.url) ?? "") }
-            if places.contains(address_key(t.url)) || (!typed.is_empty() && places.contains(typed)) {
-                out.push(d.title.clone())
-                break
+    let leaving: Vec<(str, Doc)> = Vec.new()
+    for path in paths { if page_of(p, path) is .Some(d) && !d.url.is_empty() { leaving.push((lang_of(p, path), d)) } }
+    if leaving.is_empty() { return out }
+    for i in 0u64..p.site.languages.len() + 1u64 {
+        let b = site_at(p, i)
+        // Pages of all versions, because only their owner can mend links that lead from one to another.
+        let docs = site_docs(b).filter(|d| d.stand_in.is_empty())
+        let staying: Set<str> = Set.new()
+        for d in docs { if !gone.contains(doc_file(p.cfg, d)) { staying.insert(copy_key(d)) } }
+        let places: Set<str> = Set.new()
+        // The same for addresses that are typed with the path of the site, which are not in the language of the page.
+        let typed_places: Set<str> = Set.new()
+        for (lang, d) in leaving {
+            // A link to an original leads to the translation that stays, and one to a translation to the original.
+            let original = !lang.is_empty() && original_of(p, doc_file(p.cfg, d)) is .Some(first) && first.url == d.url && !gone.contains(doc_file(p.cfg, first))
+            let here = if lang == b.cfg.lang { !original } else { lang.is_empty() && !staying.contains(copy_key(d)) }
+            let names: Vec<str> = [d.url.clone()]
+            for a in d.aliases { names.push(a.clone()) }
+            for name in names {
+                if here { places.insert(address_key(name)) }
+                if lang.is_empty() { typed_places.insert(address_key(name)) }
+                if !p.site.languages.is_empty() && !original {
+                    let there = "/${if lang.is_empty() { p.cfg.language.clone() } else { lang.clone() }}${address_key(name)}"
+                    places.insert(there.clone())
+                    typed_places.insert(there)
+                }
+            }
+        }
+        if places.is_empty() && typed_places.is_empty() { continue }
+        let files = files_at(p, i)
+        for d in docs {
+            if gone.contains(doc_file(p.cfg, d)) { continue }
+            // A page that can't be read right now is not known to link anywhere.
+            let body = body_now(p, d) catch { std.sys.IoError { .. } => continue }
+            for (start, end) in page_link_spots(body, is_html_doc(d)) {
+                let .Some(t) = link_target(body[start..end].clone(), d.url, doc_uses_index_dir_url(d), files, LinkFrom.of(d)) else { continue }
+                let typed = if p.site.path.at.is_empty() { "" } else { address_key(below_path(p.site.path.at, t.url) ?? "") }
+                if places.contains(address_key(t.url)) || (!typed.is_empty() && typed_places.contains(typed)) {
+                    out.push(if d.lang.is_empty() { d.title.clone() } else { "${d.title} (${language_label(p.cfg, d.lang)})" })
+                    break
+                }
             }
         }
     }

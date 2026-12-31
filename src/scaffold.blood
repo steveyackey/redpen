@@ -136,7 +136,7 @@ priv fn post_field_lines(fields: Vec<PostField>) -> str {
     out
 }
 
-pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOptions, version: str = "") -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
+pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOptions, version: str = "", lang: str = "") -> Result<CreatedDoc, str> needs { std.sys.Fs, std.sys.Clock } {
     let is_post = kind == "post"
     let is_doc = kind == "doc"
     let cfg_res: Result<SiteConfig, str> = try {
@@ -156,11 +156,11 @@ pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOption
     let blog_path = trim_slashes(cfg.blog_path)
     let section = if is_doc { sanitize_doc_section(opts.section) } else { "" }
     let base_dir = if is_post {
-        cfg.posts_dir.clone()
+        translated_dir(cfg.posts_dir, lang)
     } else if is_doc {
         docs_dir.clone()
     } else {
-        cfg.pages_dir.clone()
+        translated_dir(cfg.pages_dir, lang)
     }
     let rel_dir = if is_doc && !section.is_empty() { "$base_dir/$section" } else { base_dir.clone() }
     let slug = slugify(title)

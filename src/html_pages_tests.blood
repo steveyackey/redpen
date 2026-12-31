@@ -114,7 +114,7 @@ test "html pages: the preview shows what a build writes, after every kind of cha
     }
 }
 
-test "html pages: the editor neither shows nor changes them" {
+test "html pages: the editor does not show them, and only changes their links to a page that moves" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-html-edit")?
         defer std.r#test.TempDir.close_quiet(move tmp)
@@ -134,7 +134,11 @@ test "html pages: the editor neither shows nor changes them" {
         assert ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"$file\",\"base\":\"\",\"source\":\"x\"}").0 == 403u16
         assert ed_call(mut p, "POST", "/_redpen/api/trash", "{\"path\":\"$file\"}").0 != 200u16
         assert ed_call(mut p, "POST", "/_redpen/api/relabel", "{\"field\":\"tags\",\"from\":\"a\",\"to\":\"b\"}").0 == 200u16
-        assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/posts/p2.md\",\"to\":\"content/posts/better.md\"}").0 == 200u16
+        assert std.sys.Fs.read_text("$root/$file")? == text
+        let (moved, done) = ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/posts/p2.md\",\"to\":\"content/posts/better.md\"}")
+        assert moved == 200u16
+        assert std.sys.Fs.read_text("$root/$file")? == text.replace("/blog/p2/", "/blog/better/")
+        assert undo_all(mut p, done) == 200u16
         assert std.sys.Fs.read_text("$root/$file")? == text
         // A new page of the same name would take its place.
         assert ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"page\",\"title\":\"Pricing\",\"today\":\"2026-02-03\"}").0 == 409u16
@@ -167,7 +171,7 @@ test "html pages: the editor never puts a Markdown page in the place of one" {
         let _ = Preview.refresh(mut p)
         assert ed_call(mut p, "POST", "/_redpen/api/move", "{\"path\":\"content/pages/old.md\",\"to\":\"content/pages/team.md\"}").0 == 200u16
 
-        // Renaming a heading changes the links in other files, but not in this one.
+        // Renaming a heading changes the links in other files, and in this one.
         let post = "content/posts/p2.md"
         let before = "---\ntitle: Two\n---\n\n## Old\n"
         let now = before.replace("Old", "New")
@@ -176,7 +180,7 @@ test "html pages: the editor never puts a Markdown page in the place of one" {
         let _ = Preview.refresh(mut p)
         assert ed_call(mut p, "POST", "/_redpen/api/headings", "{\"path\":\"$post\",\"base\":\"${source_hash(now)}\",\"before\":${value_json(Value.Str(before))}}").0 == 200u16
         assert std.sys.Fs.read_text("$root/content/posts/p1.md")?.contains("/blog/p2/#new")
-        assert std.sys.Fs.read_text("$root/content/pages/pricing.html")? == html
+        assert std.sys.Fs.read_text("$root/content/pages/pricing.html")? == html.replace("#old", "#new")
     }
 }
 

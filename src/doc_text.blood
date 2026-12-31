@@ -13,6 +13,8 @@ struct TextNotes {
     /// The ids in the text, and its links as they are written.
     ids: Vec<str>
     links: Vec<str>
+    /// What a translation of it is made from: `original_hash`.
+    hash: str
 }
 
 /// How many pages have their text at once while a file about all of them is made.
@@ -21,7 +23,7 @@ const TEXTS_AT_ONCE: u64 = 256
 /// `d` without its text.
 priv fn light_doc(move d: Doc) -> Doc {
     let (ids, links) = text_scan(d)
-    d.notes = .Some(TextNotes { problem: doc_problem(d), links_tags: links_tags(d.body), ids: ids.items(), links: links })
+    d.notes = .Some(TextNotes { problem: doc_problem(d), links_tags: links_tags(d.body), ids: ids.items(), links: links, hash: original_hash(d) })
     d.body = ""
     d.html = ""
     d.toc = Vec.new()

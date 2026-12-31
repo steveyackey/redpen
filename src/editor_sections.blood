@@ -110,13 +110,6 @@ priv fn doc_at(p: Preview, path: str) -> Option<Doc> {
     .None
 }
 
-priv fn plan_order(mut plan: Plan, root: str, path: str, field: str, order: u64) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let set: Map<str, Value> = Map.new()
-    set.insert(field.clone(), Value.UInt(order))
-    let i = plan_file(mut plan, root, path)?
-    plan_fields(mut plan, i, set)
-}
-
 /// Whether `seen`, what the app showed, is still what is there. The order does not matter.
 priv fn same_paths(seen: Vec<str>, there: Vec<str>) -> bool {
     let a = seen.clone()
@@ -139,7 +132,7 @@ priv fn name_from_before(p: Preview, folder: str, path: str, data: Value) -> Opt
         // The name comes from a file someone can edit, so it has to lead to this very address, inside the docs.
         if stem.is_empty() || stem == "index" || stem.starts_with(".") || stem.contains("\\") || !in_reach(p, to) { continue }
         if address_in(p.cfg, place, rel_in(p, place, to), data) != old || to == path { continue }
-        if std.sys.Fs.exists("${p.root}/$to")? { continue }
+        if !is_free_everywhere(p, to)? { continue }
         let taken = false
         for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[open_at(p)].docs.view_of()] { for d in docs { if d.url == old { taken = true } } }
         if !taken { return .Some(to) }
@@ -150,6 +143,7 @@ priv fn name_from_before(p: Preview, folder: str, path: str, data: Value) -> Opt
 /// Put a page at a place in a section, its own or another one. `pages` is the whole section as it
 /// should be, without its `index.md`, and names the page by the path it has now.
 priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    if !p.language.is_empty() { return edit_error(403u16, "All languages have the same sections, in the same order. Change them in ${language_label(p.cfg, "")}.") }
     let path = value_str_or(input, "path", "")
     let slug = value_str_or(input, "section", "")
     let wanted = value_string_list(input, "pages")
@@ -178,7 +172,7 @@ priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, st
             to = old
             returned = base_name(to) != base_name(path)
         } else {
-            to = free_name(p.root, folder, file_stem(path), ".md")?
+            to = free_name_everywhere(p, folder, file_stem(path))?
         }
         if plan_moves(p, mut plan, [(path.clone(), to.clone(), .None)])? is .Some(problem) { return edit_error(422u16, problem) }
         if doc_at(p, path) is .Some(d) { there.insert(path.clone(), Place { path: path.clone(), order: doc_page_order(d), title: d.title.clone(), source: to[dir.len() + 1u64..to.len()].clone() }) }
@@ -191,7 +185,9 @@ priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, st
     }
     let orders = settle_orders(list, at, 1u64)
     for i in 0..list.len() {
-        if orders[i] != list[i].order && plan_order(mut plan, p.root, list[i].path, "order", orders[i])? is .Some(problem) { return edit_error(422u16, problem) }
+        if orders[i] == list[i].order { continue }
+        let k = plan_file(mut plan, p.root, list[i].path)?
+        if plan_order(p, mut plan, k, list[i].path, "order", orders[i])? is .Some(problem) { return edit_error(422u16, problem) }
     }
     let m: Map<str, Value> = Map.new()
     m.insert("path", Value.Str(to.clone()))
@@ -236,13 +232,12 @@ priv fn place_sections(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs
     }
     let orders = settle_orders(list, at, 1u64)
     let plan = new_plan()
+    let dir = docs_prefix(p)
     for i in 0..list.len() {
         if orders[i] == list[i].order { continue }
         if !section_ok(p, list[i].path) { return edit_error(403u16, "This section cannot be changed.") }
-        let set: Map<str, Value> = Map.new()
-        set.insert("section_order", Value.UInt(orders[i]))
         let at_plan = plan_index(p, mut plan, list[i].path)?
-        if plan_fields(mut plan, at_plan, set) is .Some(problem) { return edit_error(422u16, problem) }
+        if plan_order(p, mut plan, at_plan, "$dir/${list[i].path}/index.md", "section_order", orders[i])? is .Some(problem) { return edit_error(422u16, problem) }
     }
     carry_out(mut p, plan, Map.new())?
 }
@@ -299,7 +294,7 @@ priv fn only_names(d: Doc, body: str) -> bool {
     let text = body.trim()
     if !value_bool_or(d.extra, "hidden", false) || !(text.is_empty() || text == INDEX_TEXT) { return false }
     let .Map(fields) = d.extra else { return false }
-    for key in fields.keys_view() { if !" title description hidden section_title section_order order date draft ".contains(" $key ") { return false } }
+    for key in fields.keys_view() { if !" title description hidden section_title section_order order date draft translation_of ".contains(" $key ") { return false } }
     true
 }
 
@@ -313,18 +308,15 @@ priv fn also_named(root: str, path: str, name: str) -> bool needs { std.sys.Fs }
 
 /// Take a section away. Its own pages go to the end of the section `to`, or to the trash. Sections
 /// in it stay.
-priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool, along: bool = false) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let dir = docs_prefix(p)
     let plan = new_plan()
     let m: Map<str, Value> = Map.new()
     let own = section_places(p, slug)
     if trashed {
-        for one in own {
-            let gone = trash_name(p, one.path)?
-            let i = plan_file(mut plan, p.root, one.path)?
-            plan.changes[i].to = gone
-        }
-        return carry_out(mut p, plan, m)?
+        let paths: Vec<str> = Vec.new()
+        for one in own { paths.push(one.path.clone()) }
+        return trash_docs(mut p, paths, along)?
     }
     if to == slug || !section_ok(p, to) { return edit_error(422u16, "Choose another section for the pages.") }
     let known = to.is_empty() || for s in p.site.sets[open_at(p)].sections { if s.slug == to { break true } } else { false }
@@ -340,10 +332,15 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Rep
         let stem = file_stem(one.path).clone()
         if is_index_path(one.path) {
             // One that only holds the section's name and order has done its work. Any other is a page.
-            if doc_at(p, one.path) is .Some(d) && only_names(d, body_now(p, d)?) {
-                let gone = trash_name(p, one.path)?
-                let i = plan_file(mut plan, p.root, one.path)?
-                plan.changes[i].to = gone
+            let all: Vec<str> = [one.path.clone()]
+            all.append_move(translated_paths(p, one.path))
+            let done = for path in all { if !(page_of(p, path) is .Some(d) && only_names(d, body_now(p, d)?)) { break false } } else { true }
+            if done {
+                for path in all {
+                    let gone = trash_name(p, path)?
+                    let i = plan_file(mut plan, p.root, path)?
+                    plan.changes[i].to = gone
+                }
                 continue
             }
             stem = base_name(slug).clone()
@@ -351,7 +348,7 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Rep
         let n: u64 = 1u64
         let name = "$target/$stem.md"
         loop {
-            let clash = std.sys.Fs.exists("${p.root}/$name")? || taken.contains(std.text.lower(name))
+            let clash = !is_free_everywhere(p, name)? || taken.contains(std.text.lower(name))
             for (other, planned, _) in moves {
                 clash = clash || (base_name(planned) == base_name(other) && also_named(p.root, other, base_name(name))) || (base_name(name) == base_name(one.path) && also_named(p.root, one.path, base_name(planned)))
             }
@@ -365,7 +362,12 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Rep
         list.push(Place { path: one.path.clone(), order: one.order, title: one.title.clone(), source: name[dir.len() + 1u64..name.len()].clone() })
     }
     if plan_moves(p, mut plan, moves)? is .Some(problem) { return edit_error(422u16, problem) }
-    if plan.at.lookup("$dir/$slug/index.md") is .Some(i) && !plan.changes[i].to.starts_with("$EDIT_TRASH/") {
+    let index = "$dir/$slug/index.md"
+    let indexes: Vec<str> = [index.clone()]
+    indexes.append_move(translated_paths(p, index))
+    for path in indexes {
+        let .Some(i) = plan.at.lookup(path) else { continue }
+        if plan.changes[i].to.starts_with("$EDIT_TRASH/") { continue }
         // It is a page like the others now, and must not decide about the section it is in.
         let set: Map<str, Value> = Map.new()
         set.insert("section_title", .Null)
@@ -375,7 +377,9 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Rep
     if at < list.len() {
         let orders = settle_orders(list, at, list.len() - at)
         for i in 0..list.len() {
-            if orders[i] != list[i].order && plan_order(mut plan, p.root, list[i].path, "order", orders[i])? is .Some(problem) { return edit_error(422u16, problem) }
+            if orders[i] == list[i].order { continue }
+            let k = plan_file(mut plan, p.root, list[i].path)?
+            if plan_order(p, mut plan, k, list[i].path, "order", orders[i])? is .Some(problem) { return edit_error(422u16, problem) }
         }
     }
     m.insert("renamed", Value.UInt(renamed))
@@ -385,6 +389,7 @@ priv fn remove_section(mut p: Preview, slug: str, to: str, trashed: bool) -> Rep
 /// Requests about sections: `{action, section, pages, ...}`. `pages` are the paths the app showed, so
 /// that nobody deletes or moves a page they have not seen.
 priv fn change_section(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    if !p.language.is_empty() { return edit_error(403u16, "All languages have the same sections, in the same order. Change them in ${language_label(p.cfg, "")}.") }
     let action = value_str_or(input, "action", "")
     if action == "order" { return place_sections(mut p, input)? }
     let slug = value_str_or(input, "section", "")
@@ -400,6 +405,6 @@ priv fn change_section(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs
     if !same_paths(value_string_list(input, "pages"), there) { return edit_error(409u16, SECTION_CHANGED) }
     if action == "address" { return move_section(mut p, slug, value_str_or(input, "to", ""))? }
     if action == "merge" { return remove_section(mut p, slug, value_str_or(input, "to", ""), false)? }
-    if action == "trash" { return remove_section(mut p, slug, "", true)? }
+    if action == "trash" { return remove_section(mut p, slug, "", true, value_bool_or(input, "along", false))? }
     edit_error(404u16, "Not found.")
 }

@@ -22,6 +22,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
     <button id="new" class="primary">New</button>
   </header>
   <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row"><button id="show" class="quiet wide" aria-haspopup="menu" aria-label="Show" hidden><span></span><small></small></button><button id="select" class="quiet" aria-pressed="false" title="Select pages to change them together" hidden>Select</button></div></div>
+  <button id="language" class="quiet" aria-haspopup="menu" aria-label="Language" hidden><span></span></button>
   <button id="docs-version" class="quiet" aria-haspopup="menu" hidden><span></span><small></small></button>
   <div id="tree" role="group" aria-label="Pages" aria-describedby="tree-keys"></div>
   <p id="tree-keys" hidden>The arrow keys move through the list. The right arrow opens a section, and then goes to its menu. In the docs, Alt, Shift, and an arrow key move a page or a section.</p>
@@ -43,11 +44,12 @@ const EDITOR_HTML: str = r#"<!doctype html>
     <button id="publish" class="primary" hidden>Publish</button>
     <button id="toggle-details" class="icon" aria-label="Details" aria-controls="details" title="Details"></button>
   </header>
-  <div id="older" role="status" hidden></div>
+  <div id="above" role="status" hidden></div>
   <div id="notice" role="alert" hidden></div>
   <div id="hooks" role="status" hidden></div>
   <div id="compare" role="region" aria-label="Changes" hidden></div>
   <div id="canvas">
+    <div id="original" role="region" aria-labelledby="original-title" hidden><header><h2 id="original-title"></h2><button id="original-close" class="icon" aria-label="Close the original" title="Close"></button></header><iframe id="original-page" sandbox="allow-same-origin"></iframe></div>
     <iframe id="page" title="Page"></iframe>
     <textarea id="source" aria-label="Markdown source" spellcheck="true" hidden></textarea>
     <section id="welcome" hidden></section>
@@ -166,9 +168,9 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 #select { padding: 0 .5rem; }
 #select[aria-pressed="true"] { color: var(--accent); }
 #show { padding: 0 .5rem 0 calc(.25rem - 1px); }
-#show::after, #docs-version::after { content: ''; flex: none; width: .375rem; height: .375rem; margin: -.125rem .25rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-#docs-version { flex: none; margin: .25rem .75rem; padding: 0 .5rem; }
-#docs-version span { flex: 1; text-align: left; }
+#show::after, #docs-version::after, #language::after { content: ''; flex: none; width: .375rem; height: .375rem; margin: -.125rem .25rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+#docs-version, #language { flex: none; margin: .25rem .75rem; padding: 0 .5rem; }
+#docs-version span, #language span { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; }
 #docs-version.old { border-color: var(--unsaved); box-shadow: inset 3px 0 var(--unsaved); }
 #tree { flex: 1; overflow-y: auto; padding: 0 .5rem 1rem; scrollbar-width: thin; }
 #tree section { margin-top: .5rem; }
@@ -203,6 +205,9 @@ button.group[aria-expanded="true"]::before { transform: translateY(-1px) rotate(
 .page.full span { display: grid; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 #tree .gap { padding: 0 .5rem; color: var(--muted); }
 #tree .more { padding: 0 calc(.5rem - 1px); }
+button.page { width: 100%; border: 0; background: none; font-weight: inherit; text-align: left; }
+button.page:hover { background: var(--hover); }
+.missing span { color: var(--muted); font-style: italic; }
 .page[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
 #sidebar > footer { padding: .5rem; border-top: 1px solid var(--line); }
 #sidebar > footer button { padding: 0 calc(.5rem - 1px); }
@@ -231,18 +236,21 @@ label.page input { flex: none; }
 .segments.wide { display: flex; }
 .segments.wide button { flex: 1; }
 #notice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--red-soft); }
-#older { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); box-shadow: inset 0 3px var(--unsaved); }
-#notice span, #hooks span, #older span { flex: 1 1 14rem; overflow-wrap: anywhere; }
+#above { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); box-shadow: inset 0 3px var(--unsaved); }
+#notice span, #hooks span, #above span { flex: 1 1 14rem; overflow-wrap: anywhere; }
 #hooks p { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
 #compare { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); background: var(--hover); }
 #compare span { flex: 1 1 14rem; }
 #hooks .wrong { background: var(--red-soft); }
-#canvas { position: relative; flex: 1; min-height: 0; }
+#canvas { position: relative; display: flex; flex: 1; min-height: 0; }
+#original { display: flex; flex: 0 1 45%; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
+#original header { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); padding: 0 .25rem 0 1rem; border-bottom: 1px solid var(--line); color: var(--muted); }
+#original-page { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--paper); }
 /* The page follows the computer and not the colors of the editor. */
 iframe { color-scheme: light dark; }
-#page { width: 100%; height: 100%; border: 0; display: block; background: var(--paper); }
-#source { width: 100%; height: 100%; padding: 2rem max(2rem, calc(50% - 24rem)); border: 0; border-radius: 0; outline: 0; resize: none; font: var(--t-m)/1.65 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2; }
-#welcome { height: 100%; overflow-y: auto; padding: 5rem 2rem; display: flex; flex-direction: column; gap: 2rem; }
+#page { flex: 1; width: 100%; min-width: 0; height: 100%; border: 0; display: block; background: var(--paper); }
+#source { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 2rem max(2rem, calc(50% - 24rem)); border: 0; border-radius: 0; outline: 0; resize: none; font: var(--t-m)/1.65 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2; }
+#welcome { flex: 1; min-width: 0; height: 100%; overflow-y: auto; padding: 5rem 2rem; display: flex; flex-direction: column; gap: 2rem; }
 #welcome > div { width: 100%; max-width: 30rem; margin: 0 auto; }
 #offer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 #offer span { flex: 1 1 14rem; }
@@ -339,7 +347,7 @@ dialog h2 { font-size: var(--t-l); }
 .labels code { overflow-wrap: anywhere; }
 .labels header { display: flex; align-items: center; justify-content: space-between; }
 .labels section { display: grid; gap: .5rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
-.actions { display: flex; justify-content: flex-end; gap: .5rem; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 .problem { color: var(--red); }
 .choices { display: grid; gap: .5rem; }
 .choices label { display: flex; align-items: center; gap: .5rem; min-height: var(--control); }
@@ -376,6 +384,9 @@ dialog h2 { font-size: var(--t-l); }
   #details { position: fixed; z-index: 15; inset: 3rem 0 0 auto; width: var(--panel); background: var(--chrome); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
 }
 @media (max-width: 760px) {
+  /* There is no room side by side. */
+  #canvas { flex-direction: column; }
+  #original { flex-basis: 40%; border: 0; border-bottom: 1px solid var(--line); }
   /* The panels lie over the page, so it is the only column. */
   body, body.no-sidebar, body.no-details, body.no-sidebar.no-details { grid-template-columns: minmax(0, 1fr); }
   #details { width: min(var(--panel), 100vw); }
@@ -4477,6 +4488,8 @@ let drawnFor;
 let stale = false;
 $('details').addEventListener('change', (event) => { if (stale) event.stopPropagation(); }, true);
 
+const sidebarName = (text) => labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) }));
+
 function drawAll(panel, doc) {
   if (!doc) return panel.replaceChildren();
   const block = drawBlock();
@@ -4517,7 +4530,8 @@ function drawAll(panel, doc) {
   }
   // These have a control further down or beside another.
   for (const name of declared) if (!['slug', 'aliases', 'series_order'].includes(name) && !main.some((control) => control.dataset.field === name)) main.push(otherField(name, true));
-  if (kind === 'doc') {
+  // Where a page stands is for all languages, and changes in the main one.
+  if (kind === 'doc' && app.language) main.push(sidebarName(text)); else if (kind === 'doc') {
     const base = app.collection('doc');
     const here = doc.path.slice(base.length + 1).split('/').slice(0, -1).join('/');
     const folders = [...new Set(['', ...app.site.sections.map((section) => section.slug), here, ...app.site.docs.filter((other) => other.kind === 'doc').map((other) => other.section)])];
@@ -4526,7 +4540,7 @@ function drawAll(panel, doc) {
       main.push(labelled('Section', h('select', { onchange: (event) => placePage(doc.path, event.target.value, null).then((moved) => { if (!moved) drawDetails(); }) },
         folders.map((folder) => h('option', { value: folder, selected: folder === here }, name(folder))))));
     }
-    main.push(labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) })));
+    main.push(sidebarName(text));
     const there = movableIn(here);
     const at = there.indexOf(doc.path);
     if (at >= 0 && there.length > 1) main.push(h('div', { className: 'moves', role: 'group', 'aria-label': 'Place in the section' },
@@ -4535,13 +4549,15 @@ function drawAll(panel, doc) {
     main.push(h('details', { className: 'fold' }, h('summary', {}, 'Order number'), h('input', { type: 'number', min: 0, 'aria-label': 'Order number', value: text('order'), onchange: (event) => app.set('order', event.target.value === '' ? null : Number(event.target.value)) })));
   }
   if (!/(^|\/)index\.md$/.test(doc.path)) {
-    main.push(named('slug', labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, doc.url))));
+    main.push(named('slug', labelled('Address', h('input', { type: 'text', spellcheck: false, value: doc.url.split('/').filter(Boolean).at(-1) ?? '', onchange: (event) => app.setSlug(event.target.value) }), h('small', {}, addressOf(doc)))));
   }
   if ((Array.isArray(fields.aliases) && fields.aliases.length) || declared.includes('aliases')) main.push(named('aliases', list('aliases', 'Old addresses')));
 
   const others = Object.keys(fields).filter((name) => !declared.includes(name)).filter((name) => !SHOWN_FIELDS.includes(name) || (name === 'summary' && text('description')))
     // Sections change places in the page list.
-    .filter((name) => name !== 'section_order' || !isIndex(doc.path));
+    .filter((name) => name !== 'section_order' || !isIndex(doc.path))
+    // The line above the page and its button are about this one.
+    .filter((name) => name !== 'translation_of' || !doc.original);
   const add = h('button', { className: 'quiet', onclick: (event) => {
     const known = { ...Object.fromEntries(Object.entries(app.site.fields).filter(([, field]) => field.custom && field.kind !== 'map').map(([name, field]) => [name, field.kind])), ...KNOWN_FIELDS };
     openMenu([
@@ -4550,7 +4566,7 @@ function drawAll(panel, doc) {
     ], event.target.getBoundingClientRect());
   } }, 'Add a field');
 
-  panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main),
+  panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main), doc.languages ? languageRows(doc) : null,
     h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map((name) => otherField(name)), add),
     h('section', {}, h('button', { className: 'quiet danger', onclick: () => app.trash() }, 'Move to trash'))].filter(Boolean));
   markFields();
@@ -4632,7 +4648,7 @@ async function imageSize(input, line) {
   try { draw(await request('image?url=' + encodeURIComponent(decodeURI(url)))); } catch { /* The size is only a hint. */ }
 }
 
-const pictureUrl = (src) => new URL(src, new URL(app.doc?.url || '/', location.origin)).href;
+const pictureUrl = (src) => new URL(src, new URL(addressOf(app.doc) || '/', location.origin)).href;
 
 function imageInput(value, onChange) {
   const [input, known] = suggestInput({ value, placeholder: '/images/photo.jpg', spellcheck: false, onchange: (event) => { show(); onChange(event.target.value); } }, app.site.images);
@@ -4973,6 +4989,7 @@ function markdownSettings(element) {
 
 /** A dialog with a form. submit may return a message that keeps it open. */
 function ask(title, content, action, submit, options = {}) {
+  const [label, run] = options.other ?? [];
   const dialog = $('dialog');
   const problem = h('p', { className: 'problem', role: 'alert', hidden: true });
   // What was wrong is being put right.
@@ -4988,7 +5005,7 @@ function ask(title, content, action, submit, options = {}) {
       if (typeof message === 'function') message();
     }
   } }, h('h2', { id: 'dialog-title' }, title), ...content, problem, h('div', { className: 'actions' },
-    h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'), h('button', { className: options.danger ? 'primary danger' : 'primary' }, action)));
+    h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'), label ? h('button', { type: 'button', onclick: () => { dialog.close(); run(); } }, label) : null, h('button', { className: options.danger ? 'primary danger' : 'primary' }, action)));
   dialog.className = '';
   dialog.replaceChildren(form);
   if (!dialog.open) dialog.showModal();
@@ -5000,12 +5017,18 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
   const hasDocs = app.site.docs.some((doc) => doc.kind === 'doc');
   const hasPosts = app.site.docs.some((doc) => doc.kind === 'post');
   if (kind === 'post' && !hasPosts && hasDocs) kind = 'doc';
+  // The docs are the same in all languages, so they start in the main one.
+  if (app.language && kind !== 'page') kind = 'post';
   const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
   const section = h('select', {}, h('option', { value: '' }, topLevel()), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
   const sections = labelled('Section', section);
-  const older = h('p', { className: 'muted' }, 'It goes into the docs of version ' + app.docs + '.');
-  const place = () => { older.hidden = !app.docs || (kind !== 'doc' && kind !== 'section'); };
-  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
+  const older = h('p', { className: 'muted' });
+  const place = () => {
+    const isDoc = kind === 'doc' || kind === 'section';
+    older.textContent = app.language ? 'It is only in ' + languageName(app.language) + '. A page that you want in several languages starts in ' + languageName('') + '.' : app.docs && isDoc ? 'It goes into the docs of version ' + app.docs + '.' : '';
+    older.hidden = !older.textContent;
+  };
+  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].filter(([value]) => !app.language || value === 'post' || value === 'page').map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
     kind = value;
     for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
     sections.hidden = kind !== 'doc';
@@ -5300,16 +5323,19 @@ const FILTER_FROM = 30;
 let filter = null;
 
 function filters() {
-  const { docs } = app.site;
+  // What a language lacks is no page of it yet.
+  const docs = app.site.docs.filter((doc) => doc.state !== 'missing');
   const years = [...new Set(docs.filter((doc) => doc.kind === 'post' && doc.date).map((doc) => doc.date.slice(0, 4)))].sort().reverse();
   return [
-    { label: 'Drafts', keep: (doc) => doc.draft },
+    { label: 'Drafts', keep: (doc) => doc.draft && doc.state !== 'missing' },
+    { label: 'Not translated', keep: (doc) => doc.state === 'missing' },
+    { label: 'Outdated', keep: (doc) => doc.state === 'outdated' },
     { label: 'Posts', keep: (doc) => doc.kind === 'post' },
     { label: 'Pages', keep: (doc) => doc.kind === 'page' },
     { label: 'Docs', keep: (doc) => doc.kind === 'doc' },
     { label: 'Untagged posts', keep: (doc) => doc.kind === 'post' && !doc.tags.length },
     ...years.map((year) => ({ label: year, group: 'Year', keep: (doc) => doc.kind === 'post' && doc.date.startsWith(year) })),
-  ].map((one) => ({ ...one, count: docs.filter(one.keep).length })).filter((one) => one.count && one.count < docs.length);
+  ].map((one) => ({ ...one, count: app.site.docs.filter(one.keep).length })).filter((one) => one.count && one.count < app.site.docs.length);
 }
 
 function setFilter(label) {
@@ -5365,15 +5391,23 @@ let scrolledTo = null;
 
 const groupOf = (doc) => doc.kind === 'doc' ? 'doc/' + doc.section : doc.kind;
 
+/** What a row says about its page, unless the list is about just that. */
+const stateNotes = (doc) => [doc.state === 'missing' ? 'Not translated' : doc.draft ? 'Draft' : '', doc.state === 'outdated' ? 'Outdated' : ''].filter((note) => note && note !== filter && note + 's' !== filter);
+
+/** A page that the listed language lacks. A click asks, and makes nothing. */
+const missingRow = (doc, className, ...content) => h('button', { className: 'page missing' + className, title: doc.path, disabled: !!chosenPages, 'aria-haspopup': 'dialog', onclick: () => askTranslate(doc) }, ...content);
+
 function pageRow(doc, similar) {
   // A section has the name of its first page, which would else seem to be in there twice.
-  const notes = [doc.kind === 'doc' && doc.section && isIndex(doc.path) ? 'First page' : '', doc.draft && filter !== 'Drafts' ? 'Draft' : ''].filter(Boolean);
+  const notes = [doc.kind === 'doc' && doc.section && doc.state !== 'missing' && isIndex(doc.path) ? 'First page' : '', ...stateNotes(doc)].filter(Boolean);
   const content = [h('span', {}, doc.title || 'Untitled', similar && doc.date ? h('small', {}, dayOf(doc.date)) : null), notes.length ? h('small', {}, notes.join(' · ')) : null];
+  if (doc.state === 'missing') return missingRow(doc, similar ? ' full' : '', ...content);
   if (chosenPages) return choiceRow(doc, 'page' + (similar ? ' full' : ''), ...content);
   return h('a', {
     href: linkOf(doc.path), className: 'page' + (doc.draft ? ' draft' : '') + (similar ? ' full' : ''),
     'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path,
-    'data-page': doc.kind === 'doc' ? doc.path : undefined, 'aria-keyshortcuts': doc.kind === 'doc' && !isIndex(doc.path) ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined,
+    // Where a page stands is for all languages, and changes in the main one.
+    'data-page': doc.kind === 'doc' && !app.language ? doc.path : undefined, 'aria-keyshortcuts': doc.kind === 'doc' && !app.language && !isIndex(doc.path) ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined,
   }, ...content);
 }
 
@@ -5388,7 +5422,8 @@ function marked(text, query) {
 const showFound = (count, how = 'found') => { $('show').lastElementChild.textContent = count + ' ' + how; };
 
 function resultRow(doc, text) {
-  const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? placeOf(doc) + (doc.draft && filter !== 'Drafts' ? ' · Draft' : '')));
+  const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? [placeOf(doc), ...stateNotes(doc)].join(' · ')));
+  if (doc.state === 'missing') return missingRow(doc, ' full', content);
   if (chosenPages) return choiceRow(doc, 'page full', content);
   return h('a', { href: linkOf(doc.path), className: 'page full', 'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path }, content);
 }
@@ -5462,7 +5497,7 @@ function firstOf(key, entries, draw) {
 function pageGroup(key, label, entries, open, draw) {
   const shown = visited.has(key) || (chosenGroups[key] ?? open);
   const slug = key.startsWith('doc/') ? key.slice(4) : null;
-  const more = slug === null ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section' + (hintKey('x') ? ' (→ from its name)' : ''), 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
+  const more = slug === null || app.language ? null : h('button', { className: 'icon options', 'aria-label': 'Change section ' + label, title: 'Change section' + (hintKey('x') ? ' (→ from its name)' : ''), 'aria-haspopup': 'menu', onclick: (event) => sectionMenu(slug, event.currentTarget) }, icon('more'));
   // The first page speaks for the section: without it only the pages are published.
   const draft = slug && entries.some((doc) => isIndex(doc.path) && doc.draft);
   return h('section', { className: shown ? '' : 'closed' }, h('div', { className: 'head' }, h('button', { className: 'group', 'aria-expanded': String(shown), onclick: () => {
@@ -5471,7 +5506,7 @@ function pageGroup(key, label, entries, open, draw) {
     localStorage.setItem('redpen.groups', JSON.stringify(chosenGroups));
     drawTree();
     [...$('tree').querySelectorAll('.group')].find((button) => button.dataset.key === key)?.focus();
-  }, 'data-key': key, 'aria-keyshortcuts': slug ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined }, h('span', {}, label), draft ? h('small', {}, 'Draft') : null, h('small', {}, String(entries.length))), more), ...(shown ? draw(entries) : []));
+  }, 'data-key': key, 'aria-keyshortcuts': slug && !app.language ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined }, h('span', {}, label), draft ? h('small', {}, 'Draft') : null, h('small', {}, String(entries.length))), more), ...(shown ? draw(entries) : []));
 }
 
 /** Posts under their years, or under months when they are all from one year. */
@@ -5495,6 +5530,8 @@ function recentPosts(posts) {
     h('button', { className: 'quiet more', onclick: () => { $('show').focus(); setFilter('Posts'); } }, 'All ' + posts.length + ' posts')];
 }
 
+const isThere = (doc) => doc.state !== 'missing';
+
 function drawTreeNow() {
   // A page from elsewhere, opened by a link or the Back button: show where it is.
   if (app.doc && scrolledTo !== app.doc.path) {
@@ -5511,7 +5548,7 @@ function drawTreeNow() {
   let textSearch = null;
   if (query) {
     const found = findPages(query, chosen?.keep);
-    inList = found;
+    inList = found.filter(isThere);
     const elsewhere = chosen && !found.length ? findPages(query).length : 0;
     showFound(found.length);
     const near = found.length ? [] : nearPages(query, chosen?.keep);
@@ -5525,7 +5562,7 @@ function drawTreeNow() {
     textSearch = () => searchText(query, found, chosen?.keep, box, empty);
   } else {
     const docs = chosen ? app.site.docs.filter(chosen.keep) : app.site.docs;
-    inList = docs;
+    inList = docs.filter(isThere);
     if (moved) visited.add(groupOf(app.site.docs.find((doc) => doc.path === app.doc.path) ?? { kind: '' }));
     const posts = docs.filter((doc) => doc.kind === 'post');
     const pages = docs.filter((doc) => doc.kind === 'page');
@@ -5626,14 +5663,15 @@ function welcome() {
   drawBar();
   app.status();
   drawUndo();
-  const { docs, recent } = app.site;
+  const { recent } = app.site;
+  const docs = app.site.docs.filter(isThere);
   const drafts = docs.filter((doc) => doc.draft);
   const edited = recent.map((path) => docs.find((doc) => doc.path === path)).filter((doc) => doc && !doc.draft).slice(0, 6);
   const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, doc.title || 'Untitled')), more) : null;
   box.replaceChildren(...[
     updateLine(),
     online.message ? h('div', {}, h('p', { className: 'muted' }, 'The editor can’t put the site online: ' + plainWords(online.message))) : null,
-    h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length ? 'Write something new' : 'Write the first page'))),
+    h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, app.language ? 'Nothing is in ' + languageName(app.language) + ' yet. Choose a page in the list to translate it.' : 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length || app.language ? 'Write something new' : 'Write the first page'))),
     list('Drafts', drafts.slice(0, 6), drafts.length > 6 && docs.length >= FILTER_FROM ? h('button', { className: 'quiet', onclick: () => { document.body.classList.remove('no-sidebar'); setFilter('Drafts'); $('show').focus(); } }, 'All ' + drafts.length + ' drafts') : null),
     list('Last edited', edited),
     h('div', {}, h('button', { className: 'quiet', onclick: () => colorsDialog() }, 'Editor colors…'))].filter(Boolean));
@@ -5695,9 +5733,15 @@ async function goToLink({ path, link }) {
   selection().collapseToStart();
 }
 
-/** A sentence about the pages that link to those at `paths`, or nothing when no page does. */
+/** What else goes with the pages at `paths`, in words: the links to them, and their translations, which go `along`. */
 async function linksLost(paths) {
-  const { from } = await api('links', { paths });
+  const { from, languages } = await api('links', { paths });
+  const along = languages.length > 0;
+  return { along, text: [along ? (paths.length > 1 ? 'Their translations go along: ' : languages.length > 1 ? 'Its translations go along: ' : 'Its translation goes along: ') + languages.join(', ') + '.' : '', linksTo(from)].filter(Boolean).join(' ') };
+}
+
+/** A sentence about pages with links to what goes, or nothing when there are none. */
+function linksTo(from) {
   if (!from.length) return '';
   const names = from.slice(0, 5).map((name) => '“' + name + '”').join(', ') + (from.length > 5 ? ' and ' + (from.length - 5) + ' more' : '');
   return from.length === 1 ? names + ' has a link that will lead nowhere.' : 'These pages have links that will lead nowhere: ' + names + '.';
@@ -5731,7 +5775,7 @@ async function trashDialog(restored = null, again = false) {
   dialog.replaceChildren(h('div', { className: 'labels' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Trash'), h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'))),
     restored ? h('p', { className: 'restored', role: 'status' }, h('span', {}, 'Restored “' + restored.title + '”.'), h('button', { onclick: () => { dialog.close(); app.open(restored.path); } }, 'Open')) : null,
-    items.length ? h('ul', { className: 'rows' }, items.slice(0, 300).map((item) => h('li', {}, h('span', { className: 'what' }, item.title, h('small', {}, item.from + ' · ' + (when(item.at) === today() ? 'today' : dayOf(when(item.at))))), h('button', { 'aria-label': 'Restore ' + item.title, onclick: () => restore(item) }, 'Restore')))) : h('p', { className: 'muted' }, 'The trash is empty.'),
+    items.length ? h('ul', { className: 'rows' }, items.slice(0, 300).map((item) => h('li', {}, h('span', { className: 'what' }, item.title, h('small', {}, (item.language ? item.language + ' · ' : '') + item.from + ' · ' + (when(item.at) === today() ? 'today' : dayOf(when(item.at))))), h('button', { 'aria-label': 'Restore ' + item.title, onclick: () => restore(item) }, 'Restore')))) : h('p', { className: 'muted' }, 'The trash is empty.'),
     items.length ? h('p', { className: 'muted' }, 'These files are in the folder .redpen-trash of the site. They are not part of the published site.') : null));
   if (!dialog.open) dialog.showModal();
   (dialog.querySelector('.restored button') ?? dialog.querySelector('.rows button') ?? dialog.querySelector('button')).focus();
@@ -6013,7 +6057,8 @@ function deleteSection(slug) {
   const keep = h('input', { type: 'radio', name: 'pages', checked: true });
   const drop = h('input', { type: 'radio', name: 'pages' });
   const links = h('p', { className: 'muted', hidden: true });
-  linksLost(pages).then((text) => { links.textContent = text; show(); }, () => {});
+  let along = false;
+  linksLost(pages).then((lost) => { links.textContent = lost.text; ({ along } = lost); show(); }, () => {});
   const show = () => { links.hidden = !drop.checked || !links.textContent; select.disabled = drop.checked; if (drop.checked) note.hidden = true; else select.dispatchEvent(new Event('change')); };
   keep.addEventListener('change', show);
   drop.addEventListener('change', show);
@@ -6024,7 +6069,7 @@ function deleteSection(slug) {
   ], 'Delete section', () => {
     if (keep.checked && (select.value === ' ' || !select.selectedOptions[0])) return CHOOSE;
     if (keep.checked) mergeInto(slug, select.value, 'Deleted');
-    else arrange('section', { action: 'trash', section: slug, pages }, () => 'Deleted “' + old + '”. Its pages are in the trash.');
+    else arrange('section', { action: 'trash', section: slug, pages, along }, () => 'Deleted “' + old + '”. Its pages are in the trash.');
     return undefined;
   }, { danger: true });
 }
@@ -6122,19 +6167,20 @@ function awayNote(docs) {
 
 async function confirmMany(action, docs) {
   const note = awayNote(docs);
-  let links = '';
-  if (action === 'trash') try { links = await linksLost(docs.map((doc) => doc.path)); } catch (error) { return toast(error.message); }
-  if (!note && !links) return changeMany(action, docs);
+  let lost = { text: '', along: false };
+  if (action === 'trash') try { lost = await linksLost(docs.map((doc) => doc.path)); } catch (error) { return toast(error.message); }
+  const more = lost.along ? { along: true } : {};
+  if (!note && !lost.text) return changeMany(action, docs);
   const count = plural(docs.length, 'page');
   const label = { trash: 'Move ' + count + ' to the trash', publish: 'Publish ' + count, unpublish: 'Unpublish ' + count }[action];
-  return ask(label + '?', [links && h('p', {}, links), note].filter(Boolean), label, () => () => { changeMany(action, docs); }, { danger: action === 'trash' });
+  return ask(label + '?', [lost.text && h('p', {}, lost.text), note].filter(Boolean), label, () => () => { changeMany(action, docs, more); }, { danger: action === 'trash' });
 }
 
 async function changeMany(action, docs, more = {}) {
   // Hundreds of files take a moment.
   let note = null;
   const waiting = setTimeout(() => { note = toast('Changing ' + plural(docs.length, 'page') + '…', null, true); }, 400);
-  const done = await arrange('many', { action, paths: docs.map((doc) => doc.path), today: today(), ...more }, (result) => result.files.length ? CHANGED[action](plural(result.files.length, 'page')) : 'Nothing to change.');
+  const done = await arrange('many', { action, paths: docs.map((doc) => doc.path), today: today(), ...more }, (result) => result.files.length ? CHANGED[action](plural(more.along ? docs.length : result.files.length, 'page')) : 'Nothing to change.');
   clearTimeout(waiting);
   note?.remove();
   // The list may show other pages after this, so what comes next starts with a new selection.
@@ -6606,76 +6652,201 @@ async function publishDialog() {
   await look();
 }
 
-// Older versions of the docs. One version is listed at a time, and what is done to a page changes no other version.
+// Translations: the language that is listed, starting a translation, and the original beside it.
+
+const languageName = (code) => app.site.languages.find((one) => one.code === code)?.name ?? code;
+/** What addresses of a file's language start with. */
+const languageAt = (path) => app.site.languages.find((one) => one.code === (whereIs(path)?.language ?? ''))?.at ?? '';
+/** The address of a page below the site, with its language. */
+const addressOf = (doc) => doc?.url ? languageAt(doc.path) + doc.url : '';
+
+function drawLanguage() {
+  const { languages } = app.site;
+  const button = $('language');
+  button.hidden = !languages.length;
+  if (languages.length) button.firstElementChild.textContent = languageName(app.language);
+}
+
+$('language').onclick = () => openMenu(app.site.languages.map(({ code, name }, i) => ({ label: name, hint: i ? '' : 'Main', run: () => { if (code !== app.language) chooseLanguage(code); } })), $('language').getBoundingClientRect());
+
+/** Copy the original to `path`, where its translation belongs, and open that. */
+async function translate(path, title) {
+  const language = languageName(whereIs(path)?.language);
+  const done = await arrange('translate', { path }, () => 'Started “' + title + '” in ' + language + ', as a draft with the text of the original.');
+  if (done) await app.open(done.path);
+}
+
+/** Someone chose a page that the listed language does not have. */
+function askTranslate({ path, title }) {
+  const language = languageName(app.language);
+  const main = languageName('');
+  const from = document.activeElement;
+  ask('“' + title + '” is not in ' + language + ' yet.', [h('p', { className: 'muted' }, 'A translation starts as a draft with the text of the original, for you to write over.')], 'Translate this page',
+    () => () => { translate(path, title); }, { other: ['Open in ' + main, () => app.open(inPlace(path, { language: '' }))] });
+  $('dialog').addEventListener('close', () => { if (from?.isConnected) from.focus(); }, { once: true });
+}
+
+/** What the details show about the page in every language. */
+function languageRows(doc) {
+  // Only an original can be translated.
+  const rows = doc.languages.filter((one) => one.state !== 'missing' || (one.code && doc.languages[0].state !== 'missing')).map((one) => {
+    if (one.path === doc.path) return h('p', { className: 'page', 'aria-current': 'page' }, h('span', {}, one.name));
+    if (one.state !== 'missing') return h('a', { className: 'page', href: linkOf(one.path) }, h('span', {}, one.name), one.state ? h('small', {}, words(one.state)) : null);
+    return h('button', { className: 'page', 'aria-label': 'Translate into ' + one.name, onclick: () => translate(one.path, doc.original?.title ?? titleOf(doc.path)) }, h('span', {}, one.name), h('small', {}, 'Translate'));
+  });
+  return h('section', { className: 'languages' }, h('h2', {}, 'Languages'), ...rows,
+    doc.original ? toggle('Show ' + doc.original.language + ' beside the page', beside(), (on) => { localStorage.setItem('redpen.beside', on ? 'on' : 'off'); drawOriginal(); }) : null);
+}
+
+/** Whether the original has another text than the one this translation was made from, also while that is not saved. */
+function isOutdated(doc) {
+  const from = doc?.fields.translation_of;
+  return !!from && !!doc.original && !doc.original.old && String(from) !== doc.original.hash;
+}
+
+/** The writer has brought the translation up to date with the text of the original that is on the screen. */
+function upToDate() {
+  app.set('translation_of', app.doc.original.hash);
+  drawAbove();
+  say('The translation counts as up to date.');
+}
+
+// ---- The original beside its translation -----------------------------------
+
+/** Without a choice, it is there where both have room. */
+const beside = () => (localStorage.getItem('redpen.beside') ?? (innerWidth >= 1400 ? 'on' : 'off')) === 'on';
+/** What the frame with the original shows. */
+let original = '';
+
+function drawOriginal() {
+  const { doc } = app;
+  const box = $('original');
+  const view = $('original-page');
+  const on = !!doc?.original && beside();
+  box.hidden = !on;
+  if (!on) return;
+  $('original-title').textContent = doc.original.language;
+  // It marks what changed as the file of the translation has it, so that counts here, and not what isn't saved yet.
+  const wanted = [doc.path, doc.original.hash, doc.languages.find((one) => one.path === doc.path)?.state].join('\n');
+  if (original === wanted) return;
+  const same = original.split('\n')[0] === doc.path;
+  const top = same ? view.contentWindow.scrollY : 0;
+  original = wanted;
+  view.title = doc.original.title + ', ' + doc.original.language;
+  view.onload = () => {
+    if (original !== wanted) return;
+    view.contentWindow.scrollTo(0, top);
+    // A link would lead away from the original.
+    view.contentDocument.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); }, true);
+  };
+  // Setting `src` would add a step to the browser's history.
+  view.contentWindow.location.replace(location.origin + '/_redpen/edit/original?path=' + encodeURIComponent(doc.path));
+}
+
+$('original-close').append(icon('close'));
+$('original-close').onclick = () => {
+  localStorage.setItem('redpen.beside', 'off');
+  drawOriginal();
+  drawDetails();
+  (app.mode === 'visual' ? frame : $('source')).focus();
+};
+
+// What part of the site is listed: a version of the docs, and a language. One of each is listed at a time, and what is
+// done to a page there changes no other version.
+
+/** Where a file belongs: `{ dir, kind, version, language }`, or nothing. Current docs and the main language are empty. */
+const whereIs = (path) => app.site.places.filter(({ dir }) => path.startsWith(dir + '/'))
+  // A folder can be inside another one. The innermost counts, as for the server.
+  .sort((a, b) => b.dir.length - a.dir.length)[0] ?? null;
 
 /** The version that a file is in: empty for the current docs, or null when it is no docs page. */
 function versionOf(path) {
-  const { versions, dirs } = app.site;
-  // A folder can be inside another one. The innermost counts, as for the server.
-  const folders = [...versions.map(({ name, dir }, i) => [dir, i ? name : '']), [dirs.post, null], [dirs.page, null]];
-  return folders.filter(([dir]) => path.startsWith(dir + '/')).sort((a, b) => b[0].length - a[0].length)[0]?.[1] ?? null;
+  const place = whereIs(path);
+  return place?.kind === 'doc' ? place.version : null;
 }
 
-/** " (1.0)" for a file of an older version, in lists of files of all versions. */
-const inVersion = (path) => versionOf(path) ? ' (' + versionOf(path) + ')' : '';
+/** The name of a file's folder for another version or language, with the file in it. Nothing where the site has no such place. */
+function inPlace(path, wanted) {
+  const from = whereIs(path);
+  const to = from && app.site.places.find((one) => one.kind === from.kind && one.version === (wanted.version ?? from.version) && one.language === (wanted.language ?? from.language));
+  return to ? to.dir + path.slice(from.dir.length) : null;
+}
+
+/** " (1.0, Deutsch)" for a file outside of the current docs and the main language, in lists of files of the whole site. */
+function inVersion(path) {
+  const place = whereIs(path);
+  const names = [place?.version, place?.language && languageName(place.language)].filter(Boolean);
+  return names.length ? ' (' + names.join(', ') + ')' : '';
+}
 
 function drawVersion() {
   const { versions } = app.site;
   const button = $('docs-version');
   button.hidden = !versions.length;
-  drawOlder();
+  drawLanguage();
+  drawAbove();
   if (!versions.length) return;
   button.classList.toggle('old', !!app.docs);
   button.firstElementChild.textContent = 'Docs ' + (app.docs || versions[0].name);
   button.lastElementChild.textContent = app.docs ? 'Older' : 'Current';
 }
 
-/** Say above a page of an older version that it is one. */
-function drawOlder() {
-  const version = app.doc && versionOf(app.doc.path);
-  const box = $('older');
-  if (box.hidden === !version && box.dataset.version === (version || '')) return;
-  if (box.contains(document.activeElement)) $('docs-version').focus();
-  box.hidden = !version;
-  box.dataset.version = version || '';
-  box.replaceChildren(...(version ? [h('span', {}, 'This page is in the docs of version ' + version + '.'), h('button', { onclick: () => chooseVersion('') }, 'Go to ' + app.site.versions[0].name)] : []));
+/** The line above a page of an older version, and above a translation whose original changed since. */
+function drawAbove() {
+  const { doc } = app;
+  const version = doc && versionOf(doc.path);
+  const outdated = !version && isOutdated(doc);
+  const text = version ? 'This page is in the docs of version ' + version + '.' : outdated ? 'The ' + doc.original.language + ' page changed since this was translated.' : '';
+  const box = $('above');
+  drawOriginal();
+  if ((box.firstElementChild?.textContent ?? '') === text && box.hidden === !text) return;
+  if (box.contains(document.activeElement)) (version === '' && !$('docs-version').hidden ? $('docs-version') : $('status')).focus();
+  box.hidden = !text;
+  box.replaceChildren(...(text ? [h('span', {}, text), version ? h('button', { onclick: () => chooseVersion('') }, 'Go to ' + app.site.versions[0].name) : h('button', { onclick: upToDate, title: 'You have brought the translation up to date' }, 'Up to date')] : []));
 }
 
-/** List another version, and open the same page there. What is asked for last counts, as in `open`. */
-async function chooseVersion(version) {
+const chooseVersion = (version) => choosePlace({ version });
+const chooseLanguage = (language) => choosePlace({ language });
+
+/** List another version or language, and open the same page there. What is asked for last counts, as in `open`. */
+async function choosePlace(wanted) {
   const turn = ++app.turn;
   app.opening = false;
-  try { await listVersion(version, turn); } finally {
+  try { await listPlace(wanted, turn); } finally {
     // The address may name a page that was about to open.
     if (turn === app.turn) app.address();
   }
 }
 
-async function listVersion(version, turn) {
+async function listPlace(wanted, turn) {
   const { doc } = app;
   await app.leave();
   if (turn !== app.turn || (doc && app.dirty && !await app.save()) || turn !== app.turn) return;
-  const before = app.docs;
-  app.docs = version;
+  const before = { docs: app.docs, language: app.language };
+  const { version = app.docs, language = app.language } = wanted;
+  Object.assign(app, { docs: version, language });
   scrolledTo = null;
   try { await app.loadSite(); } catch (error) {
-    if (turn === app.turn) app.docs = before;
+    if (turn === app.turn) Object.assign(app, before);
     return toast(error.message);
   }
   if (turn !== app.turn) return;
   const name = version || app.site.versions[0]?.name;
   if (app.docs !== version) return toast('The site has no version ' + version + ' of the docs right now.');
-  say('Docs ' + name);
-  const from = doc && versionOf(doc.path);
-  if (from === null || from === version) return;
-  const dirOf = (one) => app.site.versions.find((other, i) => (i ? other.name : '') === one).dir;
-  const there = dirOf(version) + doc.path.slice(dirOf(from).length);
-  if (app.site.docs.some((one) => one.path === there)) return app.open(there, true);
+  if (app.language !== language) return toast('The site does not have this language right now.');
+  say(wanted.language === undefined ? 'Docs ' + name : languageName(language));
+  const from = doc && whereIs(doc.path);
+  if (!from || (wanted.language === undefined ? from.kind !== 'doc' || from.version === version : from.language === language)) return;
+  const there = inPlace(doc.path, wanted);
+  const listed = app.site.docs.find((one) => one.path === there);
+  if (listed && listed.state !== 'missing') return app.open(there, true);
   const title = doc.fields.title || 'This page';
   await app.close();
   if (app.doc || app.opening) return;
   app.address(true);
-  toast('“' + title + '” is not in the docs of version ' + name + '.');
+  if (wanted.language === undefined) toast('“' + title + '” is not in the docs of version ' + name + '.');
+  // Only an original can be translated.
+  else toast('“' + title + '” is not in ' + languageName(language) + ' yet.', !from.language && there ? { label: 'Translate it', run: () => translate(there, title) } : undefined);
 }
 
 $('docs-version').onclick = () => openMenu(app.site.versions.map(({ name }, i) => ({ label: name, hint: i ? '' : 'Current', run: () => chooseVersion(i ? name : '') })), $('docs-version').getBoundingClientRect());
@@ -6702,8 +6873,9 @@ async function request(action, options = {}) {
   // Pictures take as long as they take. Everything else is done in a few seconds, on large sites too.
   const signal = /^(upload|optimize|trial|update)/.test(action) ? null : AbortSignal.timeout(30000);
   try {
-    // Which version of the docs the lists are about. A request about a page is about the version it is in.
-    const about = app.docs ? (action.includes('?') ? '&' : '?') + 'docs=' + encodeURIComponent(app.docs) : '';
+    // Which version and language the lists are about. A request about a page is about those it is in.
+    const listed = Object.entries({ docs: app.docs, lang: app.language }).filter(([, value]) => value).map(([name, value]) => name + '=' + encodeURIComponent(value)).join('&');
+    const about = listed && (action.includes('?') ? '&' : '?') + listed;
     response = await fetch('/_redpen/api/' + action + about, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
   } catch (error) {
     throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : 'The editor is not running. Start "redpen edit" again; your text is still here.');
@@ -6725,6 +6897,8 @@ const app = {
   version: 0,
   /** The older version of the docs that is listed, or empty. */
   docs: '',
+  /** The language that is listed, or empty for the main one. */
+  language: '',
   dirty: false,
   autosave: localStorage.getItem('redpen.autosave') !== 'off',
   conflict: false,
@@ -6883,8 +7057,7 @@ const app = {
   },
 
   collection(kind) {
-    const path = this.site.dirs[kind];
-    return path;
+    return this.site.dirs[kind];
   },
 
   /** The number of the last question for the list of pages, and of the newest one that was answered. */
@@ -6892,16 +7065,17 @@ const app = {
   answered: 0,
 
   async loadSite() {
-    const { docs } = this;
+    const { docs, language } = this;
     const asked = ++this.asked;
     const site = await request('site');
     // An older answer that took longer than a newer one says nothing new.
     if (asked < this.answered) return;
     this.answered = asked;
-    // Another version was chosen in the meantime.
-    if (docs !== this.docs) return this.loadSite();
+    // Another version or language was chosen in the meantime.
+    if (docs !== this.docs || language !== this.language) return this.loadSite();
     this.site = site;
     this.docs = site.docs_version;
+    this.language = site.language;
     this.findBroken();
     $('site-title').textContent = this.site.title;
     $('trash').hidden = !this.site.trash;
@@ -6924,6 +7098,8 @@ const app = {
     try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
       if (error.status === 404 && this.doc?.path === path) this.showConflict(true);
       if (error.status === 403 && this.doc?.path === path) this.showOut();
+      // Without an answer nobody knows how the page is now, so this is asked again.
+      if (!error.status) throw error;
       return;
     }
     if (this.doc?.path !== path || saving) return;
@@ -6931,13 +7107,14 @@ const app = {
       // Its folder is back in the settings.
       this.out = this.conflict = false;
       $('notice').hidden = true;
-      this.docs = versionOf(path) ?? this.docs;
+      this.goTo(path);
       await this.loadSite();
       if (this.doc?.path !== path || saving) return;
       if (this.dirty && this.autosave) return void await this.save();
       this.status();
     }
     if (there.hash === this.doc.hash) {
+      this.takeLanguages(there);
       if (!$('details').contains(document.activeElement)) drawDetails();
       return this.refreshPage();
     }
@@ -6974,14 +7151,29 @@ const app = {
       return;
     }
     if (turn !== this.turn) return;
-    const version = versionOf(path);
-    if (version !== null && version !== this.docs) {
-      this.docs = version;
+    if (this.goTo(path)) {
       try { await this.loadSite(); } catch (error) { toast(error.message); }
       if (turn !== this.turn) return;
     }
     try { await this.show(doc); } catch (error) { this.notice(error.message, h('button', { onclick: () => this.open(path, stay) }, 'Try again')); }
     if (turn === this.turn) this.opening = false;
+  },
+
+  /** List the version and the language that a file is in. Returns whether that is another one than before. */
+  goTo(path) {
+    const place = whereIs(path);
+    if (!place) return false;
+    const { docs, language } = this;
+    if (place.kind === 'doc') this.docs = place.version;
+    this.language = place.language;
+    return docs !== this.docs || language !== this.language;
+  },
+
+  /** Take over how the page is in other languages, which changes without a change to its file. */
+  takeLanguages({ languages, original }) {
+    if (!this.doc) return;
+    Object.assign(this.doc, { languages, original });
+    drawAbove();
   },
 
   /** What is typed in the details belongs to the page that is still open. */
@@ -7145,7 +7337,7 @@ const app = {
     const { doc } = this;
     if (!slug || slug === doc.url.split('/').filter(Boolean).at(-1)) return drawDetails();
     // The server keeps the links between pages working.
-    return arrange('address', { path: doc.path, slug }, (done) => 'The address is now ' + done.url + '.' + linksNote(done) + (doc.fields.draft ? '' : ' The old one leads there too.')).then((done) => { if (!done) drawDetails(); });
+    return arrange('address', { path: doc.path, slug }, (done) => 'The address is now ' + languageAt(doc.path) + done.url + '.' + linksNote(done) + (doc.fields.draft ? '' : ' The old one leads there too.')).then((done) => { if (!done) drawDetails(); });
   },
 
   /**
@@ -7249,6 +7441,7 @@ const app = {
     }
     if (this.doc !== doc) return;
     if (changed || there.hash !== doc.hash || !this.onScreen()) return this.show(there, true);
+    this.takeLanguages(there);
     drawDetails();
     this.refreshPage();
   },
@@ -7294,12 +7487,12 @@ const app = {
       return toast('Another page was on the screen. This is the page to move to the trash; try again.');
     }
     const title = titleOf(path);
-    let links;
-    try { links = await linksLost([path]); } catch (error) { return toast(error.message); }
-    if (links && !await confirmBreaking(title, links)) return null;
+    let lost;
+    try { lost = await linksLost([path]); } catch (error) { return toast(error.message); }
+    if (lost.text && !await confirmBreaking(title, lost.text)) return null;
     if (this.doc?.path !== path) return null;
     let gone;
-    try { gone = await this.send('trash', { path }); } catch (error) { return toast(error.message); }
+    try { gone = await this.send('trash', { path, along: lost.along }); } catch (error) { return toast(error.message); }
     if (!gone) return null;
     if (!this.doc) {
       drawDetails();
@@ -7443,6 +7636,7 @@ const app = {
       if (change.source !== undefined && this.doc === doc) this.takeFields(saved.fields);
       const moved = saved.url !== doc.url;
       doc.url = saved.url;
+      if (this.doc === doc) this.takeLanguages(saved);
       if (saved.error) this.notice(saved.error); else if (!doc.problem) $('notice').hidden = true;
       if (saved.doc && this.doc === doc) {
         // While someone writes on, the page takes in the rest with the next save.
@@ -7854,7 +8048,7 @@ function drawBar() {
   const entry = doc && app.site.docs.find((one) => one.path === doc.path);
   document.title = (entry?.title ?? 'Editor') + ' · ' + app.site.title;
   $('view').hidden = !doc?.url;
-  if (doc?.url) $('view').href = app.site.at + doc.url;
+  if (doc?.url) $('view').href = app.site.at + addressOf(doc);
   const button = $('publish');
   if (app.published !== doc?.path || doc?.fields.draft) app.published = null;
   // The button stays where it is until another page is opened. Else a second click would land on what moves there.
@@ -7864,7 +8058,7 @@ function drawBar() {
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
   $('visual').parentElement.hidden = !doc;
-  drawOlder();
+  drawAbove();
 }
 
 /** Whether Undo is about the text of the page, and not about an earlier change to several files. */
@@ -8362,11 +8556,14 @@ memory.fresh = () => { app.undone.length = 0; };
 canvas.onFiles = addImages;
 canvas.onOpenLink = (url) => {
   const { origin, pathname } = new URL(url, location.href);
+  const { at } = app.site.languages.find((one) => one.code === app.language) ?? { at: '' };
   const path = pathname.replace(/\.md$/, '/').replace(/index\/$/, '');
   const find = (path) => app.site.docs.find((one) => one.url === path || one.url === path + '/');
   // A link may be typed with the path that the site is published under.
-  const doc = origin === location.origin && (find(path) ?? (app.site.at && path.startsWith(app.site.at + '/') && find(path.slice(app.site.at.length))));
-  if (doc) app.open(doc.path); else window.open(url, '_blank', 'noopener');
+  const below = (top, path) => top && path.startsWith(top + '/') ? path.slice(top.length) : path;
+  const doc = origin === location.origin && (find(path) ?? find(below(at, below(app.site.at, path))));
+  // What the language lacks is the original there.
+  if (doc) app.open(doc.state === 'missing' ? inPlace(doc.path, { language: '' }) : doc.path); else window.open(url, '_blank', 'noopener');
 };
 canvas.onScroll = () => { placeHandle(); if (!linking) drawTools(); };
 canvas.onCaret = () => {
@@ -8460,7 +8657,7 @@ let entered = {};
 for (const type of ['focusin', 'change']) $('details').addEventListener(type, ({ target }) => { entered = { field: target, value: target.value }; });
 for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => app.left()));
 $('filter').onkeydown = (event) => {
-  if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
+  if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input, .missing'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }
 };
 $('tree').onpointerdown = dragRow;
@@ -8565,7 +8762,7 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  if (start && (app.site.docs.some((doc) => doc.path === start) || versionOf(start))) await app.open(start);
+  if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }
 } catch (error) {
   app.notice(error.message);

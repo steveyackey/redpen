@@ -67,13 +67,14 @@ priv fn find_text(p: Preview, query: str) -> Reply needs { std.sys.Fs, std.tasks
     let best: Vec<Value> = Vec.new()
     let rest: Vec<Value> = Vec.new()
     if !words.is_empty() {
-        for docs in [p.site.posts.view_of(), p.site.pages.view_of(), p.site.sets[open_at(p)].docs.view_of()] {
+        let b = open_site(p)
+        for docs in [b.posts.view_of(), b.pages.view_of(), b.sets[open_at(p)].docs.view_of()] {
             let texts: Vec<Option<str>> = Vec.new()
             for i in 0..docs.len() {
                 if best.len() >= EDIT_FOUND { break }
                 if i % TEXTS_AT_ONCE == 0u64 { texts = texts_with(p, docs[i..std.num.min(i + TEXTS_AT_ONCE, docs.len())], words) }
                 let d = docs[i]
-                if is_html_doc(d) { continue }
+                if is_html_doc(d) || !d.stand_in.is_empty() { continue }
                 let .Some(body) = texts[i % TEXTS_AT_ONCE] else { continue }
                 let folded = search_fold(body)
                 let all = for word in words { if !folded.contains(" $word") { break false } } else { true }
@@ -144,7 +145,7 @@ priv fn change_many(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, s
         if seen.insert(path.clone()) { paths.push(path.clone()) }
     }
     if paths.is_empty() { return edit_error(422u16, "Select a page first.") }
-    if action == "trash" { return trash_docs(mut p, paths)? }
+    if action == "trash" { return trash_docs(mut p, paths, value_bool_or(input, "along", false))? }
     if action != "tags" && action != "publish" && action != "unpublish" { return edit_error(404u16, "Not found.") }
     let add = trimmed_names(value_get(input, "add"))
     let remove = trimmed_names(value_get(input, "remove"))

@@ -91,19 +91,20 @@ function awayNote(docs) {
 
 async function confirmMany(action, docs) {
   const note = awayNote(docs);
-  let links = '';
-  if (action === 'trash') try { links = await linksLost(docs.map((doc) => doc.path)); } catch (error) { return toast(error.message); }
-  if (!note && !links) return changeMany(action, docs);
+  let lost = { text: '', along: false };
+  if (action === 'trash') try { lost = await linksLost(docs.map((doc) => doc.path)); } catch (error) { return toast(error.message); }
+  const more = lost.along ? { along: true } : {};
+  if (!note && !lost.text) return changeMany(action, docs);
   const count = plural(docs.length, 'page');
   const label = { trash: 'Move ' + count + ' to the trash', publish: 'Publish ' + count, unpublish: 'Unpublish ' + count }[action];
-  return ask(label + '?', [links && h('p', {}, links), note].filter(Boolean), label, () => () => { changeMany(action, docs); }, { danger: action === 'trash' });
+  return ask(label + '?', [lost.text && h('p', {}, lost.text), note].filter(Boolean), label, () => () => { changeMany(action, docs, more); }, { danger: action === 'trash' });
 }
 
 async function changeMany(action, docs, more = {}) {
   // Hundreds of files take a moment.
   let note = null;
   const waiting = setTimeout(() => { note = toast('Changing ' + plural(docs.length, 'page') + '…', null, true); }, 400);
-  const done = await arrange('many', { action, paths: docs.map((doc) => doc.path), today: today(), ...more }, (result) => result.files.length ? CHANGED[action](plural(result.files.length, 'page')) : 'Nothing to change.');
+  const done = await arrange('many', { action, paths: docs.map((doc) => doc.path), today: today(), ...more }, (result) => result.files.length ? CHANGED[action](plural(more.along ? docs.length : result.files.length, 'page')) : 'Nothing to change.');
   clearTimeout(waiting);
   note?.remove();
   // The list may show other pages after this, so what comes next starts with a new selection.
