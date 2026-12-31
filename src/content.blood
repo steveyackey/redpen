@@ -275,8 +275,7 @@ pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> st
     if literal { html = html.replace(LITERAL_ID, "") }
     // "Set up", "Set up", "Set up 1": the package numbers the second one, which gives the third the same id.
     let out = unique_heading_ids(if body.contains("{{<") { number_tabs(html) } else { html })
-    let page = if unsafe_html && out.contains(CODE_LT) { out.replace(CODE_LT, "<") } else { out }
-    if unsafe_html && ts.marking { without_refresh(page) } else { page }
+    if unsafe_html && out.contains(CODE_LT) { out.replace(CODE_LT, "<") } else { out }
 }
 
 /// Give the boxes of a task list a name for screen readers.

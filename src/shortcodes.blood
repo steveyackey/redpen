@@ -566,14 +566,18 @@ priv fn edit_asked_ids(body: str, mark: bool) -> str {
     let out: Vec<str> = Vec.with_capacity(lines.len())
     // The mark that opened a block of code, and how often it stands there.
     let fence: (u8, u64) = (' ', 0u64)
+    // In a list, four spaces are not code.
+    let listed = false
     for i in 0..lines.len() {
         let line = lines[i].clone()
         let start = line_text_start(line)
+        let indent = run_of(line, 0u64, ' ')
+        if !line.trim().is_empty() && indent < 4u64 && !line.starts_with("\t") { listed = start > indent && line.byte(indent) != '>' }
         let first = if start < line.len() { line.byte(start) } else { ' ' }
         let marks = if first == '`' || first == '~' { run_of(line, start, first) } else { 0u64 }
         if fence.1 > 0u64 {
             if first == fence.0 && marks >= fence.1 && line[start + marks..line.len()].trim().is_empty() { fence = (' ', 0u64) }
-        } else if marks >= 3u64 { fence = (first, marks) } else if line.contains("{#") && !line.starts_with("    ") {
+        } else if marks >= 3u64 { fence = (first, marks) } else if line.contains("{#") && (listed || !line.starts_with("    ")) {
             let below = if i + 1u64 < lines.len() { lines[i + 1u64][line_text_start(lines[i + 1u64])..lines[i + 1u64].len()].trim().clone() } else { "" }
             let level = run_of(line, start, '#')
             let underlined = !below.is_empty() && (run_of(below, 0u64, '=') == below.len() || run_of(below, 0u64, '-') == below.len())
@@ -583,8 +587,8 @@ priv fn edit_asked_ids(body: str, mark: bool) -> str {
             if level > 0u64 && level < 7u64 || underlined {
                 let text = line[0u64..end]
                 if mark {
-                    let at = text.rfind(" \\{#") ?? u64.MAX
-                    if at != u64.MAX { line = "${line[0u64..at + 3u64]}$LITERAL_ID${line[at + 3u64..line.len()]}" }
+                    let at = text.rfind("\\{#") ?? 0u64
+                    if at > 0u64 && is_ws(text.byte(at - 1u64)) { line = "${line[0u64..at + 2u64]}$LITERAL_ID${line[at + 2u64..line.len()]}" }
                 } else if asked_id(text) is .Some((stop, _)) { line = line[0u64..stop].trim_end().clone() }
             }
         }

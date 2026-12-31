@@ -347,8 +347,8 @@ function codeMarkdown(element) {
 /** The element a container keeps its content in. */
 const hostOf = (element) => element.matches('[data-rp-host]') ? element : element.querySelector('[data-rp-host]');
 
-/** HTML as it is in the file. The server renames an attribute that would lead the page away. */
-const asWritten = (html) => html.replace(/(<meta\b[^>]*?\s)data-rp-(http-equiv=)/gi, '$1$2');
+/** HTML as it is in the file. buildBlock renames an attribute that would lead the page away. */
+const asWritten = (html) => html.replace(/\sdata-rp-(?=http-equiv=")/g, ' ');
 
 /** One block from its content alone. Null when it is empty. */
 function plainBlock(element, context = {}) {

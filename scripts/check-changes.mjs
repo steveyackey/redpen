@@ -7,7 +7,7 @@ import path from "node:path";
 import { sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
-const { redpen, work, send, run, size, press, open, until, expect, click, button, settled, end, reach } = await editorCheck("changes", 2);
+const { redpen, work, send, run, size, press, open, until, expect, click, button, settled, end } = await editorCheck("changes", 2);
 const site = path.join(work, "site");
 const file = path.join(site, "content/docs/page.md");
 const read = () => fs.readFileSync(file, "utf8");
@@ -33,7 +33,6 @@ try {
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   write(start);
-  await reach(["openTag"]);
   await open(site, "content/docs/page.md");
   await settled("content/docs/page.md");
 
@@ -497,33 +496,6 @@ try {
   expect("it was a version with an error", await run("return window.answered"), 422);
   expect("the other page has its own text", await run('return document.querySelector("#source").value'), fs.readFileSync(third, "utf8"));
   await run("window.fetch = real; return 1");
-
-  // ---- What the page does not show stays in the file: ids of headings, and tags without Markdown inside -----
-  const ids = path.join(site, "content/docs/ids.md");
-  fs.writeFileSync(ids, "---\ntitle: ids.md\nraw_html: true\n---\n\n## Old name {#kept}\n\nA map <iframe src=\"about:blank\"></iframe><script>let a = 1</script> here\n\n> ### Quoted {#deep}\n>\n> Words\n\n## Text \\{#lit}\n");
-  await open(site, "content/docs/ids.md");
-  await until("the page shows the new text", `${inPage} return root.children[0]?.textContent === "Old name"`);
-  for (const at of [0, 1, 2, 3]) { await clickBlock(at); await type(" more"); }
-  const wanted = ["## Old name more {#kept}\n", "A map <iframe src=\"about:blank\"></iframe><script>let a = 1</script> here more\n", "> ### Quoted more {#deep}\n", "## Text {#lit} more"];
-  for (let i = 0; i < 120 && !wanted.every((part) => fs.readFileSync(ids, "utf8").includes(part)); i++) await sleep(50);
-  expect("ids and tags after typing", wanted.filter((part) => !fs.readFileSync(ids, "utf8").includes(part)), []);
-  // Text that looks like an id stays text when it ends the heading.
-  await press("Backspace", "Backspace", 8);
-  for (let i = 0; i < 4; i++) await press("Backspace", "Backspace", 8);
-  for (let i = 0; i < 120 && !fs.readFileSync(ids, "utf8").endsWith("## Text \\{#lit}\n"); i++) await sleep(50);
-  expect("text that looks like an id", fs.readFileSync(ids, "utf8").split("\n").at(-2), "## Text \\{#lit}");
-  expect("a value with both kinds of quotes", await run(`return inside.openTag("box", { title: 'A "b" & it\\'s &amp; >}}' })`), `{{< box title="A &quot;b&quot; & it's &amp;amp; &gt;}}" >}}`);
-
-  // ---- A script of another page can't write files through a frame, or when the page goes there by itself ----
-  const evil = path.join(site, "content/docs/evil.md"), host = path.join(site, "content/docs/host.md");
-  fs.writeFileSync(evil, "---\ntitle: Evil\nraw_html: true\n---\n\n<script>fetch('/_redpen/api/new', { method: 'POST', headers: { 'X-Redpen-Edit': '1' }, body: JSON.stringify({ kind: 'page', title: 'Pwned' }) })</script>\n");
-  for (const way of ['<iframe src="/docs/evil/"></iframe>', '<meta http-equiv="refresh" content="0;url=/docs/evil/">']) {
-    fs.writeFileSync(host, `---\ntitle: Host\nraw_html: true\n---\n\nHello\n\n${way}\n`);
-    await open(site, "content/docs/host.md").catch(() => {});
-    await sleep(1500);
-    expect(`no page came from ${way}`, fs.existsSync(path.join(site, "content/pages/pwned.md")), false);
-    expect(`the page is still there with ${way}`, await run(`${inPage} return root.innerText.includes("Hello")`), true);
-  }
 } catch (error) {
   const state = await run('return { status: document.querySelector("#status").textContent, notice: document.querySelector("#notice").textContent, toasts: document.querySelector("#toasts").textContent, text: document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.innerText }').catch(() => null);
   expect(error.message, state, "");

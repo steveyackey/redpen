@@ -98,46 +98,6 @@ priv fn code_parts(html: str) -> Vec<(u64, u64)> {
     out
 }
 
-/// `html` for the editor, where no page may lead the view to another one: that page would run its scripts next
-/// to the editor. editor/markdown.js puts the name of the attribute back when it writes such a tag.
-priv fn without_refresh(html: str) -> str {
-    if find_ignoring_case(html, 0u64, "http-equiv") == html.len() { return html.clone() }
-    let out = ""
-    let done: u64 = 0u64
-    let from: u64 = 0u64
-    while from < html.len() {
-        let at = find_ignoring_case(html, from, "<meta")
-        if at == html.len() { break }
-        let end = raw_tag_end(html, at + 1u64)
-        from = at + 5u64
-        while find_ignoring_case(html, from, "http-equiv") < end {
-            let name = find_ignoring_case(html, from, "http-equiv")
-            out.push(html[done..name])
-            out.push("data-rp-")
-            done = name
-            from = name + 10u64
-        }
-        from = end
-    }
-    out.push(html[done..html.len()])
-    out
-}
-
-priv fn same_ignoring_case(html: str, at: u64, what: str) -> bool {
-    for i in 0..what.len() { if lower_byte(html.byte(at + i)) != what.byte(i) { return false } }
-    true
-}
-
-/// Where `what`, in small letters, starts at or after `from`, or the end of `html`.
-priv fn find_ignoring_case(html: str, from: u64, what: str) -> u64 {
-    let i = from
-    while i + what.len() <= html.len() {
-        if lower_byte(html.byte(i)) == what.byte(0u64) && same_ignoring_case(html, i, what) { return i }
-        i += 1u64
-    }
-    html.len()
-}
-
 /// The end of the part of `parts` that holds `at`, or `at` itself.
 priv fn past_code(parts: Vec<(u64, u64)>, at: u64) -> u64 {
     for (start, end) in parts { if at >= start && at < end { return end } }

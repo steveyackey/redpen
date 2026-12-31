@@ -153,6 +153,11 @@ function buildBlocks(blocks) {
 function buildBlock(block) {
   const template = page.createElement('template');
   template.innerHTML = block.html;
+  // A page must not lead this view to another one: that page would run its scripts next to the editor.
+  for (const meta of template.content.querySelectorAll('meta[http-equiv]')) {
+    meta.setAttribute('data-rp-http-equiv', meta.getAttribute('http-equiv'));
+    meta.removeAttribute('http-equiv');
+  }
   let nodes = [...template.content.childNodes].filter((node) => node.nodeType === 1 || (node.nodeType === 3 && node.data.trim()));
   const single = nodes.length === 1 && nodes[0].nodeType === 1 && nodes[0].tagName !== 'RP-INLINE';
   let element = single ? nodes[0] : page.createElement('div');

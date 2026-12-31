@@ -193,12 +193,12 @@ test "raw html: a page of the site in a frame can't use the editor (issue 31)" {
 }
 
 test "headings: search has no {#id} of any kind of heading, and code keeps its text (issue 36)" {
-    let body = "### Closed {#cl} ###\n\n- ## In list {#il}\n\n> ## Quoted {#qq}\n\n   ## Indented {#in}\n\nSetext {#sx}\n---\n\n1. # One {#on}\n\nText {#no}\n\n```sh\n# comment {#keep}\n```\n\n~~~~\n~~~\n# more {#keep}\n~~~~\n\n    # code {#keep}\n\n## Lit \\{#lit}\n"
+    let body = "### Closed {#cl} ###\n\n- ## In list {#il}\n\n> ## Quoted {#qq}\n\n   ## Indented {#in}\n\nSetext {#sx}\n---\n\n1. # One {#on}\n\nText {#no}\n\n```sh\n# comment {#keep}\n```\n\n~~~~\n~~~\n# more {#keep}\n~~~~\n\n    # code {#keep}\n\n## Lit \\{#lit}\n\n10. a\n\n    ## Deep {#deep}\n\n    ## Tab\t\\{#tab}\n"
     let html = render_markdown(body)
-    for id in ["cl", "il", "qq", "in", "sx", "on"] { assert html.contains(" id=\"$id\"") }
-    assert !html.contains("id=\"lit\"") && html.contains(">Lit {#lit}</h2>") && !html.contains("\u{fdd3}")
+    for id in ["cl", "il", "qq", "in", "sx", "on", "deep"] { assert html.contains(" id=\"$id\"") }
+    assert !html.contains("id=\"tab\"") && !html.contains("id=\"lit\"") && html.contains(">Lit {#lit}</h2>") && !html.contains("\u{fdd3}")
     let words = without_asked_ids(body)
-    for id in ["cl", "il", "qq", "in", "sx", "on"] { assert !words.contains("{#$id}") }
+    for id in ["cl", "il", "qq", "in", "sx", "on", "deep"] { assert !words.contains("{#$id}") }
     assert words.split("{#keep}").len() == 4u64 && words.contains("{#no}") && words.contains("{#lit}")
     // A raw heading keeps what else it has.
     for (raw, want) in [("<h2 id=\"orig\" class=\"big\">T {#x}</h2>", "<h2 id=\"x\" class=\"big\">T</h2>"), ("<h2 class=\"big\">T {#x}</h2>", "<h2 id=\"x\" class=\"big\">T</h2>"), ("<h2 class=\"big\">T</h2>", "<h2 class=\"big\">T</h2>")] {
@@ -239,20 +239,6 @@ test "yaml errors: a site.yaml that is no text is named (issue 32)" {
         let why = try { let _ = load_config("/s")?; "" } catch { yaml.Error { line, col, msg, .. } => yaml_error_text(line, col, msg), std.sys.IoError { .. } => "io", std.Malformed { .. } => "text" }
         assert why.starts_with("site.yaml: malformed input at byte 3")
     }
-}
-
-test "raw html: the page in the editor can't lead to another one (issue 31)" {
-    let ts = TemplateSet.new()
-    ts.marking = true
-    for tag in ["<meta http-equiv=\"refresh\" content=\"0;url=/x/\">", "<META\ncontent= \"a>b\" HTTP-EQUIV=refresh>"] {
-        let html = render_markdown_with("$tag\n\n`<meta http-equiv>` http-equiv\n", true, ts)
-        assert !ascii_lower(html).contains(" http-equiv=") && !html.contains("/http-equiv=") && html.contains("data-rp-")
-        assert html.contains("&lt;meta http-equiv&gt;</code> http-equiv")
-        ts.marking = false
-        assert !render_markdown_with(tag, true, ts).contains("data-rp-")
-        ts.marking = true
-    }
-    assert without_refresh("<meta/http-equiv=refresh>") == "<meta/data-rp-http-equiv=refresh>"
 }
 
 test "raw html: a comment or an attribute that names a script hides nothing behind it (issue 31)" {
