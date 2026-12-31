@@ -430,6 +430,8 @@ priv fn settle_config(at: str, static_files: Set<str>, mut cfg: SiteConfig) {
 
 /// Derive listings, navigation and indexes from parsed documents, each list in source order.
 priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: Vec<Doc>, move all_pages: Vec<Doc>, move all_docs: Vec<Doc>, light: bool = false) -> SiteBuild needs { std.tasks.Tasks } {
+    // Without the template there are no pages to link to.
+    if !ts.templates.contains("category.html") { cfg.categories_path = "" }
     let posts = sort_posts(all_posts)
 
     let home: Option<Doc> = .None
@@ -466,7 +468,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
     let ui = ui_value(cfg.ui)
     for i in 1u64..sets.len() { sets[i].shared.insert("ui", ui.clone()) }
     shared.insert("ui", ui)
-    let summaries: Vec<Value> = if light { Vec.new() } else { std.tasks.par_map_dynamic(posts, 64u64, { d => doc_summary_value(d, cfg.base_url, cfg.tags_path, cfg.categories_path) }) }
+    let summaries: Vec<Value> = if light { Vec.new() } else { std.tasks.par_map_dynamic(posts, 64u64, { d => doc_summary_value(d, cfg) }) }
     let tags = collect_tags(posts, cfg.tags_path)
     let categories = collect_categories(posts, cfg.categories_path)
     let topics = collect_topics(cfg.raw, posts)
@@ -1097,7 +1099,7 @@ priv fn render_home(b: SiteBuild, mut out: SiteOutput) needs { std.sys.Fs } fail
 }
 
 /// What lists show of the post `i`.
-priv fn post_summary(b: SiteBuild, i: u64) -> Value { if b.light { doc_summary_value(b.posts[i], b.cfg.base_url, b.cfg.tags_path, b.cfg.categories_path) } else { b.summaries[i].clone() } }
+priv fn post_summary(b: SiteBuild, i: u64) -> Value { if b.light { doc_summary_value(b.posts[i], b.cfg) } else { b.summaries[i].clone() } }
 
 priv fn post_summaries(b: SiteBuild, indices: [u64]) -> Value {
     let out: Vec<Value> = Vec.with_capacity(indices.len())
@@ -1207,8 +1209,8 @@ priv fn render_doc(b: SiteBuild, at: u64, d: Doc, mut out: SiteOutput) needs { s
     let prev: Value = .Null
     let next: Value = .Null
     if !doc_is_hidden(d) && set.doc_positions.lookup(d.url) is .Some(i) {
-        if i > 0u64 { prev = doc_summary_value(set.visible_docs[i - 1u64], b.cfg.base_url, b.cfg.tags_path, b.cfg.categories_path) }
-        if i + 1u64 < set.visible_docs.len() { next = doc_summary_value(set.visible_docs[i + 1u64], b.cfg.base_url, b.cfg.tags_path, b.cfg.categories_path) }
+        if i > 0u64 { prev = doc_summary_value(set.visible_docs[i - 1u64], b.cfg) }
+        if i + 1u64 < set.visible_docs.len() { next = doc_summary_value(set.visible_docs[i + 1u64], b.cfg) }
     }
     ctx.insert("prev_doc", prev)
     ctx.insert("next_doc", next)

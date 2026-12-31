@@ -234,7 +234,8 @@ pub fn site_value_with_docs(cfg: SiteConfig, feed_url: str, has_docs: bool) -> V
     m.insert("posts_per_page", Value.UInt(cfg.posts_per_page))
     m.insert("paginate_tags", Value.Bool(cfg.paginate_tags))
     m.insert("tags_path", Value.Str(cfg.tags_path.clone()))
-    m.insert("tags_url", Value.Str(tags_url(cfg)))
+    // A site may have had a `tags_url` of its own.
+    if value_get(cfg.raw, "tags_url") is .Null { m.insert("tags_url", Value.Str(tags_url(cfg))) }
     m.insert("categories_path", Value.Str(cfg.categories_path.clone()))
     m.insert("related_count", Value.UInt(cfg.related_count))
     m.insert("feed_url", Value.Str(feed_url.clone()))

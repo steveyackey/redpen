@@ -68,7 +68,7 @@ pub fn TemplateSet.add(mut ts: TemplateSet, name: str, src: str) fails { Templat
     ts.templates.insert(name.clone(), tpl)
     // redpen's own menu shows its link only with a blog, and a page about a tag needs one.
     let guarded = name == "tags.html" || name == "tag.html" || (name == "partials/nav-links.html" && is_own_menu(src))
-    if !guarded && links_tags(src) { ts.links_tags = true }
+    if !guarded && (links_tags(src) || src.contains("site.tags_")) { ts.links_tags = true }
     if name.starts_with(COMPONENT_DIR) && name.ends_with(".html") && !name[COMPONENT_DIR.len()..name.len()].contains("/") {
         let tag = name[COMPONENT_DIR.len()..name.len() - 5u64].clone()
         ts.components.insert(tag.clone(), read_component(tag, src)?)

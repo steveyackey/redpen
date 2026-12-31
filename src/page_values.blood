@@ -81,20 +81,23 @@ pub fn strings_to_values(xs: Vec<str>) -> Vec<Value> {
 }
 
 /// What lists show of a page: its frontmatter, and what redpen knows of it, but not its text.
-pub fn doc_summary_value(d: Doc, base_url: str, tags_path: str = "tags", categories_path: str = "") -> Value {
+pub fn doc_summary_value(d: Doc, cfg: SiteConfig) -> Value {
     let m = match d.extra.clone() {
         .Map(fields) => fields,
         _ => Map.new(),
     }
     // Here it means that the page shows a text in another language.
     let _ = m.shift_remove("lang")
-    m.insert("image_url", Value.Str(image_link(base_url, value_str_or(d.extra, "image", ""))))
+    // redpen's own marks on a page that stands in for a missing translation.
+    if !d.stand_in.is_empty() { for key in ["search", "llms"] { let _ = m.shift_remove(key) } }
+    // Files are shared by all languages, so their address has no language in it.
+    m.insert("image_url", Value.Str(image_link(cfg.files_url, value_str_or(d.extra, "image", ""))))
     m.insert("updated", Value.Str(d.updated_iso.clone()))
     m.insert("title", Value.Str(d.title.clone()))
     m.insert("description", Value.Str(d.description.clone()))
     m.insert("slug", Value.Str(d.slug.clone()))
     m.insert("url", Value.Str(d.url.clone()))
-    m.insert("permalink", Value.Str(join_url(base_url, d.url)))
+    m.insert("permalink", Value.Str(join_url(cfg.base_url, d.url)))
     m.insert("excerpt", Value.Str(d.excerpt.clone()))
     m.insert("date", Value.Str(d.date_iso.clone()))
     m.insert("date_iso", Value.Str(d.date_iso.clone()))
@@ -105,9 +108,9 @@ pub fn doc_summary_value(d: Doc, base_url: str, tags_path: str = "tags", categor
     m.insert("word_count", Value.UInt(d.word_count))
     m.insert("draft", Value.Bool(d.draft))
     m.insert("tags", Value.List(strings_to_values(d.tags)))
-    m.insert("tag_links", tag_links_value(d.tags, tags_path))
+    m.insert("tag_links", tag_links_value(d.tags, cfg.tags_path))
     m.insert("categories", Value.List(strings_to_values(d.categories)))
-    if !categories_path.is_empty() { m.insert("category_links", tag_links_value(d.categories, categories_path)) }
+    if !cfg.categories_path.is_empty() { m.insert("category_links", tag_links_value(d.categories, cfg.categories_path)) }
     let summary_kind = if d.kind is .Post { "post" } else if d.kind is .Doc { "doc" } else { "page" }
     m.insert("kind", Value.Str(summary_kind.clone()))
     if !d.stand_in.is_empty() { m.insert("lang", Value.Str(d.stand_in.clone())) }

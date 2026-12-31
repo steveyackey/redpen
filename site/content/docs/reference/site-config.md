@@ -50,7 +50,7 @@ updated: "2026-12-30"
 | `posts_per_page` | `10` | Blog and tag pagination page size. `0` disables splitting |
 | `paginate_tags` | `true` | Paginate tag and category pages as well as the blog index |
 | `tags_path` | `tags` | URL prefix for tag pages. `tag` keeps the addresses of a WordPress site: `/tag/<slug>/` |
-| `categories_path` | empty | URL prefix for category pages, such as `category`. Empty makes none |
+| `categories_path` | empty | URL prefix for category pages, such as `category`. Empty makes none. Like `tags_path`, it can have letters, digits, `-`, `_`, `.`, and `/` between names |
 | `related_count` | `3` | Maximum related posts shown on a post page |
 | `toc` | `true` | Extract and expose table-of-contents data from `h2` through `h6` headings |
 | `allow_raw_html` | `false` | Allow raw HTML in all Markdown for this build. Trusted content only; prefer per-page `raw_html: true` or shortcodes |
