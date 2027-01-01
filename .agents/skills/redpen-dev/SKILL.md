@@ -30,4 +30,4 @@ description: Changes redpen itself, the static site generator in this repository
 
 ## Releases
 
-Merges to `main` collect in the release pull request, `chore(release): X.Y.Z`. Merging that one publishes, so only the user does. Merge others when the user says so, always with squash: a merge commit can leave changes out of the release. `docs/releasing.md` says what to do when a run stops halfway.
+Merges to `main` collect in the release pull request, `chore(release): X.Y.Z`. Merging that one publishes. The owner has cleared agents that work for them to merge it after testing it: follow "Publish a release" in `docs/releasing.md`. Merge others when the user says so. Always squash: a merge commit can leave changes out of the release. `docs/releasing.md` says what to do when a run stops halfway.
