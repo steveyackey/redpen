@@ -369,6 +369,7 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 /* The section being read, in browsers that can tell without a script. */
 .toc-item a:target-current { color: var(--text); font-weight: 650; }
 .toc-level-3 { padding-left: .75rem; }
+.toc-short .toc-level-3 { display: none; }
 .toc-level-4, .toc-level-5, .toc-level-6 { padding-left: 1.25rem; }
 @supports selector(::details-content) {
   @media (min-width: 1200px) {
