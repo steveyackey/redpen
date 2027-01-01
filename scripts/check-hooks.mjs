@@ -194,10 +194,14 @@ fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amo
   await again();
   await sleep(1500);
   expect("a broken template leaves the last drawing", await run(amounts), "40% 40% 40 40");
+  await press("End", "End", 35);
+  await send("Input.insertText", { text: " Now" });
+  await until("saving says what is wrong with the site", 'return document.querySelector("#notice").checkVisibility() && document.querySelector("#notice").textContent.includes("price.html")');
   priced("section 50");
   await again();
   await shows("the good template is shown", "50% 50% 50 50");
-  expect("the file at the end", fs.readFileSync(file("content/docs/prices.md"), "utf8"), last);
+  await until("nothing is said to be wrong any more", 'return document.querySelector("#notice").hidden');
+  expect("the file at the end", fs.readFileSync(file("content/docs/prices.md"), "utf8"), last.replace("The end.", "The end. Now"));
 
   // Everything that holds on to a component while the hook draws it: an open dialog, the grip, and Undo.
   // The two neighbors have no empty line between them, and Undo must not add one.
