@@ -100,18 +100,18 @@ test "example languages: the pages show what the setting says, and the first one
     }
 }
 
-test "example languages: the script that remembers the choice comes only with other scripts, and only where there is a choice" {
+test "example languages: the script that remembers the choice comes only with other scripts, and only on pages of the API" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         ad_site("/s", PLANETS)?
         let none = ad_built("/s")?
         for rel in none.keys_view() { assert !rel.contains("_assets/api.") && !(none.lookup(rel) ?? "").contains("_assets/api.") }
         ad_site("/s", PLANETS, "page_script: true\n")?
-        for (more, here) in [("", true), ("\nplayground: true", true), ("\ncode_languages: [go]", false)] {
+        for more in ["", "\nplayground: true", "\ncode_languages: [go]"] {
             pv_write("/s", "docs/api/index.md", "title: The API\ndescription: Calls\nopenapi: /openapi.yaml$more", "Start here.")?
             let files = ad_built("/s")?
             assert files.lookup(api_script_path()) == .Some(API_JS.clone())
-            assert (files.lookup("docs/api/list-planets/index.html") ?? "").contains(api_script_tag("/sub")) == here
-            assert !(files.lookup("docs/api/index.html") ?? "").contains(api_script_tag("/sub")) && !(files.lookup("index.html") ?? "").contains(api_script_tag("/sub"))
+            assert (files.lookup("docs/api/list-planets/index.html") ?? "").contains(api_script_tag("/sub"))
+            assert (files.lookup("docs/api/index.html") ?? "").contains(api_script_tag("/sub")) && !(files.lookup("index.html") ?? "").contains(api_script_tag("/sub"))
             assert ad_audit("/s")? == Vec.new<str>()
         }
         // No other page may have it, and nobody may change it.

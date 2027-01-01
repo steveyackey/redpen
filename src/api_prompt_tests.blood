@@ -1,0 +1,126 @@
+/// Tests of `src/api_prompt.blood`. What the button copies is checked in `scripts/check-playground.mjs`.
+namespace redpen
+
+/// The prompt on a page as readers see it, or empty.
+priv fn prompt_on(html: str) -> str {
+    let start = html.find("<code lang=\"en\">") ?? return ""
+    decode_entities(toc_strip_tags(html[start..find_from(html, start, "</code>") ?? start].clone())).trim().clone()
+}
+
+/// An API with every kind of sign-in, and the prompt on the page of its one endpoint.
+priv fn prompt_of(schemes: str, title: str = "P", path: str = "/a") -> str {
+    let s = spec_of("openapi: 3.1.0\ninfo: {title: $title}\ncomponents:\n  securitySchemes: $schemes\npaths:\n  $path: {get: {operationId: a}}\n")
+    let place = api_place(s, "/api/", Map.new())
+    place.file = "/api/openapi.yaml"
+    place.ask = .Button
+    place.ask_html(s, .Some(s.ops[0].clone()))
+}
+
+test "api prompt: names the file and the page with full addresses, and how to sign in" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/p", PV_API)?
+        let files = ad_built("/p")?
+        let start = prompt_on(files.lookup("docs/api/index.html") ?? "")
+        assert start.contains("Read its OpenAPI file first: https://t.example/sub/docs/api/openapi.yaml\n") && !start.contains("This is about") && start.contains("The file doesn’t say how to sign in.")
+        let page = prompt_on(files.lookup("docs/api/list-things/index.html") ?? "")
+        assert page.contains("openapi.yaml\n") && page.contains("This is about `GET /things`: https://t.example/sub/docs/api/list-things/\n")
+        assert ad_audit("/p")? == Vec.new<str>()
+        // The copies are for agents already, and search finds no page by it.
+        for rel in files.keys_view() { if !rel.ends_with(".html") { assert !(files.lookup(rel) ?? "").contains("I want to use") } }
+    }
+}
+
+test "api prompt: a file with parts that are not for readers is not named" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", PLANETS)?
+        let files = ad_built("/s")?
+        for rel in ["docs/api/index.html", "docs/api/list-planets/index.html"] {
+            let prompt = prompt_on(files.lookup(rel) ?? "")
+            assert prompt.contains("Read its documentation first: https://t.example/sub/docs/api/\n") && !prompt.contains("openapi.") && !prompt.contains("OpenAPI") && prompt.contains("The documentation says which endpoints need it.")
+            assert prompt.contains("Authorization: Bearer TOKEN")
+        }
+    }
+}
+
+test "api prompt: says where each kind of key goes, and never holds one" {
+    for (scheme, says) in [
+        ("{type: http, scheme: bearer}", "- it: the header `Authorization: Bearer TOKEN`\n"),
+        ("{type: http, scheme: Basic}", "- it: HTTP Basic, with a user name and a password\n"),
+        ("{type: http, scheme: Digest}", "- it: HTTP Digest, with a user name and a password\n"),
+        ("{type: http, scheme: HOBA}", "- it: HTTP authentication of the kind `HOBA`, in the header `Authorization`\n"),
+        ("{type: oauth2, flows: {clientCredentials: {tokenUrl: \"https://a.example/t\", scopes: {}}, password: {tokenUrl: \"https://a.example/t\"}}}", "Bearer TOKEN`. Tokens come from https://a.example/t\n"),
+        ("{type: oauth2, flows: {}}", "- it: OAuth 2, with an access token in the header `Authorization: Bearer TOKEN`\n"),
+        ("{type: openIdConnect, openIdConnectUrl: \"https://a.example/id\"}", "Bearer TOKEN`. https://a.example/id says where tokens come from\n"),
+        ("{type: apiKey, in: header, name: x-key}", "- it: the header `x-key: KEY`\n"),
+        ("{type: apiKey, in: query, name: key}", "- it: `key=KEY` in the query of the address\n"),
+        ("{type: apiKey, in: cookie, name: seat}", "- it: the cookie `seat=KEY`\n"),
+        ("{type: mutualTLS}", "- it: a client certificate (mutual TLS)\n"),
+    ] {
+        let prompt = prompt_on(prompt_of("{it: $scheme}"))
+        assert prompt.contains(says) && prompt.contains("The secrets are not in this text.") && prompt.contains("Never write a secret into code")
+    }
+    // A part for insiders isn't named.
+    let prompt = prompt_on(prompt_of("{it: {type: http, scheme: bearer}, hush: {type: apiKey, in: header, name: x-hush, x-internal: true}}"))
+    assert !prompt.contains("hush") && prompt.contains("- it:")
+}
+
+test "api prompt: what the file says stays text in one line" {
+    let html = prompt_of("{\"<b>\": {type: apiKey, in: header, name: \"a\\nb</code><script>\\u2028c\\vd\\u0085\"}}", "\"T</code>\\n<script>x\"", "\"/a<i>\"")
+    assert !html.contains("<script") && !html.contains("<b>") && !html.contains("<i>")
+    let prompt = prompt_on(html)
+    assert prompt.contains("the API “T</code> <script>x”.") && prompt.contains("- <b>: the header `a b</code><script> c d: KEY`\n") && prompt.contains("`GET /a<i>`")
+    let long = "/a${std.text.repeat("/b", 200u64)}"
+    assert prompt_on(prompt_of("{}", "P", long)).contains("`GET $long`")
+}
+
+test "api prompt: the button comes only with scripts, and is hidden until one shows it" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        for (settings, more, button) in [("", "", false), ("page_script: true\n", "", true), ("", "\nplayground: true", true)] {
+            ad_site("/s", PLANETS, settings)?
+            pv_write("/s", "docs/api/index.md", "title: The API\ndescription: Calls\nopenapi: /openapi.yaml$more", "Start here.")?
+            let files = ad_built("/s")?
+            for rel in ["docs/api/index.html", "docs/api/list-planets/index.html"] {
+                let html = files.lookup(rel) ?? ""
+                assert !prompt_on(html).is_empty() && html.contains("<button class=\"api-ask\" type=\"button\" hidden") == button && html.contains(api_script_tag("/sub")) == button
+            }
+            assert ad_audit("/s")? == Vec.new<str>()
+        }
+    }
+}
+
+test "api prompt: without an address of the site, there is a prompt only where a script can complete it" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        for (settings, shown) in [("", false), ("page_script: true\n", true)] {
+            ad_site("/s", PV_API)?
+            write_text_file("/s", "site.yaml", "title: T\ndescription: Words\nauthor: A\n$settings")?
+            let html = ad_built("/s")?.lookup("docs/api/index.html") ?? ""
+            assert !prompt_on(html).is_empty() == shown && html.contains(ASK_BUTTON) == shown
+            let warned = cli_test_run(["check", "/s"]).1.contains("no prompt for an AI agent")
+            assert warned != shown
+        }
+    }
+}
+
+test "api prompt: languages and older versions name their own pages, in a preview too" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", PV_API, "languages: [en, de]\n")?
+        write_text_file("/s", "content/translations/de/docs/api/index.md", "---\ntitle: Die API\n---\n\nHallo.\n")?
+        let files = ad_built("/s")?
+        let german = files.lookup("de/docs/api/index.html") ?? ""
+        assert german.contains("Prompt für einen KI-Agenten") && prompt_on(german).contains("https://t.example/sub/docs/api/openapi.yaml\n")
+        assert ad_audit("/s")? == Vec.new<str>()
+        let p = Preview.open("/s", false)
+        let shown = pv_outputs(mut p)?
+        for rel in files.keys_view() { assert ad_unhashed(shown.lookup(rel) ?? "") == ad_unhashed(files.lookup(rel) ?? "") }
+        // The original beside a translation in the editor has no path in its links, but its prompt is the same.
+        assert prompt_on(original_page(mut p, "content/translations/de/docs/api/index.md")? ?? "").contains("https://t.example/sub/docs/api/openapi.yaml\n")
+
+        ad_site("/v", PV_API)?
+        assert new_version("/v", "2.0", "1.0").is_ok()
+        let all = ad_built("/v")?
+        for rel in all.keys_view() {
+            let prompt = prompt_on(all.lookup(rel) ?? "")
+            if !prompt.is_empty() { assert prompt.contains("https://t.example/sub/${rel[0u64..rel.find("/api/") ?? 0u64]}/api/openapi.yaml\n") }
+        }
+    }
+}

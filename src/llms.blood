@@ -15,6 +15,18 @@ priv fn section_llms_docs(section: DocsSection, landing: Option<Doc>) -> Vec<Doc
     out
 }
 
+/// A section of `llms.txt`. One with nothing in it is left out.
+priv fn push_llms_section(mut out: str, name: str, lines: str) {
+    if !lines.is_empty() { out.push("## $name\n\n$lines\n") }
+}
+
+/// The link to a page in `llms.txt`, with its description.
+priv fn llms_link(cfg: SiteConfig, d: Doc) -> str {
+    let out = "[${d.title}](${join_url(cfg.base_url, d.url)})"
+    if !d.description.is_empty() { out.push(": ${d.description}") }
+    out
+}
+
 pub fn llms_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>) -> str {
     llms_txt_with_docs(cfg, posts, pages, Vec.new(), .None)
 }
@@ -28,43 +40,24 @@ pub fn llms_txt_with_docs(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sec
     out.push("This file lists the canonical pages of this site for language models and agents. ")
     out.push("Full plain-text content is available in [llms-full.txt](${join_url(cfg.base_url, "/llms-full.txt")})")
     out.push(" and an abridged digest in [llms-small.txt](${join_url(cfg.base_url, "/llms-small.txt")}).\n\n")
-    let listed = posts.any(|d| doc_llms_visible(d))
-    if listed || !cfg.blog_path.is_empty() { out.push("## Posts\n\n") }
-    for d in posts {
-        if !doc_llms_visible(d) { continue }
-        out.push("- [${d.title}](${join_url(cfg.base_url, d.url)})")
-        if !d.description.is_empty() { out.push(": ${d.description}") }
-        out.push("\n")
-    }
-    if !listed && !cfg.blog_path.is_empty() { out.push("- No posts yet.\n") }
-    if listed || !cfg.blog_path.is_empty() { out.push("\n") }
+    let post_lines = ""
+    for d in posts { if doc_llms_visible(d) { post_lines.push("- ${llms_link(cfg, d)}\n") } }
+    push_llms_section(mut out, "Posts", post_lines)
 
-    out.push("## Docs\n\n")
-    let any_docs = false
-    for si in 0..sections.len() {
-        let section = sections[si]
+    let doc_lines = ""
+    for section in sections {
         let sdocs = section_llms_docs(section, landing)
-        if sdocs.len() == 0 { continue }
-        any_docs = true
-        let bundle_abs = join_url(cfg.base_url, "/${docs_bundle_rel(section.slug)}")
-        out.push("- [${section.title} docs bundle](${bundle_abs})\n")
-        for i in 0..sdocs.len() {
-            let d = sdocs[i]
-            out.push("  - [${d.title}](${join_url(cfg.base_url, d.url)})")
-            if !d.description.is_empty() { out.push(": ${d.description}") }
-            out.push("\n")
-        }
+        if sdocs.is_empty() { continue }
+        doc_lines.push("- [${section.title} docs bundle](${join_url(cfg.base_url, "/${docs_bundle_rel(section.slug)}")})\n")
+        for d in sdocs { doc_lines.push("  - ${llms_link(cfg, d)}\n") }
     }
-    if !any_docs { out.push("- No docs yet.\n") }
+    push_llms_section(mut out, "Docs", doc_lines)
 
-    out.push("\n## Pages\n\n")
-    for d in pages {
-        if !doc_llms_visible(d) { continue }
-        out.push("- [${d.title}](${join_url(cfg.base_url, d.url)})")
-        if !d.description.is_empty() { out.push(": ${d.description}") }
-        out.push("\n")
-    }
-    out.push("\n## Feeds & tools\n\n")
+    let page_lines = ""
+    for d in pages { if doc_llms_visible(d) { page_lines.push("- ${llms_link(cfg, d)}\n") } }
+    push_llms_section(mut out, "Pages", page_lines)
+
+    out.push("## Feeds & tools\n\n")
     if !cfg.feed_path.is_empty() {
         out.push("- [RSS feed](${join_url(cfg.base_url, "/${cfg.feed_path}")})\n")
     }
@@ -137,38 +130,22 @@ priv fn llms_digest_item(d: Doc, base_url: str) -> str {
     out
 }
 
+/// A section of `llms-small.txt`. One with nothing in it is left out.
+priv fn push_digest_section(mut out: str, cfg: SiteConfig, name: str, docs: Vec<Doc>) {
+    let items = ""
+    for d in docs { if doc_llms_visible(d) { items.push(llms_digest_item(d, cfg.base_url)) } }
+    if !items.is_empty() { out.push("## $name\n\n$items") }
+}
+
 /// Abridged digest: titles, links and descriptions/excerpts, no full bodies.
 pub fn llms_small_txt(cfg: SiteConfig, posts: Vec<Doc>, pages: Vec<Doc>, sections: Vec<DocsSection>, landing: Option<Doc>) -> str {
     let out = ""
     out.push("# ${cfg.title}\n\n")
     if !cfg.description.is_empty() { out.push("> ${cfg.description}\n\n") }
     out.push("Canonical site: ${cfg.base_url}\n\n")
-    let listed = posts.any(|d| doc_llms_visible(d))
-    if listed || !cfg.blog_path.is_empty() { out.push("## Posts\n\n") }
-    for d in posts {
-        if !doc_llms_visible(d) { continue }
-        out.push(llms_digest_item(d, cfg.base_url))
-    }
-    if !listed && !cfg.blog_path.is_empty() { out.push("No posts yet.\n\n") }
-    out.push("## Docs\n\n")
-    let any_docs = false
-    if landing is .Some(d) && doc_llms_visible(d) {
-        any_docs = true
-        out.push(llms_digest_item(d, cfg.base_url))
-    }
-    for section in sections {
-        for d in section.pages {
-            if doc_is_hidden(d) || !doc_llms_visible(d) { continue }
-            any_docs = true
-            out.push(llms_digest_item(d, cfg.base_url))
-        }
-    }
-    if !any_docs { out.push("No docs yet.\n\n") }
-    out.push("## Pages\n\n")
-    for d in pages {
-        if !doc_llms_visible(d) { continue }
-        out.push(llms_digest_item(d, cfg.base_url))
-    }
+    push_digest_section(mut out, cfg, "Posts", posts)
+    push_digest_section(mut out, cfg, "Docs", full_docs(sections, landing))
+    push_digest_section(mut out, cfg, "Pages", pages)
     out
 }
 

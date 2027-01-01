@@ -171,9 +171,9 @@ test "docs build: navigation, ordering, labels, hidden pages, pager, breadcrumbs
 
         // Docs in llms.txt and docs bodies in llms-full.txt digest.
         let llms = features_read("out/llms.txt")?
-        assert llms.contains("## Posts")
+        assert !llms.contains("## Posts")
         assert llms.contains("## Docs")
-        assert llms.contains("## Pages")
+        assert !llms.contains("## Pages")
         assert llms.contains("## Feeds & tools")
         assert llms.contains("https://example.com/_llms-txt/docs.txt")
         assert llms.contains("https://example.com/_llms-txt/docs-guides.txt")

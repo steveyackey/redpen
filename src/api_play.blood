@@ -263,11 +263,11 @@ priv fn api_script_url() -> str { hashed_url("api.js", API_JS) }
 
 priv fn api_script_path() -> str { api_script_url()[1u64..api_script_url().len()].clone() }
 
-/// The tag of the script that remembers the language, on pages of APIs only.
+/// The tag of the script that remembers the language and copies the prompt, on pages of APIs only.
 priv fn api_script_tag(path: str = "") -> str { "<script defer src=\"$path${api_script_url()}\"></script>" }
 
-/// Whether a page may have that script: when the site has the page script, or the API has "Try it".
-priv fn wants_api_script(html: str, page_script: bool) -> bool { html.contains(CODE_CHOICE) && (page_script || html.contains(PLAY_START)) }
+/// Whether a page may have that script: when the site has the page script, or the API has "Try it". The button for the prompt is there only then.
+priv fn wants_api_script(html: str, page_script: bool) -> bool { html.contains(ASK_BUTTON) || html.contains(CODE_CHOICE) && (page_script || html.contains(PLAY_START)) }
 
 priv fn with_api_script(move html: str, page_script: bool) -> str {
     if !wants_api_script(html, page_script) { return html }
