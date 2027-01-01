@@ -681,6 +681,15 @@ priv fn restore_doc(mut p: Preview, path: str, trashed: str) -> Reply needs { st
     let to = free_name(p.root, parent_rel(path), file_stem(path), name_parts(trashed).1)?
     if to.ends_with(".md") && html_twin(p.root, p.cfg, to) is .Some(there) { return edit_error(409u16, "There is now a page in HTML with this name, $there. Give that one another name first.") }
     plan.changes[i].to = to.clone()
+    // Undo of a new API put its file there too, which no list shows.
+    let data = try { split_frontmatter(plan.changes[i].before)?.data } catch { yaml.Error { .. } => .Null }
+    if named_api(to, data) is .Some(file) {
+        let there = "$EDIT_TRASH/$file"
+        if owns_spec(p, file) && !std.sys.Fs.exists("${p.root}/$file")? && in_content(p, there) && std.sys.Fs.exists("${p.root}/$there")? && is_text(p.root, there)? {
+            let k = plan_file(mut plan, p.root, there)?
+            plan.changes[k].to = file
+        }
+    }
     let m: Map<str, Value> = Map.new()
     m.insert("path", Value.Str(to))
     carry_out(mut p, plan, m)?

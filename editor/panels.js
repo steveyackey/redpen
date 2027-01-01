@@ -952,7 +952,7 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
         const made = await api('new', { kind, name: spec.files[0].name, text: await textOf(spec.files[0]) });
         await app.loadSite();
         await app.open(made.path);
-        if (made.error) app.notice(made.error);
+        app.siteError(made.error);
         return;
       }
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });

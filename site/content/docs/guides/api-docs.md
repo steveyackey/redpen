@@ -50,7 +50,7 @@ In [`redpen edit`](editor.md), choose **New**, then **API docs**, and pick the f
 - **A newer file:** open the page and choose **Replace file…** in the side panel. Before anything changes, you see which endpoints are new, changed, and gone, and which of your pages link to those that are gone. **Undo** brings the old file back.
 - **Try it** has a switch there.
 - **Endpoints** are in the page list, below the page, and in its search. One opens as readers see it. Its text comes from the file, so it can't be edited.
-- **Moving the page** to another section or address takes the file along. Links to the endpoints follow, and their old addresses lead to the new ones.
+- **Moving the page** or its section keeps everything together: the page still finds its file, links to the endpoints follow, and their old addresses lead to the new ones.
 
 When the file is outside the folder of your docs, as in the examples above, the editor shows it but never changes it, because the next one from your code would undo that.
 

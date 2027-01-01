@@ -24,7 +24,7 @@ async function arrange(action, body, message) {
     drawDetails();
     welcome();
   }
-  if (done.error) app.notice(done.error);
+  app.siteError(done.error);
   toast(message(done), done.files.length ? { label: 'Undo', files: done.files, path: own ? open : null } : null);
   return done;
 }

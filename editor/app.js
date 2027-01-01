@@ -667,7 +667,7 @@ const app = {
       drawDetails();
       welcome();
     }
-    if (done.error) this.notice(done.error);
+    this.siteError(done.error);
     say(message);
     return { files: done.files, path: done.own ? open : null };
   },
@@ -898,8 +898,14 @@ const app = {
   },
 
   notice(message, ...actions) {
+    delete $('notice').dataset.site;
     $('notice').replaceChildren(h('span', {}, message), ...actions.filter(Boolean));
     $('notice').hidden = false;
+  },
+
+  /** What is wrong with the whole site after a change, or nothing: then what was said before about it goes away. */
+  siteError(error) {
+    if (error) { this.notice(error); $('notice').dataset.site = ''; } else if ('site' in $('notice').dataset) $('notice').hidden = true;
   },
 
   /** Someone else changed this page too, and redpen can't tell what it should be: ask. */
@@ -2031,7 +2037,7 @@ try {
   if (innerWidth <= 1100) document.body.classList.add('no-details');
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
-  if (app.site.error) app.notice(app.site.error);
+  app.siteError(app.site.error);
   const list = listingAt(location.hash) ?? endpointAt(location.hash);
   if (list) await app.close(list);
   else if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);

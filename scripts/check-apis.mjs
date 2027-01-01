@@ -124,6 +124,22 @@ try {
   await soon("the old file is back", () => read(spec) === one);
   await until("and its endpoints", `return ${row("Add a planet")}`);
 
+  // ---- What is wrong with the site -------------------------------------------------------------
+  await newer(one.replace("listStars", "guide"));
+  await until("an address that a page has is refused", problem + '.includes("which your page “First steps” has already")');
+  await click(button("Cancel", "#dialog"));
+  const twice = path.join(site, "content/docs/twice.md");
+  fs.writeFileSync(twice, "---\ntitle: Twice\nurl: /docs/api/guide/\n---\n\nx\n");
+  await sleep(1500);
+  await newer(two);
+  await click(button("Replace", "#dialog .actions"));
+  await until("the editor says what is wrong", 'return !document.querySelector("#notice").hidden && document.querySelector("#notice").textContent.includes("both build to")');
+  fs.rmSync(twice);
+  await click(button("Undo", "#toasts"));
+  await soon("the file from before is back", () => read(spec) === one);
+  await until("nothing is said once it is right", 'return document.querySelector("#notice").hidden');
+  await until("the list is right again", `return ${row("Add a planet")}`);
+
   // ---- An endpoint that goes away while it is shown --------------------------------------
   await click(row("Add a planet"));
   await until("it is shown", `return ${frameText} === "Add a planet"`);

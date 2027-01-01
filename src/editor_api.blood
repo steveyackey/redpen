@@ -102,19 +102,39 @@ priv fn new_api_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, 
     let dir = open_dir(p, DocKind.Doc)
     let wanted = slugify(api_title(s))
     if wanted.is_empty() || safe_rel_path(wanted) is .None { wanted = "api" }
+    let file = "openapi${name[name.rfind(".") ?? 0u64..name.len()]}"
+    let start = api_start_text(s, file, true)
     let slug = "api"
     let n: u64 = 1u64
-    while std.sys.Fs.exists("${p.root}/$dir/$slug")? || !is_free_everywhere(p, "$dir/$slug.md")? || !translated_paths(p, "$dir/$slug/index.md").is_empty() {
+    // The first folder that is free, and where no other page has the address of the new one or of an endpoint.
+    while std.sys.Fs.exists("${p.root}/$dir/$slug")? || !is_free_everywhere(p, "$dir/$slug.md")? || !translated_paths(p, "$dir/$slug/index.md").is_empty() || new_address_taken(p, "$dir/$slug/index.md", start, []) is .Some(_) || endpoint_taken(p, api, "$dir/$slug/index.md", start) is .Some(_) {
         slug = if n == 1u64 { wanted.clone() } else { "$wanted-$n" }
         n += 1u64
     }
-    let file = "openapi${name[name.rfind(".") ?? 0u64..name.len()]}"
     let plan = new_plan()
     plan.changes.push(Change { from: "", to: "$dir/$slug/$file", before: "", after: text })
-    plan.changes.push(Change { from: "", to: "$dir/$slug/index.md", before: "", after: api_start_text(s, file, true) })
+    plan.changes.push(Change { from: "", to: "$dir/$slug/index.md", before: "", after: start })
     let m: Map<str, Value> = Map.new()
     m.insert("path", Value.Str("$dir/$slug/index.md"))
     carry_out(mut p, plan, m)?
+}
+
+/// Why the pages of `api` can't be below the start page `path` with `text`: another page has the address of one.
+priv fn endpoint_taken(p: Preview, api: ApiFile, path: str, text: str) -> Option<str> {
+    let .Some(s) = api.spec else { return .None }
+    let .Some(place) = content_place(p, path) else { return .None }
+    let data = try { split_frontmatter(text)?.data } catch { yaml.Error { .. } => return .None }
+    let base = folder_url(address_in(p.cfg, place, rel_in(p, place, path), data))
+    let names: Map<str, (str, str)> = Map.new()
+    for op in s.ops { let url = "$base${op.slug}/"; names.insert(address_key(url), (op.title.clone(), url.clone())) }
+    for name in api.types { if s.type_slugs.lookup(name) is .Some(slug) { let url = "${base}types/$slug/"; names.insert(address_key(url), (name.clone(), url.clone())) } }
+    for i in 0u64..p.site.languages.len() + 1u64 {
+        for d in site_docs(site_at(p, i)) {
+            if is_made(d) && d.api is .Some(mark) && mark.base == base { continue }
+            if names.lookup(address_key(d.url)) is .Some((name, url)) { return .Some("“$name” would have the address $url, which your page “${d.title}” has already. Give that page another address first. Nothing was changed.") }
+        }
+    }
+    .None
 }
 
 /// The file that the page `path` names, if the editor may write it, with its text. Empty for a file that is missing.
@@ -184,6 +204,7 @@ priv fn newer_api(p: Preview, path: str, input: Value) -> Reply needs { std.sys.
         .Ok(api) => api,
         .Err(why) => return edit_error(422u16, why),
     }
+    if endpoint_taken(p, api, path, std.sys.Fs.read_text("${p.root}/$path")?) is .Some(why) { return edit_error(409u16, why) }
     let m: Map<str, Value> = Map.new()
     m.insert("file", Value.Str(file.clone()))
     m.insert("base", Value.Str(source_hash(before)))
@@ -212,7 +233,11 @@ priv fn replace_api(mut p: Preview, path: str, input: Value) -> Reply needs { st
     }
     if source_hash(before) != value_str_or(input, "base", "") { return edit_error(409u16, "$file changed in the meantime. Nothing was changed. Choose the file again.") }
     let text = value_str_or(input, "text", "")
-    if checked_api(p, file, text) is .Err(why) { return edit_error(422u16, why) }
+    let api = match checked_api(p, file, text) {
+        .Ok(api) => api,
+        .Err(why) => return edit_error(422u16, why),
+    }
+    if endpoint_taken(p, api, path, std.sys.Fs.read_text("${p.root}/$path")?) is .Some(why) { return edit_error(409u16, why) }
     let plan = new_plan()
     plan.changes.push(Change { from: if std.sys.Fs.exists("${p.root}/$file")? { file.clone() } else { "" }, to: file.clone(), before: before, after: text })
     let m: Map<str, Value> = Map.new()
