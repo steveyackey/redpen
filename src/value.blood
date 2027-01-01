@@ -242,10 +242,70 @@ priv fn is_decimal_integer(s: str) -> bool {
     s.len() > start
 }
 
+priv const BOM: str = "\u{feff}"
+
+/// Characters without a width, as long as U+FEFF, and their numbers. The first is what Unicode has in its place for the
+/// middle of a text.
+priv const BOM_STAND_INS: [(str, str); 5] = [("\u{2060}", "2060"), ("\u{2061}", "2061"), ("\u{2062}", "2062"), ("\u{2063}", "2063"), ("\u{2064}", "2064")]
+
+/// `text` with `mark` for each U+FEFF, but not at the start of a line: there it marks the encoding, which `yaml` skips
+/// before the first key and refuses after it. Else `\u{feff}draft: true` would be a field that nobody knows.
+priv fn without_bom(text: str, mark: str) -> str {
+    let out = ""
+    let first = true
+    let starts = true
+    for part in text.split(BOM) {
+        if !first {
+            out.push(if starts { BOM } else { mark })
+        }
+        first = false
+        starts = (starts && part.is_empty()) || part.ends_with("\n") || part.ends_with("\r")
+        out.push(part)
+    }
+    out
+}
+
+/// Every YAML file is read here. `yaml` refuses U+FEFF outside quotes since Blood 0.0.29, but pasted text brings it along
+/// unseen, and sites with it have always built. So where that stops a file, another character stands in for it, which is
+/// the second value: whoever reads a text from the file puts U+FEFF back. Places in the file stay the same.
+priv fn read_yaml(text: str, options: yaml.Options = yaml.Options {}) -> (yaml.Doc, str) fails { yaml.Error } {
+    match try yaml.Doc.parse(text, options) {
+        .Ok(doc) => return (doc, ""),
+        .Err(e) => {
+            if text.contains(BOM) {
+                // A file can also have the character as an escape, such as `\u2060`.
+                for (mark, number) in BOM_STAND_INS {
+                    if !text.contains(mark) && !text.contains(number) { return (yaml.Doc.parse(without_bom(text, mark), options)?, mark.clone()) }
+                }
+            }
+            fail e
+        },
+    }
+}
+
+/// `v` with U+FEFF where `mark` stands in for it.
+priv fn with_bom(v: Value, mark: str) -> Value {
+    match v {
+        .Str(s) => .Str(s.replace(mark, BOM)),
+        .List(items) => {
+            let out: Vec<Value> = Vec.new()
+            for item in items { out.push(with_bom(item, mark)) }
+            .List(out)
+        },
+        .Map(m) => {
+            let out: Map<str, Value> = Map.new()
+            for key in m.keys_view() { out.insert(key.replace(mark, BOM), with_bom(m.lookup(key) ?? .Null, mark)) }
+            .Map(out)
+        },
+        _ => v.clone(),
+    }
+}
+
 pub fn parse_yaml_value(text: str) -> Value fails { yaml.Error } {
-    let doc = yaml.parse(text)?
+    let (doc, mark) = read_yaml(text)?
     let .Some(root) = doc.root_id() else { return .Null }
-    yaml_to_value(doc, root)?
+    let value = yaml_to_value(doc, root)?
+    if mark.is_empty() { value } else { with_bom(value, mark) }
 }
 
 /// The same error with its place in front, for a person: `content/pages/a.md:3:16: yaml error: …`. Its line is 0, so that
