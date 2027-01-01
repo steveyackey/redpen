@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 export ZIG_GLOBAL_CACHE_DIR="$work/zig" ZIG_LOCAL_CACHE_DIR="$work/zig"
 
 blood pkg fetch
-# The wrapper runs blood in a sandbox that hides the compiler below, so skip it.
+# Run the program itself, without the wrapper that gives it the compiler of Nix.
 blood=$(grep -o '/nix/store/[^ ]*/libexec/blood/blood' "$(command -v blood)" | tail -n 1)
 
 mkdir "$work/bin"

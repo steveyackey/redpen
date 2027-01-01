@@ -242,10 +242,53 @@ priv fn is_decimal_integer(s: str) -> bool {
     s.len() > start
 }
 
+priv const BOM: str = "\u{feff}"
+
+/// Characters without a width, as long as U+FEFF. The first is what Unicode has for the middle of a text in its place.
+priv const BOM_STAND_INS: [str; 5] = ["\u{2060}", "\u{2061}", "\u{2062}", "\u{2063}", "\u{2064}"]
+
+/// Every YAML file is read here. `yaml` refuses U+FEFF outside quotes since Blood 0.0.29, but pasted text brings it along
+/// unseen, and sites with it have always built. So where that stops a file, another character stands in for it, and comes
+/// back as the second value. Places in the file stay the same.
+priv fn read_yaml(text: str, options: yaml.Options = yaml.Options {}) -> (yaml.Doc, str) fails { yaml.Error } {
+    match try yaml.Doc.parse(text, options) {
+        .Ok(doc) => return (doc, ""),
+        .Err(e) => {
+            // One at the start marks the encoding, and stays.
+            let from: u64 = if text.starts_with(BOM) { BOM.len() } else { 0 }
+            if !text[from..text.len()].contains(BOM) { fail e }
+            for mark in BOM_STAND_INS {
+                if text.contains(mark) { continue }
+                return (yaml.Doc.parse("${text[0..from]}${text[from..text.len()].clone().replace(BOM, mark)}", options)?, mark.clone())
+            }
+            fail e
+        },
+    }
+}
+
+/// `v` with U+FEFF where `mark` stands in for it.
+priv fn with_bom(v: Value, mark: str) -> Value {
+    match v {
+        .Str(s) => .Str(s.replace(mark, BOM)),
+        .List(items) => {
+            let out: Vec<Value> = Vec.new()
+            for item in items { out.push(with_bom(item, mark)) }
+            .List(out)
+        },
+        .Map(m) => {
+            let out: Map<str, Value> = Map.new()
+            for key in m.keys_view() { out.insert(key.replace(mark, BOM), with_bom(m.lookup(key) ?? .Null, mark)) }
+            .Map(out)
+        },
+        _ => v.clone(),
+    }
+}
+
 pub fn parse_yaml_value(text: str) -> Value fails { yaml.Error } {
-    let doc = yaml.Doc.parse(text)?
+    let (doc, mark) = read_yaml(text)?
     let .Some(root) = doc.root_id() else { return .Null }
-    yaml_to_value(doc, root)?
+    let value = yaml_to_value(doc, root)?
+    if mark.is_empty() { value } else { with_bom(value, mark) }
 }
 
 /// The same error with its place in front, for a person: `content/pages/a.md:3:16: yaml error: …`. Its line is 0, so that

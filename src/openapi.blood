@@ -74,7 +74,7 @@ priv fn is_spec_name(name: str) -> bool {
 priv fn read_spec(text: str) -> Result<Spec, str> {
     let options = yaml.Options {}
     options.max_nodes = 16_000_000u64
-    let doc = try { yaml.Doc.parse(text, options)? } catch {
+    let (doc, _) = try { read_yaml(text, options)? } catch {
         yaml.Error { line, col, .. } => return .Err("line $line, column $col can't be read as YAML or JSON"),
     }
     let not_one = "it is not an OpenAPI file, which starts with `openapi: 3.1.0` or the like"

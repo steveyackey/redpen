@@ -472,3 +472,22 @@ test "regression: the preview has the redirect of a translation again when the p
         assert pv_outputs(mut p)?.lookup("_redirects") == .Some(first)
     }
 }
+
+test "yaml: U+FEFF inside a file, which Blood 0.0.29 began to refuse, is read as before" {
+    // Plain, in a list, a comment, a block, a key, and quotes; beside a character that could stand in for it.
+    let text = "title: My\u{feff} page\ntags: [a\u{feff}b, c] # no\u{feff}te\ntext: |\n  one\u{feff}\nk\u{feff}ey: \"q\u{feff}\"\nn: 3\nword: a\u{2060}b\n"
+    for start in ["", "\u{feff}"] {
+        let v = parse_yaml_value("$start$text")?
+        std.test.assert_eq("value", value_json(v), value_json(parse_yaml_value("title: \"My\u{feff} page\"\ntags: [\"a\u{feff}b\", c]\ntext: \"one\u{feff}\\n\"\n\"k\u{feff}ey\": \"q\u{feff}\"\nn: 3\nword: a\u{2060}b\n")?))
+        assert value_str_or(v, "title", "") == "My\u{feff} page"
+    }
+    // What is wrong besides is still told, with its place.
+    let told = try { value_json(parse_yaml_value("a: x\u{feff}\nb: [1\n")?) } catch { yaml.Error { line, .. } => "line $line" }
+    assert told.starts_with("line ")
+    // The editor puts it in quotes, for programs that are as strict.
+    assert yaml_scalar(.Str("My\u{feff} page"), false) == "\"My\u{feff} page\""
+    let problems: Vec<str> = Vec.new()
+    assert read_versions("title: a\u{feff}b\ndocs_versions: [1.10, 1.9]\n", mut problems)? == ["1.10", "1.9"]
+    let spec = "openapi: 3.1.0\ninfo:\n  title: T\n  version: '1'\n  description: |\n    a\u{feff}b\npaths: {}\n"
+    assert read_spec(spec) is .Ok(_)
+}
