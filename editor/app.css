@@ -88,7 +88,6 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 #sidebar > header { display: flex; align-items: center; gap: .5rem; height: 3rem; padding: 0 .75rem 0 1rem; }
 #sidebar > header > div { flex: 1; min-width: 0; }
-#site-title:has(+ #branch:not([hidden])) { padding-bottom: 0; }
 #branch { display: flex; align-items: center; gap: .25rem; }
 #branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #branch svg { flex: none; width: .75rem; height: .75rem; }
