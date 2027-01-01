@@ -223,6 +223,39 @@ test "preview: a broken source is reported by name and the fix is picked up" {
     }
 }
 
+test "preview: a page shows what a component includes, also when that file comes later" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-preview")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        write_text_file(root, "templates/components/note.html", "{% if content %}{% include \"partials/outer.html\" %}{% endif %}")?
+        write_text_file(root, "templates/partials/outer.html", "<b>{% if site.none %}{% else %}{% include \"partials/made.html\" %}{% endif %}</b>")?
+        pv_write(root, "pages/about.md", "title: About", "{{< note >}}Hi{{< /note >}}")?
+        // As in a fresh copy of a site, where a hook makes the file a moment later.
+        let p = Preview.open(root, false)
+        for text in ["first", "second"] {
+            write_text_file(root, "templates/partials/made.html", "$text {{ content }}")?
+            assert Preview.refresh(mut p) == .Pages
+            assert (p.error ?? "") == ""
+            assert (pv_outputs(mut p)?.lookup("about/index.html") ?? "").contains("<b>$text")
+            assert pv_drift(mut p)? == Vec.new<str>()
+        }
+        std.sys.Fs.remove("$root/templates/partials/made.html")?
+        assert Preview.refresh(mut p) == .Pages
+        write_text_file(root, "templates/partials/made.html", "third")?
+        assert Preview.refresh(mut p) == .Pages
+        assert pv_drift(mut p)? == Vec.new<str>()
+        // The page is corrected instead, with the template as it was.
+        std.sys.Fs.remove("$root/templates/partials/made.html")?
+        assert Preview.refresh(mut p) == .Pages && p.error.is_some()
+        pv_write(root, "pages/about.md", "title: About", "Without it.")?
+        assert Preview.refresh(mut p) == .Pages
+        assert (p.error ?? "") == ""
+        assert pv_drift(mut p)? == Vec.new<str>()
+    }
+}
+
 test "preview: unsaved text shows without touching the file" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         pv_site("/s")?
