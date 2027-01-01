@@ -52,18 +52,16 @@ For macOS 15 or later on Apple silicon, Linux on x86_64 or arm64, and 64-bit Win
 {{< /hero-more >}}
 {{< /hero >}}
 
-{{< band split="true" >}}
-{{< column >}}
+{{< band >}}
 ## write on the page itself.
 
-`redpen edit` opens a visual Markdown editor, allowing you to write freely, drop in images, and add custom components, directly in the visual editor.
+`redpen edit` opens your site in a visual editor. Write on the page, add your own components from a menu, and fill in a form beside them. redpen saves plain Markdown files, ready for git. [Visual editor guide](../docs/guides/editor.md)
 
-Finished making changes? redpen saves plain Markdown files, making it easy to store in git.
+{{< editor-clip alt="A short clip of the redpen visual editor, without sound. Someone types a sentence in a post, types a slash to insert a component, and fills in its form while the card on the page changes. Then the Markdown button shows the same post as a plain text file." >}}
 
-[Visual editor guide](../docs/guides/editor.md)
-{{< /column >}}
-
-{{< editor-picture alt="A custom component selected in the visual editor: a gray card that reads Order history, before 9.1 s, after 12 ms. Beside it, a form holds the same name, before, and after." >}}
+{{< star >}}
+redpen is free and open source. A star helps other people find it.
+{{< /star >}}
 {{< /band >}}
 
 {{< band >}}

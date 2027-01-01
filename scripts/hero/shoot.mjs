@@ -1,20 +1,15 @@
 // Makes the home page picture and the share image from real screenshots:
 // a new demo site, the visual editor on it, and one finished page, all in dark mode.
 // Usage: scripts/hero/shoot.sh (sets up the tools; see that file)
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEMO, demo } from "./demo.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const [redpen, chrome, work] = process.argv.slice(2);
 const site = path.join(work, "site");
-// What the demo in scripts/hero/demo is about: its site.yaml values, the post to show, and the component to click.
-const DEMO = {
-  config: { title: "Cold Path", description: "Notes on databases, caching, and running servers.", author: "Cold Path" },
-  post: "the-slow-query",
-  component: ".benchmark",
-};
 const EDIT = Number(process.env.PORT ?? 8941), VIEW = EDIT + 1;
 let port = EDIT + 2;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -64,22 +59,10 @@ async function browser() {
   };
 }
 
-function demo() {
-  fs.rmSync(site, { recursive: true, force: true });
-  execFileSync(redpen, ["new", site], { stdio: "ignore" });
-  fs.rmSync(path.join(site, "content"), { recursive: true });
-  fs.cpSync(path.join(here, "demo"), site, { recursive: true });
-  fs.appendFileSync(path.join(site, "static/style.css"), fs.readFileSync(path.join(here, "demo/demo.css")));
-  const config = path.join(site, "site.yaml");
-  let text = fs.readFileSync(config, "utf8");
-  for (const [key, value] of Object.entries(DEMO.config)) text = text.replace(new RegExp(`^${key}: .*$`, "m"), () => `${key}: ${JSON.stringify(value)}`);
-  fs.writeFileSync(config, text);
-}
-
 setTimeout(() => { console.error("error: took longer than two minutes"); for (const child of children) child.kill(); process.exit(1); }, 120000).unref();
 
 try {
-  if (!process.argv.includes("--compose-only")) demo();
+  if (!process.argv.includes("--compose-only")) demo(redpen, site);
   if (!process.argv.includes("--compose-only")) {
     const page = await browser();
     start(redpen, ["serve", site, "-o", path.join(work, "out"), "-p", String(VIEW)]);
@@ -88,17 +71,6 @@ try {
     await page.shoot("phone");
     start(redpen, ["edit", site, "--no-open", "-p", String(EDIT)]);
     await sleep(1000);
-    await page.open(`http://127.0.0.1:${EDIT}/_redpen/edit#content/posts/${DEMO.post}.md`, 1120, 640, 3, 2500);
-    // A click on the card opens its form in the side panel.
-    const at = await page.run(`(() => {
-      const frame = document.querySelector("iframe"), card = frame.contentWindow.document.querySelector(${JSON.stringify(DEMO.component)});
-      card.scrollIntoView({ block: "center", behavior: "instant" });
-      const box = card.getBoundingClientRect(), outer = frame.getBoundingClientRect();
-      return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + 20 };
-    })()`);
-    for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
-    await sleep(1000);
-    await page.shoot("component");
     await page.open(`http://127.0.0.1:${EDIT}/_redpen/edit#content/posts/${DEMO.post}.md`, 1200, 800, 3, 2500);
     // A new line after the first paragraph, then "/" to open the insert menu. Also where the title is, for the pen's line.
     const title = await page.run(`(() => {
