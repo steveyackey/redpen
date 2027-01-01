@@ -293,6 +293,28 @@ check("while the server is typed, the key waits and is kept for no half address"
 await press(".play-done");
 check("with a server it is taken", (await label()) === "✓ Key entered" && await stored().then(({ tab }) => tab.includes(`:${own}`) && !tab.includes(":1\"")), await stored());
 
+// A key that waits for its server in the form of an endpoint never meets another server.
+await fresh("plain");
+await open();
+await set(".play-server", "");
+await set(TOKEN, "waiting");
+await press(".play-close");
+await press(".api-authorize");
+await inAuth(TOKEN, "for-this-server");
+await press(".play-done");
+await open();
+seen.length = 0;
+await send();
+check("a key that waited is gone when the form opens with a server", seen[0]?.headers.authorization === "Bearer for-this-server", seen[0]?.headers);
+await set(".play-server", "");
+await set(TOKEN, "waiting");
+await press(".play-close");
+await press(".api-authorize");
+await press(".play-out");
+await open();
+check("and when the reader signs out", (await get(TOKEN)) === "");
+await press(".play-close");
+
 // Two tabs: this one has a key of its own, another one remembers.
 await fresh();
 await keep("sessionStorage", [["token", "of-this-tab"]]);
@@ -303,6 +325,41 @@ await inAuth(TOKEN, "of-this-tab-2");
 check("changing it leaves the device alone", await stored().then(({ tab, device }) => tab.includes("of-this-tab-2") && device.includes("of-the-device") && device.includes("second") && !device.includes("of-this-tab")), await stored());
 await inAuth(".play-lasts", true);
 check("remembering it keeps what else is remembered", await stored().then(({ tab, device }) => !tab.includes("of-this-tab") && device.includes("of-this-tab-2") && device.includes("second")), await stored());
+
+check("and shows it, so that the next change keeps it too", (await fromAuth('[data-secret="key"]')) === "second");
+for (const where of ["the form", "Authorize"]) {
+  await fresh("plain");
+  await keep("sessionStorage", [["token", "of-this-tab"]]);
+  await keep("localStorage", [["token", "of-the-device"], ["key", "second"]]);
+  const type = (value) => (where === "the form" ? set(TOKEN, value) : inAuth(TOKEN, value));
+  await (where === "the form" ? open() : press(".api-authorize"));
+  await type("");
+  await type("new-here");
+  check(`a key cleared and typed again in ${where} leaves the device alone`, await stored().then(({ tab, device }) => tab.includes("new-here") && device.includes("of-the-device") && device.includes("second") && !device.includes("new-here")), await stored());
+}
+
+// Without a server for a moment, and nothing typed: what is kept stays.
+await fresh("two-ways");
+await keep("sessionStorage", [["token", "one"], ["key", "two"]]);
+await open();
+await set(".play-server", "");
+await set(TOKEN, "x");
+await set(TOKEN, "");
+await set(".play-server", `http://127.0.0.1:${own}/v1`);
+await browser.run(`document.querySelector(".play-server").dispatchEvent(new Event("change", { bubbles: true }))`);
+check("empty fields take away nothing from a server that is typed again", await stored().then(({ tab }) => tab.includes("one") && tab.includes("two")) && (await get(TOKEN)) === "one", await stored());
+
+// A remembered key that is cleared ends the remembering.
+await fresh("plain");
+await keep("localStorage", [["token", "remembered"]]);
+await press(".api-authorize");
+await inAuth(TOKEN, "");
+await press(".play-done");
+await open();
+await set(TOKEN, "a-later-one");
+check("after a remembered key was removed, the next one is only in the tab", await stored().then(({ tab, device }) => tab.includes("a-later-one") && !device.includes("a-later-one")), await stored());
+await keep("localStorage", [["token", "remembered"]]);
+await browser.run(`sessionStorage.clear()`);
 
 // Cleared and typed again in a form, a remembered key is still remembered.
 await visit("plain");

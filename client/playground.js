@@ -30,8 +30,8 @@
   const lasting = () => read("localStorage");
   const api = `${(auth || box).dataset.api} `;
   const hasKey = (pairs) => !!pairs?.some(([name, value]) => name && name !== SERVER && value);
-  // What the tab has goes first, unless it has no key and the device has something.
-  const lastsAt = (slot) => slot in lasting() && !hasKey(here()[slot]);
+  // A key of the tab goes before one of the device.
+  const lastsAt = (slot) => hasKey(lasting()[slot]) && !hasKey(here()[slot]);
   const at = (slot) => new Map((lastsAt(slot) ? lasting() : here())[slot]);
   const originOf = (address) => {
     try { return new URL(address).origin; } catch { return ""; }
@@ -44,8 +44,9 @@
     const secrets = [...dialog.querySelectorAll("[data-secret]")];
     const origin = () => originOf(server.value);
     const slot = () => api + origin();
-    // Keys that were typed before there was a server.
+    // Whether the fields have keys that were typed before there was a server, and whether what they show is from the device.
     let waiting = false;
+    let fromDevice = false;
     const keys = {
       server, origin,
       // The address of a server that has a key and that this page can use: the one in the field, one of the file, or,
@@ -59,43 +60,54 @@
         return at(api + (match ? originOf(match) : signed[0])).get(SERVER) || match;
       },
       recall() {
+        fromDevice = lastsAt(slot());
+        waiting = false;
         const mine = at(slot());
         for (const field of secrets) field.value = mine.get(field.dataset.secret) || "";
-        if (lasts) lasts.checked = lastsAt(slot());
-        waiting = false;
+        if (lasts) lasts.checked = fromDevice;
         shown(mine);
       },
       // Starts with a server that has a key, unless the reader chose another one.
       begin() {
-        if (server.value === server.defaultValue) server.value = keys.known() || server.value;
-        if (!waiting) keys.recall();
+        if (!origin() || server.value === server.defaultValue) server.value = keys.known() || server.defaultValue;
+        keys.recall();
         dialog.showModal();
       },
       save(more = []) {
         if (!origin()) return void (waiting = true);
-        waiting = false;
-        const was = lastsAt(slot());
-        const wanted = lasts ? lasts.checked : was;
+        const wanted = lasts ? lasts.checked : fromDevice;
         const [tab, device] = [here(), lasting()];
-        const joins = wanted && !was && slot() in device;
-        const mine = new Map(joins ? [...device[slot()], ...at(slot())] : at(slot()));
+        // Fields that don't show what is kept take nothing away from it.
+        const joins = waiting || (wanted && !fromDevice && slot() in device);
+        const mine = new Map([...(joins && wanted && device[slot()] || []), ...((fromDevice ? device : tab)[slot()] || [])]);
         for (const [key, value] of [...secrets.map((field) => [field.dataset.secret, field.value]), ...more, [SERVER, server.value]]) if (value) mine.set(key, value); else if (!joins) mine.delete(key);
-        if (wanted || was) delete device[slot()];
+        if (wanted || fromDevice) delete device[slot()];
         delete tab[slot()];
         (wanted ? device : tab)[slot()] = [...mine];
+        fromDevice = wanted;
         if (!write("localStorage", device) && wanted) {
           // Not even the old key stays there, or it would come back.
           delete device[slot()];
           write("localStorage", device);
           tab[slot()] = [...mine];
+          fromDevice = false;
           if (lasts) lasts.checked = false;
         }
         write("sessionStorage", tab);
+        if (joins) keys.recall();
         show();
       },
     };
     server.addEventListener("input", () => { if (!waiting) keys.recall(); });
-    server.addEventListener("change", () => { if (waiting || secrets.some((field) => field.value)) keys.save(); });
+    server.addEventListener("change", () => { if (secrets.some((field) => field.value)) keys.save(); else keys.recall(); });
+    // A key that still waits for its server is gone then, and a device that has no key any more remembers no new one.
+    dialog.addEventListener("close", () => {
+      waiting = false;
+      const device = lasting();
+      if (!(slot() in device) || hasKey(device[slot()])) return;
+      delete device[slot()];
+      write("localStorage", device);
+    });
     for (const field of [...secrets, ...(lasts ? [lasts] : [])]) field.addEventListener("input", () => keys.save());
     dialog.querySelector(".play-close").addEventListener("click", () => dialog.close());
     // Signed out, or in, in another tab.
