@@ -6,6 +6,19 @@ llms: false
 toc_short: true
 ---
 
+## [0.38.0](https://github.com/steveyackey/redpen/compare/v0.37.1...v0.38.0) (2027-01-01)
+
+
+### Features
+
+* **editor:** show the Git branch of the site ([#72](https://github.com/steveyackey/redpen/issues/72)) ([247dac4](https://github.com/steveyackey/redpen/commit/247dac4fe39b8738019c8578f168d25e658c5d81))
+* example requests in Go, Rust, C#, and Blood, in the languages you choose ([#77](https://github.com/steveyackey/redpen/issues/77)) ([1afd8f8](https://github.com/steveyackey/redpen/commit/1afd8f8dc2c2fdbe59cefa90b5b8a0e9b04c5daf))
+
+
+### Bug Fixes
+
+* **editor:** show a component again when a hook changes its template ([#71](https://github.com/steveyackey/redpen/issues/71)) ([01e12a5](https://github.com/steveyackey/redpen/commit/01e12a5184f8d3d322cc1eebc791ccdd270c7783))
+
 ## [0.37.1](https://github.com/steveyackey/redpen/compare/v0.37.0...v0.37.1) (2027-01-01)
 
 
