@@ -1,0 +1,50 @@
+/// The branch in the editor. The ids are from the plan in the pull request.
+namespace redpen
+
+test "branch: what the file HEAD says, and never a wrong name" {
+    assert branch_in("ref: refs/heads/main") == no_branch("main", "")
+    assert branch_in("ref: refs/heads/feature/new–look") == no_branch("feature/new–look", "")
+    let commit = branch_in("0123456789abcdef0123456789abcdef01234567")
+    assert commit.name == "No branch" && commit.about.contains("0123456")
+    for head in ["ref: refs/heads/.invalid", "", "main", "ref: refs/remotes/origin/main", "0123"] { assert branch_in(head).name == "Branch unknown" && !branch_in(head).about.is_empty() }
+}
+
+test "branch: the same as Git says, in folders, worktrees, and submodules, after every switch (A1, N1)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let .Some(path) = std.sys.Env.var("PATH") else { return }
+        let tmp = std.r#test.TempDir.with_prefix("redpen-branch")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let at = std.sys.Fs.resolve(tmp.path())?
+        let d = PubDesk { at: at.clone(), root: "$at/work", env: ["PATH=$path", "HOME=$at", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=$at/gitconfig"] }
+        std.sys.write_text("$at/gitconfig", "[user]\n\tname = T\n\temail = t@t.example\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[protocol \"file\"]\n\tallow = always\n")?
+        for dir in ["work/blog/site", "alone"] { std.sys.Fs.make_dir_all("$at/$dir")? }
+        assert git_branch("$at/work/blog/site") == no_branch("", "")
+        let _ = pb_git(d, "work", "init --quiet")
+        // Before the first commit too.
+        assert git_branch("$at/work/blog/site") == no_branch("main", "")
+        let _ = pb_git(d, "work", "commit --quiet --allow-empty --message start")
+        let _ = pb_git(d, "work", "worktree add --quiet -b other $at/tree")
+        let _ = pb_git(d, "alone", "init --quiet")
+        let _ = pb_git(d, "alone", "submodule --quiet add $at/work sub")
+        let _ = pb_git(d, "alone/sub", "switch --quiet -c inside")
+        for name in ["main", "a/b/c", "fix-1", "main"] {
+            let _ = pb_git(d, "work", if name == "main" { "switch --quiet main" } else { "switch --quiet -c $name" })
+            for dir in ["work", "work/blog/site", "tree", "alone", "alone/sub"] { assert git_branch("$at/$dir").name == pb_git(d, dir, "branch --show-current") }
+            assert git_branch("$at/work").name == name
+        }
+        assert git_branch("$at/tree").name == "other" && git_branch("$at/alone/sub").name == "inside"
+        let _ = pb_git(d, "work", "switch --quiet --detach")
+        assert git_branch("$at/work").name == "No branch" && git_branch("$at/work").about.contains(pb_git(d, "work", "rev-parse HEAD")[0..7])
+        // An empty folder `.git` is no repository for Git either.
+        std.sys.Fs.make_dir_all("$at/work/blog/.git")?
+        assert git_branch("$at/work/blog/site").name == "No branch"
+    }
+}
+
+test "branch: what can't be read says so (F1)" {
+    provide { std.sys.MemFs } {
+        write_text_file("/gone", ".git", "gitdir: ../nowhere\n")?
+        let b = git_branch("/gone")
+        assert b.name == "Branch unknown" && b.about.contains("nowhere")
+    }
+}

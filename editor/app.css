@@ -87,7 +87,12 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 #sidebar > header { display: flex; align-items: center; gap: .5rem; height: 3rem; padding: 0 .75rem 0 1rem; }
-#site-title { flex: 1; padding: .25rem 0; min-width: 0; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sidebar > header > div { flex: 1; min-width: 0; }
+#site-title:has(+ #branch:not([hidden])) { padding-bottom: 0; }
+#branch { display: flex; align-items: center; gap: .25rem; }
+#branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#branch svg { flex: none; width: .75rem; height: .75rem; }
+#site-title { display: block; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #site-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* A list that scrolls cuts off what stands outside of its rows. */
 #tree :focus-visible, #menu :focus-visible, .rows :focus-visible { outline-offset: -2px; }

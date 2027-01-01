@@ -18,7 +18,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
 <button id="skip" class="skip">Skip to the page</button>
 <nav id="sidebar" aria-label="Site">
   <header>
-    <a id="site-title" href="/" target="_blank" title="Open the site"></a>
+    <div><a id="site-title" href="/" target="_blank" title="Open the site"></a><small id="branch" hidden></small></div>
     <button id="new" class="primary">New</button>
   </header>
   <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row" hidden><small id="found"></small><button id="as-list" class="quiet" title="Show the results in the middle, with filters">Open as a list</button><button id="replace" class="quiet" aria-haspopup="dialog" title="Put other words in their place, in all pages">Replace…</button></div></div>
@@ -158,7 +158,12 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 #sidebar > header { display: flex; align-items: center; gap: .5rem; height: 3rem; padding: 0 .75rem 0 1rem; }
-#site-title { flex: 1; padding: .25rem 0; min-width: 0; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sidebar > header > div { flex: 1; min-width: 0; }
+#site-title:has(+ #branch:not([hidden])) { padding-bottom: 0; }
+#branch { display: flex; align-items: center; gap: .25rem; }
+#branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#branch svg { flex: none; width: .75rem; height: .75rem; }
+#site-title { display: block; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #site-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* A list that scrolls cuts off what stands outside of its rows. */
 #tree :focus-visible, #menu :focus-visible, .rows :focus-visible { outline-offset: -2px; }
@@ -4602,6 +4607,7 @@ const ICONS = {
   redo: 'M10.5 3 13 5.5 10.5 8M13 5.5H7a3.75 3.75 0 0 0 0 7.5h3',
   link: 'M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5',
   close: 'M4 4l8 8M12 4l-8 8',
+  branch: 'M4.5 5v6M4.5 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M4.5 14a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M11.5 6.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M11.5 6.5c0 2.5-7 1.5-7 4.5',
   view: 'M7 3.5H3.5v9h9V9M9.5 3h3.5v3.5M13 3 7.5 8.5',
   code: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5',
 };
@@ -8025,6 +8031,25 @@ const app = {
     this.drawHooks();
   },
 
+  /** The Git branch that the site is on, as the server last told, or null before that. */
+  branch: null,
+
+  /** Ask which branch the site is on, and say so when it is another one than before. */
+  async findBranch() {
+    const turn = this.askingBranch = {};
+    let found;
+    // The next event asks again, also when the server is back.
+    try { found = await request('branch'); } catch { return; }
+    if (this.askingBranch !== turn || JSON.stringify(found) === JSON.stringify(this.branch)) return;
+    const first = !this.branch;
+    this.branch = found;
+    const name = h('span', {}, found.name);
+    $('branch').replaceChildren(icon('branch'), name);
+    $('branch').title = plainWords(found.about) || 'Git branch: ' + found.name;
+    $('branch').hidden = !found.name;
+    if (!first) toast(found.about ? plainWords(found.about) : found.name ? 'The site is on the Git branch “' + found.name + '” now.' : 'The site is in no Git repository now.');
+  },
+
   /** The line about a hook that failed or can't run, and the one about a page that a hook writes. */
   drawHooks() {
     const { hooks, message, running } = this.hooks;
@@ -9921,10 +9946,11 @@ const listenOutside = () => {
   // The server answers with its version, which catches up on what happened in between.
   events = new EventSource('/_redpen/events');
   // Some proxies hold a stream back until it ends. Ask for the version instead then.
-  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); app.findHooks(); }, 2000); }, 4000);
+  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); app.findHooks(); app.findBranch(); }, 2000); }, 4000);
   polling = timer;
-  events.addEventListener('ready', () => { clearTimeout(timer); app.findHooks(); });
+  events.addEventListener('ready', () => { clearTimeout(timer); app.findHooks(); app.findBranch(); });
   events.addEventListener('hooks', () => app.findHooks());
+  events.addEventListener('branch', () => app.findBranch());
   events.addEventListener('reload', outside);
   events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
 };

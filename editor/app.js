@@ -122,6 +122,25 @@ const app = {
     this.drawHooks();
   },
 
+  /** The Git branch that the site is on, as the server last told, or null before that. */
+  branch: null,
+
+  /** Ask which branch the site is on, and say so when it is another one than before. */
+  async findBranch() {
+    const turn = this.askingBranch = {};
+    let found;
+    // The next event asks again, also when the server is back.
+    try { found = await request('branch'); } catch { return; }
+    if (this.askingBranch !== turn || JSON.stringify(found) === JSON.stringify(this.branch)) return;
+    const first = !this.branch;
+    this.branch = found;
+    const name = h('span', {}, found.name);
+    $('branch').replaceChildren(icon('branch'), name);
+    $('branch').title = plainWords(found.about) || 'Git branch: ' + found.name;
+    $('branch').hidden = !found.name;
+    if (!first) toast(found.about ? plainWords(found.about) : found.name ? 'The site is on the Git branch “' + found.name + '” now.' : 'The site is in no Git repository now.');
+  },
+
   /** The line about a hook that failed or can't run, and the one about a page that a hook writes. */
   drawHooks() {
     const { hooks, message, running } = this.hooks;
@@ -2018,10 +2037,11 @@ const listenOutside = () => {
   // The server answers with its version, which catches up on what happened in between.
   events = new EventSource('/_redpen/events');
   // Some proxies hold a stream back until it ends. Ask for the version instead then.
-  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); app.findHooks(); }, 2000); }, 4000);
+  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); app.findHooks(); app.findBranch(); }, 2000); }, 4000);
   polling = timer;
-  events.addEventListener('ready', () => { clearTimeout(timer); app.findHooks(); });
+  events.addEventListener('ready', () => { clearTimeout(timer); app.findHooks(); app.findBranch(); });
   events.addEventListener('hooks', () => app.findHooks());
+  events.addEventListener('branch', () => app.findBranch());
   events.addEventListener('reload', outside);
   events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
 };
