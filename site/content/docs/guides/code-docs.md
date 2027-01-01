@@ -117,7 +117,7 @@ What `src/index.ts` exports gets a page. The menu groups the pages as classes, f
 - **Several libraries:** give each one its own lines and its own folder, such as `content/docs/client/`.
 - **[Versions](versions.md):** `redpen new version` keeps a copy of the pages with the old docs. Build once before you run it.
 - **Warnings from `redpen audit`** can come from your comments, such as the same first sentence on two pages, or a bare web address as a link. To correct them, change the comment.
-- **Another language** works the same way when its tool writes Markdown files that start with a heading. Put its command in place of the first line, and look at the pages it makes: each tool has habits of its own.
+- **Another language** works the same way when its tool writes Markdown files that start with a heading. Put its command in place of the first line and let it write to `.code-docs/`, which the script deletes each time. Look at the pages it makes, because each tool has habits of its own.
 
 ## The script
 
@@ -125,6 +125,7 @@ It gives each page a title and a description, turns the bits of HTML that the to
 
 ```js title="scripts/code-docs.mjs"
 // Makes pages from the Markdown of a docs tool: node scripts/code-docs.mjs FROM TO
+// It deletes the folder FROM when it has read it.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
