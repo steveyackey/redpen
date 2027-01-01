@@ -111,6 +111,9 @@ test "headings: only a renamed heading takes its links along (LN3)" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let three = "## A\n\none\n\n## B\n\ntwo\n\n## C\n\nthree\n"
         assert hd_turns(three, three.replace("## B", "## Bee"), "b")? == "bee"
+        // The words that a link highlights stay with it (issue 59).
+        assert hd_turns(three, three.replace("## B", "## Bee"), "b:~:text=two")? == "bee:~:text=two"
+        assert hd_turns(three, three.replace("## B", "## Bee"), ":~:text=B")? == ":~:text=B"
         // Taken out: the first, and one in the middle.
         assert hd_turns(three, "## B\n\ntwo\n\n## C\n\nthree\n", "a")? == "a"
         assert hd_turns(three, "## A\n\none\n\n## C\n\nthree\n", "b")? == "b"
@@ -316,11 +319,11 @@ test "problems: the editor, check, and audit name the same broken links (LA2)" {
         let root = tmp.path().clone()
         pv_site(root)?
         write_text_file(root, "static/images/x.png", "not looked at")?
-        pv_write(root, "docs/guide/one.md", "title: One", "## Here\n\n[fine](two.md) [fine](#here) [fine](/images/x.png) [fine](/me/) [out](https://e.example/gone)\n\n[page](gone.md)\n\n[head](two.md#nope)\n\n[own](#nowhere)\n\n![Gone](/images/gone.png)\n\n`[code](gone.md)`")?
+        pv_write(root, "docs/guide/one.md", "title: One", "## Here\n\n[fine](two.md) [fine](#here) [fine](/images/x.png) [fine](/me/) [out](https://e.example/gone) [fine](two.md#:~:text=Two) [fine](#here:~:text=fine) [fine](#:~:text=fine)\n\n[page](gone.md)\n\n[head](two.md#nope)\n\n[own](#nowhere)\n\n[words](two.md#no:~:text=Two)\n\n[words](away.md#:~:text=Two)\n\n![Gone](/images/gone.png)\n\n`[code](gone.md)`")?
         // Nobody is sent to a draft, and its own links count once it is published.
         pv_write(root, "posts/hidden.md", "title: Hidden\ndate: 2026-02-01\ndraft: true", "[page](gone.md)")?
         let at = "content/docs/guide/one.md"
-        let wanted = "$at page gone.md\n$at heading two.md#nope\n$at heading #nowhere\n$at page /images/gone.png"
+        let wanted = "$at page gone.md\n$at heading two.md#nope\n$at heading #nowhere\n$at heading two.md#no:~:text=Two\n$at page away.md#:~:text=Two\n$at page /images/gone.png"
         let checked = cli_test_run(["check", "--json", root.clone()])
         assert checked.0 == 0u8
         assert problem_lines(parse_yaml_value(checked.1)?) == wanted
@@ -338,7 +341,7 @@ test "problems: the editor, check, and audit name the same broken links (LA2)" {
         for line in "${audit.1}\n${audit.2}".split("\n") {
             if line.contains("broken link") || line.contains("missing fragment") { broken.push(line.clone()) }
         }
-        assert broken.len() == 4u64
+        assert broken.len() == 6u64
         // With drafts on the screen, a published page that links to one is still named.
         pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", "[soon](hidden.md)")?
         assert problem_lines(parse_yaml_value(cli_test_run(["check", "--json", root.clone()]).1)?) == "content/posts/p2.md page hidden.md\n$wanted"

@@ -103,7 +103,7 @@ priv fn shown_broken_links(mut p: Preview) -> Vec<BrokenLink> needs { std.sys.Fs
                 }
                 made.insert(l.output.clone(), ids)
             }
-            let id = l.link[(l.link.find("#") ?? 0u64) + 1u64..l.link.len()].clone()
+            let id = link_id(l.link)
             // Nobody knows the ids of a page that can't be made.
             let there = if made.get_view(l.output) is .Some(.Some(ids)) { ids.contains(id) || ids.contains(percent_decode(id)) } else { true }
             if there { continue }
@@ -136,8 +136,8 @@ priv fn missing_part(b: SiteBuild, mut goals: LinkGoals, d: Doc, value: str) -> 
         if there.is_empty() || !(goals.routes.contains(there) || goals.files.contains(there)) { return if is_redirected(goals.patterns, there) || is_redirected(goals.patterns, first) { ("", "") } else { ("page", there) } }
     }
     if !d.draft && goals.drafts.contains(there) { return ("draft", there) }
-    if hash + 1u64 >= value.len() || !there.ends_with(".html") { return ("", there) }
-    let frag = value[hash + 1u64..value.len()].clone()
+    let frag = link_id(value)
+    if frag.is_empty() || !there.ends_with(".html") { return ("", there) }
     if has_anchor(b, mut goals, there, frag) || has_anchor(b, mut goals, there, percent_decode(frag)) { ("", there) } else { ("heading", there) }
 }
 
@@ -269,7 +269,8 @@ priv fn follow_headings(body: str, url: str, index: bool, renamed: RenamedIds, o
         let value = body[start..end].clone()
         let hash = value.find("#") ?? u64.MAX
         if hash == u64.MAX { continue }
-        let id = value[hash + 1u64..value.len()].clone()
+        let id = link_id(value)
+        let id_end = start + hash + 1u64 + id.len()
         if !renamed.known.contains(id) { id = percent_decode(id) }
         if !renamed.known.contains(id) { continue }
         let next: Option<str> = .None
@@ -281,7 +282,7 @@ priv fn follow_headings(body: str, url: str, index: bool, renamed: RenamedIds, o
         let .Some(now) = next else { continue }
         out.push(body[last..start + hash + 1u64])
         out.push(now)
-        last = end
+        last = id_end
         count += 1u64
     }
     if count == 0u64 { return .None }
