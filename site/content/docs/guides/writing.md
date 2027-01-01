@@ -54,7 +54,7 @@ Accepted date inputs include ISO dates, RFC 3339 timestamps, RFC 822 dates, and 
 
 ## Markdown and headings
 
-redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, [footnotes](#footnotes), and fenced code blocks. Math such as `$x^2$` is not supported; redpen treats it as ordinary text.
+redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, [footnotes](#footnotes), and fenced code blocks. [Formulas](#formulas) are one setting away.
 
 Write the language after the opening fence, and the code gets its colors when the site is built, without JavaScript:
 
@@ -105,6 +105,50 @@ The page shows numbers in the order of the text, whatever the names in the file 
 A `[^1]` without a note stays as you wrote it, and a note without a number is not shown. `redpen check` tells you about both. In code, in the text of a link, and after a backslash (`\[^1]`), it is only text.
 
 Excerpts and search have the text without the numbers; search also finds the words of the notes. Notes work inside callouts and other components, and a component works in a note. In [`redpen edit`](editor.md#write), type `/footnote`.
+
+## Formulas
+
+*New in 0.40*
+
+Turn them on for the site:
+
+```yaml title="site.yaml"
+formulas: true
+```
+
+Then write them in TeX, between single dollar signs in a sentence, or between double ones on lines of their own:
+
+```markdown
+The area is $\pi r^2$, as the sum shows:
+
+$$
+\sum_{k=1}^{n} k = \frac{n(n+1)}{2}
+$$
+```
+
+The area is $\pi r^2$, as the sum shows:
+
+$$
+\sum_{k=1}^{n} k = \frac{n(n+1)}{2}
+$$
+
+redpen draws them when it builds the site, as [MathML](https://developer.mozilla.org/en-US/docs/Web/MathML), which browsers show without a script and screen readers can read. Pages without a formula get nothing extra. It knows the usual TeX of KaTeX and LaTeX: fractions, roots, sums, matrices, `cases`, `aligned`, `\text`, `\color`, and `\tag{1}` for a number at the side. A formula with a mistake, or with a command that redpen doesn't know, stops the build, and the message names the page and the formula.
+
+Money stays money: in `$5 or $10`, the second dollar sign has a space before it, so nothing is drawn, and two amounts in different items of a list or cells of a table never become one formula. When two amounts do, as in `$5 or 10$`, write `\$`. Code is never a formula. In a table, write `\|` for a `|` in a formula, as on GitHub. Search, excerpts, the feed, and the Markdown copies have the TeX.
+
+In [`redpen edit`](editor.md#write), type `/formula`.
+
+### A font for formulas
+
+Formulas need a font with mathematical signs. Macs, iPhones, and Windows have one. Android and some Linux computers don't, and show brackets and roots that are too small for what is in them. If many of your readers use a phone with Android, put [STIX Two Math](https://github.com/stipub/stixfonts) as a `.woff2` file in `static/fonts/`, and name it in `static/style.css`. Browsers load it only on pages with a formula:
+
+```css title="static/style.css"
+@font-face {
+  font-family: "STIX Two Math";
+  src: local("STIX Two Math"), url("/fonts/STIXTwoMath-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+```
 
 ## Excerpts and reading time
 

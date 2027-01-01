@@ -101,7 +101,8 @@ priv fn block_value(kind: str, src: str, gap: str, html: str) -> Map<str, Value>
 /// of other shortcodes; blocks they run through become one that is edited as source.
 priv fn push_markdown(src: str, from: u64, to: u64, joined: Vec<(u64, u64)>, defs: str, unsafe_html: bool, ts: TemplateSet, mut gap_from: u64, mut out: Vec<Value>) {
     let ranges: Vec<BlockRange> = Vec.new()
-    for r in markdown_ranges(src[from..to].clone()) {
+    let part = src[from..to].clone()
+    for r in markdown_ranges(if ts.formulas { masked_formulas(part) } else { part }) {
         let range = BlockRange { start: from + r.start, end: from + r.end, kind: r.kind.clone() }
         for (a, b) in joined {
             if range.start < b && a < range.end {

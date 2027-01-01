@@ -88,6 +88,7 @@ function escapeText(text, before, after, context) {
     else if (char === '<') escape = /[A-Za-z/!?]/.test(next) || (prev === '{' && text[i - 2] === '{');
     else if (char === '&') escape = /^&(#\d+|#[xX][\da-fA-F]+|\w+);/.test(rest);
     else if (char === '|') escape = context.cell;
+    else if (char === '$') escape = context.dollars && next !== '' && !isSpace(next);
     if (char === NBSP) out += '&nbsp;';
     else out += (escape ? '\\' : '') + char;
   }
@@ -112,7 +113,7 @@ function inlineTokens(nodes, context) {
     if (node.nodeType !== 1) continue;
     const tag = node.tagName;
     if (node.dataset.rpMd !== undefined) {
-      out.push({ type: 'raw', text: node.dataset.rpMd });
+      if (node.dataset.rpFormula === undefined || texOf(node.dataset.rpMd)) out.push({ type: 'raw', text: context.cell && node.dataset.rpFormula !== undefined ? node.dataset.rpMd.replace(/\|/g, '\\|') : node.dataset.rpMd, formula: node.dataset.rpFormula !== undefined });
     } else if (tag === 'BR') {
       out.push({ type: 'break' });
     } else if (tag === 'CODE' || tag === 'TT' || tag === 'SAMP') {
@@ -217,9 +218,17 @@ function closing(tokens, start) {
   return start;
 }
 
+/** A formula in a line. A digit right behind it would make it money. */
+const isFormula = (token) => token?.type === 'raw' && token.formula;
+
+const lastLine = (text) => text.slice(text.lastIndexOf('\n') + 1);
+
 function inlineMarkdown(nodes, context = {}) {
   let { tokens } = trimmed(inlineTokens(nodes, context));
   while (tokens.at(-1)?.type === 'break') tokens = trimmed(tokens.slice(0, -1)).tokens;
+  // Two dollar signs could be taken for a formula. One is money.
+  const signs = hasFormulas() && tokens.reduce((n, token) => n + (token.type === 'text' ? token.text.split('$').length - 1 : isFormula(token) ? 2 : 0), 0);
+  context = { ...context, dollars: signs > 1 };
   let out = '';
   let afterRaw = false;
   let encodeNext = false;
@@ -234,7 +243,7 @@ function inlineMarkdown(nodes, context = {}) {
       const first = firstChar(text);
       let escaped = escapeText(text, before, after, context);
       // A mark that ends in punctuation only closes before something that is not a letter.
-      if (encodeNext && isWord(first)) escaped = entity(first) + escaped.slice(first.length);
+      if ((encodeNext && isWord(first)) || (/\d/.test(first) && isFormula(tokens[i - 1]))) escaped = entity(first) + escaped.slice(first.length);
       out += escaped;
       afterRaw = false;
       encodeNext = false;
@@ -265,6 +274,8 @@ function inlineMarkdown(nodes, context = {}) {
       const outside = lastChar(out);
       if (isPunctuation(inside) && isWord(outside)) out = out.slice(0, -outside.length) + entity(outside);
     }
+    // Behind other text, a line of a formula could start a list. One that can't stays as it is.
+    if (isFormula(token) && (context.oneLine ? token.text.includes('\n') : /\n\s*(?:[-+*>#<|_]|=+\s*$|\d+[.)]|~~~|\{\{<)/m.test(token.text)) && (context.oneLine || lastLine(out).trim())) token.text = formulaSource(texOf(token.text), isDisplay(token.text), true);
     encodeNext = token.type === 'close' && !!token.mark && isPunctuation(lastChar(out));
     out += token.text;
     afterRaw = true;

@@ -236,7 +236,11 @@ priv fn cmd_publish_job(dir: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
         if std.sys.Fs.exists("$dir/site")? { std.sys.Fs.remove_tree("$dir/site")? }
         match built {
             .Err(why) => PublishEnd.Failed("the site does not build now, so nothing can go online. $why"),
-            .Ok(_) => publish_site(root, hook_host(root)?.env, cfg, load_templates(join_path(root, cfg.templates_dir))?, value_str_or(job, "seen", ""), dir)?,
+            .Ok(_) => {
+                let ts = load_templates(join_path(root, cfg.templates_dir))?
+                ts.formulas = has_formulas(cfg.raw)
+                publish_site(root, hook_host(root)?.env, cfg, ts, value_str_or(job, "seen", ""), dir)?
+            },
         }
     } catch {
         std.sys.IoError { kind, path } => PublishEnd.Failed(cli_io_message(kind, path)),

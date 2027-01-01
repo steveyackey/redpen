@@ -73,6 +73,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `categories_path` | empty | Where category pages are; empty makes none |
 | `related_count` | `3` | Related posts per post page |
 | `allow_raw_html` | `false` | Allow raw HTML in all Markdown for this build (trusted content only; prefer per-page `raw_html: true` or shortcodes) |
+| `formulas` | `false` | `$x$` and `$$x$$` in Markdown are TeX, drawn as MathML |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
 
 ### Frontmatter for docs pages

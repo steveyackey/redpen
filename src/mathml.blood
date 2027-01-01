@@ -1,0 +1,503 @@
+/// TeX formulas as MathML, which browsers draw without a script.
+namespace redpen
+
+/// What surrounds a part of a formula: whether it stands on lines of its own, and whether it is small, as an exponent.
+@derive(Copy)
+priv struct MathSize {
+    display: bool
+    small: bool
+}
+
+priv fn MathSize.smaller(s: MathSize) -> MathSize { MathSize { display: false, small: true } }
+
+/// A formula while it is written. The first thing that MathML can't show is kept as the problem.
+priv struct MathPen {
+    doc: math.tex.MathDoc
+    problem: str = ""
+}
+
+/// The MathML of `tex`, or what is wrong with it.
+priv fn math_html(tex: str, display: bool) -> Result<str, str> {
+    if next_dollar(tex, 0u64, tex.len()).is_some() { return .Err("a dollar sign stands in it. End `\\text{…}` before the formula inside it, and write `\\$$` for a dollar sign") }
+    let doc = math.tex.parse(tex) catch { math.tex.ParseError { kind, offset } => return .Err(math_problem(tex, kind, offset)) }
+    let tag = doc.tag
+    let pen = MathPen { doc: doc }
+    let inner = mm_node(mut pen, pen.doc.root, MathSize { display: display, small: false })
+    if !pen.problem.is_empty() { return .Err(pen.problem.clone()) }
+    let alt = escape_html(tex.trim())
+    let block = if display { " display=\"block\"" } else { "" }
+    let out = "<math class=\"formula\"$block alttext=\"$alt\">$inner</math>"
+    if !display { return if tag is .Some(_) { .Err("`\\tag` needs a formula between double dollar signs") } else { .Ok(out) } }
+    let label = if tag is .Some(t) {
+        let words = escape_html(mm_text(pen, t.span))
+        "<span class=\"formula-tag\">${if t.style is .Bare { words } else { "($words)" }}</span>"
+    } else { "" }
+    .Ok("<span class=\"formula-block\">$out$label</span>")
+}
+
+priv fn mm_text(pen: MathPen, span: math.tex.TextSpan) -> str { pen.doc.text[span.start.to_u64()..(span.start + span.len).to_u64()].clone() }
+
+priv fn mm_items(pen: MathPen, r: math.tex.NodeRange) -> Vec<math.tex.NodeId> {
+    let out: Vec<math.tex.NodeId> = Vec.new()
+    for i in 0u64..r.len.to_u64() { out.push(pen.doc.children[r.start.to_u64() + i]) }
+    out
+}
+
+priv fn mm_at(pen: MathPen, id: math.tex.NodeId) -> math.tex.Node { pen.doc.nodes[id.raw.to_u64()] }
+
+priv fn mm_char(code: u32) -> str { escape_html(decode_entities("&#$code;")) }
+
+/// A length of `mu` eighteenths of an em.
+priv fn mm_em(mu: i32) -> str {
+    let n = (if mu < 0i32 { -mu } else { mu }).to_u64() * 10000u64 / 18u64
+    let digits = "${n % 10000u64}"
+    while digits.len() < 4u64 { digits = "0$digits" }
+    "${if mu < 0i32 { "-" } else { "" }}${n / 10000u64}.${digits}em"
+}
+
+/// Space, or less of it: what follows a narrow one such as `\!` moves back.
+priv fn mm_space(mu: i32) -> str { if mu < 0i32 { "<mspace class=\"formula-back${std.num.min(-mu, 5i32)}\"></mspace>" } else if mu == 0i32 { "" } else { "<mspace width=\"${mm_em(mu)}\"></mspace>" } }
+
+/// The plain letter for one of the slanted ones, which a browser makes from it by itself.
+priv fn mm_plain(c: u32) -> Option<u32> {
+    if c == 0x210eu32 { return .Some(0x68u32) }
+    if c >= 0x1d434u32 && c <= 0x1d44du32 { return .Some(c - 0x1d434u32 + 0x41u32) }
+    if c >= 0x1d44eu32 && c <= 0x1d467u32 { return .Some(c - 0x1d44eu32 + 0x61u32) }
+    if c >= 0x1d6e2u32 && c <= 0x1d6fau32 { return .Some(c - 0x1d6e2u32 + 0x391u32) }
+    if c >= 0x1d6fcu32 && c <= 0x1d714u32 { return .Some(c - 0x1d6fcu32 + 0x3b1u32) }
+    match c {
+        0x1d715u32 => .Some(0x2202u32)
+        0x1d716u32 => .Some(0x3f5u32)
+        0x1d717u32 => .Some(0x3d1u32)
+        0x1d718u32 => .Some(0x3f0u32)
+        0x1d719u32 => .Some(0x3d5u32)
+        0x1d71au32 => .Some(0x3f1u32)
+        0x1d71bu32 => .Some(0x3d6u32)
+        _ => .None
+    }
+}
+
+/// Letters that a browser would slant.
+priv fn mm_slants(c: u32) -> bool {
+    (c >= 0x41u32 && c <= 0x5au32) || (c >= 0x61u32 && c <= 0x7au32) || (c >= 0x391u32 && c <= 0x3c9u32) || c == 0x3d1u32 || c == 0x3d5u32 || c == 0x3d6u32 || c == 0x3f0u32 || c == 0x3f1u32 || c == 0x3f5u32 || c == 0x2202u32 || c == 0x2207u32
+}
+
+priv fn mm_is_digit(c: u32) -> bool { (c >= 0x30u32 && c <= 0x39u32) || (c >= 0x1d7ceu32 && c <= 0x1d7ffu32) }
+
+priv fn mm_is_letter(c: u32) -> bool { mm_slants(c) || c == 0x221eu32 || c == 0x2205u32 || (c >= 0xc0u32 && c < 0x2000u32) || (c >= 0x2100u32 && c <= 0x214fu32) || (c >= 0x1d400u32 && c < 0x1d7ceu32) }
+
+/// The digit that `id` is, or nothing.
+priv fn mm_digit(pen: MathPen, id: math.tex.NodeId) -> Option<u32> {
+    if mm_at(pen, id) is .Glyph { codepoint, kind, .. } && kind is .Ord && mm_is_digit(codepoint) { .Some(codepoint) } else { .None }
+}
+
+/// The upright letter that `id` is, as in `\mathrm{kg}`, or nothing.
+priv fn mm_upright(pen: MathPen, id: math.tex.NodeId) -> Option<u32> {
+    if mm_at(pen, id) is .Glyph { codepoint, kind, .. } && kind is .Ord && mm_slants(codepoint) && codepoint < 0x80u32 { .Some(codepoint) } else { .None }
+}
+
+/// The part that a part of a formula plays, which decides the space around it.
+priv fn mm_kind(pen: MathPen, id: math.tex.NodeId) -> math.tex.AtomKind {
+    match mm_at(pen, id) {
+        .Glyph { kind, .. } => kind,
+        .Group { kind, .. } => kind,
+        .SizedDelimiter { kind, .. } => kind,
+        .Scripts { base, .. } => mm_kind(pen, base),
+        .Negate { body } => mm_kind(pen, body),
+        .Stack { base, kind, .. } => kind ?? mm_kind(pen, base),
+        .Color { body, .. } => mm_kind(pen, body),
+        .Frac { .. } | .Binom { .. } | .ContinuedFrac { .. } | .Delimited { .. } => .Inner,
+        .ExtensibleArrow { .. } | .Middle { .. } => .Rel,
+        _ => .Ord,
+    }
+}
+
+priv fn mm_is_space(pen: MathPen, id: math.tex.NodeId) -> bool { mm_at(pen, id) is .Space { .. } | .StyleSpace { .. } }
+
+/// Whether `id` is the name of a function, such as `\sin`, whatever stands at it.
+priv fn mm_is_function(pen: MathPen, id: math.tex.NodeId) -> bool {
+    match mm_at(pen, id) {
+        .Group { kind, .. } => kind is .Op,
+        .Scripts { base, .. } => mm_is_function(pen, base),
+        _ => false,
+    }
+}
+
+/// A sign. `tight` leaves no space around it.
+priv fn mm_sign(c: u32, tight: bool, more: str = "") -> str {
+    let arrow = (c >= 0x2190u32 && c <= 0x21ffu32) || (c >= 0x27f0u32 && c <= 0x27ffu32)
+    let still = tight || arrow || c == 0x2223u32 || c == 0x2225u32
+    "<mo${if still { " stretchy=\"false\"" } else { "" }}${if tight { " lspace=\"0em\" rspace=\"0em\"" } else { "" }}$more>${mm_char(c)}</mo>"
+}
+
+priv fn mm_letter(c: u32) -> str {
+    if mm_plain(c) is .Some(plain) { return "<mi>${mm_char(plain)}</mi>" }
+    // TeX slants small Greek letters, but not large ones.
+    if c < 0x80u32 || (c >= 0x391u32 && c <= 0x3a9u32) || c == 0x2207u32 { "<mi mathvariant=\"normal\">${mm_char(c)}</mi>" } else { "<mi>${mm_char(c)}</mi>" }
+}
+
+/// A glyph with the space that its part asks for.
+priv fn mm_glyph(c: u32, kind: math.tex.AtomKind, big: bool, s: MathSize) -> str {
+    if big { return "<mo movablelimits=\"false\">${mm_char(c)}</mo>" }
+    match kind {
+        .Bin | .Rel => mm_sign(c, s.small, " form=\"infix\""),
+        .Punct => "<mo lspace=\"0em\" rspace=\"${if s.small { "0em" } else { mm_em(3i32) }}\">${mm_char(c)}</mo>",
+        .Ord => if mm_is_digit(c) { "<mn>${mm_char(c)}</mn>" } else if mm_is_letter(c) || mm_plain(c) is .Some(_) { mm_letter(c) } else { mm_sign(c, true) },
+        _ => mm_sign(c, true),
+    }
+}
+
+/// One part as exactly one element.
+priv fn mm_arg(mut pen: MathPen, id: math.tex.NodeId, s: MathSize) -> str {
+    match mm_at(pen, id) {
+        .Empty => "<mrow></mrow>",
+        .Row { items } => mm_boxed(mut pen, items, s),
+        .Group { items, kind } => if kind is .Op { mm_function(mut pen, items, s) } else { mm_boxed(mut pen, items, s) },
+        .Space { .. } | .StyleSpace { .. } | .SetStyle { .. } | .SetColor(_) => "<mrow>${mm_node(mut pen, id, s)}</mrow>",
+        _ => mm_node(mut pen, id, s),
+    }
+}
+
+priv fn mm_boxed(mut pen: MathPen, items: math.tex.NodeRange, s: MathSize) -> str {
+    let list = mm_items(pen, items)
+    if list.len() == 1u64 {
+        // `{,}` in a number: a sign on its own in braces has no space.
+        if mm_at(pen, list[0]) is .Glyph { codepoint, kind, is_big_op, .. } { return mm_glyph(codepoint, if kind is .Bin | .Rel | .Punct { math.tex.AtomKind.Open } else { kind }, is_big_op, s) }
+        return mm_arg(mut pen, list[0], s)
+    }
+    "<mrow>${mm_row(mut pen, list, s)}</mrow>"
+}
+
+/// The name of a function in upright letters, or anything else that `\operatorname` was given.
+priv fn mm_function(mut pen: MathPen, items: math.tex.NodeRange, s: MathSize) -> str {
+    let list = mm_items(pen, items)
+    while list.len() == 1u64 {
+        list = match mm_at(pen, list[0]) {
+            .Row { items: inner } => mm_items(pen, inner),
+            .Group { items: inner, .. } => mm_items(pen, inner),
+            _ => break,
+        }
+    }
+    let name = ""
+    for id in list {
+        match mm_at(pen, id) {
+            .Glyph { codepoint, .. } => name.push(mm_char(mm_plain(codepoint) ?? codepoint)),
+            .Space { .. } => name.push("\u{2009}"),
+            _ => return "<mrow>${mm_row(mut pen, list, s)}</mrow>",
+        }
+    }
+    "<mi${if name.len() == 1u64 { " mathvariant=\"normal\"" } else { "" }}>$name</mi>"
+}
+
+priv fn mm_node(mut pen: MathPen, id: math.tex.NodeId, s: MathSize) -> str {
+    match mm_at(pen, id) {
+        .Empty => "<mrow></mrow>",
+        .Glyph { codepoint, kind, is_big_op, .. } => mm_glyph(codepoint, kind, is_big_op, s),
+        .Space { mu } => mm_space(mu),
+        .StyleSpace { display_mu, other_mu } => mm_space(if s.display { display_mu } else { other_mu }),
+        .Row { items } => mm_row(mut pen, mm_items(pen, items), s),
+        .Group { .. } => mm_arg(mut pen, id, s),
+        .TextRun { span } => "<mtext>${escape_html(mm_text(pen, span)).replace(" ", "\u{a0}")}</mtext>",
+        .SetStyle { .. } | .SetColor(_) => "",
+        .Scripts { .. } => mm_scripts(mut pen, id, "", s),
+        .Frac { num, den } => mm_fraction(mut pen, num, den, "", s),
+        .Binom { num, den } => "<mrow>${mm_fence(0x28u32, "prefix")}${mm_fraction(mut pen, num, den, " linethickness=\"0\"", s)}${mm_fence(0x29u32, "postfix")}</mrow>",
+        .ContinuedFrac { num, den, align } => {
+            let own = MathSize { display: true, small: false }
+            let side = match align { .Center => "", .Left => " class=\"formula-left\"", .Right => " class=\"formula-right\"" }
+            "<mfrac$side><mstyle displaystyle=\"true\" scriptlevel=\"0\">${mm_node(mut pen, num, own)}</mstyle><mstyle displaystyle=\"true\" scriptlevel=\"0\">${mm_node(mut pen, den, own)}</mstyle></mfrac>"
+        },
+        .Stack { base, annotation, position, .. } => {
+            let name = if position is .Over { "mover" } else { "munder" }
+            "<$name>${mm_arg(mut pen, base, s)}${mm_arg(mut pen, annotation, s.smaller())}</$name>"
+        },
+        .Negate { body } => mm_negated(mut pen, body, s),
+        .Sqrt { degree, body } => if degree is .Some(n) { "<mroot>${mm_arg(mut pen, body, s)}${mm_arg(mut pen, n, s.smaller())}</mroot>" } else { "<msqrt>${mm_node(mut pen, body, s)}</msqrt>" },
+        .Delimited { left, right, body } => "<mrow>${mm_fence(left, "prefix")}${mm_node(mut pen, body, s)}${mm_fence(right, "postfix")}</mrow>",
+        .Middle { codepoint } => mm_fence(codepoint, "infix"),
+        .SizedDelimiter { codepoint, size, .. } => {
+            let high = match size { .Big => "1.2em", .Large => "1.8em", .Larger => "2.4em", .Largest => "3em" }
+            if codepoint == 0u32 { "" } else { "<mo stretchy=\"true\" symmetric=\"true\" minsize=\"$high\" maxsize=\"$high\" lspace=\"0em\" rspace=\"0em\">${mm_char(codepoint)}</mo>" }
+        },
+        .Accent { kind, body } => mm_accent(mut pen, kind, body, s),
+        .ExtensibleArrow { direction, above, below } => {
+            let arrow = "<mo stretchy=\"true\" lspace=\"0em\" rspace=\"0em\">${if direction is .Left { "←" } else { "→" }}</mo>"
+            let pad = mm_space(6i32)
+            let over = "<mrow>$pad${mm_node(mut pen, above, s.smaller())}$pad</mrow>"
+            let all = if below is .Some(b) { "<munderover>$arrow<mrow>$pad${mm_node(mut pen, b, s.smaller())}$pad</mrow>$over</munderover>" } else { "<mover>$arrow$over</mover>" }
+            "<mrow>${mm_space(5i32)}$all${mm_space(5i32)}</mrow>"
+        },
+        .Phantom { kind, body } => {
+            let ghost = "<mphantom>${mm_node(mut pen, body, s)}</mphantom>"
+            match kind { .Full => ghost, .Horizontal => "<mpadded height=\"0\" depth=\"0\">$ghost</mpadded>", .Vertical => "<mpadded width=\"0\">$ghost</mpadded>" }
+        },
+        .Boxed { body } => "<mrow class=\"formula-box\">${mm_node(mut pen, body, s)}</mrow>",
+        .Cancel { kind, body } => "<mrow class=\"formula-${match kind { .Up => "up", .Down => "down", .Cross => "cross" }}\">${mm_node(mut pen, body, s)}</mrow>",
+        .Color { color, body } => "<mrow mathcolor=\"${mm_color(color)}\">${mm_node(mut pen, body, s)}</mrow>",
+        .Matrix { .. } => mm_matrix(mut pen, id, s),
+    }
+}
+
+priv fn mm_color(c: math.tex.Color) -> str {
+    let digits = "0123456789abcdef"
+    let out = "#"
+    for part in [c.r, c.g, c.b, c.a] {
+        let hi = (part >> 4u8).to_u64()
+        let lo = (part & 15u8).to_u64()
+        out.push(digits[hi..hi + 1u64])
+        out.push(digits[lo..lo + 1u64])
+    }
+    if out.ends_with("ff") { out[0u64..7u64].clone() } else { out }
+}
+
+priv fn mm_fence(c: u32, form: str) -> str { if c == 0u32 { "" } else { "<mo stretchy=\"true\" form=\"$form\">${mm_char(c)}</mo>" } }
+
+priv fn mm_fraction(mut pen: MathPen, num: math.tex.NodeId, den: math.tex.NodeId, more: str, s: MathSize) -> str {
+    let inner = MathSize { display: false, small: s.small || !s.display }
+    "<mfrac$more>${mm_arg(mut pen, num, inner)}${mm_arg(mut pen, den, inner)}</mfrac>"
+}
+
+/// What stands below and above `id`. `lead` are the digits before it that belong to the same number.
+priv fn mm_scripts(mut pen: MathPen, id: math.tex.NodeId, lead: str, s: MathSize) -> str {
+    let .Scripts { base, sub, sup, limits } = mm_at(pen, id) else { return "" }
+    let around = match limits { .Limits => true, .NoLimits => false, .Auto => s.display }
+    let first = if lead.is_empty() { mm_arg(mut pen, base, s) } else { "<mn>$lead${mm_char(mm_digit(pen, base) ?? 0x30u32)}</mn>" }
+    let low = if sub is .Some(n) { mm_arg(mut pen, n, s.smaller()) } else { "" }
+    let high = if sup is .Some(n) { mm_arg(mut pen, n, s.smaller()) } else { "" }
+    let name = match (sub.is_some(), sup.is_some()) {
+        (true, true) => if around { "munderover" } else { "msubsup" },
+        (true, false) => if around { "munder" } else { "msub" },
+        (false, true) => if around { "mover" } else { "msup" },
+        _ => return first,
+    }
+    "<$name>$first$low$high</$name>"
+}
+
+/// A sign with a stroke through it. Many have a letter of their own.
+priv fn mm_negated(mut pen: MathPen, body: math.tex.NodeId, s: MathSize) -> str {
+    let id = body
+    loop {
+        let items = match mm_at(pen, id) { .Row { items } => items, .Group { items, .. } => items, _ => break }
+        if items.len != 1u32 { break }
+        id = mm_items(pen, items)[0]
+    }
+    let .Glyph { codepoint: c, kind, .. } = mm_at(pen, id) else {
+        if pen.problem.is_empty() { pen.problem = "`\\not` needs one sign behind it, such as `\\not=`" }
+        return ""
+    }
+    let pairs: [(u32, u32); 22] = [(0x3d, 0x2260), (0x3c, 0x226e), (0x3e, 0x226f), (0x2208, 0x2209), (0x220b, 0x220c), (0x2203, 0x2204), (0x2223, 0x2224), (0x2225, 0x2226), (0x223c, 0x2241), (0x2243, 0x2244), (0x2245, 0x2247), (0x2248, 0x2249), (0x2261, 0x2262), (0x2264, 0x2270), (0x2265, 0x2271), (0x2282, 0x2284), (0x2283, 0x2285), (0x2286, 0x2288), (0x2287, 0x2289), (0x22a2, 0x22ac), (0x22a8, 0x22ad), (0x2194, 0x21ae)]
+    for (plain, struck) in pairs { if plain == c { return mm_glyph(struck, kind, false, s) } }
+    let sign = mm_char(mm_plain(c) ?? c)
+    "<mo stretchy=\"false\">$sign\u{338}</mo>"
+}
+
+priv fn mm_accent(mut pen: MathPen, kind: math.tex.AccentKind, body: math.tex.NodeId, s: MathSize) -> str {
+    let (sign, wide, below) = match kind {
+        .Hat => ("^", false, false),
+        .WideHat => ("\u{302}", true, false),
+        .Bar => ("‾", true, false),
+        .Vec => ("→", false, false),
+        .Tilde => ("~", false, false),
+        .WideTilde => ("\u{303}", true, false),
+        .Dot => ("˙", false, false),
+        .Ddot => ("¨", false, false),
+        .Acute => ("´", false, false),
+        .Grave => ("`", false, false),
+        .Breve => ("˘", false, false),
+        .Check => ("ˇ", false, false),
+        .Ring => ("˚", false, false),
+        .Underline => ("_", true, true),
+        .Overbrace => ("⏞", true, false),
+        .Underbrace => ("⏟", true, true),
+    }
+    let mark = "<mo stretchy=\"$wide\">$sign</mo>"
+    let inner = mm_arg(mut pen, body, s)
+    if below { "<munder accentunder=\"true\">$inner$mark</munder>" } else { "<mover accent=\"true\">$inner$mark</mover>" }
+}
+
+/// The parts of a row, with digits as numbers and the space that TeX has around signs and functions.
+priv fn mm_row(mut pen: MathPen, list: [math.tex.NodeId], s: MathSize) -> str {
+    let out = ""
+    // What stands before, when it has something to do with space.
+    let before: Option<math.tex.AtomKind> = .None
+    let i: u64 = 0u64
+    while i < list.len() {
+        let id = list[i]
+        if mm_at(pen, id) is .SetStyle { style } {
+            let (next, level) = match style {
+                .Display => (MathSize { display: true, small: false }, 0u64),
+                .Text => (MathSize { display: false, small: false }, 0u64),
+                .Script => (MathSize { display: false, small: true }, 1u64),
+                .ScriptScript => (MathSize { display: false, small: true }, 2u64),
+            }
+            out.push("<mstyle displaystyle=\"${next.display}\" scriptlevel=\"$level\">${mm_row(mut pen, list[i + 1u64..list.len()], next)}</mstyle>")
+            return out
+        }
+        if mm_at(pen, id) is .SetColor(color) {
+            out.push("<mrow mathcolor=\"${mm_color(color)}\">${mm_row(mut pen, list[i + 1u64..list.len()], s)}</mrow>")
+            return out
+        }
+        if mm_is_space(pen, id) {
+            out.push(mm_node(mut pen, id, s))
+            i += 1u64
+            continue
+        }
+        // A number, also one with a point in it, or one that ends with a power.
+        if mm_digit(pen, id) is .Some(_) {
+            let number = ""
+            let k = i
+            while k < list.len() {
+                if mm_digit(pen, list[k]) is .Some(c) { number.push(mm_char(c)) } else if mm_at(pen, list[k]) is .Glyph { codepoint, .. } && codepoint == 0x2eu32 && k + 1u64 < list.len() && mm_digit(pen, list[k + 1u64]) is .Some(_) { number.push(".") } else { break }
+                k += 1u64
+            }
+            if k < list.len() && mm_at(pen, list[k]) is .Scripts { base, .. } && mm_digit(pen, base) is .Some(_) {
+                out.push(mm_scripts(mut pen, list[k], number, s))
+                k += 1u64
+            } else { out.push("<mn>$number</mn>") }
+            i = k
+            before = .Some(.Ord)
+            continue
+        }
+        if mm_upright(pen, id) is .Some(_) && i + 1u64 < list.len() && mm_upright(pen, list[i + 1u64]) is .Some(_) {
+            let word = ""
+            while i < list.len() && mm_upright(pen, list[i]) is .Some(c) {
+                word.push(mm_char(c))
+                i += 1u64
+            }
+            out.push("<mi>$word</mi>")
+            before = .Some(.Ord)
+            continue
+        }
+        let kind = mm_kind(pen, id)
+        let next = i + 1u64
+        while next < list.len() && (mm_is_space(pen, list[next]) || mm_at(pen, list[next]) is .SetStyle { .. } | .SetColor(_)) { next += 1u64 }
+        let after: Option<math.tex.AtomKind> = if next < list.len() { .Some(mm_kind(pen, list[next])) } else { .None }
+        let gap = mm_space(3i32)
+        if mm_is_function(pen, id) {
+            if before is .Some(b) && b is .Ord | .Close | .Inner { out.push(gap) }
+            out.push(mm_node(mut pen, id, s))
+            if after is .Some(a) && a is .Ord | .Op | .Inner { out.push(gap) }
+            before = .Some(.Op)
+        } else if kind is .Bin && ((before is .None) || (before is .Some(b) && b is .Bin | .Op | .Rel | .Open | .Punct) || (after is .None) || (after is .Some(a) && a is .Rel | .Close | .Punct)) {
+            // `-1`: no sign between two things.
+            out.push(if mm_at(pen, id) is .Glyph { codepoint, .. } { mm_sign(codepoint, true, " form=\"prefix\"") } else { mm_node(mut pen, id, s) })
+            before = .Some(.Ord)
+        } else {
+            // A word between two things, as in `a \bmod b`. A sign brings its own space.
+            let word = kind is .Bin | .Rel && !(mm_at(pen, id) is .Glyph { .. } | .Scripts { .. } | .Negate { .. } | .Stack { .. } | .ExtensibleArrow { .. } | .Middle { .. }) && !s.small
+            if word { out.push(mm_space(4i32)) }
+            out.push(mm_node(mut pen, id, s))
+            if word { out.push(mm_space(4i32)) }
+            before = .Some(kind)
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn mm_length(d: math.tex.Node.Dimension) -> str {
+    let unit = match d.unit {
+        .Point | .BigPoint => "pt", .Pica => "pc", .Inch => "in", .Centimeter => "cm", .Millimeter => "mm", .Pixel => "px", .Em | .MathUnit => "em", .Ex => "ex",
+    }
+    let value = if d.unit is .MathUnit { d.value / 18.0f32 } else { d.value }
+    "$value$unit"
+}
+
+/// The class for one line, or for two or more, beside a cell.
+priv fn mm_line(side: str, count: u64) -> str { if count == 0u64 { "" } else if count == 1u64 { " formula-line-$side" } else { " formula-lines-$side" } }
+
+priv fn mm_matrix(mut pen: MathPen, id: math.tex.NodeId, s: MathSize) -> str {
+    let .Matrix { kind, rows, cols, cells, table } = mm_at(pen, id) else { return "" }
+    let list = mm_items(pen, cells)
+    let layout = if table is .Some(t) { pen.doc.tables[t.to_u64()] } else { math.tex.MathDoc.TableLayout {} }
+    let inner = match kind {
+        .Aligned | .Gathered => MathSize { display: true, small: false },
+        .Small | .Substack => s.smaller(),
+        _ => MathSize { display: false, small: s.small },
+    }
+    // For `array`: how each column stands, and the lines beside it.
+    let sides: Vec<str> = Vec.new()
+    let lines: Vec<str> = Vec.new()
+    let rules: u64 = 0u64
+    for k in 0u64..layout.columns.len.to_u64() {
+        match pen.doc.columns[layout.columns.start.to_u64() + k] {
+            .Column { align } => {
+                sides.push(match align { .Left => " formula-left", .Right => " formula-right", .Center => "" })
+                lines.push(mm_line("before", rules))
+                rules = 0u64
+            },
+            .Rule => if sides.is_empty() { rules += 1u64 } else {
+                let last = sides.len() - 1u64
+                lines[last] = if lines[last].ends_with("-after") { lines[last].replace("line-after", "lines-after") } else { "${lines[last]} formula-line-after" }
+            },
+        }
+    }
+    // How many lines are drawn above each row, and below the last one.
+    let drawn: Vec<u64> = Vec.new()
+    for r in 0u64..rows.to_u64() + 1u64 { drawn.push(if r < layout.row_rules.len.to_u64() { pen.doc.row_rules[layout.row_rules.start.to_u64() + r].to_u64() } else { 0u64 }) }
+    let gaps: Vec<str> = Vec.new()
+    for r in 0u64..layout.row_gaps.len.to_u64() {
+        let d = pen.doc.row_gaps[layout.row_gaps.start.to_u64() + r]
+        if d.value < 0.0f32 && pen.problem.is_empty() { pen.problem = "redpen can't move rows closer together, as `\\\\[-1em]` asks" }
+        gaps.push(if d.value > 0.0f32 { "<mspace depth=\"${mm_length(d)}\"></mspace>" } else { "" })
+    }
+    let out = "<mtable${if inner.display { " displaystyle=\"true\"" } else { "" }} class=\"formula-${match kind { .Aligned => "aligned", .Small | .Substack => "small", .Cases => "cases", _ => "table" }}\">"
+    for r in 0u64..rows.to_u64() {
+        out.push("<mtr>")
+        for c in 0u64..cols.to_u64() {
+            let side = match kind {
+                .Cases => " formula-left",
+                .Aligned => if c % 2u64 == 0u64 { " formula-right" } else { " formula-left" },
+                .Array => if c < sides.len() { sides[c].clone() } else { "" },
+                _ => match layout.align { .Left => " formula-left", .Right => " formula-right", .Center => "" },
+            }
+            if c < lines.len() { side.push(lines[c]) }
+            side.push(mm_line("above", drawn[r]))
+            if r + 1u64 == rows.to_u64() { side.push(mm_line("below", drawn[r + 1u64])) }
+            let at = r * cols.to_u64() + c
+            let text = if at < list.len() { mm_node(mut pen, list[at], inner) } else { "" }
+            // In `a &= b`, the sign stands between two things.
+            if c == 0u64 && r < gaps.len() { text = "${gaps[r]}$text" }
+            out.push("<mtd${if side.is_empty() { "" } else { " class=\"${side.trim()}\"" }}>$text</mtd>")
+        }
+        out.push("</mtr>")
+    }
+    out.push("</mtable>")
+    if kind is .Small | .Substack { out = "<mstyle displaystyle=\"false\" scriptlevel=\"1\">$out</mstyle>" }
+    let (open, close) = match kind {
+        .Paren => (0x28u32, 0x29u32), .Bracket => (0x5bu32, 0x5du32), .Brace => (0x7bu32, 0x7du32), .SingleBar => (0x7cu32, 0x7cu32), .DoubleBar => (0x2016u32, 0x2016u32), .Cases => (0x7bu32, 0u32), _ => return out,
+    }
+    "<mrow>${mm_fence(open, "prefix")}$out${mm_fence(close, "postfix")}</mrow>"
+}
+
+/// What is wrong with a formula, in words.
+priv fn math_problem(tex: str, kind: math.tex.ParseErrorKind, offset: u64) -> str {
+    let at = tex.floor_char_boundary(std.num.min(offset, tex.len()))
+    let end = at
+    if tex.matches_at(at, "\\") {
+        end = at + 1u64
+        while end < tex.len() && is_ascii_alpha(tex.byte(end)) { end += 1u64 }
+    }
+    let word = tex[at..end].clone()
+    let rest = tex[at..tex.floor_char_boundary(std.num.min(at + 24u64, tex.len()))].clone().replace("\n", " ")
+    let near = if rest.trim().is_empty() { " at its end" } else { " at `${rest.trim()}`" }
+    match kind {
+        .UnknownCommand => if word.len() > 1u64 { "redpen doesn't know `$word`" } else { "a command that redpen doesn't know$near" },
+        .UnknownEnvironment => "an environment that redpen doesn't know$near",
+        .UnclosedGroup => "a `{` or `[` is not closed$near",
+        .UnmatchedRight => "`\\right` without `\\left`$near",
+        .UnclosedLeft => "`\\left` without `\\right`$near",
+        .InvalidDelimiter => "no bracket where one has to be$near",
+        .DoubleScript => "two exponents or two indexes at one place$near. Put braces around one of them",
+        .MissingArgument | .UnexpectedEof => "something is missing$near",
+        .MismatchedEnvironment => "`\\end` doesn't fit its `\\begin`$near",
+        .UnclosedEnvironment => "`\\begin` without `\\end`$near",
+        .UnexpectedAlignment => "`&` or `\\\\` outside of an environment such as `aligned`$near",
+        .DuplicateTag => "two `\\tag`s$near",
+        .InvalidDimension => "no length that TeX knows$near",
+        .InvalidColumnFormat => "the columns of `array` are made of `l`, `c`, `r` and `|`$near",
+        .InvalidColor => "no color that redpen knows$near",
+        .InputTooLarge | .TooManyTokens | .TooManyNodes | .DepthExceeded | .TooManyMatrixCells | .MacroLimitExceeded => "it is too large",
+        .InvalidUtf8 | .UnexpectedToken | .InvalidMacro => "this can't stand here$near",
+    }
+}
