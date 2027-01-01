@@ -43,6 +43,39 @@ priv fn used_by_nodes(ts: TemplateSet, nodes: Vec<Node>, name: str, mut seen: Se
     most
 }
 
+/// The templates that components are made with, also those that are missing.
+priv fn used_by_components(ts: TemplateSet) -> Set<str> {
+    let used: Set<str> = Set.new()
+    for name in ts.templates.keys_view() { if name.starts_with(COMPONENT_DIR) { add_included(ts, name, mut used) } }
+    used
+}
+
+priv fn add_included(ts: TemplateSet, template: str, mut used: Set<str>) {
+    if !used.insert(template.clone()) { return }
+    let .Some(tpl) = ts.templates.get_view(template) else { return }
+    let parent = tpl.extends.clone() ?? ""
+    if !parent.is_empty() { add_included(ts, parent, mut used) }
+    add_included_by_nodes(ts, tpl.nodes, mut used)
+}
+
+priv fn add_included_by_nodes(ts: TemplateSet, nodes: Vec<Node>, mut used: Set<str>) {
+    for node in nodes {
+        match node {
+            .Include { name, .. } => add_included(ts, name, mut used),
+            .Block { body, .. } => add_included_by_nodes(ts, body, mut used),
+            .If { branches, otherwise } => {
+                for b in branches { add_included_by_nodes(ts, b.body, mut used) }
+                add_included_by_nodes(ts, otherwise, mut used)
+            },
+            .For { body, otherwise, .. } => {
+                add_included_by_nodes(ts, body, mut used)
+                add_included_by_nodes(ts, otherwise, mut used)
+            },
+            .Text(_) | .Output { .. } | .Set { .. } => {},
+        }
+    }
+}
+
 /// The same for a condition, which only asks whether a list has an item.
 priv fn used_by_test(e: Expr, name: str) -> u64 {
     match e {

@@ -596,7 +596,10 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.C
     }
     // Component output is part of the parsed documents.
     let old = base.clone()
-    for rel in changed_files(base.templates, p.seen.templates) { if rel.starts_with(COMPONENT_DIR) { old = no_files() } }
+    if !reuse_templates {
+        let used = used_by_components(ts)
+        for rel in changed_files(base.templates, p.seen.templates) { if rel.starts_with(COMPONENT_DIR) || used.contains(rel) { old = no_files() } }
+    }
     let parsed: Vec<Doc> = Vec.new()
     let left_out: Vec<str> = Vec.new()
     for place in site_places(p.cfg) {
@@ -612,7 +615,8 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.C
         return .Some(message.clone())
     }
 
-    let same = !due && reuse_templates && left_out.is_empty() && same_names(base, p.seen) && base.apis == p.seen.apis && !parsed.any(|d| starts_api(p, d))
+    // A problem that was found earlier may be gone now, so the whole site is looked at again.
+    let same = p.conflict is .None && !due && reuse_templates && left_out.is_empty() && same_names(base, p.seen) && base.apis == p.seen.apis && !parsed.any(|d| starts_api(p, d))
     if same { link_files(loaded_files(p.site), p.cfg, ts, mut parsed) }
     if same && swap_bodies(mut p, parsed) {
         p.site.ts = ts
@@ -621,9 +625,8 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.C
         p.cache_bytes = 0u64
         // The page of tags is the one output that depends on the text of pages.
         let had = Preview.has_output(p, "${p.cfg.tags_path}/index.html")
-        // What was wrong may have been in the text that is new now.
-        if p.conflict.is_some() || (had || docs_link_tags(parsed)) && has_tags_page(p.site) != had || tags_changed_there(p) { return site_error(mut p) }
-        return .None
+        if (had || docs_link_tags(parsed)) && has_tags_page(p.site) != had || tags_changed_there(p) { return site_error(mut p) }
+        return p.conflict.clone()
     }
 
     let pool: Map<str, Doc> = Map.new()
