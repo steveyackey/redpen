@@ -103,4 +103,6 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy site/public --project-name=redpen-docs --branch=main
+          # From here, so that it finds functions/, the API of the live example.
+          workingDirectory: site
+          command: pages deploy public --project-name=redpen-docs --branch=main

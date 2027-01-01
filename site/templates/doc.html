@@ -24,7 +24,7 @@
     {% endif %}
     <a class="doc-release" href="https://github.com/steveyackey/redpen/releases/tag/v{{ site.redpen }}" rel="noopener">For redpen {{ site.redpen }}</a>
     </div>
-    <div class="{% if page.has_toc %}doc-grid{% endif %}">
+    <div class="{% if page.has_toc %}doc-grid{% if page.toc_short %} toc-short{% endif %}{% endif %}">
       <article class="doc">
         <header class="doc-header">
           <h1>{{ page.title }}</h1>
@@ -37,7 +37,7 @@
         <footer class="doc-footer">
           <div class="doc-footer-links">
             {% if page.updated %}<span>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></span>{% endif %}
-            <a href="https://github.com/steveyackey/redpen/edit/main/site/content/docs/{{ page.source }}" rel="noopener">Edit on GitHub</a>
+            {% if page.source | replace(".md", "") != page.source %}<a href="https://github.com/steveyackey/redpen/edit/main/site/content/docs/{{ page.source }}" rel="noopener">Edit on GitHub</a>{% endif %}
           </div>
         </footer>
       </article>

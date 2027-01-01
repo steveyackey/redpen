@@ -28,11 +28,6 @@ encode() { # source, name, width
 layout="${LAYOUT:-runaway}"
 for width in 900 1350 1800; do encode "hero-$layout" blog "$width"; done
 for width in 720 1080; do encode hero-phone blog-phone "$width"; done
-# The component form, for the section about the editor: the page and the panel, and closer for phones.
-magick "$work/component.png" -crop 2700x1340+660+0 +repage "$work/component-wide.png"
-magick "$work/component.png" -crop 1290x1340+2070+0 +repage "$work/component-close.png"
-for width in 900 1350; do encode component-wide form "$width"; done
-for width in 720 1080; do encode component-close form-phone "$width"; done
 magick "$work/hero-share.png" -resize 1200x630 -quality 90 site/static/redpen-share-2.jpg
 # The editor without the tilt, for the README.
 magick "$work/editor.png" -resize 1800x "$work/editor-dark.png"

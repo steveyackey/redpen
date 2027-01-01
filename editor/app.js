@@ -122,6 +122,36 @@ const app = {
     this.drawHooks();
   },
 
+  /** The Git branch that the site is on, as the server last told, or null before that. */
+  branch: null,
+  /** How many questions about it in a row got no answer. */
+  lostBranch: 0,
+
+  /** Ask which branch the site is on. Another one than before is said, and so is what is unusual at the start. */
+  async findBranch() {
+    const turn = this.askingBranch = {};
+    let found;
+    try { found = await request('branch'); } catch (error) {
+      if (this.askingBranch !== turn) return;
+      this.lostBranch++;
+      setTimeout(() => { if (this.askingBranch === turn) this.findBranch(); }, this.lostBranch < 5 ? 1000 : 5000);
+      if (this.lostBranch < 5) return;
+      // The old name may be wrong by now.
+      found = { name: 'Branch unknown', about: error.message, lost: true };
+    }
+    if (!found.lost) this.lostBranch = 0;
+    if (this.askingBranch !== turn || JSON.stringify(found) === JSON.stringify(this.branch)) return;
+    const first = !this.branch;
+    const same = this.branch?.name === found.name;
+    this.branch = found;
+    const name = h('span', {}, found.name);
+    $('branch').replaceChildren(icon('branch'), name);
+    $('branch').title = plainWords(found.about) || 'Git branch: ' + found.name;
+    $('branch').hidden = !found.name;
+    // A commit on no branch is no news.
+    if (first ? found.about : !same) toast(found.about ? plainWords(found.about) : found.name ? 'The site is on the Git branch “' + found.name + '” now.' : 'The site is in no Git repository now.');
+  },
+
   /** The line about a hook that failed or can't run, and the one about a page that a hook writes. */
   drawHooks() {
     const { hooks, message, running } = this.hooks;
@@ -2022,10 +2052,11 @@ const listenOutside = () => {
   // The server answers with its version, which catches up on what happened in between.
   events = new EventSource('/_redpen/events');
   // Some proxies hold a stream back until it ends. Ask for the version instead then.
-  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); app.findHooks(); }, 2000); }, 4000);
+  const timer = setTimeout(() => { events?.close(); polling = setInterval(async () => { const response = await fetch('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); app.findHooks(); app.findBranch(); }, 2000); }, 4000);
   polling = timer;
-  events.addEventListener('ready', () => { clearTimeout(timer); app.findHooks(); });
+  events.addEventListener('ready', () => { clearTimeout(timer); app.findHooks(); app.findBranch(); });
   events.addEventListener('hooks', () => app.findHooks());
+  events.addEventListener('branch', () => app.findBranch());
   events.addEventListener('reload', outside);
   events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
 };

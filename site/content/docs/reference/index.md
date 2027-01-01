@@ -23,6 +23,7 @@ These pages list exactly what redpen accepts and what it writes. Use them when y
 | [Outputs](outputs.md) | Every generated path, manifest pruning rules, link rewriting |
 | [Audit](audit.md) | What `redpen audit` checks and its JSON report |
 | [Releases](releases.md) | The release pull request, binary assets, Cachix, updating |
+| [Changelog](changelog.md) | What changed in each release |
 
 ## Conventions
 

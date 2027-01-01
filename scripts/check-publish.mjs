@@ -53,6 +53,40 @@ try {
   await settled("content/posts/one.md");
   await sleep(300);
   expect("no button for a page that is published", await run(`return ${publish}.hidden`), true);
+
+  // ---- The branch, which shows without an approval ------------------------------------------------------
+  const branch = (name, about) => until("the branch " + name, `const b = document.querySelector("#branch"); return b.checkVisibility() && b.textContent === ${JSON.stringify(name)} && b.title.includes(${JSON.stringify(about ?? "Git branch: " + name)})`);
+  await branch("main");
+  expect("no message about the branch at the start", await run('return document.querySelector("#toasts").textContent'), "");
+  const long = "feature/" + "a-long-name-".repeat(8) + "x";
+  git(site, "switch", "--quiet", "--create", long);
+  await branch(long);
+  await toast("The site is on the Git branch “" + long + "” now.");
+  expect("a long name leaves the button in its place", await run('const r = document.querySelector("#new").getBoundingClientRect(), s = document.querySelector("#sidebar").getBoundingClientRect(), b = document.querySelector("#branch").getBoundingClientRect(); return r.right <= s.right && b.right <= r.left && b.bottom <= document.querySelector("#filter").getBoundingClientRect().top'), true);
+  git(site, "switch", "--quiet", "--detach");
+  await branch("No branch", "on no branch");
+  const told = () => run('return [...document.querySelectorAll("#toasts .toast")].filter((one) => one.textContent.includes("on no branch")).length');
+  await until("a message about it", 'return document.querySelector("#toasts").textContent.includes("on no branch")');
+  git(site, "commit", "--quiet", "--allow-empty", "--message", "on no branch");
+  await branch("No branch", git(site, "rev-parse", "HEAD").slice(0, 7));
+  expect("messages for another commit on no branch", await told() <= 1, true);
+  // The question after a switch gets lost once.
+  await run('window.kept = fetch; window.fetch = (url, ...more) => { if (!String(url).includes("/api/branch")) return kept(url, ...more); window.fetch = kept; return Promise.reject(new Error("lost")); }');
+  git(site, "switch", "--quiet", "main");
+  await branch("main");
+  // Every question gets lost for a while.
+  await run('window.fetch = (url, ...more) => String(url).includes("/api/branch") ? Promise.reject(new Error("lost")) : kept(url, ...more)');
+  git(site, "switch", "--quiet", long);
+  await until("the old name is taken back", 'return document.querySelector("#branch").textContent === "Branch unknown"', 12000);
+  await run("window.fetch = kept");
+  await until("the new name comes by itself", `return document.querySelector("#branch").textContent === ${JSON.stringify(long)}`, 10000);
+  git(site, "switch", "--quiet", "main");
+  await branch("main");
+  fs.renameSync(path.join(site, ".git"), path.join(work, "moved"));
+  await until("nothing outside of a repository", 'return !document.querySelector("#branch").checkVisibility()');
+  fs.renameSync(path.join(work, "moved"), path.join(site, ".git"));
+  await branch("main");
+  git(site, "branch", "--quiet", "--delete", "--force", long);
   await stop();
   const asked = await answer("n");
   expect("the question names the place", [site, "main", online].every((one) => asked.includes(one)), true);

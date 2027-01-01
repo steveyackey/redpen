@@ -81,6 +81,8 @@ try {
         const e = document.activeElement;
         if (!e || e === document.body) return "end";
         if (e.tagName === "IFRAME" || e.id === "source") return "skip";
+        // The buttons in a video are the browser's own, with its own ring. The video itself is a stop too, and is checked.
+        if (e.tagName === "VIDEO" && !e.matches(":focus-visible")) return "skip";
         const name = e.tagName.toLowerCase() + (e.id ? "#" + e.id : "." + e.classList[0]) + ' "' + (e.getAttribute("aria-label") || e.textContent).trim().slice(0, 24) + '"';
         const box = e.getBoundingClientRect(), style = getComputedStyle(e);
         const ring = [style, getComputedStyle(e.closest(".chips, form, #tools") ?? e)].some((s) => (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2 && !/, 0\\)$|transparent/.test(s.outlineColor)) || (s.boxShadow !== "none" && e.matches("input")));
