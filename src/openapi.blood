@@ -394,16 +394,19 @@ priv fn find_secrets(mut s: Spec) -> bool {
     let names: Set<str> = Set.new()
     for id in maps { for (name, node) in s.pairs_at(id, "properties") { if hide[node.idx.to_u64()] { names.insert(name.clone()) } } }
     s.mixed = s.mixed_nodes(maps, inside, hide)
-    // Fields that only internal types have go from examples too.
-    let fields: Vec<(yaml.NodeId, str)> = Vec.new()
-    for id in maps { for (name, _) in s.pairs_at(id, "properties") { fields.push((id, name.clone())) } }
+    // Fields that only internal types have go from examples too. Those of a hidden endpoint say nothing about
+    // examples elsewhere.
+    let own: Set<str> = Set.new()
+    for name in s.types.keys_view() {
+        let node = s.types.lookup(name) ?? continue
+        if !hide[node.idx.to_u64()] { continue }
+        for (field, _) in s.pairs_at(node, "properties") { own.insert(field.clone()) }
+        for part in s.items_at(node, "allOf") { for (field, _) in s.pairs_at(part, "properties") { own.insert(field.clone()) } }
+    }
     s.hide = hide
     let ignored: Vec<(yaml.NodeId, yaml.NodeId)> = Vec.new()
-    let open: Set<u32> = Set.new()
-    for id in s.telling_maps(mut ignored) { open.insert(id.idx) }
-    let shown: Set<str> = Set.new()
-    for (id, name) in fields { if open.contains(id.idx) && !names.contains(name) { shown.insert(name.clone()) } }
-    for (id, name) in fields { if !open.contains(id.idx) && !shown.contains(name) { names.insert(name.clone()) } }
+    for id in s.telling_maps(mut ignored) { for (field, _) in s.pairs_at(id, "properties") { let _ = own.remove(field) } }
+    for field in own.items_view() { names.insert(field.clone()) }
     s.secrets = names
     found
 }
@@ -448,19 +451,19 @@ fn Spec.mixed_nodes(s: Spec, maps: Vec<yaml.NodeId>, inside: Vec<(yaml.NodeId, y
 }
 
 /// Whether `id` is marked `x-internal`, or what it refers to, or all that it can be.
-fn Spec.internal_node(s: Spec, id: yaml.NodeId, depth: u64 = 0u64) -> bool {
+fn Spec.internal_node(s: Spec, id: yaml.NodeId, depth: u64 = 0u64, lists: u64 = 0u64) -> bool {
     if s.flag(id, "x-internal") { return true }
     let ignored: Vec<str> = Vec.new()
     let (at, _) = s.follow(id, mut ignored)
     if s.flag(at, "x-internal") { return true }
+    if s.at(at, "items") is .Some(item) && s.is_map(item) { return lists < REF_HOPS && s.internal_node(item, depth, lists + 1u64) }
     if depth >= 4u64 { return false }
-    if s.at(at, "items") is .Some(item) && s.is_map(item) { return s.internal_node(item, depth + 1u64) }
     if s.at(at, "properties") is .Some(_) { return false }
     // A type is often put in one of these alone, to say more about it.
     for key in ["allOf", "oneOf", "anyOf"] {
         let parts = s.items_at(at, key).filter(|one| s.text(one, "type") != "null")
         if parts.is_empty() { continue }
-        return for one in parts { if !s.internal_node(one, depth + 1u64) { break false } } else { true }
+        return for one in parts { if !s.internal_node(one, depth + 1u64, lists) { break false } } else { true }
     }
     false
 }

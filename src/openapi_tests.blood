@@ -239,6 +239,8 @@ const HUSHED: Vec<(str, str)> = [
     ("type or null", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {hush: {anyOf: [{$$ref: '#/components/schemas/HushType'}, {type: 'null'}]}}}}}}}}"),
     ("field of a type below another key", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/x-shared/Planet'}}}}}}"),
     ("field of a type in an example", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/x-shared/example/Moon'}}}}}}"),
+    ("default that names a field", "get: {operationId: open, parameters: [{name: q, in: query, schema: {type: string, default: 'hushField=1'}}]}"),
+    ("list of lists", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: array, items: {type: array, items: {type: array, items: {type: array, items: {type: array, items: {type: array, items: {$$ref: '#/components/schemas/HushType'}}}}}}}, example: [[[[[[{fine: hush}]]]]]]}}}}}"),
     ("example of an entry", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/components/schemas/Open'}, examples: {a: {x-internal: true, value: hush}}}}}}}"),
     ("path in another place", "$$ref: '#/components/pathItems/Hush'\n    x-internal: true"),
 ]
@@ -278,6 +280,9 @@ test "openapi: an example never has the fields of an internal type, wherever it 
     let r = ApiReader.new()
     assert s.endpoint_page(s.ops[0], api_place(s, "/api/", Map.new()), mut r).markdown.contains("\"p\": \"mine\"")
     assert s.secrets.contains("k") && !s.secrets.contains("p")
+    // What stands in a hidden endpoint takes nothing from the others.
+    let other = spec_of("openapi: 3.1.0\npaths:\n  /a: {get: {responses: {'200': {description: x, content: {application/json: {schema: {type: object}, example: {status: ok, n: 1}}}}}}}\n  /b: {post: {x-internal: true, requestBody: {content: {application/json: {schema: {type: object, properties: {status: {type: string}}}}}}}}\n")
+    assert other.endpoint_page(other.ops[0], api_place(other, "/api/", Map.new()), mut r).markdown.contains("\"status\": \"ok\"")
 }
 
 test "openapi: a field with the name `items` or `schema` hides only itself" {

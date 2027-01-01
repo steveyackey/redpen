@@ -184,7 +184,7 @@ fn Spec.field(s: Spec, name: str, id: yaml.NodeId, required: bool, mut r: ApiRea
     if is_true(s.part_text(shape, "deprecated")) { out.marks.push("api_deprecated") }
     if is_true(s.part_text(shape, "readOnly")) { out.marks.push("api_read_only") }
     if is_true(s.part_text(shape, "writeOnly")) { out.marks.push("api_write_only") }
-    if s.part_node(shape, "default") is .Some(value) { out.default = s.shown_value(value) }
+    if s.part_node(shape, "default") is .Some(value) && !s.tells(s.scalar(value)) { out.default = s.shown_value(value) }
     let holder = s.values_of(shape, mut r)
     for value in holder {
         if out.values.len() == FIELD_VALUES {
