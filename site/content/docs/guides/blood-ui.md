@@ -71,7 +71,7 @@ This was tried on Linux in Chromium. It was not tried on a Mac, on Windows, or i
        - blood run blood_ui.main
    ```
 
-4. Put the tag from above on a page, and run `redpen serve`. The first run takes about half a minute. After that, only a change to the Blood files takes more than a moment.
+4. Put the tag from above on a page, and run `redpen build --hooks` once. It takes about half a minute, and makes files that `redpen serve` needs from the start. Then run `redpen serve`. After that, only a change to the Blood files takes more than a moment.
 
 {{< /steps >}}
 
@@ -82,7 +82,7 @@ static/blood-ui/
 templates/partials/blood-ui.html
 ```
 
-`redpen check` doesn't run hooks, so in a fresh copy of the site run `redpen build --hooks` before it.
+In a fresh copy of the site, run `redpen build --hooks` first here too, before `redpen serve`, `redpen edit`, or `redpen check`.
 
 ## A block
 
