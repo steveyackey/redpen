@@ -46,6 +46,8 @@ pub struct SiteConfig {
     pub fingerprint: bool
     /// Pages load static files by their plain addresses, because `fingerprint: false` is written down.
     pub plain_addresses: bool
+    /// Make smaller copies of wide images for phones.
+    pub phone_images: bool
     pub toc: bool
     pub allow_raw_html: bool
     pub hooks: Hooks
@@ -113,6 +115,7 @@ pub fn default_config() -> SiteConfig {
         allowed_scripts: Vec.new(),
         fingerprint: false,
         plain_addresses: false,
+        phone_images: true,
         toc: true,
         allow_raw_html: false,
         hooks: no_hooks(),
@@ -181,6 +184,7 @@ pub fn load_config(root: str) -> SiteConfig needs { std.sys.Fs } fails { std.sys
     cfg.allowed_scripts = value_string_list(raw, "allowed_scripts")
     cfg.fingerprint = value_bool_or(raw, "fingerprint", false)
     cfg.plain_addresses = !value_bool_or(raw, "fingerprint", true)
+    cfg.phone_images = value_bool_or(raw, "phone_images", true)
     cfg.toc = value_bool_or(raw, "toc", true)
     cfg.allow_raw_html = value_bool_or(raw, "allow_raw_html", false)
     cfg.raw = raw
