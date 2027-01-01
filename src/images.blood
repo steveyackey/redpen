@@ -58,6 +58,12 @@ priv fn tag_end(html: str, start: u64) -> u64 {
     html.len()
 }
 
+/// Whether what comes after `before` is inside a `<picture>`.
+priv fn ends_in_picture(before: str) -> bool {
+    let open = before.rfind("<picture") ?? return false
+    !before[open..before.len()].contains("</picture")
+}
+
 /// `html` with each plain `<img>` that has smaller copies wrapped in a `<picture>` offering them. `phones`
 /// has the copies for phones, by static file, and `page` says where the addresses in `html` start.
 priv fn with_pictures(move html: str, sources: Map<str, str>, phones: Map<str, PhoneImage> = Map.new(), page: PhonePage = PhonePage { rel: "", at: "" }) -> str {
@@ -74,9 +80,7 @@ priv fn with_pictures(move html: str, sources: Map<str, str>, phones: Map<str, P
         let tag = html[start..end].clone()
         at = end
         let before = html[done..start].clone()
-        let open = before.rfind("<picture") ?? before.len()
-        let inside = open < before.len() && !before[open..before.len()].contains("</picture")
-        if inside || tag.contains(" srcset=") { continue }
+        if ends_in_picture(before) || tag.contains(" srcset=") { continue }
         let from = find_from(tag, 0u64, " src=\"") ?? tag.len()
         if from == tag.len() { continue }
         let to = find_from(tag, from + 6u64, "\"") ?? tag.len()
@@ -167,8 +171,8 @@ priv fn image_file(src: str, page: str, at: str) -> str {
 
 /// `html` with the size of its files on each `<img>` that lacks one, or `None` when nothing changes.
 /// An image with a class or style of its own is left alone: its look is up to the template that
-/// wrote it. `known` holds the sizes of files already read. Every image in `html` goes into `shown`.
-priv fn with_sizes(html: str, page: str, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>, mut shown: Set<str>) -> Option<str> needs { std.sys.Fs } {
+/// wrote it. `known` holds the sizes of files already read.
+priv fn with_sizes(html: str, page: str, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>) -> Option<str> needs { std.sys.Fs } {
     let out = ""
     let done: u64 = 0u64
     let from: u64 = 0u64
@@ -180,13 +184,12 @@ priv fn with_sizes(html: str, page: str, static_dir: str, at: str, mut known: Ma
         let tag = audit_parse_tag(html, start)
         from = tag.next
         if html.byte(tag.next - 1u64) != '>' { break }
-        let file = image_file(attr_text(tag, "src"), page, at)
-        if !file.is_empty() { shown.insert(file.clone()) }
         let own_look = false
         for name in ["class", "id", "style", "srcset", "sizes"] { if audit_find_attr_value(tag.attrs, name).is_some() { own_look = true } }
         let width = attr_text(tag, "width")
         let height = attr_text(tag, "height")
         if own_look || (!width.is_empty() && !height.is_empty()) { continue }
+        let file = image_file(attr_text(tag, "src"), page, at)
         if file.is_empty() { continue }
         if !known.contains(file) {
             let bytes = std.sys.Fs.read("$static_dir/$file") ?? Vec.new()
@@ -218,13 +221,14 @@ const MAX_SIDE: u64 = 1_000_000
 
 priv fn in_proportion(n: u64, to: u64, from: u64) -> u64 { std.num.max(1u64, (n * to + from / 2u64) / from) }
 
-/// Put sizes on the images in the text of `docs`, note the pages that got some in `sized`, and the images in `shown`.
+/// Put sizes on the images in the text of `docs`, note the pages that got some in `sized`, and the images that may get copies for phones in `shown`.
 priv fn size_images(mut docs: Vec<Doc>, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>, mut sized: Set<str>, mut shown: Set<str>) needs { std.sys.Fs } {
     for i in 0..docs.len() {
-        if with_sizes(docs[i].html, docs[i].output_path, static_dir, at, mut known, mut shown) is .Some(html) {
+        if with_sizes(docs[i].html, docs[i].output_path, static_dir, at, mut known) is .Some(html) {
             docs[i].html = html.clone()
             sized.insert(docs[i].output_path.clone())
         }
+        copied_images(docs[i].html, docs[i].output_path, at, mut shown)
     }
     hero_images(docs, at, mut shown)
 }

@@ -134,7 +134,7 @@ The `figure` shortcode loads images lazily by default. See the [CLI reference](.
 
 ### Smaller images for phones
 
-*New in 0.38*
+*New in 0.39*
 
 A phone doesn't need the file that a large screen needs. So `redpen build` makes two smaller copies of each wide image, 828 and 1320 pixels wide, and phones load the one that fits their screen. A photo of 1600 pixels and 124 KB becomes 42 KB or 93 KB. There is nothing to set up, and you keep writing `![Alt](/images/hero.jpg)`.
 

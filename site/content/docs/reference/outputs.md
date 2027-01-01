@@ -93,6 +93,8 @@ Mirror contents:
 | `_assets/page.HASH.js`, `_assets/search.HASH.js`, `_assets/search-index.HASH.json` | `page_script: true` | The page script, the search code, and the index it reads |
 | `_assets/playground.HASH.js` | `playground: true` on the page of [an API](../guides/api-docs.md#let-readers-try-it) | The script of "Try it". Only the pages of that API's endpoints load it. New in 0.37 |
 | `_assets/NAME.HASH.EXT` | `fingerprint: true` | Copies of the stylesheets, icons, and images that pages load |
+| `_assets/NAME-828.HASH.EXT`, `_assets/NAME-1320.HASH.EXT` | `phone_images` is not `false`, and a page shows an image wider than that | [Smaller copies for phones](../guides/performance.md#smaller-images-for-phones). New in 0.39 |
+| `.redpen-images.txt` | the same | The sizes of these copies, so that the next build doesn't make them again. It may be deleted. New in 0.39 |
 
 Exclusions and ordering:
 

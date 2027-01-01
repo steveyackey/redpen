@@ -67,7 +67,7 @@ updated: "2026-12-30"
 | `page_script` | `false` | Add the page script: instant search in a panel and copy buttons. See [Search on every page](../guides/search.md#search-on-every-page) |
 | `allowed_scripts` | `[]` | Scripts of your own that `redpen audit` accepts: files as `/js/tabs.js`, or full `https://` addresses. See [Allow your own scripts](audit.md#allow-your-own-scripts) |
 | `fingerprint` | not set | By default, pages load static files with a version, such as `/style.css?v=726a6ec954`. `true` loads them under content-hashed names in `/_assets/`, `false` by their plain addresses, as sites without this setting did before 0.27. See [Caching](../guides/performance.md#caching) |
-| `phone_images` | `true` | Make smaller copies of wide images for phones. See [Smaller images for phones](../guides/performance.md#smaller-images-for-phones). New in 0.38 |
+| `phone_images` | `true` | Make smaller copies of wide images for phones. See [Smaller images for phones](../guides/performance.md#smaller-images-for-phones). New in 0.39 |
 | `sitemap` | `true` | Write `sitemap.xml` |
 | `robots` | `true` | Write `robots.txt` |
 | `llms` | `true` | Write `llms.txt`, `llms-full.txt`, `llms-small.txt`, and per-section docs bundles |

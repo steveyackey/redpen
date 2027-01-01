@@ -225,7 +225,7 @@ test "phone images: only what redpen adds is new in a page, across seeds (N1, N7
     offered.insert("/i/b.png", "<source srcset=\"/i/b.webp\" type=\"image/webp\">")
     let parts: Vec<str> = ["<p>x</p>", "<img src=\"/i/a.jpg\" alt=\"x > y\" width=\"9\" height=\"9\">", "<img src=\"/i/b.png\" width=\"9\" height=\"9\" />", "<img src=\"/i/a.jpg\" srcset=\"/z.jpg 2x\">", "<img sizes=\"10px\" src=\"/i/a.jpg\">", "<picture><source srcset=\"/z.avif\"><img src=\"/i/a.jpg\"></picture>", "<pre><code><img src=\"/i/a.jpg\" width=\"9\" height=\"9\"></code></pre>", "<!-- <img src=\"/i/a.jpg\"> -->", "<img alt=\"\" src=\"../i/a.jpg?x=1&amp;y=2\" width=\"9\" height=\"9\">", "<img src=\"/i/c.jpg\">", "<img src=\"https://z.y/i/a.jpg\">", "<img src='/i/a.jpg'>", "<img src=\"/i/a.jpg", "&lt;img src=\"/i/a.jpg\"&gt;"]
     for own in ["srcset=\"/z.jpg 2x\"", "SRCSET=\"/z.jpg 2x\"", "sizes=\"50vw\"", "class=\"pano\"", "id=\"swap\"", "style=\"max-width:none\"", "data-dark=\"/z.jpg\""] { for gap in [" ", "\n", "\t"] { parts.push("<img src=\"/i/a.jpg\"$gap$own width=\"9\" height=\"9\">") } }
-    parts.push("<img src=\"/i/a.jpg\" width=\"9\">")
+    parts.push("<img src=\"/i/a.jpg\" height=\"9\">")
     parts.push("<img src=\"/i/b.png\" class=\"x\">")
     let html = ""
     let n = seed
@@ -243,6 +243,20 @@ test "phone images: only what redpen adds is new in a page, across seeds (N1, N7
     for i in 3..parts.len() { if i != 6u64 && i != 8u64 { assert with_pictures(parts[i].clone(), offered, phones, page) == with_pictures(parts[i].clone(), offered) } }
     // And it is there for a plain one.
     assert with_pictures("<img alt=\"\" src=\"../i/a.jpg\" width=\"9\" height=\"9\">", offered, phones, page).contains("../i/a.jpg 1600w")
+}
+
+test "phone images: only images that offer copies get them made (A1, A3)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let files: Vec<(str, Vec<u8>)> = Vec.new()
+        for i in 0..7 { files.push(("p$i.jpg", ph_jpeg(1600u32, 40u32 + i.to_u32())?)) }
+        ph_site("/s", "", "![0](/p0.jpg)\n\n{{< figure src=\"/p1.jpg\" alt=\"1\" width=\"50%\" >}}\n\n<img class=\"x\" src=\"/p2.jpg\" alt=\"2\"><img src=\"/p3.jpg\" style=\"border:0\" alt=\"3\"><img src=\"/p4.jpg\" srcset=\"/p4.jpg 1x\" alt=\"4\"><picture><img src=\"/p5.jpg\" alt=\"5\"></picture>\n\n`/p6.jpg` [6](/p6.jpg)", files)?
+        let _ = build_site("/s", .None, false)?
+        let html = ph_page("/s")?
+        let copies = ph_copies("/s")
+        assert copies.len() == 4u64
+        for rel in copies { assert html.contains("/$rel ") }
+        assert std.text.count(std.sys.Fs.read_text("/s/public/$PHONE_RECORD")?, "\n") == 4u64
+    }
 }
 
 test "phone images: a page that loads an image ahead loads no second file (N6)" {

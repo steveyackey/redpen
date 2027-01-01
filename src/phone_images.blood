@@ -47,9 +47,26 @@ priv fn phone_file(name: str, hash: str, width: u64, ext: str) -> str {
     "$ASSETS_DIR/${if stem.is_empty() { "image" } else { stem }}-$width.$hash$ext"
 }
 
-/// The static files that pages show as images: those that `found` has from the content, and the large picture of a home page.
+/// Note the static files of the images in `html` that `with_pictures` would offer copies of.
+priv fn copied_images(html: str, page: str, at: str, mut found: Set<str>) {
+    if !html.contains("<img ") { return }
+    let code = code_parts(html)
+    let from: u64 = 0u64
+    while find_from(html, from, "<img ") is .Some(start) {
+        from = past_code(code, start)
+        if from != start { continue }
+        let tag = audit_parse_tag(html, start)
+        from = std.num.max(tag.next, start + 1u64)
+        if !takes_copies(tag) || ends_in_picture(html[0..start].clone()) { continue }
+        let file = image_file(attr_text(tag, "src"), page, at)
+        if !file.is_empty() { found.insert(file) }
+    }
+}
+
+/// The large pictures of home pages.
 priv fn hero_images(docs: [Doc], at: str, mut found: Set<str>) {
     for d in docs {
+        if d.output_path != "index.html" { continue }
         let file = image_file(value_str_or(value_get(d.extra, "hero"), "image", ""), d.output_path, at)
         if !file.is_empty() { found.insert(file) }
     }
@@ -304,13 +321,13 @@ fn PhoneImage.attributes(p: PhoneImage, src: str) -> str {
 }
 
 /// Whether an image with these attributes may get copies. Like `with_sizes`, this leaves one with a class, id,
-/// style, or data of its own alone: a stylesheet or a script may count on it. One without both sizes would
+/// style, or data of its own alone: a stylesheet or a script may count on it. One without a width would
 /// change its size on phones. The large picture of the default home page fills its place.
 priv fn takes_copies(tag: AuditTag) -> bool {
     for name in ["id", "style", "srcset", "sizes", "onload", "onclick"] { if audit_find_attr_value(tag.attrs, name).is_some() { return false } }
     for a in tag.attrs { if ascii_lower(a.0).starts_with("data-") { return false } }
     if audit_find_attr_value(tag.attrs, "class").is_some() { return attr_text(tag, "class") == "hero-image" }
-    !attr_text(tag, "width").is_empty() && !attr_text(tag, "height").is_empty()
+    !attr_text(tag, "width").is_empty()
 }
 
 /// The static files that `html` loads ahead by `<link rel="preload" as="image">`. With copies, a phone would load two files.
