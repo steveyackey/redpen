@@ -65,10 +65,14 @@ priv fn with_files(docs: [Doc]) -> Vec<Doc> { docs.to_vec().filter(|d| !is_made(
 /// top is meant; else the folder of the page.
 priv fn api_path(cfg: SiteConfig, d: Doc) -> Option<str> {
     if !(d.kind is .Doc) || is_made(d) { return .None }
-    let name = value_str_or(d.extra, "openapi", "").trim().clone()
+    named_api(doc_file(cfg, d), d.extra)
+}
+
+/// The same for the page `file` in the docs, with its frontmatter.
+priv fn named_api(file: str, fields: Value) -> Option<str> {
+    let name = value_str_or(fields, "openapi", "").trim().clone()
     if !is_spec_name(name) { return .None }
-    let dir = if name.starts_with("/") { "" } else { parent_rel(doc_file(cfg, d)) }
-    .Some(path_beyond(dir, name))
+    .Some(path_beyond(if name.starts_with("/") { "" } else { parent_rel(file) }, name))
 }
 
 /// Like `path_from`, but a path may lead out of the site.
@@ -108,7 +112,7 @@ priv fn load_apis(root: str, cfg: SiteConfig, docs: [Doc], mut kept: Map<str, Ap
 }
 
 priv fn read_api(root: str, path: str, stat: Option<std.sys.Stat>) -> ApiFile needs { std.sys.Fs, std.tasks.Tasks } {
-    let out = ApiFile { path: path.clone(), at: "$root/$path", stat: stat, spec: .None, problems: Vec.new(), notes: Vec.new(), types: Vec.new(), mentions_internal: false }
+    let out = no_api(root, path, stat)
     let text = try { source_text(std.sys.Fs.read_text("$root/$path")?) } catch {
         std.sys.IoError { kind, .. } => {
             out.problems.push(if kind is .NotFound { "there is no such file" } else { "it can't be read" })
@@ -119,6 +123,14 @@ priv fn read_api(root: str, path: str, stat: Option<std.sys.Stat>) -> ApiFile ne
             return out
         },
     }
+    api_of_text(text, out)
+}
+
+priv fn no_api(root: str, path: str, stat: Option<std.sys.Stat>) -> ApiFile { ApiFile { path: path.clone(), at: "$root/$path", stat: stat, spec: .None, problems: Vec.new(), notes: Vec.new(), types: Vec.new(), mentions_internal: false } }
+
+/// `start`, which has nothing but its path yet, with what `text` says.
+priv fn api_of_text(text: str, start: ApiFile) -> ApiFile needs { std.tasks.Tasks } {
+    let out = start.clone()
     out.mentions_internal = text.contains("x-internal")
     match read_spec(text) {
         .Err(why) => out.problems.push(why),
@@ -390,6 +402,8 @@ priv fn made_doc(cfg: SiteConfig, start: Doc, blank: Doc, move mark: ApiMark, ti
     out.url = url.clone()
     out.output_path = url_to_output_path(url, "index.html")
     out.markdown_path = url_to_markdown_path(url)
+    // Where the start page was, its endpoints were too.
+    for old in start.aliases { out.aliases.push("${folder_url(old)}${url[folder_url(start.url).len()..url.len()]}") }
     out.source = source.clone()
     out.description = about.clone()
     out.excerpt = truncate_text(about, cfg.excerpt_len)

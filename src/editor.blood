@@ -172,6 +172,7 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     m.insert("language", Value.Str(p.language.clone()))
     m.insert("places", places_value(p))
     m.insert("sections", Value.List(sections))
+    m.insert("apis", apis_value(p))
     m.insert("fields", field_catalog(p))
     m.insert("post_fields", post_fields_value(p.cfg.post_fields))
     m.insert("authors", Value.List(strings_to_values(p.cfg.authors.keys_view().to_vec())))
@@ -216,7 +217,7 @@ priv fn edit_doc(mut p: Preview, kind: DocKind, path: str) -> Reply needs { std.
     json_reply(200u16, m)
 }
 
-priv fn doc_value(mut p: Preview, kind: DocKind, path: str, src: str) -> Map<str, Value> fails { std.Malformed } {
+priv fn doc_value(mut p: Preview, kind: DocKind, path: str, src: str) -> Map<str, Value> needs { std.sys.Fs } fails { std.Malformed } {
     let m: Map<str, Value> = Map.new()
     m.insert("path", Value.Str(path.clone()))
     m.insert("kind", Value.Str(kind_label(kind)))
@@ -233,6 +234,7 @@ priv fn doc_value(mut p: Preview, kind: DocKind, path: str, src: str) -> Map<str
     let raw = p.cfg.allow_raw_html || value_bool_or(fm.data, "raw_html", false)
     m.insert("body", marked_blocks(mut p, fm.body, raw))
     m.insert("fields", fm.data.clone())
+    if kind is .Doc && api_value(p, path, fm.data) is .Some(api) { m.insert("api", api) }
     m
 }
 
@@ -300,11 +302,15 @@ priv fn edit_page(mut p: Preview, kind: DocKind, path: str) -> Option<str> needs
         let _ = Preview.render(mut p, out)?
         return .None
     }
-    // Relative links and images resolve as they do on the published page.
+    .Some(with_base(page, url))
+}
+
+/// A page for the editor's frame: relative links and images resolve as they do on the published page at `url`.
+priv fn with_base(page: str, url: str) -> str {
     let head = page.find("<head") ?? u64.MAX
-    if head == u64.MAX { return .Some(page) }
+    if head == u64.MAX { return page.clone() }
     let at = (find_from(page, head, ">") ?? head) + 1u64
-    .Some("${page[0..at]}<base href=\"${escape_html(url)}\">${page[at..page.len()]}")
+    "${page[0..at]}<base href=\"${escape_html(url)}\">${page[at..page.len()]}"
 }
 
 priv fn json_value(v: std.json.Value) -> Value {
@@ -533,7 +539,7 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
 /// stays in memory, and some requests only ask.
 priv fn asks_for_hooks(r: EditRequest, reply: Reply) -> bool {
     if r.method != "POST" || reply.status != 200u16 { return false }
-    for asking in ["render", "stash", "links", "compare", "trial", "places"] { if r.path == "$EDIT_API$asking" { return false } }
+    for asking in ["render", "stash", "links", "compare", "trial", "places", "newer"] { if r.path == "$EDIT_API$asking" { return false } }
     r.path != "${EDIT_API}headings" || !std.text.from_utf8_lossy(reply.body).contains("\"files\":[]")
 }
 
@@ -607,6 +613,10 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if r.path == "$EDIT_PATH/original" {
         let page = original_page(mut p, asked)?
         return if page is .Some(html) { guarded(with_own_links(html, p.cfg.base_url), "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'") } else { edit_error(404u16, "This page has no original.") }
+    }
+    if r.path == "$EDIT_PATH/endpoint" {
+        let page = endpoint_page(mut p, query_value(r.query, "url"), query_value(r.query, "docs"), query_value(r.query, "lang"))?
+        return if page is .Some(html) { guarded(with_own_links(html, p.cfg.base_url), "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'") } else { edit_error(404u16, "The API has no such endpoint any more.") }
     }
     if r.path.starts_with(TRIAL_PATH) { return trial_reply(p, r.path[TRIAL_PATH.len()..r.path.len()].clone()) }
     let shown = query_value(r.query, "docs")
@@ -693,7 +703,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         }
         return image_info(p, url)
     }
-    if action == "new" { return new_doc(mut p, input)? }
+    if action == "new" { return if value_str_or(input, "kind", "") == "api" { new_api_page(mut p, input)? } else { new_doc(mut p, input)? } }
     if action == "trial" || action == "update" { return change_site(mut p, action, input)? }
     if action == "relabel" { return relabel(mut p, input)? }
     if action == "topics" { return save_topics(mut p, input)? }
@@ -727,6 +737,8 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if action == "save" { return save_doc(mut p, path, input)? }
     if action == "compare" { return compare_doc(mut p, path, input)? }
     if action == "putback" { return put_back_doc(mut p, path, input)? }
+    if action == "newer" { return newer_api(p, path, input)? }
+    if action == "api" { return replace_api(mut p, path, input)? }
     if action == "headings" { return follow_renamed(mut p, path, input)? }
     if action == "move" { return relocate(mut p, path, value_str_or(input, "to", ""), .None)? }
     if action == "address" { return relocate(mut p, path, path, .Some(value_str_or(input, "slug", "")))? }

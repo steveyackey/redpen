@@ -1,0 +1,256 @@
+/// APIs in the editor: a new page for an OpenAPI file, a newer file in the place of the one that is there, and
+/// the pages of endpoints, which can be looked at. What is in such a file is never edited here, because the next
+/// one from the code would undo it.
+namespace redpen
+
+/// The folder of the docs that the OpenAPI file `path` is in, or `None` for a file that the editor leaves alone.
+priv fn spec_place(p: Preview, path: str) -> Option<DocPlace> {
+    if !is_spec_name(path) || path == "site.yaml" { return .None }
+    if folder_place(p, path) is .Some(place) && place.kind is .Doc && place.lang.is_empty() { .Some(place) } else { .None }
+}
+
+/// Whether the editor may write the OpenAPI file `path`. Any other belongs to the code.
+priv fn owns_spec(p: Preview, path: str) -> bool needs { std.sys.Fs } { spec_place(p, path).is_some() && in_content(p, path) }
+
+/// The pages that the API which starts at `start` has in the main language.
+priv fn endpoint_docs(p: Preview, start: Doc) -> Vec<Doc> {
+    if !(start.api is .Some(_)) || !start.lang.is_empty() { return Vec.new() }
+    let base = folder_url(start.url)
+    let out: Vec<Doc> = Vec.new()
+    for s in p.site.sets { for d in s.docs { if is_made(d) && d.api is .Some(mark) && mark.base == base { out.push(d.clone()) } } }
+    out
+}
+
+/// Where the page `d` of an API is once the start page is at `now`.
+priv fn endpoint_url(d: Doc, now: str) -> str { if d.api is .Some(mark) { "${folder_url(now)}${d.url[mark.base.len()..d.url.len()]}" } else { d.url.clone() } }
+
+/// What the details of a page say about its API: `{file, own, there, endpoints, problem}`.
+priv fn api_value(p: Preview, path: str, fields: Value) -> Option<Value> needs { std.sys.Fs } {
+    let .Some(place) = edit_place(p, path) else { return .None }
+    if !place.lang.is_empty() { return .None }
+    let .Some(file) = named_api(path, fields) else { return .None }
+    let m: Map<str, Value> = Map.new()
+    m.insert("file", Value.Str(file.clone()))
+    m.insert("own", Value.Bool(owns_spec(p, file)))
+    m.insert("there", Value.Bool(stat_or_none("${p.root}/$file").is_some()))
+    if p.site.apis.get_view(file) is .Some(api) {
+        if api.spec is .Some(s) { m.insert("endpoints", Value.UInt(s.ops.len())) }
+        if !api.problems.is_empty() { m.insert("problem", Value.Str(api.problems[0].clone())) }
+    }
+    .Some(Value.Map(m))
+}
+
+/// The endpoints and types of the docs that are open, by API: `{path, file, pages: [{title, url, method, group}]}`.
+priv fn apis_value(p: Preview) -> Value {
+    let out: Vec<Value> = Vec.new()
+    if !p.site.has_api { return .List(out) }
+    let b = open_site(p)
+    let docs = set_docs(b.sets[open_at(p)])
+    for start in docs {
+        if is_made(start) { continue }
+        let .Some(mark) = start.api else { continue }
+        let pages: Vec<Value> = Vec.new()
+        for d in docs {
+            let .Some(own) = d.api else { continue }
+            if !is_made(d) || own.base != mark.base { continue }
+            let one: Map<str, Value> = Map.new()
+            one.insert("title", Value.Str(d.title.clone()))
+            one.insert("url", Value.Str(d.url.clone()))
+            one.insert("method", Value.Str(own.method.clone()))
+            one.insert("group", Value.Str(own.section.clone()))
+            pages.push(Value.Map(one))
+        }
+        let m: Map<str, Value> = Map.new()
+        m.insert("path", Value.Str(doc_file(p.cfg, start)))
+        m.insert("file", Value.Str(mark.file.clone()))
+        m.insert("pages", Value.List(pages))
+        out.push(Value.Map(m))
+    }
+    .List(out)
+}
+
+/// The page of an endpoint as readers see it, or `None` when the address is not that of one.
+priv fn endpoint_page(mut p: Preview, url: str, version: str, language: str) -> Option<str> needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, TemplateError } {
+    let _ = turn_to(mut p, "", version, language)
+    let known = for d in set_docs(open_site(p).sets[open_at(p)]) { if is_made(d) && d.url == url { break true } } else { false }
+    if !known { return .None }
+    let out = "${if p.language.is_empty() { "" } else { "${p.language}/" }}${url_to_output_path(url, "index.html")}"
+    let .Some(job) = p.routes.lookup(out) else { return .None }
+    let .Some(html) = render_whole(mut p, job, out)? else { return .None }
+    .Some(with_base(html, url))
+}
+
+// ---- Files -----------------------------------------------------------------
+
+/// What an OpenAPI file with `text` has, or why it can't be shown.
+priv fn checked_api(p: Preview, file: str, text: str) -> Result<ApiFile, str> needs { std.tasks.Tasks } {
+    let api = api_of_text(source_text(text.clone()), no_api(p.root, file, .None))
+    if api.problems.is_empty() { .Ok(api) } else { .Err("This file can't be used: ${api.problems[0]}. Nothing was changed.") }
+}
+
+/// Write a new start page with its OpenAPI file beside it, from `{name, text}`.
+priv fn new_api_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    if !p.language.is_empty() { return edit_error(403u16, "Docs start in ${language_label(p.cfg, "")}. Add the API there.") }
+    let name = ascii_lower(value_str_or(input, "name", ""))
+    if !is_spec_name(name) { return edit_error(422u16, "The name of an OpenAPI file ends in .yaml, .yml, or .json.") }
+    let text = value_str_or(input, "text", "")
+    let api = match checked_api(p, name, text) {
+        .Ok(api) => api,
+        .Err(why) => return edit_error(422u16, why),
+    }
+    let .Some(s) = api.spec else { return edit_error(422u16, "This file can't be read.") }
+    let dir = open_dir(p, DocKind.Doc)
+    let wanted = slugify(api_title(s))
+    if wanted.is_empty() || safe_rel_path(wanted) is .None { wanted = "api" }
+    let slug = "api"
+    let n: u64 = 1u64
+    while std.sys.Fs.exists("${p.root}/$dir/$slug")? || !is_free_everywhere(p, "$dir/$slug.md")? || !translated_paths(p, "$dir/$slug/index.md").is_empty() {
+        slug = if n == 1u64 { wanted.clone() } else { "$wanted-$n" }
+        n += 1u64
+    }
+    let file = "openapi${name[name.rfind(".") ?? 0u64..name.len()]}"
+    let plan = new_plan()
+    plan.changes.push(Change { from: "", to: "$dir/$slug/$file", before: "", after: text })
+    plan.changes.push(Change { from: "", to: "$dir/$slug/index.md", before: "", after: api_start_text(s, file, true) })
+    let m: Map<str, Value> = Map.new()
+    m.insert("path", Value.Str("$dir/$slug/index.md"))
+    carry_out(mut p, plan, m)?
+}
+
+/// The file that the page `path` names, if the editor may write it, with its text. Empty for a file that is missing.
+priv fn named_spec(p: Preview, path: str) -> Result<(str, str), str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let data = try { split_frontmatter(std.sys.Fs.read_text("${p.root}/$path")?)?.data } catch {
+        yaml.Error { .. } => return .Err(unsafe_frontmatter(path)),
+        _ => ?,
+    }
+    let .Some(file) = named_api(path, data) else { return .Err("This page names no OpenAPI file.") }
+    if !owns_spec(p, file) { return .Err("$file is not in the docs, so it belongs to your code. Change it there.") }
+    if !std.sys.Fs.exists("${p.root}/$file")? { return .Ok((file, "")) }
+    // A broken file can be replaced too. Undo then brings back what could be read of it.
+    if !is_text(p.root, file)? { return .Err("$file is not UTF-8 text, so Undo could not bring it back. Delete it first.") }
+    .Ok((file, std.sys.Fs.read_text("${p.root}/$file")?))
+}
+
+/// The pages that an API has below the start page `start`, with their text.
+priv fn api_page_list(p: Preview, api: ApiFile, start: Doc) -> Vec<Doc> needs { std.tasks.Tasks } {
+    let .Some(s) = api.spec else { return Vec.new() }
+    let none: Set<str> = Set.new()
+    let place = api_place(s, folder_url(start.url), p.site.cfg.ui)
+    std.tasks.par_map_dynamic(api_docs(p.cfg, s, api.types, start, none), 4u64, { d => with_api_text(s, place, d) })
+}
+
+/// Which pages of an API are new, which changed, and which are gone, by address.
+struct ApiNews {
+    added: Vec<Doc>
+    changed: Vec<Doc>
+    gone: Vec<Doc>
+}
+
+/// Whether readers see the same page, in the same place of the menu. The first sentences are in `description` only.
+priv fn same_to_readers(a: Doc, b: Doc) -> bool {
+    a.title == b.title && a.description == b.description && a.html == b.html && api_group(a) == api_group(b)
+}
+
+priv fn api_group(d: Doc) -> str { if d.api is .Some(mark) { mark.section.clone() } else { "" } }
+
+priv fn api_news(old: Vec<Doc>, new: Vec<Doc>) -> ApiNews {
+    let was: Map<str, u64> = Map.new()
+    for i in 0..old.len() { was.insert(old[i].url.clone(), i) }
+    let out = ApiNews { added: Vec.new(), changed: Vec.new(), gone: Vec.new() }
+    for d in new {
+        if was.remove(d.url) is .Some(i) {
+            if !same_to_readers(old[i], d) { out.changed.push(d.clone()) }
+        } else { out.added.push(d.clone()) }
+    }
+    for d in old { if was.contains(d.url) { out.gone.push(d.clone()) } }
+    out
+}
+
+priv fn api_names(docs: Vec<Doc>) -> Value {
+    let out: Vec<Value> = Vec.with_capacity(docs.len())
+    for d in docs { out.push(Value.Str(if d.api is .Some(mark) && !mark.method.is_empty() { "${d.title} (${mark.method})" } else { d.title.clone() })) }
+    .List(out)
+}
+
+/// What would change with the file `{text}` in the place of the one that the page `path` names. Nothing is written.
+priv fn newer_api(p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists("${p.root}/$path")? { return edit_error(404u16, "This file is gone.") }
+    let (file, before) = match named_spec(p, path)? {
+        .Ok(found) => found,
+        .Err(why) => return edit_error(403u16, why),
+    }
+    let text = value_str_or(input, "text", "")
+    let api = match checked_api(p, file, text) {
+        .Ok(api) => api,
+        .Err(why) => return edit_error(422u16, why),
+    }
+    let m: Map<str, Value> = Map.new()
+    m.insert("file", Value.Str(file.clone()))
+    m.insert("base", Value.Str(source_hash(before)))
+    m.insert("same", Value.Bool(text == before))
+    // While the site has an error, redpen may not know the page yet. Its addresses are then not needed.
+    let start = page_of(p, path)
+    let news = if start is .Some(d) { api_news(api_page_list(p, api_of_text(source_text(before.clone()), no_api(p.root, file, .None)), d), api_page_list(p, api, d)) } else { ApiNews { added: Vec.new(), changed: Vec.new(), gone: Vec.new() } }
+    m.insert("known", Value.Bool(start is .Some(_)))
+    m.insert("added", api_names(news.added))
+    m.insert("changed", api_names(news.changed))
+    m.insert("gone", api_names(news.gone))
+    let none: Set<str> = Set.new()
+    let leaving: Vec<(str, Doc)> = Vec.new()
+    for d in news.gone { leaving.push(("", d.clone())) }
+    m.insert("links", Value.List(strings_to_values(links_to(p, leaving, none))))
+    json_reply(200u16, m)
+}
+
+/// Put `{text}` in the place of the file that the page `path` names, as long as that is still the one with the hash
+/// `{base}`.
+priv fn replace_api(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists("${p.root}/$path")? { return edit_error(404u16, "This file is gone.") }
+    let (file, before) = match named_spec(p, path)? {
+        .Ok(found) => found,
+        .Err(why) => return edit_error(403u16, why),
+    }
+    if source_hash(before) != value_str_or(input, "base", "") { return edit_error(409u16, "$file changed in the meantime. Nothing was changed. Choose the file again.") }
+    let text = value_str_or(input, "text", "")
+    if checked_api(p, file, text) is .Err(why) { return edit_error(422u16, why) }
+    let plan = new_plan()
+    plan.changes.push(Change { from: if std.sys.Fs.exists("${p.root}/$file")? { file.clone() } else { "" }, to: file.clone(), before: before, after: text })
+    let m: Map<str, Value> = Map.new()
+    m.insert("file", Value.Str(file))
+    carry_out(mut p, plan, m)?
+}
+
+/// What moves of pages mean for the OpenAPI files that they name. One in the folder of a start page goes along with
+/// it, unless a page that stays names it too. Gives the new `openapi` of each page where the old would lead elsewhere.
+priv fn plan_specs(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>)>) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let names: Map<str, str> = Map.new()
+    let going: Set<str> = Set.new()
+    for (path, _, _) in moves { let _ = going.insert(path.clone()) }
+    let named: Vec<(str, str, str, str)> = Vec.new()
+    let staying: Set<str> = Set.new()
+    for s in p.site.sets {
+        for d in set_docs(s) {
+            let .Some(file) = api_path(p.cfg, d) else { continue }
+            let path = doc_file(p.cfg, d)
+            if !going.contains(path) { let _ = staying.insert(file.clone()) }
+            for (from, to, _) in moves { if from == path && from != to { named.push((path.clone(), to.clone(), file.clone(), value_str_or(d.extra, "openapi", "").trim().clone())) } }
+        }
+    }
+    let moved: Map<str, str> = Map.new()
+    for (path, to, file, _) in named {
+        let (was, goes) = (parent_rel(path), parent_rel(to))
+        if was == goes || !is_index_path(path) || !is_index_path(to) || !file.starts_with("$was/") || staying.contains(file) || moved.contains(file) { continue }
+        if !owns_spec(p, file) || !std.sys.Fs.exists("${p.root}/$file")? || !is_text(p.root, file)? { continue }
+        let i = plan_file(mut plan, p.root, file)?
+        let next = "$goes${file[was.len()..file.len()]}"
+        plan.changes[i].to = next.clone()
+        moved.insert(file.clone(), next)
+    }
+    for (path, to, file, written) in named {
+        let target = moved.lookup(file) ?? file.clone()
+        let rooted = written.starts_with("/")
+        if path_beyond(if rooted { "" } else { parent_rel(to) }, written) == target { continue }
+        names.insert(path.clone(), if rooted { "/$target" } else { relative_path(parent_rel(to), target) })
+    }
+    names
+}

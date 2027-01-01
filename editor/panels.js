@@ -392,7 +392,8 @@ function drawAll(panel, doc) {
     // Sections change places in the page list.
     .filter((name) => name !== 'section_order' || !isIndex(doc.path))
     // The line above the page and its button are about this one.
-    .filter((name) => name !== 'translation_of' || !doc.original);
+    .filter((name) => name !== 'translation_of' || !doc.original)
+    .filter((name) => !doc.api || name !== 'openapi' && name !== 'playground');
   const add = h('button', { className: 'quiet', onclick: (event) => {
     const known = { ...Object.fromEntries(Object.entries(app.site.fields).filter(([, field]) => field.custom && field.kind !== 'map').map(([name, field]) => [name, field.kind])), ...KNOWN_FIELDS };
     openMenu([
@@ -401,7 +402,7 @@ function drawAll(panel, doc) {
     ], event.target.getBoundingClientRect());
   } }, 'Add a field');
 
-  panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main), doc.languages ? languageRows(doc) : null,
+  panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main), apiSection(doc), doc.languages ? languageRows(doc) : null,
     h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map((name) => otherField(name)), add),
     h('section', {}, h('button', { className: 'quiet danger', onclick: () => app.trash() }, 'Move to trash'))].filter(Boolean));
   markFields();
@@ -917,23 +918,43 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
   const sections = labelled('Section', section);
   const older = h('p', { className: 'muted' });
   const place = () => {
-    const isDoc = kind === 'doc' || kind === 'section';
+    const isDoc = kind === 'doc' || kind === 'section' || kind === 'api';
     older.textContent = app.language ? 'It is only in ' + languageName(app.language) + '. A page that you want in several languages starts in ' + languageName('') + '.' : app.docs && isDoc ? 'It goes into the docs of version ' + app.docs + '.' : '';
     older.hidden = !older.textContent;
   };
-  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].filter(([value]) => !app.language || value === 'post' || value === 'page').map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
+  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section'], ['api', 'API docs']].filter(([value]) => !app.language || value === 'post' || value === 'page').map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
     kind = value;
     for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
     sections.hidden = kind !== 'doc';
     about.hidden = kind !== 'section';
+    drawApi();
     place();
-    title.focus();
+    (kind === 'api' ? spec : title).focus();
   } }, label)));
   sections.hidden = kind !== 'doc';
   const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.');
+  const spec = specInput();
+  const named = labelled('Title', title);
+  const chosen = labelled('OpenAPI file', spec);
+  const pages = h('p', { className: 'muted' }, 'Each endpoint in the file gets a page. They start as drafts, together with a first page for your introduction.');
+  // A field that is not shown must not keep the window from closing.
+  const drawApi = () => {
+    named.hidden = kind === 'api';
+    chosen.hidden = pages.hidden = kind !== 'api';
+    title.required = kind !== 'api';
+    spec.required = kind === 'api';
+  };
+  drawApi();
   place();
-  ask('New page', [kinds, labelled('Title', title), sections, about, older], 'Create', async () => {
+  ask('New page', [kinds, named, chosen, pages, sections, about, older], 'Create', async () => {
     try {
+      if (kind === 'api') {
+        const made = await api('new', { kind, name: spec.files[0].name, text: await textOf(spec.files[0]) });
+        await app.loadSite();
+        await app.open(made.path);
+        if (made.error) app.notice(made.error);
+        return;
+      }
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
       await app.loadSite();
       await app.open(made.path);

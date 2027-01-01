@@ -119,9 +119,9 @@ body { display: grid; grid-template-columns: var(--list) minmax(0, 1fr) var(--pa
 body.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) var(--panel); }
 body.no-details { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
 body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
-/* The start page has no details to show. */
-body:has(#welcome:not([hidden])) { --panel: 0rem; }
-body:has(#welcome:not([hidden])) :is(#details, #toggle-details) { display: none; }
+/* The start page and an endpoint have no details to show. */
+body:is(.looking, :has(#welcome:not([hidden]))) { --panel: 0rem; }
+body:is(.looking, :has(#welcome:not([hidden]))) :is(#details, #toggle-details) { display: none; }
 .no-sidebar #sidebar, .no-details #details { visibility: hidden; padding: 0; border: 0; }
 h1, h2, h3, p, ul { margin: 0; }
 h2 { font-size: var(--t-s); font-weight: 650; }
@@ -394,6 +394,7 @@ dialog h2 { font-size: var(--t-l); }
 .labels section { display: grid; gap: .5rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 .problem { color: var(--red); }
+.names { padding-left: 1.25rem; overflow-wrap: anywhere; }
 .choices { display: grid; gap: .5rem; }
 .choices label { display: flex; align-items: center; gap: .5rem; min-height: var(--control); }
 .choices > :is(select, p) { width: calc(100% - 1.5rem); margin-left: 1.5rem; }
@@ -461,7 +462,7 @@ dialog h2 { font-size: var(--t-l); }
   /* A dot takes over from the words where nothing else fits; the notice then says what is wrong. */
   #bar #status { display: block; flex: 0 1 auto; min-width: 1.25rem; padding-inline: 0; font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; }
   #status::before { display: inline-block; margin-right: .25rem; }
-  #bar .segments button { padding-inline: .375rem; }
+  :is(#bar, #dialog) .segments button { padding-inline: .375rem; }
   #view span { display: none; }
   #view svg { display: block; }
 }
@@ -4966,7 +4967,8 @@ function drawAll(panel, doc) {
     // Sections change places in the page list.
     .filter((name) => name !== 'section_order' || !isIndex(doc.path))
     // The line above the page and its button are about this one.
-    .filter((name) => name !== 'translation_of' || !doc.original);
+    .filter((name) => name !== 'translation_of' || !doc.original)
+    .filter((name) => !doc.api || name !== 'openapi' && name !== 'playground');
   const add = h('button', { className: 'quiet', onclick: (event) => {
     const known = { ...Object.fromEntries(Object.entries(app.site.fields).filter(([, field]) => field.custom && field.kind !== 'map').map(([name, field]) => [name, field.kind])), ...KNOWN_FIELDS };
     openMenu([
@@ -4975,7 +4977,7 @@ function drawAll(panel, doc) {
     ], event.target.getBoundingClientRect());
   } }, 'Add a field');
 
-  panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main), doc.languages ? languageRows(doc) : null,
+  panel.replaceChildren(...[block, h('section', {}, h('h2', {}, 'Page'), ...main), apiSection(doc), doc.languages ? languageRows(doc) : null,
     h('section', {}, others.length ? h('h2', {}, 'More fields') : null, ...others.map((name) => otherField(name)), add),
     h('section', {}, h('button', { className: 'quiet danger', onclick: () => app.trash() }, 'Move to trash'))].filter(Boolean));
   markFields();
@@ -5491,23 +5493,43 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
   const sections = labelled('Section', section);
   const older = h('p', { className: 'muted' });
   const place = () => {
-    const isDoc = kind === 'doc' || kind === 'section';
+    const isDoc = kind === 'doc' || kind === 'section' || kind === 'api';
     older.textContent = app.language ? 'It is only in ' + languageName(app.language) + '. A page that you want in several languages starts in ' + languageName('') + '.' : app.docs && isDoc ? 'It goes into the docs of version ' + app.docs + '.' : '';
     older.hidden = !older.textContent;
   };
-  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section']].filter(([value]) => !app.language || value === 'post' || value === 'page').map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
+  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section'], ['api', 'API docs']].filter(([value]) => !app.language || value === 'post' || value === 'page').map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
     kind = value;
     for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
     sections.hidden = kind !== 'doc';
     about.hidden = kind !== 'section';
+    drawApi();
     place();
-    title.focus();
+    (kind === 'api' ? spec : title).focus();
   } }, label)));
   sections.hidden = kind !== 'doc';
   const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.');
+  const spec = specInput();
+  const named = labelled('Title', title);
+  const chosen = labelled('OpenAPI file', spec);
+  const pages = h('p', { className: 'muted' }, 'Each endpoint in the file gets a page. They start as drafts, together with a first page for your introduction.');
+  // A field that is not shown must not keep the window from closing.
+  const drawApi = () => {
+    named.hidden = kind === 'api';
+    chosen.hidden = pages.hidden = kind !== 'api';
+    title.required = kind !== 'api';
+    spec.required = kind === 'api';
+  };
+  drawApi();
   place();
-  ask('New page', [kinds, labelled('Title', title), sections, about, older], 'Create', async () => {
+  ask('New page', [kinds, named, chosen, pages, sections, about, older], 'Create', async () => {
     try {
+      if (kind === 'api') {
+        const made = await api('new', { kind, name: spec.files[0].name, text: await textOf(spec.files[0]) });
+        await app.loadSite();
+        await app.open(made.path);
+        if (made.error) app.notice(made.error);
+        return;
+      }
       const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
       await app.loadSite();
       await app.open(made.path);
@@ -5876,9 +5898,9 @@ function searchText(query, found, box, empty) {
     const trouble = searchTrouble(inText, () => { inText = { site: null, query: '', items: [] }; drawTree(); });
     empty.hidden = found.length > 0 || items.length > 0 || !!trouble;
     const more = inText.items.length >= TEXT_MOST;
-    if (!items.length) { if (trouble) { if (!found.length) $('found').textContent = ''; box.replaceChildren(trouble); oneStop(); } return; }
+    if (!items.length) { if (trouble) { if (!found.length && empty.isConnected) $('found').textContent = ''; box.replaceChildren(trouble); oneStop(); } return; }
     // Those with the words in their title count first.
-    if (!found.length) showFound(items.length + (more ? '+' : ''), 'in text');
+    if (!found.length && empty.isConnected) showFound(items.length + (more ? '+' : ''), 'in text');
     if (!app.listing) inList = [...found, ...items.map((item) => docs.get(item.path))];
     box.replaceChildren(h('h2', {}, 'In the text'), ...items.map((item) => resultRow(docs.get(item.path), marked(item.text, query))),
       more ? h('p', { className: 'muted' }, 'These are the first ' + TEXT_MOST + '. Another word narrows them down.') : '', trouble ?? '');
@@ -5910,7 +5932,7 @@ const moreButton = (key, rest) => h('button', { className: 'quiet more', onclick
 /** The first entries of a group, and always the open page. */
 function firstOf(key, entries, draw) {
   const count = unfolded[key] ?? LIST_STEP;
-  const at = entries.findIndex((doc) => doc.path === app.doc?.path);
+  const at = entries.findIndex((doc) => app.endpoint ? doc.url === app.endpoint.url : doc.path === app.doc?.path);
   if (entries.length <= count) return entries.map(draw);
   const near = at >= count ? [h('p', { className: 'gap', 'aria-hidden': 'true' }, '⋯'), ...entries.slice(Math.max(count, at - 1), at + 2).map(draw)] : [];
   return [...entries.slice(0, count).map(draw), ...near, moreButton(key, entries.length - count)];
@@ -5984,18 +6006,20 @@ function drawTreeNow() {
   if (query) {
     const found = findPages(query);
     inList = found.filter(isThere);
-    showFound(found.length);
-    const near = found.length ? [] : nearPages(query);
+    const endpoints = findEndpoints(query);
+    showFound(found.length + endpoints.length);
+    const near = found.length || endpoints.length ? [] : nearPages(query);
     if (near.length) showFound(near.length, 'similar');
     const empty = h('div', { hidden: true }, h('p', { className: 'muted' }, 'No page matches “' + query + '”.'),
       near.length ? h('section', {}, h('h2', {}, 'Similar titles'), ...near.map((doc) => resultRow(doc))) : null);
     const box = h('section', { className: 'in-text' });
-    parts = [h('section', {}, ...firstOf('found', found, (doc) => resultRow(doc))), empty, box];
-    say(plural(found.length, 'page') + ' found');
+    parts = [h('section', {}, ...firstOf('found', found, (doc) => resultRow(doc))), endpoints.length ? h('section', {}, h('h2', {}, 'Endpoints'), ...firstOf('endpoints', endpoints, endpointRow)) : empty, box];
+    say(plural(found.length, 'page') + (endpoints.length ? ' and ' + plural(endpoints.length, 'endpoint') : '') + ' found');
     textSearch = () => searchText(query, found, box, empty);
   } else {
     const { docs } = app.site;
     if (moved) visited.add(groupOf(app.site.docs.find((doc) => doc.path === app.doc.path) ?? { kind: '' }));
+    if (app.endpoint) visited.add('api/' + findEndpoint(app.endpoint.url)?.from.path);
     const posts = docs.filter((doc) => doc.kind === 'post');
     const pages = docs.filter((doc) => doc.kind === 'page');
     const manuals = docs.filter((doc) => doc.kind === 'doc');
@@ -6011,7 +6035,7 @@ function drawTreeNow() {
       !large && pages.length ? pageGroup('page', 'Pages', pages, true, plain('page')) : null,
       large && manuals.length ? h('section', { className: 'doors' }, doorRow(LISTS.find((one) => one.label === 'Docs'))) : null,
       !large && sections.length > 1 && (posts.length || pages.length) ? h('h2', { className: 'kind' }, 'Docs') : null,
-      ...sections.map((slug) => pageGroup('doc/' + slug, sectionName(slug), manuals.filter((doc) => doc.section === slug), manuals.length <= OPEN_DOCS, plain('doc/' + slug))),
+      ...sections.flatMap((slug) => [pageGroup('doc/' + slug, sectionName(slug), manuals.filter((doc) => doc.section === slug), manuals.length <= OPEN_DOCS, plain('doc/' + slug)), ...endpointGroups(slug)]),
     ];
     if (!docs.length) parts = [h('p', { className: 'muted' }, 'No pages yet.')];
   }
@@ -6101,6 +6125,7 @@ function welcome() {
   drawBar();
   app.status();
   drawUndo();
+  if (app.endpoint) return drawEndpoint();
   if (app.listing) return drawListing();
   const { recent } = app.site;
   const docs = app.site.docs.filter(isThere);
@@ -7697,6 +7722,12 @@ function drawAbove() {
   const text = version ? 'This page is in the docs of version ' + version + '.' : outdated ? 'The ' + doc.original.language + ' page changed since this was translated.' : '';
   const box = $('above');
   drawOriginal();
+  const line = app.endpoint && endpointLine();
+  if (line) {
+    if (box.hidden || box.firstElementChild?.textContent !== line[0].textContent) box.replaceChildren(...line);
+    box.hidden = false;
+    return;
+  }
   if ((box.firstElementChild?.textContent ?? '') === text && box.hidden === !text) return;
   if (box.contains(document.activeElement)) (version === '' && !$('docs-version').hidden ? $('docs-version') : $('status')).focus();
   box.hidden = !text;
@@ -7749,6 +7780,127 @@ async function listPlace(wanted, turn) {
 
 $('docs-version').onclick = () => openMenu(app.site.versions.map(({ name }, i) => ({ label: name, hint: i ? '' : 'Current', run: () => chooseVersion(i ? name : '') })), $('docs-version').getBoundingClientRect());
 
+// API docs: a new page for an OpenAPI file, a newer file in its place, and the pages of endpoints, which can be looked at.
+
+/** The text of a file that someone chose. Throws when it is not text, because the bytes would come out changed. */
+async function textOf(file) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); } catch { throw new Error('“' + file.name + '” can’t be read as text (UTF-8).'); }
+}
+
+const specInput = () => h('input', { type: 'file', accept: '.yaml,.yml,.json', required: true });
+
+/** What the details say about the API of the open page, or null. */
+function apiSection({ api, fields }) {
+  if (!api) return null;
+  const count = api.endpoints === undefined ? '' : ' It has ' + plural(api.endpoints, 'endpoint') + '.';
+  const what = !api.there ? 'The file ' + api.file + ' is missing.' : api.problem ? 'The file ' + api.file + ' has a mistake: ' + api.problem + '.' : 'The endpoints come from ' + api.file + '.' + count;
+  return h('section', { className: 'api' }, h('h2', {}, 'API'), h('p', { className: api.there && !api.problem ? 'muted' : 'problem' }, what, api.own ? '' : ' It is not in the docs, so your code keeps it up to date.'),
+    api.own ? h('p', {}, h('button', { 'aria-haspopup': 'dialog', onclick: () => newerDialog(app.doc.path, api) }, api.there ? 'Replace file…' : 'Choose file…')) : null,
+    toggle('Try it', fields.playground === true, (on) => app.set('playground', on || null)),
+    h('small', { className: 'muted' }, 'Readers can send requests from each endpoint’s page. Your API has to allow requests from the address of this site (CORS).'));
+}
+
+/** Some of the names in a list, and how many more there are. */
+function nameList(label, names, most = 8) {
+  if (!names.length) return null;
+  return h('div', {}, h('h3', {}, names.length + ' ' + label), h('ul', { className: 'names' }, ...names.slice(0, most).map((name) => h('li', {}, name)), names.length > most ? h('li', { className: 'muted' }, 'and ' + (names.length - most) + ' more') : null));
+}
+
+/** Choose a newer file, and then see what it changes. */
+function newerDialog(path, { file, there }) {
+  const input = specInput();
+  ask((there ? 'Replace ' : 'Choose ') + file.split('/').at(-1), [labelled('OpenAPI file', input), h('p', { className: 'muted' }, 'Next you see what changes.')], 'Continue', async () => {
+    let text;
+    let news;
+    try {
+      text = await textOf(input.files[0]);
+      news = await api('newer', { path, text });
+    } catch (error) { return error.message; }
+    if (news.same) return 'This is the same file as the one that is there.';
+    return () => confirmNewer(path, text, news);
+  });
+}
+
+function confirmNewer(path, text, { file, base, added, changed, gone, links, known }) {
+  const none = !added.length && !changed.length && !gone.length;
+  ask('Replace ' + file.split('/').at(-1) + '?', [
+    nameList('new', added), nameList('changed', changed), nameList('gone', gone),
+    none ? h('p', { className: 'muted' }, known ? 'No page of an endpoint changes.' : 'What changes can’t be listed until this site has no errors.') : null,
+    links.length ? h('p', { className: 'problem' }, plural(links.length, 'page') + (links.length === 1 ? ' links' : ' link') + ' to what is gone: ' + links.slice(0, 5).join(', ') + (links.length > 5 ? ', and ' + (links.length - 5) + ' more' : '') + '. Those links will lead nowhere.') : null,
+  ].filter(Boolean), 'Replace', () => () => { arrange('api', { path, text, base }, () => 'Replaced ' + file + '.'); }, { danger: links.length > 0 });
+}
+
+// ---- Endpoints -----------------------------------------------------------
+
+/** The address of an endpoint in the editor, in the version and the language that are listed. */
+const endpointLink = ({ url, docs = app.docs, lang = app.language }) => '#!' + new URLSearchParams(Object.entries({ url, docs, lang }).filter(([, value]) => value));
+
+/** The endpoint that an address names, or null. */
+function endpointAt(hash) {
+  if (!hash.startsWith('#!')) return null;
+  const given = new URLSearchParams(hash.slice(2));
+  return { url: given.get('url') ?? '', docs: given.get('docs') ?? '', lang: given.get('lang') ?? '' };
+}
+
+/** The API with the page `url`, and that page. */
+function findEndpoint(url) {
+  for (const from of app.site.apis) { const entry = from.pages.find((one) => one.url === url || one.url === url + '/'); if (entry) return { from, entry }; }
+  return null;
+}
+
+function endpointRow(entry) {
+  return h('a', { href: endpointLink(entry), className: 'page', 'aria-current': app.endpoint?.url === entry.url ? 'page' : undefined, title: entry.url }, h('span', {}, entry.title), h('small', {}, entry.method || 'Type'));
+}
+
+/** The endpoints of the APIs that start in a section, closed until somebody wants them. */
+const endpointGroups = (slug) => app.site.apis.filter((from) => app.site.docs.find((doc) => doc.path === from.path)?.section === slug)
+  .map((from) => pageGroup('api/' + from.path, titleOf(from.path) + ': endpoints', from.pages, false, (entries) => firstOf('api/' + from.path, entries, endpointRow)));
+
+/** The endpoints with every word of a query in their name, method, address, or group. */
+function findEndpoints(query) {
+  const terms = fold(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (!terms.length) return [];
+  return app.site.apis.flatMap((from) => from.pages.filter((one) => { const text = wordsOf([one.title, one.method, one.url, one.group].join(' ')); return terms.every((term) => text.includes(' ' + term)); }));
+}
+
+/** The line above an endpoint: where it comes from, and the way to what can be edited. */
+function endpointLine() {
+  const { from } = findEndpoint(app.endpoint.url) ?? {};
+  return from ? [h('span', {}, 'This page comes from ' + from.file + ', so it can’t be edited here.'), h('button', { onclick: () => app.open(from.path) }, 'Open “' + titleOf(from.path) + '”')] : null;
+}
+
+/** Show an endpoint as readers see it, in the place of a page that can be edited. */
+function drawEndpoint() {
+  const found = findEndpoint(app.endpoint.url);
+  if (!found) {
+    toast('There is no endpoint at ' + app.endpoint.url + ' any more.');
+    app.endpoint = null;
+    app.address();
+    return welcome();
+  }
+  $('welcome').hidden = $('source').hidden = true;
+  frame.hidden = false;
+  stopLoading?.(false);
+  stopLoading = null;
+  const { url } = app.endpoint;
+  const shown = frame.contentWindow.location;
+  const same = shown.pathname.endsWith('/endpoint') && new URLSearchParams(shown.search).get('url') === url;
+  const top = same ? frame.contentWindow.scrollY : 0;
+  frame.onload = () => {
+    if (app.endpoint?.url !== url) return;
+    frame.contentWindow.scrollTo(0, top);
+    frame.contentDocument.addEventListener('click', (event) => {
+      const link = event.target.closest('a[href]');
+      if (!link) return;
+      event.preventDefault();
+      const href = link.getAttribute('href');
+      if (href.startsWith('#')) frame.contentDocument.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView(); else canvas.onOpenLink(link.href);
+    }, true);
+  };
+  // Setting `src` would add a step to the browser's history.
+  shown.replace(location.origin + '/_redpen/edit/endpoint?' + endpointLink(app.endpoint).slice(2));
+}
+
 // The app: which document is open, saving it, the page list, toolbars and shortcuts.
 
 const BUILTIN_BODY = {
@@ -7797,6 +7949,8 @@ const app = {
   docs: '',
   /** What the wide list shows, or null: see `listingAt`. */
   listing: null,
+  /** The endpoint of an API that is shown, as `{ url, docs, lang }`, or null. */
+  endpoint: null,
   /** The language that is listed, or empty for the main one. */
   language: '',
   dirty: false,
@@ -7984,7 +8138,7 @@ const app = {
     $('labels').hidden = !this.site.docs.some((doc) => doc.kind === 'post' || doc.tags.length || doc.categories.length);
     $('labels').parentElement.hidden = $('trash').hidden && $('labels').hidden;
     drawTree();
-    if (!this.doc && !$('welcome').hidden) welcome();
+    if (!this.doc && (this.endpoint || !$('welcome').hidden)) welcome();
   },
 
   /** Load the site list again, and the open document if its file changed. */
@@ -8016,6 +8170,7 @@ const app = {
     }
     if (there.hash === this.doc.hash) {
       this.takeLanguages(there);
+      this.doc.api = there.api;
       if (!$('details').contains(document.activeElement)) drawDetails();
       return this.refreshPage();
     }
@@ -8086,7 +8241,7 @@ const app = {
     if (this.pending()) this.dirty = true;
   },
 
-  /** Go to the start page, or to a list of pages. */
+  /** Go to the start page, to a list of pages, or to an endpoint. */
   async close(listing = null) {
     const turn = ++this.turn;
     this.opening = false;
@@ -8095,7 +8250,9 @@ const app = {
     await this.followHeading();
     if (turn !== this.turn) return;
     this.forget();
-    setListing(listing);
+    // An endpoint is no list, but it is in a version and a language like one.
+    this.endpoint = listing?.url ? listing : null;
+    setListing(this.endpoint ? null : listing);
     if (listing && (listing.docs !== this.docs || listing.lang !== this.language)) {
       frame.hidden = $('source').hidden = true;
       const before = { docs: this.docs, language: this.language };
@@ -8131,7 +8288,7 @@ const app = {
 
   /** Name the open page in the address bar. A page that was not there yet becomes a step for the Back button. */
   address(step = false) {
-    const wanted = this.doc ? linkOf(this.doc.path) : this.listing ? listingLink(this.listing) : '';
+    const wanted = this.doc ? linkOf(this.doc.path) : this.endpoint ? endpointLink(this.endpoint) : this.listing ? listingLink(this.listing) : '';
     if (this.doc ? addressed() === this.doc.path : location.hash === wanted) return;
     history[step ? 'pushState' : 'replaceState'](null, '', wanted || location.pathname);
   },
@@ -8159,6 +8316,7 @@ const app = {
     this.dirty = false;
     this.conflict = false;
     $('notice').hidden = true;
+    this.endpoint = null;
     setListing(null);
     $('welcome').hidden = true;
     this.address(true);
@@ -8378,6 +8536,7 @@ const app = {
     if (this.doc !== doc) return;
     if (changed || there.hash !== doc.hash || !this.onScreen()) return this.show(there, true);
     this.takeLanguages(there);
+    this.doc.api = there.api;
     drawDetails();
     this.refreshPage();
   },
@@ -8982,8 +9141,10 @@ const today = () => { const now = new Date(); return [now.getFullYear(), now.get
 function drawBar() {
   const { doc } = app;
   const entry = doc && app.site.docs.find((one) => one.path === doc.path);
-  document.title = (entry?.title ?? app.listing?.show ?? 'Editor') + ' · ' + app.site.title;
-  $('view').hidden = !doc?.url;
+  document.title = (entry?.title ?? app.listing?.show ?? (app.endpoint && findEndpoint(app.endpoint.url)?.entry.title) ?? 'Editor') + ' · ' + app.site.title;
+  document.body.classList.toggle('looking', !!app.endpoint);
+  $('view').hidden = !doc?.url && !app.endpoint;
+  if (app.endpoint) $('view').href = app.site.at + (app.site.languages.find((one) => one.code === app.language)?.at ?? '') + app.endpoint.url;
   if (doc?.url) $('view').href = app.site.at + addressOf(doc);
   const button = $('publish');
   const state = doc ? stateOf(doc.fields) : 'Published';
@@ -9567,8 +9728,10 @@ canvas.onOpenLink = (url) => {
   // A link may be typed with the path that the site is published under.
   const below = (top, path) => top && path.startsWith(top + '/') ? path.slice(top.length) : path;
   const doc = origin === location.origin && (find(path) ?? find(below(at, below(app.site.at, path))));
+  const made = origin === location.origin && !doc && (findEndpoint(path) ?? findEndpoint(below(at, below(app.site.at, path))));
   // What the language lacks is the original there.
-  if (doc) app.open(doc.state === 'missing' ? inPlace(doc.path, { language: '' }) : doc.path); else window.open(url, '_blank', 'noopener');
+  if (doc) app.open(doc.state === 'missing' ? inPlace(doc.path, { language: '' }) : doc.path);
+  else if (made) location.hash = endpointLink(made.entry); else window.open(url, '_blank', 'noopener');
 };
 canvas.onScroll = () => { placeHandle(); if (!linking) drawTools(); };
 canvas.onCaret = () => {
@@ -9720,10 +9883,10 @@ $('status').onclick = () => openMenu([
   { label: 'Editor colors…', run: () => colorsDialog() },
 ], $('status').getBoundingClientRect());
 addEventListener('hashchange', () => {
-  const listing = listingAt(location.hash);
+  const listing = listingAt(location.hash) ?? endpointAt(location.hash);
   if (listing) { if (innerWidth <= 760) document.body.classList.add('no-sidebar'); return void app.close(listing); }
   const path = addressed();
-  if (!path) { if (app.doc || app.opening || app.listing) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
+  if (!path) { if (app.doc || app.opening || app.listing || app.endpoint) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
@@ -9772,7 +9935,7 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  const list = listingAt(location.hash);
+  const list = listingAt(location.hash) ?? endpointAt(location.hash);
   if (list) await app.close(list);
   else if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }

@@ -3,7 +3,7 @@ title: "Docs of an API"
 sidebar_label: "API docs"
 description: "Turn an OpenAPI file into reference pages in your docs: one for each endpoint, with examples, search, and the look of your site."
 order: 6
-updated: "2026-12-31"
+updated: "2027-01-01"
 ---
 
 *New in 0.37*
@@ -32,6 +32,8 @@ A name that starts with `/` is looked for from the folder of the site, and any o
 
 `redpen serve` shows a change to the file at once.
 
+Or add the file in the [visual editor](#in-the-visual-editor), without writing any of this.
+
 ## What readers get
 
 - **A start page** at the address of your page. Your own text comes first, then the servers, how to sign in, and all endpoints. Without a text of your own, it shows the description from the file.
@@ -40,6 +42,17 @@ A name that starts with `/` is looked for from the folder of the site, and any o
 - **The file itself** to download, at `/docs/api/openapi.yaml`.
 
 The endpoints are in the menu, grouped by their tags, or by the first part of their path when there are none. They are in the search, the sitemap, and have [Markdown copies](seo-and-agents.md). `llms.txt` names the start page only, whose copy lists every endpoint with its address.
+
+## In the visual editor
+
+In [`redpen edit`](editor.md), choose **New**, then **API docs**, and pick the file. redpen keeps a copy of it next to the new page, such as `content/docs/api/openapi.yaml`. Everything starts as a draft: publish the page, and its endpoints are online with it.
+
+- **A newer file:** open the page and choose **Replace file…** in the side panel. Before anything changes, you see which endpoints are new, changed, and gone, and which of your pages link to those that are gone. **Undo** brings the old file back.
+- **Try it** has a switch there.
+- **Endpoints** are in the page list, below the page, and in its search. One opens as readers see it. Its text comes from the file, so it can't be edited.
+- **Moving the page** to another section or address takes the file along. Links to the endpoints follow, and their old addresses lead to the new ones.
+
+When the file is outside the folder of your docs, as in the examples above, the editor shows it but never changes it, because the next one from your code would undo that.
 
 ## Let readers try it
 
@@ -98,6 +111,7 @@ redpen reads OpenAPI 3.0, 3.1, and 3.2, in YAML or JSON. When the file is missin
 - **Paths** start with `/`. The build stops at one that doesn't, because it would run into the address of the server.
 - **`callbacks`** are on no page, and `redpen check` says so. As `webhooks`, they get pages.
 - **Links in descriptions** that start with `/` lead to your own site. `redpen check` tells you about those that lead nowhere.
+- **Old addresses:** the `aliases` of the start page count for its endpoints too. With `aliases: ["/docs/old/"]`, `/docs/old/create-planet/` leads to the page in its new place.
 - **Your own page** can't have the address of an endpoint. The build stops and names both.
 
 ## Several APIs, versions, and languages

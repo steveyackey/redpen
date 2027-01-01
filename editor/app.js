@@ -46,6 +46,8 @@ const app = {
   docs: '',
   /** What the wide list shows, or null: see `listingAt`. */
   listing: null,
+  /** The endpoint of an API that is shown, as `{ url, docs, lang }`, or null. */
+  endpoint: null,
   /** The language that is listed, or empty for the main one. */
   language: '',
   dirty: false,
@@ -233,7 +235,7 @@ const app = {
     $('labels').hidden = !this.site.docs.some((doc) => doc.kind === 'post' || doc.tags.length || doc.categories.length);
     $('labels').parentElement.hidden = $('trash').hidden && $('labels').hidden;
     drawTree();
-    if (!this.doc && !$('welcome').hidden) welcome();
+    if (!this.doc && (this.endpoint || !$('welcome').hidden)) welcome();
   },
 
   /** Load the site list again, and the open document if its file changed. */
@@ -265,6 +267,7 @@ const app = {
     }
     if (there.hash === this.doc.hash) {
       this.takeLanguages(there);
+      this.doc.api = there.api;
       if (!$('details').contains(document.activeElement)) drawDetails();
       return this.refreshPage();
     }
@@ -335,7 +338,7 @@ const app = {
     if (this.pending()) this.dirty = true;
   },
 
-  /** Go to the start page, or to a list of pages. */
+  /** Go to the start page, to a list of pages, or to an endpoint. */
   async close(listing = null) {
     const turn = ++this.turn;
     this.opening = false;
@@ -344,7 +347,9 @@ const app = {
     await this.followHeading();
     if (turn !== this.turn) return;
     this.forget();
-    setListing(listing);
+    // An endpoint is no list, but it is in a version and a language like one.
+    this.endpoint = listing?.url ? listing : null;
+    setListing(this.endpoint ? null : listing);
     if (listing && (listing.docs !== this.docs || listing.lang !== this.language)) {
       frame.hidden = $('source').hidden = true;
       const before = { docs: this.docs, language: this.language };
@@ -380,7 +385,7 @@ const app = {
 
   /** Name the open page in the address bar. A page that was not there yet becomes a step for the Back button. */
   address(step = false) {
-    const wanted = this.doc ? linkOf(this.doc.path) : this.listing ? listingLink(this.listing) : '';
+    const wanted = this.doc ? linkOf(this.doc.path) : this.endpoint ? endpointLink(this.endpoint) : this.listing ? listingLink(this.listing) : '';
     if (this.doc ? addressed() === this.doc.path : location.hash === wanted) return;
     history[step ? 'pushState' : 'replaceState'](null, '', wanted || location.pathname);
   },
@@ -408,6 +413,7 @@ const app = {
     this.dirty = false;
     this.conflict = false;
     $('notice').hidden = true;
+    this.endpoint = null;
     setListing(null);
     $('welcome').hidden = true;
     this.address(true);
@@ -627,6 +633,7 @@ const app = {
     if (this.doc !== doc) return;
     if (changed || there.hash !== doc.hash || !this.onScreen()) return this.show(there, true);
     this.takeLanguages(there);
+    this.doc.api = there.api;
     drawDetails();
     this.refreshPage();
   },
@@ -1231,8 +1238,10 @@ const today = () => { const now = new Date(); return [now.getFullYear(), now.get
 function drawBar() {
   const { doc } = app;
   const entry = doc && app.site.docs.find((one) => one.path === doc.path);
-  document.title = (entry?.title ?? app.listing?.show ?? 'Editor') + ' · ' + app.site.title;
-  $('view').hidden = !doc?.url;
+  document.title = (entry?.title ?? app.listing?.show ?? (app.endpoint && findEndpoint(app.endpoint.url)?.entry.title) ?? 'Editor') + ' · ' + app.site.title;
+  document.body.classList.toggle('looking', !!app.endpoint);
+  $('view').hidden = !doc?.url && !app.endpoint;
+  if (app.endpoint) $('view').href = app.site.at + (app.site.languages.find((one) => one.code === app.language)?.at ?? '') + app.endpoint.url;
   if (doc?.url) $('view').href = app.site.at + addressOf(doc);
   const button = $('publish');
   const state = doc ? stateOf(doc.fields) : 'Published';
@@ -1816,8 +1825,10 @@ canvas.onOpenLink = (url) => {
   // A link may be typed with the path that the site is published under.
   const below = (top, path) => top && path.startsWith(top + '/') ? path.slice(top.length) : path;
   const doc = origin === location.origin && (find(path) ?? find(below(at, below(app.site.at, path))));
+  const made = origin === location.origin && !doc && (findEndpoint(path) ?? findEndpoint(below(at, below(app.site.at, path))));
   // What the language lacks is the original there.
-  if (doc) app.open(doc.state === 'missing' ? inPlace(doc.path, { language: '' }) : doc.path); else window.open(url, '_blank', 'noopener');
+  if (doc) app.open(doc.state === 'missing' ? inPlace(doc.path, { language: '' }) : doc.path);
+  else if (made) location.hash = endpointLink(made.entry); else window.open(url, '_blank', 'noopener');
 };
 canvas.onScroll = () => { placeHandle(); if (!linking) drawTools(); };
 canvas.onCaret = () => {
@@ -1969,10 +1980,10 @@ $('status').onclick = () => openMenu([
   { label: 'Editor colors…', run: () => colorsDialog() },
 ], $('status').getBoundingClientRect());
 addEventListener('hashchange', () => {
-  const listing = listingAt(location.hash);
+  const listing = listingAt(location.hash) ?? endpointAt(location.hash);
   if (listing) { if (innerWidth <= 760) document.body.classList.add('no-sidebar'); return void app.close(listing); }
   const path = addressed();
-  if (!path) { if (app.doc || app.opening || app.listing) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
+  if (!path) { if (app.doc || app.opening || app.listing || app.endpoint) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
@@ -2021,7 +2032,7 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  const list = listingAt(location.hash);
+  const list = listingAt(location.hash) ?? endpointAt(location.hash);
   if (list) await app.close(list);
   else if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }

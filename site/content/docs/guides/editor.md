@@ -2,7 +2,7 @@
 title: "Visual editor"
 description: "Write posts, pages, and docs on the real page with redpen edit: blocks, images, components, tags, categories, and drafts, saved as plain Markdown."
 order: 2
-updated: "2026-12-31"
+updated: "2027-01-01"
 ---
 
 `redpen edit` opens your site in the browser and lets you write on the page itself, in your own theme. It saves ordinary Markdown files, so you can switch between the editor, a text editor, and an agent whenever you like.
@@ -125,6 +125,12 @@ The **⋯** button next to a section's name has the rest: a new page in it, anot
 When you move a page to another section or change its address, redpen updates the links in it and the links to it from your other pages. A published page also gets a redirect from its old address. **Undo** puts every file back. If one of the files changes on disk in the meantime, nothing is written.
 
 A new page starts in the section of the page that is open.
+
+## Docs of an API
+
+*New in 0.37*
+
+**New**, then **API docs**, makes pages for every endpoint in an OpenAPI file. The side panel of their first page replaces the file with a newer one, after it showed you what changes. [Docs of an API](api-docs.md#in-the-visual-editor) says more.
 
 ## Older versions of the docs
 

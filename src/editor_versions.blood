@@ -5,7 +5,14 @@ namespace redpen
 
 /// The folder of content that the page `path` is in, of all versions and languages, also for a page in HTML.
 priv fn content_place(p: Preview, path: str) -> Option<DocPlace> {
-    if safe_rel_path(path) != .Some(path.clone()) || !(path.ends_with(".md") || path.ends_with(".html")) { return .None }
+    if !(path.ends_with(".md") || path.ends_with(".html")) { return .None }
+    let found = folder_place(p, path)
+    if found is .Some(place) && !path.ends_with(".md") && !(place.kind is .Page) { .None } else { found }
+}
+
+/// The folder of content that any file is in.
+priv fn folder_place(p: Preview, path: str) -> Option<DocPlace> {
+    if safe_rel_path(path) != .Some(path.clone()) { return .None }
     for seg in path.split("/") { if seg.starts_with(".") || seg.contains("\\") { return .None } }
     let found: Option<DocPlace> = .None
     let longest: u64 = 0u64
@@ -16,7 +23,7 @@ priv fn content_place(p: Preview, path: str) -> Option<DocPlace> {
             found = .Some(place.clone())
         }
     }
-    if found is .Some(place) && !path.ends_with(".md") && !(place.kind is .Page) { .None } else { found }
+    found
 }
 
 /// The same for a page that the editor opens, or `None` when it must not touch it.

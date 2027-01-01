@@ -33,6 +33,21 @@ priv fn normal_path(path: str) -> str {
     if plain.starts_with("/") { "/$whole" } else { whole }
 }
 
+/// What a page about an API is called.
+priv fn api_title(s: Spec) -> str {
+    let title = plain_line(s.text(s.at(s.root, "info") ?? s.root, "title"), false)
+    if title.is_empty() { "API" } else { title }
+}
+
+/// A start page for an API whose file the page calls `named`.
+priv fn api_start_text(s: Spec, named: str, draft: bool) -> str {
+    let info = s.at(s.root, "info") ?? s.root
+    let about = excerpt_from_markdown(api_markdown(s.text(info, "summary")), LEAD_LEN)
+    if about.is_empty() { about = excerpt_from_markdown(api_markdown(s.text(info, "description")), LEAD_LEN) }
+    let title = scaffold_yaml_quote(api_title(s))
+    "---\ntitle: $title\n${if draft { "draft: true\n" } else { "" }}description: ${scaffold_yaml_quote(about)}\nsection_title: $title\nsidebar_label: Overview\norder: 1\nopenapi: ${scaffold_yaml_quote(named)}\nplayground: true\n---\n"
+}
+
 priv fn new_api(root: str, path: str) -> Result<NewApi, str> needs { std.sys.Fs, std.tasks.Tasks } {
     if path.starts_with("https://") || path.starts_with("http://") { return .Err("redpen reads the OpenAPI file from disk. Download $path first, and name the file") }
     if !is_spec_name(normal_path(path)) { return .Err("`$path` is no OpenAPI file: its name has to end in .yaml, .yml, or .json") }
@@ -47,19 +62,15 @@ priv fn new_api(root: str, path: str) -> Result<NewApi, str> needs { std.sys.Fs,
         if !api.problems.is_empty() { return .Err("`$rel` has a mistake to correct first: ${api.problems[0]}") }
         let .Some(s) = api.spec else { return .Err("`$rel` can't be read") }
         for d in load_all_docs(root, cfg, TemplateSet.new())? { if api_path(cfg, d) is .Some(there) && there == rel { return .Err("`${doc_file(cfg, d)}` shows `$rel` already") } }
-        let info = s.at(s.root, "info") ?? s.root
-        let title = plain_line(s.text(info, "title"), false)
-        if title.is_empty() { title = "API" }
+        let title = api_title(s)
         let slug = "api"
         if std.sys.Fs.exists("$root/${cfg.docs_dir}/api")? || std.sys.Fs.exists("$root/${cfg.docs_dir}/api.md")? { slug = slugify(title) }
         if slug.is_empty() || safe_rel_path(slug) is .None { return .Err("there is a page about an API in `${cfg.docs_dir}/api` already") }
         let file = "${cfg.docs_dir}/$slug/index.md"
         if std.sys.Fs.exists("$root/$file")? || std.sys.Fs.exists("$root/${cfg.docs_dir}/$slug.md")? { return .Err("`${cfg.docs_dir}/$slug` is there already") }
         let named = if rel.starts_with("../") { "${std.text.repeat("../", std.text.count(file, "/"))}$rel" } else { "/$rel" }
-        let about = excerpt_from_markdown(api_markdown(s.text(info, "summary")), LEAD_LEN)
-        if about.is_empty() { about = excerpt_from_markdown(api_markdown(s.text(info, "description")), LEAD_LEN) }
         std.sys.Fs.make_dir_all("$root/${cfg.docs_dir}/$slug")?
-        std.sys.write_text("$root/$file", "---\ntitle: ${scaffold_yaml_quote(title)}\ndescription: ${scaffold_yaml_quote(about)}\nsection_title: ${scaffold_yaml_quote(title)}\nsidebar_label: Overview\norder: 1\nopenapi: ${scaffold_yaml_quote(named)}\nplayground: true\n---\n")?
+        std.sys.write_text("$root/$file", api_start_text(s, named, false))?
         .Ok(NewApi { file: file, openapi: named, title: title, url: "/${place_prefix(cfg, DocPlace { kind: .Doc, version: "", lang: "" })}/$slug/", endpoints: s.ops.len(), site: if path_start(cfg.base_url) == u64.MAX { "" } else { cfg.base_url[0u64..path_start(cfg.base_url)].clone() } })
     } catch {
         std.sys.IoError { kind, path: at } => .Err(cli_io_message(kind, at)),
