@@ -113,6 +113,7 @@ Blood is pinned by the `blood-nix` flake, which follows new releases by itself.
 2. Set `pkgCacheHash` in `flake.nix` (twice) to `nixpkgs.lib.fakeHash`, run `nix build`, and copy the hash that it reports.
 3. Set the version and the checksum of the Windows file in `.github/actions/blood-windows/action.yml`, and the version in the install pages of `site/` and `examples/docs`.
 4. Build the sites and a page with unusual Markdown, frontmatter, and code with the old and the new program, and compare the output. `blood check` does not find everything: run `blood test` as well.
+5. Build the program for macOS with `nix develop .#mac -c scripts/build-mac.sh`. It links with zig, which can refuse what a new Blood asks of a linker, and no check of a pull request builds it.
 
 ## Commits and releases
 

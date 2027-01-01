@@ -15,7 +15,7 @@ This section takes you from an empty directory to a published site. redpen is a 
 ## What you need
 
 - A terminal and a text editor. Content is Markdown; templates are plain HTML.
-- One way to install redpen: a prebuilt binary for Linux x86_64, Linux arm64, macOS arm64 (15 or later), or Windows x86_64; Nix with flakes enabled; or Docker. Building from source requires Blood 0.0.28.
+- One way to install redpen: a prebuilt binary for Linux x86_64, Linux arm64, macOS arm64 (15 or later), or Windows x86_64; Nix with flakes enabled; or Docker. Building from source requires Blood 0.0.30.
 
 ## Start here
 

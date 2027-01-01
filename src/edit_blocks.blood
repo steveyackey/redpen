@@ -254,7 +254,7 @@ pub fn split_source(src: str) -> (str, str) fails { yaml.Error } {
 
 /// Plain YAML scalars only where no reader could take them for anything but this text.
 priv fn yaml_plain(s: str) -> bool {
-    if s.is_empty() || s.trim().len() != s.len() || !is_ascii_alpha(s.byte(0)) { return false }
+    if s.is_empty() || s.trim().len() != s.len() || !is_ascii_alpha(s.byte(0)) || s.contains(BOM) { return false }
     let lower = ascii_lower(s)
     for word in ["true", "false", "null", "yes", "no", "on", "off", "y", "n"] { if lower == word { return false } }
     for i in 0..s.len() {
