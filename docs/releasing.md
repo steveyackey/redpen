@@ -74,9 +74,11 @@ Before anything is released, `scripts/sync-history.sh --check` compares `src/his
    | Linux arm64 | `ubuntu-24.04-arm` | `redpen-linux-aarch64.tar.gz` |
    | macOS arm64 | `ubuntu-24.04` | `redpen-macos-arm64.tar.gz` |
 
-   Each Linux job builds a portable release binary with system Clang, verifies
-   it does not link `/nix/store`, writes a `.sha256` checksum, and uploads the
-   tarball + checksum to the GitHub Release. Beside them, the `nix` jobs build
+   Each Linux job runs `scripts/build-linux.sh`, which builds with system Clang
+   and stops when the program needs a file of Nix or a glibc newer than 2.34.
+   `scripts/test-old-linux.sh` then runs it on Amazon Linux 2023 and Ubuntu
+   22.04, the systems of hosts that build sites. The job uploads the tarball and
+   its `.sha256` checksum to the GitHub Release. Beside them, the `nix` jobs build
    the Nix package for both systems and cache it on Cachix `redpen`. **Publish**
    waits for those too.
 
