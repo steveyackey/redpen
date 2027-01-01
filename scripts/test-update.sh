@@ -19,6 +19,7 @@ case "$(uname -m)" in aarch64|arm64) ASSET=redpen-linux-aarch64.tar.gz ;; *) ASS
 # The next release.
 mkdir -p "$WORK/next/scripts" "$WORK/release" "$WORK/new" "$WORK/bin" "$WORK/tmp" "$WORK/fake"
 cp -r "$ROOT/src" "$ROOT/package.blood" "$ROOT/package.lock" "$ROOT/flake.nix" "$WORK/next/"
+mkdir "$WORK/next/site" && cp "$ROOT/site/site.yaml" "$WORK/next/site/"
 cp "$ROOT/scripts/set-version.sh" "$WORK/next/scripts/"
 (cd "$WORK/next" && scripts/set-version.sh "$TO" && blood build -o "$WORK/new/redpen") > "$WORK/out" 2>&1 || fail "the next version was not built"
 [ "$("$WORK/new/redpen" --version | grep -o "$TO")" = "$TO" ] || fail "the next version does not say $TO"

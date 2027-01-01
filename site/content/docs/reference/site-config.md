@@ -17,8 +17,8 @@ updated: "2026-12-30"
 | `url` | none | Alias for `base_url`; used only when `base_url` is absent |
 | `author` | `""` | Feed managing editor and default author/publisher in JSON-LD |
 | `language` | `"en"` | `<html lang>` and JSON-LD `inLanguage` |
-| `languages` | none | Languages of the site, the main one first, such as `[en, de]`. An entry is a code or `{code: de, name: Deutsch}`. `redpen new translation` writes it. The main one is also `language`. A list of several has no effect before one of them has its folder in `content/translations/`, or when `posts_dir`, `pages_dir`, or `docs_dir` holds `content/translations/`. A list of one has none when `language` is another one. See [Translate your site](../guides/translations.md) |
-| `ui` | none | On a site with `languages`: words of redpen that you want otherwise, such as `search: Find`. The [names](template-context.md#words) are in the template context reference |
+| `languages` | none | Languages of the site, the main one first, such as `[en, de]`. An entry is a code or `{code: de, name: Deutsch}`. `redpen new translation` writes it. The main one is also `language`. A list of several has no effect before one of them has its folder in `content/translations/`, or when `posts_dir`, `pages_dir`, or `docs_dir` holds `content/translations/`. A list of one has none when `language` is another one. See [Translate your site](../guides/translations.md). New in 0.24 |
+| `ui` | none | On a site with `languages`: words of redpen that you want otherwise, such as `search: Find`. The [names](template-context.md#words) are in the template context reference. New in 0.24 |
 
 ## Directories and paths
 
@@ -29,15 +29,15 @@ updated: "2026-12-30"
 | `docs_dir` | `content/docs` | Docs collection root. Docs mode activates when this directory contains Markdown |
 | `templates_dir` | `templates` | Template directory, loaded recursively |
 | `static_dir` | `static` | Directory copied verbatim to the output root |
-| `redpen` | none | The release that the site was last updated to, such as `0.21.0`. `redpen new` and `redpen update` write it, and an older redpen does not build the site. See [Updating](../guides/updating.md#the-version-in-siteyaml) |
-| `hooks` | none | Programs to run before and after a build: `before_build` and `after_build`, each a list of lines. Templates can't read them. See [Hooks](../guides/hooks.md) |
+| `redpen` | none | The release that the site was last updated to, such as `0.21.0`. `redpen new` and `redpen update` write it, and an older redpen does not build the site. See [Updating](../guides/updating.md#the-version-in-siteyaml). New in 0.20 |
+| `hooks` | none | Programs to run before and after a build: `before_build` and `after_build`, each a list of lines. Templates can't read them. See [Hooks](../guides/hooks.md). New in 0.19 |
 | `output_dir` | `public` | Build output directory, relative to the site root; overridden by `-o OUT` |
 | `blog_path` | `blog` | URL prefix for posts and the blog index. `""` disables the blog index and publishes posts at `/<slug>/` |
 | `blog_title` | `Blog` | Title of the synthetic blog index page |
 | `docs_path` | `docs` | URL prefix for docs pages (`/docs/...`) |
 | `docs_title` | `Docs` | Docs index title and site docs label |
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
-| `docs_versions` | none | Versions of the docs, the current one first, such as `["2.0", "1.0"]`. Older ones are in `<docs_dir>-versions/<name>/`. `redpen new version` writes it. See [Versions of your docs](../guides/versions.md) |
+| `docs_versions` | none | Versions of the docs, the current one first, such as `["2.0", "1.0"]`. Older ones are in `<docs_dir>-versions/<name>/`. `redpen new version` writes it. See [Versions of your docs](../guides/versions.md). New in 0.22 |
 | `docs_description` | `Documentation` | Fallback description for a synthetic docs landing page |
 | `feed_path` | `feed.xml` | RSS output path relative to the output root; `""` disables the feed and empties `site.feed_url` |
 | `excerpt_length` | `240` | Auto-excerpt maximum length in bytes; truncation happens on a word boundary |
@@ -49,14 +49,14 @@ updated: "2026-12-30"
 | `drafts` | `false` | Include `draft: true` documents in builds. Intended for local preview only |
 | `posts_per_page` | `10` | Blog and tag pagination page size. `0` disables splitting |
 | `paginate_tags` | `true` | Paginate tag and category pages as well as the blog index |
-| `tags_path` | `tags` | URL prefix for tag pages. `tag` keeps the addresses of a WordPress site: `/tag/<slug>/` |
-| `categories_path` | empty | URL prefix for category pages, such as `category`. Empty makes none. Like `tags_path`, it can have letters, digits, `-`, `_`, `.`, and `/` between names |
+| `tags_path` | `tags` | URL prefix for tag pages. `tag` keeps the addresses of a WordPress site: `/tag/<slug>/`. New in 0.33 |
+| `categories_path` | empty | URL prefix for category pages, such as `category`. Empty makes none. Like `tags_path`, it can have letters, digits, `-`, `_`, `.`, and `/` between names. New in 0.33 |
 | `related_count` | `3` | Maximum related posts shown on a post page |
 | `toc` | `true` | Extract and expose table-of-contents data from `h2` through `h6` headings |
 | `allow_raw_html` | `false` | Allow raw HTML in all Markdown for this build. Trusted content only; prefer per-page `raw_html: true` or shortcodes |
 | `topics` | `[]` | Optional topic groups; see below |
-| `authors` | none | People who write for the site, with a photo and a link; see [Authors](#authors) |
-| `post_fields` | none | Fields that every post has: which are required, and what they may be; see [Fields of your posts](#fields-of-your-posts) |
+| `authors` | none | People who write for the site, with a photo and a link; see [Authors](#authors). New in 0.31 |
+| `post_fields` | none | Fields that every post has: which are required, and what they may be; see [Fields of your posts](#fields-of-your-posts). New in 0.31 |
 
 ## Search and outputs
 
@@ -66,7 +66,7 @@ updated: "2026-12-30"
 | `search_ui` | `false` | Emit `/search/` using `templates/search.html` with one small inline script. `true` in `redpen new` scaffolds and examples |
 | `page_script` | `false` | Add the page script: instant search in a panel and copy buttons. See [Search on every page](../guides/search.md#search-on-every-page) |
 | `allowed_scripts` | `[]` | Scripts of your own that `redpen audit` accepts: files as `/js/tabs.js`, or full `https://` addresses. See [Allow your own scripts](audit.md#allow-your-own-scripts) |
-| `fingerprint` | not set | By default, pages load static files with a version, such as `/style.css?v=726a6ec954`. `true` loads them under content-hashed names in `/_assets/`, `false` by their plain addresses. See [Caching](../guides/performance.md#caching) |
+| `fingerprint` | not set | By default, pages load static files with a version, such as `/style.css?v=726a6ec954`. `true` loads them under content-hashed names in `/_assets/`, `false` by their plain addresses, as sites without this setting did before 0.27. See [Caching](../guides/performance.md#caching) |
 | `sitemap` | `true` | Write `sitemap.xml` |
 | `robots` | `true` | Write `robots.txt` |
 | `llms` | `true` | Write `llms.txt`, `llms-full.txt`, `llms-small.txt`, and per-section docs bundles |
@@ -116,6 +116,8 @@ topics:
 
 ## Authors
 
+*New in 0.31*
+
 `author` is the name behind the site. When several people write posts, name each one in the frontmatter, and say once in `authors` who they are:
 
 ```yaml title="site.yaml"
@@ -137,6 +139,8 @@ author: Ann Lee                # or [Ann Lee, Bob Ray]
 - redpen makes no page for an author. Write one in `content/pages/`, and link to it with `url`.
 
 ## Fields of your posts
+
+*New in 0.31*
 
 `post_fields` names the fields that every post on your site has:
 

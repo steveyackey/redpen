@@ -14,7 +14,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | Key | Type | Value |
 | --- | --- | --- |
 | `title`, `description`, `author`, `language` | string | Normalized config values |
-| `text_dir` | string | `"ltr"` or `"rtl"`: how the language of the page is read. Only on a site with [`languages`](../guides/translations.md) |
+| `text_dir` | string | `"ltr"` or `"rtl"`: how the language of the page is read. Only on a site with [`languages`](../guides/translations.md). New in 0.24 |
 | `base_url`, `url` | string | Absolute origin; `url` mirrors `base_url` |
 | `home_url` | string | Absolute address of the home page, with a slash at the end |
 | `image_url` | string | `image` from `site.yaml` as an absolute URL, or `""` |
@@ -29,7 +29,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `search_index_url` | string | `"/search-index.json"`, or `"/search/1.0/index.json"` on pages of an older version |
 | `toc`, `allow_raw_html` | bool | TOC and raw-HTML switches |
 | `posts_per_page`, `paginate_tags`, `related_count` | number/bool | Content settings |
-| `tags_path`, `tags_url`, `categories_path` | string | Where tag and category pages are. Link to all tags with `tags_url` (`/tags/` by default) |
+| `tags_path`, `tags_url`, `categories_path` | string | Where tag and category pages are. Link to all tags with `tags_url` (`/tags/` by default). New in 0.33 |
 
 ## `page`
 
@@ -53,7 +53,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `tags` | list of string | Tags after singular `tag` merge |
 | `tag_links` | list of `{name, slug, url}` | Tag name, URL slug, and `/tags/<slug>/` URL, or the one under `tags_path` |
 | `categories` | list of string | Frontmatter categories |
-| `category_links` | list of `{name, slug, url}` | The pages of the categories. Only with `categories_path` |
+| `category_links` | list of `{name, slug, url}` | The pages of the categories. Only with `categories_path`. New in 0.33 |
 | `markdown_url` | string | Mirror URL such as `/blog/hello/index.md`, or `""` when mirrors are off |
 | `source` | string | Source path relative to the collection directory (for example `guides/install.md`) |
 | `toc` | list of `{level, id, title, url}` | Table-of-contents entries; `url` is `<page_url>#<id>` |
@@ -187,6 +187,8 @@ On docs pages (`doc.html`), `prev_doc` and `next_doc` are the adjacent visible d
 
 ### Versions of the docs
 
+*New in 0.22*
+
 On docs pages of a site with [`docs_versions`](../guides/versions.md), `page` has three more values. Elsewhere they are missing.
 
 | Field | Type | Notes |
@@ -199,6 +201,8 @@ An item is `{name, url, current, latest, same_page}`. `url` is the address of th
 
 ### Authors
 
+*New in 0.31*
+
 `author_links` stands beside `page` on every page from a Markdown file, and each item of a post list has its own as `post.author_links`: a list of `{name, url, image, permalink}` with who wrote it, or else the `author` of the site. `url` and `image` come from [`authors`](site-config.md#authors), with any other keys there, and are empty for a name that isn't in it. `permalink` is `url` with the domain.
 
 ```html
@@ -206,6 +210,8 @@ An item is `{name, url, current, latest, same_page}`. `url` is the address of th
 ```
 
 ### Languages
+
+*New in 0.24*
 
 Every page of a site in [several languages](../guides/translations.md) has these values beside `page`, and `site` has the texts, `base_url`, and `language` of the language of the page. Without `base_url`, that of German is `/de`. On other sites the values are missing.
 
@@ -220,6 +226,8 @@ An item of `languages` is `{code, name, dir, url, current, translated}`. `url` i
 Items of `docs_nav`, `prev_doc`, and `next_doc` have `lang` when their page shows the original, and entries of `search_entries` have `label`, their kind as a word.
 
 ## Words
+
+*New in 0.24*
 
 `ui` has the words of redpen in the language of the page, in every template: `{{ ui.search }}`. On a site without [`languages`](../guides/translations.md), they are the English ones. `ui` in `site.yaml` changes them, by the same names. Parts such as `{n}` stand for a value: keep them.
 

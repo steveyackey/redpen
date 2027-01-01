@@ -5,6 +5,8 @@ order: 11
 updated: "2026-12-30"
 ---
 
+*New in 0.20: `redpen update` also updates your site*
+
 Run this in the folder of your site:
 
 ```sh title="terminal"

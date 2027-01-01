@@ -33,6 +33,8 @@ series_order: 1
 
 ## Several authors
 
+*New in 0.31*
+
 Name who wrote a post with `author: Ann Lee`, or `author: [Ann Lee, Bob Ray]`. With [`authors`](../reference/site-config.md#authors) in `site.yaml`, the post shows their photos and links to them. To make sure that every post has an author, a category, or a field of your own, see [Fields of your posts](../reference/site-config.md#fields-of-your-posts).
 
 ## Pagination
@@ -71,6 +73,8 @@ Tags come from `tags: [A, B]` plus an optional singular `tag: "C"`, which is app
 - Tag pages live at `/tags/<slug>/`, or under the `tags_path` of `site.yaml`, and are included in the sitemap. Drafts never contribute tags.
 
 ## Categories
+
+*New in 0.33*
 
 Posts can name `categories: [News]` in their frontmatter. They get pages of their own once `site.yaml` says where:
 

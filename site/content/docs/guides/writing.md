@@ -87,6 +87,8 @@ To choose the id yourself, for example to keep an address that other sites link 
 
 ## Footnotes
 
+*New in 0.35*
+
 Write `[^1]` where the number goes, and the note on a line of its own, anywhere on the page:
 
 ```markdown
@@ -146,6 +148,8 @@ raw_html: true
 ```
 
 ## Pages in HTML
+
+*New in 0.32*
 
 Some pages need a layout of their own, such as a price list or a page that comes from another site. Write such a page in HTML and put it in `content/pages/`, next to the Markdown pages. `content/pages/pricing.html` becomes `/pricing/`:
 
