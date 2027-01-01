@@ -256,5 +256,32 @@ priv fn with_play_parts(move html: str) -> str {
     "${html[0..end]}$PLAY_STYLE${play_tag()}${html[end..html.len()]}"
 }
 
+/// What the HTML of a page has when readers can choose a language for its example requests.
+priv const CODE_CHOICE: str = "<div class=\"tabs api-code\""
+
+priv fn api_script_url() -> str { hashed_url("api.js", API_JS) }
+
+priv fn api_script_path() -> str { api_script_url()[1u64..api_script_url().len()].clone() }
+
+/// The tag of the script that remembers the language, on pages of APIs only.
+priv fn api_script_tag(path: str = "") -> str { "<script defer src=\"$path${api_script_url()}\"></script>" }
+
+/// Whether a page may have that script: when the site has the page script, or the API has "Try it".
+priv fn wants_api_script(html: str, page_script: bool) -> bool { html.contains(CODE_CHOICE) && (page_script || html.contains(PLAY_START)) }
+
+priv fn with_api_script(move html: str, page_script: bool) -> str {
+    if !wants_api_script(html, page_script) { return html }
+    let start = (find_from(html, 0u64, "<head>") ?? return html) + 6u64
+    "${html[0..start]}${api_script_tag()}${html[start..html.len()]}"
+}
+
+/// The scripts that the pages of APIs have, as `(path in the output, text)`.
+priv fn api_scripts(b: SiteBuild) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new()
+    if b.has_playground { out.push((play_path(), PLAYGROUND_JS.clone())) }
+    if b.has_playground || b.has_api && b.cfg.page_script { out.push((api_script_path(), API_JS.clone())) }
+    out
+}
+
 /// Whether `d` is an endpoint with the form.
 priv fn has_play_form(d: Doc) -> bool { d.api is .Some(mark) && mark.playground && mark.part is .Endpoint(_) }

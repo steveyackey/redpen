@@ -178,10 +178,6 @@ struct ApiSample {
     code: str
 }
 
-priv fn call_samples(c: ApiCall) -> Vec<ApiSample> {
-    [ApiSample { title: "curl", lang: "sh", code: curl_code(c) }, ApiSample { title: "JavaScript", lang: "js", code: js_code(c) }, ApiSample { title: "Python", lang: "python", code: python_code(c) }]
-}
-
 /// The name of a field of a form, which curl sends as it is.
 priv fn curl_name(name: str) -> str { url_encode(name).replace("%5b", "[").replace("%5d", "]").replace("%5B", "[").replace("%5D", "]") }
 

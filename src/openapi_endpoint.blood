@@ -13,7 +13,10 @@ struct ApiEndpoint {
     params: Vec<(str, Vec<ApiField>)>
     body: Option<ApiBody>
     answers: Vec<ApiAnswer>
+    /// What the file has as examples of the request.
     samples: Vec<ApiSample>
+    /// The request, for examples that redpen writes.
+    call: ApiCall
     play: PlayForm
     deprecated: bool
 }
@@ -74,7 +77,7 @@ fn Spec.endpoint(s: Spec, op: ApiOp, mut r: ApiReader) -> ApiEndpoint {
     let server = if servers.is_empty() { "" } else { servers[0].clone() }
     let call = ApiCall { method: op.method.clone(), url: "", headers: Vec.new(), basic: false, body: "", json: false, form: Vec.new(), multipart: false, file: false, answers_json: false }
     let query: Vec<str> = Vec.new()
-    let out = ApiEndpoint { about: api_markdown(s.text(op.node, "description")), server: server.clone(), sign_in: Vec.new(), any_sign_in: false, params: Vec.new(), body: .None, answers: Vec.new(), samples: Vec.new(), play: PlayForm.new(), deprecated: s.flag(op.node, "deprecated") }
+    let out = ApiEndpoint { about: api_markdown(s.text(op.node, "description")), server: server.clone(), sign_in: Vec.new(), any_sign_in: false, params: Vec.new(), body: .None, answers: Vec.new(), samples: Vec.new(), call: call.clone(), play: PlayForm.new(), deprecated: s.flag(op.node, "deprecated") }
     if !op.hook { s.add_sign_in(op.node, mut out, mut call, mut query, mut r) }
     let path = s.add_params(op, mut out, mut call, mut query, mut r)
     let start = if server.contains("://") { server.clone() } else { "$SOME_HOST$server" }
@@ -88,12 +91,26 @@ fn Spec.endpoint(s: Spec, op: ApiOp, mut r: ApiReader) -> ApiEndpoint {
         out.play.unsendable.push(op.method.clone())
         out.play.blocked = true
     }
-    if !op.hook { out.samples = s.samples_of(op, call) }
+    if !op.hook { out.samples = s.own_samples(op) }
+    call.headers = joined_headers(call.headers)
+    out.call = call
     out
 }
 
-/// The samples that the file has, or those that redpen makes.
-fn Spec.samples_of(s: Spec, op: ApiOp, call: ApiCall) -> Vec<ApiSample> {
+/// Headers with the same name as one, because in most languages setting a header replaces the one before.
+priv fn joined_headers(headers: Vec<(str, str)>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new()
+    for (name, value) in headers {
+        let low = ascii_lower(name)
+        let at = out.len()
+        for i in 0..out.len() { if ascii_lower(out[i].0) == low { at = i } }
+        if at == out.len() { out.push((name.clone(), value.clone())) } else { out[at] = (out[at].0.clone(), "${out[at].1}${if low == "cookie" { "; " } else { ", " }}$value") }
+    }
+    out
+}
+
+/// The samples that the file has.
+fn Spec.own_samples(s: Spec, op: ApiOp) -> Vec<ApiSample> {
     let own: Vec<ApiSample> = Vec.new()
     let listed = s.items_at(op.node, "x-codeSamples")
     if listed.is_empty() { listed = s.items_at(op.node, "x-code-samples") }
@@ -103,7 +120,7 @@ fn Spec.samples_of(s: Spec, op: ApiOp, call: ApiCall) -> Vec<ApiSample> {
         let code = if s.at(one, "source") is .Some(source) { trim_newlines(s.scalar(source)) } else { "" }
         if !code.is_empty() { own.push(ApiSample { title: if title.is_empty() { if lang.is_empty() { "Code" } else { lang.clone() } } else { title }, lang: ascii_lower(lang), code: code }) }
     }
-    if own.is_empty() { call_samples(call) } else { own }
+    own
 }
 
 // ---- Signing in ------------------------------------------------------------

@@ -128,7 +128,7 @@ priv fn translation_copy(whole: str, hash: str) -> Option<str> fails { yaml.Erro
     fields.insert("draft", .Bool(true))
     fields.insert("translation_of", .Str(hash.clone()))
     // Old addresses of the original never were in this language, and its place in the menu is the one of the original.
-    for key in ["aliases", "order", "section_order"] { if !(value_get(fm.data, key) is .Null) { fields.insert(key.clone(), .Null) } }
+    for key in ["aliases", "order", "section_order", "code_languages"] { if !(value_get(fm.data, key) is .Null) { fields.insert(key.clone(), .Null) } }
     // Nor may the unfinished copy go online by itself.
     if has_schedule(fm.data) { fields.insert(PUBLISH_AT.clone(), .Null) }
     // The date of a scheduled page is its time.
@@ -271,6 +271,7 @@ priv fn language_warnings(root: str, b: SiteBuild) -> Vec<AuditWarning> needs { 
                 if d.kind is .Doc { out.push(AuditWarning { message: "no page of the main language has this file name, so languages don't link here. If the original was renamed, rename this one too", pages: [rel] }) }
                 continue
             }
+            if first.api is .Some(_) && !(value_get(d.extra, "code_languages") is .Null) { out.push(AuditWarning { message: "`code_languages` does nothing in a translation: the original decides which languages show", pages: [rel.clone()] }) }
             // Docs of an older version stay as they were.
             let now = original_hash(first)
             if is_outdated(d, first) { out.push(AuditWarning { message: "the original changed after this translation. When the translation is up to date again, write `translation_of: \"$now\"` in it", pages: [rel] }) }
