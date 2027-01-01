@@ -82,8 +82,9 @@ function drawOriginal() {
   view.onload = () => {
     if (original !== wanted) return;
     view.contentWindow.scrollTo(0, top);
-    // A link would lead away from the original.
-    view.contentDocument.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); }, true);
+    // A link would lead away from the original. This frame may not open windows, so one for a new window does nothing.
+    // Safari calls no listeners in a frame without scripts.
+    view.contentDocument.head.append(h('base', { target: '_blank' }));
   };
   // Setting `src` would add a step to the browser's history.
   view.contentWindow.location.replace(location.origin + '/_redpen/edit/original?path=' + encodeURIComponent(doc.path));

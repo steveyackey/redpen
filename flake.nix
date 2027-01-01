@@ -120,6 +120,34 @@
             installSkill = false;
             packages = [ pkgs.zig ];
           };
+          # Firefox and WebKit, the engine of Safari, for scripts/check-engines.sh.
+          browsers = pkgs.mkShellNoCC (
+            {
+              packages = [ pkgs.nodejs ];
+              PLAYWRIGHT = pkgs.playwright-driver;
+              PLAYWRIGHT_BROWSERS_PATH = pkgs.playwright-driver.browsers.override {
+                withChromium = false;
+                withFfmpeg = false;
+              };
+            }
+            // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+              FIREFOX = pkgs.lib.getExe pkgs.firefox;
+              # WebKit draws with Mesa, and stops at a video without these plugins.
+              __EGL_VENDOR_LIBRARY_FILENAMES = "${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
+              LIBGL_DRIVERS_PATH = "${pkgs.mesa}/lib/dri";
+              GBM_BACKENDS_PATH = "${pkgs.mesa}/lib/gbm";
+              GST_PLUGIN_SYSTEM_PATH_1_0 = pkgs.lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" (
+                with pkgs.gst_all_1;
+                [
+                  gstreamer
+                  gst-plugins-base
+                  gst-plugins-good
+                  gst-plugins-bad
+                  gst-libav
+                ]
+              );
+            }
+          );
           default = blood-nix.lib.${system}.mkShell {
             # Link the version-matched Blood agent skill into .claude/skills
             # and .agents/skills on shell entry.

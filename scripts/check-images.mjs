@@ -28,7 +28,10 @@ const paste = async (name, width, height, color) => {
   const before = await run(FRAME + 'return d.querySelectorAll("[data-rp-root] img").length');
   await run(FRAME + `const c = document.createElement("canvas"); c.width = ${width}; c.height = ${height}; const x = c.getContext("2d"); x.fillStyle = "${color}"; x.fillRect(0, 0, ${width / 2}, ${height});
     const data = new DataTransfer(); data.items.add(new File([await new Promise((done) => c.toBlob(done))], ${JSON.stringify(name)}, { type: "image/png" }));
-    d.querySelector("[data-rp-root]").dispatchEvent(new f.contentWindow.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))`);
+    const event = new f.contentWindow.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+    // Firefox leaves files out of an event that a script makes.
+    if (!event.clipboardData.files.length) Object.defineProperty(event, "clipboardData", { value: data });
+    d.querySelector("[data-rp-root]").dispatchEvent(event)`);
   await until("the picture is there", FRAME + `return d.querySelectorAll("[data-rp-root] img").length === ${before + 1}`);
 };
 const sizes = () => run(`return [...document.querySelectorAll('#details [aria-label="Size"] button')].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""))`);

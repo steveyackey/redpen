@@ -48,6 +48,8 @@ test "serve: content types cover text, data, images and fonts" {
     assert content_type_for("img/a.avif") == "image/avif"
     assert content_type_for("favicon.ico") == "image/x-icon"
     assert content_type_for("font.woff2") == "font/woff2"
+    assert content_type_for("clip.mp4") == "video/mp4"
+    assert content_type_for("talk.mp3") == "audio/mpeg"
     assert content_type_for("archive.bin") == "application/octet-stream"
     assert content_type_for("README") == "application/octet-stream"
     assert content_type_for("dir.with.dot/file") == "application/octet-stream"
@@ -73,4 +75,32 @@ test "serve: request lines and response heads" {
     let redirect = redirect_reply("/a b", "/a%20b?q=1")
     assert redirect.status == 301u16
     assert redirect.headers == "Location: /a%20b/?q=1\r\n"
+}
+
+test "serve: the part of a file that a player asks for" {
+    assert asked_range("bytes=0-1", 10u64) == .Some((0u64, 2u64))
+    assert asked_range("bytes=4-", 10u64) == .Some((4u64, 10u64))
+    assert asked_range("bytes=4-99", 10u64) == .Some((4u64, 10u64))
+    assert asked_range("bytes=4-18446744073709551615", 10u64) == .Some((4u64, 10u64))
+    assert asked_range("bytes=-3", 10u64) == .Some((7u64, 10u64))
+    assert asked_range("bytes=-99", 10u64) == .Some((0u64, 10u64))
+    // Past the end there is nothing to send.
+    assert asked_range("bytes=10-", 10u64) == .Some((10u64, 10u64))
+    assert asked_range("bytes=-0", 10u64) == .Some((10u64, 10u64))
+    for range in ["", "bytes=", "bytes=-", "bytes=x-1", "bytes=1-x", "bytes=5-4", "bytes=0-1,4-5", "lines=0-1", "bytes=3"] { assert asked_range(range, 10u64) == .None }
+}
+
+test "serve: a video goes out in parts, other files as a whole" {
+    let part = with_range(text_reply(200u16, "video/mp4", "0123456789"), "GET /a.mp4 HTTP/1.1\r\nRange: bytes=2-4\r\n\r\n")
+    assert part.status == 206u16
+    assert std.text.from_utf8_slice(part.body)? == "234"
+    assert part.headers == "Content-Range: bytes 2-4/10\r\nAccept-Ranges: bytes\r\n"
+    let whole = with_range(text_reply(200u16, "video/mp4", "0123456789"), "GET /a.mp4 HTTP/1.1\r\n\r\n")
+    assert whole.status == 200u16 && whole.body.len() == 10u64 && whole.headers == "Accept-Ranges: bytes\r\n"
+    let past = with_range(text_reply(200u16, "video/mp4", "0123456789"), "GET /a.mp4 HTTP/1.1\r\nRange: bytes=10-\r\n\r\n")
+    assert past.status == 416u16 && past.body.is_empty() && past.headers.starts_with("Content-Range: bytes */10\r\n")
+    let page = with_range(text_reply(200u16, "text/html; charset=utf-8", "0123456789"), "GET / HTTP/1.1\r\nRange: bytes=2-4\r\n\r\n")
+    assert page.status == 200u16 && page.body.len() == 10u64 && page.headers.is_empty()
+    let gone = with_range(text_reply(404u16, "video/mp4", "0123456789"), "GET /a.mp4 HTTP/1.1\r\nRange: bytes=2-4\r\n\r\n")
+    assert gone.status == 404u16 && gone.body.len() == 10u64
 }

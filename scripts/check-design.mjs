@@ -77,7 +77,7 @@ try {
     await run("document.activeElement?.blur(); scrollTo(0, 0)");
     for (let i = 0; i < stops; i++) {
       await press("Tab", "Tab", 9);
-      const problem = await run(`
+      const look = () => run(`
         const e = document.activeElement;
         if (!e || e === document.body) return "end";
         if (e.tagName === "IFRAME" || e.id === "source") return "skip";
@@ -90,6 +90,9 @@ try {
         const points = [[.5, .5], [.1, .5], [.9, .5], [.5, .1], [.5, .9]].map(([x, y]) => document.elementFromPoint(box.x + box.width * x, box.y + box.height * y));
         if (!points.some((p) => p && (e.contains(p) || p.contains(e)))) return "covered while in focus: " + name;
         return "";`);
+      let problem = await look();
+      // WebKit scrolls to it a moment later.
+      for (let wait = 0; process.env.ENGINE && /^covered/.test(problem) && wait < 10; wait++) { await sleep(50); problem = await look(); }
       if (problem === "end") break;
       if (problem && problem !== "skip") fail(where, problem);
     }

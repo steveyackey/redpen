@@ -48,6 +48,8 @@ Inner phi words
 End omega words
 `;
 const BODY = PAGE.split("---\n\n")[1].trim();
+// Firefox passes on no types of other programs, so the language is not known there, and it makes a typed hard space a normal one.
+const FIREFOX = process.env.ENGINE === "firefox";
 const MOD = process.platform === "darwin" ? 4 : 2;
 const FRAME = "const d = document.querySelector('#page').contentDocument, root = d.querySelector('[data-rp-root]'), at = (words, by) => { const w = d.createTreeWalker(root, 4); for (let t = w.nextNode(); t; t = w.nextNode()) { const i = t.data.indexOf(words); if (i >= 0 && !t.parentElement.closest('[data-rp-chrome]')) return [t, i + by]; } throw new Error('no ' + words); }; ";
 const chord = async (letter, command) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: letter, code: "Key" + letter.toUpperCase(), windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0), modifiers: MOD, commands: type === "keyDown" ? [command] : [] }); };
@@ -424,7 +426,7 @@ try {
       ["Word, lists", { "text/html": word("<p class=MsoNormal>Before<o:p></o:p></p>" + wli(1, "·", "One") + wli(2, "o", "Inner") + wli(1, "·", "Two") + "<p class=MsoNormal>After<o:p></o:p></p>" + wli(1, "3.", "Three") + wli(1, "4.", "Four")), "text/plain": "x" }, "Before\n\n- One\n  - Inner\n- Two\n\nAfter\n\n3. Three\n4. Four"],
       ["a web page", { "text/html": '<meta charset="utf-8"><h3 style="color: rgb(0, 0, 0); font-family: serif;">Head</h3><p style="font-size: medium;">Text with <code>code</code> and <strong>bold</strong>.</p><ol><li><p>One</p></li><li><p>Two</p><ul><li>Inner</li></ul></li></ol><blockquote><p>Said</p></blockquote><pre><code class="language-js">let a = 1;\n</code></pre>', "text/plain": "x" }, "### Head\n\nText with `code` and **bold**.\n\n1. One\n2. Two\n   - Inner\n\n> Said\n\n```js\nlet a = 1;\n```"],
       ["a script in a web page", { "text/html": '<p>Safe</p><script>alert(1)</script><img src="https://example.com/x.png" onerror="window.bad = 1">', "text/plain": "Safe" }, "Safe\n\n![](https://example.com/x.png)"],
-      ["VS Code, lines", { "text/html": colored(["if (a < b) {", "  c();", "}"]), "text/plain": "if (a < b) {\n  c();\n}", "vscode-editor-data": '{"version":1,"isFromEmptySelection":false,"multicursorText":null,"mode":"javascript","editAction":null}' }, "```js\nif (a < b) {\n  c();\n}\n```"],
+      ["VS Code, lines", { "text/html": colored(["if (a < b) {", "  c();", "}"]), "text/plain": "if (a < b) {\n  c();\n}", "vscode-editor-data": '{"version":1,"isFromEmptySelection":false,"multicursorText":null,"mode":"javascript","editAction":null}' }, (FIREFOX ? "```" : "```js") + "\nif (a < b) {\n  c();\n}\n```"],
       ["VS Code, a word", { "text/html": colored(["*name*"]), "text/plain": "*name*", "vscode-editor-data": '{"version":1,"mode":"javascript"}' }, "\\*name\\*"],
       ["VS Code, Markdown", { "text/html": colored(["## Head", "", "- One", "- **Two**"]), "text/plain": "## Head\n\n- One\n- **Two**", "vscode-editor-data": '{"version":1,"mode":"markdown"}' }, "## Head\n\n- One\n- **Two**"],
       ["Safari, hard spaces", { "text/html": '<span style="caret-color: rgb(0, 0, 0);">one<span class="Apple-converted-space">&nbsp;</span></span><b>two</b><span class="Apple-converted-space">&nbsp;</span>three', "text/plain": "one two three" }, "one **two** three"],
@@ -560,7 +562,7 @@ try {
       ["one arrow key goes over one", async () => { await select(["5", 1]); await press("ArrowRight", "ArrowRight", 39); await type("X"); }, "5&nbsp;Xkm far"],
       ["one Backspace deletes one", async () => { await select(["km", 0]); await back(); }, "5km far"],
       ["a space in place of one", async () => { await select(["km", 0]); await back(); await type(" "); }, "5 km far"],
-      ["one that is typed", async () => { await select(["far", 3]); await type(String.fromCharCode(160) + "x"); }, "5&nbsp;km far&nbsp;x"],
+      ["one that is typed", async () => { await select(["far", 3]); await type(String.fromCharCode(160) + "x"); }, FIREFOX ? "5&nbsp;km far x" : "5&nbsp;km far&nbsp;x"],
       ["one that is copied", async () => { await select(["5", 0], ["far", 0]); await copy(); await select(["End", 3]); await paste(); }, "5&nbsp;km far\n\nEnd5&nbsp;km"],
     ]) {
       await show(sheet);

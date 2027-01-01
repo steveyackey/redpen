@@ -191,7 +191,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
   #tree .head:is(:hover, :focus-within) .group small:last-child, #tree .head:has(.options[aria-expanded="true"]) .group small:last-child { visibility: hidden; }
 }
 /* While a page or a section is dragged. */
-.arranging, .arranging * { cursor: grabbing !important; user-select: none; }
+.arranging, .arranging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
 .dragged { opacity: .4; }
 .into { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
 #tree .doors + section, #tree section + .doors { margin-top: .75rem; }
@@ -221,7 +221,7 @@ button.page:hover { background: var(--hover); }
 #selection small { display: block; }
 #selection .row { align-items: center; justify-content: space-between; padding-left: .5rem; }
 #selection .quiet { padding: 0 calc(.5rem - 1px); }
-label.page { cursor: pointer; user-select: none; }
+label.page { cursor: pointer; -webkit-user-select: none; user-select: none; }
 label.page input { flex: none; }
 #tree section > h2 { padding: .5rem; color: var(--muted); font-weight: 600; }
 
@@ -2820,7 +2820,7 @@ const NOTE_STYLE = `
   :not(.rp-note) + .rp-note { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
   .rp-note > div { flex: 1; min-width: 0; }
   .rp-note > div > p { margin-bottom: .5rem; }
-  .rp-note-mark { min-width: 1.25em; text-align: end; opacity: .7; user-select: none; cursor: default; }
+  .rp-note-mark { min-width: 1.25em; text-align: end; opacity: .7; -webkit-user-select: none; user-select: none; cursor: default; }
   .rp-note-mark:not(.rp-loose)::after { content: '.'; }
   [data-rp-root] rp-inline[data-rp-note] sup { padding: 0 .1em; color: light-dark(#c81e2c, #ff8a90); line-height: 0; }
   .rp-loose { text-decoration: underline wavy light-dark(#c81e2c, #ff8a90); }
@@ -7450,8 +7450,9 @@ async function updateDialog() {
       return;
     }
     view.contentWindow.scrollTo(0, top);
-    // A link would leave the two builds.
-    view.contentDocument.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); }, true);
+    // A link would leave the two builds. This frame may not open windows, so one for a new window does nothing.
+    // Safari calls no listeners in a frame without scripts.
+    view.contentDocument.head.append(h('base', { target: '_blank' }));
   };
   const update = h('button', { className: 'primary', onclick: async () => {
     update.disabled = true;
@@ -7738,8 +7739,9 @@ function drawOriginal() {
   view.onload = () => {
     if (original !== wanted) return;
     view.contentWindow.scrollTo(0, top);
-    // A link would lead away from the original.
-    view.contentDocument.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); }, true);
+    // A link would lead away from the original. This frame may not open windows, so one for a new window does nothing.
+    // Safari calls no listeners in a frame without scripts.
+    view.contentDocument.head.append(h('base', { target: '_blank' }));
   };
   // Setting `src` would add a step to the browser's history.
   view.contentWindow.location.replace(location.origin + '/_redpen/edit/original?path=' + encodeURIComponent(doc.path));
@@ -9961,6 +9963,11 @@ $('filter').oninput = drawTree;
 // What a field of the details had when it was entered, or when it was last stored.
 let entered = {};
 for (const type of ['focusin', 'change']) $('details').addEventListener(type, ({ target }) => { entered = { field: target, value: target.value }; });
+// Safari does not tell of every change: not on Enter in a field with suggestions, and not when somebody types again what
+// the field had before the editor put something else there. So look after Enter, and when the field is left.
+const tell = (field) => { if (field === entered.field && field.isConnected && !field.stored && field.value !== entered.value) field.dispatchEvent(new Event('change', { bubbles: true })); };
+$('details').addEventListener('focusout', ({ target }) => tell(target));
+$('details').addEventListener('keydown', ({ key, target, isComposing }) => { if (key === 'Enter' && target.matches('input') && !isComposing) setTimeout(tell, 0, target); });
 for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => app.left()));
 $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input, .missing'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
