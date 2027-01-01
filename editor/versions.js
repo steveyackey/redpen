@@ -46,6 +46,12 @@ function drawAbove() {
   const text = version ? 'This page is in the docs of version ' + version + '.' : outdated ? 'The ' + doc.original.language + ' page changed since this was translated.' : '';
   const box = $('above');
   drawOriginal();
+  const line = app.endpoint && endpointLine();
+  if (line) {
+    if (box.hidden || box.firstElementChild?.textContent !== line[0].textContent) box.replaceChildren(...line);
+    box.hidden = false;
+    return;
+  }
   if ((box.firstElementChild?.textContent ?? '') === text && box.hidden === !text) return;
   if (box.contains(document.activeElement)) (version === '' && !$('docs-version').hidden ? $('docs-version') : $('status')).focus();
   box.hidden = !text;

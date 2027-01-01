@@ -421,14 +421,25 @@ priv fn follow_renamed(mut p: Preview, path: str, input: Value) -> Reply needs {
 priv fn linked_from(p: Preview, paths: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     let gone: Set<str> = Set.new()
     for path in paths { gone.insert(path.clone()) }
-    let out: Vec<str> = Vec.new()
     let leaving: Vec<(str, Doc)> = Vec.new()
-    for path in paths { if page_of(p, path) is .Some(d) && !d.url.is_empty() { leaving.push((lang_of(p, path), d)) } }
+    for path in paths {
+        let .Some(d) = page_of(p, path) else { continue }
+        if d.url.is_empty() { continue }
+        leaving.push((lang_of(p, path), d.clone()))
+        // The pages of an API go with its start page.
+        for one in endpoint_docs(p, d) { leaving.push(("", one.clone())) }
+    }
+    links_to(p, leaving, gone)
+}
+
+/// The pages that link to one of `leaving`, each with its language, and are not in the files `gone`, by title.
+priv fn links_to(p: Preview, leaving: Vec<(str, Doc)>, gone: Set<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = Vec.new()
     if leaving.is_empty() { return out }
     for i in 0u64..p.site.languages.len() + 1u64 {
         let b = site_at(p, i)
         // Pages of all versions, because only their owner can mend links that lead from one to another.
-        let docs = site_docs(b).filter(|d| d.stand_in.is_empty())
+        let docs = site_docs(b).filter(|d| d.stand_in.is_empty() && !is_made(d))
         let staying: Set<str> = Set.new()
         for d in docs { if !gone.contains(doc_file(p.cfg, d)) { staying.insert(copy_key(d)) } }
         let places: Set<str> = Set.new()

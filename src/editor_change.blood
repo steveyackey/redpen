@@ -94,7 +94,7 @@ priv fn in_reach(p: Preview, path: str) -> bool needs { std.sys.Fs } { (edit_pla
 
 /// The same for a change of several files, which can also be pages in HTML: their links follow a page that moves.
 priv fn in_content(p: Preview, path: str) -> bool needs { std.sys.Fs } {
-    let base = if content_place(p, path) is .Some(place) { place_dir(p.cfg, place).len() } else if trash_kind(p, path) is .Some(_) { 0u64 } else { return false }
+    let base = if content_place(p, path) is .Some(place) { place_dir(p.cfg, place).len() } else if spec_place(p, path) is .Some(place) { place_dir(p.cfg, place).len() } else if trash_kind(p, path).is_some() || (path.starts_with("$EDIT_TRASH/") && spec_place(p, path[EDIT_TRASH.len() + 1u64..path.len()]).is_some()) { 0u64 } else { return false }
     let at = base
     while at < path.len() {
         let next = find_from(path, at + 1u64, "/") ?? path.len()
@@ -315,6 +315,13 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         // A new address of the original is none of a translation.
         if path != to { for there in translated_paths(p, path) { all.push((there.clone(), translated_to(p, there, to), .None)) } }
     }
+    // The page that was asked for stays the first change.
+    for (path, _, _) in moves {
+        if content_place(p, path) is .None { return .Some("$path is not a content file.") }
+        let _ = plan_file(mut plan, p.root, path)?
+        break
+    }
+    let specs = plan_specs(p, mut plan, all)?
     // The pages that get another address, by the language that they are in.
     let moved: Map<str, Map<str, MovedPage>> = Map.new()
     let places: Map<str, MovedFile> = Map.new()
@@ -325,6 +332,7 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         plan.changes[i].to = to.clone()
         let fields: Map<str, Value> = Map.new()
         if slug is .Some(s) { fields.insert("slug", if s.is_empty() { .Null } else { Value.Str(s.clone()) }) }
+        if specs.lookup(path) is .Some(name) { fields.insert("openapi", Value.Str(name)) }
         if plan_fields(mut plan, i, fields) is .Some(problem) { return .Some(problem) }
         let data = try { split_frontmatter(plan.changes[i].after)?.data } catch { yaml.Error { .. } => return .Some(unsafe_frontmatter(path)) }
         let rel = rel_in(p, place, to)
@@ -339,6 +347,7 @@ priv fn plan_moves(p: Preview, mut plan: Plan, moves: Vec<(str, str, Option<str>
         let natural = place.kind is .Doc && address_in(p.cfg, place, rel, value_empty_map()) == now
         let there = moved.remove(place.lang) ?? Map.new()
         there.insert(address_key(old), MovedPage { url: now.clone(), md: if natural { md_path(now, base_name(to) == "index.md") } else { "" } })
+        if old != now && place.lang.is_empty() && page_of(p, path) is .Some(d) { for one in endpoint_docs(p, d) { there.insert(address_key(one.url), MovedPage { url: endpoint_url(one, now), md: "" }) } }
         moved.insert(place.lang.clone(), there)
         if old == now { continue }
         // The old address keeps working once the page has been public. A page that is back at one of its
@@ -399,9 +408,12 @@ priv fn address_clash(p: Preview, i: u64, places: Map<str, MovedFile>) -> Option
     // The page at each address: its file, and the address that it had.
     let owner: Map<str, (str, str)> = Map.new()
     if i == 0u64 { for rel in p.assets.items_view() { taken.insert("/$rel", false) } }
+    // Endpoints go where the start page of their API goes.
+    let bases: Map<str, str> = Map.new()
+    for f in places.values_view() { if f.old != f.now { bases.insert(folder_url(f.old), f.now.clone()) } }
     for d in site_docs(site_at(p, i)) {
         let file = places.lookup(doc_file(p.cfg, d))
-        let now = address_key(if file is .Some(f) { f.now.clone() } else { d.url.clone() })
+        let now = address_key(if file is .Some(f) { f.now.clone() } else if is_made(d) && d.api is .Some(mark) && bases.lookup(mark.base) is .Some(to) { endpoint_url(d, to) } else { d.url.clone() })
         let goes = now != address_key(d.url)
         if taken.lookup(now) is .Some(went) {
             // With the language where it is not the one that people see in the list.

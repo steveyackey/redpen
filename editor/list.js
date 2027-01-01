@@ -166,9 +166,9 @@ function searchText(query, found, box, empty) {
     const trouble = searchTrouble(inText, () => { inText = { site: null, query: '', items: [] }; drawTree(); });
     empty.hidden = found.length > 0 || items.length > 0 || !!trouble;
     const more = inText.items.length >= TEXT_MOST;
-    if (!items.length) { if (trouble) { if (!found.length) $('found').textContent = ''; box.replaceChildren(trouble); oneStop(); } return; }
+    if (!items.length) { if (trouble) { if (!found.length && empty.isConnected) $('found').textContent = ''; box.replaceChildren(trouble); oneStop(); } return; }
     // Those with the words in their title count first.
-    if (!found.length) showFound(items.length + (more ? '+' : ''), 'in text');
+    if (!found.length && empty.isConnected) showFound(items.length + (more ? '+' : ''), 'in text');
     if (!app.listing) inList = [...found, ...items.map((item) => docs.get(item.path))];
     box.replaceChildren(h('h2', {}, 'In the text'), ...items.map((item) => resultRow(docs.get(item.path), marked(item.text, query))),
       more ? h('p', { className: 'muted' }, 'These are the first ' + TEXT_MOST + '. Another word narrows them down.') : '', trouble ?? '');
@@ -200,7 +200,7 @@ const moreButton = (key, rest) => h('button', { className: 'quiet more', onclick
 /** The first entries of a group, and always the open page. */
 function firstOf(key, entries, draw) {
   const count = unfolded[key] ?? LIST_STEP;
-  const at = entries.findIndex((doc) => doc.path === app.doc?.path);
+  const at = entries.findIndex((doc) => app.endpoint ? doc.url === app.endpoint.url : doc.path === app.doc?.path);
   if (entries.length <= count) return entries.map(draw);
   const near = at >= count ? [h('p', { className: 'gap', 'aria-hidden': 'true' }, '⋯'), ...entries.slice(Math.max(count, at - 1), at + 2).map(draw)] : [];
   return [...entries.slice(0, count).map(draw), ...near, moreButton(key, entries.length - count)];
@@ -274,18 +274,20 @@ function drawTreeNow() {
   if (query) {
     const found = findPages(query);
     inList = found.filter(isThere);
-    showFound(found.length);
-    const near = found.length ? [] : nearPages(query);
+    const endpoints = findEndpoints(query);
+    showFound(found.length + endpoints.length);
+    const near = found.length || endpoints.length ? [] : nearPages(query);
     if (near.length) showFound(near.length, 'similar');
     const empty = h('div', { hidden: true }, h('p', { className: 'muted' }, 'No page matches “' + query + '”.'),
       near.length ? h('section', {}, h('h2', {}, 'Similar titles'), ...near.map((doc) => resultRow(doc))) : null);
     const box = h('section', { className: 'in-text' });
-    parts = [h('section', {}, ...firstOf('found', found, (doc) => resultRow(doc))), empty, box];
-    say(plural(found.length, 'page') + ' found');
+    parts = [h('section', {}, ...firstOf('found', found, (doc) => resultRow(doc))), endpoints.length ? h('section', {}, h('h2', {}, 'Endpoints'), ...firstOf('endpoints', endpoints, endpointRow)) : empty, box];
+    say(plural(found.length, 'page') + (endpoints.length ? ' and ' + plural(endpoints.length, 'endpoint') : '') + ' found');
     textSearch = () => searchText(query, found, box, empty);
   } else {
     const { docs } = app.site;
     if (moved) visited.add(groupOf(app.site.docs.find((doc) => doc.path === app.doc.path) ?? { kind: '' }));
+    if (app.endpoint) visited.add('api/' + findEndpoint(app.endpoint.url)?.from.path);
     const posts = docs.filter((doc) => doc.kind === 'post');
     const pages = docs.filter((doc) => doc.kind === 'page');
     const manuals = docs.filter((doc) => doc.kind === 'doc');
@@ -301,7 +303,7 @@ function drawTreeNow() {
       !large && pages.length ? pageGroup('page', 'Pages', pages, true, plain('page')) : null,
       large && manuals.length ? h('section', { className: 'doors' }, doorRow(LISTS.find((one) => one.label === 'Docs'))) : null,
       !large && sections.length > 1 && (posts.length || pages.length) ? h('h2', { className: 'kind' }, 'Docs') : null,
-      ...sections.map((slug) => pageGroup('doc/' + slug, sectionName(slug), manuals.filter((doc) => doc.section === slug), manuals.length <= OPEN_DOCS, plain('doc/' + slug))),
+      ...sections.flatMap((slug) => [pageGroup('doc/' + slug, sectionName(slug), manuals.filter((doc) => doc.section === slug), manuals.length <= OPEN_DOCS, plain('doc/' + slug)), ...endpointGroups(slug)]),
     ];
     if (!docs.length) parts = [h('p', { className: 'muted' }, 'No pages yet.')];
   }
@@ -391,6 +393,7 @@ function welcome() {
   drawBar();
   app.status();
   drawUndo();
+  if (app.endpoint) return drawEndpoint();
   if (app.listing) return drawListing();
   const { recent } = app.site;
   const docs = app.site.docs.filter(isThere);
