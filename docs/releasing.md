@@ -42,7 +42,11 @@ promise [below](#until-10), so the title check refuses it. 1.0.0 comes only when
 3. Wait until `check` and `windows` are green. `release.yml` starts them after each update of the pull request. GitHub
    also shows **Approve workflows to run**, because a workflow opened the pull request. That button only repeats the
    checks. Click it when they did not start.
-4. Merge it.
+4. Test it. The branch of the pull request has to hold the newest commit of `main`; every push to `main` brings it up
+   to date (`always-update`), and starts the checks again. Build the program from that branch, and try each entry of the notes with it, the way
+   somebody with a site would. If one doesn't work, don't merge: a published release can't be taken back.
+5. Squash and merge it, if nothing was merged to `main` since the test. Then watch the run until the release is public,
+   and install it. When GitHub had no Mac free, run `mac-check.yml` again with the tag.
 
 release-please can open the pull request because "Allow GitHub Actions to create and approve pull requests" is on,
 in Settings, Actions, General. Its settings are in `release-please-config.json`, and the last released version is in
