@@ -41,6 +41,7 @@ search_ui: true
 page_script: true
 allowed_scripts: [/js/mine.js]
 fingerprint: false
+phone_images: true
 sitemap: true
 robots: true
 llms: true
@@ -96,6 +97,7 @@ search_index: false
 search_ui: false
 page_script: false
 fingerprint: true
+phone_images: false
 sitemap: false
 robots: true
 llms: false

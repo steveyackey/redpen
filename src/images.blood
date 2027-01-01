@@ -58,12 +58,23 @@ priv fn tag_end(html: str, start: u64) -> u64 {
     html.len()
 }
 
-/// `html` with each plain `<img>` that has smaller copies wrapped in a `<picture>` offering them.
-pub fn with_pictures(move html: str, sources: Map<str, str>) -> str {
-    if sources.is_empty() || !html.contains("<img ") { return html }
+/// Whether a `<picture>` is open after `part` of a page, when `open` says so for what comes before it.
+priv fn picture_open(part: str, open: bool) -> bool {
+    let last = part.rfind("<picture") ?? return open && !part.contains("</picture")
+    !part[last..part.len()].contains("</picture")
+}
+
+/// `html` with each plain `<img>` that has smaller copies wrapped in a `<picture>` offering them. `phones`
+/// has the copies for phones, by static file, and `page` says where the addresses in `html` start.
+priv fn with_pictures(move html: str, sources: Map<str, str>, phones: Map<str, PhoneImage> = Map.new(), page: PhonePage = PhonePage { rel: "", at: "" }) -> str {
+    if (sources.is_empty() && phones.is_empty()) || !html.contains("<img ") { return html }
+    let ahead = if phones.is_empty() { Set.new() } else { preloaded_images(html, page) }
     let out = ""
     let done: u64 = 0u64
     let at: u64 = 0u64
+    // Up to where `inside` knows of every `<picture>`.
+    let read: u64 = 0u64
+    let inside = false
     let code = code_parts(html)
     while find_from(html, at, "<img ") is .Some(start) {
         at = past_code(code, start)
@@ -71,17 +82,24 @@ pub fn with_pictures(move html: str, sources: Map<str, str>) -> str {
         let end = tag_end(html, start)
         let tag = html[start..end].clone()
         at = end
-        let before = html[done..start].clone()
-        let open = before.rfind("<picture") ?? before.len()
-        let inside = open < before.len() && !before[open..before.len()].contains("</picture")
+        inside = picture_open(html[read..start], inside)
+        // Where browsers end it: with an apostrophe in a value without quotes, `tag_end` goes on past it.
+        let parsed = audit_parse_tag(tag, 0u64)
+        read = std.num.min(end, start + parsed.next)
         if inside || tag.contains(" srcset=") { continue }
-        let from = find_from(tag, 0u64, " src=\"") ?? tag.len()
-        if from == tag.len() { continue }
-        let to = find_from(tag, from + 6u64, "\"") ?? tag.len()
-        if sources.get_view(tag[from + 6u64..to].clone()) is .Some(tags) {
-            out.push("$before<picture>$tags$tag</picture>")
-            done = end
+        let phone: Option<PhoneImage> = if phones.is_empty() { .None } else {
+            let file = copied_file(parsed, page.rel, page.at)
+            if file.is_empty() || ahead.contains(file) { .None } else { phones.lookup(file) }
         }
+        let from = find_from(tag, 0u64, " src=\"") ?? tag.len()
+        let to = if from == tag.len() { from } else { find_from(tag, from + 6u64, "\"") ?? tag.len() }
+        let tags = if from + 6u64 > to { "" } else { sources.lookup(tag[from + 6u64..to].clone()) ?? "" }
+        if phone is .Some(p) && p.pictured { tags = "${p.source()}$tags" }
+        let shown = if phone is .Some(p) && !p.pictured { p.image(tag) } else { tag.clone() }
+        if tags.is_empty() && shown == tag { continue }
+        out.push(html[done..start])
+        out.push(if tags.is_empty() { shown } else { "<picture>$tags$shown</picture>" })
+        done = end
     }
     if done == 0u64 { return html }
     out.push(html[done..html.len()])

@@ -182,6 +182,14 @@ Smart App Control, which is on for some Windows 11 PCs, can block unsigned progr
 that Microsoft does not know, however they were installed, and has no exception for
 a single program.
 
+## The GitHub action
+
+`action.yml` and `scripts/action.sh` are what `uses: steveyackey/redpen@vX.Y.Z` runs in the workflow of a site. The tag
+picks only these files: the redpen comes from `redpen:` in the site's `site.yaml`. So a release has nothing extra to do, there is no
+moving tag such as `v0`, and the tag in the docs can stay as it is. People leave an old tag in
+their workflow, so an old action must be able to install every later release: keep the names of the release files and the
+`.sha256` beside them, and the output of `redpen --version`.
+
 ## Updating
 
 ```sh
