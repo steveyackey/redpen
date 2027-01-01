@@ -1,0 +1,38 @@
+name: blood components
+
+# The guide on components written in Blood names a version of blood-web, which the other checks don't fetch.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - site/content/docs/guides/blood-components.md
+      - scripts/check-blood-components.mjs
+      - scripts/browser.mjs
+      - .github/workflows/blood-components.yml
+      - src/components.blood
+      - src/shortcodes.blood
+      - src/template.blood
+      - src/expr.blood
+      - src/hooks*.blood
+      - flake.lock
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-components-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/blood-linux
+      - run: nix develop --accept-flake-config .#release -c blood build -o /tmp/redpen
+      # The guide asks for a newer Blood than the one that builds redpen, and for wasm-ld, which this shell has.
+      - run: nix develop --accept-flake-config github:steveyackey/blood-nix/v0.0.30 -c node scripts/check-blood-components.mjs /tmp/redpen

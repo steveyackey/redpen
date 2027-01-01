@@ -19,6 +19,7 @@ These guides cover the work after your first build: writing Markdown, editing te
 | [Visual editor](editor.md) | Writing on the page, images, tags and categories, keyboard shortcuts, port forwarding, editing from a phone, sign-in |
 | [Shortcodes](shortcodes.md) | Callouts, figures, details, tabs, keyboard keys, link cards, cards, steps, titled code fences |
 | [Your own components](components.md) | Templates as shortcodes, fields, editor forms |
+| [Blood components](blood-components.md) | Experimental: small interactive parts, such as a calculator, with blood-web |
 | [Templates](templates.md) | Template syntax, inheritance, includes, default theme layout, JSON-LD escaping |
 | [Docs sites](docs-sites.md) | Folders as sections, ordering, sidebar, breadcrumbs, TOC, prev/next pager |
 | [API docs](api-docs.md) | Pages for each endpoint of an API, from its OpenAPI file |
