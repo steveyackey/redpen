@@ -69,7 +69,7 @@ Some files are made from others. Edit the source, then run its script. `scripts/
 
 Run `scripts/sync-history.sh` last. It needs the release tags (`git fetch --tags`). It gives a changed file a new version, which has `-` for its release until the next run after a release. Then, add a line to `src/theme_notes.blood` that says what is new for the reader of a site; a test asks for it. The release job stops when the history lacks a file of the working tree or of a release; its message says what to run.
 
-`scripts/hero/shoot.sh` remakes the pictures of the editor in the README, on the home page, and in the share image. `scripts/hero/looks.sh` remakes the pictures of the four looks, from the settings that the home page shows beside them.
+`scripts/hero/shoot.sh` remakes the pictures of the editor in the README, on the home page, and in the share image. `scripts/hero/clip.sh` records the clip of the editor on the home page. `scripts/hero/looks.sh` remakes the pictures of the four looks, from the settings that the home page shows beside them.
 
 ## Example sites
 
@@ -113,6 +113,7 @@ Blood is pinned by the `blood-nix` flake, which follows new releases by itself.
 2. Set `pkgCacheHash` in `flake.nix` (twice) to `nixpkgs.lib.fakeHash`, run `nix build`, and copy the hash that it reports.
 3. Set the version and the checksum of the Windows file in `.github/actions/blood-windows/action.yml`, and the version in the install pages of `site/` and `examples/docs`.
 4. Build the sites and a page with unusual Markdown, frontmatter, and code with the old and the new program, and compare the output. `blood check` does not find everything: run `blood test` as well.
+5. Build the program for macOS with `nix develop .#mac -c scripts/build-mac.sh`. It links with zig, which can refuse what a new Blood asks of a linker, and no check of a pull request builds it.
 
 ## Commits and releases
 

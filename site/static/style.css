@@ -224,32 +224,32 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; margin-bottom: 1.75rem; }
 .install { margin: 0; max-width: 36rem; }
 .install > p { margin: .75rem 0 .25rem; color: var(--text-soft); font-size: var(--t-s); font-weight: 600; }
-/* Tabs: the choice is a radio button, so arrow keys work and no script is needed. */
-.tabs { display: flex; flex-wrap: wrap; gap: .25rem; }
-.tab { position: relative; display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 .875rem; border-radius: var(--pill); color: var(--muted); font-size: var(--t-s); font-weight: 600; cursor: pointer; }
+/* The tabs of the home page: the choice is a radio button, so arrow keys work and no script is needed. They are not called `tabs`, as those of redpen itself are, which the pages of an API have. */
+.picks { display: flex; flex-wrap: wrap; gap: .25rem; }
+.pick { position: relative; display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 .875rem; border-radius: var(--pill); color: var(--muted); font-size: var(--t-s); font-weight: 600; cursor: pointer; }
 @media (max-width: 30rem) {
   /* Four tabs in one row on phones from 360 px. */
-  .hero-copy .tabs { column-gap: 0; }
-  .hero-copy .tab { padding: 0 .5rem; }
+  .hero-copy .picks { column-gap: 0; }
+  .hero-copy .pick { padding: 0 .5rem; }
 }
-.tab:hover { color: var(--strong); }
-.tab input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.tab-panel { order: 1; width: 100%; min-width: 0; }
+.pick:hover { color: var(--strong); }
+.pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pick-panel { order: 1; width: 100%; min-width: 0; }
 @supports selector(:has(a)) {
-  .tab:has(:checked) { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--strong); }
-  .tab:has(:focus-visible) { outline: 2px solid var(--red); outline-offset: 2px; }
-  .tab:not(:has(:checked)) + .tab-panel { display: none; }
+  .pick:has(:checked) { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--strong); }
+  .pick:has(:focus-visible) { outline: 2px solid var(--red); outline-offset: 2px; }
+  .pick:not(:has(:checked)) + .pick-panel { display: none; }
 }
-.hero-copy .tabs { max-width: 36rem; }
-.hero-copy .tab-panel, .install .code-box { margin-top: .375rem; }
-.hero-copy .tab-panel pre, .install pre { margin: 0; padding: .875rem 1rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--code-bg); color: var(--code-text); font-size: var(--t-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.hero-copy .tab-panel .code-box pre, .install .code-box pre { padding-right: 4.25rem; }
+.hero-copy .picks { max-width: 36rem; }
+.hero-copy .pick-panel, .install .code-box { margin-top: .375rem; }
+.hero-copy .pick-panel pre, .install pre { margin: 0; padding: .875rem 1rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--code-bg); color: var(--code-text); font-size: var(--t-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hero-copy .pick-panel .code-box pre, .install .code-box pre { padding-right: 4.25rem; }
 .home-page pre code { font-size: inherit; }
 .home-page .code-box .copy { top: .625rem; right: .5rem; }
 .split .install { max-width: none; }
-.hero-copy .tab-panel > p { margin: .75rem 0 0; color: var(--muted); font-size: var(--t-s); }
+.hero-copy .pick-panel > p { margin: .75rem 0 0; color: var(--muted); font-size: var(--t-s); }
 /* The prompt for an agent covers making the site too. */
-.hero-inner:has(.tab-whole :checked) .hero-more > :not(.small-print) { display: none; }
+.hero-inner:has(.pick-whole :checked) .hero-more > :not(.small-print) { display: none; }
 .small-print > p { margin: .75rem 0 0; font-weight: 400; color: var(--muted); font-size: var(--t-xs); }
 .small-print a { color: var(--text-soft); }
 
@@ -265,7 +265,11 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .split { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: clamp(1.8rem, 5vw, 4.5rem); align-items: center; }
 .split > * { min-width: 0; }
 .shot { display: block; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-l); box-shadow: 0 24px 80px var(--glow); }
-.shot img { display: block; width: 100%; height: auto; }
+video.shot { width: 100%; height: auto; background: var(--panel); }
+.clip { margin: 2rem 0 0; }
+.clip figcaption { margin-top: .75rem; color: var(--muted); font-size: var(--t-s); }
+.star { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-top: 1.5rem; }
+.star p { margin: 0; color: var(--muted); font-size: var(--t-s); }
 .section > .container > h2 + p { max-width: 44rem; font-size: var(--t-l); }
 /* Five cards: two in the first row, three in the next. */
 .feature-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; margin-top: 2rem; }
@@ -283,7 +287,7 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .feature-grid .copy { display: none; }
 /* One site in four looks: the settings and what they make. */
 .section-panel { background: radial-gradient(900px 520px at 70% 55%, var(--glow), transparent 70%); }
-.section-panel .tabs { margin: 1.75rem 0; }
+.section-panel .picks { margin: 1.75rem 0; }
 .look { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: center; padding-top: 1.25rem; }
 .look-shot img { display: block; width: 100%; height: auto; }
 .look .code-frame { margin: 0; border-color: var(--border-strong); }
@@ -324,6 +328,9 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .docs-card-links a { display: block; color: var(--text); font-weight: 650; font-size: var(--t-s); text-decoration: none; }
 .docs-card-links a:hover { color: var(--red-hot); }
 .docs-card-links span { display: block; margin-top: .125rem; color: var(--faint); font-size: var(--t-xs); line-height: 1.5; }
+
+/* The pages of an API: redpen styles them, from these names. */
+.api, .api-list, .api-method, .api-line, .api-play { --accent: var(--red-hot); --accent-soft: var(--glow); --tip: var(--green); --danger: var(--red-hot); --warn: var(--amber); }
 
 /* Docs layout */
 .docs-page { background: var(--bg); }
@@ -369,6 +376,7 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 /* The section being read, in browsers that can tell without a script. */
 .toc-item a:target-current { color: var(--text); font-weight: 650; }
 .toc-level-3 { padding-left: .75rem; }
+.toc-short .toc-level-3 { display: none; }
 .toc-level-4, .toc-level-5, .toc-level-6 { padding-left: 1.25rem; }
 @supports selector(::details-content) {
   @media (min-width: 1200px) {
@@ -566,5 +574,5 @@ a.card-title:hover { color: var(--red-hot); }
 }
 /* Forced colors drop backgrounds and show clear borders, so the current item needs its own mark. */
 @media (forced-colors: active) {
-  .site-nav a[aria-current], .docs-nav-link[aria-current="page"], .menu-body [aria-current], .tab:has(:checked), .search-panel [aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .site-nav a[aria-current], .docs-nav-link[aria-current="page"], .menu-body [aria-current], .pick:has(:checked), .search-panel [aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
