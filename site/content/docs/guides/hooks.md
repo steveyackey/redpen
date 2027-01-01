@@ -2,7 +2,7 @@
 title: "Hooks"
 description: "Run your own programs before and after a build: Tailwind, pages made from code, diagrams, and PDFs, also while you write."
 order: 10
-updated: "2026-12-30"
+updated: "2027-01-01"
 ---
 
 *New in 0.19*
@@ -90,7 +90,7 @@ With `redpen serve` running, add a class to a template and save. The new style a
 
 ## Pages from code
 
-A `before_build` hook can write Markdown into `content/`. The pages get everything that others have: the menu, search, the sitemap, and a Markdown copy.
+A `before_build` hook can write Markdown into `content/`. The pages get everything that others have: the menu, search, the sitemap, and a Markdown copy. For the comments in Go, .NET, and TypeScript code, [Code docs](code-docs.md) has everything ready to copy.
 
 ```yaml title="site.yaml"
 hooks:

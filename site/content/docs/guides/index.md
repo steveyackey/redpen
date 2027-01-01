@@ -6,7 +6,7 @@ section_order: 2
 section_icon: book
 section_hint: "How to do one thing at a time"
 order: 1
-updated: "2026-12-31"
+updated: "2027-01-01"
 ---
 
 These guides cover the work after your first build: writing Markdown, editing templates, setting up docs and blogs, and publishing the output.
@@ -22,6 +22,7 @@ These guides cover the work after your first build: writing Markdown, editing te
 | [Templates](templates.md) | Template syntax, inheritance, includes, default theme layout, JSON-LD escaping |
 | [Docs sites](docs-sites.md) | Folders as sections, ordering, sidebar, breadcrumbs, TOC, prev/next pager |
 | [API docs](api-docs.md) | Pages for each endpoint of an API, from its OpenAPI file |
+| [Code docs](code-docs.md) | Pages from the comments in Go, .NET, and TypeScript code |
 | [Docs versions](versions.md) | The docs of older releases beside the current ones |
 | [Translations](translations.md) | A site in several languages, one page at a time |
 | [Blogs](blogs.md) | Posts, pagination, tags, topics, archives, related posts, series |
