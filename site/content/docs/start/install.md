@@ -12,7 +12,7 @@ redpen is one program. On macOS, Linux, and Windows, a single command installs i
 
 | Platform | Prebuilt release | Notes |
 | --- | --- | --- |
-| Linux x86_64 | Yes | `redpen-linux-x86_64.tar.gz`. Needs glibc 2.36, as in Ubuntu 24.04 or Debian 12, or later; on an older system, use the [Docker image](#with-docker) |
+| Linux x86_64 | Yes | `redpen-linux-x86_64.tar.gz`. Needs glibc 2.34, as in Ubuntu 22.04 or Debian 12, or later (releases before 0.39 need 2.36); on an older system, use the [Docker image](#with-docker) |
 | Linux arm64 | Yes | `redpen-linux-aarch64.tar.gz`. Needs the same |
 | macOS 15 or later, arm64 (Apple silicon) | Yes | `redpen-macos-arm64.tar.gz` |
 | macOS Intel | No | There is no build yet; use the [Docker image](#with-docker) |

@@ -69,7 +69,7 @@ jobs:
         env:
           BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
         run: |
-          for workflow in check.yml windows.yml; do
+          for workflow in check.yml windows.yml linux.yml; do
             gh workflow run "$workflow" --ref "$BRANCH" || echo "::warning::$workflow did not start for $BRANCH."
           done
 
@@ -81,10 +81,8 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-24.04
-            system: x86_64-linux
             asset: redpen-linux-x86_64.tar.gz
           - runner: ubuntu-24.04-arm
-            system: aarch64-linux
             asset: redpen-linux-aarch64.tar.gz
     runs-on: ${{ matrix.runner }}
     steps:
@@ -114,37 +112,10 @@ jobs:
           sudo apt-get install -y clang libstdc++6 build-essential
 
       - name: Build portable release binary
-        run: |
-          set -euo pipefail
-          rm -f result
-          mkdir -p dist
-          nix develop --accept-flake-config ".#devShells.${{ matrix.system }}.release" -c sh -c '
-            set -eu
-            blood pkg fetch
-            # Run the program itself, without the wrapper that gives it the compiler of Nix.
-            blood=$(grep -o "/nix/store/[^ ]*/libexec/blood/blood" "$(command -v blood)" | tail -n 1)
-            # No apostrophes here: this script is single-quoted.
-            # Drop the compiler/linker search paths of the Nix shell so the system
-            # clang uses the system C/C++ runtime instead of Nix store paths.
-            env -u NIX_CFLAGS_COMPILE -u NIX_LDFLAGS -u NIX_LD -u NIX_LD_LIBRARY_PATH \
-              -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH -u LIBRARY_PATH \
-              -u LD_LIBRARY_PATH -u PKG_CONFIG_PATH \
-              BLOOD_CC=/usr/bin/clang BLOOD_TOOLCHAIN=local \
-              "$blood" build redpen.main --release -o dist/redpen
-          '
-          chmod 755 dist/redpen
-          dist/redpen --version
-          if ldd dist/redpen | grep -q '/nix/store/'; then
-            echo "portable binary unexpectedly links Nix store libraries" >&2
-            ldd dist/redpen >&2
-            exit 1
-          fi
-          tar -czf "${{ matrix.asset }}" -C dist redpen
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
-          else
-            shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
-          fi
+        run: nix develop --accept-flake-config .#release -c scripts/build-linux.sh
+
+      - name: Run it on the oldest systems
+        run: scripts/test-old-linux.sh dist/redpen
 
       - name: Upload release assets
         env:

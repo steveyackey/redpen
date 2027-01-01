@@ -143,7 +143,7 @@ redpen build
 redpen audit
 ```
 
-For a first try, you can drag the folder into the browser: [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/) and [Netlify](https://docs.netlify.com/deploy/create-deploys/) both accept uploads. To have every push to Git update the site, follow [Deploying](../guides/deploying.md): it has the files to copy for Cloudflare, GitHub Pages, Netlify, and GitLab.
+For a first try, you can drag the folder into the browser: [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/) and [Netlify](https://docs.netlify.com/deploy/create-deploys/) both accept uploads. To have every push to Git update the site, follow [Deploying](../guides/deploying.md): it has the files to copy for Cloudflare, GitHub Pages, Netlify, Vercel, and GitLab.
 
 ## Next steps
 
