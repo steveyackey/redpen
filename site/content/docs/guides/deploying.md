@@ -79,7 +79,7 @@ Change `name`, and push. Then, once, in the [Cloudflare dashboard](https://dash.
 
 **If you bought the domain elsewhere**, first [add it to Cloudflare](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/) and enter the two name servers that Cloudflare shows at the company you bought it from. The domain stays yours and is still paid there. If it already has mail or other sites, check that Cloudflare has copied all of its DNS records before you change the name servers. If you can't change them, take another host from the list.
 
-**A project on Cloudflare Pages** can stay there. Set its build command to `sh build.sh` and its output directory to `public`; it needs no `wrangler.jsonc`. `redpen:` in `site.yaml` has to say 0.39 or later, because the system of its build machines is too old for earlier releases.
+**A project on Cloudflare Pages** can stay there. Set its build command to `sh build.sh` and its output directory to `public`; it needs no `wrangler.jsonc`. `redpen:` in `site.yaml` has to say 0.39 or later, because the system of its build machines is too old for earlier releases. If redpen still doesn't start there, choose the newest build system version in the settings of the project.
 
 ## GitHub Pages
 

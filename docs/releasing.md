@@ -39,7 +39,7 @@ promise [below](#until-10), so the title check refuses it. 1.0.0 comes only when
    fix: a second line
    END_COMMIT_OVERRIDE
    ```
-3. Wait until `check` and `windows` are green. `release.yml` starts them after each update of the pull request. GitHub
+3. Wait until `check`, `windows`, and `linux` are green. `release.yml` starts them after each update of the pull request. GitHub
    also shows **Approve workflows to run**, because a workflow opened the pull request. That button only repeats the
    checks. Click it when they did not start.
 4. Test it. The branch of the pull request has to hold the newest commit of `main`; every push to `main` brings it up
@@ -66,7 +66,7 @@ Before anything is released, `scripts/sync-history.sh --check` compares `src/his
    `scripts/install.sh` and `scripts/install.ps1`. The tag comes at once (`force-tag-creation`), because release-please
    looks for it to know what the next release has to contain.
    If a run failed or was canceled before the draft was there, run it again. After that, run the workflow by hand
-   with the tag: `gh workflow run release.yml -f tag=vX.Y.Z`. Wait until no other run builds the same tag: both would upload.
+   with the tag: `gh workflow run release.yml -f tag=vX.Y.Z`. That works from 0.39.0 on, the first release that has `scripts/build-linux.sh`. Wait until no other run builds the same tag: both would upload.
 2. **Binary matrix** builds the tagged commit on:
    | Platform | Runner | Asset |
    | --- | --- | --- |

@@ -69,7 +69,7 @@ jobs:
         env:
           BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
         run: |
-          for workflow in check.yml windows.yml; do
+          for workflow in check.yml windows.yml linux.yml; do
             gh workflow run "$workflow" --ref "$BRANCH" || echo "::warning::$workflow did not start for $BRANCH."
           done
 

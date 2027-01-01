@@ -1,5 +1,5 @@
 # Builds the Linux programs as a release does, and runs them on the oldest systems that they have to
-# work on. Only when something changes that decides what they need: releases check it every time.
+# work on. Only when something changes that decides what they need. release.yml also starts it for the pull request of a release.
 name: linux
 
 on:

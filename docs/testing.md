@@ -90,7 +90,7 @@
 - `scripts/set-version.sh` is tested by setting a temporary version and restoring it.
 - Release workflow builds portable binaries for Linux x86_64/arm64 and macOS arm64. It runs the Linux ones on old systems (`scripts/test-old-linux.sh`, which needs Docker), and runs `scripts/smoke.sh` with the macOS one on a Mac when GitHub has one free.
 - `.github/workflows/check.yml` runs `scripts/check.sh` on pull requests and pushes to `main`.
-- `.github/workflows/linux.yml` builds the Linux programs like a release and runs them on old systems, when a pull request changes how they are built, or Blood.
+- `.github/workflows/linux.yml` builds the Linux programs like a release and runs them on old systems, when a pull request changes how they are built, or Blood, and for the pull request of a release.
 - `.github/workflows/windows.yml` runs on pull requests and pushes to `main`: the test suite, both example sites, `site/`, and a new site compared byte for byte with a Linux build, `scripts/smoke.sh`, and `scripts/test-install.ps1` in both PowerShells. The program then runs on Windows on ARM.
 - No check of a pull request runs on a Mac. After a change to processes, signals, or files, start `.github/workflows/mac-check.yml` on the branch, without a tag: it runs the test suite there.
 - `scripts/smoke.sh BIN` serves and edits a site over HTTP with a built program, runs its hooks, and updates it, on any system.
