@@ -71,6 +71,8 @@ struct SiteBuild {
     apis: Map<str, ApiFile>
     /// Whether there are pages of an API, in any language.
     has_api: bool
+    /// Whether any page has a form to try an endpoint, and so its script.
+    has_playground: bool
 }
 
 /// Files written so far, plus the URL lists later outputs need.
@@ -201,6 +203,8 @@ priv fn hashed_files(b: SiteBuild, out: SiteOutput) -> Vec<str> {
         for f in script_files(b) { files.push(f.0.clone()) }
         for i in 0..b.languages.len() { for f in script_files(b.languages[i]) { files.push("${b.languages[i].prefix}${f.0}") } }
     }
+    if b.has_playground { files.push(play_path()) }
+    for i in 0..b.languages.len() { if b.languages[i].has_playground { files.push("${b.languages[i].prefix}${play_path()}") } }
     files.sort()
     files
 }
@@ -459,6 +463,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
     }
     for d in move others { pages.push(d) }
     let has_api = all_docs.any(|d| d.api is .Some(_))
+    let has_playground = has_api && all_docs.any(|d| has_play_form(d))
     let sets = docs_sets(cfg, ts, all_docs)
     let blog_pages = paginate(normalize_url(cfg.blog_path), posts.len(), cfg.posts_per_page)
     let has_docs = sets[0].landing is .Some(_) || sets[0].docs.len() > 0u64
@@ -520,6 +525,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         all_aliases: Map.new(),
         apis: Map.new(),
         has_api: has_api,
+        has_playground: has_playground,
     }
 }
 
@@ -747,7 +753,7 @@ priv fn empty_output(root: str) -> SiteOutput {
 @derive(Copy)
 priv enum Job {
     Scripts, Feed, Sitemap, Headers, Redirects, SearchIndex(u64), LlmsIndex, LlmsFull, LlmsSmall, Bundles, Robots, NotFound, Search(u64), Home,
-    TopicIndex, Topic(u64), TagIndex, Tag(u64), Category(u64), Blog(u64), Post(u64), Page(u64), DocsLanding(u64), Doc(u64, u64), ApiFile(u64)
+    TopicIndex, Topic(u64), TagIndex, Tag(u64), Category(u64), Blog(u64), Post(u64), Page(u64), DocsLanding(u64), Doc(u64, u64), ApiFile(u64), Playground
 }
 
 /// A job of the main language, or of `languages[at - 1]`.
@@ -822,6 +828,7 @@ priv fn output_jobs(b: SiteBuild) -> Vec<Job> {
         for i in 0..b.sets[s].docs.len() { jobs.push(.Doc(s, i)) }
     }
     for i in 0..api_outputs(b).len() { jobs.push(.ApiFile(i)) }
+    if b.has_playground { jobs.push(.Playground) }
     if main && b.cfg.sitemap { jobs.push(.Sitemap) }
     if main && b.cfg.headers_file { jobs.push(.Headers) }
     jobs
@@ -839,7 +846,7 @@ priv fn run_job(b: SiteBuild, job: Job, mut out: SiteOutput) needs { std.sys.Fs 
         },
         .Feed => emit(b, mut out, b.cfg.feed_path, rss_xml(b.cfg, b.posts, b.path))?,
         .Sitemap => for (rel, text) in sitemap_files(b.cfg.base_url, sitemap_entries(b)) { emit(b, mut out, rel, text)? },
-        .Headers => emit(b, mut out, "_headers", headers_text(b.cfg, all_mirrors(b), bundle_paths(b)))?,
+        .Headers => emit(b, mut out, "_headers", headers_text(b.cfg, all_mirrors(b), bundle_paths(b), b.has_playground))?,
         .Redirects => emit(b, mut out, "_redirects", site_redirects(b))?,
         .SearchIndex(s) => emit(b, mut out, search_index_path(b, s), site_index_json(b, s))?,
         .LlmsIndex => emit(b, mut out, "llms.txt", llms_txt_with_docs(b.cfg, b.posts, b.pages, b.sets[0].sections, b.sets[0].landing))?,
@@ -860,6 +867,7 @@ priv fn run_job(b: SiteBuild, job: Job, mut out: SiteOutput) needs { std.sys.Fs 
         .Page(i) => render_page(b, b.pages[i], mut out)?,
         .DocsLanding(s) => render_docs_landing(b, s, mut out)?,
         .Doc(s, i) => render_doc(b, s, b.sets[s].docs[i], mut out)?,
+        .Playground => emit(b, mut out, play_path(), PLAYGROUND_JS)?,
         .ApiFile(i) => {
             let (rel, path) = api_outputs(b)[i].clone()
             if !skips(out, rel) { emit(b, mut out, rel, api_file_text(b, path)?)? }
@@ -920,6 +928,7 @@ priv fn job_paths(b: SiteBuild, job: Job) -> Vec<str> {
         .DocsLanding(s) => if docs_landing_template(b.ts, b.sets[s]).is_empty() { Vec.new() } else if b.sets[s].landing is .Some(d) { page_paths(b, d.output_path, d.markdown_path, .Some(d.clone())) } else { [url_to_output_path(b.sets[s].base, "index.html")] },
         .Doc(s, i) => page_paths(b, b.sets[s].docs[i].output_path, b.sets[s].docs[i].markdown_path, .Some(b.sets[s].docs[i].clone())),
         .ApiFile(i) => [api_outputs(b)[i].0.clone()],
+        .Playground => [play_path()],
     }
 }
 
@@ -1072,6 +1081,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
     if b.sized.contains(rel) { html = with_image_shape(html) }
     html = with_tabs_style(html)
     if b.has_api { html = with_api_style(html) }
+    if b.has_playground { html = with_play_parts(html) }
     // Static files are at the top, above the folder of a language.
     let top = if b.path.language is .Some(l) { l.top.clone() } else { b.path.at.clone() }
     if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used, rel, top, b.prefix) }

@@ -1,0 +1,260 @@
+/// "Try it": a form on the page of an endpoint, from which the reader's browser sends the request.
+///
+/// The form is plain HTML in a closed dialog, and its button is hidden. `client/playground.js` shows the
+/// button, so that without JavaScript there is no trace of it. What the form sends before anybody changes it
+/// is what the examples in code send: both are made from the same values in `Spec.endpoint`.
+namespace redpen
+
+struct PlayForm {
+    servers: Vec<str>
+    /// What stands in for the server when the file names none.
+    some_server: str
+    schemes: Vec<PlayScheme>
+    /// The ways to sign in, each with the numbers of its schemes. One is enough.
+    choices: Vec<(str, str)>
+    fields: Vec<PlayField>
+    /// What a browser lets no page send.
+    unsendable: Vec<str>
+    /// Whether that is the whole request.
+    blocked: bool
+}
+
+struct PlayScheme {
+    name: str
+    title: str
+    fields: Vec<PlayField>
+}
+
+/// How a field is filled in.
+@derive(Copy, Eq)
+enum PlayKind { Line, Lines, Pairs, Text, File, Secret }
+
+struct PlayField {
+    name: str
+    /// Where the script puts it: `path`, `query`, `querystring`, `header`, `user`, `password`, `body`, `form`, `parts`, `file`, `raw`.
+    place: str
+    kind: PlayKind
+    /// What to write between several values that go as one.
+    join: str
+    /// Objects go as `name[key]=value`.
+    deep: bool
+    /// More than one file.
+    many: bool
+    value: str
+    hint: str
+    required: bool
+    /// The only values there are.
+    values: Vec<str>
+    /// For a header: what comes before the value. For a body: its content type.
+    more: str
+}
+
+fn PlayForm.new() -> PlayForm { PlayForm { servers: Vec.new(), some_server: "", schemes: Vec.new(), choices: Vec.new(), fields: Vec.new(), unsendable: Vec.new(), blocked: false } }
+
+fn PlayField.new(name: str, place: str, kind: PlayKind) -> PlayField { PlayField { name: name.clone(), place: place.clone(), kind: kind, join: "", deep: false, many: false, value: "", hint: "", required: false, values: Vec.new(), more: "" } }
+
+/// Headers that browsers set themselves. A page that sets one is ignored without a word.
+priv fn is_browser_header(name: str) -> bool {
+    let low = ascii_lower(name)
+    low.starts_with("sec-") || low.starts_with("proxy-") || "accept-charset accept-encoding access-control-request-headers access-control-request-method connection content-length cookie cookie2 date dnt expect host keep-alive origin referer set-cookie te trailer transfer-encoding upgrade user-agent via".split(" ").contains(low)
+}
+
+/// Whether a body of this type is a file to readers.
+priv fn is_file_type(kind: str) -> bool {
+    let low = ascii_lower(kind)
+    if low.contains("xml") || low.contains("json") { return false }
+    for start in ["image/", "audio/", "video/", "font/", "application/octet-stream", "application/pdf", "application/zip", "application/gzip", "application/vnd.", "*/*"] { if low.starts_with(start) { return true } }
+    false
+}
+
+/// What to fill in for the sign-in `scheme`, if a page can send it.
+fn Spec.play_scheme(s: Spec, name: str, scheme: yaml.NodeId) -> PlayScheme {
+    let out = PlayScheme { name: name.clone(), title: "", fields: Vec.new() }
+    let secret = PlayField.new("Authorization", "header", .Secret)
+    match s.text(scheme, "type") {
+        "http" => {
+            let way = s.text(scheme, "scheme")
+            let low = ascii_lower(way)
+            if low == "basic" {
+                out.title = "Basic"
+                let user = PlayField.new("api_user", "user", .Line)
+                out.fields = [user, PlayField.new("api_password", "password", .Secret)]
+            } else {
+                out.title = if low == "bearer" { "Bearer" } else { way.clone() }
+                secret.more = "${out.title} "
+                out.fields.push(secret)
+            }
+        },
+        "oauth2" | "openIdConnect" => {
+            out.title = if s.text(scheme, "type") == "oauth2" { "OAuth 2" } else { "OpenID Connect" }
+            secret.more = "Bearer "
+            out.fields.push(secret)
+        },
+        "apiKey" => {
+            secret.name = s.text(scheme, "name")
+            secret.place = s.text(scheme, "in")
+            out.title = secret.name.clone()
+            if secret.place == "query" || secret.place == "header" && !is_browser_header(secret.name) { out.fields.push(secret) }
+            if s.text(scheme, "in") == "cookie" { out.title = "${out.title} (cookie)" }
+        },
+        _ => { out.title = name.clone() },
+    }
+    out
+}
+
+/// Add one of the ways to sign in, which needs all of `ways`. One that a page can't send is only named.
+fn PlayForm.add_choice(mut f: PlayForm, s: Spec, ways: Vec<(str, yaml.NodeId)>) {
+    let made: Vec<PlayScheme> = ways.map(|w| s.play_scheme(w.0, w.1))
+    if made.any(|m| m.fields.is_empty()) {
+        for m in made { if m.fields.is_empty() && !f.unsendable.contains(m.title) { f.unsendable.push(m.title.clone()) } }
+        return
+    }
+    let titles: Vec<str> = Vec.new()
+    let numbers: Vec<str> = Vec.new()
+    for m in made {
+        let at = f.schemes.len()
+        for i in 0..f.schemes.len() { if f.schemes[i].name == m.name { at = i } }
+        if at == f.schemes.len() { f.schemes.push(m.clone()) }
+        titles.push(m.title.clone())
+        numbers.push("$at")
+    }
+    let which = std.text.join(numbers, " ")
+    if f.choices.any(|c| c.1 == which) { return }
+    let title = std.text.join(titles, " + ")
+    // Two schemes of a kind are told apart by their names in the file.
+    if f.choices.any(|c| c.0 == title) { title = "$title (${std.text.join(ways.map(|w| w.0.clone()), " + ")})" }
+    f.choices.push((title, which))
+}
+
+/// Add a parameter. `values` are those of the example, and `sent` says whether the example sends them.
+fn PlayForm.add_param(mut f: PlayForm, place: str, field: ApiField, many: bool, values: Vec<(str, str)>, sent: bool, style: str, explode: str) {
+    if place == "cookie" || place == "header" && is_browser_header(field.name) {
+        f.unsendable.push(if place == "cookie" { "${field.name} (cookie)" } else { field.name.clone() })
+        return
+    }
+    let keyed = values.any(|v| !v.0.is_empty() && v.0 != "[]")
+    let out = PlayField.new(field.name, place, if keyed || style == "deepObject" && !many { .Pairs } else if many || values.any(|v| v.0 == "[]") { .Lines } else { .Line })
+    let (between, apart) = query_style(style, explode)
+    out.deep = style == "deepObject"
+    out.join = if place != "query" { "," } else if apart || out.deep { "" } else { between }
+    let lines: Vec<str> = Vec.new()
+    for (key, value) in values {
+        lines.push(if out.kind == .Line { value.clone() } else if keyed && !key.is_empty() { form_line(key[1u64..key.len() - 1u64].clone(), value) } else { value.replace("\n", "\n  ") })
+    }
+    let example = std.text.join(lines, "\n")
+    // The name in capitals stands for a value that only the reader knows.
+    let made_up = values.len() == 1u64 && values[0].0.is_empty() && values[0].1 == stand_in_value(field.name)
+    if !made_up && sent { out.value = example } else if !made_up && example != "text" { out.hint = example }
+    out.required = field.required
+    if out.kind == .Line {
+        if field.kind == "boolean" { out.values = ["true", "false"] } else if !field.values.contains("…") { out.values = field.values.clone() }
+        if !out.value.is_empty() && !out.values.is_empty() && !out.values.contains(out.value) { out.values = Vec.new() }
+    }
+    if out.kind == .Line && out.value.contains("\n") { out.kind = .Text }
+    f.fields.push(out)
+}
+
+/// A field of a form as a line. A value of several lines goes on behind two spaces.
+priv fn form_line(name: str, value: str) -> str { "${name.replace("=", "%3D")}=${value.replace("\n", "\n  ")}" }
+
+// ---- As HTML ---------------------------------------------------------------
+
+priv fn play_attrs(f: PlayField, secret: str) -> str {
+    let out = " data-in=\"${f.place}\""
+    if f.place != "user" && f.place != "password" && !f.name.is_empty() { out.push(" data-name=\"${escape_html(f.name)}\"") }
+    if f.kind == .Lines { out.push(" data-kind=\"list\"") }
+    if f.kind == .Pairs { out.push(" data-kind=\"pairs\"") }
+    if !f.join.is_empty() && f.place == "query" && (f.kind == .Lines || f.kind == .Pairs) { out.push(" data-join=\"${escape_html(f.join)}\"") }
+    if f.deep { out.push(" data-deep=\"1\"") }
+    if !f.more.is_empty() { out.push(if f.place == "header" { " data-prefix=\"${escape_html(f.more)}\"" } else { " data-media=\"${escape_html(f.more)}\"" }) }
+    if !secret.is_empty() { out.push(" data-secret=\"${escape_html(if f.place == "user" { "$secret user" } else { secret })}\"") }
+    if f.many { out.push(" multiple") }
+    if f.required { out.push(" required") }
+    if !f.hint.is_empty() { out.push(" placeholder=\"${escape_html(f.hint).replace("\n", "&#10;")}\"") }
+    out
+}
+
+fn ApiPlace.play_field(p: ApiPlace, f: PlayField, secret: str, mut out: str) {
+    let title = match f.place {
+        "user" | "password" => p.word(f.name),
+        "body" | "form" | "parts" | "raw" => p.word("api_body"),
+        _ => "<code>${escape_html(f.name)}</code>",
+    }
+    let note = if f.place == "header" && !secret.is_empty() && !f.more.is_empty() { f.more.trim().clone() } else if f.kind == .Lines { ui_word(p.ui, "api_lines") } else if f.kind == .Pairs { ui_word(p.ui, "api_pairs") } else { f.more.clone() }
+    out.push("<label><span>$title${if f.required { " <em>${p.word("api_required")}</em>" } else { "" }}${if note.is_empty() { "" } else { " <small>${escape_html(note)}</small>" }}</span>")
+    let attrs = play_attrs(f, secret)
+    if !f.values.is_empty() {
+        out.push("<select$attrs>")
+        if f.value.is_empty() || !f.required { out.push("<option value=\"\"></option>") }
+        for v in f.values { out.push("<option value=\"${escape_html(v)}\"${if v == f.value { " selected" } else { "" }}>${escape_html(v)}</option>") }
+        out.push("</select>")
+    } else {
+        match f.kind {
+            .Line => out.push("<input autocomplete=\"off\" spellcheck=\"false\"$attrs value=\"${escape_html(f.value)}\">"),
+            .Secret => out.push("<input type=\"password\" autocomplete=\"new-password\"$attrs>"),
+            .File => out.push("<input type=\"file\"$attrs>"),
+            .Lines | .Pairs | .Text => out.push("<textarea spellcheck=\"false\" rows=\"${std.num.min(16u64, std.text.count(f.value, "\n") + 2u64)}\"$attrs>\n${escape_html(f.value)}</textarea>"),
+        }
+    }
+    out.push("</label>\n")
+}
+
+/// The button that opens the form of an endpoint.
+fn ApiPlace.play_button(p: ApiPlace, op: ApiOp) -> str { "<button class=\"api-try\" type=\"button\" hidden data-method=\"${escape_html(op.method)}\" data-path=\"${escape_html(op.path)}\">${p.word("api_try")}</button>\n" }
+
+fn ApiPlace.play_html(p: ApiPlace, op: ApiOp, f: PlayForm) -> str {
+    let out = "<dialog class=\"api-play\" aria-label=\"${p.word("api_try")}\""
+    for (name, word) in [("wait", "api_wait"), ("fail", "api_no_answer"), ("cut", "api_cut"), ("pairs", "api_pairs")] { out.push(" data-$name=\"${p.word(word)}\"") }
+    out.push("><header><span>${method_badge(op.method)} <code>${escape_html(op.path)}</code></span><button class=\"play-close\" type=\"button\" aria-label=\"${p.word("close")}\">✕</button></header>\n<div class=\"play-parts\"><div class=\"play-form\">\n<a class=\"play-api\" href=\"${escape_html(p.base)}\" hidden>${escape_html(p.base)}</a>")
+    let first = if f.servers.is_empty() { "" } else { f.servers[0].clone() }
+    out.push("<label><span>${p.word("api_server")}</span><input class=\"play-server\" type=\"url\" pattern=\"https?://.+\" required autocomplete=\"off\" spellcheck=\"false\" placeholder=\"${escape_html(f.some_server)}\" value=\"${escape_html(first)}\"${if f.servers.len() > 1u64 { " list=\"play-servers\"" } else { "" }}></label>\n")
+    if f.servers.len() > 1u64 {
+        out.push("<datalist id=\"play-servers\">")
+        for url in f.servers { out.push("<option value=\"${escape_html(url)}\"></option>") }
+        out.push("</datalist>\n")
+    }
+    if f.choices.len() > 1u64 {
+        out.push("<label><span>${p.word("api_sign_in")}</span><select class=\"play-choice\">")
+        for (title, which) in f.choices { out.push("<option value=\"$which\">${escape_html(title)}</option>") }
+        out.push("</select></label>\n")
+    }
+    for i in 0..f.schemes.len() {
+        out.push("<div data-scheme=\"$i\">")
+        for field in f.schemes[i].fields { p.play_field(field, f.schemes[i].name, mut out) }
+        out.push("</div>\n")
+    }
+    for field in f.fields { p.play_field(field, "", mut out) }
+    if !f.unsendable.is_empty() {
+        let names: Vec<str> = f.unsendable.map(|n| "<code>${escape_html(n)}</code>")
+        out.push("<p class=\"play-note\">${p.word("api_not_sent").replace("{names}", std.text.join(names, ", "))}</p>\n")
+    }
+    if !f.blocked { out.push("<button class=\"play-send\" type=\"button\">${p.word("api_send")}</button>\n") }
+    out.push("</div><div class=\"play-result\"><p class=\"play-state\" role=\"status\"></p><pre class=\"play-answer\" tabindex=\"0\" hidden></pre></div></div></dialog>\n")
+    out
+}
+
+// ---- In a page -------------------------------------------------------------
+
+// Outside of any layer, to win over the theme's rules for `.prose`.
+const PLAY_STYLE: str = "<style>.api .api-try,.api-play .play-send{display:block;width:100%;min-height:var(--control,2.75rem);margin:0 0 1rem;padding:.375rem 1.25rem;border:1px solid var(--accent,currentColor);border-radius:var(--radius-s,.4375rem);background:var(--accent,Canvas);color:var(--bg,CanvasText);font:inherit;font-weight:600;cursor:pointer}.api .api-try[hidden],.api-play [hidden]{display:none}.api-play{width:min(68rem,100vw - 2rem);max-width:none;max-height:calc(100dvh - 2rem);padding:0;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--radius,.75rem);background:var(--bg,Canvas);color:var(--text,CanvasText)}.api-play::backdrop{background:#0008}.api-play>header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.5rem .5rem .5rem 1.25rem;border-bottom:1px solid var(--border,currentColor);background:inherit;overflow-wrap:anywhere}.api-play .play-close{flex:none;width:2.75rem;height:2.75rem;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}.play-parts{display:grid;gap:1.5rem;padding:1.25rem}.play-parts>*{min-width:0}.play-form label{display:block;margin:0 0 1rem}.play-form label>span{display:block;margin:0 0 .25rem;font-size:.9375rem;font-weight:600;overflow-wrap:anywhere}.play-form em{color:var(--warn,inherit);font-size:.875em;font-style:normal;font-weight:400}.play-form small{color:var(--muted,inherit);font-weight:400}.play-form :is(input,select,textarea){display:block;box-sizing:border-box;width:100%;min-height:var(--control,2.75rem);padding:.5rem .75rem;border:1px solid var(--field,currentColor);border-radius:var(--radius-s,.4375rem);background:var(--bg,Canvas);color:inherit;font:.875rem/1.5 var(--mono,monospace)}.play-form textarea{resize:vertical}.play-form .play-send{position:sticky;bottom:1.25rem;margin:0;box-shadow:0 .75rem 0 .5rem var(--bg,Canvas)}.play-form .play-note{margin:0 0 1rem;color:var(--muted,inherit);font-size:.9375rem}.play-result .play-state{margin:0 0 .75rem;overflow-wrap:anywhere}.play-state.api-ok{color:var(--tip,inherit)}.play-state.api-bad{color:var(--danger,inherit)}.play-result .play-answer{max-height:60vh;margin:0;padding:1rem;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--radius-s,.4375rem);background:var(--code-bg,transparent);font:.8125rem/1.6 var(--mono,monospace);white-space:pre-wrap;overflow-wrap:anywhere}@media(min-width:60rem){.play-parts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.play-result{position:sticky;top:5rem;align-self:start}}</style>"
+
+const PLAY_START: str = "<dialog class=\"api-play\""
+
+priv fn play_url() -> str { hashed_url("playground.js", PLAYGROUND_JS) }
+
+/// Where the script is in the output.
+priv fn play_path() -> str { play_url()[1u64..play_url().len()].clone() }
+
+/// The tag that loads the script of a site at `path`. `redpen audit` accepts this form only, on a page with the form.
+priv fn play_tag(path: str = "") -> str { "<script defer src=\"$path${play_url()}\"></script>" }
+
+/// `html` with the style and the script when it has the form.
+priv fn with_play_parts(move html: str) -> str {
+    let form = find_from(html, 0u64, PLAY_START) ?? return html
+    let end = form
+    if find_from(html, 0u64, "<head>") is .Some(head) { end = head + 6u64 }
+    "${html[0..end]}$PLAY_STYLE${play_tag()}${html[end..html.len()]}"
+}
+
+/// Whether `d` is an endpoint with the form.
+priv fn has_play_form(d: Doc) -> bool { d.api is .Some(mark) && mark.playground && mark.part is .Endpoint(_) }

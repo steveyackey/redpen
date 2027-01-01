@@ -176,7 +176,7 @@ priv fn language_routes(b: SiteBuild) -> Vec<Route> {
             .SearchIndex(_) => "search-index",
             .NotFound => "404",
             .Feed => "feed",
-            .Scripts => "script",
+            .Scripts | .Playground => "script",
             _ => "llms",
         }
         let short = if rel == "index.html" || rel.ends_with("/index.html") { rel[0u64..rel.len() - 10u64].clone() } else { rel.clone() }

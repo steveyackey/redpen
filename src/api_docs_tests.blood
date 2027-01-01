@@ -305,11 +305,13 @@ test "api docs: commands" {
         let plan = cli_test_run(["inspect", "/s"]).1
         for rel in read_manifest_paths("/s/public") { if rel.starts_with("docs/") { assert plan.contains("  $rel ") } }
 
-        assert cli_test_run(["check", "/s"]).0 == 0u8
+        assert cli_test_run(["check", "/s"]).0 == 0u8 && !cli_test_run(["check", "/s"]).1.contains("playground")
         pv_write("/s", "pages/api.md", "title: Here\nopenapi: /openapi.yaml", "Text.")?
         pv_write("/s", "docs/lost.md", "title: Lost\nopenapi: openapi.txt", "Text.")?
         let warned = cli_test_run(["check", "/s"])
         assert warned.0 == 0u8 && warned.1.contains("only from a page in the docs: content/pages/api.md") && warned.1.contains("has to name a file that ends in")
+        pv_write("/s", "docs/lost.md", "title: Lost\nplayground: true", "Text.")?
+        assert cli_test_run(["check", "/s"]).1.contains("`playground` does nothing here: it needs `openapi`")
         write_text_file("/s", "openapi.yaml", "openapi: 3.0.0\npaths: [secret")?
         let failed = cli_test_run(["check", "/s"])
         assert failed.0 == 1u8 && failed.2.contains("openapi.yaml") && !failed.2.contains("secret")

@@ -91,6 +91,7 @@ Mirror contents:
 | `search-index.json` | `search_index: true` | Compact deterministic JSON array of indexed entries |
 | `search/index.html` | `search_ui: true` + `search.html` | Static catalog plus one inline script |
 | `_assets/page.HASH.js`, `_assets/search.HASH.js`, `_assets/search-index.HASH.json` | `page_script: true` | The page script, the search code, and the index it reads |
+| `_assets/playground.HASH.js` | `playground: true` on the page of [an API](../guides/api-docs.md#let-readers-try-it) | The script of "Try it". Only the pages of that API's endpoints load it. New in 0.37 |
 | `_assets/NAME.HASH.EXT` | `fingerprint: true` | Copies of the stylesheets, icons, and images that pages load |
 
 Exclusions and ordering:
@@ -126,7 +127,7 @@ Written when `headers_file: true` (default), in Cloudflare Pages / Netlify synta
 /search-index.json          (when search_index is true)
   Content-Type: application/json; charset=utf-8
 
-/_assets/*                  (with page_script or fingerprint)
+/_assets/*                  (with page_script, fingerprint, or playground)
   Cache-Control: public, max-age=31536000, immutable
 ```
 

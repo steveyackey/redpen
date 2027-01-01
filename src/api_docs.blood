@@ -41,6 +41,8 @@ struct ApiMark {
     section: str
     /// For a start page: where readers get the file, or empty.
     download: str
+    /// Whether its endpoints have a form to try them.
+    playground: bool
 }
 
 enum ApiPart {
@@ -170,6 +172,7 @@ priv fn add_api_problems(cfg: SiteConfig, apis: Map<str, ApiFile>, docs: [Doc], 
     for d in docs {
         let .Some(path) = api_path(cfg, d) else { continue }
         let .Some(file) = apis.get_view(path) else { continue }
+        if d.extra is .Map(fields) && fields.lookup("playground") is .Some(switch) && !(switch is .Bool(_)) { out.push("`${doc_file(cfg, d)}`: write `playground` as `true` or `false`") }
         for why in file.problems { if out.len() < 20u64 { out.push("`${doc_file(cfg, d)}` names `$path` as its `openapi` file: $why") } }
     }
 }
@@ -180,8 +183,10 @@ priv fn api_warnings(cfg: SiteConfig, apis: Map<str, ApiFile>, docs: [Doc]) -> V
     for d in docs {
         if is_made(d) { continue }
         let name = value_str_or(d.extra, "openapi", "").trim().clone()
-        if name.is_empty() { continue }
         let at = doc_file(cfg, d)
+        // A translation has the API of its original.
+        if d.lang.is_empty() && api_path(cfg, d) is .None && value_bool_or(d.extra, "playground", false) { warn_once(mut out, "`playground` does nothing here: it needs `openapi` with the name of an OpenAPI file beside it", at) }
+        if name.is_empty() { continue }
         if !is_spec_name(name) {
             if !name.contains("\n") && !name.contains(" ") { warn_once(mut out, "`openapi` does nothing here: it has to name a file that ends in .yaml, .yml, or .json", at) }
             continue
@@ -230,11 +235,12 @@ priv fn add_api_pages(cfg: SiteConfig, apis: Map<str, ApiFile>, mut docs: Vec<Do
         let .Some(path) = api_path(cfg, docs[i]) else { continue }
         let .Some(file) = apis.get_view(path) else { continue }
         let .Some(s) = file.spec else { continue }
-        docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)) })
+        docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)), playground: value_bool_or(docs[i].extra, "playground", false) })
         let pages = api_docs(cfg, s, file.types, docs[i], folders)
         if light { made.append_move(pages) } else {
             with_start_part(cfg.ui, file, mut docs[i])
             let place = api_place(s, folder_url(docs[i].url), cfg.ui)
+            place.play = docs[i].api is .Some(mark) && mark.playground
             made.append_move(std.tasks.par_map_dynamic(pages, 4u64, { d => with_api_text(s, place, d) }))
         }
     }
@@ -323,7 +329,7 @@ priv fn api_docs(cfg: SiteConfig, s: Spec, types: [str], start: Doc, folders: Se
         for k in 0..group.ops.len() {
             let op = s.ops[group.ops[k]]
             let about = excerpt_from_markdown(api_markdown(s.text(op.node, "description")), LEAD_LEN)
-            let mark = ApiMark { file: "", part: .Endpoint(group.ops[k]), base: base.clone(), start: start.title.clone(), method: short_method(op.method), after: dir.clone(), rank: g + 1u64, section: group.title.clone(), download: "" }
+            let mark = ApiMark { file: "", part: .Endpoint(group.ops[k]), base: base.clone(), start: start.title.clone(), method: short_method(op.method), after: dir.clone(), rank: g + 1u64, section: group.title.clone(), download: "", playground: false }
             out.push(made_doc(cfg, start, blank, mark, op.title, if about.is_empty() { if op.hook { op.path.clone() } else { "${op.method} ${op.path}" } } else { about }, "$base${op.slug}/", "$place/${op.slug}$MADE_END", k + 1u64, order))
         }
     }
@@ -332,7 +338,7 @@ priv fn api_docs(cfg: SiteConfig, s: Spec, types: [str], start: Doc, folders: Se
         let slug = s.type_slugs.lookup(name) ?? continue
         let about = if s.types.lookup(name) is .Some(id) { excerpt_from_markdown(api_markdown(s.text(id, "description")), LEAD_LEN) } else { "" }
         if about.is_empty() { about = ui_with(cfg.ui, "api_type_fields", "name", name) }
-        let mark = ApiMark { file: "", part: .Type(name.clone()), base: base.clone(), start: start.title.clone(), method: "", after: dir.clone(), rank: s.groups.len() + 1u64, section: ui_word(cfg.ui, "api_types"), download: "" }
+        let mark = ApiMark { file: "", part: .Type(name.clone()), base: base.clone(), start: start.title.clone(), method: "", after: dir.clone(), rank: s.groups.len() + 1u64, section: ui_word(cfg.ui, "api_types"), download: "", playground: false }
         let page = made_doc(cfg, start, blank, mark, name, about, "${base}types/$slug/", "$type_place/$slug$MADE_END", 1000u64, order)
         if !listed { page.extra = map_value_put(page.extra, "sidebar", Value.Bool(false)) }
         out.push(page)
@@ -375,7 +381,10 @@ priv fn blank_doc(d: Doc) -> Doc {
 
 priv fn made_doc(cfg: SiteConfig, start: Doc, blank: Doc, move mark: ApiMark, title: str, about: str, url: str, source: str, order: u64, section_order: Option<u64>) -> Doc {
     let out = blank.clone()
-    if start.api is .Some(of) { mark.file = of.file.clone() }
+    if start.api is .Some(of) {
+        mark.file = of.file.clone()
+        mark.playground = of.playground
+    }
     out.title = title.clone()
     out.slug = base_name(url[0u64..url.len() - 1u64].clone())
     out.url = url.clone()
@@ -439,7 +448,9 @@ priv fn whole_api_page(p: Preview, b: SiteBuild, d: Doc) -> Doc {
     let .Some(mark) = d.api else { return d.clone() }
     let .Some(file) = p.site.apis.get_view(mark.file) else { return d.clone() }
     let .Some(s) = file.spec else { return d.clone() }
-    let out = with_api_text(s, api_place(s, mark.base, p.site.cfg.ui), d)
+    let place = api_place(s, mark.base, p.site.cfg.ui)
+    place.play = mark.playground
+    let out = with_api_text(s, place, d)
     if !d.stand_in.is_empty() { out.html = stand_in_html(out.html, p.cfg, b.cfg) }
     if has_copies(b.cfg) && (!b.path.at.is_empty() || !b.languages.is_empty()) && copy_at(out, b.path, p.cfg.allow_raw_html) is .Some((_, copy)) { out.reader_copy = .Some(copy) }
     out

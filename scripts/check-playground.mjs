@@ -1,0 +1,338 @@
+#!/usr/bin/env node
+// Checks "Try it" on the pages of an API in headless Chrome, against two servers on this computer: that it
+// sends what the examples in code send, only after a press on Send and only to the chosen server, where keys
+// stay, and that an answer never becomes part of the page.
+//
+// Usage: node scripts/check-playground.mjs path/to/redpen   (CHROME=path for another browser)
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { freePort, openBrowser, sleep, workspace } from "./browser.mjs";
+
+const redpen = path.resolve(process.argv[2] ?? "redpen");
+const { work, start, finish } = workspace("playground", 3);
+let failed = 0;
+const check = (name, ok, more = "") => {
+  if (!ok) failed += 1;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : " " + JSON.stringify(more)}`);
+};
+
+// ---- Two servers: one allows the page, the other only when asked ----------
+const seen = [];
+const [own, other, docs] = [await freePort(), await freePort(), await freePort()];
+const serve = (port) => http.createServer((request, response) => {
+  const chunks = [];
+  request.on("data", (chunk) => chunks.push(chunk)).on("end", () => {
+    const body = Buffer.concat(chunks);
+    const allowed = port === own || request.url.startsWith("/allowed");
+    if (allowed) for (const [name, value] of [["Origin", "*"], ["Headers", "*, Authorization"], ["Methods", "*"]]) response.setHeader(`Access-Control-Allow-${name}`, value);
+    if (request.method === "OPTIONS") return response.end();
+    seen.push({ port, method: request.method, url: request.url, headers: request.headers, body });
+    if (request.url.startsWith("/v1/moved")) return response.writeHead(307, { Location: `http://127.0.0.1:${other}/allowed` }).end();
+    if (request.url.startsWith("/v1/evil")) return response.writeHead(200, { "Content-Type": "text/html" }).end("<img src=x onerror='window.evil = 1'><script>window.evil = 1</script>");
+    if (request.url.startsWith("/v1/picture")) return response.writeHead(200, { "Content-Type": "image/png" }).end(Buffer.alloc(1500));
+    if (request.url.startsWith("/v1/long")) return response.writeHead(200, { "Content-Type": "text/plain" }).end("x".repeat(300000));
+    if (request.url.startsWith("/v1/slow")) return setTimeout(() => response.writeHead(200).end("late"), 400);
+    if (request.url.startsWith("/v1/missing")) return response.writeHead(404, { "Content-Type": "application/json" }).end("{\"error\":\"no such thing\"}");
+    response.writeHead(200, { "Content-Type": "application/json" }).end("{\"id\":12345678901234567890,\"tags\":[],\"deep\":{\"a\":[1,\"x, y: {z}\"]}}");
+  });
+}).listen(port, "127.0.0.1");
+const servers = [serve(own), serve(other)];
+
+// ---- A site ----------------------------------------------------------------
+const json = (schema, example) => ({ content: { "application/json": { schema, ...(example && { example }) } } });
+const text = { type: "string" };
+const param = (name, place, schema, more = {}) => ({ name, in: place, required: true, schema, ...more });
+const op = (id, more = {}) => ({ operationId: id, summary: id, responses: { 200: { description: "Fine", ...json({ type: "object" }) } }, ...more });
+const spec = {
+  openapi: "3.1.0",
+  info: { title: "Test", version: "1" },
+  servers: [{ url: `http://127.0.0.1:${own}/v1/` }, { url: `http://127.0.0.1:${other}` }],
+  security: [{ token: [] }],
+  components: {
+    securitySchemes: {
+      constructor: { type: "apiKey", in: "header", name: "X-Built" },
+      token: { type: "http", scheme: "bearer" }, login: { type: "http", scheme: "basic" }, key: { type: "apiKey", in: "header", name: "X-Key" },
+      inQuery: { type: "apiKey", in: "query", name: "api key" }, session: { type: "apiKey", in: "cookie", name: "sid" },
+    },
+  },
+  paths: {
+    "/plain/{id}": { get: op("plain", { parameters: [param("id", "path", text, { example: "a/b c?d" }), param("page", "query", { type: "integer", minimum: 3 }), param("X-Trace", "header", text, { example: "it's" }), { name: "more", in: "query", schema: text }] }) },
+    "/lists/{ids}": {
+      get: op("lists", {
+        parameters: [
+          param("ids", "path", { type: "array", items: text }, { example: ["a", "b"] }), param("tags", "query", { type: "array", items: text }, { example: ["x y", "a,b", "c=d"] }),
+          param("one", "query", { type: "array", items: text }, { example: ["1", "2"], explode: false }), param("bars", "query", { type: "array", items: text }, { example: ["1", "2"], style: "pipeDelimited", explode: false }),
+          param("filter", "query", { type: "object" }, { example: { from: "1", "to b": "2&3" }, style: "deepObject", explode: true }), param("open", "query", { type: "object" }, { example: { r: "1", g: "2" } }),
+          param("shut", "query", { type: "object" }, { example: { r: "1", g: "2" }, explode: false }), param("X-List", "header", { type: "array", items: text }, { example: ["1", "2"] }),
+        ],
+      }),
+    },
+    "/json": { put: op("sendJson", { requestBody: json({ type: "object" }, { name: "Ünï \"q\" </textarea><b>", n: 1.5, list: [1, null] }) }) },
+    "/text": { post: op("sendText", { requestBody: { content: { "text/plain": { schema: text, example: "two\nlines" } } } }) },
+    "/form": { post: op("sendForm", { requestBody: { content: { "application/x-www-form-urlencoded": { schema: { type: "object" }, example: { a: "1 2", b: { c: "x=y&z" }, d: ["p", "q"] } } } } }) },
+    "/odd-form": { post: op("oddForm", { requestBody: { content: { "application/x-www-form-urlencoded": { schema: { type: "object" }, example: { "a=b": "c=d", "e&f": "1\n2\n\n  3", g: "@home" } } } } }) },
+    "/odd-list": { get: op("oddList", { parameters: [param("l", "query", { type: "array", items: text }, { example: ["", "a", "", "b\nc"] }), param("t", "query", text, { example: "x\ny" }), param("e", "query", { ...text, enum: ["a  b", "c"] })] }) },
+    "/at": { post: op("atText", { requestBody: { content: { "text/plain": { schema: text, example: "@/etc/hostname" } } } }) },
+    "/parts": { post: op("onlyParts", { requestBody: { content: { "multipart/form-data": { schema: { type: "object" }, example: { title: "hello", n: 1, at: "@home", semi: "a;type=b", quoted: "\"a\" b", lead: " a", paren: "(a" } } } } }) },
+    "/null": { post: op("sendNull", { requestBody: json({}, null) }) },
+    "/get-body": { get: op("getBody", { requestBody: json({ type: "object" }, { a: 1 }) }) },
+    "/built-in": { get: op("builtIn", { security: [{ constructor: [] }] }) },
+    "/login": { get: op("withLogin", { security: [{ login: [] }] }) },
+    "/two": { get: op("twoWays", { security: [{ token: [] }, { key: [], inQuery: [] }, { session: [] }] }) },
+    "/evil": { get: op("evil") }, "/picture": { get: op("picture") }, "/long": { get: op("long") }, "/missing": { get: op("missing") }, "/slow": { get: op("slow") },
+    "/moved": { get: op("moved") },
+    "/files": { post: op("upload", { requestBody: { content: { "multipart/form-data": { schema: { type: "object", required: ["photo", "title"], properties: { title: text, photo: { type: "string", format: "binary" } } } } } } }) },
+    "/blob": { post: op("putBlob", { requestBody: { content: { "image/png": {} } } }) },
+  },
+};
+// Values made of what addresses, shells, and headers treat in a way of their own, the same in every run.
+const PIECES = ["a", "&", "=", "+", "%", "%41", "#", "?", "/", ",", ";", "'", '"', "\\", "$HOME", "`", "{id}", "<b>", "é", "日", "😀", " x", "|", "[0]", "!", "*", "(", ")", "~", "@", ":"];
+let seed = 7;
+const odd = (plain = false) => {
+  let out = "v";
+  for (let i = 0; i < 6; i += 1) {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    out += PIECES.filter((it) => !plain || /^[ -~]+$/.test(it))[seed % (plain ? PIECES.length - 3 : PIECES.length)];
+  }
+  return `${out}v`;
+};
+const ODD = [1, 2, 3, 4, 5, 6].map((n) => `odd-${n}`);
+for (const name of ODD) {
+  const form = { content: { "application/x-www-form-urlencoded": { schema: { type: "object" }, example: { a: odd(), b: { c: odd() }, d: [odd(), odd()] } } } };
+  spec.paths[`/${name}/{id}`] = {
+    post: op(name, {
+      parameters: [
+        param("id", "path", text, { example: odd() }), param("q &=", "query", text, { example: odd() }), param("X-Trace", "header", text, { example: odd(true) }),
+        param("many", "query", { type: "array", items: text }, { example: [odd(), odd()] }), param("deep", "query", { type: "object" }, { example: { from: odd() }, style: "deepObject" }),
+      ],
+      requestBody: seed % 2 ? form : json({ type: "object" }, { [odd()]: odd(), list: [odd()] }),
+    }),
+  };
+}
+const site = path.join(work, "site");
+execFileSync(redpen, ["new", site], { stdio: "ignore" });
+fs.writeFileSync(path.join(site, "openapi.json"), JSON.stringify(spec));
+execFileSync(redpen, ["new", "api", "openapi.json"], { cwd: site, stdio: "ignore" });
+execFileSync(redpen, ["build"], { cwd: site, stdio: "ignore" });
+execFileSync(redpen, ["audit"], { cwd: site, stdio: "inherit" });
+start(redpen, ["serve", site, "-p", String(docs)]);
+const home = `http://127.0.0.1:${docs}`;
+for (let i = 0; i < 100; i += 1) { try { await fetch(home); break; } catch { await sleep(50); } }
+
+const browser = await openBrowser({ work, start });
+const asked = [];
+await browser.send("Network.enable");
+browser.on("Network.requestWillBeSent", ({ request }) => { if (!request.url.includes("/_redpen/")) asked.push(request.url); });
+await browser.size(1280, 900);
+const visit = async (name) => {
+  await browser.send("Page.navigate", { url: `${home}/docs/api/${name}/` });
+  for (let i = 0; i < 60; i += 1) { try { if (await browser.run(`return document.readyState === "complete" && location.pathname.includes("/${name}/") && !!document.querySelector(".api-try")`)) return; } catch { /* the page is changing */ } await sleep(50); }
+  throw new Error(`${name} did not load`);
+};
+const set = (what, value) => browser.run(`const it = document.querySelector(${JSON.stringify(what)}); it.value = ${JSON.stringify(value)}; it.dispatchEvent(new Event(it.tagName === "SELECT" ? "change" : "input", { bubbles: true }));`);
+const get = (what) => browser.run(`return document.querySelector(${JSON.stringify(what)}).value`);
+const open = () => browser.run(`document.querySelector(".api-try").click()`);
+const state = () => browser.run(`return { text: document.querySelector(".play-state").textContent, tone: document.querySelector(".play-state").className, answer: document.querySelector(".play-answer").textContent }`);
+const send = async () => {
+  await browser.run(`document.querySelector(".play-send").click()`);
+  let now = await state();
+  for (let i = 0; i < 80 && (!now.text || now.text.startsWith("Waiting")); i += 1) { await sleep(25); now = await state(); }
+  return now;
+};
+const TOKEN = '[data-secret="token"]';
+
+// ---- What is sent is what the examples say (A1) ----------------------------
+const shape = ({ method, url, headers, body }) => {
+  const at = new URL(url, "http://x");
+  const type = headers["content-type"] ?? "";
+  const form = type.startsWith("application/x-www-form-urlencoded");
+  return {
+    method, path: decodeURIComponent(at.pathname), query: [...at.searchParams], key: headers["x-key"], trace: headers["x-trace"], list: headers["x-list"]?.replaceAll(", ", ","), auth: headers.authorization,
+    type: type.split(";")[0], body: type.startsWith("multipart") ? [...body.toString().matchAll(/name="([^"]*)"(?:\r\n[^\r]+)*\r\n\r\n([^]*?)\r\n--/g)].map((part) => [part[1], part[2]]) : form ? [...new URLSearchParams(body.toString())] : type.includes("json") ? JSON.parse(body) : body.toString(),
+  };
+};
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const run = (program, args) => new Promise((done) => { const child = spawn(program, args, { stdio: "ignore" }); child.on("exit", done); child.on("error", () => done(-1)); });
+const hasRequests = (await run("python3", ["-c", "import requests"])) === 0;
+for (const name of ["plain", "lists", "send-json", "send-text", "send-form", "odd-form", "odd-list", "at-text", "only-parts", "send-null", "with-login", ...ODD]) {
+  await visit(name);
+  await open();
+  if (name === "with-login") {
+    await set('[data-secret="login user"]', "USER");
+    await set('[data-secret="login"]', "PASSWORD");
+  } else await set(TOKEN, "TOKEN");
+  seen.length = 0;
+  const now = await send();
+  const mine = seen.length === 1 ? shape(seen[0]) : null;
+  check(`${name}: one request, and its answer shows`, mine && now.text.startsWith("200"), { now, count: seen.length });
+  const codes = await browser.run(`return [...document.querySelectorAll(".api-side .tabs")][0].querySelectorAll("code").length && [...[...document.querySelectorAll(".api-side .tabs")][0].querySelectorAll("code")].map((code) => code.textContent)`);
+  const runs = [["curl", "sh", ["-c", codes[0]]], ["JavaScript", "node", ["--input-type=module", "-e", codes[1]]]];
+  if (hasRequests) runs.push(["Python", "python3", ["-c", codes[2]]]);
+  for (const [what, program, args] of runs) {
+    seen.length = 0;
+    await run(program, args);
+    check(`${name}: ${what} sends the same`, seen.length === 1 && same(shape(seen[0]), mine), { theirs: seen[0] && shape(seen[0]), mine });
+  }
+}
+if (!hasRequests) console.log("note python3 has no `requests` here, so the Python examples did not run");
+
+// ---- Nothing before Send, and only to the chosen server (N3) -----------
+await visit("plain");
+asked.length = 0;
+seen.length = 0;
+await open();
+await set('[data-name="more"]', "x");
+await sleep(150);
+check("nothing is sent before Send", asked.length === 0 && seen.length === 0, asked);
+await send();
+check("Send asks the chosen server and nobody else", asked.length > 0 && asked.every((url) => url.startsWith(`http://127.0.0.1:${own}/v1/`)) && seen.length === 1, asked);
+check("a value typed into an optional field goes along", seen[0]?.url.endsWith("more=x"), seen[0]?.url);
+await set('[data-name="id"]', "");
+seen.length = 0;
+await browser.run(`document.querySelector(".play-send").click()`);
+await sleep(100);
+check("without a required value nothing goes out", seen.length === 0);
+await visit("plain");
+await open();
+seen.length = 0;
+await browser.run(`document.querySelector('[data-name="page"]').focus()`);
+await browser.press("Enter", "Enter", 13);
+await sleep(200);
+check("Enter in a field sends", seen.length === 1, seen.length);
+
+// ---- Keys (N4) -------------------------------------------------------------
+await visit("plain");
+await open();
+await set(TOKEN, "secret-1");
+await set(".play-server", `http://127.0.0.1:${other}`);
+check("a key is gone when the server changes", await get(TOKEN) === "");
+seen.length = 0;
+const refused = await send();
+check("a server that allows no page is named, with what to do", refused.tone.includes("api-bad") && refused.text.includes(`http://127.0.0.1:${other}`) && refused.text.includes("CORS") && refused.text.includes(home), refused);
+check("the other server never got the key", seen.every((it) => !JSON.stringify(it.headers).includes("secret-1")), seen);
+check("the form keeps its values", await get('[data-name="id"]') === "a/b c?d");
+await set(".play-server", `http://127.0.0.1:${own}/v1`);
+check("the key is back with its server", await get(TOKEN) === "secret-1");
+await visit("lists");
+await open();
+check("the next endpoint has the key", await get(TOKEN) === "secret-1");
+const places = await browser.run(`return { lasting: JSON.stringify(localStorage) + document.cookie, page: document.documentElement.outerHTML, address: location.href }`);
+check("the key is in no lasting storage, page, or address", !JSON.stringify(places).includes("secret-1"));
+await visit("moved");
+await open();
+await set(TOKEN, "secret-2");
+seen.length = 0;
+const moved = await send();
+check("a redirect to another server is not followed", seen.length === 1 && seen[0].port === own && moved.tone.includes("api-bad"), { moved, seen: seen.map((it) => it.port) });
+
+await visit("plain");
+await open();
+await set(TOKEN, "secret-3");
+await browser.run(`document.querySelector(".play-server").value = "http://127.0.0.1:${String(own).slice(0, -1)}"; document.querySelector(".play-server").dispatchEvent(new Event("input")); document.querySelector(".api-try").dataset.path = "${String(own).slice(-1)}/v1/x"`);
+await set(TOKEN, "secret-3");
+seen.length = 0;
+await browser.run(`document.querySelector(".play-send").click()`);
+await sleep(150);
+check("a path that changes the server is not sent", seen.length === 0 && (await state()).tone.includes("api-bad"), await state());
+await visit("built-in");
+await open();
+check("a name that JavaScript knows fills in nothing", await get('[data-secret="constructor"]') === "");
+
+// ---- More than one way to sign in ------------------------------------------
+await visit("two-ways");
+await open();
+const shown = () => browser.run(`return [...document.querySelectorAll(".play-form [data-secret]")].filter((it) => it.checkVisibility()).map((it) => it.dataset.secret)`);
+check("only the first way shows at first", same(await shown(), ["token"]), await shown());
+check("a cookie is named as what a page can't send", await browser.run(`return document.querySelector(".play-note").textContent.includes("sid")`));
+await set(TOKEN, "first");
+await browser.run(`const it = document.querySelector(".play-choice"); it.selectedIndex = 1; it.dispatchEvent(new Event("change"))`);
+check("the other way shows its fields", same(await shown(), ["key", "inQuery"]), await shown());
+await set('[data-secret="key"]', "k1");
+await set('[data-secret="inQuery"]', "k 2");
+seen.length = 0;
+await send();
+check("only the chosen way is sent", seen[0]?.headers["x-key"] === "k1" && seen[0].url.endsWith("?api%20key=k%202") && !seen[0].headers.authorization, seen[0]?.url);
+await visit("two-ways");
+await open();
+check("the choice stays", same(await shown(), ["key", "inQuery"]));
+
+// ---- Answers (N5) ----------------------------------------------------------
+const answer = async (name) => { await visit(name); await open(); return send(); };
+await visit("send-json");
+await open();
+const pretty = await send();
+check("JSON has line breaks and keeps long numbers", pretty.answer === "{\n  \"id\": 12345678901234567890,\n  \"tags\": [],\n  \"deep\": {\n    \"a\": [\n      1,\n      \"x, y: {z}\"\n    ]\n  }\n}", pretty.answer);
+const evil = await answer("evil");
+await sleep(100);
+check("HTML in an answer is text", evil.answer.includes("<script>") && await browser.run(`return window.evil === undefined && !document.querySelector(".play-answer *")`));
+const picture = await answer("picture");
+check("a picture is named, with its size", picture.answer === "" && picture.text.includes("image/png") && picture.text.includes("1.5 kB"), picture);
+for (const lang of ["", "en_US"]) {
+  await visit("evil");
+  await browser.run(`document.documentElement.lang = ${JSON.stringify(lang)}`);
+  await open();
+  const now = await send();
+  check(`an answer shows on a page with the language "${lang}"`, now.text.startsWith("200"), now);
+}
+const long = await answer("long");
+check("a long answer is cut, and says so", long.answer.length === 200000 && long.text.includes("only the start"), long.text);
+const missing = await answer("missing");
+check("an error of the API shows with its answer", missing.text.startsWith("404") && missing.tone.includes("api-bad") && missing.answer.includes("no such thing"), missing);
+await visit("slow");
+await open();
+await browser.run(`document.querySelector(".play-send").click()`);
+await sleep(50);
+await browser.run(`document.querySelector(".play-close").click()`);
+await sleep(500);
+check("closing stops the request", (await state()).answer === "", await state());
+
+// ---- Files -----------------------------------------------------------------
+const pick = (what) => browser.run(`const files = new DataTransfer(); files.items.add(new File(["bytes"], "a.png", { type: "image/png" })); document.querySelector(${JSON.stringify(what)}).files = files.files`);
+await visit("upload");
+await open();
+await pick('[data-in="file"]');
+seen.length = 0;
+await send();
+const parts = seen[0]?.body.toString() ?? "";
+check("a form with a file is sent in parts", seen[0]?.headers["content-type"].startsWith("multipart/form-data; boundary=") && parts.includes('name="title"') && parts.includes('name="photo"; filename="a.png"') && parts.includes("bytes"), parts);
+await visit("get-body");
+await open();
+seen.length = 0;
+await send();
+check("a body that browsers can't send is named, and the rest is sent", seen.length === 1 && await browser.run(`return document.querySelector(".play-note").textContent.includes("GET + body")`), seen.length);
+await visit("put-blob");
+await open();
+await pick('[data-in="raw"]');
+seen.length = 0;
+await send();
+check("a body can be a file", seen[0]?.headers["content-type"] === "image/png" && seen[0].body.toString() === "bytes", seen[0]?.headers);
+await visit("send-form");
+await open();
+await set('[data-in="form"]', "no equals sign");
+seen.length = 0;
+const wrong = await send();
+check("a line that is no pair is not sent, and the form says why", seen.length === 0 && wrong.text.includes("name=value"), wrong);
+
+// ---- The dialog ------------------------------------------------------------
+for (const width of [320, 1280]) {
+  await browser.size(width, 800);
+  await visit("lists");
+  await open();
+  await send();
+  const wide = await browser.run(`const box = document.querySelector(".api-play"); return [box.scrollWidth - box.clientWidth, box.getBoundingClientRect().right - innerWidth, document.documentElement.scrollWidth - innerWidth]`);
+  check(`nothing is cut off at ${width} px`, wide.every((it) => it <= 0), wide);
+}
+await browser.run(`document.querySelector(".play-close").click(); document.querySelector(".api-try").focus(); document.querySelector(".api-try").click()`);
+await browser.press("Escape", "Escape", 27);
+await sleep(50);
+check("Escape closes it and gives the focus back", await browser.run(`return !document.querySelector(".api-play").open && document.activeElement.className === "api-try"`));
+await browser.send("Emulation.setScriptExecutionDisabled", { value: true });
+await browser.send("Page.navigate", { url: `${home}/docs/api/plain/` });
+await sleep(400);
+check("without JavaScript there is no trace of it", await browser.run(`return !document.querySelector(".api-try").checkVisibility() && !document.querySelector(".api-play").checkVisibility()`));
+
+for (const server of servers) server.closeAllConnections?.(), server.close();
+console.log(failed ? `${failed} failed` : "playground ok");
+await finish(failed ? 1 : 0);
