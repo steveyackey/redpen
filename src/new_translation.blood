@@ -69,7 +69,7 @@ priv fn new_translation(root: str, code: str, page: str) -> Result<NewTranslatio
             if !std.sys.Fs.exists("$root/$dir/site.yaml")? { made.push(("$dir/site.yaml", texts_to_translate(text, name))) }
         }
         if !page.is_empty() {
-            let found = named_pages(cfg, language_docs(before), page)
+            let found = named_pages(cfg, with_files(language_docs(before)), page)
             if found.is_empty() { return .Err("no page matches `$page`. Name its file, such as `content/docs/install.md`") }
             if found.len() > 1u64 { return .Err("`$page` can mean ${found.len()} pages. Name its file, such as `${doc_file(cfg, found[0])}`") }
             let original = found[0].clone()
@@ -256,7 +256,7 @@ priv fn language_warnings(root: str, b: SiteBuild) -> Vec<AuditWarning> needs { 
         let begun: Vec<str> = Vec.new()
         for d in language_docs(b.languages[i]) {
             if !d.stand_in.is_empty() {
-                if !d.version.is_empty() || !(d.kind is .Doc) { continue }
+                if !d.version.is_empty() || !(d.kind is .Doc) || is_made(d) { continue }
                 // `doc_file` of the original, as it is this page that readers get.
                 if std.sys.Fs.exists("$root/${file_in_language(cfg, d, l.code)}") ?? false { begun.push(file_in_language(cfg, d, l.code)) } else { missing.push(doc_file(cfg, d)) }
                 continue

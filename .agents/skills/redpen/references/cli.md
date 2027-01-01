@@ -15,6 +15,7 @@
 | `redpen new section "Title" [--order N] [DIR]` | Create `content/docs/<slug>/index.md` |
 | `redpen new version NAME [--from OLD] [--json] [DIR]` | Keep the present docs as version OLD and go on with NAME; see [Versions](content.md#versions-of-the-docs) |
 | `redpen new translation CODE [PAGE] [--json] [DIR]` | Start a language, or copy PAGE as a draft to translate; see [Translations](content.md#translations) |
+| `redpen new api FILE [--json] [DIR]` | Show the API in an OpenAPI file in the docs; see [An API](content.md#an-api) |
 | `redpen list [DIR] [--scheduled] [--json]` | List posts, pages, and docs (`kind: "doc"`). `--scheduled`: only drafts that wait for their `publish_at`, soonest first |
 | `redpen remove <slug\|url\|source> [DIR] [--json]` | Remove a post, page, or doc (confirm before destructive use) |
 | `redpen inspect [DIR] [--json]` | Show the site, config (incl. docs keys), content metadata, tag graph, and route plan (docs/paginated routes) without writing output |

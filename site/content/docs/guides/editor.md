@@ -48,7 +48,7 @@ Type in **Find a page**, or press {{< kbd >}}Ctrl+P{{< /kbd >}}. Give the words 
 
 The list always shows the page that is open. Once there are more than 60 docs, it keeps their sections closed until you open them or a page in them.
 
-With 30 pages or more, the left side stays short. **Posts**, **Pages**, **Docs**, **Drafts**, and **Scheduled** each open a list in the middle, and **Recent** has the posts and pages that you opened or changed last.
+With 30 pages or more, the left side stays short. **Posts**, **Pages**, **Docs**, **Drafts**, and **Scheduled** each open a list in the middle, and **Recent** has the posts and pages that you opened or changed last. New in 0.36.
 
 - Narrow a list down by tag, author, or year, or search in it. Click **Title** or **Date** to sort.
 - The Back button of the browser brings you from a page to the same place in the list. The address keeps the filters, so you can bookmark a list.
@@ -56,6 +56,8 @@ With 30 pages or more, the left side stays short. **Posts**, **Pages**, **Docs**
 - After a search on the left, **Open as a list** shows everything it found in the middle, with the same filters.
 
 ## Replace words in all pages
+
+*New in 0.35*
 
 Search for the words in **Find a page**, choose **Replace…** (on a large site, **Open as a list** first), and write the new ones. The window shows every place with the old and the new words, and you can leave places out. Nothing changes before you confirm, and **Undo** brings everything back.
 
@@ -92,6 +94,8 @@ Categories and series appear once your site uses them. Until then, find them und
 
 ### Fields that every post has
 
+*New in 0.31*
+
 With [`post_fields`](../reference/site-config.md#fields-of-your-posts) in `site.yaml`, the side panel shows those fields on every post. It suggests the values that you allow, and says below a field when it is missing or has another value. You can still save and publish: the message after **Publish** names what is missing, and `redpen check` fails until it is there.
 
 **Author** suggests the names in [`authors`](../reference/site-config.md#authors) and takes several.
@@ -124,6 +128,8 @@ A new page starts in the section of the page that is open.
 
 ## Older versions of the docs
 
+*New in 0.35*
+
 On a site with [versions of its docs](versions.md), a menu above the page list says which one is listed. Choose another there, and the same page opens in it. A page of an older version has a colored line above it that says so, with a button back to the current docs.
 
 Everything works as in the current docs, and stays in the version that you see: new pages go into it, links are updated in it and in your posts and pages, and no file of another version changes. A correction that holds for several versions has to be made in each. The same is true for a link that leads from one version to a heading in another: when you rename that heading, find the link under **Broken links**.
@@ -131,6 +137,8 @@ Everything works as in the current docs, and stays in the version that you see: 
 To start a new version, use [`redpen new version`](versions.md#start-a-new-version).
 
 ## Translations
+
+*New in 0.35*
 
 On a site in [several languages](translations.md), a menu above the page list has all of them. Choose one, and the list shows its pages. Docs that it lacks are there too, as **Not translated**. Click one to start its translation: a draft with the text of the original, for you to write over.
 
@@ -148,11 +156,15 @@ A link that leads to no page or heading has a wavy underline. Put the cursor in 
 
 ## See what changed
 
+*New in 0.25*
+
 When someone else changed the open page, a message offers **Show changes**.
 
 The changes are on the page itself: old words are crossed out, and new ones are marked. A change stays unless you choose **Put back** below it.
 
 ## Go back to an earlier version
+
+*New in 0.28*
 
 While you edit, redpen keeps earlier versions of each page: one for each stretch of writing, one before much of the text goes, and one for each change that someone else made. Changes within 10 seconds count as one. Choose **Saved** in the top bar, then **Earlier versions…**, and pick a time. The page shows what changed since then. Put back single changes, or choose **Put the whole page back**. **Undo** takes that back too. In Markdown, picking a time puts the whole page back at once.
 
@@ -160,17 +172,23 @@ The versions are in your own folder on this computer (`~/.local/state/redpen`, o
 
 ## Get a newer theme
 
+*New in 0.29*
+
 When your site would look different with the theme of your redpen, the start page of the editor says so. **See what changes** opens your own pages, with a switch between **Now** and **After**, and **What is new** says it in words. **Update site** writes it, and **Undo the update** on the start page puts every file back until you close the editor. After that, `redpen update --undo` does.
 
 If something else builds your site too, such as a deploy workflow, update redpen there as well: an older one [may refuse the site](updating.md#the-version-in-siteyaml) after this. Theme files that you edited stay as they are, and so does everything you wrote. When the newer theme would break something, the editor says what and changes nothing. redpen itself is updated in the terminal, with [`redpen update`](updating.md).
 
 ## Choose the colors of the editor
 
+*New in 0.30*
+
 The editor is light or dark like your computer. **Editor colors…**, on its start page and in the **Saved** menu, has other choices: light, dark, a few ready themes, and **Your own**. For your own you pick two colors, the background and the buttons, and the editor works out the others. Text stays easy to read with any two colors, so a button can come out a little lighter or darker than the color you picked.
 
 The choice is kept in this browser. It changes only the editor: the page that you write on looks as your readers see it.
 
 ## Commands of the site
+
+*New in 0.23*
 
 When a site has [hooks](hooks.md) and one fails, a line above the page says so. **Show why** opens what it printed, with **Run again** below it. The editor can't add, change, or allow a hook.
 
@@ -203,6 +221,8 @@ In GitHub Codespaces redpen knows its public name and prints the whole link. If 
 `redpen serve` takes the same options and has no sign-in, because it cannot change anything.
 
 ## Put the site online
+
+*New in 0.34*
 
 If your site is in Git and is published whenever something is pushed, as with [Cloudflare Pages or GitHub Pages](deploying.md), **Publish** in the editor can do the whole way. Allow it once, in a terminal:
 

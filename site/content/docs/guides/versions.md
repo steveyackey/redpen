@@ -6,6 +6,8 @@ order: 5
 updated: "2026-12-31"
 ---
 
+*New in 0.22*
+
 Most docs need one version. If all your readers use the newest release, or a release changes little, write "New in 2.1" where it matters and stop here. Keep versions when people stay on an older release for months and its docs would mislead them otherwise.
 
 ## Start a new version

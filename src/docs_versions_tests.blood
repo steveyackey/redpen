@@ -383,7 +383,7 @@ test "versions: `new version`, `list`, `check`, and `search` on the command line
         let asks = cli_test_run(["new", "version", "2", "/s"])
         assert asks.0 == 1u8 && asks.2.contains("--from 1.0")
         let made = cli_test_run(["new", "version", "2", "--from=1", "--json", "/s"])
-        assert made.0 == 0u8 && made.1.starts_with("{\"ok\":true,\"version\":\"2\",\"older\":\"1\",\"dir\":\"content/docs-versions/1\",\"files\":3,")
+        assert made.0 == 0u8 && made.1.starts_with("{\"ok\":true,\"version\":\"2\",\"older\":\"1\",\"dir\":\"content/docs-versions/1\",\"files\":5,")
         // F4: templates that don't know versions still build, and `check` says what is missing.
         assert made.1.contains("page.docs_versions")
         assert cli_test_run(["build", "/s"]).0 == 0u8

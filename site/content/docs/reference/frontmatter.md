@@ -28,22 +28,22 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `excerpt` | string | auto | all | Overrides the auto-generated excerpt |
 | `tags` | list of strings | `[]` | all | Generates `/tags/<slug>/` pages when `tag.html` exists; order preserved |
 | `tag` | string | `""` | all | Singular tag appended to `tags` when non-empty and not already present; blanks ignored |
-| `categories` | list of strings | `[]` | all | Exposed to templates. With [`categories_path`](site-config.md), each category of a post gets a page |
+| `categories` | list of strings | `[]` | all | Exposed to templates. With [`categories_path`](site-config.md), each category of a post gets a page, new in 0.33 |
 | `slug` | string | filename stem | all | Overrides the final URL segment; docs keep their section directory |
 | `url`, `permalink` | string | none | all | Root-relative URL override, normalized with leading and trailing slash; `url` wins if both are set |
 | `template`, `layout` | string | `post.html`, `page.html`, `doc.html` | all | Template name; a `layout` that doesn't end in `.html` picks no template and is `page.layout` for the one in use, such as `layout: wide`; `home index.md` uses `index.html` unless a non-`page.html` template is set; docs landing uses `docs.html` when present |
 | `draft` | bool | `false` | all | Excluded from every output unless `--drafts` or config `drafts: true` |
-| `publish_at` | date, time, and offset | none | all | With `draft: true`: from this time on the page is published, with this date. Such as `2027-03-01 09:00 -05:00`. See [Scheduled posts](../guides/scheduling.md) |
+| `publish_at` | date, time, and offset | none | all | With `draft: true`: from this time on the page is published, with this date. Such as `2027-03-01 09:00 -05:00`. See [Scheduled posts](../guides/scheduling.md). New in 0.35 |
 | `aliases` | list of strings | `[]` | all | Emits `301` rules in `_redirects` from each alias to the document URL |
 | `image` | string | `""` | all | Social card for `og:image`, `twitter:image`, and JSON-LD: a path from the site root (`/images/card.png`) or a URL. Templates get the absolute form as `page.image_url`; pages without one use `image` from `site.yaml` |
 | `image_alt` | string | `""` | all | Description of `image` for `og:image:alt` |
 | `robots` | string | `""` | all | Content of the robots meta tag, such as `noindex` or `nosnippet`. `noindex` also removes the page from the sitemap. See [Keep a page out](../guides/seo-and-agents.md#keep-a-page-out) |
-| `author` | string or list | `site.author` | all | Who wrote the page: a name, or several as `[Ann Lee, Bob Ray]`. Posts show them, with the photo and link that [`authors`](site-config.md#authors) has. Templates get them as `author_links` |
+| `author` | string or list | `site.author` | all | Who wrote the page: a name, or several as `[Ann Lee, Bob Ray]`. Posts show them, with the photo and link that [`authors`](site-config.md#authors) has. Templates get them as `author_links`. Several names are new in 0.31 |
 | `raw_html` | bool | `false` | all | Set to `true` to enable raw HTML in the Markdown of a trusted document; never enable it for untrusted content |
 | `toc` | bool | config `toc` (`true`) | all | Set `false` to disable TOC extraction for this page. Global `toc: false` disables TOCs everywhere |
 | `llms` | bool | `true` | all | Set `false` to omit the page from `llms*.txt` and docs bundles |
 | `search` | bool | `true` | all | Set `false` to omit the page from `search-index.json`, `/search/`, and `redpen search` |
-| `translation_of` | string | `""` | translations | What the original was when it was [translated](../guides/translations.md#keep-up-with-changes). `redpen new translation` writes it, and `redpen check` names the new value after a change |
+| `translation_of` | string | `""` | translations | What the original was when it was [translated](../guides/translations.md#keep-up-with-changes). `redpen new translation` writes it, and `redpen check` names the new value after a change. New in 0.24 |
 | `list_posts` | bool | `false` | pages | Gives the page `posts`, `posts_by_year`, and `topics` context |
 
 ## Blog fields
@@ -66,6 +66,7 @@ Series context (`series`, `series_name`, `has_series`) is built on post pages ev
 | `section_title` | string | derived | On a section `index.md` (or the root docs `index.md`), overrides the derived section title |
 | `section_icon`, `section_hint`, `section_group` | string | none | On a section `index.md`: an icon, a few words, and a label above the section in the [menu](../guides/docs-sites.md#the-menu-on-small-screens) |
 | `section_order` | number | derived | On a section `index.md`, or on the first doc in the section that sets it, orders sections; fallback `1000`; root is always first |
+| `openapi` | string | none | An OpenAPI file, ending in `.yaml`, `.yml`, or `.json`. The page becomes the start of [pages about that API](../guides/api-docs.md). With a `/` in front, the path starts at the folder of the site, else at the folder of the page. New in 0.37 |
 
 Section ordering: root section, then `section_order`, then section slug. Page ordering: section `index.md` first, then `order`, then title. A hidden section `index.md` still defines a section landing route and can carry `section_title`/`section_order`. See [Docs sites](../guides/docs-sites.md).
 

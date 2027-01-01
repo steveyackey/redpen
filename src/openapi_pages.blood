@@ -1,0 +1,370 @@
+/// The pages of an API, each as HTML and as the Markdown that its copy and search have.
+///
+/// Everything from the file goes through `escape_html`, `api_html`, or a code block.
+namespace redpen
+
+/// Where the pages of an API are, and how its descriptions name them.
+struct ApiPlace {
+    /// Address of the start page, with a `/` at the end.
+    base: str
+    /// Addresses by `#tag/NAME` and `#operation/ID`.
+    links: Map<str, str>
+    ui: Map<str, str>
+}
+
+/// A page as the build needs it.
+struct ApiPage {
+    html: str
+    markdown: str
+    /// What search finds the page by: its words without examples and what is deep inside. A search page loads those of the whole site.
+    words: str
+}
+
+/// Descriptions of pages are at most this long.
+const LEAD_LEN: u64 = 160
+
+// The rules after the layer have to win over the theme's rules for `.prose`, which are in no layer.
+const API_STYLE: str = "<style>@layer redpen{.api{display:grid;gap:2rem}.api>*{min-width:0}.api-fields{margin:0 0 1.5rem}.api-fields>div{padding:.75rem 0;border-top:1px solid var(--border,currentColor)}.api-fields dt{overflow-wrap:anywhere}.api-fields dt>:not(:first-child){margin-inline-start:.375rem}.api-fields dt span,.api-fields dd small{color:var(--muted,inherit);font-size:.875em}.api-fields dt em{color:var(--warn,inherit);font-size:.875em;font-style:normal}.api-fields dd{margin:.25rem 0 0;font-size:.9375em}.api-fields dd:empty{display:none}.api-fields details summary{min-height:1.5rem;color:var(--accent,inherit);cursor:pointer}.api-fields details>.api-fields{margin:.25rem 0 0;padding-inline-start:.875rem;border-inline-start:1px solid var(--border,currentColor)}.api-line{overflow-wrap:anywhere}.api-method{display:inline-block;padding:.125rem .5rem;border-radius:.25rem;background:var(--accent-soft,transparent);color:var(--accent,inherit);font:600 .75rem/1.5 var(--mono,monospace);vertical-align:.0625rem}.api-list .api-method,.docs-nav .api-method{min-width:4.25em;box-sizing:border-box;margin-inline-end:.375rem;text-align:center}.docs-nav .api-method{min-width:3.5em;vertical-align:.125em;padding:0 .25rem;font-size:.625rem}.api-list small{display:block;color:var(--muted,inherit);overflow-wrap:anywhere}.api-ok{color:var(--tip,inherit)}.api-bad{color:var(--danger,inherit)}.api-side pre{max-height:32rem;overflow:auto}@media(min-width:75rem){.api{grid-template-columns:minmax(0,1fr) minmax(0,24rem)}.api-side{position:sticky;top:5rem;align-self:start}}}.api-list.api-list{margin:0 0 1.5rem;padding:0;list-style:none}.api-list.api-list>li{margin:0;padding:.5rem 0;border-top:1px solid var(--border,currentColor)}.api-fields.api-fields dd>*{margin:.25rem 0}.docs-main:has(.api)>*{max-width:none}</style>"
+
+/// `html` with the style of API pages at the start of its head when it has any of their parts.
+priv fn with_api_style(move html: str) -> str {
+    if !html.contains("class=\"api") { return html }
+    let start = find_from(html, 0u64, "<head>") ?? return html
+    let end = start + 6u64
+    "${html[0..end]}$API_STYLE${html[end..html.len()]}"
+}
+
+priv fn api_place(s: Spec, base: str, ui: Map<str, str>) -> ApiPlace {
+    let links: Map<str, str> = Map.new()
+    for g in s.groups { links.insert("#tag/${g.name}", "$base#tag-${g.slug}") }
+    for op in s.ops {
+        let id = s.text(op.node, "operationId")
+        for key in ["#operation/$id", "#tag/${s.groups[op.group].name}/operation/$id"] { if !id.is_empty() { links.insert(key.clone(), "$base${op.slug}/") } }
+    }
+    ApiPlace { base: base.clone(), links: links, ui: if ui.is_empty() { english_words() } else { ui.clone() } }
+}
+
+fn ApiPlace.word(p: ApiPlace, key: str) -> str { escape_html(ui_word(p.ui, key)) }
+
+fn ApiPlace.type_url(p: ApiPlace, s: Spec, name: str) -> str { "${p.base}types/${s.type_slugs.lookup(name) ?? ""}/" }
+
+// ---- Parts of a page -------------------------------------------------------
+
+priv fn code_block(lang: str, code: str) -> str { highlight_code_blocks("<pre><code class=\"language-${if lang.is_empty() { "text" } else { escape_html(lang) }}\">${escape_html(code)}\n</code></pre>") }
+
+/// The methods with a color of their own are left to the theme: the word says enough.
+priv fn method_badge(method: str) -> str { "<span class=\"api-method\">${escape_html(short_method(method))}</span>" }
+
+priv fn short_method(method: str) -> str { if method == "DELETE" { "DEL" } else if method == "OPTIONS" { "OPT" } else { truncate_text(method, 12u64) } }
+
+/// One block of code, or tabs when there are more.
+priv fn code_tabs(label: str, blocks: Vec<ApiSample>) -> str {
+    if blocks.is_empty() { return "" }
+    let out = "<div class=\"tabs\" role=\"group\" aria-label=\"$label\">${TABS_NOTE}0-->"
+    for b in blocks { out.push("<div class=\"tab\">${TAB_NOTE}1--><label>${escape_html(b.title)}</label><div class=\"tab-panel\">${code_block(b.lang, b.code)}</div></div>") }
+    out.push("${TABS_END_NOTE}0--></div>\n")
+    out
+}
+
+fn ApiPlace.fields_html(p: ApiPlace, s: Spec, fields: Vec<ApiField>, mut out: str) {
+    if fields.is_empty() { return }
+    out.push("<dl class=\"api-fields\">\n")
+    for f in fields {
+        out.push("<div><dt>")
+        if !f.name.is_empty() { out.push("<code>${escape_html(f.name)}</code>") }
+        if !f.kind.is_empty() { out.push(if f.name.is_empty() { "<span>${escape_html(f.kind)}</span>" } else { " <span>${escape_html(f.kind)}</span>" }) }
+        if f.required { out.push(" <em>${p.word("api_required")}</em>") }
+        for mark in f.marks { out.push(" <span>${p.word(mark)}</span>") }
+        out.push("</dt><dd>")
+        p.field_html(s, f, false, mut out)
+        out.push("</dd></div>\n")
+    }
+    out.push("</dl>\n")
+}
+
+/// What there is to say about a field besides its name and type. `open` shows what is inside it at once.
+fn ApiPlace.field_html(p: ApiPlace, s: Spec, f: ApiField, open: bool, mut out: str) {
+    out.push(api_html(f.about, 0u64, p.links))
+    if !f.default.is_empty() { out.push("<p><small>${p.word("api_default")}: <code>${escape_html(f.default)}</code></small></p>") }
+    if !f.values.is_empty() {
+        let values: Vec<str> = Vec.new()
+        for v in f.values { values.push(if v == "…" { "…" } else { "<code>${escape_html(v)}</code>" }) }
+        out.push("<p><small>${p.word("api_values")}: ${std.text.join(values, ", ")}</small></p>")
+    }
+    if !f.limits.is_empty() {
+        let limits: Vec<str> = Vec.new()
+        for l in f.limits { limits.push("<code>${escape_html(l)}</code>") }
+        out.push("<p><small>${std.text.join(limits, ", ")}</small></p>")
+    }
+    if !f.link.is_empty() { out.push("<p><a href=\"${escape_html(p.type_url(s, f.link))}\">${escape_html(ui_with(p.ui, "api_type_fields", "name", f.link))}</a></p>") }
+    if f.children.is_empty() { return }
+    if f.choice { out.push("<p><small>${p.word("api_values")}:</small></p>") }
+    if open || f.choice {
+        p.fields_html(s, f.children, mut out)
+        return
+    }
+    out.push("<details><summary>${p.word("api_fields")}</summary>\n")
+    p.fields_html(s, f.children, mut out)
+    out.push("</details>")
+}
+
+/// A field as an entry of a list in Markdown.
+fn ApiPlace.fields_markdown(p: ApiPlace, s: Spec, fields: Vec<ApiField>, indent: str, mut out: str) {
+    for f in fields {
+        let facts: Vec<str> = Vec.new()
+        if !f.kind.is_empty() { facts.push(f.kind.clone()) }
+        if f.required { facts.push(ui_word(p.ui, "api_required")) }
+        for mark in f.marks { facts.push(ui_word(p.ui, mark)) }
+        out.push("$indent- ${if f.name.is_empty() { "" } else { "${code_text(f.name)} " }}(${escaped_text(std.text.join(facts, ", "), false, true)})")
+        let more = p.field_markdown(s, f)
+        if !more.is_empty() { out.push(": ${more.replace("\n", "\n$indent  ")}") }
+        out.push("\n")
+        p.fields_markdown(s, f.children, "$indent  ", mut out)
+    }
+}
+
+fn ApiPlace.field_markdown(p: ApiPlace, s: Spec, f: ApiField) -> str {
+    let parts: Vec<str> = Vec.new()
+    if !f.about.is_empty() { parts.push(f.about.clone()) }
+    if !f.default.is_empty() { parts.push("${ui_word(p.ui, "api_default")}: ${code_text(f.default)}.") }
+    if !f.values.is_empty() {
+        let values: Vec<str> = Vec.new()
+        for v in f.values { values.push(code_text(v)) }
+        parts.push("${ui_word(p.ui, "api_values")}: ${std.text.join(values, ", ")}.")
+    }
+    for l in f.limits { parts.push(code_text(l)) }
+    if !f.link.is_empty() { parts.push("[${escaped_text(ui_with(p.ui, "api_type_fields", "name", f.link), true, true)}](${p.type_url(s, f.link)})") }
+    std.text.join(parts, " ")
+}
+
+priv fn code_fenced(lang: str, code: str) -> str {
+    let fence = code_fence(code, 3u64)
+    "$fence$lang\n$code\n$fence\n\n"
+}
+
+/// A heading and what is under it, in both forms.
+priv fn push_heading(mut page: ApiPage, id: str, title: str) {
+    page.html.push("<h2 id=\"$id\">${escape_html(title)}</h2>\n")
+    page.markdown.push("## ${escaped_text(title, false, true)}\n\n")
+}
+
+/// Whether the line below the title of a page says all of `about`.
+priv fn fits_lead(about: str) -> bool { about == excerpt_from_markdown(about, LEAD_LEN) }
+
+fn ApiPlace.push_about(p: ApiPlace, mut page: ApiPage, about: str, level: u64) {
+    if about.is_empty() { return }
+    page.html.push(api_html(about, level, p.links))
+    page.markdown.push("$about\n\n")
+}
+
+fn ApiPlace.push_fields(p: ApiPlace, s: Spec, mut page: ApiPage, fields: Vec<ApiField>) {
+    p.fields_html(s, fields, mut page.html)
+    p.fields_markdown(s, fields, "", mut page.markdown)
+    page.markdown.push("\n")
+}
+
+/// The names of `fields`, and what the file says of each.
+priv fn push_words(mut out: str, fields: Vec<ApiField>) { for f in fields { out.push("${f.name}: ${f.about}\n") } }
+
+// ---- Endpoints -------------------------------------------------------------
+
+fn Spec.endpoint_page(s: Spec, op: ApiOp, p: ApiPlace, mut r: ApiReader) -> ApiPage {
+    let e = s.endpoint(op, mut r)
+    let page = ApiPage { html: "<div class=\"api\"><div class=\"api-text\">\n", markdown: "", words: "" }
+    if e.deprecated {
+        page.html.push("<aside class=\"callout callout-warning\" role=\"note\"><p>${p.word("api_deprecated_endpoint")}</p></aside>\n")
+        page.markdown.push("> ${ui_word(p.ui, "api_deprecated_endpoint")}\n\n")
+    }
+    if op.hook {
+        page.html.push("<p>${p.word("api_webhook_note")}</p>\n")
+        page.markdown.push("${ui_word(p.ui, "api_webhook_note")}\n\n")
+    } else {
+        page.html.push("<p class=\"api-line\">${method_badge(op.method)} <code>${escape_html(e.server)}<b>${escape_html(op.path)}</b></code></p>\n")
+        page.markdown.push("${code_text("${op.method} ${e.server}${op.path}")}\n\n")
+    }
+    page.words = "${op.method} ${op.path}\n\n${if fits_lead(e.about) { "" } else { "${e.about}\n\n" }}"
+    for (_, fields) in e.params { push_words(mut page.words, fields) }
+    if e.body is .Some(b) { push_words(mut page.words, b.field.children) }
+    if !fits_lead(e.about) { p.push_about(mut page, e.about, 0u64) }
+    if !e.sign_in.is_empty() {
+        push_heading(mut page, "sign-in", ui_word(p.ui, "api_sign_in"))
+        if e.any_sign_in {
+            page.html.push("<p>${p.word("api_any_sign_in")}</p>\n")
+            page.markdown.push("${ui_word(p.ui, "api_any_sign_in")}\n\n")
+        }
+        p.push_fields(s, mut page, e.sign_in)
+    }
+    for (word, fields) in e.params {
+        push_heading(mut page, word[4u64..word.len()], ui_word(p.ui, word))
+        p.push_fields(s, mut page, fields)
+    }
+    if e.body is .Some(b) { p.push_body(s, mut page, b) }
+    if !e.answers.is_empty() { p.push_answers(s, mut page, e.answers) }
+    page.html.push("</div>")
+    let answers: Vec<ApiSample> = Vec.new()
+    for a in e.answers { if !a.example.is_empty() && answers.len() < 6u64 { answers.push(ApiSample { title: a.code.clone(), lang: a.lang.clone(), code: a.example.clone() }) } }
+    if !e.samples.is_empty() || !answers.is_empty() {
+        page.html.push("<div class=\"api-side\">\n${code_tabs(p.word("api_request"), e.samples)}${code_tabs(p.word("api_response"), answers)}</div>")
+        if !e.samples.is_empty() {
+            page.markdown.push("## ${ui_word(p.ui, "api_example")}\n\n")
+            page.markdown.push(code_fenced(e.samples[0].lang, e.samples[0].code))
+        }
+        for a in answers { page.markdown.push("${a.title}:\n\n${code_fenced(a.lang, a.code)}") }
+    }
+    page.html.push("</div>\n")
+    page.html = number_tabs(page.html)
+    page.markdown = settle_api_markdown(page.markdown, p.links)
+    page
+}
+
+fn ApiPlace.push_body(p: ApiPlace, s: Spec, mut page: ApiPage, b: ApiBody) {
+    push_heading(mut page, "body", ui_word(p.ui, "api_body"))
+    let types: Vec<str> = Vec.new()
+    let plain: Vec<str> = Vec.new()
+    for t in b.types {
+        types.push("<code>${escape_html(t)}</code>")
+        plain.push(code_text(t))
+    }
+    page.html.push("<p>${std.text.join(types, ", ")}${if b.field.kind.is_empty() { "" } else { ": ${escape_html(b.field.kind)}" }}${if b.field.required { " <em>${p.word("api_required")}</em>" } else { "" }}</p>\n")
+    page.markdown.push("${std.text.join(plain, ", ")}${if b.field.kind.is_empty() { "" } else { ": ${escaped_text(b.field.kind, false, true)}" }}\n\n")
+    p.push_about(mut page, b.about, 0u64)
+    let inside = b.field.clone()
+    if inside.about == b.about { inside.about = "" }
+    p.push_inside(s, mut page, inside)
+}
+
+/// What a body or an answer has, without a name around it.
+fn ApiPlace.push_inside(p: ApiPlace, s: Spec, mut page: ApiPage, f: ApiField) {
+    p.field_html(s, f, true, mut page.html)
+    let more = p.field_markdown(s, f)
+    if !more.is_empty() { page.markdown.push("$more\n\n") }
+    if f.children.is_empty() { return }
+    p.fields_markdown(s, f.children, "", mut page.markdown)
+    page.markdown.push("\n")
+}
+
+fn ApiPlace.push_answers(p: ApiPlace, s: Spec, mut page: ApiPage, answers: Vec<ApiAnswer>) {
+    push_heading(mut page, "responses", ui_word(p.ui, "api_responses"))
+    page.html.push("<dl class=\"api-fields\">\n")
+    for a in answers {
+        let tone = if a.code.starts_with("2") { " class=\"api-ok\"" } else if a.code.starts_with("4") || a.code.starts_with("5") { " class=\"api-bad\"" } else { "" }
+        let kind = if a.field is .Some(f) && !f.kind.is_empty() { "${a.kind}, ${f.kind}" } else { a.kind.clone() }
+        page.html.push("<div><dt><b$tone>${escape_html(a.code)}</b>${if kind.is_empty() { "" } else { " <span>${escape_html(kind)}</span>" }}</dt><dd>${api_html(a.about, 0u64, p.links)}")
+        page.markdown.push("### ${escaped_text(a.code, false, true)}\n\n${if kind.is_empty() { "" } else { "${escaped_text(kind, false, true)}\n\n" }}${if a.about.is_empty() { "" } else { "${a.about}\n\n" }}")
+        if a.field is .Some(f) {
+            let inside = f.clone()
+            if inside.about == a.about { inside.about = "" }
+            p.field_html(s, inside, false, mut page.html)
+            let more = p.field_markdown(s, inside)
+            if !more.is_empty() { page.markdown.push("$more\n\n") }
+            if !f.children.is_empty() {
+                p.fields_markdown(s, f.children, "", mut page.markdown)
+                page.markdown.push("\n")
+            }
+        }
+        if !a.headers.is_empty() {
+            page.html.push("<details><summary>${p.word("api_headers")}</summary>\n")
+            p.fields_html(s, a.headers, mut page.html)
+            page.html.push("</details>")
+            page.markdown.push("${ui_word(p.ui, "api_headers")}:\n\n")
+            p.fields_markdown(s, a.headers, "", mut page.markdown)
+            page.markdown.push("\n")
+        }
+        page.html.push("</dd></div>\n")
+    }
+    page.html.push("</dl>\n")
+}
+
+// ---- Types and the start page ----------------------------------------------
+
+/// The page of a named type. Named types inside it are links.
+fn Spec.type_page(s: Spec, name: str, p: ApiPlace, mut r: ApiReader) -> ApiPage {
+    let page = ApiPage { html: "<div class=\"api\"><div class=\"api-text\">\n", markdown: "", words: "" }
+    let schemas = s.at(s.root, "components")
+    let found: Option<yaml.NodeId> = if schemas is .Some(c) && s.at(c, "schemas") is .Some(list) { s.at(list, name) } else { .None }
+    let example = ""
+    if found is .Some(id) {
+        let f = s.field("", id, false, mut r, 0u64)
+        if fits_lead(f.about) { f.about = "" }
+        page.words = "$name\n\n${if f.about.is_empty() { "" } else { "${f.about}\n\n" }}"
+        push_words(mut page.words, f.children)
+        p.push_inside(s, mut page, f)
+        example = s.schema_example(id, .Answer, mut r)
+        if example.len() > EXAMPLE_BYTES { example = "" }
+    }
+    page.html.push("</div>")
+    if !example.is_empty() {
+        page.html.push("<div class=\"api-side\">\n${code_tabs(p.word("api_example"), [ApiSample { title: ui_word(p.ui, "api_example"), lang: "json", code: example.clone() }])}</div>")
+        page.markdown.push("## ${ui_word(p.ui, "api_example")}\n\n${code_fenced("json", example)}")
+    }
+    page.html.push("</div>\n")
+    page.html = number_tabs(page.html)
+    page.markdown = settle_api_markdown(page.markdown, p.links)
+    page
+}
+
+/// What the start page has below the text of the site: the servers, how to sign in, and the endpoints.
+/// `file` is the address of the OpenAPI file, or empty when readers don't get it.
+fn Spec.start_part(s: Spec, p: ApiPlace, own_text: bool, file: str, mut r: ApiReader) -> ApiPage {
+    for why in s.problems { note_problem(mut r.problems, why) }
+    let page = ApiPage { html: "", markdown: "", words: "" }
+    let info = s.at(s.root, "info") ?? s.root
+    if !own_text { p.push_about(mut page, api_markdown(s.text(info, "description")), 2u64) }
+    let version = s.text(info, "version")
+    let facts: Vec<str> = Vec.new()
+    let plain: Vec<str> = Vec.new()
+    if !version.is_empty() {
+        let text = ui_with(p.ui, "version", "version", truncate_text(version, 80u64))
+        facts.push(escape_html(text))
+        plain.push(escaped_text(text, false, true))
+    }
+    if !file.is_empty() {
+        let text = ui_with(p.ui, "api_download", "file", base_name(file))
+        facts.push("<a href=\"${escape_html(file)}\">${escape_html(text)}</a>")
+        plain.push("[${escaped_text(text, true, true)}]($file)")
+    }
+    if !facts.is_empty() {
+        page.html.push("<p>${std.text.join(facts, " · ")}</p>\n")
+        page.markdown.push("${std.text.join(plain, " · ")}\n\n")
+    }
+    let servers = s.items_at(s.root, "servers")
+    if !servers.is_empty() {
+        push_heading(mut page, "servers", ui_word(p.ui, "api_servers"))
+        page.html.push("<ul class=\"api-list\">\n")
+        for server in servers {
+            let url = s.server_address(server)
+            let about = api_markdown(s.text(server, "description")).replace("\n", " ")
+            if url.is_empty() { continue }
+            page.html.push("<li><code>${escape_html(url)}</code>${if about.is_empty() { "" } else { "<small>${escape_html(excerpt_strip_inline(about))}</small>" }}</li>\n")
+            page.markdown.push("- ${code_text(url)}${if about.is_empty() { "" } else { ": $about" }}\n")
+        }
+        page.html.push("</ul>\n")
+        page.markdown.push("\n")
+    }
+    let schemes: Vec<ApiField> = Vec.new()
+    if s.at(s.root, "components") is .Some(parts) {
+        for (name, scheme) in s.pairs_at(parts, "securitySchemes") {
+            let (real, _) = s.follow(scheme, mut r.problems)
+            schemes.push(s.sign_in_field(name, real, false))
+        }
+    }
+    if !schemes.is_empty() {
+        push_heading(mut page, "sign-in", ui_word(p.ui, "api_sign_in"))
+        p.push_fields(s, mut page, schemes)
+    }
+    for g in s.groups {
+        push_heading(mut page, "tag-${g.slug}", g.title)
+        p.push_about(mut page, api_markdown(g.about), 3u64)
+        page.html.push("<ul class=\"api-list\">\n")
+        for i in g.ops {
+            let op = s.ops[i]
+            let what = if op.hook { op.path.clone() } else { "${op.method} ${op.path}" }
+            page.html.push("<li>${method_badge(op.method)}<a href=\"${escape_html("${p.base}${op.slug}/")}\">${escape_html(op.title)}</a><small>${escape_html(op.path)}</small></li>\n")
+            page.markdown.push("- [${escaped_text(op.title, true, true)}](${p.base}${op.slug}/): ${code_text(what)}\n")
+        }
+        page.html.push("</ul>\n")
+        page.markdown.push("\n")
+    }
+    page.markdown = settle_api_markdown(page.markdown, p.links)
+    page
+}

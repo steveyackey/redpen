@@ -48,6 +48,8 @@ struct SiteFiles {
     /// The same for each language, after folders of translations that `languages` does not name.
     unlisted_there: Vec<Vec<str>>
     assets: Vec<FileMark>
+    /// OpenAPI files that pages name, which can be anywhere.
+    apis: Vec<FileMark>
 }
 
 /// The files of one folder of content.
@@ -115,7 +117,7 @@ pub struct Preview {
 }
 
 priv fn no_files() -> SiteFiles {
-    SiteFiles { config: Vec.new(), templates: Vec.new(), posts: Vec.new(), pages: Vec.new(), docs: Vec.new(), older: Vec.new(), unlisted: Vec.new(), unlisted_there: Vec.new(), assets: Vec.new() }
+    SiteFiles { config: Vec.new(), templates: Vec.new(), posts: Vec.new(), pages: Vec.new(), docs: Vec.new(), older: Vec.new(), unlisted: Vec.new(), unlisted_there: Vec.new(), assets: Vec.new(), apis: Vec.new() }
 }
 
 /// Load the site at `root`. Problems in its sources are reported in `error`.
@@ -259,6 +261,7 @@ pub fn Preview.touched(p: Preview) -> bool needs { std.sys.Fs, std.sys.Clock } {
     for m in p.seen.assets {
         if m.rel.ends_with(".css") && stat_or_none("${p.root}/${p.cfg.static_dir}/${m.rel}") != m.stat { return true }
     }
+    if api_marks(p) != p.seen.apis { return true }
     for f in p.recent {
         if doc_mark(p, f) != seen_mark(place_marks(p.seen, f.place), f.rel) { return true }
     }
@@ -308,6 +311,7 @@ priv fn seen_mark(marks: [FileMark], rel: str) -> Option<FileMark> {
 priv fn scan_touched(p: Preview) -> SiteFiles needs { std.sys.Fs } {
     let files = p.seen.clone()
     files.templates = scan_tree(p, p.cfg.templates_dir, false)
+    files.apis = api_marks(p)
     for i in 0..files.assets.len() {
         if files.assets[i].rel.ends_with(".css") { files.assets[i].stat = stat_or_none("${p.root}/${p.cfg.static_dir}/${files.assets[i].rel}") }
     }
@@ -407,7 +411,7 @@ priv fn job_source(site: SiteBuild, at: SiteJob) -> Option<SourceFile> {
     match at.job {
         .Post(i) => .Some(source_file(b.posts[i])),
         .Page(i) => .Some(source_file(b.pages[i])),
-        .Doc(s, i) => .Some(source_file(b.sets[s].docs[i])),
+        .Doc(s, i) => if is_made(b.sets[s].docs[i]) { .None } else { .Some(source_file(b.sets[s].docs[i])) },
         .Home => if b.has_home { .Some(source_file(b.pages[0])) } else { .None },
         .DocsLanding(s) => match b.sets[s].landing { .Some(d) => .Some(source_file(d)), .None => .None },
         _ => .None,
@@ -441,7 +445,7 @@ priv fn stat_or_none(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
 }
 
 priv fn same_sources(a: SiteFiles, b: SiteFiles) -> bool {
-    a.config == b.config && a.templates == b.templates && a.posts == b.posts && a.pages == b.pages && a.docs == b.docs && a.older == b.older && a.unlisted == b.unlisted && a.unlisted_there == b.unlisted_there
+    a.config == b.config && a.templates == b.templates && a.posts == b.posts && a.pages == b.pages && a.docs == b.docs && a.older == b.older && a.unlisted == b.unlisted && a.unlisted_there == b.unlisted_there && a.apis == b.apis
 }
 
 /// Names that were added, removed or modified.
@@ -529,6 +533,7 @@ priv fn scan_site(p: Preview, config: Vec<Option<std.sys.Stat>>) -> SiteFiles ne
         unlisted: unlisted_versions(p.root, p.cfg),
         unlisted_there: there,
         assets: scan_tree(p, p.cfg.static_dir, false),
+        apis: api_marks(p),
     }
 }
 
@@ -606,7 +611,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.C
         return .Some(message.clone())
     }
 
-    let same = !due && reuse_templates && left_out.is_empty() && same_names(base, p.seen)
+    let same = !due && reuse_templates && left_out.is_empty() && same_names(base, p.seen) && base.apis == p.seen.apis && !parsed.any(|d| starts_api(p, d))
     if same { link_files(loaded_files(p.site), p.cfg, ts, mut parsed) }
     if same && swap_bodies(mut p, parsed) {
         p.site.ts = ts
@@ -655,10 +660,15 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.C
         }
         match place.kind { .Post => posts.append_move(found), .Page => pages.append_move(found), .Doc => docs.append_move(found) }
     }
+    let known = std.mem.take(mut p.site.apis)
+    let apis = load_apis(p.root, p.cfg, docs, mut known)
+    p.seen.apis = read_marks(apis)
+    add_api_pages(p.cfg, apis, mut docs, true)
     link_collections(p.cfg, ts, mut posts, mut pages, mut docs)
     let cfg = p.cfg.clone()
     settle_config(site_path(cfg.base_url), p.assets, mut cfg)
     p.site = derive_site(cfg, ts, posts, pages, docs, true)
+    p.site.apis = apis
     p.site.unlisted = p.seen.unlisted.clone()
     if !p.seen.unlisted_there.is_empty() { p.site.unlisted_languages = p.seen.unlisted_there[0].clone() }
     add_languages(mut p.site, translations)

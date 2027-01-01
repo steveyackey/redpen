@@ -34,6 +34,8 @@ Commands:
                                                Keep the docs of now as version OLD, and start NAME
   new translation CODE [PAGE] [--json] [DIR]
                                                Start a language, or copy PAGE to translate it
+  new api FILE [--json] [DIR]
+                                               Show the API in an OpenAPI file in the docs
   list [DIR] [--json]                         List posts, pages, and docs
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan
@@ -83,7 +85,7 @@ redpen build [DIR] [-o OUT] [--drafts] [--hooks] [--json]
 | --- | --- |
 | `-o OUT`, `--out OUT` | Write to `OUT` instead of `<DIR>/<output_dir>` |
 | `--drafts` | Include `draft: true` documents in this build (local preview only) |
-| `--hooks` | Run the site's [hooks](../guides/hooks.md) without asking. Without it, a build asks once in a terminal, and fails elsewhere |
+| `--hooks` | Run the site's [hooks](../guides/hooks.md) without asking. Without it, a build asks once in a terminal, and fails elsewhere. New in 0.19 |
 | `--json` | Print build statistics as JSON |
 
 JSON result:
@@ -123,7 +125,7 @@ redpen serve [DIR] [-o OUT] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [-
 | `--host [ADDR]` | `127.0.0.1` | Listen on this IP address, or on all addresses without a value |
 | `--allowed-hosts NAMES` | none | Also answer to these host names, separated by commas. `.example.com` covers all names below it |
 | `--drafts` | off | Include drafts in the preview build |
-| `--hooks` | off | Run the site's [hooks](../guides/hooks.md#while-you-write) without asking |
+| `--hooks` | off | Run the site's [hooks](../guides/hooks.md#while-you-write) without asking. New in 0.19 |
 | `--json` | off | Print a JSON object before serving |
 
 - Listens on `127.0.0.1` unless you pass `--host`, and prints the address. With `--host`, anyone who can reach it can read the site.
@@ -152,8 +154,8 @@ redpen edit [DIR] [-p PORT] [--host [ADDR]] [--allowed-hosts NAMES] [--no-open] 
 | `--host [ADDR]` | `127.0.0.1` | Listen on this IP address, or on all addresses without a value |
 | `--allowed-hosts NAMES` | none | Also answer to these host names, separated by commas. `.example.com` covers all names below it |
 | `--no-open` | off | Print the address without opening a browser |
-| `--hooks` | off | Run the site's [hooks](../guides/hooks.md#while-you-write) without asking |
-| `--allow-publish` | off | Ask in the terminal whether the editor may [put the site online](../guides/editor.md#put-the-site-online) through Git. The answer is remembered |
+| `--hooks` | off | Run the site's [hooks](../guides/hooks.md#while-you-write) without asking. New in 0.19 |
+| `--allow-publish` | off | Ask in the terminal whether the editor may [put the site online](../guides/editor.md#put-the-site-online) through Git. The answer is remembered. New in 0.34 |
 | `--json` | off | Print `{ok, url, port, sign_in, error}` and do not open a browser |
 
 - Listens on `127.0.0.1` without a sign-in, and always includes drafts.
@@ -239,7 +241,7 @@ redpen search <query> [DIR] [--json] [--kind post|page|doc] [--tag TAG] [--limit
 | `--kind K` | all | Restrict to `post`, `page`, or `doc` |
 | `--tag TAG` | none | Require an exact tag, matched case-insensitively |
 | `--limit N` | `20` | Cap the number of results |
-| `--language CODE` | main language | Search the [translations](../guides/translations.md) to this language |
+| `--language CODE` | main language | Search the [translations](../guides/translations.md) to this language. New in 0.24 |
 | `--drafts` | off | Include drafts (also included when config `drafts: true`) |
 | `--json` | off | Print JSON instead of a table |
 
@@ -301,6 +303,8 @@ redpen new section "Title" [--description TEXT] [--order N] [--json] [DIR]
 
 ### Start a version of the docs
 
+*New in 0.22*
+
 ```text
 redpen new version NAME [--from OLD] [--json] [DIR]
 ```
@@ -309,11 +313,23 @@ Copies the docs as they are to `content/docs-versions/OLD/` and puts `NAME` firs
 
 ### Start a translation
 
+*New in 0.24*
+
 ```text
 redpen new translation CODE [PAGE] [--json] [DIR]
 ```
 
 Without `PAGE`, adds the language `CODE` to `languages` in `site.yaml` and makes `content/translations/CODE/site.yaml` with the texts of the site. With it, copies that page as a draft to translate, and starts the language if the site doesn't have it. `PAGE` is a file, with or without `content/` and `.md`, or an address. If anything goes wrong, the site stays as it was, and the exit code is 1. `--json` prints `{ok, language, name, started, files, warnings}`. See [Translate your site](../guides/translations.md).
+
+### Add an API
+
+*New in 0.37*
+
+```text
+redpen new api FILE [--json] [DIR]
+```
+
+Writes `content/docs/api/index.md`, a page that shows the API in the OpenAPI file `FILE`. When there is such a page already, the new one is named after the title of the API. `FILE` is a path from where you are, or from the site. Nothing is written when the file has a mistake, and the exit code is 1. `--json` prints `{ok, file, openapi, title, url, endpoints}`. See [Docs of an API](../guides/api-docs.md).
 
 ## list
 
@@ -326,7 +342,7 @@ Lists posts, pages, and docs (all of them, including drafts and hidden docs) wit
 - Human output is a table (`KIND  DRAFT  DATE  URL  TITLE`) followed by counts such as `N posts, N pages (N drafts), N docs`.
 - `--json` returns a JSON array of items with fields: `kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `date`, `draft`, `description`, `tags`. Pages of an [older version of the docs](../guides/versions.md) also have `version`, and [translations](../guides/translations.md) have `language`. A page that waits for its time has `publish_at`.
 
-`--scheduled` lists only the pages that wait for their [time](../guides/scheduling.md), soonest first. With `--json`, it prints what a timer needs:
+`--scheduled`, new in 0.35, lists only the pages that wait for their [time](../guides/scheduling.md), soonest first. With `--json`, it prints what a timer needs:
 
 ```json
 {
@@ -364,7 +380,7 @@ Prints the resolved site configuration, content metadata, tag graph, topic graph
   - `posts`, `pages`, `docs`: arrays of content metadata (`kind`, `title`, `slug`, `url`, `source`, `section`, `order`, `hidden`, `sidebar`, `sidebar_label`, `section_title`, `date`, `updated`, `draft`, `description`, `tags`, `categories`, `template`, `output_path`, `markdown_path`, `word_count`, `reading_time`, `list_posts`).
   - `tags`: list of `{name, slug, url, count, posts}` where `posts` is a list of post URLs.
   - `topics`: list of `{name, slug, url, count, tags, posts}`.
-  - `routes`: list of `{url, path, kind}` covering every planned output (for example `home`, `markdown`, `post`, `page`, `docs`, `doc`, `llms`, `blog`, `blog-page`, `tags`, `tag`, `tag-page`, `category`, `category-page`, `topics`, `topic`, `search`, `404`, `feed`, `sitemap`, `robots`, `llms`, `search-index`, `headers`, `redirects`).
+  - `routes`: list of `{url, path, kind}` covering every planned output (for example `home`, `markdown`, `post`, `page`, `docs`, `doc`, `openapi`, `llms`, `blog`, `blog-page`, `tags`, `tag`, `tag-page`, `category`, `category-page`, `topics`, `topic`, `search`, `404`, `feed`, `sitemap`, `robots`, `llms`, `search-index`, `headers`, `redirects`).
 
 `inspect` does not accept `--drafts`; routes and counts use the `drafts` setting from `site.yaml`, while the content arrays list all documents.
 
@@ -436,8 +452,8 @@ Updates a release-binary install from the latest GitHub Release, and the site in
 | Flag | Effect |
 | --- | --- |
 | `--check` | Show what is new for redpen and the site, and change nothing |
-| `--yes` | Update redpen and the site without a question |
-| `--undo` | Put the files of the site back as they were before its last update; redpen itself stays |
+| `--yes` | Update redpen and the site without a question. New in 0.20 |
+| `--undo` | Put the files of the site back as they were before its last update; redpen itself stays. New in 0.20 |
 | `--force` | Reinstall even when the current version is already latest |
 | `--json` | Print a JSON object, and ask nothing |
 | `-h`, `--help` | Print update usage |

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail when package.blood, flake.nix, src/cli.blood and .release-please-manifest.json disagree on version.
+# Fail when package.blood, flake.nix, src/cli.blood, .release-please-manifest.json and site/site.yaml disagree on version.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -22,6 +22,11 @@ fi
 released=$(sed -n 's/.*"\.": "\([^"]*\)".*/\1/p' .release-please-manifest.json)
 if [ "$released" != "$pkg" ]; then
   printf 'check-versions: mismatch package.blood=%s .release-please-manifest.json=%s\n' "$pkg" "$released" >&2
+  exit 1
+fi
+docs=$(sed -n 's/^redpen: \([^ ]*\) # x-release-please-version$/\1/p' site/site.yaml)
+if [ "$docs" != "$pkg" ]; then
+  printf 'check-versions: mismatch package.blood=%s site/site.yaml=%s\n' "$pkg" "$docs" >&2
   exit 1
 fi
 printf 'versions ok: %s\n' "$pkg"

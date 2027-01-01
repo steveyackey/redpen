@@ -14,6 +14,7 @@
 {% block content %}
   {% include "partials/docs-sidebar.html" %}
   <div class="docs-main">
+    <div class="doc-top">
     {% if (page.breadcrumbs | length) > 1 %}
     <nav class="breadcrumbs" aria-label="Breadcrumb">
       <ol>
@@ -21,6 +22,8 @@
       </ol>
     </nav>
     {% endif %}
+    <a class="doc-release" href="https://github.com/steveyackey/redpen/releases/tag/v{{ site.redpen }}" rel="noopener">For redpen {{ site.redpen }}</a>
+    </div>
     <div class="{% if page.has_toc %}doc-grid{% endif %}">
       <article class="doc">
         <header class="doc-header">

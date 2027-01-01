@@ -46,7 +46,7 @@ promise [below](#until-10), so the title check refuses it. 1.0.0 comes only when
 
 release-please can open the pull request because "Allow GitHub Actions to create and approve pull requests" is on,
 in Settings, Actions, General. Its settings are in `release-please-config.json`, and the last released version is in
-`.release-please-manifest.json`. It finds the version in `package.blood`, `flake.nix`, and `src/cli.blood` by the
+`.release-please-manifest.json`. It finds the version in `package.blood`, `flake.nix`, `src/cli.blood`, and `site/site.yaml` (the docs site shows it) by the
 comment `x-release-please-version`.
 
 ## What happens after the merge
@@ -209,5 +209,5 @@ No commit is marked as breaking until we want 1.0.0. Then:
 ## Version consistency
 
 `scripts/check-versions.sh` (run by `scripts/check.sh` and CI) fails if
-`package.blood`, `flake.nix`, `src/cli.blood`, and `.release-please-manifest.json` disagree. Do not hand-edit
+`package.blood`, `flake.nix`, `src/cli.blood`, `site/site.yaml`, and `.release-please-manifest.json` disagree. Do not hand-edit
 versions or `CHANGELOG.md`: the release pull request does it.

@@ -584,7 +584,7 @@ priv fn docs_to_replace_in(p: Preview) -> Vec<Doc> {
     let b = open_site(p)
     let out: Vec<Doc> = Vec.new()
     for docs in [b.posts.view_of(), b.pages.view_of(), b.sets[open_at(p)].docs.view_of()] {
-        for d in docs { if !is_html_doc(d) && d.stand_in.is_empty() { out.push(d.clone()) } }
+        for d in docs { if !is_html_doc(d) && !is_made(d) && d.stand_in.is_empty() { out.push(d.clone()) } }
     }
     out
 }

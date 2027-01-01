@@ -6,6 +6,8 @@ order: 6
 updated: "2026-12-31"
 ---
 
+*New in 0.24*
+
 A redpen site can be in several languages. The main one keeps its addresses, and each other one has its own part of the site, such as `/de/` for German. You can translate one page today and the next one in a month: readers always get a whole site.
 
 ## Start a language

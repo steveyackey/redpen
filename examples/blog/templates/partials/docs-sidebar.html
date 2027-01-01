@@ -15,7 +15,7 @@
         <p class="docs-nav-title">{{ section.title | default(ui.overview) }}</p>
         <ul class="docs-nav-list">
           {% for item in section.pages %}
-          <li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.lang %} lang="{{ item.lang }}"{% endif %}>{{ item.label | default(item.title) }}</a></li>
+          <li><a class="docs-nav-link" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}{% if item.lang %} lang="{{ item.lang }}"{% endif %}>{% if item.method %}<span class="api-method">{{ item.method }}</span> {% endif %}{{ item.label | default(item.title) }}</a></li>
           {% endfor %}
         </ul>
       </div>

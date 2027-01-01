@@ -75,6 +75,7 @@ priv fn read_doc(p: Preview, place: DocPlace, rel: str, ts: TemplateSet) -> Resu
 /// gone, and as much as can be read of a broken one, so that it is in nobody's way and no link is missed.
 priv fn body_now(p: Preview, d: Doc) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     if d.notes is .None { return d.body.clone() }
+    if is_made(d) { return "" }
     let place = doc_place(d)
     let text = try { source_now(p, place, d.source)? } catch {
         std.Malformed { .. } => source_text(std.text.from_utf8_lossy(std.sys.Fs.read("${p.root}/${place_dir(p.cfg, place)}/${d.source}")?)),
@@ -90,6 +91,7 @@ priv fn body_now(p: Preview, d: Doc) -> str needs { std.sys.Fs } fails { std.sys
 /// `d`, a page of `b`, with its text.
 priv fn whole_doc(p: Preview, b: SiteBuild, d: Doc) -> Doc needs { std.sys.Fs } fails { TemplateError } {
     if d.notes is .None { return d.clone() }
+    if is_made(d) { return whole_api_page(p, b, d) }
     let read = if d.stand_in.is_empty() { read_doc(p, doc_place(d), d.source, b.ts) } else { read_doc(p, doc_place(d), d.source, templates_in(b.ts, p.cfg.ui)) }
     let text = match move read {
         .Ok(found) => if move found is .Some(one) { one } else { fail TemplateError { message: "${doc_file(p.cfg, d)} is no longer a page", line: 0u64 } },
@@ -97,10 +99,12 @@ priv fn whole_doc(p: Preview, b: SiteBuild, d: Doc) -> Doc needs { std.sys.Fs } 
     }
     let out = d.clone()
     out.notes = .None
-    out.html = if d.stand_in.is_empty() { text.html } else { stand_in_html(text.html, p.cfg, b.cfg) }
+    out.html = text.html
     out.body = text.body
     out.toc = text.toc
     out.reader_copy = text.reader_copy
+    if d.api is .Some(mark) && p.site.apis.get_view(mark.file) is .Some(file) { with_start_part(if d.stand_in.is_empty() { b.cfg.ui } else { p.site.cfg.ui }, file, mut out) }
+    if !d.stand_in.is_empty() { out.html = stand_in_html(out.html, p.cfg, b.cfg) }
     let raw = p.cfg.allow_raw_html || value_bool_or(d.extra, "raw_html", false)
     if !d.file_links.is_empty() { out.reader_copy = page_copy_of(out, raw, b.ts, d.file_links) }
     if has_copies(b.cfg) && (!b.path.at.is_empty() || !b.languages.is_empty()) && copy_at(out, b.path, p.cfg.allow_raw_html) is .Some((_, copy)) { out.reader_copy = .Some(copy) }

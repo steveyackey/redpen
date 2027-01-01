@@ -428,10 +428,15 @@ priv fn language_site(b: SiteBuild, i: u64, move own: Vec<Doc>) -> SiteBuild nee
     let inherited: Map<str, Value> = Map.new()
     for d in move own {
         have.insert(copy_key(d))
+        d.api = .None
         if originals.get_view(copy_key(d)) is .Some(first) {
             if first.url != d.url { moved.insert(address_key(first.url), d.url.clone()) }
-            ids.insert(address_key(d.url), TranslatedIds { ids: heading_ids(d), url: first.url.clone(), theirs: heading_ids(first) })
             if inherited_order(d, first) is .Some(extra) { inherited.insert(copy_key(d), std.mem.replace(mut d.extra, extra)) }
+            if first.api is .Some(mark) && mark.part is .Start {
+                d.api = .Some(mark.clone())
+                if d.notes is .None && b.apis.get_view(mark.file) is .Some(file) { with_start_part(cfg.ui, file, mut d) }
+            }
+            ids.insert(address_key(d.url), TranslatedIds { ids: heading_ids(d), url: first.url.clone(), theirs: heading_ids(first) })
         }
         match d.kind { .Post => posts.push(d), .Page => pages.push(d), .Doc => docs.push(d) }
     }
@@ -490,6 +495,11 @@ priv fn inherited_order(d: Doc, first: Doc) -> Option<Value> {
 priv fn stand_in(d: Doc, main: SiteConfig, cfg: SiteConfig) -> Doc {
     let out = d.clone()
     out.stand_in = main.language.clone()
+    if d.api is .Some(mark) && mark.part is .Type(_) {
+        let next = mark.clone()
+        next.section = ui_word(cfg.ui, "api_types")
+        out.api = .Some(next)
+    }
     if d.notes is .None { out.html = stand_in_html(d.html, main, cfg) }
     // Search and the llms files have the texts of one language.
     out.extra = map_value_put(map_value_put(out.extra, "search", Value.Bool(false)), "llms", Value.Bool(false))

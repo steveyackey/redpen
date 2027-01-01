@@ -21,6 +21,8 @@ Give each line an id, so that tests and the review can point to it. A line must 
 - **Never true** (N1, N2, …)
 - **When something fails** (F1, F2, …): for each step that can fail, what the owner sees, what the exit code is (once they run, `serve` and `edit` keep going and show the error), and what state the site's files and the last good output are in. A build writes straight into the output folder and the manifest last, with no way back: what fails after the first write leaves a mix of old and new files until the next good build, which also removes the new ones that no longer belong. So find problems before `run_jobs` in `src/build.blood`.
 
+Problems are loud, also when that is not convenient. When something the owner asked for can't be done as written, such as a named file that is missing, the build and `check` stop with a message that says what to correct. Pages that go missing without a word are worse than a build that fails. Don't add a setting for how strict to be. A warning is for what still works as asked. If being loud would stop a site that builds today, ask the user which of the two rules wins.
+
 The rules in `AGENTS.md` hold for every feature. Don't copy them; write down only how this feature could break one.
 
 Go through these, because each is a place where a feature that works in `redpen build` can still be wrong. Leave out what the feature can't touch:

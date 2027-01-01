@@ -30,6 +30,8 @@ Commands:
                                                Keep the docs of now as version OLD, and start NAME
   new translation CODE [PAGE] [--json] [DIR]
                                                Start a language, or copy PAGE to translate it
+  new api FILE [--json] [DIR]
+                                               Show the API in an OpenAPI file in the docs
   list [DIR] [--scheduled] [--json]           List posts, pages, and docs, or those that wait for their time
   remove <slug|url|source> [DIR] [--json]     Remove a content file
   inspect [DIR] [--json]                      Show site, content, and route plan

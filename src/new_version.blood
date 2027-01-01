@@ -124,9 +124,9 @@ priv fn copy_docs(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace
         let .Some(was) = old.lookup(d.source) else { continue }
         moves.moved.insert(address_key(was.url), MovedPage { url: d.url.clone(), md: "" })
     }
-    // The original of a page without a translation moves as well.
+    // The original of a page without a translation moves as well, and so do the pages of an API.
     for d in set_docs(before.sets[0]) {
-        if !d.stand_in.is_empty() && version_address(d.url, place_prefix(cfg, place), place.version) is .Some(url) { moves.moved.insert(address_key(d.url), MovedPage { url: url, md: "" }) }
+        if (!d.stand_in.is_empty() || is_made(d)) && version_address(d.url, place_prefix(cfg, place), place.version) is .Some(url) { moves.moved.insert(address_key(d.url), MovedPage { url: url, md: "" }) }
     }
     for docs in copied_docs(before) { for d in docs { let _ = moves.known.insert(address_key(d.url)) } }
     let pictures: Vec<str> = Vec.new()
@@ -157,7 +157,37 @@ priv fn copy_docs(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace
         let next = if follow_links(short, (was.url.clone(), doc_uses_index_dir_url(was)), now, moves, LinkFrom.of(was), LinkFrom.of(d)) is .Some((followed, _)) { followed } else { short }
         if next != body { std.sys.write_text(path, "${text[0u64..text.len() - body.len()]}$next")? }
     }
-    names.len()
+    names.len() + copy_apis(root, cfg, before, place)?
+}
+
+/// Give the start pages of APIs in `place` a copy of an OpenAPI file that was not copied with them, so that the
+/// older version stays as it is. Returns how many files that made.
+priv fn copy_apis(root: str, cfg: SiteConfig, before: SiteBuild, place: DocPlace) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, yaml.Error } {
+    let to = place_dir(cfg, place)
+    let made: u64 = 0u64
+    for d in set_docs(before.sets[0]) {
+        if !place.lang.is_empty() { break }
+        let .Some(from) = api_path(cfg, d) else { continue }
+        let page = "$to/${d.source}"
+        let name = value_str_or(d.extra, "openapi", "").trim().clone()
+        if !name.starts_with("/") && path_beyond(parent_rel(page), name).starts_with("$to/") { continue }
+        let text = std.sys.Fs.read_text("$root/$page")?
+        let dir = parent_rel(page).clone()
+        let file = base_name(from)
+        let n: u64 = 1u64
+        while std.sys.Fs.exists("$root/$dir/$file")? {
+            n += 1u64
+            file = "$n-${base_name(from)}"
+        }
+        let body = split_frontmatter(text)?.body
+        let fields: Map<str, Value> = Map.new()
+        fields.insert("openapi", Value.Str(file.clone()))
+        let .Some(head) = set_fields(text[0u64..text.len() - body.len()].clone(), fields)? else { continue }
+        std.sys.Fs.write("$root/$dir/$file", std.sys.Fs.read("$root/$from")?)?
+        std.sys.write_text("$root/$page", "$head$body")?
+        made += 1u64
+    }
+    made
 }
 
 /// `body` with those links to pages that move written as plain addresses that have the address of the site or

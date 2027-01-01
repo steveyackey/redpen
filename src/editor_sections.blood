@@ -92,7 +92,7 @@ priv fn section_places(p: Preview, slug: str) -> Vec<Place> {
     let index: Vec<Place> = Vec.new()
     let dir = docs_prefix(p)
     for d in p.site.sets[open_at(p)].docs {
-        if parent_rel(d.source) != slug || docs_is_root_index(d) { continue }
+        if parent_rel(d.source) != slug || docs_is_root_index(d) || is_made(d) { continue }
         let place = Place { path: "$dir/${d.source}", order: doc_page_order(d), title: d.title.clone(), source: d.source.clone() }
         if docs_is_section_index(d) { index.push(place) } else { out.push(place) }
     }
@@ -106,7 +106,7 @@ priv fn is_index_path(path: str) -> bool { base_name(path) == "index.md" }
 /// The parsed document behind a path.
 priv fn doc_at(p: Preview, path: str) -> Option<Doc> {
     let dir = docs_prefix(p)
-    for d in p.site.sets[open_at(p)].docs { if path.len() == dir.len() + 1u64 + d.source.len() && path.ends_with(d.source) { return .Some(d.clone()) } }
+    for d in p.site.sets[open_at(p)].docs { if !is_made(d) && path.len() == dir.len() + 1u64 + d.source.len() && path.ends_with(d.source) { return .Some(d.clone()) } }
     .None
 }
 
@@ -197,7 +197,11 @@ priv fn place_page(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, st
 }
 
 /// A folder of the docs directory, by its path in there. `""` is the docs directory itself.
-priv fn section_ok(p: Preview, slug: str) -> bool needs { std.sys.Fs } { slug.is_empty() || in_reach(p, "${docs_prefix(p)}/$slug/index.md") }
+priv fn section_ok(p: Preview, slug: str) -> bool needs { std.sys.Fs } {
+    // A section of generated pages, such as the endpoints of an API, has no folder.
+    for s in p.site.sets[open_at(p)].sections { if s.slug == slug && s.rank > 0u64 { return false } }
+    slug.is_empty() || in_reach(p, "${docs_prefix(p)}/$slug/index.md")
+}
 
 /// The plan's place of a section's `index.md`. A section without one gets a hidden one, which only
 /// holds the name and the order of the section.
@@ -219,7 +223,7 @@ priv fn place_sections(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs
     let there: Map<str, u64> = Map.new()
     let expected: Vec<str> = Vec.new()
     for s in p.site.sets[open_at(p)].sections {
-        if s.slug.is_empty() { continue }
+        if s.slug.is_empty() || s.rank > 0u64 { continue }
         there.insert(s.slug.clone(), s.order)
         expected.push(s.slug.clone())
     }
@@ -261,7 +265,7 @@ priv fn rename_section(mut p: Preview, slug: str, title: str) -> Reply needs { s
 priv fn docs_below(p: Preview, slug: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     let dir = docs_prefix(p)
-    for d in p.site.sets[open_at(p)].docs { if d.source.starts_with("$slug/") { out.push("$dir/${d.source}") } }
+    for d in p.site.sets[open_at(p)].docs { if d.source.starts_with("$slug/") && !is_made(d) { out.push("$dir/${d.source}") } }
     out
 }
 
