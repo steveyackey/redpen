@@ -274,8 +274,8 @@ function inlineMarkdown(nodes, context = {}) {
       const outside = lastChar(out);
       if (isPunctuation(inside) && isWord(outside)) out = out.slice(0, -outside.length) + entity(outside);
     }
-    // Behind other text, a line of a formula could start a list.
-    if (isFormula(token) && token.text.includes('\n') && (context.oneLine || lastLine(out).trim())) token.text = formulaSource(texOf(token.text), isDisplay(token.text), true);
+    // Behind other text, a line of a formula could start a list. One that can't stays as it is.
+    if (isFormula(token) && (context.oneLine ? token.text.includes('\n') : /\n\s*(?:[-+*>#<|_]|=+\s*$|\d+[.)]|~~~|\{\{<)/m.test(token.text)) && (context.oneLine || lastLine(out).trim())) token.text = formulaSource(texOf(token.text), isDisplay(token.text), true);
     encodeNext = token.type === 'close' && !!token.mark && isPunctuation(lastChar(out));
     out += token.text;
     afterRaw = true;

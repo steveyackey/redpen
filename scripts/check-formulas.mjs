@@ -107,7 +107,7 @@ try {
   await type("d");
   await sleep(900);
   // The browser may drop the line break, and then the formula stands in the line.
-  if (!/^Gammas\n\n> Quoted(\n> \$\$\n> a\n> b\n> \$\$|\$\$a b\$\$)\n/.test(read())) failures.push("--- the quote\n" + read());
+  if (!/^Gammas\n\n> Quoted(\n> )?\$\$(\n> a\n> b\n> |a b)\$\$\n/.test(read())) failures.push("--- the quote\n" + read());
 
   // ---- Right behind a word, a sign for money, and another formula ------------------------
   await start("Words the end.\n\n- Tea \n- Milk \n");
@@ -167,6 +167,12 @@ try {
   await type("% c");
   await enter();
   await says("only a comment", "So $q$ quite\n\nLime rest.\n\n$$a\n- b$$\n");
+
+  await start("Lumpy $$a % why\n= b$$ tail\n");
+  await drawn("one with a comment", 1);
+  await caret("tail");
+  await type("s");
+  await says("a comment stays", "Lumpy $$a % why\n= b$$ tails\n");
 
   // ---- How columns stand -------------------------------------------------------------------
   await start("Sums\n\n$$\n\\begin{aligned} a+b+c &= 1 \\\\ d &= e+f+g \\end{aligned}\n$$\n");

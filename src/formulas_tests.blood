@@ -87,6 +87,7 @@ test "formulas: what is one, and what is money, code, or an address (F1, F2)" {
         // And what looks a little like one of those is a formula.
         (r"§f[x](y)§, §[0,1)§, §V^{**}§, §x^*y^*§", "f[x](y) | [0,1) | V^{**} | x^*y^*"),
         ("§x^* + y *z§ and a §§x^* + y *z§§ b", "x^* + y *z | [x^* + y *z]"),
+        ("Cafes **§§** bars **§§**.", "! | !"),
         ("- [ ] §§\na\n- b\n§§", "[a\n- b]"),
         ("§§\na\n- b\n§§\n§§\nc\n§§ <b and §d§\n\n<i title='§e§'>§f§</i>", "[a\n- b] | [c] | d | f"),
         ("> a §x +\n> y§ b", "x +\ny"),
