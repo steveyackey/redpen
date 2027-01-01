@@ -1,0 +1,60 @@
+name: web editor
+
+# The editor for browsers, in the three engines. Most of what it is made of is redpen itself, which check.yml covers.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - web/**
+      - editor/**
+      - src/web_editor*.blood
+      - src/serve.blood
+      - src/editor*.blood
+      - src/doc_changes.blood
+      - src/preview.blood
+      - scripts/build-web-editor.sh
+      - scripts/check-web-editor.mjs
+      - scripts/browser.mjs
+      - .github/workflows/web-editor.yml
+      - package.blood
+      - flake.lock
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-editor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browsers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/blood-linux
+      - run: nix develop --accept-flake-config .#release -c sh -c 'blood build -o /tmp/redpen && scripts/build-web-editor.sh /tmp/web'
+      - name: Get the browsers
+        run: |
+          mkdir /tmp/playwright && cd /tmp/playwright
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Check in all three
+        env:
+          PLAYWRIGHT: /tmp/playwright/node_modules/playwright
+        run: |
+          failed=0
+          for engine in chromium firefox webkit; do
+            echo "== $engine"
+            SHOTS=/tmp/shots-$engine && mkdir -p "$SHOTS" && export SHOTS
+            node scripts/check-web-editor.mjs /tmp/redpen /tmp/web "$engine" || failed=1
+          done
+          exit $failed
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: pictures
+          path: /tmp/shots-*

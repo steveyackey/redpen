@@ -98,7 +98,30 @@ async function publishDialog() {
     } catch (error) { stopped(error); }
   }
 
-  function ended({ end, files, why }) {
+  /** Both texts of each file, without the lines that are the same at the start and the end, and the choice. */
+  function choose({ sides, head, chosen }) {
+    const picked = { ...chosen };
+    const go = h('button', { className: 'primary', disabled: true, onclick: async () => {
+      wait('Bringing both together…');
+      try { ended(await publishJob({ bring: head, sides: picked })); } catch (error) { stopped(error); }
+    } }, 'Go on');
+    const differing = (one, other) => {
+      const [a, b] = [one, other].map((text) => text.split('\n'));
+      let from = 0;
+      let end = 0;
+      while (from < a.length && a[from] === b[from]) from++;
+      while (end < a.length - from && end < b.length - from && a.at(-1 - end) === b.at(-1 - end)) end++;
+      return a.slice(from, a.length - end).join('\n').trim() || '(nothing)';
+    };
+    const shown = (text, other, gone) => h('pre', { className: 'output', tabIndex: 0 }, gone ? '(removed)' : text === null ? '(not a text)' : other === null ? text : differing(text, other));
+    show(h('div', { role: 'alert' }, h('p', {}, 'Somebody else changed the same text as you, so nothing went online. Which one stays? All other changes of both stay anyway.')),
+      Object.entries(sides).map(([path, { mine, theirs, gone }], i) => h('section', {}, h('h3', {}, nameOf(path)),
+        [['mine', 'Keep yours', mine, theirs], ['theirs', 'Keep theirs', theirs, mine]].map(([side, label, text, other]) => h('div', { className: 'side' },
+          h('label', {}, h('input', { type: 'radio', name: 'side' + i, onchange: () => { picked[path] = side; go.disabled = !Object.keys(sides).every((one) => picked[one]); } }), ' ' + label), shown(text, other, gone === side))))),
+      h('div', { className: 'actions' }, go));
+  }
+
+  function ended({ end, files, why, ...more }) {
     if (end === 'online') {
       if (here()) dialog.close();
       return toast('It is on its way. The site shows it as soon as it is built where it is published.');
@@ -106,6 +129,9 @@ async function publishDialog() {
     if (!here()) return toast(end === 'kept' || end === 'failed' ? 'Not online yet. ' + plainWords(why) : 'Not online yet. Choose Publish to see why.');
     if (end === 'moved') return look(h('p', { role: 'alert' }, 'Something changed since you saw the list, so nothing went online yet. This is the new one.'));
     if (end === 'joined') return look(h('div', { role: 'alert' }, h('p', {}, 'Somebody else put changes online meanwhile. They are here now too, together with yours:'), names(files), h('p', {}, 'Yours are not online yet.')));
+    // Only the editor in a browser can ask. Here, Git has both texts.
+    if (end === 'clash' && more.sides) return choose(more);
+    if (end === 'unsure') return show(h('p', { role: 'alert' }, plainWords(why)), again('Try again'));
     if (end === 'clash') return show(h('div', { role: 'alert' }, h('p', {}, 'Somebody else changed the same text as you, so nothing went online. Your text is as it was. It is about:'), names(files)), h('p', {}, 'Someone has to say which text stays. Ask Claude to “bring in the changes from Git”, or run ', h('code', {}, 'git pull'), ' in a terminal.'), again('Try again'));
     show(h('p', { role: 'alert' }, end === 'kept' ? 'Saved, but not online yet. Git says:' : 'Nothing went online:'), h('pre', { className: 'output', tabIndex: 0 }, plainWords(why) || 'Nothing.'), again('Try again'));
   }

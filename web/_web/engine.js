@@ -35,10 +35,13 @@ export class Engine {
   }
 
   put(path, bytes) { if (this.call('rp_put', path, bytes)) throw new Error('could not store ' + path); }
-  /** Returns what is wrong with the site, or an empty text. */
+  /** Returns why the site can't be opened, or an empty text. */
   open() { return decoder.decode(this.call('rp_open')); }
   read(path) { return this.call('rp_read', path); }
   list() { return decoder.decode(this.call('rp_list')).split('\n').filter(Boolean); }
+
+  /** Two versions of a file together, or null when a person has to choose a `side`: `mine` or `theirs`. */
+  merge(path, side, base, mine, theirs) { const both = this.call('rp_merge', path, side, base, mine, theirs); return both.length ? both.slice(1) : null; }
 
   /** `{ status, headers, body }` for a request as a browser would send it to `redpen edit`. */
   ask(method, target, headers = {}, body = new Uint8Array()) {

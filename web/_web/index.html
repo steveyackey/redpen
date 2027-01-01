@@ -8,8 +8,10 @@
   small { display: block; font-weight: 400; opacity: .7; }
   input { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: .5rem .625rem; margin-top: .25rem; border: 1px solid #8886; border-radius: .5rem; }
   button { font: inherit; font-weight: 600; padding: .5rem 1rem; border: 0; border-radius: .5rem; background: #d3202f; color: #fff; cursor: pointer; } button:disabled { opacity: .5; }
+  section { padding: 1rem; border: 1px solid #8886; border-radius: .5rem; } section p { margin-top: 0; } section button { margin-left: .5rem; background: transparent; color: inherit; border: 1px solid #8886; }
 </style>
 <h1>Edit a site</h1>
+<section id="old" hidden><p></p><a href="/_redpen/edit">Go on writing</a> <button type="button"></button></section>
 <form>
   <label>Repository on GitHub <input name="repo" required pattern="[\w.\-]+/[\w.\-]+" placeholder="you/your-site" autocomplete="off"></label>
   <label>Branch <small>Empty for the main one.</small><input name="branch" autocomplete="off"></label>

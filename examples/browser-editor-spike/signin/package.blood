@@ -1,9 +1,0 @@
-/// Sign in with GitHub for the browser editor: a Cloudflare Worker in Blood.
-Package {
-    name: "signin"
-    ffi: Ffi { symbols: ["bw_worker_call"] }
-    deps: [
-        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "8c85c3e72a82c64792a0ede1a312526b9948f596", path: "pkg/web" } }
-        Dep { name: "web.auth", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "8c85c3e72a82c64792a0ede1a312526b9948f596", path: "pkg/web/auth" } }
-    ]
-}
