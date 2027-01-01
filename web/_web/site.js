@@ -204,7 +204,11 @@ export class Site {
   publish(asked) {
     return this.alone(async () => {
       // Somebody may have signed out since it was asked. It must not go on as the next person.
-      if (!await this.github.key()) throw new Error('You are not signed in to GitHub. Sign in on the page where you open a site: your changes are kept.');
+      if (!await this.github.key()) {
+        const why = 'You are not signed in to GitHub. Sign in on the page where you open a site: your changes are kept.';
+        if (this.place.sent?.length) return { end: 'unsure', why: 'The last Publish may be online or not. ' + why };
+        throw new Error(why);
+      }
       return asked.bring ? this.bringIn(asked) : this.putOnline(asked.token);
     });
   }

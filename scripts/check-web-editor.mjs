@@ -670,26 +670,33 @@ try {
       expect("signing out while the token is renewed: " + slow + " is slow", (await context.cookies()).filter((one) => one.value).length, 0);
       await first(); await enter(); await page.locator("select[name=repo]").waitFor();
     }
-    // Who signs out and in again during a Publish does not finish it as somebody else.
-    await save(file, (text) => text + "\nMine.\n");
-    const going = held(/^PATCH/), ends = publish({ token: (await publish()).token });
-    await going.here;
-    let late;
-    const still = await tab(async () => {
-      await first(); await page.locator("select[name=repo]").waitFor();
-      await page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
-      await page.getByText("What is going online now comes first").waitFor(); await sleep(300);
-      const cookies = (await context.cookies()).filter((one) => one.value).length;
-      let asked; const waits = new Promise((done) => { asked = done; });
-      late = tab(async () => { await page.goto(home + "/_web/"); asked(); return publish({ token: "late" }); });
-      await waits; await sleep(300);
-      going.go(); late = await late;
-      await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
-      return cookies;
-    });
-    expect("signing out waits for a Publish", [still, (await ends).end, at(file).includes("Mine.")], [1, "online", true]);
-    expect("and a Publish that waited for that does not begin", [late.end, (late.why ?? "").includes("You are not signed in")], ["failed", true]);
-    await first(); await enter(); await page.locator("select[name=repo]").waitFor();
+    // Who signs out and in again during a Publish does not finish it as somebody else, also when its last answer is lost.
+    for (const lost of [false, true]) {
+      const mine = `Mine ${lost}.`, before = log().length;
+      await save(file, (text) => text + `\n${mine}\n`);
+      const { token } = await publish(), going = held(/^PATCH/), { before: wait } = trap;
+      if (lost) Object.assign(trap, { lose: true, before: async () => { await wait(); setTimeout(() => { offline = true; }); } });
+      const ends = publish({ token });
+      await going.here;
+      let late;
+      const still = await tab(async () => {
+        await first(); await page.locator("select[name=repo]").waitFor();
+        await page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
+        await page.getByText("What is going online now comes first").waitFor(); await sleep(300);
+        const cookies = (await context.cookies()).filter((one) => one.value).length;
+        let asked; const waits = new Promise((done) => { asked = done; });
+        late = tab(async () => { await page.goto(home + "/_web/"); asked(); return publish({ token: "late" }); });
+        await waits; await sleep(300);
+        going.go(); late = await late;
+        await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+        return cookies;
+      });
+      offline = false;
+      expect("signing out waits for a Publish" + (lost ? " with a lost answer" : ""), [still, (await ends).end, at(file).includes(mine)], [1, lost ? "unsure" : "online", true]);
+      expect("and one that waited for that does not begin, and claims nothing wrong", [late.end, (late.why ?? "").includes("You are not signed in"), (late.why ?? "").includes("may be online or not")], [lost ? "unsure" : "failed", true, lost]);
+      await first(); await enter(); await page.locator("select[name=repo]").waitFor();
+      expect("after signing in again it is there once", [(await publish()).files, log().length - before], [[], 1]);
+    }
     // The cookie is gone, but the other token still counts.
     await first(); await page.locator("select[name=repo]").waitFor();
     await context.clearCookies(); await first();
