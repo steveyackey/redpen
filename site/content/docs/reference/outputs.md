@@ -102,7 +102,7 @@ Exclusions and ordering:
 - The home page is included in llms outputs and search only when `content/pages/index.md` exists; a synthetic home is not included. The home mirror still exists when mirrors are enabled.
 - `search-index.json` order: posts newest first, then pages (home first when `index.md` exists), then docs in navigation order (landing first). Entries exclude hidden, `search: false`, and (`sidebar: false` docs) pages.
 - In `search-index.json`, `url` is the address from the top of your site, such as `/guides/setup/`, and `permalink` is the full address from `base_url`. When `base_url` has a path, only `permalink` includes it.
-- `llms.txt` sections with no entries print a placeholder line ("No posts yet.", "No docs yet."). Without a blog (`blog_path: ""`) and without posts, there is no `## Posts` section. `## Feeds & tools` lists the RSS feed only when `feed_path` is set, the sitemap when enabled, `llms-full.txt`, `llms-small.txt`, and `search-index.json` when `search_index` is true.
+- `llms.txt` and `llms-small.txt` leave out a section with no entries: a site without docs has no `## Docs`. `## Feeds & tools` lists the RSS feed only when `feed_path` is set, the sitemap when enabled, `llms-full.txt`, `llms-small.txt`, and `search-index.json` when `search_index` is true.
 - Bundle headings use the site title, section title, description, canonical site URL, and each doc's title, URL, description, and raw body.
 
 ## Hosting files
