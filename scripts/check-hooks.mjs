@@ -164,7 +164,6 @@ fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amo
   priced("section 30");
   await again();
   await shows("a picked component shows what the hook wrote", "30% 30 30");
-  expect("the element is the new one", await run(inPage("return prices.map((one) => one.tagName).join()")), "SECTION,SECTION");
   expect("the field keeps the caret", await run(`return document.activeElement === ${field} && ${field}.value`), "Smaller");
   await send("Input.insertText", { text: " one" });
   await until("the form still changes it", inPage('return prices[0].querySelector("h4").textContent === "Smaller one"'));
@@ -194,6 +193,55 @@ fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amo
   await again();
   await shows("the good template is shown", "50% 50 50");
   expect("the file at the end", fs.readFileSync(file("content/docs/prices.md"), "utf8"), last);
+
+  // Everything that holds on to a component while the hook draws it: an open dialog, the grip, and Undo.
+  // The two neighbors have no empty line between them, and Undo must not add one.
+  const pair = `---\ntitle: Pair\n---\n\nTop.\n\n- {{< price name="Listed" >}}\n- b\n\n{{< price name="One" >}}\n{{< price name="Two" >}}\n\nThe end.\n`;
+  const pairFile = file("content/docs/pair.md");
+  const stored = async (what, wanted) => { for (let i = 0; i < 100 && fs.readFileSync(pairFile, "utf8") !== wanted; i++) await sleep(50); expect(what, fs.readFileSync(pairFile, "utf8"), wanted); };
+  const draw = async (text, wanted) => { priced(text); await again(); await shows("drawn with " + text, wanted); };
+  const typeAtEnd = async (text) => { await clickInPage('[...d.querySelectorAll("[data-rp-root] p")].at(-1)'); await press("End", "End", 35); await send("Input.insertText", { text }); };
+  fs.writeFileSync(pairFile, pair);
+  await until("the pair is listed", `return !!${row("Pair")}`);
+  await click(row("Pair"));
+  await settled("content/docs/pair.md");
+  await shows("the pair", "50 50 50");
+
+  await run(inPage("window.touched = 0; new MutationObserver((all) => { touched += all.filter((one) => one.type === 'childList' && one.target.closest?.('.price, rp-inline, ul')).length; }).observe(d.querySelector('[data-rp-root]'), { subtree: true, childList: true }); return 1"));
+  await typeAtEnd(" More");
+  await stored("typing beside components", pair.replace("end.", "end. More"));
+  await sleep(700);
+  expect("components that were drawn again without a change", await run("return touched"), 0);
+  await draw("section 41", "41 41 41");
+  await press("z", "KeyZ", 90, 2);
+  await stored("the file after Undo", pair);
+  await shows("Undo leaves no old drawing", "41 41 41");
+
+  const middle = (find) => run(`const r = ${find}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`);
+  const spot = (find) => run(inPage(`const f = document.querySelector("#page").getBoundingClientRect(), r = ${find}.getBoundingClientRect(); return { x: f.x + r.x + r.width / 2, y: f.y + r.y + r.height / 2 }`));
+  const move = (to, buttons) => send("Input.dispatchMouseEvent", { type: "mouseMoved", ...to, button: buttons ? "left" : "none", buttons });
+  await move(await spot("prices[2]"), 0);
+  await until("the grip is there", 'return document.querySelector("#grip").checkVisibility()');
+  const grip = await middle('document.querySelector("#grip")');
+  const top = (await spot('d.querySelector("[data-rp-root] p")')).y - 12;
+  await move(grip, 0);
+  await draw("div 42", "42 42 42");
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...grip, button: "left", clickCount: 1 });
+  await move({ x: grip.x, y: grip.y - 20 }, 1);
+  await move({ x: grip.x, y: top }, 1);
+  await draw("div 43", "43 43 43");
+  await move({ x: grip.x, y: top - 1 }, 1);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: grip.x, y: top - 1, button: "left", clickCount: 1 });
+  await stored("the file after a drag", pair.replace('{{< price name="Two" >}}\n', "").replace("Top.", '{{< price name="Two" >}}\n\nTop.'));
+
+  await move(await spot("prices.at(-1)"), 0);
+  await click('document.querySelector("#grip")');
+  await click(button("Edit as Markdown"));
+  await until("the dialog is open", 'return document.querySelector("#dialog textarea")');
+  await run(`document.querySelector("#dialog textarea").value = '{{< price name="Written in the dialog" >}}'; return 1`);
+  await draw("div 44", "44 44 44");
+  await click(button("Apply", "#dialog"));
+  await until("what was written in the dialog is there", inPage('return prices.at(-1).textContent.startsWith("Written in the dialog")'));
 
   // ---- Other hooks in site.yaml --------------------------------------------------------
   fs.writeFileSync(file("site.yaml"), fs.readFileSync(file("site.yaml"), "utf8").replace("node hook.mjs", "node other.mjs"));

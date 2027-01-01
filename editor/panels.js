@@ -509,8 +509,6 @@ let settingsFor = null;
 
 /** What the form of a component holds, also what was typed on the page. */
 let settingsValues = {};
-/** The component that this form changes, as it is drawn now. */
-let settingsOf = null;
 /** The picture that was just added. The details show it until someone writes below it. */
 let freshImage = null;
 
@@ -798,7 +796,7 @@ function shortcodeSettings(element, section) {
   const attributes = settingsValues = attributesOf(element);
   let sizes = null;
   // This form changes this block alone, whatever is selected by the time the server or a picture answers.
-  const target = settingsOf = { element, turn: 0 };
+  const target = { element, turn: 0 };
   const builtin = element.dataset.rpName === 'figure' && !component?.custom;
   const form = componentForm(component, attributes, (name, value) => {
     attributes[name] = value;
@@ -838,36 +836,29 @@ async function applyNow(target, attributes) {
   const turn = ++target.turn;
   await new Promise((done) => setTimeout(done, 120));
   if (turn !== target.turn) return;
-  const { rpName, rpOpen, rpClose } = target.element.dataset;
-  const open = openTag(rpName, attributes);
-  const holds = rpOpen !== undefined;
-  const body = await rendered(holds ? open + '\n\n' + rpClose : open);
-  // It may have been drawn again meanwhile.
   const { element } = target;
+  const open = openTag(element.dataset.rpName, attributes);
+  const holds = element.dataset.rpOpen !== undefined;
+  const body = await rendered(holds ? open + '\n\n' + element.dataset.rpClose : open);
   if (turn !== target.turn || !element.isConnected || body.blocks.length !== 1 || body.blocks[0].kind !== 'shortcode') return;
+  const id = element.dataset.rpId;
   const made = buildBlocks(body.blocks)[0];
   if (holds) {
     const spare = blocksIn(hostOf(made));
     spare[0].before(...blocksIn(hostOf(element)));
     for (const child of spare) child.remove();
   }
-  swapComponent(element, made);
-  target.element = made;
-  changed();
-}
-
-/** Put a new drawing of a component in place of the old one. It stays picked, and its form stays open. */
-function swapComponent(element, made) {
-  const id = element.dataset.rpId;
   made.dataset.rpId = id;
   blocksById.set(id, { ...blocksById.get(id), pristine: null, tag: made.tagName });
+  const wasPicked = picked === element;
   element.replaceWith(made);
+  target.element = made;
   if (settingsFor === element) settingsFor = made;
-  if (settingsOf?.element === element) settingsOf.element = made;
-  if (picked === element) {
+  if (wasPicked) {
     picked = made;
     made.classList.add('rp-picked');
   }
+  changed();
 }
 
 function markdownSettings(element) {

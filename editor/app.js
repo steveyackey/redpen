@@ -887,8 +887,8 @@ const app = {
   async refreshPage() {
     // The view of changes stands beside the content, and would go.
     if (this.mode !== 'visual' || !root || this.viewing) return;
-    await redrawComponents().catch(() => {});
     await refreshAround(this.doc.path, this.titles()).catch(() => {});
+    if (this.doc && this.mode === 'visual') await redrawComponents().catch(() => {});
   },
 
   status(text) {

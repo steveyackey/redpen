@@ -203,6 +203,7 @@ function buildBlock(block) {
       if (element.tagName === 'DETAILS') element.open = true;
     } else {
       element.dataset.rpMd = block.src;
+      if (block.kind === 'shortcode') element.dataset.rpDrawing = drawingOf(block.html);
     }
   } else if (block.kind === 'raw' || block.kind === 'source' || block.kind === 'hidden') {
     if (single && block.kind !== 'raw') {
@@ -362,46 +363,55 @@ function forceField(field, text) {
   if (inside) { selection().selectAllChildren(node); selection().collapseToEnd(); }
 }
 
-/** Whether two drawings of a component look the same, apart from what the editor or a click did to them. */
-function sameDrawing(one, other) {
-  const [a, b] = [one, other].map((element) => {
-    const copy = element.cloneNode(true);
-    delete copy.dataset.rpId;
-    copy.classList.remove('rp-picked', 'rp-new');
-    if (!copy.className) copy.removeAttribute('class');
-    for (const fold of [copy, ...copy.querySelectorAll('details')]) if (fold.tagName === 'DETAILS') fold.open = false;
-    copy.normalize();
-    return copy;
-  });
-  return a.isEqualNode(b);
-}
+/** A short name for what the server drew. It is on the component itself, as undo puts the page back from HTML. */
+const drawingOf = (html) => String([...html].reduce((sum, letter) => (Math.imul(sum, 31) + letter.codePointAt(0)) | 0, html.length));
 
-/** Draw the site's own components again whose templates changed, such as when a hook wrote them. Those around text of the page stay. */
+/**
+ * Draw the site's own components again whose templates changed, such as when a hook wrote them. Forms, menus and drags
+ * hold on to the element of a component, so it stays and only what is in it changes. One that holds text of the page
+ * keeps its drawing until the page is opened again.
+ */
 async function redrawComponents() {
   const here = root;
   const inline = (element) => element.tagName === 'RP-INLINE';
-  const all = () => [...root.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note])')].filter((element) => inline(element) || componentOf(element.dataset.rpName)?.custom);
-  // Each of them stands alone here, and what is in a line stands behind a letter.
-  const wanted = new Set(all().map((element) => (inline(element) ? 'x ' : '') + element.dataset.rpMd));
-  if (!wanted.size) return;
-  const { blocks } = await rendered([...wanted].join('\n\n'));
+  const all = () => [...here.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note])')].filter((element) => inline(element) || componentOf(element.dataset.rpName)?.custom);
+  const sources = (wanted) => [...new Set(all().filter((element) => inline(element) === wanted).map((element) => element.dataset.rpMd))];
+  // What is in a line stands in an item of a list, where HTML of every kind can be.
+  const lines = sources(true).filter((md) => !md.includes('\n')).map((md) => '- x ' + md).join('\n');
+  const alone = sources(false).join('\n\n');
+  if (!lines && !alone) return;
+  const { blocks } = await rendered(lines + '\n\n' + alone);
   if (root !== here || !here.isConnected || app.viewing) return;
   const drawn = new Map(blocks.filter((block) => block.kind === 'shortcode' && block.open === undefined).map((block) => [block.src, block]));
   const pieces = new Map(blocks.filter((block) => block.kind !== 'shortcode').flatMap((block) => [...buildBlock(block).querySelectorAll('rp-inline')]).map((piece) => [piece.dataset.rpMd, piece]));
+  let different = false;
   for (const element of all()) {
-    const { rpMd } = element.dataset;
-    const made = inline(element) ? pieces.get(rpMd)?.cloneNode(true) : drawn.has(rpMd) && buildBlock(drawn.get(rpMd));
-    // Someone may be typing in its title. It is drawn again with the next change.
-    if (!made || sameDrawing(element, made) || elementAt(selection().anchorNode)?.closest('[data-rp-text]') && element.contains(selection().anchorNode)) continue;
-    if (inline(element)) element.replaceChildren(...made.childNodes); else swapComponent(element, made);
+    const block = drawn.get(element.dataset.rpMd);
+    const made = inline(element) ? pieces.get(element.dataset.rpMd)?.cloneNode(true) : block && buildBlock(block);
+    // An empty piece in a line is one that the browser took apart, such as a box in a paragraph.
+    if (!made || (inline(element) ? !element.innerHTML || !made.innerHTML || element.innerHTML === made.innerHTML : element.dataset.rpDrawing === made.dataset.rpDrawing)) continue;
+    // Someone is typing in its title. It is drawn again with the next change.
+    const caret = selection().anchorNode;
+    if (element.contains(caret) && elementAt(caret).closest('[data-rp-text]')) continue;
+    if (!inline(element)) {
+      const shine = ['rp-picked', 'rp-new'].filter((name) => element.classList.contains(name));
+      for (const { name } of [...element.attributes]) if (name !== 'data-rp-id') element.removeAttribute(name);
+      for (const { name, value } of made.attributes) element.setAttribute(name, value);
+      if (shine.length) element.classList.add(...shine);
+    }
+    element.replaceChildren(...made.childNodes);
+    different = true;
   }
+  // The newest step of undo is the page as it is now.
+  if (different && past.length) past[past.length - 1] = { ...past.at(-1), html: root.innerHTML };
 }
 
 /** Take over everything around the content from a new rendering: date, tags, contents and so on. */
 async function refreshAround(path, titles) {
   const response = await fetch('/_redpen/edit/page?path=' + encodeURIComponent(path));
-  if (!response.ok || !root?.isConnected) return;
-  const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+  const text = await response.text();
+  if (!response.ok || !root?.isConnected || app.viewing) return;
+  const fresh = new DOMParser().parseFromString(text, 'text/html');
   let there = findMark(fresh);
   let here = root;
   if (!there) return;
