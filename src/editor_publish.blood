@@ -239,6 +239,7 @@ priv fn cmd_publish_job(dir: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
             .Ok(_) => {
                 let ts = load_templates(join_path(root, cfg.templates_dir))?
                 ts.formulas = has_formulas(cfg.raw)
+                ts.diagrams = has_diagrams(cfg.raw)
                 publish_site(root, hook_host(root)?.env, cfg, ts, value_str_or(job, "seen", ""), dir)?
             },
         }

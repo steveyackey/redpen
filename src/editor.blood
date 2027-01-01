@@ -180,8 +180,9 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     m.insert("recent", Value.List(strings_to_values(last_edited(p))))
     m.insert("topics", value_get(p.cfg.raw, "topics"))
     m.insert("components", components_value(p.site.ts))
-    // How formulas look, on a site that has them.
+    // How formulas and diagrams look, on a site that has them.
     m.insert("formulas", if p.site.ts.formulas { Value.Str(FORMULA_STYLE[7u64..FORMULA_STYLE.len() - 8u64].clone()) } else { Value.Null })
+    m.insert("diagrams", if p.site.ts.diagrams { Value.Str(DIAGRAM_STYLE[7u64..DIAGRAM_STYLE.len() - 8u64].clone()) } else { Value.Null })
     m.insert("images", Value.List(strings_to_values(site_images(p))))
     m.insert("code_languages", Value.List(strings_to_values(code_languages())))
     m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })

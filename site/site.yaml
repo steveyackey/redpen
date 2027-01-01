@@ -39,3 +39,4 @@ headers_file: true
 allow_ai_crawlers: true
 allow_raw_html: false
 formulas: true
+diagrams: true

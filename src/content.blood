@@ -281,6 +281,7 @@ pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> st
     let html = if ready.contains("[^") { render_with_notes(ready, unsafe_html, ts) } else { render_markdown_depth(ready, 0u64, unsafe_html, ts) }
     if literal { html = html.replace(LITERAL_ID, "") }
     html = with_formulas(html, f, ts.marking)
+    if ts.diagrams { html = with_diagrams(html, ts.marking) }
     // "Set up", "Set up", "Set up 1": the package numbers the second one, which gives the third the same id.
     let out = unique_heading_ids(if body.contains("{{<") { number_tabs(html) } else { html })
     if unsafe_html && out.contains(CODE_LT) { out.replace(CODE_LT, "<") } else { out }

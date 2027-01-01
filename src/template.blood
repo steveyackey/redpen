@@ -49,6 +49,8 @@ pub struct TemplateSet {
     pub copies: bool
     /// `formulas: true`: what stands between dollar signs is TeX.
     pub formulas: bool
+    /// `diagrams: true`: code in the language `mermaid` is a drawing.
+    pub diagrams: bool
     /// What such an address starts with, when only the copies have the path of `base_url`.
     pub copy_top: str
     /// The words of the language that pages are read in, on a site with `languages`.
@@ -56,7 +58,7 @@ pub struct TemplateSet {
 }
 
 pub fn TemplateSet.new() -> TemplateSet {
-    TemplateSet { templates: Map.new(), words: Set.new(), links_tags: false, lists_authors: false, components: Map.new(), marking: false, copies: false, formulas: false, copy_top: "", ui: Map.new() }
+    TemplateSet { templates: Map.new(), words: Set.new(), links_tags: false, lists_authors: false, components: Map.new(), marking: false, copies: false, formulas: false, diagrams: false, copy_top: "", ui: Map.new() }
 }
 
 /// Whether `src` is the menu that redpen ships now, or the one from before its words could be in any language.

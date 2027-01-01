@@ -39,7 +39,7 @@
             src = ./.;
             entry = "redpen.main";
             # Recursive sha256 of the `blood pkg fetch` cache (package.lock).
-            pkgCacheHash = "sha256-rATsDs5Ar+78hXbgDdDPJCaMnplhQy7lGeRBsQ8UDGc=";
+            pkgCacheHash = "sha256-cpf3fn5RAWdOwCTl260H7K8M80SqEGfhrvgjPp3nha0=";
           };
           # Version-matched agent skill for Nix/home-manager skill linking:
           # $out/share/skills/redpen/redpen (SKILL.md and references/)
@@ -61,7 +61,7 @@
             pname = "redpen";
             version = "0.39.0"; # x-release-please-version
             src = ./.;
-            pkgCacheHash = "sha256-rATsDs5Ar+78hXbgDdDPJCaMnplhQy7lGeRBsQ8UDGc=";
+            pkgCacheHash = "sha256-cpf3fn5RAWdOwCTl260H7K8M80SqEGfhrvgjPp3nha0=";
           };
           # Fail when src/skill_embed.blood drifts from .agents/skills/redpen/.
           skill-sync = pkgs.runCommand "redpen-skill-sync" {

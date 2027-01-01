@@ -44,9 +44,9 @@ priv fn text_scan(d: Doc) -> (Set<str>, Vec<str>) {
     (ids, links)
 }
 
-/// The component or the formula on a page that failed.
+/// The component, the formula, or the diagram on a page that failed.
 priv fn doc_problem(d: Doc) -> Option<str> {
-    if d.notes is .Some(n) { n.problem.clone() } else if d.body.contains("{{<") && component_problem(d.html) is .Some(why) { .Some(why) } else if d.body.contains("$") { formula_problem(d.html) } else { .None }
+    if d.notes is .Some(n) { n.problem.clone() } else if d.body.contains("{{<") && component_problem(d.html) is .Some(why) { .Some(why) } else if d.body.contains("$") && formula_problem(d.html) is .Some(why) { .Some(why) } else { diagram_problem(d.html) }
 }
 
 priv fn text_links_tags(d: Doc) -> bool { if d.notes is .Some(n) { n.links_tags } else { links_tags(d.body) } }

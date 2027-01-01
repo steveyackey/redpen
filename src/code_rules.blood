@@ -58,7 +58,7 @@ priv fn meant_code_language(name: str) -> Option<str> {
     if best.is_empty() { .None } else { .Some(best) }
 }
 
-/// Code blocks of `b` in a language that is misspelled.
+/// Code blocks of `b` in a language that is misspelled, or that the site could draw.
 priv fn code_language_warnings(b: SiteBuild) -> Vec<AuditWarning> {
     let out: Vec<AuditWarning> = Vec.new()
     let asked: Map<str, str> = Map.new()
@@ -72,6 +72,7 @@ priv fn code_language_warnings(b: SiteBuild) -> Vec<AuditWarning> {
             if !asked.contains(name) { asked.insert(name.clone(), meant_code_language(name) ?? "") }
             let meant = asked.lookup(name) ?? ""
             if !meant.is_empty() { warn_once(mut out, "a code block has no colors, because its language is `$name`. Did you mean `$meant`?", doc_file(b.cfg, d)) }
+            if name == "mermaid" && !b.ts.diagrams { warn_once(mut out, "a diagram in `mermaid` shows as text. To draw it, write `diagrams: true` in `site.yaml`. If it is meant as text, call its language `text`", doc_file(b.cfg, d)) }
             at = end
         }
     }
