@@ -15,5 +15,6 @@ cd "$ROOT"
 V="$V" perl -pi -e 's/(version:\s*")[^"]+(")/${1}$ENV{V}$2/' package.blood
 V="$V" perl -pi -e 's/(^[[:space:]]*version = ")[^"]+(";)/${1}$ENV{V}$2/' flake.nix
 V="$V" perl -pi -e 's/(pub const CLI_VERSION: str = ")[^"]+(")/${1}$ENV{V}$2/' src/cli.blood
+V="$V" perl -pi -e 's/^(redpen: )\S+/${1}$ENV{V}/' site/site.yaml
 
 printf 'set-version: redpen -> %s\n' "$V"

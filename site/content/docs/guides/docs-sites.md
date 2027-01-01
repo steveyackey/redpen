@@ -202,9 +202,13 @@ redpen new doc "CLI reference" --section reference --order 2 --description "Ever
 
 ## Versions
 
+*New in 0.22*
+
 To keep the docs of an older release beside the current ones, run `redpen new version 2.0 --from 1.0`. See [Versions of your docs](versions.md).
 
 ## Languages
+
+*New in 0.24*
 
 To put the docs online in another language too, run `redpen new translation de`. See [Translate your site](translations.md).
 

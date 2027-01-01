@@ -7,7 +7,7 @@
       "bump-minor-pre-major": true,
       "draft": true,
       "force-tag-creation": true,
-      "extra-files": ["package.blood", "flake.nix", "src/cli.blood"]
+      "extra-files": ["package.blood", "flake.nix", "src/cli.blood", { "type": "generic", "path": "site/site.yaml" }]
     }
   },
   "separate-pull-requests": true,

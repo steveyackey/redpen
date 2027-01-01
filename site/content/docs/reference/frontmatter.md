@@ -33,17 +33,17 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | `url`, `permalink` | string | none | all | Root-relative URL override, normalized with leading and trailing slash; `url` wins if both are set |
 | `template`, `layout` | string | `post.html`, `page.html`, `doc.html` | all | Template name; a `layout` that doesn't end in `.html` picks no template and is `page.layout` for the one in use, such as `layout: wide`; `home index.md` uses `index.html` unless a non-`page.html` template is set; docs landing uses `docs.html` when present |
 | `draft` | bool | `false` | all | Excluded from every output unless `--drafts` or config `drafts: true` |
-| `publish_at` | date, time, and offset | none | all | With `draft: true`: from this time on the page is published, with this date. Such as `2027-03-01 09:00 -05:00`. See [Scheduled posts](../guides/scheduling.md) |
+| `publish_at` | date, time, and offset | none | all | With `draft: true`: from this time on the page is published, with this date. Such as `2027-03-01 09:00 -05:00`. See [Scheduled posts](../guides/scheduling.md). New in 0.35 |
 | `aliases` | list of strings | `[]` | all | Emits `301` rules in `_redirects` from each alias to the document URL |
 | `image` | string | `""` | all | Social card for `og:image`, `twitter:image`, and JSON-LD: a path from the site root (`/images/card.png`) or a URL. Templates get the absolute form as `page.image_url`; pages without one use `image` from `site.yaml` |
 | `image_alt` | string | `""` | all | Description of `image` for `og:image:alt` |
 | `robots` | string | `""` | all | Content of the robots meta tag, such as `noindex` or `nosnippet`. `noindex` also removes the page from the sitemap. See [Keep a page out](../guides/seo-and-agents.md#keep-a-page-out) |
-| `author` | string or list | `site.author` | all | Who wrote the page: a name, or several as `[Ann Lee, Bob Ray]`. Posts show them, with the photo and link that [`authors`](site-config.md#authors) has. Templates get them as `author_links` |
+| `author` | string or list | `site.author` | all | Who wrote the page: a name, or several as `[Ann Lee, Bob Ray]`. Posts show them, with the photo and link that [`authors`](site-config.md#authors) has. Templates get them as `author_links`. Several names are new in 0.31 |
 | `raw_html` | bool | `false` | all | Set to `true` to enable raw HTML in the Markdown of a trusted document; never enable it for untrusted content |
 | `toc` | bool | config `toc` (`true`) | all | Set `false` to disable TOC extraction for this page. Global `toc: false` disables TOCs everywhere |
 | `llms` | bool | `true` | all | Set `false` to omit the page from `llms*.txt` and docs bundles |
 | `search` | bool | `true` | all | Set `false` to omit the page from `search-index.json`, `/search/`, and `redpen search` |
-| `translation_of` | string | `""` | translations | What the original was when it was [translated](../guides/translations.md#keep-up-with-changes). `redpen new translation` writes it, and `redpen check` names the new value after a change |
+| `translation_of` | string | `""` | translations | What the original was when it was [translated](../guides/translations.md#keep-up-with-changes). `redpen new translation` writes it, and `redpen check` names the new value after a change. New in 0.24 |
 | `list_posts` | bool | `false` | pages | Gives the page `posts`, `posts_by_year`, and `topics` context |
 
 ## Blog fields

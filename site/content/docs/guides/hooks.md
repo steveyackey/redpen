@@ -5,6 +5,8 @@ order: 10
 updated: "2026-12-30"
 ---
 
+*New in 0.19*
+
 A hook is a program that redpen runs for you. Use hooks for a step that redpen has no feature for, such as a stylesheet made by Tailwind, API pages made from source code, or a PDF of a page.
 
 Name them in `site.yaml`, one line each:

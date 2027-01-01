@@ -36,7 +36,7 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 
 - **Tests are deterministic:** fixed dates, no network, no clock in the output, no writes into the repository (use `std.sys.MemFs` or `std.r#test.TempDir`). Tests of `redpen serve` may use localhost.
 - **Dependencies** are Blood packages or Nix flake inputs. No git submodules, no vendored code.
-- **Docs move with behavior.** A changed flag, setting, template value, or output updates its page in `site/content/docs/`, the `redpen` skill, and `docs/` in the same change. `README.md` stays short and changes only when it is no longer true.
+- **Docs move with behavior.** A changed flag, setting, template value, or output updates its page in `site/content/docs/`, the `redpen` skill, and `docs/` in the same change. A new feature gets `*New in X.Y*` under its heading in `site/content/docs/`, and a new setting or field gets it in its table row; X.Y is the next minor release. `README.md` stays short and changes only when it is no longer true.
 - **The `redpen` skill is for people who build sites.** Keep its `SKILL.md` short, with detail in a reference file that it links to. Write down only what an agent can't see in the site or would not think to look for. What concerns this repository goes in `redpen-dev`.
 - **Search ranking lives twice**, in `client/search.js` and `src/search.blood`. Change both. The rules are described once, in `site/content/docs/guides/search.md`.
 - **Looks** follow `docs/design.md`: values come from the tokens in `:root`.

@@ -301,6 +301,8 @@ redpen new section "Title" [--description TEXT] [--order N] [--json] [DIR]
 
 ### Start a version of the docs
 
+*New in 0.22*
+
 ```text
 redpen new version NAME [--from OLD] [--json] [DIR]
 ```
@@ -308,6 +310,8 @@ redpen new version NAME [--from OLD] [--json] [DIR]
 Copies the docs as they are to `content/docs-versions/OLD/` and puts `NAME` first in `docs_versions` in `site.yaml`. `--from` says what the present docs are called; only the first version of a site needs it. If anything goes wrong, the site stays as it was, and the exit code is 1. `--json` prints `{ok, version, older, dir, files, shared_files, warnings}`; `shared_files` are the files in `static/` that both versions show. See [Versions of your docs](../guides/versions.md).
 
 ### Start a translation
+
+*New in 0.24*
 
 ```text
 redpen new translation CODE [PAGE] [--json] [DIR]
