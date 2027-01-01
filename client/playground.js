@@ -9,107 +9,131 @@
   // Keys stay in this tab, or on this device when the reader wants that, each for one API and one server. What is
   // in the fields is always what is kept for the server beside them, so a key never goes to another one.
   const KEPT = "redpen-api";
+  const SERVER = "@server";
   const memory = {};
   const read = (where) => {
-    try { return JSON.parse(window[where].getItem(KEPT)) || {}; } catch { return JSON.parse(memory[where] || "{}"); }
+    let found;
+    try { found = JSON.parse(window[where].getItem(KEPT)); } catch { found = memory[where]; }
+    // Somebody else may have written there.
+    return Object.fromEntries(Object.entries(found || {}).filter(([, pairs]) => Array.isArray(pairs) && pairs.every(Array.isArray)));
   };
   const write = (where, all) => {
-    memory[where] = "";
+    memory[where] = undefined;
     try { window[where].setItem(KEPT, JSON.stringify(all)); } catch {
-      // Without a storage, a key lasts as long as the page. It can't be remembered then.
+      // Without a storage, a key lasts as long as the page.
       if (where === "localStorage") return false;
-      memory[where] = JSON.stringify(all);
+      memory[where] = all;
     }
     return true;
   };
   const here = () => read("sessionStorage");
   const lasting = () => read("localStorage");
-  const all = () => ({ ...lasting(), ...here() });
-  const api = `${(auth || box).querySelector(".play-api").pathname} `;
-  const hasKey = (pairs) => pairs.some(([name, value]) => name && value);
-  const signedIn = () => Object.entries(all()).filter(([slot, pairs]) => slot.startsWith(api) && hasKey(pairs)).map(([slot]) => slot.slice(api.length));
-  const authorize = document.querySelector(".api-authorize");
-  const name = authorize?.textContent;
-  const show = () => {
-    if (!authorize) return;
-    const on = signedIn().length > 0;
-    authorize.textContent = on ? `✓ ${authorize.dataset.on}` : name;
+  const api = `${(auth || box).dataset.api} `;
+  const hasKey = (pairs) => !!pairs?.some(([name, value]) => name && name !== SERVER && value);
+  // What the tab has goes first, unless it has no key and the device has something.
+  const lastsAt = (slot) => slot in lasting() && !hasKey(here()[slot]);
+  const at = (slot) => new Map((lastsAt(slot) ? lasting() : here())[slot]);
+  const originOf = (address) => {
+    try { return new URL(address).origin; } catch { return ""; }
   };
+  let show = () => {};
 
   // The fields for keys in a dialog, and the server that they are for.
-  const keysIn = (dialog) => {
+  const keysIn = (dialog, shown, lasts) => {
     const server = dialog.querySelector(".play-server");
     const secrets = [...dialog.querySelectorAll("[data-secret]")];
-    const origin = () => {
-      try { return new URL(server.value).origin; } catch { return ""; }
-    };
+    const origin = () => originOf(server.value);
     const slot = () => api + origin();
-    return {
-      server, secrets, origin,
-      lasts: () => slot() in lasting(),
-      recall() {
-        const mine = new Map(all()[slot()]);
-        for (const field of secrets) field.value = mine.get(field.dataset.secret) || "";
-        return mine;
+    // Keys that were typed before there was a server.
+    let waiting = false;
+    const keys = {
+      server, origin,
+      // The address of a server that has a key and that this page can use: the one in the field, one of the file, or,
+      // where the page has no servers of its own, the one that the reader typed.
+      known() {
+        const all = { ...lasting(), ...here() };
+        const signed = Object.keys(all).filter((it) => it.startsWith(api) && hasKey([...at(it)])).map((it) => it.slice(api.length));
+        const offered = [server.value, server.defaultValue, ...[...(server.list?.options || [])].map((it) => it.value)];
+        const match = offered.find((it) => it && signed.includes(originOf(it)));
+        if (server.dataset.own || (match && originOf(match) === origin())) return match;
+        return at(api + (match ? originOf(match) : signed[0])).get(SERVER) || match;
       },
-      save(more = [], lasts = slot() in lasting()) {
-        const mine = new Map(all()[slot()]);
-        for (const [key, value] of [...secrets.map((field) => [field.dataset.secret, field.value]), ...more]) value ? mine.set(key, value) : mine.delete(key);
+      recall() {
+        const mine = at(slot());
+        for (const field of secrets) field.value = mine.get(field.dataset.secret) || "";
+        if (lasts) lasts.checked = lastsAt(slot());
+        waiting = false;
+        shown(mine);
+      },
+      // Starts with a server that has a key, unless the reader chose another one.
+      begin() {
+        if (server.value === server.defaultValue) server.value = keys.known() || server.value;
+        if (!waiting) keys.recall();
+        dialog.showModal();
+      },
+      save(more = []) {
+        if (!origin()) return void (waiting = true);
+        waiting = false;
+        const was = lastsAt(slot());
+        const wanted = lasts ? lasts.checked : was;
         const [tab, device] = [here(), lasting()];
+        const joins = wanted && !was && slot() in device;
+        const mine = new Map(joins ? [...device[slot()], ...at(slot())] : at(slot()));
+        for (const [key, value] of [...secrets.map((field) => [field.dataset.secret, field.value]), ...more, [SERVER, server.value]]) if (value) mine.set(key, value); else if (!joins) mine.delete(key);
+        if (wanted || was) delete device[slot()];
         delete tab[slot()];
-        delete device[slot()];
-        if (mine.size) (lasts ? device : tab)[slot()] = [...mine];
-        let kept = write("localStorage", device);
-        if (!kept && lasts && mine.size) tab[slot()] = [...mine];
+        (wanted ? device : tab)[slot()] = [...mine];
+        if (!write("localStorage", device) && wanted) {
+          // Not even the old key stays there, or it would come back.
+          delete device[slot()];
+          write("localStorage", device);
+          tab[slot()] = [...mine];
+          if (lasts) lasts.checked = false;
+        }
         write("sessionStorage", tab);
         show();
-        return kept || !lasts;
       },
     };
-  };
-  const closes = (dialog) => dialog.querySelector(".play-close").addEventListener("click", () => dialog.close());
-
-  if (auth && authorize) {
-    const keys = keysIn(auth);
-    const { server } = keys;
-    const lasts = auth.querySelector(".play-lasts");
-    const recall = () => {
-      keys.recall();
-      lasts.checked = keys.lasts();
-    };
-    const save = () => { if (!keys.save([], lasts.checked)) lasts.checked = false; };
-    show();
-    authorize.hidden = false;
-    authorize.addEventListener("click", () => {
-      // Opens with the server that has a key, if there is one.
-      const known = signedIn();
-      if (known.length && !known.includes(keys.origin())) server.value = [...(server.list?.options || [])].map((it) => it.value).find((it) => it.startsWith(known[0])) || known[0];
-      recall();
-      auth.showModal();
-    });
-    server.addEventListener("input", recall);
-    for (const field of [...keys.secrets, lasts]) field.addEventListener("input", save);
-    auth.querySelector(".play-out").addEventListener("click", () => {
-      for (const where of ["localStorage", "sessionStorage"]) write(where, Object.fromEntries(Object.entries(read(where)).filter(([slot]) => !slot.startsWith(api))));
-      recall();
-      show();
-      auth.close();
-    });
-    auth.querySelector(".play-done").addEventListener("click", () => auth.close());
-    auth.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target.matches("input:not([type=checkbox])") && !event.isComposing) auth.close(); });
-    closes(auth);
+    server.addEventListener("input", () => { if (!waiting) keys.recall(); });
+    server.addEventListener("change", () => { if (waiting || secrets.some((field) => field.value)) keys.save(); });
+    for (const field of [...secrets, ...(lasts ? [lasts] : [])]) field.addEventListener("input", () => keys.save());
+    dialog.querySelector(".play-close").addEventListener("click", () => dialog.close());
     // Signed out, or in, in another tab.
     addEventListener("storage", () => {
       show();
-      if (auth.open) recall();
+      if (dialog.open && !waiting) keys.recall();
+    });
+    return keys;
+  };
+
+  const authorize = document.querySelector(".api-authorize");
+  if (auth && authorize) {
+    const name = authorize.textContent;
+    const keys = keysIn(auth, () => {}, auth.querySelector(".play-lasts"));
+    show = () => { authorize.textContent = keys.known() ? `✓ ${authorize.dataset.on}` : name; };
+    show();
+    authorize.hidden = false;
+    authorize.addEventListener("click", keys.begin);
+    const done = () => {
+      // A key without a server is of no use.
+      const typed = [...auth.querySelectorAll("[data-secret]")].some((field) => field.value);
+      if (typed && !keys.server.reportValidity()) return;
+      if (typed) keys.save();
+      auth.close();
+    };
+    auth.querySelector(".play-done").addEventListener("click", done);
+    auth.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target.matches("input:not([type=checkbox])") && !event.isComposing) done(); });
+    auth.querySelector(".play-out").addEventListener("click", () => {
+      for (const where of ["localStorage", "sessionStorage"]) write(where, Object.fromEntries(Object.entries(read(where)).filter(([slot]) => !slot.startsWith(api))));
+      keys.recall();
+      show();
+      auth.close();
     });
   }
   if (!box || !open) return;
 
   const one = (what) => box.querySelector(what);
   const every = (what) => [...box.querySelectorAll(what)];
-  const keys = keysIn(box);
-  const { server, origin } = keys;
   const choice = one(".play-choice");
   const say = one(".play-state");
   const out = one(".play-answer");
@@ -126,12 +150,17 @@
       for (const field of part.querySelectorAll("input")) field.disabled = part.hidden;
     }
   };
-  const recall = () => {
-    const mine = keys.recall();
-    for (const it of choice?.options || []) if (it.text === mine.get("")) choice.value = it.value;
+  // The way to sign in that was chosen last, or else the first that has its keys.
+  const shown = (mine) => {
+    const options = [...(choice?.options || [])];
+    const filled = (it) => it.value.split(" ").every((part) => [...one(`[data-scheme="${part}"]`).querySelectorAll("input")].some((field) => field.value));
+    const last = options.find((it) => it.text === mine.get(""));
+    const best = last && filled(last) ? last : options.find(filled) || last;
+    if (best) choice.value = best.value;
     pick();
   };
-  const remember = () => keys.save(choice ? [["", choice.selectedOptions[0].text]] : []);
+  const keys = keysIn(box, shown);
+  const { server, origin } = keys;
 
   // The values of a field that has one in each line, as `[key, value]`. Two spaces continue the line before.
   const rows = ({ value, dataset }) => {
@@ -240,21 +269,14 @@
   };
 
   open.hidden = false;
-  open.addEventListener("click", () => {
-    recall();
-    box.showModal();
-  });
-  server.addEventListener("input", recall);
-  for (const field of keys.secrets) field.addEventListener("input", remember);
+  open.addEventListener("click", keys.begin);
   choice?.addEventListener("change", () => {
     pick();
-    remember();
+    keys.save([["", choice.selectedOptions[0].text]]);
   });
   box.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && event.target.matches("input:not([type=file])") && !event.isComposing) send();
   });
   button?.addEventListener("click", send);
-  closes(box);
-  addEventListener("storage", () => { if (box.open) recall(); });
   box.addEventListener("close", () => stop?.abort());
 })();

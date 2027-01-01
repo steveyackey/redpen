@@ -108,10 +108,10 @@ With `playground: true`, each endpoint has a **Try it** button. It opens a form 
 
 *New in 0.39*
 
-At the top of the start page and of each endpoint is the button **Authorize**. A key that readers enter there is used by the forms of all endpoints, and the button then says that a key is entered. It doesn't check the key: whether it is right, the first answer shows.
+At the top of the start page and of each endpoint is the button **Authorize**. A key that readers enter there is used by the forms of all endpoints, and the button then says that a key is entered. It doesn't check the key: whether it is right, the first answer shows. If the key is for another server than the first, such as a test server, the forms start with that one.
 
 - **Remember on this device** is off at first. With it, the key is still there after the tab is closed. It is then in the browser's storage for your docs (`localStorage`), unencrypted, where anyone who uses that browser and every script on the same domain can read it. Keys of people who share a computer don't belong there.
-- **Sign out** removes all keys of this API, for every server, from the tab and from the device.
+- **Sign out** removes all keys of this API, for every server, from the tab and from the device. The languages of a site share their keys. Each [older version](versions.md) of the docs has its own.
 
 A key for one server is never sent to another one. The button is there with `playground: true`, when your file has a way to sign in that a browser can send.
 

@@ -83,6 +83,7 @@ fn Spec.endpoint(s: Spec, op: ApiOp, mut r: ApiReader) -> ApiEndpoint {
     let start = if server.contains("://") { server.clone() } else { "$SOME_HOST$server" }
     call.url = "$start$path"
     out.play.servers = servers.filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+    out.play.own = !s.items_at(op.node, "servers").is_empty() || !s.items_at(op.item, "servers").is_empty()
     out.play.some_server = start.clone()
     s.add_body(op, mut out, mut call, mut r)
     if !query.is_empty() { call.url = "${call.url}${if call.url.contains("?") { "&" } else { "?" }}${std.text.join(query, "&")}" }

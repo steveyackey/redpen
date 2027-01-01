@@ -254,6 +254,78 @@ for (const width of [320, 1280]) {
   check(`nothing of "Authorize" is cut off at ${width} px`, wide.every((it) => it <= 0), wide);
 }
 await browser.size(1280, 900);
+const keep = (where, pairs) => browser.run(`const it = {}; it[document.querySelector(".api-auth").dataset.api + " http://127.0.0.1:${own}"] = ${JSON.stringify(pairs)}; ${where}.setItem("redpen-api", JSON.stringify(it))`);
+const fresh = async (name) => { await browser.run(`sessionStorage.clear(); localStorage.clear()`); await (name ? visit(name) : top()); };
+
+// A key for a server that is not the first, here one that the reader typed.
+await fresh();
+await press(".api-authorize");
+await inAuth(".play-server", `http://127.0.0.1:${other}/allowed`);
+await inAuth(TOKEN, "typed-server");
+await press(".play-done");
+await visit("plain");
+await open();
+seen.length = 0;
+await send();
+check("a form starts with the server that has the key", seen.length === 1 && seen[0].port === other && seen[0].url.startsWith("/allowed/") && seen[0].headers.authorization === "Bearer typed-server", seen.map((it) => [it.port, it.url, it.headers.authorization]));
+
+// A key for the second way to sign in.
+await fresh("two-ways");
+await press(".api-authorize");
+await inAuth('[data-secret="key"]', "k1");
+await inAuth('[data-secret="inQuery"]', "k2");
+await press(".play-done");
+await open();
+seen.length = 0;
+await send();
+check("a form starts with the way to sign in that has its keys", seen[0]?.headers["x-key"] === "k1" && !seen[0].headers.authorization, seen[0]?.headers);
+
+// No server, as in a file that names none.
+await fresh();
+await press(".api-authorize");
+await inAuth(".play-server", "");
+await inAuth(TOKEN, "before-the-server");
+await press(".play-done");
+check("a key without a server is not taken, and the form stays open", (await label()) === "Authorize" && (await browser.run(`return document.querySelector(".api-auth").open`)) && !(await stored()).tab.includes("before"), await stored());
+await inAuth(".play-server", "http://127.0.0.1:1");
+await inAuth(".play-server", `http://127.0.0.1:${own}/v1`);
+check("while the server is typed, the key waits and is kept for no half address", (await fromAuth(TOKEN)) === "before-the-server" && !(await stored()).tab.includes("before"), await stored());
+await press(".play-done");
+check("with a server it is taken", (await label()) === "✓ Key entered" && await stored().then(({ tab }) => tab.includes(`:${own}`) && !tab.includes(":1\"")), await stored());
+
+// Two tabs: this one has a key of its own, another one remembers.
+await fresh();
+await keep("sessionStorage", [["token", "of-this-tab"]]);
+await keep("localStorage", [["token", "of-the-device"], ["key", "second"]]);
+await press(".api-authorize");
+check("the key of the tab shows, and not as remembered", (await fromAuth(TOKEN)) === "of-this-tab" && (await fromAuth(".play-lasts")) === false);
+await inAuth(TOKEN, "of-this-tab-2");
+check("changing it leaves the device alone", await stored().then(({ tab, device }) => tab.includes("of-this-tab-2") && device.includes("of-the-device") && device.includes("second") && !device.includes("of-this-tab")), await stored());
+await inAuth(".play-lasts", true);
+check("remembering it keeps what else is remembered", await stored().then(({ tab, device }) => !tab.includes("of-this-tab") && device.includes("of-this-tab-2") && device.includes("second")), await stored());
+
+// Cleared and typed again in a form, a remembered key is still remembered.
+await visit("plain");
+await open();
+await set(TOKEN, "");
+await set(TOKEN, "typed-again");
+check("a remembered key stays remembered when it is replaced", await stored().then(({ tab, device }) => device.includes("typed-again") && !tab.includes("typed-again")), await stored());
+
+// A storage that is full, and one that somebody else wrote into.
+await fresh();
+await press(".api-authorize");
+await inAuth(TOKEN, "old");
+await inAuth(".play-lasts", true);
+await browser.run(`const real = Storage.prototype.setItem; Storage.prototype.setItem = function (name, text) { if (this === localStorage && text.includes("longer")) throw new Error("full"); return real.call(this, name, text); }`);
+await inAuth(TOKEN, "longer-than-there-is-room");
+check("when the new key has no room on the device, the old one goes too", (await fromAuth(".play-lasts")) === false && await stored().then(({ tab, device }) => tab.includes("longer") && !device.includes("old")), await stored());
+for (const bad of ["5", "null", "{bad", '{"/docs/api/ x": null}', '{"/docs/api/ x": 5}', '{"/docs/api/ x": [1]}']) {
+  await browser.run(`sessionStorage.clear(); localStorage.setItem("redpen-api", ${JSON.stringify(bad)})`);
+  await visit("plain");
+  await press(".api-authorize");
+  await inAuth(TOKEN, "fine");
+  check(`${bad} on the device breaks nothing`, (await label()) === "✓ Key entered");
+}
 await browser.run(`sessionStorage.clear(); localStorage.clear()`);
 
 // ---- More than one way to sign in ------------------------------------------
