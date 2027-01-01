@@ -93,7 +93,7 @@ post_fields:
   await click(field("author", " input"));
   await type("King");
   await press(",");
-  await type(", Jr.");
+  await type(" Jr.");
   await press("Enter");
   await saved("bare", 'author: ["Ann Lee", "King, Jr."]');
   await click(field("author", ' [aria-label="Remove Ann Lee"]'));
@@ -116,7 +116,7 @@ post_fields:
   await click(field("topics_covered", " input"));
   await type("food");
   await press(",");
-  await type(", drink");
+  await type(" drink");
   await press("Enter");
   await saved("mood-b", 'topics_covered: [Music, "Food, drink"]');
   // Without choices, the writer decides about capitals, whatever others wrote.

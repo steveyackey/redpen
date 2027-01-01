@@ -7,7 +7,7 @@ import path from "node:path";
 import { sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
-const { redpen, work, failures, send, on, run, size, press, open, until, expect, click, row, button, settled, end } = await editorCheck("links", 1);
+const { redpen, work, failures, send, run, size, press, open, until, expect, click, row, button, settled, end } = await editorCheck("links", 1);
 const site = path.join(work, "site");
 const file = (name) => path.join(site, "content/docs", name);
 const read = (name) => fs.readFileSync(file(name), "utf8");
@@ -32,20 +32,18 @@ try {
   await settled("content/docs/target.md");
 
   // ---- Renaming a heading (LA1, LN1, LN2) -------------------------------------
-  const asked = [];
-  on("Network.requestWillBeSent", ({ request }) => { if (request.url.endsWith("/api/headings") && !JSON.parse(request.postData).dry) asked.push(request.url); });
-  await send("Network.enable", {});
+  await run('window.asked = 0; const plain = window.fetch; window.fetch = (url, more) => { if (String(url).endsWith("/api/headings") && !JSON.parse(more.body).dry) asked += 1; return plain(url, more); };');
   await caretAfter("Set up");
   for (const letter of " it") { await send("Input.insertText", { text: letter }); await sleep(20); }
   await soon("the heading is saved", () => read("target.md").includes("## Set up it"));
   await sleep(300);
   expect("the other page while the heading is typed", read("source.md"), source);
-  expect("requests while the heading is typed", asked.length, 0);
+  expect("requests while the heading is typed", await run("return asked"), 0);
   await press("ArrowDown", "ArrowDown", 40);
   await soon("the link follows", () => read("source.md") !== source);
   expect("the other page after the caret left", read("source.md"), source.replace("(target.md#set-up).", "(target.md#set-up-it)."));
   await sleep(300);
-  expect("changes for one heading", asked.length, 1);
+  expect("changes for one heading", await run("return asked"), 1);
   await click(button("Undo", "#toasts"));
   await soon("one Undo takes back the links and the heading", () => read("source.md") === source && read("target.md") === target);
 

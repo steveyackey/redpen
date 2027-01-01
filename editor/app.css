@@ -120,7 +120,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
   #tree .head:is(:hover, :focus-within) .group small:last-child, #tree .head:has(.options[aria-expanded="true"]) .group small:last-child { visibility: hidden; }
 }
 /* While a page or a section is dragged. */
-.arranging, .arranging * { cursor: grabbing !important; user-select: none; }
+.arranging, .arranging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
 .dragged { opacity: .4; }
 .into { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
 #tree .doors + section, #tree section + .doors { margin-top: .75rem; }
@@ -150,7 +150,7 @@ button.page:hover { background: var(--hover); }
 #selection small { display: block; }
 #selection .row { align-items: center; justify-content: space-between; padding-left: .5rem; }
 #selection .quiet { padding: 0 calc(.5rem - 1px); }
-label.page { cursor: pointer; user-select: none; }
+label.page { cursor: pointer; -webkit-user-select: none; user-select: none; }
 label.page input { flex: none; }
 #tree section > h2 { padding: .5rem; color: var(--muted); font-weight: 600; }
 

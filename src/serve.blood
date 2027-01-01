@@ -96,12 +96,23 @@ pub fn content_type_for(path: str) -> str {
     if ext == "ico" { return "image/x-icon" }
     if ext == "woff2" { return "font/woff2" }
     if ext == "woff" { return "font/woff" }
+    if ext == "mp4" || ext == "m4v" { return "video/mp4" }
+    if ext == "ogv" { return "video/ogg" }
+    if ext == "webm" { return "video/webm" }
+    if ext == "mov" { return "video/quicktime" }
+    if ext == "mp3" { return "audio/mpeg" }
+    if ext == "m4a" { return "audio/mp4" }
+    if ext == "ogg" || ext == "oga" || ext == "opus" { return "audio/ogg" }
+    if ext == "wav" { return "audio/wav" }
+    if ext == "vtt" { return "text/vtt; charset=utf-8" }
     if ext == "webmanifest" { return "application/manifest+json" }
     "application/octet-stream"
 }
 
 pub fn http_status_text(status: u16) -> str {
     if status == 200u16 { return "OK" }
+    if status == 206u16 { return "Partial Content" }
+    if status == 416u16 { return "Range Not Satisfiable" }
     if status == 301u16 { return "Moved Permanently" }
     if status == 303u16 { return "See Other" }
     if status == 401u16 { return "Unauthorized" }
@@ -191,6 +202,42 @@ priv fn reply_bytes(reply: Reply, head_only: bool) -> std.bytes.Bytes {
     out.push_str(head)
     if !head_only { out.push_bytes(reply.body) }
     out
+}
+
+/// The first byte and the one after the last that `Range: bytes=…` asks for, of a file with `size`
+/// bytes. `None` for what can be answered with the whole file. An empty part means there is no such one.
+pub fn asked_range(range: str, size: u64) -> Option<(u64, u64)> {
+    if !range.starts_with("bytes=") || range.contains(",") { return .None }
+    let part = range["bytes=".len()..range.len()].trim()
+    let dash = part.find("-") catch { std.NotFound { .. } => return .None }
+    let first = part[0..dash].trim()
+    let last = part[dash + 1u64..part.len()].trim()
+    if first.is_empty() {
+        let count = (std.num.parse_u64(last) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None })
+        return .Some((size - std.num.min(count, size), size))
+    }
+    let start = (std.num.parse_u64(first) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None })
+    let end = if last.is_empty() { size } else { (std.num.parse_u64(last) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }) }
+    if !last.is_empty() {
+        if end < start { return .None }
+        end = if end >= size { size } else { end + 1u64 }
+    }
+    if start >= size { .Some((size, size)) } else { .Some((start, end)) }
+}
+
+/// Only the part of a video or a sound that the request asks for. Safari plays none from a server that
+/// can't do this, and no browser can jump to a place in one.
+priv fn with_range(move reply: Reply, head: str) -> Reply {
+    if reply.status != 200u16 || !(reply.content_type.starts_with("video/") || reply.content_type.starts_with("audio/")) { return reply }
+    reply.headers = "Accept-Ranges: bytes\r\n${reply.headers}"
+    let size = reply.body.len()
+    let .Some((start, end)) = asked_range(header_value(head, "range"), size) else { return reply }
+    reply.headers = if start == end { "Content-Range: bytes */$size\r\n${reply.headers}" } else { "Content-Range: bytes $start-${end - 1u64}/$size\r\n${reply.headers}" }
+    reply.status = if start == end { 416u16 } else { 206u16 }
+    let part: Vec<u8> = Vec.with_capacity(end - start)
+    part.push_bytes(reply.body[start..end])
+    reply.body = part
+    reply
 }
 
 /// `Location` for a directory request without its trailing slash: the path is
@@ -569,7 +616,7 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
     if source.files is .Some(root) {
         let reply = files_reply(root, path, rel, target)?
         if reply.status == 404u16 { reply = rule_reply(source, path) ?? reply }
-        return (reply_bytes(reply, head_only), false)
+        return (reply_bytes(if head_only { reply } else { with_range(move reply, head) }, head_only), false)
     }
     let now = "$boot-${source.site.version}"
     if path == LIVE_VERSION_PATH { return (reply_bytes(text_reply(200u16, "text/plain; charset=utf-8", now), head_only), false) }
@@ -594,7 +641,7 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
     }
     // In a frame, a page of the site is a stranger to the editor: its scripts could write files otherwise.
     if source.editing && header_value(head, "sec-fetch-dest") == "iframe" { reply.headers = "Content-Security-Policy: sandbox allow-scripts\r\n${reply.headers}" }
-    (reply_bytes(reply, head_only), false)
+    (reply_bytes(if head_only { reply } else { with_range(move reply, head) }, head_only), false)
 }
 
 /// The terminal shows no token while only this computer is served, so show it once it is needed.

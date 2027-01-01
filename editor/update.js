@@ -98,7 +98,7 @@ async function updateDialog() {
     }
     view.contentWindow.scrollTo(0, top);
     // A link would leave the two builds.
-    view.contentDocument.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); }, true);
+    linksLeadNowhere(view.contentDocument);
   };
   const update = h('button', { className: 'primary', onclick: async () => {
     update.disabled = true;

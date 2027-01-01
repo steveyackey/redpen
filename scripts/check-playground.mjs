@@ -56,7 +56,7 @@ for (let i = 0; i < 100; i += 1) { try { await fetch(home); break; } catch { awa
 const browser = await openBrowser({ work, start });
 const asked = [];
 await browser.send("Network.enable");
-browser.on("Network.requestWillBeSent", ({ request }) => { if (!request.url.includes("/_redpen/")) asked.push(request.url); });
+browser.on("Network.requestWillBeSent", ({ request }) => { if (!/\/_redpen\/|\/favicon\.svg$/.test(request.url)) asked.push(request.url); });
 await browser.size(1280, 900);
 const visit = async (name) => {
   await browser.send("Page.navigate", { url: `${home}/docs/api/${name}/` });

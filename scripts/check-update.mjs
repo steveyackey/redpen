@@ -67,6 +67,8 @@ try {
   const there = await run(`return ${frame}.location.href`);
   await run(`${frame}.querySelector("a[href^='/']").click(); return 1`);
   await sleep(500);
+  await run(`const link = ${frame}.querySelector("a[href^='/']"); link.target = "_self"; document.querySelector("#dialog iframe").onload(); link.click(); return 1`);
+  await sleep(500);
   expect("a link stays here", await run(`return ${frame}.location.href`), there);
   // The search box of the page sends a form, and the page after it would be one of the live site.
   await run('const list = document.querySelector("#dialog select"); list.value = "/search/"; list.dispatchEvent(new Event("change")); return 1');
