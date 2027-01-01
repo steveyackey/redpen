@@ -425,14 +425,18 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, si
     if sizes {
         let known: Map<str, Option<(u64, u64)>> = Map.new()
         let static_dir = "$root/${cfg.static_dir}"
-        size_images(mut posts, static_dir, at, mut known, mut sized, mut shown)
-        size_images(mut pages, static_dir, at, mut known, mut sized, mut shown)
-        size_images(mut docs, static_dir, at, mut known, mut sized, mut shown)
+        size_images(mut posts, static_dir, at, mut known, mut sized)
+        size_images(mut pages, static_dir, at, mut known, mut sized)
+        size_images(mut docs, static_dir, at, mut known, mut sized)
         for i in 0..translations.len() {
             let own: Set<str> = Set.new()
-            size_images(mut translations[i], static_dir, at, mut known, mut own, mut shown)
+            size_images(mut translations[i], static_dir, at, mut known, mut own)
             sized_there.push(own)
         }
+    }
+    if sizes && cfg.phone_images {
+        for docs in [posts.view_of(), pages.view_of(), docs.view_of()] { shown_images(docs, at, mut shown) }
+        for docs in translations { shown_images(docs, at, mut shown) }
     }
     let b = derive_site(cfg, ts, posts, pages, docs)
     b.apis = apis

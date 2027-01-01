@@ -44,7 +44,7 @@ test "phone images: a wide JPEG gets two copies, and wider screens keep the file
         assert copies.len() == 2u64
         let (large, small) = (copies[0].clone(), copies[1].clone())
         assert large.starts_with("_assets/my-cat-1320.") && small.starts_with("_assets/my-cat-828.")
-        assert ph_page("/s")?.contains("<img src=\"/images/My%20Cat.jpg\" srcset=\"/$small 828w, /$large 1320w, /images/My%20Cat.jpg 1600w\" sizes=\"(max-width: 640px) 100vw, 1600px\" alt=\"A cat\" width=\"1600\" height=\"48\" />")
+        assert ph_page("/s")?.contains("<img src=\"/images/My%20Cat.jpg\" alt=\"A cat\" width=\"1600\" height=\"48\" srcset=\"/$small 828w, /$large 1320w, /images/My%20Cat.jpg 1600w\" sizes=\"(max-width: 640px) 100vw, 1600px\" />")
         assert ph_page("/s")?.contains("<img src=\"/images/small.jpg\" alt=\"Small\" width=\"800\" height=\"48\" />")
         for (rel, w, h) in [(small.clone(), 828u32, 25u32), (large.clone(), 1320u32, 40u32)] {
             let d = std.sys.Fs.read("/s/public/$rel")?
@@ -223,7 +223,7 @@ test "phone images: only what redpen adds is new in a page, across seeds (N1, N7
     phones.insert("i/b.png", PhoneImage { width: 1600u64, copies: [(828u64, "/_assets/b-828.0123456789.webp"), (1320u64, "/_assets/b-1320.0123456789.webp")], pictured: true })
     let offered: Map<str, str> = Map.new()
     offered.insert("/i/b.png", "<source srcset=\"/i/b.webp\" type=\"image/webp\">")
-    let parts: Vec<str> = ["<p>x</p>", "<img src=\"/i/a.jpg\" alt=\"x > y\" width=\"9\" height=\"9\">", "<img src=\"/i/b.png\" width=\"9\" height=\"9\" />", "<img src=\"/i/a.jpg\" srcset=\"/z.jpg 2x\">", "<img sizes=\"10px\" src=\"/i/a.jpg\">", "<picture><source srcset=\"/z.avif\"><img src=\"/i/a.jpg\"></picture>", "<pre><code><img src=\"/i/a.jpg\" width=\"9\" height=\"9\"></code></pre>", "<!-- <img src=\"/i/a.jpg\"> -->", "<img alt=\"\" src=\"../i/a.jpg?x=1&amp;y=2\" width=\"9\" height=\"9\">", "<img src=\"/i/c.jpg\">", "<img src=\"https://z.y/i/a.jpg\">", "<img src='/i/a.jpg'>", "<img src=\"/i/a.jpg", "&lt;img src=\"/i/a.jpg\"&gt;"]
+    let parts: Vec<str> = ["<p>x</p>", "<img src=\"/i/a.jpg\" alt=\"x > y\" width=\"9\" height=\"9\">", "<img src=\"/i/b.png\" width=\"9\" height=\"9\" />", "<img src=\"/i/a.jpg\" srcset=\"/z.jpg 2x\">", "<img sizes=\"10px\" src=\"/i/a.jpg\">", "<picture><source srcset=\"/z.avif\"><img src=\"/i/a.jpg\"></picture>", "<pre><code><img src=\"/i/a.jpg\" width=\"9\" height=\"9\"></code></pre>", "<!-- <img src=\"/i/a.jpg\"> -->", "<img alt=\"\" src=\"../i/a.jpg?x=1&amp;y=2\" width=\"9\" height=\"9\">", "<img src=\"/i/c.jpg\">", "<img src=\"https://z.y/i/a.jpg\">", "<img src=\"/i/a.jpg", "&lt;img src=\"/i/a.jpg\"&gt;"]
     for own in ["srcset=\"/z.jpg 2x\"", "SRCSET=\"/z.jpg 2x\"", "sizes=\"50vw\"", "class=\"pano\"", "id=\"swap\"", "style=\"max-width:none\"", "data-dark=\"/z.jpg\""] { for gap in [" ", "\n", "\t"] { parts.push("<img src=\"/i/a.jpg\"$gap$own width=\"9\" height=\"9\">") } }
     parts.push("<img src=\"/i/a.jpg\" height=\"9\">")
     parts.push("<img src=\"/i/b.png\" class=\"x\">")
@@ -259,6 +259,25 @@ test "phone images: only images that offer copies get them made (A1, A3)" {
     }
 }
 
+test "phone images: what gets copies and what offers them is the same, however it is written (A1, A3)" {
+    let png = image.png_encode(ph_photo(1600u32, 40u32, 7u64))?
+    let webp = image.webp_encode(ph_photo(1600u32, 40u32, 7u64))?
+    for body in ["<img src='/a.png' alt='x'>", "<img alt=\"x\"\nsrc=\"/a.png\">", "<img SRC=\"/a.png\" alt=\"x\">", "<img src=/a.png alt=x>", "![x](../a.png)", "![x](/a.png)", "<img src=\"/a.png\" alt=\"x\" width=\"50%\"/>"] {
+        for offered in [false, true] {
+            provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+                ph_site("/s", "", body, [("a.png", png.clone())])?
+                if offered { write_file_vec("/s/static", "a.webp", webp.clone())? }
+                let _ = build_site("/s", .None, false)?
+                let html = ph_page("/s")?
+                let copies = ph_copies("/s")
+                assert copies.len() == 2u64
+                for rel in copies { assert std.text.count(html, "/$rel ") == 1u64 }
+                assert audit_site("/s/public", true, false, "", "https://x.y")?.problems.is_empty()
+            }
+        }
+    }
+}
+
 test "phone images: a page that loads an image ahead loads no second file (N6)" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         ph_site("/s", "", "![A](/a.jpg) ![B](/b.jpg)", [("a.jpg", ph_jpeg(1600u32, 40u32)?), ("b.jpg", ph_jpeg(1600u32, 48u32)?)])?
@@ -266,7 +285,7 @@ test "phone images: a page that loads an image ahead loads no second file (N6)" 
             write_text_file("/s", "templates/partials/custom-head.html", link)?
             let _ = build_site("/s", .None, false)?
             let html = ph_page("/s")?
-            assert html.contains("<img src=\"/a.jpg\" alt=\"A\"") && html.contains("<img src=\"/b.jpg\" srcset=")
+            assert html.contains("<img src=\"/a.jpg\" alt=\"A\"") && html.contains("<img src=\"/b.jpg\" alt=\"B\" width=\"1600\" height=\"48\" srcset=")
         }
     }
 }
@@ -296,7 +315,7 @@ test "phone images: the large picture of a home page gets copies too (A1)" {
         ph_site("/s", "", "Words.", [("hero.jpg", ph_jpeg(1600u32, 40u32)?)])?
         write_text_file("/s", "content/pages/index.md", "---\ntitle: Home\nhero:\n  title: Hello\n  image: /hero.jpg\n---\n")?
         let _ = build_site("/s", .None, false)?
-        assert ph_page("/s", "index.html")?.contains("<img class=\"hero-image\" src=\"/hero.jpg\" srcset=\"/_assets/hero-828.")
+        assert ph_page("/s", "index.html")?.contains("<img class=\"hero-image\" src=\"/hero.jpg\" alt=\"\" srcset=\"/_assets/hero-828.")
     }
 }
 

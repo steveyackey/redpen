@@ -140,7 +140,7 @@ A phone doesn't need the file that a large screen needs. So `redpen build` makes
 
 - The copies are only in the output, in `/_assets/`, and never in your `static/` folder. Git stays as small as it is, as long as you don't commit the output folder (`public/`).
 - Screens wider than 640 pixels load the original, as before. Only a browser that is zoomed out may take a copy, where it shows as many details.
-- A build into the same output folder uses the copies that are there, so only new images take time: about a hundredth of a second each.
+- A build into the same output folder uses the copies that are there, so only new or changed images take time: about a hundredth of a second each.
 - This covers JPEG, PNG, and WebP files wider than 828 pixels in your content, and the `hero` image of a home page. A PNG with a `.webp` or `.avif` file next to it gets copies from 1320 pixels on.
 - A copy that isn't at least a tenth smaller than the file it stands in for is left out.
 

@@ -58,10 +58,10 @@ priv fn tag_end(html: str, start: u64) -> u64 {
     html.len()
 }
 
-/// Whether what comes after `before` is inside a `<picture>`.
-priv fn ends_in_picture(before: str) -> bool {
-    let open = before.rfind("<picture") ?? return false
-    !before[open..before.len()].contains("</picture")
+/// Whether a `<picture>` is open after `part` of a page, when `open` says so for what comes before it.
+priv fn picture_open(part: str, open: bool) -> bool {
+    let last = part.rfind("<picture") ?? return open && !part.contains("</picture")
+    !part[last..part.len()].contains("</picture")
 }
 
 /// `html` with each plain `<img>` that has smaller copies wrapped in a `<picture>` offering them. `phones`
@@ -72,6 +72,9 @@ priv fn with_pictures(move html: str, sources: Map<str, str>, phones: Map<str, P
     let out = ""
     let done: u64 = 0u64
     let at: u64 = 0u64
+    // Up to where `inside` knows of every `<picture>`.
+    let read: u64 = 0u64
+    let inside = false
     let code = code_parts(html)
     while find_from(html, at, "<img ") is .Some(start) {
         at = past_code(code, start)
@@ -79,24 +82,22 @@ priv fn with_pictures(move html: str, sources: Map<str, str>, phones: Map<str, P
         let end = tag_end(html, start)
         let tag = html[start..end].clone()
         at = end
-        let before = html[done..start].clone()
-        if ends_in_picture(before) || tag.contains(" srcset=") { continue }
-        let from = find_from(tag, 0u64, " src=\"") ?? tag.len()
-        if from == tag.len() { continue }
-        let to = find_from(tag, from + 6u64, "\"") ?? tag.len()
-        let src = tag[from + 6u64..to].clone()
+        inside = picture_open(html[read..start], inside)
+        read = start
+        if inside || tag.contains(" srcset=") { continue }
         let phone: Option<PhoneImage> = if phones.is_empty() { .None } else {
-            let file = image_file(decode_entities(src).trim().clone(), page.rel, page.at)
-            if ahead.contains(file) || !phones.contains(file) || !takes_copies(audit_parse_tag(tag, 0u64)) { .None } else { phones.lookup(file) }
+            let file = copied_file(audit_parse_tag(tag, 0u64), page.rel, page.at)
+            if file.is_empty() || ahead.contains(file) { .None } else { phones.lookup(file) }
         }
-        if sources.get_view(src) is .Some(tags) {
-            let first = if phone is .Some(p) && p.pictured { p.source() } else { "" }
-            out.push("$before<picture>$first$tags$tag</picture>")
-            done = end
-        } else if phone is .Some(p) && !p.pictured && to < tag.len() && !src.trim().ends_with(",") {
-            out.push("$before${tag[0..to + 1u64]}${p.attributes(src)}${tag[to + 1u64..tag.len()]}")
-            done = end
-        }
+        let from = find_from(tag, 0u64, " src=\"") ?? tag.len()
+        let to = if from == tag.len() { from } else { find_from(tag, from + 6u64, "\"") ?? tag.len() }
+        let tags = if from + 6u64 > to { "" } else { sources.lookup(tag[from + 6u64..to].clone()) ?? "" }
+        if phone is .Some(p) && p.pictured { tags = "${p.source()}$tags" }
+        let shown = if phone is .Some(p) && !p.pictured { p.image(tag) } else { tag.clone() }
+        if tags.is_empty() && shown == tag { continue }
+        out.push(html[done..start])
+        out.push(if tags.is_empty() { shown } else { "<picture>$tags$shown</picture>" })
+        done = end
     }
     if done == 0u64 { return html }
     out.push(html[done..html.len()])
@@ -221,16 +222,14 @@ const MAX_SIDE: u64 = 1_000_000
 
 priv fn in_proportion(n: u64, to: u64, from: u64) -> u64 { std.num.max(1u64, (n * to + from / 2u64) / from) }
 
-/// Put sizes on the images in the text of `docs`, note the pages that got some in `sized`, and the images that may get copies for phones in `shown`.
-priv fn size_images(mut docs: Vec<Doc>, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>, mut sized: Set<str>, mut shown: Set<str>) needs { std.sys.Fs } {
+/// Put sizes on the images in the text of `docs`, and note the pages that got some in `sized`.
+priv fn size_images(mut docs: Vec<Doc>, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>, mut sized: Set<str>) needs { std.sys.Fs } {
     for i in 0..docs.len() {
         if with_sizes(docs[i].html, docs[i].output_path, static_dir, at, mut known) is .Some(html) {
             docs[i].html = html.clone()
             sized.insert(docs[i].output_path.clone())
         }
-        copied_images(docs[i].html, docs[i].output_path, at, mut shown)
     }
-    hero_images(docs, at, mut shown)
 }
 
 /// `html` with the rule that keeps the shape of its images at the start of the head.
