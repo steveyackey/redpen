@@ -244,22 +244,39 @@ priv fn is_decimal_integer(s: str) -> bool {
 
 priv const BOM: str = "\u{feff}"
 
-/// Characters without a width, as long as U+FEFF. The first is what Unicode has for the middle of a text in its place.
-priv const BOM_STAND_INS: [str; 5] = ["\u{2060}", "\u{2061}", "\u{2062}", "\u{2063}", "\u{2064}"]
+/// Characters without a width, as long as U+FEFF, and their numbers. The first is what Unicode has in its place for the
+/// middle of a text.
+priv const BOM_STAND_INS: [(str, str); 5] = [("\u{2060}", "2060"), ("\u{2061}", "2061"), ("\u{2062}", "2062"), ("\u{2063}", "2063"), ("\u{2064}", "2064")]
+
+/// `text` with `mark` for each U+FEFF, but not at the start of a line: there it marks the encoding, which `yaml` skips
+/// before the first key and refuses after it. Else `\u{feff}draft: true` would be a field that nobody knows.
+priv fn without_bom(text: str, mark: str) -> str {
+    let out = ""
+    let first = true
+    let starts = true
+    for part in text.split(BOM) {
+        if !first {
+            out.push(if starts { BOM } else { mark })
+        }
+        first = false
+        starts = (starts && part.is_empty()) || part.ends_with("\n") || part.ends_with("\r")
+        out.push(part)
+    }
+    out
+}
 
 /// Every YAML file is read here. `yaml` refuses U+FEFF outside quotes since Blood 0.0.29, but pasted text brings it along
-/// unseen, and sites with it have always built. So where that stops a file, another character stands in for it, and comes
-/// back as the second value. Places in the file stay the same.
+/// unseen, and sites with it have always built. So where that stops a file, another character stands in for it, which is
+/// the second value: whoever reads a text from the file puts U+FEFF back. Places in the file stay the same.
 priv fn read_yaml(text: str, options: yaml.Options = yaml.Options {}) -> (yaml.Doc, str) fails { yaml.Error } {
     match try yaml.Doc.parse(text, options) {
         .Ok(doc) => return (doc, ""),
         .Err(e) => {
-            // One at the start marks the encoding, and stays.
-            let from: u64 = if text.starts_with(BOM) { BOM.len() } else { 0 }
-            if !text[from..text.len()].contains(BOM) { fail e }
-            for mark in BOM_STAND_INS {
-                if text.contains(mark) { continue }
-                return (yaml.Doc.parse("${text[0..from]}${text[from..text.len()].clone().replace(BOM, mark)}", options)?, mark.clone())
+            if text.contains(BOM) {
+                // A file can also have the character as an escape, such as `\u2060`.
+                for (mark, number) in BOM_STAND_INS {
+                    if !text.contains(mark) && !text.contains(number) { return (yaml.Doc.parse(without_bom(text, mark), options)?, mark.clone()) }
+                }
             }
             fail e
         },

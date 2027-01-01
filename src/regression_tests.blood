@@ -488,6 +488,25 @@ test "yaml: U+FEFF inside a file, which Blood 0.0.29 began to refuse, is read as
     assert yaml_scalar(.Str("My\u{feff} page"), false) == "\"My\u{feff} page\""
     let problems: Vec<str> = Vec.new()
     assert read_versions("title: a\u{feff}b\ndocs_versions: [1.10, 1.9]\n", mut problems)? == ["1.10", "1.9"]
-    let spec = "openapi: 3.1.0\ninfo:\n  title: T\n  version: '1'\n  description: |\n    a\u{feff}b\npaths: {}\n"
-    assert read_spec(spec) is .Ok(_)
+    // An escape of the character that would stand in is not taken for U+FEFF.
+    assert value_str_or(parse_yaml_value("a: x\u{feff}\nb: \"y\\u2060\"\n")?, "b", "") == "y\u{2060}"
+}
+
+priv fn yaml_or_line(text: str) -> str { try { value_json(parse_yaml_value(text)?) } catch { yaml.Error { line, .. } => "line $line" } }
+
+test "yaml: U+FEFF at the start of a line never hides a field" {
+    // After a key it stops the file, also beside others that are fine. Else this draft would go online.
+    for text in ["title: A\n\u{feff}draft: true\n", "title: A\u{feff}b\n\u{feff}draft: true\n", "title: A\r\n\u{feff}\u{feff}draft: true\r\n"] { std.test.assert_eq(text, yaml_or_line(text), "line 2") }
+    // Before the first key it is skipped.
+    for start in ["# c\n\u{feff}", "\n\u{feff}", "\u{feff}\u{feff}"] { std.test.assert_eq(start, yaml_or_line("${start}title: A\nd: a\u{feff}b\n"), yaml_or_line("title: A\nd: \"a\u{feff}b\"\n")) }
+}
+
+test "openapi: U+FEFF inside a file stays in its texts and addresses" {
+    let .Ok(s) = read_spec("openapi: 3.1.0\ninfo:\n  title: T\n  version: '1'\n  description: |\n    a\u{feff}b\npaths:\n  /a\u{feff}b:\n    get:\n      summary: S\u{feff}um\n      responses: {'200': {description: ok}}\n") else { assert false; return }
+    let .Some(info) = s.at(s.root, "info") else { assert false; return }
+    assert s.text(info, "description") == "a\u{feff}b"
+    let .Some(paths) = s.at(s.root, "paths") else { assert false; return }
+    let .Some(path) = s.at(paths, "/a\u{feff}b") else { assert false; return }
+    let .Some(get) = s.at(path, "get") else { assert false; return }
+    assert s.text(get, "summary") == "S\u{feff}um" && s.pairs(paths)[0].0 == "/a\u{feff}b"
 }
