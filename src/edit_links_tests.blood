@@ -63,7 +63,9 @@ test "edit links: with any file name, the link names the file, across seeds" (se
     let state = seed
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         elk_site("/s", "edit_url: $ELK_BASE")?
-        let name = "a${prop_string(mut state, 10u64, "abc %#?&'()+=,;@~.")}éz"
+        // Windows has no file names with a question mark.
+        assert encode_file_path("a?b.md") == "a%3Fb.md"
+        let name = "a${prop_string(mut state, 10u64, "abc %#&'()+=,;@~.")}éz"
         pv_write("/s", "docs/$name.md", "title: Odd\nurl: /docs/odd/", "Text.")?
         let _ = build_site("/s", .None, false)?
         let link = elk_link("/s", "docs/odd")?
