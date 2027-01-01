@@ -111,6 +111,10 @@ for (const { name, text } of functions) {
 
 redpen doesn't delete a page that the script no longer writes. Let the script empty a folder of its own first if pages can go away.
 
+## Interactive components
+
+A hook can also write templates. [Components written in Blood](blood-components.md) uses this for calculators and the like, and is experimental.
+
 ## Diagrams
 
 Any program that writes an image can make one from text. This one is Graphviz:

@@ -12,6 +12,8 @@ struct ApiPlace {
     ui: Map<str, str>
     /// Whether endpoints have a form to try them.
     play: bool
+    /// The languages of the example requests.
+    languages: Vec<str>
 }
 
 /// A page as the build needs it.
@@ -26,7 +28,7 @@ struct ApiPage {
 const LEAD_LEN: u64 = 160
 
 // The rules after the layer have to win over the theme's rules for `.prose`, which are in no layer.
-const API_STYLE: str = "<style>@layer redpen{.api{display:grid;gap:2rem}.api>*{min-width:0}.api-fields{margin:0 0 1.5rem}.api-fields>div{padding:.75rem 0;border-top:1px solid var(--border,currentColor)}.api-fields dt{overflow-wrap:anywhere}.api-fields dt>:not(:first-child){margin-inline-start:.375rem}.api-fields dt span,.api-fields dd small{color:var(--muted,inherit);font-size:.875em}.api-fields dt em{color:var(--warn,inherit);font-size:.875em;font-style:normal}.api-fields dd{margin:.25rem 0 0;font-size:.9375em}.api-fields dd:empty{display:none}.api-fields details summary{min-height:1.5rem;color:var(--accent,inherit);cursor:pointer}.api-fields details>.api-fields{margin:.25rem 0 0;padding-inline-start:.875rem;border-inline-start:1px solid var(--border,currentColor)}.api-line{overflow-wrap:anywhere}.api-method{display:inline-block;padding:.125rem .5rem;border-radius:.25rem;background:var(--accent-soft,transparent);color:var(--accent,inherit);font:600 .75rem/1.5 var(--mono,monospace);vertical-align:.0625rem}.api-list .api-method,.docs-nav .api-method{min-width:4.25em;box-sizing:border-box;margin-inline-end:.375rem;text-align:center}.docs-nav .api-method{min-width:3.5em;vertical-align:.125em;padding:0 .25rem;font-size:.625rem}.api-list small{display:block;color:var(--muted,inherit);overflow-wrap:anywhere}.api-ok{color:var(--tip,inherit)}.api-bad{color:var(--danger,inherit)}.api-side pre{max-height:32rem;overflow:auto}@media(min-width:75rem){.api{grid-template-columns:minmax(0,1fr) minmax(0,24rem)}.api-side{position:sticky;top:5rem;align-self:start}}}.api-list.api-list{margin:0 0 1.5rem;padding:0;list-style:none}.api-list.api-list>li{margin:0;padding:.5rem 0;border-top:1px solid var(--border,currentColor)}.api-fields.api-fields dd>*{margin:.25rem 0}.docs-main:has(.api)>*{max-width:none}</style>"
+const API_STYLE: str = "<style>@layer redpen{.api{display:grid;gap:2rem}.api>*{min-width:0}.api-fields{margin:0 0 1.5rem}.api-fields>div{padding:.75rem 0;border-top:1px solid var(--border,currentColor)}.api-fields dt{overflow-wrap:anywhere}.api-fields dt>:not(:first-child){margin-inline-start:.375rem}.api-fields dt span,.api-fields dd small{color:var(--muted,inherit);font-size:.875em}.api-fields dt em{color:var(--warn,inherit);font-size:.875em;font-style:normal}.api-fields dd{margin:.25rem 0 0;font-size:.9375em}.api-fields dd:empty{display:none}.api-fields details summary{min-height:1.5rem;color:var(--accent,inherit);cursor:pointer}.api-fields details>.api-fields{margin:.25rem 0 0;padding-inline-start:.875rem;border-inline-start:1px solid var(--border,currentColor)}.api-line{overflow-wrap:anywhere}.api-method{display:inline-block;padding:.125rem .5rem;border-radius:.25rem;background:var(--accent-soft,transparent);color:var(--accent,inherit);font:600 .75rem/1.5 var(--mono,monospace);vertical-align:.0625rem}.api-list .api-method,.docs-nav .api-method{min-width:4.25em;box-sizing:border-box;margin-inline-end:.375rem;text-align:center}.docs-nav .api-method{min-width:3.5em;vertical-align:.125em;padding:0 .25rem;font-size:.625rem}.api-list small{display:block;color:var(--muted,inherit);overflow-wrap:anywhere}.api-ok{color:var(--tip,inherit)}.api-bad{color:var(--danger,inherit)}.api-side pre{max-height:32rem;overflow:auto;tab-size:4}.api-side .tab>label{padding:0 .5rem;font-size:.875rem}@media(min-width:75rem){.api{grid-template-columns:minmax(0,1fr) minmax(0,24rem)}.api-side{position:sticky;top:5rem;align-self:start}}}.api-list.api-list{margin:0 0 1.5rem;padding:0;list-style:none}.api-list.api-list>li{margin:0;padding:.5rem 0;border-top:1px solid var(--border,currentColor)}.api-fields.api-fields dd>*{margin:.25rem 0}.docs-main:has(.api)>*{max-width:none}</style>"
 
 /// `html` with the style of API pages at the start of its head when it has any of their parts.
 priv fn with_api_style(move html: str) -> str {
@@ -43,7 +45,7 @@ priv fn api_place(s: Spec, base: str, ui: Map<str, str>) -> ApiPlace {
         let id = s.text(op.node, "operationId")
         for key in ["#operation/$id", "#tag/${s.groups[op.group].name}/operation/$id"] { if !id.is_empty() { links.insert(key.clone(), "$base${op.slug}/") } }
     }
-    ApiPlace { base: base.clone(), links: links, ui: if ui.is_empty() { english_words() } else { ui.clone() }, play: false }
+    ApiPlace { base: base.clone(), links: links, ui: if ui.is_empty() { english_words() } else { ui.clone() }, play: false, languages: Vec.new() }
 }
 
 fn ApiPlace.word(p: ApiPlace, key: str) -> str { escape_html(ui_word(p.ui, key)) }
@@ -59,10 +61,10 @@ priv fn method_badge(method: str) -> str { "<span class=\"api-method\">${escape_
 
 priv fn short_method(method: str) -> str { if method == "DELETE" { "DEL" } else if method == "OPTIONS" { "OPT" } else { truncate_text(method, 12u64) } }
 
-/// One block of code, or tabs when there are more.
-priv fn code_tabs(label: str, blocks: Vec<ApiSample>) -> str {
+/// One block of code, or tabs when there are more. `kind` is a class for the group, which `client/api.js` knows requests by.
+priv fn code_tabs(label: str, blocks: Vec<ApiSample>, kind: str) -> str {
     if blocks.is_empty() { return "" }
-    let out = "<div class=\"tabs\" role=\"group\" aria-label=\"$label\">${TABS_NOTE}0-->"
+    let out = "<div class=\"tabs$kind\" role=\"group\" aria-label=\"$label\">${TABS_NOTE}0-->"
     for b in blocks { out.push("<div class=\"tab\">${TAB_NOTE}1--><label>${escape_html(b.title)}</label><div class=\"tab-panel\">${code_block(b.lang, b.code)}</div></div>") }
     out.push("${TABS_END_NOTE}0--></div>\n")
     out
@@ -206,11 +208,13 @@ fn Spec.endpoint_page(s: Spec, op: ApiOp, p: ApiPlace, mut r: ApiReader) -> ApiP
     let play = p.play && !op.hook
     let answers: Vec<ApiSample> = Vec.new()
     for a in e.answers { if !a.example.is_empty() && answers.len() < 6u64 { answers.push(ApiSample { title: a.code.clone(), lang: a.lang.clone(), code: a.example.clone() }) } }
-    if !e.samples.is_empty() || !answers.is_empty() {
-        page.html.push("<div class=\"api-side\">\n${if play { p.play_button(op) } else { "" }}${code_tabs(p.word("api_request"), e.samples)}${code_tabs(p.word("api_response"), answers)}</div>")
-        if !e.samples.is_empty() {
+    // What the file has goes before what redpen can write.
+    let samples = if e.samples.is_empty() && !op.hook { call_samples(e.call, p.languages) } else { e.samples.clone() }
+    if !samples.is_empty() || !answers.is_empty() {
+        page.html.push("<div class=\"api-side\">\n${if play { p.play_button(op) } else { "" }}${code_tabs(p.word("api_request"), samples, if samples.len() > 1u64 { " api-code" } else { "" })}${code_tabs(p.word("api_response"), answers, "")}</div>")
+        if !samples.is_empty() {
             page.markdown.push("## ${ui_word(p.ui, "api_example")}\n\n")
-            page.markdown.push(code_fenced(e.samples[0].lang, e.samples[0].code))
+            page.markdown.push(code_fenced(samples[0].lang, samples[0].code))
         }
         for a in answers { page.markdown.push("${a.title}:\n\n${code_fenced(a.lang, a.code)}") }
     }
@@ -298,7 +302,7 @@ fn Spec.type_page(s: Spec, name: str, p: ApiPlace, mut r: ApiReader) -> ApiPage 
     }
     page.html.push("</div>")
     if !example.is_empty() {
-        page.html.push("<div class=\"api-side\">\n${code_tabs(p.word("api_example"), [ApiSample { title: ui_word(p.ui, "api_example"), lang: "json", code: example.clone() }])}</div>")
+        page.html.push("<div class=\"api-side\">\n${code_tabs(p.word("api_example"), [ApiSample { title: ui_word(p.ui, "api_example"), lang: "json", code: example.clone() }], "")}</div>")
         page.markdown.push("## ${ui_word(p.ui, "api_example")}\n\n${code_fenced("json", example)}")
     }
     page.html.push("</div>\n")

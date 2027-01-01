@@ -19,6 +19,12 @@ priv fn code_language(name: str) -> str {
     ""
 }
 
+/// All names of the language `name`, with spaces between them, or nothing.
+priv fn code_names_of(name: str) -> str {
+    for entry in "$PACKAGE_NAMES|$CODE_NAMES".split("|") { if entry[0u64..entry.find(" ") ?? entry.len()] == name { return entry.clone() } }
+    ""
+}
+
 /// Every name that gives a code block colors. The first names of `code_languages` are the ones to offer.
 priv fn code_names() -> Vec<str> {
     let out: Vec<str> = Vec.new()

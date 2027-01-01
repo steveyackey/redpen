@@ -292,7 +292,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     i = if k < n { k + 1 } else { n }
                 }
             } else {
-                if from_static { links.push(attr_text(tag, "src")) } else if !allow_search_script && !(page_script && is_page_script_at(html, lt, at, own)) && !(html.matches_at(lt, play_tag(at)) && html.contains(PLAY_START)) {
+                if from_static { links.push(attr_text(tag, "src")) } else if !allow_search_script && !(page_script && is_page_script_at(html, lt, at, own)) && !(html.matches_at(lt, play_tag(at)) && html.contains(PLAY_START)) && !(html.matches_at(lt, api_script_tag(at)) && wants_api_script(html, page_script)) {
                     let src = attr_text(tag, "src")
                     // In an SVG, `src` means nothing: the code inside the tag or an `href` runs.
                     let code = html[i..std.num.min(n, audit_find_ci(html, i, "</script"))].trim()
@@ -588,8 +588,10 @@ pub fn audit_site(out_root: str, allow_search_script: bool, page_script: bool, t
         for site in sites { for rel in foreign_scripts(out_root, files, site.at, site.scripts, site.prefix)? { problems.push("$rel: the script is not the one redpen writes") } }
     }
     for site in sites {
-        let rel = "${site.prefix}${play_path()}"
-        if files.contains(rel) && (std.sys.Fs.read_text("$out_root/$rel") ?? "") != PLAYGROUND_JS { problems.push("$rel: the script is not the one redpen writes") }
+        for (path, text) in [(play_path(), PLAYGROUND_JS.clone()), (api_script_path(), API_JS.clone())] {
+            let rel = "${site.prefix}$path"
+            if files.contains(rel) && (std.sys.Fs.read_text("$out_root/$rel") ?? "") != text { problems.push("$rel: the script is not the one redpen writes") }
+        }
     }
     // Pages are read and checked on all cores. Everything found goes together in page order, so the
     // report never depends on timing.
