@@ -187,6 +187,8 @@ mkfifo "$WORK/keys"
 # A shell lets what it starts in the background ignore Ctrl+C, so perl switches that off.
 stopped() {
   fresh
+  # Without this, the loop below can find the question of the program before, and stop one that is not there yet.
+  : > "$WORK/out"
   (TMPDIR="$WORK/tmp" PATH="$WORK/fake:$PATH" SHELL=/bin/sh perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' script -qec "'$BIN' update '$SITE'" /dev/null < "$WORK/keys" > "$WORK/out" 2> "$WORK/err") &
   terminal=$!
   exec 3> "$WORK/keys"
