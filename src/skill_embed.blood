@@ -129,7 +129,7 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--jso
 ## Install and update
 
 - Prebuilt install: `curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh` (installs to `~/.local/bin` or `$REDPEN_INSTALL_DIR`; supports Linux x86_64, Linux arm64, macOS arm64 from macOS 15). Windows x86_64, in PowerShell: `irm https://github.com/steveyackey/redpen/releases/latest/download/install.ps1 | iex` (installs to `%LOCALAPPDATA%\Programs\redpen`).
-- Update redpen and a site: `redpen update` in the site asks in a terminal, which you can't answer. So run `redpen update --check` (add `--json` for every page and file), tell the person what it says, above all lost addresses and "changes in the text", and after their yes `redpen update --yes`. Then set the redpen version in the site's deploy workflow, if it names one, to the one that `site.yaml` names now, because an older redpen may refuse the site. Build, and let them look before it goes online. `redpen update --undo` puts the site's files back, as long as `.redpen-trash/` is there. Without `--yes` and a terminal, only redpen is updated.
+- Update redpen and a site: `redpen update` in the site asks in a terminal, which you can't answer. So run `redpen update --check` (add `--json` for every page and file), tell the person what it says, above all lost addresses and "changes in the text", and after their yes `redpen update --yes`. A `build.sh` from the deploying guide reads the version from `site.yaml`. If the site's deploy workflow names a version itself, set it to the one that `site.yaml` names now, because an older redpen may refuse the site. Build, and let them look before it goes online. `redpen update --undo` puts the site's files back, as long as `.redpen-trash/` is there. Without `--yes` and a terminal, only redpen is updated.
 - It says that the site does not build now: fix that first. It says that the site would have a new problem: nothing was changed; show the person the problem. A redirect (`aliases` in the frontmatter of a page) keeps a lost address alive.
 - Nix-managed installs can't replace themselves (`nix profile upgrade redpen` / `nix flake update`), and neither can the Docker image; `redpen update` still updates the site there.
 - Files of the theme that the person edited, or the theme alone: `redpen update-theme [DIR]` lists templates and styles with a newer version and writes nothing; `--apply` updates those nobody edited (old versions go to `.redpen-trash`). For edited files, show the user `--diff`, or use `-o NEW_DIR` and `git apply NEW_DIR/theme.patch`; never overwrite an edited template. If it says that `style.css` is the user's own or gone and others wait for it, write redpen's version with `-o` and add the missing rules to theirs. If it says that the site does not build now, fix that error first.
@@ -458,7 +458,7 @@ The first two parts are for a person who asks for a post or a change and doesn't
 
 redpen makes the files; a host shows them to the world. redpen has no command for this last step.
 
-1. **Find out how this site goes online.** Look in the site's `AGENTS.md` or README, then for `.github/workflows/`, `.gitlab-ci.yml`, `netlify.toml`, or `wrangler.toml`, then at `git remote -v`. If nothing shows it, ask where the site is now.
+1. **Find out how this site goes online.** Look in the site's `AGENTS.md` or README, then for `.github/workflows/`, `.gitlab-ci.yml`, `netlify.toml`, `build.sh`, or `wrangler.jsonc` (or `.toml`), then at `git remote -v`. If nothing shows it, ask where the site is now.
 2. **Check it:** `redpen check`, `redpen build`, `redpen audit --strict`. Fix what they report; don't pass the messages on. None of them notices a wrong `base_url`, such as the `https://example.com` of a new site, so look at it yourself.
 3. **Get a yes.** Going online is public. "Publish it" is a yes for that page. If other unpublished changes would go with it, name them first.
 4. **Publish** the way the site already does. When a push does it, commit only the files that belong to the change.
@@ -467,10 +467,10 @@ redpen makes the files; a host shows them to the world. redpen has no command fo
 
 **The first time:**
 
-1. Suggest GitHub with GitHub Pages: after the setup, every push updates the site. Some steps only the person can do, such as making an account or a token: give them one at a time, and do the rest.
-2. On a free GitHub account, GitHub Pages needs a public repository, where anyone can read drafts, removed posts, and original photos. Say so before you make it. If they don't want that, use a private repository and Cloudflare Pages, which needs an account and a token there too.
+1. Suggest Cloudflare, or GitHub Pages when the site is on GitHub in a public repository anyway and has no old addresses to redirect. After the setup, every push updates the site. Some steps only the person can do, such as making an account or a token: give them one at a time, and do the rest.
+2. On a free GitHub account, GitHub Pages needs a public repository, where anyone can read drafts, removed posts, and original photos. Say so before you make it. If they don't want that, use a private repository and Cloudflare, which needs an account there too.
 3. Set `base_url` to the final address, and put `public/` in `.gitignore`.
-4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>. The Cloudflare example is redpen's own: change its names and folders, and use the release installer in place of Nix. Create the Pages project once first: `npx wrangler pages project create NAME --production-branch=main`.
+4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>. They need only redpen and Git: a `build.sh` that installs the release `site.yaml` names, and one small file for the host.
 5. Write in the site's `AGENTS.md` how it goes online and at which address, so that nobody has to find out again.
 "# })
     files.push(SkillFile { path: "references/shortcodes.md", text: r#"# Shortcodes and components

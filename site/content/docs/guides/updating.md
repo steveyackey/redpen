@@ -64,7 +64,7 @@ This is the release that the site was last updated to. `redpen new` writes it, a
 | Older than that | Does not build, and redpen asks you to update it |
 | A new major version, as 1.0 for a site at 0.21 | Does not build until you run `redpen update` in it |
 
-A site without the line works with every version before 1.0. If you publish with a deploy workflow, use the version from this line there too.
+A site without the line works with every version before 1.0. The `build.sh` in [Deploying](deploying.md#get-the-site-ready) installs the version from this line. In a workflow of your own, use the same one.
 
 ## The promise
 
