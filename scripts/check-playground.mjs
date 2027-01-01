@@ -192,6 +192,70 @@ await browser.run(`localStorage.setItem("redpen-code", "Gone")`);
 await visit("plain");
 check("a language that is not there changes nothing", same(await shownCode(), ["curl", 1]), await shownCode());
 
+// ---- "Authorize" -------------------------------------------------------------
+const top = async () => { await browser.send("Page.navigate", { url: `${home}/docs/api/` }); await sleep(50); for (let i = 0; i < 60; i += 1) { try { if (await browser.run(`return document.readyState === "complete" && location.pathname === "/docs/api/" && !document.querySelector(".api-authorize").hidden`)) return; } catch { /* the page is changing */ } await sleep(50); } throw new Error("the start page did not load"); };
+const label = () => browser.run(`return document.querySelector(".api-authorize").textContent`);
+const inAuth = (what, value) => browser.run(`const it = document.querySelector(${JSON.stringify(`.api-auth ${what}`)}); if (it.type === "checkbox") it.checked = ${JSON.stringify(value)}; else it.value = ${JSON.stringify(value)}; it.dispatchEvent(new Event("input", { bubbles: true }))`);
+const fromAuth = (what) => browser.run(`const it = document.querySelector(${JSON.stringify(`.api-auth ${what}`)}); return it.type === "checkbox" ? it.checked : it.value`);
+const press = (what) => browser.run(`document.querySelector("${what}").click()`);
+const stored = () => browser.run(`return { tab: sessionStorage.getItem("redpen-api") || "", device: localStorage.getItem("redpen-api") || "" }`);
+await browser.run(`sessionStorage.clear(); localStorage.clear()`);
+await top();
+check("the start page says that there is no key yet", (await label()) === "Authorize");
+await press(".api-authorize");
+check("nothing is remembered unless the reader says so", (await fromAuth(".play-lasts")) === false);
+await inAuth(TOKEN, "from-the-top");
+await press(".play-done");
+check("the button says that a key is there", (await label()) === "✓ Key entered" && !(await browser.run(`return document.querySelector(".api-auth").open`)), await label());
+check("the key is only in this tab", (await stored()).tab.includes("from-the-top") && !(await stored()).device.includes("from-the-top"), await stored());
+await visit("plain");
+check("the pages of endpoints say it too", (await label()) === "✓ Key entered");
+await open();
+seen.length = 0;
+await send();
+check("their forms send it", seen[0]?.headers.authorization === "Bearer from-the-top", seen[0]?.headers);
+await press(".play-close");
+await press(".api-authorize");
+await inAuth('[data-secret="key"]', "second-key");
+await inAuth(".play-lasts", true);
+check("remembered, both keys are on the device and no longer in the tab", await stored().then(({ tab, device }) => ["from-the-top", "second-key"].every((key) => device.includes(key) && !tab.includes(key))), await stored());
+await browser.run(`sessionStorage.clear()`);
+await visit("lists");
+check("a new tab has the keys", (await label()) === "✓ Key entered");
+await open();
+check("and the form has its key", (await get(TOKEN)) === "from-the-top");
+await set(TOKEN, "changed");
+check("a key typed into the form takes the place of the remembered one, and the other stays", await stored().then(({ tab, device }) => device.includes("changed") && device.includes("second-key") && !device.includes("from-the-top") && !tab.includes("changed")), await stored());
+await press(".play-close");
+await press(".api-authorize");
+check("the dialog shows that it is remembered", (await fromAuth(".play-lasts")) === true && (await fromAuth(TOKEN)) === "changed");
+await inAuth(".play-server", `http://127.0.0.1:${other}`);
+check("another server has no key, and isn't remembered", (await fromAuth(TOKEN)) === "" && (await fromAuth(".play-lasts")) === false);
+await inAuth(TOKEN, "for-the-other");
+await inAuth(".play-server", `http://127.0.0.1:${own}/v1`);
+await inAuth(".play-lasts", false);
+check("no longer remembered, the keys are in this tab only", await stored().then(({ tab, device }) => tab.includes("changed") && !device.includes("changed")), await stored());
+await inAuth(".play-lasts", true);
+await browser.run(`const it = JSON.parse(localStorage.getItem("redpen-api")); it["/docs/elsewhere/ https://x.example"] = [["token", "not-mine"]]; localStorage.setItem("redpen-api", JSON.stringify(it))`);
+await press(".play-out");
+check("signing out takes all keys of this API from the tab and the device, and no others", await stored().then(({ tab, device }) => !/changed|second-key|for-the-other/.test(tab + device) && device.includes("not-mine")) && (await label()) === "Authorize", await stored());
+await open();
+check("and from the form", (await get(TOKEN)) === "");
+await press(".play-close");
+// A browser that keeps nothing on the device.
+await browser.run(`const real = Storage.prototype.setItem; Storage.prototype.setItem = function (...args) { if (this === localStorage) throw new Error("full"); return real.apply(this, args); }`);
+await press(".api-authorize");
+await inAuth(TOKEN, "kept-here");
+await inAuth(".play-lasts", true);
+check("where nothing can be remembered, the box is empty again and the key stays in the tab", (await fromAuth(".play-lasts")) === false && (await stored()).tab.includes("kept-here"), await stored());
+for (const width of [320, 1280]) {
+  await browser.size(width, 800);
+  const wide = await browser.run(`const box = document.querySelector(".api-auth"); return [box.scrollWidth - box.clientWidth, box.getBoundingClientRect().right - innerWidth]`);
+  check(`nothing of "Authorize" is cut off at ${width} px`, wide.every((it) => it <= 0), wide);
+}
+await browser.size(1280, 900);
+await browser.run(`sessionStorage.clear(); localStorage.clear()`);
+
 // ---- More than one way to sign in ------------------------------------------
 await visit("two-ways");
 await open();

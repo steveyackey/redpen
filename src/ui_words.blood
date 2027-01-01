@@ -145,6 +145,12 @@ api_download: Download {file}
 api_prompt: Prompt for an AI agent
 api_copy_prompt: Copy prompt for an AI agent
 api_copied: Copied
+api_authorize: Authorize
+api_key_entered: Key entered
+api_remember: Remember on this device
+api_remember_note: Otherwise the key is gone when you close this tab.
+api_done: Done
+api_sign_out: Sign out
 date: {month} {day}, {year}
 months: January | February | March | April | May | June | July | August | September | October | November | December
 """
@@ -289,6 +295,12 @@ api_download: {file} herunterladen
 api_prompt: Prompt für einen KI-Agenten
 api_copy_prompt: Prompt für einen KI-Agenten kopieren
 api_copied: Kopiert
+api_authorize: Autorisieren
+api_key_entered: Schlüssel eingegeben
+api_remember: Auf diesem Gerät merken
+api_remember_note: Sonst ist der Schlüssel weg, wenn du diesen Tab schließt.
+api_done: Fertig
+api_sign_out: Abmelden
 date: {day}. {month} {year}
 months: Januar | Februar | März | April | Mai | Juni | Juli | August | September | Oktober | November | Dezember
 """
@@ -433,6 +445,12 @@ api_download: Descargar {file}
 api_prompt: Prompt para un agente de IA
 api_copy_prompt: Copiar prompt para un agente de IA
 api_copied: Copiado
+api_authorize: Autorizar
+api_key_entered: Clave introducida
+api_remember: Recordar en este dispositivo
+api_remember_note: Si no, la clave se pierde al cerrar esta pestaña.
+api_done: Listo
+api_sign_out: Cerrar sesión
 date: {day} de {month} de {year}
 months: enero | febrero | marzo | abril | mayo | junio | julio | agosto | septiembre | octubre | noviembre | diciembre
 """
@@ -577,6 +595,12 @@ api_download: Télécharger {file}
 api_prompt: Prompt pour un agent IA
 api_copy_prompt: Copier le prompt pour un agent IA
 api_copied: Copié
+api_authorize: Autoriser
+api_key_entered: Clé saisie
+api_remember: Se souvenir sur cet appareil
+api_remember_note: Sinon, la clé disparaît à la fermeture de cet onglet.
+api_done: Terminé
+api_sign_out: Se déconnecter
 date: {day} {month} {year}
 months: janvier | février | mars | avril | mai | juin | juillet | août | septembre | octobre | novembre | décembre
 """
@@ -721,6 +745,12 @@ api_download: Scarica {file}
 api_prompt: Prompt per un agente IA
 api_copy_prompt: Copia il prompt per un agente IA
 api_copied: Copiato
+api_authorize: Autorizza
+api_key_entered: Chiave inserita
+api_remember: Ricorda su questo dispositivo
+api_remember_note: Altrimenti la chiave sparisce quando chiudi questa scheda.
+api_done: Fatto
+api_sign_out: Esci
 date: {day} {month} {year}
 months: gennaio | febbraio | marzo | aprile | maggio | giugno | luglio | agosto | settembre | ottobre | novembre | dicembre
 """
@@ -865,6 +895,12 @@ api_download: {file} downloaden
 api_prompt: Prompt voor een AI-agent
 api_copy_prompt: Prompt voor een AI-agent kopiëren
 api_copied: Gekopieerd
+api_authorize: Autoriseren
+api_key_entered: Sleutel ingevuld
+api_remember: Onthouden op dit apparaat
+api_remember_note: Anders is de sleutel weg als je dit tabblad sluit.
+api_done: Klaar
+api_sign_out: Uitloggen
 date: {day} {month} {year}
 months: januari | februari | maart | april | mei | juni | juli | augustus | september | oktober | november | december
 """
@@ -1009,6 +1045,12 @@ api_download: Pobierz {file}
 api_prompt: Prompt dla agenta AI
 api_copy_prompt: Kopiuj prompt dla agenta AI
 api_copied: Skopiowano
+api_authorize: Autoryzuj
+api_key_entered: Klucz wpisany
+api_remember: Zapamiętaj na tym urządzeniu
+api_remember_note: W przeciwnym razie klucz zniknie po zamknięciu tej karty.
+api_done: Gotowe
+api_sign_out: Wyloguj
 date: {day} {month} {year}
 months: stycznia | lutego | marca | kwietnia | maja | czerwca | lipca | sierpnia | września | października | listopada | grudnia
 """
@@ -1153,6 +1195,12 @@ api_download: Baixar {file}
 api_prompt: Prompt para um agente de IA
 api_copy_prompt: Copiar prompt para um agente de IA
 api_copied: Copiado
+api_authorize: Autorizar
+api_key_entered: Chave informada
+api_remember: Lembrar neste dispositivo
+api_remember_note: Caso contrário, a chave some quando você fecha esta aba.
+api_done: Concluir
+api_sign_out: Sair
 date: {day} de {month} de {year}
 months: janeiro | fevereiro | março | abril | maio | junho | julho | agosto | setembro | outubro | novembro | dezembro
 """
@@ -1297,6 +1345,12 @@ api_download: Скачать {file}
 api_prompt: Промпт для ИИ-агента
 api_copy_prompt: Скопировать промпт для ИИ-агента
 api_copied: Скопировано
+api_authorize: Авторизоваться
+api_key_entered: Ключ введён
+api_remember: Запомнить на этом устройстве
+api_remember_note: Иначе ключ исчезнет, когда вы закроете эту вкладку.
+api_done: Готово
+api_sign_out: Выйти
 date: {day} {month} {year} г.
 months: января | февраля | марта | апреля | мая | июня | июля | августа | сентября | октября | ноября | декабря
 """
@@ -1441,6 +1495,12 @@ api_download: {file} indir
 api_prompt: Yapay zekâ aracısı için istem
 api_copy_prompt: Yapay zekâ aracısı için istemi kopyala
 api_copied: Kopyalandı
+api_authorize: Yetkilendir
+api_key_entered: Anahtar girildi
+api_remember: Bu cihazda hatırla
+api_remember_note: Aksi hâlde bu sekmeyi kapattığınızda anahtar silinir.
+api_done: Tamam
+api_sign_out: Çıkış yap
 date: {day} {month} {year}
 months: Ocak | Şubat | Mart | Nisan | Mayıs | Haziran | Temmuz | Ağustos | Eylül | Ekim | Kasım | Aralık
 """
@@ -1585,6 +1645,12 @@ api_download: تنزيل {file}
 api_prompt: موجّه لوكيل ذكاء اصطناعي
 api_copy_prompt: نسخ موجّه لوكيل ذكاء اصطناعي
 api_copied: تم النسخ
+api_authorize: تفويض
+api_key_entered: تم إدخال المفتاح
+api_remember: التذكر على هذا الجهاز
+api_remember_note: وإلا فسيختفي المفتاح عند إغلاق هذا اللسان.
+api_done: تم
+api_sign_out: تسجيل الخروج
 date: {day} {month} {year}
 months: يناير | فبراير | مارس | أبريل | مايو | يونيو | يوليو | أغسطس | سبتمبر | أكتوبر | نوفمبر | ديسمبر
 """
@@ -1729,6 +1795,12 @@ api_download: הורדת {file}
 api_prompt: הנחיה לסוכן AI
 api_copy_prompt: העתקת הנחיה לסוכן AI
 api_copied: הועתק
+api_authorize: הרשאה
+api_key_entered: הוזן מפתח
+api_remember: לזכור במכשיר הזה
+api_remember_note: אחרת המפתח יימחק כשהלשונית הזאת תיסגר.
+api_done: סיום
+api_sign_out: התנתקות
 date: {day} ב{month} {year}
 months: ינואר | פברואר | מרץ | אפריל | מאי | יוני | יולי | אוגוסט | ספטמבר | אוקטובר | נובמבר | דצמבר
 """
@@ -1873,6 +1945,12 @@ api_download: {file} をダウンロード
 api_prompt: AI エージェント用プロンプト
 api_copy_prompt: AI エージェント用プロンプトをコピー
 api_copied: コピーしました
+api_authorize: 認証する
+api_key_entered: キー入力済み
+api_remember: この端末に記憶する
+api_remember_note: 記憶しない場合、このタブを閉じるとキーは消えます。
+api_done: 完了
+api_sign_out: サインアウト
 date: {year}年{month}月{day}日
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """
@@ -2017,6 +2095,12 @@ api_download: {file} 다운로드
 api_prompt: AI 에이전트용 프롬프트
 api_copy_prompt: AI 에이전트용 프롬프트 복사
 api_copied: 복사됨
+api_authorize: 인증하기
+api_key_entered: 키 입력됨
+api_remember: 이 기기에 기억하기
+api_remember_note: 그렇지 않으면 이 탭을 닫을 때 키가 사라집니다.
+api_done: 완료
+api_sign_out: 로그아웃
 date: {year}년 {month}월 {day}일
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """
@@ -2161,6 +2245,12 @@ api_download: 下载 {file}
 api_prompt: 给 AI 智能体的提示词
 api_copy_prompt: 复制给 AI 智能体的提示词
 api_copied: 已复制
+api_authorize: 授权
+api_key_entered: 已输入密钥
+api_remember: 在此设备上记住
+api_remember_note: 否则关闭此标签页后密钥就会消失。
+api_done: 完成
+api_sign_out: 退出登录
 date: {year}年{month}月{day}日
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """

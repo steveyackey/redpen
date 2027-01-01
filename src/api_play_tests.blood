@@ -21,14 +21,14 @@ test "playground: without `playground: true` there is no trace of it (N1)" {
         let plain = ad_built("/s")?
         for rel in plain.keys_view() {
             let text = plain.lookup(rel) ?? ""
-            assert !text.contains("api-play") && !text.contains("api-try") && !rel.contains("playground") && !text.contains(PLAY_STYLE)
+            assert !text.contains("api-play") && !text.contains("api-try") && !text.contains("<button class=\"api-authorize") && !text.contains("api-auth\"") && !rel.contains("playground") && !text.contains(PLAY_STYLE)
         }
         pv_write("/s", "docs/api/index.md", "title: Planets API\ndescription: Calls\nopenapi: /openapi.yaml\nplayground: false", "Start here.")?
         assert ad_built("/s")? == plain
     }
 }
 
-test "playground: each endpoint has the form and its script, and nothing else has" {
+test "playground: each endpoint has the form and its script, and only the start page has the script too" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         ad_site("/s", PLANETS)?
         pv_write("/s", "docs/api/index.md", ON, "Start here.")?
@@ -39,7 +39,9 @@ test "playground: each endpoint has the form and its script, and nothing else ha
             let text = files.lookup(rel) ?? ""
             let endpoint = ["add-planet", "get-planet", "get-systems", "list-planets"].any(|name| rel == "docs/api/$name/index.html")
             let wanted = if endpoint { 1u64 } else { 0u64 }
-            assert std.text.count(text, PLAY_START) == wanted && std.text.count(text, "<button class=\"api-try\" type=\"button\" hidden ") == wanted && std.text.count(text, play_tag("/sub")) == wanted
+            // The start page has "Authorize" from the same script.
+            let scripts = if rel == "docs/api/index.html" { 1u64 } else { wanted }
+            assert std.text.count(text, PLAY_START) == wanted && std.text.count(text, "<button class=\"api-try\" type=\"button\" hidden ") == wanted && std.text.count(text, play_tag("/sub")) == scripts && std.text.count(text, "<button class=\"api-authorize\"") == scripts
         }
         assert ad_audit("/s")? == Vec.new<str>()
         // Switched off, the next build takes the script away.
@@ -183,4 +185,31 @@ test "playground: the server is one of the file, or left for the reader to fill 
 test "playground: a template without a plain `<head>` gets the script all the same" {
     assert with_play_parts("<head lang=en></head><body>$PLAY_START></dialog></body>").contains("$PLAY_STYLE${play_tag()}$PLAY_START")
     assert with_play_parts("<head></head><p>") == "<head></head><p>"
+}
+
+/// An API with two servers, an endpoint with one of its own, and a webhook.
+priv fn auth_api(schemes: str) -> str { "openapi: 3.1.0\ninfo: {title: T, version: '1'}\nservers: [{url: 'https://a.example'}, {url: 'https://b.example'}]\npaths:\n  /a:\n    get: {operationId: a}\n    post: {operationId: b, servers: [{url: 'https://own.example'}]}\nwebhooks:\n  done: {post: {operationId: done}}\ncomponents: {securitySchemes: {$schemes}}\n" }
+
+test "authorize: on the start page and each endpoint, with every way to sign in that a browser can send" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let schemes = "<x>: {type: http, scheme: bearer}, login: {type: http, scheme: basic}, seat: {type: apiKey, in: cookie, name: seat}, hush: {type: apiKey, in: header, name: x-hush, x-internal: true}"
+        ad_site("/s", auth_api(schemes))?
+        pv_write("/s", "docs/api/index.md", ON, "Start here.")?
+        let files = ad_built("/s")?
+        for (rel, server) in [("docs/api/index.html", "a"), ("docs/api/a/index.html", "a"), ("docs/api/b/index.html", "own")] {
+            let html = files.lookup(rel) ?? ""
+            assert std.text.count(html, "<button class=\"api-authorize\" type=\"button\" hidden ") == 1u64 && html.contains(play_tag("/sub")) && html.contains(PLAY_STYLE)
+            let from = html.find("<dialog class=\"api-play api-auth\"") ?? 0u64
+            let box = html[from..find_from(html, from, "</dialog>") ?? from].clone()
+            assert box.contains("value=\"https://$server.example\"") && box.contains("data-secret=\"&lt;x&gt;\"") && box.contains("data-secret=\"login user\"") && box.contains("data-secret=\"login\"") && !box.contains("seat") && !html.contains("hush")
+            // Off until the reader says otherwise, in a form that says so.
+            assert box.contains("<input class=\"play-lasts\" type=\"checkbox\"><span>Remember on this device")
+        }
+        assert !(files.lookup("docs/api/done/index.html") ?? "").contains("<button class=\"api-authorize\"") && !(files.lookup("docs/api/index.md") ?? "").contains("Remember on")
+        assert ad_audit("/s")? == Vec.new<str>()
+        // Nothing to type: no button, and no script on the start page.
+        write_text_file("/s", "openapi.yaml", auth_api("seat: {type: apiKey, in: cookie, name: seat}"))?
+        let none = ad_built("/s")?
+        assert !(none.lookup("docs/api/index.html") ?? "").contains("<button class=\"api-authorize\"") && !(none.lookup("docs/api/index.html") ?? "").contains(play_tag("/sub")) && !(none.lookup("docs/api/a/index.html") ?? "").contains("<button class=\"api-authorize\"")
+    }
 }

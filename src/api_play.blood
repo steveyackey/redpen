@@ -202,17 +202,47 @@ fn ApiPlace.play_field(p: ApiPlace, f: PlayField, secret: str, mut out: str) {
 /// The button that opens the form of an endpoint.
 fn ApiPlace.play_button(p: ApiPlace, op: ApiOp) -> str { "<button class=\"api-try\" type=\"button\" hidden data-method=\"${escape_html(op.method)}\" data-path=\"${escape_html(op.path)}\">${p.word("api_try")}</button>\n" }
 
+/// The field for the server, with those of the file to choose from. `list` is the id of that list.
+priv fn ApiPlace.play_server(p: ApiPlace, f: PlayForm, list: str, mut out: str) {
+    let first = if f.servers.is_empty() { "" } else { f.servers[0].clone() }
+    out.push("<label><span>${p.word("api_server")}</span><input class=\"play-server\" type=\"url\" pattern=\"https?://.+\" required autocomplete=\"off\" spellcheck=\"false\" placeholder=\"${escape_html(f.some_server)}\" value=\"${escape_html(first)}\"${if f.servers.len() > 1u64 { " list=\"$list\"" } else { "" }}></label>\n")
+    if f.servers.len() > 1u64 {
+        out.push("<datalist id=\"$list\">")
+        for url in f.servers { out.push("<option value=\"${escape_html(url)}\"></option>") }
+        out.push("</datalist>\n")
+    }
+}
+
+/// The button "Authorize" and its dialog, which keeps the keys for all endpoints. `servers` are those of the page.
+/// Empty when nobody can send a request from here, or no way to sign in works in a browser.
+fn ApiPlace.auth_html(p: ApiPlace, s: Spec, servers: Vec<str>) -> (str, str) {
+    if !p.play || !s.ops.any(|op| !op.hook) { return ("", "") }
+    let form = PlayForm.new()
+    form.servers = servers.filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+    if s.at(s.root, "components") is .Some(parts) {
+        let none: Vec<str> = Vec.new()
+        for (name, scheme) in s.pairs_at(parts, "securitySchemes") {
+            let (real, _) = s.follow(scheme, mut none)
+            let made = s.play_scheme(name, real)
+            if !made.fields.is_empty() { form.schemes.push(made) }
+        }
+    }
+    if form.schemes.is_empty() { return ("", "") }
+    let out = "<dialog class=\"api-play api-auth\" aria-label=\"${p.word("api_authorize")}\"><header><b>${p.word("api_authorize")}</b><button class=\"play-close\" type=\"button\" aria-label=\"${p.word("close")}\">✕</button></header>\n<div class=\"play-parts\"><div class=\"play-form\">\n<a class=\"play-api\" href=\"${escape_html(p.base)}\" hidden>${escape_html(p.base)}</a>"
+    p.play_server(form, "auth-servers", mut out)
+    for scheme in form.schemes {
+        if form.schemes.len() > 1u64 { out.push("<p class=\"play-note\">${escape_html(scheme.name)}</p>\n") }
+        for field in scheme.fields { p.play_field(field, scheme.name, mut out) }
+    }
+    out.push("<label class=\"play-check\"><input class=\"play-lasts\" type=\"checkbox\"><span>${p.word("api_remember")} <small>${p.word("api_remember_note")}</small></span></label>\n<div class=\"play-ends\"><button class=\"play-done\" type=\"button\">${p.word("api_done")}</button><button class=\"play-out\" type=\"button\">${p.word("api_sign_out")}</button></div></div></div></dialog>\n")
+    ("<button class=\"api-authorize\" type=\"button\" hidden aria-live=\"polite\" data-on=\"${p.word("api_key_entered")}\">${p.word("api_authorize")}</button>\n", out)
+}
+
 fn ApiPlace.play_html(p: ApiPlace, op: ApiOp, f: PlayForm) -> str {
     let out = "<dialog class=\"api-play\" aria-label=\"${p.word("api_try")}\""
     for (name, word) in [("wait", "api_wait"), ("fail", "api_no_answer"), ("cut", "api_cut"), ("pairs", "api_pairs")] { out.push(" data-$name=\"${p.word(word)}\"") }
     out.push("><header><span>${method_badge(op.method)} <code>${escape_html(op.path)}</code></span><button class=\"play-close\" type=\"button\" aria-label=\"${p.word("close")}\">✕</button></header>\n<div class=\"play-parts\"><div class=\"play-form\">\n<a class=\"play-api\" href=\"${escape_html(p.base)}\" hidden>${escape_html(p.base)}</a>")
-    let first = if f.servers.is_empty() { "" } else { f.servers[0].clone() }
-    out.push("<label><span>${p.word("api_server")}</span><input class=\"play-server\" type=\"url\" pattern=\"https?://.+\" required autocomplete=\"off\" spellcheck=\"false\" placeholder=\"${escape_html(f.some_server)}\" value=\"${escape_html(first)}\"${if f.servers.len() > 1u64 { " list=\"play-servers\"" } else { "" }}></label>\n")
-    if f.servers.len() > 1u64 {
-        out.push("<datalist id=\"play-servers\">")
-        for url in f.servers { out.push("<option value=\"${escape_html(url)}\"></option>") }
-        out.push("</datalist>\n")
-    }
+    p.play_server(f, "play-servers", mut out)
     if f.choices.len() > 1u64 {
         out.push("<label><span>${p.word("api_sign_in")}</span><select class=\"play-choice\">")
         for (title, which) in f.choices { out.push("<option value=\"$which\">${escape_html(title)}</option>") }
@@ -236,21 +266,23 @@ fn ApiPlace.play_html(p: ApiPlace, op: ApiOp, f: PlayForm) -> str {
 // ---- In a page -------------------------------------------------------------
 
 // Outside of any layer, to win over the theme's rules for `.prose`.
-const PLAY_STYLE: str = "<style>.api .api-try,.api-play .play-send{display:block;width:100%;min-height:var(--control,2.75rem);margin:0 0 1rem;padding:.375rem 1.25rem;border:1px solid var(--accent,currentColor);border-radius:var(--radius-s,.4375rem);background:var(--accent,var(--text,CanvasText));color:var(--bg,Canvas);font:inherit;font-weight:600;cursor:pointer}.api .api-try[hidden],.api-play [hidden]{display:none}.api-play{width:min(68rem,100vw - 2rem);max-width:none;max-height:calc(100dvh - 2rem);padding:0;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--radius,.75rem);background:var(--bg,Canvas);color:var(--text,CanvasText)}.api-play::backdrop{background:#0008}.api-play>header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.5rem .5rem .5rem 1.25rem;border-bottom:1px solid var(--border,currentColor);background:inherit;overflow-wrap:anywhere}.api-play .play-close{flex:none;width:2.75rem;height:2.75rem;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}.play-parts{display:grid;gap:1.5rem;padding:1.25rem}.play-parts>*{min-width:0}.play-form label{display:block;margin:0 0 1rem}.play-form label>span{display:block;margin:0 0 .25rem;font-size:.9375rem;font-weight:600;overflow-wrap:anywhere}.play-form em{color:var(--warn,inherit);font-size:.875em;font-style:normal;font-weight:400}.play-form small{color:var(--muted,inherit);font-weight:400}.play-form :is(input,select,textarea){display:block;box-sizing:border-box;width:100%;min-height:var(--control,2.75rem);padding:.5rem .75rem;border:1px solid var(--field,currentColor);border-radius:var(--radius-s,.4375rem);background:var(--bg,Canvas);color:inherit;font:.875rem/1.5 var(--mono,monospace)}.play-form textarea{resize:vertical}.play-form .play-send{position:sticky;bottom:1.25rem;margin:0;box-shadow:0 .75rem 0 .5rem var(--bg,Canvas)}.play-form .play-note{margin:0 0 1rem;color:var(--muted,inherit);font-size:.9375rem}.play-result .play-state{margin:0 0 .75rem;overflow-wrap:anywhere}.play-state.api-ok{color:var(--tip,inherit)}.play-state.api-bad{color:var(--danger,inherit)}.play-result .play-answer{max-height:60vh;margin:0;padding:1rem;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--radius-s,.4375rem);background:var(--code-bg,transparent);font:.8125rem/1.6 var(--mono,monospace);white-space:pre-wrap;overflow-wrap:anywhere}@media(min-width:60rem){.play-parts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.play-result{position:sticky;top:5rem;align-self:start}}</style>"
+const PLAY_STYLE: str = "<style>.api .api-try,.api-play .play-send{display:block;width:100%;min-height:var(--control,2.75rem);margin:0 0 1rem;padding:.375rem 1.25rem;border:1px solid var(--accent,currentColor);border-radius:var(--radius-s,.4375rem);background:var(--accent,var(--text,CanvasText));color:var(--bg,Canvas);font:inherit;font-weight:600;cursor:pointer}.api .api-try[hidden],.api-play [hidden]{display:none}.api-play{width:min(68rem,100vw - 2rem);max-width:none;max-height:calc(100dvh - 2rem);padding:0;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--radius,.75rem);background:var(--bg,Canvas);color:var(--text,CanvasText)}.api-play::backdrop{background:#0008}.api-play>header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.5rem .5rem .5rem 1.25rem;border-bottom:1px solid var(--border,currentColor);background:inherit;overflow-wrap:anywhere}.api-play .play-close{flex:none;width:2.75rem;height:2.75rem;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}.play-parts{display:grid;gap:1.5rem;padding:1.25rem}.play-parts>*{min-width:0}.play-form label{display:block;margin:0 0 1rem}.play-form label>span{display:block;margin:0 0 .25rem;font-size:.9375rem;font-weight:600;overflow-wrap:anywhere}.play-form em{color:var(--warn,inherit);font-size:.875em;font-style:normal;font-weight:400}.play-form small{color:var(--muted,inherit);font-weight:400}.play-form :is(input,select,textarea){display:block;box-sizing:border-box;width:100%;min-height:var(--control,2.75rem);padding:.5rem .75rem;border:1px solid var(--field,currentColor);border-radius:var(--radius-s,.4375rem);background:var(--bg,Canvas);color:inherit;font:.875rem/1.5 var(--mono,monospace)}.play-form .play-check{display:flex;gap:.625rem;align-items:flex-start}.play-form .play-check input{flex:none;width:1.25rem;height:1.25rem;min-height:0;margin:.125rem 0;accent-color:var(--accent,auto)}.play-form .play-check>span{margin:0}.play-check small{display:block}.play-ends{display:flex;gap:.75rem}.play-ends button{min-height:var(--control,2.75rem);padding:.375rem 1.25rem;border:1px solid var(--field,currentColor);border-radius:var(--radius-s,.4375rem);background:none;color:inherit;font:inherit;cursor:pointer}.play-form textarea{resize:vertical}.play-form .play-send{position:sticky;bottom:1.25rem;margin:0;box-shadow:0 .75rem 0 .5rem var(--bg,Canvas)}.play-form .play-note{margin:0 0 1rem;color:var(--muted,inherit);font-size:.9375rem}.play-result .play-state{margin:0 0 .75rem;overflow-wrap:anywhere}.play-state.api-ok{color:var(--tip,inherit)}.play-state.api-bad{color:var(--danger,inherit)}.play-result .play-answer{max-height:60vh;margin:0;padding:1rem;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--radius-s,.4375rem);background:var(--code-bg,transparent);font:.8125rem/1.6 var(--mono,monospace);white-space:pre-wrap;overflow-wrap:anywhere}@media(min-width:60rem){.play-parts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.play-result{position:sticky;top:5rem;align-self:start}.api-auth .play-parts{grid-template-columns:minmax(0,1fr)}}.api-play.api-auth{width:min(32rem,100vw - 2rem)}.play-ends .play-done{border-color:var(--accent,currentColor);background:var(--accent,var(--text,CanvasText));color:var(--bg,Canvas);font-weight:600}</style>"
 
+/// The start of the form, and that of every dialog that needs the script: of "Authorize" too.
 const PLAY_START: str = "<dialog class=\"api-play\""
+const PLAY_DIALOG: str = "<dialog class=\"api-play"
 
 priv fn play_url() -> str { hashed_url("playground.js", PLAYGROUND_JS) }
 
 /// Where the script is in the output.
 priv fn play_path() -> str { play_url()[1u64..play_url().len()].clone() }
 
-/// The tag that loads the script of a site at `path`. `redpen audit` accepts this form only, on a page with the form.
+/// The tag that loads the script of a site at `path`. `redpen audit` accepts this form only, on a page with the form or "Authorize".
 priv fn play_tag(path: str = "") -> str { "<script defer src=\"$path${play_url()}\"></script>" }
 
-/// `html` with the style and the script when it has the form.
+/// `html` with the style and the script when it has the form or "Authorize".
 priv fn with_play_parts(move html: str) -> str {
-    let form = find_from(html, 0u64, PLAY_START) ?? return html
+    let form = find_from(html, 0u64, PLAY_DIALOG) ?? return html
     let end = form
     if find_from(html, 0u64, "<head>") is .Some(head) { end = head + 6u64 }
     "${html[0..end]}$PLAY_STYLE${play_tag()}${html[end..html.len()]}"
@@ -267,7 +299,7 @@ priv fn api_script_path() -> str { api_script_url()[1u64..api_script_url().len()
 priv fn api_script_tag(path: str = "") -> str { "<script defer src=\"$path${api_script_url()}\"></script>" }
 
 /// Whether a page may have that script: when the site has the page script, or the API has "Try it". The button for the prompt is there only then.
-priv fn wants_api_script(html: str, page_script: bool) -> bool { html.contains(ASK_BUTTON) || html.contains(CODE_CHOICE) && (page_script || html.contains(PLAY_START)) }
+priv fn wants_api_script(html: str, page_script: bool) -> bool { html.contains(ASK_BUTTON) || html.contains(CODE_CHOICE) && (page_script || html.contains(PLAY_DIALOG)) }
 
 priv fn with_api_script(move html: str, page_script: bool) -> str {
     if !wants_api_script(html, page_script) { return html }
