@@ -24,7 +24,7 @@ const LANGUAGE_NAMES: str = "af Afrikaans|am አማርኛ|ar العربية|az A
 const RTL_LANGUAGES: str = "|ar|he|fa|ur|ps|sd|ug|yi|dv|ckb|"
 
 /// Settings that hold for the whole site, so the `site.yaml` of a language can't have them.
-const WHOLE_SITE_SETTINGS: str = "|base_url|url|language|languages|posts_dir|pages_dir|docs_dir|templates_dir|static_dir|output_dir|blog_path|docs_path|docs_sidebar|docs_versions|edit_url|feed_path|excerpt_length|drafts|sitemap|robots|llms|markdown_mirrors|headers_file|posts_per_page|paginate_tags|tags_path|categories_path|related_count|search_index|search_ui|page_script|allowed_scripts|fingerprint|toc|allow_raw_html|hooks|redpen|allow_ai_crawlers|allow_ai_training|allow_ai_search|"
+const WHOLE_SITE_SETTINGS: str = "|base_url|url|language|languages|posts_dir|pages_dir|docs_dir|templates_dir|static_dir|output_dir|blog_path|docs_path|docs_sidebar|docs_versions|feed_path|excerpt_length|drafts|sitemap|robots|llms|markdown_mirrors|headers_file|posts_per_page|paginate_tags|tags_path|categories_path|related_count|search_index|search_ui|page_script|allowed_scripts|fingerprint|toc|allow_raw_html|hooks|redpen|allow_ai_crawlers|allow_ai_training|allow_ai_search|"
 
 priv fn language_base(code: str) -> str { code[0u64..code.find("-") ?? code.len()].clone() }
 

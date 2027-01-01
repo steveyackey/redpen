@@ -2,7 +2,7 @@ namespace redpen
 
 const PV_BASE: str = "<html><head><title>{{ page.title }}</title></head><body><h1>{{ page.title }}</h1>{{ page.content }}</body></html>"
 const PV_LIST: str = "<html><body>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }} {{ p.word_count }} {{ p.excerpt }}</a>{% endfor %}</body></html>"
-const PV_DOC: str = "<html><body>{% for s in docs_nav %}{% for p in s.pages %}<a href=\"{{ p.url }}\">{{ p.label }}</a>{% endfor %}{% endfor %}{{ page.content }}</body></html>"
+const PV_DOC: str = "<html><body>{% for s in docs_nav %}{% for p in s.pages %}<a href=\"{{ p.url }}\">{{ p.label }}</a>{% endfor %}{% endfor %}{{ page.content }}{{ page.edit_link }}</body></html>"
 
 const PV_API: str = """
 openapi: 3.0.3
@@ -16,7 +16,7 @@ components: {schemas: {Thing: {type: object, properties: {name: {type: string, e
 """
 
 priv fn pv_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    write_text_file(root, "site.yaml", "title: T\nbase_url: https://t.example\nposts_per_page: 2\npaginate_tags: true\nsearch_ui: true\n")?
+    write_text_file(root, "site.yaml", "title: T\nbase_url: https://t.example\nposts_per_page: 2\npaginate_tags: true\nsearch_ui: true\nedit_url: https://code.example/edit/\n")?
     for name in ["post", "page", "404", "search"] { write_text_file(root, "templates/$name.html", PV_BASE)? }
     for name in ["index", "blog", "tags", "tag"] { write_text_file(root, "templates/$name.html", PV_LIST)? }
     for name in ["doc", "docs"] { write_text_file(root, "templates/$name.html", PV_DOC)? }

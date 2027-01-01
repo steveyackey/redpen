@@ -189,7 +189,7 @@ It is the address where your repository is edited, and redpen adds the path of t
 
 A page can name another address with `edit_url` in its frontmatter, or have no link with `edit_url: false`, which is right for pages that a [hook](hooks.md) writes. The pages of an [API](api-docs.md) have none, because they have no file of their own. The link of a page that is not translated yet leads to the original.
 
-Posts and other pages get `page.edit_url` too, for [templates](templates.md) of your own. On a site from before 0.39, [`redpen update`](updating.md) brings the link into the theme; `redpen check` tells you when it is missing.
+Posts and other pages get `page.edit_link` too, for [templates](templates.md) of your own. On a site from before 0.39, [`redpen update`](updating.md) brings the link into the theme; `redpen check` tells you when it is missing.
 
 ### Structured data
 
