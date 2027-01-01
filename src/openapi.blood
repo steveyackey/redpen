@@ -20,6 +20,9 @@ struct Spec {
     internal: bool
     /// Which nodes those are, by number. Nothing that reads the file gets to see one.
     hide: Vec<bool>
+    /// Which nodes have a part inside that is internal as a whole. Nobody can tell which values of an example
+    /// are of that part, so they show made examples instead of written ones.
+    mixed: Vec<bool>
     /// The names of those among them that are fields, so that examples can leave them out.
     secrets: Set<str>
     /// Tags whose endpoints are internal.
@@ -30,7 +33,7 @@ struct Spec {
     problems: Vec<str>
 }
 
-priv fn bare_spec(move doc: yaml.Doc, root: yaml.NodeId) -> Spec { Spec { doc: doc, root: root, ops: Vec.new(), groups: Vec.new(), type_slugs: Map.new(), types: Map.new(), clashes: Vec.new(), internal: false, hide: Vec.new(), secrets: Set.new(), hidden_tags: Set.new(), merges: false, problems: Vec.new() } }
+priv fn bare_spec(move doc: yaml.Doc, root: yaml.NodeId) -> Spec { Spec { doc: doc, root: root, ops: Vec.new(), groups: Vec.new(), type_slugs: Map.new(), types: Map.new(), clashes: Vec.new(), internal: false, hide: Vec.new(), mixed: Vec.new(), secrets: Set.new(), hidden_tags: Set.new(), merges: false, problems: Vec.new() } }
 
 struct ApiOp {
     /// `GET`, or `HOOK` for a request that the API makes itself.
@@ -106,6 +109,9 @@ fn Spec.real(s: Spec, id: yaml.NodeId) -> yaml.NodeId { s.doc.resolve(id) ?? id 
 
 /// Whether readers must not see the node `id`.
 fn Spec.hides(s: Spec, id: yaml.NodeId) -> bool { !s.hide.is_empty() && s.hide[id.idx.to_u64()] }
+
+/// Whether an internal type is a part of `id` or of anything in it.
+fn Spec.mixes(s: Spec, id: yaml.NodeId) -> bool { !s.mixed.is_empty() && s.mixed[s.real(id).idx.to_u64()] }
 
 /// The value of `key` in the map `id`.
 fn Spec.at(s: Spec, id: yaml.NodeId, key: str) -> Option<yaml.NodeId> {
@@ -321,8 +327,12 @@ const NAMED_MAPS: Vec<str> = ["properties", "patternProperties", "$$defs", "defi
 /// Keys with values of the API itself, which mark nothing.
 const PLAIN_VALUES: Vec<str> = ["example", "default", "enum", "const", "value", "dataValue"]
 
-/// The maps of the file that say something about the API, without those of names.
-fn Spec.telling_maps(s: Spec) -> Vec<yaml.NodeId> {
+/// Keys that hold types which are a part of the type around them.
+const PART_TYPES: Vec<str> = ["allOf", "oneOf", "anyOf", "prefixItems", "additionalProperties", "unevaluatedProperties", "patternProperties", "dependentSchemas", "contains", "if", "then", "else", "not"]
+
+/// The maps of the file that say something about the API, without those of names. `inside` gets each node
+/// with one that it has or refers to.
+fn Spec.telling_maps(s: Spec, mut inside: Vec<(yaml.NodeId, yaml.NodeId)>) -> Vec<yaml.NodeId> {
     let out: Vec<yaml.NodeId> = Vec.new()
     // Each node with whether it is a map of names, once for each of the two.
     let seen: Set<u64> = Set.new()
@@ -332,15 +342,22 @@ fn Spec.telling_maps(s: Spec) -> Vec<yaml.NodeId> {
         let (id, names) = next[at]
         at += 1u64
         if !seen.insert(id.idx.to_u64() * 2u64 + (if names { 1u64 } else { 0u64 })) { continue }
-        for one in s.items(id) { next.push((one, false)) }
+        for one in s.items(id) {
+            next.push((one, false))
+            inside.push((id, one))
+        }
         if !s.is_map(id) { continue }
         if !names {
             out.push(id)
             // A type can stand anywhere, also below a key that is skipped here.
             let ref = s.text(id, "$$ref")
-            if ref.starts_with("#") && s.point(ref) is .Some(there) { next.push((there, false)) }
+            if ref.starts_with("#") && s.point(ref) is .Some(there) {
+                next.push((there, false))
+                inside.push((id, there))
+            }
         }
         for (key, value) in s.pairs(id) {
+            inside.push((id, value))
             if names {
                 next.push((value, false))
                 continue
@@ -357,7 +374,8 @@ priv fn find_secrets(mut s: Spec) -> bool {
     let count = s.doc.node_count()
     let hide: Vec<bool> = Vec.with_capacity(count)
     for _ in 0u64..count { hide.push(false) }
-    let maps = s.telling_maps()
+    let inside: Vec<(yaml.NodeId, yaml.NodeId)> = Vec.new()
+    let maps = s.telling_maps(mut inside)
     let found = false
     for id in maps {
         if s.internal_node(id) {
@@ -375,9 +393,58 @@ priv fn find_secrets(mut s: Spec) -> bool {
     for tag in s.items_at(s.root, "tags") { if hide[tag.idx.to_u64()] { s.hidden_tags.insert(s.text(tag, "name")) } }
     let names: Set<str> = Set.new()
     for id in maps { for (name, node) in s.pairs_at(id, "properties") { if hide[node.idx.to_u64()] { names.insert(name.clone()) } } }
-    s.secrets = names
+    s.mixed = s.mixed_nodes(maps, inside, hide)
+    // Fields that only internal types have go from examples too.
+    let fields: Vec<(yaml.NodeId, str)> = Vec.new()
+    for id in maps { for (name, _) in s.pairs_at(id, "properties") { fields.push((id, name.clone())) } }
     s.hide = hide
+    let ignored: Vec<(yaml.NodeId, yaml.NodeId)> = Vec.new()
+    let open: Set<u32> = Set.new()
+    for id in s.telling_maps(mut ignored) { open.insert(id.idx) }
+    let shown: Set<str> = Set.new()
+    for (id, name) in fields { if open.contains(id.idx) && !names.contains(name) { shown.insert(name.clone()) } }
+    for (id, name) in fields { if !open.contains(id.idx) && !shown.contains(name) { names.insert(name.clone()) } }
+    s.secrets = names
     found
+}
+
+/// Which nodes have an internal type as a part, or something in them that has.
+fn Spec.mixed_nodes(s: Spec, maps: Vec<yaml.NodeId>, inside: Vec<(yaml.NodeId, yaml.NodeId)>, hide: Vec<bool>) -> Vec<bool> {
+    let out: Vec<bool> = Vec.with_capacity(hide.len())
+    for _ in 0u64..hide.len() { out.push(false) }
+    let next: Vec<yaml.NodeId> = Vec.new()
+    for id in maps {
+        if hide[id.idx.to_u64()] { continue }
+        for key in PART_TYPES {
+            let part = s.at(id, key) ?? continue
+            let parts = s.items(part)
+            parts.push(part)
+            if key == "patternProperties" || key == "dependentSchemas" { for (_, one) in s.pairs(part) { parts.push(one) } }
+            if parts.any(|one| hide[one.idx.to_u64()]) && !out[id.idx.to_u64()] {
+                out[id.idx.to_u64()] = true
+                next.push(id)
+            }
+        }
+    }
+    if next.is_empty() { return Vec.new() }
+    let around: Map<u32, Vec<yaml.NodeId>> = Map.new()
+    for (id, one) in inside {
+        let those = around.remove(one.idx) ?? Vec.new()
+        those.push(id)
+        around.insert(one.idx, those)
+    }
+    let at: u64 = 0u64
+    while at < next.len() {
+        let id = next[at]
+        at += 1u64
+        for one in around.lookup(id.idx) ?? Vec.new() {
+            let i = one.idx.to_u64()
+            if out[i] || hide[i] { continue }
+            out[i] = true
+            next.push(one)
+        }
+    }
+    out
 }
 
 /// Whether `id` is marked `x-internal`, or what it refers to, or all that it can be.

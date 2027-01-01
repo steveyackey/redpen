@@ -49,7 +49,7 @@ The endpoints are in the menu, grouped by their tags, or by the first part of th
 | `example`, `examples` | The examples. Where there are none, redpen makes one from the types |
 | `deprecated: true` | A note on the page |
 | `webhooks` | Pages too, marked `HOOK` |
-| `x-internal: true` | Nothing: the endpoint, field, parameter, answer, or type is in no page, and neither is what has that type. On a tag, it hides all endpoints with that tag. The file is not offered for download then, because it still has them |
+| `x-internal: true` | Nothing: the endpoint, field, parameter, answer, or type is in no page, and neither is what has that type. On a tag, it hides all endpoints with that tag. When only a part of a type is an internal type, as in `allOf`, redpen makes the examples itself, because yours may have its fields. The file is not offered for download then, because it still has them |
 
 HTML in descriptions is shown as text, except for simple formatting such as `<b>`, `<code>`, and lists.
 

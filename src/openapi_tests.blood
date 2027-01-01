@@ -259,6 +259,27 @@ test "openapi: what is internal stays out wherever a file can mark it" {
     }
 }
 
+test "openapi: an example never has the fields of an internal type, wherever it is written" {
+    let open = "{$$ref: '#/components/schemas/Pub'}"
+    let hush = "{$$ref: '#/components/schemas/Secret'}"
+    for schema in ["{allOf: [$open, $hush]}", "{oneOf: [$open, $hush]}", "{anyOf: [$hush, $open]}", "{type: object, additionalProperties: $hush}", "{type: object, properties: {p: {type: string}}, patternProperties: {a: $hush}}", "{type: array, items: {allOf: [$open, $hush]}}", "{type: object, properties: {deep: {allOf: [$open, $hush]}}}", "{$$ref: '#/components/schemas/Both'}"] {
+        // `id` is a field of an open type too, and the value of each is a word to look for.
+        let value = "{p: a, id: hush, masterkey: hush, deep: {id: hush, masterkey: hush}, more: {id: hush}}"
+        for (beside, within) in [(", example: $value", ""), (", examples: {a: {value: $value}}", ""), ("", ", example: $value"), ("", ", default: $value"), ("", ", enum: [$value]")] {
+            let s = spec_of("openapi: 3.1.0\npaths:\n  /a:\n    post:\n      requestBody: {content: {application/json: {schema: {allOf: [$schema]$within}$beside}}}\n      parameters: [{name: q, in: query, required: true, schema: {allOf: [$schema]$within}$beside}]\n      responses: {'200': {description: x, content: {application/json: {schema: {allOf: [$schema]$within}$beside}}}}\ncomponents:\n  schemas:\n    Pub: {type: object, properties: {p: {type: string}}}\n    Other: {type: object, properties: {id: {type: string}}}\n    Secret: {type: object, x-internal: true, properties: {id: {type: string}, masterkey: {type: string}}}\n    Both: {allOf: [$open, $hush]}\n")
+            let r = ApiReader.new()
+            let page = s.endpoint_page(s.ops[0], api_place(s, "/api/", Map.new()), mut r)
+            let all = "${page.html}${page.markdown}${page.words}"
+            assert "$schema$beside$within ${all.contains("hush")} ${all.contains("masterkey")} ${all.contains("Secret")}" == "$schema$beside$within false false false"
+        }
+    }
+    // Without an internal part, a written example stays as it is.
+    let s = spec_of("openapi: 3.1.0\npaths: {/a: {get: {responses: {'200': {description: x, content: {application/json: {schema: $open, example: {p: mine}}}}}}}}\ncomponents: {schemas: {Pub: {type: object, properties: {p: {type: string}}}, Secret: {x-internal: true, properties: {p: {type: string}, k: {type: string}}}}}\n")
+    let r = ApiReader.new()
+    assert s.endpoint_page(s.ops[0], api_place(s, "/api/", Map.new()), mut r).markdown.contains("\"p\": \"mine\"")
+    assert s.secrets.contains("k") && !s.secrets.contains("p")
+}
+
 test "openapi: a field with the name `items` or `schema` hides only itself" {
     let s = spec_of("openapi: 3.0.0\npaths: {/a: {get: {responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {items: {$$ref: '#/components/schemas/Hush'}, schema: {$$ref: '#/components/schemas/Hush'}, fine: {type: string}}}}}}}}}}\ncomponents: {schemas: {Hush: {x-internal: true, type: string}}}\n")
     let r = ApiReader.new()

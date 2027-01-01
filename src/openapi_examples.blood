@@ -14,6 +14,7 @@ const REQUEST_FIELDS: u64 = 6
 
 /// The example that somebody wrote for a parameter, a body, or an answer, as a node.
 fn Spec.written_example(s: Spec, id: yaml.NodeId, mut r: ApiReader) -> Option<yaml.NodeId> {
+    if s.mixes(id) { return .None }
     if s.at(id, "example") is .Some(one) { return .Some(one) }
     for (_, entry) in s.pairs_at(id, "examples") {
         let (real, _) = s.follow(entry, mut r.problems)

@@ -137,7 +137,8 @@ fn Spec.part_text(s: Spec, shape: Shape, key: str) -> str {
 }
 
 fn Spec.part_node(s: Spec, shape: Shape, key: str) -> Option<yaml.NodeId> {
-    for id in shape.parts { if s.at(id, key) is .Some(found) { return .Some(found) } }
+    let value = key == "example" || key == "examples" || key == "default" || key == "enum" || key == "const"
+    for id in shape.parts { if s.at(id, key) is .Some(found) && !(value && s.mixes(id)) { return .Some(found) } }
     .None
 }
 
