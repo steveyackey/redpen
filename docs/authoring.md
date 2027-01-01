@@ -58,6 +58,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `docs_title` | `Docs` | Docs index title / site label |
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_description` | `Documentation` | Docs index fallback description |
+| `edit_url` | none | Where the repository of the site is edited. Docs pages link to their file there |
 | `blog_title` | `Blog` | Synthetic blog index title |
 | `toc` | `true` | Build TOC from `h2` through `h6` headings |
 | `search_index` | `true` | Emit `/search-index.json` |

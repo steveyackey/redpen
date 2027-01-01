@@ -317,6 +317,7 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
     }
     for why in setting_problems(b.cfg) { problems.push(why.clone()) }
     problems.append_move(site_api_problems(b))
+    problems.append_move(edit_problems(b))
     if b.ts.components.len() > 0u64 {
         for docs in [b.posts.view_of(), b.pages.view_of()] { component_problems(docs, mut problems) }
         for s in b.sets {
@@ -1133,7 +1134,7 @@ priv fn emit_markdown(b: SiteBuild, mut out: SiteOutput, path: str, body: str) n
 }
 
 priv fn doc_page(b: SiteBuild, d: Doc) -> Value {
-    in_language(b, d, doc_page_value_with_toc(d, b.cfg.base_url, b.cfg.markdown_mirrors, b.cfg.toc, b.cfg.tags_path, b.cfg.categories_path))
+    in_language(b, d, with_edit_link(b.cfg, d, doc_page_value_with_toc(d, b.cfg.base_url, b.cfg.markdown_mirrors, b.cfg.toc, b.cfg.tags_path, b.cfg.categories_path)))
 }
 
 priv fn home_template(b: SiteBuild) -> str { if b.home is .Some(d) && !d.template.is_empty() && d.template != "page.html" { d.template.clone() } else { "index.html" } }

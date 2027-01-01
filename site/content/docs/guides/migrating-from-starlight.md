@@ -18,6 +18,7 @@ Starlight is an Astro integration; redpen is a standalone generator with its own
 | `slug` / `sidebar.order` / `sidebar.label` / `sidebar.hidden` | `slug`, `order`, `sidebar_label`, `hidden: true` or `sidebar: false` | Hidden pages still build and are excluded from nav/search/llms/sitemap |
 | Docs index (`src/content/docs/index.mdx`) | `content/docs/index.md` | Uses `docs.html` if present, else `doc.html` |
 | Sections without an index page | Virtual sections | Supported; the section links its first visible doc |
+| `editLink.baseUrl` | [`edit_url`](docs-sites.md#edit-links) in `site.yaml` | End it with the folder that `content/` is in. `editUrl` in frontmatter is `edit_url` |
 | Astro components (`.astro`) | Templates in `templates/` + includes | HTML template syntax: `{{ }}`, `{% if %}`, `{% for %}`, `{% include %}`, `{% extends %}` |
 | `<Aside>` | `callout` shortcode | Types map to note/tip/info/warning/danger; `caution`/`important` also accepted |
 | `<Steps>` | `steps` shortcode around an ordered list | Or keep a plain ordered list |

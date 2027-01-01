@@ -39,6 +39,7 @@ updated: "2026-12-30"
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_versions` | none | Versions of the docs, the current one first, such as `["2.0", "1.0"]`. Older ones are in `<docs_dir>-versions/<name>/`. `redpen new version` writes it. See [Versions of your docs](../guides/versions.md). New in 0.22 |
 | `docs_description` | `Documentation` | Fallback description for a synthetic docs landing page |
+| `edit_url` | none | Where the files of the site are edited, such as `https://github.com/you/site/edit/main/`. Each docs page then links to its own file. See [Edit links](../guides/docs-sites.md#edit-links). New in 0.39 |
 | `feed_path` | `feed.xml` | RSS output path relative to the output root; `""` disables the feed and empties `site.feed_url` |
 | `excerpt_length` | `240` | Auto-excerpt maximum length in bytes; truncation happens on a word boundary |
 

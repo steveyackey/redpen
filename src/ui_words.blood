@@ -35,6 +35,7 @@ series: Series
 series_name: Series: {name}
 updated: Updated
 read_as_markdown: Read as Markdown
+edit_page: Edit this page
 on_this_page: On this page
 footnotes: Footnotes
 footnote_back: Back to the text
@@ -179,6 +180,7 @@ series: Reihe
 series_name: Reihe: {name}
 updated: Aktualisiert:
 read_as_markdown: Als Markdown lesen
+edit_page: Diese Seite bearbeiten
 on_this_page: Auf dieser Seite
 footnotes: Fußnoten
 footnote_back: Zurück zum Text
@@ -323,6 +325,7 @@ series: Serie
 series_name: Serie: {name}
 updated: Actualizado:
 read_as_markdown: Leer en Markdown
+edit_page: Editar esta página
 on_this_page: En esta página
 footnotes: Notas al pie
 footnote_back: Volver al texto
@@ -467,6 +470,7 @@ series: Série
 series_name: Série : {name}
 updated: Mis à jour :
 read_as_markdown: Lire en Markdown
+edit_page: Modifier cette page
 on_this_page: Sur cette page
 footnotes: Notes de bas de page
 footnote_back: Retour au texte
@@ -611,6 +615,7 @@ series: Serie
 series_name: Serie: {name}
 updated: Aggiornato:
 read_as_markdown: Leggi in Markdown
+edit_page: Modifica questa pagina
 on_this_page: In questa pagina
 footnotes: Note a piè di pagina
 footnote_back: Torna al testo
@@ -755,6 +760,7 @@ series: Reeks
 series_name: Reeks: {name}
 updated: Bijgewerkt:
 read_as_markdown: Lezen als Markdown
+edit_page: Deze pagina bewerken
 on_this_page: Op deze pagina
 footnotes: Voetnoten
 footnote_back: Terug naar de tekst
@@ -899,6 +905,7 @@ series: Seria
 series_name: Seria: {name}
 updated: Aktualizacja:
 read_as_markdown: Czytaj jako Markdown
+edit_page: Edytuj tę stronę
 on_this_page: Na tej stronie
 footnotes: Przypisy
 footnote_back: Powrót do tekstu
@@ -1043,6 +1050,7 @@ series: Série
 series_name: Série: {name}
 updated: Atualizado:
 read_as_markdown: Ler em Markdown
+edit_page: Editar esta página
 on_this_page: Nesta página
 footnotes: Notas de rodapé
 footnote_back: Voltar ao texto
@@ -1187,6 +1195,7 @@ series: Серия
 series_name: Серия: {name}
 updated: Обновлено:
 read_as_markdown: Читать в Markdown
+edit_page: Редактировать страницу
 on_this_page: На этой странице
 footnotes: Сноски
 footnote_back: Назад к тексту
@@ -1331,6 +1340,7 @@ series: Dizi
 series_name: Dizi: {name}
 updated: Güncellendi:
 read_as_markdown: Markdown olarak oku
+edit_page: Bu sayfayı düzenle
 on_this_page: Bu sayfada
 footnotes: Dipnotlar
 footnote_back: Metne dön
@@ -1475,6 +1485,7 @@ series: السلسلة
 series_name: السلسلة: {name}
 updated: آخر تحديث:
 read_as_markdown: اقرأ بصيغة Markdown
+edit_page: تعديل هذه الصفحة
 on_this_page: في هذه الصفحة
 footnotes: الحواشي
 footnote_back: العودة إلى النص
@@ -1619,6 +1630,7 @@ series: סדרה
 series_name: סדרה: {name}
 updated: עודכן:
 read_as_markdown: קריאה כ-Markdown
+edit_page: עריכת הדף
 on_this_page: בעמוד הזה
 footnotes: הערות שוליים
 footnote_back: חזרה לטקסט
@@ -1763,6 +1775,7 @@ series: シリーズ
 series_name: シリーズ: {name}
 updated: 更新日:
 read_as_markdown: Markdown で読む
+edit_page: このページを編集
 on_this_page: このページの内容
 footnotes: 脚注
 footnote_back: 本文に戻る
@@ -1907,6 +1920,7 @@ series: 시리즈
 series_name: 시리즈: {name}
 updated: 수정일:
 read_as_markdown: Markdown으로 읽기
+edit_page: 이 페이지 편집
 on_this_page: 이 페이지의 내용
 footnotes: 각주
 footnote_back: 본문으로 돌아가기
@@ -2051,6 +2065,7 @@ series: 系列
 series_name: 系列:{name}
 updated: 更新于
 read_as_markdown: 查看 Markdown 版本
+edit_page: 编辑此页
 on_this_page: 本页内容
 footnotes: 脚注
 footnote_back: 返回正文
