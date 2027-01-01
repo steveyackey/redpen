@@ -55,6 +55,8 @@ This was tried on Linux in Chromium. It was not tried on a Mac, on Windows, or i
    | `templates/blood-ui/frame.html` | Kit: the place on the page |
    | `templates/blood-ui/build/package.blood` and `main.blood` | Kit: the hook |
 
+   If your site has [components written with blood-web](blood-components.md) too, keep one `workspace.blood` with the folders of both in `members`, and both hooks.
+
 2. Write down the exact versions, once and after each change to `package.blood`:
 
    ```sh title="terminal"
@@ -145,7 +147,7 @@ The component says which block it shows, its name for screen readers, and its he
 {% include "partials/blood-ui.html" with block="switches", title="What to show", height=100 %}
 ```
 
-For a second block, write a file like `switches.blood` with its own `namespace`, add it to the list in `main.blood`, and give it a component. All blocks are in one file, which the browser loads once.
+For a second block, write a file like `switches.blood` with its own `namespace`, add it to the list in `main.blood`, and give it a component. Keep Blood packages of your own that it uses in `templates/blood-ui/` too, because the hook looks there for changes. All blocks are in one file, which the browser loads once.
 
 Write what the block is about between the tags. It is shown below the block, and it is what search, the Markdown copy, and readers without JavaScript get.
 
@@ -219,7 +221,8 @@ The build stops, and says what to correct:
 
 | What | What it says |
 | --- | --- |
-| A component with a block that is not in the list | The component, and the blocks that there are |
+| A component with a block that is not in the list | The page, the component, and the blocks that there are |
+| Files of your own where the hook writes | The file or the folder |
 | A mistake in the Blood code | The place in the code |
 | A version of Blood that these files don't fit | The file of Blood UI that has changed |
 | `static_dir`, `templates_dir`, or `base_url` that the kit can't work with | The setting |
@@ -232,7 +235,7 @@ Know these limits:
 - **Names for screen readers** come from the library. Try the block with the keyboard and a screen reader before you publish it: SerumUI's `switch_toggle`, for example, has no name.
 - **Animations** keep the processor of a phone busy while they are on the screen. One on a page is plenty.
 
-To stop using it, take the hook out of `site.yaml` and the lines above out of `.gitignore`. Delete `templates/blood-ui/`, `static/blood-ui/`, `templates/partials/blood-ui.html`, `workspace.blood`, `package.lock`, and the components of your blocks. Then remove the tags from your pages.
+To stop using it, take the hook out of `site.yaml` and the lines above out of `.gitignore`. Delete `templates/blood-ui/`, `static/blood-ui/`, `templates/partials/blood-ui.html`, and the components of your blocks, and also `workspace.blood` and `package.lock` if nothing else in your site uses Blood. Then remove the tags from your pages.
 
 ## The kit
 
@@ -253,6 +256,10 @@ namespace blood_ui
 priv const BLOCKS: str = "templates/blood-ui/blocks"
 priv const OUT: str = "static/blood-ui"
 
+priv const PARTIAL: str = "templates/partials/blood-ui.html"
+/// The browser files of Blood UI.
+priv const HOST: str = "abi.js editor.js host.js render.js trap.js window.js"
+priv const MADE_SCRIPT: str = "// Made from templates/blood-ui. Changes in static/blood-ui are lost."
 priv const MADE_HERE: str = "Made from templates/blood-ui/frame.html. Changes in templates/partials are lost."
 
 priv struct Problem { message: str }
@@ -267,25 +274,31 @@ pub fn main() -> u8 {
 }
 
 priv fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Problem, std.sys.IoError } {
-    let frame = read("templates/blood-ui/frame.html")?.replace("TOP/", "${check_settings()?}/")
-    check_names()?
+    let path = check_settings()?
+    let names = block_names()?
+    let known = "true"
+    for name in names { known.push(" and block != \"$name\"") }
+    let frame = read("templates/blood-ui/frame.html")?.replace("TOP/", "$path/").replace("UNKNOWN", known).replace("NAMES", std.text.join(names, ", "))
+    let there = if std.sys.Fs.exists(PARTIAL)? { read(PARTIAL)? } else { MADE_HERE }
+    if !there.contains(MADE_HERE) { fail Problem { message: "$PARTIAL is a file of your own. Give it another name" } }
     std.sys.Fs.make_dir_all("templates/partials")?
-    let there = std.sys.Fs.read_text("templates/partials/blood-ui.html") ?? MADE_HERE
-    if !there.contains(MADE_HERE) { fail Problem { message: "templates/partials/blood-ui.html is a file of your own. Give it another name" } }
-    if there != frame { std.sys.write_text("templates/partials/blood-ui.html", frame)? }
+    if there != frame { std.sys.write_text(PARTIAL, frame)? }
+
     let script = read("templates/blood-ui/blood-ui.js")?
-    let all = "$script${read("package.lock")?}${read("templates/blood-ui/build/main.blood")?}"
-    let names: Vec<str> = []
-    for e in std.sys.Fs.list(BLOCKS)? { if e.name.ends_with(".blood") { names.push(e.name.clone()) } }
-    names.sort()
-    for name in names { all.push("$name\n${read("$BLOCKS/$name")?}") }
+    let all = "$script${read("package.lock")?}"
+    add_sources("templates/blood-ui", mut all)?
     // The script is written last, so its version stands for everything.
-    let version = std.enc.hex_32(std.hash.blake3(all))[0..10].clone()
-    let made = script.replace("VERSION", version)
-    if (std.sys.Fs.read_text("$OUT/blood-ui.js") ?? "") == made { return }
+    let made = script.replace("VERSION", std.enc.hex_32(std.hash.blake3(all))[0..10])
+    let old = if std.sys.Fs.exists("$OUT/blood-ui.js")? { read("$OUT/blood-ui.js")? } else { "" }
+    let complete = old == made && std.sys.Fs.exists("$OUT/blocks.wasm")?
+    for name in HOST.split(" ") { if !std.sys.Fs.exists("$OUT/$name")? { complete = false } }
+    if complete { return }
+    if std.sys.Fs.exists(OUT)? && !std.sys.Fs.list(OUT)?.is_empty() && !old.contains(MADE_SCRIPT) { fail Problem { message: "$OUT has files of your own. Give the folder another name" } }
     std.sys.Fs.make_dir_all(OUT)?
     let from = "${packages()}/${hash_of("ui.web")?}/js"
-    for name in ["abi.js", "editor.js", "host.js", "render.js", "trap.js", "window.js"] {
+    if !std.sys.Fs.exists(from)? { fail Problem { message: "Blood UI is not in $from. Run `blood pkg fetch`, or put the folder where Blood keeps its packages into the variable BLOOD_PKG_CACHE" } }
+    std.sys.write_text("$OUT/blood-ui.js", "$MADE_SCRIPT\n")?
+    for name in HOST.split(" ") {
         let text = read("$from/$name")?
         // ui.web opens one block and does not draw triangles. blood-ui.js does both.
         if name == "host.js" { text = swapped(name, text, "import { load, renderer } from './render.js'", "import { load, renderer } from './blood-ui.js'")? }
@@ -305,21 +318,23 @@ priv fn swapped(name: str, text: str, old: str, new: str) -> str fails { Problem
     text.replace(old, new)
 }
 
-/// Each component that shows a block has to name one that is in main.blood.
-priv fn check_names() needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    let blocks: Vec<str> = []
+/// The names in main.blood.
+priv fn block_names() -> Vec<str> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let names: Vec<str> = []
     for line in read("$BLOCKS/main.blood")?.split("\n") {
         let start = line.trim()
-        if start.starts_with("c.block(\"") { blocks.push(start.split("\"")[1].clone()) }
+        if start.starts_with("c.block(\"") { names.push(start.split("\"")[1].clone()) }
     }
-    for e in std.sys.Fs.list("templates/components")? {
-        if !e.name.ends_with(".html") { continue }
-        let parts = read("templates/components/${e.name}")?.split("\"partials/blood-ui.html\"")
-        for i in 1..parts.len() {
-            let after = parts[i].split("%}")[0].split("block=\"")
-            let name = if after.len() == 2u64 { after[1].split("\"")[0].clone() } else { "" }
-            if !blocks.contains(name) { fail Problem { message: "templates/components/${e.name}: there is no block \"$name\" in $BLOCKS/main.blood. It has: ${std.text.join(blocks, ", ")}" } }
-        }
+    names
+}
+
+/// Everything that the blocks are made from.
+priv fn add_sources(dir: str, mut all: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let found: Vec<(str, bool)> = []
+    for e in std.sys.Fs.list(dir)? { found.push((e.name.clone(), e.kind is .Dir)) }
+    found.sort()
+    for (name, is_dir) in found {
+        if is_dir { add_sources("$dir/$name", mut all)? } else if name.ends_with(".blood") { all.push("$dir/$name\n${read("$dir/$name")?}") }
     }
 }
 
@@ -352,6 +367,7 @@ priv fn check_settings() -> str needs { std.sys.Fs } fails { Problem, std.sys.Io
 /// Where Blood keeps the packages it has fetched.
 priv fn packages() -> str needs { std.sys.Env } {
     if std.sys.Env.var("BLOOD_PKG_CACHE") is .Some(dir) { return dir.clone() }
+    if std.sys.Env.var("XDG_CACHE_HOME") is .Some(dir) { return "$dir/blood/v1/pkgs" }
     "${std.sys.Env.var("HOME") ?? ""}/.cache/blood/v1/pkgs"
 }
 
@@ -376,6 +392,7 @@ priv fn run(args: [str]) -> str needs { std.sys.Process } fails { Problem } {
 ```html title="templates/blood-ui/frame.html"
 {# The frame of a block. It is part of the page, so hosts that forbid frames from an address still show it.
 Made from templates/blood-ui/frame.html. Changes in templates/partials are lost. #}
+{% if UNKNOWN %}{% include "a block that is not in templates/blood-ui/blocks/main.blood. It has: NAMES" %}{% endif %}
 <figure class="blood-ui">
 <iframe title="{{ title }}" height="{{ height }}" loading="lazy" style="display: block; width: 100%; border: 0" srcdoc="<!doctype html>
 <html lang='en'>
@@ -399,6 +416,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 ```
 
 ```js title="templates/blood-ui/blood-ui.js"
+// Made from templates/blood-ui. Changes in static/blood-ui are lost.
 // Runs inside the frame of a block, beside the browser files of Blood UI.
 import * as render from './render.js'
 

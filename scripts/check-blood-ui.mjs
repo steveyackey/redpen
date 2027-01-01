@@ -4,7 +4,7 @@
 //
 //   node scripts/check-blood-ui.mjs path/to/redpen
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { freePort, openBrowser, sleep, workspace } from "./browser.mjs";
@@ -62,21 +62,35 @@ try {
 
   // ---- What the guide says stops the build -------------------------------------------
   const component = "templates/components/switches.html", kit = "templates/blood-ui/build/main.blood";
-  stops("a block that is not there", component, read(component).replace('block="switches"', 'block="swiches"'), `${component}: there is no block "swiches" in ${blocks}/main.blood. It has: switches`);
-  stops("a component without a block", component, read(component).replace('block="switches", ', ""), "there is no block \"\"");
+  stops("a block that is not there", component, read(component).replace('block="switches"', 'block="swiches"'), "page `settings.md`: component switches: template `a block that is not in templates/blood-ui/blocks/main.blood. It has: switches`");
+  stops("a component without a block", component, read(component).replace('block="switches", ', ""), "a block that is not in");
+  stops("another way to write it", component, `{% include 'partials/blood-ui.html' with block = 'nope', title="No", height=9 %}\n`, "a block that is not in");
   stops("a mistake in the code", `${blocks}/switches.blood`, read(`${blocks}/switches.blood`).replace("m.drafts = !m.drafts", "m.draft = !m.drafts"), "switches.blood:");
-  stops("another version of Blood UI", kit, read(kit).replace("e.open_surface(", "e.open_window("), "This version of Blood has another window.js");
+  stops("another window.js", kit, read(kit).replace("e.open_surface(", "e.open_window("), "This version of Blood has another window.js");
+  stops("another host.js", kit, read(kit).replace("\"import { load, renderer } from './render.js'\"", "\"import { load } from './render.js'\""), "This version of Blood has another host.js");
   for (const [text, says] of [["static_dir: assets", "`static_dir: static`"], ["'templates_dir' : \"theme\" # mine", "`templates_dir: templates`"], ["static_dir:\n  assets", "`static_dir: static`"], ["base_url:\n  https://example.com/shop", "`base_url: https://"]]) {
     stops(text, "site.yaml", settings.replace(/^(base_url|static_dir|templates_dir):.*$/gm, "") + text + "\n", says);
   }
-  write("templates/partials/own.html", "mine");
+  const own = (what, path, bytes, says) => {
+    const before = readFileSync(join(site, path));
+    writeFileSync(join(site, path), bytes);
+    const { status, stderr } = build();
+    expect(what, [status, stderr.includes(says) || stderr, readFileSync(join(site, path)).equals(bytes)], [1, true, true]);
+    writeFileSync(join(site, path), before);
+  };
+  own("a partial of one's own that is not UTF-8", "templates/partials/blood-ui.html", Buffer.from([0x63, 0xe9]), "is not text");
+  own("a script of one's own", "static/blood-ui/blood-ui.js", Buffer.from("mine"), "static/blood-ui has files of your own");
+  good("after the mistakes");
+  rmSync(join(site, "static/blood-ui/blocks.wasm"));
+  good("with a file that is missing");
+  expect("it is made again", existsSync(join(site, "static/blood-ui/blocks.wasm")), true);
   stops("a partial of one's own", "templates/partials/blood-ui.html", "mine", "templates/partials/blood-ui.html is a file of your own");
 
   // ---- With SerumUI, under a path ------------------------------------------------------
   write(`${blocks}/package.blood`, read(`${blocks}/package.blood`).replace("    deps: [\n", `    deps: [\n${inGuide("in deps of package.blood")}`));
   write(`${blocks}/main.blood`, read(`${blocks}/main.blood`).replace(/\n\}/, `\n${inGuide("in main.blood")}}`));
   for (const path of [`${blocks}/particles.blood`, "templates/components/particles.html"]) write(path, inGuide(path));
-  write("templates/components/odd.html", `{% include "partials/blood-ui.html" with block="switches", title='"A" & b''s <i>', height=100 %}\n`.replace("''", "’"));
+  write("templates/components/odd.html", `{% include "partials/blood-ui.html" with block="switches", title="\\"A\\" & b's <i>", height=100 %}\n`);
   write("content/pages/settings.md", `${read("content/pages/settings.md")}\n{{< particles >}}{{< /particles >}}\n\n{{< odd >}}{{< /odd >}}\n`);
   lock();
   for (const address of ["base_url: 'https://example.com/shop' # live", "nav:\n  - title: Settings\n    url: /settings/\nurl: https://example.com/shop/"]) {
@@ -112,9 +126,18 @@ try {
   await until("a click on the first switch", `${is(0, "Show drafts")} === "false"`);
   expect("the second switch", await run(is(0, "Weekly summary")), "false");
   await until("the other block with the same switches keeps its own", `${is(2, "Show drafts")} === "true"`);
-  expect("a name with signs", await run(`${frame(2)} return [block.title, inside.title, inside.getElementById("surface").getAttribute("aria-label")]`), Array(3).fill('"A" & b’s <i>'));
+  expect("a name with signs", await run(`${frame(2)} return [block.title, inside.title, inside.getElementById("surface").getAttribute("aria-label")]`), Array(3).fill('"A" & b\'s <i>'));
   await run(`${frame(1)} block.scrollIntoView({ block: "center" }); return 1`);
   await until("the particles are there", `${frame(1)} return inside.querySelectorAll("#access button").length === 5 && inside.querySelectorAll("canvas").length === 5`);
+  // The kit draws the triangles on the canvas without an id. Alone, it has to show something.
+  const canvases = (shown) => run(`${frame(1)} for (const canvas of inside.querySelectorAll("canvas")) canvas.style.opacity = ${shown}; return 1`);
+  await still("reduce");
+  await canvases("canvas.id ? 0 : 1");
+  const triangles = await picture(1);
+  await canvases("0");
+  expect("the triangles are drawn", await picture(1) !== triangles, true);
+  await canvases("1");
+  await still("no-preference");
   const moment = await picture(1);
   await sleep(300);
   expect("the particles move", await picture(1) !== moment, true);
