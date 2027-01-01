@@ -43,5 +43,5 @@ redpen makes the files; a host shows them to the world. redpen has no command fo
 1. Suggest Cloudflare, or GitHub Pages when the site is on GitHub in a public repository anyway and has no old addresses to redirect. After the setup, every push updates the site. Some steps only the person can do, such as making an account or a token: give them one at a time, and do the rest.
 2. On a free GitHub account, GitHub Pages needs a public repository, where anyone can read drafts, removed posts, and original photos. Say so before you make it. If they don't want that, use a private repository and Cloudflare, which needs an account there too.
 3. Set `base_url` to the final address, and put `public/` in `.gitignore`.
-4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>. They need only redpen and Git: a `build.sh` that installs the release `site.yaml` names, and one small file for the host.
+4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>. They need only redpen and Git: one small file for the host and, except on GitHub, a `build.sh` that installs the release `site.yaml` names.
 5. Write in the site's `AGENTS.md` how it goes online and at which address, so that nobody has to find out again.

@@ -1,0 +1,90 @@
+# Uses the action of this repository (action.yml) as the workflow of a site does, with published releases, on
+# every machine that it supports. scripts/test-action.sh, in the gate, has the cases that need no network.
+# GitHub drops the job for the Mac when it finds none within 15 minutes; run it again then.
+name: action
+
+on:
+  pull_request:
+    paths: [action.yml, scripts/action.sh, scripts/install.sh, scripts/install.ps1, .github/workflows/action.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: action-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  use:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir none first
+          echo 'redpen: 0.0.999' > none/site.yaml
+          echo 'redpen: 0.37.1' > first/site.yaml
+      - uses: ./
+        with:
+          site: first
+          build: false
+      - name: Make a site with a hook
+        run: |
+          redpen new "my site"
+          cd "my site"
+          grep -q '^redpen: 0.37.1' site.yaml
+          printf 'hooks:\n  before_build:\n    - node hook.mjs\n' >> site.yaml
+          printf -- '---\ntitle: Hello\n---\n\nHello.\n' > content/pages/hello.md
+          echo "import { writeFileSync } from 'node:fs'; writeFileSync('static/hook.txt', 'ran');" > hook.mjs
+
+      - name: The hooks need a yes
+        id: no-yes
+        continue-on-error: true
+        uses: ./
+        with:
+          site: my site
+      - name: There is no such release
+        id: no-release
+        continue-on-error: true
+        uses: ./
+        with:
+          site: none
+      - name: Both stopped
+        run: |
+          [ "${{ steps.no-yes.outcome }} ${{ steps.no-release.outcome }}" = "failure failure" ]
+          [ ! -e "my site/static/hook.txt" ]
+
+      - uses: ./
+        with:
+          site: my site
+          hooks: true
+      - name: It built the site with the release that site.yaml names
+        run: |
+          [ "$(redpen --version)" = "redpen 0.37.1" ]
+          grep -q Hello "my site/public/hello/index.html"
+          [ "$(cat "my site/public/hook.txt")" = ran ]
+          redpen audit "my site"
+      - name: PowerShell finds redpen too
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: if ((redpen --version) -ne 'redpen 0.37.1') { throw 'not the redpen of site.yaml' }
+
+      - run: |
+          rm -r "my site/public"
+          sed -i.bak 's/0.37.1/0.38.0/' "my site/site.yaml"
+      - uses: ./
+        with:
+          site: my site
+          build: false
+      - name: It only installed the other release
+        run: |
+          [ "$(redpen --version)" = "redpen 0.38.0" ]
+          [ ! -e "my site/public" ]
