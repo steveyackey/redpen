@@ -1,0 +1,141 @@
+/// Spike: the editor's server as a WebAssembly module, for a page that has no redpen behind it.
+///
+/// The site lives in an in-memory disk. The page puts the files in, asks what a browser would ask
+/// `redpen edit`, and reads back which files changed.
+namespace redpen
+
+shareable extern service WebHost {
+    /// Takes the answer to the call that is running.
+    fn take(data: [u8]) = "rp_take"
+    fn wall_ms() -> f64 = "rp_wall_ms"
+    /// Minutes east of UTC at a time in milliseconds.
+    fn zone_minutes(at_ms: f64) -> i32 = "rp_zone_minutes"
+}
+
+layer WebClock: std.sys.Clock needs { WebHost } {
+    fn now() -> u64 { (WebHost.wall_ms() * 1000000.0).to_u64() }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: (WebHost.wall_ms() * 1000000.0).to_i64() } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { WebHost.zone_minutes(t.ns.to_f64() / 1000000.0).to_i64() * 60 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+const WEB_ROOT: str = "/site"
+
+linear struct WebSite {
+    disk: std.sys.MemoryVolume
+    source: ServeSource
+}
+
+priv fn web_error(why: str) needs { WebHost } { WebHost.take(std.bytes.of_str("HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\n$why")) }
+
+/// A new, empty disk. Returns its handle, or 0.
+@export("rp_new")
+pub fn web_new() -> u64 {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        let site = WebSite { disk: std.sys.MemoryVolume.new(), source: ServeSource.editor(empty_preview(WEB_ROOT, true)) }
+        match move std.hot.try_box_new(move site) { .Ok(at) => at, .Err(back) => { let WebSite { disk, source: _ } = move back; std.sys.MemoryVolume.close(move disk); 0u64 } }
+    }
+}
+
+/// Write a file of the site, as it is in the repository.
+@export("rp_put")
+pub fn web_put(at: u64, path: [u8], data: [u8]) -> i32 {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, i32>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            let rel = std.text.from_utf8_slice(path) ?? ""
+            try {
+                write_file_vec(WEB_ROOT, rel, data.to_vec())?
+                0i32
+            } catch { std.sys.IoError { .. } => 1i32 }
+        })
+    }
+}
+
+/// Remove a file, as somebody else did in the repository.
+@export("rp_remove")
+pub fn web_remove(at: u64, path: [u8]) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            std.sys.Fs.remove("$WEB_ROOT/${std.text.from_utf8_slice(path) ?? ""}") ?? ()
+        })
+    }
+}
+
+/// Notice files that were put in or removed since. Hands back the version of the site.
+@export("rp_refresh")
+pub fn web_refresh(at: u64) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            let _ = Preview.refresh(mut s.source.site)
+            WebHost.take(std.bytes.of_str("web-${s.source.site.version}"))
+        })
+    }
+}
+
+/// Load the site from the files that were put in.
+@export("rp_open")
+pub fn web_open(at: u64) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            s.source = ServeSource.editor(Preview.open(WEB_ROOT, true))
+            let why = s.source.site.config_error ?? (s.source.site.error ?? "")
+            WebHost.take(std.bytes.of_str(why))
+        })
+    }
+}
+
+/// Answer one request, given as the head of an HTTP request and its body.
+@export("rp_ask")
+pub fn web_ask(at: u64, head: [u8], body: [u8]) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            try {
+                let (reply, _) = answer(mut s.source, "web", std.text.from_utf8_slice(head) ?? "", std.bytes.Bytes.from_vec(body.to_vec()))?
+                WebHost.take(reply.view_of())
+            } catch { std.sys.IoError { kind, path } => web_error(cli_io_message(kind, path)) }
+        })
+    }
+}
+
+/// The bytes of a file of the site.
+@export("rp_read")
+pub fn web_read(at: u64, path: [u8]) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            WebHost.take(std.sys.Fs.read("$WEB_ROOT/${std.text.from_utf8_slice(path) ?? ""}") ?? Vec.new())
+        })
+    }
+}
+
+priv fn web_walk(rel: str, mut out: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for one in std.sys.Fs.list(if rel.is_empty() { WEB_ROOT } else { "$WEB_ROOT/$rel" })? {
+        let path = if rel.is_empty() { one.name.clone() } else { "$rel/${one.name}" }
+        if one.kind is .Dir { web_walk(path, mut out)? } else { out.push("$path\n") }
+    }
+}
+
+/// The paths of all files on the disk, one on each line.
+@export("rp_list")
+pub fn web_list(at: u64) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            let out = ""
+            web_walk("", mut out) ?? ()
+            WebHost.take(std.bytes.of_str(out))
+        })
+    }
+}
