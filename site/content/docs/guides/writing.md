@@ -108,7 +108,7 @@ Excerpts and search have the text without the numbers; search also finds the wor
 
 ## Formulas
 
-*New in 0.39*
+*New in 0.40*
 
 Turn them on for the site:
 

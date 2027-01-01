@@ -11,6 +11,8 @@ const formulaSource = (tex, display, oneLine = false) => {
   const clean = tex.trim().replace(/`/g, '\u2018').replace(/\n\s*\n/g, '\n').replace(/(^|[^\\])\$/g, '$1\\$').replace(/(^|[^\\])\$/g, '$1\\$');
   // A comment goes on to the end of its line, so it can't stay when there is only one.
   const line = () => clean.replace(/(^|[^\\])%.*/gm, '$1').trim().replace(/\s*\n\s*/g, ' ');
+  // Nothing, or only a comment.
+  if (!line()) return '$ $';
   return display ? '$$' + (oneLine ? line() : clean) + '$$' : '$' + line() + '$';
 };
 

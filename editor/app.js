@@ -1535,6 +1535,7 @@ function editFormula(piece, fresh = false) {
   };
   const write = () => {
     piece.dataset.rpMd = area.value.trim() ? formulaSource(area.value, display, !!piece.closest('h1, h2, h3, h4, h5, h6, td, th')) : '$ $';
+    if (!texOf(piece.dataset.rpMd)) piece.dataset.rpMd = '$ $';
     changed();
     clearTimeout(timer);
     timer = setTimeout(show, 400);
@@ -1545,7 +1546,7 @@ function editFormula(piece, fresh = false) {
     hideTools();
     if (!root || app.doc?.path !== path || !root.contains(piece)) return;
     if (back) { frame.contentWindow.focus(); caretBehind(piece); }
-    if (!area.value.trim()) { removeFormula(piece); if (!fresh) changed(); } else show();
+    if (!texOf(piece.dataset.rpMd)) { removeFormula(piece); if (!fresh) changed(); } else show();
   };
   const mine = leaveNote = () => close(false);
   const wide = h('button', { type: 'button', 'aria-pressed': String(display), onmousedown: (event) => event.preventDefault(), onclick: () => {

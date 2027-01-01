@@ -144,8 +144,8 @@ priv fn cell_end(src: str, at: u64) -> u64 {
 }
 
 /// Whether what stands between two dollar signs is the end of one thing and the start of another: of a link, a
-/// component, a tag, or bold words, as in `**$5** or **6$**`.
-priv fn breaks_markup(text: str) -> bool {
+/// component, or a tag.
+priv fn crosses_parts(text: str) -> bool {
     if text.contains("{{<") || text.contains("</") || text.contains("<!--") { return true }
     let open: i64 = 0
     for i in 0u64..text.len() {
@@ -154,12 +154,19 @@ priv fn breaks_markup(text: str) -> bool {
             if open < 0 && text.matches_at(i, "](") { return true }
         }
     }
+    false
+}
+
+/// The same for bold and other words with marks around them, as in `**$5** or **6$**`.
+priv fn breaks_markup(text: str) -> bool {
+    if crosses_parts(text) { return true }
     for mark in ["**", "*", "__", "_", "~~"] {
         let from: u64 = 0u64
         let ended = false
         while find_from(text, from, mark) is .Some(at) {
             let end = at + mark.len()
-            let left = at > 0u64 && !is_ws(text.byte(at - 1u64))
+            // In `x^* + y`, the sign is a power.
+            let left = at > 0u64 && !is_ws(text.byte(at - 1u64)) && text.byte(at - 1u64) != '^' && text.byte(at - 1u64) != '_'
             let right = end < text.len() && !is_ws(text.byte(end))
             if left && !right { ended = true } else if ended && right && !left { return true }
             from = end
@@ -189,7 +196,9 @@ priv fn formula_places(src: str) -> Vec<(u64, u64, Formula)> {
     let i: u64 = 0u64
     // How far a formula in a sentence can go. It holds until it is reached.
     let stop: u64 = 0u64
-    let tags_stop: u64 = 0u64
+    // Where the paragraph ends, and how far no tag does.
+    let whole_stop: u64 = 0u64
+    let last_tag: u64 = 0u64
     let in_table = false
     while pos < src.len() {
         let next = (find_from(src, pos, "\n") ?? (src.len() - 1u64)) + 1u64
@@ -214,7 +223,8 @@ priv fn formula_places(src: str) -> Vec<(u64, u64, Formula)> {
         let inner = inside_containers(line)
         let heading = is_heading_line(inner, false)
         // A formula on lines of its own goes on to its end, whatever its lines begin with.
-        let own = start + line.len() - inner.len()
+        let box = if inner.starts_with("[ ] ") || inner.starts_with("[x] ") || inner.starts_with("[X] ") { inner[3u64..inner.len()].trim_start().clone() } else { inner.clone() }
+        let own = start + line.len() - box.len()
         while i < next {
             let c = src.byte(i)
             if (c == '`' || c == '$') && i >= stop { stop = if in_table { cell_end(src, i) } else if heading { next } else { sentence_end(src, i) } }
@@ -232,8 +242,13 @@ priv fn formula_places(src: str) -> Vec<(u64, u64, Formula)> {
                     continue
                 }
                 // No tag goes on behind an empty line.
-                if i >= tags_stop { tags_stop = paragraph_end(src, i) }
-                let end = if note { whole_tag_end(src, i) } else { whole_tag_end(src[0u64..tags_stop], i) }
+                if i >= whole_stop { whole_stop = paragraph_end(src, i) }
+                if !note && i >= last_tag && !src[i..whole_stop].contains(">") { last_tag = whole_stop }
+                if !note && i < last_tag {
+                    i += 1u64
+                    continue
+                }
+                let end = if note { whole_tag_end(src, i) } else { whole_tag_end(src[0u64..whole_stop], i) }
                 if !src[i..end].ends_with(">") { i += 1u64 } else if " pre code script style textarea ".contains(" $name ") { i = plain_end(src, end, name) + 2u64 } else { i = end }
             } else if c == ']' && src.matches_at(i, "](") {
                 i = std.num.min(find_from(src, i, ")") ?? next, next)
@@ -242,11 +257,12 @@ priv fn formula_places(src: str) -> Vec<(u64, u64, Formula)> {
             } else if c == '$' && src.matches_at(i, DOLLARS) {
                 let from = i + 2u64
                 let alone = i == own && !heading && !in_table
-                let limit = if alone { paragraph_end(src, i) } else { stop }
+                if alone && i >= whole_stop { whole_stop = paragraph_end(src, i) }
+                let limit = if alone { whole_stop } else { stop }
                 let end = next_dollar(src, from, limit)
                 while end is .Some(at) && !src.matches_at(at, DOLLARS) { end = next_dollar(src, at + 1u64, limit) }
                 let close = end ?? from
-                if (end is .None) || (!alone && breaks_markup(src[from..close])) {
+                if (end is .None) || (!alone && crosses_parts(src[from..close])) {
                     out.push((i, from, Formula { source: DOLLARS, tex: "", display: true, problem: "`$DOLLARS` has no `$DOLLARS` behind it, or an empty line or another part of the page stands between them. For two dollar signs in the text, write `\\$$\\$$`" }))
                     i = from
                     continue

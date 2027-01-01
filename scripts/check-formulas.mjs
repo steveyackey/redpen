@@ -106,7 +106,8 @@ try {
   await caret("Quote");
   await type("d");
   await sleep(900);
-  if (!/^Gammas\n\n> Quoted\n?(> )?\$\$\n> a\n> b\n> \$\$\n/.test(read())) failures.push("--- the quote\n" + read());
+  // The browser may drop the line break, and then the formula stands in the line.
+  if (!/^Gammas\n\n> Quoted(\n> \$\$\n> a\n> b\n> \$\$|\$\$a b\$\$)\n/.test(read())) failures.push("--- the quote\n" + read());
 
   // ---- Right behind a word, a sign for money, and another formula ------------------------
   await start("Words the end.\n\n- Tea \n- Milk \n");
@@ -146,6 +147,26 @@ try {
   await press("Backspace", "Backspace", 8);
   await enter();
   await says("without it", "## Head $$x +z$$ tail\n\nText $y \\text{\u2018a'} + b$.\n");
+
+  // ---- In front of a formula, behind other text -----------------------------------------------
+  await start("$q$ quite\n\nLime $x$ rest.\n\n$$a\n- b$$\n");
+  await drawn("three", 3);
+  await caret("quite");
+  await press("Home", "Home", 36);
+  await type("So ");
+  await clickFormula(1);
+  await writing();
+  await run('[...document.querySelectorAll("#tools button")].find((one) => /own line/.test(one.textContent)).click(); return 1');
+  await press("Enter", "Enter", 13, 8);
+  await type("+ y");
+  await enter();
+  await says("in front and in the middle", "So $q$ quite\n\nLime $$x + y$$ rest.\n\n$$a\n- b$$\n");
+  await clickFormula(1);
+  await writing();
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2, commands: ["selectAll"] });
+  await type("% c");
+  await enter();
+  await says("only a comment", "So $q$ quite\n\nLime rest.\n\n$$a\n- b$$\n");
 
   // ---- How columns stand -------------------------------------------------------------------
   await start("Sums\n\n$$\n\\begin{aligned} a+b+c &= 1 \\\\ d &= e+f+g \\end{aligned}\n$$\n");

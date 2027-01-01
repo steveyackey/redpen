@@ -221,6 +221,8 @@ function closing(tokens, start) {
 /** A formula in a line. A digit right behind it would make it money. */
 const isFormula = (token) => token?.type === 'raw' && token.formula;
 
+const lastLine = (text) => text.slice(text.lastIndexOf('\n') + 1);
+
 function inlineMarkdown(nodes, context = {}) {
   let { tokens } = trimmed(inlineTokens(nodes, context));
   while (tokens.at(-1)?.type === 'break') tokens = trimmed(tokens.slice(0, -1)).tokens;
@@ -272,6 +274,8 @@ function inlineMarkdown(nodes, context = {}) {
       const outside = lastChar(out);
       if (isPunctuation(inside) && isWord(outside)) out = out.slice(0, -outside.length) + entity(outside);
     }
+    // Behind other text, a line of a formula could start a list.
+    if (isFormula(token) && token.text.includes('\n') && (context.oneLine || lastLine(out).trim())) token.text = formulaSource(texOf(token.text), isDisplay(token.text), true);
     encodeNext = token.type === 'close' && !!token.mark && isPunctuation(lastChar(out));
     out += token.text;
     afterRaw = true;

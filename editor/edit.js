@@ -670,7 +670,12 @@ function ownWrite(event) {
   }
   // A hard space that someone types is meant.
   const hard = kind === 'insertText' && event.data === NBSP && !elementAt(range.startContainer).closest('pre');
-  if (range.collapsed) repairCaret();
+  if (range.collapsed && repairCaret() && !hard && kind === 'insertText' && event.data) {
+    // Chrome puts the caret back to where it was before this, in front of what it writes.
+    event.preventDefault();
+    page.execCommand('insertText', false, event.data);
+    return;
+  }
   if (range.collapsed && !hard || kind !== 'insertText' || !event.data) return;
   event.preventDefault();
   // What is typed over all of a link is its new text.

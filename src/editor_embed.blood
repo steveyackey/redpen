@@ -719,6 +719,8 @@ function closing(tokens, start) {
 /** A formula in a line. A digit right behind it would make it money. */
 const isFormula = (token) => token?.type === 'raw' && token.formula;
 
+const lastLine = (text) => text.slice(text.lastIndexOf('\n') + 1);
+
 function inlineMarkdown(nodes, context = {}) {
   let { tokens } = trimmed(inlineTokens(nodes, context));
   while (tokens.at(-1)?.type === 'break') tokens = trimmed(tokens.slice(0, -1)).tokens;
@@ -770,6 +772,8 @@ function inlineMarkdown(nodes, context = {}) {
       const outside = lastChar(out);
       if (isPunctuation(inside) && isWord(outside)) out = out.slice(0, -outside.length) + entity(outside);
     }
+    // Behind other text, a line of a formula could start a list.
+    if (isFormula(token) && token.text.includes('\n') && (context.oneLine || lastLine(out).trim())) token.text = formulaSource(texOf(token.text), isDisplay(token.text), true);
     encodeNext = token.type === 'close' && !!token.mark && isPunctuation(lastChar(out));
     out += token.text;
     afterRaw = true;
@@ -3081,6 +3085,8 @@ const formulaSource = (tex, display, oneLine = false) => {
   const clean = tex.trim().replace(/`/g, '\u2018').replace(/\n\s*\n/g, '\n').replace(/(^|[^\\])\$/g, '$1\\$').replace(/(^|[^\\])\$/g, '$1\\$');
   // A comment goes on to the end of its line, so it can't stay when there is only one.
   const line = () => clean.replace(/(^|[^\\])%.*/gm, '$1').trim().replace(/\s*\n\s*/g, ' ');
+  // Nothing, or only a comment.
+  if (!line()) return '$ $';
   return display ? '$$' + (oneLine ? line() : clean) + '$$' : '$' + line() + '$';
 };
 
@@ -3808,7 +3814,12 @@ function ownWrite(event) {
   }
   // A hard space that someone types is meant.
   const hard = kind === 'insertText' && event.data === NBSP && !elementAt(range.startContainer).closest('pre');
-  if (range.collapsed) repairCaret();
+  if (range.collapsed && repairCaret() && !hard && kind === 'insertText' && event.data) {
+    // Chrome puts the caret back to where it was before this, in front of what it writes.
+    event.preventDefault();
+    page.execCommand('insertText', false, event.data);
+    return;
+  }
   if (range.collapsed && !hard || kind !== 'insertText' || !event.data) return;
   event.preventDefault();
   // What is typed over all of a link is its new text.
@@ -9624,6 +9635,7 @@ function editFormula(piece, fresh = false) {
   };
   const write = () => {
     piece.dataset.rpMd = area.value.trim() ? formulaSource(area.value, display, !!piece.closest('h1, h2, h3, h4, h5, h6, td, th')) : '$ $';
+    if (!texOf(piece.dataset.rpMd)) piece.dataset.rpMd = '$ $';
     changed();
     clearTimeout(timer);
     timer = setTimeout(show, 400);
@@ -9634,7 +9646,7 @@ function editFormula(piece, fresh = false) {
     hideTools();
     if (!root || app.doc?.path !== path || !root.contains(piece)) return;
     if (back) { frame.contentWindow.focus(); caretBehind(piece); }
-    if (!area.value.trim()) { removeFormula(piece); if (!fresh) changed(); } else show();
+    if (!texOf(piece.dataset.rpMd)) { removeFormula(piece); if (!fresh) changed(); } else show();
   };
   const mine = leaveNote = () => close(false);
   const wide = h('button', { type: 'button', 'aria-pressed': String(display), onmousedown: (event) => event.preventDefault(), onclick: () => {
