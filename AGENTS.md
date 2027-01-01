@@ -29,7 +29,7 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 | `theme/`, `client/`, and the release tags | `scripts/sync-history.sh`, always last | `src/history_embed.blood` |
 
 - `sync-history.sh` needs every release tag. Run `git fetch --tags origin` first: with only some of the tags, it drops old theme versions without a word. Describe the change for site owners in `src/theme_notes.blood`.
-- release-please writes `CHANGELOG.md`, `.release-please-manifest.json`, and every version number. Any `public/` is build output.
+- release-please writes the entries of `site/content/docs/reference/changelog.md`, `.release-please-manifest.json`, and every version number. Any `public/` is build output.
 - The dev shell owns the `blood` skill links in `.claude/skills/` and `.agents/skills/`.
 
 ## Rules

@@ -324,6 +324,18 @@ for (const width of [320, 1280]) {
   const wide = await browser.run(`const box = document.querySelector(".api-play"); return [box.scrollWidth - box.clientWidth, box.getBoundingClientRect().right - innerWidth, document.documentElement.scrollWidth - innerWidth]`);
   check(`nothing is cut off at ${width} px`, wide.every((it) => it <= 0), wide);
 }
+// A theme of one's own may not have all of the names.
+for (const scheme of ["light", "dark"]) {
+  await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+  for (const missing of [[], ["accent"], ["accent", "text"], ["accent", "text", "bg"]]) {
+    const ratios = await browser.run(`for (const name of ["accent", "text", "bg"]) document.documentElement.style.setProperty("--" + name, ${JSON.stringify(missing)}.includes(name) ? "initial" : "");
+      const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const light = (color) => { pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0) + .05; };
+      const ratios = [".api-try", ".play-send"].map((name) => { const { color, backgroundColor } = getComputedStyle(document.querySelector(name)); const [a, b] = [light(color), light(backgroundColor)]; return Math.max(a, b) / Math.min(a, b); });
+      document.documentElement.removeAttribute("style"); return ratios;`);
+    check(`the buttons can be read, ${scheme}, without ${missing.join(", ") || "nothing"}`, ratios.every((one) => one >= 4.5), ratios);
+  }
+}
 await browser.run(`document.querySelector(".play-close").click(); document.querySelector(".api-try").focus(); document.querySelector(".api-try").click()`);
 await browser.press("Escape", "Escape", 27);
 await sleep(50);

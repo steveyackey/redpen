@@ -8,5 +8,5 @@ fields:
   open: {type: toggle, label: Open at first}
   whole: {type: toggle, label: "At the top of the page: hides the commands that come next"}
 #}
-<label class="tab{% if whole %} tab-whole{% endif %}"><input type="radio" name="{{ group }}"{% if open %} checked{% endif %}>{{ name }}</label>
-<div class="tab-panel">{{ content }}</div>
+<label class="pick{% if whole %} pick-whole{% endif %}"><input type="radio" name="{{ group }}"{% if open %} checked{% endif %}>{{ name }}</label>
+<div class="pick-panel">{{ content }}</div>

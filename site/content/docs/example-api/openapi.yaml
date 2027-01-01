@@ -1,0 +1,145 @@
+openapi: 3.1.0
+info:
+  title: Planets API
+  version: "1.0"
+  summary: A small API to try
+servers:
+  - url: https://use-redpen.dev/example-api
+tags:
+  - name: Planets
+paths:
+  /planets:
+    get:
+      operationId: listPlanets
+      summary: List planets
+      description: Gives the planets, from the one nearest to the sun outward.
+      tags: [Planets]
+      parameters:
+        - name: kind
+          in: query
+          description: Only planets of this kind.
+          schema: { $ref: "#/components/schemas/Kind" }
+          example: giant
+        - name: limit
+          in: query
+          description: How many planets to give at most.
+          schema: { type: integer, minimum: 1, maximum: 8, default: 8 }
+          example: 3
+      responses:
+        "200":
+          description: The planets, and how many there are of this kind.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [planets, total]
+                properties:
+                  planets: { type: array, items: { $ref: "#/components/schemas/Planet" } }
+                  total: { type: integer, description: How many there are without the limit. }
+              example:
+                planets:
+                  - { id: mercury, name: Mercury, year: 88, rings: false, kind: rocky }
+                  - { id: venus, name: Venus, year: 225, rings: false, kind: rocky }
+                  - { id: earth, name: Earth, year: 365, rings: false, kind: rocky }
+                  - { id: mars, name: Mars, year: 687, rings: false, kind: rocky }
+                  - { id: jupiter, name: Jupiter, year: 4333, rings: true, kind: giant }
+                  - { id: saturn, name: Saturn, year: 10759, rings: true, kind: giant }
+                  - { id: uranus, name: Uranus, year: 30687, rings: true, kind: giant }
+                  - { id: neptune, name: Neptune, year: 60190, rings: true, kind: giant }
+                total: 8
+        "400":
+          description: A value is not allowed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { error: "`limit` is a number from 1 to 8." } } }
+    post:
+      operationId: addPlanet
+      summary: Add a planet
+      description: Checks a planet and gives it back with its `id`. This is only an example, so **nothing is kept**.
+      tags: [Planets]
+      security: [{ key: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewPlanet" }
+      responses:
+        "201":
+          description: The planet, with its id.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Planet" }
+              example: { id: vulcan, name: Vulcan, year: 20, rings: false, kind: rocky }
+        "400":
+          description: The body is not JSON.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { error: The body is not JSON. } } }
+        "401": { $ref: "#/components/responses/NoKey" }
+        "409":
+          description: There is a planet with this name.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { error: There is a planet with this name. } } }
+        "413":
+          description: The body is longer than 2,000 characters.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { error: That is too much for a planet. } } }
+        "422":
+          description: A field is missing or not allowed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { error: "`name` is a text with 1 to 40 characters." } } }
+  /planets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The name of the planet in lower case.
+        schema: { type: string }
+        example: saturn
+    get:
+      operationId: getPlanet
+      summary: Get a planet
+      description: Gives one planet.
+      tags: [Planets]
+      responses:
+        "200":
+          description: The planet.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Planet" } } }
+        "404": { $ref: "#/components/responses/NoPlanet" }
+    delete:
+      operationId: deletePlanet
+      summary: Delete a planet
+      description: Answers as if the planet were deleted. It is still there afterwards.
+      tags: [Planets]
+      security: [{ key: [] }]
+      responses:
+        "204": { description: It is deleted. }
+        "401": { $ref: "#/components/responses/NoKey" }
+        "404": { $ref: "#/components/responses/NoPlanet" }
+components:
+  securitySchemes:
+    key: { type: apiKey, in: header, name: X-API-Key, description: "For this example, the key is `demo`." }
+  responses:
+    NoKey:
+      description: The key is missing or wrong.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { error: "Send the key `demo` in the header X-API-Key." } } }
+    NoPlanet:
+      description: There is no planet with this id.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { error: There is no planet with this id. } } }
+  schemas:
+    Kind: { type: string, enum: [rocky, giant] }
+    NewPlanet:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40, description: What people call it., example: Vulcan }
+        year: { type: integer, minimum: 1, maximum: 100000, default: 365, description: How many days on Earth its year takes., example: 20 }
+        rings: { type: boolean, default: false, description: Whether it has rings., example: false }
+        kind: { type: string, enum: [rocky, giant], default: rocky, description: Of rock or of gas and ice., example: rocky }
+    Planet:
+      type: object
+      required: [id, name, year, rings, kind]
+      properties:
+        id: { type: string, description: "Its name in lower case, for addresses.", example: saturn }
+        name: { type: string, description: What people call it., example: Saturn }
+        year: { type: integer, description: How many days on Earth its year takes., example: 10759 }
+        rings: { type: boolean, description: Whether it has rings., example: true }
+        kind: { type: string, enum: [rocky, giant], description: Of rock or of gas and ice., example: giant }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: What is wrong and how to correct it. }

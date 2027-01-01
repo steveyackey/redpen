@@ -10,6 +10,8 @@ updated: "2027-01-01"
 
 If your API has an OpenAPI file, redpen makes its reference from it: a start page and a page for each endpoint, inside your docs. They have your menu, your search, and your look, and need no JavaScript. If you like, readers can also [send requests](#let-readers-try-it) from them.
 
+See it live: [the docs of a small API](../example-api/index.md), made from one file, with a real server behind **Try it**.
+
 ## Add your API
 
 Put the file anywhere in the folder of your site, and name it:
@@ -124,4 +126,4 @@ redpen reads OpenAPI 3.0, 3.1, and 3.2, in YAML or JSON. When the file is missin
 
 ## The look
 
-The pages use the colors and fonts of your theme. The menu shows the method of an endpoint from `item.method` in `templates/partials/docs-sidebar.html`. If you changed that file before this feature existed, the menu works without the methods, and [`redpen update-theme`](theming.md) shows what is new in it.
+The pages use the colors and fonts of your theme. In a theme of your own, these are the custom properties that the [default styles](theming.md) have, such as `--accent`, `--text`, `--bg`, and `--border`. Always set `--text` and `--bg` together. Where others are missing, the pages use the color of the text. The class names `tabs`, `tab`, and `tab-panel` belong to the examples on these pages, so don't style them for something else. The menu shows the method of an endpoint from `item.method` in `templates/partials/docs-sidebar.html`. If you changed that file before this feature existed, the menu works without the methods, and [`redpen update-theme`](theming.md) shows what is new in it.
