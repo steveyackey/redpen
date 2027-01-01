@@ -141,13 +141,21 @@ priv fn survey_api(s: Spec, mut out: ApiFile) needs { std.tasks.Tasks } {
         let _ = s.endpoint(op, mut r)
         r
     })
-    for i in 0..found.len() { if found[i].room == 0u64 || found[i].steps == 0u64 { note_problem(mut out.notes, "`${s.ops[i].method} ${s.ops[i].path}` has more fields than one page can show, so some are left out. Give its larger types names of their own under `components`") } }
+    let names: Vec<str> = Vec.new()
+    for op in s.ops {
+        names.push("`${op.method} ${op.path}`")
+        if s.at(op.node, "callbacks") is .Some(_) { note_problem(mut out.notes, "it has `callbacks`, which are on no page. As `webhooks`, they get pages") }
+    }
     while true {
-        for r in found {
+        for i in 0..found.len() {
+            let r = found[i]
+            if r.cut { note_problem(mut out.notes, "${names[i]} has more fields than one page can show, so some are left out. Give its larger types names of their own under `components`") }
             for why in r.problems { note_problem(mut out.problems, why) }
             for name in r.linked { if linked.insert(name.clone()) { next.push(name.clone()) } }
         }
         if next.is_empty() { break }
+        names = Vec.new()
+        for name in next { names.push("the type `$name`") }
         found = std.tasks.par_map_dynamic(std.mem.take(mut next), 8u64, { name =>
             let r = ApiReader.new(1u64)
             if s.types.lookup(name) is .Some(id) { let _ = s.field("", id, false, mut r, 0u64) }

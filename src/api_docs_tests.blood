@@ -371,12 +371,19 @@ test "api docs: a group with the name of a folder leaves the folder as it is" {
     }
 }
 
-test "api docs: check names an endpoint whose page can't show all fields" {
+/// `count` fields as the properties of a type.
+priv fn many_fields(count: u64) -> str {
+    let out = ""
+    for i in 0u64..count { out.push("f$i: {type: string}, ") }
+    "{type: object, properties: {$out}}"
+}
+
+test "api docs: check names each page that can't show all, and callbacks" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
-        let fields = ""
-        for i in 0u64..PAGE_FIELDS + 1u64 { fields.push("f$i: {type: string}, ") }
-        write_text_file("/s", "openapi.yaml", "openapi: 3.0.0\npaths: {/big: {get: {responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {$fields}}}}}}}}, /small: {get: {}}}\n")?
+        let answer = "responses: {'200': {description: x, content: {application/json: {schema: "
+        write_text_file("/s", "openapi.yaml", "openapi: 3.0.0\npaths:\n  /big: {get: {$answer${many_fields(PAGE_FIELDS + 1u64)}}}}}}}\n  /full: {get: {$answer${many_fields(PAGE_FIELDS)}}}}}}}\n  /deep: {get: {callbacks: {}, $answer{properties: {a: {properties: {b: {$$ref: '#/components/schemas/Wide'}}}}}}}}}}}\ncomponents: {schemas: {Wide: ${many_fields(PAGE_FIELDS + 1u64)}}}\n")?
         let file = read_api("/s", "openapi.yaml", .None)
-        assert file.problems.is_empty() && file.notes.len() == 1u64 && file.notes[0].contains("`GET /big` has more fields")
+        assert file.problems.is_empty() && file.notes.len() == 3u64
+        assert file.notes[0].contains("`callbacks`") && file.notes[1].contains("`GET /big` has more fields") && file.notes[2].contains("the type `Wide` has more fields")
     }
 }

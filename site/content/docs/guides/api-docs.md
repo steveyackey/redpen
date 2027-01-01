@@ -61,7 +61,8 @@ redpen reads OpenAPI 3.0, 3.1, and 3.2, in YAML or JSON. When the file is missin
 
 - **Swagger 2.0** has to be converted once: `npx swagger2openapi swagger.json -o openapi.yaml`.
 - **Several files** that refer to each other have to become one: `npx @redocly/cli bundle openapi.yaml -o bundled.yaml`. A [hook](hooks.md) can do that before each build, and also run the program that writes the file from your code.
-- **Very large endpoints:** a page shows up to 4,000 fields. `redpen check` names an endpoint that has more.
+- **Very large types:** a page shows up to 4,000 fields. `redpen check` names an endpoint or type that has more.
+- **`callbacks`** are on no page, and `redpen check` says so. As `webhooks`, they get pages.
 - **Links in descriptions** that start with `/` lead to your own site. `redpen check` tells you about those that lead nowhere.
 - **Your own page** can't have the address of an endpoint. The build stops and names both.
 

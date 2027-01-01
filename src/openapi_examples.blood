@@ -33,17 +33,17 @@ fn Spec.schema_example(s: Spec, id: yaml.NodeId, goal: ExampleFor, mut r: ApiRea
 
 /// The value that the schema itself gives as an example, or that it can only have.
 fn Spec.given_value(s: Spec, shape: Shape) -> Option<yaml.NodeId> {
-    if s.part_node(shape, "example") is .Some(one) { return .Some(one) }
-    if s.part_node(shape, "examples") is .Some(list) { for one in s.items(list) { return .Some(one) } }
+    if s.part_node(shape, "example") is .Some(one) && !s.tells(s.scalar(one)) { return .Some(one) }
+    if s.part_node(shape, "examples") is .Some(list) { for one in s.items(list) { if !s.tells(s.scalar(one)) { return .Some(one) } } }
     if s.part_node(shape, "const") is .Some(one) { return .Some(one) }
-    if s.part_node(shape, "default") is .Some(one) && !s.doc.is_null(one) && !(s.doc.kind(one) is .Seq) && !(s.doc.kind(one) is .Map) { return .Some(one) }
+    if s.part_node(shape, "default") is .Some(one) && !s.tells(s.scalar(one)) && !s.doc.is_null(one) && !(s.doc.kind(one) is .Seq) && !(s.doc.kind(one) is .Map) { return .Some(one) }
     if s.part_node(shape, "enum") is .Some(list) { for one in s.items(list) { if !(s.doc.kind(one) is .Scalar && s.doc.is_null(one)) && !s.scalar(one).is_empty() { return .Some(one) } } }
     .None
 }
 
 fn Spec.push_example(s: Spec, mut out: str, id: yaml.NodeId, indent: str, goal: ExampleFor, mut r: ApiReader, mut open: Vec<str>) {
     let (shape, name) = s.shape(id, mut r)
-    if s.given_value(shape) is .Some(value) && !s.tells(s.scalar(value)) {
+    if s.given_value(shape) is .Some(value) {
         // A text such as 1.0 is often written without quotes.
         if shape.kinds == ["string"] && s.doc.kind(value) is .Scalar { push_json_text(mut out, s.scalar(value)) } else { s.push_json(mut out, value, indent, 0u64) }
         return

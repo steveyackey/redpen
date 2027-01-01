@@ -37,6 +37,8 @@ struct ApiReader {
     levels: u64
     /// How many more types may be looked at. A small file can name one part many times inside itself.
     steps: u64
+    /// Whether something is missing for lack of room.
+    cut: bool
 }
 
 const PAGE_FIELDS: u64 = 4000
@@ -47,7 +49,7 @@ const FIELD_VALUES: u64 = 200
 /// For types without a name inside each other.
 const DEEPEST_FIELD: u64 = 12
 
-fn ApiReader.new(levels: u64 = FIELD_LEVELS) -> ApiReader { ApiReader { problems: Vec.new(), linked: Vec.new(), room: PAGE_FIELDS, open: Vec.new(), levels: levels, steps: PAGE_TYPES } }
+fn ApiReader.new(levels: u64 = FIELD_LEVELS) -> ApiReader { ApiReader { problems: Vec.new(), linked: Vec.new(), room: PAGE_FIELDS, open: Vec.new(), levels: levels, steps: PAGE_TYPES, cut: false } }
 
 /// A schema with all parts of its `allOf` in one.
 struct Shape {
@@ -68,7 +70,10 @@ struct Shape {
 /// What the schema `id` is, and its name when it has one.
 fn Spec.shape(s: Spec, id: yaml.NodeId, mut r: ApiReader) -> (Shape, str) {
     let out = Shape { kinds: Vec.new(), format: "", props: Vec.new(), required: Set.new(), item: .None, extra: .None, choices: Vec.new(), nullable: false, parts: Vec.new() }
-    if r.steps == 0u64 { return (out, "") }
+    if r.steps == 0u64 {
+        r.cut = true
+        return (out, "")
+    }
     let (at, name) = s.follow(id, mut r.problems)
     if at != s.real(id) { out.parts.push(s.real(id)) }
     s.add_part(at, mut out, mut r, 0u64)
@@ -83,7 +88,10 @@ fn Spec.shape(s: Spec, id: yaml.NodeId, mut r: ApiReader) -> (Shape, str) {
 fn Spec.add_part(s: Spec, id: yaml.NodeId, mut out: Shape, mut r: ApiReader, depth: u64) {
     if out.parts.contains(id) || depth > REF_HOPS || out.parts.len() > 200u64 { return }
     out.parts.push(id)
-    if r.steps == 0u64 { return }
+    if r.steps == 0u64 {
+        r.cut = true
+        return
+    }
     r.steps -= 1u64
     let types = s.items_at(id, "type")
     if types.is_empty() && s.at(id, "type") is .Some(one) { types.push(one) }
@@ -104,7 +112,10 @@ fn Spec.add_part(s: Spec, id: yaml.NodeId, mut out: Shape, mut r: ApiReader, dep
     if out.extra is .None && s.at(id, "additionalProperties") is .Some(more) && s.is_map(more) && s.doc.pair_count(more) > 0u64 { out.extra = .Some(more) }
     for key in ["oneOf", "anyOf"] {
         for one in s.items_at(id, key) {
-            if r.steps == 0u64 { break }
+            if r.steps == 0u64 {
+                r.cut = true
+                break
+            }
             r.steps -= 1u64
             let (real, _) = s.follow(one, mut r.problems)
             if s.text(real, "type") == "null" { out.nullable = true } else { out.choices.push(one) }
@@ -241,7 +252,10 @@ fn Spec.add_inside(s: Spec, mut out: ApiField, shape: Shape, name: str, mut r: A
         // Types without fields say all in their names.
         let options: Vec<ApiField> = Vec.new()
         for one in shape.choices {
-            if r.room == 0u64 { break }
+            if r.room == 0u64 {
+                r.cut = true
+                break
+            }
             r.room -= 1u64
             options.push(s.field("", one, false, mut r, level + 1u64))
         }
@@ -262,13 +276,18 @@ fn Spec.add_inside(s: Spec, mut out: ApiField, shape: Shape, name: str, mut r: A
 fn Spec.fields_in(s: Spec, shape: Shape, mut r: ApiReader, level: u64) -> Vec<ApiField> {
     let out: Vec<ApiField> = Vec.new()
     for (name, node) in shape.props {
-        if r.room == 0u64 { break }
+        if r.room == 0u64 {
+            r.cut = true
+            break
+        }
         r.room -= 1u64
         out.push(s.field(name, node, shape.required.contains(name), mut r, level))
     }
-    if shape.extra is .Some(more) && r.room > 0u64 {
-        r.room -= 1u64
-        out.push(s.field("*", more, false, mut r, level))
+    if shape.extra is .Some(more) {
+        if r.room == 0u64 { r.cut = true } else {
+            r.room -= 1u64
+            out.push(s.field("*", more, false, mut r, level))
+        }
     }
     out
 }

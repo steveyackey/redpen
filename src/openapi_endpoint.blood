@@ -237,7 +237,7 @@ priv fn query_parts(name: str, values: Vec<(str, str)>, style: str, explode: str
 
 /// Example values of a parameter, at least one, each with its key: `[]` in a list, `[key]` in an object. A text without an example has its own name, as in `/users/NAME`.
 fn Spec.param_values(s: Spec, name: str, schema: Option<yaml.NodeId>, written: Option<yaml.NodeId>, mut r: ApiReader) -> Vec<(str, str)> {
-    let given = written
+    let given: Option<yaml.NodeId> = if written is .Some(one) && !s.tells(s.scalar(one)) { .Some(one) } else { .None }
     let made = ""
     if schema is .Some(id) {
         let (shape, _) = s.shape(id, mut r)
@@ -246,7 +246,7 @@ fn Spec.param_values(s: Spec, name: str, schema: Option<yaml.NodeId>, written: O
         if !(texts && shape.format.is_empty()) { made = s.schema_example(id, .Request, mut r) }
     }
     if given is .Some(value) {
-        if s.doc.kind(value) is .Scalar { if !s.tells(s.scalar(value)) { return [("", s.shown_value(value))] } } else {
+        if s.doc.kind(value) is .Scalar { return [("", s.shown_value(value))] } else {
             made = ""
             s.push_json(mut made, value, "", 0u64)
         }

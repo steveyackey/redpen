@@ -334,7 +334,12 @@ fn Spec.telling_maps(s: Spec) -> Vec<yaml.NodeId> {
         if !seen.insert(id.idx.to_u64() * 2u64 + (if names { 1u64 } else { 0u64 })) { continue }
         for one in s.items(id) { next.push((one, false)) }
         if !s.is_map(id) { continue }
-        if !names { out.push(id) }
+        if !names {
+            out.push(id)
+            // A type can stand anywhere, also below a key that is skipped here.
+            let ref = s.text(id, "$$ref")
+            if ref.starts_with("#") && s.point(ref) is .Some(there) { next.push((there, false)) }
+        }
         for (key, value) in s.pairs(id) {
             if names {
                 next.push((value, false))
