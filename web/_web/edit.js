@@ -49,6 +49,6 @@
       location.href = '/_redpen/edit';
     } catch (error) { toast(error.message); select.disabled = false; }
   };
-  if (!place.signed) toast('You can look around and write, but not publish: this site was opened without an access token.');
+  if (!place.signed) toast('You can look around and write, but not publish: you are not signed in to GitHub.');
   if (place.notes.length) toast('These links are not followed here, so what needs them can be missing: ' + place.notes.join(', '));
 }

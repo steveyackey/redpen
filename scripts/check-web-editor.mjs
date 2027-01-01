@@ -2,6 +2,8 @@
 // WebKit (Safari). GitHub is played by a small server over a bare repository here. Ids are those of the plan.
 // Usage: PLAYWRIGHT=path/to/node_modules/playwright node scripts/check-web-editor.mjs path/to/redpen path/to/web chromium|firefox|webkit
 // `path/to/web` is what scripts/build-web-editor.sh made. SHOTS=folder keeps pictures.
+// With SIGNIN=folder, what scripts/build-web-signin.sh made, and MINIFLARE=path/to/node_modules/miniflare, which is
+// Cloudflare's own runtime, signing in is checked too.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -103,17 +105,42 @@ let trap = null, offline = false, down = false;
 const calls = [];
 /** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
 const cut = (req, res) => { if (engine !== "webkit") return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
+/** GitHub's side of signing in: who may come in next, and the tokens that count now. */
+const people = new Map(), letIn = { me: ["me/site", "me/only-read", "me/another"], you: [] };
+let visitor = "me", renewals = 0, live = "", count = 0;
+function login(req, send, body) {
+  const url = new URL(req.url, "http://x"), form = new URLSearchParams(body);
+  if (url.pathname === "/login/oauth/authorize") {
+    const to = new URL(new URL(url.searchParams.get("redirect_uri")).pathname, home);
+    to.searchParams.set("state", url.searchParams.get("state"));
+    if (visitor) to.searchParams.set("code", visitor); else to.searchParams.set("error", "access_denied");
+    return send.to(to.href);
+  }
+  if (form.get("client_secret") !== "s3cr&t") return send(200, { error: "incorrect_client_credentials" });
+  const old = form.get("grant_type") === "refresh_token";
+  if (old && form.get("refresh_token") !== live) return send(200, { error: "bad_refresh_token" });
+  if (old) renewals++;
+  const who = old ? live.split("-")[1] : form.get("code"), token = "ghu_" + ++count;
+  live = `r${count}-${who}`; people.set("Bearer " + token, who);
+  send(200, { access_token: token, expires_in: 28800, refresh_token: live });
+}
 const github = http.createServer(async (req, res) => {
   const send = (status, body, type = "application/json") => { if (send.lost) return cut(req, res); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Content-Type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+  send.to = (address) => { res.writeHead(302, { Location: address }); res.end(); };
   if (req.method === "OPTIONS") return send(204, "");
   const parts = []; for await (const part of req) parts.push(part);
   if (offline) return cut(req, res);
+  if (req.url.startsWith("/login/")) return login(req, send, Buffer.concat(parts).toString());
   const body = parts.length ? JSON.parse(Buffer.concat(parts)) : null;
   const url = new URL(req.url, "http://x"), at = url.pathname.replace("/repos/me/site", "");
   calls.push(req.method + " " + at);
   const mine = trap?.on.test(req.method + " " + at) ? trap : null;
   if (mine) { trap = null; await mine.before?.(); if (mine.drop) { mine.drop(body); return send(502, {}); } if (mine.refuse) return send(...mine.refuse); if (mine.lose) send.lost = true; }
-  if (req.headers.authorization !== "Bearer good") return send(401, { message: "Bad credentials" });
+  const who = req.headers.authorization === "Bearer good" ? "me" : people.get(req.headers.authorization);
+  if (!who) return send(401, { message: "Bad credentials" });
+  if (at === "/user/installations") return send(200, { installations: [{ id: 7, account: { login: "me" } }, { id: 8, account: { login: "closed" } }] });
+  if (at.startsWith("/user/installations/8/")) return send(403, { message: "This installation has been suspended" });
+  if (at.startsWith("/user/installations/")) return send(200, { repositories: (letIn[who] ?? []).map((full_name) => ({ full_name, permissions: { push: full_name !== "me/only-read" } })) });
   const env = { ...process.env, GIT_INDEX_FILE: path.join(work, "index" + calls.length), GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
   const run = (args, input) => execFileSync("git", args, { cwd: bare, env, input, maxBuffer: 1e9, stdio: ["pipe", "pipe", "ignore"] });
   const line = (...all) => run(...all).toString().trim();
@@ -143,8 +170,19 @@ const github = http.createServer(async (req, res) => {
   send(404, { message: "Not Found" });
 });
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
-const host = http.createServer((req, res) => {
+/** The Worker with the sign-in and the editor's files, once it runs, and answers of it that are held back. */
+let signin = null, options, holdBack = {};
+const host = http.createServer(async (req, res) => {
   if (down) return cut(req, res);
+  if (signin) {
+    // The browser is on http here, and Safari keeps no Secure cookies then.
+    const plain = (text) => text.replaceAll("__Host-", "").replaceAll(" Secure;", "");
+    const reply = await signin.dispatchFetch("https://" + req.headers.host + req.url, { method: req.method, redirect: "manual", headers: { ...req.headers, cookie: (req.headers.cookie ?? "").replace(/redpen-/g, "__Host-redpen-") } });
+    const bytes = Buffer.from(await reply.arrayBuffer());
+    await holdBack[req.url]?.();
+    res.writeHead(reply.status, { ...Object.fromEntries(reply.headers), "set-cookie": reply.headers.getSetCookie().map(plain) });
+    return res.end(bytes);
+  }
   const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { "Content-Type": TYPES[path.extname(name)] ?? "text/plain" }); res.end(fs.readFileSync(name));
@@ -164,6 +202,7 @@ const launch = async () => {
 const shot = (name) => shots && page?.screenshot({ path: path.join(shots, name + ".png") });
 const sign = async (token, dir = "site") => {
   await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`);
+  await page.locator("#token").waitFor(); await page.evaluate(() => { document.querySelector("details").open = true; });
   await page.fill("[name=repo]", "me/site"); await page.fill("[name=dir]", dir); await page.fill("[name=token]", token);
   await page.click("form button");
 };
@@ -524,8 +563,164 @@ try {
     expect("no script of the site runs: " + where + " (N3)", [(await view.content()).includes("dataset.stolen"), await view.evaluate(() => document.documentElement.dataset.stolen ?? null)], [true, null]);
   }
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
+
+  // Signing in, with the Worker as Cloudflare runs it, in a browser that knows nothing yet.
+  if (process.env.SIGNIN) {
+    const { Miniflare } = createRequire(import.meta.url)(path.resolve(process.env.MINIFLARE)), from = path.resolve(process.env.SIGNIN), part = (type, name) => ({ type, path: name, contents: fs.readFileSync(path.join(from, name), type === "ESModule" ? "utf8" : null) });
+    options = { modules: [part("ESModule", "worker.js"), part("ESModule", "blood-worker.min.js"), part("CompiledWasm", "signin.wasm")], compatibilityDate: "2026-06-01", bindings: { CLIENT_ID: "Iv1", CLIENT_SECRET: "s3cr&t", APP: "redpen-test", GITHUB: api },
+      // As wrangler.toml says.
+      assets: { directory: app, binding: "ASSETS", routerConfig: { has_user_worker: true, static_routing: { user_worker: ["/auth/*"] } }, assetConfig: {} } };
+    signin = new Miniflare(options);
+    expect("wrangler.toml sends the sign-in to the Worker", /^run_worker_first = \["\/auth\/\*"\]$/m.test(fs.readFileSync(path.join(from, "wrangler.toml"), "utf8")), true);
+    const server = async (where, options = {}) => { const reply = await signin.dispatchFetch("https://edit.example/auth/" + where, { redirect: "manual", ...options }); return [reply.status, reply.headers.get("location") ?? await reply.text(), reply.headers.getSetCookie()]; };
+    const begun = await server("start"), way = begun[2][0], state = new URL(begun[1]).searchParams.get("state"), other = new URL((await server("start"))[1]).searchParams.get("state");
+    expect("each sign-in has a state of its own, in a cookie that no script and no other website gets", [state !== other, /^__Host-redpen-way=.*; Path=\/; Secure; HttpOnly; SameSite=Lax/.test(way)], [true, true]);
+    const cookie = way.split(";")[0];
+    expect("a sign-in that began elsewhere is refused", [(await server("callback?code=me&state=" + other, { headers: { cookie } }))[1], (await server("callback?code=me&state=" + state))[1], count], ["/_web/?signin=old", "/_web/?signin=old", 0]);
+    const ended = await server("callback?code=me&state=" + state, { headers: { cookie } }), kept = ended[2].find((one) => one.startsWith("__Host-redpen-in="));
+    expect("the long-lived part is only in a cookie", [ended[1], /Secure; HttpOnly; SameSite=Strict/.test(kept)], ["/_web/?signin=done", true]);
+    const mine = { cookie: kept.split(";")[0] };
+    expect("another website gets no token, and signs nobody out", [(await server("token", { method: "POST", headers: mine }))[0], (await server("out", { method: "POST", headers: mine })).filter((_, i) => i !== 1)], [403, [403, []]]);
+    expect("and no method but POST", (await server("token", { headers: { ...mine, "x-redpen-edit": "1" } }))[0], 404);
+    const given = await server("token", { method: "POST", headers: { ...mine, "x-redpen-edit": "1" } });
+    expect("the editor does, and the cookie moves on", [JSON.parse(given[1]).token, given[2][0].startsWith(mine.cookie)], ["ghu_2", false]);
+    offline = true;
+    const away = await server("token", { method: "POST", headers: { cookie: given[2][0].split(";")[0], "x-redpen-edit": "1" } });
+    offline = false;
+    expect("when GitHub is away, the cookie stays", [away[0], away[2]], [502, []]);
+    const over = await server("token", { method: "POST", headers: { ...mine, "x-redpen-edit": "1" } });
+    expect("an old cookie is taken away", [over[0], /redpen-in=;.*Max-Age=0/.test(over[2][0])], [401, true]);
+    // The access token may be in one answer. The cookies that no script can read have the long-lived one.
+    const out = await server("out", { method: "POST", headers: { ...mine, "x-redpen-edit": "1" } }), what = await server("app", { headers: { ...mine, "x-redpen-edit": "1" } });
+    const all = { begun, ended, given, away, over, out, what }, holding = (what, part) => Object.keys(all).filter((name) => JSON.stringify(part(all[name])).includes(what));
+    expect("no answer has the secret, a long-lived token that a script can read, or the access token where it is not asked for (N2)",
+      [holding("s3cr", (one) => one), holding("-me", (one) => one.slice(0, 2)), holding("ghu_", (one) => one), holding("-me", (one) => one[2])], [[], [], ["given"], ["ended", "given"]]);
+
+    await context.close(); fs.rmSync(profile, { recursive: true, force: true }); await launch();
+    const enter = async () => { await page.getByRole("button", { name: "Sign in with GitHub" }).click(); await page.waitForURL("**/_web/**"); };
+    const visible = (what) => page.locator(what).isVisible();
+    await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}&repo=me%2Fsite&dir=site`);
+    await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+    await shot("signin");
+    expect("without a sign-in there is only its button", [await visible("form"), await visible("#token"), await visible("#out")], [false, false, false]);
+    visitor = ""; await enter();
+    await page.getByText("You did not let redpen in at GitHub").waitFor();
+    visitor = "me"; await enter();
+    await page.locator("select[name=repo]").waitFor();
+    await shot("signed-in");
+    expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("[role=status]").textContent(), "GitHub does not show what closed has: This installation has been suspended");
+    expect("then a list of what may be changed, with what the address asked for", [await page.locator("[name=repo] option").allTextContents(), await page.inputValue("[name=repo]"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more a").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["Choose one", "me/another", "me/site"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
+    await page.click("form button"); await page.waitForURL("**/_redpen/edit*");
+    await openPage(file); await type(" Signed in.");
+    await go(); await putOnline(); await online();
+    expect("Publish works with the sign-in", at(file).includes("Signed in."), true);
+
+    // Each renewal works once, so many at once must share it.
+    await ask("publish"); people.clear(); renewals = 0;
+    const five = await page.evaluate(() => Promise.all(Array.from({ length: 5 }, () => fetch("/_web/api/branches", { headers: { "X-Redpen-Edit": "1" } }).then((one) => one.status))));
+    expect("a token that ended is renewed once, for all who wait", [five, renewals], [[200, 200, 200, 200, 200], 1]);
+
+    // Eight hours later, in the middle of everything.
+    people.clear(); renewals = 0;
+    await save(file, (text) => text + "\nNext day.\n");
+    await openPage(file); await ask("publish");
+    expect("and a Publish goes on with a new one", [(await everything())[1], at(file).includes("Next day."), renewals], ["online", true, 1]);
+    people.clear();
+    trap = { on: /^PATCH/, before: () => { people.clear(); } };
+    const commits = log().length;
+    await save(file, (text) => text + "\nAt the last step.\n");
+    expect("also at the last step of a Publish", [(await everything())[1], at(file).includes("At the last step."), log().length - commits], ["online", true, 1]);
+
+    // GitHub took the app away from this person.
+    people.clear(); live = "gone";
+    await save(file, (text) => text + "\nNobody.\n");
+    const gone = await publish({ token: (await publish()).token });
+    expect("a sign-in that is over says so, and the text stays", [gone.end, gone.why.includes("Sign in again"), (await publish()).files.map((one) => one.path)], ["failed", true, [file]]);
+    await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`);
+    await enter(); await page.locator("select[name=repo]").waitFor();
+    expect("after signing in again it goes online", (await everything())[1], "online");
+
+    // The first page, when GitHub or the sign-in is away, and when the sign-in is over.
+    const first = async () => { await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`); }, buttons = async () => { await sleep(100); return (await page.locator("button:visible").allTextContents()).filter((one) => one !== "Close it"); };
+    offline = true; await first();
+    await page.getByText("GitHub does not answer").waitFor();
+    expect("when GitHub is away, one can try again or sign out (F1)", await buttons(), ["Try again", "Sign out"]);
+    offline = false; await page.getByRole("button", { name: "Try again" }).click();
+    await page.locator("select[name=repo]").waitFor();
+    people.clear(); live = "gone"; await first();
+    await page.getByText("Your sign-in with GitHub has ended").waitFor();
+    expect("when the sign-in is over, its button is there (F2)", await buttons(), ["Sign in with GitHub"]);
+    await enter(); await page.locator("select[name=repo]").waitFor();
+
+    down = true; await first();
+    await page.getByText(engine === "webkit" ? "The sign-in does not work now: error 502" : "The sign-in does not answer").waitFor();
+    down = false; await page.getByRole("button", { name: "Try again" }).click();
+    await page.locator("select[name=repo]").waitFor();
+    console.log("ok   when the sign-in is away, one can try again (F1)");
+
+    // Somebody else at the same computer, who signs out while the token is renewed.
+    for (const slow of ["/auth/token", "/auth/out"]) {
+      await first(); await page.locator("select[name=repo]").waitFor();
+      people.clear();
+      let release; const came = new Promise((done) => { holdBack[slow] = () => { done(); return new Promise((go) => { release = go; }); }; });
+      const renew = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))), out = () => page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
+      if (slow === "/auth/token") { await renew(); await came; await out(); } else { await out(); await came; await renew(); }
+      await sleep(200); delete holdBack[slow]; release();
+      await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor(); await sleep(200);
+      expect("signing out while the token is renewed: " + slow + " is slow", (await context.cookies()).filter((one) => one.value).length, 0);
+      await first(); await enter(); await page.locator("select[name=repo]").waitFor();
+    }
+    // Who signs out and in again during a Publish does not finish it as somebody else.
+    await save(file, (text) => text + "\nMine.\n");
+    const going = held(/^PATCH/), ends = publish({ token: (await publish()).token });
+    await going.here;
+    let late;
+    const still = await tab(async () => {
+      await first(); await page.locator("select[name=repo]").waitFor();
+      await page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
+      await page.getByText("What is going online now comes first").waitFor(); await sleep(300);
+      const cookies = (await context.cookies()).filter((one) => one.value).length;
+      let asked; const waits = new Promise((done) => { asked = done; });
+      late = tab(async () => { await page.goto(home + "/_web/"); asked(); return publish({ token: "late" }); });
+      await waits; await sleep(300);
+      going.go(); late = await late;
+      await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+      return cookies;
+    });
+    expect("signing out waits for a Publish", [still, (await ends).end, at(file).includes("Mine.")], [1, "online", true]);
+    expect("and a Publish that waited for that does not begin", [late.end, (late.why ?? "").includes("You are not signed in")], ["failed", true]);
+    await first(); await enter(); await page.locator("select[name=repo]").waitFor();
+    // The cookie is gone, but the other token still counts.
+    await first(); await page.locator("select[name=repo]").waitFor();
+    await context.clearCookies(); await first();
+    visitor = "you"; await enter();
+    await page.locator("select[name=repo]").waitFor();
+    expect("whoever signs in gets nothing of the person before", await page.locator("[name=repo] option").allTextContents(), ["None yet"]);
+    await first();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+    await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`);
+    await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+    expect("signing out leaves nothing that opens GitHub", [(await ask("publish", {})).status, (await context.cookies()).filter((one) => one.value).length], [409, 0]);
+    visitor = "you"; await enter();
+    await page.locator("select[name=repo]").waitFor();
+    expect("the next person sees only their own", await page.locator("[name=repo] option").allTextContents(), ["None yet"]);
+    expect("and no folder of a site that is not theirs", await page.inputValue("[name=dir]"), "");
+    letIn.you = ["you/first"];
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.locator("[name=repo] option", { hasText: "you/first" }).waitFor({ state: "attached" });
+    expect("and a repository that they add on GitHub", await page.inputValue("[name=repo]"), "you/first");
+  }
+  if (process.env.SIGNIN) {
+    for (const name of ["CLIENT_SECRET", "CLIENT_ID"]) {
+      await signin.setOptions({ ...options, bindings: { ...options.bindings, [name]: "" } });
+      await page.goto("about:blank"); await page.goto(`${home}/_web/`);
+      await page.getByText("The sign-in does not work now: CLIENT_ID or CLIENT_SECRET is not set.").waitFor();
+      console.log("ok   it says so without the " + name + " (F4)");
+    }
+  }
   expect("no error in the page", errors, []);
 } catch (error) { failed++; console.log("FAIL", String(error.stack).slice(0, 900), errors, await page?.evaluate(() => document.querySelector("[role=status], #status")?.textContent).catch(() => "")); await shot("failed"); }
-await context?.close(); github.closeAllConnections(); host.closeAllConnections();
+await context?.close(); await signin?.dispose(); github.closeAllConnections(); host.closeAllConnections();
 console.log(failed ? failed + " failed" : "all ok");
 finish(failed ? 1 : 0);

@@ -201,7 +201,13 @@ export class Site {
   /** One at a time. */
   alone(job) { const mine = this.busy.then(job, job); this.busy = mine.catch(() => {}); return mine; }
 
-  publish(asked) { return this.alone(() => asked.bring ? this.bringIn(asked) : this.putOnline(asked.token)); }
+  publish(asked) {
+    return this.alone(async () => {
+      // Somebody may have signed out since it was asked. It must not go on as the next person.
+      if (!await this.github.key()) throw new Error('You are not signed in to GitHub. Sign in on the page where you open a site: your changes are kept.');
+      return asked.bring ? this.bringIn(asked) : this.putOnline(asked.token);
+    });
+  }
 
   /** The sides were chosen for the branch as it was at `bring`. */
   async bringIn({ bring, sides }) {

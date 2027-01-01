@@ -1,27 +1,58 @@
 // What the editor needs of GitHub, through its REST API. It never forces a branch.
 
+import { renew } from './session.js';
+import { get } from './store.js';
+
 const API = 'https://api.github.com';
 const branchPath = (branch) => branch.split('/').map(encodeURIComponent).join('/');
 
 export class GitHub {
-  /** `api` is for tests. */
-  constructor({ api = API, repo, token }) { Object.assign(this, { base: api + '/repos/' + repo, repo, token, requests: 0 }); }
+  /** `token` is one that was pasted for this repository. Without it, the sign-in counts. `api` is for tests. */
+  constructor({ api = API, repo, token }) { Object.assign(this, { api, base: api + '/repos/' + repo, repo, token, requests: 0 }); }
 
-  async call(path, { method = 'GET', body, raw } = {}) {
+  /** What GitHub knows this person by, or nothing. */
+  async key() { return this.token || await get('session'); }
+
+  async call(path, options = {}) {
+    const key = await this.key();
+    try { return await this.send(path, key, options); } catch (error) {
+      if (error.status !== 401 || this.token || !key) throw error;
+      // GitHub did nothing, so the same can be asked again.
+      return this.send(path, await renew(key), options);
+    }
+  }
+
+  /** The repositories that the person let redpen into, and why there may be more: `{ names, why }`. */
+  async repositories() {
+    const pages = async (path, name) => {
+      const all = [];
+      for (let page = 1; ; page++) { const some = (await this.call(`${path}?per_page=100&page=${page}`))[name]; all.push(...some); if (some.length < 100) return all; }
+    };
+    const why = [], lists = await Promise.all((await pages('/user/installations', 'installations')).map(({ id, account }) => pages(`/user/installations/${id}/repositories`, 'repositories').catch((error) => {
+      // One that is closed to redpen, such as an organization that suspended it, says nothing about the others.
+      if (error.status !== 403 && error.status !== 404) throw error;
+      why.push(`GitHub does not show what ${account?.login} has: ${error.said || error.message}`);
+      return [];
+    })));
+    const names = lists.flat().filter((one) => one.permissions?.push && !one.archived).map((one) => one.full_name).sort((a, b) => a.localeCompare(b));
+    return { names, why: why.join(' ') };
+  }
+
+  async send(path, key, { method = 'GET', body, raw }) {
     this.requests++;
     const headers = { Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' };
-    if (this.token) headers.Authorization = 'Bearer ' + this.token;
+    if (key) headers.Authorization = 'Bearer ' + key;
     const lost = () => Object.assign(new Error('GitHub does not answer. Check the connection.'), { lost: true });
     let response;
     try {
-      response = await fetch(this.base + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(60000) });
+      response = await fetch((path.startsWith('/user/') ? this.api : this.base) + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(60000) });
       if (response.ok) return raw ? new Uint8Array(await response.arrayBuffer()) : await response.json();
     } catch { throw lost(); }
     if (response.status >= 500) throw lost();
     const { message = '' } = await response.json().catch(() => ({}));
     const limit = response.headers.get('x-ratelimit-remaining') === '0' || response.status === 429;
-    const why = limit ? 'GitHub allows no more requests for now. ' + (this.token ? 'Try again in an hour.' : 'It allows many more with an access token.')
-      : { 401: 'GitHub does not accept the access token. It may have ended. Open the site again with a new one: your changes are kept.', 404: 'GitHub has no such repository or branch, or the token can’t see it.' }[response.status] ?? 'GitHub refused this: ' + message;
+    const why = limit ? 'GitHub allows no more requests for now. ' + (key ? 'Try again in an hour.' : 'It allows many more when you are signed in.')
+      : { 401: 'GitHub does not accept the access token. It may have ended. Open the site again with a new one: your changes are kept.', 404: 'GitHub has no such repository or branch, or you have not let redpen into it.' }[response.status] ?? 'GitHub refused this: ' + message;
     throw Object.assign(new Error(why), { status: response.status, said: message });
   }
 
@@ -62,7 +93,7 @@ export class GitHub {
    * where GitHub serves them raw: there by the commit `at` and their path.
    */
   async blob(sha, at, path) {
-    if (this.token || !this.base.startsWith(API)) return this.call('/git/blobs/' + sha, { raw: true });
+    if (!this.base.startsWith(API) || await this.key()) return this.call('/git/blobs/' + sha, { raw: true });
     const response = await fetch(`https://raw.githubusercontent.com/${this.repo}/${at}/${path.split('/').map(encodeURIComponent).join('/')}`, { signal: AbortSignal.timeout(60000) }).catch(() => null);
     if (!response?.ok) throw new Error('GitHub does not hand out ' + path + '.');
     return new Uint8Array(await response.arrayBuffer());

@@ -1,5 +1,5 @@
-// What is kept in this browser: `opened` is the id of the site that is open, `place` what it is, `token` the access
-// token, `blob:SHA` a file as GitHub has it, and `change:PATH` a file that is not published yet: `{ bytes, stamp }`,
+// What is kept in this browser: `opened` is the id of the site that is open, `place` what it is, `token` an access
+// token that was pasted, `session` the one of the sign-in, `blob:SHA` a file as GitHub has it, and `change:PATH` a file that is not published yet: `{ bytes, stamp }`,
 // with null for a removed one. Each change has a stamp of its own, so that nobody removes one that they don't know.
 
 const opened = new Promise((done, fail) => {
