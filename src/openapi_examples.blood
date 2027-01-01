@@ -312,7 +312,7 @@ priv fn python_value(json: str) -> str {
 /// The fields of a form from the JSON of its body: `address[city]`, `tags[]`.
 priv fn form_fields(json: str) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = Vec.new()
-    let doc = try { yaml.parse(json)? } catch { yaml.Error { .. } => return out }
+    let doc = try { yaml.Doc.parse(json)? } catch { yaml.Error { .. } => return out }
     let .Some(root) = doc.root_id() else { return out }
     let s = bare_spec(doc, root)
     for (name, node) in s.pairs(root) { s.push_form_field(mut out, name, node) }

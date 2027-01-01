@@ -21,8 +21,11 @@ cat > "$work/bin/clang" <<EOF
 #!/usr/bin/env bash
 case " \$* " in *" -c "* | *" --version "* | *" -v "* | *" -E "* | *" -print"*) exec $(command -v clang) "\$@" ;; esac
 args=()
-for arg; do
-  case "\$arg" in --target=* | -mcpu=* | -fuse-ld=* | -F/* | --) ;; *) args+=("\$arg") ;; esac
+while [ "\$#" -gt 0 ]; do
+  # The order of functions in the program, which zig can't set: -Xlinker -order_file -Xlinker FILE.
+  if [ "\$1 \${2-}" = "-Xlinker -order_file" ]; then shift 4 || exit 1; continue; fi
+  case "\$1" in --target=* | -mcpu=* | -fuse-ld=* | -F/* | --) ;; *) args+=("\$1") ;; esac
+  shift
 done
 exec $(command -v zig) cc -target aarch64-macos.$MACOS "\${args[@]}"
 EOF

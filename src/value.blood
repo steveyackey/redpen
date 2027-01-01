@@ -243,7 +243,7 @@ priv fn is_decimal_integer(s: str) -> bool {
 }
 
 pub fn parse_yaml_value(text: str) -> Value fails { yaml.Error } {
-    let doc = yaml.parse(text)?
+    let doc = yaml.Doc.parse(text)?
     let .Some(root) = doc.root_id() else { return .Null }
     yaml_to_value(doc, root)?
 }
