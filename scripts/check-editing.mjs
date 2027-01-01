@@ -56,6 +56,8 @@ try {
   await send("Input.insertText", { text: " LEAVING" });
   await run("history.back()");
   await sleep(1200);
+  // Firefox has a step for the frame that was loaded again while there was a page to go forward to.
+  if (process.env.ENGINE === "firefox" && (await shown()).address === chapter(3).address) { await run("history.back()"); await sleep(1200); }
   expect("after typing and going back", await shown(), chapter(2));
   expect("the text that was typed right before going back", fs.readFileSync(path.join(site, "content/docs/part-1/page-3.md"), "utf8").includes("LEAVING"), true);
 

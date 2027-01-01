@@ -6,7 +6,7 @@ const NOTE_STYLE = `
   :not(.rp-note) + .rp-note { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
   .rp-note > div { flex: 1; min-width: 0; }
   .rp-note > div > p { margin-bottom: .5rem; }
-  .rp-note-mark { min-width: 1.25em; text-align: end; opacity: .7; user-select: none; cursor: default; }
+  .rp-note-mark { min-width: 1.25em; text-align: end; opacity: .7; -webkit-user-select: none; user-select: none; cursor: default; }
   .rp-note-mark:not(.rp-loose)::after { content: '.'; }
   [data-rp-root] rp-inline[data-rp-note] sup { padding: 0 .1em; color: light-dark(#c81e2c, #ff8a90); line-height: 0; }
   .rp-loose { text-decoration: underline wavy light-dark(#c81e2c, #ff8a90); }
