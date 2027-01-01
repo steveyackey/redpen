@@ -1,0 +1,22 @@
+/// Two switches from Blood UI's own kit.
+namespace blocks.switches
+
+@derive(Copy)
+pub enum Msg { Drafts, Weekly }
+
+pub struct Model { drafts: bool = true, weekly: bool = false }
+
+pub fn start(_still: bool) -> Model { Model {} }
+
+pub fn draw(m: Model, mut v: ui.View<Msg>) {
+    let card = v.style(ui.Style { pad: ui.Insets.xy(0.0, 4.0), bg: .Some(ui.Color.from_rgb(0x1b1b1du32, 1.0)), radius: 14.0 })
+    v.col("card", ui.Box { style: card }) { mut v =>
+        ui.kit.switch(mut v, "drafts", "Show drafts", m.drafts, .Drafts, .Dark)
+        ui.kit.switch(mut v, "weekly", "Weekly summary", m.weekly, .Weekly, .Dark)
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Drafts => m.drafts = !m.drafts, .Weekly => m.weekly = !m.weekly }
+    move cmds
+}

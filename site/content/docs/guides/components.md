@@ -44,7 +44,7 @@ In [`redpen edit`](editor.md) the component is in the {{< kbd >}}/{{< /kbd >}} m
 - The usual [template syntax](../reference/template-syntax.md) works, including `include`.
 - Put the styles in your stylesheet. Component templates hold HTML; `redpen audit` rejects scripts in them, except files you [allow by name](../reference/audit.md#allow-your-own-scripts).
 
-For a part that reacts to the reader, such as a calculator, see [Components written in Blood](blood-components.md), and for animations and parts from a library such as SerumUI, [Blood UI on a page](blood-ui.md). Both are experimental.
+For a part that reacts to the reader, such as a calculator, an animation, or a block from a library such as SerumUI, see [Components written in Blood](blood-components.md). They are experimental.
 
 ## Fields
 

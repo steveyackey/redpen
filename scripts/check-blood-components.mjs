@@ -1,20 +1,16 @@
-// Runs the files that the guide on components written in Blood tells people to copy: it compiles them, builds and
+// Runs the blood-web half of the guide on components written in Blood: it copies its files, compiles them, builds and
 // audits a site, makes every mistake that the guide says stops the build, and uses a component in a browser.
+// It also compares the code in the guide with the files in site/blood/.
 // It needs `blood`, `wasm-ld`, the network (for blood-web), and Chrome, so it is not part of scripts/check.sh.
 //
 //   node scripts/check-blood-components.mjs path/to/redpen
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { blocks, copyFiles, inGuide } from "./blood-guide.mjs";
 import { freePort, openBrowser, sleep, workspace } from "./browser.mjs";
 
 const redpen = resolve(process.argv[2] ?? "redpen");
-const guide = readFileSync(new URL("../site/content/docs/guides/blood-components.md", import.meta.url), "utf8");
-const inGuide = (path) => {
-  const found = guide.match(new RegExp("```\\w+ title=\"" + path.replaceAll(".", "\\.") + "\"\\n([^]*?)\\n *```\\n"))?.[1];
-  if (!found) throw new Error(`the guide has no ${path}`);
-  return found + "\n";
-};
 
 const space = workspace("blood-components", 5);
 const site = join(space.work, "site");
@@ -35,14 +31,22 @@ const stops = (what, body, words) => {
   expect(`${what}: what it says`, stderr.includes(words) || stderr, true);
   expect(`${what}: the last output`, read("public/price/index.html") === before, true);
 };
-const tag = guide.match(/^\{\{< estimate .*>\}\}$/m)[0];
+const tag = inGuide("content/pages/examples.md").match(/^\{\{< estimate .*>\}\}$/m)[0];
 const totals = () => [...read("public/price/index.html").matchAll(/estimate-total">([^<]*)/g)].map((found) => found[1]);
 
 try {
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
-  for (const path of ["workspace.blood", ...["package", "main", "estimate", "kit"].map((name) => `templates/islands/${name}.blood`)]) write(path, inGuide(path));
+  copyFiles(site);
+  const plain = (text) => text.replaceAll(/^ +/gm, "");
+  for (const [title, text] of blocks) {
+    const path = title.replace(/^in /, "");
+    if (path.startsWith("templates/")) expect(`the guide shows ${title} as it is`, title === path ? read(path) === text : plain(read(path)).includes(plain(text)), true);
+  }
+  // Without the other half, as the guide says.
+  write("workspace.blood", read("workspace.blood").replace(/, "templates\/blood-ui\/\w+"/g, ""));
+  for (const path of ["templates/blood-ui", "templates/components/switches.html", "templates/components/particles.html"]) rmSync(join(site, path), { recursive: true });
   write("static/style.css", read("static/style.css") + inGuide("static/style.css"));
-  const settings = read("site.yaml") + "\n" + inGuide("site.yaml").replace(/^ {3}/gm, "");
+  const settings = read("site.yaml") + "\n" + inGuide("site.yaml").replace(/.*blood_ui.*\n/, "");
   write("site.yaml", settings);
   execFileSync("blood", ["pkg", "lock"], { cwd: site, stdio: "inherit" });
 

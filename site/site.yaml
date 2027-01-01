@@ -40,3 +40,5 @@ allow_ai_crawlers: true
 allow_raw_html: false
 formulas: true
 diagrams: true
+# Starts the live component in the guide on components written in Blood. scripts/sync-blood.sh makes it.
+allowed_scripts: [/islands/blood-boot-prod.min.js]

@@ -1,0 +1,142 @@
+/// Builds the blocks in templates/blood-ui/blocks into static/blood-ui. redpen runs this as a `before_build` hook
+/// and knows nothing of Blood UI. What is wrong stops the build.
+namespace blood_ui
+
+priv const BLOCKS: str = "templates/blood-ui/blocks"
+priv const OUT: str = "static/blood-ui"
+
+priv const PARTIAL: str = "templates/partials/blood-ui.html"
+/// The browser files of Blood UI.
+priv const HOST: str = "abi.js editor.js host.js render.js trap.js window.js"
+priv const MADE_SCRIPT: str = "// Made from templates/blood-ui. Changes in static/blood-ui are lost."
+priv const MADE_HERE: str = "Made from templates/blood-ui/frame.html. Changes in templates/partials are lost."
+
+priv struct Problem { message: str }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { build()?; 0u8 } catch {
+            Problem { message } => { std.sys.Stdio.eprintln(message); 1u8 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1u8 }
+        }
+    }
+}
+
+priv fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Problem, std.sys.IoError } {
+    let path = check_settings()?
+    let names = block_names()?
+    let known = "true"
+    for name in names { known.push(" and block != \"$name\"") }
+    let frame = read("templates/blood-ui/frame.html")?.replace("TOP/", "$path/").replace("UNKNOWN", known).replace("NAMES", std.text.join(names, ", "))
+    let there = if std.sys.Fs.exists(PARTIAL)? { read(PARTIAL)? } else { MADE_HERE }
+    if !there.contains(MADE_HERE) { fail Problem { message: "$PARTIAL is a file of your own. Give it another name" } }
+    std.sys.Fs.make_dir_all("templates/partials")?
+    if there != frame { std.sys.write_text(PARTIAL, frame)? }
+
+    let script = read("templates/blood-ui/blood-ui.js")?
+    let all = "$script${read("package.lock")?}"
+    add_sources("templates/blood-ui", mut all)?
+    // The script is written last, so its version stands for everything.
+    let made = script.replace("VERSION", std.enc.hex_32(std.hash.blake3(all))[0..10])
+    let old = if std.sys.Fs.exists("$OUT/blood-ui.js")? { read("$OUT/blood-ui.js")? } else { "" }
+    let complete = old == made && std.sys.Fs.exists("$OUT/blocks.wasm")?
+    for name in HOST.split(" ") { if !std.sys.Fs.exists("$OUT/$name")? { complete = false } }
+    if complete { return }
+    if std.sys.Fs.exists(OUT)? && !std.sys.Fs.list(OUT)?.is_empty() && !old.contains(MADE_SCRIPT) { fail Problem { message: "$OUT has files of your own. Give the folder another name" } }
+    std.sys.Fs.make_dir_all(OUT)?
+    let from = "${packages()}/${hash_of("ui.web")?}/js"
+    if !std.sys.Fs.exists(from)? { fail Problem { message: "Blood UI is not in $from. Run `blood pkg fetch`, or put the folder where Blood keeps its packages into the variable BLOOD_PKG_CACHE" } }
+    if old.is_empty() { std.sys.write_text("$OUT/blood-ui.js", "$MADE_SCRIPT\n")? }
+    let host: Vec<(str, str)> = []
+    for name in HOST.split(" ") {
+        let text = read("$from/$name")?
+        // ui.web opens one block and does not draw triangles. blood-ui.js does both.
+        if name == "host.js" { text = swapped(name, text, "import { load, renderer } from './render.js'", "import { load, renderer } from './blood-ui.js'")? }
+        if name == "window.js" { text = swapped(name, text, "e.open_surface(width, height, reduced ? 1 : 0)", "openBlock(e, width, height, reduced ? 1 : 0)")?; text = "import { openBlock } from './blood-ui.js'\n$text" }
+        host.push((name.clone(), text))
+    }
+    // Until everything is ready, the old files stay, so a mistake leaves the blocks as they were.
+    run(["build", "blocks.open_block", "-o", "$OUT/new.wasm", "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "--lto", "full"])?
+    std.sys.Fs.rename("$OUT/new.wasm", "$OUT/blocks.wasm")?
+    for (name, text) in host { std.sys.write_text("$OUT/$name", text)? }
+    std.sys.write_text("$OUT/blood-ui.js", made)?
+}
+
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    try { std.sys.Fs.read_text(path)? } catch { std.Malformed => fail Problem { message: "$path is not text" }, _ => ? }
+}
+
+priv fn swapped(name: str, text: str, old: str, new: str) -> str fails { Problem } {
+    if text.split(old).len() != 2u64 { fail Problem { message: "This version of Blood has another $name. The files in templates/blood-ui are for Blood 0.0.30: look for newer ones in redpen's guide on Blood UI, or use that version" } }
+    text.replace(old, new)
+}
+
+/// The names in main.blood.
+priv fn block_names() -> Vec<str> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let names: Vec<str> = []
+    for line in read("$BLOCKS/main.blood")?.split("\n") {
+        let start = line.trim()
+        if start.starts_with("c.block(\"") { names.push(start.split("\"")[1].clone()) }
+    }
+    names
+}
+
+/// Everything that the blocks are made from.
+priv fn add_sources(dir: str, mut all: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let found: Vec<(str, bool)> = []
+    for e in std.sys.Fs.list(dir)? { found.push((e.name.clone(), e.kind is .Dir)) }
+    found.sort()
+    for (name, is_dir) in found {
+        if is_dir { add_sources("$dir/$name", mut all)? } else if name.ends_with(".blood") { all.push("$dir/$name\n${read("$dir/$name")?}") }
+    }
+}
+
+/// Returns `/handbook` for a site at `https://example.com/handbook`: redpen adds it to other addresses, but not inside a frame.
+priv fn check_settings() -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let first = ""
+    let second = ""
+    for line in read("site.yaml")?.split("\n") {
+        let plain = line.replace("\"", "").replace("'", "")
+        // Settings inside others, such as the `url` of a link in a menu.
+        if plain != plain.trim_start() { continue }
+        let at = plain.find(":") ?? u64.MAX
+        if at == u64.MAX { continue }
+        let name = plain[0u64..at].trim().clone()
+        let rest = plain.replace("\t#", " #").split(" #")[0].clone()
+        let value = if at + 1u64 < rest.len() { "${rest[at + 1u64..rest.len()].trim()}" } else { "" }
+        for (setting, folder) in [("static_dir", "static"), ("templates_dir", "templates")] {
+            if name == setting && value != folder { fail Problem { message: "site.yaml: templates/blood-ui works only with `$setting: $folder`" } }
+        }
+        if name != "base_url" && name != "url" { continue }
+        if !value.starts_with("http") && !line.contains("\"\"") { fail Problem { message: "site.yaml: write `$name: https://…` in one line, so that templates/blood-ui can read it" } }
+        if name == "url" { second = value.clone() } else { first = value.clone() }
+    }
+    let path = ""
+    let parts = (if first.is_empty() { second } else { first }).split("/")
+    for i in 3..parts.len() { if !parts[i].is_empty() { path.push("/${parts[i]}") } }
+    path
+}
+
+/// Where Blood keeps the packages it has fetched.
+priv fn packages() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("BLOOD_PKG_CACHE") is .Some(dir) { return dir.clone() }
+    if std.sys.Env.var("XDG_CACHE_HOME") is .Some(dir) { if !dir.is_empty() { return "$dir/blood/v1/pkgs" } }
+    "${std.sys.Env.var("HOME") ?? ""}/.cache/blood/v1/pkgs"
+}
+
+priv fn hash_of(name: str) -> str needs { std.sys.Process } fails { Problem } {
+    let parts = run(["pkg", "why", name.clone()])?.split("blake3:")
+    if parts.len() < 2u64 { fail Problem { message: "`blood pkg why $name` does not say where it is: run `blood pkg lock`" } }
+    parts[1].split("\n")[0].trim().clone()
+}
+
+/// Run `blood` and return what it prints.
+priv fn run(args: [str]) -> str needs { std.sys.Process } fails { Problem } {
+    let cmd = std.sys.command("blood")
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd.timeout_ns = 0u64
+    try { std.sys.Process.run(cmd)?.stdout.clone() } catch {
+        std.sys.Nonzero { output } => fail Problem { message: output.stderr.clone() }
+        _ => fail Problem { message: "`blood` did not start" }
+    }
+}

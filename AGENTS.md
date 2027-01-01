@@ -26,6 +26,7 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 | `theme/` | `scripts/sync-theme.sh` | `theme/templates/partials/styles.html`, `src/theme_embed.blood`, the theme copies in `examples/` |
 | `editor/`, `client/` | `scripts/sync-editor.sh` | `src/editor_embed.blood`, `src/client_embed.blood` |
 | `.agents/skills/redpen/` | `scripts/sync-skill.sh` | `src/skill_embed.blood` |
+| `site/blood/` | `scripts/sync-blood.sh`, not in the gate: it needs Blood 0.0.30, `wasm-ld`, and the network | `site/static/islands/`, `site/static/blood-ui/`, and the components and the partial of the docs site that they belong to |
 | `theme/`, `client/`, and the release tags | `scripts/sync-history.sh`, always last | `src/history_embed.blood` |
 
 - `sync-history.sh` needs every release tag. Run `git fetch --tags origin` first: with only some of the tags, it drops old theme versions without a word. Describe the change for site owners in `src/theme_notes.blood`.

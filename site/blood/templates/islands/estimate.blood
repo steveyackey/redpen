@@ -1,0 +1,50 @@
+namespace islands
+
+@derive(Eq, Show, Default, web.Wire, std.Json)
+pub struct Props {
+    pub people: i64 = 10i64
+    pub price: i64 = 8i64
+    pub yearly: bool = false
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct State {
+    pub people: i64 = 1i64
+    pub price: i64 = 0i64
+    pub yearly: bool = false
+}
+
+@derive(Eq, Show)
+pub enum Msg {
+    Fewer
+    More
+    Yearly(bool)
+}
+
+pub fn init(move p: Props) -> State { State { people: p.people, price: p.price, yearly: p.yearly } }
+
+pub fn on(mut s: State, move msg: Msg, mut _c: web.Cmds<Msg>) {
+    match msg {
+        .Fewer => { if s.people > 1i64 { s.people -= 1i64 } },
+        .More => { s.people += 1i64 },
+        .Yearly(on) => { s.yearly = on },
+    }
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    let month = s.people * s.price
+    v.cls("div", "estimate") { v =>
+        v.cls("div", "estimate-people") { v =>
+            v.button("fewer", "−", .Fewer, label: "One person fewer")
+            v.cls_text("output", "estimate-count", if s.people == 1i64 { "1 person" } else { "${s.people} people" })
+            v.button("more", "+", .More, label: "One person more")
+        }
+        v.label { v =>
+            v.checkbox("yearly", "Pay yearly, two months free", s.yearly) { on => .Yearly(on) }
+            v.text(" Pay yearly, two months free")
+        }
+        v.cls_text("strong", "estimate-total", if s.yearly { "$$${month * 10i64} a year" } else { "$$${month} a month" })
+    }
+}
+
+pub fn estimate() -> web.App<State, Msg, Props> { web.App.from("estimate", init, draw, on) }

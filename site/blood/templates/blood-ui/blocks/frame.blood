@@ -1,0 +1,186 @@
+/// Connects the blocks in main.blood to the browser files of Blood UI (`ui.web`), in one WebAssembly file.
+namespace blocks
+
+/// What the browser asks a block to do.
+priv enum Ask {
+    Open { width: f32, height: f32, still: bool }
+    Step { now: u64, kind: u32, mods: u32, a: i32, b: i32 }
+    Edit { id: u64, time: u64, basis: u64, command: u32, anchor: u32, caret: u32, text: Vec<u8> }
+    Close
+}
+
+/// One question to the block called `name`. main.blood offers it to each block.
+pub struct Call {
+    priv name: str
+    priv ask: Ask
+    /// The address of its `Live`, or 0 as long as there is none.
+    priv live: u64
+    priv done: bool = false
+    priv header: Vec<u32> = []
+    priv frame: Frame = Frame {}
+}
+
+priv struct Live<Model: std.Storable, Msg: std.Storable> {
+    model: Model
+    surface: ui.web.Surface<Msg>
+}
+
+/// What is on the screen, for the browser to read.
+priv struct Frame {
+    text: Vec<u8> = []
+    quads: Vec<ui.engine.QuadInst> = []
+    tris: Vec<ui.engine.TriInst> = []
+    icons: Vec<ui.engine.IconRun> = []
+    runs: Vec<ui.engine.TextRun> = []
+    glyphs: Vec<ui.engine.GlyphInst> = []
+    strokes: Vec<ui.engine.StrokeInst> = []
+    images: Vec<ui.engine.ImageInst> = []
+    clips: Vec<ui.engine.ClipRect> = []
+    controls: Vec<ui.engine.A11yNode> = []
+    names: Vec<u8> = []
+    surfaces: Vec<ui.web.SurfaceWire> = []
+}
+
+/// Add a block. `first` is sent at the start, for what moves by itself, but not for readers who asked for less motion.
+pub fn Call.block<Model: std.Storable, Msg: std.Clone + std.Storable>(
+    mut c: Call,
+    name: str,
+    start: fn(bool) -> Model,
+    draw: fn(Model, mut ui.View<Msg>) -> (),
+    on: fn(mut Model, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
+    first: Option<Msg> = .None,
+) {
+    if c.name != name { return }
+    if c.ask is .Open { width, height, still } {
+        let s = Live<Model, Msg> { model: start(still), surface: ui.web.Surface.open<Msg>(width, height, still) }
+        if !still { if first is .Some(msg) { ui.dispatch_with(mut s.surface.win, mut s.model, msg.clone(), |m, mut v| draw(m, mut v), |mut m, move x, move to| on(mut m, move x, move to)) } }
+        c.live = std.hot.box_new<Live<Model, Msg>>(move s)
+        c.done = true
+        return
+    }
+    if c.ask is .Close { c.done = std.hot.try_box_drop<Live<Model, Msg>>(c.live); return }
+    let .Some(s) = std.hot.try_box_take<Live<Model, Msg>>(c.live) else { return }
+    let live = c.live
+    defer { std.hot.box_put<Live<Model, Msg>>(live, move s) }
+    match c.ask {
+        .Step { now, kind, mods, a, b } => {
+            let h = s.surface.step_with(mut s.model, now, kind, mods, a, b, |m, mut v| draw(m, mut v), |mut m, move x, move to| on(mut m, move x, move to))
+            c.header = []
+            for _ in 0..ui.web.HEADER_WORDS { c.header.push(0u32) }
+            c.done = ui.web.write_header(h, mut c.header[0u64..ui.web.HEADER_WORDS]) != 0u32
+            c.frame = frame_of(s.surface)
+        }
+        .Edit { id, time, basis, command, anchor, caret, text } => {
+            c.done = s.surface.edit_with(mut s.model, id, time, basis, command, anchor, caret, text.view_of(), |m, mut v| draw(m, mut v), |mut m, move x, move to| on(mut m, move x, move to))
+        }
+        _ => {}
+    }
+}
+
+priv fn frame_of<Msg>(s: ui.web.Surface<Msg>) -> Frame {
+    Frame {
+        text: (if s.shell.core.fb.text.is_empty() { s.win.slab.v.decl.bytes } else { s.shell.core.fb.text }).clone()
+        quads: s.shell.core.fb.quads.clone()
+        tris: s.shell.core.fb.tris.clone()
+        icons: s.shell.core.fb.icons.clone()
+        runs: s.runs.clone()
+        glyphs: s.shell.core.fb.glyphs.clone()
+        strokes: s.shell.core.fb.strokes.clone()
+        images: s.shell.core.fb.images.clone()
+        clips: s.shell.core.fb.clips.clone()
+        controls: s.controls.clone()
+        names: copy_of(s.win.a11y.curr.name_bytes())
+        surfaces: s.surfaces.clone()
+    }
+}
+
+/// A block on a page, between two calls.
+priv struct Open {
+    name: str
+    live: u64
+    frame: Frame
+}
+
+priv fn ask(handle: u64, move what: Ask) -> Option<Call> {
+    let .Some(o) = std.hot.try_box_take<Open>(handle) else { return .None }
+    let c = Call { name: o.name.clone(), ask: move what, live: o.live }
+    all(mut c)
+    if c.ask is .Step { .. } { o.frame = move c.frame; c.frame = Frame {} }
+    std.hot.box_put<Open>(handle, move o)
+    .Some(move c)
+}
+
+/// 0 when main.blood has no block with this name.
+@export("open_block")
+pub fn open_block(name: [u8], width: f32, height: f32, still: bool) -> u64 {
+    let c = Call { name: std.text.from_utf8_lossy(name), ask: .Open { width, height, still }, live: 0u64 }
+    all(mut c)
+    if !c.done { return 0u64 }
+    std.hot.box_new<Open>(Open { name: c.name.clone(), live: c.live, frame: Frame {} })
+}
+
+@export("close_surface")
+pub fn close_surface(handle: u64) -> bool {
+    let .Some(c) = ask(handle, .Close) else { return false }
+    std.hot.try_box_drop<Open>(handle) && c.done
+}
+
+@export("step_surface")
+pub fn step_surface(handle: u64, now: u64, kind: u32, mods: u32, a: i32, b: i32, mut header: [u32]) -> u32 {
+    let .Some(c) = ask(handle, .Step { now, kind, mods, a, b }) else { return 0u32 }
+    if c.done { hand_over(c.header.view_of(), mut header) } else { 0u32 }
+}
+
+@export("edit_surface")
+pub fn edit_surface(handle: u64, id: u64, time: u64, basis: u64, command: u32, anchor: u32, caret: u32, text: [u8]) -> bool {
+    let .Some(c) = ask(handle, .Edit { id, time, basis, command, anchor, caret, text: copy_of(text) }) else { return false }
+    c.done
+}
+
+priv fn copy_of(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in bytes { out.push(b) }
+    out
+}
+
+/// The number of things there are. They are copied only if there is room for all.
+priv fn hand_over<T: std.Copy>(things: [T], mut out: [T]) -> u32 {
+    if things.len() <= out.len() { for i in 0..things.len() { out[i] = things[i] } }
+    things.len().to_u32()
+}
+
+@export("read_surface_text")
+pub fn read_surface_text(handle: u64, mut out: [u8]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.text.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_quads")
+pub fn read_surface_quads(handle: u64, mut out: [ui.engine.QuadInst]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.quads.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_tris")
+pub fn read_surface_tris(handle: u64, mut out: [ui.engine.TriInst]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.tris.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_icons")
+pub fn read_surface_icons(handle: u64, mut out: [ui.engine.IconRun]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.icons.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_runs")
+pub fn read_surface_runs(handle: u64, mut out: [ui.engine.TextRun]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.runs.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_glyphs")
+pub fn read_surface_glyphs(handle: u64, mut out: [ui.engine.GlyphInst]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.glyphs.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_strokes")
+pub fn read_surface_strokes(handle: u64, mut out: [ui.engine.StrokeInst]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.strokes.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_images")
+pub fn read_surface_images(handle: u64, mut out: [ui.engine.ImageInst]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.images.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_clips")
+pub fn read_surface_clips(handle: u64, mut out: [ui.engine.ClipRect]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.clips.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_controls")
+pub fn read_surface_controls(handle: u64, mut out: [ui.engine.A11yNode]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.controls.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_names")
+pub fn read_surface_names(handle: u64, mut out: [u8]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.names.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
+
+@export("read_surface_surfaces")
+pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 { let .Some(o) = std.hot.try_box_take<Open>(handle) else { return 0u32 }; let n = hand_over(o.frame.surfaces.view_of(), mut out); std.hot.box_put<Open>(handle, move o); n }
